@@ -131,6 +131,27 @@ there is not the pin, as after a bump of the tooling package; the same recipe re
 it. Never point the recipes at an `allium` already on `PATH`: the pin decides what the
 checks report, and `just plan-spec` names `.tools/bin/allium` by path for that reason.
 
+## `check-quint: tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js, the entry point the quint recipe runs, is missing or not a regular file; run just install-quint`
+
+`just check-quint`, gate 21, typechecks the modules under `quint/` with the Quint CLI in
+the gitignored `tools/quint/node_modules/`, and a worktree that has run neither
+`just initialize` nor `just install-quint` has none. Where the pixi environment is in
+place and the CLI is not, the gate fails with this line, and with it `just check`. Run
+`just install-quint`, which reaches the network.
+`check-quint: the installed Quint CLI is <installed>, not the <pin> that tools/quint/package.json pins; run just install-quint`
+means the CLI there is not the pin, as after the version in `tools/quint/package.json`
+has moved; the same recipe replaces it. A line that says a path of the install cannot
+be read has the same fix. A line that says a path is a symlink needs one step first:
+remove the link itself, not its target, because `just install-quint` installs through a
+linked `node_modules` and leaves the link in place. The gate runs the CLI by its path and
+never a `quint` on `PATH`: the pin decides what a typecheck reports.
+
+`check-quint: <file> does not typecheck` means that `just quint typecheck <file>` failed,
+for whatever reason, and the output above that line says why. Where Quint reports an
+error in the module, fix the module. Where the CLI did not start, or could not load one
+of its own files, the install is damaged in a way the gate's first checks do not see, and
+the module is not at fault: run `just install-quint`.
+
 ## `just lock-check` or `pixi install --locked` fails on `pixi.lock`
 
 `pixi.lock` is stale against `pyproject.toml`: a pin moved in the manifest and the

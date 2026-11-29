@@ -11,6 +11,7 @@ The workspace holds a library, `libpachinko`, and a service, `pachinko`, built a
 - Tests live in three places: unit tests in the module they test, under `#[cfg(test)]`; integration tests under `crates/libpachinko/tests/` and `crates/pachinko/tests/`; and a doctest on every public item.
 - `docs/` is the handbook, registered in `docs/manifest.yml`.
 - `docs/specs/` holds the Allium specifications; today it holds one module, `pachinko.allium`, the root.
+- `quint/` holds the Quint model of the queue, `pachinko.qnt`, which is derived from `docs/specs/pachinko.allium` and never leads it (decision 0022).
 - `docs/decisions/` holds the decision records.
 - `tickets/` holds the tickets and the conventions every ticket obeys.
 - `.agents/skills/` holds the canonical skills, one `SKILL.md` each, with thin bridges under `.claude/skills/` and `.codex/skills/` that add nothing.
@@ -54,7 +55,7 @@ Use the `rust-change` skill. The effect is a trait libpachinko defines, with a f
 
 <important if="you are writing or changing a module under docs/specs/">
 
-Use the `spec-change` skill, which hands Allium work to the `allium` skill. The specification moves first and the code follows. Never silently resolve an `open question` block; it marks a product decision. Run `just check-specs` and `just analyse-specs`, and `just plan-spec <module>` for the test obligations; these run the pinned checker, so never trust a bare `allium` on `PATH`. A fresh worktree needs `just install-allium`, which reaches the network, before either check can pass.
+Use the `spec-change` skill, which hands Allium work to the `allium` skill. The specification moves first and the code follows. Never silently resolve an `open question` block; it marks a product decision. Run `just check-specs` and `just analyse-specs`, and `just plan-spec <module>` for the test obligations; these run the pinned checker, so never trust a bare `allium` on `PATH`. A fresh worktree needs `just install-allium`, which reaches the network, before either check can pass. A change to `docs/specs/pachinko.allium` that touches a rule, invariant or guarantee the Quint model has updates `quint/pachinko.qnt` in the same change and runs `just check-quint`, which needs `just install-quint`, a network recipe too, in a fresh worktree.
 
 </important>
 

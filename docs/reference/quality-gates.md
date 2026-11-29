@@ -36,7 +36,8 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | 18 | `analyse-specs` | `bg-run-allium analyse` | Every specification reports an empty `findings` array too. |
 | 19 | `snapshots-check` | `cargo insta test --check` | Every snapshot matches, and no `.snap` file is unreferenced. Runs `lock-check` first, then all tests through cargo-insta and nextest, offline, with every feature, without writing snapshots or pending files. |
 | 20 | `test-doc-default` | `cargo tree --edges features` per package, then `cargo test --doc` with default features, once per package | Every doc example compiles and passes without the `testing` feature, the build a user of the crate gets. |
-| 21 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
+| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; and every module in each of those files typechecks, an instance module at a file's foot included. It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
+| 22 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
 
 The table leaves out `--locked`, which the recipes
 [decision 0007](../decisions/0007-dependency-policy.md) names pass; `deps-unused` does
@@ -88,6 +89,23 @@ Nothing proves the complexity, cohesion and coupling sections are running with t
 written, and [Decision 0012](../decisions/0012-metrics-gate.md) records that as a risk it
 accepted. Like gates 17 and 18, gate 7 needs a per-worktree binary: `just install-tools`
 builds `.tools/bin/rustqual` from source, and a worktree without it fails the gate.
+
+Gate 21 costs what gates 17 and 18 cost. The Quint CLI is an npm package in the gitignored
+`tools/quint/node_modules/`, a per-worktree install that `just sync` leaves alone, so a
+worktree that has never run `just initialize`, or last ran it before it installed the
+CLI, fails `just check` until `just install-quint` puts the CLI there. `just lint` is
+not affected, because gate 21 is no hook. The gate does not trust the install either.
+Neither guard of the `quint` recipe checks the CLI for a `typecheck`, so
+`scripts/check-quint.sh` does it first: it holds the version the installed package
+records to the pin in `tools/quint/package.json`, and refuses a symlink at any of six
+paths, from `tools/quint/node_modules` down to the entry point the recipe runs. It reads
+that recorded version and does not hash the installed files. It also fails when `quint/`
+holds no `.qnt` file, because a gate over zero files asserts nothing. What it proves
+stops at the types. No gate runs `quint verify`, so a green `just check` says nothing
+about what the Quint model verifies:
+[decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what the model is for
+and what was shown once, by hand, when it landed, and
+[decision 0021](../decisions/0021-project-managed-quint-cli.md) how the CLI is pinned.
 
 ## Gate 8: the effects bans
 
@@ -183,6 +201,7 @@ suppression is one lint on one line, as
 | `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule. |
 | `check-specs`, `analyse-specs` | `just install-allium` if the binary is missing; otherwise fix the module. |
 | `snapshots-check` | `just snapshots-review`, or `just snapshots-accept` and read the diff before committing. |
+| `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; run `just install-quint` where the CLI itself did not start. [Troubleshooting](../operations/troubleshooting.md) has the messages. |
 | `check-clean` | Find the recipe that wrote the file. A recipe that changes the worktree is a defect in that recipe. |
 
 `just lock`, `just sync`, `just install-toolchain`, `just install-tools`,
@@ -269,7 +288,7 @@ environments.
 | `rust` | `check-toolchain`, `lock-check`, `fmt-check`, `toml-check`, `clippy`, `metrics`, `effects`, `features`, `test`, `test-doc-default`, `snapshots-check`, `doc`, `deps-unused` |
 | `coverage` | `coverage`, then uploads `lcov.info` as an artifact kept for seven days |
 | `deny` | `deny` |
-| `documents` | `install-allium`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs` |
+| `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
 
 A sixth gate job, `image`, runs no recipe and no setup action: it builds the container

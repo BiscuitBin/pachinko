@@ -445,7 +445,11 @@ The later tickets are written against the recommended answers.
     so no patch reaches it. Alternative: patches with no context lines, which have no
     trailing space and no way to notice that the model moved under them.
 12. **The first two mutants.** Each is one edit to an action, never to a `guard_` or
-    `effect_` definition, so that the transcribed properties stay what QM02 wrote:
+    `effect_` definition, so that the transcribed properties stay what QM02 wrote. By
+    QM02's ruling at its step 3 an action calls `guard_<Rule>` and writes no `requires`
+    of its own, so the second mutant has no line of the action to delete: it replaces
+    the claim's call to `guard_PullClaimsFrontPocket` with that guard's conditions
+    written inline, less the one it drops:
     - `quint/mutants/qm03-claim-leaves-pocket-queued.patch`: the claim no longer sets
       `pocket.status = leased`, which `PullClaimsFrontPocket` ensures. A second consumer
       claims the same pocket. Property: `OneActiveLeasePerPocket`.
@@ -868,9 +872,12 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
    The new-property row is also the green half of point 6: nothing but the model
    changed, and the recipe checked the new name. It is the canary run that reports
    `ScratchFalse`, so the row after it is the one that shows the pass carries the list.
-   An unreachable witness is built from the witness and not from the rule's guard: with
-   the guard false and the action unchanged, `FiredMatchesGuards` fails in the pass, and
-   the witness branch is never reached. Two failing branches have no row,
+   An unreachable witness is built from the witness and not from the rule's guard: the
+   control leaves every guard, action and property as it was, and by QM02's ruling at
+   its step 3 the action calls `guard_<Rule>`, so a guard made false changes what the
+   model does. `FiredMatchesGuards` does not notice that, because it reads the same
+   guard: on QM02's draft, with `guard_ReleaseRequeuesPocket` false, it passed when
+   named alone. Two failing branches have no row,
    because neither can be produced without a race: a run whose log lacks Quint's spawn
    lines, and a port still busy ten seconds after a run. Checkpoint 2 reads both
    branches in the script instead, and Open points says so. Last, run `just fix` and

@@ -121,6 +121,11 @@ jobs:
       # .tools cache as a side effect; bg-install-allium version-checks and
       # downloads only when the binary is missing or stale.
       - run: just install-allium
+      # Over the network, into the gitignored tools/quint/node_modules, for
+      # gate 21 below. Not in `sync`, which the setup action runs in every
+      # job: this is the only job of this workflow that runs a Quint gate.
+      # No cache holds it, so `npm ci` runs every time.
+      - run: just install-quint
       - run: just lint
       - run: just check-docs
       - run: just check-agents
@@ -130,6 +135,10 @@ jobs:
       # reason.
       - run: just check-specs
       - run: just analyse-specs
+      # Gate 21 (decision 0022): every module under quint/ typechecks with
+      # the pinned CLI. Not a hook, so the hook gate above has not run it.
+      # It runs no `verify`.
+      - run: just check-quint
       - run: just check-clean
 
   image:

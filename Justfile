@@ -78,8 +78,10 @@ install-allium:
 
 # The Quint CLI from tools/quint/package-lock.json into the gitignored
 # tools/quint/node_modules (network), through the environment's npm. Not in
-# `sync`: the setup action runs that in every CI job, and no job needs Quint
-# until a gate does (decision 0021).
+# `sync`: the setup action runs that in every CI job, and only two callers need
+# Quint, for gate 21, `just check-quint`: the `documents` job and the release
+# workflow, which each install it as a step of their own (decisions 0021 and
+# 0022).
 install-quint:
     npm ci --prefix tools/quint
 
@@ -477,6 +479,14 @@ check-specs:
 
 analyse-specs:
     bg-run-allium analyse
+
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
+# (decision 0022). The script first holds the installed CLI to the version
+# tools/quint/package.json pins, and fails when quint/ holds no .qnt file.
+# Offline and read-only. It runs no `verify`, so a green gate says nothing about
+# what the model checks. A fresh worktree needs `just install-quint` first.
+check-quint:
+    sh scripts/check-quint.sh
 
 # The test obligations allium derives from one module, as JSON: what each
 # rule, invariant, transition and surface clause would have a test for. A
