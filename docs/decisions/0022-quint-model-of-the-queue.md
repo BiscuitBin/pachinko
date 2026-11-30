@@ -72,8 +72,8 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
 - `Canary`, which is false on purpose after any step.
 
 No definition uses Quint's `invariant` qualifier, so a `verify` checks only the
-properties named on its command line, and a run that names none passes having checked
-nothing. A pass on an instance therefore means something only after `Canary` was
+properties named on its command line, and a run that names none checks for deadlocks
+alone. A pass on an instance therefore means something only after `Canary` was
 violated through that same instance.
 
 **What "verified" means.** Three things together, each at a stated bound. Through

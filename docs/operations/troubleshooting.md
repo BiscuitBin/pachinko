@@ -149,8 +149,12 @@ never a `quint` on `PATH`: the pin decides what a typecheck reports.
 `check-quint: <file> does not typecheck` means that `just quint typecheck <file>` failed,
 for whatever reason, and the output above that line says why. Where Quint reports an
 error in the module, fix the module. Where the CLI did not start, or could not load one
-of its own files, the install is damaged in a way the gate's first checks do not see, and
-the module is not at fault: run `just install-quint`.
+of its own files, the module is not at fault, and that output says what is. A file of the
+CLI's that is missing or does not load is an install damaged in a way the gate's first
+checks do not see: run `just install-quint`. Where `env` finds no `node`, the pixi
+environment is incomplete: `pixi install --frozen` restores it, and `just install-quint`
+does not. An error from `just` itself, before any line of the recipe runs, is the file's
+name: `just` stops on an argument that is not UTF-8, so rename the file.
 
 ## `just lock-check` or `pixi install --locked` fails on `pixi.lock`
 

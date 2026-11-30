@@ -176,8 +176,8 @@ just quint verify --main=pachinko_walk --max-steps=5 --verbosity=4 --invariant=C
 The last command is a run by hand, not a gate, and it exits 1: `Canary` is false on
 purpose after any step, and its counterexample shows that the instance's `init` and `step`
 ran. The model declares nothing with Quint's `invariant` qualifier, so a `verify` of it
-checks only the properties named on its command line, and a run that names none passes
-having checked nothing. No gate runs `verify`: `just check-quint` proves only
+checks only the properties named on its command line, and a run that names none checks
+for deadlocks alone. No gate runs `verify`: `just check-quint` proves only
 that the modules typecheck, and decision 0022 says what was shown by hand beyond that.
 
 `typecheck` works offline. `run`, `test`, the REPL and a `verify` that reports a
