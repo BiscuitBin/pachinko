@@ -3329,6 +3329,80 @@ control and does not pass.
 - That a guard is not too strong, and that `step` keeps offering the lease never issued.
   Both are open points, and each is held by a reading alone.
 
+**Run again after round 2.** Checkpoint 3's second round changed the script (Departures,
+item 3, its last three corrections), so the output quoted above is the earlier form's,
+at the work commit. The script as it now stands was cut from this ticket again, into
+`ai_tmp/qm02/ticket-verification.sh`, and run the same way at
+`4a55a08d0c3f4e39b8e23e628159223da3de3991`, the commit that holds the round's fixes,
+with the tree clean. It exited 0. Its output, `ai_tmp/qm02/step10-verification.out`,
+1186 lines, is quoted as the first run's is: whole up to the line where `just
+check-docs` starts, then the last line of `just check-docs`, the last line of `just
+check-agents` and the last lines of `just check`, with `...` for the lines left out.
+The first line is the commit and the last, `exit 0`, is the wrapper's. The two green
+gates now print their summary alone, through `gate_passes`.
+
+```text
+4a55a08d0c3f4e39b8e23e628159223da3de3991
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+check-quint: no .qnt file under quint/
+check-quint: quint/zz_illtyped.qnt does not typecheck
+error: typechecking failed
+check-quint: the installed Quint CLI is 0.33.0, not the 0.34.0 that tools/quint/package.json pins; run just install-quint
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+COMMAND     PID     USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+python3.1 20532 <user>    3u  IPv4 0xe05d5c76331ee0a7      0t0  TCP 127.0.0.1:8822 (LISTEN)
+[violation] Found an issue (3896ms).
+error: found a counterexample
+  ❌ Canary
+No running Apalache server found, launching...
+[ok] No violation found (10472ms).
+State 0: Checking 12 state invariants                             I@17:32:50.603
+No running Apalache server found, launching...
+[violation] Found an issue (4061ms).
+error: found a counterexample
+  ❌ not(witness_ReleaseRequeuesPocket)
+No running Apalache server found, launching...
+[violation] Found an issue (3923ms).
+error: found a counterexample
+  ❌ not(witness_PullClaimsFrontPocket)
+No running Apalache server found, launching...
+[violation] Found an issue (4158ms).
+error: found a counterexample
+  ❌ not(witness_PullFindsNoPocket)
+No running Apalache server found, launching...
+[violation] Found an issue (5475ms).
+error: found a counterexample
+  ❌ not(staleReleaseRefused)
+No running Apalache server found, launching...
+patching file 'ai_tmp/qm02/mutant/pachinko.qnt'
+sh scripts/install-apalache.sh --check -- "$@"
+sh scripts/install-quint-evaluator.sh --check -- "$@"
+env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH='<worktree>/.pixi/envs/default/lib/jvm/bin':"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+[violation] Found an issue (4274ms).
+error: found a counterexample
+  ❌ OneActiveLeasePerPocket
+No running Apalache server found, launching...
+[ok] No violation found (5258ms).
+State 0: Checking 1 state invariants                              I@17:33:29.515
+No running Apalache server found, launching...
+...
+Validated 50 pages and 51 canonical topics.
+...
+Validated AGENTS.md, 2 adapters, and 14 skills.
+...
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+At the same commit, with the tree clean, step 6's controls ran again and
+`ai_tmp/qm02/step6/controls.out` is line for line the output quoted above but for its
+first line, the commit. And `just check` exited 0
+(`ai_tmp/qm02/step10-check-round2-commit.log`), its last line `All checks passed and the
+worktree is unchanged.` The by-hand runs quoted under The by-hand runs are the work
+commit's: no line of the model and no line of the gate changed after it.
+
 ## Open points
 
 - **Two skills and a comment gain a line.**
