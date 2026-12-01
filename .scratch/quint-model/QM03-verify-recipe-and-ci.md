@@ -1,7 +1,7 @@
 ---
 id: QM03
 title: "The verify recipe and its required CI job"
-status: todo
+status: done
 depends_on: [QM02]
 parallel_with: []
 branch: ticket/qm03-verify-recipe-and-ci
@@ -1445,9 +1445,1122 @@ Step 13's CI run is quoted beside this script's output, not inside it.
 
 ### Base and branch
 
+- The series base is `quint-spec`, and `base` is `dc4ad8e7af3341d1991792c607b7bef404695eac`, the base the
+  maintainer's rulings name. Nothing was merged or rebased: the work is one commit
+  on `base`. Step 12's closing `git fetch origin` ran before the push and printed
+  nothing; no log of it was kept. After it `origin/quint-spec` was still `base` and
+  `git rev-list --count HEAD..origin/quint-spec` printed 0, so there was nothing to
+  merge. The same two reads, from the local refs, were made again while these notes
+  were written (below). CI checked out `25060c4d0c90a21a8f3e6341918a0b7c9ce6dfb2`, "Merge 055d8706b29d5d62214eb9d82546f6a384781969 into dc4ad8e7af3341d1991792c607b7bef404695eac", so the
+  pull request's base was still `base` when the `quint` job ran (Time budget).
+- The worktree is on `ticket/QM03-verify-recipe-and-ci`. By ruling 8 the local name
+  stays and the push went to `ticket/qm03-verify-recipe-and-ci`.
+- The work is one commit, `055d8706b29d5d62214eb9d82546f6a384781969`, "Add just verify-quint and the required quint CI
+  job (QM03)": 33 files changed, 2632 insertions and 331 deletions against `base`.
+- The maintainer authorised the push and a draft pull request at step 12's **Stop**.
+  The draft is `https://github.com/BiscuitBin/pachinko/pull/60`, into `quint-spec`.
+- Every local run was on Darwin arm64. The CI run was on GitHub's `ubuntu-26.04`
+  image, Ubuntu 26.04.1 LTS, x64 (the job log's "Set up job" lines).
+- In the outputs quoted in these notes the worktree's absolute path is written
+  `<worktree>`; inside a path that climbs with `../` it stands for the same path less
+  its leading slash. Spaces at the end of a quoted line are dropped, because
+  `just fix` trims them in this file. No other character of a quote is changed. A
+  quote cut from a longer file marks each gap with `...`; a quote that is a whole file says so.
+
+The reads made while these notes were written (`ai_tmp/qm03/handback-reads.out`,
+whole; its script is `ai_tmp/qm03/handback-reads.sh`). Each command's own status
+follows it; for `grep -c`, 1 means no line matched:
+
+```text
+commit 055d8706b29d5d62214eb9d82546f6a384781969 (uncommitted: the record's two files)
+$ git rev-parse origin/quint-spec
+dc4ad8e7af3341d1991792c607b7bef404695eac
+exit 0
+$ git rev-list --count HEAD..origin/quint-spec
+0
+exit 0
+$ git log -1 --format=%H%n%s 055d8706b29d5d62214eb9d82546f6a384781969
+055d8706b29d5d62214eb9d82546f6a384781969
+Add just verify-quint and the required quint CI job (QM03)
+exit 0
+$ git diff --shortstat dc4ad8e7af3341d1991792c607b7bef404695eac 055d8706b29d5d62214eb9d82546f6a384781969
+ 33 files changed, 2632 insertions(+), 331 deletions(-)
+exit 0
+$ uname -sm
+Darwin arm64
+exit 0
+$ grep -c '' ai_tmp/qm03/ci-quint.log
+1023
+exit 0
+$ grep -F -c '^[[' ai_tmp/qm03/ci-quint.log
+225
+exit 0
+$ grep -F -c '^[[36;1mjust verify-quint^[[0m' ai_tmp/qm03/ci-quint.log
+1
+exit 0
+$ grep -c 'verify-quint: ' ai_tmp/qm03/ci-quint.log
+11
+exit 0
+$ grep 'verify-quint: ' ai_tmp/qm03/ci-quint.log | grep -F -c '^['
+0
+exit 1
+$ grep -c FAILED ai_tmp/qm03/ci-quint.log
+0
+exit 1
+$ grep -c '❌' ai_tmp/qm03/probes/F-never-enabled-3.log ai_tmp/qm03/probes/F-stops-all-paths-6.log
+ai_tmp/qm03/probes/F-never-enabled-3.log:0
+ai_tmp/qm03/probes/F-stops-all-paths-6.log:0
+exit 1
+$ grep -F -c '  ❌ ' ai_tmp/qm03/probes/1-canary-10.log ai_tmp/qm03/probes/11-mutant-queued-10.log
+ai_tmp/qm03/probes/1-canary-10.log:1
+ai_tmp/qm03/probes/11-mutant-queued-10.log:1
+exit 0
+```
+
 ### Baseline
 
+At `base`, `dc4ad8e7af3341d1991792c607b7bef404695eac`, on the untouched worktree, before any tracked file changed.
+`just initialize`, which step 1 authorises, ran first (`ai_tmp/qm03/initialize.log`,
+cut). Its log holds no exit line; it ends with the recipe's own last two lines, which
+it prints only on success:
+
+```text
+sh scripts/initialize.sh
+✔ The default environment has been installed.
+rustup toolchain install
+...
+✔ The default environment has been installed.
+Secondary worktree: skipping install-hooks.
+Run just install-hooks once from the primary checkout.
+
+Ready. Next: just check.
+Nothing has been formatted, staged, committed, tagged, or pushed.
+```
+
+`just check` then ran (`ai_tmp/qm03/baseline-check.log`, cut). Its log holds no
+commit line and no exit line. Nothing was committed on the branch before the work
+commit, whose parent is `base`, so `HEAD` was `base` for every run before it. The
+evidence of the pass is the runner's own last line, which it prints only when every
+recipe passed:
+
+```text
+bg-project-check run
+...
+==> just check-clean
+bg-project-check clean "$1"
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+```
+
+Step 1's facts, whole: `ai_tmp/qm03/baseline-facts.txt`, which carries no commit
+line, then `ai_tmp/qm03/baseline-facts2.txt`, which opens with `base`.
+`quint/pachinko.qnt` is QM02's model, decision 0022 carries `canonical_for`, and the
+`quint` recipe's `env` already unsets the proxy variables, so no `verify` here needed
+an `env -u` before `just`:
+
+```text
+$ ls quint/pachinko.qnt
+quint/pachinko.qnt
+exit 0
+$ rg -l canonical_for
+docs/decisions/0022-quint-model-of-the-queue.md
+exit 0
+$ just check-quint
+sh scripts/install-quint-evaluator.sh --check -- "$@"
+env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH='<worktree>/.pixi/envs/default/lib/jvm/bin':"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+exit 0
+$ just --list | grep install-quint-evaluator
+    install-quint-evaluator            # the evaluator's directory is refused, not replaced (decision 0021).
+$ just --show quint
+# recipes; the upper-case forms go too, although that client reads none of them.
+quint *args:
+    sh scripts/install-apalache.sh --check -- "$@"
+    sh scripts/install-quint-evaluator.sh --check -- "$@"
+    env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH={{ quote(justfile_directory() / ".pixi" / "envs" / "default" / "lib" / "jvm" / "bin") }}:"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+$ evaluator/apalache checks
+usage: install-apalache.sh [--check -- <quint arguments>]
+exit 0
+```
+
+```text
+commit dc4ad8e7af3341d1991792c607b7bef404695eac (untouched)
+$ just check-quint
+exit 0
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+$ just quint verify --help (guard for verify)
+exit 0
+```
+
 ### Claims
+
+Step 2's probes ran at `base`, `dc4ad8e7af3341d1991792c607b7bef404695eac`, with untracked scratch only, each through
+`just quint` with `FORCE_COLOR=0`, one at a time and in the foreground (the passes at 8
+and 10 aside: the harness moved that one call to the background at its 600 s limit,
+and nothing else ran until its `.meta` recorded `exit=0`). Their raw files are under
+`ai_tmp/qm03/probes/`, summarised in `ai_tmp/qm03/probes.md`. Each `<label>.meta`
+holds the port probe before the run, the command after `cmd:`, the run's own exit
+status as `exit=<n> seconds=<wall>`, and the port wait after it. The blocks below take
+each `.meta`'s command and `exit=` line and the key lines of its `.log`, in order,
+with `...` for each gap. The `== <label>.meta` and `== <label>.log` lines that
+separate them are added here; no other line is changed. The port probe and its positive
+control, and the 41 `.meta` files' before and after lines
+(`ai_tmp/qm03/probes/D-and-port-scan.log`, whole):
+
+```text
+ESC scan over all logs:
+60 D-color1-witness-1.log
+meta: before-probe FREE count / total
+      41
+      41
+meta: after-wait lines
+   6 port free after 0s
+  35 port free after 1s
+```
+
+So every probe found 8822 free before its run and free again within 1 s after it.
+The probe's positive control, a listener on 8822, made it answer `BUSY` and exit 1
+(`ai_tmp/qm03/probes/port-control.log`, quoted in `probes.md`).
+
+**Claim 1: as claimed.** A pass, an unreached witness and a no-property run start no
+Rust evaluator; a violation starts it once, and a reached witness two to four times.
+The count is the CLI's own debug line `Starting Rust evaluator with command:
+evaluate-at-state-from-stdin` at `--verbosity=4`, per log
+(`ai_tmp/qm03/probes/1-8-lines-table.log`, whole; `launch`, `started` and `connect`
+count claim 8's lines):
+
+```text
+1-canary-10 rust=1 launch=1 started=1 connect=0
+10-syntax-3 rust=0 launch=0 started=0 connect=0
+10-typeerr-3 rust=0 launch=0 started=0 connect=0
+11-mutant-queued-10 rust=1 launch=1 started=1 connect=0
+7-allfalse-control-3 rust=1 launch=1 started=1 connect=0
+7-allfalse-noflag-3 rust=0 launch=1 started=1 connect=0
+7-allfalse-noinvariant-3 rust=0 launch=1 started=1 connect=0
+9-search-observations-3 rust=0 launch=1 started=1 connect=1
+9-two-observations-3 rust=2 launch=1 started=1 connect=0
+9-unreached-3 rust=0 launch=1 started=1 connect=0
+A-file-last-3 rust=0 launch=0 started=0 connect=0
+B-canaryinv-control-3 rust=1 launch=1 started=1 connect=0
+B-canaryinv-witness-3 rust=2 launch=1 started=1 connect=0
+D-color1-witness-1 rust=2 launch=1 started=1 connect=0
+F-never-enabled-3 rust=1 launch=1 started=1 connect=0
+F-stops-6 rust=0 launch=1 started=1 connect=0
+F-stops-all-paths-6 rust=1 launch=1 started=1 connect=0
+F-stops-noinvariant-6 rust=0 launch=1 started=1 connect=0
+invalid-pass-6-unsplit-list rust=0 launch=0 started=0 connect=0
+L-witness_PullClaimsFrontPocket-1 rust=2 launch=1 started=1 connect=0
+L-witness_PullClaimsFrontPocket-10 rust=2 launch=1 started=1 connect=0
+L-witness_PullClaimsFrontPocket-12 rust=2 launch=1 started=1 connect=0
+L-witness_PullClaimsFrontPocket-6 rust=2 launch=1 started=1 connect=0
+L-witness_PullClaimsFrontPocket-8 rust=2 launch=1 started=1 connect=0
+L-witness_PullFindsNoPocket-1 rust=0 launch=1 started=1 connect=0
+L-witness_PullFindsNoPocket-10 rust=4 launch=1 started=1 connect=0
+L-witness_PullFindsNoPocket-12 rust=4 launch=1 started=1 connect=0
+L-witness_PullFindsNoPocket-2 rust=0 launch=1 started=1 connect=0
+L-witness_PullFindsNoPocket-3 rust=4 launch=1 started=1 connect=0
+L-witness_PullFindsNoPocket-6 rust=4 launch=1 started=1 connect=0
+L-witness_PullFindsNoPocket-8 rust=4 launch=1 started=1 connect=0
+L-witness_ReleaseRequeuesPocket-1 rust=0 launch=1 started=1 connect=0
+L-witness_ReleaseRequeuesPocket-10 rust=3 launch=1 started=1 connect=0
+L-witness_ReleaseRequeuesPocket-12 rust=3 launch=1 started=1 connect=0
+L-witness_ReleaseRequeuesPocket-2 rust=3 launch=1 started=1 connect=0
+L-witness_ReleaseRequeuesPocket-6 rust=3 launch=1 started=1 connect=0
+L-witness_ReleaseRequeuesPocket-8 rust=3 launch=1 started=1 connect=0
+pass-10 rust=0 launch=1 started=1 connect=0
+pass-6 rust=0 launch=1 started=1 connect=0
+pass-8 rust=0 launch=1 started=1 connect=0
+```
+
+Step 7's half: under the macOS network denial the whole recipe, whose canary, three
+witnesses and two mutants each need the evaluator, exited 0 (claim H).
+
+**Claim 7: as claimed.** On a copy whose twelve properties are each redefined as
+`false`, a `verify` with no property flag and one with `--no-invariant` both pass
+having checked nothing; the same copy with one property named is violated:
+
+```text
+== 7-allfalse-noflag-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/allfalse/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4
+exit=0 seconds=5
+== 7-allfalse-noflag-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=66981
+...
+  > No invariant given. Only deadlocks will be checked            I@18:08:31.636
+...
+The outcome is: NoError                                           I@18:08:32.615
+[ok] No violation found (4198ms).
+You may increase --max-steps.
+...
+
+== 7-allfalse-noinvariant-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/allfalse/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --no-invariant
+exit=0 seconds=5
+== 7-allfalse-noinvariant-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=67110
+...
+  > No invariant given. Only deadlocks will be checked            I@18:08:37.892
+...
+The outcome is: NoError                                           I@18:08:38.900
+[ok] No violation found (4226ms).
+You may increase --max-steps.
+...
+
+== 7-allfalse-control-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/allfalse/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --invariants LeasedHasOneActiveLease
+exit=1 seconds=4
+== 7-allfalse-control-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=67225
+...
+The outcome is: Error                                             I@18:08:44.839
+...
+[violation] Found an issue (3833ms).
+...
+  ❌ LeasedHasOneActiveLease
+error: found a counterexample
+...
+error: recipe `quint` failed on line 555 with exit code 1
+```
+
+The recipe's guard against this is the canary, violated through the same instance
+before the pass is read (Verification's `canary-true` control).
+
+**Claim 8: as claimed for the half that was run; the other half read and not run.**
+With 8822 free, every `verify` that reached Apalache logged the launching and started
+lines once and no connecting line (the table under claim 1: `connect=0` on every row
+but `9-search-observations-3`, the run claim 9 reads by point 4's other rule). The
+lines, from `ai_tmp/qm03/probes/pass-6.log`, cut:
+
+```text
+...
+No running Apalache server found, launching...
+Using existing Apalache distribution in .quint/apalache-dist-0.62.4/apalache/bin/apalache-mc
+Launching Apalache server on localhost:8822
+Spawning: .quint/apalache-dist-0.62.4/apalache/bin/apalache-mc
+Started Apalache server on pid=27737
+...
+```
+
+The connecting line was matched in the source only, because shared rule 10 forbids a
+run against a server the run did not start (`ai_tmp/qm03/probes/8-apalache-source.log`,
+`apalache.js`, cut):
+
+```js
+...
+async function connect(serverEndpoint, apalacheVersion, verbosityLevel) {
+    // Try to connect to Shai, and try to ping it
+    const connectionResult = await tryConnect(serverEndpoint);
+    // We managed to connect, simply return this connection
+    if (connectionResult.isRight()) {
+        (0, verbosity_1.debugLog)(verbosityLevel, 'Connecting with existing Apalache server');
+        return connectionResult;
+    }
+    // Connection or pinging failed, download Apalache
+    (0, verbosity_1.debugLog)(verbosityLevel, 'No running Apalache server found, launching...');
+...
+        (0, verbosity_1.debugLog)(verbosityLevel, `Launching Apalache server on ${serverEndpoint.hostname}:${serverEndpoint.port}`);
+...
+        if (apalache.pid) {
+            // Apalache launched successfully
+            (0, verbosity_1.debugLog)(verbosityLevel, `Started Apalache server on pid=${apalache.pid}`);
+...
+```
+
+The recipe never uses 8822, so its runs say nothing of this claim. The green control
+ran the whole recipe with a listener on 127.0.0.1:8822 and passed (Verification, the
+control suite's `green` row and its notes).
+
+**Claim 9: as claimed.** A reached witness exits 0 with `[observed]`; an unreachable
+one exits 1 with `[not observed]` and `error: Observation not reached`; two
+`--observation` flags pass when one is reached; and `--search-observations` on a copy
+that declares the unreachable witness with the `observation` qualifier only warns and
+exits 0. That last run connects twice, launching first and connecting after, which is
+point 4's rule for such a run:
+
+```text
+== L-witness_PullClaimsFrontPocket-1.meta
+cmd: FORCE_COLOR=0 just quint verify quint/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=1 --verbosity=4 --no-invariant --observation=witness_PullClaimsFrontPocket
+exit=0 seconds=5
+== L-witness_PullClaimsFrontPocket-1.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=60935
+...
+The outcome is: Error                                             I@18:05:42.403
+...
+[observed] Observed witness_PullClaimsFrontPocket, which stopped the run (4365ms).
+...
+
+== 9-unreached-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/unreach/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --no-invariant --observation=witness_Unreachable
+exit=1 seconds=5
+== 9-unreached-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=68551
+...
+The outcome is: NoError                                           I@18:09:14.714
+[not observed] No trace of up to 3 steps reached witness_Unreachable (4364ms).
+You may increase --max-steps.
+error: Observation not reached
+...
+error: recipe `quint` failed on line 555 with exit code 1
+
+== 9-two-observations-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/unreach/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --no-invariant --observation=witness_Unreachable --observation=witness_PullClaimsFrontPocket
+exit=0 seconds=5
+== 9-two-observations-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=68846
+...
+The outcome is: Error                                             I@18:09:20.825
+...
+[observed] Observed witness_PullClaimsFrontPocket, which stopped the run (4025ms).
+...
+
+== 9-search-observations-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/obsq/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --no-invariant --search-observations
+exit=0 seconds=7
+== 9-search-observations-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=69213
+...
+  > No invariant given. Only deadlocks will be checked            I@18:09:26.227
+...
+The outcome is: NoError                                           I@18:09:27.288
+[ok] No violation found (4368ms).
+You may increase --max-steps.
+...
+[Apalache] Searching for observations: witness_Unreachable
+Connecting with existing Apalache server
+...
+The outcome is: NoError                                           I@18:09:28.271
+[warning] No trace of up to 3 steps reached witness_Unreachable.
+Observations:
+witness_Unreachable was not observed
+...
+```
+
+**Claim 10: as claimed, both halves run.** A syntax error, a type error, a
+counterexample and a deadlock each exit 1, and the deadlock prints `[violation]`.
+Claim F found that Apalache reports a deadlock under Quint's configuration, so the
+deadlock half had its run:
+
+```text
+== 10-syntax-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/syntax/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --invariants LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+exit=1 seconds=0
+== 10-syntax-3.log
+...
+ Error [QNT000]: mismatched input '}' expecting {'{', 'val', 'pure', '[', 'def', 'action', 'run', 'temporal', 'nondet', 'all', 'any', 'if', '_', STRING, BOOL, INT, 'and', 'or', 'iff', 'implies', 'leadsTo', 'match', '-', '(', 'Set', 'List', 'import', 'export', 'from', 'as', 'invariant', 'observation', LOW_ID, CAP_ID}
+...
+error: parsing failed
+error: recipe `quint` failed on line 555 with exit code 1
+
+== 10-typeerr-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/typeerr/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --invariants LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+exit=1 seconds=1
+== 10-typeerr-3.log
+...
+ Error [QNT000]: Couldn't unify sum and int
+...
+error: typechecking failed
+error: recipe `quint` failed on line 555 with exit code 1
+
+== 11-mutant-queued-10.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/mut-queued/quint/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=10 --verbosity=4 --invariants OneActiveLeasePerPocket
+exit=1 seconds=6
+== 11-mutant-queued-10.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=66363
+...
+The outcome is: Error                                             I@18:08:26.268
+...
+[violation] Found an issue (4390ms).
+...
+  ❌ OneActiveLeasePerPocket
+error: found a counterexample
+...
+error: recipe `quint` failed on line 555 with exit code 1
+
+== F-never-enabled-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/fnever/pachinko.qnt --main=pachinko_walk --init=init --step=stuck --max-steps=3 --verbosity=4 --invariants LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+exit=1 seconds=6
+== F-never-enabled-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=70943
+...
+Found a deadlock.                                                 E@18:10:18.062
+The outcome is: Deadlock                                          I@18:10:18.064
+...
+[violation] Found an issue (4477ms).
+...
+error: reached a deadlock
+...
+error: recipe `quint` failed on line 555 with exit code 1
+```
+
+**Claim 11: as claimed.** The cross-mark line of a caught mutant is two spaces, U+274C,
+a space and the property's name; the canary's is the same with `Canary`
+(`ai_tmp/qm03/probes/11-crossmark-od.log`, whole; `od` prints the three-byte mark as
+`❌` and two `**`):
+
+```text
+== 11-mutant-queued-10
+0000000           ❌  **  **       O   n   e   A   c   t   i   v   e   L
+0000020    e   a   s   e   P   e   r   P   o   c   k   e   t  \n
+0000036
+== 1-canary-10
+0000000           ❌  **  **       C   a   n   a   r   y  \n
+0000015
+                  ❌  **  **       O   n   e   A   c   t   i   v   e   L
+           20  20  e2  9d  8c  20  4f  6e  65  41  63  74  69  76  65  4c
+           e   a   s   e   P   e   r   P   o   c   k   e   t  \n
+           65  61  73  65  50  65  72  50  6f  63  6b  65  74  0a
+```
+
+Neither deadlock run prints a cross-mark line, and each violation run prints exactly
+one (the reads above: `grep -c '❌'` gives 0 and 0 with exit 1, and
+`grep -F -c '  ❌ '` gives 1 and 1).
+
+**Claim 12: as claimed.** The whole recipe took 137 s in CI against the step's limit
+of 5 minutes and the job's 20, and 119 s to 131 s locally at the work commit. Time
+budget has the figures.
+
+**Claim A: as claimed.** With the file after `--invariants`, the list takes it and the
+CLI finds no input file, before any server line:
+
+```text
+== A-file-last-3.meta
+cmd: FORCE_COLOR=0 just quint verify --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --invariants LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release quint/pachinko.qnt
+exit=1 seconds=0
+== A-file-last-3.log
+...
+Not enough non-option arguments: got 0, need at least 1
+error: recipe `quint` failed on line 555 with exit code 1
+```
+
+**Claim B: as claimed.** On a copy whose `Canary` is declared `invariant`, a run with
+no property flag is violated by it, and `--no-invariant` with `--observation` leaves
+the observation as the only thing checked:
+
+```text
+== B-canaryinv-control-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/canaryinv/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4
+exit=1 seconds=5
+== B-canaryinv-control-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=69955
+...
+The outcome is: Error                                             I@18:09:34.850
+...
+[violation] Found an issue (3946ms).
+...
+  ❌ Canary
+error: found a counterexample
+...
+error: recipe `quint` failed on line 555 with exit code 1
+
+== B-canaryinv-witness-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/canaryinv/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --no-invariant --observation=witness_PullClaimsFrontPocket
+exit=0 seconds=5
+== B-canaryinv-witness-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=70075
+...
+The outcome is: Error                                             I@18:09:40.897
+...
+[observed] Observed witness_PullClaimsFrontPocket, which stopped the run (4001ms).
+...
+```
+
+**Claim C: as claimed.** `just quint parse --out` wrote JSON in which each declaration
+carries `kind` and `name`, each `def` its `qualifier`, a sum type its variants, an
+instance its `protoName`, and each variant appears again as a `def`
+(`ai_tmp/qm03/probes/C-properties.log`, cut, then `C-details.log`'s variant and
+instance lines, each cut at 200 characters as `C-details.log` holds them whole):
+
+```text
+sum type Step 3 ['Init', 'Pull', 'Release']
+sum type PocketStatus 4 ['PocketQueued', 'PocketLeased', 'PocketIdle', 'PocketParked']
+sum type Answer 3 ['NoAnswer', 'Batch', 'NoPocketAvailable']
+sum type RecordStatus 2 ['RecordQueued', 'RecordHeld']
+sum type LeaseStatus 3 ['LeaseActive', 'LeaseReleased', 'LeaseExpired']
+sum type Rule 3 ['PullClaimsFrontPocket', 'PullFindsNoPocket', 'ReleaseRequeuesPocket']
+upper-case top-level defs (not typedef):
+  ActionsNameTheirLease_release    qualifier=val    exprkind=app    variant=False
+  Batch                            qualifier=def    exprkind=lambda variant=True
+  Canary                           qualifier=val    exprkind=app    variant=False
+  FiredMatchesGuards               qualifier=val    exprkind=app    variant=False
+  Init                             qualifier=val    exprkind=app    variant=True
+...
+```
+
+```text
+VARIANT DEF: {"id": 93, "kind": "def", "name": "PullClaimsFrontPocket", "qualifier": "val", "typeAnnotation": {"id": 89, "kind": "const", "name": "Rule"}, "expr": {"id": 92, "kind": "app", "opcode": "
+PULL def expr kind: lambda
+INSTANCE: {"id": 1472, "kind": "instance", "protoName": "pachinko", "overrides": [[{"id": 1470, "name": "consumerIds"}, {"id": 1465, "kind": "app", "opcode": "Set", "args": [{"id": 1462, "kind": "str"
+```
+
+No definition carries the `invariant` or `observation` qualifier, and the twelve
+properties point 6's rule finds are QM02's (`probes.md`, "Claim C").
+
+**Claim D: as claimed, locally and on the runner as far as its row goes.** Locally,
+the positive control with `FORCE_COLOR=1` printed 60 lines holding the escape byte,
+the `[observed]` line among them, and every log made with `FORCE_COLOR=0` held none
+(the first block under Claims: only `60 D-color1-witness-1.log` is listed). On the
+runner the per-run logs are removed with the temporary directory. The job's log, as
+saved, writes the escape byte as `^[`: 225 of its 1023 lines hold that form, among
+them the step header `^[[36;1mjust verify-quint^[[0m`, which is the positive control.
+None of the eleven `verify-quint:` lines holds it, and the recipe printed its green
+line, which it prints only after matching every line it reads whole (the reads under
+Base and branch). Nothing wider is shown.
+
+**Claim E: as claimed, with a qualifier.** `git apply` through `git -C` outside any
+worktree skips the three header lines, applies only on exact context and exits 1
+otherwise (`ai_tmp/qm03/probes/E-apply.log`, whole). Inside a worktree's subdirectory
+the silent skip needs a git-format patch, one with a `diff --git` line: a plain
+`diff -u` patch, as point 5 cuts it, is applied there instead
+(`ai_tmp/qm03/probes/E-apply-gitfmt.log`, whole). The recipe applies in a directory
+under `$TMPDIR`, outside any worktree, with Git's configuration neutralised:
+
+```text
+dir=/var/folders/x3/_1vnt8qn6t35q6gngl9fn3s00000gn/T//qm03-e.Ppumi2
+--- case 1: good patch outside worktree
+apply exit=0
+/var/folders/x3/_1vnt8qn6t35q6gngl9fn3s00000gn/T//qm03-e.Ppumi2/good/quint/pachinko.qnt <worktree>/quint/pachinko.qnt differ: char 9571, line 213
+cmp vs model exit=1
+cmp vs intended mutant exit=0
+--- case 2: changed context line outside worktree
+error: patch failed: quint/pachinko.qnt:210
+error: quint/pachinko.qnt: patch does not apply
+apply exit=1
+cmp vs model exit=0
+--- case 3: good patch inside the worktree's ai_tmp
+apply exit=0
+<worktree>/ai_tmp/qm03/probes/copies/E-inside/quint/pachinko.qnt <worktree>/quint/pachinko.qnt differ: char 9571, line 213
+cmp vs model exit=1
+--- case 3b: same with --verbose
+Checking patch ai_tmp/qm03/probes/copies/E-inside/quint/pachinko.qnt...
+Applied patch ai_tmp/qm03/probes/copies/E-inside/quint/pachinko.qnt cleanly.
+apply exit=0
+<worktree>/ai_tmp/qm03/probes/copies/E-inside/quint/pachinko.qnt <worktree>/quint/pachinko.qnt differ: char 9571, line 213
+cmp vs model exit=1
+--- git status of worktree model
+status exit=0
+rm exit=0
+ls: /var/folders/x3/_1vnt8qn6t35q6gngl9fn3s00000gn/T//qm03-e.Ppumi2: No such file or directory
+```
+
+```text
+--- case 3e: git-format patch (diff --git line) inside worktree subdir
+apply exit=0
+cmp vs model exit=0
+Skipped patch 'quint/pachinko.qnt'.
+apply --verbose exit=0
+cmp vs model exit=0
+status exit=0
+--- case 1b: git-format patch outside any worktree (/var/folders/x3/_1vnt8qn6t35q6gngl9fn3s00000gn/T//qm03-e.d9KsHM)
+apply exit=0
+cmp vs intended mutant exit=0
+rm exit=0
+```
+
+**Claim F: the first half as claimed; the second half differs.** A `step` that is
+never enabled is reported as a deadlock, exit 1, and so is a `step` that stops on
+every path after the first step. A `step` that stops on one path, two leases granted,
+reachable at depth 2, while other paths go on, passes with `[ok]`; the stuck state is
+reached, as the observation run shows. So a pass reports a deadlock only when every
+path is stuck. That general rule is inferred from these runs; Apalache's source was
+not read. The witness half was not probed, as the row says. Ruling 3 rests freedom
+from deadlock on reading `step`, recorded in decision 0022:
+
+```text
+== F-never-enabled-3.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/fnever/pachinko.qnt --main=pachinko_walk --init=init --step=stuck --max-steps=3 --verbosity=4 --invariants LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+exit=1 seconds=6
+== F-never-enabled-3.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=70943
+...
+Found a deadlock.                                                 E@18:10:18.062
+The outcome is: Deadlock                                          I@18:10:18.064
+...
+[violation] Found an issue (4477ms).
+...
+error: reached a deadlock
+...
+error: recipe `quint` failed on line 555 with exit code 1
+
+== F-stops-all-paths-6.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/fstopsall/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=6 --verbosity=4 --invariants LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+exit=1 seconds=6
+== F-stops-all-paths-6.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=73895
+...
+Found a deadlock.                                                 E@18:11:01.384
+The outcome is: Deadlock                                          I@18:11:01.387
+...
+[violation] Found an issue (5247ms).
+...
+error: reached a deadlock
+...
+error: recipe `quint` failed on line 555 with exit code 1
+
+== F-stops-6.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/fstops/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=6 --verbosity=4 --invariants LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+exit=0 seconds=12
+== F-stops-6.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=71223
+...
+The outcome is: NoError                                           I@18:10:31.777
+[ok] No violation found (11635ms).
+You may increase --max-steps.
+...
+
+== F-stops-noinvariant-6.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/fstops/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=6 --verbosity=4 --no-invariant
+exit=0 seconds=7
+== F-stops-noinvariant-6.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=72200
+...
+  > No invariant given. Only deadlocks will be checked            I@18:10:37.335
+...
+The outcome is: NoError                                           I@18:10:39.526
+[ok] No violation found (5573ms).
+You may increase --max-steps.
+...
+
+== F-stops-reached-6.meta
+cmd: FORCE_COLOR=0 just quint verify ai_tmp/qm03/probes/copies/fstopsobs/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=6 --verbosity=4 --no-invariant --observation=stuckReached
+exit=0 seconds=5
+== F-stops-reached-6.log
+...
+No running Apalache server found, launching...
+...
+Launching Apalache server on localhost:8822
+...
+Started Apalache server on pid=79127
+...
+The outcome is: Error                                             I@18:15:36.362
+...
+[observed] Observed stuckReached, which stopped the run (4304ms).
+...
+```
+
+**Claim G: as claimed, from the first CI run.** The job ran `just verify-quint` on the
+runner to its green line with no FAILED line (Time budget, the recipe's CI output; the
+reads under Base and branch count 0 `FAILED` lines). The recipe makes its temporary
+directory with `mktemp -d`, applies the mutants with `git`, runs its helper with
+pixi's Python, and refuses an exported bash function through the `quint` recipe's
+guard, so each was present or absent as needed. Nothing wider is shown: the runner's
+environment was not listed.
+
+**Claim H: as claimed on macOS; not run on Linux.** Inside
+`sandbox-exec -f ai_tmp/qm03/offline/deny-net.sb`, a profile that denies every
+outbound connection except to `localhost` on any port and to local sockets, the system
+resolver's socket denied, a loopback connection succeeded, both `curl` controls failed, with 6 and 7,
+and `just verify-quint` exited 0. This ran at the work commit, `055d8706b29d5d62214eb9d82546f6a384781969`, with only
+this record's two files uncommitted, as the file's first line says
+(`ai_tmp/qm03/rerun-055d870.out`, its first line and its "Claim H" part, lines 1 to
+26). An earlier run at `dc4ad8e7af3341d1991792c607b7bef404695eac` with uncommitted changes, before checkpoint 3's fixes,
+gave the same results and is superseded:
+
+```text
+commit 055d8706b29d5d62214eb9d82546f6a384781969, uncommitted:  M .scratch/quint-model/QM03-verify-recipe-and-ci.md  M .scratch/quint-model/README.md
+### Claim H
+== inside the denial, pid 6722
+$ .pixi/envs/default/bin/python -I -B ai_tmp/qm03/offline/loopback.py
+loopback: port 54144 received loopback-ok
+exit 0
+$ curl -fsS --max-time 10 https://static.rust-lang.org
+curl: (6) Could not resolve host: static.rust-lang.org
+exit 6
+$ curl --noproxy '*' -fsS --max-time 10 https://1.1.1.1
+curl: (7) Failed to connect to 1.1.1.1 port 443 after 1 ms: Couldn't connect to server
+exit 7
+$ just verify-quint
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 54146)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (89 s, port 54159)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 54238)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 54272)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (5 s, port 54299)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 54313)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 54325)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: quint: verified in 131 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+exit 0
+sandbox-exec exit 0
+...
+```
+
+**Claim I: as claimed, locally and on the runner as far as its row goes.** Locally,
+every probe's port was free within 1 s after its run (the first block under Claims),
+and every run of the recipe waited for its own port: a wait that fails stops the
+recipe with a FAILED line, and every green run listed here printed its green line. On
+the runner the job's green run means every wait succeeded, for the ports 52333,
+40825, 34759, 56183, 45383, 40761 and 33277, one per run (Time budget). The recipe
+waits for the port, not the pid; that a process outlives its listener is not
+shown either way.
+
+**Claim J: as claimed.** The `-cnewer` positive control found a file rewritten with
+its modification time put back, which `-newer` missed; after the run `find` printed
+nothing; the root's listing and Git's porcelain status each differed with a scratch
+file in the root and matched without it, and matched again after the run. This ran at
+`055d8706b29d5d62214eb9d82546f6a384781969`, with only this record's two files uncommitted (`rerun-055d870.out`, its
+"Claim J" part, lines 27 to 124; its first line is quoted under claim H). It
+supersedes an earlier run before checkpoint 3's fixes:
+
+```text
+...
+### Claim J
+== find is /usr/bin/find (the shell's 'find' is a function; named by path like /bin/ls)
+== J positive control
+$ printf "a
+" >| .quint/qm03-cnewer-control
+exit 0
+$ touch -r .quint/qm03-cnewer-control ai_tmp/qm03/offline/control.times
+exit 0
+$ touch ai_tmp/qm03/marker
+exit 0
+$ sleep 1
+exit 0
+$ printf "b
+" >| .quint/qm03-cnewer-control
+exit 0
+$ touch -r ai_tmp/qm03/offline/control.times .quint/qm03-cnewer-control
+exit 0
+$ stat -f "%N m=%Sm c=%Sc" -t %T .quint/qm03-cnewer-control ai_tmp/qm03/marker
+.quint/qm03-cnewer-control m=01:55:44 c=01:55:45
+ai_tmp/qm03/marker m=01:55:44 c=01:55:44
+exit 0
+$ find . -cnewer ai_tmp/qm03/marker ! -path . ...(step 7 exclusions)
+./.quint/qm03-cnewer-control
+exit 0
+$ find . -newer ai_tmp/qm03/marker ! -path . ...(step 7 exclusions)
+exit 0
+$ rm .quint/qm03-cnewer-control
+exit 0
+== J real probe: marker afresh, saved sides
+$ rm ai_tmp/qm03/marker && touch ai_tmp/qm03/marker
+exit 0
+$ /bin/ls -A >| ai_tmp/qm03/root.before
+exit 0
+$ git status --porcelain --untracked-files=all >| ai_tmp/qm03/status.before
+exit 0
+$ sed '/^_apalache-out$/d' ai_tmp/qm03/root.before >| ai_tmp/qm03/root.before.f
+exit 0
+== positive control: scratch file in the root (expect both diffs exit 1)
+$ printf "x
+" >| qm03-root-scratch
+exit 0
+$ /bin/ls -A >| ai_tmp/qm03/root.now
+exit 0
+$ sed '/^_apalache-out$/d' ai_tmp/qm03/root.now >| ai_tmp/qm03/root.now.f
+exit 0
+$ diff ai_tmp/qm03/root.before.f ai_tmp/qm03/root.now.f
+39a40
+> qm03-root-scratch
+exit 1
+$ git status --porcelain --untracked-files=all >| ai_tmp/qm03/status.after
+exit 0
+$ diff ai_tmp/qm03/status.before ai_tmp/qm03/status.after
+2a3
+> ?? qm03-root-scratch
+exit 1
+$ rm qm03-root-scratch
+exit 0
+== scratch removed (expect both diffs exit 0)
+$ /bin/ls -A >| ai_tmp/qm03/root.now
+exit 0
+$ sed '/^_apalache-out$/d' ai_tmp/qm03/root.now >| ai_tmp/qm03/root.now.f
+exit 0
+$ diff ai_tmp/qm03/root.before.f ai_tmp/qm03/root.now.f
+exit 0
+$ git status --porcelain --untracked-files=all >| ai_tmp/qm03/status.after
+exit 0
+$ diff ai_tmp/qm03/status.before ai_tmp/qm03/status.after
+exit 0
+$ sleep 1
+exit 0
+== the run
+$ just verify-quint
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 54340)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (88 s, port 54354)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 54457)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 54473)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (6 s, port 54486)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 54498)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 54512)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: quint: verified in 129 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+exit 0
+== after the run
+$ find . -cnewer ai_tmp/qm03/marker ! -path . ...(step 7 exclusions)
+exit 0
+$ /bin/ls -A >| ai_tmp/qm03/root.now
+exit 0
+$ sed '/^_apalache-out$/d' ai_tmp/qm03/root.now >| ai_tmp/qm03/root.now.f
+exit 0
+$ diff ai_tmp/qm03/root.before.f ai_tmp/qm03/root.now.f
+exit 0
+$ git status --porcelain --untracked-files=all >| ai_tmp/qm03/status.after
+exit 0
+$ diff ai_tmp/qm03/status.before ai_tmp/qm03/status.after
+exit 0
+j.sh exit 0
+...
+```
+
+**Claim K: the fixer half as claimed; the lint half false (ruling 13).** At
+`dc4ad8e7af3341d1991792c607b7bef404695eac` with uncommitted changes, `editorconfig-checker` v3.11.3, the hook's pinned rev,
+excludes `\.patch$` by default, so `just lint` never reports a patch, before point
+11's edits or after. The `trailing-whitespace` fixer did rewrite the held-lease
+patch's single-space blank context line, and after `.pre-commit-fix.yaml`'s exclusion
+it skips both patches. From `ai_tmp/qm03/build.md`, sections 2 and 3, cut:
+
+```text
+...
+$ just _prek-untracked .pre-commit-config.yaml    -> exit 0
+EditorConfig.............................................................Passed
+typos....................................................................Passed
+...
+$ ~/.cache/prek/hooks/golang-SVbjxMzIKZ0YwSN97Bnk/bin/editorconfig-checker -debug -verbose quint/mutants/qm03-claim-ignores-held-lease.patch
+Exclude Regexp: ...|\.log$|\.patch$|\.(css|js)\.map$|min\.(css|js)$|~$
+AddToFiles: investigating file quint/mutants/qm03-claim-ignores-held-lease.patch
+Not adding quint/mutants/qm03-claim-ignores-held-lease.patch to be checked, it is excluded
+0 errors found
+0 files checked
+...
+$ just _fix-untracked        -> exit 0
+trim trailing whitespace.................................................Failed
+- hook id: trailing-whitespace
+- exit code: 1
+- files were modified by this hook
+  Fixing quint/mutants/qm03-claim-ignores-held-lease.patch
+$ cmp quint/mutants/qm03-claim-leaves-pocket-queued.patch ai_tmp/qm03/saved/...   -> exit 0
+$ cmp quint/mutants/qm03-claim-ignores-held-lease.patch ai_tmp/qm03/saved/...
+quint/mutants/qm03-claim-ignores-held-lease.patch ai_tmp/qm03/saved/qm03-claim-ignores-held-lease.patch differ: char 236, line 8
+-> exit 1
+diff (saved vs fixed), cat -e:  8c8 / <  $ / --- / > $
+...
+$ just _fix-untracked                                   -> exit 0 (trim trailing whitespace: Skipped, no files)
+$ just _prek-untracked .pre-commit-config.yaml          -> exit 0 (0 Failed)
+$ cmp quint/mutants/qm03-claim-leaves-pocket-queued.patch ai_tmp/qm03/saved/...   -> exit 0
+$ cmp quint/mutants/qm03-claim-ignores-held-lease.patch ai_tmp/qm03/saved/...     -> exit 0
+...
+```
+
+`build.md`'s addendum then ran the full `just fix` and `just lint` on the tree with the
+ticket's markdownlint findings fixed: `just lint` exit 0, `just fix` exit 0, both
+patches `cmp` exit 0 against their saved copies. Checkpoint 3 ran the full `just fix`
+again on the final scripts, and both patches were unchanged (Checkpoint 3's re-run).
+
+**Claim L: as claimed.** Each of the three witnesses is reached on `pachinko_walk` at
+every measured bound from its shallowest: `witness_PullClaimsFrontPocket` at 1,
+`witness_ReleaseRequeuesPocket` at 2 and `witness_PullFindsNoPocket` at 3. The bound
+of 8 is therefore at least the deepest witness's depth plus two
+(`ai_tmp/qm03/probes/L-shallow-summary.log` and `L-bounds-summary.log`, whole):
+
+```text
+exit=0 seconds=5
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+[observed] Observed witness_PullClaimsFrontPocket, which stopped the run (4365ms).
+SHALLOWEST PullClaimsFrontPocket = 1
+exit=1 seconds=5
+error: Observation not reached
+error: recipe `quint` failed on line 555 with exit code 1
+exit=1 seconds=6
+error: Observation not reached
+error: recipe `quint` failed on line 555 with exit code 1
+exit=0 seconds=5
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+[observed] Observed witness_PullFindsNoPocket, which stopped the run (4326ms).
+SHALLOWEST PullFindsNoPocket = 3
+exit=1 seconds=5
+error: Observation not reached
+error: recipe `quint` failed on line 555 with exit code 1
+exit=0 seconds=6
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+Starting Rust evaluator with command: evaluate-at-state-from-stdin
+[observed] Observed witness_ReleaseRequeuesPocket, which stopped the run (4320ms).
+SHALLOWEST ReleaseRequeuesPocket = 2
+```
+
+```text
+PullClaimsFrontPocket n=6 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_PullClaimsFrontPocket, which stopped the run (4141ms).
+PullClaimsFrontPocket n=8 exit=0 seconds=4
+port free after 1s | [observed] Observed witness_PullClaimsFrontPocket, which stopped the run (3975ms).
+PullClaimsFrontPocket n=10 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_PullClaimsFrontPocket, which stopped the run (3966ms).
+PullClaimsFrontPocket n=12 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_PullClaimsFrontPocket, which stopped the run (4000ms).
+PullFindsNoPocket n=6 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_PullFindsNoPocket, which stopped the run (4355ms).
+PullFindsNoPocket n=8 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_PullFindsNoPocket, which stopped the run (4287ms).
+PullFindsNoPocket n=10 exit=0 seconds=6
+port free after 1s | [observed] Observed witness_PullFindsNoPocket, which stopped the run (4283ms).
+PullFindsNoPocket n=12 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_PullFindsNoPocket, which stopped the run (4385ms).
+ReleaseRequeuesPocket n=6 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_ReleaseRequeuesPocket, which stopped the run (4238ms).
+ReleaseRequeuesPocket n=8 exit=0 seconds=6
+port free after 1s | [observed] Observed witness_ReleaseRequeuesPocket, which stopped the run (4295ms).
+ReleaseRequeuesPocket n=10 exit=0 seconds=5
+port free after 1s | [observed] Observed witness_ReleaseRequeuesPocket, which stopped the run (4256ms).
+ReleaseRequeuesPocket n=12 exit=0 seconds=6
+port free after 1s | [observed] Observed witness_ReleaseRequeuesPocket, which stopped the run (4233ms).
+```
+
+**Claim M: launch shown; binding and answering not shown (ruling 12).** Two runs at
+`dc4ad8e7af3341d1991792c607b7bef404695eac`, a canary and a witness at `--max-steps=3`, on one OS-assigned port. Each log
+holds Quint's launching lines for that port and the spawned server's start-up line
+for it, once each, and no joining line. Apalache prints that line before it binds
+(checkpoint 1, round 2, B01), and Quint's connection is not tied to the spawned
+process (point 4), so neither binding nor answering is shown. The step-5 green runs
+repeat the launch on a fresh port per run. The script, `ai_tmp/qm03/portprobe/run.sh`,
+and its output, `run.out`, both whole:
+
+```sh
+set -u
+py=.pixi/envs/default/bin/python
+echo "commit $(git rev-parse HEAD)"
+P=$($py -I -B -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+echo "chosen port $P"
+for port in 8822 "$P"; do
+  $py -I -B -c 'import socket,sys
+p=int(sys.argv[1]); busy=False
+for a in {i[4][0] for i in socket.getaddrinfo("localhost",p,type=socket.SOCK_STREAM)}|{"127.0.0.1","::1"}:
+    fam=socket.AF_INET6 if ":" in a else socket.AF_INET
+    s=socket.socket(fam); s.settimeout(1)
+    try: s.connect((a,p)); busy=True; print(a,p,"answers")
+    except OSError as e: print(a,p,type(e).__name__)
+    finally: s.close()
+sys.exit(1 if busy else 0)' "$port"; echo "probe $port exit $?"
+done
+for kind in canary witness; do
+  if [ $kind = canary ]; then flags="--invariants OneActiveLeasePerPocket Canary"; else flags="--no-invariant --observation=witness_PullFindsNoPocket"; fi
+  t0=$(date +%s)
+  FORCE_COLOR=0 just quint verify quint/pachinko.qnt --main=pachinko_walk --init=init --step=step --max-steps=3 --verbosity=4 --server-endpoint="localhost:$P" $flags >| ai_tmp/qm03/portprobe/$kind.log 2>&1
+  echo "$kind exit $? ($(( $(date +%s) - t0 )) s)"
+  grep -E 'Apalache server|Connecting|launching|^\[|^error|❌' ai_tmp/qm03/portprobe/$kind.log
+done
+sleep 1
+$py -I -B -c 'import socket,sys
+s=socket.socket(); s.settimeout(1)
+print("after: port", sys.argv[1], "free" if s.connect_ex(("127.0.0.1",int(sys.argv[1]))) else "BUSY")' "$P"
+```
+
+```text
+commit dc4ad8e7af3341d1991792c607b7bef404695eac
+chosen port 54385
+::1 8822 ConnectionRefusedError
+127.0.0.1 8822 ConnectionRefusedError
+probe 8822 exit 0
+127.0.0.1 54385 ConnectionRefusedError
+::1 54385 ConnectionRefusedError
+probe 54385 exit 0
+canary exit 1 (5 s)
+No running Apalache server found, launching...
+Launching Apalache server on localhost:54385
+Started Apalache server on pid=20211
+The Apalache server is running on port 54385. Press Ctrl-C to stop.
+[State 0]
+[State 1]
+[violation] Found an issue (4403ms).
+  ❌ Canary
+error: found a counterexample
+Shutting down Apalache server
+error: recipe `quint` failed on line 555 with exit code 1
+witness exit 0 (6 s)
+No running Apalache server found, launching...
+Launching Apalache server on localhost:54385
+Started Apalache server on pid=20593
+The Apalache server is running on port 54385. Press Ctrl-C to stop.
+[State 0]
+[State 1]
+[State 2]
+[State 3]
+[observed] Observed witness_PullFindsNoPocket, which stopped the run (4728ms).
+Shutting down Apalache server
+after: port 54385 free
+```
 
 ### Design rulings
 
@@ -1571,14 +2684,439 @@ changed.
   module `pachinko` and the values of an instance's constants, and nothing else.
   Point 2 gains the rule in item 6, beside the comparison that enforces it. Unchanged
   outside this ticket: QM05's planned mutant sets a constant's value.
+- **Ruling 16, the control builder (checkpoint 3, BREAKAGE-02):**
+  `ai_tmp/qm03/make-controls.sh` is quoted whole in these notes (Verification, "The
+  control builder"), and no tracked file is added. Changed here: Verification and the
+  Open point "Verification from a fresh clone". Unchanged outside this ticket.
+- **Ruling 17, branch protection (checkpoint 3, BREAKAGE-01):** `main`'s protection is
+  left as it is. The limit stays in the Open point "What the required check proves at
+  merge", now marked settled, and `docs/reference/quality-gates.md` states it. Unchanged outside this
+  ticket.
 
 ### Checkpoint 1
 
+**Harness and model.** Codex, Sol, through the review deltas' command
+(this ticket's "Adversarial review", "Command"), once per lens: `codex exec` with
+`-m gpt-6.2-sol` and `-s read-only`, stdin from `/dev/null`, its last message to
+`last-<lens>.md` and its output to `log-<lens>.txt`, then `wait` on the process id it
+captured. Each log's header reads `OpenAI Codex v0.172.0`, `model: gpt-6.2-sol` and
+`sandbox: read-only`. Codex was on `PATH`, so the fallback was not used. The command
+printed each lens's `exit <status>` to the session, every one `exit 0`; the statuses
+were not kept in a file. What is on file: each `last-<lens>.md` is non-empty, its copy
+`findings-<lens>.md` opens with `Source: last-message`, each log ends with the
+reviewer's own closing message, and the only "usage limit" text in any log is the
+brief's copy of the review deltas, not an error. `codex exec --help` was read on the
+day, at step 1, with `codex-cli` 0.172.0, as the deltas ask; that read was not kept in
+a file either.
+
+**What was reviewed.** `ai_tmp/qm03/plan.md` and step 2's probe logs, at `base`,
+`dc4ad8e7af3341d1991792c607b7bef404695eac`, before any tracked file changed; the lenses were conformance and breakage.
+Round 1 had valid high findings, so a second round ran over the plan's fix diff
+(`ai_tmp/review/QM03-1/plan-r2.diff`), with lens names ending `-2`. The raw files are
+under `ai_tmp/review/QM03-1/`.
+
+| Lens | Last message, bytes | Findings |
+| --- | --- | --- |
+| `conformance` | 11773 | 14: CONF-01 to CONF-14 |
+| `breakage` | 18183 | 15: QM03-01 to QM03-15 |
+| `conformance-2` | 15342 | 11: CONF-R2-01 to CONF-R2-11 |
+| `breakage-2` | 9241 | 7: QM03-R2-B01 to B07 |
+
+**Round 1.** 29 findings, 6 high by the reviewers' severities. Verdicts
+(`verdicts.md`): 20 valid, each fixed in the plan, 6 of them also carrying an item for
+the maintainer ("+M"); 6 for the maintainer; 3 invalid. Merging the five groups of duplicates leaves
+24 issues.
+
+| ID | Sev | Verdict | Reason |
+| --- | --- | --- | --- |
+| CONF-01 | High | valid | an unreadable `mutants/` and an unmatched glob both looked like zero mutants; a failed read is never a pass |
+| CONF-02 | High | valid | a property false at State 0 is marked alone, so the canary run's branch must classify by names; merges with QM03-07 |
+| CONF-03 | Med | valid +M | 12 steps not run, and the head-room figure assumed only the pass slows (ruling 1, ruling 8) |
+| CONF-04 | Med | valid | the probe treated a timeout as free and its ten 1 s tries could pass 10 s; merges with QM03-09 |
+| CONF-05 | Med | valid +M | the plan rebuilt the unreachable control from the guard, against the ticket; merges with QM03-01 (ruling 4) |
+| CONF-06 | Med | valid +M | "only when every path is stuck" generalises from three runs; merges with QM03-04 (ruling 3) |
+| CONF-07 | Med | valid +M | the deadlock control's text was also the generic error's; merges with QM03-08 (ruling 8) |
+| CONF-08 | Med | valid | the out-of-script list named a control in the script and left out `qualified` |
+| CONF-09 | Med | maintainer | Verification's green greps pinned too little, and `refuses` dropped statuses (ruling 8) |
+| CONF-10 | Med | maintainer | a bare `just check-clean` at step 7 fails on uncommitted work (ruling 8) |
+| CONF-11 | Med | maintainer | QM02's branch ruling names QM02's branch only (ruling 8) |
+| CONF-12 | Low | valid | the drift line chosen could sit outside the hunk's context |
+| CONF-13 | Low | valid | the seed's pockets are `a` and `b`, not `c` |
+| CONF-14 | Low | valid +M | `just` echoes its recipe line; the Justfile's "Not a gate" is already there; four `No gate runs` sentences (ruling 8) |
+| QM03-01 | High | maintainer | a witness body `true` with a false guard goes green (ruling 4) |
+| QM03-02 | High | invalid | point 2 item 6 compares the named definition by design |
+| QM03-03 | High | invalid | the spawn race is point 4's stated open limit |
+| QM03-04 | High | maintainer | a reachable partial deadlock passes (claim F; ruling 3) |
+| QM03-05 | Med | maintainer | deleted patches (ruling 5); a renamed lower-case property is by design |
+| QM03-06 | Med | valid +M | the roster came from the helper, not the command line, and `ScratchLate` was grepped anywhere |
+| QM03-07 | Med | valid | duplicate of CONF-02 |
+| QM03-08 | Med | valid | duplicate of CONF-07 and CONF-08; the deadlock build was unprobed |
+| QM03-09 | Med | valid | duplicate of CONF-04; no recorded result affected |
+| QM03-10 | Med | valid | a developer's `apply.ignoreWhitespace` or `apply.whitespace` let a drifted patch apply |
+| QM03-11 | Med | valid | an instance importing `from "../ext/base"` parses: the model could span files |
+| QM03-12 | Med | invalid | "never lowers" is shared rule 5, policed by review |
+| QM03-13 | Med | valid | `_apalache-out` appearing between the two listings broke the root comparison |
+| QM03-14 | Low | valid | `parse` sorts by dependency, so properties are ordered by `id` |
+| QM03-15 | Low | valid | "every run" logged the spawn lines; syntax and type errors do not |
+
+Applied: seventeen fixes to the plan (`verdicts.md`, "Applied to `plan.md`").
+Handed to the maintainer: the nineteen items of "For the maintainer", ruled at step 4
+as rulings 1 to 11.
+
+**Round 2** (the last). 18 findings, 2 high. All 18 valid, 11 of them +M, 2 in part, 3
+duplicates (`verdicts-2.md`):
+
+| ID | Sev | Verdict | Reason |
+| --- | --- | --- | --- |
+| CONF-R2-01 | High | valid +M | `ls -A` splits a name holding a newline, so one patch could run twice; merges with B02 |
+| CONF-R2-02 | Med | valid +M | nothing enforces "no run reuses a port"; merges with B01 |
+| CONF-R2-03 | Med | valid +M | the deadline was checked before a slow probe, and one failure skipped the wait; merges with B05 |
+| CONF-R2-04 | Med | valid +M | a one-file patch could import a second file by a climbing path |
+| CONF-R2-05 | Med | valid +M | no control for a failed directory read; ruled messages missing; merges with B04 |
+| CONF-R2-06 | Med | valid | `diff` through a pipe tested only `diff`; `_apalache-out` belongs on both sides |
+| CONF-R2-07 | Med | valid | rulings 1, 2 and 3 missing from the plan's list of sentences to change |
+| CONF-R2-08 | Med | valid, in part | later tickets cite rule 10 for the recipe and copy commands it never prints; the README's "its own server" went to a lead item |
+| CONF-R2-09 | Med | valid | T47's line is outside the permitted paragraph (handed back); citations of scratch removed |
+| CONF-R2-10 | Low | valid | `ScratchFalse` grepped in the whole log; now on the FAILED line |
+| CONF-R2-11 | Low | valid | a failed connection left the 8822 listener running; now an `EXIT` trap |
+| B01 | High | valid +M | `javap` on the pinned JAR: the start-up banner is printed before the bind |
+| B02 | Med | valid +M | duplicate of CONF-R2-01 |
+| B03 | Med | valid +M | Apalache's `State 0: Checking <k> state invariants` carries the count; a check was added |
+| B04 | Med | valid +M | an empty directory, and a `fail` inside `$(...)` that lost its line |
+| B05 | Med | valid +M | duplicate of CONF-R2-03 |
+| B06 | Low | valid +M | the evidence overclaimed, and "never uses 8822" depended on the host; `pick_port` refuses 8822 |
+| B07 | Low | valid, in part | later tickets' stale sentences; QM13's `own_server` comment handed back |
+
+Applied: the plan's sections 0 to 9 (`ai_tmp/review/QM03-1/plan-r3.diff`). Handed to
+the maintainer: six confirm items, all accepted as ruling 12; four lead items, kept.
+Handed back: T47's line and QM13's `own_server` comment (Handed back). **Re-run.**
+Checkpoint 1 reviews a plan, so its re-run is round 2 itself, at `base` before any
+tracked file changed; no command output belongs to it. The plan's executable halves
+ran later as the build, quoted under Claims and Verification.
+
 ### Checkpoint 2
+
+**Harness and model.** As checkpoint 1.
+
+**What was reviewed.** The recipe and its controls before the CI job joined `needs`:
+`scripts/verify-quint.sh`, `scripts/verify-quint-model.py`, `quint/verify.txt`, the
+two patches, the `Justfile` recipe and the control outputs so far, at `base` with
+uncommitted changes. Round 1 had a valid high finding, so a second round ran over the
+fix diff (`ai_tmp/review/QM03-2/fix-r1.diff`). The raw files are under
+`ai_tmp/review/QM03-2/`; the same log headers, non-empty last messages and absence of
+a usage-limit error hold.
+
+| Lens | Last message, bytes | Findings |
+| --- | --- | --- |
+| `conformance` | 11938 | 9: C01 to C09 |
+| `breakage` | 14741 | 11: B01 to B11 |
+| `conformance-2` | 5601 | 8: R2-C01 to R2-C08 |
+| `breakage-2` | 6214 | 6: R2-B01 to R2-B06 |
+
+**Round 1.** 20 findings, 14 after merging six pairs. Verdicts (`verdicts.md`):
+
+| ID | Sev | Verdict | Reason |
+| --- | --- | --- | --- |
+| C01 | High | valid, fixed | `same` let a patch replace `pachinko_walk` with a module whose property is `false`; reproduced; the fix is ruling 15's rule |
+| C02 / B02 | Med | valid, fixed | an unterminated last line of `verify.txt` was dropped by `read` |
+| C03 / B06 | Med / Low | valid, fixed | the glob skipped a hidden `.extra.qnt` |
+| C04 | Med | valid, fixed | the probe connected wherever `localhost` resolved, off loopback included |
+| C05 / B04 | Med | valid, fixed | the 10 s deadline did not bound the wait: 30.0 s with a stalled resolver |
+| C06 / B10 | Med / Low | valid, ticket text | the list of branches without a control was incomplete |
+| C07 / B09 | Low | valid, fixed | a cleanup failure after the green line, and a status escaping as 2 |
+| C08 / B07 | Low | valid, fixed (scratch) | `run-all.sh` exited 0 after a FAIL |
+| C09 | Low | valid, ticket text | claim K's disproved lint half was still required (ruling 13) |
+| B01 | Med | valid, fixed | a failed redirection read as a `grep` miss |
+| B03 | Med | maintainer | the state-invariant count counts Apalache's verification conditions (ruling 14) |
+| B05 | Med | invalid | point 2 item 6 leaves dependencies to review, by design |
+| B08 | Low | valid, fixed (scratch) | two controls borrowed step 2's fixtures |
+| B11 | Low | invalid | one instance today; the ticket that adds a second owns it |
+
+Applied: the helper's `files` subcommand and its `same` over every module but
+`pachinko`; the runner's off-loopback refusal, deadline thread, bounds loop, marks,
+second clock and cleanup before the green line; four new controls. Handed to the
+maintainer: B03, ruled as ruling 14, and C01's new rule, confirmed as ruling 15. C06
+and C09 were ticket text, applied in round 2 (Departures, "Checkpoint 2's
+replacements"); C09 carries ruling 13, which step 5 had already raised.
+
+**Round 2** (the last). 14 findings, 10 after merging. Valid 9, invalid 1, none for
+the maintainer (`verdicts-2.md`):
+
+| ID | Sev | Verdict | Reason |
+| --- | --- | --- | --- |
+| R2-C01 / R2-B01, first half | Med | valid, fixed | `same` compared instance declarations in list order; the parser reorders them |
+| R2-B01, second half | Med | invalid | changing an instance helper's value is outside ruling 15's rule; kept refused, with a test |
+| R2-C02 | Med | valid, ticket text | point 2 item 6 gains ruling 15's rule |
+| R2-C03 / R2-B06 | Med | valid, ticket text | step 6's inventory, the control count and the Open point |
+| R2-C04 | Med | valid, fresh evidence | the offline, worktree and control evidence predated the runner's changes; rerun in `final-evidence.md` |
+| R2-C05 / R2-B02 | Low / Med | valid, fixed | a NUL byte in `verify.txt` made a row vanish |
+| R2-C06 / R2-B04 | Low | valid, fixed | `probe` accepted a free result read after its deadline |
+| R2-C07 / R2-B05 | Low | valid, fixed (scratch) | `run-all.sh ''` ran nothing and exited 0 |
+| R2-C08 | Low | valid, ticket text | claim K's lint half in point 11, step 5 and acceptance |
+| R2-B03 | Med | valid, in part | `GRPC_NODE_USE_ALTERNATIVE_RESOLVER` is now unset; the two lookups stay an Open point |
+
+Applied: `scripts/verify-quint-model.py` (order set aside), `scripts/verify-quint.sh`
+(the gRPC variable, the NUL check, the late result), the ticket text Departures lists
+under "Checkpoint 2's replacements". Left open: "Two lookups of `localhost`", "The
+state-invariant count" and "Branches without a control". **Re-run.** At `dc4ad8e7af3341d1991792c607b7bef404695eac` with
+uncommitted changes, on the final scripts of this checkpoint
+(`ai_tmp/qm03/final-evidence.md`, its summary, whole; the full outputs are
+`ai_tmp/qm03/final/`):
+
+```text
+...
+- Helper tests 73 of 73, exit 0. Port tests 14 of 14, exit 0. `sh -n` and `dash -n` exit 0 on the runner, `make-controls.sh`, `run-all.sh` and Verification extracted from the ticket; `/bin/bash` 3.2 `-n` on the runner exit 0.
+- Control suite: `red: 42 of 42 PASS, 0 FAIL; green: PASS`, `run-all exit 0`; the green control ran with a listener on 127.0.0.1:8822.
+- Claim H: holds. Inside `sandbox-exec -f ai_tmp/qm03/offline/deny-net.sb`: loopback control exit 0, `curl` exits 6 and 7, `just verify-quint` exit 0 (`verified in 140 s`), `sandbox-exec exit 0`.
+- Claim J: holds. `-cnewer` positive control listed the file, `-newer` nothing; after the run `find` printed nothing; root-listing and status diffs exit 1 with the scratch file, 0 without, 0 after the run; `j.sh exit 0`.
+- Timings (claim 12, local): 140 s, 138 s, 143 s (`real` 139.26, 137.84, 143.30), each exit 0.
+- `just lint` exit 0 (`just fix` not needed, not run). Both patches `cmp` exit 0 against `ai_tmp/qm03/saved/`. `git status --short --untracked-files=all` lists only the ticket's files. No `verify-quint.*` left under `$TMPDIR`.
+...
+```
+
+These ran before checkpoint 3's fixes. The runs at `055d8706b29d5d62214eb9d82546f6a384781969` supersede them: the
+control suite and the green run (Verification), and claims H and J and the three
+timed runs (Claims, Time budget).
 
 ### Checkpoint 3
 
+**Harness and model.** Two lenses as checkpoint 1, Codex, Sol, `codex-cli` 0.172.0
+(`ai_tmp/review/QM03-3/log-*.txt`, headers as above), plus one pass of Claude Code's
+`code-review` skill over the same diff. Its file, `findings-code-review.json`, holds a
+one-line summary of the skill's seven findings, CR1 to CR7, not the skill's raw
+output.
+
+**What was reviewed.** `git diff "$base"...HEAD` plus the uncommitted changes, at
+`base` with every change uncommitted (`ai_tmp/review/QM03-3/diff.txt`), before the work
+commit. No finding was high, so there was one round.
+
+| Lens | Last message, bytes | Findings |
+| --- | --- | --- |
+| `conformance` | 8028 | 7: C01 to C07 |
+| `breakage` | 6717 | 7: B01 to B07 |
+| `code-review` | (summary only) | 7: CR1 to CR7 |
+
+**Verdicts** (`verdicts.md`): 21 findings. Valid and fixed 13 (CR1 and CR2 counted
+here for their documentation halves), handed back 3, for the maintainer 2, invalid 3.
+
+| ID | Sev | Verdict | Reason |
+| --- | --- | --- | --- |
+| C01 | Med | valid, fixed | a symbolic link given as the directory passed (red before: exit 0); the recipe now refuses one |
+| C02 | Med | valid, fixed | under dash a NUL inside `# property:` vanished and the header read clean (red before: exit 0); the recipe now refuses a patch holding a NUL |
+| C03 | Low | valid, fixed | Verification now checks with one `awk` that `Canary violated` precedes the first FAILED line |
+| C04 | Low | split: handed back; invalid for later tickets | QM01:429 and QM02:645 are done tickets outside Files touched; later tickets' "8822 shown free" sentences were left on purpose at step 4 |
+| C05 | Low | handed back | `ci.yml` 124 to 127 and `Justfile` 79 to 84 are not this ticket's lines |
+| C06 | Low | valid, fixed | decision 0021, `commands.md` and `configuration.md` said a server started on P; now launched for P, not shown to bind it (rulings 12, 15) |
+| C07 | Low | valid, closed by re-run | the full `just fix` was rerun on the final tree, both patches unchanged |
+| B01 | Med | invalid as a defect; maintainer | `quality-gates.md` already states that `main` needs no up-to-date branch and does not bind administrators; the setting is the maintainer's (ruling 17) |
+| B02 | Med | maintainer | true: Verification runs the gitignored `make-controls.sh`, which step 6 prescribed (ruling 16) |
+| B03 | Med | valid, fixed | a `mutants/next-ticket/` subdirectory passed with "2 mutants" (red before); the helper refuses any entry that is not a regular file |
+| B04 | Low | valid, fixed | Verification's two byte reads are each one `python -c` read, so a failed read stops the script |
+| B05 | Low | valid in part, fixed | Verification checks a clean tree first; a bare `check-clean` adds nothing to `just check` |
+| B06 | Low | valid in part, fixed | the how-to's "two worktrees can run it at once" and the Open point "A server already running" reworded; later tickets as C04 |
+| B07 | Low | handed back | with C04 and C05, and `README.md:13` |
+| CR1 | important | invalid as code; docs fixed | point 2 item 6 compares the named definition by design; decision 0022 now says the check does not follow callees |
+| CR2 | important | invalid as code; docs fixed | points 8 and 13 make 5 minutes a landing criterion, not a job timeout; decision 0022 reworded |
+| CR3 | nit | invalid | ruling 12 accepted `pick_port` refusing 8822 |
+| CR4 | nit | invalid | inside `.git`, `rev-parse --is-inside-work-tree` prints `false` with exit 0, and the recipe then refuses that `TMPDIR`: it fails closed |
+| CR5 | nit | invalid | already the Open point "No watchdog" |
+| CR6 | nit | valid in part, fixed | "never edit a patch by hand" became "never edit a patch's hunks by hand"; "never invent a command" governs checks, not cutting a patch |
+| CR7 | nit | valid, fixed | the `Justfile` comment and `commands.md` now name the temporary directory under `$TMPDIR` |
+
+Applied: `ai_tmp/review/QM03-3/fix.diff`, to `scripts/verify-quint.sh`,
+`scripts/verify-quint-model.py`, the `Justfile`'s own comment, decisions 0021 and
+0022, `docs/reference/commands.md`, `docs/reference/configuration.md`,
+`docs/how-to/work-with-the-specs.md` and this ticket (Departures, "Checkpoint 3's
+fixes"); outside the tree, one helper test and three controls, so the suite holds 45
+red. Handed back: C04, C05 and B07 (Handed back). For the maintainer: B01 and B02,
+ruled as rulings 17 and 16. **Re-run.** At `dc4ad8e7af3341d1991792c607b7bef404695eac` with uncommitted changes, on the
+final scripts: every control the fixes reach, in one `run-all.sh` call, then the whole
+recipe (`ai_tmp/qm03/triage3/controls-all20.out`, its `===` and summary lines; and
+`green-final.out`, whole):
+
+```text
+dc4ad8e7af3341d1991792c607b7bef404695eac
+with uncommitted changes
+=== empty: exit 1, 0 s, PASS
+=== nul-bound: exit 1, 1 s, PASS
+=== dir-unreadable: exit 1, 0 s, PASS
+=== no-apply: exit 1, 2 s, PASS
+=== no-mutants: exit 1, 1 s, PASS
+=== mutants-empty: exit 1, 0 s, PASS
+=== drifted: exit 1, 1 s, PASS
+=== drifted-ws: exit 1, 2 s, PASS
+=== edits-property: exit 1, 3 s, PASS
+=== no-property-header: exit 1, 1 s, PASS
+=== no-such-property: exit 1, 1 s, PASS
+=== other-file: exit 1, 1 s, PASS
+=== mutants-file: exit 1, 0 s, PASS
+=== patch-dir: exit 1, 1 s, PASS
+=== mutants-subdir: exit 1, 0 s, PASS
+=== patch-nul: exit 1, 2 s, PASS
+=== dir-link: exit 1, 0 s, PASS
+=== mutant-bad-name: exit 1, 0 s, PASS
+=== mutant-from-source: exit 1, 3 s, PASS
+=== instance-replaced: exit 1, 4 s, PASS
+red: 20 of 20 PASS, 0 FAIL; green: not run
+```
+
+```text
+HEAD dc4ad8e7af3341d1991792c607b7bef404695eac with uncommitted changes (final script)
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 49452)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (96 s, port 49468)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (6 s, port 49562)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 49588)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (6 s, port 49622)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 49637)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 49650)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: quint: verified in 138 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+verify-quint: exit 0
+```
+
+The full suite of 45 and the green run were then rerun at the work commit
+(Verification), and checkpoint 3's `just fix` left both patches byte-identical, with
+`just lint`, `just check-docs` and `just check-agents` each exit 0 (`verdicts.md`,
+"Re-runs").
+
 ### Time budget
+
+**Locally, the pass alone** (step 2, at `dc4ad8e7af3341d1991792c607b7bef404695eac`; `ai_tmp/qm03/probes/pass-<n>.meta`):
+22 s at 6 steps, 111 s at 8 and 530 s at 10, each exit 0. At 10 the pass alone broke
+point 8's limit of 5 minutes, so 12 was not run (Departures) and ruling 1 set 8.
+
+**Locally, the whole recipe** at 8 steps:
+
+| Run | Commit | Total |
+| --- | --- | --- |
+| step 7, three timed runs (`ai_tmp/qm03/rerun-055d870.out`) | `055d8706b29d5d62214eb9d82546f6a384781969`, the record's two files uncommitted | 119 s, 123 s, 120 s (`real` 119.32, 122.50, 119.70) |
+| claim H's run, under the network denial (same file) | `055d8706b29d5d62214eb9d82546f6a384781969`, the same | 131 s |
+| claim J's run (same file) | `055d8706b29d5d62214eb9d82546f6a384781969`, the same | 129 s |
+| Verification's green run (`ai_tmp/qm03/verify/green.log`) | `055d8706b29d5d62214eb9d82546f6a384781969` | 124 s |
+| the control suite's green run, with a listener on 8822 (`ai_tmp/qm03/run-all-final.out`) | `055d8706b29d5d62214eb9d82546f6a384781969` | 126 s |
+
+An earlier set of three timed runs, at `dc4ad8e7af3341d1991792c607b7bef404695eac` with uncommitted changes before
+checkpoint 3's fixes, took 140 s, 138 s and 143 s; the runs above supersede it. The
+three timed runs at the work commit (`ai_tmp/qm03/rerun-055d870.out`, lines 125 to
+172):
+
+```text
+...
+### Timed run 1
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 54527)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (79 s, port 54542)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 54644)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 54662)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (5 s, port 54674)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 54687)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 54699)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: quint: verified in 119 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+real 119.32
+user 11.95
+sys 1.71
+run 1 exit 0
+### Timed run 2
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (5 s, port 54718)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (82 s, port 54731)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 54839)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 54855)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (6 s, port 54868)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 54881)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 54893)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: quint: verified in 123 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+real 122.50
+user 12.22
+sys 1.84
+run 2 exit 0
+### Timed run 3
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 54910)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (79 s, port 54925)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 55028)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 55045)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (5 s, port 55059)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (4 s, port 55071)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 55083)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: quint: verified in 120 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+real 119.70
+user 11.91
+sys 1.71
+run 3 exit 0
+```
+
+**In CI.** Run `https://github.com/BiscuitBin/pachinko/actions/runs/46617175029`, job
+`quint`, for the draft pull request: the job checked out `refs/remotes/pull/60/merge`.
+It tested the merge commit `25060c4d0c90a21a8f3e6341918a0b7c9ce6dfb2`, "Merge 055d8706b29d5d62214eb9d82546f6a384781969 into dc4ad8e7af3341d1991792c607b7bef404695eac", whose tree is the
+work commit's, since `base` is the work commit's parent. The job took 3 min 36 s,
+09:30:42Z to 09:34:18Z, by the run's job and step timings on GitHub, which were read
+from the run and not saved under `ai_tmp/`; the job's saved log starts at
+09:30:43.49Z and its last line is at 09:34:15.26Z, which agree. The steps, by those
+timings:
+
+| Step | Duration |
+| --- | --- |
+| the setup action | 66 s |
+| `just install-quint` | 1 s |
+| `just install-apalache` | 3 s |
+| `just install-quint-evaluator` | under 1 s |
+| `just verify-quint` | 137 s, 09:31:55Z to 09:34:12Z |
+| `just check-clean` | 1 s |
+
+The step boundaries in the job's log (`ai_tmp/qm03/ci-quint.log`, the third
+tab-separated field of each line, which holds GitHub's timestamp and the line; cut):
+
+```text
+2026-12-01T09:30:44.0186972Z Complete job name: quint
+2026-12-01T09:30:44.0755390Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-01T09:30:45.3240447Z HEAD is now at 25060c4 Merge 055d8706b29d5d62214eb9d82546f6a384781969 into dc4ad8e7af3341d1991792c607b7bef404695eac
+2026-12-01T09:30:46.6014024Z ##[group]Run ./.github/actions/setup
+2026-12-01T09:30:50.5900242Z ##[group]Run just install-toolchain
+2026-12-01T09:31:04.6267593Z ##[group]Run just install-tools
+2026-12-01T09:31:04.7035817Z ##[group]Run just sync
+2026-12-01T09:31:06.3803290Z ##[group]Run just install-hooks
+2026-12-01T09:31:51.8723810Z ##[group]Run just install-quint
+2026-12-01T09:31:52.9873636Z ##[group]Run just install-apalache
+2026-12-01T09:31:55.0947035Z ##[group]Run just install-quint-evaluator
+2026-12-01T09:31:55.5758354Z ##[group]Run just verify-quint
+2026-12-01T09:34:12.9352901Z ##[group]Run just check-clean
+2026-12-01T09:34:13.0251294Z The Git worktree is clean.
+2026-12-01T09:34:13.0380297Z Post job cleanup.
+2026-12-01T09:34:15.2558882Z Cleaning up orphan processes
+```
+
+The recipe's whole output in the job, the same field of every line holding
+`verify-quint:` (eleven lines, as the reads under Base and branch count):
+
+```text
+2026-12-01T09:31:59.0263415Z verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+2026-12-01T09:31:59.0266100Z verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+2026-12-01T09:32:06.5594235Z verify-quint: pachinko_walk: Canary violated (7 s, port 52333)
+2026-12-01T09:33:40.0649158Z verify-quint: pachinko_walk: 12 properties hold for 8 steps (94 s, port 40825)
+2026-12-01T09:33:46.2293661Z verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (6 s, port 34759)
+2026-12-01T09:33:53.1989568Z verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (7 s, port 56183)
+2026-12-01T09:33:59.7918690Z verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (6 s, port 45383)
+2026-12-01T09:34:06.2888617Z verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (7 s, port 40761)
+2026-12-01T09:34:12.9193657Z verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (6 s, port 33277)
+2026-12-01T09:34:12.9205071Z verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+2026-12-01T09:34:12.9279296Z verify-quint: quint: verified in 137 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+```
+
+The recipe's own total is 137 s, at or under 5 minutes, and the job's 3 min 36 s
+leaves about 16 minutes of head-room against `timeout-minutes: 20`. CI ran the recipe
+in 137 s against 119 s to 131 s locally at the work commit, and its pass in 94 s
+against 79 s to 89 s in those local runs, so the runner was somewhat slower than this
+machine for the pass, and the head-room above still holds. `check-clean` then
+printed `The Git worktree is clean.`.
 
 ### Departures
 
@@ -1930,7 +3468,657 @@ Checkpoint 3's fixes in this ticket (`ai_tmp/review/QM03-3/verdicts.md`), old �
   the probe before the run; only point 4's race lets a run meet a server it did not
   start. No exception (ruling 8)."
 
+Departures found in the run, beside the replacements above:
+
+- **Claim F differs** in its second half: a `step` stuck on one path while other paths
+  go on passes with `[ok]`, so a pass reports a deadlock only when every path is stuck
+  (Claims). Ruling 3 rests freedom from deadlock on reading `step`.
+- **Claim K's lint half is false**: `editorconfig-checker` v3.11.3 skips `\.patch$` by
+  default, so the red half was shown for the fixer only (ruling 13).
+- **The pass at 12 was not run** (the first item above, ruling 8).
+- **The `Justfile`'s "Not a gate" edit is a no-op**: the `quint` recipe's comment
+  already says "Not a gate (decision 0021)" (ruling 8).
+- **The recipe passes `--server-endpoint=localhost:<P>`**, a port the OS assigns afresh
+  for each run, where the ticket as drafted forbade the flag (ruling 6, which amended
+  shared rule 10 and decision 0021).
+- **`double/tests/test_rules.py` is rewritten by every `just fix`**: at `base` it ends
+  with two newlines, and `end-of-file-fixer` strips one. `just check` does not catch it.
+  The file is not this ticket's; each run's change was put back with `git checkout`,
+  and it is handed back.
+- **Markdownlint findings fixed in this ticket at step 5**, by the lead's leave: the
+  MD038 code span with leading spaces at line 1437 of the file as it then stood, reworded as "a line of two spaces,
+  the cross mark, a space and `Canary`", and the MD033 span wrapped with `<P>` at the
+  start of a line at 1565 to 1567, rewrapped. Until then `just lint` and `just fix`
+  stopped before their untracked passes, so step 5 ran those passes as their own
+  recipes (`build.md`, departure 2).
+- **Control counts.** `ai_tmp/qm03/controls/run-all.sh` runs 45 red controls and 1
+  green; Verification's script runs 28 red controls through `refuses` and its green
+  run, and step 6's other 17 run in the suite alone.
+- **Claims H and J and the three local totals were rerun at the work commit.** Their
+  first runs, at `base` with uncommitted changes, predated checkpoint 3's changes to
+  `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, so they were run
+  again at `055d8706b29d5d62214eb9d82546f6a384781969`, with only this record's two files uncommitted
+  (`ai_tmp/qm03/rerun-055d870.out`), and the notes quote those runs.
+- **Two quoted logs hold no exit line.** `just initialize`'s and the baseline
+  `just check`'s logs were saved without one; their last lines are the recipes' own
+  success lines (Baseline).
+- **No lens's exit status is kept in a file.** The review deltas' command printed each
+  to the session, every one 0, and not to the log (Checkpoint 1).
+- **CI tested the merge commit** `25060c4d0c90a21a8f3e6341918a0b7c9ce6dfb2`, not the branch head, as a pull request's
+  run does (Time budget).
+
+### Handed back
+
+Not edited, because each is outside this ticket's Files touched or its scope guard:
+
+- `.scratch/quint-model/QM01-evaluator-pin.md:429` and
+  `.scratch/quint-model/QM02-tracer-claim-and-release.md:645`: shared rule 10's old
+  blanket "never pass `--server-endpoint`". Ruling 6 amends every copy; both tickets
+  are done.
+- `.scratch/quint-model/README.md:13`: "no gate runs Quint", in the series intro.
+- `.github/workflows/ci.yml`, lines 124 to 127, and the `Justfile`, lines 79 to 84:
+  their comments name the old set of the Quint CLI's callers (the `documents` job and
+  the release workflow), not the `quint` job.
+- The `Justfile`'s `quint` recipe: it does not unset
+  `GRPC_NODE_USE_ALTERNATIVE_RESOLVER` for runs by hand, as `scripts/verify-quint.sh`
+  does. The Non-goals forbid a change to the `quint` recipe's guard.
+- `double/tests/test_rules.py`: its extra trailing blank line, which every `just fix`
+  strips (Departures).
+- `tickets/T47-start-rule-and-config-bounds.md:427`: "with the command the model's
+  verify recipe prints for that mutant", in T47's "Stop and ask" paragraph; the
+  recipe prints no command. Proposed for T47's owner: "in the shape of QM03's point 7,
+  less `--server-endpoint` (a run by hand uses 8822)".
+- `.scratch/quint-model/QM13-inductive-exclusivity.md:946`, the `own_server` comment,
+  "The server every check of a run used is the one that run started": the launch
+  lines cannot show which server answered. Proposed: "The run's log shows it started
+  one server, and joined none before that start; which server answered each check is
+  not shown."
+- `main`'s branch protection: left as it is (ruling 17).
+
 ### Verification
+
+At `055d8706b29d5d62214eb9d82546f6a384781969`, the work commit, on a clean tree: the ticket's Verification script,
+extracted to `ai_tmp/qm03/verification.sh`, ran whole, and `just check` after it. The
+script's first lines print the commit and stop on a dirty tree. The run exited 0,
+which the wrapper's last line records (`ai_tmp/qm03/verification.out`). The script's
+part, whole: `green: exit 0` and the green lines are its greps of the green log, and
+each `<name>: exit 1` line is a `refuses` line, followed by the FAILED line it matched
+and any extra grep (28 of them):
+
+```text
+== Verification at 055d8706b29d5d62214eb9d82546f6a384781969
+055d8706b29d5d62214eb9d82546f6a384781969
+sh scripts/check-quint.sh
+sh scripts/install-apalache.sh --check -- "$@"
+sh scripts/install-quint-evaluator.sh --check -- "$@"
+env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH='<worktree>/.pixi/envs/default/lib/jvm/bin':"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+green: exit 0
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 50218)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (82 s, port 50234)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 50309)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 50321)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (5 s, port 50336)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 50367)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 50350)
+verify-quint: quint: verified in 124 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+empty: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/empty/pachinko.qnt: pachinko.qnt is missing
+no-instance: exit 1
+verify-quint: FAILED: no instance module: the model has no module named pachinko_<name>
+second-file: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/second-file/other.qnt is a second .qnt file in ai_tmp/qm03/verify/controls/second-file: the model is pachinko.qnt alone
+hidden-file: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/hidden-file/.extra.qnt is a second .qnt file in ai_tmp/qm03/verify/controls/hidden-file: the model is pachinko.qnt alone
+stray-module: exit 1
+verify-quint: FAILED: module qm03_stray is neither pachinko nor an instance named pachinko_<name>
+unlisted: exit 1
+verify-quint: FAILED: pachinko_walk is not in ai_tmp/qm03/verify/controls/unlisted/verify.txt
+stale-bound: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/stale-bound/verify.txt line 7 names pachinko_none, which the model does not have
+unterminated-bound: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/unterminated-bound/verify.txt line 7 names pachinko_none, which the model does not have
+nul-bound: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/nul-bound/verify.txt holds a NUL byte, which no row may hold
+no-apply: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/no-apply/mutants/qm03-control.patch does not apply
+ill-typed: exit 1
+verify-quint: FAILED: qm03-control does not typecheck: an error, not a catch
+survivor: exit 1
+verify-quint: FAILED: qm03-control: survives: OneActiveLeasePerPocket held for 8 steps
+# property: OneActiveLeasePerPocket
+wrong-property: exit 1
+verify-quint: FAILED: qm03-claim-leaves-pocket-queued: survives: UniquePocketPosition held for 8 steps
+no-mutants: exit 1
+verify-quint: FAILED: no mutant in ai_tmp/qm03/verify/controls/no-mutants/mutants: it does not exist
+mutants-empty: exit 1
+verify-quint: FAILED: no mutant in ai_tmp/qm03/verify/controls/mutants-empty/mutants: it holds no *.patch file
+           leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
+-          pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
+make-controls: built 16 controls in ai_tmp/qm03/verify/controls
+canary-true: exit 1
+verify-quint: FAILED: pachinko_walk: Canary was not violated
+new-property: exit 1
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchFalse
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchFalse
+late-property: exit 1
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchLate
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchLate
+instance-property: exit 1
+verify-quint: FAILED: ScratchInstance in an instance (pachinko_walk): an instance holds its import of pachinko and lower-case helpers only, and the lists are read from pachinko alone, so the recipe would never name it
+verify-quint: FAILED: ScratchInstance in an instance (pachinko_walk): an instance holds its import of pachinko and lower-case helpers only, and the lists are read from pachinko alone, so the recipe would never name it
+no-witness: exit 1
+verify-quint: FAILED: ReleaseRequeuesPocket has no witness: the model lacks witness_ReleaseRequeuesPocket
+stray-witness: exit 1
+verify-quint: FAILED: witness_Nothing names no rule: Rule has PullClaimsFrontPocket PullFindsNoPocket ReleaseRequeuesPocket
+witness-true: exit 1
+verify-quint: FAILED: witness_ReleaseRequeuesPocket is not fired.contains(ReleaseRequeuesPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+witness-other-rule: exit 1
+verify-quint: FAILED: witness_PullFindsNoPocket is not fired.contains(PullFindsNoPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+unreachable: exit 1
+verify-quint: FAILED: pachinko_walk: witness_PullFindsNoPocket was not reached within 2 steps
+drifted: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/drifted/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/drifted/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+edits-property: exit 1
+verify-quint: FAILED: changes the property it names: OneActiveLeasePerPocket
+instance-replaced: exit 1
+verify-quint: FAILED: changes the instance pachinko_walk: a mutant edits module pachinko and, in an instance, the values of its constants alone, so that the property it names is the one the pass checked
+deadlock: exit 1
+verify-quint: FAILED: qm03-control: not a counterexample to OneActiveLeasePerPocket: reached a deadlock
+verify-quint: FAILED: qm03-control: not a counterexample to OneActiveLeasePerPocket: reached a deadlock
+prek run --all-files markdownlint-cli2 typos lychee
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+bg-validate-docs
+Validated 50 pages and 51 canonical topics.
+bg-validate-agents
+Validated AGENTS.md, 2 adapters, and 14 skills.
+```
+
+`just check`'s part, cut to its first line, the `==>` line of each recipe it ran, and
+its last lines:
+
+```text
+bg-project-check run
+...
+==> just check-toolchain
+==> just lock-check
+==> just lint
+==> just fmt-check
+==> just toml-check
+==> just clippy
+==> just metrics
+==> just effects
+==> just features
+==> just test-doc
+==> just coverage
+==> just doc
+==> just deny
+==> just deps-unused
+==> just check-docs
+==> just check-agents
+==> just check-specs
+==> just analyse-specs
+==> just snapshots-check
+==> just test-doc-default
+==> just check-quint
+==> just check-clean
+...
+bg-project-check clean "$1"
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+verification exit 0
+```
+
+The green run's whole output (`ai_tmp/qm03/verify/green.log`, exit 0 as the block
+above prints): the bound and roster, `Canary` violated, the pass, the three witnesses
+reached, both mutants caught, each by the property its header names, which the pass
+named, and the last line. The order of the two `caught by` lines in the block above is
+the script's grep order, not the run's:
+
+```text
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 50218)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (82 s, port 50234)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 50309)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 50321)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (5 s, port 50336)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 50350)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 50367)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: quint: verified in 124 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+```
+
+The whole control suite, `sh ai_tmp/qm03/controls/run-all.sh`, at `055d8706b29d5d62214eb9d82546f6a384781969`
+(`ai_tmp/qm03/run-all-final.out`, whole). Its second line is printed by the script
+whatever the tree holds (`run-all.sh`, line 74), so it says nothing of the tree. The
+green control ran the recipe with a listener on 127.0.0.1:8822, and its notes show the
+listener answered before and after and no run used 8822:
+
+```text
+== run-all at 055d8706b29d5d62214eb9d82546f6a384781969
+055d8706b29d5d62214eb9d82546f6a384781969
+with uncommitted changes
+PATH python: <worktree>/.pixi/envs/default/bin/python
+=== empty: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/empty/pachinko.qnt: pachinko.qnt is missing
+=== no-instance: exit 1, 1 s, PASS
+    verify-quint: FAILED: no instance module: the model has no module named pachinko_<name>
+=== second-file: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/second-file/other.qnt is a second .qnt file in ai_tmp/qm03/controls/c/second-file: the model is pachinko.qnt alone
+=== stray-module: exit 1, 0 s, PASS
+    verify-quint: FAILED: module qm03_stray is neither pachinko nor an instance named pachinko_<name>
+=== unlisted: exit 1, 1 s, PASS
+    verify-quint: FAILED: pachinko_walk is not in ai_tmp/qm03/controls/c/unlisted/verify.txt
+=== unterminated-bound: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/unterminated-bound/verify.txt line 7 names pachinko_none, which the model does not have
+    notes: the last byte of verify.txt is 8, not a newline;
+=== nul-bound: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/nul-bound/verify.txt holds a NUL byte, which no row may hold
+    notes: od -c shows 2 NUL bytes in verify.txt;
+=== hidden-file: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/hidden-file/.extra.qnt is a second .qnt file in ai_tmp/qm03/controls/c/hidden-file: the model is pachinko.qnt alone
+dir-unreadable positive control: /bin/ls -A <dir>: exit 1
+=== dir-unreadable: exit 1, 0 s, PASS
+    verify-quint: FAILED: cannot read ai_tmp/qm03/controls/c/dir-unreadable: [Errno 13] Permission denied: 'ai_tmp/qm03/controls/c/dir-unreadable'
+    notes: /bin/ls -A before the run: exit 1; test -d and test -e pachinko.qnt passed on it; after chmod 755 listed 3 entries;
+=== stale-bound: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/stale-bound/verify.txt line 7 names pachinko_none, which the model does not have
+=== no-apply: exit 1, 3 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/no-apply/mutants/qm03-control.patch does not apply
+=== ill-typed: exit 1, 3 s, PASS
+    verify-quint: FAILED: qm03-control does not typecheck: an error, not a catch
+=== no-mutants: exit 1, 0 s, PASS
+    verify-quint: FAILED: no mutant in ai_tmp/qm03/controls/c/no-mutants/mutants: it does not exist
+=== mutants-empty: exit 1, 1 s, PASS
+    verify-quint: FAILED: no mutant in ai_tmp/qm03/controls/c/mutants-empty/mutants: it holds no *.patch file
+    notes: test -d and an empty /bin/ls -A listing before the run;
+           leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
+-          pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
+make-controls: built 16 controls in ai_tmp/qm03/controls/mc
+=== instance-property: exit 1, 1 s, PASS
+    verify-quint: FAILED: ScratchInstance in an instance (pachinko_walk): an instance holds its import of pachinko and lower-case helpers only, and the lists are read from pachinko alone, so the recipe would never name it
+=== no-witness: exit 1, 0 s, PASS
+    verify-quint: FAILED: ReleaseRequeuesPocket has no witness: the model lacks witness_ReleaseRequeuesPocket
+=== stray-witness: exit 1, 0 s, PASS
+    verify-quint: FAILED: witness_Nothing names no rule: Rule has PullClaimsFrontPocket PullFindsNoPocket ReleaseRequeuesPocket
+=== qualified: exit 1, 1 s, PASS
+    verify-quint: FAILED: ScratchQualified uses the invariant qualifier, which the README forbids
+=== witness-true: exit 1, 0 s, PASS
+    verify-quint: FAILED: witness_ReleaseRequeuesPocket is not fired.contains(ReleaseRequeuesPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+=== witness-other-rule: exit 1, 1 s, PASS
+    verify-quint: FAILED: witness_PullFindsNoPocket is not fired.contains(PullFindsNoPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+=== drifted: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/drifted/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+drifted-ws positive control: GIT_CONFIG_GLOBAL=<c>/drifted-ws.gitconfig git -C <scratch> apply <first>: exit 0
+drifted-ws neutral apply (GIT_CONFIG_GLOBAL=/dev/null): exit 1
+=== drifted-ws: exit 1, 2 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/drifted-ws/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+    notes: positive control: plain git apply under the lax config exits 0; under /dev/null exits 1;
+=== edits-property: exit 1, 3 s, PASS
+    verify-quint: FAILED: changes the property it names: OneActiveLeasePerPocket
+=== malformed-bound: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/malformed-bound/verify.txt line 6 is not '<module> max-steps=<n>': 'pachinko_walk max-steps=ten'
+1
+=== no-property-header: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/no-property-header/mutants/qm03-claim-leaves-pocket-queued.patch has no '# property:' header line
+=== no-such-property: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/no-such-property/mutants/qm03-claim-leaves-pocket-queued.patch names the property NoSuchProperty, which the recipe does not check
+=== other-file: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/other-file/mutants/qm03-claim-leaves-pocket-queued.patch names another file than quint/pachinko.qnt, on line 14: --- a/quint/verify.txt
+=== mutants-file: exit 1, 0 s, PASS
+    verify-quint: FAILED: cannot read ai_tmp/qm03/controls/c/mutants-file/mutants: it is not a directory
+=== patch-dir: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/patch-dir/mutants/qm03-dir.patch is not a regular file
+=== mutants-subdir: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/mutants-subdir/mutants/next-ticket is not a regular file
+=== patch-nul: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/patch-nul/mutants/qm03-claim-leaves-pocket-queued.patch holds a NUL byte, which no header line or hunk may hold
+    notes: the patch holds one NUL byte;
+=== dir-link: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/dir-link is a symbolic link: give the directory itself, not a link to it
+    notes: test -L passed on the link;
+mutants-unreadable positive control: /bin/ls -A <dir>/mutants: exit 1
+ls: ai_tmp/qm03/controls/c/mutants-unreadable/mutants: Permission denied
+mutants-unreadable after chmod 755: /bin/ls -A: exit 0
+qm03-claim-ignores-held-lease.patch
+qm03-claim-leaves-pocket-queued.patch
+=== mutants-unreadable: exit 1, 1 s, PASS
+    verify-quint: FAILED: cannot read ai_tmp/qm03/controls/c/mutants-unreadable/mutants: [Errno 13] Permission denied: 'ai_tmp/qm03/controls/c/mutants-unreadable/mutants'
+    notes: /bin/ls -A before the run: exit 1; after chmod 755: exit 0, both patches listed;
+=== mutant-bad-name: exit 1, 0 s, PASS
+    verify-quint: FAILED: 'extra\nqm03-claim-leaves-pocket-queued.patch' is not a valid name in ai_tmp/qm03/controls/c/mutant-bad-name/mutants
+=== mutant-from-source: exit 1, 3 s, PASS
+    verify-quint: FAILED: pachinko_walk takes extra from another file: ../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../../..<worktree>/ai_tmp/qm03/controls/c/ext-extra/extra
+  ).* from "../ext/base"
+=== from-source: exit 1, 0 s, PASS
+    verify-quint: FAILED: pachinko_walk takes pachinko from another file: ../ext/base
+=== canary-true: exit 1, 106 s, PASS
+    verify-quint: FAILED: pachinko_walk: Canary was not violated
+=== new-property: exit 1, 9 s, PASS
+    verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchFalse
+=== late-property: exit 1, 16 s, PASS
+    verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchLate
+=== unreachable: exit 1, 29 s, PASS
+    verify-quint: FAILED: pachinko_walk: witness_PullFindsNoPocket was not reached within 2 steps
+=== canary-deadlock: exit 1, 9 s, PASS
+    verify-quint: FAILED: pachinko_walk: the canary run is not a counterexample to Canary: reached a deadlock
+=== survivor: exit 1, 155 s, PASS
+    verify-quint: FAILED: qm03-control: survives: OneActiveLeasePerPocket held for 8 steps
+# property: OneActiveLeasePerPocket
+=== wrong-property: exit 1, 142 s, PASS
+    verify-quint: FAILED: qm03-claim-leaves-pocket-queued: survives: UniquePocketPosition held for 8 steps
+=== deadlock: exit 1, 123 s, PASS
+    verify-quint: FAILED: qm03-control: not a counterexample to OneActiveLeasePerPocket: reached a deadlock
+=== instance-replaced: exit 1, 3 s, PASS
+    verify-quint: FAILED: changes the instance pachinko_walk: a mutant edits module pachinko and, in an instance, the values of its constants alone, so that the property it names is the one the pass checked
+    notes: the patch typechecks: 0 'does not typecheck' lines;
+=== green: exit 0, 126 s, PASS
+    verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+    verify-quint: pachinko_walk: Canary violated (6 s, port 52612)
+    verify-quint: pachinko_walk: 12 properties hold for 8 steps (85 s, port 52625)
+    verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (6 s, port 52710)
+    verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 52747)
+    verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (5 s, port 52761)
+    verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 52775)
+    verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (6 s, port 52794)
+    verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+    verify-quint: quint: verified in 126 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+    notes: connect before 0, kill -0 after 0, connect after 0, 7 run lines ending ', port <P>)', grep ', port 8822)' exit 1;
+red: 45 of 45 PASS, 0 FAIL; green: PASS
+run-all exit 0
+```
+
+The same run as a table, one row per `===` line above:
+
+| # | Control | Exit | Seconds | Verdict |
+| --- | --- | --- | --- | --- |
+| 1 | `empty` | 1 | 0 | PASS |
+| 2 | `no-instance` | 1 | 1 | PASS |
+| 3 | `second-file` | 1 | 0 | PASS |
+| 4 | `stray-module` | 1 | 0 | PASS |
+| 5 | `unlisted` | 1 | 1 | PASS |
+| 6 | `unterminated-bound` | 1 | 0 | PASS |
+| 7 | `nul-bound` | 1 | 1 | PASS |
+| 8 | `hidden-file` | 1 | 0 | PASS |
+| 9 | `dir-unreadable` | 1 | 0 | PASS |
+| 10 | `stale-bound` | 1 | 0 | PASS |
+| 11 | `no-apply` | 1 | 3 | PASS |
+| 12 | `ill-typed` | 1 | 3 | PASS |
+| 13 | `no-mutants` | 1 | 0 | PASS |
+| 14 | `mutants-empty` | 1 | 1 | PASS |
+| 15 | `instance-property` | 1 | 1 | PASS |
+| 16 | `no-witness` | 1 | 0 | PASS |
+| 17 | `stray-witness` | 1 | 0 | PASS |
+| 18 | `qualified` | 1 | 1 | PASS |
+| 19 | `witness-true` | 1 | 0 | PASS |
+| 20 | `witness-other-rule` | 1 | 1 | PASS |
+| 21 | `drifted` | 1 | 1 | PASS |
+| 22 | `drifted-ws` | 1 | 2 | PASS |
+| 23 | `edits-property` | 1 | 3 | PASS |
+| 24 | `malformed-bound` | 1 | 0 | PASS |
+| 25 | `no-property-header` | 1 | 1 | PASS |
+| 26 | `no-such-property` | 1 | 1 | PASS |
+| 27 | `other-file` | 1 | 1 | PASS |
+| 28 | `mutants-file` | 1 | 0 | PASS |
+| 29 | `patch-dir` | 1 | 0 | PASS |
+| 30 | `mutants-subdir` | 1 | 1 | PASS |
+| 31 | `patch-nul` | 1 | 1 | PASS |
+| 32 | `dir-link` | 1 | 0 | PASS |
+| 33 | `mutants-unreadable` | 1 | 1 | PASS |
+| 34 | `mutant-bad-name` | 1 | 0 | PASS |
+| 35 | `mutant-from-source` | 1 | 3 | PASS |
+| 36 | `from-source` | 1 | 0 | PASS |
+| 37 | `canary-true` | 1 | 106 | PASS |
+| 38 | `new-property` | 1 | 9 | PASS |
+| 39 | `late-property` | 1 | 16 | PASS |
+| 40 | `unreachable` | 1 | 29 | PASS |
+| 41 | `canary-deadlock` | 1 | 9 | PASS |
+| 42 | `survivor` | 1 | 155 | PASS |
+| 43 | `wrong-property` | 1 | 142 | PASS |
+| 44 | `deadlock` | 1 | 123 | PASS |
+| 45 | `instance-replaced` | 1 | 3 | PASS |
+| 46 | `green` | 0 | 126 | PASS |
+
+#### The control builder
+
+Ruling 16: `ai_tmp/qm03/make-controls.sh`, which Verification's script calls to build
+its sixteen "script" controls, quoted whole, so that a fresh clone can write it back
+at that path and rerun Verification. Its line 161 writes tab-indented Git configuration, so markdownlint's
+hard-tab rule, MD010, is switched off for this block alone:
+
+<!-- markdownlint-disable MD010 -->
+
+```sh
+# ai_tmp/qm03/make-controls.sh <dir>: builds in <dir> each control of QM03 step 6
+# marked "script", from quint/ as it stands in the worktree (the model,
+# verify.txt and both patches). Run from the repository's root as
+# `sh ai_tmp/qm03/make-controls.sh <dir>`. It never edits quint/ and never runs
+# just or quint. Every edit is followed by a cmp that must exit 1, so an edit
+# that matched nothing stops the script; every line an edit aims at must occur
+# exactly once in its source. Patches are cut with diff -u.
+#
+# The controls, one directory each (a full copy of quint/):
+#   canary-true, new-property, late-property, instance-property, no-witness,
+#   stray-witness, qualified, witness-true, witness-other-rule, unreachable,
+#   drifted, drifted-ws (plus <dir>/drifted-ws.gitconfig), edits-property,
+#   deadlock, canary-deadlock, instance-replaced (checkpoint 2, QM03-C01).
+# Model edits stay outside both patches' hunks (base lines 204 to 216), the
+# drifted controls apart.
+set -eu
+
+[ "$#" -eq 1 ] || { echo "usage: make-controls.sh <dir>" >&2; exit 2; }
+out=$1
+src=quint
+model=$src/pachinko.qnt
+first=$src/mutants/qm03-claim-leaves-pocket-queued.patch
+test -d "$out"
+test -f "$model"
+test -f "$src/verify.txt"
+test -f "$first"
+test -f "$src/mutants/qm03-claim-ignores-held-lease.patch"
+
+# once <line> <file>: the line occurs exactly once, whole, in the file.
+once() {
+    n=$(grep -cFx -- "$1" "$2" || true)
+    if [ "$n" -ne 1 ]; then
+        echo "make-controls: '$1' occurs $n times in $2, not once" >&2
+        exit 1
+    fi
+}
+
+# changed <a> <b>: cmp must exit 1 (the edit changed the file).
+changed() {
+    if cmp -s "$1" "$2"; then
+        echo "make-controls: $2 is unchanged from $1: the edit matched nothing" >&2
+        exit 1
+    else
+        cst=$?
+        if [ "$cst" -ne 1 ]; then
+            echo "make-controls: cmp $1 $2 exited $cst" >&2
+            exit 1
+        fi
+    fi
+}
+
+# fresh <name>: a full copy of quint/ at <out>/<name>, which must not exist yet.
+fresh() {
+    if [ -e "$out/$1" ]; then
+        echo "make-controls: $out/$1 exists already" >&2
+        exit 1
+    fi
+    cp -R "$src" "$out/$1"
+}
+
+# replace <name> <old line> <new line>: the copy's model with that one line replaced.
+replace() {
+    fresh "$1"
+    once "$2" "$model"
+    awk -v old="$2" -v new="$3" '$0 == old { print new; next } { print }' "$model" >| "$out/$1/pachinko.qnt"
+    changed "$model" "$out/$1/pachinko.qnt"
+}
+
+# before_canary <name> <line>: the copy's model with <line> inserted in pachinko,
+# just before `val Canary`.
+canary_line='  val Canary = last == Init'
+before_canary() {
+    fresh "$1"
+    once "$canary_line" "$model"
+    awk -v add="$2" -v at="$canary_line" '$0 == at { print add } { print }' "$model" >| "$out/$1/pachinko.qnt"
+    changed "$model" "$out/$1/pachinko.qnt"
+}
+
+# cut <from> <to> <patch>: a header naming OneActiveLeasePerPocket and the diff
+# -u from <from> to <to>, its labels a/quint/pachinko.qnt and b/quint/pachinko.qnt.
+# $1 is the header's mutant line.
+cut_patch() {
+    if diff -u "$2" "$3" >| "$4.diff"; then
+        echo "make-controls: diff -u $2 $3 found no difference" >&2
+        exit 1
+    else
+        dst=$?
+        if [ "$dst" -ne 1 ]; then
+            echo "make-controls: diff -u $2 $3 exited $dst" >&2
+            exit 1
+        fi
+    fi
+    {
+        printf '%s\n' "# mutant: $1" '# instance: pachinko_walk' '# property: OneActiveLeasePerPocket' \
+            '--- a/quint/pachinko.qnt' '+++ b/quint/pachinko.qnt'
+        sed '1,2d' "$4.diff"
+    } >| "$4"
+    rm "$4.diff"
+}
+
+# step_stuck <in> <out>: `step`'s `any {` becomes `all { false, any {`, and its
+# closing `    }` (the first after it) becomes `    } }`.
+any_line='    any {'
+step_stuck() {
+    once "$any_line" "$1"
+    awk -v at="$any_line" '
+        $0 == at { print "    all { false, any {"; open = 1; next }
+        open && $0 == "    }" { print "    } }"; open = 0; next }
+        { print }
+    ' "$1" >| "$2"
+    changed "$1" "$2"
+    # Exactly the two lines changed.
+    if diff "$1" "$2" >| "$2.d"; then exit 1; else test "$?" -eq 1; fi
+    test "$(grep -c '^[<>]' "$2.d")" -eq 4
+    rm "$2.d"
+}
+
+# --- the canary and the properties ---------------------------------------------
+
+replace canary-true "$canary_line" '  val Canary = true'
+before_canary new-property '  val ScratchFalse = false'
+before_canary late-property '  val ScratchLate = state.leases.length() < 2'
+
+# A property in an instance: before pachinko_walk's closing brace, the file's last line.
+fresh instance-property
+test "$(tail -n 1 "$model")" = '}'
+once 'module pachinko_walk {' "$model"
+sed '$d' "$model" >| "$out/instance-property/pachinko.qnt"
+printf '%s\n' '  val ScratchInstance = false' '}' >> "$out/instance-property/pachinko.qnt"
+changed "$model" "$out/instance-property/pachinko.qnt"
+
+# --- the witnesses and the naming ------------------------------------------------
+
+fresh no-witness
+once '  val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)' "$model"
+awk '$0 != "  val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)"' "$model" >| "$out/no-witness/pachinko.qnt"
+changed "$model" "$out/no-witness/pachinko.qnt"
+
+before_canary stray-witness '  val witness_Nothing = true'
+before_canary qualified '  invariant ScratchQualified = true'
+replace witness-true '  val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)' \
+    '  val witness_ReleaseRequeuesPocket = true'
+replace witness-other-rule '  val witness_PullFindsNoPocket = fired.contains(PullFindsNoPocket)' \
+    '  val witness_PullFindsNoPocket = fired.contains(PullClaimsFrontPocket)'
+
+# An unreachable witness: the model untouched, the bound 2.
+fresh unreachable
+once 'pachinko_walk max-steps=8' "$src/verify.txt"
+sed 's/^pachinko_walk max-steps=8$/pachinko_walk max-steps=2/' "$src/verify.txt" >| "$out/unreachable/verify.txt"
+changed "$src/verify.txt" "$out/unreachable/verify.txt"
+cmp "$model" "$out/unreachable/pachinko.qnt"
+
+# --- drift ----------------------------------------------------------------------
+
+# Base line 212: context of the first patch's hunk, in no hunk of the second.
+lease_line='          leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),'
+grep -Fx -- " $lease_line" "$first"
+if grep -Fx -- " $lease_line" "$src/mutants/qm03-claim-ignores-held-lease.patch"; then exit 1; else test "$?" -eq 1; fi
+replace drifted "$lease_line" "$lease_line // drift"
+replace drifted-ws "$lease_line" '          leases:  state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),'
+printf '%s\n' '[apply]' '	ignoreWhitespace = change' '	whitespace = fix' >| "$out/drifted-ws.gitconfig"
+
+# --- mutants --------------------------------------------------------------------
+
+# A mutant that edits its property: the first mutant's edit, plus
+# OneActiveLeasePerPocket's three-line body replaced by `false`.
+fresh edits-property
+claim_line='          pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),'
+prop_line='  val OneActiveLeasePerPocket ='
+grep -Fx -- "-$claim_line" "$first"
+once "$claim_line" "$model"
+once "$prop_line" "$model"
+awk -v gone="$claim_line" '$0 != gone' "$model" >| "$out/edits-property.once.qnt"
+changed "$model" "$out/edits-property.once.qnt"
+# The first edit alone is the first mutant: its diff equals the patch's hunks.
+cut_patch 'check' "$model" "$out/edits-property.once.qnt" "$out/edits-property.once.patch"
+sed '1,5d' "$out/edits-property.once.patch" >| "$out/edits-property.once.hunks"
+sed '1,5d' "$first" >| "$out/edits-property.first.hunks"
+cmp "$out/edits-property.once.hunks" "$out/edits-property.first.hunks"
+rm "$out/edits-property.once.patch" "$out/edits-property.once.hunks" "$out/edits-property.first.hunks"
+awk -v at="$prop_line" '
+    skip > 0 { skip--; next }
+    $0 == at { print; print "    false"; skip = 3; next }
+    { print }
+' "$out/edits-property.once.qnt" >| "$out/edits-property.twice.qnt"
+changed "$out/edits-property.once.qnt" "$out/edits-property.twice.qnt"
+cut_patch 'a control, not a mutation of the queue' "$model" "$out/edits-property.twice.qnt" \
+    "$out/edits-property/mutants/qm03-control.patch"
+rm "$out/edits-property.once.qnt" "$out/edits-property.twice.qnt"
+
+# A deadlock: a mutant whose `step` is never enabled.
+fresh deadlock
+step_stuck "$model" "$out/deadlock.qnt"
+cut_patch 'a control, not a mutation of the queue' "$model" "$out/deadlock.qnt" \
+    "$out/deadlock/mutants/qm03-control.patch"
+rm "$out/deadlock.qnt"
+
+# A canary run that deadlocks: the same edit in the model itself.
+fresh canary-deadlock
+step_stuck "$model" "$out/canary-deadlock/pachinko.qnt"
+
+# A mutant that replaces its instance (checkpoint 2, QM03-C01): pachinko
+# untouched, and pachinko_walk a module of its own, with its own init and step
+# and a property of the name the header gives that is false from the start.
+fresh instance-replaced
+once 'module pachinko_walk {' "$model"
+test "$(tail -n 1 "$model")" = '}'
+sed '/^module pachinko_walk {$/,$d' "$model" >| "$out/instance-replaced.qnt"
+printf '%s\n' 'module pachinko_walk {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" \
+    '  val OneActiveLeasePerPocket = false' '}' >> "$out/instance-replaced.qnt"
+changed "$model" "$out/instance-replaced.qnt"
+sed '/^module pachinko_walk {$/,$d' "$model" >| "$out/instance-replaced.head"
+sed '/^module pachinko_walk {$/,$d' "$out/instance-replaced.qnt" >| "$out/instance-replaced.head2"
+cmp "$out/instance-replaced.head" "$out/instance-replaced.head2"
+rm "$out/instance-replaced.head" "$out/instance-replaced.head2"
+cut_patch 'a control, not a mutation of the queue' "$model" "$out/instance-replaced.qnt" \
+    "$out/instance-replaced/mutants/qm03-control.patch"
+rm "$out/instance-replaced.qnt"
+
+echo "make-controls: built 16 controls in $out"
+```
+
+<!-- markdownlint-enable MD010 -->
 
 ## Open points
 
@@ -2032,14 +4220,15 @@ Checkpoint 3's fixes in this ticket (`ai_tmp/review/QM03-3/verdicts.md`), old �
 - **Verification from a fresh clone.** Verification's script runs
   `ai_tmp/qm03/make-controls.sh`, which step 6 writes under the gitignored `ai_tmp/`,
   so a fresh clone cannot run it past the red controls the script builds itself
-  (checkpoint 3, BREAKAGE-02). For the maintainer: quote the script in the hand-back,
-  move it under `scripts/`, or accept that only this worktree reruns Verification.
+  (checkpoint 3, BREAKAGE-02). Settled by ruling 16: the script is quoted whole in the
+  hand-back notes (Verification, "The control builder"), and no tracked file is added.
 - **What the required check proves at merge.** `check` needs `quint`, but `main`'s
   protection does not require a branch to be up to date and does not bind
   administrators (`docs/reference/quality-gates.md`, "On `main`"), so a merge result
   can differ from the tree the `quint` job ran on (checkpoint 3, BREAKAGE-01). These
-  are the repository's settings, chosen before this ticket; the maintainer decides
-  whether verifying the model changes that.
+  are the repository's settings, chosen before this ticket. Settled by ruling 17: the
+  protection is left as it is, so the limit stays, as `docs/reference/quality-gates.md`
+  states.
 - **Stale sentences outside this ticket's files.** Shared rule 10's unamended copy in
   QM01 and QM02 (both done), the series README's intro ("no gate runs Quint"), the
   `documents` job's comment in `.github/workflows/ci.yml` and the Justfile's setup

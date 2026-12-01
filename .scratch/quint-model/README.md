@@ -256,7 +256,7 @@ snapshot.
 | --- | --- | --- | --- | --- | --- |
 | QM01 | The Rust evaluator pinned by checksum | `QM01-evaluator-pin.md` | none | M | done |
 | QM02 | Tracer: claim and release, decision 0022 and check-quint | `QM02-tracer-claim-and-release.md` | QM01 | L | done |
-| QM03 | The verify recipe and its required CI job | `QM03-verify-recipe-and-ci.md` | QM02 | M | todo |
+| QM03 | The verify recipe and its required CI job | `QM03-verify-recipe-and-ci.md` | QM02 | M | done |
 | QM04 | Publish with nothing held | `QM04-publish.md` | QM03 | M | todo |
 | QM05 | Pull and the held set | `QM05-pull-and-held-set.md` | QM04 | L | todo |
 | QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05 | L | todo |
