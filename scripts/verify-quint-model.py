@@ -19,7 +19,8 @@ Python, by the runner alone. Standard library only. Four subcommands:
   so it is first held to the one-file and module-name rules of `lists`.
 - `mutants <dir> <out>`: writes to <out> the names of the `*.patch` files in
   <dir>, less `.patch`, sorted, one per line; any entry that is not a regular
-  file, a subdirectory included, is refused.
+  file, a subdirectory included, is refused, and so is any that is not a
+  `*.patch` file.
 
 Every subcommand writes its result only on success, to the path given, and
 prints nothing on stdout but a refusal: one `verify-quint: FAILED:` line,
@@ -350,8 +351,13 @@ def cmd_mutants(directory, out):
                 # would otherwise never run, with nothing to say so.
                 if not stat.S_ISREG(entry.stat(follow_symlinks=False).st_mode):
                     raise Refused(f"{directory}/{name} is not a regular file")
+                # And nothing but a *.patch file: a mutant saved as `.diff` or
+                # left as `.patch.bak` would otherwise never run either.
                 if not name.endswith(".patch"):
-                    continue
+                    raise Refused(
+                        f"{directory}/{name} is not a *.patch file: "
+                        "the directory holds mutants and nothing else"
+                    )
                 slugs.append(name[: -len(".patch")])
     except OSError as error:
         raise Refused(f"cannot read {directory}: {error}") from error

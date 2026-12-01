@@ -17,8 +17,9 @@
 #     --server-endpoint=localhost:<P> <property flags>
 # with the model first, since --invariants takes every word after it.
 #
-# The directory is refused if it is itself a symbolic link, and a patch if it
-# holds a NUL byte; mutants/ may hold no entry that is not a regular file.
+# The directory is refused if it is itself a symbolic link, and so is
+# verify.txt; a patch is refused if it holds a NUL byte; mutants/ may hold no
+# entry that is not a regular *.patch file.
 #
 # A mutant is caught by its named property (point 2) only if: its header names
 # one instance the model has and one property it checks, never Canary; the
@@ -550,6 +551,9 @@ p=$n
 # A last line with no newline is read like any other. A NUL byte fails first,
 # since `read` drops it, and a row could vanish or lose its tail.
 bounds=$dir/verify.txt
+# The file itself, as the directory and the model are: a link could give the
+# bounds of a file outside the directory.
+[ ! -L "$bounds" ] || fail "$bounds is a symbolic link: the bounds are a file of $dir itself"
 [ -f "$bounds" ] || fail "$bounds is missing"
 tr -d '\000' <"$bounds" >"$tmp/bounds.nonul" || fail "cannot read $bounds"
 if cmp -s "$tmp/bounds.nonul" "$bounds"; then
@@ -638,6 +642,12 @@ while IFS= read -r slug <&3; do
                 fail "$patch: header line $h_num is of a kind this recipe does not know, '$h_kind': '$hl'"
                 ;;
             *) fail "$patch: header line $h_num is not '# <kind>: <value>': '$hl'" ;;
+        esac
+        # A value of blanks alone names nothing. Under LC_ALL=C that is ASCII
+        # white space; no other character is read as a blank.
+        case $h_value in
+            *[![:space:]]*) ;;
+            *) fail "$patch: header line $h_num gives '# $h_key:' no value" ;;
         esac
         case $h_key in
             mutant) [ -z "$h_mutant" ] || fail "$patch: '# mutant:' is given twice"; h_mutant=$h_value ;;

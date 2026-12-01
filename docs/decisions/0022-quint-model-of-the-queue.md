@@ -97,12 +97,16 @@ the script's header states its rules in full. It reads the parsed model through
 and fails on any that breaks it, and lists the instances, the rules, the witnesses and
 the properties in source order. `quint/verify.txt` gives each instance its bound, one
 line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
-instance, fails. Today it holds `pachinko_walk max-steps=8`. The bound is the largest
+instance, fails, and so does a `verify.txt` that is a symbolic link. Today it holds `pachinko_walk max-steps=8`. The bound is the largest
 measured one that fits the job's time: on one arm64 Mac the pass took 22 s at six
 steps, 111 s at eight and 530 s at ten, which alone breaks the five minutes QM03 set
 for the recipe's step in CI, a landing criterion and not a timeout the job enforces;
 twelve was not run. A later change may raise a bound and never lowers one, and one
-that cannot fit the job stops and asks. For each instance, at its bound, the recipe
+that cannot fit the job stops and asks. Review holds that rule, not the recipe: a run
+needs only the steps of its deepest witness or mutant, three today, where it passes
+at three and fails at two for `witness_PullFindsNoPocket`, so a lowered bound fails
+nothing: it shows in the diff of `quint/verify.txt` and in the run's own lines, which
+print the bound. For each instance, at its bound, the recipe
 makes the canary run, the pass and one run per witness, then runs each mutant, each
 `verify` on a loopback port of its own ([decision 0021](0021-project-managed-quint-cli.md)
 says how), and prints every run with its seconds and a last line with the counts.
@@ -110,10 +114,13 @@ says how), and prints every run with its seconds and a last line with the counts
 - A witness's body must be exactly `fired.contains(<Rule>)`, compared on the parsed
   expression, so a witness cannot be reached for any other reason than its rule firing.
 - The mutants are the directory: every `*.patch` in `quint/mutants/` runs, and none
-  lists them, so a deleted patch leaves one fewer, and zero fails. A subdirectory, or
-  any entry that is not a regular file, fails, so no patch is skipped in silence. A
-  patch is cut with `diff -u` against `quint/pachinko.qnt`, under a three-line header
-  naming what it breaks, one instance and one property, never `Canary`. It may edit
+  lists them, so a deleted patch leaves one fewer, and zero fails. Any entry that is
+  not a regular `*.patch` file fails, a subdirectory or a file under another name
+  included, so no patch is skipped in silence. A
+  patch is cut with `diff -u` against `quint/pachinko.qnt`, with `a/quint/pachinko.qnt`
+  and `b/quint/pachinko.qnt` as its two labels, under a three-line header naming what
+  it breaks, one instance and one property, never `Canary`, none of the three ASCII
+  white space alone. It may edit
   module `pachinko` and the values an instance gives its constants, and nothing else,
   and it must leave the definition of the property it names as the model has it; the
   check does not follow the definitions that property calls, so review asks whether a

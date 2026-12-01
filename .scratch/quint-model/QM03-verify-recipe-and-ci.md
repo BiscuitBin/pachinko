@@ -206,7 +206,8 @@ The later tickets are written against the recommended answers.
    `mutants/`, and nothing lists the patches that must be there. The helper of point 6
    reads the directory, and refuses an unreadable directory, a name outside
    `[A-Za-z0-9._-]` (a `.patch` name must match `[a-z0-9][a-z0-9-]*\.patch`) and any
-   entry that is not a regular file, a subdirectory included (checkpoint 3), so every
+   entry that is not a regular file, a subdirectory included (checkpoint 3), or not a
+   `*.patch` file (the Neon review), so every
    `.patch` in the directory runs exactly once and none is skipped in silence. A patch deleted by a
    later change leaves the recipe green with one mutant fewer, unless it was the last:
    zero mutants fails the recipe (ruling 5). The counts in the first
@@ -955,6 +956,9 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
    | A subdirectory of `mutants/` | `mkdir <dir>/mutants/next-ticket`, holding a copy of the first patch, beside the two patches | `next-ticket is not a regular file` |
    | A NUL in a patch's header | the first mutant with its `# property:` key written `# prop`, a NUL byte, `erty:`. Positive control: the patch holds one NUL byte | `qm03-claim-leaves-pocket-queued.patch holds a NUL byte` |
    | A model directory that is a symbolic link | a symbolic link to a full copy of `quint/`, on which the recipe passed before the check was added | `is a symbolic link` |
+   | A file in `mutants/` that is no patch | a copy of the first patch as `<dir>/mutants/qm03-extra.diff`, beside the two patches, on which the recipe passed with two mutants before the check was added | `qm03-extra.diff is not a *.patch file` |
+   | A `verify.txt` that is a symbolic link | `verify.txt` replaced by a link to a byte-equal copy outside the directory, which the recipe read through before the check was added. Positive control: `cmp` through the link exits 0 | `verify.txt is a symbolic link` |
+   | A blank header value | the first mutant with its first line `# mutant:` and two spaces, on which the recipe passed before the check was added. Positive control: `python` reads that line back | `header line 1 gives '# mutant:' no value` |
    | A mutant name with a newline | the first patch copied beside itself as `extra`, a newline, `qm03-claim-leaves-pocket-queued.patch` (made with `printf`), so a line reader would see the real patch twice | `is not a valid name in <dir>/mutants`, with `'extra\nqm03-claim-leaves-pocket-queued.patch'` |
    | A mutant taking from another file | a third patch, `qm03-from-source.patch`, cut with `diff -u` from a copy whose `pachinko_walk` gains `import extra.* from "<path>"`, the path climbing to `/` with `..` and then naming, by its absolute path, a `.qnt` file outside the copy; its header names `OneActiveLeasePerPocket` | `pachinko_walk takes extra from another file:` and the path, from the check on the patched copy |
    | A model taking from another file | the copy's `pachinko.qnt` holds the instance alone, taking `pachinko` `from "../ext/base"`, and `ext/base.qnt` beside the copy, not inside it, holds `pachinko`, so the second-file check does not fire | `takes pachinko from another file: ../ext/base` |
@@ -1177,8 +1181,8 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
   properties and QM02's six invariants; `Canary` violated; the pass; the three witnesses
   reached; both mutants caught, each by the property its header names, which the pass
   named; and the last line `verify-quint: quint: verified in`.
-- Each of the forty-five red controls of step 6 (twenty-eight in Verification's
-  script, seventeen in step 6 alone) makes the recipe exit 1 with the stated message,
+- Each of the forty-eight red controls of step 6 (twenty-eight in Verification's
+  script, twenty in step 6 alone) makes the recipe exit 1 with the stated message,
   each quoted with its exit status. The late property is reported after the line
   `Canary violated`, and named on the FAILED line.
 - Every `verify` the recipe ran used a port the OS had just assigned, passed as
@@ -1437,7 +1441,7 @@ is the last probe that passes by printing nothing, each other one is explained w
 line. The `|| true` after `wait` covers only the killed listener, and no claim rests on
 it.
 
-Step 6 holds the seventeen controls this script leaves out, the `just fix` and
+Step 6 holds the twenty controls this script leaves out, the `just fix` and
 `just lint` evidence for the patches, and step 7 the network denial and the timings.
 Step 13's CI run is quoted beside this script's output, not inside it.
 
@@ -2981,6 +2985,152 @@ The full suite of 45 and the green run were then rerun at the work commit
 `just lint`, `just check-docs` and `just check-agents` each exit 0 (`verdicts.md`,
 "Re-runs").
 
+### Neon review
+
+After the hand-back, with pull request 60 open and marked ready, the maintainer asked
+for one more adversarial review, from a reviewer of another make, and then for its
+findings to be validated and the valid ones fixed.
+
+**Harness and model.** Antigravity's CLI, `agy` 1.5.21, model `gemini-4-neon-high`,
+`--mode plan`, print mode, stdin closed (`ai_tmp/review/QM03-agy/`). The effort level
+was the builder's choice. The first run exited 0 with an empty report: the model asked
+for a shell command, which headless mode cannot approve, and `agy` then prints nothing.
+The second run's prompt allowed file reads alone and gave the diff as a file; it
+returned 113 lines (`findings.md`). The reviewer ran nothing.
+
+**What was reviewed.** At `64268e0cf5449a4a45436d5134d74410ce1a558c`: the three files
+this ticket adds under `quint/` (`verify.txt` and the two patches), with the model, the
+Allium, the two scripts and decision 0022 as context (`prompt.md`).
+
+**Validation.** Each claim was then run at
+`64268e0cf5449a4a45436d5134d74410ce1a558c` on a clean tree, on scratch copies under
+`ai_tmp/qm03/neon/v/` (`ai_tmp/qm03/neon/validate.sh`; its output,
+`validate.out`, less the three other run lines of each green recipe run and the
+`error: recipe` lines):
+
+<!-- markdownlint-disable MD010 -->
+
+```text
+commit 64268e0cf5449a4a45436d5134d74410ce1a558c, status:
+qm03-claim-ignores-held-lease.patch
+qm03-claim-leaves-pocket-queued.patch
+qm99-extra.diff
+qm99-old.patch.bak
+== f5: exit 0
+verify-quint: ai_tmp/qm03/neon/v/f5: verified in 126 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+== f7: exit 1
+verify-quint: FAILED: ai_tmp/qm03/neon/v/f7/verify.txt line 1 gives pachinko_walk a bound of 0: 'pachinko_walk max-steps=0'
+== f8a: exit 1
+verify-quint: FAILED: ai_tmp/qm03/neon/v/f8a/mutants/qm03-claim-leaves-pocket-queued.patch names another file than quint/pachinko.qnt, on line 4: --- a/quint/pachinko.qnt	2026-12-01 12:45:42
+f1 verify.txt cmp 1
+== f1: exit 0
+verify-quint: ai_tmp/qm03/neon/v/f1: verified in 49 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+== f1b: exit 1
+verify-quint: | error: Observation not reached
+== f8b: exit 0
+verify-quint: ai_tmp/qm03/neon/v/f8b: verified in 49 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+== f6-named-1 (max-steps=1, OneActiveLeasePerPocket): exit 0
+[ok] No violation found (4201ms).
+== f6-unleased-1 (max-steps=1, UnleasedHasNoActiveLease): exit 1
+[violation] Found an issue (3975ms).
+  ❌ UnleasedHasNoActiveLease
+error: found a counterexample
+== f6-effect-1 (max-steps=1, effect_PullClaimsFrontPocket): exit 1
+[violation] Found an issue (4241ms).
+  ❌ effect_PullClaimsFrontPocket
+error: found a counterexample
+== f3-fired-1 (max-steps=1, FiredMatchesGuards): exit 0
+[ok] No violation found (4261ms).
+== f3-fired-2 (max-steps=2, FiredMatchesGuards): exit 1
+[violation] Found an issue (4448ms).
+  ❌ FiredMatchesGuards
+error: found a counterexample
+195d194
+<     consumer_active_leases(s, consumer).size() == 0,
+== gap-probe-base (max-steps=4, Probe): exit 0
+[ok] No violation found (4513ms).
+== gap-probe-gap (max-steps=4, Probe): exit 1
+[violation] Found an issue (4413ms).
+  ❌ Probe
+error: found a counterexample
+== gap-all-8 (max-steps=8, LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release): exit 0
+[ok] No violation found (89530ms).
+status after:
+```
+
+<!-- markdownlint-enable MD010 -->
+
+`f5` holds a copy of the first patch as `qm99-extra.diff` and as
+`qm99-old.patch.bak`; `f7`'s `verify.txt` is a link to a file outside the copy that
+holds a bound of 0, so the message shows the link was followed; `f8a`'s patch was cut
+with `diff -u` and no labels; `f1` and `f1b` set the bound to 3 and to 2; `f8b` is
+`f1` with the first patch's description two spaces. The `f6` and `f3` runs are by
+hand, on a patched copy of the model, on port 8822 after a probe that it was free.
+`gap` is the model with one line deleted and a scratch property, `Probe`, added, which
+says no pull by a consumer that holds a lease in `prev` fires `PullFindsNoPocket`:
+it holds on the model with `Probe` alone, so the deleted line is what breaks it, and
+the twelve properties still hold on the copy that breaks it.
+
+| ID | Neon | Verdict | Reason |
+| --- | --- | --- | --- |
+| F1 | High | maintainer | nothing in the recipe holds a bound up: green at 3, red at 2 (ruling 18); QM03-12 raised it at checkpoint 1 and triage called it invalid |
+| F2 | High | maintainer | ten of the twelve properties have no mutant, as the recipe prints and decision 0022 says (ruling 19) |
+| F3 | Med | invalid; one part true | point 12 forbids a mutant that edits a `guard_`; the second mutant does also break `FiredMatchesGuards` at step 2, and its run names one property by design; a later ticket that moves its context re-cuts it (shared rule 11) |
+| F4 | Med | no change | ruling 1's known cost; a later ticket whose traces outgrow the bound stops and asks |
+| F5 | Med | valid, fixed | a regular file in `mutants/` that was not `*.patch` was skipped and the run was green with two mutants (red before: `f5`, exit 0); the helper refuses it |
+| F6 | Low | true, by design | the first mutant breaks two other properties at step 1; a mutant's run names one property (point 2) |
+| F7 | Low | valid, fixed | a link at `verify.txt` was followed (red before: `f7`); the recipe refuses one. Gate 21 already refuses a link anywhere in `quint/`, so the hole was a scratch directory's |
+| F8 | Low | half valid, fixed | a description of blanks passed (red before: `f8b`, exit 0); the recipe refuses a blank value. A patch cut without labels is refused, as the how-to's command implies |
+| the guard gap | none given | valid, for QM05 | `guard_PullFindsNoPocket` less its held-lease condition passes all twelve properties at 8 steps; the model is not this ticket's to edit (ruling 20) |
+
+**Rulings.**
+
+- **Ruling 18, the bound's floor (F1).** Record the limit. "Never lowers" stays shared
+  rule 5, held by review; decision 0022 says the recipe's own floor is its deepest
+  witness or mutant, three steps today. Not chosen: a five-step mutant, which holds
+  the bound above four and no higher; a recipe that compares the bounds with the
+  base's in CI.
+- **Ruling 19, more mutants (F2).** Leave them to later tickets. Neon's nine proposals
+  are in `ai_tmp/review/QM03-agy/findings.md`, "Missing Mutants", and Handed back
+  names them.
+- **Ruling 20, the guard gap.** Record it here and add a design point to QM05's
+  ticket (its point 11); `quint/pachinko.qnt` is not edited.
+- **Ruling 21, delivery.** Fix F5, F7 and F8's blank value, with red controls, a Sol
+  checkpoint and the evidence requoted, commit on this branch and push to pull
+  request 60. No merge.
+
+**Applied.** To `scripts/verify-quint-model.py` (`mutants` refuses an entry that is
+not a `*.patch` file), `scripts/verify-quint.sh` (a `verify.txt` that is a symbolic
+link, and a header value of blanks alone, each refused), decision 0022,
+`docs/how-to/work-with-the-specs.md`, `docs/reference/configuration.md`,
+`.scratch/quint-model/QM05-pull-and-held-set.md` (point 11) and this ticket (point 2,
+step 6's table, Acceptance, Verification's prose, Handed back and this section).
+Outside the tree: two helper tests changed and one added, since two had asserted that
+a `README` and a `notes.txt` beside the patches are ignored; and three controls,
+`mutants-other-file`, `bounds-link` and `header-blank`, so the suite holds 48 red.
+A `.DS_Store` that Finder leaves in `quint/mutants/` now fails the recipe by name;
+Git ignores it, so only a local run meets it.
+
+**Checkpoint on the fix.** Codex, Sol, `codex exec -m gpt-6.2-sol -s read-only`, one
+lens, breakage, over `git diff HEAD` at `64268e0cf5449a4a45436d5134d74410ce1a558c`
+with the fix uncommitted (`ai_tmp/review/QM03-neon/`: `brief.txt`, `diff.txt`,
+`log-breakage.txt`, `findings-breakage.md`). Seven findings, none high, so one round.
+The ids are this checkpoint's own.
+
+| ID | Sev | Verdict | Reason |
+| --- | --- | --- | --- |
+| B01 | Med | valid, fixed | QM05's point 11 recommended a mutant that no trace reaches once `PullWithinLease` is tested first; it now asks for an edit that lets the wrong branch win |
+| B02 | Med | valid, fixed | QM05's Files touched and counts name eight mutants; point 11 now has step 4's ruling add the ninth |
+| B03 | Low | valid, fixed in words | a description of U+00A0 alone passes, since the recipe runs under `LC_ALL=C`; decision 0022 and the comment say ASCII white space |
+| B04 | Low | invalid | a hard link is the file itself under a second name; Git checks none out, and the recipe reads the directory as checked out |
+| B05 | Low | valid, fixed | "and nowhere else" was false: the run's lines print the bound. QM05's point 10 still cites a bound of 10 (Handed back) |
+| B06 | Low | valid, fixed | decision 0022 said `diff -u` and not the two labels the recipe requires; it names them |
+| B07 | Low | by plan | the suite of 48 and this section followed the checkpoint; `f7`'s link before the fix was to another file than the control's, which is what shows it was followed |
+
+Sol confirmed by its own probes that the three fixes refuse their fixtures under
+bash 3.2 as `sh` and under dash, that a hidden entry and a dangling link are refused,
+and that no existing control's message changes.
+
 ### Time budget
 
 **Locally, the pass alone** (step 2, at `dc4ad8e7af3341d1991792c607b7bef404695eac`; `ai_tmp/qm03/probes/pass-<n>.meta`):
@@ -3506,6 +3656,17 @@ Departures found in the run, beside the replacements above:
   to the session, every one 0, and not to the log (Checkpoint 1).
 - **CI tested the merge commit** `25060c4d0c90a21a8f3e6341918a0b7c9ce6dfb2`, not the branch head, as a pull request's
   run does (Time budget).
+- **The Neon review's fixes came after the hand-back** (Neon review), and changed
+  this ticket's text: point 2, "any entry that is not a regular file, a subdirectory
+  included (checkpoint 3), so every" → "…(checkpoint 3), or not a `*.patch` file (the
+  Neon review), so every"; step 6's table, three rows added after "A model directory
+  that is a symbolic link"; Acceptance, "forty-five red controls of step 6
+  (twenty-eight in Verification's script, seventeen in step 6 alone)" → "forty-eight …
+  twenty in step 6 alone"; Verification's prose, "the seventeen controls" → "the twenty
+  controls". The suite now runs 48 red controls, 28 of them in Verification's script.
+  The sections above this one quote the work commit of the hand-back,
+  `055d8706b29d5d62214eb9d82546f6a384781969`, and stand as written; Neon review quotes
+  the reruns at the commit that holds the fixes.
 
 ### Handed back
 
@@ -3534,6 +3695,13 @@ Not edited, because each is outside this ticket's Files touched or its scope gua
   one server, and joined none before that start; which server answered each check is
   not shown."
 - `main`'s branch protection: left as it is (ruling 17).
+- The nine mutants the Neon review proposes, one for each property no mutant names
+  but `FiredMatchesGuards`, which it also covers, with the edit and the property that
+  should catch each (`ai_tmp/review/QM03-agy/findings.md`, "Missing Mutants"; ruling
+  19). None was run. Three edit `frontPocket`, `atBack` or a `guard_`, which point 12
+  would have written as an edit to an action.
+- `.scratch/quint-model/QM05-pull-and-held-set.md`, point 10: "QM03's ticket proposes
+  a bound of 10 for `pachinko_walk`". Ruling 1 set 8.
 
 ### Verification
 

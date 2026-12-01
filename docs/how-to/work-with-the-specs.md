@@ -84,7 +84,9 @@ hyphens, with this header above its first `---` line and no other line there:
 # property: OneActiveLeasePerPocket
 ```
 
-The property is one the recipe checks on that instance, never `Canary`. Edit module
+The property is one the recipe checks on that instance, never `Canary`. The directory
+holds mutants alone: any other entry, a note or a patch under another extension
+included, fails the recipe. Edit module
 `pachinko`, or the values an instance gives its constants, and nothing else, and leave
 the named property's definition alone. Never edit a patch's hunks by hand: the editor
 and the fixer leave its whitespace alone, and the recipe applies it with exact context.
