@@ -111,12 +111,16 @@ The `Justfile` owns every use:
   its loopback connection to Apalache through.
 
 `just sync` does not install the CLI. The setup action runs `sync` in every CI job, and
-no job needs Quint until one runs a Quint gate.
+only the `documents` job and the release workflow run gate 21, `just check-quint`, which
+[decision 0022](0022-quint-model-of-the-queue.md) records, so each installs the CLI as a
+step of its own.
 
-There is no Quint gate yet, because there is no Quint module, and a gate over zero files
-asserts nothing. The change that adds the first module adds `check-quint`, running
-`quint typecheck`, which is offline, to `just check` and to the recipe list in
-`pyproject.toml`, and adds `just install-quint` to the CI job that runs it.
+The gate over the Quint modules is gate 21, `just check-quint`
+([decision 0022](0022-quint-model-of-the-queue.md)); there was none before the first
+module, `quint/pachinko.qnt`, because a gate over zero files asserts nothing. The change
+that added the first module added `check-quint`, running `quint typecheck`, which is
+offline, to `just check` and to the recipe list in `pyproject.toml`, and added
+`just install-quint` to the CI job that runs it.
 
 `quint verify` and TLA+ compilation run Apalache, which needs Java. pixi pins
 conda-forge's `openjdk` exactly in `pyproject.toml`, and the `quint` recipe alone puts its

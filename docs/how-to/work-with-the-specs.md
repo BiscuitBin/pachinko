@@ -33,7 +33,12 @@ find or define its owner before proceeding.
 4. Implement until the tests pass without weakening them.
 5. Run `just check-specs`, then `just analyse-specs`. Fix diagnostics and findings
    at their root; the narrow waiver terms below apply only to checker errors.
-6. Run `just test`, then `just check`.
+6. If the change touches a rule, an invariant or a guarantee the Quint model has, update
+   `quint/pachinko.qnt` in the same change, then run `just check-quint`, which needs
+   `just install-quint` in a fresh worktree. The model follows the specification and
+   never leads it, and its header lists what it does not model yet;
+   [decision 0022](../decisions/0022-quint-model-of-the-queue.md) holds the rules.
+7. Run `just test`, then `just check`.
 
 Run `just plan-spec <module>` for an initial list of test obligations as raw JSON.
 It plans that module alone and does not read imports; plan each imported module

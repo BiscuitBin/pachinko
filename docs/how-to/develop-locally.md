@@ -155,14 +155,30 @@ run `just install-quint`, then `just install-apalache` and `just install-quint-e
 
 The Quint CLI is pinned in `tools/quint/` and installed into the worktree by
 `just initialize`, or on its own by `just install-quint`, which reaches the network
-([decision 0021](../decisions/0021-project-managed-quint-cli.md)). Run it through its
-recipe:
+([decision 0021](../decisions/0021-project-managed-quint-cli.md)). `just check` needs it:
+gate 21, `just check-quint`, typechecks every module under `quint/` with it, so a worktree
+that has no CLI, or one that is not the pinned version, fails `just check` until
+`just install-quint` has run there.
+
+The Quint model of the queue is `quint/pachinko.qnt`
+([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). It holds one module,
+`pachinko`, whose domains are constants, and at its foot the instance `pachinko_walk`,
+which sets them. Run the CLI through its recipe, and name that instance, with
+`--main=pachinko_walk`, in a command that needs the constants set:
 
 ```console
 just quint --version
-just quint typecheck path/to/module.qnt
-just quint run path/to/module.qnt
+just quint typecheck quint/pachinko.qnt
+just check-quint
+just quint verify --main=pachinko_walk --max-steps=5 --verbosity=4 --invariant=Canary quint/pachinko.qnt
 ```
+
+The last command is a run by hand, not a gate, and it exits 1: `Canary` is false on
+purpose after any step, and its counterexample shows that the instance's `init` and `step`
+ran. The model declares nothing with Quint's `invariant` qualifier, so a `verify` of it
+checks only the properties named on its command line, and a run that names none checks
+for deadlocks alone. No gate runs `verify`: `just check-quint` proves only
+that the modules typecheck, and decision 0022 says what was shown by hand beyond that.
 
 `typecheck` works offline. `run`, `test`, the REPL and a `verify` that reports a
 violation or an observation run Quint's Rust evaluator, which `just install-quint-evaluator` installs into

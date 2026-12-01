@@ -150,10 +150,11 @@ say, so they are also under Open points.
      a record key. `UniquePublisherId`, `UniqueConsumerId`, `OnePocketPerKey` and
      `OneRecordPerKeyPerPocket` are then true by representation. Each is still written
      as a property under its Allium name, and decision 0022 gets one line for each with
-     this reason. What keeps each true in the Allium is a guard (`not exists …`), and
-     those guards are checked: an action that fires a rule when its guard does not hold
-     fails `FiredMatchesGuards`, and one that overwrites an entry fails the rule's
-     effect.
+     this reason. What keeps each true in the Allium is a guard (`not exists …`). By
+     QM02's ruling at its step 3 an action calls its `guard_<Rule>`, the definition
+     `FiredMatchesGuards` reads, so that property holds `fired` to the guards and
+     cannot fail on what a guard says. An action that overwrites an entry fails the
+     rule's effect.
    - Alternative: lists of entities, so that two entries can share an id or a key and
      each invariant can fail. It costs a lookup that may find two entries, which the
      Allium's rules do not define, and one more mutant and one more run per invariant.
@@ -167,7 +168,11 @@ say, so they are also under Open points.
    of line 398 does, and QM07 adds the second disjunct without rewriting the first.
    `queued_records` (line 131) is one definition, which QM05's `oldest` reads.
    `ending_records` stays QM02's one definition, empty until QM06. A new pocket's
-   position is written inside the section QM02 landed for the pocket order.
+   position is written inside the section QM02 landed for the pocket order, by a write
+   this ticket adds there: QM02's places only a pocket the state holds (`setBy`). On
+   QM02's draft, a write of the whole pocket with `put` in its place took the pass at
+   five steps from 12 s to 66 s (two runs, one machine), so this ticket measures what
+   `put` costs at its own bound before the plan rests on it.
    `PublishIntoNewPocket`
    writes no `consecutive_expiries`: the field enters the state with QM08, which adds it
    to this rule. No `shed_at` or `expires_at` enters before QM09 (shared rule 7).

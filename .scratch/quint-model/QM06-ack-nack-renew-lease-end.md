@@ -103,8 +103,10 @@ checked properties, and eight mutants are caught, each by the one property it na
 Owning `ActionsNameTheirLease` is not "checked in full": QM08 adds a lease ended by a
 lapse (the README's "Coverage a later ticket adds"). What stays unmodelled after this
 ticket is written down in the model's header: the lease extension, the reset of
-`consecutive_expiries`, `nacked_at`, and deferral. QM02's ticket adds no property under
-the name `ActionsNameTheirLease`; this ticket is the first to use it.
+`consecutive_expiries`, `nacked_at`, and deferral. QM02's ticket adds one part of
+this guarantee as a property, `ActionsNameTheirLease_release`, by the ruling at its
+step 3; this ticket is the first to state the guarantee whole, under the name
+`ActionsNameTheirLease`.
 
 ### Owns
 
@@ -244,8 +246,9 @@ and QM07 and QM08 read the landed names from the model.
 
   QM02's ticket recommends a lower-case definition, `staleReleaseRefused`, for the
   release half of this guarantee, and leaves to this ticket whether it stays. It holds
-  when `last` is a release that names a lease ended in `prev`, the same consumer has an
-  active lease on the same pocket in `prev`, and `fired` is empty. Recommended: keep
+  when `last` is a release that names a lease of the consumer's own ended in `prev`, the
+  same consumer has a later, active lease on the same pocket in `prev`, and `fired` is
+  empty. Recommended: keep
   it, unchanged, as the witness of clause 3's release case. The mutant above reaches
   clause 3 through an ack; nothing else shows that a release naming an ended lease,
   with its successor active, is a step the model takes. Step 5 observes it once by

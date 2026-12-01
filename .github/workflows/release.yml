@@ -29,6 +29,9 @@ jobs:
         with:
           cache-key: release-verify
       - run: just install-allium
+      # Gate 21, `just check-quint`, needs the Quint CLI, which `just sync`
+      # does not install (decision 0022).
+      - run: just install-quint
       - run: just check
       - name: Verify tag, version, main ancestry and release notes
         id: guards
