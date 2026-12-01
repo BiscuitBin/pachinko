@@ -741,6 +741,28 @@ The record commit's own `git diff --name-only HEAD~1 HEAD`, `just check` and
 `git status --short` are reported to the maintainer with this hand-back, headed by that
 commit, since a commit cannot quote its own check.
 
+The integration rerun (README, "The integration rerun comes before any request to
+push"). On 2026-11-30 the maintainer authorised the push of `ticket/qs03-pinned-studio`
+and a pull request into `quint-studio-smolmachine` (`tickets/CONVENTIONS.md` §11,
+"Separately authorised actions"). After `git fetch origin`, `quint-studio-smolmachine`
+and `origin/quint-studio-smolmachine` both stood at
+`4a8e7c7bf56d2849b2d5dbe225df354b42dedbf3`, the merge base, so nothing was rebased. The
+same Verification script, run as `sh -x` at `71fd5107dba12a889bb7353b76103b8ab6cfcd55`,
+no uncommitted changes (`ai_tmp/qs03/evidence/integration.log`), selected lines:
+
+```text
+71fd5107dba12a889bb7353b76103b8ab6cfcd55
+install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.
+sha256=47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524da
+tools/quint-studio/studio.txt: reviewed: '2026-13-01' is not a date: month 13
+install-quint-studio --check: refused: Quint Studio 0.3.0 is not installed as tools/quint-studio/studio.txt pins it (.tools/quint-studio/quint-studio.AppImage has mode 0500, not 0555); run just install-quint-studio
+Validated 50 pages and 51 canonical topics.
+Validated AGENTS.md, 2 adapters, and 14 skills.
+All checks passed and the worktree is unchanged.
++ test -z ''
+verify exit 0
+```
+
 ### 12. Open points
 
 1. **QS04's lock.** QS03's `--check` takes no lock, and its caller is to hold
