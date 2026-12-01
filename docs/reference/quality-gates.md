@@ -101,10 +101,11 @@ records to the pin in `tools/quint/package.json`, and refuses a symlink at any o
 paths, from `tools/quint/node_modules` down to the entry point the recipe runs. It reads
 that recorded version and does not hash the installed files. It also fails when `quint/`
 holds no `.qnt` file, because a gate over zero files asserts nothing. What it proves
-stops at the types. No gate runs `quint verify`, so a green `just check` says nothing
-about what the Quint model verifies:
+stops at the types. No gate in `just check` runs `quint verify`, so a green `just check`
+says nothing about what the Quint model verifies; CI's `quint` job runs
+`just verify-quint`, below:
 [decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what the model is for
-and what was shown once, by hand, when it landed, and
+and what a green run of that recipe shows, and
 [decision 0021](../decisions/0021-project-managed-quint-cli.md) how the CLI is pinned.
 
 ## Gate 8: the effects bans
@@ -155,7 +156,7 @@ choice on 2026-10-24, so a test that needs a real effect belongs under
 ## Outside the gate
 
 `test`, `build`, `audit`, `mutants`, `bench`, `loadgen`, `test-loadgen`, `fuzz`, `semver`,
-`image`, `site`, `plan-spec` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
+`image`, `site`, `plan-spec`, `verify-quint` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
 and the doctests in one go, which `coverage` and `test-doc` already cover between them;
 `test-loadgen` runs the excluded crate's unit tests in CI's `loadgen` job, which keeps
 the local gate's length;
@@ -170,8 +171,11 @@ workspace and survivors require judgement; there is no score threshold. Benchmar
 load generator run by hand, because machine load makes a timing no gate, and fuzzing runs weekly in a
 workflow of its own ([decision 0017](../decisions/0017-mutation-bench-and-fuzz.md));
 `semver` is advisory before 1.0 ([decision 0016](../decisions/0016-release-process.md));
-and `image` needs Docker, which the source gate does not, so CI's `image` job builds the
-image instead ([decision 0015](../decisions/0015-container-image.md)).
+`image` needs Docker, which the source gate does not, so CI's `image` job builds the
+image instead ([decision 0015](../decisions/0015-container-image.md)); and
+`verify-quint` takes minutes and needs Apalache and the Rust evaluator, whose installs
+reach the network, so CI's `quint` job runs it and the local gate keeps its length and
+needs no further install ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)).
 [Commands](commands.md) lists every recipe.
 
 ## When a gate fails
@@ -278,7 +282,7 @@ dirty tree, so it is a line in the `fix` recipe itself.
 
 ## In continuous integration
 
-`.github/workflows/ci.yml` runs the same recipes in five gate jobs, each on Ubuntu and
+`.github/workflows/ci.yml` runs the same recipes in six gate jobs, each on Ubuntu and
 each starting with the repository's composite setup action, which installs the pixi
 environment, the toolchain, the tools `tools.txt` and `tools-source.txt` pin, and the hook
 environments.
@@ -290,13 +294,14 @@ environments.
 | `deny` | `deny` |
 | `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
+| `quint` | `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint`, with a twenty-minute timeout; no cache holds the installs, and each checks what it downloads against its pin |
 
-A sixth gate job, `image`, runs no recipe and no setup action: it builds the container
+A seventh gate job, `image`, runs no recipe and no setup action: it builds the container
 image with Docker, loads it without pushing it, and runs it once
-([decision 0015](../decisions/0015-container-image.md)). A seventh job, `check`, needs all
-six and runs no recipe: it fails when any of them failed, was cancelled or was skipped.
+([decision 0015](../decisions/0015-container-image.md)). An eighth job, `check`, needs all
+seven and runs no recipe: it fails when any of them failed, was cancelled or was skipped.
 It exists so that branch protection can name one check that never changes. A gate job
-added later joins its `needs`, and protection stays as it is. An eighth, `semver`, runs
+added later joins its `needs`, and protection stays as it is. A ninth, `semver`, runs
 `just semver` on pull requests only; it is advisory before 1.0 and is not among `check`'s
 `needs` ([decision 0016](../decisions/0016-release-process.md)).
 
@@ -305,7 +310,8 @@ a branch, by the maintainer's choice on 2026-10-24.
 
 The mapping is not one to one. `rust` runs `test`, where the gate runs `test-doc` and
 `coverage`, and runs `test-doc-default` as the gate does; `lint` runs in `documents`;
-`loadgen` runs `test-loadgen`, which the gate does not; and each gate job that runs recipes ends with
+`loadgen` runs `test-loadgen` and `quint` runs `verify-quint`, neither of which the gate
+runs; and each gate job that runs recipes ends with
 `check-clean`, so a recipe that rewrites a tracked file or leaves an untracked one fails
 in CI as it does in `just check`. Past the composite setup action and `image`'s Docker
 steps, nothing in `ci.yml` runs a command that does not exist in the `Justfile`.
@@ -334,7 +340,7 @@ deployment that fails blocks no merge.
 
 `main` is protected, and one check, `check`, must pass before a branch merges into it.
 That is the aggregate job above, which fails unless `rust`, `coverage`, `deny`,
-`documents`, `image` and `loadgen` all succeeded, so a gate job is added by joining its `needs` and
+`documents`, `image`, `loadgen` and `quint` all succeeded, so a gate job is added by joining its `needs` and
 the protection itself never changes. `audit`, `mutants` and `semver` are never required.
 
 The branch is not required to be up to date with `main` first, and no review is required —

@@ -106,9 +106,9 @@ every rule's witness, and it applies every mutant under `quint/mutants/` to a sc
 copy and shows the mutant caught by the property it names. Zero instances, a list that
 disagrees with the model, a witness not reached, a patch that does not apply, a mutant
 that does not typecheck, survives, deadlocks or is caught only by another property, a
-run that errors, a listener on port 8822 before or after a run, and a run whose log
-does not show Quint starting its own server each fail it. Point 4 says what that leaves
-open. It leaves the worktree unchanged and reaches no network.
+run that errors, a listener on the run's own port before or after it, and a run whose
+log does not show Quint starting its own server each fail it. Point 4 says what that
+leaves open. It leaves the worktree unchanged and reaches no network.
 
 The CI job `quint` installs the CLI, Apalache and the evaluator, runs the recipe and
 `just check-clean`, and is in `needs` of `check` in the same change. Decision 0021 is
@@ -146,8 +146,11 @@ The later tickets are written against the recommended answers.
    returned for a deadlock gives the same line and exit status. The witness is reached
    either way, since the trace is one the model has. What the line does not show is
    that the model has no deadlock. The pass, which runs first on the same instance at
-   the same bound, is the run that would report one, if Apalache reports deadlocks at
-   all under the configuration Quint builds: claim F settles that. No probe hands a
+   the same bound, reports a deadlock only as claim F found: Apalache 0.62.4 reported
+   one when every path was stuck, and printed `[ok]` on a copy where a stuck state is
+   reachable and other paths go on. The model's freedom from deadlock rests on reading
+   `step` (README, "Every step is total"; ruling 3, recorded in decision 0022). No
+   probe hands a
    witness run a deadlock's trace, so this branch stays read and not run (Open points,
    "A witness on a deadlock's trace"). Alternative: a
    negated invariant, `--invariant='not(witness_<Rule>)'`, that must be violated; it
@@ -180,7 +183,15 @@ The later tickets are written against the recommended answers.
       point 6 compares that one definition in the two parsed files, ids and source
       positions aside, and a patch that changes it fails with
       `changes the property it names`. It is a static check: it runs with items 1 to
-      3, after the copy typechecks and before any run (point 7). Without this, a patch
+      3, after the copy typechecks and before any run (point 7). A mutant may edit
+      module `pachinko` and the values of an instance's constants, and nothing else
+      (ruling 15): every module of the copy other than `pachinko` must equal the
+      model's, ids, the order of declarations and overrides, and the values the
+      instance's import gives its constants aside, or the patch fails with
+      `changes the instance <name>`. So the named property is resolved through the
+      same import, and no patch replaces, adds or removes an instance or changes one of
+      its helpers; QM05's zero-batch mutant, which sets a constant's value, passes.
+      Without this, a patch
       that replaces the property's body by `false` is "caught" and no action was
       mutated. Write the comparison over a named set of definitions, here a set of
       one, so that QM13, which compares every definition but one for its weakened
@@ -192,8 +203,13 @@ The later tickets are written against the recommended answers.
       invariant on purpose; it is a run of another kind, and QM13 states its rule.
 
    The set of mutants is the directory: the recipe runs every `*.patch` under
-   `mutants/`, and nothing lists the patches that must be there. A patch deleted by a
-   later change leaves the recipe green with one mutant fewer. The counts in the first
+   `mutants/`, and nothing lists the patches that must be there. The helper of point 6
+   reads the directory, and refuses an unreadable directory, a name outside
+   `[A-Za-z0-9._-]` (a `.patch` name must match `[a-z0-9][a-z0-9-]*\.patch`) and any
+   entry that is not a regular file, a subdirectory included (checkpoint 3), so every
+   `.patch` in the directory runs exactly once and none is skipped in silence. A patch deleted by a
+   later change leaves the recipe green with one mutant fewer, unless it was the last:
+   zero mutants fails the recipe (ruling 5). The counts in the first
    and last lines, which every hand-back quotes, and the diff under review are what
    show it. Alternative: one line per mutant in `quint/verify.txt`, compared with the
    directory, which every later ticket that adds a mutant would then edit.
@@ -212,16 +228,20 @@ The later tickets are written against the recommended answers.
 3. **`quint/verify.txt`, `--max-steps` and the timeout** (README row).
    - The file holds comment lines starting with `#`, blank lines, and one line per
      instance: the module's name, one space, `max-steps=<n>`. Today that is the single
-     line `pachinko_walk max-steps=10`. The recipe reads it with `sed` and never sources
+     line `pachinko_walk max-steps=8` (ruling 1). The recipe reads it with `sed` and
+     never sources
      it. It fails on a malformed line, a name given twice, an instance of the model with
-     no line, and a line whose module the model does not have. A line of a kind it does
+     no line, a line whose module the model does not have, and a NUL byte anywhere in
+     the file, which `read` would drop with the rest of its row; a last line with no
+     newline is read like any other. A line of a kind it does
      not know fails by name (point 5, last paragraph). Alternative: `key=value`
      pairs as `tools/quint/apalache.txt` has, which cannot carry a second field per
      instance.
-   - `--max-steps` for `pachinko_walk`: 10, the CLI's default (`cli.js`, line 353),
-     always written out. Step 2 measures 6, 8, 10 and 12. If 10 does not fit point 8's
-     head-room, the answer is the largest measured bound that does, and never less than
-     the deepest witness's depth plus two. Every run on an instance uses its bound.
+   - `--max-steps` for `pachinko_walk`: 8, always written out (ruling 1). Step 2
+     measured the pass at 6, 8 and 10 steps; at 10 it alone broke point 8's limit, and
+     12 was not run (Departures). The rule stays: the largest measured bound that fits
+     point 8's head-room, and never less than the deepest witness's depth plus two.
+     Every run on an instance uses its bound.
      Alternative: the smallest bound that reaches every witness, which is cheap and
      leaves a later ticket nothing to raise from.
    - `timeout-minutes: 20` for the job, the most any job in `ci.yml` has today (`rust`,
@@ -230,15 +250,22 @@ The later tickets are written against the recommended answers.
    `verify-quint` shows about the Apalache server that answers, and what it cannot. It
    cannot make sure that the server is the one it started, and "What stays open" below
    says what is left). Recommended:
-   - Before anything else, and again before every run, a probe connects to port 8822
-     on each address `localhost` resolves to, and on `127.0.0.1` and `::1`. Any answer
-     fails the recipe, naming the listener if `lsof` is present. The probe is pixi's
+   - Before every run the script picks a free loopback port P from the OS (a bind to
+     port 0) and probes it on each address `localhost` resolves to, and on `127.0.0.1`
+     and `::1`; busy or inconclusive fails the recipe, naming the listener if `lsof` is
+     present. P is picked afresh for each run, and an assigned 8822 is refused, so the
+     recipe never uses 8822. The probe is pixi's
      Python, as `scripts/install-apalache.sh` already uses it, so it does not depend on
-     `lsof`.
-   - Every run is at `--verbosity=4`, and its log must hold
-     `No running Apalache server found, launching...` and
-     `Started Apalache server on pid=`, and must not hold
-     `Connecting with existing Apalache server` (`apalache.js`, lines 495, 499 and 515).
+     `lsof`. A `localhost` that resolves to an address off loopback fails before
+     anything connects to it. The probe, like the wait after a run, ends at one
+     monotonic deadline 10 s away, which a stalled resolver cannot hold up, and a free
+     result read after it is not free.
+   - Every run is at `--verbosity=4`, and its log must hold exactly one each of
+     `No running Apalache server found, launching...`,
+     `Launching Apalache server on localhost:<P>`, `Started Apalache server on pid=<n>`
+     and Apalache's `The Apalache server is running on port <P>. Press Ctrl-C to stop.`,
+     and no `Connecting with existing Apalache server` (`apalache.js`, lines 495, 499
+     and 515).
      That is the rule for a run that connects once, as every run the recipe makes
      does. A run that connects more than once in one invocation logs the connecting
      line when it meets the server it started itself: `--inductive-invariant` connects
@@ -258,29 +285,35 @@ The later tickets are written against the recommended answers.
      through the proxy unless `no_grpc_proxy` or `no_proxy` names the host
      (`tools/quint/node_modules/@grpc/grpc-js/build/src/http_proxy.js`, lines 35 to 55
      and 160 to 190). The probe's raw socket ignores them, so with one set the probe and
-     Quint would not be talking to the same port.
-   - After every run the recipe waits up to ten seconds for the port to be free, and
-     fails if it is not.
-   - It never passes `--server-endpoint`, `--apalache-config`, `--backend` or
-     `--random-transitions`, and it never kills a process. A server left by an
-     interrupted run is found by the next run's first probe; the message prints the
-     listener and says to stop it by hand, because the recipe cannot tell its own
-     leftover from another worktree's live run.
-   - The pages say the recipe is never run in two worktrees at once.
+     Quint would not be talking to the same port. The script itself unsets
+     `GRPC_NODE_USE_ALTERNATIVE_RESOLVER`, with which the client resolves `localhost`
+     through DNS servers instead of `getaddrinfo`, the probe's resolver
+     (`resolver-dns.js`, line 250); the two lookups stay separate (Open points, "Two
+     lookups of `localhost`").
+   - After every run, whatever its outcome and before its log is read, the recipe waits
+     for the port to be free against one monotonic deadline ten seconds away, and fails
+     if it is not; a probe that ends after the deadline does not count as free.
+   - It passes `--server-endpoint=localhost:<P>` and never `--apalache-config`,
+     `--backend` or `--random-transitions`, and it never kills a process. A server left
+     by an interrupted run keeps its own port, which no later run probes, so nothing
+     finds it (Open points, "A leftover server").
+   - The pages say a `just quint verify` by hand uses 8822 and is never run in two
+     worktrees at once; the recipe needs no such rule.
 
    What stays open: Quint's gRPC connection is not tied to the process it spawned
    (AP01's Open points). The CLI logs the pid as soon as `spawn` returns and only then
    retries the connection to the endpoint (`apalache.js`, lines 490 to 531). A listener
-   that binds the port after the probe and before the spawned server does can answer
-   that connection, and if it is gone again before the next probe, every line and
-   every probe above is satisfied. So the recipe shows that Quint found no server and
-   started one, and that the port was free before and after; it does not show which
-   process answered. Alternative: a machine-wide lock directory held for the whole
-   recipe, which closes the race between two worktrees and leaves a stale lock after a
-   kill. Rejected: a `--server-endpoint` on a free port, which shared rule 10 forbids.
+   that binds P after the probe and before the spawned server does can answer that
+   connection, and if it is gone again before the wait after the run, every line and
+   every probe above is satisfied: Apalache's line does not narrow this, since the
+   spawned server prints it before it binds. So the recipe shows that Quint found no
+   server and started one, and that the port was free before and after; it does not
+   show which process answered. Ruled at step 4 (ruling 6): a `--server-endpoint` on a
+   free port per run, shared rule 10 amended to allow it; the lock is moot.
 5. **A mutant's header.** Lines before the first `---` line are the header; `git apply`
    skips them (claim E). Three are required, in this form, and a line starting `#` with
-   any other key fails:
+   any other key fails. A NUL byte anywhere in a patch fails first, since `read` under
+   dash drops it and `# prop<NUL>erty:` would read as `# property:` (checkpoint 3):
 
    ```text
    # mutant: a claim leaves the pocket queued, so a second consumer can claim it
@@ -292,8 +325,11 @@ The later tickets are written against the recommended answers.
    `a/quint/pachinko.qnt` and `b/quint/pachinko.qnt`. The recipe copies the model to
    `<tmp>/<mutant>/quint/pachinko.qnt` and runs `git -C <tmp>/<mutant> apply` there,
    giving the patch by its absolute path, since `-C` changes where a relative one is
-   looked for. `git apply` takes no fuzz. Alternative: `patch -p1` with zero fuzz, whose
-   flag differs between GNU and BSD `patch` (not read).
+   looked for. `git apply` takes no fuzz. It and `git apply --numstat` run with Git's
+   system, global and environment configuration neutralised and
+   `apply.whitespace=nowarn` and `apply.ignoreWhitespace=no` set, since a developer's
+   configuration made a drifted patch apply. Alternative: `patch -p1` with zero fuzz,
+   whose flag differs between GNU and BSD `patch` (not read).
 
    Both formats grow by kinds. QM13 adds a second kind of line to `quint/verify.txt`
    and a second kind of patch header. So the reader of each tells a line's kind first
@@ -309,7 +345,11 @@ The later tickets are written against the recommended answers.
    the `invariant` qualifier. So the helper classifies by name, and fails on anything
    that breaks the naming:
    - an instance is a module named `pachinko_<bound>`; any other module beside `pachinko`
-     fails, and so does a second `.qnt` file in the directory;
+     fails, and so does a second `.qnt` file in the directory, a hidden one included,
+     which the helper finds with `os.scandir`, as it reads `mutants/`;
+   - an `import`, `instance` or `export` with a `from` source fails, in the model and in
+     every patched copy, so each is one file; this check runs before the module-name
+     check (ruling 2);
    - an instance holds its import of `pachinko`, which sets the constants, and beyond
      that only definitions that start with a lower-case letter and have no `guard_`,
      `effect_` or `witness_` prefix. A property, or a qualified definition, in an
@@ -319,10 +359,14 @@ The later tickets are written against the recommended answers.
      so far and no other (QM02, "`Rule` grows with the model");
    - each rule has `guard_<Rule>`, `effect_<Rule>` and `witness_<Rule>`, and a definition
      with one of those prefixes whose suffix is not a rule fails;
+   - each `witness_<Rule>`'s body is exactly `fired.contains(<Rule>)`, compared on the
+     parsed `expr` (ruling 4);
    - `Canary`, `FiredMatchesGuards` and `UnansweredStepChangesNothing` exist;
    - a property is each `effect_<Rule>` and every top-level `val` of `pachinko` that
      takes no parameter and starts with an upper-case letter, except `Canary` and the
      variants of a sum type, which the parsed model lists as definitions too (claim C);
+   - the properties are listed in source order, by declaration `id`, since `parse`
+     writes the declarations topologically sorted (ruling 2);
    - a type declaration is not a definition for these rules. Quint requires a type's
      name to start with an upper-case letter, so `Rule`, `Step` and the state's types
      all do, and the parsed model gives each the kind `typedef`
@@ -337,17 +381,17 @@ The later tickets are written against the recommended answers.
    in `quint/verify.txt` and compared with a `sed` over the source, which reads layout
    where this reads the parsed model. A model the helper refuses is a **Stop**, not an
    edit to the model.
-7. **The runs, in order.** The first port probe, then the static checks, so a busy port
-   or a broken list or patch fails in seconds: the model's lists, `quint/verify.txt`,
-   every patch's header, apply, `cmp` and typecheck, and the comparison of point 2,
-   item 6. Then, for each instance: the canary
+7. **The runs, in order.** The static checks first, so a broken list or patch fails in
+   seconds; each run then probes the port it picked. The static checks: the model's
+   lists, `quint/verify.txt`, every patch's header, apply, `cmp` and typecheck, and the
+   comparison of point 2, item 6. Then, for each instance: the canary
    run, the pass, each witness. Then each mutant. Every `verify` has this shape, with
    the model's path first because `--invariants` is an array option that takes every
    word after it (`cli.js`, line 334; claim A):
 
    ```sh
    FORCE_COLOR=0 just quint verify <file> --main=<instance> --init=init --step=step \
-     --max-steps=<n> --verbosity=4 <property flags>
+     --max-steps=<n> --verbosity=4 --server-endpoint=localhost:<P> <property flags>
    ```
 
    | Run | Property flags | It passes when |
@@ -358,9 +402,16 @@ The later tickets are written against the recommended answers.
    | Mutant | `--invariants <its property>`, on the patched copy | exit 1, and the evidence of point 2.4 with its property as the one name |
 
    The canary run is the pass's own command with `Canary` appended, so it also shows
-   that the last name of the list is read. A second cross-mark line in it is a real
-   property violated on the unchanged model, and the recipe says which. The canary run
-   stops at the first step, so it does not show that the pass itself carries the list:
+   that the last name of the list is read. A cross-mark line naming any property other
+   than `Canary` is a real property violated on the unchanged model, and the recipe
+   names each such property on its FAILED line, whether or not `Canary` is marked too:
+   a property false in the first state is marked alone, because the trace stops at
+   State 0, where `Canary` holds. The command line's property count must equal the
+   helper's, the roster is printed from the command line, and Apalache's
+   `State 0: Checking <k> state invariants` line must carry the count the command line
+   carried: the properties for the pass, one more (`Canary`) for the canary run. The
+   canary run stops at the first step, so it does not show that the pass itself
+   carries the list:
    a pass built without its flags checks nothing and prints `[ok]`. Step 6's control
    "a property that fails late" shows it, with a property that holds until after the
    canary run has stopped. Output goes to
@@ -385,7 +436,8 @@ The later tickets are written against the recommended answers.
    model directory, which defaults to `quint` and holds `pachinko.qnt`, `verify.txt` and
    `mutants/`. The controls of step 6 pass a copy under `ai_tmp/qm03/`, so no control
    edits `quint/`. The first and last output lines name the directory, and only a run on
-   `quint` is evidence. The script refuses to start anywhere but the repository's root,
+   `quint` is evidence; a directory that is itself a symbolic link fails, so a run on
+   `quint` reads `quint` (checkpoint 3). The script refuses to start anywhere but the repository's root,
    as `scripts/install-apalache.sh` does, and never changes directory: `just quint` is
    refused elsewhere. Scratch copies live in a directory from
    `mktemp -d "${TMPDIR:-/tmp}/verify-quint.XXXXXX"`, which the script refuses if it is
@@ -406,19 +458,36 @@ The later tickets are written against the recommended answers.
     | A second `.qnt` file, or a module that is neither `pachinko` nor an instance | the file's name, or the module's |
     | An instance without a bound | `is not in` and the path of `verify.txt` |
     | A bound without an instance | `which the model does not have` |
+    | A NUL byte in `verify.txt` | `holds a NUL byte` |
+    | A NUL byte in a patch | the patch's path and `holds a NUL byte` |
+    | A model directory that is a symbolic link | `is a symbolic link` |
     | A rule without a witness, or a witness without a rule | `has no witness`, or `names no rule` |
     | A definition that breaks the README's naming | the definition's name, and the rule it breaks |
     | A property, or a qualified definition, in an instance | `in an instance` and the definition's name, both on the `verify-quint: FAILED:` line |
-    | Something answers on port 8822 | `port 8822 is in use`, the listener, and the advice of point 4 |
-    | A run that did not start its own server | `did not start its own Apalache server` |
+    | A witness whose body is not `fired.contains(<Rule>)` | `witness_<Rule> is not fired.contains(<Rule>)` |
+    | A module taking from another file, in the model or in a patched copy | `takes <proto> from another file` |
+    | No mutant | `no mutant in` |
+    | A `mutants` that cannot be read | `cannot read` |
+    | A model directory that cannot be read | `cannot read <dir>` |
+    | An entry of `mutants/` that is not a regular file, a subdirectory included | `is not a regular file` |
+    | A mutant file with an invalid name | `is not a valid name in` |
+    | No port could be picked | `could not pick a free port` |
+    | The run's port is taken before its run | `port <P>, just assigned by the OS, is in use`, the listener |
+    | The probe cannot tell | `could not tell whether port <P> is free` |
+    | The port still busy after a run | `is still in use 10 s after` |
+    | A run that did not start its own server | `did not start its own Apalache server on localhost:<P>` |
+    | The property arguments miscounted | `built <k> property arguments for <p> properties` |
+    | Apalache checked another number of properties | `Apalache checked <found> state invariants, not <k>` |
     | The canary holds | `Canary was not violated` |
-    | A property fails on the unchanged model | `violated on the unchanged model`, and each cross-mark line |
+    | A canary run that errors | `the canary run is not a counterexample to Canary`, ending `: reached a deadlock` when the log says so |
+    | A property fails on the unchanged model | `violated on the unchanged model: <names>`, the names on the FAILED line, and each cross-mark line |
     | A witness is not reached | `was not reached within <n> steps` |
     | A patch does not apply | `does not apply`, the output of `git apply`, and: re-cut it against the current model, keeping its mutation and its property (shared rule 11) |
     | A mutant edits the property it names | `changes the property it names` |
+    | A mutant edits an instance beyond its constants' values | `changes the instance <name>` |
     | A mutant does not typecheck | `does not typecheck: an error, not a catch` |
     | A mutant survives | `survives: <property> held for <n> steps`, and: if another property catches it, the patch names the wrong one |
-    | A mutant's run errors or deadlocks | `not a counterexample to <property>` |
+    | A mutant's run errors or deadlocks | `not a counterexample to <property>`, ending `: reached a deadlock` on the FAILED line when the log says so |
 
     A green run has this shape. The names are the model's and the figures are only
     an illustration:
@@ -440,10 +509,12 @@ The later tickets are written against the recommended answers.
     `[quint/mutants/*.patch]` with `indent_size = unset` and
     `trim_trailing_whitespace = false`, as `[*.md]` has, and the `trailing-whitespace`
     hook in `.pre-commit-fix.yaml` excludes `^quint/mutants/.*\.patch$` beside
-    `^tickets/.*\.md$`. `typos` reads the patches like any text and nothing is excluded
-    for it: a mutant's words obey it as the model's do. `check-quint` globs `.qnt` files,
-    so no patch reaches it. Alternative: patches with no context lines, which have no
-    trailing space and no way to notice that the model moved under them.
+    `^tickets/.*\.md$`. `editorconfig-checker` v3.11.3 already skips `\.patch$` by
+    default, so `just lint` never reports a patch, and the `.editorconfig` section is
+    for editors (ruling 13). `typos` reads the patches like any text and nothing is
+    excluded for it: a mutant's words obey it as the model's do. `check-quint` globs
+    `.qnt` files, so no patch reaches it. Alternative: patches with no context lines,
+    which have no trailing space and no way to notice that the model moved under them.
 12. **The first two mutants.** Each is one edit to an action, never to a `guard_` or
     `effect_` definition, so that the transcribed properties stay what QM02 wrote. By
     QM02's ruling at its step 3 an action calls `guard_<Rule>` and writes no `requires`
@@ -497,7 +568,7 @@ differs from the one stated is a design change: stop and bring it to the maintai
 | --- | --- | --- |
 | 1 | A `verify` that passes does not start the Rust evaluator; one that names an invariant and reports a violation does, and so does an `--observation` that is reached. So the witness path of point 1 needs the evaluator QM01 installs (read in `verify.js` and `rust/invariantsReporter.js`, not run) | step 2: the logs of a pass, a violation and a reached witness; step 7: the whole recipe with the external network denied |
 | 7 | The properties a `verify` checks are the ones named on its command line; with none named it falls back to the definitions declared with the `invariant` qualifier, and the model declares none. A run can therefore pass having checked nothing, so a pass means something only after `Canary` was violated through the same instance (read in `cliHelpers.js` lines 91 and 117 and `cliCommands.js` line 493, not run) | step 2: a `verify` with no property flag, and one with `--no-invariant`, each pass on a copy whose every property is false; step 6: the control "the canary holds" |
-| 8 | Quint tries a server on `localhost:8822` before it starts its own (read in `apalache.js` from line 490; AP01 ran the half with the port free at `5b74af3`, and no record shows the connecting line printed) | step 2: the three log lines of point 4, on a run with the port free, and the connecting line matched in `apalache.js` itself, since shared rule 10 forbids a run against a server it did not start. Claim 9's `--search-observations` probe prints that line only on meeting the server its own first call started, which shows the spelling and not this claim; step 6: the control "port busy" |
+| 8 | Quint tries a server on `localhost:8822` before it starts its own (read in `apalache.js` from line 490; AP01 ran the half with the port free at `5b74af3`, and no record shows the connecting line printed) | step 2: the three log lines of point 4, on a run with the port free, and the connecting line matched in `apalache.js` itself, since shared rule 10 forbids a run against a server it did not start. Claim 9's `--search-observations` probe prints that line only on meeting the server its own first call started, which shows the spelling and not this claim; the recipe never uses 8822, so its runs say nothing of this claim; Verification's green control runs the recipe with a listener on 8822 (ruling 9) |
 | 9 | One `--observation` passes when reached and fails when not; `--search-observations` only warns, and several `--observation` flags pass when one is reached (read in `verify.js` from lines 133 and 176, not run). `--search-observations` searches the definitions declared with the `observation` qualifier and nothing named with `--observation` (`cliCommands.js`, lines 497 to 498; `verify.js`, line 134) | step 2: a reached witness; an unreachable one; two `--observation` flags, one reached and one not; and `--search-observations` on a copy that declares the unreachable one with the `observation` qualifier. Each with its exit status and result line. The last connects more than once, so its log is read by point 4's rule for such a run, not by the rule against the connecting line |
 | 10 | A syntax error, a type error and a counterexample all exit 1, and a deadlock is reported as a violation (read in `cliCommands.js` from line 638 and `apalache.js` from line 129, not run). The deadlock half holds only if Apalache reports a deadlock under the configuration Quint builds, which claim F settles first. If claim F finds that it reports none, this half has no run: record it as read and not run, with claim F's output, and put it to the maintainer at step 4's **Stop** (Open points, "A witness on a deadlock's trace") | step 2: the four runs and their exit statuses; step 6: the controls "ill-typed" and "deadlock" |
 | 11 | The output names the violated invariant only when the reporter can evaluate the counterexample (read in `cliReporting.js` from line 261, not run) | step 2: the cross-mark line of a caught mutant, quoted byte for byte with `od -c`; its absence on the deadlock run, if claim F produced one (row 10) |
@@ -512,8 +583,9 @@ differs from the one stated is a design change: stop and bring it to the maintai
 | H | A denial that blocks the external network and allows loopback lets a `verify` pass; on macOS a `sandbox-exec` profile, on Linux `unshare -rn` with `lo` brought up (not read, not run) | step 7: a loopback connection succeeds and §11's two `curl` commands fail inside the same denial |
 | I | After each run the port is free again within the bounded wait (AP01 ran it on macOS at `5b74af3`; not run on Linux). The recipe waits for the port, not for the pid it read from the log: a process can outlive its listener, and nothing here shows the process gone | every run of step 5; step 13 for Linux, where a green run means every wait succeeded |
 | J | A `verify` of a file outside the worktree leaves nothing in the worktree but `_apalache-out/` | step 7: a `find -cnewer` over the whole worktree, ignored directories included, after its positive control, a file rewritten with its modification time put back; and the root's own listing before and after, which the `find` leaves out. `git status --short --ignored` and `just check-clean` show only Git's view, in which an ignored directory such as `.quint/` is one line whatever changes inside it |
-| K | `editorconfig-checker` reports a patch's context lines, for their odd indentation and for the single space that stands for a blank line, and the `trailing-whitespace` fixer rewrites that space (read in `.editorconfig`, `.pre-commit-config.yaml` and `.pre-commit-fix.yaml`, not run) | step 5: `just lint` and `just fix` on the patches, before point 11's two edits and after |
+| K | `editorconfig-checker` reports a patch's context lines, for their odd indentation and for the single space that stands for a blank line, and the `trailing-whitespace` fixer rewrites that space (read in `.editorconfig`, `.pre-commit-config.yaml` and `.pre-commit-fix.yaml`, not run) | step 5: `just lint` and `just fix` on the patches, before point 11's two edits and after. Outcome: the fixer half holds; the lint half is false, since `editorconfig-checker` v3.11.3 skips `\.patch$` by default (ruling 13) |
 | L | Each of QM02's three witnesses is reached on `pachinko_walk` at its bound. The seed queues two pockets for three consumers, so that `PullFindsNoPocket` can fire (README, under "What each ticket delivers") | step 2: each witness run at every measured bound, and the shallowest bound that reaches it |
+| M | Quint launches and uses its own server on `--server-endpoint=localhost:<P>` for a free P (ruling 10) | step 2's two runs at `dc4ad8e` (a canary and a witness at `--max-steps=3` on one OS-assigned P), with the script and its output quoted in full in the hand-back. Outcome: launch shown (Quint's three lines for P and the spawned server's start-up line for P, once each, no joining line); "uses" not shown, since Apalache prints its line before it binds and Quint's connection is not tied to the spawned process (point 4). Repeat: step 5's green run |
 
 ## Non-goals
 
@@ -599,13 +671,16 @@ differs from the one stated is a design change: stop and bring it to the maintai
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
@@ -722,12 +797,12 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
 | `docs/reference/commands.md` | shared, own lines | a `just verify-quint` row; the list of recipes outside `just check`; the `just quint <args>` row's sentence on gates |
 | `docs/reference/quality-gates.md` | shared, own lines | "Outside the gate"; "In continuous integration": the job table, the counts of jobs, the paragraph "The mapping is not one to one"; "On `main`": the jobs `check` needs |
 | `docs/reference/testing.md` | shared, own lines | one sentence that names `just verify-quint` and points at decision 0022 for what it proves and does not: beside QM02's sentence on the model's checks if QM02 added one (its row was conditional, and its author found no place for it), otherwise where the page says what checks the design |
-| `docs/how-to/work-with-the-specs.md` | shared, own lines | run `just verify-quint` after a change to the model; how to cut and re-cut a mutant; never two worktrees at once |
+| `docs/how-to/work-with-the-specs.md` | shared, own lines | run `just verify-quint` after a change to the model; how to cut and re-cut a mutant; a `just quint verify` by hand uses 8822, so never two at once across worktrees; the recipe picks its own port |
 | `docs/how-to/develop-locally.md` | shared, own lines | "Quint": the recipe, and what it needs installed |
-| `docs/explanation/security-model.md` | shared, own lines | the sentence "No gate runs those commands.", and what the recipe does about a server on `localhost:8822` |
+| `docs/explanation/security-model.md` | shared, own lines | the sentence "No gate runs those commands.", and that the recipe never uses 8822 and runs each `verify` on a free port of its own |
 | `docs/reference/configuration.md` | shared, own lines | rows for `quint/verify.txt` and the two scripts; the `.editorconfig` and `.pre-commit-fix.yaml` rows |
 | `docs/project/repository-map.md` | shared, own lines | the `scripts/` lines name the two scripts; `quint/` names `verify.txt` and `mutants/` |
-| `AGENTS.md` | shared, own lines | `just verify-quint` in the same-change rule QM02 wrote |
+| `AGENTS.md` | shared, own lines | `just verify-quint` in the same-change rule QM02 wrote; and the line of ruling 7 on by-hand runs and the recipe's own port |
 | `.agents/skills/spec-change/SKILL.md` | shared, own lines | the same, in the skill's body; its frontmatter is frozen and its bridges are not touched |
 | `.scratch/quint-model/QM03-verify-recipe-and-ci.md` | ticket | `status:`, the hand-back notes, a correction to Verification that a control shows is needed, and the lines of this ticket that step 4's ruling replaces (step 2's recount, point 12), each recorded under Departures |
 | `.scratch/quint-model/README.md` | shared, own lines | QM03's Status cell; and, only if the maintainer rules against a recommended answer, the sentences that ruling changes there |
@@ -795,8 +870,7 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
      pass a property that sits in an instance?
    - Is each expected line something step 2 saw printed, or only something read?
    - Is the body of each `witness_<Rule>` in the base's model `fired.contains(<Rule>)`
-     and nothing else? The recipe reaches a witness and never reads its body (Open
-     points, "A witness that is true for another reason").
+     and nothing else? The helper refuses any other body (ruling 4).
    - Does any step lower a bound, shrink a domain or edit `quint/pachinko.qnt`?
 4. **Stop for the ruling.** **Stop** and put "Design proposed" to the maintainer, with
    the checkpoint's verdicts, step 2's measurements and any claim whose answer differed.
@@ -808,9 +882,10 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
    and Verification, and quote each under Departures.
 5. **The patches under the hooks, then the recipe, green.** Cut each patch with
    `diff -u` from a copy edited under `ai_tmp/qm03/`, never by hand, add both, and save
-   them under `ai_tmp/qm03/saved/`. Red first (claim K): `just lint` fails on a patch;
-   quote the lines `editorconfig-checker` reports. `just fix` changes a patch that has a
-   blank context line (`cmp` against the saved copy exits 1); restore it from the saved
+   them under `ai_tmp/qm03/saved/`. Red first (claim K): `just fix` changes a patch
+   that has a blank context line (`cmp` against the saved copy exits 1); `just lint`
+   reports no patch, since `editorconfig-checker` v3.11.3 skips `\.patch$` by default
+   (ruling 13), so claim K's lint half is false; restore the patch from the saved
    copy. If neither patch has such a line, say so, and show it on a scratch patch that
    does. Keep that patch at `quint/mutants/qm03-scratch.patch`, untracked, with a saved
    copy of its own: `just fix` reads no file under `ai_tmp/` (the `exclude` at the head
@@ -845,11 +920,14 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
    | Empty directory | `mkdir` | `pachinko.qnt is missing` |
    | No instance | the model cut at `module pachinko_walk` | `no instance module` |
    | A second file | a copy of the model beside it, as `other.qnt` | `other.qnt` |
+   | A hidden second file | a copy of the model beside it, as `.extra.qnt` | `.extra.qnt is a second .qnt file` |
+   | An unreadable directory | `chmod 100 <dir>` on a copy, as a user who is not root. Positive control first: `/bin/ls -A <dir>` exits non-zero, and `test -d <dir>` and `test -e <dir>/pachinko.qnt` pass, so the run reaches the helper. Afterwards `chmod 755 <dir>` | `cannot read <dir>` |
    | A stray module | `module qm03_stray` appended to the model | `qm03_stray` |
    | Unlisted instance | `verify.txt` without its `pachinko_walk` line | `is not in` |
    | Stale bound | `verify.txt` with a line for `pachinko_none` | `which the model does not have` |
+   | An unterminated bound | `verify.txt` with `pachinko_none max-steps=8` appended and no newline after it. Positive control: the file's last byte is `8` | `pachinko_none, which the model does not have` |
+   | A NUL in a bound | `verify.txt` whose `pachinko_walk` row is followed by a NUL byte, and whose last row is a NUL byte and `pachinko_none max-steps=8`, made with `printf`. Positive control: `od -c` shows two NUL bytes | `verify.txt holds a NUL byte, which no row may hold` |
    | Malformed bound | `max-steps=ten` | a message naming the line |
-   | Port busy | a listener on 8822, on `quint` itself | `port 8822 is in use` |
    | The canary holds | script: `Canary`'s body replaced by `true` | `Canary was not violated` |
    | A new property | script: `val ScratchFalse = false` added to `pachinko` | `violated on the unchanged model`, naming `ScratchFalse` |
    | A property that fails late | script: `val ScratchLate` added to `pachinko`, true at the start and after any one step and false after two, such as "fewer than two leases were ever granted" | `Canary violated`, then `violated on the unchanged model`, naming `ScratchLate`: the pass reported it, not the canary run |
@@ -857,34 +935,103 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
    | A rule without a witness | script: one `witness_` definition removed | `has no witness` |
    | A witness without a rule | script: `val witness_Nothing = true` added | `names no rule` |
    | A definition that breaks the naming | script: `invariant ScratchQualified = true` added | `ScratchQualified` |
-   | An unreachable witness | script: `witness_ReleaseRequeuesPocket`'s body replaced by `false`, which leaves every guard, action and property as it was | `witness_ReleaseRequeuesPocket was not reached` |
+   | A witness that is always true | script: `witness_ReleaseRequeuesPocket`'s body replaced by `true` | `witness_ReleaseRequeuesPocket is not fired.contains(ReleaseRequeuesPocket)` |
+   | A witness of another rule | script: `witness_PullFindsNoPocket`'s body `fired.contains(PullFindsNoPocket)` replaced by `fired.contains(PullClaimsFrontPocket)` | `witness_PullFindsNoPocket is not fired.contains(PullFindsNoPocket)` |
+   | An unreachable witness | script: the copy's `verify.txt` bound set to 2, below `witness_PullFindsNoPocket`'s depth of 3; the model untouched | `witness_PullFindsNoPocket was not reached within 2 steps` |
    | A patch that does not apply | a hunk whose removed line the model lacks | `does not apply` |
    | A drifted patch | script: one context line of the first mutant changed in the model | `does not apply`, and the re-cut advice |
+   | A drift a lax Git configuration accepts | script: one context line of the first mutant, in no hunk of the second, given one interior space more, plus a file `drifted-ws.gitconfig` beside the copy holding `[apply]` with `ignoreWhitespace = change` and `whitespace = fix`; run as `GIT_CONFIG_GLOBAL="$PWD/<dir>/drifted-ws.gitconfig" just verify-quint <dir>/drifted-ws`. Its positive control, quoted first: the first patch, applied by plain `git -C <a scratch copy outside any worktree> apply` under the same `GIT_CONFIG_GLOBAL`, exits 0 | `does not apply`, naming `qm03-claim-leaves-pocket-queued` |
    | A patch without a property | the first mutant minus its `# property:` line | a message naming the header |
    | A patch naming no property of the model | `# property: NoSuchProperty` | a message naming it |
    | A patch on another file | a hunk for `quint/verify.txt` | a message naming the file |
    | An ill-typed mutant | a module with a type error appended | `does not typecheck` |
    | A survivor | a comment appended | `survives` |
    | A mutant caught by another property | the first mutant renamed to a property it leaves alone | `survives` |
+   | No mutants | a copy of `quint/` with its `mutants/` removed | `no mutant in` |
+   | An empty `mutants/` | a copy whose `mutants/` exists and is empty, the two patches removed by name | `no mutant in` |
+   | A `mutants` that is a file | `mutants/` removed, and a regular file written at that path | `cannot read <dir>/mutants` |
+   | An unreadable `mutants/` | `chmod 000 <dir>/mutants` on a copy, as a user who is not root. Positive control first: `/bin/ls -A <dir>/mutants` exits non-zero. Afterwards `chmod 755 <dir>/mutants`, and `/bin/ls -A` exits 0 and lists both patches, before anything removes the copy | `cannot read <dir>/mutants` |
+   | A directory named like a patch | `mkdir <dir>/mutants/qm03-dir.patch` beside the two patches | `qm03-dir.patch is not a regular file` |
+   | A subdirectory of `mutants/` | `mkdir <dir>/mutants/next-ticket`, holding a copy of the first patch, beside the two patches | `next-ticket is not a regular file` |
+   | A NUL in a patch's header | the first mutant with its `# property:` key written `# prop`, a NUL byte, `erty:`. Positive control: the patch holds one NUL byte | `qm03-claim-leaves-pocket-queued.patch holds a NUL byte` |
+   | A model directory that is a symbolic link | a symbolic link to a full copy of `quint/`, on which the recipe passed before the check was added | `is a symbolic link` |
+   | A mutant name with a newline | the first patch copied beside itself as `extra`, a newline, `qm03-claim-leaves-pocket-queued.patch` (made with `printf`), so a line reader would see the real patch twice | `is not a valid name in <dir>/mutants`, with `'extra\nqm03-claim-leaves-pocket-queued.patch'` |
+   | A mutant taking from another file | a third patch, `qm03-from-source.patch`, cut with `diff -u` from a copy whose `pachinko_walk` gains `import extra.* from "<path>"`, the path climbing to `/` with `..` and then naming, by its absolute path, a `.qnt` file outside the copy; its header names `OneActiveLeasePerPocket` | `pachinko_walk takes extra from another file:` and the path, from the check on the patched copy |
+   | A model taking from another file | the copy's `pachinko.qnt` holds the instance alone, taking `pachinko` `from "../ext/base"`, and `ext/base.qnt` beside the copy, not inside it, holds `pachinko`, so the second-file check does not fire | `takes pachinko from another file: ../ext/base` |
    | A mutant that edits its property | script: the first mutant with one more hunk, which replaces the body of the property it names by `false` | `changes the property it names` |
-   | A deadlock | script: a mutant whose `step` is never enabled | `not a counterexample`, or the branch claim F found; say which |
+   | A mutant that replaces its instance | script: a mutant that leaves `pachinko` alone and makes `pachinko_walk` a module of its own, whose `OneActiveLeasePerPocket` is `false`; the copy typechecks | `changes the instance pachinko_walk` |
+   | A deadlock | script: a mutant whose `step` is never enabled | `not a counterexample to OneActiveLeasePerPocket`, ending `: reached a deadlock` (claim F) |
+   | A canary run that deadlocks | script: the deadlock control's edit to `step` made in the model itself, not as a patch | `pachinko_walk: the canary run is not a counterexample to Canary: reached a deadlock` |
 
    The new-property row is also the green half of point 6: nothing but the model
    changed, and the recipe checked the new name. It is the canary run that reports
    `ScratchFalse`, so the row after it is the one that shows the pass carries the list.
-   An unreachable witness is built from the witness and not from the rule's guard: the
+   An unreachable witness is built from the bound, not from the witness's body, which
+   the helper now checks, nor from the rule's guard: the
    control leaves every guard, action and property as it was, and by QM02's ruling at
    its step 3 the action calls `guard_<Rule>`, so a guard made false changes what the
    model does. `FiredMatchesGuards` does not notice that, because it reads the same
    guard: on QM02's draft, with `guard_ReleaseRequeuesPocket` false, it passed when
-   named alone. Two failing branches have no row,
-   because neither can be produced without a race: a run whose log lacks Quint's spawn
-   lines, and a port still busy ten seconds after a run. Checkpoint 2 reads both
-   branches in the script instead, and Open points says so. Last, run `just fix` and
+   named alone. Seven failing branches have no row, because none can be produced
+   without a race, an OS failure or a test hook:
+
+   1. `port <P>, just assigned by the OS, is in use`: needs a process to bind P between
+      the pick and the probe.
+   2. `did not start its own Apalache server on localhost:<P>`, each of its five
+      conditions: needs Quint to meet a server on P, or Quint or Apalache to print
+      otherwise.
+   3. `port <P> is still in use 10 s after <label>`: needs a server to linger past the
+      wait.
+   4. `could not tell whether port <P> is free`, from the probe before a run and from
+      the wait after it: needs a loopback connection to time out or fail with an
+      error number the script does not list.
+   5. `could not pick a free port`, and its form for an assigned 8822: needs a bind to
+      port 0 to fail, to print something other than a port, or to return 8822.
+   6. `built <k> property arguments for <p> properties`: needs a bug in the script's
+      own `set --`; the helper admits only names matching `[A-Za-z_][A-Za-z0-9_]*`, so
+      no model reaches it.
+   7. `<inst>: Apalache checked <found> state invariants, not <k>`: needs the script's
+      own call to drop or add an argument after the `$#` check, or Apalache to print
+      otherwise; checkpoint 2 also reads the canary and pass calls, to see that they
+      pass `"$@"` unchanged.
+
+   Further failing branches have no row and were read, not run through the recipe
+   (checkpoint 2):
+
+   - `made <r> runs, not the <e> that <counts> need`: needs a bug in the script's own
+     loops.
+   - The `EXIT` trap's `stopped with status <n> before saying why` and
+     `cannot remove the temporary directory <d>`: need a command `set -e` ends, or an
+     OS failure. Smoked in isolation under dash and bash 3.2
+     (`ai_tmp/qm03/triage2/onexit/`).
+   - `cannot remove the temporary directory <d>` on the green path, after the
+     `not mutation-tested:` line and before the last: a branch of its own, apart from
+     the trap's, that needs an OS failure.
+   - `cannot remove <tmp>/marks.lines`, `cannot read the clock`, and a `grep`, `sed`,
+     `wc` or `cmp` that cannot read a file the script wrote itself: each needs an OS
+     failure.
+   - The NUL check's `cannot read <dir>/verify.txt`, when `tr` cannot read a
+     `verify.txt` that exists (a copy's `chmod 000` would reach it; the `sed` after it
+     gave the same line before the check), and its `cmp could not compare`, which
+     needs an OS failure; and the same pair of the patch NUL check (checkpoint 3),
+     `cannot read <patch>` and `cmp could not compare <patch> with its copy`.
+   - `localhost resolves to <addresses>, not a loopback address`, the probe's and the
+     wait's 10 s deadline, and a free result read after it: run in
+     `ai_tmp/qm03/triage2/port-tests/` with a patched resolver, `connect` and clock,
+     not through the recipe.
+   - A missing `verify.txt`; a model that is not a regular file; a header naming an
+     instance the model lacks; a header key given twice; `--numstat` naming another
+     path; a patch that changes nothing; and the generic error arms of the pass and of
+     a witness run. Step 5's dev runs (`ai_tmp/qm03/build.md`, "Dev runs") exercised a
+     duplicate bound, a bound of 0, an unknown bound kind, an unknown header key and a
+     mutant naming `Canary`; they are aids, not rows.
+
+   Checkpoint 2 reads all of these branches in the script instead, and Open points
+   says so. Last, run `just fix` and
    `just lint` once more, show `cmp` exits 0 for each patch against its saved copy, and
    show that `git status --short` lists only this ticket's files.
-7. **Offline, clean and timed.** With the port free, run `just verify-quint` under a
-   denial that blocks the external network and allows loopback (claim H): on macOS a
+7. **Offline, clean and timed.** Run `just verify-quint` under a denial that blocks
+   the external network and allows loopback on every port (claim H): on macOS a
    `sandbox-exec` profile, on Linux `unshare -rn` with `lo` up. Inside the same denial
    show one loopback connection succeed and §11's two `curl` commands fail, and quote
    all three exit statuses beside the recipe's last line. A sandbox that fails to launch
@@ -912,12 +1059,29 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
    J's answer differs: record it and **stop**. The command leaves out `.` itself, so an
    entry removed from the root, an ignored `.DS_Store` for one, shows nowhere: the file
    is gone, and the directory that changed is the one left out. So compare the root's
-   listing as well. Before the run, when the marker is created again, save the listing
-   with `ls -A >| ai_tmp/qm03/root.before`. Then its positive control, still before the
-   run: `ls -A | diff ai_tmp/qm03/root.before -` exits 1 while a scratch file sits in
-   the root, and 0 once the file is removed. After the run the same `diff` must exit 0
-   again. A difference is claim J's answer too: record it and **stop**. Then run
-   `just check-clean`, which shows Git's view. Run the recipe three times and quote
+   listing as well. Every comparison here saves each side through its own command,
+   with its exit status quoted, and then compares the two files with `diff`, never
+   `<command> | diff … -`: in a pipe the shell reports `diff`'s status alone, so a
+   command that fails and prints nothing would compare equal to an empty baseline.
+   Before the run, when the marker is created again, save the listing with
+   `/bin/ls -A >| ai_tmp/qm03/root.before`, and Git's view with
+   `git status --porcelain --untracked-files=all >| ai_tmp/qm03/status.before`.
+   `/bin/ls` is named by its path, so no alias or function of an interactive shell
+   stands in for it. To compare the root, save `/bin/ls -A >| ai_tmp/qm03/root.now`,
+   pass each listing through `sed '/^_apalache-out$/d'` (`root.before` into
+   `ai_tmp/qm03/root.before.f`, `root.now` into `ai_tmp/qm03/root.now.f`), and run
+   `diff ai_tmp/qm03/root.before.f ai_tmp/qm03/root.now.f`. `_apalache-out/` is dropped
+   on both sides because the recipe may create it, which claim J allows, so a fresh
+   worktree, where the run creates it, compares the same as one where it already
+   exists. Then its positive control, still before the run: the comparison exits 1
+   while a scratch file sits in the root, and 0 once the file is removed. After the
+   run the same comparison must exit 0 again. A difference is claim J's answer too:
+   record it and **stop**. Then compare `git status --porcelain --untracked-files=all`
+   with its copy from before the run, each side saved to a file by its own command and
+   the files compared with `diff`, never through a pipe; `just check-clean` runs after
+   step 12's commit. Its positive control rides on the root listing's: while the
+   scratch file sits in the root, the status comparison exits 1, and 0 once it is
+   removed. Run the recipe three times and quote
    each total and the per-run seconds: this is the local half of claim 12.
 8. **Adversarial review** (checkpoint 2: conformance and breakage, per
    `tickets/CONVENTIONS.md` §14, over `scripts/verify-quint.sh`,
@@ -952,8 +1116,10 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
     Amend it with a dated paragraph: `just verify-quint` now runs `verify`, CI's `quint`
     job runs the recipe and is among `check`'s `needs`, and no `just check` gate runs
     it. The reopening clause has happened. Say how the recipe answers it (point 4 as
-    ruled), and what stays open: the connection is not tied to the spawned process, and
-    two worktrees must not verify at once. Extend decision 0022 with the recipe, the
+    ruled), and what stays open: the connection is not tied to the spawned process; a
+    server an interrupted run leaves is found by no later run; and two
+    `just quint verify` runs by hand never run at once across worktrees. Extend
+    decision 0022 with the recipe, the
     file of bounds, and this: a green run shows that no trace of up to the stated steps
     from `init`, at `pachinko_walk`'s domains, violates a named property; that each
     rule's witness is reached; and that each listed mutant is caught. It does not show
@@ -1011,21 +1177,25 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
   properties and QM02's six invariants; `Canary` violated; the pass; the three witnesses
   reached; both mutants caught, each by the property its header names, which the pass
   named; and the last line `verify-quint: quint: verified in`.
-- Each of the twenty-six controls of step 6 makes the recipe exit non-zero with the
-  stated message, each quoted with its exit status. The late property is reported
-  after the line `Canary violated`.
-- Every `verify` the recipe ran logged that Quint started its own server, with the
-  proxy variables unset by the recipe or by the script, and the port was free before
-  and after each, shown by the recipe's output and by the "port busy" control. Which
-  process answered is not shown (point 4).
+- Each of the forty-five red controls of step 6 (twenty-eight in Verification's
+  script, seventeen in step 6 alone) makes the recipe exit 1 with the stated message,
+  each quoted with its exit status. The late property is reported after the line
+  `Canary violated`, and named on the FAILED line.
+- Every `verify` the recipe ran used a port the OS had just assigned, passed as
+  `--server-endpoint=localhost:<P>`, and logged Quint launching a server there and the
+  spawned Apalache's start-up line for P, with the proxy variables unset by the recipe
+  or by the script; the port was free before and after each,
+  shown by the recipe's output; and the green run passed with a listener on 8822.
+  Which process answered is not shown (point 4).
 - `just verify-quint` passes with the external network denied and loopback allowed,
   with the loopback control passing and both `curl` controls failing.
 - After a run, step 7's `find` prints nothing outside `_apalache-out/`, after its
   positive control; the root's listing is the same before and after, after its own
-  control; `git status --short` lists nothing the run made; and `just check-clean`
-  passes.
+  control; `git status --porcelain --untracked-files=all` is the same before and after
+  the run; and `just check-clean` passes after step 12's commit.
 - Both patches are byte-identical after `just fix`, and `just lint` passes with them;
-  before point 11's two edits `just lint` failed on them, as step 5 quotes.
+  before the `.pre-commit-fix.yaml` exclusion `just fix` rewrote a blank context line,
+  as step 5 quotes.
 - `.github/workflows/ci.yml` has the job `quint` with the three installs, the recipe,
   `check-clean` and `timeout-minutes: 20`, and `check`'s `needs` lists it, in one commit.
 - The `quint` job passed in CI. The hand-back names the run's URL and the commit it
@@ -1039,7 +1209,7 @@ sentence with `rg` at the base; the quotations in step 10 are from `cf1f3f3`.
   recipe, and `rg -n 'No gate runs' docs` finds no sentence that is no longer true.
 - `AGENTS.md` and `.agents/skills/spec-change/SKILL.md` name `just verify-quint` in the
   same-change rule, and `just check-agents` passes.
-- Each claim, 1 and 7 to 12 and A to L, has its outcome recorded with the output that
+- Each claim, 1 and 7 to 12 and A to M, has its outcome recorded with the output that
   settled it. A half its row says has no run is recorded as read and not run: claim
   8's server that the run did not start, and the deadlock half of claims 10 and 11 if
   claim F found that none is reported.
@@ -1064,6 +1234,8 @@ quotes each.
 ```sh
 set -eu
 git rev-parse HEAD
+status=$(git status --short)
+test -z "$status"
 first=quint/mutants/qm03-claim-leaves-pocket-queued.patch
 other=UniquePocketPosition
 out=ai_tmp/qm03/verify
@@ -1072,29 +1244,44 @@ mkdir -p "$out"
 rm -rf "${controls:?}"
 mkdir "$controls"
 
-# The port: with a listener on 8822 the recipe must refuse before any run.
-python -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",8822)); s.listen(); time.sleep(30)' &
+# Green, on the committed model, with a listener on 8822 that the recipe must not
+# notice: it picks a free port of its own for every run and never touches 8822.
+just check-quint
+python -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",8822)); s.listen(); time.sleep(900)' &
 listener=$!
+trap 'kill "$listener" 2>/dev/null || true' EXIT
+trap 'exit 1' INT TERM
 sleep 2
-if just verify-quint >| "$out/port.log" 2>&1; then kill "$listener"; exit 1; fi
-grep -F 'port 8822 is in use' "$out/port.log"
+python -c 'import socket; socket.create_connection(("127.0.0.1",8822),2).close()'
+if just verify-quint >| "$out/green.log" 2>&1; then st=0; else st=$?; fi
+echo "green: exit $st"
+kill -0 "$listener"
+python -c 'import socket; socket.create_connection(("127.0.0.1",8822),2).close()'
 kill "$listener"
 wait "$listener" || true
-sleep 1
-
-# Green, on the committed model.
-just check-quint
-just verify-quint >| "$out/green.log" 2>&1
-grep -F 'Canary violated' "$out/green.log"
-grep -F 'witness_PullClaimsFrontPocket reached' "$out/green.log"
-grep -F 'witness_PullFindsNoPocket reached' "$out/green.log"
-grep -F 'witness_ReleaseRequeuesPocket reached' "$out/green.log"
+trap - EXIT INT TERM
+test "$st" -eq 0
+props='LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release'
+run='\([0-9]+ s, port [0-9]+\)'
+head -n 1 "$out/green.log" | grep -Fx 'verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants'
+grep -Fx "verify-quint: pachinko_walk: max-steps 8; properties: $props" "$out/green.log"
+grep -Ex "verify-quint: pachinko_walk: Canary violated $run" "$out/green.log"
+grep -Ex "verify-quint: pachinko_walk: 12 properties hold for 8 steps $run" "$out/green.log"
+for w in witness_PullClaimsFrontPocket witness_PullFindsNoPocket witness_ReleaseRequeuesPocket; do
+    grep -Ex "verify-quint: pachinko_walk: $w reached $run" "$out/green.log"
+done
+grep -Ex "verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket $run" "$out/green.log"
+grep -Ex "verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer $run" "$out/green.log"
 test "$(grep -c ': caught by ' "$out/green.log")" -eq 2
-grep -F 'verify-quint: quint: verified in' "$out/green.log"
+test "$(grep -Ec ", port [0-9]+\)$" "$out/green.log")" -eq 7
+if grep -F ', port 8822)' "$out/green.log"; then exit 1; else test "$?" -eq 1; fi
+tail -n 1 "$out/green.log" | grep -Ex 'verify-quint: quint: verified in [0-9]+ s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs'
 
 # Red. refuses <name> <text>: the recipe fails on the copy and says <text>.
 refuses() {
-    if just verify-quint "$controls/$1" >| "$controls/$1.log" 2>&1; then exit 1; fi
+    if just verify-quint "$controls/$1" >| "$controls/$1.log" 2>&1; then st=0; else st=$?; fi
+    printf '%s: exit %s\n' "$1" "$st"
+    test "$st" -eq 1
     grep '^verify-quint: FAILED:' "$controls/$1.log" >| "$controls/$1.failed"
     grep -F -- "$2" "$controls/$1.failed"
 }
@@ -1126,6 +1313,10 @@ cp -R quint "$controls/second-file"
 cp quint/pachinko.qnt "$controls/second-file/other.qnt"
 refuses second-file 'other.qnt'
 
+cp -R quint "$controls/hidden-file"
+cp quint/pachinko.qnt "$controls/hidden-file/.extra.qnt"
+refuses hidden-file '.extra.qnt is a second .qnt file'
+
 cp -R quint "$controls/stray-module"
 printf '%s\n' 'module qm03_stray { val one = 1 }' >> "$controls/stray-module/pachinko.qnt"
 refuses stray-module 'qm03_stray'
@@ -1137,6 +1328,19 @@ refuses unlisted 'is not in'
 cp -R quint "$controls/stale-bound"
 printf '%s\n' 'pachinko_none max-steps=10' >> "$controls/stale-bound/verify.txt"
 refuses stale-bound 'which the model does not have'
+
+cp -R quint "$controls/unterminated-bound"
+printf '%s' 'pachinko_none max-steps=8' >> "$controls/unterminated-bound/verify.txt"
+python -c 'import sys; sys.exit(open(sys.argv[1], "rb").read()[-1:] != b"8")' "$controls/unterminated-bound/verify.txt"
+refuses unterminated-bound 'pachinko_none, which the model does not have'
+
+cp -R quint "$controls/nul-bound"
+{
+    sed '/^pachinko_walk max-steps=8$/d' quint/verify.txt
+    printf 'pachinko_walk max-steps=8\000\n\000pachinko_none max-steps=8\n'
+} >| "$controls/nul-bound/verify.txt"
+python -c 'import sys; sys.exit(open(sys.argv[1], "rb").read().count(b"\0") != 2)' "$controls/nul-bound/verify.txt"
+refuses nul-bound 'verify.txt holds a NUL byte, which no row may hold'
 
 cp -R quint "$controls/no-apply"
 {
@@ -1159,21 +1363,38 @@ if grep -Fx "# property: $other" "$first"; then exit 1; else test "$?" -eq 1; fi
 sed "s/^# property: .*/# property: $other/" "$first" >| "$controls/wrong-property/mutants/$(basename "$first")"
 refuses wrong-property 'survives'
 
+cp -R quint "$controls/no-mutants"
+test -d "$controls/no-mutants/mutants"
+rm -r "${controls:?}/no-mutants/mutants"
+refuses no-mutants 'no mutant in'
+cp -R quint "$controls/mutants-empty"
+rm "$controls/mutants-empty/mutants/qm03-claim-leaves-pocket-queued.patch" \
+  "$controls/mutants-empty/mutants/qm03-claim-ignores-held-lease.patch"
+test -d "$controls/mutants-empty/mutants"
+/bin/ls -A "$controls/mutants-empty/mutants" >| "$controls/mutants-empty.ls"
+test ! -s "$controls/mutants-empty.ls"
+refuses mutants-empty 'no mutant in'
+
 sh ai_tmp/qm03/make-controls.sh "$controls"
 refuses canary-true 'Canary was not violated'
 refuses new-property 'violated on the unchanged model'
-grep -F 'ScratchFalse' "$controls/new-property.log"
+grep -F 'ScratchFalse' "$controls/new-property.failed"
 refuses late-property 'violated on the unchanged model'
-grep -F 'ScratchLate' "$controls/late-property.log"
-grep -F 'Canary violated' "$controls/late-property.log"
+grep -F 'ScratchLate' "$controls/late-property.failed"
+awk '/^verify-quint: pachinko_walk: Canary violated \(/ { c = NR } /^verify-quint: FAILED:/ && !f { f = NR } END { exit !(c && f && c < f) }' "$controls/late-property.log"
 refuses instance-property 'in an instance'
 grep -F 'ScratchInstance' "$controls/instance-property.failed"
 refuses no-witness 'has no witness'
 refuses stray-witness 'names no rule'
-refuses unreachable 'was not reached'
+refuses witness-true 'witness_ReleaseRequeuesPocket is not fired.contains(ReleaseRequeuesPocket)'
+refuses witness-other-rule 'witness_PullFindsNoPocket is not fired.contains(PullFindsNoPocket)'
+refuses unreachable 'witness_PullFindsNoPocket was not reached within 2 steps'
 refuses drifted 'does not apply'
+grep -F 'qm03-claim-leaves-pocket-queued' "$controls/drifted.failed"
 refuses edits-property 'changes the property it names'
-refuses deadlock 'not a counterexample'
+refuses instance-replaced 'changes the instance pachinko_walk'
+refuses deadlock 'not a counterexample to OneActiveLeasePerPocket'
+grep -F 'reached a deadlock' "$controls/deadlock.failed"
 
 just check-docs
 just check-agents
@@ -1182,24 +1403,43 @@ status=$(git status --short)
 test -z "$status"
 ```
 
-The first `just verify-quint` after the listener and every `refuses` line are the red
-tests; `green.log` is the green one. A control that fails to build is not a pass: if a
+The first `test -z "$status"` shows the tree is clean before anything runs, so the
+green run reads the commit `git rev-parse HEAD` names. The green run, made with a
+listener on 8822, is both the green test and ruling 9's
+control that 8822 does not disturb the recipe; every `refuses` line is a red test, and
+prints its exit status. `just check-quint` runs before the listener starts, so its
+failure cannot leave the listener holding 8822. The `EXIT` trap, set as soon as the
+listener's pid is known, kills it when any later line stops the script under `set -eu`,
+and `INT` and `TERM` exit through it; both traps are cleared once the listener is
+reaped. The connection before the run shows 8822 busy; `kill -0` and the second
+connection after it show the listener lived through the whole run, so the control is
+not vacuous. The count of seven run lines ending `, port <P>)` is the positive control
+for the silent `grep` for `port 8822)` after it. In the mutants-empty control, `test -d`
+and the empty listing show the directory exists and is empty, so the control is not the
+no-mutants case again; the listing goes to a file through a checked command, not
+through `$(…)`, so a failed `ls` stops the script instead of passing as empty. In the
+unterminated-bound control a `python` read shows that the file's last byte is `8`,
+not a newline, and in the nul-bound control it counts the two NUL bytes, so neither
+copy is a well-formed `verify.txt` again; each is one command, not a pipeline, so a
+failed read exits non-zero and stops the script. A
+control that fails to build is not a pass: if a
 `sed` matches nothing, the copy is still a good model, the recipe passes on it, and
 `refuses` exits 1. `refuses` looks for its text on the recipe's own
 `verify-quint: FAILED:` line, not anywhere in the log, so it is positive evidence of the
 reason, not only of the failure, and a name that an earlier diagnostic happens to echo
 does not satisfy it. `grep '^# property: '` is the positive control for the `sed` that
 follows it, and for the line between them, which stops the script if the patch already
-names `other`. In the late-property control the line `Canary violated` shows that the
-canary run had passed, so it was the pass that reported `ScratchLate`. `test -z "$status"`
-is the one probe that passes by printing nothing; `just check` before it ends with its own
+names `other`. In the late-property control the `awk` exits 0 only if the line
+`Canary violated` comes before the first `verify-quint: FAILED:` line, so the canary
+run had passed and it was the pass that reported `ScratchLate`; an unreadable log
+exits 2. The last `test -z "$status"`
+is the last probe that passes by printing nothing, each other one is explained where it stands; `just check` before it ends with its own
 line. The `|| true` after `wait` covers only the killed listener, and no claim rests on
-it. If claim F found that the deadlock mutant survives, the last `refuses` reads
-`survives`, and Departures says so.
+it.
 
-Step 6 holds the five controls this script leaves out, the `just fix` and `just lint`
-evidence for the patches, and step 7 the network denial and the timings. Step 13's CI
-run is quoted beside this script's output, not inside it.
+Step 6 holds the seventeen controls this script leaves out, the `just fix` and
+`just lint` evidence for the patches, and step 7 the network denial and the timings.
+Step 13's CI run is quoted beside this script's output, not inside it.
 
 ## Hand-back notes
 
@@ -1211,6 +1451,127 @@ run is quoted beside this script's output, not inside it.
 
 ### Design rulings
 
+The maintainer ruled on 2026-11-30 at `base`,
+`dc4ad8e7af3341d1991792c607b7bef404695eac`, before any tracked file changed, with
+checkpoint 1's verdicts in hand. "Ruling N" in this ticket's body means the numbered
+ruling below, except "ruling 4" in point 8 and step 13, which is ruling 4 of
+`.scratch/quint-model/README.md`. "Unchanged" means no sentence outside this ticket
+changed.
+
+- **Ruling 1, the bound:** `pachinko_walk max-steps=8`, as point 3's rule recommends.
+  Changed point 3's two bound sentences here. In QM08 (ruling 11) the sentences that
+  assumed 10 follow from it.
+- **Ruling 2, the thirteen design points:** all accepted as recommended, with
+  checkpoint 1's tightenings; point 4 is changed by ruling 6. The tightenings changed
+  point 4's wait after a run, point 5's `git apply` configuration, point 6's bullets on
+  `from` sources and source order, point 7's cross-mark and invariant-count sentence,
+  and point 10's rows for a property violated on the unchanged model and a mutant run
+  that errors or deadlocks. Unchanged outside this ticket.
+- **Ruling 3, claim F and the deadlock:** recorded in decision 0022 and Open points;
+  freedom from deadlock rests on reading `step`, with no new check. Changed point 1's
+  sentence on the pass reporting a deadlock and the Open point "A witness on a
+  deadlock's trace". Unchanged outside this ticket.
+- **Ruling 4, the witness body:** the helper refuses any `witness_<Rule>` whose body
+  is not exactly `fired.contains(<Rule>)`, which differs from the plan's "no". The
+  "unreachable witness" control lowers the copy's bound below
+  `witness_PullFindsNoPocket`'s depth of 3, and a new control gives a witness the body
+  `true`. Changed here: point 6 (a new bullet), point 10 (a row), step 3's question,
+  step 6's unreachable row and its prose, two new rows, Verification, and the Open
+  point "A witness that is true for another reason", now closed. Outside: the review
+  question "The recipe reaches a witness and never reads its body." in QM04, QM05,
+  QM06, QM07, QM08 and QM09.
+- **Ruling 5, the mutant set:** the directory is the set, and zero mutants fails the
+  recipe, which differs from point 2. Changed point 2's sentence on a deleted patch
+  and the Open point "A deleted mutant", added point 10's "No mutant" row and the
+  no-mutants and mutants-empty controls. Unchanged outside this ticket.
+- **Ruling 6, the server: a per-run port.** Each run gets an OS-assigned free
+  loopback port P, probed, and passed as `--server-endpoint=localhost:P`. The log must
+  hold `Launching Apalache server on localhost:P` beside the launching and started
+  lines. No lock. Shared rule 10 and decision 0021 are amended. This differs from point
+  4's recommendation and from its rejected alternative. Changed outside this ticket:
+  shared rule 10 in the README and QM03 to QM13 (word for word, and the sentence after
+  it now says "an Apalache server" where it said "its own server"); the README's
+  claim-8 row; QM04's two sentences sending a by-hand run to the recipe's command;
+  QM06's witness sentence; and in QM06, QM07, QM08 and QM09 the sentence "each
+  `verify`, by hand or through the recipe, follows the port probe". Also QM08's and
+  QM09's "with the command(s) the recipe prints", and QM13's two sentences on the
+  launch lines. Changed here: the Goal, point 4, point 7's order and shape, point 10's
+  port rows, claim 8's check, Files touched (security-model), step 7's denial, step 10,
+  the acceptance criteria, Verification's green block, and the Open points "Two
+  worktrees", "A server already running" and "No watchdog". A new Open point, "A
+  leftover server", was added.
+- **Ruling 7, `AGENTS.md`:** a line saying a by-hand `just quint verify` uses 8822, so
+  two such runs never run at once across worktrees; the recipe picks its own port.
+  Changed point 4's pages bullet, the Files touched rows for work-with-the-specs and
+  `AGENTS.md`, step 10 and the Open point "`AGENTS.md`". Outside, it is in amended
+  shared rule 10's by-hand clause.
+- **Ruling 8, corrections accepted:**
+  - the deadlock control also greps `reached a deadlock`;
+  - the green block pins the bound, the roster, each `caught by` pair and the last
+    line;
+  - `ScratchLate` is grepped on the FAILED line;
+  - `refuses` prints the exit status;
+  - step 7 compares `git status` before and after, and `check-clean` runs after the
+    commit;
+  - the branch stays `ticket/QM03-verify-recipe-and-ci`, and a push goes to the
+    lower-case name;
+  - the pass at 12 was not run;
+  - decision 0021's "No gate runs either command yet." is reworded in place;
+  - the `Justfile`'s "Not a gate" edit is a no-op;
+  - no exception for a probe against a server started by hand.
+
+  Changed step 7, the acceptance criteria, Verification and the Open point "A server
+  already running". Unchanged outside this ticket.
+- **Ruling 9, the "port busy" control:** no control can occupy an OS-assigned port in
+  time, so that branch joins the branches without a control. A green control shows
+  that a listener on 8822 does not disturb the recipe. Changed claim 8's check, step
+  6's table (the row deleted) and its list of branches without a row (now seven), the
+  acceptance criteria's count (thirty-seven red controls), Verification's first block
+  and its prose, and the Open point now "Seven branches without a control". Unchanged
+  outside this ticket.
+- **Ruling 10, claim M:** Quint launches and uses its own server on
+  `--server-endpoint=localhost:<P>` for a free P. Two runs at `dc4ad8e`: the canary
+  exited 1 with a line of two spaces, the cross mark, a space and `Canary`, and the
+  witness exited 0 with `[observed]`. Each log
+  holds `Launching Apalache server on localhost:54385`, `Started Apalache server on
+  pid=…` and `The Apalache server is running on port 54385.`. The port was free before
+  and after, and 8822 was never touched. Added claim M's row and "A to M" in the
+  acceptance criteria. Unchanged outside this ticket, beyond the README row ruling 6
+  changed.
+- **Ruling 11, QM08's bound:** QM08's sentences that assumed a bound of at least 10
+  read "not lower than at base" (shared rule 5). QM08 raises the bound only if it fits
+  the time budget, and otherwise stops and asks. Changed in QM08: the "Proposed"
+  bullet under "`--max-steps`, and what it costs", the `quint/verify.txt` row of Files
+  touched, the acceptance bullet on the bound, Verification's `test "$bound" -ge 10`,
+  and the Open point "A bound per mutant".
+- **Ruling 12, round 2's six confirm items,** all accepted:
+  - the mutant set is read with `os.scandir`, and odd names, an unreadable directory
+    and an empty one each fail;
+  - one monotonic 10 s port deadline, with an OS-assigned 8822 refused;
+  - the one-file check applies to patched copies too;
+  - the `State 0: Checking <k> state invariants` count check;
+  - three new FAILED texts;
+  - claim M's outcome: launch shown, binding and answering not shown.
+
+  Changed point 2 (how the directory is read), point 4 (the deadline, 8822 refused),
+  point 6's `from` bullet, point 7's count sentence, point 10's rows, step 6's
+  mutants-unreadable, mutant-bad-name and mutant-from-source rows, and claim M's
+  outcome. Unchanged outside this ticket.
+- **Ruling 13, claim K (step 5):** `editorconfig-checker` v3.11.3 excludes
+  `\.patch$` by default, so `just lint` never reports a patch. The `.editorconfig`
+  section stays for editors, with a comment that the checker already skips `.patch`,
+  and claim K's lint half is recorded as false. Changed point 11, step 5's red half
+  and the acceptance bullet on the patches. Unchanged outside this ticket.
+- **Ruling 14, the state-invariant count (checkpoint 2, QM03-B03):** the exact
+  `State 0: Checking <k> state invariants` equality stays for QM03. `<k>` counts
+  Apalache's verification conditions, which a top-level conjunction splits, and the
+  first ticket that adds a conjunctive property replaces the check. Added the Open
+  point "The state-invariant count". Unchanged outside this ticket.
+- **Ruling 15, what a mutant may edit (checkpoint 2, QM03-C01):** a mutant may edit
+  module `pachinko` and the values of an instance's constants, and nothing else.
+  Point 2 gains the rule in item 6, beside the comparison that enforces it. Unchanged
+  outside this ticket: QM05's planned mutant sets a constant's value.
+
 ### Checkpoint 1
 
 ### Checkpoint 2
@@ -1221,32 +1582,396 @@ run is quoted beside this script's output, not inside it.
 
 ### Departures
 
+Step 4's replacements in this ticket, at `base`
+`dc4ad8e7af3341d1991792c607b7bef404695eac`, each with the ruling that made it (old →
+new). Additions with no old line are listed last.
+
+- The pass at 12 steps was not run (ruling 8). At 10 the pass alone broke point 8's
+  limit, so 12 could not fit. Point 3 says so.
+- Goal (ruling 6): "a listener on port 8822 before or after a run" → "a listener on
+  the run's own port before or after it".
+- Point 1 (ruling 3): "is the run that would report one, if Apalache reports deadlocks
+  at all under the configuration Quint builds: claim F settles that." → "reports a
+  deadlock only as claim F found: Apalache 0.62.4 reported one when every path was
+  stuck, and printed `[ok]` on a copy where a stuck state is reachable and other paths
+  go on. The model's freedom from deadlock rests on reading `step` (README, "Every
+  step is total"; ruling 3, recorded in decision 0022)."
+- Point 2 (ruling 5): "A patch deleted by a later change leaves the recipe green with
+  one mutant fewer." → "…with one mutant fewer, unless it was the last: zero mutants
+  fails the recipe (ruling 5)."
+- Point 3 (ruling 1): "Today that is the single line `pachinko_walk max-steps=10`." →
+  "Today that is the single line `pachinko_walk max-steps=8` (ruling 1)."
+- Point 3 (ruling 1): "`--max-steps` for `pachinko_walk`: 10, the CLI's default
+  (`cli.js`, line 353), always written out. Step 2 measures 6, 8, 10 and 12. If 10
+  does not fit point 8's head-room, the answer is the largest measured bound that
+  does, and never less than the deepest witness's depth plus two." → "`--max-steps`
+  for `pachinko_walk`: 8, always written out (ruling 1). Step 2 measured the pass at
+  6, 8 and 10 steps; at 10 it alone broke point 8's limit, and 12 was not run
+  (Departures). The rule stays: the largest measured bound that fits point 8's
+  head-room, and never less than the deepest witness's depth plus two."
+- Point 4 (ruling 6): "Before anything else, and again before every run, a probe
+  connects to port 8822 on each address `localhost` resolves to, and on `127.0.0.1`
+  and `::1`. Any answer fails the recipe, naming the listener if `lsof` is present." →
+  "Before every run the script picks a free loopback port P from the OS (a bind to
+  port 0) and probes it on each address `localhost` resolves to, and on `127.0.0.1`
+  and `::1`; busy or inconclusive fails the recipe, naming the listener if `lsof` is
+  present. P is picked afresh for each run, and an assigned 8822 is refused, so the
+  recipe never uses 8822."
+- Point 4 (ruling 6): "its log must hold `No running Apalache server found,
+  launching...` and `Started Apalache server on pid=`, and must not hold `Connecting
+  with existing Apalache server`" → "its log must hold exactly one each of `No running
+  Apalache server found, launching...`, `Launching Apalache server on localhost:<P>`,
+  `Started Apalache server on pid=<n>` and Apalache's `The Apalache server is running
+  on port <P>. Press Ctrl-C to stop.`, and no `Connecting with existing Apalache
+  server`".
+- Point 4 (ruling 2): "After every run the recipe waits up to ten seconds for the port
+  to be free, and fails if it is not." → "After every run, whatever its outcome and
+  before its log is read, the recipe waits for the port to be free against one
+  monotonic deadline ten seconds away, and fails if it is not; a probe that ends after
+  the deadline does not count as free."
+- Point 4 (ruling 6): "It never passes `--server-endpoint`, `--apalache-config`,
+  `--backend` or `--random-transitions`, and it never kills a process." → "It passes
+  `--server-endpoint=localhost:<P>` and never `--apalache-config`, `--backend` or
+  `--random-transitions`, and it never kills a process."
+- Point 4 (ruling 6): "A server left by an interrupted run is found by the next run's
+  first probe; the message prints the listener and says to stop it by hand, because
+  the recipe cannot tell its own leftover from another worktree's live run." → "A
+  server left by an interrupted run keeps its own port, which no later run probes, so
+  nothing finds it (Open points, "A leftover server")."
+- Point 4 (ruling 7): "The pages say the recipe is never run in two worktrees at
+  once." → "The pages say a `just quint verify` by hand uses 8822 and is never run in
+  two worktrees at once; the recipe needs no such rule."
+- Point 4 (ruling 6): "A listener that binds the port after the probe and before the
+  spawned server does can answer that connection, and if it is gone again before the
+  next probe, every line and every probe above is satisfied." → "A listener that binds
+  P after the probe and before the spawned server does can answer that connection, and
+  if it is gone again before the wait after the run, every line and every probe above
+  is satisfied: Apalache's line does not narrow this, since the spawned server prints
+  it before it binds."
+- Point 4 (ruling 6): "Alternative: a machine-wide lock directory held for the whole
+  recipe, which closes the race between two worktrees and leaves a stale lock after a
+  kill. Rejected: a `--server-endpoint` on a free port, which shared rule 10 forbids."
+  → "Ruled at step 4 (ruling 6): a `--server-endpoint` on a free port per run, shared
+  rule 10 amended to allow it; the lock is moot."
+- Point 5 (ruling 2): "`git apply` takes no fuzz." → "`git apply` takes no fuzz. It and
+  `git apply --numstat` run with Git's system, global and environment configuration
+  neutralised and `apply.whitespace=nowarn` and `apply.ignoreWhitespace=no` set, since
+  a developer's configuration made a drifted patch apply."
+- Point 7 (ruling 6): "The first port probe, then the static checks, so a busy port or
+  a broken list or patch fails in seconds" → "The static checks first, so a broken list
+  or patch fails in seconds; each run then probes the port it picked. The static
+  checks".
+- Point 7 (ruling 6): the shape's "`--max-steps=<n> --verbosity=4 <property flags>`" →
+  "`--max-steps=<n> --verbosity=4 --server-endpoint=localhost:<P> <property flags>`".
+- Point 7 (ruling 2): "A second cross-mark line in it is a real property violated on
+  the unchanged model, and the recipe says which." → "A cross-mark line naming any
+  property other than `Canary` is a real property violated on the unchanged model, and
+  the recipe names each such property on its FAILED line, whether or not `Canary` is
+  marked too: a property false in the first state is marked alone, because the trace
+  stops at State 0, where `Canary` holds. The command line's property count must equal
+  the helper's, the roster is printed from the command line, and Apalache's `State 0:
+  Checking <k> state invariants` line must carry the count the command line carried:
+  the properties for the pass, one more (`Canary`) for the canary run."
+- Point 10 (ruling 6): the row "Something answers on port 8822 | `port 8822 is in
+  use`, the listener, and the advice of point 4" → three rows: "No port could be picked
+  | `could not pick a free port`", "The run's port is taken before its run |
+  `port <P>, just assigned by the OS, is in use`, the listener", "The probe cannot
+  tell | `could not tell whether port <P> is free`".
+- Point 10 (ruling 6): "`did not start its own Apalache server`" → "`did not start its
+  own Apalache server on localhost:<P>`".
+- Point 10 (ruling 2): "`violated on the unchanged model`, and each cross-mark line" →
+  "`violated on the unchanged model: <names>`, the names on the FAILED line, and each
+  cross-mark line".
+- Point 10 (ruling 2): "`not a counterexample to <property>`" → "`not a counterexample
+  to <property>`, ending `: reached a deadlock` on the FAILED line when the log says
+  so".
+- Claim 8's check (rulings 6 and 9): "…; step 6: the control "port busy"" → "…; the
+  recipe never uses 8822, so its runs say nothing of this claim; Verification's green
+  control runs the recipe with a listener on 8822 (ruling 9)".
+- Files touched, `docs/how-to/work-with-the-specs.md` (ruling 7): "never two worktrees
+  at once" → "a `just quint verify` by hand uses 8822, so never two at once across
+  worktrees; the recipe picks its own port".
+- Files touched, `docs/explanation/security-model.md` (ruling 6): "what the recipe does
+  about a server on `localhost:8822`" → "that the recipe never uses 8822 and runs each
+  `verify` on a free port of its own".
+- Files touched, `AGENTS.md` (ruling 7): "`just verify-quint` in the same-change rule
+  QM02 wrote" → "…; and the line of ruling 7 on by-hand runs and the recipe's own
+  port".
+- Shared rule 10 (ruling 6): "Before any `verify`, show that nothing is listening on
+  `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any other
+  `just quint` command that needs the evaluator, while `just install-apalache` or
+  `just install-quint-evaluator` runs or while another worktree verifies. A `verify`
+  talks to its own server over the loopback interface" → "Before any `verify` run by
+  hand, show that nothing is listening on `localhost:8822`; never pass a
+  `--server-endpoint` other than `verify-quint`'s own `localhost:<free port>`; never
+  run a `verify`, or any other `just quint` command that needs the evaluator, while
+  `just install-apalache` or `just install-quint-evaluator` runs; and never run a
+  `verify` by hand while another worktree runs one by hand. `just verify-quint` picks
+  and probes a free port of its own for each run (QM03, ruling 6). A `verify` talks to
+  an Apalache server over the loopback interface", the same in the README and QM04 to
+  QM13.
+- Step 3 (ruling 4): "The recipe reaches a witness and never reads its body (Open
+  points, "A witness that is true for another reason")." → "The helper refuses any
+  other body (ruling 4)."
+- Step 6 (ruling 9): the row "Port busy | a listener on 8822, on `quint` itself |
+  `port 8822 is in use`" deleted.
+- Step 6 (ruling 4): the row "An unreachable witness | script:
+  `witness_ReleaseRequeuesPocket`'s body replaced by `false`, which leaves every
+  guard, action and property as it was | `witness_ReleaseRequeuesPocket was not
+  reached`" → "An unreachable witness | script: the copy's `verify.txt` bound set to 2,
+  below `witness_PullFindsNoPocket`'s depth of 3; the model untouched |
+  `witness_PullFindsNoPocket was not reached within 2 steps`".
+- Step 6 (rulings 4, 5, 2 and 12): twelve rows added, so the table holds thirty-seven:
+  a witness that is always true, a witness of another rule, a drift a lax Git
+  configuration accepts, no mutants, an empty `mutants/`, a `mutants` that is a file,
+  an unreadable `mutants/`, a directory named like a patch, a mutant name with a
+  newline, a mutant taking from another file, a model taking from another file, and a
+  canary run that deadlocks.
+- Step 6 (ruling 4): "An unreachable witness is built from the witness and not from
+  the rule's guard:" → "An unreachable witness is built from the bound, not from the
+  witness's body, which the helper now checks, nor from the rule's guard:".
+- Step 6 (ruling 9): "Two failing branches have no row, because neither can be
+  produced without a race: a run whose log lacks Quint's spawn lines, and a port still
+  busy ten seconds after a run. Checkpoint 2 reads both branches in the script
+  instead" → "Seven failing branches have no row, because none can be produced without
+  a race, an OS failure or a test hook:", the seven listed with their reasons, then
+  "Checkpoint 2 reads all seven branches in the script instead".
+- Step 7 (ruling 6): "With the port free, run `just verify-quint` under a denial that
+  blocks the external network and allows loopback" → "Run `just verify-quint` under a
+  denial that blocks the external network and allows loopback on every port".
+- Step 7 (ruling 8): "save the listing with `ls -A >| ai_tmp/qm03/root.before`. Then
+  its positive control, still before the run: `ls -A | diff ai_tmp/qm03/root.before -`
+  exits 1 …" → each side saved through `/bin/ls -A` to its own file, `_apalache-out`
+  dropped from both with `sed`, and the files compared with `diff`, never through a
+  pipe. "Then run `just check-clean`, which shows Git's view." → "Then compare
+  `git status --porcelain --untracked-files=all` with its copy from before the run,
+  each side saved to a file by its own command and the files compared with `diff`,
+  never through a pipe; `just check-clean` runs after step 12's commit."
+- Step 10 (rulings 6 and 7): "the connection is not tied to the spawned process, and
+  two worktrees must not verify at once" → "the connection is not tied to the spawned
+  process; a server an interrupted run leaves is found by no later run; and two
+  `just quint verify` runs by hand never run at once across worktrees".
+- Acceptance (rulings 9, 4 and 5): "Each of the twenty-six controls of step 6 makes
+  the recipe exit non-zero with the stated message, each quoted with its exit status.
+  The late property is reported after the line `Canary violated`." → "Each of the
+  thirty-seven red controls of step 6 (twenty-four in Verification's script, thirteen
+  in step 6 alone) makes the recipe exit 1 with the stated message, each quoted with
+  its exit status. The late property is reported after the line `Canary violated`, and
+  named on the FAILED line."
+- Acceptance (rulings 6 and 9): "Every `verify` the recipe ran logged that Quint
+  started its own server, with the proxy variables unset by the recipe or by the
+  script, and the port was free before and after each, shown by the recipe's output
+  and by the "port busy" control." → "Every `verify` the recipe ran used a port the OS
+  had just assigned, passed as `--server-endpoint=localhost:<P>`, and logged Quint
+  launching a server there and the spawned Apalache's start-up line for P, with the
+  proxy variables unset by the recipe or by the script; the port was free before and
+  after each, shown by the recipe's output; and the green run passed with a listener
+  on 8822."
+- Acceptance (ruling 8): "`git status --short` lists nothing the run made; and
+  `just check-clean` passes." → "`git status --porcelain --untracked-files=all` is the
+  same before and after the run; and `just check-clean` passes after step 12's
+  commit."
+- Acceptance (ruling 10): "Each claim, 1 and 7 to 12 and A to L" → "…A to M".
+- Verification (rulings 9 and 8): the block "# The port: with a listener on 8822 the
+  recipe must refuse before any run." and the green block after it → one green block
+  run with a listener on 8822 under an `EXIT` trap. It pins the first line, the bound
+  and roster line, the canary, pass, witness and `caught by` lines, seven run lines
+  ending `, port <P>)` and none ending `port 8822)`, and the last line.
+- Verification (ruling 8): `refuses` "`then exit 1; fi`" → it records the status,
+  prints `<name>: exit <status>` and asserts 1.
+- Verification (rulings 5 and 12): the no-mutants and mutants-empty controls added
+  after the wrong-property control.
+- Verification (rulings 4, 8 and 12): "grep -F 'ScratchFalse'
+  "$controls/new-property.log"" and the same for `ScratchLate` → each read from its
+  `.failed` file. "refuses unreachable 'was not reached'" → "refuses unreachable
+  'witness_PullFindsNoPocket was not reached within 2 steps'". "refuses deadlock 'not a
+  counterexample'" → "… 'not a counterexample to OneActiveLeasePerPocket'" plus a grep
+  of `reached a deadlock`. Added: `witness-true`, `witness-other-rule`, and a grep
+  naming the drifted patch.
+- Verification's prose (ruling 9): "The first `just verify-quint` after the listener
+  and every `refuses` line are the red tests; `green.log` is the green one." → "The
+  green run, made with a listener on 8822, is both the green test and ruling 9's
+  control that 8822 does not disturb the recipe; every `refuses` line is a red test,
+  and prints its exit status." The sentences on the listener's traps and on the
+  mutants-empty listing were added after it.
+- Verification's prose (ruling 3): "If claim F found that the deadlock mutant
+  survives, the last `refuses` reads `survives`, and Departures says so." deleted:
+  claim F found the deadlock reported.
+- Verification's prose (ruling 9): "Step 6 holds the five controls this script leaves
+  out" → "…the thirteen controls…".
+- Open points (ruling 9): "Two branches without a control" → "Seven branches without
+  a control", naming the seven.
+- Open points (ruling 3): "If claim F finds that Apalache reports no deadlock … The
+  maintainer decides at step 4's **Stop**, with claim F's output, whether that is
+  enough or whether a later ticket sets Apalache's deadlock option." → "Claim F found
+  that Apalache 0.62.4 reports a deadlock when every path is stuck and prints `[ok]`
+  when a stuck state is reachable while other paths go on; the deadlock control reads
+  `reached a deadlock`. Ruled (ruling 3): the model's freedom from deadlock rests on
+  reading `step` (README, "Every step is total"), recorded in decision 0022; no new
+  check."
+- Open points (ruling 4): "A witness that is true for another reason" → "Closed by
+  ruling 4: the helper refuses any body but `fired.contains(<Rule>)`; the unreachable
+  control lowers the bound instead."
+- Open points (ruling 6): "The lock of point 4 would close the race between worktrees.
+  The maintainer decides at step 4." → "Ruled (ruling 6): each run takes a port the OS
+  assigns, so two worktrees' recipes do not share a fixed port; the lock is moot. Two
+  runs can still be assigned the same port, and then meet through point 4's race,
+  which stays open. By-hand runs on 8822 stay one at a time (ruling 7)."
+- Open points (rulings 6 and 8): "the recipe's refusal of a busy port is what keeps
+  the case out. The maintainer decides whether one probe, against a server started by
+  hand from this worktree's stamped install, is worth an exception." → "the recipe
+  never uses 8822, so it never meets such a server; no exception (ruling 8)."
+- Open points (ruling 5): "The maintainer decides at step 4." (A deleted mutant) →
+  "Ruled (ruling 5): the directory is the set, and zero mutants fails the recipe."
+- Open points (ruling 6): "locally the trap cleans up after an interrupt and the next
+  run's probe finds a leftover server." → "locally the trap cleans up the temporary
+  directory after an interrupt; a server the run spawned may be left on its own port,
+  which no later run probes (Open points, "A leftover server")."
+- Open points (ruling 7): "The maintainer decides at step 4; until then the row in
+  Files touched adds the recipe's name only." → "Ruled (ruling 7): `AGENTS.md` says a
+  by-hand `just quint verify` uses 8822, never two at once across worktrees, and that
+  the recipe picks its own port."
+- Added, with no old line:
+  - claim M's row (ruling 10);
+  - point 2's sentence on how the helper reads `mutants/` (ruling 12);
+  - point 6's bullets on `from` sources, the witness body and source order (rulings
+    2 and 4);
+  - point 10's rows for a witness body, a `from` source, no mutant, an unreadable
+    `mutants`, a non-regular entry, an invalid name, the port after a run, the
+    property-argument count, the state-invariant count and a canary run that errors
+    (rulings 2, 4, 5, 6 and 12);
+  - the Open point "A leftover server" (ruling 6).
+
+Checkpoint 2's replacements, from rulings 13 to 15 and the verdicts of its two triage
+rounds (`ai_tmp/review/QM03-2/verdicts.md` and `verdicts-2.md`), old → new:
+
+- Point 3 (QM03-C02/B02 and R2-C05/B02): "It fails on a malformed line, a name given
+  twice, an instance of the model with no line, and a line whose module the model does
+  not have." → "…, a line whose module the model does not have, and a NUL byte
+  anywhere in the file, which `read` would drop with the rest of its row; a last line
+  with no newline is read like any other."
+- Point 6 (QM03-C03/B06): "and so does a second `.qnt` file in the directory;" → "and
+  so does a second `.qnt` file in the directory, a hidden one included, which the
+  helper finds with `os.scandir`, as it reads `mutants/`;".
+- Point 11 (ruling 13): "`^tickets/.*\.md$`. `typos` reads" → "`^tickets/.*\.md$`.
+  `editorconfig-checker` v3.11.3 already skips `\.patch$` by default, so `just lint`
+  never reports a patch, and the `.editorconfig` section is for editors (ruling 13).
+  `typos` reads".
+- Step 5 (ruling 13): "Red first (claim K): `just lint` fails on a patch; quote the
+  lines `editorconfig-checker` reports. `just fix` changes a patch …; restore it from
+  the saved copy." → "Red first (claim K): `just fix` changes a patch …; `just lint`
+  reports no patch, since `editorconfig-checker` v3.11.3 skips `\.patch$` by default
+  (ruling 13), so claim K's lint half is false; restore the patch from the saved
+  copy."
+- Step 6 (QM03-C06/B10 and R2-C03/B06): "Checkpoint 2 reads all seven branches in the
+  script instead" → a second list of further branches with no row, read and not run,
+  then "Checkpoint 2 reads all of these branches in the script instead".
+- Acceptance (QM03-C06 and R2-C05): "Each of the thirty-seven red controls of step 6
+  (twenty-four in Verification's script, thirteen in step 6 alone)" → "Each of the
+  forty-two red controls of step 6 (twenty-eight in Verification's script, fourteen
+  in step 6 alone)".
+- Acceptance (ruling 13): "before point 11's two edits `just lint` failed on them, as
+  step 5 quotes." → "before the `.pre-commit-fix.yaml` exclusion `just fix` rewrote a
+  blank context line, as step 5 quotes."
+- Claim K's check (ruling 13): "before point 11's two edits and after |" → "before
+  point 11's two edits and after. Outcome: the fixer half holds; the lint half is
+  false, since `editorconfig-checker` v3.11.3 skips `\.patch$` by default (ruling
+  13) |".
+- Verification's prose: "Step 6 holds the thirteen controls this script leaves out"
+  → "…the fourteen controls…".
+- Open points (QM03-C06/B10 and R2-C03/B06): "Seven branches without a control" →
+  "Branches without a control", naming step 6's two lists.
+- Added, with no old line:
+  - point 2 item 6's rule that a mutant may edit module `pachinko` and the values of
+    an instance's constants, and nothing else, failing with
+    `changes the instance <name>` (ruling 15; QM03-C01 and R2-C01/B01);
+  - point 4's sentences on an address off loopback, the probe's deadline and a late
+    result (QM03-C04, C05/B04 and R2-C06/B04), and on
+    `GRPC_NODE_USE_ALTERNATIVE_RESOLVER` (QM03-R2-B03);
+  - point 10's rows for a NUL byte in `verify.txt`, a model directory that cannot be
+    read, and a mutant that edits an instance beyond its constants' values;
+  - step 6's rows for a hidden second file, an unreadable directory, an unterminated
+    bound, a NUL in a bound and a mutant that replaces its instance, so the table
+    holds forty-two;
+  - Verification's hidden-file, unterminated-bound, nul-bound and instance-replaced
+    controls, and the sentence on their positive controls;
+  - Design rulings 13 to 15, and the Open points "The state-invariant count" (ruling
+    14) and "Two lookups of `localhost`" (QM03-R2-B03).
+
+Checkpoint 3's fixes in this ticket (`ai_tmp/review/QM03-3/verdicts.md`), old → new:
+
+- Acceptance (QM03-C01, C02, BREAKAGE-03): "Each of the forty-two red controls of
+  step 6 (twenty-eight in Verification's script, fourteen in step 6 alone)" → "Each of
+  the forty-five red controls of step 6 (twenty-eight in Verification's script,
+  seventeen in step 6 alone)"; Verification's prose: "Step 6 holds the fourteen
+  controls" → "…the seventeen controls…".
+- Verification (BREAKAGE-04): `test "$(tail -c 1 …)" = 8` and
+  `test "$(od -An -c … | grep -o '\\0' | wc -l | tr -d ' ')" = 2` → one `python -c`
+  read each, so a failed read stops the script; the prose sentence ending "a failed
+  `tail` or `od` leaves the test with the wrong text and stops the script" → "each is
+  one command, not a pipeline, so a failed read exits non-zero and stops the script".
+- Verification (QM03-C03): `grep -F 'Canary violated' "$controls/late-property.log"`
+  → an `awk` that exits 0 only if `Canary violated` comes before the first
+  `verify-quint: FAILED:` line; the prose sentence on the late-property control says
+  so.
+- Verification (BREAKAGE-05): after `git rev-parse HEAD`, `status=$(git status
+  --short)` and `test -z "$status"`, with a prose sentence.
+- Added, with no old line: point 2's refusal of any entry of `mutants/` that is not a
+  regular file, a subdirectory included (BREAKAGE-03); point 5's NUL refusal
+  (QM03-C02); point 9's refusal of a directory that is a symbolic link (QM03-C01);
+  point 10's rows for a NUL byte in a patch and a symbolic-link directory, and its row
+  "A `.patch` entry that is not a regular file" → "An entry of `mutants/` that is not
+  a regular file, a subdirectory included"; step 6's rows for a subdirectory of
+  `mutants/`, a NUL in a patch's header and a symbolic-link directory; step 6's
+  read-not-run entry for the patch NUL check's two OS-failure lines.
+- Open points, "A server already running" (BREAKAGE-06): "the recipe never uses 8822,
+  so it never meets such a server; no exception (ruling 8)." → "The recipe never uses
+  8822, so it never meets a server there, and a listener already on its own port fails
+  the probe before the run; only point 4's race lets a run meet a server it did not
+  start. No exception (ruling 8)."
+
 ### Verification
 
 ## Open points
 
-- **Two branches without a control.** The check that a run's log shows Quint starting
-  its own server, and the wait for the port after a run, are not exercised end to end:
-  each needs a server to appear or linger at a moment no control can fix. Checkpoint 2
-  reviews them by reading. A test hook in the script would exercise them and would also
-  be a way to switch them off. Nobody is assigned.
+- **Branches without a control.** Step 6 lists them in two lists, each with the
+  reason no control reaches it. The first seven need a race, an OS failure or a bug in
+  the script's own call: the chosen port busy before its run; a run whose log does not
+  show Quint starting its own server on that port; the port still in use ten seconds
+  after a run; a probe or a wait that cannot tell whether the port is free; no port
+  picked; the property arguments miscounted; and Apalache checking another number of
+  state invariants than the command line carried. The second list holds the rest,
+  among them the run-count mismatch, the `EXIT` trap's two lines, the cleanup failure
+  before the green line, the clock, the marks file, and the port program's
+  off-loopback, deadline and late-result branches, which
+  `ai_tmp/qm03/triage2/port-tests/` runs outside the recipe. Checkpoint 2 reviews them
+  by reading. A test hook in the script would exercise them and would also be a way to
+  switch them off. Nobody is assigned.
+- **The state-invariant count.** Point 7's check that Apalache's
+  `State 0: Checking <k> state invariants` line carries the command line's count
+  compares verification conditions with properties: Apalache splits a property whose
+  body is a top-level conjunction into one condition per conjunct, so one argument
+  `and { a, b }` gave `Checking 2 state invariants` (`ai_tmp/qm03/triage2/b03/`).
+  Today's twelve properties give twelve. Ruled (ruling 14): the exact equality stays
+  for QM03, and the first ticket that adds a conjunctive property replaces the check.
+- **Two lookups of `localhost`.** The probe resolves `localhost` with Python's
+  `getaddrinfo` and then hands Quint the name, which its gRPC client resolves again
+  with Node's `dns.promises.lookup`, also `getaddrinfo`. The script unsets
+  `GRPC_NODE_USE_ALTERNATIVE_RESOLVER`, which would send that lookup to DNS servers
+  instead (QM03-R2-B03), but the two are still separate lookups, and a hosts file
+  changed between them is not seen. A literal address would close it and would change
+  ruling 6's `localhost:<P>`. Nobody is assigned.
 - **A witness on a deadlock's trace.** The CLI would print `[observed]` for a deadlock's
   trace that holds the witness's state (`verify.js`, lines 269 to 317), and no probe
-  produces one: a witness run stops at the witness's state first. If claim F finds
-  that Apalache reports no deadlock under Quint's configuration, the pass does not see
-  one either, the "deadlock" control reads `survives`, and the recipe's branch for
-  `reached a deadlock` joins the branches without a control. The model's freedom from
-  deadlock then rests on reading `step` (README, "Every step is total"). The
-  maintainer decides at step 4's **Stop**, with claim F's output, whether that is
-  enough or whether a later ticket sets Apalache's deadlock option.
-- **A witness that is true for another reason.** The helper checks that each rule
-  has a `witness_<Rule>` and the recipe that it is reached, but neither reads its
-  body, which the README fixes as `fired.contains(<Rule>)`. A model whose witness is
-  `true` is green with a rule that never fired; QM02's checkpoint 2 and checkpoint 1
-  here read the body, and nothing reads it for a witness a later ticket adds. A check
-  in the helper would refuse the "unreachable witness" control before its own branch,
-  so the maintainer decides at step 4's **Stop** whether the helper compares the body
-  and how that control is then built.
+  produces one: a witness run stops at the witness's state first. Claim F found that
+  Apalache 0.62.4 reports a deadlock when every path is stuck and prints `[ok]` when a
+  stuck state is reachable while other paths go on; the deadlock control reads
+  `reached a deadlock`. Ruled (ruling 3): the model's freedom from deadlock rests on
+  reading `step` (README, "Every step is total"), recorded in decision 0022; no new
+  check.
+- **A witness that is true for another reason.** Closed by ruling 4: the helper
+  refuses any body but `fired.contains(<Rule>)`; the unreachable control lowers the
+  bound instead.
 - **How QM02 wrote the model.** This ticket was drafted before QM02 ran. Point 6's
   rule rests on the README's naming, but the edits of point 12 and the builds of step
   6's "script" controls depend on the model's text. The builder fits them at step 2,
@@ -1257,8 +1982,11 @@ run is quoted beside this script's output, not inside it.
   not allow as written.
 - **Two worktrees.** The recipe refuses a port that is busy before or after a run, and
   a run whose log shows no launch of its own; it does not prevent two recipes from
-  racing for the port, and it does not show which process answered. The lock of point
-  4 would close the race between worktrees. The maintainer decides at step 4.
+  racing for the port, and it does not show which process answered. Ruled (ruling 6):
+  each run takes a port the OS assigns, so two worktrees' recipes do not share a fixed
+  port; the lock is moot. Two runs can still be assigned the same port, and then meet
+  through point 4's race, which stays open. By-hand runs on 8822 stay one at a time
+  (ruling 7).
 - **Quint's connection and the spawned process.** Carried from AP01's Open points: the
   log shows Quint spawned a server and found none before, not that its connection
   reached that process. Point 4 gives the race that every probe and log line passes.
@@ -1272,15 +2000,21 @@ run is quoted beside this script's output, not inside it.
 - **A server already running.** No record this ticket cites shows the pinned CLI run
   against an Apalache server that was already listening, and this ticket does not run
   it: shared rule 10 forbids a `verify` with the port in use. The connecting line is
-  read in the source, and the recipe's refusal of a busy port is what keeps the case
-  out. The maintainer decides whether one probe, against a server started by hand from
-  this worktree's stamped install, is worth an exception.
+  read in the source. The recipe never uses 8822, so it never meets a server there,
+  and a listener already on its own port fails the probe before the run; only point
+  4's race lets a run meet a server it did not start. No exception (ruling 8).
 - **A deleted mutant.** Point 2 says what shows a patch removed by a later change, and
-  the alternative. The maintainer decides at step 4.
+  the alternative. Ruled (ruling 5): the directory is the set, and zero mutants fails
+  the recipe.
 - **No watchdog.** Quint has no timeout, and the recipe adds none: POSIX `sh` has no
   portable one. The job's `timeout-minutes` bounds a hung run in CI; locally the trap
-  cleans up after an interrupt and the next run's probe finds a leftover server. The
-  maintainer decides whether that is enough when a later ticket's runs get long.
+  cleans up the temporary directory after an interrupt; a server the run spawned may
+  be left on its own port, which no later run probes (Open points, "A leftover
+  server"). The maintainer decides whether that is enough when a later ticket's runs
+  get long.
+- **A leftover server.** A server an interrupted run spawned keeps its own port, which
+  no later run probes; the recipe never kills a process, so it is stopped by hand.
+  Nobody is assigned.
 - **The denial on Linux.** Step 7's denial is run on the builder's machine. The CI run
   is not network-denied after its installs, so Linux has the recipe's own evidence and
   no OS-level denial unless the builder has a Linux machine. The maintainer decides
@@ -1292,7 +2026,24 @@ run is quoted beside this script's output, not inside it.
   this ticket never ran the `quint` job. Whether a release should verify again is the
   maintainer's, outside this ticket.
 - **`AGENTS.md`.** Whether the agent contract should say, beside QM02's same-change
-  rule, that `just verify-quint` is never run in two worktrees at once. The maintainer
-  decides at step 4; until then the row in Files touched adds the recipe's name only.
+  rule, that `just verify-quint` is never run in two worktrees at once. Ruled (ruling
+  7): `AGENTS.md` says a by-hand `just quint verify` uses 8822, never two at once
+  across worktrees, and that the recipe picks its own port.
+- **Verification from a fresh clone.** Verification's script runs
+  `ai_tmp/qm03/make-controls.sh`, which step 6 writes under the gitignored `ai_tmp/`,
+  so a fresh clone cannot run it past the red controls the script builds itself
+  (checkpoint 3, BREAKAGE-02). For the maintainer: quote the script in the hand-back,
+  move it under `scripts/`, or accept that only this worktree reruns Verification.
+- **What the required check proves at merge.** `check` needs `quint`, but `main`'s
+  protection does not require a branch to be up to date and does not bind
+  administrators (`docs/reference/quality-gates.md`, "On `main`"), so a merge result
+  can differ from the tree the `quint` job ran on (checkpoint 3, BREAKAGE-01). These
+  are the repository's settings, chosen before this ticket; the maintainer decides
+  whether verifying the model changes that.
+- **Stale sentences outside this ticket's files.** Shared rule 10's unamended copy in
+  QM01 and QM02 (both done), the series README's intro ("no gate runs Quint"), the
+  `documents` job's comment in `.github/workflows/ci.yml` and the Justfile's setup
+  comment on the CLI's callers predate the `quint` job and are not this ticket's lines
+  (checkpoint 3, QM03-C04, C05, BREAKAGE-07). Handed back.
 - **`_apalache-out/` grows.** Every `verify` leaves a run directory there. The recipe
   does not remove it, because other runs' output may be in it. Nobody is assigned.

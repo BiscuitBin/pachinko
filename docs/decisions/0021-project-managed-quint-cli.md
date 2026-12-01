@@ -125,7 +125,8 @@ offline, to `just check` and to the recipe list in `pyproject.toml`, and added
 `quint verify` and TLA+ compilation run Apalache, which needs Java. pixi pins
 conda-forge's `openjdk` exactly in `pyproject.toml`, and the `quint` recipe alone puts its
 `java` first on `PATH`, since Apalache's launcher runs the first `java` there and ignores
-`JAVA_HOME`. No gate runs either command yet.
+`JAVA_HOME`. No `just check` gate runs either command; CI's `quint` job runs `verify`
+through `just verify-quint` (amendment of 2026-12-01, below).
 
 Quint Studio stays outside the repository. [Develop locally](../how-to/develop-locally.md)
 names it as an optional per-machine tool, and no recipe, gate or CI job depends on it.
@@ -184,13 +185,46 @@ whatever Java, and starts its own, from the checked tree on pixi's Java, only wh
 answers. The guard cannot see which Apalache such a server runs, and a remote
 `--server-endpoint` is a network connection the recipe does not refuse.
 
+On 2026-12-01 `just verify-quint` came to run `verify`
+([decision 0022](0022-quint-model-of-the-queue.md) says what it checks). CI's `quint`
+job runs the recipe and is among the `needs` of the required `check` job; no
+`just check` gate runs it, and `just check` stays offline. That is the gate needing
+`quint verify` that this record named as reopening it, and the recipe answers the
+question of which server it talks to as follows. Before every run it has the OS assign
+a free loopback port P, refuses an assigned 8822, and probes P on `127.0.0.1`, `::1`
+and every address `localhost` resolves to, failing if P is busy, if the probe cannot
+tell, or if `localhost` resolves off loopback. It passes
+`--server-endpoint=localhost:<P>` and no other, and requires the run's log to hold,
+once each, Quint's `No running Apalache server found, launching...`,
+`Launching Apalache server on localhost:<P>` and `Started Apalache server on pid=<n>`,
+Apalache's `The Apalache server is running on port <P>.`, and no
+`Connecting with existing Apalache server`. After every run P must be free again within
+10 seconds. So the recipe never uses 8822, fails a run whose log shows it meeting a
+server it did not start, and never kills a process. A `just quint verify` run by hand
+still uses 8822.
+
+What stays open:
+
+- Quint's gRPC connection is not tied to the process it spawned, and Apalache prints
+  its port line before it binds. A listener that takes P after the probe and before
+  the spawned server binds can answer the run and be gone before the wait after it.
+  The recipe shows that Quint found no server and launched one for P, and that P was
+  free before and after; it does not show that the launched server bound P, or which
+  process answered. Two runs, in one
+  worktree or two, can be assigned the same P and meet through the same race.
+- A server that an interrupted run leaves keeps its own port, which no later run
+  probes, so nothing finds it; it is stopped by hand.
+- Runs by hand all use 8822, so two `just quint verify` runs by hand are never run at
+  once, in one worktree or across worktrees.
+
 ## What would reopen this
 
 conda-forge packaging Quint, which would move the pin into `pixi.lock` and retire
 `tools/quint/`. Upstream publishing checksums for the evaluator, or an option to verify
 it, which would let the evaluator's pin rest on more than one TLS download. A gate that needs `quint verify`, which
 would reopen the question of Apalache's provenance only for a server the recipe did not
-start; the pinned Java it also needs is in place.
+start; the pinned Java it also needs is in place. That has happened, and the amendment
+of 2026-12-01 under Consequences answers it.
 
 ## Related pages
 

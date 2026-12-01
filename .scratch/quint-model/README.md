@@ -449,7 +449,7 @@ from the one below is a design change: the ticket stops and brings it back to th
 | 5 | An instance that sets a module's `const`s is checked by naming it with `--main`, with that instance's `init` and `step` | not read | QM02 |
 | 6 | `typecheck` exits non-zero on an ill-typed module and needs no network | not read | QM02 |
 | 7 | The properties a `verify` checks are the ones named on its command line; with none named it falls back to the definitions declared with the `invariant` qualifier, and the model declares none. A run can therefore pass having checked nothing, so a pass means something only after `Canary` was violated through the same instance | `cliHelpers.js`, `cliCommands.js`, `verify.js` | QM02 by hand, QM03 in the recipe |
-| 8 | Quint tries an Apalache server already listening on `localhost:8822` before it starts its own, so a stamped install does not say which server answered | `apalache.js` | Not run: shared rule 10 forbids the run. QM02 by hand and QM03 in the recipe show the other half, the port free and Quint launching its own server; QM03 matches the connecting line in `apalache.js` and refuses a busy port |
+| 8 | Quint tries an Apalache server already listening on `localhost:8822` before it starts its own, so a stamped install does not say which server answered | `apalache.js` | Not run: shared rule 10 forbids the run. QM02 by hand and QM03 in the recipe show the other half, the port free and Quint launching its own server; QM03 matches the connecting line in `apalache.js`; its recipe runs each `verify` on a free port of its own (`--server-endpoint=localhost:<P>`, QM03's claim M) and never uses 8822 |
 | 9 | A single `--observation` passes when reached and fails when not. `--search-observations` only warns on one it does not reach, and several stopping observations pass when one is reached | `verify.js`, `cliCommands.js` | QM03 |
 | 10 | A syntax error, a type error and a real counterexample all exit 1, and a deadlock, if Apalache reports one under the configuration Quint builds (QM03's claim F), is reported as a violation. The exit status therefore does not say that a mutant was caught | `cliCommands.js`, `apalache.js`, `cliReporting.js` | QM03 |
 | 11 | The output names the violated invariant only when the reporter can evaluate the counterexample | `cliReporting.js` | QM03 |
@@ -527,13 +527,16 @@ Every ticket carries this section word for word, under the same heading.
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.

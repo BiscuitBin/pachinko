@@ -1,0 +1,6 @@
+# The bounds just verify-quint checks each instance module of quint/pachinko.qnt at
+# (decision 0022). One line per instance: the module's name, one space,
+# max-steps=<n>. Every instance needs a line, and every line an instance. A later
+# change may raise a bound and never lowers one (shared rule 5 of the Quint model
+# series); one that cannot fit the CI job's time stops and asks.
+pachinko_walk max-steps=8

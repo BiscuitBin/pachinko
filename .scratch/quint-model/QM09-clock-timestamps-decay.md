@@ -696,13 +696,16 @@ Notes on the table.
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
@@ -847,8 +850,9 @@ apply, and every ticket of the series carries them word for word.
    and, if the count is not 30, name the T ticket that changed it (Context, "The counts
    in this ticket are today's"). Show nothing listens on
    `localhost:8822`, run `just verify-quint` and quote its wall time. Here and in every
-   later step, each `verify`, by hand or through the recipe, follows a port probe of
-   its own, the one Verification writes out (shared rule 10). Run claims A and B
+   later step, each `verify` run by hand follows a port probe of its own, the one
+   Verification writes out (shared rule 10); `just verify-quint` picks and probes a
+   port of its own for each run (QM03, ruling 6). Run claims A and B
    on a scratch module through `just quint`. Then write `ai_tmp/qm09/plan.md`:
    - the clock: its state, `advance`, which steps move `now`, and what a reading behind
      the latest time does, each beside the Allium's line; what `now` is before any
@@ -926,7 +930,8 @@ apply, and every ticket of the series carries them word for word.
    where `double/tests/test_replay.py` exists, pass on the regenerated fixtures, with a
    field or a step the model gained mapped or listed as shared rule 11 says. Step 8
    then holds their controls. `just check-quint` passes. `just verify-quint` fails.
-   By hand, with the commands the recipe prints, quote: `ExpiryRecoversWithinTtl`
+   By hand, in the shape of QM03's point 7 less `--server-endpoint` (shared rule 10: a
+   run by hand uses 8822), each after the port probe, quote: `ExpiryRecoversWithinTtl`
    violated on a trace that lapses a lease before its `expires_at`, and both decay
    witnesses unreached. A recipe that passes here is a finding against it: stop.
 5. **Green.** Give the lapse its time condition. Add the two decay actions and `tick`,
@@ -1004,7 +1009,8 @@ apply, and every ticket of the series carries them word for word.
     - Does decision 0022 say which sentences of the guarantee are not checked, and
       which TTL settings no instance has?
     - Is the body of each `witness_<Rule>` this ticket adds `fired.contains(<Rule>)` and
-      nothing else? The recipe reaches a witness and never reads its body.
+      nothing else? The helper of `just verify-quint` refuses any other body (QM03,
+      ruling 4); the question is whether each rule has its witness.
 11. **Commit and hand back.** Commit the work. Rerun Verification and quote it, headed
     by the full commit id. Set `status: done` here and in
     `.scratch/quint-model/README.md`, write the hand-back notes, with each patch re-cut

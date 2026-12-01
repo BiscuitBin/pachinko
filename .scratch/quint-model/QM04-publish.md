@@ -343,13 +343,16 @@ An answer that differs is a design change: stop and bring it to the maintainer.
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
@@ -541,10 +544,12 @@ apply, and every ticket of the series carries them word for word.
    `quint/verify.txt` if the plan says so. With port 8822 shown free, `just verify-quint`
    passes: quote `Canary` violated on `pachinko_walk`, every property named, and all nine
    witnesses reached (claim A). Then, by hand through
-   `just quint`, with the command QM03's recipe prints for its pass: quote the wall time
+   `just quint`, with the command QM03's recipe runs for its pass, less its
+   `--server-endpoint` (shared rule 10: a run by hand uses 8822): quote the wall time
    of a `verify` that names every property and of one that leaves out
    `PublishAnsweredByOneRule` (claim B). Then one observation by hand, run the way
-   QM03's recipe runs a witness, on a scratch copy under `ai_tmp/qm04/` that adds one
+   QM03's recipe runs a witness, less its `--server-endpoint`, on a scratch copy under
+   `ai_tmp/qm04/` that adds one
    definition, `publishIntoFullDeployment`: `fired` holds `PublishNewKey`, `Supersede`
    or `DropStalePublish`, and every pocket key of the instance has a pocket in `prev`.
    Five steps reach it: a join, a publish into each of `a`, `b` and `c`, and one more
@@ -582,7 +587,8 @@ apply, and every ticket of the series carries them word for word.
    - Does any of the three new actions write `last`, or does `step` alone write it,
      from the arguments it chose?
    - Is the body of each `witness_<Rule>` this ticket adds `fired.contains(<Rule>)` and
-     nothing else? The recipe reaches a witness and never reads its body.
+     nothing else? The helper of `just verify-quint` refuses any other body (QM03,
+     ruling 4); the question is whether each rule has its witness.
    - Was a re-cut patch changed in what it mutates or in the property it names?
    - Could Verification pass with a mutant surviving, a witness not reached, or a server
      on port 8822 that the run did not start?

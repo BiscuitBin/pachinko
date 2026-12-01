@@ -245,9 +245,12 @@ point for QM13, so every item below is this ticket's own.
   pass is accepted only when the log holds the `> [1/3]`, `> [2/3]` and `> [3/3]`
   lines, the `> [3/3]` line holds both names, and `[ok] No violation found` follows. A
   run that printed `[2/2]` proved neither invariant, whatever its exit status.
-- **The server that answers each check is this run's.** QM03's recipe requires of
-  every run's log the two lines that say Quint launched its own server, and refuses
-  the line that says it joined one already running (QM03, "Design proposed", point 4).
+- **The server that answers each check is this run's.** QM03's recipe runs each
+  `verify` on a free port of its own and requires of every run's log the lines that
+  say Quint launched a server on that port, and the spawned Apalache's start-up line
+  for it (printed before it binds, so it does not show which server answered), and
+  refuses the line that says it joined one already running (QM03, "Design proposed",
+  point 4).
   One inductive run makes up to three checks, and each connects afresh (`verify.js`,
   lines 172 to 175). Read, not run: the first check launches the server, which lives
   until Quint exits, so the second and the third join it and print
@@ -256,7 +259,12 @@ point for QM13, so every item below is this ticket's own.
   banners and a free port beforehand do not show which server answered. Recommended,
   for the inductive run and the weakened run only: the log holds
   `No running Apalache server found, launching...` and exactly one
-  `Started Apalache server on pid=` line, both before the `> [2/` line, and no
+  `Started Apalache server on pid=` line, both before the `> [2/` line; exactly one
+  `Launching Apalache server on localhost:<P>` and one
+  `The Apalache server is running on port <P>. Press Ctrl-C to stop.`, both before the
+  `> [2/` line, P being the run's port: the one the recipe passed for a run through
+  the recipe, 8822 for a run by hand (Quint's default endpoint, which prints
+  `Launching Apalache server on localhost:8822` too); and no
   `Connecting with existing Apalache server` line before the `Started` line. Claim F
   probes the lines. What the lines cannot show is under Open points: the joining line
   carries no process id. Alternative: three plain `verify` runs, one per check, each under
@@ -472,13 +480,16 @@ nobody has run. Every probe runs through `just quint`, on a scratch module under
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
