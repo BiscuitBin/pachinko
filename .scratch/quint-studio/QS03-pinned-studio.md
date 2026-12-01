@@ -714,6 +714,7 @@ control 1 exit 6
 curl: (7) Failed to connect to 1.1.1.1 port 443 after 0 ms: Couldn't connect to server
 control 2 exit 7
 sandbox-exec exit 0
+install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.
 grep -Fx skip line exit 0
 ```
 
@@ -790,3 +791,8 @@ commit, since a commit cannot quote its own check.
    0.2.11's main binary, and `0.3.0` seven times in 0.3.0's. QS01 wrote that nothing in the
    extracted tree names the version, and the smoke test saw only `quint-studio/0.0.0` in
    what the build prints. A string is not an interface, and nothing reads it.
+10. **The pin check has never run on Linux.** Every run was on macOS, under `/bin/sh` and
+    `/bin/dash` with the BSD tools. That `/usr/bin/tr` and `/usr/bin/cmp` exist on CI's
+    Ubuntu, from coreutils and diffutils, comes from package knowledge, not from a run.
+    CI's `just lock-check` will be the first GNU run. If either is missing, the check
+    refuses the pin rather than passing it.
