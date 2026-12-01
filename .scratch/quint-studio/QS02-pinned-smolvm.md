@@ -1483,9 +1483,11 @@ empty. The same script passed earlier on `58a0f1b` (`logs/final/verify.txt`).
   touches every gate: the maintainer's to rule on.
 - **smolvm on PyPI.** It also ships as `smolmachines` (QS01 Open point 10). No ruling
   weighed it, and decision 0022 says so.
-- **CI's pin check.** It runs on `ubuntu-latest` with `/usr/bin` helpers, expected
-  under merged `/usr`, and was run here under `/bin/dash` (section 8) but not on a
-  Linux runner.
+- **CI's pin check: closed after the hand-back.** It runs on `ubuntu-latest` with
+  `/usr/bin` helpers, and was run here under `/bin/dash` (section 8). On 2026-11-26,
+  CI run 45898618239 of pull request 57, on `b8b0ad8`, ran
+  `scripts/check-smolvm-pin.sh` on that runner in the `rust` and `semver` jobs, and
+  both jobs passed.
 - **A same-user swap between a check and the removal** (B2-01, B2-02): a process of
   the same user that moves the renamed `.purging-*` directory, or mounts something in
   the state, after the last check and before `rm -rf`, is not stopped. The trusted
