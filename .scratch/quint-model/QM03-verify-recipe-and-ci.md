@@ -3004,9 +3004,11 @@ Allium, the two scripts and decision 0022 as context (`prompt.md`).
 
 **Validation.** Each claim was then run at
 `64268e0cf5449a4a45436d5134d74410ce1a558c` on a clean tree, on scratch copies under
-`ai_tmp/qm03/neon/v/` (`ai_tmp/qm03/neon/validate.sh`; its output,
-`validate.out`, less the three other run lines of each green recipe run and the
-`error: recipe` lines):
+`ai_tmp/qm03/neon/v/` (`ai_tmp/qm03/neon/validate.sh`). Its output, `validate.out`,
+is quoted less these lines: the three other run lines of each green recipe run; the
+two file-header lines of `f8a`'s patch, printed before its run; three of the four
+log lines under `f1b`; the two `od` lines that show `f8b`'s first line; and every
+`error: recipe` line:
 
 <!-- markdownlint-disable MD010 -->
 
@@ -3127,9 +3129,13 @@ The ids are this checkpoint's own.
 | B06 | Low | valid, fixed | decision 0022 said `diff -u` and not the two labels the recipe requires; it names them |
 | B07 | Low | by plan | the suite of 48 and this section followed the checkpoint; `f7`'s link before the fix was to another file than the control's, which is what shows it was followed |
 
-Sol confirmed by its own probes that the three fixes refuse their fixtures under
-bash 3.2 as `sh` and under dash, that a hidden entry and a dangling link are refused,
-and that no existing control's message changes.
+Sol ran neither the recipe nor the suite. By shell probes of its own it found that
+both bash 3.2 as `sh` and dash refuse the blank values and see the link; by reading,
+that a hidden entry and a dangling link are refused and that no existing control's
+message changes. The suite's rerun below is what shows the last.
+
+No later ticket expects another file under `quint/mutants/` or a linked `verify.txt`:
+a search of the series README, QM04 to QM13 and T47 for either found nothing.
 
 **Re-run.** At `26493cf9be7df4686fc6c670b5997d52331ccc7a`, the commit that holds the fixes, on a clean tree, by one
 script (`ai_tmp/qm03/neon/rerun.sh`; its own output is `rerun/driver.out`, whose
@@ -3194,8 +3200,19 @@ git status --short:
 red: 48 of 48 PASS, 0 FAIL; green: PASS
 ```
 
+The three new controls with the line each failed on, from the same file:
+
+```text
+=== mutants-other-file: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/mutants-other-file/mutants/qm03-extra.diff is not a *.patch file: the directory holds mutants and nothing else
+=== bounds-link: exit 1, 0 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/bounds-link/verify.txt is a symbolic link: the bounds are a file of ai_tmp/qm03/controls/c/bounds-link itself
+=== header-blank: exit 1, 1 s, PASS
+    verify-quint: FAILED: ai_tmp/qm03/controls/c/header-blank/mutants/qm03-claim-leaves-pocket-queued.patch: header line 1 gives '# mutant:' no value
+```
+
 Then the ticket's Verification script, whole, as `ai_tmp/qm03/verification.sh`, which
-`cmp` showed equal to the script above before the run. It exited 0. Its own part,
+`cmp` shows equal to the script above at that commit. It exited 0. Its own part,
 whole, the worktree's path written `<worktree>` (`rerun/verification.out`, lines 1 to
 82; the rest is the output of `just check-docs`, `just check-agents` and `just check`,
 which ends `All checks passed and the worktree is unchanged.`):
@@ -3902,9 +3919,9 @@ Not edited, because each is outside this ticket's Files touched or its scope gua
   one server, and joined none before that start; which server answered each check is
   not shown."
 - `main`'s branch protection: left as it is (ruling 17).
-- The nine mutants the Neon review proposes, one for each property no mutant names
-  but `FiredMatchesGuards`, which it also covers, with the edit and the property that
-  should catch each (`ai_tmp/review/QM03-agy/findings.md`, "Missing Mutants"; ruling
+- The nine mutants the Neon review proposes, which between them name all ten
+  properties no mutant names, with the edit and the property that should catch
+  each (`ai_tmp/review/QM03-agy/findings.md`, "Missing Mutants"; ruling
   19). None was run. Three edit `frontPocket`, `atBack` or a `guard_`, which point 12
   would have written as an edit to an action.
 - `.scratch/quint-model/QM05-pull-and-held-set.md`, point 10: "QM03's ticket proposes
