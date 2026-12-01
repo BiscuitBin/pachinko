@@ -1,7 +1,7 @@
 ---
 id: QS03
 title: "Quint Studio's AppImage pinned by its observed SHA-256"
-status: todo
+status: done
 depends_on: [QS01]
 parallel_with: [QS02]
 branch: ticket/qs03-pinned-studio
@@ -409,6 +409,412 @@ refusal on a mismatch, the network denial with the installer's skip message, and
 
 ## Hand-back notes
 
-Empty until the ticket runs. Sections, in order: Base and branch; Baseline; QS01's facts
-and the amendments; Ruling; Claims; What landed; The gate and the installer, red and
-green; Checkpoint 1 record; Checkpoint 2 record; Departures; Verification; Open points.
+### 1. Base and branch
+
+Worktree `/Users/scutting/.supacode/repos/pachinko/QS03`, made with
+`supacode repo worktree-new --branch ticket/qs03-pinned-studio --base quint-studio-smolmachine --name QS03`,
+on `ticket/qs03-pinned-studio`. Base `quint-studio-smolmachine` at
+`4a8e7c7bf56d2849b2d5dbe225df354b42dedbf3` (PR 57's merge, which holds QS02). It holds
+QS01's hand-back with "Rulings after the hand-back" (its line 3306) and the README's rulings
+1 to 10. Hooks were not installed from this worktree. The base had not moved by step 8
+(`git rev-parse quint-studio-smolmachine` printed the same id), so nothing was rebased.
+Work commit `9203855540d53f7834293e04295a8d7b9c810ef6`.
+
+### 2. Baseline
+
+`just initialize` (network, authorised) exit 0. Then `just check` on the untouched worktree,
+at `4a8e7c7bf56d2849b2d5dbe225df354b42dedbf3`, no changes:
+
+```text
+All checks passed and the worktree is unchanged.
+check exit 0
+status exit 0
+```
+
+### 3. QS01's facts and the amendments
+
+From QS01's "Facts for QS03", claim 12 and Open point 7 (`ai_tmp/qs03/amendments.md`, A1 to
+A13): the URL `https://studio.quint.sh/dl/stable/latest/appimage-x86_64`; redirects read
+from a `GET` with `-D` and `-w '%{url_effective}'`, since the second hop answers `HEAD`
+with 405; `version=` taken from the final URL's `/dl/stable/<version>/` segment, since the
+build prints none, matching `[0-9]+\.[0-9]+\.[0-9]+`; the hash recomputed, never copied.
+Carried from QS02's installer: fixed `PATH`, the `BASH_FUNC_` guard, absolute helpers and
+the `env -u` recipe form; SHA-256 by the pixi Python's `hashlib`, not `shasum`; `curl -q`;
+the install lock `.tools/quint-studio.lock` by QS02's protocol; the stamp by
+`O_CREAT|O_EXCL|O_NOFOLLOW` and the old tree moved aside first; the mismatch report also
+printing the final URL's version.
+
+Step 2 (network, authorised) at `4a8e7c7`, no changes: one `GET` with the installer's
+flags exited 0, `200 2`. It went 307 to
+`https://quint-studio-delivery.quint-studio.workers.dev/dl/stable/latest/appimage-x86_64`,
+then 302 to
+`https://quint-studio-delivery.quint-studio.workers.dev/dl/stable/0.3.0/linux-x86_64-appimage/Quint%20Studio_0.3.0_amd64.AppImage`,
+then 200, `application/vnd.appimage`, 203065848 bytes. The hash was
+`47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524da`, by `hashlib` and by
+`shasum`. A shell `test` against QS01's `04a820c8…532c` reported a difference: a new build,
+0.3.0, had shipped since 2026-11-25. Step 2 stopped for the maintainer (section 4).
+
+### 4. Ruling
+
+Step 2 (`ai_tmp/qs03/ruling-step2.md`), verbatim:
+
+- To the stop: "option 1. Also escalate to Fable for advice. And then, furthermore, you
+  could also escalate to Codex Astra for advice as well." Option 1 was "Gather notes, then
+  ask". Upstream publishes no changelog for 0.3.0. Fable (a `fable` subagent) advised
+  pinning after a static comparison. Codex Astra (`codex exec -m gpt-6-astra`, read-only)
+  advised a narrow guest smoke test first.
+- "Both". The static comparison (`ai_tmp/qs03/bin/compare-appimages.py`, log
+  `ai_tmp/qs03/logs/step2-compare.txt`, exit 1) reproduced 46 of the 47 figures it checked.
+  The 47th was an artefact of string extraction (run-on PostHog host strings). It found
+  455 of 460 files byte-identical, `AppRun` and `DT_NEEDED` unchanged, the `serve` help
+  equal, and the main binary, `loops`, `quint-rs` and two GStreamer libraries changed, with
+  three database migrations added. The guest smoke test (`ai_tmp/qs03/smoke/report.md`)
+  showed extraction from a hashed guest-disk copy working, `--version` exit 2, `serve` 401
+  without the token and 200 with it, and MCP `initialize` working. `tools/list` returned 21
+  tools, adding `define_component`. Its machine state was purged.
+- "Pin 0.3.0 (Recommended)"; `reviewed=`: "2026-11-30 (Recommended)".
+
+Step 4 (`ai_tmp/qs03/ruling.md`), after the brief `ai_tmp/qs03/ruling-brief.md` and
+checkpoint 1's two rounds, verbatim:
+
+- Tier: "QS02 parity (Recommended)". The design is "Design proposed" as amended, at QS02's
+  level. Three mechanisms triage had added were dropped and their limits stated instead:
+  an inode-tagged publication trap, a one-read pin snapshot with a second run, and a
+  directory-permission refusal.
+- `just initialize`: "Not in initialize (Recommended)".
+- The two stale sentences outside Files touched: "Fix, as a departure (Recommended)".
+- Verification: "Stricter, a departure (Recommended)".
+
+### 5. Claims
+
+| # | Outcome |
+| --- | --- |
+| 1 | First half fails: `stable/latest` had moved to 0.3.0 (`47d20daf…24da`), not QS01's build. Second half holds: the maintainer reviewed 0.3.0 (static comparison and guest smoke test) and ruled to pin it before it was pinned. |
+| 2 | Holds: the `GET` with `--proto '=https' --proto-redir '=https'` followed a 307 and a 302, both `https://`, to a 200, exit 0. |
+| 3 | Holds: under the denial, `just install-quint-studio` exit 0 with its own skip line, and both controls failed (6 and 7). See section 11. |
+
+### 6. What landed
+
+`tools/quint-studio/studio.txt` (the pin); `scripts/check-quint-studio-pin.sh` (gate 2, the
+last line of `lock-check`); `scripts/install-quint-studio.sh` with `--check`, run by
+`just install-quint-studio`; the pages in Files touched. `just initialize` is unchanged. The
+installer calls `/usr/bin/env`, `/usr/bin/grep`, `/usr/bin/printf`, `/usr/bin/uname`,
+`/bin/sh`, `/usr/bin/sed`, `/bin/mkdir`, `/usr/bin/mktemp`, `/usr/bin/curl`, `/bin/chmod`,
+`/bin/mv`, `/bin/rm`, `/usr/bin/lockf`, `/bin/ls` and the pixi Python, each by absolute
+path. It uses no `shasum` and no `stat`. The pin check also uses `/usr/bin/tr` and
+`/usr/bin/cmp`, to refuse any byte that is not printable ASCII, tab or newline.
+
+### 7. The gate and the installer, red and green
+
+The tests are scratch (`ai_tmp/qs03/tests/`). Red was shown before each script existed:
+`pin.sh` 64 of 65 failed (exit 127, no script); `offline.sh` 108 of 137, `extra.sh` 6 of 27
+and `install.sh` 82 of 106 failed with no installer. The test harness and the installer had
+different authors. They were written to a shared interface, `ai_tmp/qs03/contract.md`.
+
+Green, rerun after checkpoint 2's fixes at `9203855540d53f7834293e04295a8d7b9c810ef6`, no
+uncommitted changes (`ai_tmp/qs03/evidence/step-*.log`): `pin.sh` 0 of 87 failed,
+`install.sh` (live, network, authorised) 0 of 130, `offline.sh` 0 of 200, `extra.sh` 0 of
+41, each `exit 0`.
+
+Step 4, the five mutations through `just lock-check`, each restored from
+`ai_tmp/qs03/studio.txt.saved`, then `cmp` exit 0 (at `9203855`):
+
+```text
+ok   lock-check passes on the committed pin (exit 0)
+ok   url=http:// (exit 1)
+     > tools/quint-studio/studio.txt: url: 'http://studio.quint.sh/dl/stable/latest/appimage-x86_64' is not https:// followed by no whitespace, control character, [, ], { or }
+ok   version= removed (exit 1)
+     > tools/quint-studio/studio.txt: version: must appear exactly once; it appears 0 times
+ok   sha256= of 63 digits (exit 1)
+     > tools/quint-studio/studio.txt: sha256: '47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524d' is not 64 lowercase hex digits
+ok   reviewed=2026-13-01 (exit 1)
+     > tools/quint-studio/studio.txt: reviewed: '2026-13-01' is not a date: month 13
+ok   a fifth key (exit 1)
+     > tools/quint-studio/studio.txt: channel: not one of url=, version=, sha256= or reviewed=, a comment or blank: channel=stable
+```
+
+The other cases run under macOS `/bin/sh` and `/bin/dash`:
+
+- dates, among them `2026-08-09` passing and `1900-02-29` failing;
+- an uppercase hash, with and without `GREP_OPTIONS=-i`;
+- a curl glob, a space, CR, NUL, `0x01` and a high byte in the file;
+- duplicate keys, a symlinked or missing pin, and an exported function.
+
+Under dash the exported-function case exits 0: dash drops a variable whose name is not
+valid, so it neither imports the function nor passes it to `env`.
+
+Step 5, live (`step-install.log`, at `9203855`):
+
+- **Fresh install:** `install-quint-studio: installed Quint Studio 0.3.0 (sha256 47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524da) into .tools/quint-studio.`, at mode `555`.
+- **Second run:** `install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.`
+- **Replaced, each with the installed line:**
+  - a byte appended (`stat -f %Lp` reads `555` after it);
+  - the stamp's `version=` edited;
+  - `chmod u+w` (mode `755`).
+- **A symlink at the AppImage, and separately at the stamp:** the installer and `--check`
+  each exit 1 with
+  `… is a symlink; it must be a regular file this installer wrote. Remove the symlink itself (not its target), then run just install-quint-studio`.
+  The target's SHA-256 and `ls -la` are unchanged, and no temporary directory is left.
+- **`sha256=` changed by one digit, install in place:** exit 1 with
+  `install-quint-studio: checksum mismatch: nothing was installed`. It prints the pinned
+  `57d2…24da`, the downloaded `47d20daf…24da`, the final URL and
+  `re-pin: docs/how-to/maintain-dependencies.md, "Quint Studio"`. Both installed files are
+  `cmp`-equal to the copies saved first, and no `.tools/install-quint-studio.*` is left.
+- **The same with no tree:** exit 1, and no `.tools/quint-studio` afterwards.
+- **`.tools/quint-studio` symlinked to an empty directory, and `.tools` symlinked to a
+  copy:** the installer and `--check` each exit 1. Each target's recursive manifest and
+  `ls -la` are unchanged.
+- **Pin restored and installed again:** the installed line.
+
+Offline (`step-offline.log`), in a fake root whose `curl`, `uname` and `mv` are stubs:
+
+- the host refusal (`macOS on arm64 only (ruling 4, decision 0022)`);
+- repairs, and the mismatch printing the exact downloaded digest;
+- an old tree with a non-empty `0555` subdirectory, and one whose own directory is `0555`
+  (code-review's finding), each replaced with nothing left;
+- an immutable file named as a leftover;
+- the lock tests:
+  - a holder makes the installer exit 1 with `is held by another process`;
+  - `lockf -s -t 0` exits 75 while the installer is paused in `curl` and again
+    mid-publication;
+  - `--check` returns while a holder still holds the lock;
+- `GREP_OPTIONS` and exported-function runs;
+- an `sh -x` traced install down the download branch, with no command word off the list.
+
+Step 6 (`step-extra.log`):
+
+- **(a)** A literal-path inventory of the installer, equal to section 6's list.
+- **(b)** Stubs named `quint-studio`, `curl`, `shasum`, `uname` and the rest on `PATH`.
+  A positive control shows a stub writes its marker. The skip and `--check` runs then
+  print the same with and without the stubs, and no marker exists.
+- **(c)** Exact mode. `chmod 0500`: `test -x` passes and `test -w` fails, and `--check`
+  exits 1 with `(.tools/quint-studio/quint-studio.AppImage has mode 0500, not 0555); run just install-quint-studio`.
+  After `chmod 0555`, `--check` exits 0.
+
+### 8. Checkpoint 1 record
+
+Codex Sol, `codex exec -m gpt-6.2-sol -s read-only` (codex-cli 0.172.0), AP01's command form
+(`< /dev/null`, `>|`, `pgrep -f 'QS03-1/last-'`). It ran over `ai_tmp/qs03/plan.md` and
+`amendments.md` before any tracked file changed. Raw files are in `ai_tmp/review/QS03-1/`.
+
+- **Round 1: 22 findings, all valid** (`verdicts.md`); triage was a fresh subagent.
+  - C01/B02 (high): the path checks did not bind later operations. Answered by a stated
+    trust boundary.
+  - B01 (high): an inherited `SHELLOPTS=noexec` makes `sh` run nothing. Answered by the
+    supported invocation.
+  - B03 (high): the pin was read twice, and `curl` lacked `--`. Answered by `--`.
+  - C02/B04: no recovery after the old tree moved aside. The limit is stated.
+  - C03/B07: QS04's lock is QS04's to rule; it is an open point here.
+  - C04: stale pages, which the departure fixed.
+  - C05: section 7 was incomplete; it was completed.
+  - C06/B12: weak test assertions, made exact.
+  - C07/B06: octal `08`/`09` in date arithmetic. Fixed, with dash cases.
+  - C08 and C09: wording.
+  - B05: `GREP_OPTIONS`, now unset.
+  - B08: the skip line was not matched; it is now matched with `grep -Fx`.
+  - B09: the offline `curl` fixture.
+  - B10 and B11: the smoke wrappers' exit codes. The logs are cited instead.
+  - B13: the `--max-filesize` version dependency, which is stated.
+- **Round 2: 14 findings over the fixes, all valid** (`verdicts-2.md`).
+  - C2-01/B2-01 (high): the directory-permission assumption was unchecked. It is a stated
+    precondition under the parity ruling.
+  - C2-02/B2-02/B2-03: the pin snapshot and NUL. Under parity, NUL is refused by the byte
+    check (checkpoint 2).
+  - C2-03/B2-05: the rename-boundary signal. The limit is stated.
+  - C2-04/B2-07: how long QS04 holds the lock. An open point.
+  - C2-05: directory targets compared by manifest.
+  - C2-06: `curl -q` listed for the ruling.
+  - C2-07: QS02's `Justfile` comment left alone.
+  - B2-04: the curl stub's literal digest.
+  - B2-06: the reverse lock-lifetime test.
+- **Applied:** to the scratch plan only. The step 4 ruling then set the design at QS02
+  parity.
+- **Handed back:** the stale lines in decision 0021 and `develop-locally.md`, later
+  authorised as a departure; QS02's `GREP_OPTIONS` hole; `Justfile:2`'s `set shell`; QS04's
+  lock.
+
+### 9. Checkpoint 2 record
+
+Codex Sol, the same command form, over `ai_tmp/review/QS03-2/diff.patch`: the diff from
+`4a8e7c7` with the untracked files as new-file diffs. There were 15 findings, none high, so
+there was one round. Verdicts are in `ai_tmp/review/QS03-2/verdicts.md`; all 15 are valid.
+
+- **Applied to the scripts:**
+  - C01/B02: a NUL or high byte passed the gate. The pin check now refuses any byte other
+    than printable ASCII, tab and newline.
+  - C02/B03: a failed cleanup after "installed". `chmod -R u+w`, then removal before the
+    installed line; a leftover is named and the run exits 1.
+  - B01: the `env -u` form for `--check`, said in decision 0022 and the header.
+  - C05: a mid-run edit of `version=` or `sha256=` fails the next `--check`; one of
+    `url=` or `reviewed=` does not. This is said exactly.
+- **Applied to the pages:** C04/B08, the how-to's drift wording and `&&` in the re-pin
+  procedure.
+- **In the stricter Verification:** C03/B04.
+- **Evidence, rerun with full commands and commit headings:** C06 and C07.
+- **Tests strengthened:** B05, B06 and B07.
+
+`code-review` (high) then ran. Its first run reviewed a stale `origin/HEAD` range, QS02's
+scripts, and those findings are handed back (Open point 5). The rerun over QS03's two
+scripts found:
+
+- **Important, applied:** an old tree whose own directory is mode 0555 could not be moved
+  aside. Now `chmod u+w` runs first, with a recovery message. It was shown red without the
+  fix and green with it (offline).
+- **Nit, applied:** the EXIT trap names a leftover temporary directory.
+- **Nits, Open point 3:** a `.DS_Store` forces a reinstall; no `curl` stall timeout; no
+  committed test.
+
+Every check after the fixes ran at `9203855`: the reruns in section 7, step 7 in section 11,
+and Verification in section 11.
+
+### 10. Departures
+
+1. **The pinned build is 0.3.0, not QS01's 0.2.11.**
+   - The maintainer reviewed it by a static comparison and a guest smoke test, by their
+     leave against the non-goal "No run of Studio".
+   - The smoke test wrote machine state outside the worktree:
+     `~/Library/Caches/pachinko/smolvm/qs03-4afc7105/` and `/tmp/pachinko-smolvm-4afc7105`.
+     `just smolvm-purge` removed both, and its lock was kept by design.
+   - Fable and Codex Astra advised, at the maintainer's request.
+2. **The design is at QS02 parity, as ruled.** Step 6's utility list is section 6's: the
+   pixi Python replaces `shasum`, and `stat` is not used.
+3. **Two sentences outside Files touched were fixed, as ruled:**
+   `docs/decisions/0021-project-managed-quint-cli.md` and `docs/how-to/develop-locally.md`.
+4. **Verification is stricter than the ticket's text, as ruled.**
+   - `git rev-parse HEAD` comes first.
+   - `grep -Fx` matches the exact skip line in `install.log`.
+   - Every `--check` runs as `/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh …`.
+5. **Step 8's rebase was a check:** the base had not moved. The quotes were rerun at the
+   work commit, after checkpoint 2's and code-review's fixes.
+6. **The host check ran in the offline fake root, with a stubbed `uname`.** It could not
+   run live, because the fixed `PATH` puts a `PATH` stub out of reach. This is QS02's
+   departure 5.
+7. **The scripts are mode 0755**, like QS02's.
+8. **The `--check` form of the exported-function guard prints the plain `install-quint-studio:`
+   prefix.** The guard runs before the mode is parsed, because an imported function can
+   shadow `[`.
+
+### 11. Verification
+
+Step 7, at `9203855540d53f7834293e04295a8d7b9c810ef6`, no uncommitted changes
+(`ai_tmp/qs03/evidence/step7-denial.log`):
+
+```text
+$ sandbox-exec -p '(version 1)(allow default)(deny network*)' /bin/sh -c '...'
+--- the /bin/sh -c script, verbatim:
+just install-quint-studio >| ai_tmp/qs03/evidence/step7-install.out 2>&1; echo "just install-quint-studio exit $?"; cat ai_tmp/qs03/evidence/step7-install.out
+curl -fsS --max-time 10 https://static.rust-lang.org >/dev/null; echo "control 1 exit $?"
+curl --noproxy "*" -fsS --max-time 10 https://1.1.1.1 >/dev/null; echo "control 2 exit $?"
+---
+just install-quint-studio exit 0
+/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-quint-studio.sh
+install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.
+curl: (6) Could not resolve host: static.rust-lang.org
+control 1 exit 6
+curl: (7) Failed to connect to 1.1.1.1 port 443 after 0 ms: Couldn't connect to server
+control 2 exit 7
+sandbox-exec exit 0
+install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.
+grep -Fx skip line exit 0
+```
+
+The Verification script, from the file `ai_tmp/qs03/verify.sh`, run as `sh -x` at
+`9203855540d53f7834293e04295a8d7b9c810ef6` (`ai_tmp/qs03/evidence/verify.log`), selected
+lines:
+
+```text
+9203855540d53f7834293e04295a8d7b9c810ef6
++ grep -Fx 'install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.' ai_tmp/qs03/verify/install.log
+install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.
++ grep -Fx sha256=47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524da .tools/quint-studio/.pachinko-stamp
+tools/quint-studio/studio.txt: reviewed: '2026-13-01' is not a date: month 13
+install-quint-studio --check: refused: Quint Studio 0.3.0 is not installed as tools/quint-studio/studio.txt pins it (.tools/quint-studio/quint-studio.AppImage has mode 0500, not 0555); run just install-quint-studio
+Validated 50 pages and 51 canonical topics.
+Validated AGENTS.md, 2 adapters, and 14 skills.
+All checks passed and the worktree is unchanged.
++ status=
++ test -z ''
+verify exit 0
+```
+
+The record commit's own `git diff --name-only HEAD~1 HEAD`, `just check` and
+`git status --short` are reported to the maintainer with this hand-back, headed by that
+commit, since a commit cannot quote its own check.
+
+The integration rerun (README, "The integration rerun comes before any request to
+push"). On 2026-11-30 the maintainer authorised the push of `ticket/qs03-pinned-studio`
+and a pull request into `quint-studio-smolmachine` (`tickets/CONVENTIONS.md` §11,
+"Separately authorised actions"). After `git fetch origin`, `quint-studio-smolmachine`
+and `origin/quint-studio-smolmachine` both stood at
+`4a8e7c7bf56d2849b2d5dbe225df354b42dedbf3`, the merge base, so nothing was rebased. The
+same Verification script, run as `sh -x` at `71fd5107dba12a889bb7353b76103b8ab6cfcd55`,
+no uncommitted changes (`ai_tmp/qs03/evidence/integration.log`), selected lines:
+
+```text
+71fd5107dba12a889bb7353b76103b8ab6cfcd55
+install-quint-studio: Quint Studio 0.3.0 is installed and matches its stamp; nothing to do.
+sha256=47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524da
+tools/quint-studio/studio.txt: reviewed: '2026-13-01' is not a date: month 13
+install-quint-studio --check: refused: Quint Studio 0.3.0 is not installed as tools/quint-studio/studio.txt pins it (.tools/quint-studio/quint-studio.AppImage has mode 0500, not 0555); run just install-quint-studio
+Validated 50 pages and 51 canonical topics.
+Validated AGENTS.md, 2 adapters, and 14 skills.
+All checks passed and the worktree is unchanged.
++ test -z ''
+verify exit 0
+```
+
+### 12. Open points
+
+1. **QS04's lock.** QS03's `--check` takes no lock, and its caller is to hold
+   `.tools/quint-studio.lock`. Checkpoint 1 proposed that `just studio up` hold it from
+   before `--check` until `up` exits, with its descriptor closed in children, so that it
+   covers reuse, the check before every `serve` and port-collision retries. QS04's own
+   ruling decides this.
+2. **Limits stated, not closed (checkpoint 1, round 2, and the parity ruling).**
+   - `.tools` and the worktree are assumed writable only by the user. This is checked for
+     nothing.
+   - A `SIGKILL`, or a signal between `mktemp` making the directory and returning its name,
+     can leave a temporary directory.
+   - A tree that fails its check after the move stays in place and fails the next
+     `--check`.
+   - Round 2's fixes to the plan were reviewed only as code, at checkpoint 2.
+3. **code-review nits, not applied.**
+   - A `.DS_Store` in `.tools/quint-studio` fails the skip test, and then forces a download.
+   - `curl` has no connect or stall timeout while the lock is held.
+   - Neither script has a committed test, as with QS02's and AP02's.
+4. `remove_tmp`'s `chmod -R u+w` also gives write permission to a file in an old tree that
+   is hard-linked from elsewhere. This stays within the same-user boundary.
+5. **Handed back, outside QS03.**
+   - QS02's scripts share the `GREP_OPTIONS` hole QS03 closed.
+   - Every `BASH_FUNC_` guard, QS03's included, refuses a variable whose multi-line value
+     has a line starting `BASH_FUNC_`.
+   - `Justfile:2`'s `set shell`, for B01.
+   - code-review's first run, over QS02's scripts, reported three "important" findings:
+     - `just install-smolvm` can remove the tree under a running machine;
+     - the launcher's `HUP`/`INT`/`TERM` trap lets smolvm start after a `TERM`;
+     - an interrupted id write leaves `.tools/smolvm-state-id.new` and refuses every later
+       run.
+     It also reported nits: an unchecked `/dev/urandom` read, no recovery named for a
+     missing id file, a bare `exec 8<`, and `.scratch/` being committed.
+6. **What QS04 and QS05 inherit.**
+   - Their names and flags come from QS01's hand-back about 0.2.11.
+   - 0.3.0 adds the MCP tool `define_component`.
+   - Sign-in, a scan, Studio's git commands, `connect` and token rotation were not
+     observed on 0.3.0.
+   - QS05 reruns claims 10 and 15.
+   - `stable/latest` moved within five days, and may move again before QS04 step 1.
+7. **Pages that are not stale but have no Studio counterpart.**
+   - `docs/how-to/develop-locally.md:28-29` lists the smolvm pin among the pinned tool
+     files.
+   - `docs/operations/maintenance.md:44` names smolvm's hand-moved pin.
+8. **What a re-pin review consists of.** The how-to describes one and prescribes no tool.
+   The static comparison script stays in `ai_tmp/`.
+9. **Claim 12's wording.** Fable's static read found `0.2.11` as a string six times in
+   0.2.11's main binary, and `0.3.0` seven times in 0.3.0's. QS01 wrote that nothing in the
+   extracted tree names the version, and the smoke test saw only `quint-studio/0.0.0` in
+   what the build prints. A string is not an interface, and nothing reads it.
+10. **The pin check has never run on Linux.** Every run was on macOS, under `/bin/sh` and
+    `/bin/dash` with the BSD tools. That `/usr/bin/tr` and `/usr/bin/cmp` exist on CI's
+    Ubuntu, from coreutils and diffutils, comes from package knowledge, not from a run.
+    CI's `just lock-check` will be the first GNU run. If either is missing, the check
+    refuses the pin rather than passing it.

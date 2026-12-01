@@ -106,6 +106,19 @@ install-apalache:
 install-smolvm:
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-smolvm.sh
 
+# Quint Studio's Linux AppImage, from stable/latest, installed into the
+# gitignored .tools/quint-studio/ only if its SHA-256 is the one
+# tools/quint-studio/studio.txt pins (network, unless the stamped install is
+# already in place, when it skips). macOS on arm64 only. On a mismatch it
+# prints both hashes and the re-pin procedure and installs nothing; a symlink
+# or non-directory at .tools or .tools/quint-studio, a symlink or non-regular
+# file at the AppImage or its stamp, and a run while another holds
+# .tools/quint-studio.lock are refused (decision 0022). It never runs Studio.
+# Its env -u clears what the smolvm lines clear, for the same purpose and with
+# the same limit.
+install-quint-studio:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-quint-studio.sh
+
 # The four Cargo and pixi lockfiles, exactly as committed. Never rewrites any.
 # The fifth, tools/quint/package-lock.json, is `install-quint`'s.
 sync:
@@ -144,7 +157,11 @@ lock-upgrade:
 # reviewed against the new CLI. It checks that quint= was edited, not that
 # apalache= is the new CLI's; `install-apalache` checks that. The line after it
 # checks the form of tools/smolvm/smolvm.txt, the smolvm pin, from the file alone
-# (decision 0022); `install-smolvm` checks the download against it.
+# (decision 0022); `install-smolvm` checks the download against it. The last
+# checks the form of tools/quint-studio/studio.txt, Quint Studio's pin, from the
+# file alone and never against the clock; `install-quint-studio` checks the
+# download against it. Its env -u clears what the smolvm lines clear, for the
+# same reason and with the same limit.
 lock-check:
     cargo update --workspace --locked --offline
     cargo update --workspace --locked --offline --manifest-path fuzz/Cargo.toml
@@ -153,6 +170,7 @@ lock-check:
     npm ci --dry-run --offline --prefix tools/quint
     sh scripts/check-apalache-pin.sh
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-smolvm-pin.sh
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-quint-studio-pin.sh
 
 # The shim, then every hook environment (seven clones; Go under prek's cache;
 # the ripsecrets build with the machine's rustup and the pinned toolchain), so

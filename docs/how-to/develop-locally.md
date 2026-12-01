@@ -193,9 +193,13 @@ unpinned and with no checksum, installs it system-wide, into `/Applications` on 
 `~/.local/bin` on Linux, puts `quint-studio` on your `PATH`, and asks you to sign in with
 an account. [Decision 0022](../decisions/0022-quint-studio-machine.md) brings Studio under
 this repository instead, run headless inside the smolvm machine below, on macOS on Apple
-silicon; no recipe installs or runs it yet. Until one does, that installer is a
-per-machine choice made outside this repository: no recipe, gate or CI job depends on
-Studio, and the CLI the recipes run is the pinned one above, whatever Studio installs.
+silicon. `just install-quint-studio`, which reaches the network and is not part of
+`just initialize`, installs its AppImage into the gitignored `.tools/quint-studio/` only
+if its SHA-256 is the one `tools/quint-studio/studio.txt` pins
+([decision 0022](../decisions/0022-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)),
+but no recipe runs it yet. Until one does, upstream's installer is a per-machine choice
+made outside this repository: no gate or CI job installs or runs Studio, and the CLI the
+recipes run is the pinned one above, whatever Studio installs.
 
 ## smolvm
 
