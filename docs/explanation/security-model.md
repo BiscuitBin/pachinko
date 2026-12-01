@@ -151,10 +151,22 @@ lives outside the worktree, in a directory of its own for each worktree under
 refuses it unless no one but its owner can write it and every directory above it, and
 `just smolvm-purge` removes it;
 [Develop locally](../how-to/develop-locally.md#where-the-machines-state-lives) lists
-every path. Studio's own pin, which QS03 adds, detects a changed build and covers
-nothing Studio downloads or sends once it runs: it downloads an executable into its data
-directory, checks for updates, has an `upgrade` command, queues telemetry and carries a
-crash-report client.
+every path.
+
+Studio itself is checked by its observed hash: `just install-quint-studio` installs the
+AppImage from upstream's moving `stable/latest` URL only when its SHA-256 is the one
+`tools/quint-studio/studio.txt` pins, the hash of the build the maintainer reviewed, and
+upstream publishes no checksum to compare it with. That detects a changed build; it does
+not make installs reproducible, and once `stable/latest` has moved the installer cannot
+rely on fetching the pinned build again, so a worktree without the install waits for the
+pin to move. The pin's version is the one the redirect's final URL named when the pin
+was made, recorded and never checked against the build, which prints none. The pin
+covers nothing Studio downloads or sends once it runs. QS01's Open point 7, observed on
+0.2.11 and not observed again on the pinned build, lists what that leaves open: Studio
+downloads an executable into its data directory, checks for updates, has an `upgrade`
+command, queues telemetry and carries a crash-report client
+([decision 0022](../decisions/0022-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
+No gate or CI job installs or runs Studio.
 
 ## The network surface
 

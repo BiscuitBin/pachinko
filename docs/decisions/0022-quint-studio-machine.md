@@ -20,11 +20,12 @@ maintainer ruled on its findings. The tickets that bring Studio under the reposi
 QS01 to QS06, live under `.scratch/quint-studio/`; its `README.md`, "The maintainer's
 rulings", states the rulings in full, and this record cites them by number. QS01's
 hand-back, `QS01-studio-spike.md` there, holds the claims cited below. What this record
-describes as built is QS02's, which writes it: the smolvm pin and its check, the
-installer, the launcher, the purge and its orphan form. The guest's access, Studio's pin
-and the other rulings below are policy that QS03 to QS05 implement; until they land, no
-recipe installs or runs Studio, mounts the worktree or the common git directory into a
-guest, or hides anything from one.
+describes as built is QS02's, which writes it, and QS03's: the smolvm pin and its check,
+the installer, the launcher, the purge and its orphan form, and Studio's pin, its check
+and its installer. `just install-quint-studio` installs Studio's pinned AppImage into
+`.tools/quint-studio/`. The guest's access and the other rulings below are policy that
+QS04 and QS05 implement; until they land, no recipe runs Studio, mounts the worktree or
+the common git directory into a guest, or hides anything from one.
 
 smolvm runs microVMs on Hypervisor.framework. Its releases are tarballs on GitHub, each
 listed in the release's `checksums.sha256`. It is on neither conda-forge nor crates.io
@@ -233,10 +234,95 @@ private-range block and its deny rules; nothing here does that.
 
 Ruling 1: QS03 pins Studio's AppImage by its observed SHA-256, and a new upstream build
 fails the install until it is pinned again. That detects drift; it does not make
-installs reproducible. Ruling 9: Studio is not hermetic, and the pin covers none of
-what it does at run time. QS01's Open point 7 records that it downloads an executable
-into its data directory, has an `upgrade` command, checks for updates, queues telemetry
-and carries a crash-report client. Egress stays as ruling 2 has it.
+installs reproducible.
+
+`tools/quint-studio/studio.txt` is the pin, with four keys. `url=` is the moving
+`stable/latest` URL of the Linux x86_64 AppImage, the only URL upstream publishes for
+it, with no checksum. `version=` is the version named by the final URL that
+`stable/latest` redirected to when the pin was made, the path segment in
+`/dl/stable/<version>/`, because the build prints no version (`--version` is refused, QS01 claim 12). It is recorded, in the
+pin, the stamp and the installer's messages, and never checked against the build.
+`sha256=` is the SHA-256 of the build the maintainer reviewed, and `reviewed=` the date
+of that review. The scripts read the file with `sed` and never source it. Gate 2,
+`just lock-check`, runs `scripts/check-quint-studio-pin.sh`, which reads only that file,
+refuses a symbolic link at `tools`, `tools/quint-studio` or the file, and fails, offline,
+unless every byte of the file is printable ASCII, a tab or a newline, which it checks
+before reading anything else, so that no NUL, carriage return or other control byte
+reaches a later test, and unless it holds exactly those four keys, once each: `url=`
+`https://` followed by no whitespace, control character, `[`, `]`, `{` or `}`;
+`version=` of the form `x.y.z`;
+`sha256=` 64 lowercase hex digits; and `reviewed=` a calendar date, `YYYY-MM-DD`. It
+prints `tools/quint-studio/studio.txt: <key>: <reason>` and never reads the clock, so its
+answer does not change from day to day. It proves the pin's form, not that the hash is
+any build's. No Renovate manager reads the file; it is moved by hand, as
+[Maintain dependencies](../how-to/maintain-dependencies.md#quint-studio) describes.
+
+The pin names 0.3.0, reviewed on 2026-11-30. QS01 ran 0.2.11; by the time QS03 pinned,
+`stable/latest` had moved to 0.3.0. The maintainer reviewed 0.3.0 in two ways: a static
+comparison with QS01's 0.2.11, of the two AppImages' strings and byte counts, which
+showed no host in the new main binary that the old one lacks; and a guest smoke test,
+which ran 0.3.0 in a smolvm machine as QS01 ran 0.2.11 and found the same packages, help
+texts, refusal of `--version`, token check on the server and MCP endpoint, whose tool
+list gained one tool and lost none. Neither shows what 0.3.0 does when it signs in,
+upgrades, checks for updates, reports telemetry or downloads an executable.
+
+`just install-quint-studio` runs `scripts/install-quint-studio.sh`, on macOS on arm64
+alone. It refuses any other host, a pin that fails the gate's check, a symbolic link or
+anything but a directory at `.tools` or `.tools/quint-studio`, and a symbolic link or
+anything but a regular file at `.tools/quint-studio/quint-studio.AppImage` or at its
+stamp, `.tools/quint-studio/.pachinko-stamp`. It takes the install lock,
+`.tools/quint-studio.lock`, by the protocol of smolvm's install lock, and refuses at once
+while another process holds it. It skips, with no network, when the skip test passes:
+the tree holds exactly the AppImage and the stamp; the stamp holds exactly the pinned
+`version=` and `sha256=`; the AppImage is a regular file, the user's, with one link and
+mode exactly 0555; and its SHA-256, recomputed on every call, is the pin's. Otherwise it
+downloads `url=` into a new temporary directory under `.tools/`, with `curl -q`, which
+reads no `~/.curlrc`, over HTTPS alone, with no URL globbing and a 1 GiB cap, and hashes
+it with the pixi Python's `hashlib`. On a mismatch it prints both hashes, the final URL
+the download reached, the version that URL names and where the re-pin procedure is, and
+installs nothing. On a match it installs whatever version the final URL names, or none,
+with a note when that differs from `version=`: the hash alone decides. It makes the
+AppImage mode 0555, writes the stamp, moves the old tree aside into the temporary
+directory, moves the new one into place and runs the skip test again. It never runs the
+AppImage. `just initialize` does not run it, by the maintainer's ruling of 2026-11-30.
+
+`scripts/install-quint-studio.sh --check`, offline and read-only, makes the same
+refusals and then the skip test, and exits 0 only when it passes. It is for QS04's
+`just studio`, and nothing calls it yet. It takes no lock: its caller is to take the
+install lock by the same protocol before it runs `--check` and hold it while it reads
+the install, so that no install moves the tree under it. How long that caller holds the
+lock is QS04's to propose. The caller runs it as the recipes run the installer,
+`/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh
+scripts/install-quint-studio.sh --check`: macOS `/bin/sh` is bash, which reads
+`SHELLOPTS` from the environment, and an inherited `SHELLOPTS=noexec` makes it exit 0
+without running a line, so a bare `sh scripts/install-quint-studio.sh --check` can
+report a pass that checked nothing.
+
+The install's limits. A run leaves at `.tools/quint-studio` the old tree, its new tree
+or none; a new tree that fails the skip test after the move stays there, and any wrong
+tree fails the next `--check`. The temporary directory, made writable first, is removed
+before an install is reported and on every other exit the shell traps. When it cannot
+be, as with an immutable file in an old tree moved into it, the run exits 1, saying
+that the install is in place and passed its check and naming the directory to remove
+by hand. An uncatchable kill, or a signal between `mktemp` making the directory and
+returning its name, can leave one `.tools/install-quint-studio.*`, which nothing reuses
+and which is removed by hand. The installer runs the pin's check, then reads the values
+with `sed`, and the stamp records `version=` and `sha256=`: an edit of either while it
+runs fails the next `--check`, while an edit of `url=` or `reviewed=` does not, and gate
+2 checks the new values. `.tools` and the worktree are assumed writable only by
+the user, as for smolvm's installer: a process of the same user, or root, that races the
+script between a check and its use is outside what it guards.
+
+The limit of ruling 1. The installer fetches only `stable/latest`, so it cannot rely on
+fetching an older build once that URL has moved. A stamped install keeps passing its
+skip test offline, while a worktree without one, or with one that fails it, cannot
+install until the pin is moved to the build `stable/latest` now serves.
+
+Ruling 9: Studio is not hermetic, and the pin covers none of what it does at run time.
+QS01's Open point 7, observed on 0.2.11 and not observed again on 0.3.0, records that it
+downloads an executable into its data directory, has an `upgrade` command, checks for
+updates, queues telemetry and carries a crash-report client. Egress stays as ruling 2
+has it.
 
 ### The other rulings, and who implements them
 
@@ -251,18 +337,19 @@ and carries a crash-report client. Egress stays as ruling 2 has it.
   before it redirects, QS04.
 - Ruling 8: a host port searched for each worktree, QS04; the host port is never 7000,
   whether searched for or set by hand.
-- Ruling 9: what the pin does not cover, here and in QS03.
+- Ruling 9: what the pin does not cover, stated above by QS03.
 - Ruling 10: the guest's packages from a dated `snapshot.debian.org` timestamp, QS04,
   with QS06 to find out whether the guest image can be built and hosted on GitHub.
 
-QS03 and QS04 add their own particulars to this record when they land.
+QS04 adds its own particulars to this record when it lands; QS03's are above.
 
 ### The supported host
 
 Ruling 4: macOS on arm64 is the only supported host, and Linux is recorded as untested.
-The installer refuses any other host, and `just initialize` skips smolvm there. CI never
-installs smolvm or boots a machine, since no runner offers the hypervisor, and
-`just check` runs neither smolvm nor its installer.
+The installer refuses any other host, and `just initialize` skips smolvm there; Studio's
+installer refuses any other host too. CI never installs smolvm or boots a machine, since
+no runner offers the hypervisor, and `just check` runs neither smolvm nor either
+installer.
 
 ## Consequences
 
