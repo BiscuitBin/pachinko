@@ -3131,6 +3131,213 @@ Sol confirmed by its own probes that the three fixes refuse their fixtures under
 bash 3.2 as `sh` and under dash, that a hidden entry and a dangling link are refused,
 and that no existing control's message changes.
 
+**Re-run.** At `26493cf9be7df4686fc6c670b5997d52331ccc7a`, the commit that holds the fixes, on a clean tree, by one
+script (`ai_tmp/qm03/neon/rerun.sh`; its own output is `rerun/driver.out`, whose
+first line is `commit 26493cf9be7df4686fc6c670b5997d52331ccc7a, git status --short:` with nothing after it, and whose
+last is `end: git status --short:`, the same). First the whole suite, `run-all.sh`
+with no argument: its two heading lines, every `===` line and its summary
+(`rerun/run-all.out`). `mutants-other-file`, `bounds-link` and `header-blank` are the
+three new controls:
+
+```text
+26493cf9be7df4686fc6c670b5997d52331ccc7a
+git status --short:
+=== empty: exit 1, 0 s, PASS
+=== no-instance: exit 1, 0 s, PASS
+=== second-file: exit 1, 0 s, PASS
+=== stray-module: exit 1, 1 s, PASS
+=== unlisted: exit 1, 0 s, PASS
+=== unterminated-bound: exit 1, 1 s, PASS
+=== nul-bound: exit 1, 0 s, PASS
+=== hidden-file: exit 1, 0 s, PASS
+=== dir-unreadable: exit 1, 0 s, PASS
+=== stale-bound: exit 1, 1 s, PASS
+=== no-apply: exit 1, 2 s, PASS
+=== ill-typed: exit 1, 3 s, PASS
+=== no-mutants: exit 1, 0 s, PASS
+=== mutants-empty: exit 1, 0 s, PASS
+=== instance-property: exit 1, 0 s, PASS
+=== no-witness: exit 1, 1 s, PASS
+=== stray-witness: exit 1, 0 s, PASS
+=== qualified: exit 1, 0 s, PASS
+=== witness-true: exit 1, 1 s, PASS
+=== witness-other-rule: exit 1, 0 s, PASS
+=== drifted: exit 1, 1 s, PASS
+=== drifted-ws: exit 1, 1 s, PASS
+=== edits-property: exit 1, 3 s, PASS
+=== malformed-bound: exit 1, 0 s, PASS
+=== no-property-header: exit 1, 2 s, PASS
+=== no-such-property: exit 1, 1 s, PASS
+=== other-file: exit 1, 2 s, PASS
+=== mutants-file: exit 1, 0 s, PASS
+=== patch-dir: exit 1, 1 s, PASS
+=== mutants-subdir: exit 1, 0 s, PASS
+=== mutants-other-file: exit 1, 1 s, PASS
+=== bounds-link: exit 1, 0 s, PASS
+=== header-blank: exit 1, 1 s, PASS
+=== patch-nul: exit 1, 2 s, PASS
+=== dir-link: exit 1, 0 s, PASS
+=== mutants-unreadable: exit 1, 0 s, PASS
+=== mutant-bad-name: exit 1, 1 s, PASS
+=== mutant-from-source: exit 1, 3 s, PASS
+=== from-source: exit 1, 0 s, PASS
+=== canary-true: exit 1, 87 s, PASS
+=== new-property: exit 1, 9 s, PASS
+=== late-property: exit 1, 16 s, PASS
+=== unreachable: exit 1, 29 s, PASS
+=== canary-deadlock: exit 1, 10 s, PASS
+=== survivor: exit 1, 161 s, PASS
+=== wrong-property: exit 1, 123 s, PASS
+=== deadlock: exit 1, 128 s, PASS
+=== instance-replaced: exit 1, 3 s, PASS
+=== green: exit 0, 127 s, PASS
+red: 48 of 48 PASS, 0 FAIL; green: PASS
+```
+
+Then the ticket's Verification script, whole, as `ai_tmp/qm03/verification.sh`, which
+`cmp` showed equal to the script above before the run. It exited 0. Its own part,
+whole, the worktree's path written `<worktree>` (`rerun/verification.out`, lines 1 to
+82; the rest is the output of `just check-docs`, `just check-agents` and `just check`,
+which ends `All checks passed and the worktree is unchanged.`):
+
+```text
+26493cf9be7df4686fc6c670b5997d52331ccc7a
+sh scripts/check-quint.sh
+sh scripts/install-apalache.sh --check -- "$@"
+sh scripts/install-quint-evaluator.sh --check -- "$@"
+env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH='<worktree>/.pixi/envs/default/lib/jvm/bin':"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+green: exit 0
+verify-quint: quint: 1 instance, 12 properties, 3 witnesses, 2 mutants
+verify-quint: pachinko_walk: max-steps 8; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition PocketPositionsBelowNext effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release
+verify-quint: pachinko_walk: Canary violated (6 s, port 57889)
+verify-quint: pachinko_walk: 12 properties hold for 8 steps (81 s, port 57906)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (5 s, port 58008)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (5 s, port 58021)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (5 s, port 58033)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (5 s, port 58066)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (5 s, port 58047)
+verify-quint: quint: verified in 122 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+empty: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/empty/pachinko.qnt: pachinko.qnt is missing
+no-instance: exit 1
+verify-quint: FAILED: no instance module: the model has no module named pachinko_<name>
+second-file: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/second-file/other.qnt is a second .qnt file in ai_tmp/qm03/verify/controls/second-file: the model is pachinko.qnt alone
+hidden-file: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/hidden-file/.extra.qnt is a second .qnt file in ai_tmp/qm03/verify/controls/hidden-file: the model is pachinko.qnt alone
+stray-module: exit 1
+verify-quint: FAILED: module qm03_stray is neither pachinko nor an instance named pachinko_<name>
+unlisted: exit 1
+verify-quint: FAILED: pachinko_walk is not in ai_tmp/qm03/verify/controls/unlisted/verify.txt
+stale-bound: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/stale-bound/verify.txt line 7 names pachinko_none, which the model does not have
+unterminated-bound: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/unterminated-bound/verify.txt line 7 names pachinko_none, which the model does not have
+nul-bound: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/nul-bound/verify.txt holds a NUL byte, which no row may hold
+no-apply: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/no-apply/mutants/qm03-control.patch does not apply
+ill-typed: exit 1
+verify-quint: FAILED: qm03-control does not typecheck: an error, not a catch
+survivor: exit 1
+verify-quint: FAILED: qm03-control: survives: OneActiveLeasePerPocket held for 8 steps
+# property: OneActiveLeasePerPocket
+wrong-property: exit 1
+verify-quint: FAILED: qm03-claim-leaves-pocket-queued: survives: UniquePocketPosition held for 8 steps
+no-mutants: exit 1
+verify-quint: FAILED: no mutant in ai_tmp/qm03/verify/controls/no-mutants/mutants: it does not exist
+mutants-empty: exit 1
+verify-quint: FAILED: no mutant in ai_tmp/qm03/verify/controls/mutants-empty/mutants: it holds no *.patch file
+           leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
+-          pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
+make-controls: built 16 controls in ai_tmp/qm03/verify/controls
+canary-true: exit 1
+verify-quint: FAILED: pachinko_walk: Canary was not violated
+new-property: exit 1
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchFalse
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchFalse
+late-property: exit 1
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchLate
+verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchLate
+instance-property: exit 1
+verify-quint: FAILED: ScratchInstance in an instance (pachinko_walk): an instance holds its import of pachinko and lower-case helpers only, and the lists are read from pachinko alone, so the recipe would never name it
+verify-quint: FAILED: ScratchInstance in an instance (pachinko_walk): an instance holds its import of pachinko and lower-case helpers only, and the lists are read from pachinko alone, so the recipe would never name it
+no-witness: exit 1
+verify-quint: FAILED: ReleaseRequeuesPocket has no witness: the model lacks witness_ReleaseRequeuesPocket
+stray-witness: exit 1
+verify-quint: FAILED: witness_Nothing names no rule: Rule has PullClaimsFrontPocket PullFindsNoPocket ReleaseRequeuesPocket
+witness-true: exit 1
+verify-quint: FAILED: witness_ReleaseRequeuesPocket is not fired.contains(ReleaseRequeuesPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+witness-other-rule: exit 1
+verify-quint: FAILED: witness_PullFindsNoPocket is not fired.contains(PullFindsNoPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+unreachable: exit 1
+verify-quint: FAILED: pachinko_walk: witness_PullFindsNoPocket was not reached within 2 steps
+drifted: exit 1
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/drifted/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+verify-quint: FAILED: ai_tmp/qm03/verify/controls/drifted/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+edits-property: exit 1
+verify-quint: FAILED: changes the property it names: OneActiveLeasePerPocket
+instance-replaced: exit 1
+verify-quint: FAILED: changes the instance pachinko_walk: a mutant edits module pachinko and, in an instance, the values of its constants alone, so that the property it names is the one the pass checked
+deadlock: exit 1
+verify-quint: FAILED: qm03-control: not a counterexample to OneActiveLeasePerPocket: reached a deadlock
+verify-quint: FAILED: qm03-control: not a counterexample to OneActiveLeasePerPocket: reached a deadlock
+```
+
+Claims H and J and the three local totals, since the fixes changed both scripts
+(`rerun/h.out`, `rerun/j.out`, `rerun/timed-<n>.out`). The driver's lines for them,
+whole: inside the denial the loopback control passes, both `curl` commands fail and
+the recipe passes; `j.sh` exits 0; and the three totals are 120 s, 124 s and 125 s.
+
+```text
+== 3. claim H
+sandbox-exec exit 0
+loopback: port 59149 received loopback-ok
+exit 0
+curl: (6) Could not resolve host: static.rust-lang.org
+exit 6
+curl: (7) Failed to connect to 1.1.1.1 port 443 after 0 ms: Couldn't connect to server
+exit 7
+verify-quint: quint: verified in 128 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+exit 0
+== 4. claim J
+j.sh exit 0
+== 5. three timed runs
+run 1 exit 0
+verify-quint: quint: verified in 120 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+real 120.11
+run 2 exit 0
+verify-quint: quint: verified in 124 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+real 123.83
+run 3 exit 0
+verify-quint: quint: verified in 125 s: 1 instance, 12 properties, 3 witnesses, 2 mutants, 7 runs
+real 124.54
+end: git status --short:
+```
+
+Claim J's probe after its run, from `rerun/j.out`; the positive controls before it
+read as they do under Claim J. `find` prints nothing, and neither `diff` does:
+
+```text
+== after the run
+$ find . -cnewer ai_tmp/qm03/marker ! -path . ...(step 7 exclusions)
+exit 0
+$ /bin/ls -A >| ai_tmp/qm03/root.now
+exit 0
+$ sed '/^_apalache-out$/d' ai_tmp/qm03/root.now >| ai_tmp/qm03/root.now.f
+exit 0
+$ diff ai_tmp/qm03/root.before.f ai_tmp/qm03/root.now.f
+exit 0
+$ git status --porcelain --untracked-files=all >| ai_tmp/qm03/status.after
+exit 0
+$ diff ai_tmp/qm03/status.before ai_tmp/qm03/status.after
+exit 0
+```
+
+CI's run on the pushed commit is not quoted here: this record is what the push
+carries.
+
 ### Time budget
 
 **Locally, the pass alone** (step 2, at `dc4ad8e7af3341d1991792c607b7bef404695eac`; `ai_tmp/qm03/probes/pass-<n>.meta`):
