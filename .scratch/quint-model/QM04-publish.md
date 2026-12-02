@@ -1629,8 +1629,11 @@ comment quoted under Verification is the work commit's and is as it was then.
 The three fixes are one commit, `0b70c2f4d6976bba58bc46fcad70e10e93e62314`, the third
 on the branch. It changes words only: no line of `quint/pachinko.qnt`, no patch and no
 bound. At that commit, on a clean tree, `just verify-quint` and then `just check` ran,
-each exiting 0 (`ai_tmp/qm04/after-review-0b70c2f.out`, `verify-0b70c2f.log` and
-`check-0b70c2f.log` beside it):
+each exiting 0. The lines below are selected, not one output: the Canary and the pass
+are from the recipe's log, `ai_tmp/qm04/verify-0b70c2f.log`, and the rest from
+`ai_tmp/qm04/after-review-0b70c2f.out`, less its two counts of `git status --short`
+lines, its count of `caught by` lines and a blank line. The gate's own output is
+`check-0b70c2f.log` beside them:
 
 ```text
 0b70c2f4d6976bba58bc46fcad70e10e93e62314
@@ -1644,8 +1647,17 @@ All checks passed and the worktree is unchanged.
 
 The log has ten `caught by` lines, and `git status --short` was empty before and after.
 This is the sixth whole run at six steps and the fifth with ten mutants: 286 s, 287 s,
-289 s, 328 s and now 299 s, the pass 75 s to 100 s. The 100 s and 328 s that decision 0022 now names
-are still the slowest.
+289 s, 328 s and now 299 s, the pass 75 s to 100 s. The 100 s and 328 s that decision
+0022 now names are still the slowest.
+
+One thing these figures leave for the maintainer. Decision 0022 gives five minutes as
+the time QM03 set for the recipe's step in CI, a landing criterion and not a timeout.
+Four of the five runs with ten mutants are under 300 s here and the 328 s run is over.
+QM03 measured CI as 5% to 15% slower than this machine; by that, every one of the five
+is over 300 s there, between 300 s (286 s × 1.05) and 377 s (328 s × 1.15). That is an
+estimate until the job runs, and it is far below the 15 of the job's 20 minutes at
+which this ticket stops. Whether the five minutes still holds from QM04 on is not
+ruled.
 
 ### Patches re-cut
 
