@@ -26,7 +26,7 @@ esac
 # The machine, pachinko-studio-<worktree>-<hash>, is made from tools/quint-studio/Smolfile
 # (refused unless its settings are exactly the approved ones) with one mount list, the
 # layout: the worktree read-only, each writable subdirectory read-write, the common git
-# directory read-only when it lies outside the worktree, Studio's data directory
+# directory read-only, refused when it lies inside the worktree, Studio's data directory
 # read-write, and the empty directory .tools/studio-empty/ read-only over each hidden
 # path. Its length is held to the budget (QS01 claim 16). Studio's data directory,
 # ~/Library/Caches/pachinko/studio/<worktree>-<hash>/data, outlives the machine, so
@@ -35,28 +35,30 @@ esac
 # the digest of everything it was made from, recorded beside its smolvm state and on the
 # machine as a label: a machine with another digest is refused until `down` and `up`.
 #
-# up      refuses, before any lock, a bad STUDIO_UI_PORT (1024-65535, not 7000), another
-#         host than macOS on arm64 and a host without Rosetta; then under the Studio
-#         install lock (fd 6) both installs' --check, the budget, the layout (no symbolic
-#         link or other type at a mount point or its ancestors, no root .env or .env.*
-#         but .env.example, no .cache, no hard link under a writable subdirectory), the
-#         data directory's identity and an empty host instances/, the Smolfile and the
-#         digest. A new machine gets a port (searched in 7100-7199, or STUDIO_UI_PORT,
-#         under the shared port lock, fd 7), is created, started, provisioned once
-#         (tools/quint-studio/provision.sh) and checked in the guest before every serve;
-#         a stopped one is started on its recorded port; a running one is confirmed and
-#         reused. Then `serve` starts, the UI is waited for, the machine is confirmed
-#         (its listing, its port record, the guest checks, the token, every listener on
-#         the port its own, 401 without the token and 200 with it, Studio's data root),
-#         the port is recorded, and the URL and port lines are printed. Another
-#         process's listener on the port is a collision, never a machine failure: a
-#         machine made in this run is deleted and, for a searched port, the search goes
-#         on from the next one. Every refusal goes through one cleanup, which stops this
-#         worktree's machine whenever smolvm lists it running; when the launcher refuses
-#         every call, it says the machine may still be serving and what to run.
+# up      refuses, before any lock of its own, a bad STUDIO_UI_PORT (1024-65535, not
+#         7000), another host than macOS on arm64 and a host without Rosetta; then under
+#         the Studio install lock (fd 6) both installs' --check, the budget, the layout
+#         (no symbolic link or other type at a mount point or its ancestors, no root .env
+#         or .env.* but .env.example, no .cache, no hard link under a writable
+#         subdirectory or Studio's data directory), the data directory's identity and an
+#         empty host instances/, the Smolfile and the digest. A new machine gets a port
+#         (searched in 7100-7199, or STUDIO_UI_PORT, under the shared port lock, fd 7),
+#         is created, started, provisioned once (tools/quint-studio/provision.sh) and
+#         checked in the guest before every serve; a stopped one is started on its
+#         recorded port; a running one is confirmed and reused. Then `serve` starts, the
+#         UI is waited for, the machine is confirmed (its listing, its port record, the
+#         guest checks, the token, every listener on the port its own, 401 without the
+#         token and 200 with it, Studio's data root), the port is recorded, and the URL
+#         and port lines are printed. Another process's listener on the port is a
+#         collision, never a machine failure: a machine made in this run is deleted and,
+#         for a searched port, the search goes on from the next one. Every refusal goes
+#         through one cleanup, which stops this worktree's machine whenever smolvm lists
+#         it running; when the launcher refuses every call, it says the machine may still
+#         be serving and what to run.
 # status  says whether the machine exists and runs, the pinned version and, running,
 #         the URL, the port and the publisher's pid, after the same confirmation. It
-#         writes nothing and never starts or stops anything.
+#         makes nothing, refusing when the launcher would make its state lock, and never
+#         starts or stops anything.
 # stop    stops the machine and keeps it, its records and the data directory.
 # down    deletes the machine and its records, keeps the data directory, and prints the
 #         guarded command that deletes it, after its identity check; it never runs it.
@@ -161,7 +163,7 @@ trap 'refuse "interrupted by a signal"' HUP INT TERM
 # error, which callers treat as a refusal too. ident, dir, file, mklock, fd, write-new,
 # link and id are scripts/smolvm.sh's.
 helper='
-import hashlib, json, os, pwd, re, socket, stat, subprocess, sys
+import hashlib, json, os, pwd, re, shlex, socket, stat, subprocess, sys
 
 def no(message):
     sys.stderr.write(message + "\n")
@@ -472,7 +474,8 @@ try:
     elif command == "hardlinks":
         for path, st in walk(args[0]):
             if stat.S_ISREG(st.st_mode) and st.st_nlink != 1:
-                no(path + " has %d links: the guest writes there, and a hard link would let it write the same file at its other names; remove this name (or the others), then run just studio up again" % st.st_nlink)
+                q, c = shlex.quote(path), shlex.quote(path + ".copy")
+                no(path + " has %d links: the guest writes there, and a hard link would let it write the same file at its other names; break the link by making this name a copy of its own, keeping every other name: /bin/cp -p " % st.st_nlink + q + " " + c + " && /bin/mv " + c + " " + q + ", then run just studio up again")
     elif command == "executables":
         for path, st in walk(args[0]):
             if stat.S_ISREG(st.st_mode) and st.st_mode & 0o111:
@@ -848,7 +851,7 @@ case $mode in
         }
         pid=""
         for p in /proc/[0-9]*; do
-            c=$(tr "\0" "\n" <"$p/cmdline" 2>/dev/null) || continue
+            c=$( { tr "\0" "\n" <"$p/cmdline"; } 2>/dev/null) || continue
             a0=${c%%"$nl"*}
             r=${c#*"$nl"}
             a1=${r%%"$nl"*}
@@ -904,7 +907,7 @@ guest_why() {
         13) printf '%s' "the guest's /run/pachinko-studio is not a fresh tmpfs directory" ;;
         14) printf '%s' "the guest kernel has /proc/swaps, so the token on tmpfs could be swapped to disk" ;;
         15) printf '%s' "a hidden path is not empty in the guest" ;;
-        16) printf '%s' "the guest has an IPv6 route or address beyond link-local (Open point 11)" ;;
+        16) printf '%s' "the guest has an IPv6 route or address beyond link-local, or its IPv6 tables cannot be read (Open point 11)" ;;
         17) printf '%s' "the guest's instances/ under Studio's data is not empty before its tmpfs" ;;
         18) printf '%s' "the guest's instances/ under Studio's data is not on tmpfs" ;;
         19) printf '%s' "the guest's code graph cache is not bound onto the machine's own disk" ;;
@@ -1226,7 +1229,7 @@ layout_list() {
         count=$((count + 1))
     done
     case $G in
-        "$root" | "$root"/*) ;;
+        "$root" | "$root"/*) refuse "the common git directory $G lies inside the worktree, where a writable or hidden mount could cover it; run just studio from a worktree whose repository lies outside it" ;;
         *)
             layout="$layout$nl$G:$G:ro"
             count=$((count + 1))
@@ -1282,7 +1285,7 @@ studio_parents() {
 
 identity_check() {
     why=$(h identity "$S" "$root" "$wt_id" 2>&1) ||
-        refuse "$S, Studio's data directory for this worktree's path, cannot be used: $why. Nothing is mounted from it, and it is never adopted without a valid record. If the checkout its record names is gone, delete $S yourself: it holds that checkout's sign-in and every Studio project, and just studio never deletes it"
+        refuse "$S, Studio's data directory for this worktree's path, cannot be used: $why. Nothing is mounted from it, and it is never adopted without a valid record. If the checkout its record names is gone, delete $S yourself: it holds that checkout's sign-in and every Studio project, and just studio never deletes it. If /bin/ls -la '$S' shows no data/ in it (an up interrupted while making it), nothing is in it to lose: remove it with /bin/rm -rfx -- '$S', then run just studio up again"
 }
 
 data_dir() {
@@ -1304,6 +1307,11 @@ data_dir() {
     s_devino=$(h devino "$S") || refuse "cannot read the device and inode of $S"
     d_devino=$(h devino "$S/data") || refuse "cannot read the device and inode of $S/data"
     why=$(h one-fs "$S" 2>&1) || refuse "$why"
+    # The one-link rule covers S/data too, the guest writing there (plan §16 N: step 8 found
+    # Studio makes no hard link). Up alone: status and down never refuse on it.
+    if [ "$1" = make ]; then
+        why=$(h hardlinks "$S/data" 2>&1) || refuse "$why"
+    fi
     why=$(h instances "$S/data/instances" 2>&1) ||
         refuse "$why. A stale instance record holds a token, so up refuses it (decision 0022). Recovery: just studio stop; look at the names alone, /bin/ls -la '$S/data/instances' (a token there is of a stopped serve, so dead, and a hit is worth reporting); then /bin/rm -rfx -- '$S/data/instances', which keeps the sign-in; then just studio up"
 }
@@ -1316,6 +1324,7 @@ data_recheck() {
     now=$(h devino "$S/data") || refuse "cannot read the device and inode of $S/data"
     [ "$now" = "$d_devino" ] || refuse "$S/data was replaced since up checked it (its device and inode differ); run just studio up again"
     why=$(h one-fs "$S" 2>&1) || refuse "$why"
+    why=$(h hardlinks "$S/data" 2>&1) || refuse "$why"
 }
 
 # up.10: the mount points, each absent directory made with mode 0755, parent first; and
@@ -1725,7 +1734,7 @@ collide() {
         refuse "port $port, recorded for $N, is held by $holders; up never moves a machine to another port: end that process, or run just studio down, then just studio up"
     fi
     case $1 in
-        start) refuse "$N did not start as it should (${3:-smolvm machine start failed, above}), and no other process holds port $port; run just studio down, then just studio up" ;;
+        start) refuse "$N did not start as it should (${3:-smolvm machine start failed, above}), and lsof shows no other process holding port $port; run just studio down, then just studio up. lsof runs as you, so it cannot see a listener of root or another user, which may hold the port (smolvm then says Address already in use): end that listener, or run just studio down, then set STUDIO_UI_PORT to another port and run just studio up" ;;
         wait)
             t_out=$(guest_run 30s tail 2>&1) || :
             refuse "Studio did not answer on port $port within $wait_limit seconds; the last lines of its log (redacted):$nl$(redact "$t_out")${nl}run just studio down, then just studio up"
@@ -1904,7 +1913,6 @@ serve_machine() {
     own_read "$port" "$m_pid" || {
         tok=''
         if [ "$own_class" = collision ]; then
-            why=$(h remove "$port_rec" 2>&1) || refuse "$why"
             collide confirmation "$made"
             return 0
         fi
@@ -2006,6 +2014,9 @@ status_main() {
     done
     h link "$state_link" "$state_dir" >/dev/null 2>&1 ||
         refuse "QS02's state is incomplete ($state_link is not the link to $state_dir; after a restart it is gone); just studio up makes it again"
+    # The launcher makes an absent state lock; status makes nothing, so it refuses first.
+    l_state=$(h lexists "$state_dir.lock") || refuse "cannot check $state_dir.lock"
+    [ "$l_state" = present ] || refuse "QS02's state lock $state_dir.lock is missing; just studio up makes it again"
     read_machine || refuse "$list_why"
     if [ "$m_listed" = absent ]; then
         printf '%s\n' 'just studio: no machine for this worktree'
@@ -2088,7 +2099,13 @@ down_main() {
         say "no machine to delete"
     fi
     say "this worktree's smolvm state stays in $state_dir; just smolvm-purge removes it"
-    # The data directory: up.9's identity check, read-only, with its device and inode now.
+    # The data directory: up.9's parents and identity check, read-only, with its device and
+    # inode now.
+    not_made=''
+    studio_parents check || {
+        say "no data directory for this worktree"
+        exit 0
+    }
     d_state=$(h lexists "$S") || refuse "cannot check $S"
     if [ "$d_state" = absent ]; then
         say "no data directory for this worktree"
@@ -2102,7 +2119,7 @@ down_main() {
     case $S in
         *"'"*) refuse "$S holds a single quote, so up prints no command for it; delete it by hand to delete Studio's sign-in and projects" ;;
     esac
-    say "kept Studio's data directory $S (the sign-in and every project); the line below deletes it, and just studio never runs it"
+    say "kept Studio's data directory $S (the sign-in and every project); the line below deletes it, and just studio never runs it. Run it only now, before any later just studio up: up reuses this directory, so the line would then delete the sign-in and projects that up serves"
     q="'"
     d1="${s_devino%%:*} ${s_devino#*:}"
     d2="${d_devino%%:*} ${d_devino#*:}"

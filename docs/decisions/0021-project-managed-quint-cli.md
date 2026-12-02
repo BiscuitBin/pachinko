@@ -96,8 +96,8 @@ Quint Studio is not part of this decision.
 [Decision 0022](0022-quint-studio-machine.md) brings it under the repository, run in a
 smolvm machine that the repository pins and manages, and replaces the sentence that
 stood here, that Studio stays outside the repository. `just install-quint-studio`
-installs Studio's pinned AppImage, but no recipe runs Studio yet, and no gate or CI job
-installs or runs it.
+installs Studio's pinned AppImage, `just studio` runs it in a machine (decision 0022),
+and no gate or CI job installs or runs it.
 
 ## Consequences
 

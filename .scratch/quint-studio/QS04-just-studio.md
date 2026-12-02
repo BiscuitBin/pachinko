@@ -320,7 +320,10 @@ hand.
     the port, and keeps the data directory. It prints the command that deletes the data
     directory with its identity record, after the check of that record above, and says
     that doing so deletes the sign-in and every Studio project; the recipe never runs
-    it. It also names QS02's removal recipe for the machine's state.
+    it. The command is one guarded line: it deletes only while the device and inode of
+    the directory and of its `data/` are still the ones `down` read, and its `find -x`
+    and `rm -x` cross no mount point (approved departure 13(f)). It also names QS02's
+    removal recipe for the machine's state.
   - Any other action, or none, prints the four and exits non-zero.
 - **The machine's name** is `pachinko-studio-<worktree>-<hash>`: the worktree's
   directory name lowercased, every character outside `a-z`, `0-9` and `-` replaced by
@@ -413,14 +416,14 @@ hand.
 | 2 | Studio's sign-in and projects survive `stop` and `up`, and `down` then `up`, because Studio's data is in the data directory and not on the machine's disk | step 3, throwaway data read back after the machine is deleted and made again; step 8, the maintainer looking |
 | 3 | From the guest, host loopback and the host's LAN address are unreachable, in each address family in which the guest has a route to the host, and a public HTTPS host is reachable | step 3, the control of QS01 claim 9 run on this layout's network, then the same probes under the denial; step 9, those probes on the built machine; in both, the host's listeners answering before and after, and each refusal in the machine's egress events |
 | 7 | From the guest, a write to a tracked file, to `.git` and under each ignored tree the host runs fails, and the host's copy is unchanged; renaming a writable subdirectory, or an ancestor of one, fails; and each hidden path lists as empty, with a sentinel that is on the host before and after and absent in the guest | step 3 by hand and step 9 on the built machine, one attempt per path |
-| 4 | A Studio session meant to change nothing changes nothing Git sees in the worktree: `git status --porcelain --untracked-files=all`, `git diff HEAD`, and the SHA-256 of every untracked file `git ls-files -o --exclude-standard` lists are the same before and after it. A session in which Studio makes one write in an approved writable subdirectory changes exactly that path where the ruling left it for Git to see, and nothing Git sees where the ruling ignored it | step 9, `cmp` on each pair, then the one expected difference, or the file shown directly beside three equal pairs |
+| 4 | A Studio session meant to change nothing changes nothing Git sees in the worktree: `git status --porcelain --untracked-files=all`, `git diff HEAD`, and the SHA-256 of every untracked file `git ls-files -o --exclude-standard` lists are the same before and after it. A session in which Studio makes one write in an approved writable subdirectory changes exactly that path where the ruling left it for Git to see, and nothing Git sees where the ruling ignored it; if no Studio action writes there, a write the guest makes there at step 9 stands in for Studio's (approved departure 13(h)) | step 9, `cmp` on each pair, then the one expected difference, or the file shown directly beside three equal pairs |
 | 5 | A file the guest writes in a writable subdirectory is owned on the host by the user who ran `just studio`, with a mode no wider than the guest asked for, and a write at the worktree root fails | step 9, `ls -ln` beside the mode the guest asked for and `id -u` |
 | 6 | Two worktrees get two machines, two state directories, two data directories and two host ports, and data one guest writes to its data directory is absent from the other's | step 7, a second worktree booted |
 | 8 | `up` refuses an existing machine whose recorded input digest differs from the one it computes, stopping it first if it runs, and before every `serve` checks that the extraction's stamp names the pinned AppImage's SHA-256: a missing or stale stamp, or a failed extraction, stops `serve` | step 6, the digest with the machine stopped and running, the stamp shown red after a restart, and the failed extraction under claim 15 |
 | 9 | Studio serves, signs in, scans and runs its git commands with the worktree mounted read-only but for the writable subdirectories | step 3 by hand, step 8 on the built recipe |
 | 10 | With `STUDIO_UI_PORT` unset, `up` takes the first free port of the range, records it and uses it again for that machine; a record that disagrees with the machine's actual mapping is refused by `up` and reported by `status`, each exiting 1; a port set by hand that is taken, or is 7000, is refused; and a port taken between the search and the boot is found before it is recorded, at the start, during the wait or at the confirmation: a searched port is searched again and the machine made again on the next, and a port set by hand is refused with no machine left | step 6, the first boot, the changed record and both collisions; step 7, the second worktree's port |
 | 11 | A new machine from the pinned image, with only the snapshot's sources and fresh indexes, installs the guest's packages, and the resolved version and origin of each is recorded, none from a live mirror | step 3 by hand; step 7, on the machine its first `up` makes new |
-| 12 | Through the wrapper, with the exact mounted common directory, new objects land only on the machine's disk and the host's objects are read; with another common directory nothing is redirected, one whose path begins as the mounted one's does included; a repository of the guest's own, and a caller that sets its own object directory, still work; and the whole sequence of git commands a scan runs succeeds | step 3 by hand; step 8, the scan's commands on the built recipe; step 9, the probes on the built machine |
+| 12 | Through the wrapper, with the exact mounted common directory, new objects land only on the machine's disk and the host's objects are read; with another common directory nothing is redirected, one whose path begins as the mounted one's does included, for every call whose subcommand is not an alias (approved departure 13(g): an alias run in git's own process works under the mounted repository's redirection, so its objects may land in the guest's redirect directory, never in the host's read-only common directory); a repository of the guest's own, and a caller that sets its own object directory, still work; and every git command a scan runs exits 0, or with the status the host's git gives for the same command (approved departure 13(b)) | step 3 by hand; step 8, the scan's commands on the built recipe; step 9, the probes on the built machine, and where an alias's objects land |
 | 13 | The layout's mounts, charged as QS01 claim 16 says, are within the budget, and `up` refuses a layout over it | step 3, the table against the machine's own listing; step 6, the refusal |
 | 14 | `up` mounts, and `down` names for deletion, only a data directory whose identity record holds this worktree's physical path and the id the worktree keeps: a record that is missing, a symlink, or names another path or id is a refusal that names the way out, with nothing mounted and no deletion line printed; and the same checkout keeps its data across QS02's removal recipe | step 6, the record changed four ways; step 7, a value read back after `down`, the removal recipe and `up` |
 | 15 | `up` never starts `serve` on a machine whose provisioning did not finish, at that run or a later one, even with a matching extraction stamp in place, and never reports as running a machine whose `serve` is dead | step 6, a failed package install and a failed extraction, each followed by a second `up`; `serve` killed in a running machine |
@@ -455,16 +458,18 @@ There are three checkpoints: at the end of step 2, and at steps 4 and 11.
 | `docs/how-to/run-quint-studio.md` | new | the how-to page |
 | `Justfile` | shared, own lines | `studio *args`, with a comment |
 | `.gitignore` | shared, own lines | only if the ruling ignores paths Studio writes in a writable subdirectory |
-| `AGENTS.md` | shared, own lines | `just studio` in the list of recipes that reach the network |
+| `AGENTS.md` | shared, own lines | `just studio` in the list of recipes that reach the network; and the authority sentence on writes outside the worktree rewritten to name Studio's beside the machine state's, keeping the smolvm details, with `just studio` under the same authorisation as `just smolvm` and `just smolvm-purge` (approved departure 13(j)) |
 | `docs/manifest.yml` | shared, own lines | the page's entry |
 | `docs/README.md` | shared, own lines | a link to the page |
 | `docs/decisions/0022-quint-studio-machine.md` | shared, own lines | Consequences: the data directory holds a credential, where it lives outside the worktree with its identity record, what `down` keeps and what removes it; the writable subdirectories; the hidden paths, and each path the guest can read that the ruling left unhidden; the port rule, with the lock every worktree shares; and the package snapshot |
+| `docs/decisions/0021-project-managed-quint-cli.md` | shared, own lines | one clause: `just studio` runs Studio in a machine (decision 0022), where the text said no recipe runs it yet (approved departure 13(k)) |
+| `docs/reference/quality-gates.md` | shared, own lines | one clause: `just studio` among the recipes that reach the network (approved departure 13(k)) |
 | `docs/how-to/develop-locally.md` | shared, own lines | "Optional: Quint Studio" becomes a pointer at the new page |
 | `docs/reference/commands.md` | shared, own lines | a `studio` row and the network list |
 | `docs/reference/configuration.md` | shared, own lines | `STUDIO_UI_PORT` and the port rule, and a row for the Smolfile |
 | `docs/explanation/security-model.md` | shared, own lines | what the guest can read, write and reach, the data directory, and the token |
 | `docs/project/repository-map.md` | shared, own lines | the Smolfile, the wrapper, the provisioning step and `scripts/studio.sh` |
-| `.scratch/quint-studio/QS04-just-studio.md` | ticket | `status:`, the hand-back notes |
+| `.scratch/quint-studio/QS04-just-studio.md` | ticket | `status:`, the hand-back notes, and the text of the approved departures 13(a) to 13(k) where each lands (approved departure 13(i)) |
 | `.scratch/quint-studio/README.md` | shared, own lines | QS04's Status cell |
 
 ## Steps
@@ -614,9 +619,12 @@ written, by a means that keeps the command's own exit status.
      evidence the design takes the refusal path.
    - **Studio itself** (claim 9). **Stop for the maintainer**, who opens the URL, signs
      in and runs one scan to its end, with the proof's data directory mounted. Then
-     show the scan's git commands, each with its exit status, all 0, from a record the
-     proof's copy of the wrapper may keep, and list from Studio's logs every path it
-     tried to write and could not. A path it needs inside the worktree joins the
+     show the scan's git commands, each with its exit status, from a record the
+     proof's copy of the wrapper may keep: every non-zero exit is one the host's git
+     gives too, each such command named with the host's own exit status beside it, and
+     any other non-zero exit, or a `Read-only`, EROFS or EACCES in Studio's logs, fails
+     the part (approved departure 13(b)). List from Studio's logs every path it tried
+     to write and could not. A path it needs inside the worktree joins the
      proposed writable list for step 5's ruling. Record nothing the maintainer typed.
 
    Any failure, or a writable path that cannot be settled, is a **stop** for the
@@ -740,7 +748,14 @@ written, by a means that keeps the command's own exit status.
      5 saw another process hold a port beside smolvm's, so that the machine starts and
      the collision shows at the confirmation: `up` exits 1 naming the process and
      `STUDIO_UI_PORT`, records no port and boots nothing, the machine it made being
-     gone;
+     gone. Run as worded, with the process bound on the wildcard address as soon as
+     the machine is made, the listener check `up` makes after the start meets it, so
+     this collision shows at the start, not at the confirmation (approved departure
+     13(d), a departure of where). So the same again, with the process binding only
+     once that check has passed, on the line `just studio: port <port> held by <name>`
+     that `up` then prints on standard error: the wait's request reaches smolvm's
+     socket, the confirmation meets the other process, and `up` exits 1 the same way
+     (approved departure 13(d));
    - claim 14, no machine, before and after, on the data directory the runs above made,
      which holds no sign-in yet: its identity record changed to another id, then to
      another path, then removed, then replaced by a symlink to a copy of it, with the
@@ -749,10 +764,14 @@ written, by a means that keeps the command's own exit status.
      out, and boots nothing, and `just studio down` prints no deletion line for the
      directory;
    - claim 15, from no machine: with the package install made to fail, `just studio up`
-     exits 1 with nothing served and the machine stopped; with the fault removed, a
-     second `just studio up` exits 1 naming `just studio down`, `serve` never starts
-     and the machine is stopped afterwards. After `just studio down`, the same two runs
-     with the extraction made to fail. Then, with that machine still there and stopped,
+     exits 1 with nothing served and the machine stopped; a second `just studio up`,
+     with the fault still in place, exits 1 naming `just studio down`, `serve` never
+     starts and the machine is stopped afterwards; with the fault removed (`cmp` exits
+     0), a third `just studio up` refuses by the digest (approved departure 13(d): the
+     fault is in the provisioning step, whose hash the digest holds, so a second run
+     after its removal would test the digest and not this claim). After
+     `just studio down`, the first two runs with the extraction made to fail, the fault
+     removed before the second. Then, with that machine still there and stopped,
      start it through `just smolvm`, write by a guest command a stamp holding the pinned
      AppImage's SHA-256 where the extraction writes its own, and stop it through
      `just smolvm`: `just studio up` still exits 1, since the completion record is
@@ -793,7 +812,8 @@ written, by a means that keeps the command's own exit status.
    port line, and the guest reads the same value back, so the data directory was taken
    as this checkout's own after the removal recipe (claim 14). From the host, `curl` of
    the UI with the token answers 200 and without it gives exactly the status, and any
-   redirect target, QS01 claim 5 recorded;
+   redirect target, QS01 claim 5 recorded: 401, with no redirect (approved departure
+   13(a));
    `lsof -nP -iTCP:<port> -sTCP:LISTEN`, on the port `up` printed, shows listeners on
    host loopback only, in the address families claim 5 recorded, each of them the
    machine's own by the means the ruling accepted, and the port is not 7000 (claim 1).
@@ -814,7 +834,8 @@ written, by a means that keeps the command's own exit status.
    directories, the two data directories and the two port lines differing, and the
    file absent from the second guest's data. Then, in the second worktree:
    `just studio down`; the deletion of its data directory, with the identity record,
-   that `down` printed, which loses no sign-in; the removal of its empty directory, if
+   by the guarded line `down` printed (approved departure 13(f)), which loses no
+   sign-in; the removal of its empty directory, if
    the ruling placed that outside; and QS02's removal recipe for its state. Show its
    state link gone without following it (`test ! -L` and `test ! -e`), and its state
    directory, its data directory and that empty directory gone (`test ! -e`). Show
@@ -826,9 +847,16 @@ written, by a means that keeps the command's own exit status.
    outside the worktree, authorised at step 5: what step 6 names, with the maintainer's
    sign-in and projects now in the data directory). **Stop for the maintainer**, who
    opens the URL, signs in, configures the AI provider, opens this worktree as a
-   project and runs one scan to its end (claim 9, on the built recipe). Then show the
-   scan's git commands, each with its exit status, all 0, from the record step 5's
-   ruling accepted (claim 12). Then `just studio stop`, `just studio up`: the
+   project and runs one scan to its end (claim 9, on the built recipe). The URL reaches
+   the browser as at step 3's sign-in: the builder copies it from the shell variable
+   with `pbcopy`, never printing or writing it, the maintainer pastes it into a new
+   private window used for nothing else and closes that window after the scan, and the
+   builder then empties the clipboard (approved departure 13(e)). Then show the scan's
+   git commands, each with its exit status, from the record step 5's ruling accepted:
+   every non-zero exit is one the host's git gives too, each such command named with
+   the host's own exit status beside it, and any other non-zero exit, or a
+   `Read-only`, EROFS or EACCES in Studio's logs, fails the step (claim 12; approved
+   departure 13(b)). Then `just studio stop`, `just studio up`: the
    maintainer confirms Studio is still signed in with the project listed. Then
    `just studio down`, `just studio up`: the same, and the maintainer says whether the
    project and its scan read as before, or what was lost with the machine's disk
@@ -848,7 +876,10 @@ written, by a means that keeps the command's own exit status.
    `shasum -a 256` of every untracked file `git ls-files -o --exclude-standard` lists,
    which covers the new Smolfile, script and page that `git diff HEAD` does not; after
    it, save all three again, and show `cmp` exiting 0 on each pair. Then have Studio
-   make one write in an approved writable subdirectory, and save all three once more.
+   make one write in an approved writable subdirectory, by the action the maintainer
+   named at step 8, or, if Studio has no action that writes there, have the guest make
+   that write by a command in its place (approved departure 13(h)), and save all three
+   once more.
    Where the ruling left that path for Git to see, show that the three differ from the
    last by exactly that path. Where the ruling ignored it, Git's views cannot show it:
    show the three equal to the last (`cmp` exits 0) and the file itself, by `ls -l` and
@@ -861,7 +892,8 @@ written, by a means that keeps the command's own exit status.
    failing to create it at the worktree root, and no such file on the host (claim 5).
    Repeat step 3's probes of the read-only mount and of each hidden path on this
    machine, one attempt per path, each quoted (claim 7), and step 3's wrapper probes,
-   the repository whose path begins as the mounted one's does among them (claim 12).
+   the repository whose path begins as the mounted one's does among them, with an
+   alias's call recording where its objects land (claim 12; approved departure 13(g)).
    Run `just check` on the host while Studio runs, and quote its last line.
 10. **Words.** Write the page and edit each page in Files touched, following
     `.agents/skills/review-docs/SKILL.md`. Run `just check-docs` and
@@ -926,8 +958,8 @@ written, by a means that keeps the command's own exit status.
   the machine made again on the next, and a port set by hand is refused with no machine
   left, each quoted.
 - The UI answers on host loopback only, from listeners that are the machine's own, with
-  200 only with the token, and without it exactly the refusal QS01 claim 5 recorded: 401
-  or 403, or a redirect to `127.0.0.1`.
+  200 only with the token, and without it exactly the refusal QS01 claim 5 recorded: 401,
+  with no redirect (approved departure 13(a)).
 - No file on disk holds a token, under `ai_tmp/` included, and Verification's own search
   of its output for the token finds none.
 - Two worktrees get two machines, two state directories, two data directories and two
@@ -952,11 +984,14 @@ written, by a means that keeps the command's own exit status.
   resolved version and origin of each quoted from the record, and none from a live
   mirror.
 - Through the wrapper, new objects of the mounted repository land only on the machine's
-  disk, nothing is redirected for another repository, one whose path begins as the
-  mounted one's does included, a caller's own object directory is kept, and a scan's
-  git commands all exit 0 on the built recipe, each quoted.
+  disk, nothing is redirected for another repository by a call whose subcommand is not
+  an alias (approved departure 13(g)), one whose path begins as the mounted one's does
+  included, a caller's own object directory is kept, and a scan's git commands on the
+  built recipe each exit 0 or with the status the host's git gives for the same command
+  (approved departure 13(b)), each quoted.
 - A Studio session meant to change nothing changes nothing Git sees in the worktree. One
-  write by Studio in a writable subdirectory changes exactly that where Git sees the
+  write by Studio in a writable subdirectory, or the guest's write in its place if
+  Studio has none (approved departure 13(h)), changes exactly that where Git sees the
   path, and where the ruling ignored the path it leaves Git's three views equal and is
   shown directly, by step 9's comparisons.
 - `docs/how-to/run-quint-studio.md` is registered and reachable, and `just check-docs`
@@ -977,11 +1012,15 @@ that fails. It is never run with `-x`, which would print the token. It reaches t
 network (the image, the package snapshot and the guest's egress, since its `up` makes
 the machine again), under the ticket's authorisation, and writes outside the worktree
 only what step 6 names for `just studio up`. No pipeline carries a result: each command
-writes to a file, its exit status is checked, and the file is matched exactly. There is
-one exception to "writes to a file", made once for each start of the machine. What
-`just studio status` prints while the machine runs holds the token URL, and no file may
-hold a token. So `read_status` takes that output into a shell variable by one command
-substitution, whose exit status `set -e` checks, and splits it in memory.
+writes to a file, its exit status is checked, and the file is matched exactly. A
+pipeline only feeds a URL or a pattern from `printf` to the standard input of `curl` or
+`grep`, so that the token is never an argument of a process, and the status checked is
+that reader's (approved departure 13(c)). There is one exception to "writes to a file",
+made once for each start of the machine. What `just studio status` prints while the
+machine runs holds the token URL, and no file may hold a token. So `read_status` takes
+that output, with `status`'s standard error, into a shell variable by one command
+substitution, whose exit status `set -e` checks, and splits it in memory. `curl`'s
+answers and the token search's standard error are taken into variables the same way.
 
 ```sh
 set -eu
@@ -994,6 +1033,10 @@ range_last='<the last port of that range>'
 loopback='<the loopback addresses of QS01 claim 5, as lsof prints them, spaced apart>'
 refused='<the HTTP status QS01 claim 5 recorded for a request without the token>'
 location='<the redirect target QS01 claim 5 recorded for it, or empty if none>'
+# The fixed text before the URL and before the publisher's pid on the lines
+# scripts/studio.sh's status prints while the machine runs.
+open_label='just studio: open '
+pid_label='just studio: publisher pid '
 stamp=.tools/quint-studio/.pachinko-stamp
 out=ai_tmp/qs04/verify
 mkdir -p "$out"
@@ -1004,13 +1047,24 @@ trap restore EXIT
 nl='
 '
 
-# Reads what status prints while the machine runs, in memory: the port line into
-# port_line, the token URL into url, and a copy for "$1.txt" in which every line
-# that holds a token is cut off before it.
+# Reads what status prints while no machine should run, its standard error with it, in
+# memory, and writes "$1.txt" with everything from token= on each line cut, so that a
+# machine unexpectedly up never writes its token there (approved departure 13(c)).
+down_status() {
+    shown=$(just studio status 2>&1)
+    printf '%s\n' "$shown" | sed 's/token=.*/token=<redacted>/' >| "$out/$1.txt"
+    shown=''
+}
+
+# Reads what status prints while the machine runs, its standard error with it, in
+# memory: the port line into port_line, the publisher's pid into pid, the token URL
+# into url and its token into token, and a copy for "$1.txt" in which every line
+# that holds token= is cut off before it and any other line that holds the token is
+# withheld.
 read_status() {
-    shown=$(just studio status 2>| "$out/$1.err")
-    port_line='' url='' port_lines=0 idle=0
-    : >| "$out/$1.txt"
+    shown=$(just studio status 2>&1)
+    port_line='' pid_line='' url=''
+    port_lines=0 pid_lines=0 url_lines=0 idle=0
     old_ifs=$IFS
     IFS=$nl
     set -f
@@ -1021,11 +1075,26 @@ read_status() {
             port_line=$l
             port_lines=$((port_lines + 1))
             ;;
-        *token=*)
-            url=${l#*http://}
-            url="http://${url%%[[:space:]]*}"
-            l="${l%%token=*}token=<redacted>"
+        "$pid_label"*)
+            pid_line=$l
+            pid_lines=$((pid_lines + 1))
             ;;
+        "${open_label}http://127.0.0.1:"*)
+            url=${l#"$open_label"}
+            url_lines=$((url_lines + 1))
+            ;;
+        esac
+    done
+    token=${url#*token=}
+    case "$token" in
+    *[!0-9a-f]*) exit 1 ;;
+    esac
+    test "${#token}" -eq 64
+    : >| "$out/$1.txt"
+    for l in $shown; do
+        case "$l" in
+        *token=*) l="${l%%token=*}token=<redacted>" ;;
+        *"$token"*) l='<a line that held the token, withheld>' ;;
         esac
         printf '%s\n' "$l" >> "$out/$1.txt"
     done
@@ -1034,57 +1103,96 @@ read_status() {
     shown=''
     test "$idle" -eq 0
     test "$port_lines" -eq 1
-    test -n "$url"
+    test "$pid_lines" -eq 1
+    test "$url_lines" -eq 1
+    pid=${pid_line#"$pid_label"}
+    case "$pid" in
+    '' | *[!0-9]*) exit 1 ;;
+    esac
 }
 
-# Stops if a file under $out holds the token just read. The first grep is the
-# positive control: the same search finds the port label, which is there.
+# Stops if a file under $out holds the token read_status just read. Each pattern
+# reaches grep on its standard input, never as an argument, and -D skip passes
+# sockets and FIFOs. The first search is the positive control: the same form finds
+# the port line, which read_status wrote there.
 no_token_on_disk() {
-    token=${url#*token=}
-    test -n "$token"
-    grep -rqF -e "$port_label" "$out"
-    if grep -rqF -e "$token" "$out"; then exit 1; else test "$?" -eq 1; fi
+    test "${#token}" -eq 64
+    rc=0
+    err=$(printf '%s\n' "$port_line" | LC_ALL=C /usr/bin/grep -rqF -D skip -f - "$out" 2>&1) || rc=$?
+    test "$rc" -eq 0
+    rc=0
+    err=$(printf '%s\n' "$token" | LC_ALL=C /usr/bin/grep -rqF -D skip -f - "$out" 2>&1) || rc=$?
+    test "$rc" -eq 1
+    test -z "$err"
     token=''
 }
 
+# Every listener on the port is the publisher's whose pid status printed, and the
+# publisher's whole TCP listener set is exactly the loopback addresses at the port.
+# "$1" names the files of this read.
+listeners() {
+    /usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN >| "$out/$1-port.txt"
+    /usr/sbin/lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -F n >| "$out/$1-pid.txt" 2>| "$out/$1-pid.err"
+    test ! -s "$out/$1-pid.err"
+    grep -Fx "p$pid" "$out/$1-pid.txt"
+    : >| "$out/$1-want.txt"
+    set -f
+    for addr in $loopback; do
+        printf '%s:%s\n' "$addr" "$port" >> "$out/$1-want.txt"
+        grep -F "$addr:$port (LISTEN)" "$out/$1-port.txt"
+    done
+    set +f
+    test -s "$out/$1-want.txt"
+    awk -v pid="$pid" '$NF == "(LISTEN)" { n++; if ($2 != pid) bad++ }
+        END { exit !(n > 0 && bad == 0) }' "$out/$1-port.txt"
+    sed -n 's/^n//p' "$out/$1-pid.txt" >| "$out/$1-names.txt"
+    LC_ALL=C sort -u "$out/$1-names.txt" >| "$out/$1-names-sorted.txt"
+    LC_ALL=C sort -u "$out/$1-want.txt" >| "$out/$1-want-sorted.txt"
+    cmp "$out/$1-want-sorted.txt" "$out/$1-names-sorted.txt"
+}
+
 # 200 with the token, and the recorded refusal without it, through the port in $port.
+# curl reads each URL on its standard input.
 probe() {
     case "$url" in
     "http://127.0.0.1:$port/?token="?*) ;;
     *) exit 1 ;;
     esac
     bare="http://127.0.0.1:$port/"
-    code=$(curl -sS -o /dev/null -w '%{http_code}' "$url")
+    code=$(printf 'url = "%s"\n' "$url" |
+        /usr/bin/curl -q -K - --noproxy '*' -sS -o /dev/null -w '%{http_code}')
     test "$code" = 200
-    answer=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$bare")
+    answer=$(printf 'url = "%s"\n' "$bare" |
+        /usr/bin/curl -q -K - --noproxy '*' -sS -o /dev/null -w '%{http_code} %{redirect_url}')
     test "$answer" = "$refused $location"
 }
 
 # Control: with the machine down, status prints its no-machine line.
-just studio status >| "$out/status-down.txt" 2>&1
+down_status status-down
 grep -Fx "$no_machine" "$out/status-down.txt"
 
-# Red: without the Studio stamp, up refuses and boots nothing.
+# Red: without the Studio stamp, up refuses and boots nothing. Its standard output,
+# which would carry the token URL had it booted, is not kept.
 mv "$stamp" "$out/studio-stamp"
-rc=0; just studio up >| "$out/refuse-stamp.log" 2>&1 || rc=$?
+rc=0; just studio up > /dev/null 2>| "$out/refuse-stamp.log" || rc=$?
 mv "$out/studio-stamp" "$stamp"
 test "$rc" -eq 1
 grep -F 'just install-quint-studio' "$out/refuse-stamp.log"
-just studio status >| "$out/status-stamp.txt" 2>&1
+down_status status-stamp
 grep -Fx "$no_machine" "$out/status-stamp.txt"
 
 # Red: a malformed port is refused and boots nothing.
-rc=0; STUDIO_UI_PORT=abc just studio up >| "$out/refuse-port.log" 2>&1 || rc=$?
+rc=0; STUDIO_UI_PORT=abc just studio up > /dev/null 2>| "$out/refuse-port.log" || rc=$?
 test "$rc" -eq 1
 grep -F 'STUDIO_UI_PORT' "$out/refuse-port.log"
-just studio status >| "$out/status-port.txt" 2>&1
+down_status status-port
 grep -Fx "$no_machine" "$out/status-port.txt"
 
 # Red: host port 7000 is refused when set by hand, and boots nothing.
-rc=0; STUDIO_UI_PORT=7000 just studio up >| "$out/refuse-7000.log" 2>&1 || rc=$?
+rc=0; STUDIO_UI_PORT=7000 just studio up > /dev/null 2>| "$out/refuse-7000.log" || rc=$?
 test "$rc" -eq 1
 grep -F 'STUDIO_UI_PORT' "$out/refuse-7000.log"
-just studio status >| "$out/status-7000.txt" 2>&1
+down_status status-7000
 grep -Fx "$no_machine" "$out/status-7000.txt"
 
 # Green: up boots. Its standard output carries the token URL and is not kept, and
@@ -1101,45 +1209,28 @@ test "$port" -ne 7000
 test "$port" -ge "$range_first"
 test "$port" -le "$range_last"
 
-# Green: the listeners on that port are on host loopback only, and one process's.
-lsof -nP -iTCP:"$port" -sTCP:LISTEN >| "$out/lsof.txt"
-: >| "$out/allowed.txt"
-set -f
-for addr in $loopback; do
-    printf '%s:%s (LISTEN)\n' "$addr" "$port" >> "$out/allowed.txt"
-    grep -F "$addr:$port (LISTEN)" "$out/lsof.txt"
-done
-set +f
-test -s "$out/allowed.txt"
-rc=0; grep -v -F -f "$out/allowed.txt" "$out/lsof.txt" >| "$out/lsof-other.txt" || rc=$?
-test "$rc" -le 1
-if grep -F '(LISTEN)' "$out/lsof-other.txt"; then exit 1; else test "$?" -eq 1; fi
-awk '/\(LISTEN\)/ { n++; if (!($2 in seen)) { seen[$2] = 1; pids++ } }
-    END { exit !(n > 0 && pids == 1) }' "$out/lsof.txt"
+# Green: the listeners on that port are on host loopback only, and the publisher's.
+listeners lsof
 
 # Green: 200 only with the token, through the port status printed.
 case "$refused" in
-401 | 403) test -z "$location" ;;
-301 | 302 | 303 | 307 | 308)
-    case "$location" in
-    "http://127.0.0.1:$port/"?*) ;;
-    *) exit 1 ;;
-    esac
-    ;;
+401) test -z "$location" ;;
 *) exit 1 ;;
 esac
 probe
 
 # Green: after a stop, up uses the same port again and Studio answers through it.
-# QS01 claim 5 records when the token changes, so it is read again.
+# QS01 claim 5 records when the token changes, so it is read again, and the
+# listeners with the publisher's pid.
 just studio stop
 just studio up > /dev/null 2>| "$out/up-again.err"
 read_status status-again
 no_token_on_disk
 test "$port_line" = "$port_label$port"
+listeners lsof-again
 probe
 just studio down
-just studio status >| "$out/status-after.txt" 2>&1
+down_status status-after
 grep -Fx "$no_machine" "$out/status-after.txt"
 
 just check
@@ -1149,43 +1240,64 @@ test -z "$status"
 
 The seven placeholders are filled in before the script runs: `no_machine` and
 `port_label` from step 6's quotes, the range from step 5's ruling, and `loopback`,
-`refused` and `location` from QS01's hand-back. The script unsets `STUDIO_UI_PORT`, so
-the green run is the search, and it takes the port from the port line alone: the URL
-must carry that port and never supplies it. The port line must be the only line
-`status` prints that begins with `port_label`, or the script stops.
+`refused` and `location` from QS01's hand-back. `open_label` and `pid_label` are not
+placeholders: they are the fixed text before the URL and the pid on the lines
+`just studio: open http://127.0.0.1:<port>/?token=<token>` and
+`just studio: publisher pid <n>`, which `scripts/studio.sh` prints for a running
+machine. The script unsets `STUDIO_UI_PORT`, so the green run is the search, and it
+takes the port from the port line alone: the URL must carry that port and never
+supplies it. The port line must be the only line `status` prints that begins with
+`port_label`, and the publisher line and the URL line each the only one with its own
+label, or the script stops.
 
-No file holds the token. `up`'s standard output goes to `/dev/null`: step 7 quotes
-what `up` prints, redacted, and here `status` is the reader. `read_status` holds what
-`status` prints in memory, writes each line to its file with everything from `token=`
-on replaced, and keeps the URL in `url`, which is never echoed. It uses no
-here-document, which a shell may back with a temporary file. Standard error is kept in
-files, since by the design it never carries the token, and so are the refusal logs,
-which are written before anything boots. `no_token_on_disk` checks all of that after
-each read: it searches every file under `ai_tmp/qs04/verify/` for the token just read
-and stops on a match, after the same search has found the port label there. If it
-stops the script, a file there holds a token: remove `ai_tmp/qs04/verify/` and run
-`just studio down` before anything else.
+No file holds the token. `up`'s standard output goes to `/dev/null`, in the refused
+runs as in the green ones, so that an `up` that booted when it should have refused
+writes no token URL to its log (approved departure 13(c), as the maintainer extended
+it): step 7 quotes what `up` prints, redacted, and here `status` is the reader.
+`read_status` holds what `status` prints on both its streams in memory, takes the URL
+from the one line that begins with `open_label`, checks that its token is 64 hex
+digits, and writes each line to its file with everything from `token=` on replaced
+and any other line that holds the token withheld (approved departure 13(c)). It keeps
+the URL in `url` and the token in `token`, which are never echoed, and it uses no
+here-document, which a shell may back with a temporary file. `up`'s standard error is
+kept in files, since by the design it never carries the token, and so are the refusal
+logs, which hold standard error alone and are written before anything boots.
+`no_token_on_disk` checks all of that after each read: it searches every file under
+`ai_tmp/qs04/verify/` for the token just read, which `grep` takes on standard input
+with `-D skip` (approved departure 13(c)), and stops on a match, or on any answer but
+exit 1 with nothing on standard error, after the same search has found the port line
+there. If it stops the script, a file there holds a token: remove
+`ai_tmp/qs04/verify/` and run `just studio down` before anything else.
 
-Each `grep` inside the loop is a positive control for the silent probe after it: every
-loopback address claim 5 recorded must have its listener, the probe reads the same
-output, and `grep -v` failing with status 2 stops the script. The loop runs under
-`set -f`, so an address is never taken as a file pattern, and `test -s` stops a
-`loopback` left empty. The `awk` line stops unless the listeners on the port belong to
-one process. That the process is this machine's is `status`'s own confirmation, which
-exits non-zero when it fails and which step 6 shows red; the script holds no account of
-the machine's publisher to match `lsof` against (Open points). The request with the
-token is the positive control for the one without it, which must give exactly the
-recorded answer, and `probe` makes both again after the restart, with the token read
-again. The `case` on `refused` checks that recorded answer independently: only 401,
-403, or a redirect to a path on the same loopback address other than the bare UI counts
-as a refusal, so a 200 or a 5xx recorded by mistake fails the script before the request
-is made. A refused connection fails `curl -sS` itself. `read_status` stops on the
-no-machine line, so each read while the machine runs is the positive control for the
-no-machine lines. The `case` on `url` assumes the URL shape QS01 claim 5 recorded, and
-the `lsof` and `awk` patterns the line shape it quoted; step 1 corrects either if it
-differs. If the script stops early, run `just studio down` before running it again.
-Steps 3 and 6 to 9 hold the other refusals, the maintainer's checks, the proof and the
-reach probes, whose output is quoted there.
+`listeners` takes the publisher's pid from `status`'s own line
+`just studio: publisher pid <n>`, which `status` prints only after its confirmation
+passed; that confirmation exits non-zero when it fails, and step 6 shows it red. Each
+`grep` inside its loop is a positive control for the checks after it: every loopback
+address claim 5 recorded must have its listener on the port, from the same `lsof`
+output. The loop runs under `set -f`, so an address is never taken as a file pattern,
+and `test -s` stops a `loopback` left empty. The `awk` line stops unless every listener
+on the port is that pid's (approved departure 13(c)). The publisher's whole TCP listener
+set, read as the recipe reads it with `lsof -a -p <pid> -iTCP -sTCP:LISTEN -F n`, with
+nothing on standard error, must then be exactly the loopback addresses at that port, so
+that no listener of the publisher's lies on another address or another port, and the
+same inventory is read again after the restart, with the pid `status` prints then
+(approved departure 13(c), as the maintainer extended it). The request with the token
+is the positive control for the one without it, which must give exactly the recorded
+answer, and `probe` makes both again after the restart, with the token read again.
+`curl` reads each URL on standard input, as the recipe's own requests do: `-q` first,
+so that no `.curlrc` is read, `-K -`, and `--noproxy '*'`, so that no proxy sees the
+URL (approved departure 13(c)). The `case` on `refused` checks that recorded answer
+independently: only 401, with `location` empty, counts as a refusal (approved
+departure 13(a): the 403 QS01 claim 5 saw was AirPlay's on host port 7000, with the
+machine down, and no redirect was recorded), so a 200, a 403, a redirect or a 5xx
+recorded by mistake fails the script before the request is made. A refused connection
+fails `curl -sS` itself.
+`read_status` stops on the no-machine line, so each read while the machine runs is the
+positive control for the no-machine lines. The `case` on `url` assumes the URL shape
+QS01 claim 5 recorded, and the `lsof` and `awk` patterns the line shape it quoted; step
+1 corrects either if it differs. If the script stops early, run `just studio down`
+before running it again. Steps 3 and 6 to 9 hold the other refusals, the maintainer's
+checks, the proof and the reach probes, whose output is quoted there.
 
 ## Open points
 

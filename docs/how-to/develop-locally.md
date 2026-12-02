@@ -189,21 +189,17 @@ from your shell is not this one, or is nothing at all.
 
 Quint Studio is Informal Systems' desktop application for Quint. Its own installer,
 `https://studio.quint.sh/install.sh`, is a curl-pipe that downloads the latest release,
-unpinned and with no checksum, installs it system-wide, into `/Applications` on macOS or
-`~/.local/bin` on Linux, puts `quint-studio` on your `PATH`, and asks you to sign in with
-an account. [Decision 0022](../decisions/0022-quint-studio-machine.md) brings Studio under
-this repository instead, run headless inside the smolvm machine below, on macOS on Apple
-silicon. `just install-quint-studio`, which reaches the network and is not part of
-`just initialize`, installs its AppImage into the gitignored `.tools/quint-studio/` only
-if its SHA-256 is the one `tools/quint-studio/studio.txt` pins
-([decision 0022](../decisions/0022-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)),
-but no recipe runs it yet. Until one does, upstream's installer is a per-machine choice
-made outside this repository: no gate or CI job installs or runs Studio, and the CLI the
-recipes run is the pinned one above, whatever Studio installs.
+unpinned and with no checksum, and installs it system-wide.
+[Decision 0022](../decisions/0022-quint-studio-machine.md) brings Studio under this
+repository instead: `just studio up` runs the AppImage `tools/quint-studio/studio.txt`
+pins, headless, in this worktree's own smolvm machine, on macOS on Apple silicon.
+[Run Quint Studio](run-quint-studio.md) says how, and what that machine can read, write
+and reach. No gate or CI job installs or runs Studio, and the CLI the recipes run is the
+pinned one above, whatever Studio installs.
 
 ## smolvm
 
-smolvm runs the Linux machine that Quint Studio is to run in
+smolvm runs the Linux machine that Quint Studio runs in
 ([decision 0022](../decisions/0022-quint-studio-machine.md)). `tools/smolvm/smolvm.txt`
 pins its release, and `just initialize` installs it into the gitignored `.tools/smolvm/`
 on macOS on Apple silicon, or `just install-smolvm` on its own, which reaches the network
@@ -231,8 +227,8 @@ test -e /Library/Apple/usr/libexec/oah/RosettaLinux/rosetta
 ```
 
 What a machine may read and write is the configuration you give it. The read-only
-worktree with a few writable subdirectories that decision 0022 describes is the one the
-Studio recipes will run; `just smolvm` passes its arguments through, and a directory you
+worktree with a few writable subdirectories that decision 0022 describes is the one
+`just studio` runs; `just smolvm` passes its arguments through, and a directory you
 mount with `-v` is open to the guest as you mount it.
 
 ### Where the machine's state lives
@@ -276,7 +272,9 @@ and exits 0, removing a state link left pointing at the absent directory. It lea
 state lock, the directories above the state directory and
 `.tools/smolvm-state-id`, so a new state takes the same id. Run it before you delete a
 worktree: once the worktree is gone, only the orphan's form below removes its state.
-Quint Studio's own data is kept apart from this state, and the purge does not touch it.
+A Studio machine is deleted with `just studio down`, which keeps Studio's own data: that
+data is kept apart from this state, and the purge does not touch it
+([Run Quint Studio](run-quint-studio.md#where-things-live-and-what-deleting-each-loses)).
 
 The purge renames the state directory to
 `~/Library/Caches/pachinko/smolvm/.purging-<hash>-<pid>` before it removes it. If the
@@ -326,4 +324,5 @@ your own risk.
 - [Test and debug](test-and-debug.md)
 - [Troubleshooting](../operations/troubleshooting.md)
 - [Configuration](../reference/configuration.md)
+- [Run Quint Studio](run-quint-studio.md)
 - [Decision 0022: A project-managed machine for Quint Studio](../decisions/0022-quint-studio-machine.md)
