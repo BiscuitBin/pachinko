@@ -107,7 +107,8 @@ in CI, a landing criterion and not a timeout the job enforces; twelve was not ru
 later change may raise a bound and never lowers one, and one that cannot fit the job
 stops and asks. QM04 asked. From an empty start, with the joins and four publish
 rules, the same machine's pass takes about 80 s at six steps, and the whole recipe
-about 290 s against 128 s before. The deeper figures are of a draft of this model
+about 290 s against 128 s before; the slowest six-step run took 100 s and 328 s.
+The deeper figures are of a draft of this model
 with 27 properties, measured before the ruling: its pass took 541 s at seven steps,
 and at eight it was stopped in its seventh step. The transitions were not the cost:
 on that draft one cheap property alone ran eight steps in 42 s, and the time went to
