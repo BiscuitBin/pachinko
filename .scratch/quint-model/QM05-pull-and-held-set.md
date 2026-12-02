@@ -265,6 +265,30 @@ its recommended answer.
     QM03's ticket proposes a bound of 10 for `pachinko_walk` and a floor of the deepest
     witness's depth plus two. If the bound in `quint/verify.txt` is below the longest
     trace here plus two, this ticket raises it. It never lowers it.
+11. **A pull by a consumer that holds a lease, read from `prev`.** QM03's hand-back
+    ("Neon review") records a gap in the model QM02 landed, shown by a run at
+    `64268e0`: with the condition `consumer_active_leases(s, consumer).size() == 0`
+    deleted from `guard_PullFindsNoPocket`, all twelve properties hold on `pachinko_walk`
+    for 8 steps, while a consumer that holds a lease is told `NoPocketAvailable` within
+    three. `FiredMatchesGuards` reads the same guard, and `effect_PullFindsNoPocket`
+    reads no lease of `prev`, so nothing compares the guard with the Allium's
+    `requires`. This ticket rewrites that path: once `PullWithinLease` is in the model,
+    it alone answers a pull by a consumer that holds a lease.
+    - Recommended: a property read from `prev` through no `guard_` definition, as
+      `ActionsNameTheirLease_release` is: where `last` is a pull by a consumer with an
+      active lease in `prev`, `fired` holds neither `PullClaimsFrontPocket` nor
+      `PullFindsNoPocket`. The plan names it under the README's naming, and adds a
+      committed mutant that names it and that its trace reaches. Dropping the condition
+      from the pull's test for `PullFindsNoPocket` is not enough once `PullWithinLease`
+      is tested first, since a pull by a lease holder never comes to that test: the
+      mutant is an edit to the action that lets the wrong branch win, such as that
+      test, written inline without the condition as QM03's second mutant writes the
+      claim's, put before `PullWithinLease`'s. The ruling at step 4 then adds the
+      patch to Files touched and to the mutants table, with its shortest trace, and
+      changes this ticket's counts of eight mutants and Verification's roster to nine,
+      so that the scope guard covers them.
+    - Alternative: the plan shows, by a run on a scratch copy, that a property this
+      ticket already adds fails on that edit within the bound, and names it.
 
 The mutants. A mutant names one property, which may be any property the recipe checks
 (shared rule 6): an Allium name, an `effect_<Rule>`, a part of a guarantee, or a label
@@ -417,13 +441,16 @@ alternative.
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
@@ -672,7 +699,8 @@ apply, and every ticket of the series carries them word for word.
      `PublishAnsweredByOneRule` excuses, and does the header say what the model does
      with it?
    - Is the body of each `witness_<Rule>` this ticket adds `fired.contains(<Rule>)` and
-     nothing else? The recipe reaches a witness and never reads its body.
+     nothing else? The helper of `just verify-quint` refuses any other body (QM03,
+     ruling 4); the question is whether each rule has its witness.
    - Could Verification pass with `max_pull_batch` at 0, with a mutant surviving, or
      with a server on port 8822 that the run did not start?
    - Is every domain of `pachinko_walk` the walk's, is `max_pull_batch` 2, and is the

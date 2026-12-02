@@ -1,0 +1,14 @@
+# mutant: a claim ignores the consumer's active lease, so one consumer holds two pockets
+# instance: pachinko_walk
+# property: OneActiveLeasePerConsumer
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -204,7 +204,7 @@
+     List()
+ 
+   action pull(consumer: str, limit: int): bool =
+-    if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
++    if (and { queued_pockets(state).size() > 0, state.pockets.get(frontPocket(state)).status == PocketQueued }) {
+       val pocket = frontPocket(state)
+       all {
+         state' = {

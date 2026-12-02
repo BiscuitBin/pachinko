@@ -37,8 +37,8 @@ The model never settles either `open question` in the Allium.
 
 **A specification change carries the model.** A change to `docs/specs/pachinko.allium`
 that touches a rule, an invariant or a guarantee the model has updates the model in
-the same change and runs `just check-quint`. `AGENTS.md` and the `spec-change` skill
-state the rule.
+the same change and runs `just check-quint` and `just verify-quint`, and so does a change
+to the model itself. `AGENTS.md` and the `spec-change` skill state the rule.
 
 **Where it lives.** `quint/pachinko.qnt` holds one module, `pachinko`, that grows a
 rule at a time, with its sections in the Allium's order. The domains and the
@@ -79,20 +79,71 @@ violated through that same instance.
 **What "verified" means.** Three things together, each at a stated bound. Through
 every instance the file holds, none left out and each at the domains it sets, a
 bounded `quint verify` that passes with every property but `Canary` named on its
-command line, after a run through that same instance in which `Canary` alone is named
-and is violated. A witness reached for every rule. And seeded mutants that the
-checker catches: each mutant typechecks and is caught by the one property it names, a
-property the unchanged model's pass shows to hold through the same instance at the
-same bound. An error or a deadlock is not a catch, and neither is a violation of
-another property; a pass through one instance says nothing of another. Today none of
-that is a gate. Gate 21, `just check-quint`, proves only that every module under
+command line, after a run through that same instance that names every property and
+`Canary` and in which `Canary` alone is violated. A witness reached for every rule.
+And seeded mutants that the checker catches: each mutant typechecks and is caught by
+the one property it names, a property the unchanged model's pass shows to hold
+through the same instance at the same bound. An error or a deadlock is not a catch,
+and neither is a violation of another property; a pass through one instance says
+nothing of another. Gate 21, `just check-quint`, proves only that every module under
 `quint/` typechecks with the installed CLI, which it holds to the pin by the version
-the package records. The rest was shown once, by hand, when the model landed, through
-`pachinko_walk`, the only instance the file then held, at five steps: the canary
-violated, the twelve other properties passing, a witness reached for each of the three
-rules, and one mutant that typechecks caught by `OneActiveLeasePerPocket`, which that
-pass names. A later change adds the recipe that repeats it on every run; until it
-lands, a green `just check` says nothing about what the model verifies.
+the package records. The rest is `just verify-quint`, below, which CI's `quint` job
+runs and no `just check` gate does, so a green `just check` alone still says nothing
+about what the model verifies.
+
+**The recipe.** `just verify-quint` runs `scripts/verify-quint.sh` on `quint/`, and
+the script's header states its rules in full. It reads the parsed model through
+`scripts/verify-quint-model.py`, which classifies every definition by the naming above
+and fails on any that breaks it, and lists the instances, the rules, the witnesses and
+the properties in source order. `quint/verify.txt` gives each instance its bound, one
+line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
+instance, fails, and so does a `verify.txt` that is a symbolic link. Today it holds `pachinko_walk max-steps=8`. The bound is the largest
+measured one that fits the job's time: on one arm64 Mac the pass took 22 s at six
+steps, 111 s at eight and 530 s at ten, which alone breaks the five minutes QM03 set
+for the recipe's step in CI, a landing criterion and not a timeout the job enforces;
+twelve was not run. A later change may raise a bound and never lowers one, and one
+that cannot fit the job stops and asks. Review holds that rule, not the recipe: a run
+needs only the steps of its deepest witness or mutant, three today, where it passes
+at three and fails at two for `witness_PullFindsNoPocket`, so a lowered bound fails
+nothing: it shows in the diff of `quint/verify.txt` and in the run's own lines, which
+print the bound. For each instance, at its bound, the recipe
+makes the canary run, the pass and one run per witness, then runs each mutant, each
+`verify` on a loopback port of its own ([decision 0021](0021-project-managed-quint-cli.md)
+says how), and prints every run with its seconds and a last line with the counts.
+
+- A witness's body must be exactly `fired.contains(<Rule>)`, compared on the parsed
+  expression, so a witness cannot be reached for any other reason than its rule firing.
+- The mutants are the directory: every `*.patch` in `quint/mutants/` runs, and none
+  lists them, so a deleted patch leaves one fewer, and zero fails. Any entry that is
+  not a regular `*.patch` file fails, a subdirectory or a file under another name
+  included, so no patch is skipped in silence. A
+  patch is cut with `diff -u` against `quint/pachinko.qnt`, with `a/quint/pachinko.qnt`
+  and `b/quint/pachinko.qnt` as its two labels, under a three-line header naming what
+  it breaks, one instance and one property, never `Canary`, none of the three ASCII
+  white space alone. It may edit
+  module `pachinko` and the values an instance gives its constants, and nothing else,
+  and it must leave the definition of the property it names as the model has it; the
+  check does not follow the definitions that property calls, so review asks whether a
+  mutant is caught for the Allium's reason. It must apply with exact context, change
+  the copy and typecheck. It is caught only when its run exits
+  1 with a counterexample, not a deadlock, naming that property alone. A mutant
+  another property would catch survives, since its run names one.
+- Apalache's `State 0: Checking <k> state invariants` must carry as many as the
+  command line named. `<k>` counts verification conditions, and Apalache splits a
+  property whose body is a top-level conjunction into one per conjunct; none does
+  today, and the first change that adds one replaces this check.
+
+A green run shows that no trace of up to the stated steps from `init`, at each
+instance's domains, violates a named property; that each rule's witness is reached;
+and that each mutant is caught by the property it names. It does not show safety
+beyond the bound or at other domains; liveness; that a property no mutant aims at
+would notice a wrong model, which today is ten of the twelve; or anything about the
+Rust or the double. Nor does it show that the model never deadlocks. Apalache 0.62.4
+reported a deadlock in a pass where every path was stuck, and printed `[ok]` on a copy
+where a stuck state is reachable while other paths go on; and, by the CLI's source, a
+witness run would report its witness reached on a deadlock's trace that holds it. Freedom from deadlock
+rests on reading `step`, which is total by construction: a step no rule answers
+changes nothing.
 
 **What is excluded.**
 
@@ -169,8 +220,8 @@ asked for a limit of 0 passed every property and left every witness reached. No 
 says that a step must be answered, so a guard that is too strong is held to the Allium
 by reading alone.
 
-It is bounds, not proof. A pass at five steps over three consumers says nothing about
-six steps or four consumers, and nothing about the Rust: tying the model to the
+It is bounds, not proof. A pass at eight steps over three consumers says nothing about
+nine steps or four consumers, and nothing about the Rust: tying the model to the
 implementations is later work.
 
 `prev` is a second copy of the state in every state, so the checker carries the state
@@ -180,7 +231,10 @@ twice and a counterexample prints both.
 that has no CLI, or one that is not the pinned version, fails gate 21 until it runs
 `just install-quint`, which reaches the network. The CI job that runs the gate and the release workflow install it
 first. The gate reads the version the installed package records and refuses a linked
-entry point; it does not hash the installed files.
+entry point; it does not hash the installed files. `just verify-quint` needs
+`just install-apalache` and `just install-quint-evaluator` as well, which CI's `quint`
+job runs; the job is among the `needs` of the required `check` job, so a branch whose
+model fails it fails `check`.
 
 The seed the model starts from, the properties it has and the lines under "Not yet
 modelled" all move as the model grows. This record states the rules they move under,

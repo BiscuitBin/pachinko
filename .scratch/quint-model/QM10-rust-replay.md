@@ -527,13 +527,16 @@ and bring it to the maintainer.
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.

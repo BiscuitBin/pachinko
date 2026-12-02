@@ -431,13 +431,16 @@ and QM07 and QM08 read the landed names from the model.
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
     (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
-    Quint download anything itself. Before any `verify`, show that nothing is listening
-    on `localhost:8822`; never pass `--server-endpoint`; never run a `verify`, or any
-    other `just quint` command that needs the evaluator, while `just install-apalache`
-    or `just install-quint-evaluator` runs or while another worktree verifies. A `verify` talks
-    to its own server over the loopback interface, so a network denial used as evidence
-    for a `verify` denies the external network and allows loopback, and its negative
-    controls are §11's two `curl` commands.
+    Quint download anything itself. Before any `verify` run by hand, show that nothing
+    is listening on `localhost:8822`; never pass a `--server-endpoint` other than
+    `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
+    `just quint` command that needs the evaluator, while `just install-apalache` or
+    `just install-quint-evaluator` runs; and never run a `verify` by hand while another
+    worktree runs one by hand. `just verify-quint` picks and probes a free port of its
+    own for each run (QM03, ruling 6). A `verify` talks to an Apalache server over the
+    loopback interface, so a network denial used as evidence for a `verify` denies the
+    external network and allows loopback, and its negative controls are §11's two `curl`
+    commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
     the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
@@ -613,12 +616,14 @@ apply, and every ticket of the series carries them word for word.
    the three parts. Add no action and change none beyond that frame: no step makes
    `last` an ack, a nack or a renew yet. `just check-quint` passes. Then show the
    red: run the witness check for `witness_AckMarksRecord` and for
-   `witness_ReleaseIdlesEmptyPocket` the way QM03's recipe runs a witness, and quote each
+   `witness_ReleaseIdlesEmptyPocket` the way QM03's recipe runs a witness, less its
+   `--server-endpoint`, and quote each
    failing as not reached. If the recipe cannot run one witness alone, run
    `just verify-quint` and quote its first failure; re-cut first each earlier patch these
    additions break (shared rule 11), so that the failure is a witness and not a patch
    that does not apply. Here and in every later step, each
-   `verify`, by hand or through the recipe, follows the port probe (shared rule 10).
+   `verify` run by hand follows the port probe (shared rule 10); `just verify-quint`
+   picks and probes a port of its own for each run (QM03, ruling 6).
 5. **Green, one slice at a time.** After each slice run `just check-quint`, and run the
    slice's witnesses and mutants; quote each.
    - Marks: the writes to `mark`, and the actions `ack`, `nack` and `renew`, which step
@@ -673,7 +678,8 @@ apply, and every ticket of the series carries them word for word.
    - Could `just verify-quint` pass with a witness of this ticket not reached, or a
      mutant of this ticket uncaught, or caught by another property?
    - Is the body of each `witness_<Rule>` this ticket adds `fired.contains(<Rule>)` and
-     nothing else? The recipe reaches a witness and never reads its body.
+     nothing else? The helper of `just verify-quint` refuses any other body (QM03,
+     ruling 4); the question is whether each rule has its witness.
    - Does any effect compare a whole lease, so that QM09 must remove a clause?
    - Did any earlier property or patch change, other than what the hand-back lists?
 9. **Commit and hand back.** Commit the work. Rerun Verification and quote it, headed by

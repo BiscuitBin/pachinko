@@ -180,6 +180,30 @@ jobs:
       - run: just test-loadgen
       - run: just check-clean
 
+  # The Quint model verified (decision 0022): `just verify-quint` runs the
+  # canary, the pass over every property, each rule's witness and each mutant
+  # at the bounds quint/verify.txt states. A CI job, not a gate in `just
+  # check`: it is slow and needs Apalache and the Rust evaluator, so the local
+  # gate keeps its length and stays offline. Each install checks what it
+  # downloads against its pin; no cache holds them yet. No `if:`, because
+  # `check` fails on a skipped job.
+  quint:
+    name: quint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: quint
+      - run: just install-quint
+      - run: just install-apalache
+      - run: just install-quint-evaluator
+      - run: just verify-quint
+      - run: just check-clean
+
   # Advisory before 1.0; independent of the required check aggregate.
   semver:
     name: semver
@@ -205,7 +229,7 @@ jobs:
   # no setup action, and no `${{ }}` inside a shell line.
   check:
     name: check
-    needs: [rust, coverage, deny, documents, image, loadgen]
+    needs: [rust, coverage, deny, documents, image, loadgen, quint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

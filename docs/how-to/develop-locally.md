@@ -177,8 +177,18 @@ The last command is a run by hand, not a gate, and it exits 1: `Canary` is false
 purpose after any step, and its counterexample shows that the instance's `init` and `step`
 ran. The model declares nothing with Quint's `invariant` qualifier, so a `verify` of it
 checks only the properties named on its command line, and a run that names none checks
-for deadlocks alone. No gate runs `verify`: `just check-quint` proves only
-that the modules typecheck, and decision 0022 says what was shown by hand beyond that.
+for deadlocks alone. No gate in `just check` runs `verify`: `just check-quint` proves
+only that the modules typecheck.
+
+`just verify-quint` runs the model's checks in full: for each instance at the bound
+`quint/verify.txt` gives it, the canary run, the pass over every property and each
+rule's witness, then each mutant under `quint/mutants/`. It needs `just install-quint`,
+`just install-apalache` and `just install-quint-evaluator`, runs offline, and takes a
+few minutes, so CI's `quint` job runs it and `just check` does not. Each of its runs
+uses a free port of its own, while a `verify` by hand, like the one above, uses 8822,
+so never run two of those at once across worktrees. Decision 0022 says what a green run
+shows, and [Work with the specifications](work-with-the-specs.md#verify-the-quint-model)
+when to run it and how to cut a mutant.
 
 `typecheck` works offline. `run`, `test`, the REPL and a `verify` that reports a
 violation or an observation run Quint's Rust evaluator, which `just install-quint-evaluator` installs into
