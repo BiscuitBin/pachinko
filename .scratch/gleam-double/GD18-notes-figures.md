@@ -595,8 +595,10 @@ test "$sums " = "$heads"
 
 # The trigger table's first cells, in order, as the double stands: the join row only
 # while a file under `gleam-double/src/` names a join rule. The control names one.
-# If step 1 added or changed a row for another tracker, `rows` and the pattern follow
-# `plan.md`.
+# `trig` prints the first cell of every row of the table headed `| Trigger |`, known
+# or not; its control holds a `new trigger` row between two known rows, and a row of
+# another table after a blank line. If step 1 added or changed a row for another
+# tracker, `rows` follows `plan.md`.
 joinrules='/"PublisherJoins"|"ConsumerJoins"/ { n++ } END { print n + 0 }'
 probe=$(printf '%s\n' '    "PublisherJoins",' 'x' | awk "$joinrules")
 test "$probe" -eq 1
@@ -604,8 +606,10 @@ files=$(find gleam-double/src -name '*.gleam')
 joins=$(awk "$joinrules" $files)
 rows='| publish |;| pull |;| renew |;| ack, nack |;| release |;| the clock |;| the lease view, a read |;| inspect, a read |;'
 if test "$joins" -gt 0; then rows="| a join, either |;$rows"; fi
-triggers=$(rg -o '^\| (a join, either|publish|pull|renew|ack, nack|release|the clock|the lease view, a read|inspect, a read) \|' "$sn")
-joined=$(printf '%s\n' "$triggers" | tr '\n' ';')
+trig='/^\| Trigger \| / { t = 1; next } t && /^\| -/ { next } t && /^\| / { c = $0; sub(/^\| /, "", c); sub(/ \|.*$/, "", c); printf "| %s |;", c; next } { t = 0 }'
+probe=$(printf '%s\n' '| Trigger | The specification | This double | Notes |' '| --- | --- | --- | --- |' '| publish | a | b | G15 |' '| new trigger | a | b | G01 |' '| pull | a | b | G22 |' '' '| 6 | q | G23 | r |' | awk "$trig")
+test "$probe" = "| publish |;| new trigger |;| pull |;"
+joined=$(awk "$trig" "$sn")
 test "$joined" = "$rows"
 
 # The lead-ins are in SN, up to wrapping.

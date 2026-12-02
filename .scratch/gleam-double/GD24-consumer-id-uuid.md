@@ -186,7 +186,9 @@ its row.
 A consumer id that is not a valid UUID under the ruling (empty, a name, the nil or the
 max UUID, braced, a URN, 32 digits without hyphens, with whitespace or a stray hyphen) is
 refused in the Gleam double where the landed specification and T49's step 1 put the
-check, under the name and in the order step 1 fixed, and the refusal changes nothing. A
+text check, under the name and in the order step 1 fixed, and the refusal changes
+nothing; where the double takes 16 bytes only, the text forms are the service's, and
+its constructor from 16 bytes refuses what point 4 landed, and nothing else. A
 valid UUID of any version is accepted, held as its 16 bytes or checked by a guard as
 step 1 fixed, compared by value and rendered lowercase; two spellings that differ only
 in case are one consumer. No test, fixture or guide block uses a consumer id that is not
@@ -232,9 +234,10 @@ These hold whatever T49's step 1 answered:
   draws counted, whether the refusal comes from the owner or from a parse before any
   trigger reaches it. Each literal that is not a valid UUID sits on a line that carries
   `// id-format: refused`. Byte-constructor refusals are apart from these: where point
-  4 landed a 16-byte constructor that refuses, one test per value it refuses, as
-  landed, pins the refusal; such a test builds its bytes without text, and a line of it
-  that writes one as text carries the marker too.
+  4 landed a 16-byte constructor that refuses, one test per class or value point 4's
+  landed answer names as refused, each built from one representative value, pins the
+  refusal; such a test builds its bytes without text, and a line of it that writes one
+  as text carries the marker too.
 - **The accepted cases, by branch** (T49's Acceptance criteria, and its step 4 for the
   library, T49:642-655). Where the double parses text: versions 0, 4, 7 and 15
   accepted; the nil and the max refused; a pull under one spelling and an ack under
@@ -292,12 +295,14 @@ Step 1 fixes these from the landed text, each with its path and line:
   it refuses none or `held` is `text`.
 - **Point 1**: the refusal's name, what it carries, and its place against the pull's
   limit (GD20's gap), the lease refusals and the lease read.
-- **Point 2**: the publisher id. A surviving publisher id is a wire field the
-  specification does not name, checked at the service edge alone (T49:190-195), and a
-  decision on the wire is not pulled into the double. If GD19 left `PublisherId` in
-  `ids.gleam`, it changes, and the search extends to it, only as far as T49's landed
-  step 1 extends the format to it in the module or the library (T49:556); otherwise it
-  stays as it is. If GD19 left none, the point is moot here. The hand-back says which.
+- **Point 2**: the publisher id. T49 reads a surviving publisher id as a wire field the
+  specification does not name, checked at the service edge alone (T49:190-195); that
+  reading holds here unless T49's landed step 1 extends the format to it in the module
+  or the library (T49:556), and this ticket takes no decision on it. A decision on the
+  wire alone is not pulled into the double. If GD19 left `PublisherId` in `ids.gleam`,
+  it changes, and the search extends to it, only as far as that landed step 1 extends
+  the format to it; otherwise it stays as it is. If GD19 left none, the point is moot
+  here. The hand-back says which.
 - **Point 6**: whether T49's hand-back chose `youid` for the double. If it did, **stop**
   and ask the user before anything is added.
 - **The new rows' ids, titles and tests**, and any existing title that changes, from the
@@ -405,7 +410,7 @@ with these substitutions:
 
 | Path | Class | Content |
 | --- | --- | --- |
-| `gleam-double/src/pachinko_double/ids.gleam` | shared, own lines | The module comment; `ConsumerId` as step 1 fixed, its parse and rendering; `PublisherId` as point 2 answered |
+| `gleam-double/src/pachinko_double/ids.gleam` | shared, own lines | The module comment; `ConsumerId` as step 1 fixed, its parse and rendering; `PublisherId` only as far as T49's landed step 1 extends the format to it in the module or the library (point 2) |
 | `gleam-double/src/pachinko_double/refusals.gleam` | shared, own lines | The consumer-id refusal, if step 1 fixes one |
 | `gleam-double/src/pachinko_double/internal/pull.gleam`, `internal/settle.gleam`, `internal/consuming.gleam` | shared, own lines | The guard and the no-guard answers, if `held` is `text`; the defect texts that render the id |
 | The other modules under `gleam-double/src/` that build, match or order a consumer id | shared, own lines | As step 2's plan lists |
@@ -544,7 +549,8 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      `gleam probe: git failed` (exit 2):
 
      ```sh
-     self=49; dir=gleam-double; base=$(git rev-parse HEAD)
+     self=49; dir=gleam-double
+     base=$(git rev-parse HEAD) || { echo 'gleam probe: git failed on HEAD'; exit 2; }
      merges=$(git rev-list --merges "$base") || { echo "gleam probe: git failed on $base"; exit 2; }
      found=0
      for p in $merges; do
@@ -565,8 +571,10 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      it prints
      `gleam c07ba216bac1d0fb99f71dfc150e22187d396112 docs/specs/pachinko.allium` and
      `gleam probe: stop, 1 pull request(s) of T35 changed docs/specs`, and exits 1. With
-     `base` set to a commit that does not exist, it prints `gleam probe: git failed on`
-     that id and exits 2. If the probe prints any `gleam` line, or does not end
+     the second line `base=` a full commit id that does not exist, it prints
+     `gleam probe: git failed on` that id and exits 2. Run as written with `GIT_DIR`
+     set to a path that holds no repository, it prints `gleam probe: git failed on HEAD`
+     and exits 2. If the probe prints any `gleam` line, or does not end
      `gleam probe: none`, **stop** and tell the user, quoting the lines, before anything
      is redone.
 
@@ -590,6 +598,24 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      merge a catalog change alone. **Stop** and tell the user if the landed module does
      not state the consumer id's rule in the form T49's hand-back names for point 3, or
      if the catalog diff across `merge` does not carry every row T49's hand-back names.
+     A later pull request can change the catalog after `merge`, so step 1 also reads
+     those rows by id in the catalog at `base`, with `named` set to each row T49's
+     hand-back names, space-separated, and **stops** if the block prints a
+     `row … absent at base` line:
+
+     ```sh
+     test -n "$named" || { echo 'named is empty'; exit 1; }
+     cat_base=$(git show "$base:docs/reference/testing.md")
+     for id in $named; do
+       printf '%s\n' "$cat_base" | rg -q "^\| $id \|" || { echo "row $id absent at base"; exit 1; }
+     done
+     echo 'rows at base: ok'
+     ```
+
+     Its controls run the same lines with `base` set to
+     `233ce7b6ddf741a550dcb9e212e7c75d96ddf8da`: `named='S020'`, a row the catalog
+     holds there, prints `rows at base: ok`, and `named='S020 S999'` prints
+     `row S999 absent at base` and exits 1 (the catalog's last row there is S093).
    - Fix each item of the second list of "Decisions fixed", with its path and line, and
      record `held`, `refuses` and `bytes_refuse`.
    - Rerun each figure of "What the double does today" with its command, and quote each
@@ -615,11 +641,16 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
    a test builds, the run-time ids among them; add a pattern for any shape the search
    misses (an id passed to a helper such as `ids.parse_consumer_id("worker")` is one),
    with its own control line it must find. Record them for Verification as `extra`, the
-   added alternatives written out in full and joined by `|`, and `extra_ctl`, their
-   control lines, one per line; both are empty if step 2 adds none. Record `pinning`,
-   the names of the test functions that pin a refusal, text or byte, space-separated,
-   empty if `refuses` and `bytes_refuse` are both `no`; and `byte_tests`, the names of
-   the tests of the byte constructor and the rendering, empty if `held` is `text`.
+   added alternatives written out in full, one per line, and `extra_ctl`, each one's
+   control line on the same line number; both are empty if step 2 adds none.
+   Verification joins `extra` onto the search with `|`, and runs each alternative alone
+   on its own control line. Record `pinning`, the test functions that pin a refusal,
+   text or byte, and `byte_tests`, the tests of the byte constructor and the rendering,
+   each entry as `path:function` with the path from the repository root as `rg -l`
+   prints it (`gleam-double/test/pull_test.gleam:refuses_braced`), space-separated;
+   `pinning` is empty if `refuses` and `bytes_refuse` are both `no`, and `byte_tests` if
+   `held` is `text`. Record `planned`, every `.gleam` file the plan changes or adds, by
+   its path from the repository root, space-separated.
    Write `ai_tmp/gd/GD24/plan.md`: the named
    constants and where they live; each test changed or added and the clause that moves
    it, and whether it is red or a control (step 4); the refusal cases and the accepted
@@ -719,16 +750,18 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
 - Step 1 quotes the probe, T49's status, T43's decision, T45's answers and the
   maintainer's answers as T49's hand-back quotes them, the full ids of `merge` and
   `base`, the one-ticket check's output, ending `one base ticket: ok`, the Gleam probe's
-  output, the figures rerun and the baseline, and attributes every baseline failure.
-- Where step 1 put the check in the double, each refused form of the Goal is refused
-  with the name step 1 fixed, the complete snapshot is equal before and after, and no
-  lease id is drawn; each case is pinned by a test quoted red at step 4.
+  output, the rows check's output, ending `rows at base: ok`, the figures rerun and the
+  baseline, and attributes every baseline failure.
+- Where the double refuses text (`refuses` is `yes`), each refused form of the Goal is
+  refused with the name step 1 fixed, the complete snapshot is equal before and after,
+  and no lease id is drawn; each case is pinned by a test quoted red at step 4.
 - Where the double parses text, versions 0, 4, 7 and 15 are accepted, the nil and the
   max refused, the rendering is lowercase, and a pull under one spelling and an ack
   under another that differs only in case act on one lease.
 - Where `held` is `bytes`, the tests step 2 named in `byte_tests` pin the constructor
-  from 16 bytes as point 4 landed, each value it refuses (if any) with the whole state,
-  and the lowercase rendering; each is quoted red at step 4.
+  from 16 bytes as point 4 landed, each class or value point 4's landed answer names as
+  refused (if any) with one representative value and the whole state, and the
+  lowercase rendering; each is quoted red at step 4.
 - The consumer-id search over the three Gleam paths, as step 2 extended it, prints
   nothing; every line marked `id-format: refused` in those paths is under
   `gleam-double/test`, in a test step 2 named in `pinning`, and the hand-back lists
@@ -752,15 +785,15 @@ command that fails. The first runs at step 7, on the uncommitted tree, and again
 work commit; the second, the clean-tree check, runs at the work commit only. `base` is
 the branch head step 1 records, `baseline` the tests run that step 1 quoted, `delta` the
 change step 2 fixed, `held`, `refuses` and `bytes_refuse` as step 1 recorded them,
-`extra`, `extra_ctl`, `pinning` and `byte_tests` as step 2 recorded them, and `youid`
-`yes` only with the user's go-ahead, else `no`; set all eleven before the first script,
-the four of step 2 empty where it says so. Every probe that passes by finding nothing
-follows a positive control. Only `printf` feeds a pipe.
+`extra`, `extra_ctl`, `pinning`, `byte_tests` and `planned` as step 2 recorded them,
+and `youid` `yes` only with the user's go-ahead, else `no`; set all twelve before the
+first script, the first four of step 2 empty where it says so. Every probe that passes
+by finding nothing follows a positive control. Only `printf` feeds a pipe.
 
 ```sh
 set -eu
 git cat-file -e "$base^{commit}"
-test -n "$baseline"; test -n "$delta"; test -n "$held"; test -n "$refuses"; test -n "$bytes_refuse"; test -n "$youid"
+test -n "$baseline"; test -n "$delta"; test -n "$held"; test -n "$refuses"; test -n "$bytes_refuse"; test -n "$youid"; test -n "$planned"
 if test "$refuses" = yes || test "$bytes_refuse" = yes; then test -n "$pinning"; fi
 test "$held" = text || test -n "$byte_tests"
 git rev-parse HEAD
@@ -777,9 +810,12 @@ test "$probe" -eq 1
 rg -q -i 'consumer id is a UUID' docs/specs/pachinko.allium
 
 # T49's consumer-id search (T49:770-789), its trees cut to the double's three,
-# with step 2's patterns (`extra`) joined on, and T49's hand-made control
-# (T49:790-819), which prints lines 1 to 20 and none of 21 to 25; `extra_ctl`
-# holds a line for each added pattern, and each is found. If GD19 left
+# with step 2's patterns (`extra`, one per line) joined on with `|`, and T49's
+# hand-made control (T49:790-819), run on the imported search alone (`idre0`),
+# which prints lines 1 to 20 and none of 21 to 25. Each added pattern is then
+# run alone on its own line of `extra_ctl`, the same line number, and finds it;
+# a blank line in `extra`, which would join on an empty alternative that finds
+# every line, fails. If GD19 left
 # `PublisherId` and T49's landed step 1 extends the format to the publisher id
 # in the module or the library, use T49's commented line for `ids` to `names`
 # instead; a publisher id checked on the wire alone leaves it out.
@@ -796,7 +832,9 @@ s4="\\.(pull|try_pull|lease|lease_view|ack|nack|renew|release)\\(&?$bad"
 s5="(?i:$binds)[a-z_0-9]*\\b[^=]*= *[\\[(&]*(\"[^\"]*\", *)*$bad"
 s6="^(lease|dead letter): .*\\b($names)=(?!$uuid\\b)[^,\\s)]+"
 s7="\\b(consumer|marks|wait_for_lapse|until_no_lease)\\(([a-z_&]+, *)?$bad|(?<![.\\w])pull\\(\"(?![{])(?!$uuid\")[^\"]*\""
-idre="$keep.*($s1|$s2|$s3|$s4|$s5|$s6|$s7${extra:+|$extra})"
+alt=$(printf '%s\n' "$extra" | paste -s -d '|' -)
+idre0="$keep.*($s1|$s2|$s3|$s4|$s5|$s6|$s7)"
+idre="$keep.*($s1|$s2|$s3|$s4|$s5|$s6|$s7${alt:+|$alt})"
 probe=$(printf '%s\n' \
   'ConsumerId::new("c1")' \
   'ConsumerId("")' \
@@ -822,12 +860,22 @@ probe=$(printf '%s\n' \
   'assert_eq!(refused(pull("{}"), 400), "bad_request"); Lease(id=lease_id, consumer=consumer, status=status)' \
   'ConsumerId("0192d6c8-0000-7000-8000-000000000001"), ConsumerId::new("4B1C5F0E-2A7D-4C3E-BF10-6D2E8A7B9C01")' \
   'ConsumerId("00000000-0000-0000-8000-000000000000"), ConsumerId("00000000-0000-f000-b000-000000000000")' \
-  '{"consumer_id": "0192d6c8-0000-7000-8000-000000000001"}, /consumers/{consumer_id}/lease, /consumers/0192d6c8-0000-7000-8000-000000000001/pull' | rg -c --pcre2 "$idre")
+  '{"consumer_id": "0192d6c8-0000-7000-8000-000000000001"}, /consumers/{consumer_id}/lease, /consumers/0192d6c8-0000-7000-8000-000000000001/pull' | rg -c --pcre2 "$idre0")
 test "$probe" -eq 20
 if test -n "$extra"; then
-  want=$(printf '%s\n' "$extra_ctl" | rg -c '')
-  probe=$(printf '%s\n' "$extra_ctl" | rg -c --pcre2 "$idre")
-  test "$probe" -eq "$want"
+  n=$(printf '%s\n' "$extra" | rg -c '')
+  filled=$(printf '%s\n' "$extra" | rg -c '.')
+  test "$filled" -eq "$n"
+  ctls=$(printf '%s\n' "$extra_ctl" | rg -c '')
+  test "$ctls" -eq "$n"
+  i=0
+  while test "$i" -lt "$n"; do
+    i=$((i + 1))
+    pat=$(printf '%s\n' "$extra" | sed -n "${i}p")
+    ctl=$(printf '%s\n' "$extra_ctl" | sed -n "${i}p")
+    probe=$(printf '%s\n' "$ctl" | rg -c --pcre2 "$keep.*($pat)")
+    test "$probe" -eq 1
+  done
 fi
 # The in-tree positive controls that find a line in the double's paths at
 # 233ce7b; T49's other five find none there (Context).
@@ -843,15 +891,21 @@ if rg -n --pcre2 "$idre" $trees; then exit 1; else test "$?" -eq 1; fi
 
 # The marked lines, over the three trees. Where the double refuses text or
 # its byte constructor refuses a value, none sits outside `gleam-double/test`,
-# each is inside a test step 2 named in `pinning`, and where it refuses text
-# there is one at least: `fnof` prints the function each marked line sits in,
-# `-` for a line outside any function, which a `}` in the first column ends.
-# Where it refuses neither, there is none. The control holds a marked line in
-# a test, one in a helper, and one at the top level after both.
+# each is inside a test step 2 named in `pinning`, as `path:function`, and
+# where it refuses text there is one at least: `fnof` prints the function each
+# marked line sits in, `-` for a line outside any function, which a `}` in the
+# first column ends. Where it refuses neither, there is none. The control holds
+# a marked line in a test, one in a helper, and one at the top level after
+# both. `inlist` says whether a space-separated list holds a word whole; its
+# control credits a test in the file `pinning` names, and not a function of
+# the same name in another file.
 mark='id-format: refused'
 fnof='/^(pub )?fn [a-z_0-9]+\(/ { f = $0; sub(/^(pub )?fn /, "", f); sub(/\(.*/, "", f) } /^}/ { f = "" } index($0, m) { print (f == "" ? "-" : f) }'
 probe=$(printf '%s\n' 'fn refuses_braced() -> List(String) {' '  let c = ConsumerId("{x}") // id-format: refused' '}' 'pub fn helper(x) {' '  ConsumerId("") // id-format: refused' '}' 'const c = ConsumerId("c") // id-format: refused' | awk -v m="$mark" "$fnof" | tr '\n' ' ')
 test "$probe" = "refuses_braced helper - "
+inlist() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
+inlist 'gleam-double/test/pull_test.gleam:refuses_braced' 'gleam-double/test/pull_test.gleam:refuses_braced'
+if inlist 'gleam-double/test/pull_test.gleam:refuses_braced' 'gleam-double/test/settle_test.gleam:refuses_braced'; then exit 1; fi
 if test "$refuses" = yes || test "$bytes_refuse" = yes; then
   if rg -n -F "$mark" gleam-double/src gleam-double/README.md; then exit 1; else test "$?" -eq 1; fi
   if test "$refuses" = yes; then
@@ -861,20 +915,23 @@ if test "$refuses" = yes || test "$bytes_refuse" = yes; then
   fi
   for f in $files; do
     for t in $(awk -v m="$mark" "$fnof" "$f"); do
-      case " $pinning " in
-        *" $t "*) printf '%s %s\n' "$f" "$t" ;;
-        *) echo "marked line outside a pinning test: $f $t"; exit 1 ;;
-      esac
+      if inlist "$pinning" "${f}:${t}"; then printf '%s\n' "${f}:${t}"; else echo "marked line outside a pinning test: ${f}:${t}"; exit 1; fi
     done
   done
 elif rg -n -F "$mark" gleam-double; then exit 1; else test "$?" -eq 1; fi
 
 # Where the id is 16 bytes, each test step 2 named for the byte constructor and
-# the rendering is defined. The control finds a test function by its name.
-probe=$(printf '%s\n' 'fn renders_lowercase() -> List(String) {' | rg -c '^(pub )?fn renders_lowercase\(')
-test "$probe" -eq 1
-for t in $byte_tests; do
-  rg -q "^(pub )?fn $t\\(" gleam-double/test
+# the rendering is defined in the file its `path:function` entry names, under
+# `gleam-double/test`. `defines` says whether a text defines a function; its
+# control finds `renders_lowercase` in a text that defines it, and not in one
+# that defines only another function.
+defines() { printf '%s\n' "$1" | rg -q "^(pub )?fn $2\\("; }
+defines 'fn renders_lowercase() -> List(String) {' renders_lowercase
+if defines 'fn renders_upper() -> List(String) {' renders_lowercase; then exit 1; fi
+for e in $byte_tests; do
+  p=${e%:*}; t=${e##*:}
+  case $p in gleam-double/test/*.gleam) ;; *) echo "byte test outside gleam-double/test: $e"; exit 1 ;; esac
+  defines "$(cat "$p")" "$t" || { echo "byte test not defined in its file: $e"; exit 1; }
 done
 
 # A 16-byte id leaves no `ConsumerId(String)`; the control is the base's
@@ -921,17 +978,24 @@ rg -q "^pub const expected_invariants = $n_invs\$" "$cov"
 
 # Only the files "Files touched" names for the work changed: every name that
 # differs from `base`, tracked or new, is in the list, and `youid`'s three files
-# are in it only with the user's go-ahead. The control holds one name in the
-# list and two outside.
+# are in it only with the user's go-ahead; every `.gleam` one is in step 2's
+# `planned`. The first control holds one name in the list and two outside; the
+# second, one planned module and one unplanned.
 allow='^gleam-double/(src|test)/.*\.gleam$|^gleam-double/(README|SPEC-NOTES)\.md$'
 if test "$youid" = yes; then
   allow="$allow|^gleam-double/(gleam|manifest)\\.toml\$|^docs/decisions/0021-gleam-double-toolchain\\.md\$"
 fi
 probe=$(printf '%s\n' 'gleam-double/test/support/coverage.gleam' 'Justfile' 'pixi.lock' | rg -c -v "$allow")
 test "$probe" -eq 2
+inlist 'gleam-double/src/pachinko_double/ids.gleam' 'gleam-double/src/pachinko_double/ids.gleam'
+if inlist 'gleam-double/src/pachinko_double/ids.gleam' 'gleam-double/src/unrelated.gleam'; then exit 1; fi
 tracked=$(git diff --name-only "$base")
 untracked=$(git ls-files --others --exclude-standard)
 if printf '%s\n%s\n' "$tracked" "$untracked" | rg -v -e '^$' -e "$allow"; then exit 1; else test "$?" -eq 1; fi
+gleams=$(printf '%s\n%s\n' "$tracked" "$untracked" | rg '\.gleam$') || test "$?" -eq 1
+for f in $gleams; do
+  inlist "$planned" "$f" || { echo "changed but not in the plan: $f"; exit 1; }
+done
 dumps=$(find gleam-double -name erl_crash.dump -print)
 test -z "$dumps"
 just check-docs
@@ -982,7 +1046,13 @@ Written by the builder.
   no pull request's one level only, and credits a pull request's merge by its subject:
   a pull request of T49's that itself merged another base ticket's branch, or a change
   made in a merge's conflict resolution, is not attributed apart. A merge of `main`
-  that brought T48's pull request is its own first-parent step, and is caught. The
+  that brought T48's pull request is caught on two conditions, both in the block: the
+  merge of `main` changes the specification or the catalog against its first parent
+  (`touches "$s" || continue` skips it otherwise), and T48's pull request's merge sits
+  on the first-parent line of that merge's second parent, the one level the block
+  opens (`git rev-list --first-parent "$s^1..$s^2"`), and changes either file against
+  its own first parent. The first row of step 1's controls, `merge 21389fd` bringing
+  T35's pull request #49, is such a case. The
   block also exits 0 after printing `one base ticket: stop`, so its last line, not its
   exit status, is the verdict. GD19 to GD22 carry the same block, its first line apart;
   changing it means all six trackers, and is left for the user to decide.

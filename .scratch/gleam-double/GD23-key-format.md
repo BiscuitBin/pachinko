@@ -200,7 +200,9 @@ These hold whatever T48's step 1 answered:
   ports a row, under the catalog titles that land.
 - **The key search prints nothing at the close but marked lines.** It is T48's
   (T48:641-685), its `trees` cut to the three Gleam paths, with the patterns step 2 adds:
-  Verification runs the search as step 2 extended it, never the imported one alone. A
+  Verification runs the search as step 2 extended it, never the imported one alone,
+  over the three paths and the base's port; only the hand-made control runs on the
+  imported patterns alone, and each added pattern runs on its own control line. A
   key built at run time, such as `RecordKey(key <> "1")` (`owner_test.gleam:136` at
   `233ce7b`), is not a literal it sees, and neither is a key passed to a helper whose
   call the five patterns do not name. Where the double refuses, the suite is the
@@ -477,7 +479,8 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      `gleam probe: git failed` (exit 2):
 
      ```sh
-     self=48; dir=gleam-double; base=$(git rev-parse HEAD)
+     self=48; dir=gleam-double
+     base=$(git rev-parse HEAD) || { echo 'gleam probe: git failed on HEAD'; exit 2; }
      merges=$(git rev-list --merges "$base") || { echo "gleam probe: git failed on $base"; exit 2; }
      found=0
      for p in $merges; do
@@ -498,8 +501,10 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      it prints
      `gleam c07ba216bac1d0fb99f71dfc150e22187d396112 docs/specs/pachinko.allium` and
      `gleam probe: stop, 1 pull request(s) of T35 changed docs/specs`, and exits 1. With
-     `base` set to a commit that does not exist, it prints `gleam probe: git failed on`
-     that id and exits 2. If the probe prints any `gleam` line, or does not end
+     the second line `base=` a full commit id that does not exist, it prints
+     `gleam probe: git failed on` that id and exits 2. Run as written with `GIT_DIR`
+     set to a path that holds no repository, it prints `gleam probe: git failed on HEAD`
+     and exits 2. If the probe prints any `gleam` line, or does not end
      `gleam probe: none`, **stop** and tell the user, quoting the lines, before anything
      is redone.
 
@@ -523,7 +528,24 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      a catalog change alone. **Stop** and tell the user if the landed module does not
      state the keys' format in the form T48's hand-back names for point 3, or if the
      catalog diff across `merge` does not carry S020's change and every row T48's
-     hand-back names.
+     hand-back names. A later pull request can change the catalog after `merge`, so
+     step 1 also reads those rows by id in the catalog at `base`, with `named` set to
+     S020 and each row T48's hand-back names, space-separated, and **stops** if the
+     block prints a `row … absent at base` line:
+
+     ```sh
+     test -n "$named" || { echo 'named is empty'; exit 1; }
+     cat_base=$(git show "$base:docs/reference/testing.md")
+     for id in $named; do
+       printf '%s\n' "$cat_base" | rg -q "^\| $id \|" || { echo "row $id absent at base"; exit 1; }
+     done
+     echo 'rows at base: ok'
+     ```
+
+     Its controls run the same lines with `base` set to
+     `233ce7b6ddf741a550dcb9e212e7c75d96ddf8da`: `named='S020'` prints
+     `rows at base: ok`, and `named='S020 S999'` prints `row S999 absent at base` and
+     exits 1 (the catalog's last row there is S093).
    - Fix each item of the second list of "Decisions fixed", with its path and line, and
      record `refuses`: `yes` if the double gains a check, `no` if step 1 found the check
      at the service edge alone.
@@ -550,10 +572,19 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
    as `ids.pocket_key("a_b")` is one), and, for a cap or a rule for `-` that T48's
    points 1 and 2 landed, a pattern for a literal that breaks it as landed. Each pattern
    gets a control line it must find. Record them for Verification as `extra`, the
-   added alternatives written out in full and joined by `|`, and `extra_ctl`, their
-   control lines, one per line; both are empty if step 2 adds none. Record `pinning`,
-   the names of the test functions that pin the refusal or point 5's answer,
-   space-separated, empty if `refuses` is `no`. Write
+   added alternatives written out in full, one per line, and `extra_ctl`, each one's
+   control line on the same line number; both are empty if step 2 adds none.
+   Verification joins `extra` onto the search with `|`, and runs each alternative alone
+   on its own control line. If the landed set differs from `a-z`, `0-9` and `-`, which
+   `bad`, `s3` and `s4` spell, step 2 rewrites them to the landed set, and the
+   hand-made control's lines so that the keys of lines 1 to 13 still break it and line
+   14's keep to it, before Verification asserts the control's count, and says so under
+   Departures. Record
+   `pinning`, the test functions that pin the refusal or point 5's answer, each as
+   `path:function` with the path from the repository root as `rg -l` prints it
+   (`gleam-double/test/publish_test.gleam:refuses_upper`), space-separated, empty if
+   `refuses` is `no`. Record `planned`, every `.gleam` file the plan changes or adds,
+   by its path from the repository root, space-separated. Write
    `ai_tmp/gd/GD23/plan.md`: each test changed or added and the clause that moves it,
    and whether it is red or a control (step 4); the refusal cases, by key; the
    accepted-set test; the ack and nack cases point 5 asks for; the stages of step 5,
@@ -645,8 +676,9 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
   that lands later draws the tree it finds.
 - Step 1 quotes the probe, T48's status, T43's decision and the maintainer's answers as
   T48's hand-back quotes them, the full ids of `merge` and `base`, the one-ticket
-  check's output, ending `one base ticket: ok`, the Gleam probe's output, the figures
-  rerun and the baseline, and attributes every baseline failure.
+  check's output, ending `one base ticket: ok`, the Gleam probe's output, the rows
+  check's output, ending `rows at base: ok`, the figures rerun and the baseline, and
+  attributes every baseline failure.
 - Where step 1 put the check in the double, a pocket key and a record key outside the
   format (each case of "Decisions fixed") are refused with the name step 1 fixed, the
   complete snapshot is equal before and after, and no lease id is drawn; each case is
@@ -674,14 +706,14 @@ command that fails. The first runs at step 7, on the uncommitted tree, and again
 work commit; the second, the clean-tree check, runs at the work commit only. `base` is
 the branch head step 1 records, `baseline` the tests run that step 1 quoted, `delta` the
 change step 2 fixed, `refuses` the `yes` or `no` step 1 recorded, and `extra`,
-`extra_ctl` and `pinning` as step 2 recorded them; set all seven before the first
-script, the last three empty where step 2 says so. Every probe that passes by finding
-nothing follows a positive control. Only `printf` feeds a pipe.
+`extra_ctl`, `pinning` and `planned` as step 2 recorded them; set all eight before the
+first script, `extra`, `extra_ctl` and `pinning` empty where step 2 says so. Every probe
+that passes by finding nothing follows a positive control. Only `printf` feeds a pipe.
 
 ```sh
 set -eu
 git cat-file -e "$base^{commit}"
-test -n "$baseline"; test -n "$delta"; test -n "$refuses"
+test -n "$baseline"; test -n "$delta"; test -n "$refuses"; test -n "$planned"
 test "$refuses" = no || test -n "$pinning"
 git rev-parse HEAD
 run=$(just gleam-double)
@@ -697,9 +729,11 @@ test "$probe" -eq 1
 rg -q -F 'a-z' docs/specs/pachinko.allium
 
 # T48's key search (T48:641-685), its trees cut to the double's three, with
-# step 2's patterns (`extra`) joined on. Its hand-made control prints lines 1
-# to 12 and none of 13 to 15; `extra_ctl` holds a line for each added pattern,
-# and each is found.
+# step 2's patterns (`extra`, one per line) joined on with `|`. Its hand-made
+# control, run on the imported search alone (`keys0`), prints lines 1 to 12 and
+# none of 13 to 15. Each added pattern is then run alone on its own line of
+# `extra_ctl`, the same line number, and finds it; a blank line in `extra`,
+# which would join on an empty alternative that finds every line, fails.
 trees='gleam-double/src gleam-double/test gleam-double/README.md'
 bad='"([^"]*[^a-z0-9"-][^"]*)?"'
 keep='^(?!.*key-format: refused)'
@@ -708,7 +742,9 @@ s2="\"(pocket_key|record_key)\" *: *$bad"
 s3="/pockets/[a-z0-9-]*[^a-z0-9{/ \"\`-]|/records/[a-z0-9-]*[^a-z0-9{/ \"\`\\\\?-]|/pockets/(?=[/ \"\`]|\$)|/records/(?=[ \"\`\\\\?]|\$)"
 s4="\\.(publish|pocket|record)\\((\"[a-z0-9-]+\", *){0,2}$bad|\\.(ack|nack)\\([^)]*, *$bad *\\)"
 s5="(pocket|key)[a-z_0-9]*(\\) *= *\\(\"[^\"]*\", *$bad|\\)? *= *\\(?$bad)"
-keys="$keep.*($s1|$s2|$s3|$s4|$s5${extra:+|$extra})"
+alt=$(printf '%s\n' "$extra" | paste -s -d '|' -)
+keys0="$keep.*($s1|$s2|$s3|$s4|$s5)"
+keys="$keep.*($s1|$s2|$s3|$s4|$s5${alt:+|$alt})"
 probe=$(printf '%s\n' \
   'PocketKey::new("Tenant_A")' \
   'RecordKey("")' \
@@ -724,12 +760,22 @@ probe=$(printf '%s\n' \
   'PUT /pockets/a/records/' \
   'RecordKey::new("UPPER") // key-format: refused' \
   'PocketKey::new("tenant-a"), RecordKey("k-1"), "/pockets/tenant-a/records/k1"' \
-  'PUT /pockets/{pocket_key}/records/{record_key}' | rg -c --pcre2 "$keys")
+  'PUT /pockets/{pocket_key}/records/{record_key}' | rg -c --pcre2 "$keys0")
 test "$probe" -eq 12
 if test -n "$extra"; then
-  want=$(printf '%s\n' "$extra_ctl" | rg -c '')
-  probe=$(printf '%s\n' "$extra_ctl" | rg -c --pcre2 "$keys")
-  test "$probe" -eq "$want"
+  n=$(printf '%s\n' "$extra" | rg -c '')
+  filled=$(printf '%s\n' "$extra" | rg -c '.')
+  test "$filled" -eq "$n"
+  ctls=$(printf '%s\n' "$extra_ctl" | rg -c '')
+  test "$ctls" -eq "$n"
+  i=0
+  while test "$i" -lt "$n"; do
+    i=$((i + 1))
+    pat=$(printf '%s\n' "$extra" | sed -n "${i}p")
+    ctl=$(printf '%s\n' "$extra_ctl" | sed -n "${i}p")
+    probe=$(printf '%s\n' "$ctl" | rg -c --pcre2 "$keep.*($pat)")
+    test "$probe" -eq 1
+  done
 fi
 # The in-tree positive controls that find a line in the double's paths at
 # 233ce7b; the other two of T48's find none there (Context).
@@ -745,23 +791,26 @@ if rg -n --pcre2 "$keys" $trees; then exit 1; else test "$?" -eq 1; fi
 
 # The marked lines, over the three trees. Where the double refuses, there is
 # one at least, none sits outside `gleam-double/test`, and each is inside a
-# test step 2 named in `pinning`: `fnof` prints the function each marked line
-# sits in, `-` for a line outside any function, which a `}` in the first
-# column ends. Where it does not refuse, there is none. The control holds a
-# marked line in a test, one in a helper, and one at the top level after both.
+# test step 2 named in `pinning`, as `path:function`: `fnof` prints the
+# function each marked line sits in, `-` for a line outside any function,
+# which a `}` in the first column ends. Where it does not refuse, there is
+# none. The control holds a marked line in a test, one in a helper, and one at
+# the top level after both. `inlist` says whether a space-separated list holds
+# a word whole; its control credits a test in the file `pinning` names, and not
+# a function of the same name in another file.
 mark='key-format: refused'
 fnof='/^(pub )?fn [a-z_0-9]+\(/ { f = $0; sub(/^(pub )?fn /, "", f); sub(/\(.*/, "", f) } /^}/ { f = "" } index($0, m) { print (f == "" ? "-" : f) }'
 probe=$(printf '%s\n' 'fn refuses_upper() -> List(String) {' '  let k = PocketKey("A") // key-format: refused' '}' 'pub fn helper(x) {' '  RecordKey("") // key-format: refused' '}' 'const k = PocketKey("B") // key-format: refused' | awk -v m="$mark" "$fnof" | tr '\n' ' ')
 test "$probe" = "refuses_upper helper - "
+inlist() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
+inlist 'gleam-double/test/publish_test.gleam:refuses_upper' 'gleam-double/test/publish_test.gleam:refuses_upper'
+if inlist 'gleam-double/test/publish_test.gleam:refuses_upper' 'gleam-double/test/settle_test.gleam:refuses_upper'; then exit 1; fi
 if test "$refuses" = yes; then
   if rg -n -F "$mark" gleam-double/src gleam-double/README.md; then exit 1; else test "$?" -eq 1; fi
   files=$(rg -l -F "$mark" gleam-double/test)
   for f in $files; do
     for t in $(awk -v m="$mark" "$fnof" "$f"); do
-      case " $pinning " in
-        *" $t "*) printf '%s %s\n' "$f" "$t" ;;
-        *) echo "marked line outside a pinning test: $f $t"; exit 1 ;;
-      esac
+      if inlist "$pinning" "${f}:${t}"; then printf '%s\n' "${f}:${t}"; else echo "marked line outside a pinning test: ${f}:${t}"; exit 1; fi
     done
   done
 elif rg -n -F "$mark" gleam-double; then exit 1; else test "$?" -eq 1; fi
@@ -801,14 +850,21 @@ rg -q "^pub const expected_rules = $n_rules\$" "$cov"
 rg -q "^pub const expected_invariants = $n_invs\$" "$cov"
 
 # Only the files "Files touched" names for the work changed: every name that
-# differs from `base`, tracked or new, is in the list. The control holds one
-# name in it and two outside.
+# differs from `base`, tracked or new, is in the list, and every `.gleam` one
+# is in step 2's `planned`. The first control holds one name in the list and
+# two outside; the second, one planned module and one unplanned.
 allow='^gleam-double/(src|test)/.*\.gleam$|^gleam-double/(README|SPEC-NOTES)\.md$'
 probe=$(printf '%s\n' 'gleam-double/test/support/coverage.gleam' 'Justfile' 'pixi.lock' | rg -c -v "$allow")
 test "$probe" -eq 2
+inlist 'gleam-double/src/pachinko_double/ids.gleam' 'gleam-double/src/pachinko_double/ids.gleam'
+if inlist 'gleam-double/src/pachinko_double/ids.gleam' 'gleam-double/src/unrelated.gleam'; then exit 1; fi
 tracked=$(git diff --name-only "$base")
 untracked=$(git ls-files --others --exclude-standard)
 if printf '%s\n%s\n' "$tracked" "$untracked" | rg -v -e '^$' -e "$allow"; then exit 1; else test "$?" -eq 1; fi
+gleams=$(printf '%s\n%s\n' "$tracked" "$untracked" | rg '\.gleam$') || test "$?" -eq 1
+for f in $gleams; do
+  inlist "$planned" "$f" || { echo "changed but not in the plan: $f"; exit 1; }
+done
 dumps=$(find gleam-double -name erl_crash.dump -print)
 test -z "$dumps"
 just check-docs
@@ -857,7 +913,13 @@ Written by the builder.
   no pull request's one level only, and credits a pull request's merge by its subject:
   a pull request of T48's that itself merged another base ticket's branch, or a change
   made in a merge's conflict resolution, is not attributed apart. A merge of `main`
-  that brought T49's pull request is its own first-parent step, and is caught. The
+  that brought T49's pull request is caught on two conditions, both in the block: the
+  merge of `main` changes the specification or the catalog against its first parent
+  (`touches "$s" || continue` skips it otherwise), and T49's pull request's merge sits
+  on the first-parent line of that merge's second parent, the one level the block
+  opens (`git rev-list --first-parent "$s^1..$s^2"`), and changes either file against
+  its own first parent. The first row of step 1's controls, `merge 21389fd` bringing
+  T35's pull request #49, is such a case. The
   block also exits 0 after printing `one base ticket: stop`, so its last line, not its
   exit status, is the verdict. GD19 to GD22 carry the same block, its first line apart;
   changing it means all six trackers, and is left for the user to decide.

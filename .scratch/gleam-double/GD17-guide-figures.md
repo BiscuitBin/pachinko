@@ -441,7 +441,8 @@ and, before the commit, "with uncommitted changes".
   in the order they assert them; the two orders name `HeldRecordsOldestFirst`, G57 and
   T41.
 - Every lead-in is in the guide as given, up to wrapping, with the timeline's `c1` read
-  as `cid`; the timeline's lead-in is there four times.
+  as `cid`; the timeline's lead-in is there four times, once in each of the sections
+  `### Scenario A` to `### Scenario D`.
 - `ai_tmp/gd/GD17/edges.md` and `read.md` record each figure's edges against the code.
 - No line inside a `gleam` fence of the guide changes, and no file other than the guide
   changes in the work commit.
@@ -589,29 +590,39 @@ probe=$(awk -v names="$names" "$timeline" "$guide")
 test "$probe" = "A:5:0 B:6:0 C:9:0 D:4:0 "
 
 # The lead-ins are in the guide, up to wrapping, each block's `c1` read as `cid`.
-# It prints the blocks, how many are found, and how many times the timeline's
-# lead-in is found whole. The first control wraps one block and lacks the other;
-# in the second, the timeline's lead-in is found once with `cid` and not with `c1`.
+# It prints the blocks, how many are found, how many times the timeline's lead-in
+# is found whole, and then, for each `### Scenario` section outside a fence, in
+# order, its letter and how many times that lead-in is found whole in it. The
+# first control wraps one block and lacks the other; in the second, the
+# timeline's lead-in is found once with `cid` and not with `c1`. In the third, it
+# is twice under Scenario A and not under B, and a `### Scenario C` line inside a
+# fence opens no section: it prints `1 1 2 A:2 B:0`, which the guide's
+# assertion rejects.
 test -n "$cid"
 fixed='
 function norm(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+function count(t, s,   c, p) { c = 0; while ((p = index(t, s)) > 0) { c++; t = substr(t, p + length(s)) } return c }
 /^=== the targets$/ { targets = 1; next }
 !targets && /^[[:space:]]*```markdown$/ { b++; inb = 1; next }
 !targets && inb && /^[[:space:]]*```$/ { inb = 0; next }
 !targets && inb { line = $0; gsub(/`c1`/, "`" cid "`", line); blk[b] = blk[b] " " line; next }
-targets { text = text " " $0 }
+targets && /^```/ { tf = !tf }
+targets && !tf && /^(#|##|###) / { sc = ""; if ($0 ~ /^### Scenario [A-D]:/) { sc = substr($0, 14, 1); order[++k] = sc } }
+targets { text = text " " $0; if (sc != "") sect[sc] = sect[sc] " " $0 }
 END { text = norm(text)
   for (i = 1; i <= b; i++) { s = norm(blk[i]); if (index(text, s)) f++
-    if (index(s, lead) == 1) { t = text; while ((p = index(t, s)) > 0) { n++; t = substr(t, p + length(s)) } } }
-  print b + 0, f + 0, n + 0 }'
+    if (index(s, lead) == 1) { n += count(text, s); for (j = 1; j <= k; j++) per = per " " order[j] ":" count(norm(sect[order[j]]), s) } }
+  print b + 0, f + 0, n + 0 per }'
 lead='The timeline starts from the common start'
 probe=$(printf '%s\n' '  ```markdown' '  one two' '  ```' '```markdown' 'three' '```' '=== the targets' 'x one' 'two y' | awk -v cid=c1 -v lead="$lead" "$fixed")
 test "$probe" = "2 1 0"
-probe=$(printf '%s\n' '```markdown' 'The timeline starts from the common start: `c1` holds k.' '```' '```markdown' 'one two' '```' '=== the targets' 'The timeline starts from the common start: `u-9` holds' 'k. The timeline starts from the common start: `c1` holds k.' 'one three' | awk -v cid=u-9 -v lead="$lead" "$fixed")
-test "$probe" = "2 1 1"
+probe=$(printf '%s\n' '```markdown' 'The timeline starts from the common start: `c1` holds k.' '```' '```markdown' 'one two' '```' '=== the targets' '### Scenario A: x' 'The timeline starts from the common start: `u-9` holds' 'k. The timeline starts from the common start: `c1` holds k.' 'one three' | awk -v cid=u-9 -v lead="$lead" "$fixed")
+test "$probe" = "2 1 1 A:1"
+probe=$(printf '%s\n' '```markdown' 'The timeline starts from the common start: `c1` holds k.' '```' '=== the targets' '### Scenario A: x' 'The timeline starts from the common start: `c1` holds k.' 'The timeline starts from the common start: `c1` holds k.' '### Scenario B: y' 'Wrong lead-in.' '```gleam' '### Scenario C: z' '```' | awk -v cid=c1 -v lead="$lead" "$fixed")
+test "$probe" = "1 1 2 A:2 B:0"
 body=$(cat "$ticket")
 probe=$(printf '%s\n=== the targets\n%s\n' "$body" "$text" | awk -v cid="$cid" -v lead="$lead" "$fixed")
-test "$probe" = "5 5 4"
+test "$probe" = "5 5 4 A:1 B:1 C:1 D:1"
 
 # No line inside a gleam fence changed. The control: the program prints a gleam
 # block's lines and not a mermaid block's.
