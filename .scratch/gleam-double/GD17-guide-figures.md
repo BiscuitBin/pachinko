@@ -130,11 +130,12 @@ The first group follows the series' rules. The builder does not reopen them.
   the base's and the coverage check stays strict at the base's counts (93, 32 and 35 at
   `bd48a53`).
 - **The figures draw the double at this ticket's base.** The series index runs this
-  ticket after GD15 and fixes no order against GD19 to GD22. If one of them is
+  ticket after GD15 and fixes no order against GD19 to GD24. If one of them is
   `status: done` at the base,
   step 1 corrects from the code each row below that its landing changed (the unknown-id
   gate and the join rules for GD19, and any rule it adds; a new Pull rule or a changed
-  guard for GD20; a start rule for GD21; any rule GD22 adds), lists it under
+  guard for GD20; a start rule for GD21; any rule GD22 adds; a key check or rule for
+  GD23; a consumer-id check or rule, and the timelines' `cid`, for GD24), lists it under
   Departures, and changes the probes' word lists to match. A rule a landed tracker added
   is a node of the cascade, in its table's group, with the edges its code gives, and a
   rule it removed has none. The rule count is read from the guide's rule table at the
@@ -191,7 +192,11 @@ The second group is this ticket's own design.
   `v3` waits behind it, and `early` is queued.
   ```
 
-  The timeline's sentence is the same in all four scenario sections.
+  The timeline's sentence is the same in all four scenario sections. Its `c1` stands for
+  `cid`, the consumer id the common start's first `harness.pull` names at the base,
+  which step 1 records: `c1` at `bd48a53` (`harness.pull(double, ConsumerId("c1"), 1)`,
+  `gleam-double/README.md:642`). If GD24 has landed at the base, `cid` is the id its
+  blocks then write there, and the sentence names it in place of `c1`.
 
 ### What each figure shows
 
@@ -270,7 +275,7 @@ The record rows without a line number are fixed at step 1, which reads each row'
 and writes its line into `ai_tmp/gd/GD17/edges.md`; the figure's edges are that file's.
 A record's guard that splits a rule's cases (deferred or not) is read from the row.
 
-**The timelines** (each `sequenceDiagram`). Participants: `test`, which plays `c1`;
+**The timelines** (each `sequenceDiagram`). Participants: `test`, which plays `cid`;
 `owner`; and `clock`, the fake. A time is a note over `clock` written exactly `t = N`. A
 trigger is a message from `test` to `owner`, and its reply a message back naming the
 rules fired, in the order the walkthrough asserts them. From R's blocks at the base:
@@ -388,18 +393,19 @@ and, before the commit, "with uncommitted changes".
    or `gleam-double/build/packages/` is missing, run `just initialize` and
    `just gleam-double-deps` (network, authorised by this step). Run `just check` and
    `just gleam-double` on the untouched worktree; quote each one's last line and the line
-   `N tests run, N passed`, and record N as `count`. Rerun the counts of "Files touched".
+   `N tests run, N passed`, and record N as `count`, and `cid` as "The lead-ins" says,
+   read from the base's common start. Rerun the counts of "Files touched".
    Read each row of "What each figure shows" against its cite and write
    `ai_tmp/gd/GD17/edges.md`: every edge with its `path:line` as found, the record rows'
    lines filled in, the rows that call `hand_out` and `extend` named, and any row found
-   false. Say whether any of GD19 to GD22 is `status: done` at the base, and if one is,
+   false. Say whether any of GD19 to GD24 is `status: done` at the base, and if one is,
    which rows and probe word lists change ("Decisions fixed").
 2. **Checkpoint 1** (conformance and breakage, on `edges.md`). Questions:
    - Is any edge not what its cited line does, or missing from the code's paths?
    - Does any figure draw an order, an answer or a ruling the code or the module does not
      hold?
    - Would any placement break the drift check or the interface pin?
-3. **Red: the probes fail on the base.** Run Verification's part B, with `base` set, on
+3. **Red: the probes fail on the base.** Run Verification's part B, with `base` and `cid` set, on
    the untouched tree. Quote the first assertion that fails: it is the figures probe's
    second `test`, whose `probe` is empty.
 4. **The engine's figures.** Add the apply flow, the `### Lifecycles` section with its
@@ -434,7 +440,8 @@ and, before the commit, "with uncommitted changes".
   give; each timeline holds every time and every rule name its scenario's blocks assert,
   in the order they assert them; the two orders name `HeldRecordsOldestFirst`, G57 and
   T41.
-- Every lead-in is in the guide as given, up to wrapping.
+- Every lead-in is in the guide as given, up to wrapping, with the timeline's `c1` read
+  as `cid`; the timeline's lead-in is there four times.
 - `ai_tmp/gd/GD17/edges.md` and `read.md` record each figure's edges against the code.
 - No line inside a `gleam` fence of the guide changes, and no file other than the guide
   changes in the work commit.
@@ -449,8 +456,8 @@ and, before the commit, "with uncommitted changes".
 Three parts, run in one `sh` session from the repository root, in order; each starts with
 `set -eu`, which stops it at the first command that fails. Part A is the gate and its
 count, part B the content probes, and part C what holds only at the work commit. Step 3
-runs part B alone, step 6 parts A and B, step 8 all three. `base` and `count` are set
-before part A runs. Only `printf` feeds a pipe. Each program is first run on a hand-made
+runs part B alone, step 6 parts A and B, step 8 all three. `base`, `count` and `cid`
+are set before part A runs. Only `printf` feeds a pipe. Each program is first run on a hand-made
 text that shows it finds what it must.
 
 Part A, the gate:
@@ -581,23 +588,30 @@ test "$probe" = "A:5:0 "
 probe=$(awk -v names="$names" "$timeline" "$guide")
 test "$probe" = "A:5:0 B:6:0 C:9:0 D:4:0 "
 
-# The lead-ins are in the guide, up to wrapping.
+# The lead-ins are in the guide, up to wrapping, each block's `c1` read as `cid`.
+# It prints the blocks, how many are found, and how many times the timeline's
+# lead-in is found whole. The first control wraps one block and lacks the other;
+# in the second, the timeline's lead-in is found once with `cid` and not with `c1`.
+test -n "$cid"
 fixed='
 function norm(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
 /^=== the targets$/ { targets = 1; next }
 !targets && /^[[:space:]]*```markdown$/ { b++; inb = 1; next }
 !targets && inb && /^[[:space:]]*```$/ { inb = 0; next }
-!targets && inb { blk[b] = blk[b] " " $0; next }
+!targets && inb { line = $0; gsub(/`c1`/, "`" cid "`", line); blk[b] = blk[b] " " line; next }
 targets { text = text " " $0 }
-END { text = norm(text); for (i = 1; i <= b; i++) if (index(text, norm(blk[i]))) f++; print b + 0, f + 0 }'
-probe=$(printf '%s\n' '  ```markdown' '  one two' '  ```' '```markdown' 'three' '```' '=== the targets' 'x one' 'two y' | awk "$fixed")
-test "$probe" = "2 1"
-body=$(cat "$ticket")
-probe=$(printf '%s\n=== the targets\n%s\n' "$body" "$text" | awk "$fixed")
-test "$probe" = "5 5"
+END { text = norm(text)
+  for (i = 1; i <= b; i++) { s = norm(blk[i]); if (index(text, s)) f++
+    if (index(s, lead) == 1) { t = text; while ((p = index(t, s)) > 0) { n++; t = substr(t, p + length(s)) } } }
+  print b + 0, f + 0, n + 0 }'
 lead='The timeline starts from the common start'
-leads=$(rg -c -F "$lead" "$guide")
-test "$leads" -eq 4
+probe=$(printf '%s\n' '  ```markdown' '  one two' '  ```' '```markdown' 'three' '```' '=== the targets' 'x one' 'two y' | awk -v cid=c1 -v lead="$lead" "$fixed")
+test "$probe" = "2 1 0"
+probe=$(printf '%s\n' '```markdown' 'The timeline starts from the common start: `c1` holds k.' '```' '```markdown' 'one two' '```' '=== the targets' 'The timeline starts from the common start: `u-9` holds' 'k. The timeline starts from the common start: `c1` holds k.' 'one three' | awk -v cid=u-9 -v lead="$lead" "$fixed")
+test "$probe" = "2 1 1"
+body=$(cat "$ticket")
+probe=$(printf '%s\n=== the targets\n%s\n' "$body" "$text" | awk -v cid="$cid" -v lead="$lead" "$fixed")
+test "$probe" = "5 5 4"
 
 # No line inside a gleam fence changed. The control: the program prints a gleam
 # block's lines and not a mermaid block's.
@@ -663,5 +677,20 @@ Written by the builder.
   - GD22 (T39): the pocket's lifecycle gains the first-service standing, the cascade a
     node for any rule T39 adds (the listing too, if it lands as a `rule`), and the two
     orders nothing.
+  - GD23 (T48, the keys' format): the cascade a node for any rule it adds, which is
+    only T43's form for a named refusal if that form is a rule. A format guard on the
+    Publish rows (and on the ack and nack rows, if T48's point 5 says so) moves no node
+    or edge: the apply flow's no-guard edge already draws each table's `Otherwise`.
+    Key types that refuse at construction stop a key before any trigger, which no
+    figure draws, and a check at the service edge alone changes nothing here. The
+    lifecycles and the timelines are untouched: a refusal changes nothing, and the
+    walkthrough's keys are already in the format.
+  - GD24 (T49, the consumer id as a UUID; after GD19, on the figures GD19 redrew): the
+    cascade a node for any rule it adds, as for GD23. A guard on the consumer rows and
+    the lease read, if the id stays text, moves no node or edge, and a parse or a
+    16-byte constructor that refuses stops an id before any trigger, which no figure
+    draws. The timelines and their lead-in name `c1`, which GD24 rewrites in the
+    guide's blocks: each is redrawn with the id the blocks then hold, and part B's
+    lead-in probe then runs with `cid` set to it.
   - A follow-up of T40 (an idle pocket's position) changes the pocket's lifecycle labels;
     one of T41 or T42 may change the two orders' tick group.

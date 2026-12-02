@@ -337,7 +337,7 @@ and, before the commit, "with uncommitted changes".
    write `ai_tmp/gd/GD18/plan.md`: the lineage's nodes, `R1` to the record's last row,
    each with its row's date, tickets and the first sentence of its last cell, and its
    six edges, each with the row it rests on; the shed order's values with their source,
-   or the test that takes one key down both paths; which of GD19 to GD22 is
+   or the test that takes one key down both paths; which of GD19 to GD24 is
    `status: done` at the base; and the trigger table's rows and cells checked against the
    module and the code at the base, with the row list the probe is to expect.
 2. **Checkpoint 1** (conformance and breakage, on the plan). Questions:
@@ -671,10 +671,13 @@ Written by the builder.
   | GD20 (T46) | `R20`, finding 11 | finding 11's | the pull row, for a pull with no lease and a limit below 1 |
   | GD21 (T47) | `R21`, finding 14 and finding 13's first position | the cells it changes, of findings 13 and 14 (finding 13 is T42's and T44's too) | a start row, if the double answers the start as a trigger |
   | GD22 (T39) | `R8` and `R11`, open questions 6 and 2 | none: no finding is about them, so the matrix is untouched | the operator listing's row, in the form T39 landed it: a read if a surface's exposure, a trigger with the root's answer if a `rule` |
-  | T48's and T49's step 7 | a new node for the row each adds, under 2026-11-25 or the date of its landing | none: item 9 is no finding | none |
+  | GD23 (T48) | a new node for the row it adds for the keys' half, under the date GD16's landed form gives that row; `R23` only if its own cell changes | none: item 9 is no finding | the row of each trigger whose answer the check changes. Where the Publish rows carry the guard, the publish row gains the key refusal; where T48's point 5 puts it on the mark rows too, so does the ack, nack row. Key types that refuse at construction stop a key before any trigger, and a check at the service edge alone reaches none: neither changes a row, unless the library's publish answers the refusal |
+  | GD24 (T49) | a new node for the row it adds for the consumer id's half, under the date GD16's landed form gives that row; `R23` only if its own cell changes | none: item 9 is no finding | the row of each trigger whose answer the check changes. Where `held` is `text`, each row whose trigger carries the guard, of the pull, renew, ack, nack, release and lease view rows, as step 1 placed it. A parse or a 16-byte constructor stops an id before any trigger and changes no row, unless a trigger answers the refusal itself |
 
   GD18's lineage and matrix probes compare by id, so rerun after such a change they fail
-  until the node or label is redrawn; the trigger-table probe fails until its row list
-  is updated.
+  until the node or label is redrawn. The trigger-table probe checks the row list, the
+  first cells in order: it fails until a row added or removed is reflected there, and a
+  changed answer cell leaves it passing. So each later ticket reads its rows' answer
+  cells against the code, and its hand-back says which it changed.
 - **The index by ticket** grows when a later ticket writes a note; the probe fails until
   the row is rebuilt.

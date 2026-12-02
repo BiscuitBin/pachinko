@@ -116,13 +116,15 @@ Other places a base ticket has ruled on, and that read as open or as wrong:
   stands until this point is ruled" (T43:77-79).
 
 The notes have no index of the base tickets that bind this double and have no `GD`
-counterpart. T39, T45, T46 and T47 each have one (GD22, GD19, GD20, GD21). T40, T42 and
-T43 change no behaviour themselves (T40:49, T42:23-25, T43:30-32), and their follow-ups
-name only the Python double. T41 and T44 investigate. T48 and T49 carry their own step 7
-for this double (T48:553-561, T49:672-681). Their line cites, "note G68 (from line
+counterpart. T39, T45, T46, T47, T48 and T49 each have one (GD22, GD19, GD20, GD21,
+GD23, GD24). T40, T42 and T43 change no behaviour themselves (T40:49, T42:23-25,
+T43:30-32), and their follow-ups name only the Python double. T41 and T44 investigate.
+T48 and T49 each name this double in a step 7 (T48:553-561, T49:672-681); GD23 and GD24
+are that step, run on the branch that holds it. T48's and T49's line cites, "note G68 (from line
 2591)" and item 9 "(lines 203 to 208)" (T48:287-289, T49:369), were true at
 `e92abc11a26afe5e5dbfd73982647e0cc05d73d0`; at `bd48a536095c8b0feee61317d51b627a3bee37d7` they are 2601 and 203-218, and GD13 to this ticket move them
-again. T49 depends on T45 (T49:5), whose counterpart here is GD19.
+again, so they are read by heading: `### G68:`, and item 9 of "What this double raises
+that no `N`-note holds".
 
 ## Goal
 
@@ -263,7 +265,7 @@ heading, becomes:
   | 2026-11-24 | Finding 11: no claim without records. A pull with a limit below 1 by a consumer with no lease claims no pocket. `tickets/T46-no-claim-without-records.md` lands it. | S031, S032 | N19; G25 | Not in the module. GD20 follows T46. |
   | 2026-11-24 | Finding 14, and finding 13's first position: starting a deployment becomes a rule whose `requires` are the config bounds. `tickets/T47-start-rule-and-config-bounds.md` lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16; G02, G04, G16, G29, G33, G48 | Not in the module. GD21 follows T47. |
   | 2026-11-24 | Finding 13's rank: a rank is to be bounded, after `tickets/T44-rank-width-research.md` researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17; G08, G30 | Not in the module. No `GD` ticket yet: the watch list. |
-  | 2026-11-25 | Item 9 of "What this double raises that no `N`-note holds", the ids' format, ruled as the item records. `tickets/T48-key-format.md` lands the keys, `tickets/T49-consumer-id-uuid.md` the consumer id and a kept publisher id, and the 2026-11-25 amendment to `tickets/T43-caller-contract.md` the lease id's text form: the service mints each lease id as a UUIDv7, and a lease id a caller presents must be a valid UUID of any version, and one the service never minted is not found. | S020, and the rows T48 and T49 add | G68 | Not in the module. T48's and T49's own step 7 changes this double; the watch list. |
+  | 2026-11-25 | Item 9 of "What this double raises that no `N`-note holds", the ids' format, ruled as the item records. `tickets/T48-key-format.md` lands the keys, `tickets/T49-consumer-id-uuid.md` the consumer id and a kept publisher id, and the 2026-11-25 amendment to `tickets/T43-caller-contract.md` the lease id's text form: the service mints each lease id as a UUIDv7, and a lease id a caller presents must be a valid UUID of any version, and one the service never minted is not found. | S020, and the rows T48 and T49 add | G68 | Not in the module. GD23 follows T48, GD24 follows T49. |
   ```
 
 ### The agreement table
@@ -494,10 +496,10 @@ row goes with the old table.
   ## Watch list
 
   The base tickets under `tickets/` that bind this double and have no `GD` ticket yet.
-  T39, T45, T46 and T47 have theirs: GD22, GD19, GD20 and GD21. Each ticket below changes
-  no behaviour itself or carries its own step for this double; when one lands, or writes
-  a follow-up that changes behaviour, a `GD` ticket follows it, or the ticket's own step
-  runs.
+  T39, T45, T46, T47, T48 and T49 have theirs: GD22, GD19, GD20, GD21, GD23 and GD24.
+  Each ticket below changes no behaviour itself; when one lands, or writes a follow-up
+  that changes behaviour, a `GD` ticket follows it, unless the row's last column says
+  otherwise.
 
   | Base ticket | What it rules or investigates | The Gleam notes on the same ground | This double today | What follows |
   | --- | --- | --- | --- | --- |
@@ -506,8 +508,6 @@ row goes with the old table.
   | T42 | The clock model: rulings 1 to 3 made, the rest open. Changes no behaviour itself | G01, G05, G56, G58, G59, G60, G61 | A tick drains; the owner holds no latest time, and two tests set the clock back | A `GD` ticket after T42's follow-up |
   | T43 | The caller contract: rulings 1 to 4 made, open points 1 to 10. Changes no behaviour itself | G03, G10, G13, G15, G22, G27, G28, G31, G34, G35, G37, G54 | Only a pull answers; `Batch` carries no expiry and `LeaseView` no lease id; the double takes a repeated lease id. An ack or a nack is checked for its lease, then its record, then its mark, and S070 pins the lease before the record; the order of the refusals left once joining is dropped is T43's open point 5. `PullRefused` and `ReleaseRefused` stay the double's controls, behind restatements that cannot fail in a valid state | A `GD` ticket after T43's follow-up; GD20 and GD21 also wait on T43 |
   | T44 | A rank's width. Research | G08, G30 | A rank is an unbounded `Int` | A `GD` ticket after the ruling T44 asks for |
-  | T48 | The keys' format, ruled on 2026-11-25 | G68, item 9 | `PocketKey` and `RecordKey` check nothing | T48's own step 7. Its cites "note G68 (from line 2591)" and item 9 "(lines 203 to 208)" were true at `e92abc11a26afe5e5dbfd73982647e0cc05d73d0`; read them by heading, `### G68:` and item 9 of "What this double raises that no `N`-note holds". Its "rulings table" is the one under "The maintainer's rulings, followed". Its step 8 lands a new catalog row with the first suite that tags it if a tag ahead of its row fails; in this double one does: the coverage check rejects a scenario tag the catalog does not hold whether its test passed or failed (`gleam-double/test/support/coverage.gleam:95-121`, `gleam-double/test/coverage_test.gleam:175-186`) |
-  | T49 | The consumer id as a UUID, ruled on 2026-11-25 | G68, item 9 | `ConsumerId` and `PublisherId` check nothing, and consumers join | T49's own step 7, after GD19 on any branch that holds this double: T49 depends on T45, whose counterpart here is GD19. Its cites, and the answer on a tag ahead of its row, are T48's |
   ```
 
 ## Non-goals
@@ -515,7 +515,7 @@ row goes with the old table.
 - No change under `gleam-double/src/`, `gleam-double/test/`, `docs/`, `tickets/`,
   `crates/` or `double/`, and none to the `Justfile`.
 - No base ticket is amended (the maintainer's ruling of 2026-11-30). T48's and T49's
-  stale line cites are recorded on the watch list, not corrected in the tickets.
+  stale line cites are recorded under Context, not corrected in the tickets.
 - No figure: the rulings lineage, the finding-to-note matrix and the note index are
   GD18's.
 - No ruling is applied to the double's behaviour. A note that a ruling answers says so;
@@ -666,7 +666,7 @@ and, before the commit, "with uncommitted changes".
    - Could a probe in Verification print nothing, or pass, while its claim is false?
 8. **Commit and hand back.** Commit the work on `branch:`. Run Verification's parts A, B
    and C at that commit and quote them, headed by the full commit id. Record in the hand-back the line
-   numbers of `### G68:` and of item 9 at that commit, for whoever runs T48 or T49 next.
+   numbers of `### G68:` and of item 9 at that commit, for GD23 and GD24.
    Set `status: done` here and in `.scratch/gleam-double/README.md`, write the hand-back
    notes, and commit them as the record: the work and the record are the series' two
    commits per ticket (shared rule 6). **Stop** before pushing, opening a pull request or
@@ -686,8 +686,7 @@ and, before the commit, "with uncommitted changes".
 - The agreement table's last column holds the fifteen cells given, in order.
 - G27, G58 and G59 each hold one added line under their questions.
 - The ended-lease sentence of R no longer attributes retention to N24.
-- The watch list sits before "Open points" in the series index, with rows T40 to T44,
-  T48 and T49.
+- The watch list sits before "Open points" in the series index, with rows T40 to T44.
 - No file under `gleam-double/src/` or `gleam-double/test/` changes, no fenced block of
   the guide changes, and the test count is the base's.
 - Both checkpoints are recorded as §14's Record asks, with the deltas above.
@@ -829,12 +828,12 @@ sorted=$(printf '%s\n' "$mine" | LC_ALL=C sort)
 joined=$(printf '%s\n' "$sorted" | tr '\n' ' ')
 test "$joined" = "G27:1 G58:1 G59:1 "
 
-# The watch list comes before Open points and holds its seven rows.
+# The watch list comes before Open points and holds its five rows.
 watch='/^## /{ s = ($0 == "## Watch list"); if ($0 == "## Open points") open = NR; if (s) at = NR } s && /^\| T[0-9][0-9] \|/ { printf "%s ", $2 } END { print (at < open) }'
 probe=$(printf '%s\n' '## Watch list' '| T40 | a |' '| Base ticket | x |' '## Open points' | awk "$watch")
 test "$probe" = "T40 1"
 probe=$(awk "$watch" "$index")
-test "$probe" = "T40 T41 T42 T43 T44 T48 T49 1"
+test "$probe" = "T40 T41 T42 T43 T44 1"
 
 # No fenced line of the guide moved.
 fences='/^[[:space:]]*```/{ inb = !inb; print; next } inb { print }'
@@ -881,8 +880,10 @@ Written by the builder.
   T46 and T47 carry, as `double/SPEC-NOTES.md:89-95` does, so that GD19 to GD21 and the
   watch list each have a row to point at. The maintainer may want the record kept to the
   rulings this double has followed.
-- **A later row.** T48's and T49's step 7 add a row for the half each lands. The record's
-  last column then reads "In the module" for that half.
+- **A later row.** GD23 and GD24 each add a new row for the half each lands, as T48's
+  and T49's step 7 ask (T48:561, T49:681), and neither updates row 23 in place: its
+  cell changes only if a later ruling changes what it records. The new row's last
+  column reads "In the module" for that half.
 - **A line under every ruled note.** The Python notes give every `N`-note a "Ruling" line.
   This ticket adds one only where a ruling answers the note's own question (G27, G58,
   G59), and leaves the rest to the agreement table's column and the record's `Notes`

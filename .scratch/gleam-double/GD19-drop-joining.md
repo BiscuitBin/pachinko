@@ -35,22 +35,23 @@ T45's specification change must be on `build-gleam-double` before step 2. T-tick
 branch from `main` (`tickets/CONVENTIONS.md` §11), and `main`
 (`611a86e1bf72cd5db20a68d61ed6dab6efa42fcc`) holds neither `double/` nor `gleam-double/`
 (`git ls-tree --name-only main -- double gleam-double` prints nothing). So T45's change
-reaches this branch only by a merge the user authorises. By the user's ruling of
-2026-11-30, one merge brings at most one behaviour-changing base ticket (T39, T45, T46
-or T47), and its GD ticket runs to green before the next such merge. T45 has
+reaches this branch only by a merge the user authorises. One merge brings at most one
+behaviour-changing base ticket (T39, T45, T46, T47, T48 or T49), and its GD ticket runs
+to green before the next such merge: the user ruled it on 2026-11-30 for T39, T45, T46
+and T47, and T48 and T49 were added to the list on 2026-12-01. T45 has
 `depends_on: []`; it waits on no other ticket, though its step 1 stops for the
 maintainer's answers. Step 1 below checks the precondition and the one-ticket merge, and
 stops if either does not hold.
 
 For context only: `tickets/T49-consumer-id-uuid.md` depends on T45 and carries a Gleam
-step of its own (T49:672-685). GD16's watch list records that it belongs after this
-ticket on a branch that holds the Gleam double. T49 is not amended, and this ticket does
-nothing about it.
+step of its own (T49:672-685). On this branch that step is
+`.scratch/gleam-double/GD24-consumer-id-uuid.md`, which depends on this ticket and runs
+after it. T49 is not amended, and this ticket does nothing about it.
 
 ### What the double does today
 
 Every place below is the double at `bd48a536095c8b0feee61317d51b627a3bee37d7`. GD13 to
-GD18 land before this ticket and move lines, so each place carries a content anchor, an
+GD18 land before this ticket, and GD20 to GD23 may, and move lines, so each place carries a content anchor, an
 `rg` pattern step 2 uses to find it again.
 
 The joins and their gates, under `gleam-double/src/pachinko_double/`:
@@ -333,12 +334,13 @@ copied here. Read them with these deltas.
 - **Rule 4.** "A refusal changes nothing" still holds for every refusal that stays, and
   each test that proves it compares complete snapshots through the owner.
 - **Series bindings.** One writer works in the tree at a time, and no gate runs beside a
-  live writer. GD19 to GD22 have no edges among them: they run one at a time, in the
-  order their base tickets land on this branch, since each changes the counts in
-  `gleam-double/test/support/coverage.gleam` and the pins in
+  live writer. GD19 to GD24 have no edges among them but one, GD24 after GD19: they run
+  one at a time, in the order their base tickets land on this branch, since each
+  changes the counts in `gleam-double/test/support/coverage.gleam` and the pins in
   `gleam-double/test/interface_test.gleam`. One merge brings at most one of their base
-  tickets, and its GD ticket runs to green before the next such merge (the user's ruling
-  of 2026-11-30). The `Justfile` is the only interface to the checks: `just gleam-double`,
+  tickets (T39, T45, T46, T47, T48 or T49), and its GD ticket runs to green before the
+  next such merge: the user ruled it on 2026-11-30 for T39, T45, T46 and T47, and T48
+  and T49 were added to the list on 2026-12-01. The `Justfile` is the only interface to the checks: `just gleam-double`,
   `just gleam-double-format`, `just check-docs`, `just lint`
   and `just check`. The builder never performs the merge that brings the base ticket in:
   the user authorises it, and step 1 only reads what it brought. No push, no pull
@@ -418,9 +420,10 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      here, **stop** and tell the user: T45's change has not reached this branch.
    - Check that GD16 is `status: done` and that its rulings record is in
      `gleam-double/SPEC-NOTES.md`. If not, stop.
-   - Record the two references, and check the user's ruling of 2026-11-30: a merge
-     brings at most one behaviour-changing base ticket (T39, T45, T46, T47), and its GD
-     ticket runs to green before the next such merge. Run the block as one `sh` script
+   - Record the two references, and check the one-per-merge rule: a merge brings at
+     most one behaviour-changing base ticket (T39, T45, T46, T47, T48, T49), and its GD
+     ticket runs to green before the next such merge (ruled 2026-11-30 for the first
+     four; T48 and T49 added on 2026-12-01). Run the block as one `sh` script
      from the repository root; from Git it reads commit subjects and changed names only,
      never a file's text. `merge` is the first commit on this branch's first-parent line that
      contains the earliest merge of a pull request from T45's branch
@@ -431,14 +434,14 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      `base` that changed either file is attributed by the subject of the pull request's
      merge that brought it; a merge that is not a pull request's, such as a merge of
      `main` into this branch, is opened once and each first-parent step it brings is
-     attributed in turn. A step of T45's prints `self`; of T39, T46 or T47, or of no
-     pull request, `stop`; of any other ticket, `note`. A behaviour-changing base ticket
+     attributed in turn. A step of T45's prints `self`; of T39, T46, T47, T48 or T49, or
+     of no pull request, `stop`; of any other ticket, `note`. A behaviour-changing base ticket
      that landed before `merge` is a `stop` unless its GD ticket is `status: done`. The
      block must print a `self` line and end `one base ticket: ok`. No `merge`, or any
      `stop` line, is a **stop**: tell the user, and edit nothing.
 
      ```sh
-     self=45; others='39:GD22 46:GD20 47:GD21'   # T45; the other behaviour-changing base tickets, each with its GD ticket
+     self=45; others='39:GD22 46:GD20 47:GD21 48:GD23 49:GD24'   # T45; the other behaviour-changing base tickets, each with its GD ticket
      base=$(git rev-parse HEAD)
      ticket_of() {   # the base ticket a pull request's merge brings, by its subject; empty if none
        git log -1 --format=%s "$1" | sed -n -E 's|^Merge pull request #[0-9]+ from [^/ ]+/ticket/[tT]?([0-9]+)-.*$|\1|p'
@@ -528,10 +531,11 @@ headed by the full commit id and "with uncommitted changes". Evidence goes under
      failing recipe: name that recipe, and attribute its failure apart from those
      `just gleam-double` prints. Record every failure `just gleam-double` prints, and
      attribute each to the T-ticket whose change caused it. This ticket owns only those
-     T45 caused. If any failure is another T-ticket's (one with no GD ticket of its own,
-     such as T43, can still ride in the merge), **stop** and ask the user: this ticket's
-     Verification assumes it ends with `just gleam-double` green, and another ticket's
-     failure is never fixed here.
+     T45 caused. A failure can come from a T-ticket that has no GD ticket: a follow-up
+     ticket that T40, T42, T43 or T44 writes, which changes the specification or the
+     catalog, can ride in the merge. T40 to T44 themselves change neither (none of their Files touched tables names `docs/specs/pachinko.allium` or `docs/reference/testing.md`: T40:266-279, T41:252-271, T42:341-351, T43:354-364, T44:218-230). If any failure is another
+     T-ticket's, **stop** and ask the user: this ticket's Verification assumes it ends
+     with `just gleam-double` green, and another ticket's failure is never fixed here.
 2. **The plan.** Re-anchor every place of Context by its anchor, and record its line at
    the base. Run `rg -n 'UnknownConsumer\(|UnknownPublisher\(|AlreadyJoined|_joins\(|Unique(Publisher|Consumer)Id|publishers|consumers|Publisher\(|Consumer\(|publish_as|PublisherId' gleam-double/src gleam-double/test gleam-double/README.md`
    and save it as `ai_tmp/gd/GD19/places.txt`. Write `ai_tmp/gd/GD19/plan.md`: each
@@ -780,5 +784,7 @@ Written by the builder.
 
 - The consumer model, the answers for a never-seen id, S009 and S010, any new row and a
   surviving publisher id are T45's step 1 answers; this ticket reads them at its step 1.
-- A failure at step 1 caused by a T-ticket with no GD ticket of its own (T43, say,
-  riding in the merge) has no owner in this series; step 1 stops and asks the user.
+- A failure at step 1 caused by a T-ticket with no GD ticket of its own (a follow-up of
+  T40, T42, T43 or T44 riding in the merge, which changes the specification or the
+  catalog; T40 to T44 themselves change neither) has no owner in this series; step 1
+  stops and asks the user.

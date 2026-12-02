@@ -45,7 +45,7 @@ lease.
   applies to all seven tickets.
 - **What may be read.** `double/SPEC-NOTES.md` is input. `double/pachinko_double/` and
   `double/tests/` are never read, and `double/README.md` only in GD07, for the shape of a
-  guide; GD13 to GD22 may also read its headings and count its figures, never its
+  guide; GD13 to GD24 may also read its headings and count its figures, never its
   figures' source or its code. The second of those is this series' reading of "spec
   plus rulings": the
   scenarios are ported from the Rust tests, as the Python double's were, so that the
@@ -152,6 +152,8 @@ snapshot.
 | GD20 | No claim without records, following T46 | `GD20-no-claim-without-records.md` | GD16; T46 on this branch | todo |
 | GD21 | The start rule and the config bounds, following T47 | `GD21-start-rule-and-config-bounds.md` | GD16; T47 on this branch | todo |
 | GD22 | The operator listing and new-pocket-first, following T39 | `GD22-operator-listing-and-new-pocket-first.md` | GD16; T39 on this branch | todo |
+| GD23 | The keys' format, following T48 | `GD23-key-format.md` | GD16; T48 on this branch | todo |
+| GD24 | A consumer id is a UUID, following T49 | `GD24-consumer-id-uuid.md` | GD16, GD19; T49 on this branch | todo |
 
 ## Dependencies
 
@@ -173,17 +175,18 @@ GD08 ──> GD09 ──> GD10
 GD12 starts from the tree GD11 left. It moves no module: it gives each id a type of
 its own, from the root's functions to the engine.
 
-GD13 to GD22 bring the double in line with the specification and the rulings that came
+GD13 to GD24 bring the double in line with the specification and the rulings that came
 in with the merge of `build-python-double` at `e92abc1`. The Python double followed them
 in that branch's own commits; this double did not. GD13 to GD15 follow rulings already
 in the specification. GD16 records every ruling, in the module or not yet, and GD17 and
-GD18 draw the guide's and the notes' figures. GD19 to GD22 each follow one base ticket
+GD18 draw the guide's and the notes' figures. GD19 to GD24 each follow one base ticket
 under `tickets/`, which is left as written: each waits until its base ticket's
 specification change is on the branch that holds this double. That change comes from
 `main` by a merge the maintainer authorises. Ruled 2026-11-30: one merge brings at most
-one behaviour-changing base ticket (T39, T45, T46 or T47), and its GD ticket ends green
-before the next such merge; each tracker's step 1 stops on a merge that carries
-another.
+one behaviour-changing base ticket (then T39, T45, T46 or T47), and its GD ticket ends
+green before the next such merge; each tracker's step 1 stops on a merge that carries
+another. On 2026-12-01 T48 and T49 joined that list, so it reads T39, T45, T46, T47,
+T48 or T49, with GD23 and GD24 as their trackers.
 
 ```text
 GD13 ──> GD14 ──> GD15 ──> GD17      (run order: one writer; no gate between them)
@@ -191,15 +194,17 @@ GD13 ──> GD14 ──> GD15 ──> GD17      (run order: one writer; no gate
                           ├──> GD19  (+ T45 on this branch)
                           ├──> GD20  (+ T46, after T43, on this branch)
                           ├──> GD21  (+ T47, after T40 and T43, on this branch)
-                          └──> GD22  (+ T39, after T40, on this branch)
+                          ├──> GD22  (+ T39, after T40, on this branch)
+                          ├──> GD23  (+ T48, after T43, on this branch)
+                          └──> GD24  (+ T49, after T43 and T45, on this branch; after GD19)
 ```
 
 GD13, GD14 and GD15 gate none of each other, but each edits `gleam-double/SPEC-NOTES.md`
 and its agreement table, so they run in that order. GD17 needs nothing and runs after
-GD15. GD19 to GD22 have no edges among them, as their base tickets have none; they run
-one at a time in the order the base tickets land, since each changes the coverage counts
-and the interface pin. GD16's watch list holds the base tickets with no GD counterpart,
-and the order of T49's own Gleam step against GD19.
+GD15. GD19 to GD24 have one edge among them, GD24 after GD19, as T49 depends on T45;
+otherwise their base tickets have none. They run one at a time in the order the base
+tickets land, since each changes the coverage counts and the interface pin. GD16's
+watch list holds the base tickets with no GD counterpart, T40 to T44.
 
 ## What each ticket delivers
 
@@ -227,6 +232,8 @@ and the order of T49's own Gleam step against GD19.
 | GD20 | M | With T46 on this branch, a pull with a limit below 1 and no lease claims no pocket |
 | GD21 | L | With T47 on this branch, one modelled start checks the config bounds and creates the queue |
 | GD22 | L | With T39 on this branch, the shed queues have an operator listing and a new pocket may go first |
+| GD23 | L | With T48 on this branch, the double follows where T48 put the key check: if in the library, a key outside the format is refused and the refusal changes nothing; if at the service edge alone, the double keeps accepting any text. S020 and every new row with a library test are ported |
+| GD24 | L | With T49 on this branch, the consumer id takes the form T49 landed: text checked as a UUID, or 16 bytes with the text parsed where T49 put it. A valid UUID of any version is one consumer whatever its case, and the tests use UUIDs |
 
 ## The interface tickets
 
@@ -297,7 +304,7 @@ lands whole before any publish scenario is ported.
 | GD07 | 0 | 0 | 0 | none; the pending lists are deleted |
 | GD08 to GD12 | 0 | 0 | 0 | none |
 | GD13 to GD18 | 0 | 0 | 0 | none |
-| GD19 to GD22 | step 2 fixes it | step 2 fixes it | step 2 fixes it | none |
+| GD19 to GD24 | step 2 fixes it | step 2 fixes it | step 2 fixes it | none |
 
 Why GD01 and GD02 are split where PD01 was one: no Gleam toolchain has run in this
 repository, so GD01 proves it on the thinnest real path before the model and the checker
@@ -332,9 +339,9 @@ Until T37 lands, each of GD01 to GD07 embeds the corrected Codex command, which 
 stdin and keeps the findings apart from `-o`'s last message. GD08 to GD11 take it from
 `GD07-close-out.md`, which they cite.
 
-GD13 to GD22 take Codex Sol (`gpt-6.2-sol`) in Astra's place, at the maintainer's
+GD13 to GD24 take Codex Sol (`gpt-6.2-sol`) in Astra's place, at the maintainer's
 request on 2026-11-25, with two checkpoints each: one on the ticket's plan, before any
-edit (after step 1 in GD13 to GD18; after step 2's plan in GD19 to GD22, whose step 1
+edit (after step 1 in GD13 to GD18; after step 2's plan in GD19 to GD24, whose step 1
 records the precondition and the baseline), and one before the work commit. Each ticket
 gives the command and names its steps.
 
