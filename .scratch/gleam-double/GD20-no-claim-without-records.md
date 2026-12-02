@@ -271,7 +271,7 @@ with these substitutions:
 - Two references, both recorded at step 1. `merge` is the merge commit that brought T46
   in: the upstream specification and catalog diffs are `merge^1..merge`, and the rulings
   record cites it. `base` is this branch's head at step 1, before any edit: checkpoint
-  2's diff, the controls that read `base`, the pins diff and the baseline count come from
+  2's diff, the controls that read `base`, the scope check's diff and the baseline count come from
   it, so a GD ticket that landed after the merge is not in this ticket's diff.
 
 ## Files touched
@@ -383,7 +383,7 @@ and "with uncommitted changes". Evidence goes under `ai_tmp/gd/GD20/`.
          rg -q '^status: done$' .scratch/gleam-double/"$g"-*.md || { echo "stop T$n landed before the merge and $g is not done"; stops=$((stops + 1)); }
        fi
      done
-     if test "$mine" -ge 1 && test "$stops" -eq 0; then echo 'one base ticket: ok'; else echo 'one base ticket: stop'; fi
+     if test "$mine" -ge 1 && test "$stops" -eq 0; then echo 'one base ticket: ok'; else echo 'one base ticket: stop'; exit 1; fi
      ```
 
      Its controls run the same lines on this repository's history, from the repository
@@ -392,16 +392,16 @@ and "with uncommitted changes". Evidence goes under `ai_tmp/gd/GD20/`.
 
      | `self` | `others` | `base` | Prints |
      | --- | --- | --- | --- |
-     | `35` | `32:GD12 34:GD12` | `21389fd371450f43e2c03c0ebf9c7a2ee1d3a154` | `merge 21389fd`, a merge of the mainline into T33's branch that brought T35's pull request #49; `self c07ba216bac1d0fb99f71dfc150e22187d396112`; `ok` |
-     | `35` | `32:GD20 34:GD12` | `21389fd371450f43e2c03c0ebf9c7a2ee1d3a154` | as above, then `stop T32 landed before the merge and GD20 is not done`; `stop` |
-     | `32` | `34:GD12` | `b5d4a83d42d62d866df4a5db315449a0c1c28e11` | one merge that brought two pull requests: `self 7a79743` and `stop c0f28e8 brings T34`; `stop` |
-     | `32` | `35:GD12` | `b5d4a83d42d62d866df4a5db315449a0c1c28e11` | the same merge with T34 not in the list: `note c0f28e8 brings T34`; `ok` |
-     | `32` | `35:GD12 34:GD12` | `21389fd371450f43e2c03c0ebf9c7a2ee1d3a154` | `merge 3acf093`, then a later merge brings T35: `stop c07ba216bac1d0fb99f71dfc150e22187d396112 brings T35`; `stop` |
-     | `34` | `32:GD12` | `a4b8273a0d2af11ca7c8113f8c4bc9c25bbff66e` | `pr c0f28e8`, pull request #45, which moved no `status:` line (#47 moved it and changed neither file); `merge a4b8273`; `ok` |
-     | `35` | `32:GD12` | `bd48a536095c8b0feee61317d51b627a3bee37d7` | `stop 836c631` and `stop 5e1e4f3`, each `brings no base ticket`: direct commits `e92abc1` brought; `stop` |
+     | `35` | `32:GD12 34:GD12` | `21389fd371450f43e2c03c0ebf9c7a2ee1d3a154` | `merge 21389fd`, a merge of the mainline into T33's branch that brought T35's pull request #49; `self c07ba216bac1d0fb99f71dfc150e22187d396112`; `ok`, exit 0 |
+     | `35` | `32:GD20 34:GD12` | `21389fd371450f43e2c03c0ebf9c7a2ee1d3a154` | as above, then `stop T32 landed before the merge and GD20 is not done`; `stop`, exit 1 |
+     | `32` | `34:GD12` | `b5d4a83d42d62d866df4a5db315449a0c1c28e11` | one merge that brought two pull requests: `self 7a79743` and `stop c0f28e8 brings T34`; `stop`, exit 1 |
+     | `32` | `35:GD12` | `b5d4a83d42d62d866df4a5db315449a0c1c28e11` | the same merge with T34 not in the list: `note c0f28e8 brings T34`; `ok`, exit 0 |
+     | `32` | `35:GD12 34:GD12` | `21389fd371450f43e2c03c0ebf9c7a2ee1d3a154` | `merge 3acf093`, then a later merge brings T35: `stop c07ba216bac1d0fb99f71dfc150e22187d396112 brings T35`; `stop`, exit 1 |
+     | `34` | `32:GD12` | `a4b8273a0d2af11ca7c8113f8c4bc9c25bbff66e` | `pr c0f28e8`, pull request #45, which moved no `status:` line (#47 moved it and changed neither file); `merge a4b8273`; `ok`, exit 0 |
+     | `35` | `32:GD12` | `bd48a536095c8b0feee61317d51b627a3bee37d7` | `stop 836c631` and `stop 5e1e4f3`, each `brings no base ticket`: direct commits `e92abc1` brought; `stop`, exit 1 |
 
      With `base=$(git rev-parse HEAD)` before T46 lands, it prints
-     `stop: no pull request of T46 changed the specification or the catalog`.
+     `stop: no pull request of T46 changed the specification or the catalog` and exits 1.
 
      Record, too, every ticket file the merge changed
      (`git diff --name-only "$merge^1" "$merge" -- tickets/`) and which it moved to
@@ -426,7 +426,9 @@ and "with uncommitted changes". Evidence goes under `ai_tmp/gd/GD20/`.
 2. **The plan.** Re-anchor every place of Context and rerun the zero-or-negative command,
    saving its output as `ai_tmp/gd/GD20/pulls.txt`; read, too, every pull call the
    sample misses, from `rg -n '\b(batch|pull)\(' gleam-double/test`, and add each whose
-   limit can be below 1; classify each line as inside a lease or not. Write
+   limit can be below 1; classify each line as inside a lease or not. Record `planned`,
+   every `.gleam` file the plan changes or adds, by its path from the repository root,
+   space-separated. Write
    `ai_tmp/gd/GD20/plan.md`: each test changed or added and the clause that moves it,
    and whether it is red or a control (step 4), the control test for
    `-9_223_372_036_854_775_808` inside a held lease among them; the six combinations with the
@@ -524,14 +526,14 @@ and "with uncommitted changes". Evidence goes under `ai_tmp/gd/GD20/`.
 Run as two `sh` scripts from the repository root; `set -eu` stops each at the first
 command that fails. The first runs at step 7, on the uncommitted tree, and again at the
 work commit; the second, the clean-tree check, runs at the work commit only. `base` is
-the branch head step 1 records, `baseline` the tests run that step 1 quoted, and `delta`
-the change step 2 fixed; set all three before the first script. Every probe that passes
-by finding nothing follows a positive control.
+the branch head step 1 records, `baseline` the tests run that step 1 quoted, `delta`
+the change step 2 fixed, and `planned` as step 2 recorded it; set all four before the
+first script. Every probe that passes by finding nothing follows a positive control.
 
 ```sh
 set -eu
 git cat-file -e "$base^{commit}"
-test -n "$baseline"; test -n "$delta"
+test -n "$baseline"; test -n "$delta"; test -n "$planned"
 git rev-parse HEAD
 run=$(just gleam-double)
 ran=$(printf '%s\n' "$run" | rg -o '^[0-9]+ tests run, [0-9]+ passed$')
@@ -589,8 +591,25 @@ rg -q "^pub const expected_scenarios = $n_rows\$" "$cov"
 rg -q "^pub const expected_rules = $n_rules\$" "$cov"
 rg -q "^pub const expected_invariants = $n_invs\$" "$cov"
 
-pins=$(git diff --name-only "$base" -- gleam-double/gleam.toml gleam-double/manifest.toml docs/specs crates double tickets)
-test -z "$pins"
+# Only the files "Files touched" names for the work changed: every name that
+# differs from `base`, tracked or new, is in the list, and every `.gleam` one
+# is in step 2's `planned`. `inlist` says whether a space-separated list holds
+# a word whole. The first control holds one name in the list and two outside;
+# the second, one planned module and one unplanned.
+allow='^gleam-double/(src|test)/.*\.gleam$|^gleam-double/(README|SPEC-NOTES)\.md$'
+probe=$(printf '%s\n' 'gleam-double/test/support/coverage.gleam' 'Justfile' 'pixi.lock' | rg -c -v "$allow")
+test "$probe" -eq 2
+inlist() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
+inlist 'gleam-double/src/pachinko_double/ids.gleam' 'gleam-double/src/pachinko_double/ids.gleam'
+if inlist 'gleam-double/src/pachinko_double/ids.gleam' 'gleam-double/src/unrelated.gleam'; then exit 1; fi
+# `--no-renames` lists a rename's old name as well as its new one.
+tracked=$(git diff --no-renames --name-only "$base")
+untracked=$(git ls-files --others --exclude-standard)
+if printf '%s\n%s\n' "$tracked" "$untracked" | rg -v -e '^$' -e "$allow"; then exit 1; else test "$?" -eq 1; fi
+gleams=$(printf '%s\n%s\n' "$tracked" "$untracked" | rg '\.gleam$') || test "$?" -eq 1
+for f in $gleams; do
+  inlist "$planned" "$f" || { echo "changed but not in the plan: $f"; exit 1; }
+done
 dumps=$(find gleam-double -name erl_crash.dump -print)
 test -z "$dumps"
 just check-docs
@@ -611,7 +630,8 @@ a pull inside a held lease, or a pull by a consumer with no lease whose test ass
 gap's answer. The probe for claims below 1 cannot tell a limit from a pattern alone, and
 misses a limit held in a variable or a call wrapped over lines, so that reading, with
 step 2's reading of the calls the sample misses, is the check, and the hand-back quotes
-it. The builder runs each control
+it. The allowlist covers the work: the two `.scratch/` files of Files touched change in
+the record commit, after the block's last run. The builder runs each control
 first, and corrects a pattern, saying so under Departures, if one does not behave as
 written.
 
@@ -630,3 +650,25 @@ Written by the builder.
   catalog, such as the T43 follow-up on a named refusal's form that T46 may wait on; T40
   to T44 themselves change neither) has no owner in this series; step 1 stops and asks
   the user.
+- **The one-ticket check's limits, which GD19 to GD24 share.** It opens a merge that is
+  no pull request's one level only, and credits a pull request's merge by its subject:
+  a pull request of T46's that itself merged another base ticket's branch, or a change
+  made in a merge's conflict resolution, is not attributed apart. Ruled 2026-12-01: the
+  limit stays, and this note documents it. At `5633aaf`, of the 37
+  `Merge pull request` merges reachable from it, one, T13's #14 (`53fdb11`), holds an
+  inner merge whose second parent was not on the mainline (`51212d5`); that inner
+  merge brought only T13's own commits, and neither merge changed the specification or
+  the catalog. Run from the repository root at `5633aaf`, this prints that one pair:
+
+  ```sh
+  for p in $(git rev-list --merges HEAD); do git log -1 --format=%s "$p" | grep -q '^Merge pull request' || continue; for m in $(git rev-list --merges "$p^1..$p^2"); do git merge-base --is-ancestor "$m^2" "$p^1" || echo "$p $m"; done; done
+  ```
+
+  A merge of `main`
+  that brought T45's pull request is caught on two conditions, both in the block: the
+  merge of `main` changes the specification or the catalog against its first parent
+  (`touches "$s" || continue` skips it otherwise), and T45's pull request's merge sits
+  on the first-parent line of that merge's second parent, the one level the block
+  opens (`git rev-list --first-parent "$s^1..$s^2"`), and changes either file against
+  its own first parent. The first row of step 1's controls, `merge 21389fd` bringing
+  T35's pull request #49, is such a case.

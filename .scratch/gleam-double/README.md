@@ -185,8 +185,10 @@ specification change is on the branch that holds this double. That change comes 
 `main` by a merge the maintainer authorises. Ruled 2026-11-30: one merge brings at most
 one behaviour-changing base ticket (then T39, T45, T46 or T47), and its GD ticket ends
 green before the next such merge; each tracker's step 1 stops on a merge that carries
-another. On 2026-12-01 T48 and T49 joined that list, so it reads T39, T45, T46, T47,
-T48 or T49, with GD23 and GD24 as their trackers.
+another, within the limit its Open points document: a base ticket's pull request that
+itself merged another base ticket's branch is not attributed apart (kept, 2026-12-01).
+On 2026-12-01 T48 and T49 joined that list, so it reads T39, T45, T46, T47, T48 or
+T49, with GD23 and GD24 as their trackers.
 
 ```text
 GD13 ──> GD14 ──> GD15 ──> GD17      (run order: one writer; no gate between them)
