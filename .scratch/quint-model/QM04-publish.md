@@ -1602,6 +1602,51 @@ verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLe
 verify-quint: quint: verified in 287 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
 ```
 
+### After checkpoint 2: the fixes reviewed
+
+Checkpoint 2's reviewers read the diff before its findings were fixed, so one more
+Codex (Sol) pass read the fixes alone: the 126-line diff between the reviewed diff and
+the work commit, over `quint/pachinko.qnt`, the higher-rank mutant's patch, decision
+0022 and `docs/reference/configuration.md`
+(`ai_tmp/review/QM04-2/after-review.diff`). It ran after the record commit, `6264fdb`,
+with the harness of the two checkpoints. It exited 0, its log has no usage-limit error,
+and `findings-after-review.md` is there under `Source: last-message`.
+
+It found nothing in the model or the patch: it read the new conjunct of
+`effect_PublishNewKey` as the Allium's `requires: exists pocket`, and the patch's two
+hunks as one change that `ShedVersionIsQueued` catches. It had two findings, both low,
+and a fresh triager found both valid (`verdicts-after-review.md`):
+
+| Id | Finding | Fix |
+| --- | --- | --- |
+| QM04-R1 | Decision 0022 gave the six-step figures of the runs before the commit, "about 80 s" and "about 290 s", and not the slower run at the work commit | The sentence keeps both figures and adds "the slowest six-step run took 100 s and 328 s" |
+| QM04-R2 | The `quint/verify.txt` row of `docs/reference/configuration.md` said the pass "no longer fitted the job's time", and no pass at 8 steps ran to its end | The row now says "when the pass at 8 was estimated to overrun the job's time" |
+
+The triager found the same claim as QM04-R2 in the comment in `quint/verify.txt`, "the
+pass did not fit at 8". It now reads "the pass at 8 was estimated to overrun it". The
+comment quoted under Verification is the work commit's and is as it was then.
+
+The three fixes are one commit, `0b70c2f4d6976bba58bc46fcad70e10e93e62314`, the third
+on the branch. It changes words only: no line of `quint/pachinko.qnt`, no patch and no
+bound. At that commit, on a clean tree, `just verify-quint` and then `just check` ran,
+each exiting 0 (`ai_tmp/qm04/after-review-0b70c2f.out`, `verify-0b70c2f.log` and
+`check-0b70c2f.log` beside it):
+
+```text
+0b70c2f4d6976bba58bc46fcad70e10e93e62314
+verify-quint exit 0: 299 seconds
+verify-quint: pachinko_walk: Canary violated (12 s, port 51039)
+verify-quint: pachinko_walk: 28 properties hold for 6 steps (79 s, port 51052)
+verify-quint: quint: verified in 299 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+check exit 0
+All checks passed and the worktree is unchanged.
+```
+
+The log has ten `caught by` lines, and `git status --short` was empty before and after.
+This is the sixth whole run at six steps and the fifth with ten mutants: 286 s, 287 s,
+289 s, 328 s and now 299 s, the pass 75 s to 100 s. The 100 s and 328 s that decision 0022 now names
+are still the slowest.
+
 ### Patches re-cut
 
 Neither of the base's two patches was broken in the sense of failing to apply. With `git
