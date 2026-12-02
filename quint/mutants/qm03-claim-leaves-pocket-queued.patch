@@ -3,7 +3,7 @@
 # property: OneActiveLeasePerPocket
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -210,7 +210,6 @@
+@@ -423,7 +423,6 @@
          state' = {
            ...state,
            leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
