@@ -765,8 +765,10 @@ the line to what QM03 landed and record it under Departures.
 - The work is one commit on `base`, `43fae68eef0282d2accd4f66ca34216107df5ce1`, "Start
   the model empty and add the joins and four publish rules (QM04)": 14 files changed,
   832 insertions and 98 deletions against `base`. Nothing was merged or rebased before
-  it.
-- Every local run was on Darwin arm64. No CI run of this change is on file.
+  it. Every later commit on the branch is a record commit or, once, a wording fix
+  (`0b70c2f`, under "After checkpoint 2"); none was merged or rebased either.
+- Every local run was on Darwin arm64. When these notes were first written no CI run of
+  this change was on file; the two since are under In CI.
 - `python` is not on `PATH` outside the recipes, by the executing agent's record, so
   every script here ran with `.pixi/envs/default/bin` first on `PATH`, as QM03's
   Verification did. The command lines that started the scripts were not saved to a file.
@@ -1687,7 +1689,7 @@ verify-quint: quint: verified in 600 s: 1 instance, 28 properties, 9 witnesses, 
 
 Against this machine's run at `0b70c2f` (299 s, the pass 79 s), the recipe took 2.0
 times as long in CI and the pass 2.5 times; each witness took 15 s to 20 s against
-about 8 s here. The estimates under Baseline and under "After checkpoint 2" took QM03's
+about 8 s here. The estimates under Claims (claim 12) and under "After checkpoint 2" took QM03's
 5% to 15% and gave 400 s to 447 s for the job and 300 s to 377 s for the recipe. Both
 were wrong: the job took 710 s, and the recipe 600 s.
 
