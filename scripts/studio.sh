@@ -2178,7 +2178,12 @@ mcp_main() {
     # The Studio install lock, kept through the exec for the whole session, so no just
     # studio action and no second session acts between these checks and the launcher's
     # own locks. Its standard error goes to /dev/null, so that the shell's diagnostic of a
-    # failed open of fd 6 (the lock removed after its check) is not a second line.
+    # failed open of fd 6 (the lock removed after its check) is not a second line. A trap
+    # runs inside that redirection, so for this call the HUP/INT/TERM trap writes its line
+    # to fd 3, a copy of the real standard error; lock's short-lived children inherit fd 3,
+    # and it is closed once the usual trap is back, before the checks and the exec.
+    exec 3>&2
+    trap 'printf "%s\n" "just studio: interrupted by a signal" >&3; exit 1' HUP INT TERM
     l_rc=0
     if ! lock "$root/.tools/quint-studio.lock" 6 exists 2>/dev/null; then
         if [ "$l_rc" -eq 75 ]; then
@@ -2188,6 +2193,8 @@ mcp_main() {
         fi
         exit 1
     fi
+    trap 'refuse "interrupted by a signal"' HUP INT TERM
+    exec 3>&-
     set +e
     m_log=$(
         set -e
