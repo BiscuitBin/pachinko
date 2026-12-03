@@ -2495,8 +2495,38 @@ record commit, since a commit cannot quote its own check:
 
 The integration rerun comes before any request to push (README, "The integration rerun
 comes before any request to push"): merging or rebasing onto the base the maintainer
-names, then `just check`, then this Verification, run again and quoted again. It has not
-run.
+names, then `just check`, then this Verification, run again and quoted again.
+
+On 2026-12-02 the maintainer authorised the push of `ticket/qs04-just-studio` and a pull
+request into `quint-studio-smolmachine`, and left the rerun to the lead, who ran it.
+After `git fetch origin`, `quint-studio-smolmachine` and `origin/quint-studio-smolmachine`
+both stood at `912a030cbc593c191a4060b661d8350183dac491`, the merge base, so nothing was
+merged or rebased. The same Verification script ran as plain `sh` at
+`026193dbe265c0e736a9e71006a39c6a53318f82`, with no uncommitted changes and no machine
+(`ai_tmp/qs04/verify/integration.txt`). It exited 0, and its `just check` passed. Selected
+lines, each whole but for the machine's name, written `<machine>` as above:
+
+```text
+026193dbe265c0e736a9e71006a39c6a53318f82
+just studio: no machine for this worktree
+just studio: Quint Studio is not installed as tools/quint-studio/studio.txt pins it (above); run just install-quint-studio
+just studio: STUDIO_UI_PORT is 'abc', not a decimal port number from 1024 to 65535 (other than 7000); set it to one, or unset it to have a port of 7100-7199 searched
+just studio: STUDIO_UI_PORT is 7000, not a port from 1024 to 65535 other than 7000 (Studio's own port in the guest); set it to one, or unset it
+smolvm-bi 34335 scutting    9u  IPv4 0xe858c8f007899444      0t0  TCP 127.0.0.1:7100 (LISTEN)
+smolvm-bi 34335 scutting   10u  IPv6 0x939ed3e90570b7bd      0t0  TCP [::1]:7100 (LISTEN)
+just studio: machine <machine> stopped
+smolvm-bi 41021 scutting    9u  IPv4 0x61ac149a432fda14      0t0  TCP 127.0.0.1:7100 (LISTEN)
+smolvm-bi 41021 scutting   10u  IPv6 0x3a2ca0ad9c76aa87      0t0  TCP [::1]:7100 (LISTEN)
+just studio: deleted the machine <machine>
+just studio: no machine for this worktree
+Validated 51 pages and 52 canonical topics.
+Validated AGENTS.md, 2 adapters, and 14 skills.
+All checks passed and the worktree is unchanged.
+verify exit 0
+```
+
+`port-line.txt` holds `just studio: port 7100`. A search of the run's files for any run of
+64 hexadecimal digits found none.
 
 ### 16. Open points
 
