@@ -958,8 +958,8 @@ s to 131 s locally at QM03's work commit, between 5% and 15% slower; the job too
 s plus 287 s × 1.15) and about 447 s for Verification's 328 s run (70 s plus 328 s ×
 1.15): under 8 minutes either way, against the 15 of the job's 20 minutes at which step
 6 stops and asks. Both figures are estimates until the job runs. What was measured at 7
-and 8 steps is under Design rulings, T. The job has since run and took 11 min 50 s,
-well over both: In CI gives it.
+and 8 steps is under Design rulings, T. The job has since run twice and took 11 min 50
+s and 6 min 15 s: In CI gives both.
 
 Step 6's green run, at `7cfd453b1d8fac56a2950b4ecccc6e109755ebd4` with uncommitted
 changes, before checkpoint 2's fixes: its status list has no
@@ -1658,7 +1658,8 @@ QM03 measured CI as 5% to 15% slower than this machine; by that, every one of th
 is over 300 s there, between 300 s (286 s × 1.05) and 377 s (328 s × 1.15). That is an
 estimate until the job runs, and it is far below the 15 of the job's 20 minutes at
 which this ticket stops. Whether the five minutes still holds from QM04 on is not
-ruled. The job has since run, and its recipe took 600 s: In CI gives it.
+ruled. The job has since run twice, and its recipe took 600 s and 342 s: In CI gives
+both.
 
 ### In CI
 
@@ -1690,16 +1691,44 @@ about 8 s here. The estimates under Baseline and under "After checkpoint 2" took
 5% to 15% and gave 400 s to 447 s for the job and 300 s to 377 s for the recipe. Both
 were wrong: the job took 710 s, and the recipe 600 s.
 
+The push of the record of that run, `ebaeb917093cd240557faed22e3d5caca4d1c489`, ran
+the job again (`gh run view 47005505401 --json jobs`). It changed only the ticket file,
+so the model, the patches and the bound were the same:
+
+| Step | Began | Ended | Took |
+| --- | --- | --- | --- |
+| Checkout and the setup action | 00:42:44Z | 00:43:08Z | 24 s |
+| The three installs | 00:43:08Z | 00:43:13Z | 5 s |
+| `just verify-quint` | 00:43:13Z | 00:48:55Z | 342 s |
+| The job, whole | 00:42:43Z | 00:48:58Z | 6 min 15 s |
+
+The same three lines of its log, cut the same way; it too has ten `caught by` lines
+(`ai_tmp/qm04/ci-pr61-verify-2.txt`):
+
+```text
+verify-quint: pachinko_walk: Canary violated (14 s, port 43831)
+verify-quint: pachinko_walk: 28 properties hold for 6 steps (100 s, port 38693)
+verify-quint: quint: verified in 342 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+```
+
+So two CI runs of the same model took 600 s and 342 s for the recipe, and 194 s and
+100 s for the pass. The second is 1.14 times this machine's 299 s, inside QM03's 5% to
+15%; the first is 2.0 times. The setup step's 96 s against 24 s suggests a slow runner
+or a cold cache the first time, but nothing on file says which. Two runs do not say
+which is usual.
+
 What that leaves:
 
-- The job is under the 15 of its 20 minutes at which this ticket stops, by about three
-  minutes. QM03's own CI runs of one recipe took 137 s, 181 s and 257 s, so a run
-  twice as slow as the usual is not unknown, and a slow runner could cross 15 minutes.
-- The recipe's step is at ten minutes, twice the five QM03 set for it as a landing
-  criterion. Whether the five minutes still holds from QM04 on is not ruled.
+- The job took 6 min 15 s and 11 min 50 s, under the 15 of its 20 minutes at which
+  this ticket stops in both runs, by about three minutes in the slower. QM03's own CI
+  runs of one recipe took 137 s, 181 s and 257 s, so runs that far apart are not
+  unknown, and a runner slower than the first could cross 15 minutes.
+- The recipe's step took 342 s and 600 s, over the five minutes QM03 set for it as a
+  landing criterion in both runs, and twice it in the slower. Whether the five minutes
+  still holds from QM04 on is not ruled.
 - QM05 onward add rules and properties to the same job at the same bound. The time
-  question behind ruling T comes back with them, and sooner than the figures above
-  suggested.
+  question behind ruling T comes back with them, and sooner than the local figures
+  above suggested.
 
 Nothing was changed for it: not the bound, a domain, a mutant or the job's timeout.
 
