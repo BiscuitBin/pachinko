@@ -1,7 +1,7 @@
 ---
 id: QS05
 title: "Agents connected to Quint Studio's MCP endpoint"
-status: todo
+status: done
 depends_on: [QS04]
 parallel_with: []
 branch: ticket/qs05-studio-mcp
@@ -832,7 +832,685 @@ Left for later:
 
 ## Hand-back notes
 
-Empty until the ticket runs. Sections, in order: Base and branch; Baseline; The facts
-and the amendments; The route by hand; Rulings; The transport proof, or that none ran;
-Claims; What landed; Refusals and probes; The maintainer's checks; Checkpoint 1 record;
-Checkpoint 2 record; Departures; Verification; Open points.
+Every quote below is headed by the commit it ran at. The raw files stay in `ai_tmp/` and are
+never committed. Times are local, UTC-8, on 2026-12-02. Quotes ran on one of three bases:
+
+- `cac9f3cfbb321204b35abfa1a8577deab800d74b` with no tracked change: the baseline, step 2
+  and the red run.
+- `cac9f3c` with `Justfile` and `scripts/studio.sh` changed and uncommitted
+  (`ai_tmp/qs05/step6/git-status-before.txt`), before checkpoint 2's fixes: steps 5 and 6.
+- `1695fb25ce9625694f90ae07c658861594443768`, the work commit, made at 23:13:58:
+  Verification, and the maintainer's second session.
+
+Studio's UI token is not quoted anywhere below. A search for `token=` followed by 64 hexadecimal
+digits over `ai_tmp/qs05/` and `ai_tmp/review/QS05-{1,2}/` found no file. A search for any
+run of 64 hexadecimal digits over `ai_tmp/qs05/{verify,runs,step6,final}/` and both probe
+summaries found two files, `verify/ls-before.json` and `verify/ls-after.json`, smolvm's
+listings. Their runs are the image and rootfs digests and the machine's
+`pachinko-studio-digest` label. The sha256 values that `installs.log` prints are written
+`<sha256>` here.
+
+### 1. Base and branch
+
+The worktree is `/Users/scutting/.supacode/repos/pachinko/QS05`, made with supacode, on
+`ticket/qs05-studio-mcp`. Its base is `origin/quint-studio-smolmachine` at
+`cac9f3cfbb321204b35abfa1a8577deab800d74b`, the merge of pull request 63, which holds QS04.
+`git merge-base HEAD origin/quint-studio-smolmachine` prints `cac9f3c…d74b`. Nothing was
+fetched for this check.
+
+The base holds QS01's `## Rulings after the hand-back`, at line 3306 of
+`QS01-studio-spike.md`. It also holds the README's `## The maintainer's rulings`, with
+ruling 10 at line 85. Both were read again, read-only, with `git show cac9f3c:<path>`.
+
+The work is one commit, `1695fb2`. This ticket's `status:` and these notes go in the record
+commit.
+
+### 2. Baseline
+
+At `cac9f3c` with no tracked change, run at 20:06 (`ai_tmp/qs05/baseline-check.log`, last line):
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+The installs, which had network leave, are in `ai_tmp/qs05/installs.log`:
+
+```text
+install-smolvm: installed smolvm 1.37.4 (sha256 <sha256>) into .tools/smolvm.
+Secondary worktree: skipping install-hooks.
+Ready. Next: just check.
+install-smolvm: smolvm 1.37.4 is installed and matches its stamp; nothing to do.
+install-quint-studio: installed Quint Studio 0.3.0 (sha256 <sha256>) into .tools/quint-studio.
+```
+
+### 3. The facts and the amendments
+
+Step 1 is `ai_tmp/qs05/amendments.md`. It was read-only at `cac9f3c` and marks each item as
+a fact (F) or an inference (I), with its source. It records:
+
+- **The route.** It is QS01's
+  `machine exec -i … -e OWD=<worktree> -- …/AppRun mcp`. On the 0.3.0 pin, QS03's smoke test
+  saw `rmcp 3.1.4` with 21 tools. Nothing in it changes the machine's contract.
+- **The launcher's streams.** Its stdout is smolvm's alone, and its sentinel is
+  `smolvm launcher: running the stamped smolvm`. Its guard refuses an inherited `XDG_*_HOME`,
+  `SMOLVM_*`, `DYLD_*`, `DOCKER_CONFIG` or wrong `HOME`. Any `run` makes absent state.
+- **QS02's Q6 ruling.** A session-long command holds both launcher locks.
+- **Claude Code's MCP documentation**, read on the day: scopes and approval;
+  `CLAUDE_PROJECT_DIR` in a stdio server's environment; no documented working directory;
+  the stop sequence SIGINT, SIGTERM 100 ms later, SIGKILL 400 ms after; `claude mcp list`
+  health-checks every approved server; `MCP_TIMEOUT` is 30 s.
+- **Seventeen points for the plan.** Among them, `sm` feeds `</dev/null`, `confirm` reads the
+  token, and `just` writes to stderr.
+
+The lead's addendum ran `just` 1.59.0 on a scratch Justfile. Both of `just`'s own lines, the
+echo and `error: recipe …`, go to stderr. `@` together with `[no-exit-message]` removes both,
+and the exit status passes through.
+
+Red against the base, at `cac9f3c` with no tracked change (`ai_tmp/qs05/red/`):
+
+- Session mode fails: standard output ended before the answer.
+- In refusal mode the command exited 2 within 0.03 s, so the probe passed it by its own test
+  (a non-zero exit within the bound). Its `stderr.txt` holds three lines against the one
+  line naming `just studio up`, so the whole-file `cmp` is red:
+
+```text
+/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/studio.sh "$@"
+usage: just studio up|status|stop|down
+error: recipe `studio` failed on line 567 with exit code 2
+```
+
+### 4. The route by hand
+
+Step 2 ran at `cac9f3c` with no tracked change, under the maintainer's leave for its paths:
+"Leave given (Recommended)". It is recorded in `ai_tmp/qs05/step2/route-by-hand.md`.
+
+`just studio up` made `pachinko-studio-qs05-5c67591b` on port 7100. Then `byhand.py` sent
+`just smolvm machine exec -i --name <N> -w <root> -- /usr/bin/env -i PATH=… LANG=C.UTF-8 HOME=/root OWD=<root> /opt/quint-studio/squashfs-root/AppRun mcp`.
+That is variant A, quoted whole:
+
+```text
+initialize id=init-3fbd24bd6e73 serverInfo={"name": "rmcp", "version": "3.1.4"} protocolVersion=2025-06-18 (1.96 s)
+tools/list id=tools-3fbd24bd6e73 count=21 nextCursor=None
+stderr:
+/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/smolvm.sh run "$@"
+smolvm launcher: running the stamped smolvm
+```
+
+Eleven more variants, B to K and S, were tried. They showed:
+
+- **`initialize` and `tools/list` prove nothing.** They answer in every variant, `/tmp` as
+  workspace included.
+- **A tool call does.** It answered `[missing] sign in required — run: quint-studio login`
+  only with both `HOME=/root` and `OWD=<root>`. Without either, or with `/tmp`, it answered
+  `[unavailable] No Quint Studio instance for this project was found`. `-w` is not needed.
+- **End of input frees the locks.** The chain exited 0.02 s after stdin closed, and
+  `lsof -t` found no holder on either lock.
+- **Claude Code's stop sequence does not.** Sent to `just` alone with stdin held open,
+  SIGINT and SIGTERM did not end `just` and SIGKILL did; the launcher and `smolvm-bin` held
+  the locks until stdin closed, and were gone 5 s after.
+
+`just studio down` deleted the machine, and the listing was `[]`.
+
+### 5. Rulings
+
+The plan is `ai_tmp/qs05/plan.md`, and the brief is `ai_tmp/qs05/ruling-brief.md`. The step 4
+answers are in `ai_tmp/qs05/rulings.md`. They were given verbatim, over three
+AskUserQuestion batches:
+
+- **Configuration (Q8/Q9):** "3: local, by hand (Recommended)".
+- **The lock (Q4/Q5/Q13):** "Accept, hold both (Recommended)". `mcp` keeps
+  `.tools/quint-studio.lock` through the session.
+- **Binding (Q2/Q12):** "Refuse unset or mismatch (Recommended)". This is R8.
+- **The transport proof (Q7):** "No leave (Recommended)". So the route is the launcher, and
+  there is no second ruling.
+- **`STUDIO_UI_PORT` (Q3):** "Run port_var, as status (Recommended)".
+- **The bound (Q6):** "30 s measured target (Recommended)".
+- **Residuals (Q14/Q15):** "Accept and state both (Recommended)".
+- **Purge (Q16):** "Leave given (Recommended)". This allowed one `just smolvm-purge` in step 5.
+- **Name and texts (Q1/Q11):** "mcp, texts as plan §5 (Recommended)".
+- **Departures (Q10):** "Confirm all three (Recommended)".
+
+**Amended at step 6's configuration-3 stop.** The builder asked to write
+`claude mcp add --scope local quint-studio -- just studio mcp`, which writes `~/.claude.json`.
+The maintainer asked "do you need to modify `~/.claude.json`? or can it just affect the
+project local claude config?", then "Will these options still allow for running multiple
+independent instances across work trees?", and chose "Per-session --mcp-config (Recommended)":
+
+```sh
+claude --mcp-config '{"mcpServers":{"quint-studio":{"command":"just","args":["studio","mcp"]}}}'
+```
+
+This flag writes no registration: no `~/.claude.json` entry and no `.mcp.json`.
+`claude mcp get` and `claude mcp list` cannot see a `--mcp-config` server.
+`claude --mcp-config '<json>' mcp get <name>` is refused as a session start.
+
+### 6. The transport proof, or that none ran
+
+None ran. Q7 gave no leave (section 5). The plan's §10 found the published route ineligible
+under the ticket as written: `--auto-ports` publishes Studio's random guest port, with no
+search and no setting, skips a taken host port silently, and the approved Smolfile holds
+`auto_ports = false`. Nothing of a proof was made, and none is left.
+
+### 7. Claims
+
+| # | Outcome |
+| --- | --- |
+| 1 | Met. At `1695fb2` (Verification), the held session answered `initialize` with `rmcp 3.1.4` and listed 21 tools. Its call answered `missing`, which is Studio reached and not signed in. The probe takes answers only when they carry the ids it sent, and fails any stdout line that is not JSON-RPC 2.0. `cmp` found the session's stderr to be exactly the sentinel line. Step 5's session showed the same, before checkpoint 2's fixes. |
+| 2 | Met, for the three states, each with input held open, exit 1, empty stdout, byte-equal stderr and an empty `dispatch.txt`. **Absent:** at step 5, after the ruled purge (R1-absent), and with state kept (R1-down, R1-after-down); at `1695fb2`, after `down` (Verification). **Stopped:** R2, at step 5 only. **`serve` not running:** R3 at step 5, with `serve` and `loops` killed; R3 at `1695fb2` from `served` alone. The slowest refusal took 7.99 s, against a bound of 30 s. "Nothing is started" rests on the sampled dispatch watch and, for R3, the guest's process listing (section 9). V2 left R2's line byte-identical by triage's reading of the code; R2 was not rerun at `1695fb2`. |
+| 3 | Met. At `1695fb2`, smolvm's listing before and after the session was one mapping each, `{"guest": 7000, "host": 7100}`, compared with `cmp`, as at step 5. While the session was held, `lsof` over its process group found no listener (exit 1, both streams empty). The UI publisher listed exactly `127.0.0.1:7100` and `[::1]:7100`, which is the positive control. |
+| 4 | Met, by the maintainer's two sessions started with the ruled flag, as the lead reported them (section 10). There is no `claude mcp` line, by the amended ruling. Limit: no `/mcp` output is quoted, and neither answer gave a tool count or names; the probe's sessions listed 21. |
+| 5 | Met where probed, for both brackets (section 9). Each bracket has 456 unprobed directories, every one "Operation not permitted" or "Permission denied", listed in `ai_tmp/qs05/probe5/probe.err` and `probe6/probe.err`; the claim stays open there. There are two exceptions. Git's own record `~/projects/pachinko/.git/worktrees/QS05` changed in both brackets (departure D2). `~/Library/Caches/smolvm/vms/0d1907069827eaec/` changed too; it belongs to an unrelated `smol-vmm`, pid 40635, from a codex workspace started on 13 November. |
+| 6 | Not applicable. No `.mcp.json` exists; the configuration is the per-session flag. |
+| 7 | Not applicable. There was no leave for the transport proof. |
+| 8, 9, 11 | Not applicable. These are the published port's claims. |
+| 10 | Not applicable. It is the published port's claim with configuration 2, and no `.mcp.json` exists. |
+
+### 8. What landed
+
+`1695fb2`, "Add just studio mcp: Quint Studio's MCP server over stdio (QS05)":
+
+```text
+ AGENTS.md                                   |   1 +
+ Justfile                                    |  16 ++-
+ docs/decisions/0022-quint-studio-machine.md | 103 ++++++++++++++--
+ docs/explanation/security-model.md          |   6 +
+ docs/how-to/run-quint-studio.md             | 106 +++++++++++++++--
+ docs/project/repository-map.md              |   2 +-
+ docs/reference/commands.md                  |   2 +-
+ docs/reference/configuration.md             |   2 +-
+ scripts/studio.sh                           | 176 +++++++++++++++++++++++++++-
+ 9 files changed, 386 insertions(+), 28 deletions(-)
+```
+
+**`scripts/studio.sh`** gains the `mcp` action, which works in this order:
+
+1. R8's `CLAUDE_PROJECT_DIR` check, unset or another directory (`mcp_main`).
+2. It takes `.tools/quint-studio.lock` (fd 6) and holds it for the session, or refuses R5.
+3. One captured check phase, `mcp_checks`, which reads no token and makes no state:
+   - the state directory, its `tmp/` and `docker-config/`, the link and the lock entry,
+     before any launcher call (R1);
+   - `port_var`, the host checks, the launcher's lock (R5 when busy), Studio and the stamps;
+   - smolvm's listing, running with a pid (R1, R2);
+   - the layout, data directory and mount points;
+   - the digest (R4) and `attest`;
+   - the guest checks `recheck`, `environ` and `served` (R3).
+4. It `exec`s QS02's launcher on
+   `machine exec -i --name <N> -- /usr/bin/env -i HOME=/root PATH=… LANG=C.UTF-8 OWD=<root> CBM_CACHE_DIR=/root/.pachinko-studio/codebase-memory /opt/quint-studio/squashfs-root/AppRun mcp`,
+   with stdin kept and fd 6 open (`5<&- 7<&-`).
+
+Each refusal is one line with exit 1. A refusal of the launcher's own is passed on as it is.
+
+**The rest.** The `Justfile`'s `studio` line takes `@` and `[no-exit-message]`. Decision 0022
+gains the route, the configuration, who can call the tools, the session-long hold and what
+stays open, and its Alternatives the published port. The how-to gains "Connect Claude Code",
+`AGENTS.md` one Project map bullet, and `commands.md`, `configuration.md`,
+`repository-map.md` and `security-model.md` one line or paragraph each.
+
+**What did not change.** No `.mcp.json`, Smolfile, `.gitignore` or `crates/` change:
+`git diff --stat cac9f3c 1695fb2 -- crates tools .gitignore .mcp.json .claude .scratch`
+prints nothing. The machine's contract and digest are unchanged. No committed file holds a
+credential, and the diff's one `7100` is in the existing `STUDIO_UI_PORT` row's range.
+
+### 9. Refusals and probes
+
+Steps 5 and 6 ran at `cac9f3c` with `Justfile` and `scripts/studio.sh` uncommitted, before
+checkpoint 2's fixes. The exec line then lacked `CBM_CACHE_DIR` (V3). The refusal runs never
+reach the exec. The session, hold and signals runs were run again at `1695fb2` (section 14).
+The record is `ai_tmp/qs05/step5.md`, with raw files in `ai_tmp/qs05/runs/`. The expected
+lines were written to `ai_tmp/qs05/expected/` before each run.
+
+| Run | State | Exit, time | stderr (exact line) |
+| --- | --- | --- | --- |
+| R8-unset | variable unset | 1, 0.13 s | `just studio: refused: CLAUDE_PROJECT_DIR is not set, so the worktree this MCP server was started for cannot be checked; Claude Code sets it, or set it to /Users/scutting/.supacode/repos/pachinko/QS05 by hand` |
+| R8-tmp, R8-main, R8-empty, R8-held | `/tmp`, the primary checkout, empty, beside a held session | 1, 0.12-0.13 s | `just studio: refused: CLAUDE_PROJECT_DIR does not name this worktree, /Users/scutting/.supacode/repos/pachinko/QS05, so Quint Studio's MCP server was not started here; start Claude Code in the worktree whose machine it should reach` |
+| R1-down, R1-after-down, R1-absent | state kept before the first `up`; after `down`; after the purge | 1; 2.20, 1.94, 0.23 s | `just studio: refused: Quint Studio's MCP server needs this worktree's machine, and there is none or its state is incomplete; run just studio up` |
+| R2 | after `just studio stop` | 1, 1.95 s | `just studio: refused: Quint Studio's MCP server needs this worktree's machine running, and smolvm lists pachinko-studio-qs05-5c67591b as stopped; run just studio up` |
+| R3 | `serve` killed by hand | 1, 5.44 s | `just studio: refused: Quint Studio's serve is not running in pachinko-studio-qs05-5c67591b as just studio up starts it, so its MCP server cannot answer; run just studio up` |
+| R5-second | beside a held session | 1, 0.83 s | `just studio: refused: Quint Studio's MCP server cannot start while another process holds this worktree's lock: /Users/scutting/.supacode/repos/pachinko/QS05/.tools/quint-studio.lock is held by another process (pid 85232 (/bin/sh),pid 86527 (/Users/scutting/.supacode/repos/pachinko/QS05/.tools/smolvm/smolvm-bin)); wait for it to end, or end it, then run again` |
+| R6 | `XDG_CONFIG_HOME=/nonexistent` | 1, 1.15 s | `smolvm launcher: refused: XDG_CONFIG_HOME is set; it would move smolvm's state or change what it loads, which this launcher fixes (decision 0022); unset it, then run again` |
+
+**How the runs were judged.** Each run's probe exited 0. Every run but R5-second was compared
+with its expected file: exit 1 exactly and stderr byte-equal. R5-second names pids, so it had
+none.
+
+**The sessions.** The step 5 session took 8.03 s to `initialize`, and the hold 7.64 s. The
+signals run took 8.13 s and ended `command exit -9`.
+
+**R3's guest listing**, taken by hand, held `serve … --trust-folder
+/Users/scutting/.supacode/repos/pachinko/QS05` and `loops serve` before the kill. After the
+kill, and again after the refusal, it held no `serve`, no `loops` and no `AppRun mcp`.
+`status`'s output was byte-equal before and after R3, R2 and R1-after-down.
+
+**During a held session** (`runs/status-held.err`, `runs/stop-held.err`), `status` and
+`stop` refused, naming the holder. `status`'s line ends with QS04's suffix, accepted under
+Q4/Q13 (D3):
+
+```text
+just studio: /Users/scutting/.supacode/repos/pachinko/QS05/.tools/quint-studio.lock is held by another process (pid 85232 (/bin/sh),pid 86527 (/Users/scutting/.supacode/repos/pachinko/QS05/.tools/smolvm/smolvm-bin)); wait for it to end, or end it, then run again; run just install-quint-studio
+```
+
+**The purge.** The ruled purge (`runs/purge.out`, `purge.err`) removed the state link and
+the state directory, and kept the lock entry.
+
+**Never exercised:** R4 (a digest mismatch); R7 (any other check); V2's "running with no pid"
+line; V1's race (a lock removed between the check and the open). Two things plan §11 and §12
+asked of step 5 are not recorded under `runs/`: the negative control (refusal mode against a
+healthy machine) and the timing of one `ps` run beside the runs.
+
+**Claim 5's probe** is QS01 step 3's `find … -newer/-cnewer <marker>` over `$HOME`,
+`$TMPDIR`, the user cache directory, `/private/tmp`, `/Library` and `/usr/local`, run under
+`/bin/sh`. In each bracket both controls (a new file, one back-dated to 2000) were listed,
+and every root listed at depth 1.
+
+- **Step 5's bracket** (`ai_tmp/qs05/probe5/summary.md`): `marker-step5` at 22:17:02, before
+  the first `up`; the probe ran after the last `down` and the purge. 351 lines, 456 on
+  stderr. Of this ticket's, outside the worktree: Studio's data directory
+  `~/Library/Caches/pachinko/studio/qs05-5c67591b/data/…` (0022);
+  `~/Library/Caches/pachinko/smolvm`, the parent, by the purge (0022);
+  `~/projects/pachinko/.git/worktrees/QS05` (D2); and the worktree directory itself. The
+  state directory and the link are absent, and the lock entry is unchanged.
+- **Step 6's bracket** (`ai_tmp/qs05/probe6/summary.md`): `marker-step6` at 22:28:49, after
+  `up`; the probe ran after the session and before `down`. 18575 lines, all processes'
+  activity over about 40 minutes, and 456 on stderr. Of this ticket's: Claude Code's own
+  records (`~/.claude.json`, its backups, the session's `.jsonl` under `~/.claude/projects/`);
+  the running machine's files in its state directory (0022); and `.git/worktrees/QS05` (D2).
+  No `.claude/settings.local.json` changed, here or in the main checkout, because a
+  `--mcp-config` server needs no approval. Nothing under `~/Library/Caches/pachinko/studio/`
+  changed. `git status --short` read the same before and after
+  (`step6/git-status-{before,after}.txt`).
+
+### 10. The maintainer's checks
+
+**Step 6**, at `cac9f3c` with the two files uncommitted, between 22:28 and 22:46:
+
+- `just studio up` ran, and `marker-step6` was made.
+- The maintainer started
+  `claude --mcp-config '{"mcpServers":{"quint-studio":{"command":"just","args":["studio","mcp"]}}}'`
+  in the worktree. By the lead's report, the maintainer answered "Connected, tools listed",
+  then "Exited". No file holds the answers, and no `/mcp` output is quoted.
+- **The chain, by the lead's report.** No file holds it. It was claude 30595, then
+  `just` 32713, then the launcher 32714, with cwd QS05.
+- **The locks while connected** (`ai_tmp/qs05/step6/locks-held.txt`):
+
+  ```text
+  holders .tools/smolvm.lock: 32714
+  holders .tools/quint-studio.lock: 32714,33806
+  holders ~/Library/Caches/pachinko/smolvm/qs05-5c67591b.lock: 32714
+  ```
+
+  The file does not name 33806. In every recorded run the second holder of that lock is
+  `smolvm-bin`.
+- **After the session exited** (`step6/locks-after.txt`), each of the three read `[]`.
+- So, on `locks-held.txt` and the lead's report of the chain, Claude Code started the server
+  in this worktree and bound it to this worktree's machine. The open point that cwd and
+  `CLAUDE_PROJECT_DIR` might name the main checkout did not arise in this session.
+
+**At `1695fb2`**, after checkpoint 2's fixes, the maintainer started a session with the same
+flag. By the lead's report, the answer was "Connected, tools listed, exited", with no tool
+count.
+`ai_tmp/qs05/final/up.err` (23:16) and `final/down.*` (23:18) fall between the commit and
+Verification. That they bracket this session is an inference from their times.
+
+### 11. Checkpoint 1 record
+
+**The reviewer.** Codex Sol, `codex exec -s read-only`, over two lenses, conformance and
+breakage. Each log's header reads `OpenAI Codex v0.172.0`, `model: gpt-6.2-sol`,
+`sandbox: read-only` and `reasoning effort: medium`, so AP01's fallback was not used. It
+reviewed the plan with the probe, at `cac9f3c` with no tracked change. The raw files are in
+`ai_tmp/review/QS05-1/`. Triage was a separate subagent.
+
+**Round 1** (`verdicts.md`). Of 28 ids (breakage 15, conformance 13), 22 were valid, 6 went to
+the ruling and 0 were invalid. The severity is the reviewer's.
+
+| Ids | Sev | Verdict and reason |
+| --- | --- | --- |
+| breakage-1, conformance-1 | High | Valid, and Q12. Nothing tied `just` to the session's project. Fix: a fail-closed `CLAUDE_PROJECT_DIR` check, R8, before any launcher call. |
+| breakage-2, conformance-5 | High, Med | Ruling, Q13 and Q14. Each launcher call takes and drops the locks and may remake state. Closing the gap needs `scripts/smolvm.sh`, which is outside Files touched. |
+| breakage-3, conformance-2 | High | Valid. `initialize` and `tools/list` answer with no Studio. Fix: a tool call in the probe, a `served` guest check, and the residual stated. |
+| breakage-4, conformance-7 | High, Med | Valid, and Q16. The probe accepted any non-zero exit. Fix: fixed expected files, exit 1 exactly, byte-equal stderr and a dispatch watch. |
+| breakage-5 | Med | Valid. Guest-check statuses all mapped to R3. Fix: split by status, with R6 only after the last sentinel. |
+| breakage-6; conformance-6 | Med | breakage-6 valid: the probe ignored the session's exit and its descendants. conformance-6 to the ruling (Q6): the bound is a probe deadline, and `SHELLOPTS=noexec` is a residual. |
+| breakage-7 | Med | Valid. A before-and-after diff cannot see a listener that lives only during the session. Fix: `hold` mode and a live `lsof`. |
+| breakage-8, -9, -10; conformance-4, -9, -10 | High, Med | Valid. `--auto-ports` cannot meet the port rule or `attest`. The route was stated ineligible, and its sketch is not a leave request. |
+| breakage-11, -12; conformance-11 | High, Med | Valid. Only the stdio form of configuration 3 is exact. Configuration 2 and an HTTP form are not offered. |
+| breakage-13, conformance-3 | High | Ruling, Q9. Headless sessions load `.mcp.json` unasked. Configuration 3 is recommended. |
+| breakage-14 | Med | Valid. Claim 6's write gained controls. That is moot under the final configuration. |
+| breakage-15 | Low | Valid. The reach paragraph omitted guest-local callers. |
+| conformance-8 | Med | Ruling, Q3 and Q15. `attest` needs the UI mapping, and stderr after the exec belongs to the launcher. |
+| conformance-12 | Med | Valid. `claude mcp list` health-checks every server, so `get` was proposed under Q10. That is moot after step 6. |
+| conformance-13 | Low | Valid. `docs/manifest.yml` is outside Files touched: stop before editing it. No edit was needed. |
+
+**Round 2** (`verdicts-2.md`) was owed because high findings were valid. Of 23 ids
+(breakage 12, conformance 11), 21 were valid, 3 of them with an open residual. 2 were open and
+0 invalid.
+
+| Ids | Sev | Verdict and reason |
+| --- | --- | --- |
+| breakage-2-1, conformance-2-4 | High | Valid. The probe passed an empty or other-class call. Fix: affirmative evidence only. breakage-2-1's readiness half stays open. |
+| breakage-2-2, conformance-2-3 | High | Valid, with an open residual. Fix: the needle is any `AppRun mcp`. A dispatch under about 0.2 s can be missed. |
+| conformance-2-1 | High | Open. If cwd and `CLAUDE_PROJECT_DIR` both name another checkout, the check passes there. |
+| conformance-2-2 | High | Open. The readiness window. |
+| breakage-2-3, conformance-2-9 | Med | Valid. fd 6 was taken before step 0. Fix: reordered. |
+| breakage-2-4, conformance-2-5 | Med | Valid. A banner on stdout passed. Fix: refusal mode fails on a non-empty stdout. |
+| breakage-2-5, conformance-2-6 | Med | Valid. `hold` killed the group before the locks were read. Fix: a `signals` mode. |
+| breakage-2-6, -2-7, -2-9, -2-10 | Med, Low | Valid. Typed JSON-RPC checks; one `lsof` over enumerated pids; no expected file inside the output directory; R6's full command. |
+| breakage-2-8, conformance-2-10 | Med | Valid. The local scope persists per project. The `AGENTS.md` pointer reports the ruling and grants nothing. |
+| breakage-2-11, -2-12; conformance-2-11 | Low, Med | Valid. The no-create `run`'s reach was stated. `get` was made conditional on step 6. A Verification edit is a departure. |
+| conformance-2-7, -2-8 | Med | Valid. The negative control was reordered so that the last `down` closes the bracket. Q7 was restated. |
+
+**Applied:** to `ai_tmp/qs05/plan.md` and `ai_tmp/qs05/mcp-probe.sh` only. `git status --short`
+was empty after each edit. The probe's changes were checked against local fakes only.
+
+**To the ruling:** Q12 to Q16, with Q3, Q6, Q7, Q9 and Q10 restated.
+
+**Still open after both rounds** (plan §11): the readiness window; the dispatch watch's
+sampling; cwd and `CLAUDE_PROJECT_DIR` naming another checkout; the state guarantee's races;
+and the bound. The last two were then accepted by Q14, Q15 and Q6.
+
+**Handed back:** none.
+
+### 12. Checkpoint 2 record
+
+**The reviewers.** Codex Sol, as at checkpoint 1 with the same headers, over
+`ai_tmp/review/QS05-2/diff.patch`, the uncommitted diff against `cac9f3c`, with the step 5
+and 6 evidence; and the `code-review` skill at high (`findings-code-review.md`). Triage was a
+`claude-opus-5-5` subagent (`verdicts.md`). Of 23 findings (conformance 7, breakage 9,
+code-review 7), 8 were valid (7 fixed by triage, 1 already resolved by the lead), 10 were
+verification items, 5 were departures and 0 were invalid.
+
+| Ids | Sev | Verdict and reason |
+| --- | --- | --- |
+| conformance-1, breakage-1 | High | Verification, VF1. Verification still required `claude mcp list`'s connected line, which a `--mcp-config` server never prints. Dropped; claim 4 rests on the maintainer's sessions. |
+| conformance-2, breakage-2 | Med | Verification, VF2. Nothing asserted which machine answered. Fix: each lock holder's group, and the dispatch's `--name` and `OWD`. |
+| conformance-3, breakage-3 | Med | Verification, VF3. A listener live only during the session would pass. Fix: a live `lsof` over the session's group, with the publisher's control. |
+| conformance-4, breakage-4 | Med | Verification, VF4. Fix: the refusal against an expected file, with the sampling limit recorded. |
+| breakage-7 | Low | Verification, VF5. Step 5's R3 hit `environ` before `served`. Fix: a `serve.pid` fixture. |
+| breakage-9 | Low | Verification, VF6. The session's stderr was matched with `grep`. Fix: `cmp`. |
+| breakage-5 | Med | Valid, V1. A failed `exec 6<` printed the shell's and `lockf`'s lines before the refusal. Fix: the lock's stderr goes to `/dev/null` in `mcp_main`. Checked by snippet only. |
+| code-review 4 | nit | Valid, V2. "lists N as running" for a running machine with no pid. Fix: its own line. |
+| code-review 5 | nit | Valid, V3. The `mcp` exec lacked `CBM_CACHE_DIR`. Fix: added. It changes the exec line, which flagged a re-run. |
+| breakage-8; code-review 7 | Low, pre-existing | Valid. V4: the signals control omitted `.tools/quint-studio.lock` (probe). V5: the how-to's lock sentence named no process, and refusals without `refused:` were not described. |
+| code-review 2 | nit | Valid, V6. R8 refuses a subdirectory. Fix: the how-to says to start at the root. |
+| code-review 6 | nit | Valid, V7. The how-to and `security-model.md` restated 0022. Fix: replaced by links. |
+| conformance-5 | Med | Valid, V8, already resolved: step 5's probe exits and times were added to `step5.md`. |
+| conformance-6, conformance-7, code-review 1, code-review 3, breakage-6 | Low, nit | Departures D1 to D5 (section 13). |
+
+**Applied:** V1, V2 and V3 to `scripts/studio.sh`; V2, V5, V6 and V7 to the how-to; V7 to
+`security-model.md`; V4 to the probe. After the last edit, `sh -n` passed, as did `just lint`, `just check-docs` and
+`just check-agents` (`ai_tmp/review/QS05-2/triage-*.log`).
+
+**Rounds.** No finding was given a "valid" verdict at high severity. The two highs were
+classed as verification items, VF1. So no second round ran.
+
+**The re-run.** V3's re-run flag was discharged by Verification at `1695fb2`, in section 14.
+Its dispatch lines carry `CBM_CACHE_DIR`. The maintainer's second session also ran on that
+commit.
+
+**Handed back:** none.
+
+### 13. Departures
+
+From checkpoint 2 (`ai_tmp/review/QS05-2/verdicts.md`):
+
+- **D1.** `docs/reference/configuration.md` (`STUDIO_UI_PORT`: "`status`, `mcp` and every
+  later `up`") and `docs/project/repository-map.md` (the `scripts/` row names `mcp`) go beyond
+  Files touched's conditional rows. Left alone, both pages would be false.
+- **D2.** `~/projects/pachinko/.git/worktrees/QS05`, git's own record of this worktree,
+  changed in both brackets. It is an exception to claim 5. A later bracket can use
+  `git --no-optional-locks status`.
+- **D3.** During a session, `status` ends with "run just install-quint-studio". QS04's line
+  was kept, under Q4/Q13, and the how-to names it.
+- **D4.** Code 27, with no launcher refusal after the last sentinel, maps to R7. R7's "just
+  studio status names it" is untrue for a failed `served` call. R7's text was ruled, so it
+  was not changed.
+- **D5.** A launcher refusal is passed on as its first line only. A value holding a newline,
+  or one holding the sentinel's text, could cut it or select R7.
+
+The rest:
+
+- **Configuration.** It was amended at step 6, from local-scope registration (Q8/Q9) to the
+  per-session `--mcp-config` flag (section 5). Nothing is registered.
+- **Verification's script.** It departs from the ticket's launcher-route script, as the
+  ruling amended it: no `claude mcp list` and no `connected` line; VF2 to VF6 added; the
+  session run in `hold` mode; the refusal given its expected file.
+- **`claude mcp get`.** It is not used, though Q10 confirmed it as a departure. It cannot see
+  a `--mcp-config` server.
+- **The published route's claims.** Claims 7 to 11 are not applicable (Q7). Claims 6 and 10
+  are not applicable under the final configuration.
+- **QS03's "QS05 reruns claims 10 and 15".** It was not done, as ruled at Q10: no
+  `connect claude`; claim 15's HTTP `initialize` belongs to the published port; the stdio
+  route ran on 0.3.0.
+- **Step 7's own departures** (`ai_tmp/qs05/step7.md`): 0022's residuals heading says which
+  of them the maintainer accepted; the how-to's by-hand command
+  `CLAUDE_PROJECT_DIR="$PWD" just studio mcp </dev/null` goes beyond the brief (its passing
+  path ran in Verification, exit 0); edits to the how-to's intro, its Ports section and
+  0022's Context keep those pages true; R8's placeholder is `<path>`.
+- **Evidence order.** Steps 5 and 6 ran before checkpoint 2's fixes. Their sessions were
+  repeated at `1695fb2`; of the refusals, only R1 and R3 were.
+- **Checkpoint 1, round 2's probe shape** (`verdicts-2.md`): a `null` id is allowed on an
+  error; the needle is any `AppRun mcp`; `signals` is a probe mode, not `byhand.py`.
+
+### 14. Verification
+
+**The run.** The script is `ai_tmp/qs05/verify.sh`, run as plain `sh` from the worktree root
+at `1695fb2`. It ran with no tracked change, the machine down and no session connected, never
+under `-x`. `up`'s standard output went to `/dev/null`. The script as run:
+
+```sh
+set -eu
+# QS05 Verification, launcher route, as the rulings amended it (rulings.md: per-session
+# --mcp-config, so `claude mcp list` and its connected line are dropped; checkpoint 2's
+# verification items VF2-VF6 added). Run from the worktree root with the machine down
+# and no session connected; never under -x. up's standard output goes to /dev/null.
+git rev-parse HEAD
+R=$(pwd -P)
+N=pachinko-studio-qs05-5c67591b
+SL=$HOME/Library/Caches/pachinko/smolvm/qs05-5c67591b.lock
+PY=$R/.pixi/envs/default/bin/python
+server='rmcp 3.1.4'
+tool='read_project_summary'
+out=ai_tmp/qs05/verify
+rm -rf -- "${out:?}"
+mkdir -p "$out"
+printf '%s\n' 'smolvm launcher: running the stamped smolvm' >| "$out/sentinel.expected"
+cp ai_tmp/qs05/expected/R1.txt "$out/R1.expected"
+cp ai_tmp/qs05/expected/R3.txt "$out/R3.expected"
+cp ai_tmp/qs05/runs/ports-before.txt "$out/ports.expected"
+reduce='import json, sys
+rows = json.load(open(sys.argv[1]))
+for r in rows:
+    print(r["name"], r.get("state"), json.dumps(r.get("port_mappings")))'
+mine='import json, sys
+rows = [r for r in json.load(open(sys.argv[1])) if r["name"] == sys.argv[2]]
+assert len(rows) == 1
+print(rows[0]["pid"], rows[0]["port_mappings"][0]["host"])'
+
+just studio up >/dev/null 2>| "$out/up.err"
+
+# Published ports before: QS04's one mapping, and the UI publisher.
+just smolvm machine ls --json >| "$out/ls-before.json" 2>| "$out/ls-before.err"
+"$PY" -I -B -c "$reduce" "$out/ls-before.json" >| "$out/ports-before.txt"
+cmp "$out/ports.expected" "$out/ports-before.txt"
+"$PY" -I -B -c "$mine" "$out/ls-before.json" "$N" >| "$out/publisher.txt"
+read -r pub port <"$out/publisher.txt"
+
+# Green: a held session through the launcher.
+sh ai_tmp/qs05/mcp-probe.sh hold "$out/hold" 30 >| "$out/hold.out" 2>| "$out/hold.err" &
+hp=$!
+i=0
+while [ ! -s "$out/hold/held.txt" ]; do
+    i=$((i + 1))
+    [ "$i" -le 600 ]
+    kill -0 "$hp"
+    sleep 0.1
+done
+g=$(cat "$out/hold/held.txt")
+# The three locks are this worktree's, each held by this session's process group.
+for L in "$R/.tools/smolvm.lock" "$R/.tools/quint-studio.lock" "$SL"; do
+    /usr/sbin/lsof -t -- "$L" >| "$out/holders.txt" 2>| "$out/holders.err"
+    test -s "$out/holders.txt"
+    while read -r p; do
+        /bin/ps -o pgid= -p "$p" >| "$out/pg.txt"
+        pg=$(tr -d ' ' <"$out/pg.txt")
+        test "$pg" = "$g"
+    done <"$out/holders.txt"
+    printf '%s: ' "$L" >>"$out/locks-held.txt"
+    tr '\n' ' ' <"$out/holders.txt" >>"$out/locks-held.txt"
+    printf '\n' >>"$out/locks-held.txt"
+done
+# No listener in the session's group; the UI publisher's two, the positive control.
+rc=0
+/usr/sbin/lsof -nP -a -g "$g" -iTCP -sTCP:LISTEN >| "$out/session-listen.txt" 2>| "$out/session-listen.err" || rc=$?
+test "$rc" -eq 1
+test ! -s "$out/session-listen.txt"
+test ! -s "$out/session-listen.err"
+/usr/sbin/lsof -nP -a -p "$pub" -iTCP -sTCP:LISTEN -Fn >| "$out/pub-listen.txt"
+grep '^n' "$out/pub-listen.txt" >| "$out/pub-names.txt"
+printf 'n127.0.0.1:%s\nn[::1]:%s\n' "$port" "$port" >| "$out/pub-names.expected"
+sort "$out/pub-names.txt" >| "$out/pub-names.sorted"
+sort "$out/pub-names.expected" >| "$out/pub-names.expected.sorted"
+cmp "$out/pub-names.expected.sorted" "$out/pub-names.sorted"
+: >|"$out/hold/release"
+wait "$hp"
+grep -Fx "$server" "$out/hold/initialize.txt"
+grep -Fx "$tool" "$out/hold/tools.txt"
+grep -Fx missing "$out/hold/call.txt"
+cmp "$out/sentinel.expected" "$out/hold/stderr.txt"
+# The dispatch reached this worktree's machine with this worktree as Studio's workspace.
+test -s "$out/hold/dispatch.txt"
+grep -F 'AppRun mcp' "$out/hold/dispatch.txt"
+if grep -v -F -- " --name $N -- " "$out/hold/dispatch.txt"; then exit 1; else test "$?" -eq 1; fi
+if grep -v -F " OWD=$R " "$out/hold/dispatch.txt"; then exit 1; else test "$?" -eq 1; fi
+
+# Published ports after: the same.
+just smolvm machine ls --json >| "$out/ls-after.json" 2>| "$out/ls-after.err"
+"$PY" -I -B -c "$reduce" "$out/ls-after.json" >| "$out/ports-after.txt"
+cmp "$out/ports-before.txt" "$out/ports-after.txt"
+
+# Claude Code's stop sequence to the top process alone: the locks free when the input closes.
+MCP_PROBE_LOCKS=$SL sh ai_tmp/qs05/mcp-probe.sh signals "$out/signals" 30 >| "$out/signals.out" 2>| "$out/signals.err"
+
+# The how-to's by-hand line, on its passing path: recorded, not asserted.
+rc=0
+CLAUDE_PROJECT_DIR=$R just studio mcp </dev/null >| "$out/byhand.out" 2>| "$out/byhand.err" || rc=$?
+printf '%s\n' "$rc" >| "$out/byhand.status"
+
+# Red, from served alone: serve.pid names init; status (which does not run served) passes.
+just smolvm machine exec --name "$N" -- /bin/sh -c 'printf "1\n" >/run/pachinko-studio/serve.pid' >| "$out/fixture.out" 2>| "$out/fixture.err"
+just studio status >/dev/null 2>| "$out/status-served.err"
+sh ai_tmp/qs05/mcp-probe.sh refusal "$out/served" 30 "$out/R3.expected" >| "$out/served.out" 2>| "$out/served.err"
+
+just studio down >| "$out/down.out" 2>| "$out/down.err"
+
+# Red: with the machine down the launcher refuses, with its input held open.
+sh ai_tmp/qs05/mcp-probe.sh refusal "$out/down" 30 "$out/R1.expected" >| "$out/refusal.out" 2>| "$out/refusal.err"
+test -s "$out/down/status.txt"
+if grep -Fx 0 "$out/down/status.txt"; then exit 1; else test "$?" -eq 1; fi
+test ! -s "$out/down/stdout.txt"
+cmp "$out/R1.expected" "$out/down/stderr.txt"
+
+just check-agents
+just check
+status=$(git status --short)
+test -z "$status"
+echo VERIFICATION PASSED
+```
+
+At `1695fb2`, `ai_tmp/qs05/verify.log` ran from about 23:18 to 23:21. Its first eight
+lines are the commit, the three `grep` matches, the two dispatch lines, each whole, and
+`just check-agents`'s two:
+
+```text
+1695fb25ce9625694f90ae07c658861594443768
+rmcp 3.1.4
+read_project_summary
+missing
+14234 14233 /bin/sh /Users/scutting/.supacode/repos/pachinko/QS05/scripts/smolvm.sh run machine exec -i --name pachinko-studio-qs05-5c67591b -- /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 OWD=/Users/scutting/.supacode/repos/pachinko/QS05 CBM_CACHE_DIR=/root/.pachinko-studio/codebase-memory /opt/quint-studio/squashfs-root/AppRun mcp
+15624 14233 /Users/scutting/.supacode/repos/pachinko/QS05/.tools/smolvm/smolvm-bin machine exec -i --name pachinko-studio-qs05-5c67591b -- /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 OWD=/Users/scutting/.supacode/repos/pachinko/QS05 CBM_CACHE_DIR=/root/.pachinko-studio/codebase-memory /opt/quint-studio/squashfs-root/AppRun mcp
+bg-validate-agents
+Validated AGENTS.md, 2 adapters, and 14 skills.
+```
+
+Its last lines:
+
+```text
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+VERIFICATION PASSED
+verify exit=0
+```
+
+At `1695fb2`, the files under `ai_tmp/qs05/verify/` hold the following.
+
+`locks-held.txt`:
+
+```text
+/Users/scutting/.supacode/repos/pachinko/QS05/.tools/smolvm.lock: 14234
+/Users/scutting/.supacode/repos/pachinko/QS05/.tools/quint-studio.lock: 14234 15624
+/Users/scutting/Library/Caches/pachinko/smolvm/qs05-5c67591b.lock: 14234
+```
+
+`hold.err`, `signals.err`, `served.err` and `refusal.err`:
+
+```text
+mcp-probe: hold: process group 14233 held open; create /Users/scutting/.supacode/repos/pachinko/QS05/ai_tmp/qs05/verify/hold/release to end it
+mcp-probe: hold: 21 tools, call missing, initialize after 9.75 s, command exit 0
+mcp-probe: signals: 21 tools, call missing, initialize after 9.77 s, command exit -9
+mcp-probe: refusal: exit 1 after 7.99 s, its input held open by the probe
+mcp-probe: refusal: exit 1 after 2.31 s, its input held open by the probe
+```
+
+**The signals run.** `signals/open.txt` showed the launcher 15959 and `smolvm-bin` 17280 alive
+1 s after SIGKILL of the top process. They held all three locks. `signals/closed.txt` reads
+`no holder` for each of the three once the input closed. `signals/top.txt` reads `signal 9`.
+
+**R3 from `served`.** `served/stderr.txt` is R3's line exactly, and `status-served.err` holds
+only sentinel lines: `status`, which does not run `served`, passed.
+
+**R1 after `down`.** `down/stderr.txt` is R1's line exactly. Both refusals' `dispatch.txt`
+files are empty.
+
+**The by-hand line.** `byhand.status` is `0`, and `byhand.err` is the one sentinel line.
+`byhand.out` is empty.
+
+**The ports.** `ports-before.txt` and `ports-after.txt` are each the line
+`pachinko-studio-qs05-5c67591b running [{"guest": 7000, "host": 7100, "protocol": "tcp"}]`.
+`pub-names.sorted` holds `n[::1]:7100` and `n127.0.0.1:7100`. `session-listen.txt` and
+`session-listen.err` are empty.
+
+**The dispatch watch** samples `ps` and can miss a dispatch shorter than one sample. A 0.1 s
+fake was missed 6 of 6 times (plan §11). VF4's refusals therefore rest on exit 1, an empty
+stdout and a byte-equal stderr. A real exec would add the sentinel and fail `cmp`.
+
+<record commit: git diff --name-only HEAD~1 HEAD, just check and git status --short are reported to the maintainer with the hand-back, since a commit cannot quote its own check>
+
+### 15. Open points
+
+1. **The readiness window** (plan §11). A `serve` that hangs or exits after `served` and
+   before `AppRun mcp` starts gives a session whose listing answers. Its calls then answer
+   `[unavailable]` or time out. Only a tool call tells. 0022 and the how-to state it.
+2. **The dispatch watch samples.** A dispatch shorter than about 0.2 s can be missed. macOS
+   gives an unprivileged process no exec trace.
+3. **cwd and `CLAUDE_PROJECT_DIR` both naming another checkout.** The launcher would then
+   reach that checkout's machine. Step 6 showed Claude Code gave this worktree; nothing inside
+   the launcher can prove it for every session.
+4. **The accepted residuals** (Q14, Q15, Q6), stated in 0022:
+   - QS02's `run` may repair state in a race;
+   - smolvm may mark an unreachable agent `Unreachable`;
+   - stderr after the exec belongs to the launcher or smolvm;
+   - the 30 s bound is a measured target, with unbounded host stalls and
+     `SHELLOPTS=noexec` as residuals.
+5. **Unexercised branches:** R4, R7, V2's no-pid line and V1's lock race. Neither the
+   negative control nor `ps`'s timing is recorded (section 9).
+6. **`just studio up` during a session.** Its second line, "may still be serving … run just
+   studio stop", was read from code and is not documented. So were
+   `just install-quint-studio`'s busy line, "another just install-quint-studio", and
+   `install-smolvm`'s (`step7.md`).
+7. **Claim 4's quote.** The maintainer's two sessions are recorded as the lead reported the
+   answers, with no `/mcp` output and no tool count. A quoted `/mcp` listing would close it.
+8. **Codex's MCP configuration** for the same server: left for later.
+9. **A token in front of the endpoint**, such as a proxy in the guest, if the tools should be
+   closed to other local processes: left for later. No credential was found (amendments §8).
+10. **The skill and plugin files `quint-studio connect claude` writes** (QS01 claim 10): none
+    are carried, and whether the project wants them is open.
