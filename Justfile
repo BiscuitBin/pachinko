@@ -558,13 +558,17 @@ smolvm-purge *args:
 # only (decision 0022): `up` makes, provisions, checks and starts the machine and
 # prints the URL with its token and the port; `status` confirms it and prints the
 # same, changing nothing; `stop` stops it; `down` deletes it, keeps Studio's data
-# directory and prints the command that would delete that. Every smolvm command
-# goes through scripts/smolvm.sh. Network: the first `up` pulls the image and
-# installs packages from the snapshot.debian.org timestamp
-# tools/quint-studio/snapshot.txt fixes, and the guest reaches out. Its env -u
-# clears what the smolvm lines clear, for the same purpose and with the same limit.
+# directory and prints the command that would delete that; `mcp` is the command of
+# Studio's MCP server on standard input and output, which refuses in one line unless
+# the machine runs as `up` left it (QS05). Every smolvm command goes through
+# scripts/smolvm.sh. Network: the first `up` pulls the image and installs packages
+# from the snapshot.debian.org timestamp tools/quint-studio/snapshot.txt fixes, and
+# the guest reaches out. Its env -u clears what the smolvm lines clear, for the same
+# purpose and with the same limit. The line is quiet and the recipe has no exit
+# message, so `just` adds nothing to `mcp`'s standard error.
+[no-exit-message]
 studio *args:
-    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/studio.sh "$@"
+    @/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/studio.sh "$@"
 
 # Redraw the SVG diagrams a decision record embeds, from scripts/diagrams.py,
 # which owns their layout and words: edit the script, never an SVG. It writes

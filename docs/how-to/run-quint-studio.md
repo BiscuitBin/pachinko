@@ -9,8 +9,9 @@ requires: []
 # Run Quint Studio
 
 `just studio` runs Quint Studio's headless server, `serve`, from the AppImage
-`tools/quint-studio/studio.txt` pins, inside this worktree's own smolvm machine, and
-publishes its UI on host loopback for your browser.
+`tools/quint-studio/studio.txt` pins, inside this worktree's own smolvm machine,
+publishes its UI on host loopback for your browser, and, as `just studio mcp`, serves
+Studio's MCP tools to a Claude Code session.
 [Decision 0022](../decisions/0022-quint-studio-machine.md) is the record: what the
 machine may read, write and reach, and why. It runs on macOS on Apple silicon alone, and
 from a worktree of this repository, never from the primary checkout.
@@ -76,7 +77,8 @@ runs it. Run it only straight after that `down`, before any later `up`: the guar
 the directory is the same one, not that Studio is stopped, and `up` reuses the
 directory, so the line would then delete the sign-in and projects that `up` serves.
 
-Every refusal exits 1 with a line beginning `just studio:`. A refused `up` stops this
+Every refusal of these four exits 1 with a line beginning `just studio:`; `mcp`'s are
+under [Connect Claude Code](#connect-claude-code). A refused `up` stops this
 worktree's machine if smolvm lists it running, so nothing of the worktree is left
 serving. When the launcher itself refuses that stop, as with smolvm's stamp failing, a
 busy lock or a symbolic link under the state directory, `up` says the machine may still
@@ -97,6 +99,95 @@ from `just studio status`. The token, and so the cookie, dies when `serve` stops
 The AI provider's sign-in once failed, with `[loops] auth.login failed` in Studio's log,
 and after `just studio stop` and `just studio up` it worked. Its cause was not found.
 
+## Connect Claude Code
+
+`just studio mcp` is Studio's MCP server: a command Claude Code starts and talks to on
+standard input and output. It runs Studio's own `mcp` command inside this worktree's
+running machine, through the launcher, so no port is published for it and nothing
+listens on the host for MCP. Nothing registers it, in the worktree or in your home
+directory; you connect it for one session at a time. With `just studio up` done, start
+Claude Code at the worktree's root, not in a directory below it, since
+`CLAUDE_PROJECT_DIR` must name the root itself:
+
+```console
+claude --mcp-config '{"mcpServers":{"quint-studio":{"command":"just","args":["studio","mcp"]}}}'
+```
+
+Run `/mcp` in the session to see the server, `quint-studio`, and its tools. A session
+started without the flag has no Studio server. The same line serves every worktree, and
+`just` must be on the `PATH` Claude Code starts with. If `up` ran with `STUDIO_UI_PORT`
+set, set the same value where you start Claude Code, as for `status`:
+
+```console
+STUDIO_UI_PORT=7300 claude --mcp-config '{"mcpServers":{"quint-studio":{"command":"just","args":["studio","mcp"]}}}'
+```
+
+Listing the tools needs no sign-in. A tool call needs the sign-in you made in Studio's
+UI, and acts as the account signed in there; without it, calls answer
+`[missing] sign in required`. So [sign in](#sign-in-and-open-the-worktree) first.
+
+Before it starts Studio's command, `mcp` checks the machine as `status` does, without
+reading the token, and checks that the `serve` `up` started for this worktree is
+running. It makes, boots and changes nothing. A refusal exits 1, writes nothing on
+standard output and is one line on standard error, and the session then has no Studio
+server. To read the line, run the command yourself at the worktree's root, with its
+input closed; if the checks pass, Studio's command starts and ends when it reads the end
+of that input:
+
+```console
+CLAUDE_PROJECT_DIR="$PWD" just studio mcp </dev/null
+```
+
+The four lines below answer, in order: no machine, or its state incomplete, as after
+`down`; the machine not running, `<state>` being smolvm's word for it, such as
+`stopped`, or `running with no pid` when smolvm lists it running without its process;
+`serve` not running as `up` started it; and `CLAUDE_PROJECT_DIR`, which Claude Code sets
+to the session's project, naming another directory than this worktree's root, whose
+physical path the line gives as `<path>`.
+
+```text
+just studio: refused: Quint Studio's MCP server needs this worktree's machine, and there is none or its state is incomplete; run just studio up
+just studio: refused: Quint Studio's MCP server needs this worktree's machine running, and smolvm lists <name> as <state>; run just studio up
+just studio: refused: Quint Studio's serve is not running in <name> as just studio up starts it, so its MCP server cannot answer; run just studio up
+just studio: refused: CLAUDE_PROJECT_DIR does not name this worktree, <path>, so Quint Studio's MCP server was not started here; start Claude Code in the worktree whose machine it should reach
+```
+
+An unset `CLAUDE_PROJECT_DIR` is refused too, in a line that names the worktree to set it
+to. A machine made from other inputs is refused naming `just studio down`, then
+`just studio up`; if the input is `STUDIO_UI_PORT`, set it as above instead. While
+another process holds this worktree's lock, the line names the lock and the processes
+that hold it, such as another session's `/bin/sh` and `smolvm-bin`. Any other
+failed check gives a line that names `just studio status` and then `just studio up`. A
+refusal of the launcher's own is passed on as it is, beginning `smolvm launcher:
+refused:`, as when `XDG_CONFIG_HOME` is set where Claude Code starts. Before any of
+these checks, what refuses every `just studio` action refuses `mcp` too, in the same
+line, beginning `just studio:` without `refused:`: pixi's Python missing, for example,
+names `just initialize`. So does a hangup, interrupt or termination signal that reaches
+`mcp`'s script before Studio's command starts: `just studio: interrupted by a signal`.
+
+A connected session holds this worktree's locks: the launcher's two, as any smolvm
+command does for its run, and `.tools/quint-studio.lock`. Until it ends,
+`just studio up`, `status`, `stop` and `down`, `just smolvm`, `just smolvm-purge` and a
+second session in this worktree are refused, each naming the processes that hold the
+lock, and so are `just install-smolvm` and `just install-quint-studio`. Two of those
+lines mislead: `status`'s ends `run just install-quint-studio`, and
+`install-quint-studio`'s says another install holds the lock; in both the holder is the
+session. So end the session before `stop`, `down` or `status`: quitting Claude Code
+closes the server's input, and the launcher and smolvm then end and free the locks. If
+the server's first process, `just`, is killed while that input stays open, the launcher
+and smolvm go on and keep all three locks until it closes. Only `kill -9` of the
+launcher itself frees its two early, as [decision
+0022](../decisions/0022-quint-studio-machine.md) says; smolvm keeps
+`.tools/quint-studio.lock` until it ends.
+
+One session per worktree connects; a second is refused. Independent worktrees run side
+by side, each session reaching its own worktree's machine.
+
+[Decision 0022](../decisions/0022-quint-studio-machine.md#consequences) lists what is
+left open. One case needs a step of yours: when the session lists Studio's tools but
+its calls answer `[unavailable]` or time out, `serve` hung or exited after the checks.
+End the session, run `just studio up`, and start a new one.
+
 ## Ports
 
 `up` gives a new machine the first free port of 7100 to 7199, searched under a lock every
@@ -112,8 +203,8 @@ STUDIO_UI_PORT=7300 just studio status
 
 A machine keeps its port for good. If another process holds it at the next `up`, `up`
 refuses: end that process, or run `just studio down`, then `up`. The value of
-`STUDIO_UI_PORT` is one of the machine's inputs, so `status` and every later `up` need
-the value the machine was made with, or none if it was made without one; with another,
+`STUDIO_UI_PORT` is one of the machine's inputs, so `status`, `mcp` and every later `up`
+need the value the machine was made with, or none if it was made without one; with another,
 they refuse the machine as made from other inputs. `stop` and `down` do not read it.
 
 The UI is published on `127.0.0.1` and `[::1]` alone, and `up` and `status` refuse unless
@@ -271,8 +362,9 @@ not seen.
 
 Every `just studio` action runs smolvm through the launcher, so it is refused, naming the
 holder, while another smolvm command holds this worktree's launcher locks, such as a
-session-long command like QS05's. `just studio` holds `.tools/quint-studio.lock` for its
-whole run, so `just install-quint-studio` is refused meanwhile.
+connected `just studio mcp`. `just studio` holds `.tools/quint-studio.lock` for each
+action's whole run, and `mcp` for its whole session, so `just install-quint-studio` is
+refused meanwhile.
 
 ## Related pages
 

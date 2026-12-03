@@ -62,6 +62,19 @@ esac
 # stop    stops the machine and keeps it, its records and the data directory.
 # down    deletes the machine and its records, keeps the data directory, and prints the
 #         guarded command that deletes it, after its identity check; it never runs it.
+# mcp     the command of Quint Studio's MCP server on standard input and output (QS05,
+#         decision 0022). It makes, boots and changes nothing, and prints nothing on
+#         standard output. First CLAUDE_PROJECT_DIR must name this worktree; then, under
+#         the Studio install lock (fd 6), which it keeps for the whole session, it runs
+#         status's checks without reading the token: the state, the stamps, the listing
+#         (running), the layout, the digest, the attested listing, and the guest's
+#         recheck, its loops serve process and the serve up started for this worktree.
+#         Those run in one subshell whose two streams it captures. A failure is one line on
+#         standard error, exit 1 (a refusal of QS02's launcher is passed on as it is);
+#         otherwise it execs QS02's launcher on `machine exec -i` of Studio's `mcp`, with
+#         serve's HOME, OWD and CBM_CACHE_DIR, so any code graph cache it opens is the
+#         bound one, and with standard input kept, so the launcher's sentinel is the one
+#         line it adds.
 #
 # The token is held in one shell variable: never in a file on the host, never in an
 # argument of a host process (curl reads the URL on standard input), never on standard
@@ -107,14 +120,14 @@ nl='
 '
 
 usage() {
-    printf '%s\n' 'usage: just studio up|status|stop|down' >&2
+    printf '%s\n' 'usage: just studio up|status|stop|down|mcp' >&2
     exit 2
 }
 
 [ $# -eq 1 ] || usage
 action=$1
 case $action in
-    up | status | stop | down) ;;
+    up | status | stop | down | mcp) ;;
     *) usage ;;
 esac
 
@@ -890,6 +903,30 @@ case $mode in
                     ;;
             esac
         done
+        ;;
+    served)
+        args "$@"
+        p=$(cat /run/pachinko-studio/serve.pid) || {
+            say "cannot read /run/pachinko-studio/serve.pid"
+            exit 21
+        }
+        case $p in
+            "" | *[!0-9]*)
+                say "/run/pachinko-studio/serve.pid holds no pid"
+                exit 21
+                ;;
+        esac
+        c=$( { tr "\0" "\n" <"/proc/$p/cmdline"; } 2>/dev/null) || {
+            say "the serve process $p is not running"
+            exit 21
+        }
+        case "$nl$c$nl" in
+            *"${nl}serve$nl"*"${nl}--trust-folder$nl$W$nl"*) ;;
+            *)
+                say "the process $p is not the serve up started for $W"
+                exit 21
+                ;;
+        esac
         ;;
     *)
         say "unknown mode $mode"
@@ -2059,6 +2096,140 @@ status_main() {
     exit 0
 }
 
+# mcp's refusals: each is the whole of standard error, one line, exit 1.
+r1="Quint Studio's MCP server needs this worktree's machine, and there is none or its state is incomplete; run just studio up"
+r3="Quint Studio's serve is not running in $N as just studio up starts it, so its MCP server cannot answer; run just studio up"
+r7="a check of this worktree's machine failed, so Quint Studio's MCP server was not started; just studio status names it, then run just studio up"
+sentinel='smolvm launcher: running the stamped smolvm'
+
+# mcp_no <code> <line>: the check phase's mapped refusal, written last, then its code: 20
+# R1, 21 R2, 22 R3, 23 R4, 24 R5; 27 a launcher call that failed (its own refusal, if
+# any, is in the log).
+mcp_no() {
+    printf '\njust studio: refused: %s\n' "$2"
+    exit "$1"
+}
+
+# The check phase, run in a subshell with both streams captured and standard input from
+# /dev/null: status's checks for a running machine, with no token read. A failure through
+# refuse or set -e exits 1, mapped to R7.
+mcp_checks() {
+    # The state, as status checks it, before any launcher call: the launcher would make it.
+    s_state=$(h lexists "$state_dir") || exit 1
+    [ "$s_state" = present ] || mcp_no 20 "$r1"
+    why=$(h realdir "$state_dir" 2>&1) || refuse "$why"
+    for sub in tmp docker-config; do
+        h realdir "$state_dir/$sub" >/dev/null 2>&1 || mcp_no 20 "$r1"
+    done
+    h link "$state_link" "$state_dir" >/dev/null 2>&1 || mcp_no 20 "$r1"
+    l_state=$(h lexists "$state_dir.lock") || exit 1
+    [ "$l_state" = present ] || mcp_no 20 "$r1"
+    port_var
+    host_check
+    l_rc=0
+    if ! smolvm_check exists; then
+        [ "$l_rc" -ne 75 ] || mcp_no 24 "Quint Studio's MCP server cannot start while another process holds this worktree's lock: $check_why"
+        refuse "$check_why"
+    fi
+    studio_check
+    stamps
+    read_machine || mcp_no 27 "$list_why"
+    [ "$m_listed" = listed ] || mcp_no 20 "$r1"
+    [ "$m_state" = running ] ||
+        mcp_no 21 "Quint Studio's MCP server needs this worktree's machine running, and smolvm lists $N as $m_state; run just studio up"
+    [ "$m_pid" != - ] ||
+        mcp_no 21 "Quint Studio's MCP server needs this worktree's machine running, and smolvm lists $N as running with no pid; run just studio up"
+    layout_list
+    layout_checks
+    data_dir check || refuse "$not_made is not made yet"
+    mount_points check || refuse "$not_made is not made yet"
+    inputs_digest
+    digest_matches || mcp_no 23 "$N was made from other inputs than this worktree's ($digest_why); run just studio down, then just studio up"
+    attest "$m_port" || refuse "attest: $attest_why"
+    for g_mode in recheck environ served; do
+        g_rc=0
+        guest_checks "$g_mode" 10s || g_rc=$?
+        case $g_rc in
+            0) ;;
+            21)
+                [ "$g_mode" != recheck ] || refuse "$(guest_why 21)"
+                mcp_no 22 "$r3"
+                ;;
+            1[0-9] | 20) refuse "$(guest_why "$g_rc")" ;;
+            *) mcp_no 27 "the guest check $g_mode exited $g_rc" ;;
+        esac
+    done
+}
+
+mcp_main() {
+    # The worktree the session was started for, before any lock or launcher call.
+    if [ -z "${CLAUDE_PROJECT_DIR+set}" ]; then
+        printf 'just studio: refused: %s\n' "CLAUDE_PROJECT_DIR is not set, so the worktree this MCP server was started for cannot be checked; Claude Code sets it, or set it to $root by hand" >&2
+        exit 1
+    fi
+    p_dir=''
+    if [ -n "$CLAUDE_PROJECT_DIR" ]; then
+        p_dir=$(CDPATH='' cd -P -- "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd -P) || p_dir=''
+    fi
+    if [ -z "$p_dir" ] || [ "$p_dir" != "$root" ]; then
+        printf 'just studio: refused: %s\n' "CLAUDE_PROJECT_DIR does not name this worktree, $root, so Quint Studio's MCP server was not started here; start Claude Code in the worktree whose machine it should reach" >&2
+        exit 1
+    fi
+    # The Studio install lock, kept through the exec for the whole session, so no just
+    # studio action and no second session acts between these checks and the launcher's
+    # own locks. Its standard error goes to /dev/null, so that the shell's diagnostic of a
+    # failed open of fd 6 (the lock removed after its check) is not a second line.
+    l_rc=0
+    if ! lock "$root/.tools/quint-studio.lock" 6 exists 2>/dev/null; then
+        if [ "$l_rc" -eq 75 ]; then
+            printf 'just studio: refused: %s\n' "Quint Studio's MCP server cannot start while another process holds this worktree's lock: $lock_why" >&2
+        else
+            printf 'just studio: refused: %s\n' "$r7" >&2
+        fi
+        exit 1
+    fi
+    set +e
+    m_log=$(
+        set -e
+        mcp_checks </dev/null 2>&1
+    )
+    m_rc=$?
+    set -e
+    if [ "$m_rc" -eq 0 ]; then
+        exec /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh "$root/scripts/smolvm.sh" run machine exec -i --name "$N" -- /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 OWD="$root" CBM_CACHE_DIR=/root/.pachinko-studio/codebase-memory /opt/quint-studio/squashfs-root/AppRun mcp 5<&- 7<&-
+    fi
+    line=''
+    case $m_rc in
+        2[0-4])
+            last=${m_log##*"$nl"}
+            case $last in
+                'just studio: refused: '*) line=$last ;;
+            esac
+            ;;
+        27)
+            # The launcher's refusal, which it prints before any sentinel: so only one after
+            # the last sentinel belongs to the call that failed.
+            after=$m_log
+            case $after in
+                *"$sentinel"*) after=${after##*"$sentinel"} ;;
+            esac
+            old_ifs=$IFS
+            IFS=$nl
+            set -f
+            for l in $after; do
+                case $l in
+                    'smolvm launcher: refused: '*) line=$l ;;
+                esac
+            done
+            set +f
+            IFS=$old_ifs
+            ;;
+    esac
+    [ -n "$line" ] || line="just studio: refused: $r7"
+    printf '%s\n' "$line" >&2
+    exit 1
+}
+
 stop_main() {
     lock "$root/.tools/quint-studio.lock" 6 make || refuse "$lock_why"
     s_state=$(h lexists "$state_dir") || refuse "cannot check $state_dir"
@@ -2132,4 +2303,5 @@ case $action in
     status) status_main ;;
     stop) stop_main ;;
     down) down_main ;;
+    mcp) mcp_main ;;
 esac
