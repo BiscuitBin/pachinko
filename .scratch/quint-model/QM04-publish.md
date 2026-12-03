@@ -958,7 +958,8 @@ s to 131 s locally at QM03's work commit, between 5% and 15% slower; the job too
 s plus 287 s × 1.15) and about 447 s for Verification's 328 s run (70 s plus 328 s ×
 1.15): under 8 minutes either way, against the 15 of the job's 20 minutes at which step
 6 stops and asks. Both figures are estimates until the job runs. What was measured at 7
-and 8 steps is under Design rulings, T.
+and 8 steps is under Design rulings, T. The job has since run and took 11 min 50 s,
+well over both: In CI gives it.
 
 Step 6's green run, at `7cfd453b1d8fac56a2950b4ecccc6e109755ebd4` with uncommitted
 changes, before checkpoint 2's fixes: its status list has no
@@ -1657,7 +1658,50 @@ QM03 measured CI as 5% to 15% slower than this machine; by that, every one of th
 is over 300 s there, between 300 s (286 s × 1.05) and 377 s (328 s × 1.15). That is an
 estimate until the job runs, and it is far below the 15 of the job's 20 minutes at
 which this ticket stops. Whether the five minutes still holds from QM04 on is not
-ruled.
+ruled. The job has since run, and its recipe took 600 s: In CI gives it.
+
+### In CI
+
+The branch was pushed as `ticket/qm04-publish` at `aca1b87970cc74324dd4a342cb61953fc7004541`
+and pull request 61 opened against `quint-spec`. Its ten checks passed, `quint`
+among them. That job is the first measurement of this change in CI, and it was slower
+than every estimate above. The job's steps, from `gh run view 46837748866 --json jobs`:
+
+| Step | Began | Ended | Took |
+| --- | --- | --- | --- |
+| Checkout and the setup action | 08:02:53Z | 08:04:29Z | 96 s |
+| The three installs | 08:04:29Z | 08:04:35Z | 6 s |
+| `just verify-quint` | 08:04:35Z | 08:14:35Z | 600 s |
+| The job, whole | 08:02:52Z | 08:14:42Z | 11 min 50 s |
+
+Three lines of the recipe's 25 in the job's log, as `gh run view --log` printed them
+with the timestamp cut; the log has ten `caught by` lines
+(`ai_tmp/qm04/ci-pr61-verify.txt`):
+
+```text
+verify-quint: pachinko_walk: Canary violated (23 s, port 56203)
+verify-quint: pachinko_walk: 28 properties hold for 6 steps (194 s, port 41769)
+verify-quint: quint: verified in 600 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+```
+
+Against this machine's run at `0b70c2f` (299 s, the pass 79 s), the recipe took 2.0
+times as long in CI and the pass 2.5 times; each witness took 15 s to 20 s against
+about 8 s here. The estimates under Baseline and under "After checkpoint 2" took QM03's
+5% to 15% and gave 400 s to 447 s for the job and 300 s to 377 s for the recipe. Both
+were wrong: the job took 710 s, and the recipe 600 s.
+
+What that leaves:
+
+- The job is under the 15 of its 20 minutes at which this ticket stops, by about three
+  minutes. QM03's own CI runs of one recipe took 137 s, 181 s and 257 s, so a run
+  twice as slow as the usual is not unknown, and a slow runner could cross 15 minutes.
+- The recipe's step is at ten minutes, twice the five QM03 set for it as a landing
+  criterion. Whether the five minutes still holds from QM04 on is not ruled.
+- QM05 onward add rules and properties to the same job at the same bound. The time
+  question behind ruling T comes back with them, and sooner than the figures above
+  suggested.
+
+Nothing was changed for it: not the bound, a domain, a mutant or the job's timeout.
 
 ### Patches re-cut
 
