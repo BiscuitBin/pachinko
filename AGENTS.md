@@ -16,6 +16,7 @@ The workspace holds a library, `libpachinko`, and a service, `pachinko`, built a
 - `.agents/skills/` holds the canonical skills, one `SKILL.md` each, with thin bridges under `.claude/skills/` and `.codex/skills/` that add nothing.
 - `allium-skill-reference/` holds the Allium skills' reference material, vendored unchanged.
 - `ai_tmp/` is gitignored scratch space and is never committed.
+- `just studio mcp` is Quint Studio's MCP server, a `just studio` action like the others and so run only when the task authorises `just studio`; nothing registers it, a session connects it with `claude --mcp-config '{"mcpServers":{"quint-studio":{"command":"just","args":["studio","mcp"]}}}'`, and it answers only while `just studio up` runs this worktree's machine ([Run Quint Studio](docs/how-to/run-quint-studio.md#connect-claude-code)).
 
 ## Invariants
 

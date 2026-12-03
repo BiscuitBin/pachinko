@@ -20,12 +20,14 @@ maintainer ruled on its findings. The tickets that bring Studio under the reposi
 QS01 to QS06, live under `.scratch/quint-studio/`; its `README.md`, "The maintainer's
 rulings", states the rulings in full, and this record cites them by number. QS01's
 hand-back, `QS01-studio-spike.md` there, holds the claims cited below. What this record
-describes as built is QS02's, which writes it, QS03's and QS04's: the smolvm pin and its
+describes as built is QS02's, which writes it, QS03's, QS04's and QS05's: the smolvm pin and its
 check, the installer, the launcher, the purge and its orphan form; Studio's pin, its
-check and its installer; and `just studio`, which runs Studio in each worktree's own
-machine. `just install-quint-studio` installs Studio's pinned AppImage into
+check and its installer; `just studio`, which runs Studio in each worktree's own
+machine; and QS05's `just studio mcp`, Studio's MCP server for an agent's session.
+`just install-quint-studio` installs Studio's pinned AppImage into
 `.tools/quint-studio/`. QS04 implements the guest's access and rulings 6, 7, 8 and 10,
-and its particulars are under Consequences; ruling 3 is QS05's. `just studio` is the one
+and its particulars are under Consequences; ruling 3 is QS05's, and its route is under
+Consequences too. `just studio` is the one
 recipe that runs Studio, mounts the worktree or the common git directory into a guest,
 or hides anything from one.
 
@@ -123,8 +125,8 @@ mode traps HUP, INT and TERM before its first lock and waits for any smolvm it s
 only `kill -9` of the launcher alone frees the locks while smolvm still runs. A second smolvm command for the same worktree, or
 its purge, is refused while the locks are held, naming the process that holds them; a
 reinstall is refused too, naming what kinds of command can hold the install lock but
-not the process. A command that lasts a session, as QS05's will, holds both locks for
-its whole run.
+not the process. A command that lasts a session, as QS05's `just studio mcp` does, holds
+both locks for its whole run.
 
 ### Where the state lives, and what removes it
 
@@ -293,8 +295,8 @@ AppImage. `just initialize` does not run it, by the maintainer's ruling of 2026-
 refusals and then the skip test, and exits 0 only when it passes. `just studio` runs
 it. It takes no lock: its caller takes the install lock by the same protocol before it
 runs `--check` and holds it while it reads the install, so that no install moves the
-tree under it. `just studio` holds it for each action's whole run, so
-`just install-quint-studio` is refused while one runs. The caller runs it as the recipes
+tree under it. `just studio` holds it for each action's whole run, and `mcp` for its
+whole session, so `just install-quint-studio` is refused while one runs. The caller runs it as the recipes
 run the installer,
 `/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh
 scripts/install-quint-studio.sh --check`: macOS `/bin/sh` is bash, which reads
@@ -330,8 +332,8 @@ has it.
 
 ### The other rulings, and who implements them
 
-- Ruling 3: wiring agents to Studio's MCP endpoint is QS05's, which adds here the route
-  it chose and what a caller can reach through it.
+- Ruling 3: wiring agents to Studio's MCP endpoint, QS05, whose route, configuration
+  and callers are under Consequences.
 - Ruling 6: hiding a project-managed ignored tree from the guest under an empty
   directory mounted over it, QS04. That such trees share one parent, so one mount hides
   them all, is the lead's reading of the maintainer's answer, not its words; the list
@@ -492,6 +494,78 @@ failing stamp or a busy lock, a refused `up` cannot stop the machine: it says th
 machine may still be serving and names `just studio stop`. [Run Quint
 Studio](../how-to/run-quint-studio.md) is the procedure.
 
+QS05 wires agents to Studio's MCP server by a launcher, `just studio mcp`, a command
+Claude Code starts and talks to on standard input and output. It checks this worktree's
+machine as `status` does, reading no token, and that the `serve` `up` started for this
+worktree is running; then it runs Studio's own `mcp` command in the guest through the
+launcher's `machine exec -i`, with its standard input passed on. No port is published
+for it, and nothing listens on the host for MCP; QS04's UI port, the machine's contract
+and its digest are unchanged. Before it starts anything it refuses in one line on
+standard error, exit 1, with nothing on standard output, making, booting and changing
+nothing: when `CLAUDE_PROJECT_DIR`, which Claude Code sets for the server, is unset or
+names another directory than the worktree it runs in; when the machine or its state is
+absent, the machine is not running, or `serve` is not running as `up` started it; when
+the machine was made from other inputs; when a lock is busy; and when any other check
+fails. A refusal of the launcher's is passed on as it is. [Run Quint
+Studio](../how-to/run-quint-studio.md#connect-claude-code) quotes the lines.
+
+The configuration is per session, by the maintainer's ruling:
+`claude --mcp-config '{"mcpServers":{"quint-studio":{"command":"just","args":["studio","mcp"]}}}'`
+names the one server, with no port and no credential. Nothing is registered, so a
+session has Studio's tools only when it is started with the flag, and the same flag
+serves every worktree. A committed `.mcp.json` was not taken: Claude Code loads one
+without asking in `claude -p` runs, Agent SDK sessions and cloud sessions, so every such
+session in a worktree would start `just studio mcp` with no task asking for it, and the
+first would hold the locks below while Studio runs. Local scope,
+`claude mcp add --scope local`, was not taken either: it writes Claude Code's
+configuration in the home directory, outside the worktree, and the registration stands
+for every later session of that contributor in that project until it is removed.
+
+Who can call the tools. On the host, any process of the user's that can run
+`just studio mcp` in this worktree while the machine runs and passes the checks, and
+every Claude Code session started there with the flag, which asks for no approval. In
+the guest, any process that reaches Studio's own operator endpoint,
+outside the launcher's locks. Listing the tools needs no sign-in; a call needs Studio's
+sign-in, made in the UI, and acts as the signed-in user. The calls reach what the mounts
+give Studio, the worktree read-only, `quint-specs/` and the data directory read-write,
+the common git directory read-only and the hidden paths not at all, and the guest's
+egress. The one narrowing is time: the server answers only while `up`'s machine and
+`serve` run.
+
+The session holds the locks. The launcher holds the install lock and the state lock for
+the session, as for any smolvm command, and `just studio mcp` takes
+`.tools/quint-studio.lock` before its checks and keeps it through the session, so that
+no `just studio` action and no second session acts between its checks and the
+launcher's locks. While a session is connected, `just studio up`, `status`, `stop` and
+`down`, `just smolvm`, its purge, a second session, `just install-smolvm` and
+`just install-quint-studio` are refused; all but the two installers name the processes
+that hold the lock. The maintainer accepted that hold. The locks free when the session
+closes the server's input.
+
+What stays open, of which the maintainer accepted the first two, the bound and
+`SHELLOPTS`:
+
+- The launcher makes or repairs its state under its own locks, which `just studio mcp`
+  cannot hold across its calls. So a purge that wins after `down`, between the check of
+  the state and the first launcher call, or the `/tmp` link removed then, has the state
+  made again before the refusal; and smolvm's exec may record a running machine whose
+  agent it cannot reach as unreachable.
+- After the exec, standard error is the launcher's: its own refusal, or its sentinel and
+  then smolvm's own error when `machine exec` fails, as for a machine stopped by hand.
+  Neither is one line of `just studio mcp`'s.
+- A `serve` that hangs, or exits after the checks, gives a session whose listing answers
+  and whose calls answer `[unavailable]` or time out. Only a tool call tells, and a
+  refusal starts nothing.
+- The bound of 30 seconds, Claude Code's default startup timeout, is a target measured
+  at QS05; nothing times a check out, so a stalled `machine ls`, `--check` or `lsof` is
+  unbounded.
+- An exported `SHELLOPTS=noexec` makes the recipe's shell exit 0 without running the
+  script, so nothing refuses.
+- The check binds the server's working directory, where `just` finds its `Justfile`, to
+  `CLAUDE_PROJECT_DIR`, not to the worktree the session started in. If Claude Code gave
+  another checkout, such as the primary one, as both, the server would reach that
+  checkout's machine. In QS05's session it gave the worktree.
+
 ## Alternatives
 
 - **State inside the worktree**, as the spike ran it with a relative root: the guest
@@ -515,6 +589,15 @@ Studio](../how-to/run-quint-studio.md) is the procedure.
   a zstd decompressor macOS does not ship, a new dependency.
 - **The launcher refusing a mount outside the worktree**: it ties the launcher to
   smolvm's argument syntax and still allows a writable mount of the whole worktree.
+- **Studio's MCP endpoint on a published port**, in place of QS05's launcher: the
+  endpoint listens on guest loopback on a port that changes at every start of `serve`
+  (QS01's Facts for QS05), so `-p`, which needs a fixed port on `0.0.0.0`, cannot
+  publish it without a forwarder in the guest. By smolvm's help, not tried,
+  `--auto-ports` publishes every guest listener at the same port on host loopback: the
+  host port would be Studio's random one, never searched for or set by hand as QS04's port rule requires, and a taken host
+  port is skipped silently, leaving whatever holds it to answer. The approved layout
+  has `auto_ports = false`. The maintainer gave no leave for a proof, and the route
+  was not built.
 
 ## What would reopen this
 

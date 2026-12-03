@@ -169,6 +169,12 @@ which a tmpfs over the data directory's `instances/` keeps off the host's disk. 
 is published on host loopback alone and answers 401 without the token. Studio's code
 graph cache stays on the guest's own disk, and `down` loses it.
 
+Studio's MCP tools reach an agent through `just studio mcp`, which a Claude Code session
+started with `--mcp-config` runs on standard input and output, and which runs Studio's
+own MCP command in the guest through the launcher, so no port is published for it.
+[Decision 0022](../decisions/0022-quint-studio-machine.md#consequences) records who can
+call the tools, as which account, what the calls reach, and what stays open.
+
 The machine's state, its images, disks, database and the registry tokens smolvm caches,
 lives outside the worktree, in a directory of its own for each worktree under
 `~/Library/Caches/pachinko/smolvm/`, reached through a short link in `/tmp`. The recipe
