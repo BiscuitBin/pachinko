@@ -15,7 +15,7 @@ surface software usually has, and it is worth being precise about what remains r
 than claiming the problem away: the supply chain that builds both crates, the code
 handed to whoever consumes the library, the service's unauthenticated HTTP surface,
 described under [The network surface](#the-network-surface), and, on a developer's Mac,
-the machine Quint Studio is to run in, described under
+the machine Quint Studio runs in, described under
 [The development machine](#the-development-machine).
 
 ## What there is to protect
@@ -136,14 +136,38 @@ for tests are never a source to use where unpredictability matters.
 
 ## The development machine
 
-Quint Studio is to run in a smolvm machine, a Linux guest on the developer's Mac, which
-[decision 0022](../decisions/0022-quint-studio-machine.md) records in full. In the
-configuration the Studio recipes will run, the guest cannot write the worktree outside a few
-writable subdirectories: not the `Justfile`, the scripts, `.git` or any ignored tree the
-host runs or loads. It can read the whole worktree, except what is hidden from it, and
-the primary checkout's `.git`, and its egress is open, with host loopback and private
-ranges blocked, so what it can read it can send out. `just smolvm` passes its arguments
-through, so a directory a developer mounts by hand is open to the guest as mounted.
+`just studio` runs Quint Studio in a smolvm machine, a Linux guest on the developer's
+Mac, which [decision 0022](../decisions/0022-quint-studio-machine.md) records in full and
+[Run Quint Studio](../how-to/run-quint-studio.md#what-the-guest-can-read-write-and-reach)
+lists path by path. Of the host's files, the guest writes only in one subdirectory of
+the worktree, `quint-specs/` (a tracked file there included), and in Studio's data
+directory: not the `Justfile`, the
+scripts, `.git`, the common git directory or any ignored tree the host runs or loads.
+It can read the whole worktree but `ai_tmp/`, `.claude/` and `.codex/`, which are hidden,
+and the primary checkout's whole `.git`, every worktree's index, stash and objects
+included, so anything private staged, committed or stashed in any worktree reaches it.
+Its egress is open over IPv4, with the host's loopback and private, internal and
+link-local ranges refused, so what it can read it can send out. The machine's settings
+also deny every IPv6 destination, which smolvm accepted but whose effect was not
+observable on a network that gave the guest no IPv6 route, so `up` also refuses a guest
+with an IPv6 default route or a global or unique-local IPv6 address. `up` refuses while a `.env` or `.env.*` other than `.env.example`, or a
+`.cache`, sits at the worktree's root, but one made while Studio runs is readable at
+once. `just smolvm` passes its arguments through, so a directory a developer mounts by
+hand is open to the guest as mounted, and changing a Studio machine that way is
+unsupported.
+
+Studio's data directory, `~/Library/Caches/pachinko/studio/<worktree>-<hash>/data/`,
+mode 0700 and outside the worktree, holds credentials once you sign in: the Quint
+session and the AI provider's keys, beside the executable `bin/quint-loops` Studio
+downloads and its telemetry salt. It outlives the machine, so `just studio down` keeps
+the sign-in, and it is mounted only for the worktree its identity record names. The
+token that opens the UI is new at every start of `serve`. On the host it is printed on
+standard output alone, never written to a file or passed as an argument, and the browser
+keeps it as the cookie `quint_studio_token` for `127.0.0.1`, shared by every port there.
+In the guest it lives only on tmpfs, in `serve`'s log and in Studio's instance record,
+which a tmpfs over the data directory's `instances/` keeps off the host's disk. The UI
+is published on host loopback alone and answers 401 without the token. Studio's code
+graph cache stays on the guest's own disk, and `down` loses it.
 
 The machine's state, its images, disks, database and the registry tokens smolvm caches,
 lives outside the worktree, in a directory of its own for each worktree under
@@ -166,7 +190,7 @@ covers nothing Studio downloads or sends once it runs. QS01's Open point 7, obse
 downloads an executable into its data directory, checks for updates, has an `upgrade`
 command, queues telemetry and carries a crash-report client
 ([decision 0022](../decisions/0022-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
-No gate or CI job installs or runs Studio.
+No gate or CI job installs or runs Studio, and `just check` never starts a machine.
 
 ## The network surface
 
@@ -221,4 +245,5 @@ See `SECURITY.md` at the repository root.
 - [Decision 0007](../decisions/0007-dependency-policy.md)
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0022](../decisions/0022-quint-studio-machine.md)
+- [Run Quint Studio](../how-to/run-quint-studio.md)
 - [HTTP API](../reference/http-api.md)

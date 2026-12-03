@@ -1,0 +1,7 @@
+# The snapshot.debian.org timestamp the Quint Studio machine installs its packages from
+# (decision 0022, ruling 10): tools/quint-studio/provision.sh replaces the image's package
+# sources with this one fixed snapshot, with no fallback to a live mirror. One key,
+# timestamp=YYYYMMDDTHHMMSSZ. Read with sed by scripts/studio.sh, never sourced; its
+# SHA-256 is part of the machine's digest, so a change here makes `just studio up` refuse
+# the existing machine until `just studio down` and `just studio up` rebuild it.
+timestamp=20261125T230000Z

@@ -20,12 +20,14 @@ maintainer ruled on its findings. The tickets that bring Studio under the reposi
 QS01 to QS06, live under `.scratch/quint-studio/`; its `README.md`, "The maintainer's
 rulings", states the rulings in full, and this record cites them by number. QS01's
 hand-back, `QS01-studio-spike.md` there, holds the claims cited below. What this record
-describes as built is QS02's, which writes it, and QS03's: the smolvm pin and its check,
-the installer, the launcher, the purge and its orphan form, and Studio's pin, its check
-and its installer. `just install-quint-studio` installs Studio's pinned AppImage into
-`.tools/quint-studio/`. The guest's access and the other rulings below are policy that
-QS04 and QS05 implement; until they land, no recipe runs Studio, mounts the worktree or
-the common git directory into a guest, or hides anything from one.
+describes as built is QS02's, which writes it, QS03's and QS04's: the smolvm pin and its
+check, the installer, the launcher, the purge and its orphan form; Studio's pin, its
+check and its installer; and `just studio`, which runs Studio in each worktree's own
+machine. `just install-quint-studio` installs Studio's pinned AppImage into
+`.tools/quint-studio/`. QS04 implements the guest's access and rulings 6, 7, 8 and 10,
+and its particulars are under Consequences; ruling 3 is QS05's. `just studio` is the one
+recipe that runs Studio, mounts the worktree or the common git directory into a guest,
+or hides anything from one.
 
 smolvm runs microVMs on Hypervisor.framework. Its releases are tarballs on GitHub, each
 listed in the release's `checksums.sha256`. It is on neither conda-forge nor crates.io
@@ -186,8 +188,8 @@ name: the marker's recorded worktree must no longer exist or no longer hold the
 marker's id, and the state directory's name must be the one that path forms.
 `--orphan <name> --delete <machine>` deletes one machine that the orphan's listing has
 just listed, matched exactly; an empty name or one starting with `-` is refused. Studio's
-data with its sign-in is not this state: QS04 proposes where it
-lives and what removes it, and purging this state does not remove that.
+data with its sign-in is not this state: it lives beside it, as Consequences says, and
+purging this state does not remove it.
 
 A state directory whose marker records another pin is accepted for `machine ls`,
 `machine stop` and `machine delete` alone, and by the purge, because an old state can
@@ -200,11 +202,11 @@ gives both orders.
 
 ### The guest's access
 
-This section is policy for QS04, which implements it. Ruling 2, as amended: the worktree
-is mounted read-only, with a few writable subdirectories that QS04 names; the common git
+QS04's `just studio` implements this section. Ruling 2, as amended: the worktree is
+mounted read-only, with a few writable subdirectories that QS04 names; the common git
 directory is mounted read-only (ruling 7); the guest has open egress, with host loopback
 and private ranges blocked. Where in the guest the worktree is mounted is not part of
-the ruling: QS02 mounted it at its own host path, and QS04 proposes the same. The
+the ruling: QS02 mounted it at its own host path, and QS04 mounts it there too. The
 read-only mount, the writable subdirectories and the network flags are arguments given
 to smolvm, not something the launcher adds. So the boundary below holds for the
 configuration QS04 runs, and for smolvm's own state, which the launcher fixes.
@@ -219,11 +221,12 @@ in the read-only worktree succeeded and the host saw it, while writes to the tra
 `Justfile`, to the worktree's `.git` and to `.tools/`, and renames of the writable
 subdirectory and of its parent, were refused, the host's copies unchanged. So the guest
 cannot change the `Justfile`, the scripts, or any ignored tree the host runs or loads.
-What it writes in a writable subdirectory is tracked or ignored as QS04 rules, and for a
-tracked file the control is the maintainer reading the diff.
+QS04 showed the same on the machine `just studio` runs. What it writes in a writable
+subdirectory is tracked or ignored as `.gitignore` says, and for a tracked file the
+control is the maintainer reading the diff.
 
 What the guest can read, and send: the whole worktree, except what ruling 6 hides, which
-QS04 lists and the maintainer rules on, and the common git directory, which is the
+Consequences lists as the maintainer ruled, and the common git directory, which is the
 primary checkout's whole `.git`. Its egress is open, so what it can read it can send
 out. Published ports bind `127.0.0.1` and `[::1]` by smolvm's default, which the
 launcher keeps by refusing `SMOLVM_PUBLISH_ADDR` with every other `SMOLVM_*` variable.
@@ -287,11 +290,12 @@ directory, moves the new one into place and runs the skip test again. It never r
 AppImage. `just initialize` does not run it, by the maintainer's ruling of 2026-11-30.
 
 `scripts/install-quint-studio.sh --check`, offline and read-only, makes the same
-refusals and then the skip test, and exits 0 only when it passes. It is for QS04's
-`just studio`, and nothing calls it yet. It takes no lock: its caller is to take the
-install lock by the same protocol before it runs `--check` and hold it while it reads
-the install, so that no install moves the tree under it. How long that caller holds the
-lock is QS04's to propose. The caller runs it as the recipes run the installer,
+refusals and then the skip test, and exits 0 only when it passes. `just studio` runs
+it. It takes no lock: its caller takes the install lock by the same protocol before it
+runs `--check` and holds it while it reads the install, so that no install moves the
+tree under it. `just studio` holds it for each action's whole run, so
+`just install-quint-studio` is refused while one runs. The caller runs it as the recipes
+run the installer,
 `/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh
 scripts/install-quint-studio.sh --check`: macOS `/bin/sh` is bash, which reads
 `SHELLOPTS` from the environment, and an inherited `SHELLOPTS=noexec` makes it exit 0
@@ -329,9 +333,9 @@ has it.
 - Ruling 3: wiring agents to Studio's MCP endpoint is QS05's, which adds here the route
   it chose and what a caller can reach through it.
 - Ruling 6: hiding a project-managed ignored tree from the guest under an empty
-  directory mounted over it, QS04, which proposes the list for the maintainer's ruling.
-  That such trees share one parent, so one mount hides them all, is the lead's reading
-  of the maintainer's answer, not its words.
+  directory mounted over it, QS04. That such trees share one parent, so one mount hides
+  them all, is the lead's reading of the maintainer's answer, not its words; the list
+  the maintainer ruled is under Consequences.
 - Ruling 7: the wrapper around the guest's `git` that sends the objects Studio adds to
   the machine's own disk, comparing the common directory with the exact mounted path
   before it redirects, QS04.
@@ -341,7 +345,7 @@ has it.
 - Ruling 10: the guest's packages from a dated `snapshot.debian.org` timestamp, QS04,
   with QS06 to find out whether the guest image can be built and hosted on GitHub.
 
-QS04 adds its own particulars to this record when it lands; QS03's are above.
+QS03's particulars are above, and QS04's under Consequences.
 
 ### The supported host
 
@@ -390,13 +394,103 @@ So a state link within the limit makes no fatal alias attempt. That smolvm never
 attempts an alias at all is not shown.
 
 By its source, not run, smolvm does not refuse to make a machine on a host without
-Rosetta (QS01 claim 3), and the launcher does not test for it: whatever makes a machine tests first, as QS04's `up` will. smolvm
+Rosetta (QS01 claim 3), and the launcher does not test for it: whatever makes a machine tests first, as `just studio up` does. smolvm
 keeps its usage journal, on by default and uploaded only when its configuration says
 so, inside the state directory, and the purge removes it with the rest.
 
 The guest reads the worktree and the primary checkout's `.git`, and can send what it
 reads anywhere egress reaches. That is accepted under ruling 2; ruling 6's hiding is the
-only narrowing, and QS04 proposes what it covers.
+only narrowing, and covers what the next paragraphs list.
+
+QS04's `just studio` mounts, from `tools/quint-studio/Smolfile` and the flags
+`scripts/studio.sh` adds: the worktree read-only at its own path; one writable
+subdirectory, `quint-specs/`, read-write, a tracked file there included, which `up`
+makes when absent; the common git directory read-only, which `up` refuses to mount when
+it lies inside the worktree; Studio's data directory read-write; and the empty directory
+`.tools/studio-empty/`, ignored, mode 0555, over each hidden path, `ai_tmp/`, `.claude/`
+and `.codex/`. At each start `up` refuses any file in `quint-specs/` or the data
+directory with more than one name, a hard link, even when both names lie inside it, and
+its refusal says to break the link by copying rather than by deleting a name. `.claude/`
+and `.codex/` are hidden whole, so Git inside the guest sees their tracked files as
+deleted. By the maintainer's ruling, the guest may read everything else, later contents
+included: every tracked file but those under the hidden paths, whose committed content
+the common git directory still carries; the ignored trees `.tools/` (the installs, their
+stamps, `smolvm-state-id` and the locks), `.pixi/`, `.quint/`, `target/`,
+`fuzz/target/`, `loadgen/target/`, `tools/quint/node_modules/` and `.lycheecache`, and
+any other ignored path not hidden; the whole common git directory, with every worktree's
+path and index, the reflogs, local branches, stashes and every object; Studio's data
+directory; and Apple's Rosetta runtime at `/mnt/rosetta`. Nothing private may be staged,
+committed or stashed in any worktree of this repository, since the guest reads it there.
+`up` refuses while a `.env` or `.env.*` other than `.env.example` sits at the worktree's
+root, naming it, and while a `.cache` does; one made while Studio runs is readable at
+once.
+
+The Smolfile asks smolvm for `block_private` and denies `127.0.0.0/8` and `::/0`. QS04
+showed every IPv4 address of the host and its network that an undenied control reached
+refused, and a public HTTPS host reached. smolvm accepted the IPv6 entry, but its effect
+was not observable on a network that gave the guest no IPv6 route; it is meant to close
+all guest IPv6, public included, untested, narrowing ruling 2's open egress to IPv4. `up`
+therefore also refuses, before every `serve` and at every confirmation, a guest with an
+IPv6 default route or a global or unique-local IPv6 address. A guest with only a
+link-local address passes that check, and whether it can reach the host over link-local
+rests on the untested denial.
+
+Studio's data directory lives outside the worktree, in
+`~/Library/Caches/pachinko/studio/<worktree>-<hash>/data/`, named as the state directory
+is, beside its identity record `identity`, which records the worktree's physical path
+and its id from `.tools/smolvm-state-id` and is never mounted. After sign-in it holds a
+credential: the Quint session and the AI provider's keys, with the executable
+`bin/quint-loops` Studio downloads, which `up` lists by name, and its telemetry salt. It
+is used only while its identity record names this worktree, and never adopted otherwise;
+one whose worktree is gone is deleted by hand, since no tool deletes it. An `up`
+interrupted while making it can leave the directory without `data/`, empty or holding
+`identity` or the sidecar `identity.new` that `identity` is written through; `up` and
+`down` refuse it, and the refusal names the removal by hand, which nothing runs for the
+user. `up` makes the parent `~/Library/Caches/pachinko/studio/` when absent, mode 0700,
+held to the same rule as `smolvm/`, and `down` checks it the same way. `down` deletes
+the machine and its records, `.pachinko-studio-digest` and `.pachinko-studio-port` in
+the state directory, keeps the data directory, and prints the command that deletes it,
+guarded by the device and inode of the directory and its `data/` and crossing no mount
+point; it never runs it. The line is for that moment alone: a later `up` reuses the same
+directory, which the guard does not tell apart, so `down`'s lead-in on standard error
+says to run the line only before any later `up`. What `down` loses is the machine's
+disk: the guest's packages, the extraction, the provisioning records, the objects the
+guest's git wrote, its call record and Studio's code graph cache, which the next scan
+rebuilds. The call record keeps each argument of every call that reaches the wrapper as
+given, until `down`, so a credential must never be passed on a git command line in
+Studio. `up` refuses while the host's `instances/` under the data directory is not
+empty, since Studio's instance record holds a token, and prints the recovery, which
+keeps the sign-in. In the guest a tmpfs covers `instances/`, and `serve`'s log, which
+holds the token, is on tmpfs too.
+
+The port lock, `~/Library/Caches/pachinko/studio/ports.lock`, is one for every worktree,
+held from the port search until the started machine is seen listening, and, like the
+other lock entries, never removed by a tool. `up` searches 7100 to 7199 for a new
+machine; `STUDIO_UI_PORT` sets any port from 1024 to 65535 but 7000 instead, never
+searched around. A machine keeps its recorded port; when another process holds it, `up`
+refuses rather than move it. Ports are read with `lsof` as the user, which cannot see a
+listener of root or another user: smolvm may then bind beside it or fail with
+`Address already in use`, and `up`'s refusal names that listener as possible and
+`STUDIO_UI_PORT` as the way out.
+
+The guest's packages come from the `snapshot.debian.org` timestamp in
+`tools/quint-studio/snapshot.txt`, with no fallback, over HTTP with apt's signatures
+checked and their expiry not, so an older genuinely signed index can be replayed by
+someone on the network path until QS06's image ends it. A change to that file, the
+Smolfile, `provision.sh`, the wrapper, either pin or `STUDIO_UI_PORT` changes the
+machine's digest, and `up` refuses the machine until `down` and `up`.
+
+`up` refuses drift of its own inputs and of what smolvm's listing and the publisher's
+listeners show, before and after every start and `serve`. The listing does not show
+everything, and the launcher releases its locks between `just studio`'s calls, so
+changing a Studio machine by hand with `just smolvm`, or running `just smolvm` on it
+while `just studio` runs, is unsupported; `just studio down`, then `up`, is the way
+back. The guest's extraction stamp records which AppImage the extraction came from; `up`
+compares it with the pin but does not hash the extracted tree again, so a change made to
+the tree inside the guest is not seen. When the launcher refuses every call, as with a
+failing stamp or a busy lock, a refused `up` cannot stop the machine: it says the
+machine may still be serving and names `just studio stop`. [Run Quint
+Studio](../how-to/run-quint-studio.md) is the procedure.
 
 ## Alternatives
 
@@ -436,5 +530,6 @@ publishing Studio itself with a checksum, which would reopen QS03's pin.
 - [Decision 0021: A project-managed Quint CLI](0021-project-managed-quint-cli.md)
 - [Decision 0011: Tool manager](0011-tool-manager.md)
 - [Develop locally](../how-to/develop-locally.md)
+- [Run Quint Studio](../how-to/run-quint-studio.md)
 - [Maintain dependencies](../how-to/maintain-dependencies.md)
 - [Security model](../explanation/security-model.md)

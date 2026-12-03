@@ -187,7 +187,7 @@ suppression is one lint on one line, as
 
 `just lock`, `just sync`, `just install-toolchain`, `just install-tools`,
 `just install-allium`, `just install-quint`, `just install-apalache`, `just install-smolvm`,
-`just install-quint-studio` and `just smolvm` reach the network, and an agent runs them
+`just install-quint-studio`, `just smolvm` and `just studio` reach the network, and an agent runs them
 only when its task authorises it. No gate runs smolvm or its installer, or Studio or its
 installer; of Studio, gate 2 reads only its pin file.
 

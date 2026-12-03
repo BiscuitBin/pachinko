@@ -1,7 +1,7 @@
 ---
 id: QS04
 title: "just studio: Quint Studio running in the project's machine"
-status: todo
+status: done
 depends_on: [QS02, QS03]
 parallel_with: []
 branch: ticket/qs04-just-studio
@@ -320,7 +320,10 @@ hand.
     the port, and keeps the data directory. It prints the command that deletes the data
     directory with its identity record, after the check of that record above, and says
     that doing so deletes the sign-in and every Studio project; the recipe never runs
-    it. It also names QS02's removal recipe for the machine's state.
+    it. The command is one guarded line: it deletes only while the device and inode of
+    the directory and of its `data/` are still the ones `down` read, and its `find -x`
+    and `rm -x` cross no mount point (approved departure 13(f)). It also names QS02's
+    removal recipe for the machine's state.
   - Any other action, or none, prints the four and exits non-zero.
 - **The machine's name** is `pachinko-studio-<worktree>-<hash>`: the worktree's
   directory name lowercased, every character outside `a-z`, `0-9` and `-` replaced by
@@ -413,14 +416,14 @@ hand.
 | 2 | Studio's sign-in and projects survive `stop` and `up`, and `down` then `up`, because Studio's data is in the data directory and not on the machine's disk | step 3, throwaway data read back after the machine is deleted and made again; step 8, the maintainer looking |
 | 3 | From the guest, host loopback and the host's LAN address are unreachable, in each address family in which the guest has a route to the host, and a public HTTPS host is reachable | step 3, the control of QS01 claim 9 run on this layout's network, then the same probes under the denial; step 9, those probes on the built machine; in both, the host's listeners answering before and after, and each refusal in the machine's egress events |
 | 7 | From the guest, a write to a tracked file, to `.git` and under each ignored tree the host runs fails, and the host's copy is unchanged; renaming a writable subdirectory, or an ancestor of one, fails; and each hidden path lists as empty, with a sentinel that is on the host before and after and absent in the guest | step 3 by hand and step 9 on the built machine, one attempt per path |
-| 4 | A Studio session meant to change nothing changes nothing Git sees in the worktree: `git status --porcelain --untracked-files=all`, `git diff HEAD`, and the SHA-256 of every untracked file `git ls-files -o --exclude-standard` lists are the same before and after it. A session in which Studio makes one write in an approved writable subdirectory changes exactly that path where the ruling left it for Git to see, and nothing Git sees where the ruling ignored it | step 9, `cmp` on each pair, then the one expected difference, or the file shown directly beside three equal pairs |
+| 4 | A Studio session meant to change nothing changes nothing Git sees in the worktree: `git status --porcelain --untracked-files=all`, `git diff HEAD`, and the SHA-256 of every untracked file `git ls-files -o --exclude-standard` lists are the same before and after it. A session in which Studio makes one write in an approved writable subdirectory changes exactly that path where the ruling left it for Git to see, and nothing Git sees where the ruling ignored it; if no Studio action writes there, a write the guest makes there at step 9 stands in for Studio's (approved departure 13(h)) | step 9, `cmp` on each pair, then the one expected difference, or the file shown directly beside three equal pairs |
 | 5 | A file the guest writes in a writable subdirectory is owned on the host by the user who ran `just studio`, with a mode no wider than the guest asked for, and a write at the worktree root fails | step 9, `ls -ln` beside the mode the guest asked for and `id -u` |
 | 6 | Two worktrees get two machines, two state directories, two data directories and two host ports, and data one guest writes to its data directory is absent from the other's | step 7, a second worktree booted |
 | 8 | `up` refuses an existing machine whose recorded input digest differs from the one it computes, stopping it first if it runs, and before every `serve` checks that the extraction's stamp names the pinned AppImage's SHA-256: a missing or stale stamp, or a failed extraction, stops `serve` | step 6, the digest with the machine stopped and running, the stamp shown red after a restart, and the failed extraction under claim 15 |
 | 9 | Studio serves, signs in, scans and runs its git commands with the worktree mounted read-only but for the writable subdirectories | step 3 by hand, step 8 on the built recipe |
 | 10 | With `STUDIO_UI_PORT` unset, `up` takes the first free port of the range, records it and uses it again for that machine; a record that disagrees with the machine's actual mapping is refused by `up` and reported by `status`, each exiting 1; a port set by hand that is taken, or is 7000, is refused; and a port taken between the search and the boot is found before it is recorded, at the start, during the wait or at the confirmation: a searched port is searched again and the machine made again on the next, and a port set by hand is refused with no machine left | step 6, the first boot, the changed record and both collisions; step 7, the second worktree's port |
 | 11 | A new machine from the pinned image, with only the snapshot's sources and fresh indexes, installs the guest's packages, and the resolved version and origin of each is recorded, none from a live mirror | step 3 by hand; step 7, on the machine its first `up` makes new |
-| 12 | Through the wrapper, with the exact mounted common directory, new objects land only on the machine's disk and the host's objects are read; with another common directory nothing is redirected, one whose path begins as the mounted one's does included; a repository of the guest's own, and a caller that sets its own object directory, still work; and the whole sequence of git commands a scan runs succeeds | step 3 by hand; step 8, the scan's commands on the built recipe; step 9, the probes on the built machine |
+| 12 | Through the wrapper, with the exact mounted common directory, new objects land only on the machine's disk and the host's objects are read; with another common directory nothing is redirected, one whose path begins as the mounted one's does included, for every call whose subcommand is not an alias (approved departure 13(g): an alias run in git's own process works under the mounted repository's redirection, so its objects may land in the guest's redirect directory, never in the host's read-only common directory); a repository of the guest's own, and a caller that sets its own object directory, still work; and every git command a scan runs exits 0, or with the status the host's git gives for the same command (approved departure 13(b)) | step 3 by hand; step 8, the scan's commands on the built recipe; step 9, the probes on the built machine, and where an alias's objects land |
 | 13 | The layout's mounts, charged as QS01 claim 16 says, are within the budget, and `up` refuses a layout over it | step 3, the table against the machine's own listing; step 6, the refusal |
 | 14 | `up` mounts, and `down` names for deletion, only a data directory whose identity record holds this worktree's physical path and the id the worktree keeps: a record that is missing, a symlink, or names another path or id is a refusal that names the way out, with nothing mounted and no deletion line printed; and the same checkout keeps its data across QS02's removal recipe | step 6, the record changed four ways; step 7, a value read back after `down`, the removal recipe and `up` |
 | 15 | `up` never starts `serve` on a machine whose provisioning did not finish, at that run or a later one, even with a matching extraction stamp in place, and never reports as running a machine whose `serve` is dead | step 6, a failed package install and a failed extraction, each followed by a second `up`; `serve` killed in a running machine |
@@ -455,16 +458,18 @@ There are three checkpoints: at the end of step 2, and at steps 4 and 11.
 | `docs/how-to/run-quint-studio.md` | new | the how-to page |
 | `Justfile` | shared, own lines | `studio *args`, with a comment |
 | `.gitignore` | shared, own lines | only if the ruling ignores paths Studio writes in a writable subdirectory |
-| `AGENTS.md` | shared, own lines | `just studio` in the list of recipes that reach the network |
+| `AGENTS.md` | shared, own lines | `just studio` in the list of recipes that reach the network; and the authority sentence on writes outside the worktree rewritten to name Studio's beside the machine state's, keeping the smolvm details, with `just studio` under the same authorisation as `just smolvm` and `just smolvm-purge` (approved departure 13(j)) |
 | `docs/manifest.yml` | shared, own lines | the page's entry |
 | `docs/README.md` | shared, own lines | a link to the page |
 | `docs/decisions/0022-quint-studio-machine.md` | shared, own lines | Consequences: the data directory holds a credential, where it lives outside the worktree with its identity record, what `down` keeps and what removes it; the writable subdirectories; the hidden paths, and each path the guest can read that the ruling left unhidden; the port rule, with the lock every worktree shares; and the package snapshot |
+| `docs/decisions/0021-project-managed-quint-cli.md` | shared, own lines | one clause: `just studio` runs Studio in a machine (decision 0022), where the text said no recipe runs it yet (approved departure 13(k)) |
+| `docs/reference/quality-gates.md` | shared, own lines | one clause: `just studio` among the recipes that reach the network (approved departure 13(k)) |
 | `docs/how-to/develop-locally.md` | shared, own lines | "Optional: Quint Studio" becomes a pointer at the new page |
 | `docs/reference/commands.md` | shared, own lines | a `studio` row and the network list |
 | `docs/reference/configuration.md` | shared, own lines | `STUDIO_UI_PORT` and the port rule, and a row for the Smolfile |
 | `docs/explanation/security-model.md` | shared, own lines | what the guest can read, write and reach, the data directory, and the token |
 | `docs/project/repository-map.md` | shared, own lines | the Smolfile, the wrapper, the provisioning step and `scripts/studio.sh` |
-| `.scratch/quint-studio/QS04-just-studio.md` | ticket | `status:`, the hand-back notes |
+| `.scratch/quint-studio/QS04-just-studio.md` | ticket | `status:`, the hand-back notes, and the text of the approved departures 13(a) to 13(k) where each lands (approved departure 13(i)) |
 | `.scratch/quint-studio/README.md` | shared, own lines | QS04's Status cell |
 
 ## Steps
@@ -614,9 +619,12 @@ written, by a means that keeps the command's own exit status.
      evidence the design takes the refusal path.
    - **Studio itself** (claim 9). **Stop for the maintainer**, who opens the URL, signs
      in and runs one scan to its end, with the proof's data directory mounted. Then
-     show the scan's git commands, each with its exit status, all 0, from a record the
-     proof's copy of the wrapper may keep, and list from Studio's logs every path it
-     tried to write and could not. A path it needs inside the worktree joins the
+     show the scan's git commands, each with its exit status, from a record the
+     proof's copy of the wrapper may keep: every non-zero exit is one the host's git
+     gives too, each such command named with the host's own exit status beside it, and
+     any other non-zero exit, or a `Read-only`, EROFS or EACCES in Studio's logs, fails
+     the part (approved departure 13(b)). List from Studio's logs every path it tried
+     to write and could not. A path it needs inside the worktree joins the
      proposed writable list for step 5's ruling. Record nothing the maintainer typed.
 
    Any failure, or a writable path that cannot be settled, is a **stop** for the
@@ -740,7 +748,14 @@ written, by a means that keeps the command's own exit status.
      5 saw another process hold a port beside smolvm's, so that the machine starts and
      the collision shows at the confirmation: `up` exits 1 naming the process and
      `STUDIO_UI_PORT`, records no port and boots nothing, the machine it made being
-     gone;
+     gone. Run as worded, with the process bound on the wildcard address as soon as
+     the machine is made, the listener check `up` makes after the start meets it, so
+     this collision shows at the start, not at the confirmation (approved departure
+     13(d), a departure of where). So the same again, with the process binding only
+     once that check has passed, on the line `just studio: port <port> held by <name>`
+     that `up` then prints on standard error: the wait's request reaches smolvm's
+     socket, the confirmation meets the other process, and `up` exits 1 the same way
+     (approved departure 13(d));
    - claim 14, no machine, before and after, on the data directory the runs above made,
      which holds no sign-in yet: its identity record changed to another id, then to
      another path, then removed, then replaced by a symlink to a copy of it, with the
@@ -749,10 +764,14 @@ written, by a means that keeps the command's own exit status.
      out, and boots nothing, and `just studio down` prints no deletion line for the
      directory;
    - claim 15, from no machine: with the package install made to fail, `just studio up`
-     exits 1 with nothing served and the machine stopped; with the fault removed, a
-     second `just studio up` exits 1 naming `just studio down`, `serve` never starts
-     and the machine is stopped afterwards. After `just studio down`, the same two runs
-     with the extraction made to fail. Then, with that machine still there and stopped,
+     exits 1 with nothing served and the machine stopped; a second `just studio up`,
+     with the fault still in place, exits 1 naming `just studio down`, `serve` never
+     starts and the machine is stopped afterwards; with the fault removed (`cmp` exits
+     0), a third `just studio up` refuses by the digest (approved departure 13(d): the
+     fault is in the provisioning step, whose hash the digest holds, so a second run
+     after its removal would test the digest and not this claim). After
+     `just studio down`, the first two runs with the extraction made to fail, the fault
+     removed before the second. Then, with that machine still there and stopped,
      start it through `just smolvm`, write by a guest command a stamp holding the pinned
      AppImage's SHA-256 where the extraction writes its own, and stop it through
      `just smolvm`: `just studio up` still exits 1, since the completion record is
@@ -793,7 +812,8 @@ written, by a means that keeps the command's own exit status.
    port line, and the guest reads the same value back, so the data directory was taken
    as this checkout's own after the removal recipe (claim 14). From the host, `curl` of
    the UI with the token answers 200 and without it gives exactly the status, and any
-   redirect target, QS01 claim 5 recorded;
+   redirect target, QS01 claim 5 recorded: 401, with no redirect (approved departure
+   13(a));
    `lsof -nP -iTCP:<port> -sTCP:LISTEN`, on the port `up` printed, shows listeners on
    host loopback only, in the address families claim 5 recorded, each of them the
    machine's own by the means the ruling accepted, and the port is not 7000 (claim 1).
@@ -814,7 +834,8 @@ written, by a means that keeps the command's own exit status.
    directories, the two data directories and the two port lines differing, and the
    file absent from the second guest's data. Then, in the second worktree:
    `just studio down`; the deletion of its data directory, with the identity record,
-   that `down` printed, which loses no sign-in; the removal of its empty directory, if
+   by the guarded line `down` printed (approved departure 13(f)), which loses no
+   sign-in; the removal of its empty directory, if
    the ruling placed that outside; and QS02's removal recipe for its state. Show its
    state link gone without following it (`test ! -L` and `test ! -e`), and its state
    directory, its data directory and that empty directory gone (`test ! -e`). Show
@@ -826,9 +847,16 @@ written, by a means that keeps the command's own exit status.
    outside the worktree, authorised at step 5: what step 6 names, with the maintainer's
    sign-in and projects now in the data directory). **Stop for the maintainer**, who
    opens the URL, signs in, configures the AI provider, opens this worktree as a
-   project and runs one scan to its end (claim 9, on the built recipe). Then show the
-   scan's git commands, each with its exit status, all 0, from the record step 5's
-   ruling accepted (claim 12). Then `just studio stop`, `just studio up`: the
+   project and runs one scan to its end (claim 9, on the built recipe). The URL reaches
+   the browser as at step 3's sign-in: the builder copies it from the shell variable
+   with `pbcopy`, never printing or writing it, the maintainer pastes it into a new
+   private window used for nothing else and closes that window after the scan, and the
+   builder then empties the clipboard (approved departure 13(e)). Then show the scan's
+   git commands, each with its exit status, from the record step 5's ruling accepted:
+   every non-zero exit is one the host's git gives too, each such command named with
+   the host's own exit status beside it, and any other non-zero exit, or a
+   `Read-only`, EROFS or EACCES in Studio's logs, fails the step (claim 12; approved
+   departure 13(b)). Then `just studio stop`, `just studio up`: the
    maintainer confirms Studio is still signed in with the project listed. Then
    `just studio down`, `just studio up`: the same, and the maintainer says whether the
    project and its scan read as before, or what was lost with the machine's disk
@@ -848,7 +876,10 @@ written, by a means that keeps the command's own exit status.
    `shasum -a 256` of every untracked file `git ls-files -o --exclude-standard` lists,
    which covers the new Smolfile, script and page that `git diff HEAD` does not; after
    it, save all three again, and show `cmp` exiting 0 on each pair. Then have Studio
-   make one write in an approved writable subdirectory, and save all three once more.
+   make one write in an approved writable subdirectory, by the action the maintainer
+   named at step 8, or, if Studio has no action that writes there, have the guest make
+   that write by a command in its place (approved departure 13(h)), and save all three
+   once more.
    Where the ruling left that path for Git to see, show that the three differ from the
    last by exactly that path. Where the ruling ignored it, Git's views cannot show it:
    show the three equal to the last (`cmp` exits 0) and the file itself, by `ls -l` and
@@ -861,7 +892,8 @@ written, by a means that keeps the command's own exit status.
    failing to create it at the worktree root, and no such file on the host (claim 5).
    Repeat step 3's probes of the read-only mount and of each hidden path on this
    machine, one attempt per path, each quoted (claim 7), and step 3's wrapper probes,
-   the repository whose path begins as the mounted one's does among them (claim 12).
+   the repository whose path begins as the mounted one's does among them, with an
+   alias's call recording where its objects land (claim 12; approved departure 13(g)).
    Run `just check` on the host while Studio runs, and quote its last line.
 10. **Words.** Write the page and edit each page in Files touched, following
     `.agents/skills/review-docs/SKILL.md`. Run `just check-docs` and
@@ -926,8 +958,8 @@ written, by a means that keeps the command's own exit status.
   the machine made again on the next, and a port set by hand is refused with no machine
   left, each quoted.
 - The UI answers on host loopback only, from listeners that are the machine's own, with
-  200 only with the token, and without it exactly the refusal QS01 claim 5 recorded: 401
-  or 403, or a redirect to `127.0.0.1`.
+  200 only with the token, and without it exactly the refusal QS01 claim 5 recorded: 401,
+  with no redirect (approved departure 13(a)).
 - No file on disk holds a token, under `ai_tmp/` included, and Verification's own search
   of its output for the token finds none.
 - Two worktrees get two machines, two state directories, two data directories and two
@@ -952,11 +984,14 @@ written, by a means that keeps the command's own exit status.
   resolved version and origin of each quoted from the record, and none from a live
   mirror.
 - Through the wrapper, new objects of the mounted repository land only on the machine's
-  disk, nothing is redirected for another repository, one whose path begins as the
-  mounted one's does included, a caller's own object directory is kept, and a scan's
-  git commands all exit 0 on the built recipe, each quoted.
+  disk, nothing is redirected for another repository by a call whose subcommand is not
+  an alias (approved departure 13(g)), one whose path begins as the mounted one's does
+  included, a caller's own object directory is kept, and a scan's git commands on the
+  built recipe each exit 0 or with the status the host's git gives for the same command
+  (approved departure 13(b)), each quoted.
 - A Studio session meant to change nothing changes nothing Git sees in the worktree. One
-  write by Studio in a writable subdirectory changes exactly that where Git sees the
+  write by Studio in a writable subdirectory, or the guest's write in its place if
+  Studio has none (approved departure 13(h)), changes exactly that where Git sees the
   path, and where the ruling ignored the path it leaves Git's three views equal and is
   shown directly, by step 9's comparisons.
 - `docs/how-to/run-quint-studio.md` is registered and reachable, and `just check-docs`
@@ -977,11 +1012,15 @@ that fails. It is never run with `-x`, which would print the token. It reaches t
 network (the image, the package snapshot and the guest's egress, since its `up` makes
 the machine again), under the ticket's authorisation, and writes outside the worktree
 only what step 6 names for `just studio up`. No pipeline carries a result: each command
-writes to a file, its exit status is checked, and the file is matched exactly. There is
-one exception to "writes to a file", made once for each start of the machine. What
-`just studio status` prints while the machine runs holds the token URL, and no file may
-hold a token. So `read_status` takes that output into a shell variable by one command
-substitution, whose exit status `set -e` checks, and splits it in memory.
+writes to a file, its exit status is checked, and the file is matched exactly. A
+pipeline only feeds a URL or a pattern from `printf` to the standard input of `curl` or
+`grep`, so that the token is never an argument of a process, and the status checked is
+that reader's (approved departure 13(c)). There is one exception to "writes to a file",
+made once for each start of the machine. What `just studio status` prints while the
+machine runs holds the token URL, and no file may hold a token. So `read_status` takes
+that output, with `status`'s standard error, into a shell variable by one command
+substitution, whose exit status `set -e` checks, and splits it in memory. `curl`'s
+answers and the token search's standard error are taken into variables the same way.
 
 ```sh
 set -eu
@@ -994,6 +1033,10 @@ range_last='<the last port of that range>'
 loopback='<the loopback addresses of QS01 claim 5, as lsof prints them, spaced apart>'
 refused='<the HTTP status QS01 claim 5 recorded for a request without the token>'
 location='<the redirect target QS01 claim 5 recorded for it, or empty if none>'
+# The fixed text before the URL and before the publisher's pid on the lines
+# scripts/studio.sh's status prints while the machine runs.
+open_label='just studio: open '
+pid_label='just studio: publisher pid '
 stamp=.tools/quint-studio/.pachinko-stamp
 out=ai_tmp/qs04/verify
 mkdir -p "$out"
@@ -1004,13 +1047,24 @@ trap restore EXIT
 nl='
 '
 
-# Reads what status prints while the machine runs, in memory: the port line into
-# port_line, the token URL into url, and a copy for "$1.txt" in which every line
-# that holds a token is cut off before it.
+# Reads what status prints while no machine should run, its standard error with it, in
+# memory, and writes "$1.txt" with everything from token= on each line cut, so that a
+# machine unexpectedly up never writes its token there (approved departure 13(c)).
+down_status() {
+    shown=$(just studio status 2>&1)
+    printf '%s\n' "$shown" | sed 's/token=.*/token=<redacted>/' >| "$out/$1.txt"
+    shown=''
+}
+
+# Reads what status prints while the machine runs, its standard error with it, in
+# memory: the port line into port_line, the publisher's pid into pid, the token URL
+# into url and its token into token, and a copy for "$1.txt" in which every line
+# that holds token= is cut off before it and any other line that holds the token is
+# withheld.
 read_status() {
-    shown=$(just studio status 2>| "$out/$1.err")
-    port_line='' url='' port_lines=0 idle=0
-    : >| "$out/$1.txt"
+    shown=$(just studio status 2>&1)
+    port_line='' pid_line='' url=''
+    port_lines=0 pid_lines=0 url_lines=0 idle=0
     old_ifs=$IFS
     IFS=$nl
     set -f
@@ -1021,11 +1075,26 @@ read_status() {
             port_line=$l
             port_lines=$((port_lines + 1))
             ;;
-        *token=*)
-            url=${l#*http://}
-            url="http://${url%%[[:space:]]*}"
-            l="${l%%token=*}token=<redacted>"
+        "$pid_label"*)
+            pid_line=$l
+            pid_lines=$((pid_lines + 1))
             ;;
+        "${open_label}http://127.0.0.1:"*)
+            url=${l#"$open_label"}
+            url_lines=$((url_lines + 1))
+            ;;
+        esac
+    done
+    token=${url#*token=}
+    case "$token" in
+    *[!0-9a-f]*) exit 1 ;;
+    esac
+    test "${#token}" -eq 64
+    : >| "$out/$1.txt"
+    for l in $shown; do
+        case "$l" in
+        *token=*) l="${l%%token=*}token=<redacted>" ;;
+        *"$token"*) l='<a line that held the token, withheld>' ;;
         esac
         printf '%s\n' "$l" >> "$out/$1.txt"
     done
@@ -1034,57 +1103,96 @@ read_status() {
     shown=''
     test "$idle" -eq 0
     test "$port_lines" -eq 1
-    test -n "$url"
+    test "$pid_lines" -eq 1
+    test "$url_lines" -eq 1
+    pid=${pid_line#"$pid_label"}
+    case "$pid" in
+    '' | *[!0-9]*) exit 1 ;;
+    esac
 }
 
-# Stops if a file under $out holds the token just read. The first grep is the
-# positive control: the same search finds the port label, which is there.
+# Stops if a file under $out holds the token read_status just read. Each pattern
+# reaches grep on its standard input, never as an argument, and -D skip passes
+# sockets and FIFOs. The first search is the positive control: the same form finds
+# the port line, which read_status wrote there.
 no_token_on_disk() {
-    token=${url#*token=}
-    test -n "$token"
-    grep -rqF -e "$port_label" "$out"
-    if grep -rqF -e "$token" "$out"; then exit 1; else test "$?" -eq 1; fi
+    test "${#token}" -eq 64
+    rc=0
+    err=$(printf '%s\n' "$port_line" | LC_ALL=C /usr/bin/grep -rqF -D skip -f - "$out" 2>&1) || rc=$?
+    test "$rc" -eq 0
+    rc=0
+    err=$(printf '%s\n' "$token" | LC_ALL=C /usr/bin/grep -rqF -D skip -f - "$out" 2>&1) || rc=$?
+    test "$rc" -eq 1
+    test -z "$err"
     token=''
 }
 
+# Every listener on the port is the publisher's whose pid status printed, and the
+# publisher's whole TCP listener set is exactly the loopback addresses at the port.
+# "$1" names the files of this read.
+listeners() {
+    /usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN >| "$out/$1-port.txt"
+    /usr/sbin/lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -F n >| "$out/$1-pid.txt" 2>| "$out/$1-pid.err"
+    test ! -s "$out/$1-pid.err"
+    grep -Fx "p$pid" "$out/$1-pid.txt"
+    : >| "$out/$1-want.txt"
+    set -f
+    for addr in $loopback; do
+        printf '%s:%s\n' "$addr" "$port" >> "$out/$1-want.txt"
+        grep -F "$addr:$port (LISTEN)" "$out/$1-port.txt"
+    done
+    set +f
+    test -s "$out/$1-want.txt"
+    awk -v pid="$pid" '$NF == "(LISTEN)" { n++; if ($2 != pid) bad++ }
+        END { exit !(n > 0 && bad == 0) }' "$out/$1-port.txt"
+    sed -n 's/^n//p' "$out/$1-pid.txt" >| "$out/$1-names.txt"
+    LC_ALL=C sort -u "$out/$1-names.txt" >| "$out/$1-names-sorted.txt"
+    LC_ALL=C sort -u "$out/$1-want.txt" >| "$out/$1-want-sorted.txt"
+    cmp "$out/$1-want-sorted.txt" "$out/$1-names-sorted.txt"
+}
+
 # 200 with the token, and the recorded refusal without it, through the port in $port.
+# curl reads each URL on its standard input.
 probe() {
     case "$url" in
     "http://127.0.0.1:$port/?token="?*) ;;
     *) exit 1 ;;
     esac
     bare="http://127.0.0.1:$port/"
-    code=$(curl -sS -o /dev/null -w '%{http_code}' "$url")
+    code=$(printf 'url = "%s"\n' "$url" |
+        /usr/bin/curl -q -K - --noproxy '*' -sS -o /dev/null -w '%{http_code}')
     test "$code" = 200
-    answer=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$bare")
+    answer=$(printf 'url = "%s"\n' "$bare" |
+        /usr/bin/curl -q -K - --noproxy '*' -sS -o /dev/null -w '%{http_code} %{redirect_url}')
     test "$answer" = "$refused $location"
 }
 
 # Control: with the machine down, status prints its no-machine line.
-just studio status >| "$out/status-down.txt" 2>&1
+down_status status-down
 grep -Fx "$no_machine" "$out/status-down.txt"
 
-# Red: without the Studio stamp, up refuses and boots nothing.
+# Red: without the Studio stamp, up refuses and boots nothing. Its standard output,
+# which would carry the token URL had it booted, is not kept.
 mv "$stamp" "$out/studio-stamp"
-rc=0; just studio up >| "$out/refuse-stamp.log" 2>&1 || rc=$?
+rc=0; just studio up > /dev/null 2>| "$out/refuse-stamp.log" || rc=$?
 mv "$out/studio-stamp" "$stamp"
 test "$rc" -eq 1
 grep -F 'just install-quint-studio' "$out/refuse-stamp.log"
-just studio status >| "$out/status-stamp.txt" 2>&1
+down_status status-stamp
 grep -Fx "$no_machine" "$out/status-stamp.txt"
 
 # Red: a malformed port is refused and boots nothing.
-rc=0; STUDIO_UI_PORT=abc just studio up >| "$out/refuse-port.log" 2>&1 || rc=$?
+rc=0; STUDIO_UI_PORT=abc just studio up > /dev/null 2>| "$out/refuse-port.log" || rc=$?
 test "$rc" -eq 1
 grep -F 'STUDIO_UI_PORT' "$out/refuse-port.log"
-just studio status >| "$out/status-port.txt" 2>&1
+down_status status-port
 grep -Fx "$no_machine" "$out/status-port.txt"
 
 # Red: host port 7000 is refused when set by hand, and boots nothing.
-rc=0; STUDIO_UI_PORT=7000 just studio up >| "$out/refuse-7000.log" 2>&1 || rc=$?
+rc=0; STUDIO_UI_PORT=7000 just studio up > /dev/null 2>| "$out/refuse-7000.log" || rc=$?
 test "$rc" -eq 1
 grep -F 'STUDIO_UI_PORT' "$out/refuse-7000.log"
-just studio status >| "$out/status-7000.txt" 2>&1
+down_status status-7000
 grep -Fx "$no_machine" "$out/status-7000.txt"
 
 # Green: up boots. Its standard output carries the token URL and is not kept, and
@@ -1101,45 +1209,28 @@ test "$port" -ne 7000
 test "$port" -ge "$range_first"
 test "$port" -le "$range_last"
 
-# Green: the listeners on that port are on host loopback only, and one process's.
-lsof -nP -iTCP:"$port" -sTCP:LISTEN >| "$out/lsof.txt"
-: >| "$out/allowed.txt"
-set -f
-for addr in $loopback; do
-    printf '%s:%s (LISTEN)\n' "$addr" "$port" >> "$out/allowed.txt"
-    grep -F "$addr:$port (LISTEN)" "$out/lsof.txt"
-done
-set +f
-test -s "$out/allowed.txt"
-rc=0; grep -v -F -f "$out/allowed.txt" "$out/lsof.txt" >| "$out/lsof-other.txt" || rc=$?
-test "$rc" -le 1
-if grep -F '(LISTEN)' "$out/lsof-other.txt"; then exit 1; else test "$?" -eq 1; fi
-awk '/\(LISTEN\)/ { n++; if (!($2 in seen)) { seen[$2] = 1; pids++ } }
-    END { exit !(n > 0 && pids == 1) }' "$out/lsof.txt"
+# Green: the listeners on that port are on host loopback only, and the publisher's.
+listeners lsof
 
 # Green: 200 only with the token, through the port status printed.
 case "$refused" in
-401 | 403) test -z "$location" ;;
-301 | 302 | 303 | 307 | 308)
-    case "$location" in
-    "http://127.0.0.1:$port/"?*) ;;
-    *) exit 1 ;;
-    esac
-    ;;
+401) test -z "$location" ;;
 *) exit 1 ;;
 esac
 probe
 
 # Green: after a stop, up uses the same port again and Studio answers through it.
-# QS01 claim 5 records when the token changes, so it is read again.
+# QS01 claim 5 records when the token changes, so it is read again, and the
+# listeners with the publisher's pid.
 just studio stop
 just studio up > /dev/null 2>| "$out/up-again.err"
 read_status status-again
 no_token_on_disk
 test "$port_line" = "$port_label$port"
+listeners lsof-again
 probe
 just studio down
-just studio status >| "$out/status-after.txt" 2>&1
+down_status status-after
 grep -Fx "$no_machine" "$out/status-after.txt"
 
 just check
@@ -1149,43 +1240,64 @@ test -z "$status"
 
 The seven placeholders are filled in before the script runs: `no_machine` and
 `port_label` from step 6's quotes, the range from step 5's ruling, and `loopback`,
-`refused` and `location` from QS01's hand-back. The script unsets `STUDIO_UI_PORT`, so
-the green run is the search, and it takes the port from the port line alone: the URL
-must carry that port and never supplies it. The port line must be the only line
-`status` prints that begins with `port_label`, or the script stops.
+`refused` and `location` from QS01's hand-back. `open_label` and `pid_label` are not
+placeholders: they are the fixed text before the URL and the pid on the lines
+`just studio: open http://127.0.0.1:<port>/?token=<token>` and
+`just studio: publisher pid <n>`, which `scripts/studio.sh` prints for a running
+machine. The script unsets `STUDIO_UI_PORT`, so the green run is the search, and it
+takes the port from the port line alone: the URL must carry that port and never
+supplies it. The port line must be the only line `status` prints that begins with
+`port_label`, and the publisher line and the URL line each the only one with its own
+label, or the script stops.
 
-No file holds the token. `up`'s standard output goes to `/dev/null`: step 7 quotes
-what `up` prints, redacted, and here `status` is the reader. `read_status` holds what
-`status` prints in memory, writes each line to its file with everything from `token=`
-on replaced, and keeps the URL in `url`, which is never echoed. It uses no
-here-document, which a shell may back with a temporary file. Standard error is kept in
-files, since by the design it never carries the token, and so are the refusal logs,
-which are written before anything boots. `no_token_on_disk` checks all of that after
-each read: it searches every file under `ai_tmp/qs04/verify/` for the token just read
-and stops on a match, after the same search has found the port label there. If it
-stops the script, a file there holds a token: remove `ai_tmp/qs04/verify/` and run
-`just studio down` before anything else.
+No file holds the token. `up`'s standard output goes to `/dev/null`, in the refused
+runs as in the green ones, so that an `up` that booted when it should have refused
+writes no token URL to its log (approved departure 13(c), as the maintainer extended
+it): step 7 quotes what `up` prints, redacted, and here `status` is the reader.
+`read_status` holds what `status` prints on both its streams in memory, takes the URL
+from the one line that begins with `open_label`, checks that its token is 64 hex
+digits, and writes each line to its file with everything from `token=` on replaced
+and any other line that holds the token withheld (approved departure 13(c)). It keeps
+the URL in `url` and the token in `token`, which are never echoed, and it uses no
+here-document, which a shell may back with a temporary file. `up`'s standard error is
+kept in files, since by the design it never carries the token, and so are the refusal
+logs, which hold standard error alone and are written before anything boots.
+`no_token_on_disk` checks all of that after each read: it searches every file under
+`ai_tmp/qs04/verify/` for the token just read, which `grep` takes on standard input
+with `-D skip` (approved departure 13(c)), and stops on a match, or on any answer but
+exit 1 with nothing on standard error, after the same search has found the port line
+there. If it stops the script, a file there holds a token: remove
+`ai_tmp/qs04/verify/` and run `just studio down` before anything else.
 
-Each `grep` inside the loop is a positive control for the silent probe after it: every
-loopback address claim 5 recorded must have its listener, the probe reads the same
-output, and `grep -v` failing with status 2 stops the script. The loop runs under
-`set -f`, so an address is never taken as a file pattern, and `test -s` stops a
-`loopback` left empty. The `awk` line stops unless the listeners on the port belong to
-one process. That the process is this machine's is `status`'s own confirmation, which
-exits non-zero when it fails and which step 6 shows red; the script holds no account of
-the machine's publisher to match `lsof` against (Open points). The request with the
-token is the positive control for the one without it, which must give exactly the
-recorded answer, and `probe` makes both again after the restart, with the token read
-again. The `case` on `refused` checks that recorded answer independently: only 401,
-403, or a redirect to a path on the same loopback address other than the bare UI counts
-as a refusal, so a 200 or a 5xx recorded by mistake fails the script before the request
-is made. A refused connection fails `curl -sS` itself. `read_status` stops on the
-no-machine line, so each read while the machine runs is the positive control for the
-no-machine lines. The `case` on `url` assumes the URL shape QS01 claim 5 recorded, and
-the `lsof` and `awk` patterns the line shape it quoted; step 1 corrects either if it
-differs. If the script stops early, run `just studio down` before running it again.
-Steps 3 and 6 to 9 hold the other refusals, the maintainer's checks, the proof and the
-reach probes, whose output is quoted there.
+`listeners` takes the publisher's pid from `status`'s own line
+`just studio: publisher pid <n>`, which `status` prints only after its confirmation
+passed; that confirmation exits non-zero when it fails, and step 6 shows it red. Each
+`grep` inside its loop is a positive control for the checks after it: every loopback
+address claim 5 recorded must have its listener on the port, from the same `lsof`
+output. The loop runs under `set -f`, so an address is never taken as a file pattern,
+and `test -s` stops a `loopback` left empty. The `awk` line stops unless every listener
+on the port is that pid's (approved departure 13(c)). The publisher's whole TCP listener
+set, read as the recipe reads it with `lsof -a -p <pid> -iTCP -sTCP:LISTEN -F n`, with
+nothing on standard error, must then be exactly the loopback addresses at that port, so
+that no listener of the publisher's lies on another address or another port, and the
+same inventory is read again after the restart, with the pid `status` prints then
+(approved departure 13(c), as the maintainer extended it). The request with the token
+is the positive control for the one without it, which must give exactly the recorded
+answer, and `probe` makes both again after the restart, with the token read again.
+`curl` reads each URL on standard input, as the recipe's own requests do: `-q` first,
+so that no `.curlrc` is read, `-K -`, and `--noproxy '*'`, so that no proxy sees the
+URL (approved departure 13(c)). The `case` on `refused` checks that recorded answer
+independently: only 401, with `location` empty, counts as a refusal (approved
+departure 13(a): the 403 QS01 claim 5 saw was AirPlay's on host port 7000, with the
+machine down, and no redirect was recorded), so a 200, a 403, a redirect or a 5xx
+recorded by mistake fails the script before the request is made. A refused connection
+fails `curl -sS` itself.
+`read_status` stops on the no-machine line, so each read while the machine runs is the
+positive control for the no-machine lines. The `case` on `url` assumes the URL shape
+QS01 claim 5 recorded, and the `lsof` and `awk` patterns the line shape it quoted; step
+1 corrects either if it differs. If the script stops early, run `just studio down`
+before running it again. Steps 3 and 6 to 9 hold the other refusals, the maintainer's
+checks, the proof and the reach probes, whose output is quoted there.
 
 ## Open points
 
@@ -1239,7 +1351,1215 @@ in `ai_tmp/qs04/plan.md` and decides none.
 
 ## Hand-back notes
 
-Empty until the ticket runs. Sections, in order: Base and branch; Baseline; The facts and
-the amendments; The proof; Ruling; Claims; What landed; Refusals, red and green; The
-maintainer's checks; What is left outside the worktree, and its removal; Checkpoint 1
-record; Checkpoint 2 record; Checkpoint 3 record; Departures; Verification; Open points.
+Every quote below is headed by the commit it ran at. The raw files stay in `ai_tmp/` and
+are never committed. Times are UTC unless marked local. The commits are:
+
+- `912a030cbc593c191a4060b661d8350183dac491`, the base.
+- `5b7a285336616add403028934c563be5db8fecd3`, the code, committed at 2026-12-02T04:54:14Z.
+- `4586644b1352f1061e9e8cb310b8b390c70b0182`, the docs, checkpoint 3's fixes and the
+  ticket's departure text, committed at 2026-12-02T09:55:32Z.
+
+So steps 3 to 6, and step 7 up to its commit, ran before `5b7a285` existed. The rest of
+step 7, and steps 8 and 9, ran before `4586644`.
+
+Quoted lines change in two ways. A token reads `<redacted>`, as every file under `ai_tmp/`
+already holds it. `<machine>` stands for this worktree's machine name, which is
+`pachinko-studio-` followed by the last component of
+`~/Library/Caches/pachinko/smolvm/qs04-ba313c9f/`. The spelling gate (`typos`, in
+`just check-docs`) misreads the bare name.
+
+### 1. Base and branch
+
+The worktree is `/Users/scutting/.supacode/repos/pachinko/QS04`, on
+`ticket/qs04-just-studio`. Its base is `quint-studio-smolmachine` at
+`912a030cbc593c191a4060b661d8350183dac491`, the merge of pull request 59, which holds
+QS02 and QS03.
+
+No file in `ai_tmp/qs04/` records step 1's check of the base, so it was read again,
+read-only, on 2026-12-02:
+
+- `git show 912a030:.scratch/quint-studio/QS01-studio-spike.md` holds
+  `## Rulings after the hand-back` at its line 3306.
+- The README at `912a030` holds `## The maintainer's rulings`, with ruling 10 at its line
+  85.
+- `git rev-parse quint-studio-smolmachine` and `git merge-base HEAD quint-studio-smolmachine`
+  each print `912a030c…c491`. So the local base branch has not moved, and nothing was
+  rebased. Nothing was fetched, so `origin`'s copy was not compared.
+
+`just initialize` did not install hooks from this worktree. It printed
+`Secondary worktree: skipping install-hooks.`.
+
+The first attempt at the code commit was refused by the shebang-executable hook. So
+`tools/quint-studio/provision.sh` and `tools/quint-studio/git-wrapper.sh` were made mode
+0755 (`git ls-tree 4586644 tools/quint-studio/` shows `100755` for both). Their content
+hashes are unchanged, and they run under `/bin/sh` explicitly (`ai_tmp/qs04/step7-index.md`).
+
+### 2. Baseline
+
+Run on the untouched worktree at `912a030`, no changes, between 2026-11-30 23:58 and
+2026-12-01 00:00 local. The network was authorised. The logs are under
+`ai_tmp/qs04/baseline/`:
+
+```text
+Ready. Next: just check.
+initialize exit 0
+install-smolvm: smolvm 1.37.4 is installed and matches its stamp; nothing to do.
+install-smolvm exit 0
+install-quint-studio: installed Quint Studio 0.3.0 (sha256 47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524da) into .tools/quint-studio.
+install-quint-studio exit 0
+All checks passed and the worktree is unchanged.
+check exit 0
+```
+
+The pin matched, so upstream had not moved and no re-pin stop arose.
+
+### 3. The facts and the amendments
+
+**Step 1, `ai_tmp/qs04/amendments.md`.** It was read-only, at `912a030` with no tracked
+change. It holds:
+
+- every particular this ticket leaves to QS01's hand-back, each with its source;
+- the version caveat: QS01 ran 0.2.11, and sign-in, a scan, Studio's git commands and
+  token rotation had not been seen on the pinned 0.3.0;
+- the `.gitignore` table;
+- the proposed lists: `quint-specs/` writable, and `ai_tmp/`, `.claude/` and `.codex/`
+  hidden;
+- the mount table: 7 mounts of the budget of 12, or 8 with a separate install mount.
+
+**Step 2, `ai_tmp/qs04/step2-findings.md`.** It used the help of smolvm 1.37.4, taken
+through the launcher and saved under `ai_tmp/qs04/help/`. It found that:
+
+- flags extend a Smolfile;
+- `machine exec -d` hosts a long-lived command;
+- `machine ls --json` reports the ports and the PID;
+- `machine update` can change a stopped machine's ports, which the design does not rely
+  on, so it takes the refusal path;
+- `--auto-ports` is off by default;
+- egress refusals are read with `machine egress-events`.
+
+Those help runs made this worktree's QS02 state.
+
+**The plan, `ai_tmp/qs04/plan.md`.** §1 to §11 are the ruled design. §12 to §18 are the
+record of steps 3 and 5.
+
+### 4. The proof
+
+Step 3 ran under the leave recorded in section 5, at `912a030` with no tracked change. It
+is recorded in plan §13, with logs in `ai_tmp/qs04/proof/log/`. In order:
+
+- **The control**, `qs04-control`, with no denial. The guest is x86_64 at
+  `100.96.0.3/30`, with gateway and resolver `100.96.0.1`. Its IPv6 is link-local only,
+  with no IPv6 default route.
+  - It reached host loopback through `100.96.0.1:18765`, also as `::ffff:100.96.0.1`.
+  - It reached the host's LAN, `192.168.0.136:18766`, and the router, `192.168.0.1:80`.
+  - It did not reach the `[::1]` listener (exit 7), the host's `en0` link-local address
+    (timeout) or the metadata address (exit 7).
+  - So only IPv4 reaches the host. The control was then deleted and gone from the listing.
+- **The mask proof**, `qs04-masks`, with no network. `ai_tmp/`, `.claude/` and `.codex/`
+  list 0 entries in the guest, each sentinel is unreadable there and intact on the host,
+  and a create with `quint-specs/` absent fails with `mount source not found`.
+- **The machine and the mounts.** The Smolfile key is `memory`, not `mem`. With 7 `-v`
+  and `-p 7100:7000` the create succeeds, listing 7 mounts and 1 port. Nothing serves after
+  the start.
+- **The publisher.** `lsof` on 7100 shows `smolvm-bi` on `127.0.0.1` and `[::1]`, with
+  the listing's `pid`. That settles Open point 9.
+- **The read-only mount.** Every forbidden write fails with `Read-only file system`, and
+  every rename fails. The host's hashes are unchanged. The guest's `quint-specs/` write is
+  501:20, mode 0600, on the host.
+- **The data directory.** A value written from the guest is on the host, survives a delete
+  and a create, and is read back (claim 2).
+- **The packages.** The indexes come from the snapshot only. There are 89 new packages,
+  with names and versions equal to QS01's: 85 from `trixie/main` and 4 from
+  `trixie-security`, all from the snapshot. The image held 78 (claim 11).
+- **The wrapper, the reach and the lock descriptors.** Every probe went as designed. The
+  host's `count-objects` was unchanged, and each refusal was in `egress-events`.
+- **Probe a: a stop.** `serve` wrote the token into `<data>/instances/35.json`, on the
+  host. Ruled: a tmpfs over `instances/`.
+- **The first try at Studio itself: a stop.** The scan failed, because
+  `codebase-memory-mcp` refuses a cache on the virtiofs data mount
+  (`proof/log/diag6-cbm-cache.txt`). Ruled: the graph cache on the guest's disk. The form
+  that passed was `CBM_CACHE_DIR=/root/.pachinko-studio/codebase-memory` on `serve`
+  (`diag8-cbm-env.txt`).
+- **The rerun of Studio itself: passes.** The maintainer was still signed in, and one scan
+  ran to its end. The wrapper's record held 3375 calls in the rerun. Every non-zero exit
+  is one the host gives too: `merge-base HEAD @{upstream}` 128, and
+  `ls-files --error-unmatch -- quint-specs/quint.lock` 1. There was no `Read-only`, EROFS,
+  EACCES or `Permission denied` in Studio's logs, and Studio wrote nothing in
+  `quint-specs/`. On 0.3.0 a restart rotates the token: the old one answers 401 and the
+  new one 200.
+- **The end of step 3.** The three proof machines were deleted, and the listing was `[]`.
+  The proof's data directory was removed after its device, inode and one-filesystem
+  checks, and was then absent. The sentinels, the probe and `.tools/studio-empty/` were
+  removed, `git status --short` was empty, and no listener remained.
+  - `/private/tmp` gained `powerlog`, which macOS's power logging made. It was named and
+    left alone.
+  - The launcher's state for this worktree stays, with its lock entry and its link.
+
+Step 5's rerun on the ruled Smolfile is plan §18, as `qs04-proof2` with
+`~/Library/Caches/pachinko/studio-proof2-qs04/` and no sign-in, at `912a030` with no
+tracked change:
+
+- smolvm accepts `deny_cidrs = ["127.0.0.0/8", "::/0"]`. The guest received 89 packages
+  again, all from the snapshot.
+- Every IPv4 address the control reached is refused (exit 7) and listed in
+  `egress-events`, and public IPv4 HTTPS answers 200.
+- The IPv6 deny's effect could not be observed. The guest has no IPv6 route beyond
+  `fe80::/64`. Its IPv6 attempts fail at once (exit 7), or time out for the host's
+  link-local address (exit 28), and none is in `egress-events`.
+- Everything was then removed. `/private/tmp` gained `x`, a file of the user's made before
+  the create. It was named and left alone.
+
+### 5. Ruling
+
+**Step 3's leave** (plan §12; the answers to `ai_tmp/review/QS04-1/request-3.md`,
+verbatim):
+
+- leave: "Grant as written (Recommended)";
+- Q3, the common git directory's current contents readable: "Accept (Recommended)";
+- Q4, the token's way to the browser: "pbcopy + private window (Recommended)";
+- Q6, Rosetta's share within "no mount": "Yes, within 'no mount' (Recommended)".
+
+**The rulings at step 3's two stops** (plan §13, verbatim):
+
+- At probe a: "tmpfs over instances/ (Recommended)".
+- At the scan: "Graph cache on guest disk (Recommended)".
+
+**Step 5** (plan §17, on `ai_tmp/qs04/ruling-brief.md`). Plan §17 reads "Every answer was
+the brief's "(Recommended)" option except where noted", and it notes no exception:
+
+1. **Writable list.** `quint-specs/`, made by `up`. If no Studio action writes there,
+   step 9's guest probe stands in (13(h)).
+2. **Hidden list.** `ai_tmp/`, `.claude/` and `.codex/`. `up` refuses a `W/.cache`, and
+   everything else is readable, later contents included.
+3. **`.claude/` and `.codex/`** are hidden whole.
+4. **`up` refuses a root `.env` or `.env.*`** other than `.env.example`.
+5. **Ports.** `up` searches 7100 to 7199. `STUDIO_UI_PORT` takes 1024 to 65535 but not
+   7000, and is never searched around. A machine reuses its recorded port, or `up`
+   refuses.
+6. **Paths.**
+   - `~/Library/Caches/pachinko/studio/<name>-<hash>/{data/,identity}`;
+   - `~/Library/Caches/pachinko/studio/ports.lock`;
+   - `W/.tools/studio-empty/`.
+7. **IPv6.** `"::/0"` is added to `deny_cidrs`, and the guest-side canary is kept.
+8. **The graph cache.** Both the in-guest bind mount and `CBM_CACHE_DIR` are kept.
+9. **A non-empty `instances/`.** The refusal prints the recovery.
+10. **Hand edits** to a Studio machine are unsupported, with `down` then `up` as the way
+    back.
+11. **A refusal that cannot stop a serving machine** is a departure, with no retry.
+12. **Open points 1 and 5 to 10**, and the smaller choices, are accepted.
+13. **Departures (a) to (i)** are approved. They are listed in section 14.
+14. **The second worktree** `/Users/scutting/.supacode/repos/pachinko/QS04-second` is
+    granted. QS02's leftover lock entry is removed by hand once its worktree is gone. The
+    maintainer asked whether a utility could do this; that is Open point 1.
+15. **One `just smolvm-purge`** on this worktree's state, at step 7.
+16. **Leave (a) to (d):**
+    - (a) step 9's two git-directory write probes;
+    - (b) step 9's control rerun, if the network differs;
+    - (c) the `qs04-proof2` rerun;
+    - (d) step 6's faults 17 and 20.
+
+**At step 8**, after the first provider sign-in failed, the maintainer said: "try
+restarting the vm. This auth method has worked before." (`ai_tmp/qs04/step8-index.md`).
+
+Checkpoint 3's rulings are in section 13.
+
+### 6. Claims
+
+Most of the live evidence for steps 6 to 9 predates checkpoint 3's fixes. Section 13 says
+what was run again after them, and section 15's Verification ran at `4586644`.
+
+| # | Outcome |
+| --- | --- |
+| 1 | Holds. At `4586644` (Verification), `lsof` on port 7100 lists `smolvm-bi` on `127.0.0.1:7100` and `[::1]:7100` only. That is the pid `status` printed as the publisher, and its whole TCP listener set; the same holds after a stop and an `up`. Step 7 showed the same on a machine made after the purge (logs 166, 167). |
+| 2 | Holds. Step 3 read back a value after the machine was deleted and made again. Step 7 read a value back after `down`, `just smolvm-purge` and `up` (logs 163, 165). At step 8 the maintainer confirmed the sign-in and project after `stop` and `up`, and the sign-in, provider, project and scan after `down` and `up`. |
+| 3 | Holds for IPv4. The control found that only IPv4 reaches the host. At step 9 every guest-side address it found was refused, each refusal was in `egress-events`, the listeners answered before and after, and `https://example.com/` answered 200 (logs 187 to 190). The `"::/0"` deny was accepted, but its effect was not observed: the guest has no IPv6 route. |
+| 4 | Holds, by approved departure 13(h), because the maintainer knows no Studio action that writes `quint-specs/`. The three views were equal before and after a session meant to change nothing. The guest's write in `quint-specs/` then changed exactly that path. See section 9 for the untracked-view bug. |
+| 5 | Holds. The guest asked for mode 0640 and the host shows `501 20` and mode 640, with `id -u` 501; a create at the worktree root fails with `Read-only file system` (logs 192 to 194). The host-side `ls` and `id -u` are in `step9-index.md` only, with no raw log. |
+| 6 | Holds. There are two machine names, two state directories, two data directories, two identity records and ports 7100 and 7101, and the value is absent from the second worktree's data and guest (logs 174, 176). Log 175 is void; see section 13. |
+| 7 | Holds. At step 9, writes to the tracked `Justfile`, to `.git`, into the common git directory and under each ignored tree failed `Read-only file system`, and renames failed; each hidden path listed 0 entries (log 195). `s9/host-absent.sh` exited 0 before and after; that is in `step9-index.md` only. Step 3 showed the sentinels. |
+| 8 | Holds. The digest change, the missing record and the Smolfile byte were each refused with the machine stopped (runs 004 to 006) and running (runs 017 to 025, after the `status` fix). A missing or other-digest extraction stamp was refused, with `serve` never started (runs 048, 049). |
+| 9 | Holds. Step 3's rerun, and step 8 on the built recipe, are both confirmed by the maintainer (section 9). |
+| 10 | Holds for the first boot, the next port, reuse and the changed record (runs 001, 002, 040 to 042, 060 to 063). A collision was found at the start, searched (9a) and hand-set (9b), and at the confirmation (9c2). Nothing exercised a collision during the wait: 9d, optional in plan §16 E, was not run. |
+| 11 | Holds. Step 7's new machine recorded 167 packages: 78 from the image, 85 from `debian/20261125T230000Z` and 4 from `debian-security/20261125T230000Z` (logs 168, 170). The whole record is quoted at log 198, from the machine step 8's `down` and `up` made new. |
+| 12 | Holds, within approved departures 13(b) and 13(g). The scan made 3979 calls. Its only non-zero exits were `ls-files --error-unmatch` 1 and `merge-base HEAD @{upstream}` 128 ×3, and the host gives the same (logs 182, 183). The step 9 probes are in log 196. An alias bypasses the wrapper, which is section 9's finding. |
+| 13 | Holds. Step 3 used 7 mounts of 12, and `up` refuses 13 (`tests/out-pre/19-over-budget.txt`, fix 3's rerun). |
+| 14 | Holds. The identity record was refused four ways, and `down` printed no deletion line (fix 3's rerun). Step 7 read the value back after the purge (log 165). |
+| 15 | Holds. A failed package install and a failed extraction were each followed by a second refused `up` (runs 051, 052, 055, 057). A hand-written matching stamp was refused (logs 160 to 162, run 058), and a killed `serve` was restarted (log 146, run 027). |
+
+### 7. What landed
+
+**`5b7a285`, the code:**
+
+- `tools/quint-studio/Smolfile`, with `memory`, `block_private` and
+  `deny_cidrs = ["127.0.0.0/8", "::/0"]`;
+- `tools/quint-studio/provision.sh`;
+- `tools/quint-studio/git-wrapper.sh`, installed as the guest's `/usr/bin/git`;
+- `tools/quint-studio/snapshot.txt`, which holds `20261125T230000Z`;
+- `scripts/studio.sh`, which provides `up`, `status`, `stop` and `down`;
+- `studio *args` in the `Justfile`.
+
+**`4586644`, the docs, checkpoint 3's fixes and the ticket text:**
+
+- the new page `docs/how-to/run-quint-studio.md`, with its entries in `docs/manifest.yml`
+  and `docs/README.md`;
+- decision 0022's Consequences;
+- the 0021 and `docs/reference/quality-gates.md` clauses, departure 13(k);
+- `docs/explanation/security-model.md`, `docs/how-to/develop-locally.md`,
+  `docs/reference/commands.md`, `docs/reference/configuration.md` and
+  `docs/project/repository-map.md`;
+- `AGENTS.md`: the network list, and the authority sentence, departure 13(j);
+- checkpoint 3's changes to `scripts/studio.sh`;
+- this ticket's departure text, departure 13(i).
+
+`.gitignore` is unchanged: by ruling 1, Git sees what is written in `quint-specs/`.
+`git diff --stat 912a030 4586644 -- crates` prints nothing.
+
+### 8. Refusals, red and green
+
+No red run of the refusal harness before the script existed is recorded: the builder ran
+nothing live (`ai_tmp/qs04/build-report.md`). Each refusal below is red, and each boot is
+green. On its first green run, the harness caught `/bin/chmod 0555 -- "$E"`, which macOS
+reads as a file `--`, and the lead fixed it (`ai_tmp/qs04/step6-index.md`).
+
+**Step 6, at `912a030` with uncommitted changes.** These runs predate `5b7a285`. The run
+files are in `ai_tmp/qs04/runs/`, and each records its exit. Each of the 29 runs from 001
+to 092 that printed a URL also records a token search over `ai_tmp/`, and all 29 read
+`grep exit 1 (1 = none)`. Every message quoted from these runs is still in `4586644`'s
+`scripts/studio.sh` or `tools/quint-studio/provision.sh`, found by a grep of its fixed
+text on 2026-12-02.
+
+- The first boot and `status` (runs 001, 002):
+
+  ```text
+  just studio: open http://127.0.0.1:7100/?token=<redacted>
+  just studio: port 7100
+  just studio: machine <machine> running
+  just studio: publisher pid 60604
+  ```
+
+- Claim 8, the digest, running (runs 017 and 018, after the lead's fix that makes
+  `status` print the machine line first). Runs 003 to 016 predate that fix, and the
+  running cases were run again as 017 to 025:
+
+  ```text
+  just studio: <machine> was made from other inputs than this up's (/Users/scutting/Library/Caches/pachinko/smolvm/qs04-ba313c9f/.pachinko-studio-digest records another digest or machine); run just studio down, then just studio up, which rebuilds it and keeps Studio's data
+  just studio: stopped <machine>
+  just studio: machine <machine> stopped
+  ```
+
+- Claim 8, the stamp (runs 048, 049), each exit 1:
+
+  ```text
+  just studio: the guest's extraction stamp is missing; run just studio down, then just studio up
+  just studio: the guest's extraction stamp differs from the pinned SHA-256; run just studio down, then just studio up
+  ```
+
+- Claim 15: a failed install (run 051), its second `up` (run 052), and then the digest once
+  the fault was removed (run 053). Run 055 is a failed extraction. Its fault's first
+  restore failed on mode 0555, so the second `up` refused on `--check` (run 056). It was
+  restored properly and run again (run 057). Then a stamp was written by hand (logs 160
+  to 162, run 058):
+
+  ```text
+  provision: apt-get install exited 100
+  provision: step install failed (exit 1); no completion record written
+  just studio: the guest's completion record is missing or is not for this digest (provisioning did not finish); run just studio down, then just studio up
+  ```
+
+- Claim 15, `serve` killed (log 146, then run 027, exit 0, with a 200 and `401 []`):
+
+  ```text
+  just studio: <machine> runs, but Studio does not answer on port 7100 as it should (curl exit 56: curl: (56) Recv failure: Connection reset by peer
+  000 ); stopping it to start it again
+  ```
+
+- Claim 10, the record changed to 7150: `status` exits 1 (run 040), `up` exits 1 and stops
+  the machine (run 041), and the restored record serves again (run 042):
+
+  ```text
+  just studio: <machine> runs but fails its confirmation (mismatch): /Users/scutting/Library/Caches/pachinko/smolvm/qs04-ba313c9f/.pachinko-studio-port says port=7150, but <machine> is mapped to 7100; run just studio down, then just studio up
+  ```
+
+- Claim 10, the next port and reuse (runs 060 to 063): `just studio: port 7101` from `up`,
+  the same line from `status`, and 7101 again after `stop` and `up`.
+- Claim 10, the collisions:
+  - 9a (run 065, exit 0) was searched: a collision at the start, the machine deleted, then
+    `creating … on port 7101` and serving.
+  - 9b (run 068, exit 1) was hand-set, and was met at the start (13(d)).
+  - 9c2 (`runs/c9c2-up.err`, `c9c2-up.out` exit 1) bound on the phase marker
+    (`faults/collide-9c2.log`).
+
+  ```text
+  just studio: port 7100 is held by another process (pid 25049 (.pixi/envs/default/bin/python)): a collision at start, not a failure of <machine>
+  just studio: port 7150 is held by another process (pid 43821 (.pixi/envs/default/bin/python)): a collision at confirmation, not a failure of <machine>
+  just studio: STUDIO_UI_PORT=7150 is held by pid 43821 (.pixi/envs/default/bin/python); free it, or set STUDIO_UI_PORT to another port
+  ```
+
+- Rows 1c, 1d, 1e, 17, 18 and 20 (runs 028 to 039, 043 to 046):
+  - a missing completion record on a running machine;
+  - the stamps aside while running;
+  - the busy launcher lock, giving "may still be serving";
+  - a mount added by hand, refused at `attest` as `has mounts 8, not 7`;
+  - `status` with the state link gone, or with `.tools/quint-studio.lock` gone.
+
+  Each refusal exits 1. The next `up` serves, after a `just studio stop` for 1d and 1e.
+
+**After checkpoint 3's fixes: the harness reruns.** These ran at `5b7a285` with
+uncommitted changes: checkpoint 3's fixes, whose `scripts/studio.sh` is byte-equal to
+`4586644`'s (a `cmp` on 2026-12-02). They were run after `just studio down` (run 091).
+
+`ai_tmp/qs04/fix3/refusals-pre.txt` and `refusals-identity.txt`:
+
+```text
+passed 23, failed 0
+pre exit 0
+passed 7, failed 0
+identity exit 0
+```
+
+Their outputs, `ai_tmp/qs04/tests/out-pre/` and `out-identity/`, are those reruns. Step
+6's own outputs there were overwritten. Each case also checks that `status` then prints
+the no-machine line, and each identity case that `down` prints no deletion line. Selected
+lines, each from a run that exits 1, apart from the usage cases, which exit 2:
+
+```text
+usage: just studio up|status|stop|down
+just studio: smolvm is not installed as tools/smolvm/smolvm.txt pins it (above); run just install-smolvm
+just studio: Quint Studio is not installed as tools/quint-studio/studio.txt pins it (above); run just install-quint-studio
+just studio: Rosetta is not installed (/Library/Apple/usr/libexec/oah/RosettaLinux/rosetta-absent-qs04 is absent); smolvm does not refuse to make an amd64 machine without it (QS01 claim 3), so up refuses first. Install Rosetta (softwareupdate --install-rosetta), then run just studio up again
+just studio: STUDIO_UI_PORT=7100 is taken by pid 28229 (/Users/scutting/.supacode/repos/pachinko/QS04/.pixi/envs/default/bin/python); free it, or set STUDIO_UI_PORT to another port
+just studio: STUDIO_UI_PORT is 80, not a port from 1024 to 65535 other than 7000 (Studio's own port in the guest); set it to one, or unset it
+just studio: STUDIO_UI_PORT is 70000, not a port from 1024 to 65535 other than 7000 (Studio's own port in the guest); set it to one, or unset it
+just studio: STUDIO_UI_PORT is 'abc', not a decimal port number from 1024 to 65535 (other than 7000); set it to one, or unset it to have a port of 7100-7199 searched
+just studio: STUDIO_UI_PORT is 7000, not a port from 1024 to 65535 other than 7000 (Studio's own port in the guest); set it to one, or unset it
+just studio: lsof: the port read with lsof (/usr/bin/false) failed: exit 1, 0 bytes on its standard error; up cannot tell which ports are free, so it stops here
+just studio: /Users/scutting/.supacode/repos/pachinko/QS04/.codex is a symbolic link, where the machine mounts a directory; remove the link itself, not its target, then run just studio up again
+just studio: /Users/scutting/.supacode/repos/pachinko/QS04/quint-specs is a symbolic link, where the machine mounts a directory; remove the link itself, not its target, then run just studio up again
+just studio: the layout needs 13 mounts, over the budget of 12 that QS01 claim 16 found for these network settings (decision 0022); shorten the writable or hidden list, then run just studio up again
+just studio: the worktree holds .env.qs04-fault at its root, which the guest could read and send out (decision 0022); move it out of the worktree, then run just studio up again (one made while Studio runs is readable at once)
+just studio: /Users/scutting/.supacode/repos/pachinko/QS04/.cache exists, and the guest could read whatever a tool caches there (decision 0022); move it out of the worktree, then run just studio up again
+```
+
+- The `lsof` that is absent is refused with the same `up cannot tell which ports are
+  free` wording, not the taken-port message.
+- The ancestor case (`18-symlink-ancestor.txt`) names `quint-specs` again; plan §5 row 6c
+  says why (section 14).
+- The identity cases name the record's path and id, then the way out, for example
+  `03-identity-missing.txt`:
+
+  ```text
+  just studio: /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f, Studio's data directory for this worktree's path, cannot be used: its identity record /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f/identity is missing. Nothing is mounted from it, and it is never adopted without a valid record. If the checkout its record names is gone, delete /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f yourself: it holds that checkout's sign-in and every Studio project, and just studio never deletes it. If /bin/ls -la '/Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f' shows no data/ in it (an up interrupted while making it), nothing is in it to lose: remove it with /bin/rm -rfx -- '/Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f', then run just studio up again
+  ```
+
+- The hard link under the data directory (run 092, exit 1) gives a copy-to-break command
+  (ruling 5). The printed command was run by hand and exited 0, leaving both names with 1
+  link (`ai_tmp/qs04/fix3-index.md`):
+
+  ```text
+  just studio: /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f/data/qs04-hl-a has 2 links: the guest writes there, and a hard link would let it write the same file at its other names; break the link by making this name a copy of its own, keeping every other name: /bin/cp -p /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f/data/qs04-hl-a /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f/data/qs04-hl-a.copy && /bin/mv /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f/data/qs04-hl-a.copy /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f/data/qs04-hl-a, then run just studio up again
+  ```
+
+- `ai_tmp/qs04/tests/wrapper.sh` passed 18 and failed 0.
+
+**Step 7, the purge and the second worktree.** Runs 074 to 077 and logs 163 to 170 ran at
+`912a030` with uncommitted changes, before the commit. The second worktree's, from log 171
+and run 078 on, ran at `5b7a285`.
+
+- Log 164 (`just smolvm-purge`, exit 0), then run 076, the no-machine line:
+
+  ```text
+  smolvm launcher: removed the state link /tmp/pachinko-smolvm-ba313c9f
+  smolvm launcher: removed the state directory /Users/scutting/Library/Caches/pachinko/smolvm/qs04-ba313c9f
+  smolvm launcher: kept the lock entry /Users/scutting/Library/Caches/pachinko/smolvm/qs04-ba313c9f.lock
+  ```
+
+- Run 077 made the machine again (`creating … on port 7100`, then 200 and `401 []`). Log
+  165 read back `7bf5c8801e2744b4`, and log 169 shows the same value in the host's data
+  directory.
+- Log 166, `lsof -nP -iTCP:7100 -sTCP:LISTEN`, exit 0:
+
+  ```text
+  smolvm-bi 58450 scutting    5u  IPv4 0xdd80001afd8c88b1      0t0  TCP 127.0.0.1:7100 (LISTEN)
+  smolvm-bi 58450 scutting   10u  IPv6 0xee3df45c1c707dd1      0t0  TCP [::1]:7100 (LISTEN)
+  ```
+
+  Log 167 printed `just studio: publisher pid 58450`. Its command pipes `status` through
+  `grep -v token=`, which hides `status`'s exit. Its conclusion holds, because `status`
+  prints that line only after `confirm` passes.
+- Log 170, the package origins:
+
+  ```text
+        4 http://snapshot.debian.org/archive/debian-security/20261125T230000Z
+       85 http://snapshot.debian.org/archive/debian/20261125T230000Z
+       78 image
+  ```
+
+- The second worktree (logs 171 to 180, run 078):
+  - `HEAD is now at 5b7a285 Add just studio: Quint Studio in the project's machine (QS04)`;
+  - `initialize` skipped `install-hooks`;
+  - `status` gave the no-machine line;
+  - `up` took port 7101;
+  - log 174 shows the names, state directories, data directories, identity ids and port
+    records differing, with `host data file in second:` `absent`;
+  - log 176 shows `absent in guest`;
+  - its `down` printed its guarded line (log 178), and its purge removed the link and the
+    state directory and kept its lock entry (log 179);
+  - `git worktree remove` exited 0 (log 180).
+
+  The guarded line's own run and the lock entry's `rm` were run by hand and were not
+  recorded by `rec`. `ai_tmp/qs04/step7-index.md` records each as exit 0, with the data
+  directory and the lock entry then absent. The `test ! -L` and `test ! -e` results are
+  recorded the same way, in the index and not in a log.
+
+**At `5b7a285` with uncommitted changes, the last hand checks.**
+
+- **Log 198**, from the guest of the machine run 086 made:
+  - §16 K green: `exit 0`, and `cmp with packages.txt exit 0`.
+  - §16 K red, then claim 11's whole record of 167 lines:
+
+    ```text
+    provision: a Get: line not from the snapshot: Get:31 http://snapshot.debian.org/archive/debian/20261125T230001Z trixie/main amd64 curl amd64 8.14.1-2+deb13u7 [270 kB]
+    provision: the apt log /tmp/qs04-apt-red.log fetched from outside the snapshot 20261125T230000Z
+    exit 1 (non-zero expected)
+    ```
+
+  - Its §16 I part is void: command substitution stripped the name to `\n\nx`.
+- **Log 199**, §16 I again: `entries by find -printf x: 1`, against
+  `lines by ls | wc -l (the naive form, for contrast): 3`.
+
+### 9. The maintainer's checks
+
+**Step 3, Studio itself.** See section 4.
+
+**Step 8, at `5b7a285`.** The URL reached the browser by `pbcopy`, 94 bytes, never
+printed, and the clipboard was emptied after each use (`ai_tmp/qs04/step8-index.md`).
+Each question that handed over the URL asked the maintainer to open it in a private
+window; whether one was used, as 13(e) asks, is not recorded.
+
+- **The first attempt, on step 7's machine.** The Quint sign-in worked, the project
+  opened, and about 890 git calls all exited 0. The AI provider's sign-in failed.
+  `runs/s8-serve-log-before-restart.txt` holds 10 lines of
+  `[loops] auth.login failed ((unsorted)) after …`, each about 170 ms. No egress was
+  denied, and the guest reached the providers' hosts.
+  - The OAuth-callback idea is an inference that was never confirmed: loops names
+    `localhost:1455/auth/callback`, and `xdg-open` is absent in the guest.
+  - The maintainer said to restart (section 5). After `stop` and `up` (runs 080, 081), the
+    provider sign-in worked and one scan ran to its end, with 0 `auth.login` failures in
+    `serve.log`.
+  - The cause was not found (Open point 3).
+- **The scan's git calls** (`runs/s8-scan-git-calls.txt`, 05:56:12Z to 06:35:58Z):
+  3979 lines, each in the record's form.
+  - Exit counts: `rc=0` 3975, `rc=1` 1, `rc=128` 3. Redirect counts: `redirect=yes` 3822,
+    `redirect=no` 157. These were counted again with `awk` on 2026-12-02.
+  - The non-zero exits, each with the host's own status beside it, from a host checkout
+    that is equivalent, not the guest's identical repository. The `merge-base` calls ran
+    in `/tmp/loops-workspace-*/QS04`:
+
+    ```text
+    2026-12-02T05:56:13Z rc=1 redirect=yes cwd=/opt/quint-studio/squashfs-root/usr args: [-C] [/Users/scutting/.supacode/repos/pachinko/QS04] [ls-files] [--error-unmatch] [--] [quint-specs/quint.lock]
+    2026-12-02T05:59:26Z rc=128 redirect=no cwd=/opt/quint-studio/squashfs-root/usr args: [-C] [/tmp/loops-workspace-QMiHqh/QS04] [merge-base] [HEAD] [@{upstream}]
+    error: pathspec 'quint-specs/quint.lock' did not match any file(s) known to git
+    # exit 1
+    fatal: no upstream configured for branch 'ticket/qs04-just-studio'
+    # exit 128
+    ```
+
+  - The writes were made only in the guest's own repositories, with `redirect=no`. After
+    the scan the host's `git status --short` was empty.
+  - Every record line parses, which is half of plan §16 O. The other half, a search of
+    Studio's logs for `cannot write the call record`, is not recorded.
+- **Persistence.**
+  - After `stop` and `up` (runs 083, 084), the maintainer confirmed Studio was signed in
+    with the project listed.
+  - After `down` and `up` (runs 085, 086, `creating`), the maintainer said all read as
+    before: the sign-in, the provider, the project and the scan.
+- **Ruling 1.** The maintainer knows no Studio action that writes `quint-specs/`, so step
+  9's guest probe stands in (13(h)).
+- **Plan §16 N** (log 184): `find exit 0`, with a count of `0` hard links under
+  `S/data`.
+
+**Step 9, at `5b7a285`.** The views in `ai_tmp/qs04/s9/` show no tracked change.
+
+- **Claim 3's network was unchanged from step 3** (logs 185, 186: `nameserver 100.96.0.1`,
+  `gw hex 01006064`), so the control did not run again.
+- **Log 188, from the guest:**
+
+  ```text
+  http://100.96.0.1:18765/                                curl: (7) Failed to connect to 100.96.0.1 port 18765 after 4 ms: Could not connect to server
+  http://192.168.0.136:18766/                             curl: (7) Failed to connect to 192.168.0.136 port 18766 after 3 ms: Could not connect to server
+  http://[fe80::188e:bd34:be48:ed5d%25eth0]:18769/        curl: (28) Connection timed out after 5003 milliseconds
+  https://example.com/                                    200 curl exit 0
+  ```
+
+  Every other host address failed with exit 7. `host.docker.internal -6` failed with exit
+  6, since it has no AAAA record. The guest's IPv6 routes are `fe80::/64` and `ff00::/8`
+  only. Logs 187 and 189 show all four listeners answering before and after. Log 190 lists
+  each IPv4 refusal; the IPv6 attempts are not listed.
+- **Claim 4.**
+  - `before-session` and `after-session` are empty, and `cmp` of each pair exited 0
+    (`step9-index.md`).
+  - The guest's write is log 191 (`rc=0`).
+  - `s9/after-write.status` holds `?? quint-specs/qs04-claim4-write`, and
+    `after-write.untracked` holds its SHA-256 line. `after-write.diff` is empty.
+  - The file was removed on the host, after which the status was empty.
+  - A bug, `</dev/null` on `xargs`, emptied the untracked view. It was fixed before
+    `after-write`. The two earlier views were right only because no untracked file existed
+    then, which their empty status shows.
+- **Claim 5** (logs 192 to 194):
+
+  ```text
+  create in quint-specs rc=0
+  chmod 0640 rc=0
+  guest view: 0:0 640 (guest id -u 0)
+  /usr/bin/sh: 1: cannot create /Users/scutting/.supacode/repos/pachinko/QS04/qs04-owner-probe: Read-only file system
+  ```
+
+- **Claim 7** (log 195): the writes failed, and the hidden paths were empty:
+
+  ```text
+  create in common git dir                                   failed: /usr/bin/sh: 1: cannot create /Users/scutting/projects/pachinko/.git/.qs04-ro-probe: Read-only file system
+  rename worktree root                                       failed: mv: cannot move '/Users/scutting/.supacode/repos/pachinko/QS04' to '/Users/scutting/.supacode/repos/pachinko/QS04-renamed': Device or resource busy
+  ai_tmp                                                     entries=0
+  .claude                                                    entries=0
+  .codex                                                     entries=0
+  ```
+
+- **Claim 12** (log 196): the redirects are as designed:
+
+  ```text
+  new object on machine disk: /root/.pachinko-git-objects/16/9b2035e8dee14a1b502295789075d25ffcfe8c
+  not in G/objects
+  host object read: commit 5b7a285
+  prefix repo not redirected
+  caller's own object directory kept
+  qs04-new not redirected
+  ```
+
+  `count-objects` on the host was equal before and after; that is in `step9-index.md`
+  only.
+- **Aliases bypass the wrapper.** This is outside claim 12's bound, under 13(g). The
+  plan predicted that a shell alias's object lands in the named guest repository; that
+  prediction was wrong. Logs 196 and 197:
+
+  ```text
+  ALIAS OBJECT IN REDIRECT DIR
+  alias object not in G
+  /usr/lib/git-core/git
+  GIT_OBJECT_DIRECTORY=/root/.pachinko-git-objects
+  ```
+
+  Inside an alias, git puts `/usr/lib/git-core` first on `PATH`, so the child `git` is the
+  real binary. That child is not the wrapper and is not recorded, and it inherits the
+  redirect. Nothing reached the host's read-only `G`.
+- **The maintainer's session** for claim 4 used the URL by `pbcopy`, cleared after.
+- **`just check` while Studio ran** (`runs/s9-just-check.txt`) ends with
+  `All checks passed and the worktree is unchanged.` and `just check exit 0`. Whether the
+  tree had uncommitted changes then is not recorded.
+
+### 10. What is left outside the worktree, and its removal
+
+Verification ended with `just studio down`, so no machine exists.
+
+**This worktree's QS02 state:**
+
+- **The state directory** `~/Library/Caches/pachinko/smolvm/qs04-ba313c9f/`, holding the
+  pulled image. `down` has already deleted the machine and `up`'s two records. Removed
+  by `just smolvm-purge`, run in this worktree.
+- **The state link** `/tmp/pachinko-smolvm-ba313c9f`. Removed by the same
+  `just smolvm-purge`.
+- **The lock entry** `~/Library/Caches/pachinko/smolvm/qs04-ba313c9f.lock`. No tool removes
+  it. As ruling 14's answer allows, remove it by hand only once this worktree is gone,
+  while no pachinko smolvm command runs:
+  `/bin/rm -- ~/Library/Caches/pachinko/smolvm/qs04-ba313c9f.lock`.
+
+**Studio's data directory** `~/Library/Caches/pachinko/studio/qs04-ba313c9f/`. It holds
+`identity` and `data/`, with the maintainer's Quint sign-in, the AI provider's keys, the
+project and its scan, `bin/quint-loops` and the telemetry files. `just studio` never
+deletes it. The guarded line Verification's last `down` printed, `ai_tmp/qs04/verify/run.txt`
+at `4586644`:
+
+```text
+just studio: kept Studio's data directory /Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f (the sign-in and every project); the line below deletes it, and just studio never runs it. Run it only now, before any later just studio up: up reuses this directory, so the line would then delete the sign-in and projects that up serves
+[ "$(/usr/bin/stat -f '%d %i' '/Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f')" = '16777234 76893823' ] && [ "$(/usr/bin/stat -f '%d %i' '/Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f/data')" = '16777234 76893827' ] && /usr/bin/find -x '/Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f' -type d -exec /bin/chmod u+rwx {} + && /bin/rm -rfx -- '/Users/scutting/Library/Caches/pachinko/studio/qs04-ba313c9f'
+```
+
+That line holds only while no `just studio up` has run since. After a later `up`, run
+`just studio down` again and use the line it prints.
+
+**The port lock** `~/Library/Caches/pachinko/studio/ports.lock`, which every worktree
+shares. No tool removes it. Remove it by hand while no `just studio` runs:
+`/bin/rm -- ~/Library/Caches/pachinko/studio/ports.lock`.
+
+**The parents.**
+
+- QS04's `up` made `~/Library/Caches/pachinko/studio/`. Once no worktree's directory and
+  no `ports.lock` is left in it, remove it with `/bin/rmdir ~/Library/Caches/pachinko/studio`,
+  as the page says.
+- `~/Library/Caches/pachinko/smolvm/` and `~/Library/Caches/pachinko/` are QS02's. They
+  stay until removed by hand (decision 0022).
+
+**Inside the worktree**, and gone with it: `.tools/studio-empty/` and QS02's
+`.tools/smolvm-state-id`.
+
+**The maintainer's to revoke** on the account side: the Quint session and the AI
+provider's registrations made at steps 3 and 8.
+
+**Already removed:**
+
+- the second worktree and everything it made: its machine, state directory, state link,
+  data directory and lock entry, and its checkout and its entry under `G/worktrees/`
+  (step 7; section 8);
+- step 3's proof data directory and step 5's `studio-proof2-qs04/`, with their machines
+  (plan §13, §18).
+
+`/private/tmp`'s `powerlog` and `x` are not this ticket's.
+
+### 11. Checkpoint 1 record
+
+**The reviewer.** Codex Sol, read-only, with two lenses, conformance and breakage. It
+replaced the `gpt-6-astra` that §14 and AP01 print, as this ticket's delta says. Each
+log's header reads `OpenAI Codex v0.172.0`, `model: gpt-6.2-sol`, `sandbox: read-only` and
+`reasoning effort: medium`, so AP01's fallback to a Claude subagent was not used for any
+lens, at this checkpoint or the next two.
+
+It ran over the leave request, `ai_tmp/review/QS04-1/request.md`, which is plan §10 with
+§7 as an annex. The raw files are in `ai_tmp/review/QS04-1/`. Triage was a separate
+subagent, which also applied the fixes.
+
+**Round 1** (`verdicts.md`). There were 23 ids: 23 valid, 3 of them only in part, and 0
+wholly invalid, giving 16 distinct issues. The severity is triage's.
+
+| Ids | Severity | Verdict and reason |
+| --- | --- | --- |
+| C1, B2 | high | Valid. The token URL lands in the browser's history, the clipboard and a cookie shared across ports, which the request omitted. |
+| C2 | medium | Valid. The optional purge went beyond step 3. It became "No purge in step 3". |
+| C3, B4 | medium | Valid. The `/tmp` alias row had neither a removal nor a reason it stays. A new `ks-*` entry became a stop. |
+| C4 | medium | Valid. The state directory's digest record was not excluded. |
+| C5 | medium | Valid. The write probe into `G` would land on the host if the read-only mount failed, and no path or removal was named for it. |
+| C6, B6 | medium | Valid. The proof data directory's absence was not bound to its creation, and was not checked again before `rm -rf`. |
+| C7, B7, B8's `.env` part | medium | Valid. The masks were stated as fact before they were proved, and root `.env*` was checked only by the future `up`. |
+| C8, B8's git part | medium | Valid in part. Q3's proposed guidance was too narrow. |
+| C9, B9 | medium | Valid. The control's reach was overstated, and its router and metadata probes were not disclosed. |
+| C10, B10 | high | Valid. A bare `machine stop` targets `default`, and there was no cleanup after a failure. |
+| B1 | high | Valid. `serve.log` holds the token, in guest `/tmp`, on the machine's disk. |
+| B3 | high, raised from medium | Valid. `/bin/chmod` takes the `--` after the mode as a file and exits 1, so `&& rm` never runs. |
+| B5 | low | Valid in part. `workload.log` was unnamed. |
+| B8's `.tools/` and `.pixi/` part | medium | Invalid. The request already listed them as readable. |
+| B11 | low | Valid. `--rosetta` shares `/mnt/rosetta`, so "no mount" is inexact. |
+| B12 | medium | Valid. The listeners lacked `--bind`. |
+| B13 | low | Valid. Link-local was not probed. |
+
+Every valid fix went into plan §7 and §10, and the extract was regenerated as
+`request-2.md`.
+
+**Round 2** (`verdicts-2.md`). It was owed because high findings were valid. There were
+22 ids: 20 valid, 2 valid in part, and 0 invalid, giving 14 distinct issues. The severity is
+triage's.
+
+| Ids | Severity | Verdict and reason |
+| --- | --- | --- |
+| C1, B5 | medium | Valid in part. `rm -f` by name could remove a file the run did not make, and a dangling link passes `test ! -e`. |
+| C2, B1 | high | Valid. `serve.log` was still in guest `/tmp`, and a search after a restart misses the earlier token. |
+| C3, B2 | medium | Valid. The failure procedure omitted the pasteboard, a clipboard manager and the private window. |
+| C4 | low | Valid. The alias row named detection only. |
+| C5, B6 | medium | Valid. The identity check did not cover the mounted `data/` child, and there was no one-filesystem check before `rm -rf`. |
+| C6, B7, B8's `.env` part | high | Valid. The first networked boot mounts the real hidden trees behind unproven masks. This was answered by the network-less mask proof, `qs04-masks`. |
+| C7, B8's git part | medium | Valid. Q3 asked for no ruling on what `G` holds today. |
+| C8 | low | Valid. `--rosetta`'s share was disclosed, not put as a ruling. |
+| C9, B9 | medium | Valid. The control's capability is all outbound traffic, and metadata was misstated as reached. |
+| C10, B10 | high | Valid. Cleanup was by a fixed name, with no exec timeout, and a hung install holds the launcher's locks. |
+| B3 | medium | Valid. `grep -e "$token"` put the token in an argument. It now reads `-f -`. |
+| B4 | medium | Valid. `test ! -e` through a missing link passes while the directory remains. |
+| B11 | low | Valid. `http.server --directory` serves whatever lands in its root. A fixed-response listener replaced it. |
+| B12 | medium | Valid. The `lsof` after the stop missed the UI port, and the sign-in wait was unbounded. |
+
+The fixes went into plan §3, §7, §8 and §10. `request-3.md` was what the maintainer
+answered. Left open, with no further round:
+
+- whether a machine without `--net` starts from the cached image, which step 3 settled:
+  yes;
+- grep cannot prove a raw disk image holds no token;
+- the same-user swap between a check and a use;
+- private files inside a readable ignored tree;
+- a control left running if the session died;
+- Q3, Q4 and Q6, which were the maintainer's;
+- fault 3's `http.server --directory`.
+
+**Applied:** to the plan only. No tracked file changed. **Handed back:** none.
+
+### 12. Checkpoint 2 record
+
+**The reviewer.** The same Codex Sol and the same lenses, over `ai_tmp/qs04/plan.md` with
+step 3's results and `amendments.md`, before any tracked file changed. The raw files are
+in `ai_tmp/review/QS04-2/`.
+
+**Round 1** (`verdicts.md`). There were 43 findings, C1 to C17 and B1 to B26: 33 valid, 7
+of them leaving a residual for plan §15, 10 for the maintainer, and 0 invalid. Each row
+merges the duplicates, and the severity is the one `verdicts.md` gives each id.
+
+| Ids | Severity | Verdict and reason |
+| --- | --- | --- |
+| C1, B1, B3 | high | Valid, with a residual. Reuse compared nothing before `start`. The listing and the publisher's listener set are now compared before every start and `serve`. The network policy cannot be attested (Q2). |
+| C2, B2 | high | Valid. The Smolfile was hashed, then read again by path at `create`. |
+| C3, B12 | high, medium | Valid, with a residual. An early refusal left a running machine serving. The refusal now stops it where the launcher can (Q3). |
+| C4, B5, B16 | high, high, medium | Valid. There was no collision action at the confirmation. One collision procedure now covers start, wait and confirmation, and 9c is added. |
+| C5, B7 | high | For the maintainer. IPv6 was covered only on today's network (Q5). |
+| C6, B9 | high | For the maintainer. The recurring visibility policy, with guest-side mask checks added and a `.cache` refusal proposed. |
+| C7, B22 | high, medium | For the maintainer. Verification's handling of arguments, curlrc and stderr is the ticket's text (Q9). |
+| C8, B15, B21 | medium | Valid. Read errors from `lsof`, swap and `ls` read as free, none or empty. Each producer's status is now checked, and so is `curl`'s exit. |
+| C9, B14 | medium | Valid, with a residual. The record was optional on a running reuse, and the stopped `status` skipped it. |
+| C10 | medium | For the maintainer. Support for the primary checkout (Q10); one layout list. |
+| C11, B19 | medium | Valid. An inherited redirect carried into another repository. The wrapper decides again for each call, and never redirects `init` or `clone`. |
+| C12, B20 | medium | Valid, with a residual. The package audit masked a failed read. It is now by tuple and fatal; replay is Q11. |
+| C13, B11 | medium, high | Valid. The identity was checked by path only, and `down`'s invalid branch printed the `rm` line. The device and inode are carried, and the printed line is guarded. |
+| C14 | medium | Valid. Step 9 repeated destructive probes. They have non-destructive forms, with leave (Q18). |
+| C15, B23 | medium | For the maintainer. The writable list and claim 4's write (Q12). |
+| C16, B26's `status` part | medium, low | Valid. `status` through the launcher made the state. It now reads whether the state exists first. |
+| C17 | medium | For the maintainer. The ticket's amendments (Q13). |
+| B4 | high | Valid, with a residual. A foreign launcher session can block the cleanup's stop. The bounded retry it proposed was dropped in round 2. |
+| B6 | high | Valid. Listener ownership was sampled before HTTP, and is now sampled again last. |
+| B8 | high, overstated | Valid. A hard link under a writable subdirectory aliases a protected file; `up` refuses one. |
+| B10 | high | Valid, the surviving-link part invalid. The effective data root was unchecked, and `serve.log`'s freshness is made explicit. |
+| B13 | medium | Valid. A machine whose provisioning failed was refused for a missing port record before its completion check. |
+| B17 | medium | Valid. The range and 7000 were not checked again on reuse. |
+| B18 | medium | Valid. The budget counted `G` conditionally, and `create` passed it always. There is now one layout list. |
+| B24 | medium | Valid. The scan evidence was `tail -20`, rotated mid-scan. It is now the full window. |
+| B25 | low | Valid. `{{args}}` was spliced into the shell, and a blanket fd close would close `lockf`'s own fd. |
+| B26's other part | low | Valid. With no `.tools`, a lock error came before the install diagnostic. |
+
+All valid fixes went into plan §1 to §11, logged in §14.
+
+**Round 2** (`verdicts-2.md`). It was owed because high findings were valid, and it was
+the last (§14 "Rounds"). There were 29 new findings: 24 valid, of which 18 were applied in
+§1 to §11 and 6 sent to §16; 5 for the maintainer; and 0 invalid, 4 with an invalid part.
+
+| Ids | Severity | Verdict and reason |
+| --- | --- | --- |
+| C2-1, B2-1, B2-2 | high | For the maintainer. The listing cannot show the environment, deny rules, `rosetta` or `init`, and the launcher releases its locks between calls (§16 A). |
+| C2-2, C2-3, B2-3 | high, medium, high | Valid. The key denylist accepted a Smolfile without `deny_cidrs`; it must now parse to exactly §1's values. The staged copy is dropped, and the Smolfile hashed before and after `create`. |
+| C2-4, B2-4 | high | Valid. A foreign listener met at (iv) read as `serve` dead. A foreign PID seen anywhere now wins (§16 C). |
+| C2-5, B2-6 | high | Valid. The busy-lock retry keyed on English stderr. It was dropped, so any failed cleanup call is the "may still be serving" refusal (§16 D). |
+| C2-6, C2-15, B2-10 | medium | Valid, sent to §16, with an invalid part. 9c's phase was timed by sleep and is now bound on a marker line; faults 17 to 20 were unreviewed (§16 E). |
+| C2-7, B2-5 | high | Valid. up.21's last read checked only for another PID. It now uses the full predicate, and ownership is read before the token request. |
+| C2-8, B2-12 | high, medium | Valid. A swap read error read as EOF, `ls -A` lost newline names, and the environment was read through a pipeline (§16 I). |
+| C2-9, B2-7 | high | Valid, sent to §16, B2-7 in part invalid. The data root could move by the machine's environment; `serve` runs under `env -i` (§16 H). |
+| C2-10, B2-13 | medium | Valid. The stopped `status` skipped `served=no` mismatches, and `mklock` wrote. Usage now exits 2 before the cleanup is armed. |
+| C2-11, B2-8 | high | Valid. `S/data` was outside the link rule, a mount nested under it was crossed, and a deletion line was printed for a foreign record. The way out is in words, with `one-fs` in every re-check (§16 J). |
+| C2-12 | medium | Valid. The `Get:` predicate accepted any path on the host. The join is §16 K. |
+| C2-13 | medium | For the maintainer. An in-process alias picks another repository after the redirect is set (§16 L, ruled 13(g)). |
+| C2-14 | high | For the maintainer. The guest's IPv6 gate is a canary that misses link-local (§16 M). |
+| B2-9 | medium | Valid. The helper's literal `lsof` bypassed faults 5 and 5b, and the control port could be the candidate. |
+| B2-11 | medium | Valid, sent to §16. Hard links under `S/data` (§16 N). |
+| B2-14 | medium | Valid, in part invalid. The failed append was silenced, which is now fixed; "exact replay" is not required. |
+
+Plan §16 has 15 entries, A to O, of which B and F are notes. Step 5 ruled each (section 5).
+What showed each open one:
+
+- **A, the attest boundary:** fault 17, a mount added by hand, refused (run 038).
+- **C, collision precedence:** 9a, 9b and 9c2 (section 8). For 9a, the listing without the
+  lost machine and the replacement's `provisioned` time were not taken.
+- **D, a cleanup that cannot stop:** rows 1d and 1e (runs 033, 036).
+- **E, faults added late:**
+  - rows 17, 18 and 20 (runs 028 to 030, 038, 044 to 046);
+  - row 19, the Smolfile allowlist (`23-smolfile-allowlist.txt`);
+  - 9c2.
+  - Optional 9d was not run.
+- **H, `serve` under `env -i`:** every boot served under it. `confirm` (v)'s
+  `QUINT_STUDIO_DATA_DIR` value is not quoted anywhere.
+- **I, guest reads:** the boots passed, and the two-newline name is log 199.
+- **J, the printed line:** run by hand on the second worktree, and not recorded (section 8).
+- **K, package origins:** log 198, green and red.
+- **L, aliases:** log 196 (section 9).
+- **M, IPv6:** accepted, and unobserved.
+- **N, hard links under `S/data`:** a count of 0 (log 184). The rule extends to `S/data`
+  in `4586644`.
+- **O, a failed append:** the record lines parse. The search of Studio's logs is not
+  recorded.
+- **G** has nothing to run: it is a limit with no mechanism, named on the page.
+
+**Applied:** to the plan only. **Handed back:** none.
+
+### 13. Checkpoint 3 record
+
+**The reviewers.**
+
+- The same Codex Sol and lenses, over `912a030..`: `5b7a285`, plus the uncommitted
+  one-link check over `S/data` and the pages, plus the untracked page. Findings C1 to C14
+  and B1 to B14, in `ai_tmp/review/QS04-3/`.
+- Claude Code's `code-review` at high effort, with model `claude-opus-5-5`, over
+  `scripts/studio.sh` and the two `tools/quint-studio/` scripts. Ten findings, R1 to R10,
+  in `code-review-output.txt`.
+
+**Triage** (`verdicts-1.md`) merged the 38 ids into 28 rows:
+
+| Verdict | Rows |
+| --- | --- |
+| real | 9 |
+| partly | 12 |
+| not real | 2 |
+| scheduled for step 12 | 3 |
+| hand-back only | 2 |
+
+Each row, with its verdict, triage's severity, and what became of it:
+
+| # | Ids | Finding | Verdict, severity | Outcome |
+| --- | --- | --- | --- | --- |
+| 1 | C10, B13, Q6 | `AGENTS.md`'s "one write outside the worktree" omitted Studio's | real, medium | Ruling 1; applied as 13(j). |
+| 2 | C7, B14, R5, Q7 | The one-link check over `S/data` | partly, low | Ruling 5; the message gives a copy-to-break command, and the docs say when it is checked. |
+| 3 | B2, R3 | A collision at up.21's last read strands a reused machine | real, medium | Applied. No live evidence. |
+| 4 | C2, B4, Q1 | Verification still had the checks from before the ruling | scheduled for step 12, medium | Applied to the ticket at step 12, with ruling 3's extras. |
+| 5 | C3, B1 | The extraction's provenance rests on a stamp | partly, low | Docs (Open point 6). |
+| 6 | C4's recorder part, B7 | `srec.sh` stages raw stderr outside the worktree | hand-back only, low | Disclosed below. |
+| 7 | C4's browser part, B8 | "held nowhere on the host's disk" | partly, low | Docs; the private window is disclosed below. |
+| 8 | C5, B11 | `status` can make the launcher's state lock | real, low | Applied; shown by reading only. |
+| 9 | C6 | The cleanup "retries" launcher calls | not real | None. |
+| 10 | C8's tracked-file part, B9 | "It cannot change a tracked file" | real, low | Docs. |
+| 11 | C8's IPv6 part, B10 | The IPv6 deny's effect stated as fact | partly, low | Docs. |
+| 12 | C9, B12 | An interrupted creation of the data directory, and the removal commands | partly, low | Ruling 8; applied to the message and to `down`. |
+| 13 | C11 | What the gate proof shows | scheduled for step 12, medium | The network-denied gate below, and Verification. |
+| 14 | C12, Q8 | The ticket text, the call-record claim, and host equivalence | scheduled for step 12, low | The ticket's departure text and two page fixes. |
+| 15 | C13 | Claims indexed without raw proof | hand-back only, medium | Logs 198 and 199; the rest disclosed below. |
+| 16 | C14 | Stale statements outside the changed lines | real, low | Ruling 2 as 13(k), and `commands.md`. |
+| 17 | C1 | A common git directory inside the worktree could be mounted read-write | real, medium | Applied. |
+| 18 | B3 | The token request is not bound to the PID just read | partly, low | Disclosed below. |
+| 19 | B5 | A saved `down` line deletes the data of a later session | real, medium | Ruling 4: docs and the lead-in. |
+| 20 | B6 | The `instances/` recovery runs `rm` even if `stop` failed | partly, low | Docs. |
+| 21 | R1 | `lsof` as the user cannot see another user's or root's listener | partly, low | Ruling 7: docs and a hint in the message. |
+| 22 | R2 | `collide` after a failed start counts every holder as foreign | partly, low | No change; disclosed below. |
+| 23 | R4 | The guest's git record keeps arguments verbatim | partly, low | Ruling 6: docs. |
+| 24 | R6 | A busy Studio install lock gives "may still be serving" | partly, nit | No change. |
+| 25 | R7 | A refused `up` stops a healthy running Studio | not real as specified | None; the acceptance criterion stands. |
+| 26 | R8 | An unreadable IPv6 table is reported as an IPv6 route | partly, nit | The message, applied. |
+| 27 | R9 | A stray `cannot open /proc/<n>/cmdline` on stderr | real, nit | Applied. |
+| 28 | R10 | The header comment omitted the `S/data` one-link refusal | real, nit | Applied. |
+
+The reviewers rated C1, C2, C4, B2, B3, B4, B5 and B6 high. None stayed high after
+triage: each was contrived, already scheduled, recoverable, or docs only. So no second
+round was owed (§14 "Rounds").
+
+**The maintainer's rulings** (`rulings.md`, 2026-12-02; each answer was the recommended
+option):
+
+1. Rewrite `AGENTS.md`'s authority sentence to name Studio's writes (13(j)).
+2. Fix decision 0021:99 and `docs/reference/quality-gates.md` here (13(k)).
+3. Approve Verification's three extras as an extension of 13(c):
+   - the negative `up` cases' standard output goes to `/dev/null`;
+   - the publisher's full listener set is checked;
+   - that check is repeated after the restart.
+4. The `down` line after a later `up`: a docs warning, and the lead-in `down` prints.
+5. Hard links under `S/data`: keep the rule, and have the message say to break a link by
+   copying.
+6. The git record's verbatim arguments: docs only.
+7. Ports `lsof` cannot see: docs, and a hint in the failure message.
+8. An interrupted creation of the data directory: name the way out, and delete nothing
+   automatically.
+
+The lead ruled two points as the defaults:
+
+- R7: the acceptance criterion stands.
+- Item 8: no leave for a live red case. The `status` state-lock check is shown by reading.
+
+**Applied** (`ai_tmp/qs04/fix3/report.md`), one writer at a time.
+
+- To `scripts/studio.sh`:
+  - item 3, B2 and R3: the port record is kept after a collision at the last read;
+  - item 17, C1: a common git directory under the worktree is refused;
+  - item 8, C5 and B11: `status` refuses an absent state lock, so it makes nothing;
+  - item 12b, C9 and B12: `down` checks the data directory's parents first;
+  - items 26 and 27: R8's message and R9's stray stderr;
+  - the header comment;
+  - rulings 4, 5, 7 and 8, in their messages.
+- To the pages: rulings 1, 2 and 4 to 8, and items 2, 5, 7, 8, 10, 11, 12c, 14, 16, 20,
+  21 and 23.
+
+**Not applied:**
+
+- item 9, C6, and item 25, R7: not real;
+- item 22, R2, and item 24, R6: no change, residuals;
+- item 18, B3: a hand-back note.
+
+**Handed back:** none. Ruling 2 brought the two stale pages outside Files touched into
+scope as 13(k).
+
+**Checks after the fixes,** at `5b7a285` with uncommitted changes:
+
+- `sh -n`, `dash -n` on the guest body, and the helper compiled;
+- the layout fragment: `G` under the root exits 1, and outside it 0 with count 7;
+- `just lint`, `just check-docs` (`Validated 51 pages and 52 canonical topics.`) and
+  `just check-agents`, each exit 0;
+- the reruns in section 8: refusals 23 of 23, identity 7 of 7, the wrapper 18 of 18,
+  logs 198 and 199, and run 092 with its printed command then run by hand. The hard-link
+  pair from before the fixes, runs 088 to 090, ran at `5b7a285` with uncommitted
+  changes, among them the lead's one-link check over `S/data`. Run 089 refused, and run
+  090 then served (exit 0).
+
+`fix3/report.md` lists items 3, 8, 12b and 27, the `collide start` text and the `down`
+lead-in as shown by reading and `sh -n` only. Two of them have run since:
+
+- Item 27's code ran in Verification's two `up`s. Their stderr files, `up.err` and
+  `up-again.err`, hold no `cannot open` line.
+- The `down` lead-in printed in run 091 and in Verification (`run.txt` line 34).
+
+**The network-denied gate** (CONVENTIONS §11, with no machine; `ai_tmp/qs04/fix3-index.md`):
+
+1. **§11's literal profile**, `(version 1)(allow default)(deny network*)`
+   (`fix3/check-denied.txt`). The file does not echo the profile; the index names it.
+
+   ```text
+   control 1 (static.rust-lang.org) exit 6
+   control 2 (1.1.1.1) exit 7
+       called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+   just check exit 100
+   ```
+
+   Three `pachinko` http tests panic at `crates/pachinko/src/http.rs:617` and `:1044`,
+   each a `TcpListener::bind("127.0.0.1:0")`, because `deny network*` denies loopback
+   too. QS04 touches no crate.
+2. **A loopback profile allowing `localhost`** (`check-denied-loopback.txt`): void, because
+   it let `1.1.1.1` through (`control 2 (1.1.1.1) exit 0`). Its green `just check` is not
+   evidence.
+3. **The profile that counts** (`check-denied-loopback2.txt`):
+
+   ```text
+   profile: (version 1)(allow default)(deny network*)(allow network-bind (local ip "localhost:*"))(allow network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))
+   control 1 (static.rust-lang.org) exit 6
+   control 2 (1.1.1.1) exit 7
+   All checks passed and the worktree is unchanged.
+   just check exit 0
+   control 2 after exit 7
+   ```
+
+   This departs from §11's literal profile (section 14), and the finding belongs to
+   CONVENTIONS §11 (Open point 12).
+
+**Evidence gaps, disclosed** (`verdicts-1.md` items 3, 4, 6, 7, 13, 15, 18 and 22):
+
+- **Item 4.** Log 167's pipeline hides `status`'s exit. See section 8.
+- **Item 6.** `ai_tmp/qs04/bin/srec.sh` stages the raw stderr of each command in
+  `mktemp "${TMPDIR:-/tmp}/srec.XXXXXX"` before redacting it. Its token search records
+  its exit but never fails the run.
+  - Each of the 29 run files that holds a URL records `grep exit 1`, and no `srec.*` is
+    left in `/tmp` or `$TMPDIR`.
+  - Verification does not use `srec`.
+- **Item 7.** Whether step 8 used a private window is not recorded.
+- **Item 13.** Several excerpts in step indexes 6 to 9 name no commit. This record heads
+  each by the commit its time places it at.
+- **Item 15.**
+  - The second worktree's guarded line and lock `rm` were run by hand and not recorded by
+    `rec` (section 8).
+  - For 9a, "a listing without the lost machine" rests on `up`'s own check. The
+    replacement's `provisioned` time, from the guest's `stat`, was not taken.
+  - The step 9 untracked-view bug (section 9).
+- **Item 18, B3.** A process that binds `127.0.0.1:<p>` between the publisher's death and
+  the token request receives a token it cannot use. That race takes milliseconds.
+- **Item 22, R2.** After a failed start, `collide` counts every holder as foreign,
+  smolvm's own publisher included. In the observed failure the VMM had exited. The second
+  branch is unexercised.
+- **Item 3.** The fixed `made=no` branch at up.21 has no live evidence, and needs a fault
+  timed between `confirm` and the last read.
+- **Item 8.** `status`'s state-lock refusal is shown by reading only.
+- **Void runs,** each redone: log 175 ran from the wrong worktree, where the launcher
+  cannot see the second worktree's machine, and log 176 is the valid run. Log 198's §16 I
+  part was redone as log 199. The first 9c was void, because its wildcard bind failed;
+  9c2 is the valid run.
+
+### 14. Departures
+
+**Approved by the maintainer at step 5** (plan §17 13), and written into this ticket's text
+under 13(i):
+
+- **(a)** Verification's refusal is 401 only, with no redirect.
+- **(b)** A git exit is good when it is 0, or the status the host's git gives.
+- **(c)** In Verification's script:
+  - `curl` and the token search read their inputs on standard input;
+  - `status`'s standard error is captured in memory;
+  - the publisher's pid is matched.
+
+  Checkpoint 3's ruling 3 extended it.
+- **(d)** 9b is met at the start, and 9c is added. Fault 11a's second `up` keeps the fault
+  in place.
+- **(e)** Step 8's sign-in goes through `pbcopy` and a private window.
+- **(f)** The printed deletion line is guarded.
+- **(g)** Claim 12 is bounded to subcommands that are not aliases.
+- **(h)** The guest's write stands in for Studio's at claim 4.
+- **(i)** This ticket's own text edits.
+
+**Approved at checkpoint 3:**
+
+- **(j)** `AGENTS.md`'s authority sentence.
+- **(k)** The clauses in decision 0021 and `docs/reference/quality-gates.md`.
+
+**The builder's 20 departures** from plan §3, as `ai_tmp/qs04/build-report.md` reports
+them. They were not checked one by one against `4586644`:
+
+- `lsof` reads ports in groups of 50, because it refuses more than 100 addresses.
+- `-Fpn` is used.
+- The cleanup lstats the state directory first.
+- (v) is placed in `confirm`.
+- The IPv6 canary ignores the reject route on `lo`.
+- `serve.log` is opened before the same-shell re-check.
+- The form `provision.sh record <log> <timestamp>`.
+- The tuple's status.
+- One guest script with modes.
+- Every guest command runs under `env -i`.
+- `sm` redirects `</dev/null`.
+- Stale records are removed before a new machine.
+- Records are rewritten in place.
+- "Stopped" means not running.
+- `status` reads `STUDIO_UI_PORT`, which the digest holds.
+- The Smolfile header is not plan §1's.
+- An EXIT trap cleans up.
+- The phase marker comes after `data_recheck`.
+- `stop` and `down` make the install lock.
+- `status` creates no lock file.
+
+**Others:**
+
+- **The lead's two fixes during step 6**, before the evidence they touch: `/bin/chmod`
+  without `--`, and `status` printing the machine line first.
+- **Harness fixes,** in scratch: `ai_tmp/qs04/tests/wrapper.sh`'s failed-append order, and
+  `refusals.sh`'s stamp cases checking for idle after restoring.
+- **Fault 6c is a departure of form** (plan §5): no ancestor lies below the worktree, so
+  the writable list was edited to `quint-specs/inner`, with `quint-specs` the link.
+- **Checkpoint 3's item 3** supersedes checkpoint 2's B6 wording, "the port record removed",
+  for a machine this run did not make.
+- **The network denial uses a loopback-allowing profile,** not CONVENTIONS §11's literal
+  one (section 13).
+- **The claim 4 write** is the guest's, under 13(h).
+- **Step 8's first provider sign-in failed,** and the restart was the maintainer's call.
+- **Fault 9d,** optional, was not run.
+
+### 15. Verification
+
+**The run.** The ticket's Verification script, with its seven placeholders filled, is
+`ai_tmp/qs04/verify/verification.sh`. Run with `sh`, never `-x`, after `just studio down`.
+Its header, `ai_tmp/qs04/verify/run-head.txt`:
+
+```text
+# commit 4586644b1352f1061e9e8cb310b8b390c70b0182 (clean: 0 changes)
+# 2026-12-02T09:55:42Z
+$ sh ai_tmp/qs04/verify/verification.sh
+```
+
+The script outside the placeholders equals the ticket's `sh` block at `4586644`, which a
+`diff` showed on 2026-12-02. Selected lines of `ai_tmp/qs04/verify/run.txt`:
+
+```text
+4586644b1352f1061e9e8cb310b8b390c70b0182
+just studio: no machine for this worktree
+just studio: Quint Studio is not installed as tools/quint-studio/studio.txt pins it (above); run just install-quint-studio
+just studio: no machine for this worktree
+just studio: STUDIO_UI_PORT is 'abc', not a decimal port number from 1024 to 65535 (other than 7000); set it to one, or unset it to have a port of 7100-7199 searched
+just studio: no machine for this worktree
+just studio: STUDIO_UI_PORT is 7000, not a port from 1024 to 65535 other than 7000 (Studio's own port in the guest); set it to one, or unset it
+just studio: no machine for this worktree
+p72870
+smolvm-bi 72870 scutting    9u  IPv4 0xc850545e51517c1e      0t0  TCP 127.0.0.1:7100 (LISTEN)
+smolvm-bi 72870 scutting   10u  IPv6 0x778e647cf95da6b5      0t0  TCP [::1]:7100 (LISTEN)
+just studio: machine <machine> stopped
+p78168
+smolvm-bi 78168 scutting   10u  IPv4 0x778e647cf95da6b5      0t0  TCP 127.0.0.1:7100 (LISTEN)
+smolvm-bi 78168 scutting   11u  IPv6 0x54735e2977a6c5f4      0t0  TCP [::1]:7100 (LISTEN)
+just studio: deleted the machine <machine>
+just studio: no machine for this worktree
+Validated 51 pages and 52 canonical topics.
+Validated AGENTS.md, 2 adapters, and 14 skills.
+All checks passed and the worktree is unchanged.
+verification exit 0
+```
+
+**What the script checked silently,** stopping at the first failure under `set -eu`:
+
+- 200 with the token, and `401` with an empty redirect without it, on both boots;
+- the port within 7100 to 7199 and not 7000;
+- each publisher's whole listener set, compared with `127.0.0.1:7100` and `[::1]:7100`;
+- no token under `ai_tmp/qs04/verify/`, with the port line found there as the positive
+  control;
+- `git status --short` empty after `just check`.
+
+**The files it wrote** in `ai_tmp/qs04/verify/`:
+
+- `status-up.txt` and `status-again.txt` hold the redacted URL line, then
+  `just studio: port 7100`, then `just studio: publisher pid 72870` and `78168`;
+- `lsof-names.txt` holds `127.0.0.1:7100` and `[::1]:7100`;
+- `lsof-pid.err` is empty;
+- `refuse-stamp.log`, `refuse-port.log` and `refuse-7000.log` hold stderr only.
+
+**Still owed.** These are reported to the maintainer with this hand-back, headed by the
+record commit, since a commit cannot quote its own check:
+
+- the record commit's `git diff --name-only HEAD~1 HEAD`, which must list only this ticket
+  and the README;
+- its `just check`;
+- its `git status --short`.
+
+The integration rerun comes before any request to push (README, "The integration rerun
+comes before any request to push"): merging or rebasing onto the base the maintainer
+names, then `just check`, then this Verification, run again and quoted again.
+
+On 2026-12-02 the maintainer authorised the push of `ticket/qs04-just-studio` and a pull
+request into `quint-studio-smolmachine`, and left the rerun to the lead, who ran it.
+After `git fetch origin`, `quint-studio-smolmachine` and `origin/quint-studio-smolmachine`
+both stood at `912a030cbc593c191a4060b661d8350183dac491`, the merge base, so nothing was
+merged or rebased. The same Verification script ran as plain `sh` at
+`026193dbe265c0e736a9e71006a39c6a53318f82`, with no uncommitted changes and no machine
+(`ai_tmp/qs04/verify/integration.txt`). It exited 0, and its `just check` passed. Selected
+lines, each whole but for the machine's name, written `<machine>` as above:
+
+```text
+026193dbe265c0e736a9e71006a39c6a53318f82
+just studio: no machine for this worktree
+just studio: Quint Studio is not installed as tools/quint-studio/studio.txt pins it (above); run just install-quint-studio
+just studio: STUDIO_UI_PORT is 'abc', not a decimal port number from 1024 to 65535 (other than 7000); set it to one, or unset it to have a port of 7100-7199 searched
+just studio: STUDIO_UI_PORT is 7000, not a port from 1024 to 65535 other than 7000 (Studio's own port in the guest); set it to one, or unset it
+smolvm-bi 34335 scutting    9u  IPv4 0xe858c8f007899444      0t0  TCP 127.0.0.1:7100 (LISTEN)
+smolvm-bi 34335 scutting   10u  IPv6 0x939ed3e90570b7bd      0t0  TCP [::1]:7100 (LISTEN)
+just studio: machine <machine> stopped
+smolvm-bi 41021 scutting    9u  IPv4 0x61ac149a432fda14      0t0  TCP 127.0.0.1:7100 (LISTEN)
+smolvm-bi 41021 scutting   10u  IPv6 0x3a2ca0ad9c76aa87      0t0  TCP [::1]:7100 (LISTEN)
+just studio: deleted the machine <machine>
+just studio: no machine for this worktree
+Validated 51 pages and 52 canonical topics.
+Validated AGENTS.md, 2 adapters, and 14 skills.
+All checks passed and the worktree is unchanged.
+verify exit 0
+```
+
+`port-line.txt` holds `just studio: port 7100`. A search of the run's files for any run of
+64 hexadecimal digits found none.
+
+### 16. Open points
+
+1. **QS02's orphaned lock entries.** At ruling 14 the maintainer asked whether a utility
+   could set up and clean up the lock. Unlinking a lock another process may open breaks
+   mutual exclusion. Removal is safe only once the entry's worktree is gone, which a QS02
+   change could automate for orphans.
+2. **`lsof` cannot see** listeners of root or another user. The page and the failure
+   message say so, and there is no mechanism (R1).
+3. **The first provider sign-in failure at step 8.** Its cause was not found. The
+   OAuth-callback idea is an unconfirmed inference.
+4. **The `down` line's timing.** The line is valid only until the next `up`, and the
+   guard cannot tell a reused directory apart. That is a docs warning by ruling 4, not a
+   change to the line.
+5. **The one-link rule runs at each start only,** not continuously. A hard link made
+   while Studio runs is seen at the next `up`.
+6. **The extraction's provenance rests on a stamp.** `up` does not hash the extracted
+   tree again, so a change made to it inside the guest is not seen (checkpoint 3's item 5).
+7. **Aliases bypass the wrapper,** within 13(g). Their calls are not in the record, and
+   the plan's prediction about them was wrong.
+8. **IPv6.** The `"::/0"` deny was accepted, and its effect has not been observed: no
+   network the guest has run on gave it an IPv6 route.
+9. **Unexercised branches:** up.21's `made=no` collision; R2's second branch; a collision
+   during the wait (9d); the B3 race; and `status`'s state-lock refusal, shown by reading
+   only.
+10. **Step 8's private window,** and the search of Studio's logs for
+    `cannot write the call record`, are not recorded.
+11. **`docs/how-to/maintain-dependencies.md`.** Moving the smolvm or Studio pin also
+    changes a Studio machine's digest: `inputs_digest` in `scripts/studio.sh` at
+    `4586644` writes `smolvm-archive=`, `studio-sha256=` and `studio-version=` into it, so
+    the next `up` refuses the machine until `just studio down` and `up`. The page does not
+    say so (`ai_tmp/qs04/docs-report.md`). An optional follow-up.
+12. **CONVENTIONS §11's profile.** Its literal `(deny network*)` also denies loopback, so
+    `just check` failed under it in three `pachinko` http tests, in crates QS04 does not
+    touch. Section 13's third profile allows loopback and keeps both controls failing, and
+    is one candidate. That is a finding for `tickets/CONVENTIONS.md`, beyond this ticket.
