@@ -5,7 +5,7 @@ status: todo
 depends_on: [QM21]
 parallel_with: []
 branch: ticket/qm22-two-lease-mutant
-estimated_size: S
+estimated_size: M
 ---
 
 # QM22: A mutant only two leases catch: a release that frees another lease's records

@@ -496,9 +496,9 @@ the builder does not reopen them.
      `pachinko_walk`, start constants included. Which start each takes is its ticket's
      (Open points).
 9. **The name, and the words.** The instance is `pachinko_joined`, after what sets it
-   apart from `pachinko_walk`, as QM09's `pachinko_zero_ttl` is named. Alternative:
-   `pachinko_walk_joined`. Decision 0022 gains, under "Where it lives", the second
-   instance beside the first; under "The recipe", the second line of `quint/verify.txt`;
+   apart from `pachinko_walk`, as QM09's `pachinko_zero_ttl` is named; the name is the
+   one this ticket's approved title carries. Decision 0022 gains, under "Where it
+   lives", the second instance beside the first; under "The recipe", the second line of `quint/verify.txt`;
    under "Consequences", "`pachinko_walk` starts from an empty deployment and
    `pachinko_joined` from the state three joins reach" in place of the line that says
    the model starts empty; in the paragraph "It is bounds, not proof", that the pass it

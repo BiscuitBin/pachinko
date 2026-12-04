@@ -275,7 +275,7 @@ snapshot.
 | QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | todo |
 | QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM19 | S | todo |
 | QM21 | `pachinko_joined` beside the empty start, with the seed shown reachable | `QM21-joined-instance.md` | QM18, QM20 | L | todo |
-| QM22 | A mutant only two leases catch: a release that frees another lease's records | `QM22-two-lease-mutant.md` | QM21 | S | todo |
+| QM22 | A mutant only two leases catch: a release that frees another lease's records | `QM22-two-lease-mutant.md` | QM21 | M | todo |
 
 ## Dependencies
 
@@ -357,7 +357,7 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM17 ─┬─> QM18 ─┬─> QM
 | QM19 | QM05's shard counts, sized from times measured on QM05's model; the matrix list they give; QM05's branch on the sharded recipe; the sentences of QM06 to QM13 the sharding makes stale | Every leg and the join inside 15 of 20 minutes in one recorded CI run on pull request 65; the matrix check fails while `ci.yml` still lists the base's parts |
 | QM20 | `startPublishers` and `startConsumers`, `init` from `startDeployment`, the join actions writing through the same two definitions; `pachinko_walk` unchanged in start, ghosts and counts | The recipe's lines equal the baseline's once seconds and ports are masked; `[State 0]` of a `Canary` run equals the base's and differs on a copy with a publisher joined |
 | QM21 | The instance `pachinko_joined` and its line in `quint/verify.txt`; the seed shown reachable from the empty start; its parts in the CI matrix; decision 0022's paragraph on two starts | The seed is reached at 3 steps from the empty start and not at 2; `Canary` is violated through each instance |
-| QM22 | `qm22-release-frees-other-leases`, the first mutant that names `pachinko_joined`; the cap within a lease as a control by hand | The mutant is caught at 5 steps from the joined start, not at 4, and holds at 6 from the empty start |
+| QM22 | `qm22-release-frees-other-leases`, the first mutant that names `pachinko_joined`; the cap within a lease as a control by hand | The mutant is caught at 5 steps from the joined start, not at 4, and holds at 6 from the empty start; the join refuses the base's matrix list for want of the new part |
 
 Until QM05 lands, a pull's limit ranges over -1 and 0 only, so a claim hands out
 nothing, which is what the Allium says of a limit that is not positive. QM02's seed
