@@ -1056,9 +1056,8 @@ Steps 5 and 6 ran on the model as it stood then (`72d89396...`, draft n2). The m
 committed differs from it in four places, every changed line a comment, and eleven
 patches differ from step 6's in their hunk headers alone
 (`ai_tmp/review/QM05-2/applied.md`, "Checksums"). By the same file no
-`just verify-quint` ran with checkpoint 2's fixes, and none was on file when these notes
-were drafted, so Verification's run is the first of the recipe on the model as
-committed.
+`just verify-quint` ran with checkpoint 2's fixes, and none ran before the work's commit,
+so Verification's run is the first of the recipe on the model as committed.
 
 **Claim 12: not shown, and expected to fail in CI, by estimate. The recipe alone takes
 1180 s here, twenty seconds short of the job's twenty minutes before any setup, and the
@@ -1312,8 +1311,9 @@ first asked for. The numbers are those of `rulings.md`. The base was ruled earli
 | 8, beside QM05 | both: draft the sharding ticket, a file, uncommitted until the maintainer says; time `checker.smt-encoding: arrays` and `rewriter.shortCircuit: true` by hand on port 8822, a figure counting only after the canary is violated and the mutants are still reported under the same file | Open points |
 
 **The design points, as ruled by answers 5 and 7.** Line numbers are those of
-`quint/pachinko.qnt` as these notes were drafted, 1621 lines, SHA-256 `8d89ea86...`
-(`ai_tmp/review/QM05-2/applied.md`).
+`quint/pachinko.qnt` as committed at `5aba6f6ba0a21d87052525c2e19a37b759ff1b07`, 1621
+lines, SHA-256 `8d89ea86...`, the same bytes as the working tree
+`ai_tmp/review/QM05-2/applied.md` records.
 
 | Point | Ruling | Where the model shows it |
 | --- | --- | --- |
@@ -1696,9 +1696,9 @@ list marker and wrapped here:
 Its line numbers are those of the model before checkpoint 2's fixes; each is two more
 now. Its second paragraph, on the patches T46 touches, is under Open points.
 
-The three quotes of the model that follow, and the header's lines, are of the working
-tree as these notes were drafted, at `07749286fd35bff444b59ce988b68d4f7794be75` with
-uncommitted changes, where `quint/pachinko.qnt` has the SHA-256 `8d89ea86...`.
+The three quotes of the model that follow, and the header's lines, are of
+`quint/pachinko.qnt` as committed at `5aba6f6ba0a21d87052525c2e19a37b759ff1b07`
+(SHA-256 `8d89ea86...`).
 
 **That each pull rule's effect asks for a batch**, which the acceptance criteria ask to
 be shown by quoting the clause. In `effect_PullWithinLease` and in
