@@ -2,7 +2,7 @@
 id: QM06
 title: "Ack, nack, renew and the lease's end"
 status: todo
-depends_on: [QM05]
+depends_on: [QM05, QM22]
 parallel_with: []
 branch: ticket/qm06-ack-nack-renew-lease-end
 estimated_size: L
