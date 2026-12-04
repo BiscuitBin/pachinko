@@ -258,7 +258,7 @@ snapshot.
 | QM02 | Tracer: claim and release, decision 0022 and check-quint | `QM02-tracer-claim-and-release.md` | QM01 | L | done |
 | QM03 | The verify recipe and its required CI job | `QM03-verify-recipe-and-ci.md` | QM02 | M | done |
 | QM04 | Publish with nothing held | `QM04-publish.md` | QM03 | M | done |
-| QM05 | Pull and the held set | `QM05-pull-and-held-set.md` | QM04 | L | todo |
+| QM05 | Pull and the held set | `QM05-pull-and-held-set.md` | QM04 | L | done |
 | QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05 | L | todo |
 | QM07 | Deferral behind the held version | `QM07-deferral.md` | QM06 | L | todo |
 | QM08 | The untimed lapse and parking | `QM08-untimed-lapse-and-parking.md` | QM07 | M | todo |
