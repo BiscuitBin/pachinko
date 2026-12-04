@@ -6,7 +6,9 @@
 // from it and from nothing else, and never leads it: decision 0022,
 // docs/decisions/0022-quint-model-of-the-queue.md. Sections follow the Allium's
 // order. A rule of the Allium is an action branch, a `guard_`, an `effect_` and
-// a `witness_`; an invariant of the Allium is a property under its Allium name.
+// a `witness_`; a rule that answers a trigger another rule sends is a link of
+// that rule's chain in place of a branch, and `chained` says when it fired. An
+// invariant of the Allium is a property under its Allium name.
 // A property is a `val` whose name starts with an upper-case letter, or
 // `effect_<Rule>`; no definition uses the `invariant` qualifier, so a `verify`
 // checks only the properties named on its command line.
@@ -24,18 +26,17 @@
 // One line for each behaviour the Allium allows and the model lacks, with the
 // ticket that adds it. That ticket deletes the line.
 //
-// - A pull with a positive limit, `oldest` and `max_pull_batch`: `pullLimits` holds no positive limit, so every batch is empty (QM05)
-// - PullWithinLease: a pull by a consumer that holds a lease is a step no rule answers (QM05)
-// - HoldRecord, the held set, the `Handed` chain of a pull, and the `Freed` chain of a release with RequeueUnsettledRecord, which answers it for an unsettled record (QM05)
-// - Ack, nack and renew, a record's mark, the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
+// - Ack, nack and renew, the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
 // - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, and no pocket is idle (QM06)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveIdlePocket: no pocket is idle, so no publish revives one (QM06)
 // - What `ending_records` holds: it is empty, so every release that a rule answers requeues its pocket (QM06 and QM07)
-// - DeferBehindHeldVersion, and the held case of Supersede, a held record with a version already deferred: no record is held, so Supersede has its queued case only (QM07)
+// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing; the model drops that version where the Allium defers it (QM07)
+// - The held case of Supersede, a held record with a version already deferred: nothing is deferred, so Supersede has its queued case only (QM07)
 // - Deferral behind a held version, with SupersedeUnsettledHeldVersion, ConsumeAckedVersionQueueDeferred and DeadLetterNackedVersionQueueDeferred, which answer `Freed` where a newer version is deferred (QM07)
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveParkedPocket: no pocket is parked, so no publish revives one (QM08)
-// - The clock, every timestamp, the TTLs and decay (QM09)
+// - The order of a lease's held records, smallest position first: `held_records` is a set, so nothing lists them in order and a lease end's `Freed` is sent in no stated order; no rule that answers `Freed` creates an entry yet, so the order shows nowhere (QM06)
+// - The clock, every timestamp, the TTLs and decay; beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at`, which the model does not write, so a pull within a lease extends nothing yet and no mutant can catch a broken extension (QM09)
 module pachinko {
   // ---------------------------------------------------------------------------
   // Domains
@@ -49,6 +50,9 @@ module pachinko {
   const recordKeys: Set[str]
   const ranks: Set[int]
   const pullLimits: Set[int]
+
+  // config.max_pull_batch. PullBatchPositive bounds it.
+  const max_pull_batch: int
 
   // The Queue's `next_position` at the start. The Allium declares the Queue in
   // a `given` block and states no first value; no property reads an absolute
@@ -68,8 +72,15 @@ module pachinko {
   // only if they have the same arguments.
   type Payload = { publisher: str, pocket: str, key: str, rank: int }
 
-  // Record. Its pocket and its key are its key in `records`.
-  type RecordStatus = RecordQueued | RecordHeld
+  // Record. Its pocket and its key are its key in `records`. A held record
+  // carries what the Allium gives a record "when status = held": `held_rank`,
+  // `held_payload`, `mark` and `deferred_position`; a queued one has none of
+  // them. `nacked_at` is a timestamp and is not modelled yet. Only
+  // `MarkUnsettled` and `NothingDeferred` are written so far.
+  type Mark = MarkUnsettled | MarkAcked | MarkNacked
+  type DeferredPosition = NothingDeferred | DeferredAt(int)
+  type Held = { held_rank: int, held_payload: Payload, mark: Mark, deferred_position: DeferredPosition }
+  type RecordStatus = RecordQueued | RecordHeld(Held)
   type Record = { rank: int, payload: Payload, position: int, status: RecordStatus }
 
   // SupersededRecord. Its pocket is named by its key.
@@ -104,9 +115,12 @@ module pachinko {
     | PublishNewKey
     | Supersede
     | DropStalePublish
+    | PullWithinLease
     | PullClaimsFrontPocket
+    | HoldRecord
     | PullFindsNoPocket
     | ReleaseRequeuesPocket
+    | RequeueUnsettledRecord
 
   // The step taken, with the arguments `step` chose.
   type Step =
@@ -117,11 +131,15 @@ module pachinko {
     | StepPull({ consumer: str, limit: int })
     | StepRelease({ consumer: str, lease: int })
 
+  // A record of a batch: its key, with the rank and payload it was handed out
+  // with: what the Consuming surface exposes of a held record, less its mark.
+  type HandedRecord = { key: str, held_rank: int, held_payload: Payload }
+
   // What a step handed back. A batch names its lease and its pocket, with its
-  // records' keys in the order they were handed out.
+  // records in the order they were handed out.
   type Answer =
     | NoAnswer
-    | Batch({ consumer: str, lease: int, pocket: str, records: List[str] })
+    | Batch({ consumer: str, lease: int, pocket: str, records: List[HandedRecord] })
     | NoPocketAvailable({ consumer: str })
 
   var state: State
@@ -158,6 +176,17 @@ module pachinko {
   // Pocket.queued_records: records where status = queued.
   pure def queued_records(s: State, pocket: str): Set[(str, str)] =
     pocket_records(s, pocket).filter(r => s.records.get(r).status == RecordQueued)
+
+  // Whether a record is held.
+  pure def isHeld(record: Record): bool =
+    match record.status {
+      | RecordHeld(held) => true
+      | RecordQueued => false
+    }
+
+  // Pocket.held_records: records where status = held.
+  pure def held_records(s: State, pocket: str): Set[(str, str)] =
+    pocket_records(s, pocket).filter(r => isHeld(s.records.get(r)))
 
   // Pocket.ending_records: the records a lease's end removes. Empty until a
   // record can be held and marked.
@@ -388,6 +417,26 @@ module pachinko {
   // Pull
   // ---------------------------------------------------------------------------
 
+  // Lease{consumer: consumer, status: active}: the consumer's active lease, by
+  // index. It yields -1 where the consumer has none, and is read only behind
+  // `consumer_active_leases(s, consumer).size() > 0`. A fold, as `frontPocket`
+  // is.
+  pure def activeLease(s: State, consumer: str): int = {
+    val active = consumer_active_leases(s, consumer)
+    active.fold(-1, (found, lease) => if (active.forall(other => lease <= other)) lease else found)
+  }
+
+  pure def guard_PullWithinLease(s: State, consumer: str, limit: int): bool = and {
+    // when: Pull(consumer, limit)
+    consumerHasJoined(s, consumer),
+    // let lease = Lease{consumer: consumer, status: active}
+    // requires: exists lease
+    consumer_active_leases(s, consumer).size() > 0,
+    // let pocket = lease.pocket
+    // requires: pocket.status = leased
+    s.pockets.get(s.leases[activeLease(s, consumer)].pocket).status == PocketLeased,
+  }
+
   pure def guard_PullClaimsFrontPocket(s: State, consumer: str, limit: int): bool = and {
     // when: Pull(consumer, limit)
     consumerHasJoined(s, consumer),
@@ -401,6 +450,15 @@ module pachinko {
     s.pockets.get(frontPocket(s)).status == PocketQueued,
   }
 
+  pure def guard_HoldRecord(s: State, pocket: str, record_key: str): bool = and {
+    // when: Handed(pocket, record_key)
+    // let record = Record{pocket: pocket, key: record_key}
+    // requires: exists record
+    s.records.keys().contains((pocket, record_key)),
+    // requires: record.status = queued
+    s.records.get((pocket, record_key)).status == RecordQueued,
+  }
+
   pure def guard_PullFindsNoPocket(s: State, consumer: str, limit: int): bool = and {
     // when: Pull(consumer, limit)
     consumerHasJoined(s, consumer),
@@ -411,32 +469,101 @@ module pachinko {
     queued_pockets(s).size() == 0,
   }
 
-  // oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch)):
-  // none when n is not positive, and no pull limit is positive yet.
-  pure def batch(s: State, pocket: str, limit: int): List[str] =
-    List()
+  // min(a, b): the smaller of two integers.
+  pure def min(a: int, b: int): int =
+    if (a < b) a else b
 
+  // oldest(records, r => r.position, n): the n records with the smallest
+  // position, in that order, by key; all of them when n exceeds their count
+  // and none when n is not positive. Each turn takes the record with the
+  // smallest position of those left, and one record is the smallest while
+  // UniqueRecordPosition holds. No property reads this definition.
+  pure def oldest(s: State, records: Set[(str, str)], n: int): List[str] =
+    range(0, recordKeys.size()).foldl({ rest: records, batch: List() }, (taking, index) => {
+      // The record of `rest` with the smallest position, if `rest` has one.
+      val first = taking.rest.fold({ found: false, at: ("", "") }, (best, r) =>
+        if (not(best.found) or s.records.get(r).position < s.records.get(best.at).position)
+          { found: true, at: r }
+        else best)
+      if (index < n and first.found)
+        { rest: taking.rest.exclude(Set(first.at)), batch: taking.batch.append(first.at._2) }
+      else taking
+    }).batch
+
+  // HoldRecord, for one Handed(pocket, record_key): the record is held at the
+  // rank and payload it has, unsettled, with nothing deferred.
+  pure def holdRecord(s: State, pocket: str, record_key: str): State = {
+    ...s,
+    records: s.records.setBy((pocket, record_key), r => {
+      ...r,
+      status: RecordHeld({ held_rank: r.rank, held_payload: r.payload, mark: MarkUnsettled, deferred_position: NothingDeferred }),
+    }),
+  }
+
+  // A chain of rules that answer one trigger each: the state it reached, and
+  // whether the rule answered any.
+  type Chain = { reached: State, answered: bool }
+
+  // The Handed chain of a pull: HoldRecord answers each Handed in the batch's
+  // order, its guard read in the state the chain has reached.
+  pure def handed(s: State, pocket: str, batch: List[str]): Chain =
+    batch.foldl({ reached: s, answered: false }, (chain, record_key) =>
+      if (guard_HoldRecord(chain.reached, pocket, record_key))
+        { reached: holdRecord(chain.reached, pocket, record_key), answered: true }
+      else chain)
+
+  // The batch as `answer` carries it: each record's key, with the rank and
+  // the payload it is handed out with.
+  pure def handedOut(s: State, pocket: str, batch: List[str]): List[HandedRecord] =
+    batch.foldl(List(), (records, record_key) => records.append({
+      key: record_key,
+      held_rank: s.records.get((pocket, record_key)).rank,
+      held_payload: s.records.get((pocket, record_key)).payload,
+    }))
+
+  // The three pull rules have disjoint guards, so the order they are tried in
+  // says nothing.
   action pull(consumer: str, limit: int): bool =
     if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
       val pocket = frontPocket(state)
+      val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
+      val claimed = {
+        ...state,
+        leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
+        pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
+      }
+      val chain = handed(claimed, pocket, batch)
       all {
-        state' = {
-          ...state,
-          leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
-          pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
-        },
-        fired' = Set(PullClaimsFrontPocket),
+        state' = chain.reached,
+        fired' = Set(PullClaimsFrontPocket).union(if (chain.answered) Set(HoldRecord) else Set()),
         answer' = Batch({
           consumer: consumer,
           lease: state.leases.length(),
           pocket: pocket,
-          records: batch(state, pocket, limit),
+          records: handedOut(state, pocket, batch),
         }),
       }
     } else if (guard_PullFindsNoPocket(state, consumer, limit)) all {
       state' = state,
       fired' = Set(PullFindsNoPocket),
       answer' = NoPocketAvailable({ consumer: consumer }),
+    } else if (guard_PullWithinLease(state, consumer, limit)) {
+      val lease = activeLease(state, consumer)
+      val pocket = state.leases[lease].pocket
+      val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
+      // `lease.expires_at = now + config.lease_ttl` is not written yet: the
+      // model has no clock.
+      val chain = handed(state, pocket, batch)
+      all {
+        state' = chain.reached,
+        fired' = Set(PullWithinLease).union(if (chain.answered) Set(HoldRecord) else Set()),
+        answer' = Batch({
+          consumer: consumer,
+          lease: lease,
+          pocket: pocket,
+          records: handedOut(state, pocket, batch),
+        }),
+      }
     } else unanswered
 
   // ---------------------------------------------------------------------------
@@ -467,12 +594,50 @@ module pachinko {
         leases: state.leases.replaceAt(lease, { ...state.leases[lease], status: LeaseReleased }),
         pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketQueued }),
       }
+      val chain = freed(state, atBack(ended, pocket), lease)
       all {
-        state' = atBack(ended, pocket),
-        fired' = Set(ReleaseRequeuesPocket),
+        state' = chain.reached,
+        fired' = Set(ReleaseRequeuesPocket).union(if (chain.answered) Set(RequeueUnsettledRecord) else Set()),
         answer' = NoAnswer,
       }
     } else unanswered
+
+  // ---------------------------------------------------------------------------
+  // Lease end
+  // ---------------------------------------------------------------------------
+
+  // One of the six rules that answer Freed, the first row of the Allium's
+  // table: an unsettled held version with nothing deferred behind it.
+
+  pure def guard_RequeueUnsettledRecord(s: State, lease: int, record_key: str): bool = and {
+    // when: Freed(lease, record_key, ended_at)
+    // let record = Record{pocket: lease.pocket, key: record_key}
+    // requires: exists record
+    s.records.keys().contains((s.leases[lease].pocket, record_key)),
+    // requires: record.status = held
+    // requires: record.mark = unsettled
+    // requires: record.deferred_position = null
+    match s.records.get((s.leases[lease].pocket, record_key)).status {
+      | RecordHeld(held) => and { held.mark == MarkUnsettled, held.deferred_position == NothingDeferred }
+      | RecordQueued => false
+    },
+  }
+
+  // RequeueUnsettledRecord, for one Freed(lease, record_key, ended_at): the
+  // record is queued, and keeps its rank, its payload and its position.
+  pure def requeueUnsettledRecord(s: State, lease: int, record_key: str): State = {
+    ...s,
+    records: s.records.setBy((s.leases[lease].pocket, record_key), r => { ...r, status: RecordQueued }),
+  }
+
+  // The Freed chain of a lease's end, from the state `ended` in which the
+  // lease has ended: one Freed for each record of the held set the lease had
+  // in `s`, each answered in the state the chain has reached.
+  pure def freed(s: State, ended: State, lease: int): Chain =
+    held_records(s, s.leases[lease].pocket).fold({ reached: ended, answered: false }, (chain, r) =>
+      if (guard_RequeueUnsettledRecord(chain.reached, lease, r._2))
+        { reached: requeueUnsettledRecord(chain.reached, lease, r._2), answered: true }
+      else chain)
 
   // ---------------------------------------------------------------------------
   // Steps
@@ -515,6 +680,28 @@ module pachinko {
     state.pockets.keys().forall(p =>
       state.pockets.get(p).status != PocketLeased implies pocket_active_leases(state, p).size() == 0)
 
+  // Record: status = held implies held_rank <= rank
+  val HeldVersionNotNewer =
+    state.records.keys().forall(r =>
+      match state.records.get(r).status {
+        | RecordHeld(held) => held.held_rank <= state.records.get(r).rank
+        | RecordQueued => true
+      })
+
+  // Record: status = held and deferred_position = null implies held_payload = payload
+  val HeldCopiesAgree =
+    state.records.keys().forall(r =>
+      match state.records.get(r).status {
+        | RecordHeld(held) => held.deferred_position == NothingDeferred implies held.held_payload == state.records.get(r).payload
+        | RecordQueued => true
+      })
+
+  // config.max_pull_batch >= 1
+  // A bound on the configuration is an invariant over the constants, and an
+  // instance that breaks it fails in its first state (decision 0022).
+  val PullBatchPositive =
+    max_pull_batch >= 1
+
   // for a in Publishers: for b in Publishers: a != b implies a.id != b.id
   // True by representation: a publisher is its id (decision 0022).
   val UniquePublisherId =
@@ -547,6 +734,14 @@ module pachinko {
   // for c in Consumers: c.active_leases.count <= 1
   val OneActiveLeasePerConsumer =
     state.consumers.forall(c => consumer_active_leases(state, c).size() <= 1)
+
+  // for r in Records: r.status = held implies r.pocket.status = leased
+  val OutstandingOnlyWhileLeased =
+    state.records.keys().forall(r =>
+      match state.records.get(r).status {
+        | RecordHeld(held) => state.pockets.get(r._1).status == PocketLeased
+        | RecordQueued => true
+      })
 
   // for a in Pockets: for b in Pockets: a != b implies a.position != b.position
   val UniquePocketPosition =
@@ -738,39 +933,185 @@ module pachinko {
       | _ => false
     }
 
+  // Whether the state has the record `r`, held. For the properties: no action
+  // reads it.
+  pure def holds(s: State, r: (str, str)): bool =
+    if (s.records.keys().contains(r))
+      match s.records.get(r).status {
+        | RecordHeld(held) => true
+        | RecordQueued => false
+      }
+    else false
+
+  // What a pull at `limit` hands out of `pocket`, said of the state before it.
+  // OldestFirst reads it, and so does the batch of each pull rule's effect. It
+  // is written from the Allium's black box and from the guarantee, and reads
+  // no definition the pull's action reads: not `oldest`, `min` or
+  // `queued_records`.
+  pure def isOldestBatch(before: State, pocket: str, limit: int, records: List[HandedRecord]): bool = {
+    // pocket.queued_records
+    val queued = before.records.keys().filter(r => r._1 == pocket and before.records.get(r).status == RecordQueued)
+    val chosen = queued.filter(r => records.indices().exists(i => records[i].key == r._2))
+    if (limit <= 0)
+      // "a limit that is not positive yields an empty batch, not an error"
+      records.length() == 0
+    else and {
+      // "never more than max_pull_batch and never more than limit", and "all
+      // of them when n exceeds their count": as many as the least of the
+      // limit, max_pull_batch and the count of the queued records.
+      records.length() <= limit,
+      records.length() <= max_pull_batch,
+      records.length() <= queued.size(),
+      or { records.length() == limit, records.length() == max_pull_batch, records.length() == queued.size() },
+      // Each is a queued record of the pocket, at the rank and the payload it
+      // had.
+      records.indices().forall(i =>
+        if (queued.contains((pocket, records[i].key))) and {
+          records[i].held_rank == before.records.get((pocket, records[i].key)).rank,
+          records[i].held_payload == before.records.get((pocket, records[i].key)).payload,
+        } else false),
+      // "in that order": positions rise along the batch.
+      records.indices().forall(i => records.indices().forall(j =>
+        (and { i < j, queued.contains((pocket, records[i].key)), queued.contains((pocket, records[j].key)) }) implies
+          before.records.get((pocket, records[i].key)).position < before.records.get((pocket, records[j].key)).position)),
+      // "the queued records with the smallest position": a queued record
+      // outside the batch is behind every record in it.
+      queued.forall(q => not(chosen.contains(q)) implies
+        chosen.forall(c => before.records.get(q).position > before.records.get(c).position)),
+    }
+  }
+
+  // The frame of a pull's Handed chain: no record comes or goes, and a record
+  // outside the batch is as it was. HoldRecord's effect says what becomes of
+  // a record in it.
+  def onlyBatchRecordsChange(pocket: str, records: List[HandedRecord]): bool = and {
+    state.records.keys() == prev.records.keys(),
+    prev.records.keys().forall(r => or {
+      r._1 == pocket and records.indices().exists(i => records[i].key == r._2),
+      state.records.get(r) == prev.records.get(r),
+    }),
+  }
+
+  val effect_PullWithinLease = fired.contains(PullWithinLease) implies
+    match last {
+      | StepPull(taken) =>
+          match answer {
+            // ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
+            // Whatever the batch holds, an empty one included.
+            | Batch(batch) => and {
+                batch.consumer == taken.consumer,
+                // let lease = Lease{consumer: consumer, status: active}
+                0 <= batch.lease,
+                batch.lease < prev.leases.length(),
+                prev.leases[batch.lease].consumer == taken.consumer,
+                prev.leases[batch.lease].status == LeaseActive,
+                // let pocket = lease.pocket
+                batch.pocket == prev.leases[batch.lease].pocket,
+                // let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
+                isOldestBatch(prev, batch.pocket, taken.limit, batch.records),
+                // ensures: for record in batch: Handed(pocket: pocket, record_key: record.key)
+                // Each record of the batch was queued, so HoldRecord answers
+                // its Handed: a batch with a record has HoldRecord in `fired`.
+                // Said from the ghosts, through no `guard_` definition.
+                (batch.records.length() > 0) implies fired.contains(HoldRecord),
+                onlyBatchRecordsChange(batch.pocket, batch.records),
+                // ensures: lease.expires_at = now + config.lease_ttl
+                // Not written yet: the model has no clock.
+                // Frame.
+                state.next_position == prev.next_position,
+                state.publishers == prev.publishers,
+                state.consumers == prev.consumers,
+                state.pockets == prev.pockets,
+                state.superseded == prev.superseded,
+                state.leases == prev.leases,
+              }
+            | _ => false
+          }
+      | _ => false
+    }
+
   val effect_PullClaimsFrontPocket = fired.contains(PullClaimsFrontPocket) implies
     match last {
-      | StepPull(taken) => {
-          // let free = Pockets where status = queued
-          val free = prev.pockets.keys().filter(p => prev.pockets.get(p).status == PocketQueued)
-          free.exists(pocket => and {
-            // let pocket = min_by(free, p => p.position)
-            free.forall(other => prev.pockets.get(pocket).position <= prev.pockets.get(other).position),
-            // ensures: Lease.created(pocket: pocket, consumer: consumer, status: active)
-            state.leases == prev.leases.append({ pocket: pocket, consumer: taken.consumer, status: LeaseActive }),
-            // ensures: pocket.status = leased
-            state.pockets == prev.pockets.set(pocket, { ...prev.pockets.get(pocket), status: PocketLeased }),
+      | StepPull(taken) =>
+          match answer {
             // ensures: Batch(consumer, lease: Lease{pocket, consumer, status: active}, pocket, records: batch)
-            // The lease is looked up in the resulting state. The batch is none:
-            // no pull limit is positive yet.
-            state.leases.indices().exists(granted => and {
-              state.leases[granted] == { pocket: pocket, consumer: taken.consumer, status: LeaseActive },
-              answer == Batch({ consumer: taken.consumer, lease: granted, pocket: pocket, records: List() }),
-            }),
-            // Frame.
-            state.next_position == prev.next_position,
-            state.publishers == prev.publishers,
-            state.consumers == prev.consumers,
-            state.records == prev.records,
-            state.superseded == prev.superseded,
-          })
-        }
+            // Whatever the batch holds, an empty one included.
+            | Batch(batch) => {
+                // let free = Pockets where status = queued
+                val free = prev.pockets.keys().filter(p => prev.pockets.get(p).status == PocketQueued)
+                and {
+                  // let pocket = min_by(free, p => p.position)
+                  free.contains(batch.pocket),
+                  free.forall(other => prev.pockets.get(batch.pocket).position <= prev.pockets.get(other).position),
+                  // ensures: Lease.created(pocket: pocket, consumer: consumer, status: active)
+                  state.leases == prev.leases.append({ pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive }),
+                  // ensures: pocket.status = leased
+                  state.pockets == prev.pockets.set(batch.pocket, { ...prev.pockets.get(batch.pocket), status: PocketLeased }),
+                  batch.consumer == taken.consumer,
+                  // The lease is looked up in the resulting state.
+                  0 <= batch.lease,
+                  batch.lease < state.leases.length(),
+                  state.leases[batch.lease] == { pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive },
+                  // let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
+                  isOldestBatch(prev, batch.pocket, taken.limit, batch.records),
+                  // ensures: for record in batch: Handed(pocket: pocket, record_key: record.key)
+                  // Each record of the batch was queued, so HoldRecord answers
+                  // its Handed: a batch with a record has HoldRecord in `fired`.
+                  // Said from the ghosts, through no `guard_` definition.
+                  (batch.records.length() > 0) implies fired.contains(HoldRecord),
+                  onlyBatchRecordsChange(batch.pocket, batch.records),
+                  // Frame.
+                  state.next_position == prev.next_position,
+                  state.publishers == prev.publishers,
+                  state.consumers == prev.consumers,
+                  state.superseded == prev.superseded,
+                }
+              }
+            | _ => false
+          }
+      | _ => false
+    }
+
+  val effect_HoldRecord = fired.contains(HoldRecord) implies
+    match last {
+      | StepPull(taken) =>
+          match answer {
+            // One Handed(pocket, record_key) for each record of the batch.
+            | Batch(batch) => batch.records.indices().forall(i => {
+                // let record = Record{pocket: pocket, key: record_key}
+                val r = (batch.pocket, batch.records[i].key)
+                if (prev.records.keys().contains(r) and state.records.keys().contains(r))
+                  state.records.get(r) == {
+                    rank: prev.records.get(r).rank,
+                    payload: prev.records.get(r).payload,
+                    position: prev.records.get(r).position,
+                    // ensures: record.status = held
+                    // ensures: record.held_rank = record.rank
+                    // ensures: record.held_payload = record.payload
+                    // ensures: record.mark = unsettled
+                    // ensures: record.deferred_position = null
+                    // `nacked_at = null` is not written yet: the model has no clock.
+                    status: RecordHeld({
+                      held_rank: prev.records.get(r).rank,
+                      held_payload: prev.records.get(r).payload,
+                      mark: MarkUnsettled,
+                      deferred_position: NothingDeferred,
+                    }),
+                  }
+                else false
+              })
+            | _ => false
+          }
       | _ => false
     }
 
   val effect_PullFindsNoPocket = fired.contains(PullFindsNoPocket) implies
     match last {
       | StepPull(taken) => and {
+          // let free = Pockets where status = queued
+          // requires: free.count = 0
+          // Read from `prev`, through no definition the pull reads.
+          prev.pockets.keys().forall(p => prev.pockets.get(p).status != PocketQueued),
           // ensures: NoPocketAvailable(consumer: consumer)
           answer == NoPocketAvailable({ consumer: taken.consumer }),
           // Frame: the rule writes nothing.
@@ -786,20 +1127,74 @@ module pachinko {
           0 <= taken.lease,
           taken.lease < prev.leases.length(),
           // ensures: lease.status = released
+          // `lease.ended_at = now` is not written yet: the model has no clock.
           state.leases == prev.leases.replaceAt(taken.lease, { ...prev.leases[taken.lease], status: LeaseReleased }),
           // let pocket = lease.pocket
           // let position = queue.next_position
           // ensures: pocket.status = queued
           // ensures: pocket.position = position
+          // `pocket.consecutive_expiries = 0` is not written yet: the field is not modelled.
           state.pockets == prev.pockets.set(prev.leases[taken.lease].pocket, { status: PocketQueued, position: prev.next_position }),
           // ensures: queue.next_position = position + 1
           state.next_position == prev.next_position + 1,
+          // ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: now)
+          // The rules that answer Freed say what becomes of a held record.
+          // Frame: no record comes or goes, and a record that was not held
+          // in the pocket is as it was.
+          state.records.keys() == prev.records.keys(),
+          prev.records.keys().forall(r => or {
+            r._1 == prev.leases[taken.lease].pocket and holds(prev, r),
+            state.records.get(r) == prev.records.get(r),
+          }),
+          // A record of the pocket that was held, unsettled and with nothing
+          // deferred has its Freed answered by RequeueUnsettledRecord: a
+          // release of such a record has that rule in `fired`. Said from
+          // `prev` and the ghosts, through no `guard_` definition.
+          prev.records.keys().exists(r => and {
+            r._1 == prev.leases[taken.lease].pocket,
+            match prev.records.get(r).status {
+              | RecordHeld(held) => and { held.mark == MarkUnsettled, held.deferred_position == NothingDeferred }
+              | RecordQueued => false
+            },
+          }) implies fired.contains(RequeueUnsettledRecord),
           // Frame.
           state.publishers == prev.publishers,
           state.consumers == prev.consumers,
-          state.records == prev.records,
           state.superseded == prev.superseded,
           answer == NoAnswer,
+        }
+      | _ => false
+    }
+
+  val effect_RequeueUnsettledRecord = fired.contains(RequeueUnsettledRecord) implies
+    match last {
+      | StepRelease(taken) => and {
+          // The lease is one `prev` holds.
+          0 <= taken.lease,
+          taken.lease < prev.leases.length(),
+          // One Freed(lease, record_key, ended_at) for each record of the
+          // lease's pocket that was held, unsettled and with nothing deferred:
+          // the first row of the Allium's table, "queued, same position".
+          prev.records.keys().forall(r => r._1 == prev.leases[taken.lease].pocket implies
+            match prev.records.get(r).status {
+              | RecordHeld(held) => (held.mark == MarkUnsettled and held.deferred_position == NothingDeferred) implies
+                  (if (state.records.keys().contains(r))
+                    state.records.get(r) == {
+                      rank: prev.records.get(r).rank,
+                      payload: prev.records.get(r).payload,
+                      position: prev.records.get(r).position,
+                      // ensures: record.status = queued
+                      // ensures: record.held_rank = null
+                      // ensures: record.held_payload = null
+                      // ensures: record.mark = null
+                      // ensures: record.deferred_position = null
+                      // A queued record has none of the four.
+                      // `nacked_at = null` is not written yet: the model has no clock.
+                      status: RecordQueued,
+                    }
+                  else false)
+              | RecordQueued => true
+            }),
         }
       | _ => false
     }
@@ -823,6 +1218,7 @@ module pachinko {
           rule == DropStalePublish and guard_DropStalePublish(s, p.publisher, p.pocket, p.key, p.rank),
         }
       | StepPull(p) => or {
+          rule == PullWithinLease and guard_PullWithinLease(s, p.consumer, p.limit),
           rule == PullClaimsFrontPocket and guard_PullClaimsFrontPocket(s, p.consumer, p.limit),
           rule == PullFindsNoPocket and guard_PullFindsNoPocket(s, p.consumer, p.limit),
         }
@@ -835,13 +1231,47 @@ module pachinko {
   pure val rules: Set[Rule] = Set(
     PublisherJoins, ConsumerJoins,
     PublishIntoNewPocket, PublishNewKey, Supersede, DropStalePublish,
-    PullClaimsFrontPocket, PullFindsNoPocket, ReleaseRequeuesPocket
+    PullWithinLease, PullClaimsFrontPocket, HoldRecord, PullFindsNoPocket,
+    ReleaseRequeuesPocket, RequeueUnsettledRecord
   )
 
+  // Whether `rule` answered a trigger that a rule of the step emitted. Such a
+  // trigger is not in `last`. A chained rule fires exactly when the rule that
+  // emits its trigger fired and its own guard held for one of the arguments
+  // emitted. Each such record is as it was in `prev` when its turn comes,
+  // since the chain's earlier links wrote only other records, so the guard is
+  // read in `prev`.
+  def chained(rule: Rule): bool = or {
+    // HoldRecord answers Handed(pocket, record_key), which the two pull rules
+    // emit for each record of the batch.
+    and {
+      rule == HoldRecord,
+      fired.contains(PullWithinLease) or fired.contains(PullClaimsFrontPocket),
+      match answer {
+        | Batch(batch) => batch.records.indices().exists(i => guard_HoldRecord(prev, batch.pocket, batch.records[i].key))
+        | _ => false
+      },
+    },
+    // RequeueUnsettledRecord answers Freed(lease, record_key, ended_at), which
+    // ReleaseRequeuesPocket emits for each record of pocket.held_records.
+    and {
+      rule == RequeueUnsettledRecord,
+      fired.contains(ReleaseRequeuesPocket),
+      match last {
+        | StepRelease(taken) => and {
+            0 <= taken.lease,
+            taken.lease < prev.leases.length(),
+            held_records(prev, prev.leases[taken.lease].pocket).exists(r => guard_RequeueUnsettledRecord(prev, taken.lease, r._2)),
+          }
+        | _ => false
+      },
+    },
+  }
+
   // `fired` holds exactly the rules whose guard held, in `prev`, for the step
-  // `last` names.
+  // `last` names or for a trigger a rule of that step emitted.
   val FiredMatchesGuards =
-    if (fired.subseteq(rules)) rules.forall(rule => fired.contains(rule) iff answers(rule, prev, last)) else false
+    if (fired.subseteq(rules)) rules.forall(rule => fired.contains(rule) iff (answers(rule, prev, last) or chained(rule))) else false
 
   // A step no rule answers changes nothing and hands nothing back.
   val UnansweredStepChangesNothing =
@@ -871,20 +1301,50 @@ module pachinko {
       | _ => true
     }
 
+  // A pull by a consumer that holds a lease fires PullWithinLease, and neither
+  // PullClaimsFrontPocket nor PullFindsNoPocket: each of those two requires
+  // `not exists Lease{consumer: consumer, status: active}`. Read from `prev`,
+  // through no `guard_` definition.
+  val LeaseHolderPullsWithinLease =
+    match last {
+      | StepPull(taken) =>
+          prev.leases.indices().exists(l => prev.leases[l].consumer == taken.consumer and prev.leases[l].status == LeaseActive)
+            implies and {
+              fired.contains(PullWithinLease),
+              not(fired.contains(PullClaimsFrontPocket) or fired.contains(PullFindsNoPocket)),
+            }
+      | _ => true
+    }
+
   // ---------------------------------------------------------------------------
   // Parts of the publish guarantees
   // ---------------------------------------------------------------------------
 
   // Three parts of guarantees whose owner states them whole later, each named
   // for what it says. The two that speak of a record speak only of one that is
-  // queued before the step, so they stay true once records are held. The count
-  // does not: it counts the four publish rules the model has, and a higher
-  // rank onto a held record is answered by the fifth, DeferBehindHeldVersion.
+  // queued before the step, so they stay true now that records are held. The
+  // count carries one exception: it counts the four publish rules the model
+  // has, and a higher rank onto a held record is answered by the fifth,
+  // DeferBehindHeldVersion.
+
+  // The publish DeferBehindHeldVersion answers: above the stored rank, onto a
+  // held record with nothing deferred. The model has no rule for it yet, so
+  // no rule answers that publish. QM07 adds the rule and deletes this
+  // definition.
+  pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    s.records.keys().contains((pocket_key, record_key)),
+    rank > s.records.get((pocket_key, record_key)).rank,
+    match s.records.get((pocket_key, record_key)).status {
+      | RecordHeld(held) => held.deferred_position == NothingDeferred
+      | RecordQueued => false
+    },
+  }
 
   // Part of NeverRefusedForCapacity. In any state, a publish by a publisher
   // that has joined is answered by exactly one publish rule, unless the pocket
-  // has a record of that key at that rank: then by none. It counts guards in
-  // the state, whatever step was taken, and reads no ghost.
+  // has a record of that key at that rank, or DeferBehindHeldVersion would
+  // answer it: then by none. It counts guards in the state, whatever step was
+  // taken, and reads no ghost.
   val PublishAnsweredByOneRule =
     state.publishers.forall(publisher => pocketKeys.forall(pocket_key => recordKeys.forall(record_key => ranks.forall(rank => {
       val answering =
@@ -896,7 +1356,7 @@ module pachinko {
         state.records.keys().contains((pocket_key, record_key)),
         state.records.get((pocket_key, record_key)).rank == rank,
       }
-      answering == (if (atStoredRank) 0 else 1)
+      answering == (if (atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
     }))))
 
   // Part of OldestSlotNewestPayload. A record that is queued before a step and
@@ -967,6 +1427,140 @@ module pachinko {
     })
 
   // ---------------------------------------------------------------------------
+  // The consuming guarantees
+  // ---------------------------------------------------------------------------
+
+  // Four guarantees of the Consuming surface, each read from the ghosts and
+  // from no definition the pull's or the release's action reads. Each is said
+  // of one step; a later ticket adds steps and never edits one of the four.
+
+  // ExclusivePocket: "While a lease is active no other consumer is handed a
+  // record from its pocket." Where a step hands out a batch with a record: it
+  // is addressed to the consumer that pulled, no lease that was active on its
+  // pocket is another's, and its lease is active, on that pocket, and that one's.
+  val ExclusivePocket =
+    match answer {
+      | Batch(batch) => batch.records.length() > 0 implies
+          match last {
+            | StepPull(taken) => and {
+                batch.consumer == taken.consumer,
+                prev.leases.indices().forall(l =>
+                  (prev.leases[l].status == LeaseActive and prev.leases[l].pocket == batch.pocket)
+                    implies prev.leases[l].consumer == taken.consumer),
+                0 <= batch.lease,
+                batch.lease < state.leases.length(),
+                state.leases[batch.lease].status == LeaseActive,
+                state.leases[batch.lease].pocket == batch.pocket,
+                state.leases[batch.lease].consumer == taken.consumer,
+              }
+            | _ => false
+          }
+      | _ => true
+    }
+
+  // OldestFirst: "A batch holds the queued records with the smallest
+  // position, in that order, never more than max_pull_batch and never more
+  // than limit when limit is positive; a limit that is not positive yields an
+  // empty batch, not an error."
+  val OldestFirst =
+    match answer {
+      | Batch(batch) =>
+          match last {
+            | StepPull(taken) => isOldestBatch(prev, batch.pocket, taken.limit, batch.records)
+            | _ => false
+          }
+      | _ => true
+    }
+
+  // OneVisitPerKeyPerLease: "A key handed out under a lease is not handed out
+  // again under that lease." Said of one step: no record of a batch was held
+  // before it. A key handed out is held, and by HeldSetStableUntilLeaseEnds it
+  // stays held while its lease is active, so no later batch under that lease
+  // holds it (decision 0022).
+  val OneVisitPerKeyPerLease =
+    match answer {
+      | Batch(batch) => batch.records.indices().forall(i => not(holds(prev, (batch.pocket, batch.records[i].key))))
+      | _ => true
+    }
+
+  // "the consumer's own ack or nack sets a mark": the step is an ack or a
+  // nack by the lease's consumer that names that lease and that key. `Step`
+  // has neither yet, so no step is one (QM06).
+  def ownMark(lease: int, record_key: str): bool =
+    false
+
+  // "not dropped, not made a SupersededRecord and not made a DeadLetter": the
+  // step appended, to a queue of shed versions, the held version of `r` as
+  // the loser: an entry of the superseded queue for that pocket and key, at
+  // the held rank and the held payload, with reason superseded. An entry with
+  // reason stale is the version a publish offered, not the held one. There is
+  // no dead-letter queue yet (QM06).
+  def heldVersionShed(r: (str, str), held: Held): bool =
+    state.superseded.indices().exists(i => and {
+      i >= prev.superseded.length(),
+      state.superseded[i].pocket == r._1,
+      state.superseded[i].key == r._2,
+      state.superseded[i].rank == held.held_rank,
+      state.superseded[i].payload == held.held_payload,
+      state.superseded[i].reason == ReasonSuperseded,
+    })
+
+  // HeldSetStableUntilLeaseEnds: "A record handed out under a lease stays in
+  // it, at the rank and payload it was handed out with, until that lease
+  // ends: a pull adds records, the consumer's own ack or nack sets a mark, and
+  // nothing else changes it. While the lease is active the version handed out
+  // is not dropped, not made a SupersededRecord and not made a DeadLetter."
+  // For a lease active before a step and after it, each record its pocket
+  // held is still held, at the same held rank and held payload, with the same
+  // mark unless the step is the consumer's own ack or nack of it, and its
+  // held version was not shed. For a lease active after a step, each record
+  // its pocket holds that was not held before is in the batch the step handed
+  // out, which names that lease, and the step is a pull by its consumer.
+  // The first part, for the lease `l`: what it held, it holds.
+  def heldSetKept(l: int): bool =
+    (and { l < prev.leases.length(), prev.leases[l].status == LeaseActive, state.leases[l].status == LeaseActive }) implies
+      prev.records.keys().forall(r => r._1 == prev.leases[l].pocket implies
+        match prev.records.get(r).status {
+          | RecordHeld(before) => and {
+              if (state.records.keys().contains(r))
+                match state.records.get(r).status {
+                  | RecordHeld(after) => and {
+                      after.held_rank == before.held_rank,
+                      after.held_payload == before.held_payload,
+                      ownMark(l, r._2) or after.mark == before.mark,
+                    }
+                  | RecordQueued => false
+                }
+              else false,
+              not(heldVersionShed(r, before)),
+            }
+          | RecordQueued => true
+        })
+
+  // The second part, for the lease `l`: what it newly holds, a pull by its
+  // consumer handed out.
+  def heldSetGrowsByPull(l: int): bool =
+    state.leases[l].status == LeaseActive implies
+      state.records.keys().forall(r => (and { r._1 == state.leases[l].pocket, holds(state, r), not(holds(prev, r)) }) implies
+        match answer {
+          | Batch(batch) => and {
+              batch.lease == l,
+              batch.records.indices().exists(i => batch.records[i].key == r._2),
+              match last {
+                | StepPull(taken) => taken.consumer == state.leases[l].consumer
+                | _ => false
+              },
+            }
+          | _ => false
+        })
+
+  // Both parts, of every lease. An `if`, not a conjunction: `just verify-quint`
+  // counts one state invariant for each property, and Apalache counts each
+  // conjunct of a conjunction, under a `forall` too.
+  val HeldSetStableUntilLeaseEnds =
+    state.leases.indices().forall(l => if (heldSetKept(l)) heldSetGrowsByPull(l) else false)
+
+  // ---------------------------------------------------------------------------
   // Witnesses
   // ---------------------------------------------------------------------------
 
@@ -976,9 +1570,12 @@ module pachinko {
   val witness_PublishNewKey = fired.contains(PublishNewKey)
   val witness_Supersede = fired.contains(Supersede)
   val witness_DropStalePublish = fired.contains(DropStalePublish)
+  val witness_PullWithinLease = fired.contains(PullWithinLease)
   val witness_PullClaimsFrontPocket = fired.contains(PullClaimsFrontPocket)
+  val witness_HoldRecord = fired.contains(HoldRecord)
   val witness_PullFindsNoPocket = fired.contains(PullFindsNoPocket)
   val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)
+  val witness_RequeueUnsettledRecord = fired.contains(RequeueUnsettledRecord)
 
   // A release that names an ended lease of the consumer's own, while the same
   // consumer holds the same pocket again under a later, active lease (one
@@ -1017,7 +1614,8 @@ module pachinko_walk {
     pocketKeys = Set("a", "b", "c"),
     recordKeys = Set("k0", "k1", "k2"),
     ranks = Set(0, 1, 2, 3),
-    pullLimits = Set(-1, 0),
+    pullLimits = Set(-1, 0, 1, 2, 3),
+    max_pull_batch = 2,
     firstPosition = 0
   ).*
 }

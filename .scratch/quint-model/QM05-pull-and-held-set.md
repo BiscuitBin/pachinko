@@ -171,8 +171,8 @@ its recommended answer.
    whatever the batch holds, an empty one included (line 524, and lines 548 to 553). So
    a pull within a lease that finds nothing queued, or a claim at a limit that is not
    positive, hands back an empty batch and never nothing. The mutant
-   `qm05-empty-batch-not-answered` is the control. No property says that a pull is
-   answered by a rule at all; design point 8 says why.
+   `qm05-empty-batch-not-answered` is the control. No property says that a pull by a
+   consumer with no lease is answered by a rule at all; design point 8 says why.
 4. **A held record.** The Allium gives a record `held_rank`, `held_payload`, `mark`,
    `nacked_at` and `deferred_position` "when status = held" (lines 183 to 187).
    - Recommended: a record's status, which so far is only queued, gains a held value
@@ -218,7 +218,8 @@ its recommended answer.
      record held, so it is never in a batch under the same lease, and the version queued
      at its arrival position is read by `OldestFirst` like any queued record (QM07). A
      publish onto a held key must leave the held rank and payload alone (QM07). A lapse
-     ends the lease, so `HeldSetStableUntilLeaseEnds` asks nothing of that step and
+     ends the lease, so `HeldSetStableUntilLeaseEnds` asks nothing about the ended
+     lease on that step and
      `ExclusivePocket` reads the lease as ended in `prev` at the next pull (QM08).
 6. **The gap: a higher rank onto a held key.** `DropStalePublish` reads `record.rank`
    whatever the record's state (lines 324 to 330), so a stale publish onto a held key is
@@ -250,8 +251,9 @@ its recommended answer.
    and its pull rule's effect still asks for the empty batch in `answer` (design
    point 3).
 8. **T46 changes one guard.** The limit's domain keeps -1 and 0. A claim at such a limit
-   still creates a lease and an empty batch. No property says a pull is always
-   answered, and none says a leased pocket has a held record. That a pull rule in
+   still creates a lease and an empty batch. No property says a pull by a consumer
+   with no lease is always answered, and none says a leased pocket has a held record.
+   That a pull rule in
    `fired` hands back a batch is a different statement, conditional on the rule, and
    T46 leaves it true. T46 then adds one
    conjunct to `guard_PullClaimsFrontPocket` and re-cuts what that breaks.
@@ -277,7 +279,8 @@ its recommended answer.
     - Recommended: a property read from `prev` through no `guard_` definition, as
       `ActionsNameTheirLease_release` is: where `last` is a pull by a consumer with an
       active lease in `prev`, `fired` holds neither `PullClaimsFrontPocket` nor
-      `PullFindsNoPocket`. The plan names it under the README's naming, and adds a
+      `PullFindsNoPocket`, and, by the ruling of 2026-12-03, it holds `PullWithinLease`.
+      The plan names it under the README's naming, and adds a
       committed mutant that names it and that its trace reaches. Dropping the condition
       from the pull's test for `PullFindsNoPocket` is not enough once `PullWithinLease`
       is tested first, since a pull by a lease holder never comes to that test: the
@@ -292,8 +295,9 @@ its recommended answer.
 
 The mutants. A mutant names one property, which may be any property the recipe checks
 (shared rule 6): an Allium name, an `effect_<Rule>`, a part of a guarantee, or a label
-check. Seven of the eight here name an Allium invariant or guarantee, and one names an
-effect. Each names it in the
+check. Seven of the nine here name an Allium invariant or guarantee, one names an
+effect, and the ninth, which the ruling on design point 11 added, names a property read
+from `prev`. Each names it in the
 header QM03 landed (its ticket proposes three lines, `# mutant:`, `# instance:` and
 `# property:`), and is cut as QM03's ticket says a patch is cut. The unchanged model's
 pass on `pachinko_walk` is the evidence that each named property holds at the same
@@ -303,15 +307,17 @@ bound; no mutant has a run of its own for that.
 | --- | --- | --- | --- |
 | `quint/mutants/qm05-batch-exceeds-cap.patch` | A pull hands out `limit` records, ignoring `max_pull_batch` | `OldestFirst` | two joins, three publishes into one pocket, a pull at 3: 6 |
 | `quint/mutants/qm05-held-key-handed-again.patch` | `PullWithinLease` takes its batch from all the pocket's records, not the queued ones | `OneVisitPerKeyPerLease` | two joins, a publish, two pulls at 1: 5 |
-| `quint/mutants/qm05-batch-skips-oldest.patch` | `oldest` starts at the second smallest position | `OldestFirst` | two joins, two publishes into one pocket, a pull at 1: 5 |
+| `quint/mutants/qm05-batch-skips-oldest.patch` | `oldest` starts at the second smallest position where more are queued than the batch takes | `OldestFirst` | two joins, two publishes into one pocket, a pull at 1: 5 |
 | `quint/mutants/qm05-second-consumer-handed-leased-pocket.patch` | `PullClaimsFrontPocket` counts a leased pocket as free | `ExclusivePocket` | three joins, a publish, a pull at 0, another consumer's pull at 1: 6 |
 | `quint/mutants/qm05-release-leaves-record-held.patch` | A release ends the lease and sends no `Freed` | `OutstandingOnlyWhileLeased` | two joins, a publish, a pull at 1, a release: 5 |
 | `quint/mutants/qm05-stale-publish-requeues-held-record.patch` | `DropStalePublish` onto a held record makes it queued | `HeldSetStableUntilLeaseEnds` | two joins, a publish, a pull at 1, a publish at a lower rank: 5 |
 | `quint/mutants/qm05-zero-pull-batch.patch` | `pachinko_walk` sets `max_pull_batch` to 0 | `PullBatchPositive` | none: the first state |
 | `quint/mutants/qm05-empty-batch-not-answered.patch` | `PullWithinLease` hands back nothing when its batch is empty | `effect_PullWithinLease` | two joins, a publish, two pulls at 1, the second with nothing left queued: 5 |
+| `quint/mutants/qm05-lease-holder-told-no-pocket.patch` | A pull by a consumer that holds a lease is told no pocket is available when none is queued (design point 11, ruled) | `LeaseHolderPullsWithinLease` | two joins, a publish, a pull at 1, the holder's second pull with no pocket queued: 5 |
 
-The last cuts in `PullWithinLease` and not in the claim, because T46 removes the claim
-at a limit that is not positive and would leave a mutant there with no trace.
+`qm05-empty-batch-not-answered` cuts in `PullWithinLease` and not in the claim, because
+T46 removes the claim at a limit that is not positive and would leave a mutant there
+with no trace.
 
 `qm05-zero-pull-batch` stands only while the bound is a property over the constants. If
 `tickets/T47-start-rule-and-config-bounds.md` has landed and made the bounds the start
@@ -328,10 +334,10 @@ a second scratch module, with the bound as a requirement of `init` in place of t
 `assume`, quoted the same way, and the question of which control this ticket uses goes
 to the maintainer at the **Stop** that opens step 4, with that output.
 
-Every line of this ticket that names the patch, or counts it among the eight, changes
+Every line of this ticket that names the patch, or counts it among the nine, changes
 with the ruled control, whichever section holds it: design point 1 and the mutants
 table above, claim 12, the Non-goals line on the zero-batch control, the row of Files
-touched, steps 6 and 8, the acceptance bullets on the eight mutants and on the
+touched, steps 6 and 8, the acceptance bullets on the nine mutants and on the
 zero-batch control, and in Verification the `ls`, the name loop and the first of the
 two hand-run pairs. A ruled control that shows no property violated cannot meet "caught
 by the property it names" in step 6 and in acceptance; those lines then say what the
@@ -352,7 +358,7 @@ has run.
 | # | Claim | Check |
 | --- | --- | --- |
 | 13 | An `assume` over a `const` is not among the properties a `verify` selects, and one that is false can leave no start state, which passes vacuously | step 2, on a scratch module under `ai_tmp/qm05/`: two instances of one module, one that makes an `assume` false and a twin that makes it true, each verified with the same property that is false on purpose. The twin must report it. Read in `parsing/ToIrListener.js` and `cliHelpers.js`, not run |
-| 12 | The whole of `verify-quint` finishes inside the CI job's timeout after this ticket's three witnesses, eight mutants, wider limit and deeper bound are added | steps 1 and 6: the wall time before and after, against `timeout-minutes` of the `quint` job in `.github/workflows/ci.yml`. Not read, not run |
+| 12 | The whole of `verify-quint` finishes inside the CI job's timeout after this ticket's three witnesses, nine mutants, wider limit and deeper bound are added | steps 1 and 6: the wall time before and after, against `timeout-minutes` of the `quint` job in `.github/workflows/ci.yml`. Not read, not run |
 | D | `quint verify` accepts the definition that picks the one element of a set, `getOnlyElement` or `chooseSome`, and reports a violation, not an error, when a mutant makes that set hold two | step 2, on a scratch module, then step 6 with QM04's `qm04-new-key-reuses-position` mutant re-run. Read in `builtin.qnt`, not run |
 | E | `quint verify` accepts a pure definition that builds a list with `foldl` over `range` | step 2, on a scratch module. Read in `builtin.qnt`, not run |
 
@@ -366,8 +372,10 @@ alternative.
 - No `DeferBehindHeldVersion`, no second case of `Supersede`, and no other row of the
   lease's end than the first; QM07.
 - No lapse; QM08. No `expires_at`, no `nacked_at` and no clock; QM09.
-- No property that says a pull is always answered, and none that says a leased pocket
-  has a held record. T46 depends on their absence.
+- No property that says a pull by a consumer with no lease is always answered, and
+  none that says a leased pocket has a held record. T46 depends on their absence. By
+  the ruling of 2026-12-03, `LeaseHolderPullsWithinLease` does say that a pull by a
+  consumer that holds a lease is answered by `PullWithinLease`, which T46 leaves alone.
 - No guard on a claim's limit. That is T46's change to the Allium, not this ticket's.
 - No fifth ghost.
 - No new instance module. The zero-batch control is a mutant, because `verify-quint`
@@ -558,11 +566,12 @@ apply, and every ticket of the series carries them word for word.
 | `quint/mutants/qm05-stale-publish-requeues-held-record.patch` | new | names `HeldSetStableUntilLeaseEnds` |
 | `quint/mutants/qm05-zero-pull-batch.patch` | new | names `PullBatchPositive` |
 | `quint/mutants/qm05-empty-batch-not-answered.patch` | new | names `effect_PullWithinLease` |
+| `quint/mutants/qm05-lease-holder-told-no-pocket.patch` | new | names `LeaseHolderPullsWithinLease`; added by the ruling on design point 11 |
 | `quint/mutants/*.patch` | shared, own lines | Created by QM03 and QM04. Each patch the model's change breaks, re-cut with its mutation and its named property kept (shared rule 11) |
 | `quint/verify.txt` | shared, own lines | Created by QM03. `pachinko_walk`'s `--max-steps`, only if design point 10 raises it; whatever else the recipe needs to list a new witness or mutant, in QM03's format |
 | `quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines | Created by QM10, and the last by QM12, so absent when this ticket runs in series order. If the tree holds them: the fixtures regenerated by `just quint-traces`, never by hand, before any gate runs, since `just check-quint` and `just verify-quint` both read them; the generator's witness list brought up to the rules this ticket adds; and each replay kept green, each new field mapped or added to that replay's list of what it does not compare, and a new step listed there only with the maintainer's answer on which ticket maps it (shared rule 11). A change under `crates/` follows `AGENTS.md`'s block for Rust |
 | `docs/decisions/0022-*.md` | shared, own lines | Decision 0022, created by QM02; the file name is the one QM02 landed. The ruling that a config bound is an invariant over the constants; the argument that carries `OneVisitPerKeyPerLease` from one step to a lease; the gap of design point 6 |
-| `.scratch/quint-model/QM05-pull-and-held-set.md` | ticket | `status:` and the hand-back notes; and, only if a ruling replaced the config-bound control, T47's or the maintainer's at the Stop that opens step 4, every line of this ticket that names `qm05-zero-pull-batch` or counts it among the eight mutants, in whichever section, each recorded under Departures |
+| `.scratch/quint-model/QM05-pull-and-held-set.md` | ticket | `status:` and the hand-back notes; and, only if a ruling replaced the config-bound control, T47's or the maintainer's at the Stop that opens step 4, every line of this ticket that names `qm05-zero-pull-batch` or counts it among the nine mutants, in whichever section, each recorded under Departures |
 | `.scratch/quint-model/README.md` | shared, own lines | QM05's Status cell; the sentences a ruling on design point 1 changes, if it differs from the recommended answer |
 | `.scratch/quint-model/QM*.md` | shared, own lines | Only if the ruling on design point 1 differs from the recommended answer: the sentences it changes in the later tickets the README's index names |
 
@@ -662,8 +671,8 @@ apply, and every ticket of the series carries them word for word.
    With port 8822 shown free, `just verify-quint` passes: quote `Canary` violated on
    `pachinko_walk`, every property named, and the three owned witnesses and every earlier
    one reached.
-6. **The mutants.** Add the eight patches. With port 8822 shown free, `just verify-quint`
-   passes and reports each of the eight caught by the property it names, and every
+6. **The mutants.** Add the nine patches. With port 8822 shown free, `just verify-quint`
+   passes and reports each of the nine caught by the property it names, and every
    earlier mutant still caught by its own, QM04's `qm04-new-key-reuses-position` among
    them (claim D). Quote those lines. Quote the run's wall time beside step 1's and
    beside the CI job's `timeout-minutes` (claim 12). The head-room QM03's ruling set is
@@ -688,8 +697,9 @@ apply, and every ticket of the series carries them word for word.
    - Could any of the four guarantees hold for a reason other than the one claimed: a
      premise nothing satisfies, a definition shared with the action, or a ghost that a
      guard or an effect on the state reads?
-   - Does any property say that a pull is answered, or that a leased pocket has a held
-     record? Would T46 need to change more than `guard_PullClaimsFrontPocket`?
+   - Does any property say that a pull by a consumer with no lease is answered, or that
+     a leased pocket has a held record? Would T46 need to change more than
+     `guard_PullClaimsFrontPocket`?
    - Does each pull rule's effect fail when the rule is in `fired` and `answer` is not
      a batch, for an empty batch as for a full one?
    - Does `step` offer `pull` for every consumer and every limit from -1 to 3, and
@@ -733,7 +743,7 @@ apply, and every ticket of the series carries them word for word.
 - `just verify-quint` is green, quoted: `Canary` violated on `pachinko_walk`; every
   property named; `witness_PullWithinLease`, `witness_HoldRecord` and
   `witness_RequeueUnsettledRecord` reached, and every earlier witness still reached;
-  each of the eight mutants caught by the property it names; every earlier mutant still
+  each of the nine mutants caught by the property it names; every earlier mutant still
   caught.
 - The zero-batch control is shown twice: by the recipe, and by hand in Verification,
   where `PullBatchPositive` is violated on the patched copy and holds on the model.
@@ -745,8 +755,9 @@ apply, and every ticket of the series carries them word for word.
 - No domain is shrunk: `pachinko_walk` has publishers `p0` and `p1`, consumers `c0` to
   `c2`, pockets `a`, `b` and `c`, record keys `k0` to `k2`, ranks 0 to 3, pull limits -1
   to 3 and `max_pull_batch` 2, and `--max-steps` is not below the base's. Quoted.
-- No property says a pull is always answered or that a leased pocket has a held record,
-  shown by the design reviewer's answer at checkpoint 2.
+- No property says a pull by a consumer with no lease is always answered or that a
+  leased pocket has a held record, shown by the design reviewer's answer at
+  checkpoint 2.
 - Decision 0022 has this ticket's three lines.
 - The hand-back lists each patch re-cut, reports `HeldVersionNotNewer` and
   `HeldCopiesAgree` as checked and not mutation-tested, and says for each of the four
@@ -788,7 +799,8 @@ ls quint/mutants/qm05-batch-exceeds-cap.patch \
   quint/mutants/qm05-release-leaves-record-held.patch \
   quint/mutants/qm05-stale-publish-requeues-held-record.patch \
   quint/mutants/qm05-zero-pull-batch.patch \
-  quint/mutants/qm05-empty-batch-not-answered.patch
+  quint/mutants/qm05-empty-batch-not-answered.patch \
+  quint/mutants/qm05-lease-holder-told-no-pocket.patch
 
 just check-quint
 
@@ -813,7 +825,7 @@ for name in witness_PullWithinLease witness_HoldRecord witness_RequeueUnsettledR
   qm05-batch-exceeds-cap qm05-held-key-handed-again qm05-batch-skips-oldest \
   qm05-second-consumer-handed-leased-pocket qm05-release-leaves-record-held \
   qm05-stale-publish-requeues-held-record qm05-zero-pull-batch \
-  qm05-empty-batch-not-answered \
+  qm05-empty-batch-not-answered qm05-lease-holder-told-no-pocket \
   qm04-new-key-reuses-position Canary ExclusivePocket OldestFirst \
   OneVisitPerKeyPerLease HeldSetStableUntilLeaseEnds; do
   grep -c -F "$name" ai_tmp/qm05/verify.log
