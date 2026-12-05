@@ -59,9 +59,11 @@ itself runs offline. It takes a few minutes and ends with a line such as
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
 
 Each `verify` the recipe makes runs on a free port the OS assigns for that run, never
-8822, so two worktrees can run it at once without sharing a fixed port. Two runs can
-still be assigned the same port in turn; then one fails its probe or, in a narrow race,
-is answered by the other's server. A `just quint verify` by hand uses Apalache's port
+8822, so two worktrees can run it at once without sharing a fixed port. Two concurrent
+runs can still be assigned the same port; when they overlap, one can fail its probe,
+its launched server can fail to bind (`did not start: the Apalache server Quint
+launched on localhost:<P> could not bind` — run it again), or, in a narrow race, it
+can be answered by the other's server. A `just quint verify` by hand uses Apalache's port
 8822, and a second one would use the first one's server, so never run two at once, in
 one worktree or across worktrees. [Decision 0021](../decisions/0021-project-managed-quint-cli.md)
 says what stays open.

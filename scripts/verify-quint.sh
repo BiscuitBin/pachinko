@@ -36,16 +36,25 @@
 # (a bind to 127.0.0.1 port 0); a P of 8822, the port of runs by hand, is
 # refused, so the recipe never uses 8822. P is probed on 127.0.0.1, ::1 and
 # every address localhost resolves to, and must be free; an address off
-# loopback fails before anything connects to it. The run's log must
-# hold exactly one each of Quint's `No running Apalache server found,
-# launching...`, `Launching Apalache server on localhost:<P>` and `Started
-# Apalache server on pid=<n>`, and Apalache's `The Apalache server is running
-# on port <P>. Press Ctrl-C to stop.`, and no `Connecting with existing Apalache
-# server`. After every run, before its log is read, P must be free again within
-# one monotonic deadline 10 s away. What stays open: Quint's connection is not
-# tied to the process it spawned, and Apalache prints its line before it binds,
-# so a listener that takes P between the probe and the spawned server's bind
-# can answer the run; the recipe shows that Quint launched a server for P, not
+# loopback fails before anything connects to it. Straight after every run,
+# before waiting for P or running the launch check, `server_up` fails the run
+# if its log holds Apalache's `Error while starting Apalache server: Failed to
+# bind to address` (advising to run the recipe again, with no retry), any other
+# `Error while starting Apalache server:` (failed while starting), or Quint's
+# `Apalache server exited with code <n|null>, exiting as well` (exited before
+# the run ended); `server_up` joins the branches without a control through the
+# recipe and is smoked apart from it. Otherwise, before the launch check and
+# any caller read the log, P must be free again within one monotonic deadline
+# 10 s away, and the log must hold exactly one each of Quint's `No running
+# Apalache server found, launching...`, `Launching Apalache server on
+# localhost:<P>` and `Started Apalache server on pid=<n>`, and Apalache's `The
+# Apalache server is running on port <P>. Press Ctrl-C to stop.`, and no
+# `Connecting with existing Apalache server`. What stays open: Quint's
+# connection is not tied to the process it spawned, and Apalache prints its
+# line before it binds, so a listener that takes P between the probe and the
+# spawned server's bind can answer the run; a spawned server that reports it
+# could not bind now fails the run under that name rather than as a missing
+# result, while the recipe still shows that Quint launched a server for P, not
 # that it bound P or which process answered. It never kills a process.
 #
 # Every line printed starts `verify-quint:`; a failure prints one
@@ -403,6 +412,40 @@ wait_free() {
 
 runs=0
 
+# server_up <log> <label> <P>: fails if the log shows the Apalache server
+# could not bind, failed while starting, or exited before the run ended.
+server_up() {
+    su_log=$1
+    su_label=$2
+    su_port=$3
+    su_pat=''
+    su_msg=''
+    su_advice=''
+    if has_match -E '^Error while starting Apalache server: Failed to bind to address' "$su_log"; then
+        su_pat='^Error while starting Apalache server: Failed to bind to address'
+        su_msg="did not start: the Apalache server Quint launched on localhost:$su_port could not bind"
+        su_advice='run the recipe again'
+    elif has_match -E '^Error while starting Apalache server:' "$su_log"; then
+        su_pat='^Error while starting Apalache server:'
+        su_msg="did not start: the Apalache server Quint launched on localhost:$su_port failed while starting"
+    elif has_match -E '^Apalache server exited with code ([0-9][0-9]*|null), exiting as well$' "$su_log"; then
+        su_pat='^Apalache server exited with code ([0-9][0-9]*|null), exiting as well$'
+        su_msg="the Apalache server Quint launched on localhost:$su_port exited before the run ended"
+    else
+        return 0
+    fi
+    report "$su_label: $su_msg"
+    if su_lines=$(grep -a -E -e "$su_pat" -- "$su_log"); then
+        printf '%s\n' "$su_lines" | sed 's/^/verify-quint:   /' || true
+    else
+        su_st=$?
+        printf 'verify-quint:   could not re-read %s (grep exited %s)\n' "$su_log" "$su_st"
+    fi
+    [ -z "$su_advice" ] || printf 'verify-quint:   %s\n' "$su_advice"
+    show "$su_log"
+    exit 1
+}
+
 # run_verify <label> <log> <file> <main> <n> <flags...>: one `verify` on its own
 # port; sets st (its exit status), secs and port.
 run_verify() {
@@ -424,6 +467,7 @@ run_verify() {
     fi
     rv_t1=$(date +%s) || rv_t1=''
     runs=$((runs + 1))
+    server_up "$rv_log" "$rv_label" "$port"
     wait_free "$port" "$rv_label" "$rv_log"
     [ -n "$rv_t1" ] || fail "cannot read the clock"
     secs=$((rv_t1 - rv_t0))
