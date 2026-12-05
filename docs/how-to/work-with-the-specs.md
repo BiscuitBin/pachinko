@@ -33,13 +33,65 @@ find or define its owner before proceeding.
 4. Implement until the tests pass without weakening them.
 5. Run `just check-specs`, then `just analyse-specs`. Fix diagnostics and findings
    at their root; the narrow waiver terms below apply only to checker errors.
-6. Run `just test`, then `just check`.
+6. If the change touches a rule, an invariant or a guarantee the Quint model has, update
+   `quint/pachinko.qnt` in the same change, then run `just check-quint` and
+   `just verify-quint` ([Verify the Quint model](#verify-the-quint-model)). The model
+   follows the specification and never leads it, and its header lists what it does not
+   model yet; [decision 0022](../decisions/0022-quint-model-of-the-queue.md) holds the
+   rules.
+7. Run `just test`, then `just check`.
 
 Run `just plan-spec <module>` for an initial list of test obligations as raw JSON.
 It plans that module alone and does not read imports; plan each imported module
 separately. Treat the output as suggestions, outside the gate: an obligation for
 excluded storage or unobservable behaviour can be struck with a reason, but a
 clause the planner misses is still owed a test.
+
+## Verify the Quint model
+
+Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
+or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
+`just install-quint-evaluator` first, each of which reaches the network; the recipe
+itself runs offline. It takes a few minutes and ends with a line such as
+`verify-quint: quint: verified in 149 s: 1 instance, 12 properties, 3 witnesses,
+2 mutants, 7 runs`. CI's `quint` job runs it too, and `check` needs that job.
+[Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
+shows and does not, and [Commands](../reference/commands.md) has the recipe.
+
+Each `verify` the recipe makes runs on a free port the OS assigns for that run, never
+8822, so two worktrees can run it at once without sharing a fixed port. Two runs can
+still be assigned the same port in turn; then one fails its probe or, in a narrow race,
+is answered by the other's server. A `just quint verify` by hand uses Apalache's port
+8822, and a second one would use the first one's server, so never run two at once, in
+one worktree or across worktrees. [Decision 0021](../decisions/0021-project-managed-quint-cli.md)
+says what stays open.
+
+A mutant is a patch under `quint/mutants/` that breaks one action and names the one
+property that must catch it. Cut it from two copies of the model under `ai_tmp/`, the
+unchanged one and the one with the mutation, with three lines of context and the
+model's own path as both labels:
+
+```console
+diff -u --label a/quint/pachinko.qnt --label b/quint/pachinko.qnt ai_tmp/<dir>/base.qnt ai_tmp/<dir>/mutant.qnt
+```
+
+Save the output as `quint/mutants/<slug>.patch`, the slug in lower case, digits and
+hyphens, with this header above its first `---` line and no other line there:
+
+```text
+# mutant: what the edit breaks, in a sentence
+# instance: pachinko_walk
+# property: OneActiveLeasePerPocket
+```
+
+The property is one the recipe checks on that instance, never `Canary`. The directory
+holds mutants alone: any other entry, a note or a patch under another extension
+included, fails the recipe. Edit module
+`pachinko`, or the values an instance gives its constants, and nothing else, and leave
+the named property's definition alone. Never edit a patch's hunks by hand: the editor
+and the fixer leave its whitespace alone, and the recipe applies it with exact context.
+When the model moves under a patch, the recipe fails with `does not apply`: re-cut it
+the same way against the current model, keeping its mutation and its property.
 
 ## Add a module
 
