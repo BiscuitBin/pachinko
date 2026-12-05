@@ -117,7 +117,12 @@ at the fifth step as at the fourth, five times again at the sixth and eight time
 again at the seventh. On 2026-12-01 the maintainer
 ruled 6 for `pachinko_walk`, the one bound lowered. Six is the deepest trace the
 recipe needs, that of each of QM03's two mutants, so the bound has no step to spare:
-on patched copies neither mutant was caught at five steps. Review holds the rule on
+on patched copies neither mutant was caught at five steps. Nor does six reach two
+leases active at once: from the empty start that takes seven steps (a publisher and
+two consumers join, two pockets are opened and each consumer claims one), so within
+the bound `OneActiveLeasePerPocket` and `OneActiveLeasePerConsumer` fail only on
+QM03's two mutants; run by hand, two active leases were not reached at six steps and
+were reached at seven, where both properties held. Review holds the rule on
 lowering, not the recipe: a bound lowered further shows in the diff of
 `quint/verify.txt` and in the run's own lines, which print the bound. For each instance, at its bound, the recipe
 makes the canary run, the pass and one run per witness, then runs each mutant, each

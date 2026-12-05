@@ -768,7 +768,7 @@ the line to what QM03 landed and record it under Departures.
   it. Every later commit on the branch is a record commit or, once, a wording fix
   (`0b70c2f`, under "After checkpoint 2"); none was merged or rebased either.
 - Every local run was on Darwin arm64. When these notes were first written no CI run of
-  this change was on file; the two since are under In CI.
+  this change was on file; the three since are under In CI.
 - `python` is not on `PATH` outside the recipes, by the executing agent's record, so
   every script here ran with `.pixi/envs/default/bin` first on `PATH`, as QM03's
   Verification did. The command lines that started the scripts were not saved to a file.
@@ -947,9 +947,11 @@ pass was never run to its end (ruling T).** The whole recipe, each run exit 0:
 | Verification (`ai_tmp/qm04/verify.log`) | `43fae68eef0282d2accd4f66ca34216107df5ce1` | 6 | 10 | 328 s | 100 s |
 | the three proposals, on a scratch copy (`ai_tmp/qm04/proposals-verify.log`) | `7cfd453b1d8fac56a2950b4ecccc6e109755ebd4`, nothing tracked changed | 6 | 10 | 289 s | 84 s |
 
-So at 6 steps with 28 properties the whole recipe has five times on file: 197 s with two
-mutants, and 286 s, 287 s, 289 s and 328 s with ten, the 289 s on a scratch copy. Its
-pass took 75 s to 100 s across those five runs.
+So at 6 steps with 28 properties the whole recipe had five times on file when these
+claims were run: 197 s with two mutants, and 286 s, 287 s, 289 s and 328 s with ten,
+the 289 s on a scratch copy. Its pass took 75 s to 100 s across those five runs. A
+sixth run on this machine, at `0b70c2f`, is under "After checkpoint 2: the fixes
+reviewed".
 
 `timeout-minutes` of the `quint` job is 20 (`.github/workflows/ci.yml`, line 193, read
 under Base and branch; Verification prints every `timeout-minutes` line of the file).
@@ -960,8 +962,8 @@ s to 131 s locally at QM03's work commit, between 5% and 15% slower; the job too
 s plus 287 s × 1.15) and about 447 s for Verification's 328 s run (70 s plus 328 s ×
 1.15): under 8 minutes either way, against the 15 of the job's 20 minutes at which step
 6 stops and asks. Both figures are estimates until the job runs. What was measured at 7
-and 8 steps is under Design rulings, T. The job has since run twice and took 11 min 50
-s and 6 min 15 s: In CI gives both.
+and 8 steps is under Design rulings, T. The job has since run three times and took 11
+min 50 s, 6 min 15 s and 8 min 1 s: In CI gives all three.
 
 Step 6's green run, at `7cfd453b1d8fac56a2950b4ecccc6e109755ebd4` with uncommitted
 changes, before checkpoint 2's fixes: its status list has no
@@ -1274,8 +1276,9 @@ changed.
 - The pass at 8 steps was never run to its end. The plan's "45 minutes or more" for its
   eighth step is an estimate.
 - Tried and not enough: quantifying over the instance's key domains, not the map's keys
-  (under 20% at 7 steps, the plan's figure); records as entities in a set (about half,
-  the `d5s7-` lines against the `d2s7-` lines); Apalache's `search.invariant.mode=after`
+  (under 20% at 7 steps, the plan's figure); records as entities in a set (half the
+  time for one property and 0.56 to 0.93 of it for six more, two-thirds in sum, the
+  `d5s7-` lines against the `d2s7-` lines); Apalache's `search.invariant.mode=after`
   through `--apalache-config` (78 s against 87 s at 6 steps).
 - The deepest trace the recipe needs is 6, that of each of QM03's two mutants; neither
   is caught at 5 steps (Claims, `ai_tmp/qm04/hand5-43fae68.out`).
@@ -1651,7 +1654,7 @@ All checks passed and the worktree is unchanged.
 The log has ten `caught by` lines, and `git status --short` was empty before and after.
 This is the sixth whole run at six steps and the fifth with ten mutants: 286 s, 287 s,
 289 s, 328 s and now 299 s, the pass 75 s to 100 s. The 100 s and 328 s that decision
-0022 now names are still the slowest.
+0022 now names are still the slowest on this machine.
 
 One thing these figures leave for the maintainer. Decision 0022 gives five minutes as
 the time QM03 set for the recipe's step in CI, a landing criterion and not a timeout.
@@ -1660,15 +1663,21 @@ QM03 measured CI as 5% to 15% slower than this machine; by that, every one of th
 is over 300 s there, between 300 s (286 s × 1.05) and 377 s (328 s × 1.15). That is an
 estimate until the job runs, and it is far below the 15 of the job's 20 minutes at
 which this ticket stops. Whether the five minutes still holds from QM04 on is not
-ruled. The job has since run twice, and its recipe took 600 s and 342 s: In CI gives
-both.
+ruled. The job has since run three times, and its recipe took 600 s, 342 s and 440 s:
+In CI gives all three.
 
 ### In CI
 
 The branch was pushed as `ticket/qm04-publish` at `aca1b87970cc74324dd4a342cb61953fc7004541`
 and pull request 61 opened against `quint-spec`. Its ten checks passed, `quint`
-among them. That job is the first measurement of this change in CI, and it was slower
-than every estimate above. The job's steps, from `gh run view 46837748866 --json jobs`:
+among them (`ai_tmp/qm04/pr61-checks.out`). The `quint` job is
+<https://github.com/BiscuitBin/pachinko/actions/runs/46837748866/job/143310296116>. It
+tested the merge commit `23da6443f06a3a51f6f5deab6eb7b61526379718`, not the branch
+head; its log's checkout line reads `HEAD is now at 23da644 Merge
+aca1b87970cc74324dd4a342cb61953fc7004541 into 7cfd453b1d8fac56a2950b4ecccc6e109755ebd4`
+(`ai_tmp/qm04/ci-log-46837748866.txt`). That job is the first measurement of this
+change in CI, and it was slower than every estimate above. The job's steps, from `gh
+run view 46837748866 --json jobs`, read from the run and not saved under `ai_tmp/`:
 
 | Step | Began | Ended | Took |
 | --- | --- | --- | --- |
@@ -1694,8 +1703,16 @@ about 8 s here. The estimates under Claims (claim 12) and under "After checkpoin
 were wrong: the job took 710 s, and the recipe 600 s.
 
 The push of the record of that run, `ebaeb917093cd240557faed22e3d5caca4d1c489`, ran
-the job again (`gh run view 47005505401 --json jobs`). It changed only the ticket file,
-so the model, the patches and the bound were the same:
+the job again:
+<https://github.com/BiscuitBin/pachinko/actions/runs/47005505401/job/143909435703>,
+which tested the merge commit `64e6eb84eb86c2a3bf3456ab9871a45618123774` (`HEAD is now
+at 64e6eb8 Merge ebaeb917093cd240557faed22e3d5caca4d1c489 into
+7cfd453b1d8fac56a2950b4ecccc6e109755ebd4`, `ai_tmp/qm04/ci-log-47005505401.txt`) and
+passed. Of the other checks, `audit`, in its own workflow and not required, failed on a
+yanked crate the branch does not touch (issue 62); the rest passed
+(`ai_tmp/qm04/pr61-checks-ebaeb91.out`). The steps are from `gh run view 47005505401
+--json jobs`, read from the run and not saved under `ai_tmp/`. It changed only the
+ticket file, so the model, the patches and the bound were the same:
 
 | Step | Began | Ended | Took |
 | --- | --- | --- | --- |
@@ -1713,26 +1730,102 @@ verify-quint: pachinko_walk: 28 properties hold for 6 steps (100 s, port 38693)
 verify-quint: quint: verified in 342 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
 ```
 
-So two CI runs of the same model took 600 s and 342 s for the recipe, and 194 s and
-100 s for the pass. The second is 1.14 times this machine's 299 s, inside QM03's 5% to
-15%; the first is 2.0 times. The setup step's 96 s against 24 s suggests a slow runner
-or a cold cache the first time, but nothing on file says which. Two runs do not say
-which is usual.
+The push of the next record, `07749286fd35bff444b59ce988b68d4f7794be75`, ran it a third
+time: <https://github.com/BiscuitBin/pachinko/actions/runs/47009069307/job/143921895033>,
+which tested the merge commit `16671c66ac01d102b175b99ae062775c0adefb76` (`HEAD is now
+at 16671c6 Merge 07749286fd35bff444b59ce988b68d4f7794be75 into
+7cfd453b1d8fac56a2950b4ecccc6e109755ebd4`, `ai_tmp/qm04/ci-log-47009069307.txt`) and
+passed; `audit` failed again on issue 62 and the other eight checks passed
+(`ai_tmp/qm04/pr61-checks-0774928.out`). That push too changed only the ticket file.
+The steps, from `gh run view 47009069307 --json jobs` (`ai_tmp/qm04/ci-run3-jobs.json`):
+
+| Step | Began | Ended | Took |
+| --- | --- | --- | --- |
+| Checkout and the setup action | 01:08:44Z | 01:09:14Z | 30 s |
+| The three installs | 01:09:14Z | 01:09:19Z | 5 s |
+| `just verify-quint` | 01:09:19Z | 01:16:39Z | 440 s |
+| The job, whole | 01:08:43Z | 01:16:44Z | 8 min 1 s |
+
+The same three lines of its log, cut the same way; it has ten `caught by` lines
+(`ai_tmp/qm04/ci-pr61-verify-3.txt`):
+
+```text
+verify-quint: pachinko_walk: Canary violated (16 s, port 44691)
+verify-quint: pachinko_walk: 28 properties hold for 6 steps (135 s, port 39167)
+verify-quint: quint: verified in 440 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+```
+
+Each of the three merge commits has the base `7cfd453` as its other parent. So three CI
+runs of the same model took 600 s, 342 s and 440 s for the recipe, and 194 s, 100 s and
+135 s for the pass. Against this machine's 299 s, the recipe took 2.0, 1.14 and 1.47
+times as long; only the second is inside QM03's 5% to 15%. The setup step's 96 s against
+24 s and 30 s suggests a slow runner or a cold cache the first time, but nothing on file
+says which. Three runs do not say which is usual.
 
 What that leaves:
 
-- The job took 6 min 15 s and 11 min 50 s, under the 15 of its 20 minutes at which
-  this ticket stops in both runs, by about three minutes in the slower. QM03's own CI
-  runs of one recipe took 137 s, 181 s and 257 s, so runs that far apart are not
-  unknown, and a runner slower than the first could cross 15 minutes.
-- The recipe's step took 342 s and 600 s, over the five minutes QM03 set for it as a
-  landing criterion in both runs, and twice it in the slower. Whether the five minutes
-  still holds from QM04 on is not ruled.
+- The job took 11 min 50 s, 6 min 15 s and 8 min 1 s, under the 15 of its 20 minutes at
+  which this ticket stops in every run, by about three minutes in the slowest. QM03's
+  pull request, 60, gives its own CI runs of one recipe as 137 s, 181 s and 257 s (its
+  description, read with `gh pr view 60` and not saved; QM03's notes quote only the
+  137 s run), so runs that far apart are not unknown, and a runner slower than the
+  first could cross 15 minutes.
+- The recipe's step took 600 s, 342 s and 440 s, over the five minutes QM03 set for it
+  as a landing criterion in every run, and twice it in the slowest. Whether the five
+  minutes still holds from QM04 on is not ruled.
 - QM05 onward add rules and properties to the same job at the same bound. The time
   question behind ruling T comes back with them, and sooner than the local figures
   above suggested.
 
 Nothing was changed for it: not the bound, a domain, a mutant or the job's timeout.
+
+### After the hand-back: Astra and Carbon
+
+At the maintainer's request on 2026-12-04, two more reviewers read the whole branch at
+`07749286fd35bff444b59ce988b68d4f7794be75`, against the base, read-only and with the
+same seven questions (`ai_tmp/review/QM04-3/brief-common.txt`): Codex (Astra,
+`gpt-6-astra`), the conformance and breakage lenses with the series' command, and
+Antigravity (Carbon, `gemini-4-carbon-high`, the model chosen by the lead), both lenses
+in one run, told to run no shell command. Each exited 0 with a non-empty report and no
+usage-limit error. Astra's breakage lens found nothing new; its conformance lens had
+one finding and Carbon nine. Two fresh triagers ruled on all ten
+(`ai_tmp/review/QM04-3/verdicts-model.md`, `verdicts-prose.md`):
+
+| Id | Verdict | What changed |
+| --- | --- | --- |
+| C31 (Astra), F04 | valid, low | In CI names each run's URL and the merge commit it tested, says where each figure was read, and cites PR 60 for QM03's 181 s and 257 s |
+| F01 | valid, medium | Departures 1 and decision 0022 say that 6 steps never reach two active leases; the runs below |
+| F05 | partly valid, low | A paragraph under Verification and Departures 15 (ruled) |
+| F06 | partly valid, low | "about half" is now the measured ratios; two sentences scoped to this machine or to their time |
+| F02, F08 | for QM05 | Two bullets under Handed back |
+| F03 | not a defect | Patches apply with exact context by design (decision 0022) |
+| F07 | already disclosed | In CI's "What that leaves" and Handed back |
+| F09 | out of scope | Files the branch does not touch, and Departures 8 |
+
+F01 was argued from the guards: a consumer holding an active lease cannot claim, and a
+claimed pocket is queued again only by a release that ends its lease, so two active
+leases need a publisher, two consumers, two pockets and two claims, 7 steps. A scratch
+copy that adds one observation, `twoActiveLeases` (two distinct leases, both active),
+and nothing else (`ai_tmp/qm04/hand/two-leases.qnt`) checked it by hand, each run after
+its own probe of port 8822, with the recipe's command less its `--server-endpoint`
+(`ai_tmp/qm04/hand7.sh`, output `ai_tmp/qm04/hand7.out`):
+
+```text
+commit 07749286fd35bff444b59ce988b68d4f7794be75
+typecheck exit 0
+probe: nothing listens on 8822 (lsof exit 1)
+two-leases-6: exit 1, 11 s: error: Observation not reached error: recipe `quint` failed on line 568 with exit code 1  State 0: Checking 1 state invariants
+probe: nothing listens on 8822 (lsof exit 1)
+two-leases-7: exit 0, 15 s: [observed] Observed twoActiveLeases, which stopped the run (13157ms).  State 0: Checking 1 state invariants
+probe: nothing listens on 8822 (lsof exit 1)
+lease-invariants-7: exit 0, 24 s: [ok] No violation found (21747ms).  State 0: Checking 2 state invariants
+probe: nothing listens on 8822 (lsof exit 1)
+```
+
+The third run is the model itself, with `--invariants OneActiveLeasePerPocket
+OneActiveLeasePerConsumer` at 7 steps: both hold where two active leases are first
+reachable. None of the three logs has `Connecting with existing Apalache server`. The
+maintainer ruled to disclose this and keep the bound at 6.
 
 ### Patches re-cut
 
@@ -1845,7 +1938,12 @@ Aimed at by a mutant, each caught by the property it names in that run:
 
 1. The bound is 6, lower than the base's 8 (ruling T). That is against the ticket's
    design point 9, "It never lowers it", against the acceptance criterion "`--max-steps`
-   is not below the base's" (ruling B.7), and against shared rule 5.
+   is not below the base's" (ruling B.7), and against shared rule 5. It also costs
+   coverage that was not put to the maintainer at ruling T: from the empty start two
+   leases active at once need 7 steps, so at 6 `OneActiveLeasePerPocket` and
+   `OneActiveLeasePerConsumer` can fail only on a mutant, where the seed reached two
+   active leases in 2 steps (round 3, F01; the runs are under "After the hand-back:
+   Astra and Carbon"). The maintainer ruled on 2026-12-04 to disclose it and keep 6.
 2. The model has 28 properties and the ticket's list has 27; there are 8 QM04 mutants
    and the ticket lists 6. Two patches are outside the list of Files touched,
    `quint/mutants/qm04-higher-rank-on-leased-pocket-shed-as-stale.patch` and
@@ -1891,6 +1989,11 @@ Aimed at by a mutant, each caught by the property it names in that run:
     two times for claim B. The green runs of steps 5 and 6 predate those fixes and are
     quoted as such; after the fixes the recipe ran again, twice (Checkpoint 2 and
     Verification).
+15. `just check` on the newest record commit is shown at the stop and not quoted here,
+    since a record cannot quote a run made after it (as QM02's notes did); the
+    acceptance criterion "its last line and an empty `git status --short` are quoted"
+    is met for it there. The earlier record commits' runs are under Verification
+    (round 3, F05; the maintainer's ruling of 2026-12-04).
 
 The two sentences for item 8, from
 `ai_tmp/review/QM04-2/verdicts-conformance-design.md`:
@@ -1934,6 +2037,18 @@ Not edited, because each is outside this ticket's Files touched:
   no pocket was queued, so a pull answered `NoPocketAvailable` while a pocket was queued
   passes every property (checkpoint 2, design D04). For the next ticket that changes the
   pull.
+- `OneActiveLeasePerConsumer`, QM02's and unchanged here, reads
+  `consumer_active_leases`, the definition both pull guards read, and
+  `effect_PullClaimsFrontPocket` does not state from `prev` that the consumer held no
+  active lease, so a `consumer_active_leases` that missed a consumer's lease would let
+  that consumer hold two while every property passes (round 3, F02). For the next
+  ticket that changes the pull: QM05's design point 11 property closes it only if it
+  reads `prev.leases` itself, not through `consumer_active_leases`.
+- QM05's Verification has the two gaps checkpoint 2 closed in this ticket's
+  (Departures, 8): its by-hand `verify` runs pass no `--verbosity=4` and check no
+  launch lines for `localhost:8822`, and its `ls` and its loop over the log name one
+  of the ten earlier patches and do not read the recipe's closing count of mutants
+  (round 3, F08). For QM05's plan.
 - An inference of the plan's, not a measurement: the cost follows how many branches
   `step` joins at each step, 14 here against 5 at `base`, so QM05 and later, which widen
   `step`, will meet the time limit at a shallower depth.
@@ -2349,6 +2464,16 @@ Decision 0022 at the work commit has its line for each invariant true by represe
 in the four bullets of "What is true by representation", and its lines for the ruling on
 design point 1 and for the counter's first value in the two bullets of "Where the Allium
 is silent".
+
+`just check` on each record's commit ran after that commit, so its output cannot be
+quoted in the record it checks: the lead shows its last line and an empty `git status
+--short` at the stop. It ran on `6264fdb`, `847110b`, `aca1b87`, `ebaeb91` and
+`0774928`; each output ends `All checks passed and the worktree is unchanged.`, the
+last four with `just check` exiting 0, and `git status --short` printed no line
+(`ai_tmp/qm04/final-check-<commit>.out`; only `6264fdb`'s file prints its commit and
+the status itself, and its command, piped into `tail -3`, kept no exit status).
+`daa99d7b690d22be13664d724981c807330341b9` was not gated on its own; `0774928`, which follows it and changes only this
+file, was.
 
 ## Open points
 
