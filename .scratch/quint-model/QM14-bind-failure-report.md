@@ -813,7 +813,7 @@ At `25425b61e868ee4555f75875735b6f208abc3d91` (untouched worktree):
       ```
 
     - Two details confirmed from source: Node passes `code = null` when the child is terminated by a signal (so `server_up` matches `([0-9][0-9]*|null)`), and Quint prints `[violation] Found an issue` (`cliReporting.js:246`) before awaiting the Rust evaluator while `stopWithQuint` removes the child `'exit'` listener at `process.on('exit')`, so an unexpected server exit during post-result reporting can still print Quint's line and trigger `server_up` accurately (`QM14-C01`, recorded under Open points).
-  - *Second half (run):* `just verify-quint` passed with `exit 0` in step 5 (`25425b6` with uncommitted changes, `257 s`) and step 8 (`a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`, `263 s`); all 21 runs passed through `server_up` and none tripped it.
+  - *Second half (run):* `just verify-quint` passed with `exit 0` in step 5 (`25425b6` with uncommitted changes, `257 s`), step 8 pre-merge (`a8a68e3`, `263 s`), and step 8 post-merge (`121e7038dc4fe7b19197dae366df8380d6f0d939`, `259 s`); all 21 runs passed through `server_up` and none tripped it.
 - **Context table confirmed at `25425b6`:** All four callers of `run_verify` in `scripts/verify-quint.sh` match the table verbatim on `st=1` with no expected outcome lines: canary (lines 761–782, `report` at 779), pass (lines 786–807, `report` at 803), witness (lines 811–823, `report` at 820), mutant (lines 837–849, `report` at 846). No correction to the table was needed.
 
 ### Design rulings
@@ -892,11 +892,13 @@ red smoke (-x): exit 1
 - Port 8822 probe: `positive control (port 63531 bound): busy`, `port 8822: free` (`exit 0`).
 - `just verify-quint` -> `exit 0` in `257 s`: `verify-quint: quint: verified in 257 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs`; `cmp` of stripped output against `ai_tmp/qm14/baseline.log` -> `exit 0` (`25` lines identical).
 
-#### Step 8 committed Verification at `a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`
+#### Step 8 post-merge Verification at `121e7038dc4fe7b19197dae366df8380d6f0d939`
 
-Port 8822 probe before run: `positive control (port 49487 bound): busy`, `port 8822: free` (`exit 0`).
+After `git fetch origin` (network, authorised), merged `origin/quint-spec` (`d9c32ea`, `Cargo.lock` only) and `origin/ticket/qm04-publish` (`b93444b`, `.scratch/quint-model/QM04-publish.md` and 5 added lines in `docs/decisions/0022-quint-model-of-the-queue.md`), yielding `121e7038dc4fe7b19197dae366df8380d6f0d939`, and reran Verification whole.
 
-Call placement in committed `scripts/verify-quint.sh` (`a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`):
+Port 8822 probe before run: `positive control (port 50577 bound): busy`, `port 8822: free` (`exit 0`).
+
+Call placement in committed `scripts/verify-quint.sh` (`121e7038dc4fe7b19197dae366df8380d6f0d939`):
 
 ```text
 468:     rv_t1=$(date +%s) || rv_t1=''
@@ -911,7 +913,7 @@ Call placement in committed `scripts/verify-quint.sh` (`a8a68e308d7184fce4432a89
 Verification script (`PATH="$PWD/.pixi/envs/default/bin:$HOME/.cargo/bin:$PATH" base=25425b61e868ee4555f75875735b6f208abc3d91 sh ai_tmp/qm14/verify.sh`) -> `exit 0`:
 
 ```text
-a8a68e308d7184fce4432a89e7d7f47bc2ed9da4
+121e7038dc4fe7b19197dae366df8380d6f0d939
 server_up() {
 report() {
 run_verify calls server_up at its line 20, wait_free at its line 21, and the launch check at its line 24
@@ -968,51 +970,55 @@ verify-quint: FAILED: pachinko_walk: the Apalache server Quint launched on local
 verify-quint:   Apalache server exited with code null, exiting as well
 check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
 green: exit 0
-verify-quint: quint: verified in 263 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+verify-quint: quint: verified in 259 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
 Validated 50 pages and 51 canonical topics.
 All checks passed and the worktree is unchanged.
-verification exit 0
+post-merge verification exit 0
 ```
 
-Full committed `just verify-quint` output (`ai_tmp/qm14/verify/green.log`, at `a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`, `exit 0`; `cmp` with stripped `baseline.log` exited `0`):
+Full committed `just verify-quint` output (`ai_tmp/qm14/verify/green.log`, at `121e7038dc4fe7b19197dae366df8380d6f0d939`, `exit 0`; `cmp` with stripped `baseline.log` exited `0`):
 
 ```text
 verify-quint: quint: 1 instance, 28 properties, 9 witnesses, 10 mutants
 verify-quint: pachinko_walk: max-steps 6; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition UniqueRecordPosition PocketPositionsBelowNext RecordPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_DropStalePublish effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release AnsweredStepIsByJoinedParty PublishAnsweredByOneRule QueuedRecordKeepsPosition ShedVersionIsQueued
-verify-quint: pachinko_walk: Canary violated (10 s, port 49499)
-verify-quint: pachinko_walk: 28 properties hold for 6 steps (76 s, port 49534)
-verify-quint: pachinko_walk: witness_PublisherJoins reached (7 s, port 49660)
-verify-quint: pachinko_walk: witness_ConsumerJoins reached (7 s, port 49709)
-verify-quint: pachinko_walk: witness_PublishIntoNewPocket reached (8 s, port 49726)
-verify-quint: pachinko_walk: witness_PublishNewKey reached (7 s, port 49738)
-verify-quint: pachinko_walk: witness_Supersede reached (8 s, port 49751)
-verify-quint: pachinko_walk: witness_DropStalePublish reached (7 s, port 49764)
-verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (8 s, port 49781)
-verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (7 s, port 49793)
-verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (8 s, port 49844)
-verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (11 s, port 49859)
-verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (9 s, port 49870)
-verify-quint: qm04-equal-rank-publish-replaces-payload: caught by UnansweredStepChangesNothing (9 s, port 49882)
-verify-quint: qm04-higher-rank-on-leased-pocket-shed-as-stale: caught by ShedVersionIsQueued (9 s, port 49907)
-verify-quint: qm04-identical-stale-publish-lost: caught by effect_DropStalePublish (9 s, port 49924)
-verify-quint: qm04-new-key-reuses-position: caught by UniqueRecordPosition (7 s, port 49960)
-verify-quint: qm04-new-pocket-counter-short: caught by RecordPositionsBelowNext (7 s, port 49992)
-verify-quint: qm04-stale-publish-dropped-silently: caught by ShedVersionIsQueued (8 s, port 50009)
-verify-quint: qm04-supersede-moves-position: caught by QueuedRecordKeepsPosition (8 s, port 50032)
-verify-quint: qm04-unjoined-publisher-opens-pocket: caught by AnsweredStepIsByJoinedParty (7 s, port 50045)
+verify-quint: pachinko_walk: Canary violated (10 s, port 50638)
+verify-quint: pachinko_walk: 28 properties hold for 6 steps (70 s, port 50651)
+verify-quint: pachinko_walk: witness_PublisherJoins reached (7 s, port 50747)
+verify-quint: pachinko_walk: witness_ConsumerJoins reached (7 s, port 50766)
+verify-quint: pachinko_walk: witness_PublishIntoNewPocket reached (9 s, port 50782)
+verify-quint: pachinko_walk: witness_PublishNewKey reached (8 s, port 50835)
+verify-quint: pachinko_walk: witness_Supersede reached (7 s, port 50854)
+verify-quint: pachinko_walk: witness_DropStalePublish reached (8 s, port 50870)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (8 s, port 50882)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (8 s, port 50897)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (8 s, port 50914)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (10 s, port 50928)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (10 s, port 50976)
+verify-quint: qm04-equal-rank-publish-replaces-payload: caught by UnansweredStepChangesNothing (8 s, port 51000)
+verify-quint: qm04-higher-rank-on-leased-pocket-shed-as-stale: caught by ShedVersionIsQueued (9 s, port 51018)
+verify-quint: qm04-identical-stale-publish-lost: caught by effect_DropStalePublish (9 s, port 51034)
+verify-quint: qm04-new-key-reuses-position: caught by UniqueRecordPosition (7 s, port 51049)
+verify-quint: qm04-new-pocket-counter-short: caught by RecordPositionsBelowNext (7 s, port 51066)
+verify-quint: qm04-stale-publish-dropped-silently: caught by ShedVersionIsQueued (7 s, port 51082)
+verify-quint: qm04-supersede-moves-position: caught by QueuedRecordKeepsPosition (8 s, port 51130)
+verify-quint: qm04-unjoined-publisher-opens-pocket: caught by AnsweredStepIsByJoinedParty (7 s, port 51149)
 verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket UniquePocketPosition PocketPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards ActionsNameTheirLease_release PublishAnsweredByOneRule
-verify-quint: quint: verified in 263 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+verify-quint: quint: verified in 259 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
 ```
 
-Diff stat (`git diff 25425b61e868ee4555f75875735b6f208abc3d91...a8a68e308d7184fce4432a89e7d7f47bc2ed9da4 --stat`, `exit 0`; none of `quint/`, `scripts/verify-quint-model.py`, `Justfile`, `pyproject.toml`, `.github/` changed):
+Diff stat (`git diff 25425b61e868ee4555f75875735b6f208abc3d91...121e7038dc4fe7b19197dae366df8380d6f0d939 --stat`, `exit 0`; none of `quint/`, `scripts/verify-quint-model.py`, `Justfile`, `pyproject.toml`, `.github/` changed; `Cargo.lock`, `QM04-publish.md`, and 5 lines of `docs/decisions/0022-quint-model-of-the-queue.md` came from the merges of `origin/quint-spec` and `origin/ticket/qm04-publish`):
 
 ```text
- .scratch/quint-model/QM14-bind-failure-report.md | 74 +++++++++++++++---------
- docs/decisions/0021-project-managed-quint-cli.md | 25 +++++---
- docs/explanation/security-model.md               |  4 +-
- docs/how-to/work-with-the-specs.md               |  8 ++-
- scripts/verify-quint.sh                          | 64 ++++++++++++++++----
- 5 files changed, 127 insertions(+), 48 deletions(-)
+ .scratch/quint-model/QM04-publish.md             | 222 ++++++++++++++--
+ .scratch/quint-model/QM14-bind-failure-report.md | 310 +++++++++++++++++++++--
+ .scratch/quint-model/README.md                   |   2 +-
+ Cargo.lock                                       |   4 +-
+ docs/decisions/0021-project-managed-quint-cli.md |  25 +-
+ docs/decisions/0022-quint-model-of-the-queue.md  |   7 +-
+ docs/explanation/security-model.md               |   4 +-
+ docs/how-to/work-with-the-specs.md               |   8 +-
+ scripts/verify-quint.sh                          |  64 ++++-
+ 9 files changed, 565 insertions(+), 81 deletions(-)
 ```
 
 ## Open points
