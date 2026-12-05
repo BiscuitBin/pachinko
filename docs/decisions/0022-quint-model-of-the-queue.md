@@ -69,6 +69,8 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   `last` names.
 - `UnansweredStepChangesNothing`: when `fired` is empty the state equals `prev` and
   nothing was handed back.
+- A ruling where the Allium is silent, as a property under a name of its own. The one
+  such is `AnsweredStepIsByJoinedParty`, below.
 - `Canary`, which is false on purpose after any step.
 
 No definition uses Quint's `invariant` qualifier, so a `verify` checks only the
@@ -97,16 +99,27 @@ the script's header states its rules in full. It reads the parsed model through
 and fails on any that breaks it, and lists the instances, the rules, the witnesses and
 the properties in source order. `quint/verify.txt` gives each instance its bound, one
 line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
-instance, fails, and so does a `verify.txt` that is a symbolic link. Today it holds `pachinko_walk max-steps=8`. The bound is the largest
-measured one that fits the job's time: on one arm64 Mac the pass took 22 s at six
-steps, 111 s at eight and 530 s at ten, which alone breaks the five minutes QM03 set
-for the recipe's step in CI, a landing criterion and not a timeout the job enforces;
-twelve was not run. A later change may raise a bound and never lowers one, and one
-that cannot fit the job stops and asks. Review holds that rule, not the recipe: a run
-needs only the steps of its deepest witness or mutant, three today, where it passes
-at three and fails at two for `witness_PullFindsNoPocket`, so a lowered bound fails
-nothing: it shows in the diff of `quint/verify.txt` and in the run's own lines, which
-print the bound. For each instance, at its bound, the recipe
+instance, fails, and so does a `verify.txt` that is a symbolic link. Today it holds `pachinko_walk max-steps=6`. QM03 set 8, the
+largest measured bound that fitted the job's time while the model started from a seed
+and had three rules: on one arm64 Mac the pass took 22 s at six steps, 111 s at eight
+and 530 s at ten, which alone breaks the five minutes QM03 set for the recipe's step
+in CI, a landing criterion and not a timeout the job enforces; twelve was not run. A
+later change may raise a bound and never lowers one, and one that cannot fit the job
+stops and asks. QM04 asked. From an empty start, with the joins and four publish
+rules, the same machine's pass takes about 80 s at six steps, and the whole recipe
+about 290 s against 128 s before; the slowest six-step run took 100 s and 328 s.
+The deeper figures are of a draft of this model
+with 27 properties, measured before the ruling: its pass took 541 s at seven steps,
+and at eight it was stopped in its seventh step. The transitions were not the cost:
+on that draft one cheap property alone ran eight steps in 42 s, and the time went to
+evaluating the properties, which in the seven-step pass took about five times as long
+at the fifth step as at the fourth, five times again at the sixth and eight times
+again at the seventh. On 2026-12-01 the maintainer
+ruled 6 for `pachinko_walk`, the one bound lowered. Six is the deepest trace the
+recipe needs, that of each of QM03's two mutants, so the bound has no step to spare:
+on patched copies neither mutant was caught at five steps. Review holds the rule on
+lowering, not the recipe: a bound lowered further shows in the diff of
+`quint/verify.txt` and in the run's own lines, which print the bound. For each instance, at its bound, the recipe
 makes the canary run, the pass and one run per witness, then runs each mutant, each
 `verify` on a loopback port of its own ([decision 0021](0021-project-managed-quint-cli.md)
 says how), and prints every run with its seconds and a last line with the counts.
@@ -137,7 +150,7 @@ A green run shows that no trace of up to the stated steps from `init`, at each
 instance's domains, violates a named property; that each rule's witness is reached;
 and that each mutant is caught by the property it names. It does not show safety
 beyond the bound or at other domains; liveness; that a property no mutant aims at
-would notice a wrong model, which today is ten of the twelve; or anything about the
+would notice a wrong model, which today is nineteen of the twenty-eight; or anything about the
 Rust or the double. Nor does it show that the model never deadlocks. Apalache 0.62.4
 reported a deadlock in a pass where every path was stuck, and printed `[ok]` on a copy
 where a stuck state is reachable while other paths go on; and, by the CLI's source, a
@@ -156,33 +169,37 @@ changes nothing.
   that took a side would lead the specification.
 
 **What is true by representation.** An invariant may hold because the state cannot say
-otherwise only where the Allium's own notion of identity makes it so. None of the six
-invariants checked so far is one: leases are a list of entities, ended ones included,
-so two active leases can name one pocket or one consumer, and a pocket's position is a
-field two pockets can share. The state's shape does settle three invariants that are
-not properties yet. In the Allium each is kept by a `not exists` guard and stated as
-an invariant; in the model none can fail, so none checks that guard: a rule that
-created a second entry would overwrite the first, or, in a set, change nothing. Two of
-the three meet the criterion. The third does not, and is an exception this record
-states and does not justify by it:
+otherwise only where the Allium's own notion of identity makes it so. Four of the
+invariants checked are such. The Allium finds a publisher, a consumer, a pocket and a
+record by its key and by nothing else: `Publisher{id: publisher_id}`,
+`Consumer{id: consumer_id}`, `Pocket{key: pocket_key}` and
+`Record{pocket: pocket, key: record_key}`. Each of the four is still written as a
+property under its Allium name. In the Allium each is kept by a `not exists` guard; in
+the model none can fail, so none checks that guard: a rule that created a second entry
+would overwrite the first, or, in a set, change nothing. What notices such a rule is
+its effect, which reads a `created` as absent in `prev` and present in the state.
 
+- `UniquePublisherId`: the joined publishers are a set of ids, because the Allium
+  finds a publisher only by its id.
+- `UniqueConsumerId`: the joined consumers are a set of ids, for the same reason. This
+  record first called it an exception, since `id` is a field of `Consumer` and the
+  invariant speaks of two consumers that share one. The maintainer ruled on
+  2026-12-01, with the rules that join them, that being found only by id is the
+  Allium's notion of identity for a publisher and a consumer alike.
 - `OnePocketPerKey`: the pockets are a map from a pocket key, because the Allium's
   vocabulary says a pocket is "named by a pocket key".
 - `OneRecordPerKeyPerPocket`: the records are a map from a pocket key and a record key,
   because a record is "the one slot a record key has in a pocket".
-- `UniqueConsumerId`: the joined consumers are a set of ids, and here the Allium's
-  notion of identity does not make it so. `id` is a field of `Consumer`, the
-  vocabulary names a consumer by what it does, and the invariant speaks of two
-  consumers that share an id: two entities, where the set would hold one. A rule that
-  joined an id already joined would leave the set as it was. The set is the shape the
-  start needs while every consumer is joined there and no rule joins one. It stands
-  until the joins are modelled; whether the consumers stay a set is decided with the
-  rule that joins them, and this record is corrected then.
+
+The other invariants are not. Leases are a list of entities, ended ones included, so
+two active leases can name one pocket or one consumer. A position is a field, of a
+pocket and of a record, that two can share, and the counter is a number a position can
+reach: `UniqueRecordPosition` and `RecordPositionsBelowNext` each have a mutant.
 
 A lease has no such key in the Allium, so its identity is the model's own: its index in
 the list, in the order of granting.
 
-**What stands for a guarantee before its owner lands.** Two guarantees are checked in
+**What stands for a guarantee before its owner lands.** Five guarantees are checked in
 part, each by properties of its own:
 
 - `ExclusivePocket`, at the lease's level, by `OneActiveLeasePerPocket`,
@@ -196,7 +213,38 @@ part, each by properties of its own:
   run by hand shows the case is reached: a release naming an ended lease while the
   same consumer holds the same pocket under a later lease was taken and refused. No
   gate repeats that run, and a release naming a lease never issued has no run of its
-  own.
+  own. That run was of the seeded model. From the empty start the case needs seven
+  steps, one more than the bound, and one run by hand at seven steps reached it.
+- `NeverRefusedForCapacity`, with nothing held, by `PublishAnsweredByOneRule`: in
+  every state, a publish by a publisher that has joined is answered by exactly one of
+  the four publish rules the model has, unless the pocket has a record of that key at
+  that rank, and then by none. That the publish rules read no size is shown by reading
+  their four guards, not by a property. No mutant aims at it, and that `step` offers
+  every publish in every state rests on reading `step`.
+- `OldestSlotNewestPayload`, with nothing held, by `QueuedRecordKeepsPosition`: a
+  record queued before a step and after it has the same position in both.
+- `EveryDropIsVisible`, with nothing held, by `ShedVersionIsQueued`: a queued record
+  whose rank or payload changes has its old version appended to the superseded queue
+  with reason `superseded`, as it has when a publish by a publisher that has joined is
+  above its rank, and such a publish below its rank is appended with reason `stale`.
+
+**Where the Allium is silent.** The model needs two things the Allium does not say.
+The maintainer ruled on each on 2026-12-01, and each stays open in the specification.
+
+- A step by a party that has not joined. The Allium's triggers take a `Publisher` and
+  a `Consumer`, only a join creates one, and no rule says what a publish or a pull
+  naming an id that never joined does. In the model the step is taken, no rule answers
+  it, and nothing changes. One definition per party says whether an id has joined, and
+  it is the first conjunct of the four publish guards and of the two pull guards, as
+  the trigger's entity argument. `AnsweredStepIsByJoinedParty` says the same from
+  `prev`, through no guard: a publish, a pull or a release that a rule answers is by a
+  party that had joined. The release's guard needs no conjunct: it names a lease of
+  the consumer's own, and only a consumer that has joined is issued one. T45 drops
+  joining, and removes the conjunct and the property with it.
+- The counter's first value. The Allium declares the Queue in a `given` block and
+  gives `next_position` no first value. The model reads it from a constant,
+  `firstPosition`, which `pachinko_walk` sets to 0, and no property reads an absolute
+  position. T47 settles it in the Allium.
 
 ## Consequences
 
@@ -211,17 +259,26 @@ reading the other. Its `requires` are transcribed once, in `guard_<Rule>`, which
 action and `FiredMatchesGuards` both read. That property holds the labels to the
 guards. It does not hold a guard to the Allium. Three things do, each in part: a
 reading; a witness, where the guard is too strong to fire at all; and a property that
-states the same condition from `prev`, which only a release has, and which catches a
-guard that is too weak and never one that is too strong.
+states the same condition from `prev`, which catches a guard that is too weak and
+never one that is too strong. A release has one. A publish and a pull have one for
+their joined conjunct. Of a publish's other conditions, an effect states from `prev`
+that the pocket or the record its rule creates was absent, that the record `Supersede`
+replaces was there, and that the pocket `PublishNewKey` writes into was there; the
+rest have none.
 
 None of the three catches a guard that refuses a step the Allium answers while its
 rule still fires for other arguments. On a copy of the model, a claim whose guard also
-asked for a limit of 0 passed every property and left every witness reached. No check
-says that a step must be answered, so a guard that is too strong is held to the Allium
-by reading alone.
+asked for a limit of 0 passed every property and left every witness reached. A publish
+by a publisher that has joined has two checks more. `PublishAnsweredByOneRule` counts,
+in every state, the publish rules whose guard holds: one, or none at the stored rank.
+A publish guard that is too strong fails it unless another publish guard answers in
+its place. `ShedVersionIsQueued` says what a publish above or below a queued record's
+rank appends, so it fails where `Supersede` and `DropStalePublish` trade such a
+publish. No check says that a join, a pull or a release must be answered, so there a
+guard that is too strong is held to the Allium by reading alone.
 
-It is bounds, not proof. A pass at eight steps over three consumers says nothing about
-nine steps or four consumers, and nothing about the Rust: tying the model to the
+It is bounds, not proof. A pass at six steps over three consumers says nothing about
+seven steps or four consumers, and nothing about the Rust: tying the model to the
 implementations is later work.
 
 `prev` is a second copy of the state in every state, so the checker carries the state
@@ -236,8 +293,8 @@ entry point; it does not hash the installed files. `just verify-quint` needs
 job runs; the job is among the `needs` of the required `check` job, so a branch whose
 model fails it fails `check`.
 
-The seed the model starts from, the properties it has and the lines under "Not yet
-modelled" all move as the model grows. This record states the rules they move under,
+The model starts from an empty deployment. The properties it has and the lines under
+"Not yet modelled" move as the model grows. This record states the rules they move under,
 and the file's header states where the model stands.
 
 ## What would reopen this
