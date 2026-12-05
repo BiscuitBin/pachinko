@@ -17,6 +17,7 @@
     {"path": "how-to/deploy-to-github-pages.md", "title": "Deploy to GitHub Pages", "kind": "how-to", "audience": ["maintainer", "operator", "agent"], "canonical_for": ["deployment_procedure"], "requires": []},
 
     {"path": "explanation/architecture.md", "title": "Architecture", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["system_architecture"], "requires": []},
+    {"path": "explanation/tick-order.md", "title": "Tick order", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["tick_order"], "requires": []},
     {"path": "explanation/layering.md", "title": "Layering and dependency direction", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["dependency_boundaries"], "requires": []},
     {"path": "explanation/specifications.md", "title": "Specifications", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["specification_model"], "requires": []},
     {"path": "explanation/prior-art.md", "title": "Prior art", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["prior_art"], "requires": []},

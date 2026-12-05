@@ -448,6 +448,7 @@ flowchart LR
   or a dead letter decays, only when a caller runs `Queue.tick()` (N33 to N35). So an
   action after a lease's `expires_at` but before the tick still succeeds, which is
   branch A of [decision 0019](../docs/decisions/0019-service-runtime-tokio-and-http.md).
+  [Tick order](../docs/explanation/tick-order.md) compares the two implementations.
 - **The inspection seam.** `Queue.snapshot()` returns the whole committed state as one
   immutable `Snapshot`. The checker and the tests read state only through `Snapshot`;
   `_apply` checks a snapshot of its working state before it commits. A pull answers a
