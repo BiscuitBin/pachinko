@@ -398,19 +398,19 @@ set -o pipefail
 just check-docs; echo "exit $?"
 # positive control: the page is read and the new section's heading is found (exit 0)
 rg -c '^## Evidence for the width of a rank' docs/explanation/prior-art.md; echo "exit $?"
-# each source the ruling names appears in a table row inside the new section (each exit 0)
+# each source the ruling names appears in column 1 of a table row inside the new section (each exit 0)
 for source in Elasticsearch Cassandra etcd Kafka NATS MongoDB LSN xid8 Protobuf 'RFC 8259'; do
-  sed -n '/^## Evidence for the width of a rank/,/^## What this page does not establish/p' \
-    docs/explanation/prior-art.md | rg -c "^\| .*${source}"; echo "${source}: exit $?"
+  sed -n '/^## Evidence for the width of a rank/,/^### Options for the rank width/p' \
+    docs/explanation/prior-art.md | rg -c "^\| [^|]*${source}[^|]*\|"; echo "${source}: exit $?"
 done
 # positive control: the diff against the confirmed base df33604 is not empty and names the page (exit 0)
-git diff --name-only df33604...HEAD | rg -c -F 'docs/explanation/prior-art.md'; echo "exit $?"
+git diff --no-renames --name-only df33604...HEAD | rg -c -F 'docs/explanation/prior-art.md'; echo "exit $?"
 # the specification, the crates and the double are untouched. The diff is read into a
 # file first, so a failed git read cannot pass as "no match": both must print "exit 0"
-mkdir -p ai_tmp && git diff --name-only df33604...HEAD >| ai_tmp/t44-names.txt; echo "git diff: exit $?"
-rg -n '^(docs/specs|crates|double)/' ai_tmp/t44-names.txt; [ "$?" -eq 1 ]; echo "exit $?"
+mkdir -p ai_tmp && git diff --no-renames --name-only df33604...HEAD -- docs/specs crates double >| ai_tmp/t44-protected.txt; echo "git diff: exit $?"
+[ ! -s ai_tmp/t44-protected.txt ]; echo "exit $?"
 just check; echo "exit $?"
-[ -z "$(git status --short)" ]; echo "exit $?"
+status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 ```
 
 ## Open points
@@ -428,6 +428,15 @@ just check; echo "exit $?"
 - **Whether the follow-up ticket is written here** is asked at step 6.
 - **The base branch.** The facts in Context were read on `build-python-double`. If
   `main` does not yet hold them when this ticket starts, step 1 stops and asks.
+  *(Settled 2026-12-05: maintainer confirmed `df33604` as the base while local `main` sat
+  at `611a86e`.)*
+- **Open review notes carried forward (from T44-2 Round 2, `CONVENTIONS.md` §14):**
+  - `C2-1`: T44-1 did not run a second round after `C1` (High, stale local `main` ref) was
+    handed back to the maintainer; the revised `prior-art.md` was instead reviewed at
+    T44-2 (two rounds).
+  - `C2-5`: T44's Acceptance criteria and Verification blocks (base `df33604` and
+    first-column/no-renames guards) and `tickets/README.md`'s dependency graph were
+    updated while fixing T44-2 findings; noted here for maintainer awareness.
 
 ## Hand-back notes
 
@@ -525,16 +534,16 @@ All sources below were fetched on `2026-12-05` into `ai_tmp/t44-sources/` (uncom
 
 ### What could not be verified (step 3)
 
-- Whether Cassandra reserves any sentinel values inside its signed 64-bit write timestamp, and its native-protocol wire framing (not verified on `cql_singlefile.html` or `Cell.java`).
+- Whether Cassandra reserves any sentinel values inside its signed 64-bit write timestamp, its native-protocol wire framing, and driver-level query timestamps (`native_protocol_v4.spec` was not fetched in step 3; only `cql_singlefile.html` and `Cell.java` were read).
 - Kafka's KIP-280 wiki page (only a mailing-list thread at `lists.apache.org` was reached; KIP-280 is not cited as a shipped broker feature).
 - Whether MongoDB's server currently enforces a 2038 cap on `$clusterTime` (Jira and community links redirected to the community landing page; the 2038 top-bit consequence rests on the verified BSON Timestamp layout and arithmetic).
 - PostgreSQL `xid8`'s wire and text formatting (not stated on `transaction-id.html`, `datatype-oid.html`, or `transam.h`).
-- The cause of NATS's `PubAck` schema printing `Maximum: 18446744073709552000` (+385 above `2^64 - 1`) and NATS server behaviour at `2^64 - 1`.
+- The cause of NATS's `PubAck` schema printing `Maximum: 18446744073709552000` (+385 above `2^64 - 1`), NATS server behaviour at `2^64 - 1`, and NATS stream-creation sequence options such as `first_seq` (the Create Stream schema was not fetched in step 3; only `PubAck` and JetStream headers were read).
 
 ### T44-1: the section (step 4)
 
 - **Date and reviewed tree:** `2026-12-05`, over `df33604` with uncommitted changes (`docs/explanation/prior-art.md`).
-- **Harness and model:** Codex (`codex-cli 0.174.0`, `gpt-6.2-sol`, read-only sandbox, high reasoning effort), two parallel fresh-context lenses (`conformance` and `breakage`).
+- **Harness and model:** Codex (`codex-cli 0.174.0`, `gpt-6.2-sol`, read-only sandbox, high reasoning effort — used per the user's explicit instruction to request adversarial reviews from Codex Sol), two parallel fresh-context lenses (`conformance` and `breakage`).
 - **Network reachability:** The breakage reviewer's shell sandbox blocked `curl`, but its web reader fetched all 21 cited URLs directly and cross-checked them against `ai_tmp/t44-sources/`. It upheld 3 rows as written (`PostgreSQL LSN`, `PostgreSQL xid8`, and `RFC 8259 section 6`), which now carry the `second reader` grade; the 8 revised rows stay `one reader`.
 - **Findings and verdicts (`ai_tmp/review/T44-1/verdicts.md`):**
   - `C1` (High): local `main` / `origin/main` at `611a86e` vs branch base `df33604` — **valid, handed back** to maintainer (confirmed `df33604` is the intended base at step 6; out of scope to mutate `main`). Because `C1` was handed back rather than fixed in the diff, no separate round-2 review ran at T44-1; the revised `docs/explanation/prior-art.md` was re-reviewed at T44-2 instead.
@@ -596,4 +605,9 @@ Changed files on this branch:
 
 ### T44-2: the whole diff, and the gate (step 8)
 
-*(Pending T44-2 adversarial review and final `just check`.)*
+- **Round 1 (`2026-12-05`, over `6df60f1` plus uncommitted `tickets/README.md`, `tickets/T44-rank-width-research.md`, and `tickets/T48-bound-rank-to-signed-64-bit.md`):**
+  - **Harness and model:** Codex (`codex-cli 0.174.0`, `gpt-6.2-sol`, read-only sandbox, high reasoning effort — per the user's explicit request for Codex Sol), two parallel lenses (`conformance` and `breakage`).
+  - **Findings and verdicts (`ai_tmp/review/T44-2/verdicts.md`):** Conformance raised 6 Medium and 6 Low (`C1`–`C12`); Breakage raised 1 High (`B1`, T44 verification used `main...HEAD` instead of the confirmed base `df33604`), 8 Medium (`B2`–`B9`), and 3 Low (`B10`–`B12`). All 24 findings were valid and fixed, committed at `d2aedae`.
+- **Round 2 (`2026-12-05`, over fix diff `6df60f1...d2aedae` and full diff `df33604...d2aedae`, required by `CONVENTIONS.md` §14 after valid High `B1`):**
+  - **Harness and model:** Codex (`codex-cli 0.174.0`, `gpt-6.2-sol`, read-only sandbox, high reasoning effort), two parallel lenses (`conformance` and `breakage`).
+  - **Findings and verdicts (`ai_tmp/review/T44-2/verdicts-2.md`):** Zero High findings. Conformance raised 5 Medium and 3 Low (`C2-1`–`C2-8`); Breakage raised 3 Medium and 2 Low (`B2-1`–`B2-5`). Fixed `C2-2`/`B2-1` (column-1 source check), `C2-3`/`B2-4` (fail-closed `git status` check), `B2-3` (`--no-renames` protected-path diff), `C2-4`/`B2-2` (T48 Quint rebase/fixture scope), `B2-5` (T48 quoted-rank refusal test), and `C2-8` (Codex Sol model note); carried `C2-1`, `C2-5`, `C2-6`, and `C2-7` explicitly in Open points and What could not be verified. Two rounds complete (`CONVENTIONS.md` §14).

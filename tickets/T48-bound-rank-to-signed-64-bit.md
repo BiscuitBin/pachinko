@@ -64,7 +64,8 @@ of a rank just outside the bound (`2^63` and `-2^63 - 1`).
 | Path | Class | Content |
 | --- | --- | --- |
 | `docs/specs/pachinko.allium` | shared, own lines | Signed 64-bit bound on rank and out-of-range refusal (per T43) |
-| `quint/pachinko.qnt` | shared, own lines | Updated only if a publish/rank model has landed; cover endpoints and out-of-range neighbors, plus any affected verification fixtures/mutants |
+| `quint/pachinko.qnt` | shared, own lines | Conditional: updated if a publish/rank model has landed; cover endpoints and out-of-range neighbors |
+| `quint/` fixtures and mutants (`scripts/verify-quint.sh` or `quint/` test files) | shared, own lines | Conditional: update any affected verification fixtures or contextual mutants if a publish/rank model has landed |
 | `crates/libpachinko/src/ids.rs` | shared, own lines | Confirm `Rank` doc comment and doctests cite the specification's signed 64-bit bound |
 | `crates/pachinko/src/http.rs` | shared, own lines | Align single-`PUT` out-of-range rank refusal with T43 if needed |
 | `crates/pachinko/src/http/batch.rs` | shared, own lines | Align batch out-of-range rank refusal with T43 if needed |
@@ -111,14 +112,17 @@ of a rank just outside the bound (`2^63` and `-2^63 - 1`).
    `Rank(i64)` cannot carry). In `crates/pachinko/tests/http.rs`, add raw JSON tests on
    both single `PUT` and batch `POST` (including a batch with a valid first row and an
    invalid second row, asserting status, error code, precedence and that no prefix applies;
-   test `-2^63 - 1`, `1.5` and `1e3` separately if the refusal mapping changes) and cover
-   `i64::MIN + 1` in `large_ranks`.
+   test `-2^63 - 1`, `1.5` and `1e3` separately if the refusal mapping changes; and assert
+   that a quoted in-range rank such as `"9223372036854775807"` is refused on both routes)
+   and cover `i64::MIN + 1` in `large_ranks`.
 4. **Close.** Set `status: done` here and in `tickets/README.md`, and write the hand-back
-   notes.
+   notes. After the closing rebase/merge onto `origin/main`, recheck whether the final
+   integrated `quint/pachinko.qnt` models publish and rank; if it does, ensure the rank
+   bound and fixtures/mutants are aligned and run `just verify-quint`.
 
    **Adversarial review** (`CONVENTIONS.md` §14): the whole diff, both lenses. Then use
    the `project-check` skill and run `just check` and `just python-double` (and
-   `just verify-quint` if `quint/` changed).
+   `just verify-quint` whenever the final integrated tree models publish and rank).
 
    **Authorisation required:** pushing the branch and opening the pull request are each
    asked for separately.
@@ -132,10 +136,10 @@ of a rank just outside the bound (`2^63` and `-2^63 - 1`).
   (unchanged state and clock on fresh and existing keys), accepts `-2^63` and `2^63 - 1`,
   exports any new refusal class on `pachinko_double.exceptions`, and `just python-double`
   passes (including `test_coverage.py` and `test_interface.py`).
-- `crates/pachinko/tests/http.rs` tests raw JSON `2^63` and `-2^63 - 1` on both single
-  `PUT` and batch `POST` (verifying status, error code, precedence, and no partial batch
-  prefix applied), and `docs/reference/testing.md` registers the scenario with resolved
-  catalog ownership.
+- `crates/pachinko/tests/http.rs` tests raw JSON `2^63`, `-2^63 - 1`, and a quoted
+  in-range rank (such as `"9223372036854775807"`) on both single `PUT` and batch `POST`
+  (verifying status, error code, precedence, and no partial batch prefix applied), and
+  `docs/reference/testing.md` registers the scenario with resolved catalog ownership.
 - If a Quint publish/rank model has landed on the base tree, `quint/pachinko.qnt` and its
   fixtures/mutants stay aligned and `just verify-quint` passes.
 - `just check` ends with `All checks passed and the worktree is unchanged.` and
@@ -150,7 +154,9 @@ just analyse-specs; echo "exit $?"
 just test; echo "exit $?"
 just python-double; echo "exit $?"
 just check; echo "exit $?"
-[ -z "$(git status --short)" ]; echo "exit $?"
+# If the final integrated tree models publish and rank in quint/pachinko.qnt, also run:
+# just verify-quint; echo "exit $?"
+status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 ```
 
 ## Hand-back notes
