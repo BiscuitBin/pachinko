@@ -229,11 +229,14 @@ run gets its port or what the launch check requires.
      `run_verify` calls once, on the line before its call of `wait_free` (point 1).
      `checked` and `deadlock` are the same shape;
    - the smoke cuts every function from the committed `scripts/verify-quint.sh` with
-     `sed`, never from a retyped copy, and calls `server_up` on seven logs: the two
+     `sed`, never from a retyped copy, and calls `server_up` on eight logs: the two
      above with their own ports and labels, the first with Apalache's line alone, one
      with another start error, one with that error and no running line, which the
-     launch check would fail today, one with Quint's line alone, and one with the
-     launch lines and neither failure line, which must pass. It runs under `/bin/sh`,
+     launch check would fail today, one with Quint's line alone (`code 1`), one with
+     Quint's line carrying `code null` (signal termination), and one with the launch
+     lines and neither failure line, which must pass. It also checks that the
+     `run the recipe again` detail appears on the three bind logs and on none of the
+     other four failure logs. It runs under `/bin/sh`,
      which on macOS is bash 3.2, and under `dash`, which is `sh` on the CI runner;
    - the smoke also reads where the call sits. In `run_verify` as cut from the
      committed file the call is one line, and the next line is the call of
@@ -522,8 +525,8 @@ read the same at QM05's tip, `8ce53e2`.
    what the recipe says of them today.
 5. **Green.** Add `server_up` and its call. Run `sh -n scripts/verify-quint.sh`. Run
    Verification's smoke block and quote it whole, headed by the commit and "with
-   uncommitted changes": seven logs under each of two shells, each with its exit status
-   and its FAILED line, and the two line numbers that place the call. With port 8822
+   uncommitted changes": eight logs under each of two shells, each with its exit status
+   and its FAILED line, and the three line numbers that place the call. With port 8822
    shown free, run `just verify-quint` and quote its whole output and exit status. It
    must be `ai_tmp/qm14/baseline.log`, seconds and ports aside (claim I's second half).
    The script uses no array, no `local` and no `[[`, as its header says.
@@ -560,11 +563,13 @@ read the same at QM05's tip, `8ce53e2`.
 ## Acceptance criteria
 
 - The smoke is quoted, headed by the commit: under `/bin/sh` and under `dash`, the log
-  with neither failure line passes, and each of the other six fails with exit status
+  with neither failure line passes, and each of the other seven fails with exit status
   1 and one FAILED line, which for the two logs under Context reads
   `did not start: the Apalache server Quint launched on localhost:<P> could not bind`
-  after the label, with Apalache's line as a detail. The log with a start error and no
-  running line reads `failed while starting`, and not the launch check's line.
+  after the label, with Apalache's line and `run the recipe again` as details (and no
+  `run the recipe again` on the four non-bind failures). The log with a start error and no
+  running line reads `failed while starting`, and not the launch check's line, and the
+  `code null` log reads `exited before the run ended`.
 - Step 2's red run is quoted: on the untouched script the smoke stopped with exit
   status 1 at the search for `server_up() {`.
 - The call to `server_up` is on the line before `run_verify`'s call of `wait_free`,
@@ -604,24 +609,28 @@ git rev-parse HEAD
 out=ai_tmp/qm14/verify
 mkdir -p "$out"
 
-# The smoke. The script's own functions, cut from the file, run on seven logs.
+# The smoke. The script's own functions, cut from the file, run on eight logs.
 smoke=$out/smoke
 rm -rf "${smoke:?}"
 mkdir "$smoke"
 sed -n '/^[a-z_][a-z_]*() {$/,/^}$/p' scripts/verify-quint.sh >| "$smoke/functions.sh"
 grep -Fx 'server_up() {' "$smoke/functions.sh"
 grep -Fx 'report() {' "$smoke/functions.sh"
-# The check is called once, on the line before the wait for the port, so neither the
-# wait nor the launch check nor any caller reads the log before it.
+# The check is called once, on the line before the wait for the port and before the
+# launch check; control-flow reachability in run_verify is checked by source inspection.
 sed -n '/^run_verify() {$/,/^}$/p' "$smoke/functions.sh" >| "$smoke/run_verify.sh"
 grep -n -Fx '    server_up "$rv_log" "$rv_label" "$port"' "$smoke/run_verify.sh" >| "$smoke/call.up"
 grep -n -Fx '    wait_free "$port" "$rv_label" "$rv_log"' "$smoke/run_verify.sh" >| "$smoke/call.wait"
+grep -n -Fx "    count -Fx 'No running Apalache server found, launching...' \"\$rv_log\"" "$smoke/run_verify.sh" >| "$smoke/call.launch"
 test "$(wc -l < "$smoke/call.up")" -eq 1
 test "$(wc -l < "$smoke/call.wait")" -eq 1
+test "$(wc -l < "$smoke/call.launch")" -eq 1
 up=$(cut -d : -f 1 "$smoke/call.up")
 wf=$(cut -d : -f 1 "$smoke/call.wait")
-echo "run_verify calls server_up at its line $up and wait_free at its line $wf"
+lc=$(cut -d : -f 1 "$smoke/call.launch")
+echo "run_verify calls server_up at its line $up, wait_free at its line $wf, and the launch check at its line $lc"
 test "$((up + 1))" -eq "$wf"
+test "$wf" -lt "$lc"
 
 # launch <P>: the lines of a run whose server announced itself on <P>.
 launch() {
@@ -638,6 +647,7 @@ bind1='Error while starting Apalache server: Failed to bind to address 0.0.0.0/0
 bind2='Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:51695: Address already in use E@16:52:51.143'
 other='Error while starting Apalache server: a scratch error that is not a bind E@00:00:00.000'
 exited='Apalache server exited with code 1, exiting as well'
+exited_null='Apalache server exited with code null, exiting as well'
 { launch 65357; printf '%s\n' "$bind1" "$exited"; } >| "$smoke/bind-first.log"
 { launch 51695; printf '%s\n' "$bind2" "$exited"; } >| "$smoke/bind-second.log"
 { launch 65357; printf '%s\n' "$bind1"; } >| "$smoke/bind-alone.log"
@@ -647,6 +657,7 @@ exited='Apalache server exited with code 1, exiting as well'
 grep -c -F 'The Apalache server is running on port' "$smoke/start-error.log"
 if grep -F 'The Apalache server is running on port' "$smoke/start-error-early.log"; then exit 1; else test "$?" -eq 1; fi
 { launch 65357; printf '%s\n' "$exited"; } >| "$smoke/exited.log"
+{ launch 65357; printf '%s\n' "$exited_null"; } >| "$smoke/exited-null.log"
 { launch 65357; printf '%s\n' '[ok] No violation found (1234ms).'; } >| "$smoke/clean.log"
 
 cat >| "$smoke/driver.sh" <<'EOF'
@@ -660,8 +671,9 @@ server_up "$tmp/$2.log" "$3" "$4"
 echo 'server_up returned'
 EOF
 
-# smoked <name> <label> <P> <text> <detail>: under $shell the check fails on the log
-# with one FAILED line, which reads <label>: <text>, and <detail> as a detail line.
+# smoked <name> <label> <P> <text> <detail> <advice:yes|no>: under $shell the check
+# fails on the log with one FAILED line (<label>: <text>), <detail> as a detail line,
+# and `run the recipe again` iff <advice> is yes.
 smoked() {
     if "$shell" "$smoke/driver.sh" "$smoke" "$1" "$2" "$3" >| "$smoke/$1.$tag.out" 2>&1; then st=0; else st=$?; fi
     printf '%s under %s: exit %s\n' "$1" "$shell" "$st"
@@ -670,6 +682,11 @@ smoked() {
     test "$(wc -l < "$smoke/$1.$tag.failed")" -eq 1
     grep -Fx -- "verify-quint: FAILED: $2: $4" "$smoke/$1.$tag.failed"
     grep -Fx -- "verify-quint:   $5" "$smoke/$1.$tag.out"
+    if [ "$6" = yes ]; then
+        grep -Fx -- 'verify-quint:   run the recipe again' "$smoke/$1.$tag.out"
+    else
+        if grep -Fx -- 'verify-quint:   run the recipe again' "$smoke/$1.$tag.out"; then exit 1; else test "$?" -eq 1; fi
+    fi
     if grep -F 'server_up returned' "$smoke/$1.$tag.out"; then exit 1; else test "$?" -eq 1; fi
 }
 for shell in /bin/sh dash; do
@@ -680,17 +697,19 @@ for shell in /bin/sh dash; do
     test "$st" -eq 0
     printf 'server_up returned\n' | cmp - "$smoke/clean.$tag.out"
     smoked bind-first qm03-claim-leaves-pocket-queued 65357 \
-        'did not start: the Apalache server Quint launched on localhost:65357 could not bind' "$bind1"
+        'did not start: the Apalache server Quint launched on localhost:65357 could not bind' "$bind1" yes
     smoked bind-second pachinko_walk 51695 \
-        'did not start: the Apalache server Quint launched on localhost:51695 could not bind' "$bind2"
+        'did not start: the Apalache server Quint launched on localhost:51695 could not bind' "$bind2" yes
     smoked bind-alone pachinko_walk 65357 \
-        'did not start: the Apalache server Quint launched on localhost:65357 could not bind' "$bind1"
+        'did not start: the Apalache server Quint launched on localhost:65357 could not bind' "$bind1" yes
     smoked start-error pachinko_walk 65357 \
-        'did not start: the Apalache server Quint launched on localhost:65357 failed while starting' "$other"
+        'did not start: the Apalache server Quint launched on localhost:65357 failed while starting' "$other" no
     smoked start-error-early pachinko_walk 65357 \
-        'did not start: the Apalache server Quint launched on localhost:65357 failed while starting' "$other"
+        'did not start: the Apalache server Quint launched on localhost:65357 failed while starting' "$other" no
     smoked exited pachinko_walk 65357 \
-        'the Apalache server Quint launched on localhost:65357 exited before the run ended' "$exited"
+        'the Apalache server Quint launched on localhost:65357 exited before the run ended' "$exited" no
+    smoked exited-null pachinko_walk 65357 \
+        'the Apalache server Quint launched on localhost:65357 exited before the run ended' "$exited_null" no
 done
 
 # Green, through the recipe: the baseline's output, seconds and ports aside.
@@ -730,15 +749,18 @@ run it alone on a tree with uncommitted changes; it writes only under `ai_tmp/`.
 `if grep … then exit 1; else test "$?" -eq 1; fi` passes by printing nothing, and each
 follows its positive control: the running line is counted in the log that has it
 before the log without it is searched, `server_up returned` is matched in the clean
-log's output first, the 21 port lines and the `verified in` line are matched in the raw
+log's output first, `run the recipe again` is matched on the three bind logs before its
+absence is checked on the four non-bind failure logs, the 21 port lines and the `verified in` line are matched in the raw
 log before the search of the stripped one, and the first `git diff --quiet` shows that
 the comparison sees a changed file before the second passes on the unchanged ones.
 `smoked` looks for its text on the script's own `verify-quint: FAILED:` line, whole, and
-requires exactly one such line. The two `grep -n` lines place the call: each must match
-exactly one line of `run_verify` as cut from the file, and the call of `wait_free` must
-be the line after the call of `server_up`, so a call moved below the wait or the launch
-check fails here. The seven logs are built here, from the lines under Context, so the
-block needs no file from another machine.
+requires exactly one such line. The three `grep -n` lines place the call: each must match
+exactly one line of `run_verify` as cut from the file, the call of `wait_free` must
+be the line after the call of `server_up`, and `wait_free` must precede the first
+launch-check `count` line, so moving `server_up` (or both calls together) below the
+wait or the launch check fails here; control-flow reachability in `run_verify` is
+checked by source inspection in checkpoint 2. The eight logs are built here, from the lines under Context and
+`apalache.js`, so the block needs no file from another machine.
 
 The smoke block was run on 2026-12-03, as written here, against a scratch copy of the
 script at `8ce53e2` that held a prototype of `server_up`: it passed under `/bin/sh` and
