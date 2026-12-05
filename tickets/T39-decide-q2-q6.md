@@ -1,7 +1,7 @@
 ---
 id: T39
 title: "Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled"
-status: todo
+status: deferred
 depends_on: [T35, T40]
 parallel_with: []
 branch: ticket/t39-decide-q2-q6
@@ -11,6 +11,9 @@ estimated_size: L
 # T39: Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled
 
 ## Context
+
+**Deferred (2026-12-04).** Deferred until after the MVP by the maintainer. The ticket
+stays as written so it can be picked up once the MVP lands.
 
 `docs/specs/pachinko.allium` ends with two `open question` lines, questions 2 and 6 in
 the module's numbering, which never compacts:
@@ -378,7 +381,7 @@ git status --short; echo "exit $?"
 
 ## Hand-back notes
 
-None yet.
+Deferred until after the MVP on 2026-12-04 by the maintainer.
 
 ## Open points
 
