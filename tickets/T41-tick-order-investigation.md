@@ -769,3 +769,30 @@ and `just lint` exited 0 with `EditorConfig` marked `Passed`.
 ```text
 All checks passed and the worktree is unchanged.
 ```
+
+`db69bdb`, verification on the committed investigation against the agreed
+base `df33604`. The scope check exited 0.
+
+```text
+decision 0020 git diff exit 0
+docs/README.md:1
+docs/manifest.yml:1
+registration and navigation exit 0
+9
+diagram links exit 0
+git diff exit 0
+1
+scope positive control exit 0
+crate and specification changes: rg exit 1
+disallowed double changes: rg exit 1
+Mermaid fences: rg exit 1
+```
+
+`git diff --exit-code df33604...HEAD -- docs/decisions/0020` exited 0
+with no output. `just check` exited 0, ending with the following line.
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+After the gate, `git status --short` exited 0 with no output.
