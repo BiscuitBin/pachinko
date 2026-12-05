@@ -66,11 +66,23 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   is written from the Allium a second time, apart from the action. `witness_<Rule>`
   says the rule fired.
 - `FiredMatchesGuards`: `fired` holds exactly the rules whose guard held for the step
-  `last` names.
+  `last` names. A rule that answers a trigger another rule sends is not named by
+  `last`: `HoldRecord` answers each `Handed` of a pull, and `RequeueUnsettledRecord`
+  each `Freed` of a release. Such a rule is in `fired` exactly when the rule that sends
+  its trigger is, and its guard held in `prev` for one of the records the trigger
+  names.
 - `UnansweredStepChangesNothing`: when `fired` is empty the state equals `prev` and
   nothing was handed back.
 - A ruling where the Allium is silent, as a property under a name of its own. The one
   such is `AnsweredStepIsByJoinedParty`, below.
+- A bound the Allium puts on the configuration, as a property over the constants under
+  its Allium name, named on the command line like every other. The first is
+  `PullBatchPositive`, `max_pull_batch >= 1`. Its control is a mutant that sets the
+  constant to 0 in `pachinko_walk`: the property fails in the first state. Quint's
+  `assume` is not used for it. Run on the pinned CLI, a false `assume` changed nothing:
+  a property that was false on purpose was still reported and a true one still passed,
+  so a `verify` neither selects an `assume` nor is stopped by one, and naming one as an
+  invariant is an internal error of the CLI.
 - `Canary`, which is false on purpose after any step.
 
 No definition uses Quint's `invariant` qualifier, so a `verify` checks only the
@@ -117,12 +129,24 @@ at the fifth step as at the fourth, five times again at the sixth and eight time
 again at the seventh. On 2026-12-01 the maintainer
 ruled 6 for `pachinko_walk`, the one bound lowered. Six is the deepest trace the
 recipe needs, that of each of QM03's two mutants, so the bound has no step to spare:
-on patched copies neither mutant was caught at five steps. Nor does six reach two
-leases active at once: from the empty start that takes seven steps (a publisher and
-two consumers join, two pockets are opened and each consumer claims one), so within
-the bound `OneActiveLeasePerPocket` and `OneActiveLeasePerConsumer` fail only on
-QM03's two mutants; run by hand, two active leases were not reached at six steps and
-were reached at seven, where both properties held. Review holds the rule on
+on patched copies neither mutant was caught at five steps. Two of QM05's mutants need
+six as well. Nor does six reach two leases active at once: from the empty start that
+takes seven steps (a publisher and two consumers join, two pockets are opened and each
+consumer claims one), so within the bound `OneActiveLeasePerPocket` and
+`OneActiveLeasePerConsumer` fail only on QM03's two mutants; run by hand, two active
+leases were not reached at six steps and were reached at seven, where both properties
+held. QM05 asked about time again. With the pull's batch and the held set the
+model has forty properties and nineteen mutants, and on the same machine one run of the
+whole recipe took 1180 s, 702 s of it the pass at six steps. That run alone is twenty
+seconds short of the job's twenty minutes, and CI's two runs of QM04's recipe each took
+longer than that machine's, so the job is expected to overrun: an estimate, since this
+recipe has not run in CI. Four rewrites of the model and of its properties were each
+timed once on the slowest of four quarters of the properties: 335 s to 405 s against
+355 s unchanged, and none was adopted. What part of the cost is the size of one step
+and what part the states reached was not measured apart. On 2026-12-03 the
+maintainer ruled that the recipe is split across CI jobs by a change of its own, the
+pass by property with nothing left out, and that QM05 does not merge before it. No
+bound was lowered and no domain shrunk. Review holds the rule on
 lowering, not the recipe: a bound lowered further shows in the diff of
 `quint/verify.txt` and in the run's own lines, which print the bound. For each instance, at its bound, the recipe
 makes the canary run, the pass and one run per witness, then runs each mutant, each
@@ -155,13 +179,16 @@ A green run shows that no trace of up to the stated steps from `init`, at each
 instance's domains, violates a named property; that each rule's witness is reached;
 and that each mutant is caught by the property it names. It does not show safety
 beyond the bound or at other domains; liveness; that a property no mutant aims at
-would notice a wrong model, which today is nineteen of the twenty-eight; or anything about the
+would notice a wrong model, which today is twenty-three of the forty; or anything about the
 Rust or the double. Nor does it show that the model never deadlocks. Apalache 0.62.4
 reported a deadlock in a pass where every path was stuck, and printed `[ok]` on a copy
 where a stuck state is reachable while other paths go on; and, by the CLI's source, a
 witness run would report its witness reached on a deadlock's trace that holds it. Freedom from deadlock
 rests on reading `step`, which is total by construction: a step no rule answers
-changes nothing.
+changes nothing. Nor does it show that `step` writes `last` and `prev` truly. Every
+property that reads one of those two ghosts trusts it; `step` writes them on five lines,
+apart from every action, and they are held to their meaning by reading, as freedom from
+deadlock is.
 
 **What is excluded.**
 
@@ -204,13 +231,43 @@ reach: `UniqueRecordPosition` and `RecordPositionsBelowNext` each have a mutant.
 A lease has no such key in the Allium, so its identity is the model's own: its index in
 the list, in the order of granting.
 
-**What stands for a guarantee before its owner lands.** Five guarantees are checked in
+**The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
+`OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under
+the Allium's name, read from the ghosts and from no history. `OldestFirst` and the
+batch clause of the two pull effects read one definition, `isOldestBatch`, written from
+the Allium's black box and from the guarantee. It reads no definition the pull's action
+reads, so a mutant of the action's `oldest` does not move the property with it. The
+four invariants that stood for `ExclusivePocket` at the lease's level stay as
+invariants.
+
+`OneVisitPerKeyPerLease` is a property of one step: no record of a batch was held
+before the step. The guarantee is about a whole lease, and it follows from the
+properties together and not from that one. A key handed out under a lease is held:
+`effect_HoldRecord` says so, and a batch with a record switches that effect on through
+the pull effects, not through the guard. It stays held while the lease is active, by
+`HeldSetStableUntilLeaseEnds`. A held record is held under its pocket's one active
+lease. No batch holds a key twice: `isOldestBatch` asks positions to rise strictly
+along the batch. A batch is answered only by `PullWithinLease` or
+`PullClaimsFrontPocket`. Beside an empty `fired` it fails
+`UnansweredStepChangesNothing`. Beside any other rule that answers a step it fails that
+rule's effect, which asks for no answer or for `NoPocketAvailable`. Beside `HoldRecord`
+or `RequeueUnsettledRecord` without the rule that sends its trigger it fails
+`FiredMatchesGuards`. A batch under a lease names a lease that was active, or that the
+step created,
+on that lease's pocket. And a lease's pocket never changes and an ended lease is never
+active again: every effect says what the step did to the list of leases, which is
+nothing, one new active lease, or one lease released. The alternative was a fifth
+variable holding every lease and key handed out so far, and it was not taken.
+
+`HeldSetStableUntilLeaseEnds` has two parts: what a lease held it still holds, at the
+same held rank and payload, and what it newly holds a pull by its consumer handed out.
+Of the step that hands a version out it says who handed it out. That the held copy is
+the rank and payload the batch carries is said by `effect_HoldRecord` with
+`isOldestBatch`, and that the step sheds none of it by the pull effects' frame.
+
+**What stands for a guarantee before its owner lands.** Four guarantees are checked in
 part, each by properties of its own:
 
-- `ExclusivePocket`, at the lease's level, by `OneActiveLeasePerPocket`,
-  `OneActiveLeasePerConsumer`, `LeasedHasOneActiveLease` and
-  `UnleasedHasNoActiveLease`. No record is handed out yet, so the guarantee's own
-  words, "no other consumer is handed a record", have nothing to speak of.
 - `ActionsNameTheirLease`, for a release, by `ActionsNameTheirLease_release`: when the
   step is a release and a rule fired, the lease it names was issued, active and that
   consumer's in `prev`. It reads `prev` and no `guard_` definition, and
@@ -220,15 +277,21 @@ part, each by properties of its own:
   gate repeats that run, and a release naming a lease never issued has no run of its
   own. That run was of the seeded model. From the empty start the case needs seven
   steps, one more than the bound, and one run by hand at seven steps reached it.
-- `NeverRefusedForCapacity`, with nothing held, by `PublishAnsweredByOneRule`: in
+- `NeverRefusedForCapacity`, before deferral, by `PublishAnsweredByOneRule`: in
   every state, a publish by a publisher that has joined is answered by exactly one of
   the four publish rules the model has, unless the pocket has a record of that key at
-  that rank, and then by none. That the publish rules read no size is shown by reading
+  that rank, and then by none. It carries one named exception. A publish above the
+  rank of a held record with nothing deferred is answered in the Allium by
+  `DeferBehindHeldVersion`, which the model does not have before QM07. Until then the
+  step is taken, no rule answers it and nothing changes, so the model drops that
+  version where the Allium defers it; the header says so under "Not yet modelled", and
+  QM07 deletes the exception with that line. A publish at or below a held record's
+  rank is modelled now. That the publish rules read no size is shown by reading
   their four guards, not by a property. No mutant aims at it, and that `step` offers
   every publish in every state rests on reading `step`.
-- `OldestSlotNewestPayload`, with nothing held, by `QueuedRecordKeepsPosition`: a
+- `OldestSlotNewestPayload`, for a queued record, by `QueuedRecordKeepsPosition`: a
   record queued before a step and after it has the same position in both.
-- `EveryDropIsVisible`, with nothing held, by `ShedVersionIsQueued`: a queued record
+- `EveryDropIsVisible`, for a queued record, by `ShedVersionIsQueued`: a queued record
   whose rank or payload changes has its old version appended to the superseded queue
   with reason `superseded`, as it has when a publish by a publisher that has joined is
   above its rank, and such a publish below its rank is appended with reason `stale`.
@@ -240,7 +303,7 @@ The maintainer ruled on each on 2026-12-01, and each stays open in the specifica
   a `Consumer`, only a join creates one, and no rule says what a publish or a pull
   naming an id that never joined does. In the model the step is taken, no rule answers
   it, and nothing changes. One definition per party says whether an id has joined, and
-  it is the first conjunct of the four publish guards and of the two pull guards, as
+  it is the first conjunct of the four publish guards and of the three pull guards, as
   the trigger's entity argument. `AnsweredStepIsByJoinedParty` says the same from
   `prev`, through no guard: a publish, a pull or a release that a rule answers is by a
   party that had joined. The release's guard needs no conjunct: it names a lease of
@@ -266,7 +329,9 @@ guards. It does not hold a guard to the Allium. Three things do, each in part: a
 reading; a witness, where the guard is too strong to fire at all; and a property that
 states the same condition from `prev`, which catches a guard that is too weak and
 never one that is too strong. A release has one. A publish and a pull have one for
-their joined conjunct. Of a publish's other conditions, an effect states from `prev`
+their joined conjunct. A pull has two more: `effect_PullFindsNoPocket` says from `prev`
+that no pocket was queued, and `LeaseHolderPullsWithinLease` says that a pull by a
+consumer with an active lease in `prev` fires neither other pull rule. Of a publish's other conditions, an effect states from `prev`
 that the pocket or the record its rule creates was absent, that the record `Supersede`
 replaces was there, and that the pocket `PublishNewKey` writes into was there; the
 rest have none.
@@ -279,12 +344,36 @@ in every state, the publish rules whose guard holds: one, or none at the stored 
 A publish guard that is too strong fails it unless another publish guard answers in
 its place. `ShedVersionIsQueued` says what a publish above or below a queued record's
 rank appends, so it fails where `Supersede` and `DropStalePublish` trade such a
-publish. No check says that a join, a pull or a release must be answered, so there a
-guard that is too strong is held to the Allium by reading alone.
+publish. No check says that a join, a release or a pull by a consumer with no lease
+must be answered, so there a guard that is too strong is held to the Allium by reading
+alone. A pull by a consumer that holds a lease is the exception:
+`LeaseHolderPullsWithinLease` also says that `PullWithinLease` answers it. Two runs by
+hand show what that clause adds. A `guard_PullWithinLease` that also asked for a limit
+of at least 1 passed all forty properties for five steps on the draft whose
+`LeaseHolderPullsWithinLease` did not yet say so. On the draft that says so, the same
+guard failed that property, named alone, within five steps.
+
+A rule that answers a trigger has its guard read by the action's chain and by
+`FiredMatchesGuards` alike, so the labels cannot hold it to the Allium. Two effects do,
+each from `prev` and the ghosts: a batch with a record asks for `HoldRecord` in
+`fired`, and a release of a pocket with a held, unsettled record and nothing deferred
+asks for `RequeueUnsettledRecord`. Without the first, a `guard_HoldRecord` that
+wrongly refused handed one key out twice under a lease with every property holding.
 
 It is bounds, not proof. A pass at six steps over three consumers says nothing about
 seven steps or four consumers, and nothing about the Rust: tying the model to the
-implementations is later work.
+implementations is later work. From the empty start, six steps reach no state with
+two active leases, which takes seven: a publisher's join, two consumers' joins, two
+publishes and two claims. So the properties state, and the pass does not reach, a
+claim beside a leased pocket, a release beside another active lease, which takes
+eight, and a pull within a lease with more records queued than `max_pull_batch`,
+which takes seven. One run by hand at seven steps showed the last: `OldestFirst`
+reported a pull within a lease that ignored the cap, which six steps did not. Five
+properties were each run alone at seven steps, once and by hand, and each held:
+`OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
+`effect_ReleaseRequeuesPocket` and `HeldSetStableUntilLeaseEnds`, the last in 2126 s
+against about 140 s at six steps. No gate repeats those runs, and none went to eight
+steps.
 
 `prev` is a second copy of the state in every state, so the checker carries the state
 twice and a counterexample prints both.

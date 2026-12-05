@@ -1,0 +1,18 @@
+# mutant: a stale publish onto a held record makes it queued
+# instance: pachinko_walk
+# property: HeldSetStableUntilLeaseEnds
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -407,7 +407,11 @@
+         reason: ReasonStale,
+       }
+       all {
+-        state' = { ...state, superseded: state.superseded.append(stale) },
++        state' = {
++          ...state,
++          superseded: state.superseded.append(stale),
++          records: state.records.setBy((pocket, key), r => { ...r, status: RecordQueued }),
++        },
+         fired' = Set(DropStalePublish),
+         answer' = NoAnswer,
+       }
