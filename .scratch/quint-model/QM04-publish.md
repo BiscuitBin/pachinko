@@ -768,7 +768,7 @@ the line to what QM03 landed and record it under Departures.
   it. Every later commit on the branch is a record commit or, once, a wording fix
   (`0b70c2f`, under "After checkpoint 2"); none was merged or rebased either.
 - Every local run was on Darwin arm64. When these notes were first written no CI run of
-  this change was on file; the three since are under In CI.
+  this change was on file; the four since are under In CI.
 - `python` is not on `PATH` outside the recipes, by the executing agent's record, so
   every script here ran with `.pixi/envs/default/bin` first on `PATH`, as QM03's
   Verification did. The command lines that started the scripts were not saved to a file.
@@ -962,8 +962,8 @@ s to 131 s locally at QM03's work commit, between 5% and 15% slower; the job too
 s plus 287 s × 1.15) and about 447 s for Verification's 328 s run (70 s plus 328 s ×
 1.15): under 8 minutes either way, against the 15 of the job's 20 minutes at which step
 6 stops and asks. Both figures are estimates until the job runs. What was measured at 7
-and 8 steps is under Design rulings, T. The job has since run three times and took 11
-min 50 s, 6 min 15 s and 8 min 1 s: In CI gives all three.
+and 8 steps is under Design rulings, T. The job has since run four times and took 11
+min 50 s, 6 min 15 s, 8 min 1 s and 8 min 4 s: In CI gives all four.
 
 Step 6's green run, at `7cfd453b1d8fac56a2950b4ecccc6e109755ebd4` with uncommitted
 changes, before checkpoint 2's fixes: its status list has no
@@ -1663,8 +1663,8 @@ QM03 measured CI as 5% to 15% slower than this machine; by that, every one of th
 is over 300 s there, between 300 s (286 s × 1.05) and 377 s (328 s × 1.15). That is an
 estimate until the job runs, and it is far below the 15 of the job's 20 minutes at
 which this ticket stops. Whether the five minutes still holds from QM04 on is not
-ruled. The job has since run three times, and its recipe took 600 s, 342 s and 440 s:
-In CI gives all three.
+ruled. The job has since run four times, and its recipe took 600 s, 342 s, 440 s and
+445 s: In CI gives all four.
 
 ### In CI
 
@@ -1755,22 +1755,51 @@ verify-quint: pachinko_walk: 28 properties hold for 6 steps (135 s, port 39167)
 verify-quint: quint: verified in 440 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
 ```
 
-Each of the three merge commits has the base `7cfd453` as its other parent. So three CI
-runs of the same model took 600 s, 342 s and 440 s for the recipe, and 194 s, 100 s and
-135 s for the pass. Against this machine's 299 s, the recipe took 2.0, 1.14 and 1.47
-times as long; only the second is inside QM03's 5% to 15%. The setup step's 96 s against
-24 s and 30 s suggests a slow runner or a cold cache the first time, but nothing on file
-says which. Three runs do not say which is usual.
+The push of the record of the Astra and Carbon reviews,
+`1186a81bfe72dbccafaf640c96724aeb57e3d213`, ran it a fourth time:
+<https://github.com/BiscuitBin/pachinko/actions/runs/47493037820/job/145589874857>,
+which tested the merge commit `bc0b720` (`HEAD is now at bc0b720 Merge
+1186a81bfe72dbccafaf640c96724aeb57e3d213 into df3360476e0caaa669e4dbfd05c27f6edf3c9645`,
+`ai_tmp/qm04/ci-log-47493037820.txt`) and passed; `audit` failed again on issue 62 and
+the other eight checks passed (`ai_tmp/qm04/pr61-checks-1186a81.out`). By then
+`quint-spec` had moved from `7cfd453` to `df33604`, the merge of pull request 66, which
+adds and changes ticket files under `.scratch/` only, so this run checked the same model,
+patches and bound on the newer base. The push changed only this file and decision 0022.
+The steps, from `gh run view 47493037820 --json jobs` (`ai_tmp/qm04/ci-run4-jobs.json`):
+
+| Step | Began | Ended | Took |
+| --- | --- | --- | --- |
+| Checkout and the setup action | 07:14:41Z | 07:15:08Z | 27 s |
+| The three installs | 07:15:08Z | 07:15:13Z | 5 s |
+| `just verify-quint` | 07:15:13Z | 07:22:38Z | 445 s |
+| The job, whole | 07:14:39Z | 07:22:43Z | 8 min 4 s |
+
+The same three lines of its log, cut the same way; it has ten `caught by` lines
+(`ai_tmp/qm04/ci-pr61-verify-4.txt`):
+
+```text
+verify-quint: pachinko_walk: Canary violated (17 s, port 40497)
+verify-quint: pachinko_walk: 28 properties hold for 6 steps (144 s, port 40265)
+verify-quint: quint: verified in 445 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+```
+
+The first three merge commits have the base `7cfd453` as their other parent and the
+fourth has `df33604`. So four CI runs of the same model took 600 s, 342 s, 440 s and
+445 s for the recipe, and 194 s, 100 s, 135 s and 144 s for the pass. Against this
+machine's 299 s, the recipe took 2.0, 1.14, 1.47 and 1.49 times as long; only the second
+is inside QM03's 5% to 15%. The setup step's 96 s against 24 s, 30 s and 27 s suggests a
+slow runner or a cold cache the first time, but nothing on file says which. Four runs do
+not say which is usual.
 
 What that leaves:
 
-- The job took 11 min 50 s, 6 min 15 s and 8 min 1 s, under the 15 of its 20 minutes at
-  which this ticket stops in every run, by about three minutes in the slowest. QM03's
+- The job took 11 min 50 s, 6 min 15 s, 8 min 1 s and 8 min 4 s, under the 15 of its 20
+  minutes at which this ticket stops in every run, by about three minutes in the slowest. QM03's
   pull request, 60, gives its own CI runs of one recipe as 137 s, 181 s and 257 s (its
   description, read with `gh pr view 60` and not saved; QM03's notes quote only the
   137 s run), so runs that far apart are not unknown, and a runner slower than the
   first could cross 15 minutes.
-- The recipe's step took 600 s, 342 s and 440 s, over the five minutes QM03 set for it
+- The recipe's step took 600 s, 342 s, 440 s and 445 s, over the five minutes QM03 set for it
   as a landing criterion in every run, and twice it in the slowest. Whether the five
   minutes still holds from QM04 on is not ruled.
 - QM05 onward add rules and properties to the same job at the same bound. The time
@@ -2467,11 +2496,23 @@ is silent".
 
 `just check` on each record's commit ran after that commit, so its output cannot be
 quoted in the record it checks: the lead shows its last line and an empty `git status
---short` at the stop. It ran on `6264fdb`, `847110b`, `aca1b87`, `ebaeb91` and
-`0774928`; each output ends `All checks passed and the worktree is unchanged.`, the
-last four with `just check` exiting 0, and `git status --short` printed no line
-(`ai_tmp/qm04/final-check-<commit>.out`; only `6264fdb`'s file prints its commit and
-the status itself, and its command, piped into `tail -3`, kept no exit status).
+--short` at the stop. It ran on `6264fdb`, `847110b`, `aca1b87`, `ebaeb91`, `0774928`
+and `1186a81`; each output ends `All checks passed and the worktree is unchanged.`, the
+last five with `just check` exiting 0, and `git status --short` printed no line
+(`ai_tmp/qm04/final-check-<commit>.out`; only the files of `6264fdb` and `1186a81` print
+their commit and the status themselves, and `6264fdb`'s command, piped into `tail -3`,
+kept no exit status). The run at `1186a81`, the record of the Astra and Carbon reviews:
+
+```text
+1186a81bfe72dbccafaf640c96724aeb57e3d213
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+check exit 0
+git status --short:
+(end of status)
+```
+
 `daa99d7b690d22be13664d724981c807330341b9` was not gated on its own; `0774928`, which follows it and changes only this
 file, was.
 
