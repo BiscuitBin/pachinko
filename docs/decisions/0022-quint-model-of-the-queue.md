@@ -130,7 +130,12 @@ again at the seventh. On 2026-12-01 the maintainer
 ruled 6 for `pachinko_walk`, the one bound lowered. Six is the deepest trace the
 recipe needs, that of each of QM03's two mutants, so the bound has no step to spare:
 on patched copies neither mutant was caught at five steps. Two of QM05's mutants need
-six as well. QM05 asked about time again. With the pull's batch and the held set the
+six as well. Nor does six reach two leases active at once: from the empty start that
+takes seven steps (a publisher and two consumers join, two pockets are opened and each
+consumer claims one), so within the bound `OneActiveLeasePerPocket` and
+`OneActiveLeasePerConsumer` fail only on QM03's two mutants; run by hand, two active
+leases were not reached at six steps and were reached at seven, where both properties
+held. QM05 asked about time again. With the pull's batch and the held set the
 model has forty properties and nineteen mutants, and on the same machine one run of the
 whole recipe took 1180 s, 702 s of it the pass at six steps. That run alone is twenty
 seconds short of the job's twenty minutes, and CI's two runs of QM04's recipe each took

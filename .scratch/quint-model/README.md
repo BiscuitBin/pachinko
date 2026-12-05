@@ -6,7 +6,7 @@ under `double/`. Nothing checks the design itself exhaustively. The proptest wal
 `crates/libpachinko/tests/queue/walk.rs` samples 512 random walks, and the double is a
 second derivation of the specification, not a proof of it.
 
-These thirteen tickets write a Quint model of the queue, check it with Apalache at small
+These tickets write a Quint model of the queue, check it with Apalache at small
 bounds, and then tie it to the Rust by replaying the model's traces. The Quint CLI 0.34.0
 and Apalache 0.62.4 are already pinned and guarded (decision 0021,
 `docs/decisions/0021-project-managed-quint-cli.md`, and the tickets under
@@ -76,7 +76,7 @@ them as fixed. A ticket that finds one cannot hold stops and asks.
   runs `just install-quint` (network). `check-quint` needs the CLI, and only
   `just initialize` and `just install-quint` install it.
 - **The paths are a proposal.** A rename of `quint/`, of a recipe or of a pin file
-  applies to all thirteen tickets and to the shared rules.
+  applies to every ticket of the series and to the shared rules.
 - **Later tickets are written against recommended answers.** Several tickets put a
   design point to the maintainer (see "Design points a ticket settles"). The tickets
   after them assume the recommended answer. If the maintainer rules otherwise, the
@@ -259,7 +259,7 @@ snapshot.
 | QM03 | The verify recipe and its required CI job | `QM03-verify-recipe-and-ci.md` | QM02 | M | done |
 | QM04 | Publish with nothing held | `QM04-publish.md` | QM03 | M | done |
 | QM05 | Pull and the held set | `QM05-pull-and-held-set.md` | QM04 | L | done |
-| QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05 | L | todo |
+| QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05, QM22 | L | todo |
 | QM07 | Deferral behind the held version | `QM07-deferral.md` | QM06 | L | todo |
 | QM08 | The untimed lapse and parking | `QM08-untimed-lapse-and-parking.md` | QM07 | M | todo |
 | QM09 | The clock, timestamps and decay | `QM09-clock-timestamps-decay.md` | QM08, T41, and the specification ticket T42 creates | L | todo |
@@ -267,6 +267,15 @@ snapshot.
 | QM11 | Conformance: lapses and time | `QM11-replay-lapses-and-time.md` | QM09, QM10 | S | todo |
 | QM12 | Follow-up: the Python double replays the same traces | `QM12-double-replay.md` | QM10 | M | todo |
 | QM13 | Follow-up: inductive lease exclusivity | `QM13-inductive-exclusivity.md` | QM08 | M | todo |
+| QM14 | A server that could not bind is reported as "did not start" | `QM14-bind-failure-report.md` | QM04 | S | todo |
+| QM15 | The pass runs as shards the helper cuts, with the partition guard | `QM15-pass-shards.md` | QM14 | M | todo |
+| QM16 | Parts, receipts and the join | `QM16-parts-receipts-join.md` | QM15 | L | todo |
+| QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | todo |
+| QM18 | CI: one job per part, and `quint` is the join | `QM18-ci-one-job-per-part.md` | QM16, QM17 | M | todo |
+| QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | todo |
+| QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM19 | S | todo |
+| QM21 | `pachinko_joined` beside the empty start, with the seed shown reachable | `QM21-joined-instance.md` | QM18, QM20 | L | todo |
+| QM22 | A mutant only two leases catch: a release that frees another lease's records | `QM22-two-lease-mutant.md` | QM21 | M | todo |
 
 ## Dependencies
 
@@ -277,10 +286,35 @@ QM01 ─> QM02 ─> QM03 ─> QM04 ─> QM05 ─> QM06 ─> QM07 ─┬─> QM08
                                                             └─> QM12
 T41 ─> T42 ─> (the specification ticket T42 creates) ─> QM09
 T41 ─────────────────────────────────────────────────> QM09
+
+QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM17 ─┬─> QM18 ─┬─> QM19 ─> QM20 ─> QM21 ─> QM22 ─> QM06
+                              └─────────┘         └────────────────────^
+                                          QM05 ─────> QM19
 ```
 
 - **QM01 goes first** so that no later ticket sees a counterexample, a witness or a
   trace through a download nothing checked.
+- **QM14 to QM19 split the recipe across CI jobs.** QM05's model passes
+  `just verify-quint` in about 1180 s on the builder's machine, which by estimate
+  overruns the `quint` job's twenty minutes. On 2026-12-03 the maintainer ruled that the
+  recipe is split across CI jobs, the pass by property with nothing left out, and that
+  QM05 does not merge before it. QM14 to QM18 are built and verified on the model QM04
+  landed; QM19 sizes the shards for QM05's model and brings QM05 onto them. QM19 depends
+  on QM05 without QM05 having merged: QM05's head on pull request 65 is where its
+  worktree starts, and QM19 lands through that pull request.
+- **QM06 waits for QM22.** On 2026-12-03 the maintainer ruled "QM06 after QM22", and
+  QM06's `depends_on` is `[QM05, QM22]`. QM06 needs a recipe that fits CI, which QM19
+  gives it. Its clause-3 trace, its mutant `qm06-ack-lands-on-successor` and its deepest
+  witness need seven steps from the empty start, which `pachinko_walk`'s six do not
+  reach, and five from the joined start, which QM21 adds. QM22 counts the model's
+  properties, witnesses and mutants at its base, which QM06 changes, so QM22 lands
+  first. If QM21's Stop gives the line for a witness an instance does not reach (its
+  design point 4) to a follow-up ticket, QM06 waits for that ticket too.
+- **QM20 to QM22 add a second start.** From the empty start, six steps reach no state
+  with two active leases. On 2026-12-03 the maintainer ruled a second instance,
+  `pachinko_joined`, beside `pachinko_walk`, which keeps its empty start and its bound.
+  They wait for the sharded recipe, which carries the second instance as further jobs.
+  T45 drops joining; if it lands first, QM21 stops with nothing to do.
 - **QM02 to QM08 are a chain because reachability forces it.** An idle pocket needs an
   ack and a release. A parked pocket needs a lapse. A deferred version needs a held
   record.
@@ -315,6 +349,15 @@ T41 ─────────────────────────�
 | QM11 | `replayStep`, the fixtures and the mapping extended to the `advance` and `tick` steps that can be replayed | A fixture with a wrong expiry fails |
 | QM12 | A test under `double/tests/` that replays the fixtures and compares the double's snapshot and fired rules; the double README's "not a test oracle" line amended | A hand-edited trace fails; an edited `fired` set fails on the rule comparison alone |
 | QM13 | An inductive invariant that implies the two exclusivity invariants, in `verify-quint`; or, by the maintainer's ruling at QM13's stop, a recorded finding of why the pinned tools cannot check one | A weakened invariant is shown not to be inductive |
+| QM14 | A run whose Apalache server could not bind fails with one `did not start` line, whichever caller made the run; nothing is retried | The logs of the two bind failures on record each give the new line; on the untouched script the same smoke fails |
+| QM15 | The pass as one `verify` run per shard, cut by the helper by position; `<module> pass-shards=<n>` in `quint/verify.txt`; the partition guard; each run's own count of state invariants | A dropped, a repeated and a foreign name are each refused by the guard; a property that yields two state invariants fails the count; a failed shard fails the recipe |
+| QM16 | Parts, each in a process of its own: a pass shard with the whole canary, the witnesses, the mutants of an instance; a receipt per part; the join; `just verify-quint-part` and `just verify-quint-join` | A dropped property and a mutant with no receipt each fail the join; a property Apalache splits in two fails every pass part at the canary's count; a failed shard writes no receipt and fails the whole |
+| QM17 | The mutants of an instance cut into shards, each a part; `<module> mutant-shards=<n>` in `quint/verify.txt`; the patch checks per shard | A patch in two receipts, a patch changed since its receipt and a patch dropped from the directory each fail the join; a broken patch fails only its own part |
+| QM18 | The CI matrix job `quint-part`, one part a runner, each uploading its receipt; `quint` as the join; `check` needs both | A CI run with a leg taken out of the matrix is red; a CI run with a failed leg is red; the matrix read from `ci.yml` and run locally gives the whole run's counts |
+| QM19 | QM05's shard counts, sized from times measured on QM05's model; the matrix list they give; QM05's branch on the sharded recipe; the sentences of QM06 to QM13 the sharding makes stale | Every leg and the join inside 15 of 20 minutes in one recorded CI run on pull request 65; the matrix check fails while `ci.yml` still lists the base's parts |
+| QM20 | `startPublishers` and `startConsumers`, `init` from `startDeployment`, the join actions writing through the same two definitions; `pachinko_walk` unchanged in start, ghosts and counts | The recipe's lines equal the baseline's once seconds and ports are masked; `[State 0]` of a `Canary` run equals the base's and differs on a copy with a publisher joined |
+| QM21 | The instance `pachinko_joined` and its line in `quint/verify.txt`; the seed shown reachable from the empty start; its parts in the CI matrix; decision 0022's paragraph on two starts | The seed is reached at 3 steps from the empty start and not at 2; `Canary` is violated through each instance |
+| QM22 | `qm22-release-frees-other-leases`, the first mutant that names `pachinko_joined`; the cap within a lease as a control by hand | The mutant is caught at 5 steps from the joined start, not at 4, and holds at 6 from the empty start; the join refuses the base's matrix list for want of the new part |
 
 Until QM05 lands, a pull's limit ranges over -1 and 0 only, so a claim hands out
 nothing, which is what the Allium says of a limit that is not positive. QM02's seed
@@ -640,6 +683,7 @@ have the design lens.
 | QM09 | 1, the plan, with a design lens, before any earlier rule is changed; 2, the diff, with a design lens |
 | QM10 | 1, the plan and the fixture format, with a design lens; 2, the diff |
 | QM11 to QM13 | 1, the plan; 2, the diff |
+| QM14 to QM22 | 1, the plan; 2, the diff. Each ticket's "Adversarial review" says which of the two carries a design lens |
 
 ## The T tickets that touch the model
 
