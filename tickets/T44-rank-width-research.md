@@ -611,3 +611,25 @@ Changed files on this branch:
 - **Round 2 (`2026-12-05`, over fix diff `6df60f1...d2aedae` and full diff `df33604...d2aedae`, required by `CONVENTIONS.md` §14 after valid High `B1`):**
   - **Harness and model:** Codex (`codex-cli 0.174.0`, `gpt-6.2-sol`, read-only sandbox, high reasoning effort), two parallel lenses (`conformance` and `breakage`).
   - **Findings and verdicts (`ai_tmp/review/T44-2/verdicts-2.md`):** Zero High findings. Conformance raised 5 Medium and 3 Low (`C2-1`–`C2-8`); Breakage raised 3 Medium and 2 Low (`B2-1`–`B2-5`). Fixed `C2-2`/`B2-1` (column-1 source check), `C2-3`/`B2-4` (fail-closed `git status` check), `B2-3` (`--no-renames` protected-path diff), `C2-4`/`B2-2` (T48 Quint rebase/fixture scope), `B2-5` (T48 quoted-rank refusal test), and `C2-8` (Codex Sol model note); carried `C2-1`, `C2-5`, `C2-6`, and `C2-7` explicitly in Open points and What could not be verified. Two rounds complete (`CONVENTIONS.md` §14).
+- **Verification and full gate at `fb1e5e7` (`2026-12-05`):**
+
+```text
+check-docs: exit 0 (Validated 50 pages and 51 canonical topics.)
+heading: 1 (exit 0)
+Elasticsearch: 1 (exit 0)
+Cassandra: 1 (exit 0)
+etcd: 1 (exit 0)
+Kafka: 1 (exit 0)
+NATS: 1 (exit 0)
+MongoDB: 1 (exit 0)
+LSN: 1 (exit 0)
+xid8: 1 (exit 0)
+Protobuf: 1 (exit 0)
+RFC 8259: 1 (exit 0)
+prior-art diff: 1 (exit 0)
+git diff: exit 0
+protected empty: exit 0
+clean status: exit 0
+just check: exit 0
+All checks passed and the worktree is unchanged.
+```
