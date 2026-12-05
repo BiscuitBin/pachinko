@@ -1,7 +1,7 @@
 ---
 id: QM14
 title: "A server that could not bind is reported as \"did not start\""
-status: todo
+status: done
 depends_on: [QM04]
 parallel_with: []
 branch: ticket/qm14-bind-failure-report
@@ -776,21 +776,244 @@ does not hold at the base, correct it and record the correction under Departures
 
 ### Base and branch
 
+- Branch: `ticket/qm14-bind-failure-report` in worktree `.supacode/repos/pachinko/ticket/qm14-bind-failure-report`.
+- Base (`base`): `25425b61e868ee4555f75875735b6f208abc3d91`, merging QM04 (`07749286fd35bff444b59ce988b68d4f7794be75`, `origin/ticket/qm04-publish`) onto `origin/quint-spec` (`df3360476e0caaa669e4dbfd05c27f6edf3c9645`, PR #66 `mk-quint-recipe-tickets`), authorised by the maintainer at step 1.
+- Ancestry and tracked ticket files at `25425b61e868ee4555f75875735b6f208abc3d91`:
+  - `git merge-base --is-ancestor 0774928 HEAD` -> `exit 0`
+  - `git ls-files .scratch/quint-model/` lists `.scratch/quint-model/QM14-bind-failure-report.md` and `.scratch/quint-model/README.md`.
+- `PATH="$HOME/.cargo/bin:$PATH" just initialize` (network, authorised) -> `exit 0`.
+
 ### Baseline
+
+At `25425b61e868ee4555f75875735b6f208abc3d91` (untouched worktree):
+
+- `PATH="$HOME/.cargo/bin:$PATH" just check` -> `exit 0`, last line:
+  `All checks passed and the worktree is unchanged.`
+- Port 8822 probe (positive control first):
+  `positive control (port 61193 bound): busy` / `port 8822: free` (`exit 0`).
+- `PATH="$HOME/.cargo/bin:$PATH" just verify-quint >| ai_tmp/qm14/baseline.log 2>&1` -> `exit 0` (`25` lines):
+  - First line: `verify-quint: quint: 1 instance, 28 properties, 9 witnesses, 10 mutants`
+  - Last line: `verify-quint: quint: verified in 272 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs`
 
 ### Claims
 
+- **Claim I (holds, with the `QM14-C01` normal-shutdown qualification).**
+  - *First half (read at `25425b6` in `tools/quint/node_modules/@informalsystems/quint/dist/src/apalache.js`, installed Quint CLI `0.34.0`):*
+    - `stopWithQuint` / `exitHandler` (lines 438–463): line 442 executes `apalache.removeAllListeners('exit');` before killing the spawned Apalache process on `process.on('exit', exitHandler)` (line 463).
+    - Child `'exit'` listener inside `connect` (lines 517–524):
+
+      ```js
+      518:             apalache.on('exit', code => {
+      519:                 (0, verbosity_1.debugLog)(verbosityLevel, `Apalache server exited with code ${code}, exiting as well`);
+      520:                 // Remove 'exit' listeners (`process.exit()` delivers another 'exit' event)
+      521:                 process.removeAllListeners('exit');
+      522:                 // Exit for real
+      523:                 process.exit(1);
+      524:             });
+      ```
+
+    - Two details confirmed from source: Node passes `code = null` when the child is terminated by a signal (so `server_up` matches `([0-9][0-9]*|null)`), and Quint prints `[violation] Found an issue` (`cliReporting.js:246`) before awaiting the Rust evaluator while `stopWithQuint` removes the child `'exit'` listener at `process.on('exit')`, so an unexpected server exit during post-result reporting can still print Quint's line and trigger `server_up` accurately (`QM14-C01`, recorded under Open points).
+  - *Second half (run):* `just verify-quint` passed with `exit 0` in step 5 (`25425b6` with uncommitted changes, `257 s`) and step 8 (`a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`, `263 s`); all 21 runs passed through `server_up` and none tripped it.
+- **Context table confirmed at `25425b6`:** All four callers of `run_verify` in `scripts/verify-quint.sh` match the table verbatim on `st=1` with no expected outcome lines: canary (lines 761–782, `report` at 779), pass (lines 786–807, `report` at 803), witness (lines 811–823, `report` at 820), mutant (lines 837–849, `report` at 846). No correction to the table was needed.
+
 ### Design rulings
+
+Maintainer rulings at step 4 (2026-12-04, at `25425b6`, before any tracked file changed):
+
+1. **Design point 1 (bind failure report and placement):** Recommended accepted — fix the report only; `server_up` runs straight after `just quint verify`, on the line immediately before `wait_free` and before the launch check; no retry, no process kill.
+2. **Design point 2 (three cases and messages):** Recommended accepted — three cases in order (`could not bind` with `run the recipe again`, `failed while starting`, `exited before the run ended` matching `([0-9][0-9]*|null)`), printing matched diagnostic lines as details via `grep -a -E`.
+3. **Design point 3 (how the branch is controlled, and `QM14-C03`/`B03`):** Recommended accepted — extract `server_up` from the committed script and smoke under `/bin/sh` and `dash`, plus the `run_verify` placement check and Checkpoint 2 source inspection of reachability; no test hook and no stand-in `just`.
+4. **Checkpoint 1 follow-ups (`QM14-C04`/`B05` and `QM14-C01`/`B01`/`B02`):** Recommended accepted — fold both the bind-only `run the recipe again` advice assertions (positive on bind logs, negative on non-bind logs) and the `exited-null` (`code null`) fixture into Verification (recorded under Departures), and record `QM14-C01`, `QM14-B01` and `QM14-B02` under Open points without changing `server_up`'s scope.
 
 ### Checkpoint 1: the plan
 
+- **Harness and model:** `codex exec -m gpt-6.2-sol -s read-only`, lenses `conformance` and `breakage` over `ai_tmp/qm14/plan.md`, `ai_tmp/qm14/step2-output.md` and `ai_tmp/qm14/baseline.log` at `25425b6` (both `exit 0`). Triaged by fresh subagent into `ai_tmp/review/QM14-1/verdicts.md`.
+- **Findings and verdicts (11 total: 0 High, 6 Medium, 5 Low; no Round 2):**
+  - `QM14-C01` (Med): `valid` — Quint removes the child `'exit'` listener at `process.on('exit')`, not upon printing `[violation]`; qualified Claim I in `plan.md` and recorded under Claims and Open points.
+  - `QM14-C02` (Med) & `QM14-B06` (Low): `valid` — `docs/explanation/security-model.md` unconditionally claimed every run reaches the post-run port wait and launch check; scheduled qualifying edit in `plan.md` and applied in step 6.
+  - `QM14-C03` (Med) & `QM14-B03` (Med): `valid` — static line-adjacency check does not prove dynamic reachability in `run_verify`; clarified in `plan.md`, ruled at step 4 to keep Checkpoint 2 source inspection.
+  - `QM14-C04` (Low) & `QM14-B05` (Low): `valid` — Verification's smoke did not assert bind-only retry advice or `code null`; folded into Verification per step 4 ruling 4.
+  - `QM14-C05` (Low): `valid` — Verification redirects `just verify-quint` to `green.log` and uses `git diff --quiet`; added full `green.log` and `git diff "$base"...HEAD --stat` quoting to step 8 hand-back checklist.
+  - `QM14-B01` (Med): `valid` — Quint prints multiline string values verbatim on the merged log; qualified `plan.md` and recorded under Open points (`quint/pachinko.qnt` uses only single-line identifiers).
+  - `QM14-B02` (Med): `valid` — Apalache inherits stdout/stderr fds and `stopWithQuint` does not wait for the child, so in Decision 0021's competing-listener race a late bind line can land after `server_up` scans; qualified `plan.md` and recorded under Open points.
+  - `QM14-B04` (Low): `valid` — a NUL byte elsewhere caused BSD/GNU `grep -E` to print `Binary file ... matches` instead of the matched detail line; switched detail extraction in `plan.md` and `server_up` to `grep -a -E` and verified with a NUL-byte probe under `/bin/sh` and `dash`.
+- **Applied:** All plan updates applied to `ai_tmp/qm14/plan.md` before step 4 (no tracked file edited). **Handed back:** none.
+
 ### Checkpoint 2: the diff
+
+- **Harness and model:** `codex exec -m gpt-6.2-sol -s read-only`, lenses `conformance` and `breakage` over `ai_tmp/review/QM14-2/diff.patch` (`git diff 25425b6`), `ai_tmp/qm14/step2-output.md`, `ai_tmp/qm14/step5-smoke.log`, `ai_tmp/qm14/step5-green.log` and `ai_tmp/qm14/baseline.log` (both `exit 0`). Triaged and applied by fresh subagent into `ai_tmp/review/QM14-2/verdicts.md`.
+- **Findings and verdicts (5 total: 0 High, 1 Medium, 4 Low; zero findings on `scripts/verify-quint.sh`; no Round 2):**
+  - `QM14-2-C01` (Low): `valid` — Step 5 still read `seven logs` / `two line numbers` after step 4's ruling; updated to `eight logs` / `three line numbers`.
+  - `QM14-2-C02` (Low): `valid` — `docs/decisions/0021-project-managed-quint-cli.md` abbreviated Apalache's line without `Press Ctrl-C to stop.`; completed to the full literal line checked by `count -Fx`.
+  - `QM14-2-C03` (Low): `valid` — raw `step5-green.log` lacked commit heading and explicit exit status; quoted with commit heading and explicit exit status in Verification below.
+  - `QM14-2-B01` (Med): `valid` — smoke checked `up + 1 == wf` without confirming `wf < launch_count`; tightened Verification's smoke block to also locate `count -Fx 'No running Apalache server found, launching...' "$rv_log"` (`call.launch`), assert `wf < lc`, and state that reachability is checked by source inspection in checkpoint 2.
+  - `QM14-2-B02` (Low): `valid` — `docs/how-to/work-with-the-specs.md` implied sequential port reuse causes failure; tightened to overlapping concurrent runs.
+- **Applied:** All 4 tracked fixes applied within Files touched; `scripts/verify-quint.sh` was unchanged (both lenses independently confirmed `server_up` and `wait_free` are unconditionally reachable before the launch check). **Handed back:** none.
+- **Rerun after Checkpoint 2 fixes:** At `25425b6` with uncommitted changes: updated Verification smoke block `exit 0` (`run_verify calls server_up at its line 20, wait_free at its line 21, and the launch check at its line 24`), `just check-docs` `exit 0` (`Validated 50 pages and 51 canonical topics.`), then full Verification rerun on the committed tree `a8a68e308d7184fce4432a89e7d7f47bc2ed9da4` below.
 
 ### Departures
 
+1. **Base commit.** QM04 (`0774928`) was not yet merged into `origin/quint-spec` (`df33604`), and `0774928` alone does not track `QM14-bind-failure-report.md`. With the maintainer's authorisation at step 1, `base` (`25425b61e868ee4555f75875735b6f208abc3d91`) merges `0774928` onto `df33604`.
+2. **Ticket text and Verification updated by Step 4 ruling 4 (`QM14-C04`/`B05`) and Checkpoint 2 (`QM14-2-C01`/`B01`):**
+   - Design point 3: `calls server_up on seven logs: ... one with Quint's line alone, and one with the launch lines and neither failure line, which must pass.` -> expanded to eight logs (`code 1` and `code null`) plus bind-only `run the recipe again` advice checks.
+   - Step 5: `seven logs under each of two shells, each with its exit status and its FAILED line, and the two line numbers that place the call.` -> `eight logs under each of two shells, each with its exit status and its FAILED line, and the three line numbers that place the call.`
+   - Acceptance criteria: `each of the other six fails with exit status 1 and one FAILED line ... with Apalache's line as a detail.` -> `each of the other seven fails with exit status 1` with `run the recipe again` on bind failures only and `exited before the run ended` on `code null`.
+   - Verification: expanded from 7 to 8 logs (`exited-null.log`), added 6th `yes|no` advice parameter to `smoked`, and added `call.launch` (`test "$wf" -lt "$lc"`) to place `wait_free` before the launch check (`run_verify calls server_up at its line 20, wait_free at its line 21, and the launch check at its line 24`).
+3. **Handbook pages checked in step 6:** `docs/explanation/security-model.md` (in Files touched) was qualified per Checkpoint 1 (`QM14-C02`, `QM14-B06`) so it does not claim runs failing `server_up` reach the post-run port wait or launch check. `docs/reference/commands.md` and `docs/decisions/0022-quint-model-of-the-queue.md` were read in full and had no sentence made false by the change, so neither was edited.
+
 ### Handed back
 
+None.
+
 ### Verification
+
+#### Step 2 red run (untouched script at `25425b61e868ee4555f75875735b6f208abc3d91`)
+
+```text
++ set -eu
++ git rev-parse HEAD
+25425b61e868ee4555f75875735b6f208abc3d91
++ : 25425b61e868ee4555f75875735b6f208abc3d91
++ out=ai_tmp/qm14/verify
++ mkdir -p ai_tmp/qm14/verify
++ smoke=ai_tmp/qm14/verify/smoke
++ rm -rf ai_tmp/qm14/verify/smoke
++ mkdir ai_tmp/qm14/verify/smoke
++ sed -n '/^[a-z_][a-z_]*() {$/,/^}$/p' scripts/verify-quint.sh
++ grep -Fx 'server_up() {' ai_tmp/qm14/verify/smoke/functions.sh
+red smoke (-x): exit 1
+```
+
+#### Step 5 green run (`25425b61e868ee4555f75875735b6f208abc3d91` with uncommitted changes)
+
+- `sh -n scripts/verify-quint.sh && dash -n scripts/verify-quint.sh` -> `exit 0`.
+- Smoke (8 logs under `/bin/sh` and `dash`) -> `exit 0` (`run_verify calls server_up at its line 20 and wait_free at its line 21`).
+- Supplementary edge checks under `/bin/sh` and `dash`: NUL-byte log (`QM14-B04`) -> `exit 1` with literal detail line `verify-quint:   Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:65357: Address already in use E@23:43:17.544`; missing log -> `exit 1` with `verify-quint: FAILED: grep could not read ai_tmp/qm14/verify/smoke/does-not-exist.log (status 2)`.
+- Port 8822 probe: `positive control (port 63531 bound): busy`, `port 8822: free` (`exit 0`).
+- `just verify-quint` -> `exit 0` in `257 s`: `verify-quint: quint: verified in 257 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs`; `cmp` of stripped output against `ai_tmp/qm14/baseline.log` -> `exit 0` (`25` lines identical).
+
+#### Step 8 committed Verification at `a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`
+
+Port 8822 probe before run: `positive control (port 49487 bound): busy`, `port 8822: free` (`exit 0`).
+
+Call placement in committed `scripts/verify-quint.sh` (`a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`):
+
+```text
+468:     rv_t1=$(date +%s) || rv_t1=''
+469:     runs=$((runs + 1))
+470:     server_up "$rv_log" "$rv_label" "$port"
+471:     wait_free "$port" "$rv_label" "$rv_log"
+472:     [ -n "$rv_t1" ] || fail "cannot read the clock"
+473:     secs=$((rv_t1 - rv_t0))
+474:     count -Fx 'No running Apalache server found, launching...' "$rv_log"
+```
+
+Verification script (`PATH="$PWD/.pixi/envs/default/bin:$HOME/.cargo/bin:$PATH" base=25425b61e868ee4555f75875735b6f208abc3d91 sh ai_tmp/qm14/verify.sh`) -> `exit 0`:
+
+```text
+a8a68e308d7184fce4432a89e7d7f47bc2ed9da4
+server_up() {
+report() {
+run_verify calls server_up at its line 20, wait_free at its line 21, and the launch check at its line 24
+1
+clean under /bin/sh: exit 0
+bind-first under /bin/sh: exit 1
+verify-quint: FAILED: qm03-claim-leaves-pocket-queued: did not start: the Apalache server Quint launched on localhost:65357 could not bind
+verify-quint:   Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:65357: Address already in use E@23:43:17.544
+verify-quint:   run the recipe again
+bind-second under /bin/sh: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:51695 could not bind
+verify-quint:   Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:51695: Address already in use E@16:52:51.143
+verify-quint:   run the recipe again
+bind-alone under /bin/sh: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:65357 could not bind
+verify-quint:   Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:65357: Address already in use E@23:43:17.544
+verify-quint:   run the recipe again
+start-error under /bin/sh: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:65357 failed while starting
+verify-quint:   Error while starting Apalache server: a scratch error that is not a bind E@00:00:00.000
+start-error-early under /bin/sh: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:65357 failed while starting
+verify-quint:   Error while starting Apalache server: a scratch error that is not a bind E@00:00:00.000
+exited under /bin/sh: exit 1
+verify-quint: FAILED: pachinko_walk: the Apalache server Quint launched on localhost:65357 exited before the run ended
+verify-quint:   Apalache server exited with code 1, exiting as well
+exited-null under /bin/sh: exit 1
+verify-quint: FAILED: pachinko_walk: the Apalache server Quint launched on localhost:65357 exited before the run ended
+verify-quint:   Apalache server exited with code null, exiting as well
+clean under dash: exit 0
+bind-first under dash: exit 1
+verify-quint: FAILED: qm03-claim-leaves-pocket-queued: did not start: the Apalache server Quint launched on localhost:65357 could not bind
+verify-quint:   Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:65357: Address already in use E@23:43:17.544
+verify-quint:   run the recipe again
+bind-second under dash: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:51695 could not bind
+verify-quint:   Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:51695: Address already in use E@16:52:51.143
+verify-quint:   run the recipe again
+bind-alone under dash: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:65357 could not bind
+verify-quint:   Error while starting Apalache server: Failed to bind to address 0.0.0.0/0.0.0.0:65357: Address already in use E@23:43:17.544
+verify-quint:   run the recipe again
+start-error under dash: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:65357 failed while starting
+verify-quint:   Error while starting Apalache server: a scratch error that is not a bind E@00:00:00.000
+start-error-early under dash: exit 1
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:65357 failed while starting
+verify-quint:   Error while starting Apalache server: a scratch error that is not a bind E@00:00:00.000
+exited under dash: exit 1
+verify-quint: FAILED: pachinko_walk: the Apalache server Quint launched on localhost:65357 exited before the run ended
+verify-quint:   Apalache server exited with code 1, exiting as well
+exited-null under dash: exit 1
+verify-quint: FAILED: pachinko_walk: the Apalache server Quint launched on localhost:65357 exited before the run ended
+verify-quint:   Apalache server exited with code null, exiting as well
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+green: exit 0
+verify-quint: quint: verified in 263 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+Validated 50 pages and 51 canonical topics.
+All checks passed and the worktree is unchanged.
+verification exit 0
+```
+
+Full committed `just verify-quint` output (`ai_tmp/qm14/verify/green.log`, at `a8a68e308d7184fce4432a89e7d7f47bc2ed9da4`, `exit 0`; `cmp` with stripped `baseline.log` exited `0`):
+
+```text
+verify-quint: quint: 1 instance, 28 properties, 9 witnesses, 10 mutants
+verify-quint: pachinko_walk: max-steps 6; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket OneActiveLeasePerPocket OneActiveLeasePerConsumer UniquePocketPosition UniqueRecordPosition PocketPositionsBelowNext RecordPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_DropStalePublish effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release AnsweredStepIsByJoinedParty PublishAnsweredByOneRule QueuedRecordKeepsPosition ShedVersionIsQueued
+verify-quint: pachinko_walk: Canary violated (10 s, port 49499)
+verify-quint: pachinko_walk: 28 properties hold for 6 steps (76 s, port 49534)
+verify-quint: pachinko_walk: witness_PublisherJoins reached (7 s, port 49660)
+verify-quint: pachinko_walk: witness_ConsumerJoins reached (7 s, port 49709)
+verify-quint: pachinko_walk: witness_PublishIntoNewPocket reached (8 s, port 49726)
+verify-quint: pachinko_walk: witness_PublishNewKey reached (7 s, port 49738)
+verify-quint: pachinko_walk: witness_Supersede reached (8 s, port 49751)
+verify-quint: pachinko_walk: witness_DropStalePublish reached (7 s, port 49764)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (8 s, port 49781)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (7 s, port 49793)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (8 s, port 49844)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (11 s, port 49859)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (9 s, port 49870)
+verify-quint: qm04-equal-rank-publish-replaces-payload: caught by UnansweredStepChangesNothing (9 s, port 49882)
+verify-quint: qm04-higher-rank-on-leased-pocket-shed-as-stale: caught by ShedVersionIsQueued (9 s, port 49907)
+verify-quint: qm04-identical-stale-publish-lost: caught by effect_DropStalePublish (9 s, port 49924)
+verify-quint: qm04-new-key-reuses-position: caught by UniqueRecordPosition (7 s, port 49960)
+verify-quint: qm04-new-pocket-counter-short: caught by RecordPositionsBelowNext (7 s, port 49992)
+verify-quint: qm04-stale-publish-dropped-silently: caught by ShedVersionIsQueued (8 s, port 50009)
+verify-quint: qm04-supersede-moves-position: caught by QueuedRecordKeepsPosition (8 s, port 50032)
+verify-quint: qm04-unjoined-publisher-opens-pocket: caught by AnsweredStepIsByJoinedParty (7 s, port 50045)
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket UniquePocketPosition PocketPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_PullClaimsFrontPocket effect_PullFindsNoPocket effect_ReleaseRequeuesPocket FiredMatchesGuards ActionsNameTheirLease_release PublishAnsweredByOneRule
+verify-quint: quint: verified in 263 s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 21 runs
+```
+
+Diff stat (`git diff 25425b61e868ee4555f75875735b6f208abc3d91...a8a68e308d7184fce4432a89e7d7f47bc2ed9da4 --stat`, `exit 0`; none of `quint/`, `scripts/verify-quint-model.py`, `Justfile`, `pyproject.toml`, `.github/` changed):
+
+```text
+ .scratch/quint-model/QM14-bind-failure-report.md | 74 +++++++++++++++---------
+ docs/decisions/0021-project-managed-quint-cli.md | 25 +++++---
+ docs/explanation/security-model.md               |  4 +-
+ docs/how-to/work-with-the-specs.md               |  8 ++-
+ scripts/verify-quint.sh                          | 64 ++++++++++++++++----
+ 5 files changed, 127 insertions(+), 48 deletions(-)
+```
 
 ## Open points
 
@@ -824,3 +1047,14 @@ does not hold at the base, correct it and record the correction under Departures
 - **QM03's list of branches without a control.** QM03's ticket is `done` and keeps its
   text. Its first list of seven such branches gains this one in fact; the script's
   header and this ticket's hand-back say so, and no page lists the branches.
+- **Checkpoint 1 boundary notes (`QM14-C01`, `QM14-B01`, `QM14-B02`).** Three
+  observations from Checkpoint 1 stay open by design (ruling 4): (1) Quint removes its
+  child `'exit'` listener at `process.on('exit')`, not upon printing `[violation]`
+  before awaiting the Rust evaluator, so an unexpected server exit during post-result
+  reporting can still emit Quint's exit line and trip `server_up`; (2) Quint prints
+  multiline string values verbatim on the merged log, so a scratch model emitting a
+  multiline string starting with one of the three prefixes could trip `server_up`
+  (`quint/pachinko.qnt` uses only short single-line identifiers); and (3) Apalache
+  inherits Quint's redirected stdout/stderr and `stopWithQuint` does not wait for the
+  child, so in Decision 0021's narrow competing-listener race a late bind diagnostic
+  could theoretically be written after `server_up` scans the log. Nobody is assigned.
