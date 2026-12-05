@@ -42,6 +42,7 @@ Specifications, under Understand, to see how the two relate.
 ## Understand
 
 - [Architecture](explanation/architecture.md) — how a library and the service around it are put together, and where effects live.
+- [Tick order](explanation/tick-order.md) — how one tick processes leases and shed entries, and what callers can see.
 - [Layering and dependency direction](explanation/layering.md) — which crate and module may depend on which.
 - [Specifications](explanation/specifications.md) — why behaviour is written down before it is built.
 - [Prior art](explanation/prior-art.md) — what comparable queues and databases do, as evidence for the open questions.
