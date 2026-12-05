@@ -1,7 +1,7 @@
 ---
 id: T44
 title: "Research the width of a rank against primary sources, and put the options to the maintainer"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t44-rank-width-research
@@ -377,7 +377,8 @@ kind, audience and its one topic, `prior_art`, which already covers this section
   not say one is chosen. A recommendation, if given, is labelled as the executor's.
 - The page's introduction, its evidence grades and "What this page does not establish"
   are true of the page as it now stands.
-- `git diff main...HEAD` touches no path under `docs/specs/`, `crates/` or `double/`.
+- `git diff df33604...HEAD` (the maintainer-confirmed base; local `main` sat at `611a86e`)
+  touches no path under `docs/specs/`, `crates/` or `double/`.
 - The maintainer's ruling at step 6 is quoted in the hand-back with its date, and
   nothing before it chose an option. The list of what a follow-up would change follows
   it.
@@ -397,19 +398,19 @@ set -o pipefail
 just check-docs; echo "exit $?"
 # positive control: the page is read and the new section's heading is found (exit 0)
 rg -c '^## Evidence for the width of a rank' docs/explanation/prior-art.md; echo "exit $?"
-# each source the ruling names appears inside the new section (each exit 0)
+# each source the ruling names appears in a table row inside the new section (each exit 0)
 for source in Elasticsearch Cassandra etcd Kafka NATS MongoDB LSN xid8 Protobuf 'RFC 8259'; do
   sed -n '/^## Evidence for the width of a rank/,/^## What this page does not establish/p' \
-    docs/explanation/prior-art.md | rg -c -F "${source}"; echo "${source}: exit $?"
+    docs/explanation/prior-art.md | rg -c "^\| .*${source}"; echo "${source}: exit $?"
 done
-# positive control: the diff against main is not empty and names the page (exit 0)
-git diff --name-only main...HEAD | rg -c -F 'docs/explanation/prior-art.md'; echo "exit $?"
+# positive control: the diff against the confirmed base df33604 is not empty and names the page (exit 0)
+git diff --name-only df33604...HEAD | rg -c -F 'docs/explanation/prior-art.md'; echo "exit $?"
 # the specification, the crates and the double are untouched. The diff is read into a
 # file first, so a failed git read cannot pass as "no match": both must print "exit 0"
-mkdir -p ai_tmp && git diff --name-only main...HEAD >| ai_tmp/t44-names.txt; echo "git diff: exit $?"
+mkdir -p ai_tmp && git diff --name-only df33604...HEAD >| ai_tmp/t44-names.txt; echo "git diff: exit $?"
 rg -n '^(docs/specs|crates|double)/' ai_tmp/t44-names.txt; [ "$?" -eq 1 ]; echo "exit $?"
 just check; echo "exit $?"
-git status --short; echo "exit $?"
+[ -z "$(git status --short)" ]; echo "exit $?"
 ```
 
 ## Open points
@@ -432,18 +433,167 @@ git status --short; echo "exit $?"
 
 ### Baseline (step 1)
 
+Run on `2026-12-05`. Worktree created on `ticket/t44-rank-width-research` at `df33604` (`Merge pull request #66 from BiscuitBin/mk-quint-recipe-tickets`). Local `main` and `origin/main` still sit at `611a86e` (which predates `docs/explanation/prior-art.md`); at step 6 the maintainer confirmed `df33604` is the intended base and directed not to run `git fetch origin`.
+
+`PATH="$HOME/.cargo/bin:$PATH" just initialize` (authorised by step 1) succeeded (exit 0).
+
+Baseline `just check` at `df33604` (untouched worktree, 2026-12-05, exit 0):
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
 ### The re-read, and the service's answer to an out-of-range rank (step 2)
+
+Re-read of "What exists today" on `2026-12-05` at `df33604`:
+
+- **The specification (`docs/specs/pachinko.allium`):** confirmed (`Record.rank`, `Record.held_rank`, `SupersededRecord.rank`, `DeadLetter.rank` are `Integer`; `Publish` compares `rank > record.rank` and `rank < record.rank`; glossary defines Rank; no bound stated).
+- **The library (`crates/libpachinko/src/ids.rs`):** confirmed (`pub struct Rank(i64)`, `Rank::new(i64)`, `Rank::get() -> i64`, doc comment and doctests use negatives and `i64::MAX`).
+- **Service reads bare JSON number (`crates/pachinko/src/http.rs`, `crates/pachinko/src/http/batch.rs`):** confirmed (`PublishBody` and `BatchRow` declare `rank: i64` and derive `Deserialize`).
+- **Service writes bare JSON number (`crates/pachinko/src/http.rs`, `crates/pachinko/src/http/lease_read.rs`):** confirmed (`RecordReply` and `LeaseRecordReply` declare `rank: i64`, derive `Serialize`, and fill from `record.rank.get()`).
+- **The handbook (`docs/reference/http-api.md`):** confirmed (exact sentence on signed 64-bit round-trip present under Routes).
+- **Scenario S019 (`docs/reference/testing.md`, `crates/libpachinko/tests/queue/publish.rs`, `crates/pachinko/tests/http.rs`):** confirmed (`wire` tag; library test uses `i64::MIN`, `i64::MIN + 1`, `i64::MAX - 1`, `i64::MAX`; HTTP driver `large_ranks` asserts `9223372036854775807`).
+- **The double (`double/pachinko_double/model.py`, `double/tests/test_publish.py`):** confirmed (`ranks and positions are unbounded int (N03)`; `test_large_ranks_keep_full_precision_across_supersede_and_stale` uses `-(2**63)` and `2**63 - 1` with the N03/N17 comment).
+- **The prior-art page (`docs/explanation/prior-art.md`, `docs/manifest.yml`, `docs/reference/documentation-contract.md`):** confirmed (`canonical_for: [prior_art]`, 2026-11-12 survey, outward-link whole-page rule).
+- **Where `double/` lives:** **corrected** — `double/` and `double/SPEC-NOTES.md` are now present on the branch base `df33604` (not only on `build-python-double`).
+
+Pinned deserialiser source read (`serde_json 1.0.154`, `src/de.rs`, `parse_integer` and `parse_number`):
+
+- `2^63` (`9223372036854775808`) fits in `u64`, producing `ParserNumber::U64(9223372036854775808)`, which fails `i64` visitor range validation (`invalid value: integer`).
+- `-2^63 - 1` (`-9223372036854775809`) overflows negative `i64` in `wrapping_neg()`, falling back to `ParserNumber::F64(-9.223372036854776e+18)`, which fails `i64` visitor type validation (`invalid type: floating point`).
+- `1.5` sees `.` and `1e3` sees `e`, both producing `ParserNumber::F64(...)`, which fail `i64` visitor type validation (`invalid type: floating point`).
+- `axum 0.8.9`'s `Json` extractor wraps each error in `JsonRejection`, which `Refusal::from_json` in `crates/pachinko/src/http.rs` maps to `400 bad_request`.
+
+Confirmed against a live `target/debug/pachinko serve` built with `just build`, driven by `ai_tmp/probe_rank.py` (uncommitted) at `df33604` (exit 0):
+
+```text
+POST /publishers/p1 -> 201 ''
+CASE positive control (2^63 - 1)
+  REQ: PUT /pockets/pk/records/k {"publisher_id": "p1", "rank": 9223372036854775807, "payload": ""}
+  RES: 200 {"outcome":"created"}
+CASE 2^63
+  REQ: PUT /pockets/pk/records/k {"publisher_id": "p1", "rank": 9223372036854775808, "payload": ""}
+  RES: 400 {"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: rank: invalid value: integer `9223372036854775808`, expected i64 at line 1 column 50"}
+CASE -2^63 - 1
+  REQ: PUT /pockets/pk/records/k {"publisher_id": "p1", "rank": -9223372036854775809, "payload": ""}
+  RES: 400 {"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: rank: invalid type: floating point `-9.223372036854776e+18`, expected i64 at line 1 column 51"}
+CASE 1.5
+  REQ: PUT /pockets/pk/records/k {"publisher_id": "p1", "rank": 1.5, "payload": ""}
+  RES: 400 {"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: rank: invalid type: floating point `1.5`, expected i64 at line 1 column 34"}
+CASE 1e3
+  REQ: PUT /pockets/pk/records/k {"publisher_id": "p1", "rank": 1e3, "payload": ""}
+  RES: 400 {"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: rank: invalid type: floating point `1000.0`, expected i64 at line 1 column 34"}
+```
 
 ### The sources: URL, date read and quoted text for each (step 3)
 
+All sources below were fetched on `2026-12-05` into `ai_tmp/t44-sources/` (uncommitted) and read directly from the fetched responses (no tool summarisation).
+
+1. **Elasticsearch external versioning**
+   - `https://www.elastic.co/docs/api/elasticsearch/operation/operation-index` (redirected from `https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-index`) and `https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-index_.html` (2026-12-05).
+   - Quoted: "The value provided must be a numeric, long value greater than or equal to 0, and less than around 9.2e+18." / "The supplied version must be a non-negative long number." / `PUT my-index-000001/_doc/1?version=2&version_type=external`. No conflict with existing Elasticsearch claims on `docs/explanation/prior-art.md`.
+2. **Cassandra write timestamps**
+   - `https://cassandra.apache.org/doc/4.1/cassandra/cql/cql_singlefile.html` and `https://raw.githubusercontent.com/apache/cassandra/cassandra-5.0/src/java/org/apache/cassandra/db/rows/Cell.java` (2026-12-05, source read).
+   - Quoted: "TIMESTAMP: sets the timestamp for the operation. If not specified, the coordinator will use the current time (in microseconds) at the start of statement execution as the timestamp." (`cql_singlefile.html`); `public abstract long timestamp();` (`Cell.java`).
+3. **etcd**
+   - `https://etcd.io/docs/v3.7/learning/api/` and `https://etcd.io/docs/v3.7/dev-guide/api_grpc_gateway/` (2026-12-05).
+   - Quoted: `int64 revision = 3;` (`ResponseHeader`), `int64 create_revision = 2; int64 mod_revision = 3; int64 version = 4;` (`KeyValue`); "etcd maintains a 64-bit cluster-wide counter, the store revision, that is incremented each time the key space is modified." Gateway: "The gateway accepts a JSON mapping for etcd's protocol buffer message definitions." Response example: `{"header":{"cluster_id":"12585971608760269493","member_id":"13847567121247652255","revision":"2","raft_term":"3"},"kvs":[{"key":"Zm9v","create_revision":"2","mod_revision":"2","version":"1","value":"YmFy"}],"count":"1"}`.
+4. **Kafka**
+   - `https://kafka.apache.org/34/implementation/message-format/` and `https://cwiki.apache.org/confluence/spaces/KAFKA/pages/235834368/KIP-889+Versioned+State+Stores` (2026-12-05).
+   - Quoted: v2 `RecordBatch`: `baseOffset: int64`, `baseTimestamp: int64`, `maxTimestamp: int64` (per-record `offsetDelta: varint`, `timestampDelta: varlong`); v1 `MessageSet`: `offset => INT64`, `timestamp => INT64`, `bit 3: timestampType` (`0` create time, `1` log append time). KIP-889: `void put(K key, V value, long timestamp);` and "Get the latest (by timestamp) record associated with this key."
+5. **NATS JetStream**
+   - `https://docs.nats.io/reference/2.12/jetstream/api/stream/pub-ack` and `https://docs.nats.io/reference/jetstream/api/headers` (2026-12-05).
+   - Quoted: `seq integer`, "If successful this will be the sequence the message is stored at", "unsigned 64 bit integer", `Minimum:0`, `Maximum:18446744073709552000`. Headers: `Nats-Expected-Last-Sequence`, `Nats-Expected-Last-Subject-Sequence`, and `Nats-Batch-Sequence` ("Sequence number within the batch").
+6. **MongoDB cluster time**
+   - `https://www.mongodb.com/docs/manual/reference/bson-types/`, `https://bsonspec.org/spec.html`, `https://www.mongodb.com/docs/manual/reference/mongodb-extended-json/`, and `https://www.mongodb.com/docs/manual/reference/method/db.admincommand/` (2026-12-05).
+   - Quoted: "This internal timestamp type is a 64 bit value where: the most significant 32 bits are a time_t value (seconds since the Unix epoch); the least significant 32 bits are an incrementing ordinal for operations within a given second." (`bson-types`); `signed_byte(17) e_name uint64` ("Timestamp. A special internal type used by MongoDB replication and sharding. The first 4 bytes are an increment and the second 4 bytes are a timestamp.", `bsonspec.org`); `{"$timestamp": {"t": <t>, "i": <i>}}` (`mongodb-extended-json`); `$clusterTime`: "For internal use only... clusterTime: timestamp of the highest known cluster time for the member." (`db.admincommand`). The 2038 top-bit example is verified by layout + arithmetic for encodable timestamps with `2^31 <= t <= 2^32 - 1` (`2038-01-19T03:14:08Z` through `2106-02-07T06:28:15Z`).
+7. **PostgreSQL LSN**
+   - `https://www.postgresql.org/docs/current/datatype-pg-lsn.html` (2026-12-05).
+   - Quoted: "Internally, an LSN is a 64-bit integer, representing a byte position in the write-ahead log stream. It is printed as two hexadecimal numbers of up to 8 digits each, separated by a slash; for example, `16/B374D848`... between `0/00000000` and `FFFFFFFF/FFFFFFFF`."
+8. **PostgreSQL `xid8`**
+   - `https://www.postgresql.org/docs/current/transaction-id.html`, `https://www.postgresql.org/docs/current/datatype-oid.html`, and `https://raw.githubusercontent.com/postgres/postgres/REL_17_STABLE/src/include/access/transam.h` (2026-12-05, source read).
+   - Quoted: "The internal transaction ID type `xid` is 32 bits wide and wraps around every 4 billion transactions. A 32-bit epoch is incremented during each wraparound. There is also a 64-bit type `xid8` which includes this epoch and therefore does not wrap around during the life of an installation" (`transaction-id.html`); `typedef struct FullTransactionId { uint64 value; } FullTransactionId;` (`transam.h`).
+9. **Protobuf JSON mapping (ProtoJSON)**
+   - `https://protobuf.dev/programming-guides/json/` (2026-12-05).
+   - Quoted: `int64, fixed64, uint64` -> `string` ("JSON value will be a decimal string. Either numbers or strings are accepted."); under `Strings for int64`: "Many implementations follow the original JS behavior that JSON was derived from and interpret all numbers as binary64 (double precision) and are silently lossy if a number is an integer larger than `2**53`... To avoid these problems, ProtoJSON serializers emit int64s as strings to ensure no precision loss will occur on large int64s by any implementation."
+10. **RFC 8259 section 6**
+    - `https://www.rfc-editor.org/rfc/rfc8259.html` (also verified against `https://www.ietf.org/ietf-ftp/rfc/std/std90.txt`, 2026-12-05).
+    - Quoted: "This specification allows implementations to set limits on the range and precision of numbers accepted. Since software that implements IEEE 754 binary64 (double precision) numbers [IEEE754] is generally available and widely used, good interoperability can be achieved by implementations that expect no more precision or range than these provide... Note that when such software is used, numbers that are integers and are in the range `[-(2**53)+1, (2**53)-1]` are interoperable in the sense that implementations will agree exactly on their numeric values."
+11. **ECMAScript (ECMA-262, supplemental for Option B's "safe integer")**
+    - `https://tc39.es/ecma262/2024/multipage/numbers-and-dates.html` (2026-12-05).
+    - Quoted: "The value of `Number.MAX_SAFE_INTEGER` is `9007199254740991` (`2^53 - 1`)." / "The value of `Number.MIN_SAFE_INTEGER` is `-9007199254740991` (`-(2^53 - 1)`)." / "For example, both `9007199254740992` and `9007199254740993` evaluate to the Number value `9007199254740992`."
+
 ### What could not be verified (step 3)
+
+- Whether Cassandra reserves any sentinel values inside its signed 64-bit write timestamp, and its native-protocol wire framing (not verified on `cql_singlefile.html` or `Cell.java`).
+- Kafka's KIP-280 wiki page (only a mailing-list thread at `lists.apache.org` was reached; KIP-280 is not cited as a shipped broker feature).
+- Whether MongoDB's server currently enforces a 2038 cap on `$clusterTime` (Jira and community links redirected to the community landing page; the 2038 top-bit consequence rests on the verified BSON Timestamp layout and arithmetic).
+- PostgreSQL `xid8`'s wire and text formatting (not stated on `transaction-id.html`, `datatype-oid.html`, or `transam.h`).
+- The cause of NATS's `PubAck` schema printing `Maximum: 18446744073709552000` (+385 above `2^64 - 1`) and NATS server behaviour at `2^64 - 1`.
 
 ### T44-1: the section (step 4)
 
+- **Date and reviewed tree:** `2026-12-05`, over `df33604` with uncommitted changes (`docs/explanation/prior-art.md`).
+- **Harness and model:** Codex (`codex-cli 0.174.0`, `gpt-6.2-sol`, read-only sandbox, high reasoning effort), two parallel fresh-context lenses (`conformance` and `breakage`).
+- **Network reachability:** The breakage reviewer's shell sandbox blocked `curl`, but its web reader fetched all 21 cited URLs directly and cross-checked them against `ai_tmp/t44-sources/`. It upheld 3 rows as written (`PostgreSQL LSN`, `PostgreSQL xid8`, and `RFC 8259 section 6`), which now carry the `second reader` grade; the 8 revised rows stay `one reader`.
+- **Findings and verdicts (`ai_tmp/review/T44-1/verdicts.md`):**
+  - `C1` (High): local `main` / `origin/main` at `611a86e` vs branch base `df33604` — **valid, handed back** to maintainer (confirmed `df33604` is the intended base at step 6; out of scope to mutate `main`). Because `C1` was handed back rather than fixed in the diff, no separate round-2 review ran at T44-1; the revised `docs/explanation/prior-art.md` was re-reviewed at T44-2 instead.
+  - `C2`/`B1` (Medium): Elasticsearch `< ~9.2e+18 (2^63 - 1)` read as exclusive cutoff — **valid, fixed** (quoted 8.19 approximation verbatim).
+  - `C3`/`B2` (Medium/Low): Cassandra epoch unsourced in CQL passage; native protocol framing and driver-level timestamp passing unverified — **valid, fixed** (finished in T44-2).
+  - `C4`/`B4` (Medium): Kafka batch vs per-record deltas, broker compaction vs KIP-889 versioned stores, and summary denominator — **valid, fixed** (denominator and unsourced compaction parenthetical finished in T44-2).
+  - `C5`/`B6` (Medium/Low): NATS `Nats-Batch-Sequence` omitted, stream-creation options unverified, and `18446744073709552000` cause unverified — **valid, fixed** (stream-creation caveat added in T44-2).
+  - `C6`/`B5` (Medium): JSON summary self-contradiction and attributing ProtoJSON precision rationale to etcd — **valid, fixed**.
+  - `B7` (Low): MongoDB `$clusterTime.clusterTime` exact type link — **valid, fixed**.
+  - `B8` (Low): ProtoJSON "any schema field" too broad — **valid, fixed** ("any 64-bit integer schema field").
+  - `C7`/`C11`/`B9` (Medium/Low): binary64 precision overgeneralization — **valid, fixed** (qualified as "some ranks" with concrete `2^53` / `2^53 + 1` collision).
+  - `B10` (Low): MongoDB 2038 arithmetic upper limit (`2106-02-07T06:28:15Z`) — **valid, fixed**.
+  - `B11` (Medium): `Record.held_rank` omitted in intro; Python double must enforce bound under A and C — **valid, fixed**.
+  - `C8`/`B12` (Medium): Option B over-prescribed implementation and omitted S018/doctest impact for non-negative variant — **valid, fixed**.
+  - `C7`/`B13` (Medium): Option C precision guarantee requires strings end to end — **valid, fixed**.
+  - `C9`/`B3` (Low): etcd callers also pass revisions to `Compact` and watch `start_revision` — **valid, fixed**.
+  - `C10` (Low): PostgreSQL `xid8` wire/text formatting unverified — **valid, fixed**.
+- **Applied and committed:** `docs/explanation/prior-art.md` updated and committed at `6df60f1`.
+- **Re-run at `6df60f1`:** `PATH="$HOME/.cargo/bin:$PATH" just check-docs` exited 0 (`Validated 50 pages and 51 canonical topics.`).
+
 ### The outward links (step 5)
+
+Authorised by the maintainer on `2026-12-05`. Run at `6df60f1` (`PATH="$HOME/.cargo/bin:$PATH" just check-links-online`, exit 0):
+
+```text
+prek run --all-files --hook-stage manual lychee-online
+Lychee online (manual)...................................................Passed
+```
 
 ### The ruling (step 6)
 
+Maintainer ruling on `2026-12-05` (via Q&A):
+
+- **Option chosen:** "Option A: 64-bit signed (`-2^63` to `2^63 - 1`), bare JSON number as built"
+- **Wire form vs specification bound:** "Yes, the wire form may differ from the spec bound (e.g. JSON string for a bounded integer)"
+- **Follow-up ticket:** "Write the follow-up ticket now, waiting on T43 for the out-of-range refusal name"
+- **Outward links (step 5):** "Yes, run `just check-links-online` (network)"
+- **Base branch (`C1`):** "Yes, `df33604` is the intended base; do not run `git fetch origin`"
+
 ### What a follow-up would change (step 7)
 
+Under the 2026-12-05 Option A ruling (`-2^63` to `2^63 - 1`, bare JSON number as built, waiting on `tickets/T43-caller-contract.md` for the out-of-range refusal's name), re-read against `6df60f1`:
+
+- **Specification (`docs/specs/pachinko.allium`, first per invariant 1):** state the signed 64-bit bound (`-9223372036854775808` to `9223372036854775807`) once and apply it to `Record.rank`, `Record.held_rank`, `SupersededRecord.rank`, `DeadLetter.rank` and the `Publish` trigger's `rank`, with the out-of-range refusal named per T43; check Allium 3 syntax under `spec-change`.
+- **Quint model (`quint/pachinko.qnt`):** update only if the spec change touches a rule, invariant or guarantee the model has, and run `just check-quint` and `just verify-quint`.
+- **Library (`crates/libpachinko/src/ids.rs`):** `Rank(i64)` already matches Option A; confirm its doc comment and doctests state that `i64` is the specification's bound (no type change).
+- **HTTP API (`crates/pachinko/src/http.rs`, `crates/pachinko/src/http/batch.rs`, `crates/pachinko/src/http/lease_read.rs`, `docs/reference/http-api.md`):** bare JSON `i64` stays as built; align the out-of-range rank refusal with T43's refusal contract if it distinguishes out-of-range ranks from `400 bad_request`.
+- **Double (`double/pachinko_double/model.py`, `double/pachinko_double/publish.py`, `double/pachinko_double/refusals.py`, `double/SPEC-NOTES.md`):** enforce `-2^63 <= rank <= 2^63 - 1` on `Publish` using T43's refusal, update `model.py`'s comment, and record N03 (rank half) and N17 as landed in `double/SPEC-NOTES.md`.
+- **Tests and catalog (`crates/libpachinko/tests/queue/publish.rs`, `crates/pachinko/tests/http.rs`, `double/tests/test_publish.py`, `double/tests/test_coverage.py`, `docs/reference/testing.md`):** S019's extreme values (`-2^63`, `-2^63 + 1`, `2^63 - 2`, `2^63 - 1` in the library and double; add `i64::MIN + 1` to the HTTP `large_ranks` driver, which currently covers `-2^63`, `2^63 - 2`, and `2^63 - 1`) become every implementation's boundary (drop the N03/N17 caveat in `double/tests/test_publish.py`), and add a new scenario exercising `2^63` and `-2^63 - 1` in the double and HTTP tests (both single `PUT` and batch `POST`), updating `double/tests/test_coverage.py`.
+
+Per the maintainer's authorisation at step 6, the follow-up ticket was written at `tickets/T48-bound-rank-to-signed-64-bit.md` and registered in `tickets/README.md` (with `depends_on: [T43, T44]`).
+
+Changed files on this branch:
+
+- `docs/explanation/prior-art.md`
+- `tickets/README.md`
+- `tickets/T44-rank-width-research.md`
+- `tickets/T48-bound-rank-to-signed-64-bit.md`
+
 ### T44-2: the whole diff, and the gate (step 8)
+
+*(Pending T44-2 adversarial review and final `just check`.)*
