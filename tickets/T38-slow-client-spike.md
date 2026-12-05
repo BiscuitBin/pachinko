@@ -1,7 +1,7 @@
 ---
 id: T38
 title: "Slow-client spike: the unbounded connection, and existing ways to bound it"
-status: todo
+status: deferred
 depends_on: [T33]
 parallel_with: []
 branch: ticket/t38-slow-client-spike
@@ -11,6 +11,9 @@ estimated_size: S
 # T38: Slow-client spike: the unbounded connection, and existing ways to bound it
 
 ## Context
+
+**Deferred (2026-12-04).** Deferred until after the MVP by the maintainer. The ticket
+stays as written so it can be picked up once the MVP lands.
 
 T29 and T33 grew a hand-rolled connection wrapper in `crates/pachinko/src/serve.rs`
 (`Connection` and `Idle`: an idle read deadline, a first-byte head deadline and a
@@ -434,6 +437,8 @@ git status --short; echo "exit $?"
 ```
 
 ## Hand-back notes
+
+Deferred until after the MVP on 2026-12-04 by the maintainer.
 
 ### Baseline
 
