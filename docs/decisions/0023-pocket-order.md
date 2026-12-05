@@ -96,7 +96,7 @@ Verified against `allium-skill-reference/allium/language-reference.md`:
 | **Spec black boxes for pocket order** | `min_by` (1 rule) | `min_by` (1 rule) | `min_by` (1 rule) | `append`, `prepend`, `tail` (6 rules) | `append`, `without` (7 rules) | `min_by` (1 rule) | `min_by` (1 rule) | `min_by` (1 rule) |
 | **Pocket-order invariants** | 2 | 2 (guarded) | 2 (guarded) | 2 (list set-eq, unique) | 2 (list set-eq, unique) | 5 (2 pos + 3 linkage) | 8 (3 linkage + 5 cross-entity pos) | Back: 5; Front: 7 |
 | **Static checker enforces clear on idle/park?** | N/A | **Yes (rule 7i)** | Idle only | No (black box) | No (black box) | No (separate entity) | Lease only; not entry | No (separate entity) |
-| **Rust `crates/libpachinko`** | None | `Pocket.position: Option<Position>`, `Pockets.order` stays O(log N) `BTreeSet`; `PocketView`, fixture, walk, `S055`, `S092` | Same as B1 except parked unchanged (`S092` stays) | `VecDeque<PocketKey>` (O(1)); drops `Pocket.position`; shifts record tests | Naive `Vec` is O(N) at 100k pockets; needs internal ticket `BTreeSet` anyway; shifts record tests | Separate entries map or `Option<Position>`; +3 fixture checks | `Active` lease gains `pocket_position`; `order` stays queued-only; +6 fixture checks | Drops `Pocket.position`; front counter blocked by unsigned `Position(u64)` |
+| **Rust `crates/libpachinko`** | None | `Pocket.position: Option<Position>`, `Pockets.order` stays O(log N) `BTreeSet`; `PocketView`, fixture, walk, `S055`, `S092` | Same as B1 except parked unchanged (`S092` stays) | `VecDeque<PocketKey>` (O(1)); drops `Pocket.position`; shifts record tests | Naive `Vec` is O(N) at 100k pockets; O(log N) needs either an internal ticket `BTreeSet` (an implementation option) or an augmented balanced sequence tree with stable handles and subtree queued counts; shifts record tests | Separate entries map or `Option<Position>`; +3 fixture checks | `Active` lease gains `pocket_position`; `order` stays queued-only; +6 fixture checks | Drops `Pocket.position`; front counter blocked by unsigned `Position(u64)` |
 | **Service `crates/pachinko`** | None | None | None | None | None | None | None | None |
 | **Python double `double/`** | `SPEC-NOTES.md` only | `Pocket.position: int \| None` (no default before `consecutive_expiries`) + `__post_init__`; `S055`, controls, `SPEC-NOTES.md` | Same as B1 except parked keeps stale int | `_State.pocket_order`; drops `Pocket.position`; rewrites tests and transcripts | `_State.pocket_order` (Q+L); drops `Pocket.position`; rewrites tests and transcripts | Adds `PocketOrderEntry`; 38 invariants | Adds `PocketOrderEntry` + `Lease.pocket_position` cleared in `lease_end.py`; 41 invariants | Adds `PocketOrderEntry` (+ `front_position`); 38 or 40 invariants |
 | **Quint `quint/pachinko.qnt`** | None | Optional `Pocket.position` + guarded invariants | Same as B1 with parked included | `State.pocket_order: List[str]`; rewrites seed/effects/invariants | `State.pocket_order: List[str]` (Q+L); rewrites seed/effects/invariants | `State.pocket_entries: str -> int` + 3 linkage invariants | `pocket_entries` + `Lease.pocket_position` cleared on end + cross-entity invariants | `pocket_entries` (+ `front_position`) |
@@ -217,7 +217,8 @@ Why Model B1 is recommended:
    `S012`, `S014`, `S015`, `S016`, `S022`), `inspect.rs` record-position doctests, and T47's
    starting-position decision stay undisturbed.
 5. **Aligns with the Rust, Quint, T39, and T42 designs.** `Pockets.order: BTreeSet<(Position, PocketKey)>`
-   stays O(log N) without maintaining hidden tickets behind a list-shaped specification, T39's
+   stays O(log N) directly on the standard library without choosing between hidden internal tickets
+   or a custom augmented balanced sequence tree behind a list-shaped specification, T39's
    `new_pocket_first` design works unchanged, and T42 can either narrow `when` to `queued` or read
    `leased.position` under the lapse intent.
 
@@ -228,7 +229,10 @@ Model B1 (`+14/-6` lines) and Model C2 (`+56/-58` lines) passed `just check-spec
 `just analyse-specs` with zero diagnostics and zero findings on Allium 3.6.1. Model B1 is proposed
 because C2 adds two black-box functions (`append`, `without`) across seven rules, shifts every
 record's absolute position, creates an asymmetry between pocket ordering and record ordering, and
-still requires an internal position/ticket index in Rust for O(log N) operations at scale.
+leaves Rust choosing between an internal monotonic ticket `BTreeSet` (an implementation option
+similar to today, hidden behind a list-shaped spec) or maintaining a custom augmented balanced
+sequence tree (with stable handles and subtree queued counts) to keep release, idle, park, and
+claim-skip O(log N) at 100k pockets instead of a naive `Vec`'s O(N).
 
 ## Checked draft specification (proposed, not yet ruled)
 
