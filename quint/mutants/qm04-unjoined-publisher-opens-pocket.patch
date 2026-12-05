@@ -1,0 +1,13 @@
+# mutant: a publisher that has not joined publishes into a new pocket
+# instance: pachinko_walk
+# property: AnsweredStepIsByJoinedParty
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -270,7 +270,6 @@
+ 
+   pure def guard_PublishIntoNewPocket(s: State, publisher: str, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(publisher, pocket_key, record_key, rank, payload)
+-    publisherHasJoined(s, publisher),
+     // requires: not exists Pocket{key: pocket_key}
+     not(s.pockets.keys().contains(pocket_key)),
+   }

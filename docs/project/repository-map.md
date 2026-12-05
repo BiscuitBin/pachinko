@@ -75,7 +75,11 @@ library and the library never on the service.
 │   ├── manifest.yml        Every page and record: its title, kind, audience and the topics it owns
 │   ├── specs/              The Allium modules: behaviour is decided here
 │   └── decisions/          The decision records and their index
-├── scripts/                The first-run script and the effects gate
+├── quint/                  The Quint model of the queue, derived from the specification
+│   ├── pachinko.qnt        The module pachinko, and its instance pachinko_walk at its foot
+│   ├── verify.txt          The bound just verify-quint checks each instance at
+│   └── mutants/            The seeded mutants, one patch each, that must be caught
+├── scripts/                The first-run script, the effects gate and the Quint scripts
 ├── tickets/                The tickets and the conventions every ticket obeys
 ├── .agents/skills/         Canonical agent procedures
 ├── .claude/  .codex/       Thin bridges to the skills, and Claude Code's shared settings
@@ -86,11 +90,12 @@ library and the library never on the service.
 ├── Justfile                Every supported command
 ├── pyproject.toml          The pixi manifest: every other tool, Python and prek
 ├── pixi.lock               The pin for everything pyproject.toml names
+├── tools/quint/            The Quint CLI's npm project: package.json, its lock and .npmrc; apalache.txt and evaluator.txt, the Apalache and Rust evaluator pins
 ├── .pre-commit-config.yaml  .pre-commit-fix.yaml   The hooks prek runs, and the set just fix runs
 ├── .markdownlint-cli2.jsonc  lychee.toml  _typos.toml   The prose and link checkers
 ├── .editorconfig  .gitattributes  .gitignore   Editor, line-ending and ignore rules
 ├── README.md  CHANGELOG.md  SECURITY.md  LICENSE   The front page, the history, reporting, Apache-2.0
-└── target/ .pixi/ .tools/ ai_tmp/ mutants.out/   Gitignored; never committed
+└── target/ .pixi/ .tools/ .quint/ ai_tmp/ mutants.out/   Gitignored; never committed
 ```
 
 The effects gate's std-API bans live in `crates/libpachinko/clippy.toml`, which clippy
@@ -110,7 +115,8 @@ reads for libpachinko alone in place of the root file, so it restates every root
 | `double/` | A minimal Python implementation of the domain, derived from `docs/specs/pachinko.allium` alone, for a reader who judges the specification in Python rather than Rust. `README.md` is that reader's guide: it maps each entity, rule and invariant of the specification to the class, table or checker entry that holds it, and walks Scenarios A to D through the double's API as doctests the suite runs. `pachinko_double/` holds the package, standard library only: `Queue` with its one apply step, a rule table per trigger, and a checker of all 35 invariants over an immutable snapshot. `tests/` holds its `unittest` suite, and `SPEC-NOTES.md` the findings the specification's maintainer reads first, then every note behind them. `just python-double` runs it, outside `just check` and CI. It is no part of either crate and no test oracle for the Rust. |
 | `docs/specs/` | The Allium specifications. Behaviour is decided here, not in code. Today it holds one module, `pachinko.allium`, the root, which declares the queue's entities, rules, surfaces and invariants. |
 | `docs/decisions/` | The decision records, one file each, and `README.md`, their index. |
-| `scripts/` | `initialize.sh`, the first-run script, and `check-effects.sh`, the effects gate `just effects` runs. The two validators, the allium installer and runner, the gate runner and the ripsecrets wrapper are console scripts of `biscuit-games-tooling`, pinned in `pyproject.toml`. |
+| `quint/` | The Quint model of the queue. `pachinko.qnt` holds one module, `pachinko`, derived from `docs/specs/pachinko.allium` and never leading it, with the instance `pachinko_walk` at its foot; the file's header lists what it does not model yet. `verify.txt` gives each instance the bound it is verified at, and `mutants/` holds the seeded mutants, `diff -u` patches against `pachinko.qnt`. `just check-quint`, gate 21, typechecks every `.qnt` file here and runs no `verify`; `just verify-quint`, which CI's `quint` job runs, verifies the model, its witnesses and its mutants. [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) is the record. |
+| `scripts/` | `initialize.sh`, the first-run script; `check-effects.sh`, the effects gate `just effects` runs; `install-apalache.sh`, which `just install-apalache` and the `quint` recipe's guard run; `check-apalache-pin.sh`, the Apalache pin check `just lock-check` runs; `install-quint-evaluator.sh`, which `just install-quint-evaluator` and the `quint` recipe's second guard run; `check-quint-evaluator-pin.sh`, the evaluator pin check `just lock-check` runs; `check-quint.sh`, the Quint typecheck gate `just check-quint` runs; and `verify-quint.sh`, which `just verify-quint` runs, with `verify-quint-model.py`, the helper it runs to read the parsed model. The two validators, the allium installer and runner, the gate runner and the ripsecrets wrapper are console scripts of `biscuit-games-tooling`, pinned in `pyproject.toml`. |
 | `tickets/` | The tickets, their `README.md` and `CONVENTIONS.md`, the conventions every ticket obeys. |
 | `.agents/skills/` | Canonical agent procedures. The two bridge trees, `.claude/skills/` and `.codex/skills/`, point at them and add nothing. |
 | `allium-skill-reference/` | Vendored reference material for the Allium skills, kept outside `.agents/` and ignored by every linter ([decision 0010](../decisions/0010-skill-reference-material.md)). |

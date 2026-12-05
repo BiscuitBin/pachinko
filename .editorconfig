@@ -27,6 +27,16 @@ indent_size = 4
 indent_size = unset
 trim_trailing_whitespace = false
 
+# A mutant of the Quint model is a `diff -u` patch: its context lines keep the
+# model's indentation behind a one-character prefix, and a blank context line
+# is a single space. A patch is cut with `diff -u` and never edited by hand, so
+# an editor must neither trim nor reindent it (decision 0022). The gate's
+# editorconfig-checker already skips `*.patch` by default; this section is for
+# editors.
+[quint/mutants/*.patch]
+indent_size = unset
+trim_trailing_whitespace = false
+
 # The Apache-2.0 text is verbatim from apache.org and indents by its own
 # amounts; it is not this repository's prose to reflow.
 [LICENSE]

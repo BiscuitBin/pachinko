@@ -1,0 +1,82 @@
+#!/bin/sh
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
+# (decision 0022). Offline and read-only. It proves that and nothing more: no
+# `verify` runs here, so a green gate says nothing about what the model checks.
+#
+# In order: (1) the CLI the `quint` recipe would run is the installed one and
+# is the version tools/quint/package.json pins. None of the six paths
+# check_cli in scripts/install-apalache.sh tests may be a symlink, and the
+# entry point must be a regular file: node follows a link to another CLI
+# whatever the package.json beside the package says. The version is the one
+# the installed package records; the installed files are not hashed. (2) quint/
+# holds no symlink and no *.qnt entry that is anything but a regular file:
+# `find -type f` would pass over each in silence, and over every module behind
+# a linked directory. (3) Each regular file named *.qnt typechecks, one
+# `just quint typecheck <file>` a file, that command's output let through. The
+# gate fails at the first file that fails and names it; the output above that
+# line says why. The same walk counts the typechecks that passed, and the gate
+# fails when there was none. (4) One line with that count and the version.
+#
+# No file's name passes through a pipe or an unquoted expansion: find hands
+# the names to a child shell as arguments. JSON is read with pixi's python,
+# first on the Justfile's PATH.
+set -eu
+
+project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$project_root"
+
+LC_ALL=C
+export LC_ALL
+
+manifest=tools/quint/package.json
+cli=tools/quint/node_modules/@informalsystems/quint
+
+fail() {
+    printf 'check-quint: %s\n' "$*" >&2
+    exit 1
+}
+
+# 1. The installed CLI is the pinned one.
+command -v python >/dev/null 2>&1 ||
+    fail "python, which reads the pins, is not on PATH; run the gate as just check-quint, in a worktree whose pixi environment is in place"
+pin=$(python -I -B -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["dependencies"]["@informalsystems/quint"])' "$manifest" 2>/dev/null) ||
+    fail "cannot read the @informalsystems/quint pin from $manifest"
+
+for link in tools/quint/node_modules tools/quint/node_modules/@informalsystems "$cli" "$cli/dist" "$cli/dist/src" "$cli/dist/src/cli.js"; do
+    [ ! -L "$link" ] ||
+        fail "$link is a symlink, so the quint recipe could run another CLI than the one checked. Remove the symlink itself (not its target), then run just install-quint"
+done
+[ -f "$cli/dist/src/cli.js" ] ||
+    fail "$cli/dist/src/cli.js, the entry point the quint recipe runs, is missing or not a regular file; run just install-quint"
+installed=$(python -I -B -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$cli/package.json" 2>/dev/null) ||
+    fail "cannot read the installed Quint CLI's version from $cli/package.json; run just install-quint"
+[ "$installed" = "$pin" ] ||
+    fail "the installed Quint CLI is $installed, not the $pin that $manifest pins; run just install-quint"
+
+# 2. There is something to check, and nothing the walk below would skip.
+[ -d quint ] || fail "no .qnt file: quint/ is not a directory"
+odd=$(find quint \( -type l -o \( -name '*.qnt' ! -type f \) \) -print) || fail "no .qnt file: cannot list quint/"
+[ -z "$odd" ] ||
+    fail "quint/ holds a symlink, or a *.qnt entry that is not a regular file, so no typecheck would read what is there: $odd"
+
+# 3. Each file typechecks, in the one walk that also counts them: one mark a
+# typecheck that passed, so the count never reads a name and never counts a
+# file no typecheck read. The child stops at its first failure and names the
+# file, and `{} +` makes find exit non-zero when the child did. Descriptor 3 is
+# the gate's own stdout, where each typecheck's output goes; the substitution
+# captures the marks alone.
+exec 3>&1
+marks=$(find quint -type f -name '*.qnt' -exec sh -c '
+    for file do
+        just quint typecheck "$file" >&3 || {
+            printf "check-quint: %s does not typecheck\n" "$file" >&2
+            exit 1
+        }
+        printf x
+    done' sh {} +) || fail "not every .qnt file under quint/ typechecked"
+exec 3>&-
+count=${#marks}
+[ "$count" -gt 0 ] || fail "no .qnt file under quint/"
+
+# 4. What ran.
+printf 'check-quint: %s .qnt file(s) typecheck with Quint %s\n' "$count" "$installed"
