@@ -30,7 +30,7 @@ Python double and `double/SPEC-NOTES.md`, and the catalog and handbook.
 Nothing in this ticket re-opens a ruling. A finding that a ruling is wrong goes to the
 maintainer as a question, never into a fix.
 
-### The rulings (2026-12-05 and 2026-12-06, `docs/decisions/0023-pocket-order.md`)
+### The rulings (2026-12-04, 2026-12-05, and 2026-12-06, `docs/decisions/0023-pocket-order.md`)
 
 All points were ruled by the maintainer (verbatim selections, which also state the
 reasons):
@@ -42,6 +42,10 @@ reasons):
 - **Inspection seam (2026-12-05):** `"the implementation should follow the specification's model."`
 - **Scope (2026-12-05):** `"One ticket (T48): spec first + Quint model (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and catalog/handbook."`
 - **Downstream ordering (2026-12-05):** `"Both T39 and T47 also wait on the spec-updating follow-up ticket; T40 may edit their depends_on and add a dated note to each."`
+- **T40 base branch (2026-12-04):** `origin/quint-spec` (`d9c32ea`), because `origin/main`
+  (`611a86e`) did not hold `double/`. (Historical base selection for T40; T48 checks
+  `main` anew at step 1 and stops to ask if `main` lacks `double/` or
+  `quint/pachinko.qnt`.)
 
 ### What the ruling changes in `docs/specs/pachinko.allium`
 
@@ -352,8 +356,26 @@ git diff --stat "${base}...HEAD" -- crates/pachinko; echo "exit $?"
 # run Quint gates whenever quint/pachinko.qnt exists on the tree
 if [ -f quint/pachinko.qnt ]; then
   just check-quint; echo "exit $?"
-  if just --summary | tr ' ' '\n' | grep -qx 'verify-quint'; then
-    just verify-quint; echo "exit $?"
+  # fail-closed discovery of verify-quint: require exit 0, non-empty list, and positive control (check-quint)
+  recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
+  if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
+    echo "verify-quint discovery failed; stop (exit 1)" >&2
+  else
+    case " $recipes " in
+      *" check-quint "*)
+        case " $recipes " in
+          *" verify-quint "*)
+            just verify-quint; echo "exit $?"
+            ;;
+          *)
+            echo "verify-quint: absent from validated recipe list"
+            ;;
+        esac
+        ;;
+      *)
+        echo "verify-quint discovery positive control failed (check-quint missing); stop (exit 1)" >&2
+        ;;
+    esac
   fi
 fi
 # run Python double gate whenever double/ exists on the tree
