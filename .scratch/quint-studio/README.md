@@ -157,7 +157,7 @@ snapshot.
 | QS03 | Quint Studio's AppImage pinned by its observed SHA-256 | `QS03-pinned-studio.md` | QS01 | done |
 | QS04 | `just studio`: Quint Studio running in the project's machine | `QS04-just-studio.md` | QS02, QS03 | done |
 | QS05 | Agents connected to Quint Studio's MCP endpoint | `QS05-studio-mcp.md` | QS04 | done |
-| QS06 | Finding out: can the guest image be built and hosted on GitHub | `QS06-guest-image.md` | QS05 | todo |
+| QS06 | Finding out: can the guest image be built and hosted on GitHub | `QS06-guest-image.md` | QS05 | done |
 
 ## Dependencies
 
