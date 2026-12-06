@@ -91,7 +91,9 @@ for tests are never a source to use where unpredictability matters.
   through `pixi.lock`, like pixi's other tools. No gate in `just check` runs those
   commands. `just verify-quint` runs `verify`, by hand and in CI's `quint` job, which
   the required `check` job needs, and never uses 8822: each run takes a free loopback port the OS assigns, checks
-  it is free before and after, and requires the log to show Quint starting its own
+  it is free before the run, fails immediately if the run's log reports that the launched
+  server could not bind, failed while starting, or exited early, and otherwise checks the
+  port is free afterward and requires the log to show Quint starting its own
   server there and Apalache's start-up line for that port. Apalache prints that line
   before it binds, and Quint's connection is not tied to the process it spawned, so the
   recipe does not show which process answered: a listener that took the port in

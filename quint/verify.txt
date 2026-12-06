@@ -2,5 +2,7 @@
 # (decision 0022). One line per instance: the module's name, one space,
 # max-steps=<n>. Every instance needs a line, and every line an instance. A later
 # change may raise a bound and never lowers one (shared rule 5 of the Quint model
-# series); one that cannot fit the CI job's time stops and asks.
-pachinko_walk max-steps=8
+# series); one that cannot fit the CI job's time stops and asks. QM04 asked: from
+# an empty start the pass at 8 was estimated to overrun it, and on 2026-12-01 the
+# maintainer ruled 6 for pachinko_walk, the one bound lowered (decision 0022).
+pachinko_walk max-steps=6
