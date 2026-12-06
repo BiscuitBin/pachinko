@@ -318,7 +318,7 @@ Every quote below ran at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb` (`quint-stud
 
 - **Base:** `quint-studio-smolmachine` at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb` (`Merge pull request #64 from BiscuitBin/ticket/qs05-studio-mcp`).
 - **Branch and worktree:** `ticket/qs06-guest-image` in `/Users/scutting/.supacode/repos/pachinko/QS06`. Hooks were not installed from this secondary worktree.
-- **Base checks** (at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`, `ai_tmp/qs06/logs/step1-base.txt`, exit 0):
+- **Base checks** (at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`, `ai_tmp/qs06/logs/step1-base.txt`; shell runner exited `0`, no exit marker inside the file):
 
 ```text
 ticket/qs06-guest-image
@@ -357,8 +357,8 @@ status exit 0
 - **A4 (pinned smolvm and state):** `smolvm 1.37.4` via `just smolvm`. State outside the worktree (authorised by ruling 5): `~/Library/Caches/pachinko/smolvm/qs06-457d556b/`, `/tmp/pachinko-smolvm-457d556b`, and `~/Library/Caches/pachinko/smolvm/qs06-457d556b.lock`. `scripts/smolvm.sh` runs smolvm with `DOCKER_CONFIG` pointed at an empty `docker-config/`, so registry pulls are anonymous by construction.
 - **Step 2 reads (`ai_tmp/qs06/help/` and `ai_tmp/qs06/logs/step2-*.txt`):**
   - `smolvm 1.37.4` accepts local OCI layout and Docker-save archives via `--image ./image.tar` (flattening via its bundled `.tools/smolvm/agent-rootfs/usr/local/bin/crane`, caching content-addressed by archive SHA-256) and explicitly does not build images.
-  - Host container tooling: `docker` 29.4.0, OrbStack (`orbctl`, `docker-buildx` v0.33.0, 0 Linux VMs in `orbctl list`, `docker.set_context: true`, `k8s.enable: true`, `setup.use_admin: true`, `network_proxy: auto`), Docker Desktop; `podman`, `buildah`, `buildctl`, `nerdctl`, `skopeo`, `crane`, `oras`, `umoci`, `lima`, `colima` all absent.
-  - GitHub Docs & public API: `BiscuitBin/pachinko` is public under Organization `BiscuitBin` with 0 releases (`step2-check-smolvm-and-gh.txt`). The unauthenticated read of `https://api.github.com/orgs/BiscuitBin/packages?package_type=container` returned HTTP 401 `Requires authentication` (`step2-gh-and-pack.txt`) and stopped fail-closed per `tickets/CONVENTIONS.md` §11, leaving existing org container packages unknown.
+  - Host container tooling (`step2-tools.txt`): `docker` client 29.4.0, OrbStack (`orbctl`, `docker-buildx` v0.33.0, 0 Linux VMs in `orbctl list`, `docker.set_context: true`, `k8s.enable: true`, `setup.use_admin: true`, `network_proxy: auto`), Docker Desktop (`docker-buildx` v0.35.0-desktop.2); `podman`, `buildah`, `buildctl`, `nerdctl`, `skopeo`, `crane`, `oras`, `umoci`, `lima`, `colima` all absent. Because OrbStack and Docker Desktop were both `Stopped` during Step 2, `docker version` failed to connect to `unix:///Users/scutting/.docker/run/docker.sock` (`connect: no such file or directory`), and `docker buildx ls` reported connection errors for `default`, `desktop-linux`, and `orbstack`.
+  - GitHub Docs & public API: `BiscuitBin/pachinko` is public under Organization `BiscuitBin` with 0 releases (`step2-check-smolvm-and-gh.txt`). The first unauthenticated org-packages probe in `step2-check-smolvm-and-gh.txt` failed in zsh (`zsh:9: read-only variable: status`); a separate unauthenticated probe (`step2-gh-and-pack.txt`) of `https://api.github.com/orgs/BiscuitBin/packages?package_type=container` returned `orgs/BiscuitBin/packages HTTP 401` (`"message": "Requires authentication"`) and stopped fail-closed per `tickets/CONVENTIONS.md` §11, leaving existing org container packages unknown. GitHub Docs topics read: *Working with the Container registry* (GHCR public package pulls and `@sha256:` digest references), *Configuring a package's access control and visibility* (org packages default to private; linking to a public repo does not make a package public), and *Managing releases in a repository* / REST API *Release assets* (2 GiB asset limit, immutable `sha256:` asset digest).
 
 ### 4. Ruling and authorisations
 
@@ -368,19 +368,19 @@ Recorded in `ai_tmp/qs06/ruling.md` on 2026-12-05 at `b65d20591f2cdc91900d7c1e14
    - Approved `ai_tmp/qs06/plan.md` and authorised OrbStack startup/writes per `ai_tmp/qs06/builder-request.md` (with pre-existing OrbStack directories remaining after `orbctl stop`).
    - Approved comparing Claim 1 against QS04's local sibling-worktree log `198-fix3-guest-evidence.txt` for exact 167-tuple `(Package, Version, Architecture, Origin)` equality **and** against tracked QS04+QS01.
 2. **Step 7 — Hosting upload and Open point ("built"):**
-   - **Declined Step 7 upload** (keep everything local; Claim 4 stays documentation-only, Claim 5 is `"not verified"`).
+   - The Step 7 `ask_question` offered either preparing a Step 7 upload request (with Checkpoint 4 before asking for upload leave) or skipping upload. The maintainer chose **Skip upload** (keep everything local; Claim 4 stays documentation-only, Claim 5 is `"not verified"`, and no upload, visibility, workflow, or deletion checkpoint ran).
    - **Ruled "built" = yes** despite Claim 3's 1-file `var/cache/ldconfig/aux-cache` diff, recording the diff honestly and noting `rm -f /var/cache/ldconfig/aux-cache` in the later ticket's design.
 
 ### 5. The answers, built and hosted
 
-- **Built: yes** (by the maintainer's Step 7 ruling, with Claim 3's 1-file diff recorded).
-  - **Evidence:** Claim 1 holds (exact 167-tuple `(Package, Version, Architecture, Origin)` match against QS04 log 198, exact 89-package SHA-256 match against QS01 lines 2143–2173, `pachinko-snapshot.list` as the sole APT source, zero unexpected files in the 4,127-member added layer). Claim 2 holds locally (pinned `smolvm 1.37.4` booted `qs06-local` from the candidate OCI archive with cryptographic binding `local:5c4018da...` matching `build1/image.tar`'s SHA-256, reported `x86_64`, held only `pachinko-snapshot.list`, and listed all 167 packages at the recorded versions with no package install run). Claim 3 did **not** give identical digests across two cache-isolated builds because of **1 single file** out of 4,127 in layer 1: `var/cache/ldconfig/aux-cache` (9,326 bytes); every other file, timestamp, and config field was byte-for-byte identical.
+- **Built: yes** (by the maintainer's Step 7 ruling, with Claim 3's 1-file diff and the `verify-oci.py` allowlist exit-1 departure recorded).
+  - **Evidence:** Both BuildKit builds exited `0`, and all cryptographic manifest, config, layer, and base `diff_id` checks passed (`step5-verify-oci.txt`), but `verify-oci.py` exited `1` on both builds because its initial allowlist omitted `var/cache/debconf/` (flagging only the 4 standard Debian debconf files `var/cache/debconf/{config,templates}.dat{,-old}`). Because the approved plan required a zero exit from `verify-oci.py` and no formal waiver of that verifier gate was taken, the subsequent Step 6 boot, Claim 3 diff, and Step 7 upload-preparation offer are recorded as observations from the two BuildKit exports rather than an upload-gated candidate pass (Departure 4). Package and source evidence matches: exact 167-tuple `(Package, Version, Architecture, Origin)` match from Build 1's log against QS04 log 198, exact 89-package SHA-256 match against QS01 lines 2143–2173, `pachinko-snapshot.list` as the sole APT source, and archive `dpkg_status_count: 167` corroborated by a 3-column 167-package match from the booted guest's `dpkg-query` in Step 6 (the planned base-config field comparison and archive-side `dpkg/status` tuple diff were not run). Claim 2 observed a local boot of Build 1's archive (pinned `smolvm 1.37.4` booted `qs06-local` with cryptographic binding `local:5c4018da...` matching `build1/image.tar`'s SHA-256, reported `x86_64`, held only `pachinko-snapshot.list`, and listed all 167 packages at the recorded versions with no package install run). Claim 3 did **not** give identical digests across two builds, with **1 changed path** detected by `verify-oci.py`'s tar-field comparison out of 4,127 in layer 1: `var/cache/ldconfig/aux-cache` (9,326 bytes), and `config` differing only in `rootfs`; tar entry order and unexamined extended metadata were not compared (full bit-for-bit reproducibility after removing `aux-cache` requires a rerun in the follow-up ticket).
   - **Design a later ticket would build:**
     1. Commit a minimal guest `Dockerfile` (empty context, no `COPY`/`ADD`, no Studio AppImage, no git wrapper) built from pinned `docker.io/library/debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d`, installing QS04's 18 packages from `tools/quint-studio/snapshot.txt` (`20261125T230000Z`) via the `--download-only` -> pre-unpack manifest verification -> `--no-download` pattern, and adding `rm -f /var/cache/ldconfig/aux-cache` (the sole non-deterministic file found by Claim 3) before cleaning `/var/lib/apt/lists/*`, `/var/cache/apt/archives/*.deb`, and `/var/log/{apt/*,dpkg.log}`.
-    2. Build with BuildKit (`--platform linux/amd64 --no-cache --pull --provenance=false --sbom=false --build-arg SOURCE_DATE_EPOCH=<snapshot-epoch>` and `rewrite-timestamp=true`), verify the OCI manifest and 167-package inventory, and confirm bit-for-bit reproducibility across two cache-isolated builds once `aux-cache` is removed.
+    2. Build with BuildKit (`--platform linux/amd64 --no-cache --pull --provenance=false --sbom=false --build-arg SOURCE_DATE_EPOCH=<snapshot-epoch>` and `rewrite-timestamp=true`), fix `verify-oci.py` to allow `var/cache/debconf/` and verify the full 167-package archive inventory cleanly (exit `0`), and confirm bit-for-bit reproducibility across two cache-isolated builds once `aux-cache` is removed.
     3. Update `tools/quint-studio/Smolfile` (replacing `image = "docker.io/library/debian@sha256:..."` with the hosted image's `@sha256:<digest>`), update `scripts/studio.sh`'s `approved` Smolfile JSON, and update `tools/quint-studio/provision.sh` to skip the `sources`/`install`/`record` steps (keeping the git wrapper, `safe.directory`, AppImage extraction, and completion record).
 - **Hosted: not verified** (Step 7 upload was declined by the maintainer; no push, release, or visibility change was run on GitHub).
-  - **By documentation reading only (Claim 4, not run):** GitHub Container Registry (`ghcr.io/biscuitbin/pachinko-quint-studio-guest@sha256:<digest>`) is the only GitHub form that `tools/quint-studio/Smolfile` can name directly by digest with no new installer script. Public GHCR container packages are free and support anonymous pulls (matching `scripts/smolvm.sh`'s empty `DOCKER_CONFIG`), but a newly pushed org package defaults to private and requires explicit Public visibility (which may require an organisation owner or package admin on `BiscuitBin`). A GitHub Release asset (`.oci.tar.gz`, 2 GiB limit, immutable API `sha256:` digest) **cannot** be named directly as an `https://` URL in `Smolfile`; it would require a download-and-verify installer script writing a local archive path into `.tools/`. Neither form is claimed to work end-to-end without running Claim 5.
+  - **By documentation reading only (Claim 4, not run):** Per GitHub Docs (*Working with the Container registry* and *Configuring a package's access control and visibility*), GitHub Container Registry (`ghcr.io/biscuitbin/pachinko-quint-studio-guest@sha256:<digest>`) is the only GitHub form that `tools/quint-studio/Smolfile` can name directly by digest with no new installer script. Public GHCR container packages are free and support anonymous pulls (matching `scripts/smolvm.sh`'s empty `DOCKER_CONFIG`), but a newly pushed org package defaults to private and requires explicit Public visibility (linking to a public repository does not make it public, and changing visibility may require an organisation owner or package admin on `BiscuitBin`). Per GitHub Docs (*Managing releases in a repository* / REST API *Release assets*), a GitHub Release asset (`.oci.tar.gz`, 2 GiB limit, immutable API `sha256:` digest) **cannot** be named directly as an `https://` URL in `Smolfile`; it would require a download-and-verify installer script writing a local archive path into `.tools/`. Neither form is claimed to work end-to-end without running Claim 5.
 
 ### 6. Claims
 
@@ -388,40 +388,137 @@ All outputs below ran at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb` (untouched w
 
 | # | Claim | Outcome | Evidence |
 | --- | --- | --- | --- |
-| 1 | Built | **Holds** | Both builds exited `0` (`ai_tmp/qs06/logs/step5-driver.txt`). Build 1 (the candidate) produced `linux/amd64` manifest digest `sha256:4f1890929d378d90302e47a88867d8ce67c794ad72ab4b9692a05628384bda84` (archive SHA-256 `5c4018da8754768f8bee3046646e180bad5719b2fd91f79322dec58eb8fa3619`). APT sources hold only `/etc/apt/sources.list.d/pachinko-snapshot.list` naming `20261125T230000Z` (whiteout `.wh.debian.sources`). Exact 167-tuple `(Package, Version, Architecture, Origin)` match against QS04 local log 198 (`78 image`, `85 debian/20261125T230000Z`, `4 debian-security/20261125T230000Z`; `only_b1=0, only_qs04=0`) and exact 89-package SHA-256 match (`eb5edb4b...`) against QS01 lines 2143–2173 (`step5-claim1-packages.txt`). All 4,127 layer members accounted for (the 4 `var/cache/debconf/{config,templates}.dat{,-old}` files flagged by `verify-oci.py` are standard Debian debconf databases; zero unexpected files). |
-| 2 | Booted | **Holds (local OCI archive)** | Rosetta preflight exited `0`. `just smolvm machine create --name qs06-local --image ./ai_tmp/qs06/build1/image.tar --rosetta --cpus 4 --mem 8192 --net --block-private --deny-cidr 127.0.0.0/8 --deny-cidr ::/0` exited `0` (`step6-boot.txt`). `machine ls --json` bound the machine to `"image": "local:5c4018da8754768f8bee3046646e180bad5719b2fd91f79322dec58eb8fa3619"`, matching the verified single-manifest candidate archive's SHA-256 (cached under `Library/Caches/smolvm-image-archives/5c4018da...`). `machine start` exited `0`; guest `uname -m` printed `x86_64` (exit `0`); guest sources check confirmed `/etc/apt/sources.list` absent and `/etc/apt/sources.list.d/` holding only `pachinko-snapshot.list` (exit `0`); guest `dpkg-query` listed 167 packages matching Build 1 byte-for-byte (`cmp` exit `0`) with no install run. Machine stopped and deleted; `machine ls --json` returned `[]` (exit `0`). |
-| 3 | Reproducible | **Differs (1 file of 4,127)** | Two cache-isolated builds (`qs06-r1ec90383-b1` and `qs06-r1ec90383-b2`, each with `buildx du` = `Total: 0B`, `b1` destroyed before `b2` created, `build1/` and `build2/` empty beforehand) gave different `linux/amd64` manifest digests: Build 1 `sha256:4f1890929d378d90302e47a88867d8ce67c794ad72ab4b9692a05628384bda84` vs Build 2 `sha256:b0a1af00053e9844f43efd4c1319163054f55fe70f25a427c14bce1180e96284` (`step5-verify-oci.txt`). `verify-oci.py diff` showed layer 0 identical (`sha256:40748add...`), `only_in_b1=0`, `only_in_b2=0`, and `changed=1`: `var/cache/ldconfig/aux-cache` (9,326 bytes, `de9f8d69d910990e15a318d1292012079c2992808265be6c10575ce350f6a781` vs `21ba0ead2780130f1f5835489d61efc2016e005554681b3f1e384df8c095da72`). |
-| 4 | Form | **Read only (not run)** | By GitHub Docs and `smolvm 1.37.4` help: GHCR public container package (`ghcr.io/biscuitbin/<name>@sha256:<digest>`) can be named directly in `Smolfile` and pulled anonymously; GitHub Release asset (`.oci.tar.gz`, 2 GiB limit) cannot be named as an `https://` URL in `Smolfile` and requires an installer script. Live org package listing returned HTTP 401 and stopped fail-closed. |
-| 5 | Hosted | **Not verified** | Maintainer declined the Step 7 upload; no image was pushed or uploaded to GitHub. |
+| 1 | Built | **Built with `verify-oci.py` exit-1 departure (not upload-gated)** | Both BuildKit builds exited `0` (`ai_tmp/qs06/logs/step5-driver.txt`). Build 1 produced `linux/amd64` manifest digest `sha256:4f1890929d378d90302e47a88867d8ce67c794ad72ab4b9692a05628384bda84` (archive SHA-256 `5c4018da8754768f8bee3046646e180bad5719b2fd91f79322dec58eb8fa3619`, base `diff_id` `sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698`). All cryptographic manifest/config/layer/`diff_id` checks passed, APT sources hold only `/etc/apt/sources.list.d/pachinko-snapshot.list` naming `20261125T230000Z` (whiteout `.wh.debian.sources`), and `verify-oci.py` confirmed archive `dpkg_status_count: 167`, but `verify-oci.py` exited `1` on both builds because its initial allowlist omitted `var/cache/debconf/` (flagging only the 4 standard Debian debconf files `var/cache/debconf/{config,templates}.dat{,-old}`). Build 1 was treated as the candidate without a passing `verify-oci.py` rerun, so no later ticket should treat it as an upload-gated pass without fixing `verify-oci.py` and rerunning. The exact 167-tuple `(Package, Version, Architecture, Origin)` match against QS04 local log 198 (`78 image`, `85 debian/20261125T230000Z`, `4 debian-security/20261125T230000Z`; `only_b1=0, only_qs04=0`) and 89-package SHA-256 match (`eb5edb4b...`) against QS01 lines 2143–2173 came from Build 1's build log (`step5-claim1-packages.txt`), and the 3-column 167-package match was independently confirmed from the booted guest's `dpkg-query` in Step 6. |
+| 2 | Booted | **Observed locally (with Departure 4 on candidate gate)** | Rosetta preflight exited `0`. `just smolvm machine create --name qs06-local --image ./ai_tmp/qs06/build1/image.tar --rosetta --cpus 4 --mem 8192 --net --block-private --deny-cidr 127.0.0.0/8 --deny-cidr ::/0` exited `0` (`step6-boot.txt`, which recorded section headers and outputs rather than `set -x` command echoes). `machine ls --json` bound the machine to `"image": "local:5c4018da8754768f8bee3046646e180bad5719b2fd91f79322dec58eb8fa3619"`, matching Build 1's single-manifest OCI archive SHA-256 (cached under `Library/Caches/smolvm-image-archives/5c4018da...`), while printing `"block_private": []` despite `--block-private --deny-cidr ...` being passed. `machine start` exited `0`; guest `uname -m` printed `x86_64` (exit `0`); guest sources check confirmed `/etc/apt/sources.list` absent and `/etc/apt/sources.list.d/` holding only `pachinko-snapshot.list` (exit `0`); guest `dpkg-query` wrote to `step6-guest-packages.raw` (exit `0`), sorted and `cmp`'d against Build 1's 167 packages (`cmp` exit `0`) with no install run. Machine stopped and deleted; `machine ls --json` returned `[]` (exit `0`). |
+| 3 | Reproducible | **Differs (1 file of 4,127; qualified isolation)** | Two separate builders (`qs06-r1ec90383-b1` and `qs06-r1ec90383-b2`, each with `buildx du` = `Total: 0B`, `build1/` and `build2/` empty beforehand; note `buildx-config-1/` held pre-staging CLI metadata and `verify_builder_gone` returned early on lowercase `no such object` so Build 1's `_state` volume absence was verified after Build 2 rather than before Build 2 started) gave different `linux/amd64` manifest digests: Build 1 `sha256:4f1890929d378d90302e47a88867d8ce67c794ad72ab4b9692a05628384bda84` vs Build 2 `sha256:b0a1af00053e9844f43efd4c1319163054f55fe70f25a427c14bce1180e96284` (`step5-verify-oci.txt`). `verify-oci.py` diff showed `config` differed only in `rootfs`, layer 0 identical (`sha256:40748add...`), `only_in_b1=0`, `only_in_b2=0`, and `changed=1`: `var/cache/ldconfig/aux-cache` (9,326 bytes, `de9f8d69d910990e15a318d1292012079c2992808265be6c10575ce350f6a781` vs `21ba0ead2780130f1f5835489d61efc2016e005554681b3f1e384df8c095da72`). Every other member checked by `verify-oci.py`'s tar-field comparison was identical; full bit-for-bit reproducibility after removing `aux-cache` requires a rerun in the follow-up ticket. |
+| 4 | Form | **Read only (not run)** | By GitHub Docs (*Working with the Container registry*, *Configuring a package's access control and visibility*, *Managing releases in a repository* / REST API *Release assets*) and `smolvm 1.37.4` help: GHCR public container package (`ghcr.io/biscuitbin/<name>@sha256:<digest>`) can be named directly in `Smolfile` and pulled anonymously; GitHub Release asset (`.oci.tar.gz`, 2 GiB limit) cannot be named as an `https://` URL in `Smolfile` and requires an installer script. Live org package listing returned `orgs/BiscuitBin/packages HTTP 401` (`Requires authentication`, `step2-gh-and-pack.txt`) and stopped fail-closed. |
+| 5 | Hosted | **Not verified** | Maintainer chose `Skip upload` at Step 7; no image was pushed or uploaded to GitHub. |
 
 #### Selected quoted output (at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`)
 
-Step 5 cache isolation and build exits (`ai_tmp/qs06/logs/step5-driver.txt`):
+Step 2 unauthenticated org-packages probe (`ai_tmp/qs06/logs/step2-gh-and-pack.txt`; note `curl`'s shell exit status was not separately logged before the script continued to `smolvm pack create --help`):
+
+```text
+orgs/BiscuitBin/packages HTTP 401
+{
+  "message": "Requires authentication",
+  "documentation_url": "https://docs.github.com/rest",
+  "status": "401"
+}
+```
+
+Step 5 cache isolation and build exits (`ai_tmp/qs06/logs/step5-driver.txt`; tabs in the `buildx du` summary lines normalized to spaces to satisfy markdownlint `MD010`):
 
 ```text
 build1 dir empty check: []
+buildx-config-1 dir empty check: [.lock
+activity
+current
+defaults
+instances]
+...
 buildx du before build 1:
 ID        RECLAIMABLE   SIZE      LAST ACCESSED
 Reclaimable:    0B
 Total:          0B
 build 1 exit: 0
+...
 build2 dir empty check: []
 buildx-config-2 dir empty check: []
+...
 buildx du before build 2:
 ID        RECLAIMABLE   SIZE      LAST ACCESSED
 Reclaimable:    0B
 Total:          0B
 build 2 exit: 0
+...
 build1_exit=0
 build2_exit=0
 ```
 
-Step 5 manifest digests, Claim 3 diff, and Claim 1 package comparison (`step5-verify-oci.txt`, `step5-claim1-packages.txt`):
+Step 5 both `linux/amd64` manifest JSONs, base `diff_id`, `verify-oci.py` exit-1 findings, Claim 3 diff, and Claim 1 package comparison (`ai_tmp/qs06/logs/step5-verify-oci.txt`, `ai_tmp/qs06/logs/step5-claim1-packages.txt`):
 
 ```text
+=== Verify Build 1 OCI archive ===
+archive: ai_tmp/qs06/build1/image.tar
+archive_sha256: sha256:5c4018da8754768f8bee3046646e180bad5719b2fd91f79322dec58eb8fa3619
+manifest_digest: sha256:4f1890929d378d90302e47a88867d8ce67c794ad72ab4b9692a05628384bda84
+platform: linux/amd64
+diff_ids: ['sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698', 'sha256:308e3e9e735aa58ea9144d7c2712a2ac22ebdba5d4f008fb762d26e4daed8816']
+added_layer_member_count: 4127
+dpkg_status_count: 167
+sources_files: ['etc/apt/sources.list.d', 'etc/apt/sources.list.d/.wh.debian.sources', 'etc/apt/sources.list.d/pachinko-snapshot.list']
+unexplained_paths: ['var/cache/debconf/config.dat', 'var/cache/debconf/config.dat-old', 'var/cache/debconf/templates.dat', 'var/cache/debconf/templates.dat-old']
+--- manifest JSON ---
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "config": {
+    "mediaType": "application/vnd.oci.image.config.v1+json",
+    "digest": "sha256:6b383a08a366e066642fa42825a1b154646b9241f83b58c73f61e60f95164c0d",
+    "size": 5524
+  },
+  "layers": [
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861",
+      "size": 29842182
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:ee13e484b7af6ab7ba9578b4ef77921569637921b8737181bfe75d534d129e71",
+      "size": 112434966,
+      "annotations": {
+        "buildkit/rewritten-timestamp": "1795647600"
+      }
+    }
+  ]
+}
+FAIL: unexplained paths in added layer: ['var/cache/debconf/config.dat', 'var/cache/debconf/config.dat-old', 'var/cache/debconf/templates.dat', 'var/cache/debconf/templates.dat-old']
+
+=== Verify Build 2 OCI archive ===
+archive: ai_tmp/qs06/build2/image.tar
+archive_sha256: sha256:b403a40a3f027f7d49fe85e0d07a8d3b2b713b1493caf2c994f81cdbdd186005
+manifest_digest: sha256:b0a1af00053e9844f43efd4c1319163054f55fe70f25a427c14bce1180e96284
+platform: linux/amd64
+diff_ids: ['sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698', 'sha256:4fa00a3f7a748b1a1278f281e93af06b2ad1d22bcde94345d3f5c8e329b40452']
+added_layer_member_count: 4127
+dpkg_status_count: 167
+sources_files: ['etc/apt/sources.list.d', 'etc/apt/sources.list.d/.wh.debian.sources', 'etc/apt/sources.list.d/pachinko-snapshot.list']
+unexplained_paths: ['var/cache/debconf/config.dat', 'var/cache/debconf/config.dat-old', 'var/cache/debconf/templates.dat', 'var/cache/debconf/templates.dat-old']
+--- manifest JSON ---
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "config": {
+    "mediaType": "application/vnd.oci.image.config.v1+json",
+    "digest": "sha256:f222483b9d543dfc2caba3af2a9d5c45a500b53e15e8517333061ee5a82acbd2",
+    "size": 5524
+  },
+  "layers": [
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861",
+      "size": 29842182
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:79fdcfb8b7eb51a1075d8069a5f1334cc298e30dc4dc00d90ea3cd6d1c166764",
+      "size": 112434986,
+      "annotations": {
+        "buildkit/rewritten-timestamp": "1795647600"
+      }
+    }
+  ]
+}
+FAIL: unexplained paths in added layer: ['var/cache/debconf/config.dat', 'var/cache/debconf/config.dat-old', 'var/cache/debconf/templates.dat', 'var/cache/debconf/templates.dat-old']
+
+=== Compare Build 1 vs Build 2 (Claim 3) ===
 build1 manifest digest: sha256:4f1890929d378d90302e47a88867d8ce67c794ad72ab4b9692a05628384bda84
 build2 manifest digest: sha256:b0a1af00053e9844f43efd4c1319163054f55fe70f25a427c14bce1180e96284
 DIFFER: manifest digests differ
+config1 digest: sha256:6b383a08a366e066642fa42825a1b154646b9241f83b58c73f61e60f95164c0d  config2 digest: sha256:f222483b9d543dfc2caba3af2a9d5c45a500b53e15e8517333061ee5a82acbd2
+  config key differs: rootfs
 layer[0]: b1=sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861 b2=sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861 equal=True
 layer[1]: b1=sha256:ee13e484b7af6ab7ba9578b4ef77921569637921b8737181bfe75d534d129e71 b2=sha256:79fdcfb8b7eb51a1075d8069a5f1334cc298e30dc4dc00d90ea3cd6d1c166764 equal=False
   layer[1] tar diff: only_in_b1=0, only_in_b2=0, changed=1
@@ -439,37 +536,60 @@ Exact 167-tuple match vs QS04 log 198: True (only_b1=0, only_qs04=0)
 Matches QS01/QS04 manifest sha256: True
 ```
 
-Step 6 local boot (`ai_tmp/qs06/logs/step6-boot.txt`):
+Step 6 local boot (`ai_tmp/qs06/logs/step6-boot.txt`). Reconstructed list of commands run on host and guest from the Step 6 shell invocation (note: `step6-boot.txt` recorded section headers and command outputs rather than `set -x` command echoes):
+
+- Host: `test -e /Library/Apple/usr/libexec/oah/RosettaLinux/rosetta`
+- Host: `just smolvm machine create --name qs06-local --image ./ai_tmp/qs06/build1/image.tar --rosetta --cpus 4 --mem 8192 --net --block-private --deny-cidr 127.0.0.0/8 --deny-cidr ::/0`
+- Host: `just smolvm machine ls --json` (before start, running, and after delete) and `find "$HOME/Library/Caches/pachinko/smolvm/qs06-457d556b" -maxdepth 4 -ls`
+- Host: `just smolvm machine start --name qs06-local`
+- Guest: `just smolvm machine exec --name qs06-local -- uname -m`
+- Guest: `just smolvm machine exec --name qs06-local -- /bin/sh -eu -c 'test ! -e /etc/apt/sources.list; entries=$(ls -A /etc/apt/sources.list.d); printf "sources.list.d entries: %s\n" "$entries"; test "$entries" = "pachinko-snapshot.list"; cat /etc/apt/sources.list.d/pachinko-snapshot.list'`
+- Guest: `just smolvm machine exec --name qs06-local -- dpkg-query -W -f '${Package} ${Version} ${Architecture}\n' >| ai_tmp/qs06/logs/step6-guest-packages.raw` (with `dpkg-query exit 0`), then `LC_ALL=C sort` into `step6-guest-packages.sorted` and `cmp` against Build 1's 3-column sorted package list
+- Host: `just smolvm machine stop --name qs06-local` and `just smolvm machine delete --name qs06-local` (confirming `y`)
+
+Observed output (`ai_tmp/qs06/logs/step6-boot.txt`, excerpted with `...` where non-adjacent sections are omitted; note `"block_private": []` appeared in `machine ls --json` despite `--block-private --deny-cidr ...` being passed):
 
 ```text
 rosetta preflight exit 0
+...
 Created machine: qs06-local
+...
 machine create exit 0
+...
+    "block_private": [],
+...
     "image": "local:5c4018da8754768f8bee3046646e180bad5719b2fd91f79322dec58eb8fa3619",
+...
 Machine 'qs06-local' running (PID: 48231)
 machine start exit 0
+...
 x86_64
 uname exit 0
+...
 sources.list.d entries: pachinko-snapshot.list
 deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261125T230000Z/ trixie main
 deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261125T230000Z/ trixie-updates main
 deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20261125T230000Z/ trixie-security main
 sources check exit 0
+...
 dpkg-query exit 0
      167 ai_tmp/qs06/logs/step6-guest-packages.sorted
 cmp guest vs build1 packages exit 0
+...
 Stopped machine: qs06-local
 machine stop exit 0
-Deleted machine: qs06-local
+...
+Delete machine 'qs06-local'? [y/N] Deleted machine: qs06-local
 machine delete exit 0
+...
 []
 machine ls exit 0
 ```
 
 ### 7. What was built or written outside the worktree, and its removal
 
-- **Removed inside `ai_tmp/qs06/`** (`step8-cleanup.txt`, exit 0): `ai_tmp/qs06/build1/image.tar` and `ai_tmp/qs06/build2/image.tar` deleted (`test ! -e` exit 0 for both).
-- **Removed smolvm state (ruling 5)** (`step8-cleanup.txt`, exit 0):
+- **Removed inside `ai_tmp/qs06/`** (at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`, `ai_tmp/qs06/logs/step8-cleanup.txt`, exit 0): `ai_tmp/qs06/build1/image.tar` and `ai_tmp/qs06/build2/image.tar` deleted (`test ! -e` exit 0 for both).
+- **Removed smolvm state (ruling 5)** (at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`, `ai_tmp/qs06/logs/step8-cleanup.txt`, exit 0):
 
 ```text
 smolvm launcher: removed the state link /tmp/pachinko-smolvm-457d556b
@@ -484,53 +604,70 @@ state lock still present (by design) exit 0
 
   Left by QS02's design: `~/Library/Caches/pachinko/smolvm/qs06-457d556b.lock`, the parents `~/Library/Caches/pachinko/` and `~/Library/Caches/pachinko/smolvm/`, and the in-worktree `.tools/smolvm-state-id`.
 
-- **Removed OrbStack builder resources** (`step5-driver.txt`, `step5-verify-oci.txt`, exit 0):
-  - Containers `buildx_buildkit_qs06-r1ec90383-b10` and `b20` removed (`error: no such object: ...`).
-  - Named volumes `buildx_buildkit_qs06-r1ec90383-b10_state` and `b20_state` removed (`no such volume`).
+- **Removed OrbStack builder resources** (`step5-driver.txt`, `step5-verify-oci.txt`; note that `cleanup_all (exit=0)` in `step5-driver.txt` logged the script's entry exit status rather than cleanup's own exit code, and `verify_builder_gone` returned early on lowercase `no such object` before checking volumes, so final `_state` volume absence was verified afterward in `step5-verify-oci.txt`):
+  - Containers `buildx_buildkit_qs06-r1ec90383-b10` and `b20` absent (`error: no such object: ...`).
+  - Named volumes `buildx_buildkit_qs06-r1ec90383-b10_state` and `b20_state` absent (`no such volume`, verified after Build 2 in `step5-verify-oci.txt`).
   - Pre-staged `moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c` untagged and deleted (`No such image`).
   - Active Docker context remained `desktop-linux`, and `/var/run/docker.sock` remained `/Users/scutting/.orbstack/run/docker.sock`. OrbStack was already `Running` before Step 5 (`orbstack_started_by_qs06=0`), so QS06 left it running as found.
-- **What remains outside the worktree (with leave or by design):**
+- **What remains outside the worktree (with leave, by design, or with verification limits):**
   - Pre-existing OrbStack directories (`~/Library/Group Containers/HUAQ24HBR6.dev.orbstack/`, `~/.orbstack/`, `~/Library/{Preferences,Caches,HTTPStorages,WebKit}/dev.kdrag0n.MacVirt*`), authorised to remain by the maintainer at Step 4. To reset all OrbStack Linux/Docker data: `orbctl reset`; to uninstall completely: quit OrbStack and remove `/Applications/OrbStack.app` plus those directories.
-  - Note: `~/.docker/buildx` directory mtime updated from `13:10` to `13:40` during Step 5 while `~/.docker/config.json` was untouched (`407` bytes).
-  - Pre-existing shared user caches used by Step 1's authorised `just initialize` (`~/.cargo/`, `~/.rustup/`, `~/Library/Caches/rattler/` or `~/.cache/rattler/`, `~/.npm/`), which can be cleared with `cargo cache` / `npm cache clean --force` / `pixi clean cache` if ever desired.
+  - Verification limits on host state: `~/.docker/buildx`'s directory mtime changed from `13:10` to `13:40` during Step 5 and was **not** reconciled; `~/.kube/config` (disclosed for `k8s.enable: true`) was **not** diffed before/after; `~/.docker/config.json` was checked only by `ls -la` size (`407` bytes) and mtime (`Dec 4 22:59`), not by content diff.
+  - Pre-existing shared user caches used by Step 1's authorised `just initialize` (`~/.cargo/`, `~/.rustup/`, `~/Library/Caches/rattler/` or `~/.cache/rattler/`, `~/.npm/`), for which separate retention leave was **not** separately asked; they can be cleared with `cargo cache` / `npm cache clean --force` / `pixi clean cache` if ever desired.
 
 ### 8. What left the machine
 
-**No remote write, upload, visibility change, tag, release, workflow, push, or pull request left the machine.** Only authorised read-only / public fetches occurred:
+**No remote write, upload, visibility change, tag, release, workflow, push, or pull request left the machine.** Observed QS06 read-only / public fetches:
 
 - Step 1 (authorised): `just initialize` and `just install-smolvm`.
 - Step 2 (authorised): public GitHub Docs searches and unauthenticated `api.github.com` reads.
-- Step 3 / Checkpoint 1 and Checkpoint 3 (authorised by `tickets/CONVENTIONS.md` §14): Codex Sol (`gpt-6.2-sol`) review calls.
+- Step 3 / Checkpoint 1, Step 4 / Checkpoint 3, and Step 9 / Checkpoint 2 (authorised by `tickets/CONVENTIONS.md` §14): Codex Sol (`gpt-6.2-sol`) review calls.
 - Step 5 (authorised by Step 4 & Step 5): anonymous Docker Hub pulls of `moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c` and `docker.io/library/debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d`, and HTTP fetches from `snapshot.debian.org` timestamp `20261125T230000Z`.
-- No credential was printed or written to any file.
+- **Unmeasured traffic (not captured by QS06 logs):** OrbStack's own background traffic (`api-updates.orbstack.dev`, `api-license.orbstack.dev`, `o120089.ingest.us.sentry.io` if enabled, `network_proxy: auto`, or any daemon registry mirror) and unblocked APT HTTP redirects during Step 5 (disclosed as residual risks in `ai_tmp/qs06/builder-request.md` and `ai_tmp/qs06/plan.md`).
+- **Credentials:** No credential appears in any quoted output or tracked file. Note that `ai_tmp/qs06/docker-config/` (gitignored scratch) contains a `.token_seed` file written by Docker CLI metadata, checked by metadata only.
 
 ### 9. Checkpoint records
 
-All checkpoints ran with **Codex Sol** (`codex exec -m gpt-6.2-sol -s read-only`, AP01's command form, overriding `gpt-6-astra` per the 2026-11-25 delta; fallback subagent was not used), with conformance and breakage lenses in parallel and separate fresh subagents for triage and apply.
+All checkpoints ran with **Codex Sol** (`codex exec -m gpt-6.2-sol -s read-only`, AP01's command form, overriding `gpt-6-astra` per the 2026-11-25 delta; fallback subagent was not used), with conformance and breakage lenses in parallel and separate fresh subagents for triage and apply. All Checkpoint 1 and Checkpoint 3 evidence and reruns were at commit `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`.
 
-- **Checkpoint 1 (Step 3, over `ai_tmp/qs06/plan.md` and `ai_tmp/qs06/amendments.md`):**
-  - **Round 1** (`ai_tmp/review/QS06-1/verdicts.md`): 21 findings (C1–C9, B1–B12) -> 12 distinct issues, all valid (8 high: C1/B1, C2/B2, C3/B7, B3, B5, C6/B8, C7/B10, B12; 4 medium: C4, B4, C5/B6, C8/B11/C9, B9 valid in part). Applied to `plan.md` and `amendments.md` (including verified read-only `cliPluginsExtraDirs` fix for B5).
+- **Checkpoint 1 (Step 3, over `ai_tmp/qs06/plan.md` and `ai_tmp/qs06/amendments.md`, at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`):**
+  - **Round 1** (`ai_tmp/review/QS06-1/verdicts.md`): 21 findings (C1–C9, B1–B12) -> 12 distinct issues: 20 valid, 1 **valid in part** (`B9`, shared caches from Step 1's authorised `just initialize`), 0 invalid (8 high: C1/B1, C2/B2, C3/B7, B3, B5, C6/B8, C7/B10, B12). Applied to `plan.md` and `amendments.md` (including verified read-only `cliPluginsExtraDirs` fix for B5).
   - **Round 2** (`ai_tmp/review/QS06-1/verdicts-2.md`): 23 findings (C2-1..C2-9, B2-1..B2-14), all valid. Applied to `plan.md`, `amendments.md`, and `builder-request.md` (pre-unpack `--download-only` + `.deb` manifest SHA-256 check, removed `AllowRedirect=false` for `snapshot.debian.org`'s `/file/<hash>` redirects, verified read-only `PATH="/usr/bin:/bin"` Keychain exclusion, `TMPDIR` inside `ai_tmp/qs06/tmp`, unified `verify-oci.py`, QS04 log 198 ruling option). Handed back: none.
-- **Checkpoint 3 (Step 4, over `ai_tmp/qs06/builder-request.md` before asking for OrbStack leave):**
+- **Checkpoint 3 (Step 4, over `ai_tmp/qs06/builder-request.md` before asking for OrbStack leave, at `b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb`):**
   - **Round 1** (`ai_tmp/review/QS06-3/verdicts.md`): 19 findings (C1–C8, B1–B11) -> 12 root causes, all valid (8 high: C1, C3, C4, C6, B1, B2, B3, B4). Applied to `builder-request.md` and `plan.md` (`env -i` isolation, `orbctl config show` / `orbctl list` disclosures, `dev.kdrag0n.MacVirt` app state, run-level cleanup trap, digest-ref `docker rmi`, `orbctl reset`).
-  - **Round 2** (`ai_tmp/review/QS06-3/verdicts-2.md`): 17 findings (C2-1..C2-8, B2-1..B2-9), all valid. Applied durable `run-record.txt`, `test ! -L` on all scratch dirs, `env -i` + `set -eu` on orphan commands, `~/.kube/config` and `o120089.ingest.us.sentry.io` disclosures, and surfaced shared-daemon/APT-redirect residuals to the maintainer. Handed back: none.
-- **Checkpoints not run:** No Step 7 upload/visibility/deletion checkpoint (Step 7 upload was declined); no push/PR checkpoint yet (ticket stops before push/PR).
-- **Checkpoint 2 (Step 9, over these hand-back notes with Verification output):** Recorded in the final record commit.
+  - **Round 2** (`ai_tmp/review/QS06-3/verdicts-2.md`): 17 findings (C2-1..C2-8, B2-1..B2-9): 16 valid, 1 **valid in part** (`B2-2`, unique `run_id` avoids collisions while single-operator exclusivity during Step 5 remains a stated residual). Applied durable `run-record.txt`, `test ! -L` on all scratch dirs, `env -i` + `set -eu` on orphan commands, `~/.kube/config` and `o120089.ingest.us.sentry.io` disclosures, and surfaced shared-daemon/APT-redirect residuals to the maintainer. Handed back: none.
+- **Checkpoint 2 (Step 9, over these hand-back notes with Verification output):**
+  - **Round 1** (`ai_tmp/review/QS06-2/verdicts.md`, over commit `e64da36e4dcd280523aea22dc99c1109d64e562f` plus uncommitted Verification quote): 21 findings (C1–C10, B1–B11) -> 14 merged issues, all valid (1 high: C1/B1 on `verify-oci.py` exit-1 departure; 8 medium: C2, C3/B4, C4/B2, C5/B3, C6/B5, C7/B10, C8, C9/B6; 5 low: C10, B7, B8, B9, B11). Applied to `.scratch/quint-studio/QS06-guest-image.md` (and Step 7 rulings appended to `ai_tmp/qs06/ruling.md`). Handed back: none.
+  - **Round 2** (`ai_tmp/review/QS06-2/verdicts-2.md`, final round over `ai_tmp/review/QS06-2/fix-r1.diff`): 17 findings (C2-1..C2-9, B2-1..B2-8) -> 10 merged issues, all valid (1 high: C2-1/B2-1 framing Step 6 boot and Claim 3 diff as observations from the two BuildKit exports given `verify-oci.py` exit 1; 7 medium: C2-2/B2-6, C2-3/B2-2, C2-4/B2-4, C2-5/B2-7, C2-6/B2-5, C2-7, C2-8/B2-8, B2-3; 1 low: C2-9). Wording and precision fixes applied to `.scratch/quint-studio/QS06-guest-image.md`; remaining unrerun/unreconciled items carried into `### 12. Open points` per `tickets/CONVENTIONS.md` §14 ("Two rounds at most"). Handed back: none.
+- **Checkpoints not run:** No Step 7 upload, visibility, workflow, or deletion checkpoint ran because the Step 7 `ask_question` offered to *prepare* an upload request (with Checkpoint 4 before asking for upload leave) vs skipping upload, and the maintainer chose `Skip upload`; no push/PR checkpoint yet (ticket stops before push/PR).
 
 ### 10. Departures
 
 1. **`buildx-config-1` metadata in Step 5:** `step5-build.sh` ran `buildx imagetools inspect` (for pre-staging `moby/buildkit` and `debian` metadata) using `buildx-config-1` before Build 1, so `buildx-config-1/` held buildx CLI metadata files (`.lock`, `activity`, `current`, `defaults`, `instances`) while `build1/` was empty and `buildx du` before Build 1 was `Total: 0B`. Build 2 used a completely empty `buildx-config-2/` (`[]`) and `build2/` (`[]`) with `buildx du` = `Total: 0B`.
-2. **Lowercase `no such object` in `verify_builder_gone`:** OrbStack's Docker 29.4 returned lowercase `error: no such object: buildx_buildkit_...` rather than `No such`, causing `verify_builder_gone` to print its `FAIL:` line before checking the `_state` volumes; both `_state` volumes were then verified `no such volume` separately in `step5-verify-oci.txt`.
+2. **Lowercase `no such object` in `verify_builder_gone` and `cleanup_all` exit logging:** OrbStack's Docker 29.4 returned lowercase `error: no such object: buildx_buildkit_...` rather than `No such`, causing `verify_builder_gone` to return early and print its `FAIL:` line before checking the `_state` volumes both *before* and *after* each build (continuing because `run_one_build` ran in an `||` list); consequently both `_state` volumes were verified absent only after Build 2 (in `step5-verify-oci.txt`) rather than before each bootstrap. In addition, `cleanup_all (exit=0)` in `step5-driver.txt` logged the script's entry exit status rather than cleanup's own exit code.
 3. **OrbStack already running at Step 5:** `orbctl status` was `Running` when Step 5 began (it had been `Stopped` during Step 2), so `ORBSTACK_STARTED_BY_QS06=0` and QS06 did not stop OrbStack afterwards.
-4. **4 `var/cache/debconf/` files in `verify-oci.py`:** `audit_added_layer`'s initial allowlist omitted `var/cache/debconf/`, so `verify-oci.py` reported `var/cache/debconf/{config,templates}.dat{,-old}` (standard Debian debconf databases updated by package installs) and exited 1 after printing the full verified manifest and diff; zero unexpected files existed.
+4. **4 `var/cache/debconf/` files in `verify-oci.py` (exit 1 on both builds):** `audit_added_layer`'s initial allowlist omitted `var/cache/debconf/`, so `verify-oci.py` flagged `var/cache/debconf/{config,templates}.dat{,-old}` (standard Debian debconf databases updated by package installs) and exited `1` on both Build 1 and Build 2 after passing all cryptographic manifest/config/layer/`diff_id` checks. Build 1 was treated as the candidate without a passing `verify-oci.py` rerun, so no later ticket should treat it as an upload-gated pass without fixing `verify-oci.py` and rerunning.
 
 ### 11. Verification
 
-*To be run on the Step 8 commit and quoted here before Checkpoint 2 and the final record commit.*
+`ai_tmp/qs06/verify.sh` (verbatim from `## Verification`, with `base='b65d20591f2cdc91900d7c1e14b8d1276fd1b0cb'`) ran on commit `e64da36e4dcd280523aea22dc99c1109d64e562f` (`ai_tmp/qs06/logs/step9-verify.txt`):
+
+```text
+e64da36e4dcd280523aea22dc99c1109d64e562f
+| QS06 | Finding out: can the guest image be built and hosted on GitHub | `QS06-guest-image.md` | QS05 | done |
+...
+==> just check-clean
+bg-project-check clean "$1"
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+```
+
+The shell runner reported exit `0` (`task-234`, outside `step9-verify.txt`, which ends at `All checks passed and the worktree is unchanged.`). Both `cmp` checks passed (`git diff --name-only` listed exactly `.scratch/quint-studio/QS06-guest-image.md` and `.scratch/quint-studio/README.md`; the README diff changed only QS06's Status cell from `todo` to `done`), `just check` passed, and `git status --short` was empty.
 
 ### 12. Open points
 
-- **Reproducibility fix (`var/cache/ldconfig/aux-cache`):** Removing `/var/cache/ldconfig/aux-cache` in the guest Dockerfile (and confirming two cache-isolated builds produce identical digests) belongs to the follow-up ticket that implements the guest image.
+- **Reproducibility fix (`var/cache/ldconfig/aux-cache`) and `verify-oci.py` rerun:** Removing `/var/cache/ldconfig/aux-cache` in the guest Dockerfile, adding `var/cache/debconf/` to `verify-oci.py`'s allowlist, adding the planned base-config field comparison (`Env`, `Cmd`, `Entrypoint`, `User`, `WorkingDir`) and archive-side `dpkg/status` tuple diff, and confirming two cache-isolated builds produce identical digests belong to the follow-up ticket. No post-Checkpoint-2 build/boot rerun was executed here because Step 8 had already purged the built archives and smolvm state; `just check` and `git diff --name-only HEAD~1 HEAD` run on the record commit below.
+- **Unreconciled host state from Step 5 / Step 1:** `~/.docker/buildx`'s mtime change (`13:10` -> `13:40`), un-diffed `~/.kube/config` and `/usr/local/bin/` links, and explicit retention leave for Step 1's shared caches (`~/.cargo/`, `~/.rustup/`, rattler cache, `~/.npm/`) remain open from Checkpoint 2.
 - **APT HTTP redirect boundary during builds:** `snapshot.debian.org` uses same-host `/file/<hash>` redirects, so APT HTTP redirects remain enabled (matching QS04's `provision.sh`). A later CI workflow can add an egress allowlist if stricter network enforcement is wanted.
 - **Git wrapper and GHCR publishing policy:** Whether `tools/quint-studio/git-wrapper.sh` stays in provisioning or moves into the image, how GHCR package visibility is configured under `BiscuitBin`, and how the image pin moves when the base or snapshot moves belong to the follow-up ticket.
 - **Live GHCR / Release hosting test (Claim 5):** Remains `"not verified"` until a follow-up ticket authorises publishing to `ghcr.io/biscuitbin/...` and verifies an anonymous `just smolvm` pull into fresh state.
