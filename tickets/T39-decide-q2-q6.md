@@ -2,7 +2,7 @@
 id: T39
 title: "Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled"
 status: todo
-depends_on: [T35, T40]
+depends_on: [T35, T40, T48]
 parallel_with: []
 branch: ticket/t39-decide-q2-q6
 estimated_size: L
@@ -95,10 +95,14 @@ On 2026-11-24 the maintainer ruled on the findings of `double/SPEC-NOTES.md`, an
 tickets T40 to T47 carry the rulings that add behaviour. Four of them touch this one.
 Re-read what each has merged at step 3:
 
-- **T40** (`tickets/T40-pocket-order-model.md`) decides whether the pocket order
-  belongs on the Pocket or on the Queue. This ticket depends on it, so that
-  `new_pocket_first` is designed once, on the model that wins. The suggested model above
-  assumes pocket positions as they are today.
+- **T40** (`tickets/T40-pocket-order-model.md`) and **T48**
+  (`tickets/T48-pocket-position-when-active.md`): on 2026-12-05 and 2026-12-06 the
+  maintainer ruled Model B1 (`Pocket.position: Integer when status = queued | leased`,
+  recorded in `docs/decisions/0023-pocket-order.md`) and directed that T39 wait on T48 as
+  well as T40 so it starts from the updated specification. Because `Pocket.position` stays
+  on `Pocket` while queued or leased and `Queue.next_position` stays one rising counter
+  shared with records, the suggested `new_pocket_first` Boolean-on-`Pocket` model above
+  remains compatible with the winning pocket-order model once T48 lands.
 - **T42** (`tickets/T42-clock-model.md`) owns the Lease expiry comment and may change
   what a lapse does. This ticket's rewording of that comment and of
   `ExpiryRecoversWithinTtl`, and its "a lapse keeps the pocket's standing", start from

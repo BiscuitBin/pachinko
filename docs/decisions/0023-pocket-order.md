@@ -8,10 +8,10 @@ requires: []
 
 # Decision 0023: Where the pocket order lives
 
-> **Status: proposed, not yet ruled.** This record presents the model comparison, the worked cases,
-> the checked Allium draft for the recommended model, and the open points for the maintainer's
-> ruling under ticket `tickets/T40-pocket-order-model.md`. No specification, crate, double or Quint
-> file has changed.
+> **Status: accepted (ruled 2026-12-05 and 2026-12-06 under `tickets/T40-pocket-order-model.md`).**
+> Model B1 (`Pocket.position: Integer when status = queued | leased`) is adopted. The change lands
+> in `tickets/T48-pocket-position-when-active.md`; T40 changed no specification, crate, double or
+> Quint file itself.
 
 ## Context
 
@@ -34,9 +34,9 @@ Constraints fixed on 2026-11-24:
   `Queue.next_position`, this record states the effect on records' absolute positions and on
   `tickets/T47-start-rule-and-config-bounds.md` without proposing any change to record ordering.
 - **Pre-widening leaning (position-on-`Pocket` branch only).** Before widening the question, the
-  maintainer selected "clear it on idling" (`position` becomes absent while idle). That is a
+  maintainer selected "clear it on idling" (`position` becomes absent while idle). That was a
   leaning for the position-on-`Pocket` branch alone, not a ruling on the wider question, and it
-  leaves parked pockets open (open point 2).
+  left parked pockets open until the ruling on open point 2 below.
 
 See [Terminology](../project/terminology.md) for the domain vocabulary,
 [Architecture](../explanation/architecture.md) for the library and service structure, and
@@ -88,7 +88,7 @@ Verified against `allium-skill-reference/allium/language-reference.md`:
 
 ### Comparison across the dimensions
 
-| Dimension | A (today) | B1 (proposed) | B2 (literal leaning) | C1 (queued list) | C2 (queued+leased list) | D1 (entries, Q+L) | D2-on-lease | D2-no-save (back / front) |
+| Dimension | A (today) | B1 (adopted) | B2 (literal leaning) | C1 (queued list) | C2 (queued+leased list) | D1 (entries, Q+L) | D2-on-lease | D2-no-save (back / front) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`Queue.next_position` allots** | Pockets + records | Pockets + records | Pockets + records | **Records only** | **Records only** | Pockets + records | Pockets + records | Back: pockets, records + lapses; Front: shared + 2nd `front_position` |
 | **Record absolute positions / 6 N04–N16 rows** | Unchanged | Unchanged | Unchanged | **Shift down by 1+** | **Shift down by 1+** | Unchanged | Unchanged | Back: shift after lapses; Front: unchanged (adds 2nd T47 start) |
@@ -185,7 +185,7 @@ numbers (relative order holds for any start). Pockets `A`, `B`, `C`; records `rA
 | Model | Cases 1–3 | Case 4 | Case 5 | Case 6a (`A` then `B`) | Case 6b (`B` then `A`) | Case 7 | Differs from today? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **A (today)** | `[A]`, `[B,A]`, `[B]`/`[B,A]` | `[B]`/`[B,A]` | `[A, B]` | `[A, B, C]` | `[A, B, C]` | `[A, B]` | Baseline |
-| **B1 (proposed)** | Same | Same | `[A, B]` | `[A, B, C]` | `[A, B, C]` | `[A, B]` | **No** |
+| **B1 (adopted)** | Same | Same | `[A, B]` | `[A, B, C]` | `[A, B, C]` | `[A, B]` | **No** |
 | **B2** | Same | Same | `[A, B]` | `[A, B, C]` | `[A, B, C]` | `[A, B]` | **No** |
 | **C1** | Same | Same | `[A, B]` | **`[B, A, C]`** | `[A, B, C]` | `[A, B]` | **Yes (Case 6a)** |
 | **C2** | Same | Same | `[A, B]` | `[A, B, C]` | `[A, B, C]` | `[A, B]` | **No** |
@@ -196,9 +196,31 @@ numbers (relative order holds for any start). Pockets `A`, `B`, `C`; records `rA
 
 ## Decision
 
-**Proposed, not yet ruled: adopt Model B1 (`Pocket.position: Integer when status = queued | leased`).**
+**Ruled on 2026-12-05 and 2026-12-06: adopt Model B1 (`Pocket.position: Integer when status = queued | leased`).**
 
-Why Model B1 is recommended:
+The maintainer ruled on every open point via the T40 step 6 Q&A (selections quoted verbatim below,
+which also carry the stated reasons):
+
+- **Model (open point 1, 2026-12-06):** "(Recommended) Model B1 — Pocket.position: Integer when
+  status = queued | leased (clears on idle and park; zero order/record shift)"
+- **Parked pockets (open point 2, 2026-12-06):** "(Recommended) Clear parked pockets' position to
+  null alongside idle pockets (Model B1)"
+- **Claim-order differences (open point 3, 2026-12-06):** "(Recommended) Preserve today's claim
+  order in all seven worked cases (fits B1, B2, C2, D1, D2-on-lease, A)"
+- **Shared counter (open point 4, 2026-12-06):** "(Recommended) Keep Queue.next_position shared
+  between pockets and records (no record position shifts; T47 unchanged)"
+- **Inspection seam (open point 5, 2026-12-05):** "the implementation should follow the
+  specification's model."
+- **Downstream tickets `T39` and `T47` (open point 6, 2026-12-05):** "Both T39 and T47 also wait
+  on the spec-updating follow-up ticket; T40 may edit their depends_on and add a dated note to
+  each."
+- **Follow-up ticket split (step 7, 2026-12-05):** "One ticket (T48): spec first + Quint model
+  (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and
+  catalog/handbook."
+- **Base branch (open point 7, 2026-12-04):** `origin/quint-spec` (`d9c32ea`), because
+  `origin/main` (`611a86e`) did not hold `double/`.
+
+Why Model B1 won:
 
 1. **Closes finding 12 completely with no stale state.** Both idle and parked pockets have no
    `position` (`null`), removing the stale-value defect in both inactive states (unlike A, which
@@ -222,19 +244,19 @@ Why Model B1 is recommended:
    `new_pocket_first` design works unchanged, and T42 can either narrow `when` to `queued` or read
    `leased.position` under the lapse intent.
 
-**Strongest Queue-owned alternative (not recommended, checked as a comparison baseline): Model C2**
+**Strongest Queue-owned alternative (rejected, checked as a comparison baseline): Model C2**
 (`Queue.pocket_order: List<Pocket>` holding queued and leased pockets). C2 removes `position` from
 `Pocket`, narrows `Queue.next_position` to records, and preserves all seven worked cases. Both
 Model B1 (`+14/-6` lines) and Model C2 (`+56/-58` lines) passed `just check-specs` and
-`just analyse-specs` with zero diagnostics and zero findings on Allium 3.6.1. Model B1 is proposed
-because C2 adds two black-box functions (`append`, `without`) across seven rules, shifts every
-record's absolute position, creates an asymmetry between pocket ordering and record ordering, and
-leaves Rust choosing between an internal monotonic ticket `BTreeSet` (an implementation option
+`just analyse-specs` with zero diagnostics and zero findings on Allium 3.6.1. Model B1 was chosen
+over C2 because C2 adds two black-box functions (`append`, `without`) across seven rules, shifts
+every record's absolute position, creates an asymmetry between pocket ordering and record ordering,
+and leaves Rust choosing between an internal monotonic ticket `BTreeSet` (an implementation option
 similar to today, hidden behind a list-shaped spec) or maintaining a custom augmented balanced
 sequence tree (with stable handles and subtree queued counts) to keep release, idle, park, and
 claim-skip O(log N) at 100k pockets instead of a naive `Vec`'s O(N).
 
-## Checked draft specification (proposed, not yet ruled)
+## Checked specification draft (adopted; lands in T48)
 
 Every declaration and comment changed by the Model B1 draft patch (`+14/-6` lines against
 [`pachinko.allium`](../specs/pachinko.allium) at commit `d9c32ea`) is reproduced whole below so
@@ -404,39 +426,29 @@ invariant PocketPositionsBelowNext {
 }
 ```
 
-## Open points for the maintainer's ruling
+## Open points settled by the maintainer
 
-None of these is decided here; all are put to the maintainer at step 6 of
-`tickets/T40-pocket-order-model.md`:
+All seven open points of `tickets/T40-pocket-order-model.md` were put to the maintainer and
+settled (none remained open):
 
-1. **Which model.** Confirm Model B1, or choose another model (A, B2, C1, C2, D1, D2-on-lease, or
-   D2-no-save).
-2. **Parked pockets under the position-on-`Pocket` branch.** Whether a parked pocket clears
-   `position` to `null` alongside an idle pocket (Model B1, recommended) or keeps a stale position
-   (Model B2).
-3. **Order differences.** Model B1 (and C2, D1, D2-on-lease) introduces no claim-order difference
-   in any of the seven worked cases. If the maintainer selects C1 or D2-no-save instead, confirm
-   whether its worked-case divergence (Case 6a for C1 and front counter; Cases 4–7 for
-   back-insertion) is accepted.
-4. **The shared counter.** Under Model B1, `Queue.next_position` remains shared with records and
-   no record position shifts. If the maintainer selects C1 or C2 instead, confirm whether records'
-   absolute positions may shift and how `tickets/T47-start-rule-and-config-bounds.md` settles the
-   record-only counter's first position.
-5. **The inspection seam.** Whether `PocketView.position` and `Snapshot.pocket_order` in
-   `crates/libpachinko/src/queue/inspect.rs` (behind the `testing` feature) follow the
-   specification's model (e.g. `Option<Position>` under B1, updating `S055`, `S092`, and the
-   `PocketView` doctest) or remain the implementation's own view.
-6. **Downstream tickets `T39` and `T47`.** Whether `tickets/T39-decide-q2-q6.md` and
-   `tickets/T47-start-rule-and-config-bounds.md` keep `depends_on: T40` alone or also wait on the
-   follow-up ticket that changes [`pachinko.allium`](../specs/pachinko.allium), and whether T40
-   may edit their `depends_on` and add a dated note to each.
-
-(Open point 7 of `tickets/T40-pocket-order-model.md`, the base branch, was answered at step 0:
-`origin/quint-spec` at `d9c32ea`.)
+1. **Which model (2026-12-06):** Model B1 (`Pocket.position: Integer when status = queued | leased`).
+2. **Parked pockets (2026-12-06):** Clear parked pockets' `position` to `null` alongside idle
+   pockets (Model B1).
+3. **Order differences (2026-12-06):** Preserve today's claim order in all seven worked cases.
+4. **The shared counter (2026-12-06):** Keep `Queue.next_position` shared between pockets and
+   records (no record position shifts; `tickets/T47-start-rule-and-config-bounds.md` unchanged).
+5. **The inspection seam (2026-12-05):** The implementation follows the specification's model
+   (`PocketView.position` becomes `Option<Position>`; `Snapshot.pocket_order` stays
+   `Vec<(Position, PocketKey)>` over queued pockets).
+6. **Downstream tickets `T39` and `T47` (2026-12-05):** Both `tickets/T39-decide-q2-q6.md` and
+   `tickets/T47-start-rule-and-config-bounds.md` also wait on the spec-updating follow-up ticket
+   (`tickets/T48-pocket-position-when-active.md`); T40 edited their `depends_on` and added a dated
+   note to each.
+7. **Base branch (2026-12-04):** `origin/quint-spec` (`d9c32ea`).
 
 ## Consequences
 
-Proposed consequences if Model B1 is ruled:
+Consequences of Model B1 (landing in `tickets/T48-pocket-position-when-active.md`):
 
 - **What improves:** Idle and parked pockets can no longer hold a stale `position`; Allium's
   `when`-clause checker statically enforces clearing `position` on every transition out of
@@ -449,11 +461,12 @@ Proposed consequences if Model B1 is ruled:
     `LeaseExpiryKeepsPocketAtFront` can restore its place.
   - `PublishIntoNewPocket` continues to advance `Queue.next_position` by two (one for the pocket,
     one for its first record).
-  - If the inspection seam follows the specification (open point 5), `PocketView.position` changes
-    from `Position` to `Option<Position>`, which is a breaking change to the `testing` feature's
-    public inspection type and requires updating `S055`, `S092`, `PocketView`'s doctest, the walk
-    model, and the Python double's `Pocket` dataclass (`position: int | None`, keeping field order
-    before required `consecutive_expiries` or updating positional callers).
+  - Because the inspection seam follows the specification (open point 5, ruled 2026-12-05),
+    `PocketView.position` changes from `Position` to `Option<Position>`, which is a breaking change
+    to the `testing` feature's public inspection type and requires updating `S055`, `S092`,
+    `PocketView`'s doctest, the walk model, and the Python double's `Pocket` dataclass
+    (`position: int | None`, keeping field order before required `consecutive_expiries` or updating
+    positional callers).
   - The Quint model (`quint/pachinko.qnt`) must move in the same change as
     [`pachinko.allium`](../specs/pachinko.allium) ([decision 0022](0022-quint-model-of-the-queue.md)).
 
