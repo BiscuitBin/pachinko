@@ -1,0 +1,14 @@
+# mutant: a pull within a lease takes its batch from all the pocket's records, not the queued ones
+# instance: pachinko_walk
+# property: OneVisitPerKeyPerLease
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -550,7 +550,7 @@
+     } else if (guard_PullWithinLease(state, consumer, limit)) {
+       val lease = activeLease(state, consumer)
+       val pocket = state.leases[lease].pocket
+-      val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
++      val batch = oldest(state, pocket_records(state, pocket), min(limit, max_pull_batch))
+       // `lease.expires_at = now + config.lease_ttl` is not written yet: the
+       // model has no clock.
+       val chain = handed(state, pocket, batch)

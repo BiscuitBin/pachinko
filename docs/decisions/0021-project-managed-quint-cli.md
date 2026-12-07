@@ -194,14 +194,21 @@ question of which server it talks to as follows. Before every run it has the OS 
 a free loopback port P, refuses an assigned 8822, and probes P on `127.0.0.1`, `::1`
 and every address `localhost` resolves to, failing if P is busy, if the probe cannot
 tell, or if `localhost` resolves off loopback. It passes
-`--server-endpoint=localhost:<P>` and no other, and requires the run's log to hold,
+`--server-endpoint=localhost:<P>` and no other. Straight after every run, before
+waiting for P or running the launch check, it fails the run if the log holds
+Apalache's `Error while starting Apalache server: Failed to bind to address` (reporting
+that the launched server could not bind and advising to run the recipe again, with no
+retry), any other `Error while starting Apalache server:` (reporting that it failed
+while starting), or Quint's `Apalache server exited with code <n>, exiting as well`
+(with a numeric code or `null`, reporting that it exited before the run ended).
+Otherwise P must be free again within 10 seconds, and the run's log must hold,
 once each, Quint's `No running Apalache server found, launching...`,
 `Launching Apalache server on localhost:<P>` and `Started Apalache server on pid=<n>`,
-Apalache's `The Apalache server is running on port <P>.`, and no
-`Connecting with existing Apalache server`. After every run P must be free again within
-10 seconds. So the recipe never uses 8822, fails a run whose log shows it meeting a
-server it did not start, and never kills a process. A `just quint verify` run by hand
-still uses 8822.
+Apalache's `The Apalache server is running on port <P>. Press Ctrl-C to stop.`, and no
+`Connecting with existing Apalache server`. So the recipe never uses 8822, fails a run
+whose server reports a bind or start failure or an early exit, fails a run whose log
+shows it meeting a server it did not start, and never kills a process. A
+`just quint verify` run by hand still uses 8822.
 
 What stays open:
 
@@ -209,8 +216,10 @@ What stays open:
   its port line before it binds. A listener that takes P after the probe and before
   the spawned server binds can answer the run and be gone before the wait after it.
   The recipe shows that Quint found no server and launched one for P, and that P was
-  free before and after; it does not show that the launched server bound P, or which
-  process answered. Two runs, in one
+  free before and (when the server log check passes) after; a launched server that
+  reports it could not bind now fails the run under that name rather than passing the
+  launch check and failing later as a missing result, but the recipe still does not
+  show that the launched server bound P, or which process answered. Two runs, in one
   worktree or two, can be assigned the same P and meet through the same race.
 - A server that an interrupted run leaves keeps its own port, which no later run
   probes, so nothing finds it; it is stopped by hand.

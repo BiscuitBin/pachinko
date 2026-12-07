@@ -257,8 +257,8 @@ snapshot.
 | QM01 | The Rust evaluator pinned by checksum | `QM01-evaluator-pin.md` | none | M | done |
 | QM02 | Tracer: claim and release, decision 0022 and check-quint | `QM02-tracer-claim-and-release.md` | QM01 | L | done |
 | QM03 | The verify recipe and its required CI job | `QM03-verify-recipe-and-ci.md` | QM02 | M | done |
-| QM04 | Publish with nothing held | `QM04-publish.md` | QM03 | M | todo |
-| QM05 | Pull and the held set | `QM05-pull-and-held-set.md` | QM04 | L | todo |
+| QM04 | Publish with nothing held | `QM04-publish.md` | QM03 | M | done |
+| QM05 | Pull and the held set | `QM05-pull-and-held-set.md` | QM04 | L | done |
 | QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05, QM22 | L | todo |
 | QM07 | Deferral behind the held version | `QM07-deferral.md` | QM06 | L | todo |
 | QM08 | The untimed lapse and parking | `QM08-untimed-lapse-and-parking.md` | QM07 | M | todo |
@@ -267,7 +267,7 @@ snapshot.
 | QM11 | Conformance: lapses and time | `QM11-replay-lapses-and-time.md` | QM09, QM10 | S | todo |
 | QM12 | Follow-up: the Python double replays the same traces | `QM12-double-replay.md` | QM10 | M | todo |
 | QM13 | Follow-up: inductive lease exclusivity | `QM13-inductive-exclusivity.md` | QM08 | M | todo |
-| QM14 | A server that could not bind is reported as "did not start" | `QM14-bind-failure-report.md` | QM04 | S | todo |
+| QM14 | A server that could not bind is reported as "did not start" | `QM14-bind-failure-report.md` | QM04 | S | done |
 | QM15 | The pass runs as shards the helper cuts, with the partition guard | `QM15-pass-shards.md` | QM14 | M | todo |
 | QM16 | Parts, receipts and the join | `QM16-parts-receipts-join.md` | QM15 | L | todo |
 | QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | todo |
