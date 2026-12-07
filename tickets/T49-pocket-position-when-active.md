@@ -1,14 +1,14 @@
 ---
-id: T48
+id: T49
 title: "Scope Pocket.position to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled)"
 status: todo
 depends_on: [T40]
 parallel_with: []
-branch: ticket/t48-pocket-position-when-active
+branch: ticket/t49-pocket-position-when-active
 estimated_size: M
 ---
 
-# T48: Scope `Pocket.position` to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled)
+# T49: Scope `Pocket.position` to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled)
 
 ## Context
 
@@ -40,10 +40,10 @@ reasons):
 - **Claim-order differences (2026-12-06):** `"(Recommended) Preserve today's claim order in all seven worked cases (fits B1, B2, C2, D1, D2-on-lease, A)"`
 - **Shared counter (2026-12-06):** `"(Recommended) Keep Queue.next_position shared between pockets and records (no record position shifts; T47 unchanged)"`
 - **Inspection seam (2026-12-05):** `"the implementation should follow the specification's model."`
-- **Scope (2026-12-05):** `"One ticket (T48): spec first + Quint model (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and catalog/handbook."`
+- **Scope (2026-12-05):** `"One ticket (T48): spec first + Quint model (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and catalog/handbook."` (Renumbered to `T49` when PR 71 claimed `T48` for `tickets/T48-bound-rank-to-signed-64-bit.md` on `origin/quint-spec` before T40 merged.)
 - **Downstream ordering (2026-12-05):** `"Both T39 and T47 also wait on the spec-updating follow-up ticket; T40 may edit their depends_on and add a dated note to each."`
 - **T40 base branch (2026-12-04):** `origin/quint-spec` (`d9c32ea`), because `origin/main`
-  (`611a86e`) did not hold `double/`. (Historical base selection for T40; T48 checks
+  (`611a86e`) did not hold `double/`. (Historical base selection for T40; T49 checks
   `main` anew at step 1 and stops to ask if `main` lacks `double/` or
   `quint/pachinko.qnt`.)
 
@@ -190,13 +190,13 @@ order and record positions are unchanged, and `just check` is green.
 | `double/tests/fixtures.py`, `test_invariants.py`, `test_settle.py`, `test_expiry.py`, `test_queue.py`, `test_publish.py`, `test_deferral.py` | shared, own lines, if the base holds `double/` | Updated `Pocket` fixtures, `PocketPositionsBelowNext` control (active pocket instead of `PARKED`), `S055` and parked/idled assertions (`position is None`), and `when`-presence unit controls |
 | `double/README.md`, `double/SPEC-NOTES.md`, `double/diagrams/*` | shared, own lines, if the base holds `double/` | Pocket lifecycle text and transcripts; finding 12 and `N27` marked answered and applied (citing decision 0023); `double/diagrams/*` and alt text only if made false |
 | `docs/reference/testing.md`, `docs/project/terminology.md`, `docs/explanation/architecture.md`, `CHANGELOG.md` | shared, own lines | `S055` and any affected row or count in the catalog; `Position` (and `Pocket` if needed) in terminology; architecture if affected; Unreleased changelog note |
-| `tickets/README.md` | shared, own lines | T48's Status cell |
-| `tickets/T48-pocket-position-when-active.md` | ticket | `status:` and hand-back notes |
+| `tickets/README.md` | shared, own lines | T49's Status cell |
+| `tickets/T49-pocket-position-when-active.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
 
 1. **Worktree, baseline, and context re-verification.** Create the worktree on
-   `ticket/t48-pocket-position-when-active` from the base holding `T40` (verify whether
+   `ticket/t49-pocket-position-when-active` from the base holding `T40` (verify whether
    `main` holds `double/` and `quint/pachinko.qnt`; if not, **stop and ask** the
    maintainer which base branch to use, as in `T40` step 0). Run `just initialize`
    (network, authorised by this step). Run `just check` on the untouched worktree and
@@ -240,7 +240,7 @@ order and record positions are unchanged, and `just check` is green.
      regenerating fixtures because both gates fail on a model whose hash the fixtures do
      not record.
 
-   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T48-1, over the specification
+   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T49-1, over the specification
    diff and (if present) the Quint diff before writing code. Ask: does
    `docs/specs/pachinko.allium` match `docs/decisions/0023-pocket-order.md` verbatim; does
    every transition out of `{queued, leased}` clear `position` to `null`; do
@@ -286,7 +286,7 @@ order and record positions are unchanged, and `just check` is green.
    patch, `quint/traces/`, or a replay, re-run step 3 in full against the merged tree
    before running the closing gates.
 
-   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T48-2, over the whole diff
+   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T49-2, over the whole diff
    (both lenses) before marking done. Ask: do the spec, Quint model, Rust library,
    inspection seam, walk model, Python double, `SPEC-NOTES.md`, catalog, and handbook all
    agree on Model B1; did any claim order or record position shift; is `crates/pachinko/`
@@ -329,7 +329,7 @@ order and record positions are unchanged, and `just check` is green.
   passes, and `double/SPEC-NOTES.md` marks finding 12 and `N27` answered and applied.
 - `docs/project/terminology.md`, `docs/reference/testing.md`, and `CHANGELOG.md` match
   Model B1, and `just check-docs` passes.
-- Both adversarial reviews (T48-1 and T48-2) ran, and every valid finding is fixed or
+- Both adversarial reviews (T49-1 and T49-2) ran, and every valid finding is fixed or
   handed back.
 - `just check` ends with `All checks passed and the worktree is unchanged.` and
   `git status --short` prints nothing.
@@ -397,11 +397,11 @@ None yet.
 
 ### Baseline (step 1)
 
-### Specification and Quint model (steps 2–3) and T48-1
+### Specification and Quint model (steps 2–3) and T49-1
 
 ### Red-first tests, Rust library, double, and handbook (steps 4–7)
 
-### Closing merge, T48-2, and Verification (step 8)
+### Closing merge, T49-2, and Verification (step 8)
 
 ## Open points
 

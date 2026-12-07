@@ -10,7 +10,7 @@ requires: []
 
 > **Status: accepted (ruled 2026-12-05 and 2026-12-06 under `tickets/T40-pocket-order-model.md`).**
 > Model B1 (`Pocket.position: Integer when status = queued | leased`) is adopted. The change lands
-> in `tickets/T48-pocket-position-when-active.md`; T40 changed no specification, crate, double or
+> in `tickets/T49-pocket-position-when-active.md`; T40 changed no specification, crate, double or
 > Quint file itself.
 
 ## Context
@@ -216,7 +216,8 @@ which also carry the stated reasons):
   each."
 - **Follow-up ticket split (step 7, 2026-12-05):** "One ticket (T48): spec first + Quint model
   (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and
-  catalog/handbook."
+  catalog/handbook." (Renumbered to `T49` after PR 71 claimed `T48` for
+  `tickets/T48-bound-rank-to-signed-64-bit.md` on `origin/quint-spec`.)
 - **Base branch (open point 7, 2026-12-04):** `origin/quint-spec` (`d9c32ea`), because
   `origin/main` (`611a86e`) did not hold `double/`.
 
@@ -256,7 +257,7 @@ similar to today, hidden behind a list-shaped spec) or maintaining a custom augm
 sequence tree (with stable handles and subtree queued counts) to keep release, idle, park, and
 claim-skip O(log N) at 100k pockets instead of a naive `Vec`'s O(N).
 
-## Checked specification draft (adopted; lands in T48)
+## Checked specification draft (adopted; lands in T49)
 
 Every declaration and comment changed by the Model B1 draft patch (`+14/-6` lines against
 [`pachinko.allium`](../specs/pachinko.allium) at commit `d9c32ea`) is reproduced whole below so
@@ -442,13 +443,13 @@ settled (none remained open):
    `Vec<(Position, PocketKey)>` over queued pockets).
 6. **Downstream tickets `T39` and `T47` (2026-12-05):** Both `tickets/T39-decide-q2-q6.md` and
    `tickets/T47-start-rule-and-config-bounds.md` also wait on the spec-updating follow-up ticket
-   (`tickets/T48-pocket-position-when-active.md`); T40 edited their `depends_on` and added a dated
+   (`tickets/T49-pocket-position-when-active.md`); T40 edited their `depends_on` and added a dated
    note to each.
 7. **Base branch (2026-12-04):** `origin/quint-spec` (`d9c32ea`).
 
 ## Consequences
 
-Consequences of Model B1 (landing in `tickets/T48-pocket-position-when-active.md`):
+Consequences of Model B1 (landing in `tickets/T49-pocket-position-when-active.md`):
 
 - **What improves:** Idle and parked pockets can no longer hold a stale `position`; Allium's
   `when`-clause checker statically enforces clearing `position` on every transition out of

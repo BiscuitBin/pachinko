@@ -677,7 +677,7 @@ Nothing before step 6 chose an option. The maintainer's verbatim answers (each d
   because `origin/main` (`611a86e`) did not hold `double/`.
 - **Open point 5 — Inspection seam (2026-12-05):** `"the implementation should follow the specification's model."`
 - **Open point 6 — Downstream tickets `T39` and `T47` (2026-12-05):** `"Both T39 and T47 also wait on the spec-updating follow-up ticket; T40 may edit their depends_on and add a dated note to each."`
-- **Follow-up ticket split (2026-12-05):** `"One ticket (T48): spec first + Quint model (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and catalog/handbook."`
+- **Follow-up ticket split (2026-12-05):** `"One ticket (T48): spec first + Quint model (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and catalog/handbook."` (Renumbered to `T49` after PR 71 claimed `T48` for `tickets/T48-bound-rank-to-signed-64-bit.md` on `origin/quint-spec`.)
 - **Open point 1 — Which model (2026-12-06):** `"(Recommended) Model B1 — Pocket.position: Integer when status = queued | leased (clears on idle and park; zero order/record shift)"`
 - **Open point 2 — Parked pockets (2026-12-06):** `"(Recommended) Clear parked pockets' position to null alongside idle pockets (Model B1)"`
 - **Open point 3 — Claim-order differences (2026-12-06):** `"(Recommended) Preserve today's claim order in all seven worked cases (fits B1, B2, C2, D1, D2-on-lease, A)"`
@@ -687,14 +687,16 @@ Nothing before step 6 chose an option. The maintainer's verbatim answers (each d
 
 - Amended `docs/decisions/0023-pocket-order.md` and `docs/decisions/README.md` to replace
   "proposed" with the accepted ruling, verbatim answers, dates, and reasons.
-- Created one self-contained follow-up ticket, `tickets/T48-pocket-position-when-active.md`,
-  covering `docs/specs/pachinko.allium`, the full conditional Quint obligation (base or
-  closing merge), `crates/libpachinko/` and `testing::PocketView.position: Option<Position>`,
+- Created one self-contained follow-up ticket, `tickets/T49-pocket-position-when-active.md`
+  (originally drafted as `T48` at `956c9e3` and renumbered to `T49` when merging
+  `origin/quint-spec` at `c31a33b`, where PR 71 claimed `T48` for T44), covering
+  `docs/specs/pachinko.allium`, the full conditional Quint obligation (base or closing
+  merge), `crates/libpachinko/` and `testing::PocketView.position: Option<Position>`,
   `double/` and `double/SPEC-NOTES.md` (closing finding 12 and `N27`), and the catalog
   and handbook (`crates/pachinko/` unchanged).
-- Added `T48` to `tickets/README.md` (Index, Dependency graph, Findings wave narrative),
+- Added `T49` to `tickets/README.md` (Index, Dependency graph, Findings wave narrative),
   and edited `tickets/T39-decide-q2-q6.md` and `tickets/T47-start-rule-and-config-bounds.md`
-  as authorised (`depends_on` + dated note in each). Committed at `956c9e3`.
+  as authorised (`depends_on` + dated note in each). Originally committed at `956c9e3`.
 - **Adversarial review T40-3 (`CONVENTIONS.md` §14):** ran `codex exec -m gpt-6-astra -s read-only`
   (both lenses) at `956c9e3`. Conformance found 3 (1 medium, 2 low; 0 high); Breakage
   found 2 (1 medium, 1 low; 0 high). Independent triage subagent verified:
@@ -781,5 +783,5 @@ exit 0
 Out-of-scope cosmetic follow-up handed back from T40-3 (not edited by T40 per step 6's
 authorisation): `tickets/T47-start-rule-and-config-bounds.md` Step 0 (`after T40 and T43
 have merged`) and Open points (`Whether this ticket waits for a T40 follow-up...`) still
-carry pre-ruling prose superseded by `depends_on: [T40, T43, T48]` and the 2026-12-06
+carry pre-ruling prose superseded by `depends_on: [T40, T43, T49]` and the 2026-12-06
 dated note in Context.
