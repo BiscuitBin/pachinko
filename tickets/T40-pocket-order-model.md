@@ -716,15 +716,16 @@ Nothing before step 6 chose an option. The maintainer's verbatim answers (each d
 
 ### Verification
 
-Fetched `origin` and merged `origin/quint-spec` (`c31a33b`, PR 71: T44's `T48` and the
-60-minute CI quint timeout) into `ticket/t40-pocket-order-model` at merge commit
-`998021d`, renumbering T40's follow-up ticket to `T49`
+Fetched `origin` and merged `origin/quint-spec` (`2f29119`, including PR 71 for T44's
+`T48` and the 60-minute CI quint timeout, and PR 70 for T41) into
+`ticket/t40-pocket-order-model` at merge commit `fc18785`, resolving the
+`tickets/README.md` conflict and keeping T40's follow-up ticket as `T49`
 (`tickets/T49-pocket-position-when-active.md`).
 
-Ran the Verification block at commit `998021d` with `base=origin/quint-spec`:
+Ran the Verification block at commit `fc18785` with `base=origin/quint-spec`:
 
 ```text
-# commit 998021d (base=origin/quint-spec)
+# commit fc18785 (base=origin/quint-spec)
 $ rg -n 'min_by\(free, p => p\.position\)' docs/specs/pachinko.allium; echo "exit $? (must be 0)"
 532:    let pocket = min_by(free, p => p.position)
 exit 0 (must be 0)
@@ -755,7 +756,7 @@ docs/decisions/README.md
 46:| [0023](0023-pocket-order.md) | Where the pocket order lives |
 
 docs/manifest.yml
-61:    {"path": "decisions/0023-pocket-order.md", "title": "Decision 0023: Where the pocket order lives", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_order"], "requires": []}
+62:    {"path": "decisions/0023-pocket-order.md", "title": "Decision 0023: Where the pocket order lives", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_order"], "requires": []}
 exit 0
 
 $ git check-ignore -v ai_tmp/t40; echo "exit $? (must be 0)"
@@ -768,7 +769,7 @@ markdownlint.............................................................Passed
 typos....................................................................Passed
 lychee...................................................................Passed
 bg-validate-docs
-Validated 51 pages and 52 canonical topics.
+Validated 52 pages and 53 canonical topics.
 exit 0
 
 $ just check; echo "exit $?"
