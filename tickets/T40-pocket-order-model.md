@@ -716,14 +716,15 @@ Nothing before step 6 chose an option. The maintainer's verbatim answers (each d
 
 ### Verification
 
-Fetched `origin` and merged `origin/quint-spec` (`fc239f2`) cleanly into
-`ticket/t40-pocket-order-model` at merge commit `6bd15d4` (zero conflicts; brought in
-QM04, QM05, and QM14).
+Fetched `origin` and merged `origin/quint-spec` (`c31a33b`, PR 71: T44's `T48` and the
+60-minute CI quint timeout) into `ticket/t40-pocket-order-model` at merge commit
+`998021d`, renumbering T40's follow-up ticket to `T49`
+(`tickets/T49-pocket-position-when-active.md`).
 
-Ran the Verification block at commit `6bd15d4` with `base=origin/quint-spec`:
+Ran the Verification block at commit `998021d` with `base=origin/quint-spec`:
 
 ```text
-# commit 6bd15d4 (base=origin/quint-spec)
+# commit 998021d (base=origin/quint-spec)
 $ rg -n 'min_by\(free, p => p\.position\)' docs/specs/pachinko.allium; echo "exit $? (must be 0)"
 532:    let pocket = min_by(free, p => p.position)
 exit 0 (must be 0)
@@ -734,8 +735,9 @@ docs/decisions/README.md
 docs/manifest.yml
 tickets/README.md
 tickets/T39-decide-q2-q6.md
+tickets/T40-pocket-order-model.md
 tickets/T47-start-rule-and-config-bounds.md
-tickets/T48-pocket-position-when-active.md
+tickets/T49-pocket-position-when-active.md
 exit 0
 
 $ git diff --stat "${base}...HEAD" -- docs/specs crates double; echo "exit $?"
