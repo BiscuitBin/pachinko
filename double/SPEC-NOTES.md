@@ -214,6 +214,7 @@ The matrix shows which notes each finding rests on.
    - **Ruled (2026-11-24), for N34:** the order of work within one tick is investigated
      before the maintainer rules on it. Lands in
      `tickets/T41-tick-order-investigation.md`, which feeds the clock ticket.
+     [Tick order](../docs/explanation/tick-order.md) gives the worked examples.
 8. **Should a reader of the superseded queue be told that `shed_at` does not order a
    key's versions?** A deferred version shed by a publish takes the publish's `now`, and a
    held version shed at the lease's end takes `ended_at`, so a key's lowest rank can be
@@ -1202,10 +1203,11 @@ flowchart TD
     the orders the figure below shows. The README's
     [`tick()` flowchart](README.md#what-stands-in-for-time-and-for-the-implementation)
     draws the whole tick.
-  - No expiry rule allots a position, and one active lease per pocket keeps two lapses
-    apart. So the order changes no pocket and no record. It shows only in the order of
-    the report and in the order in which two lapses' `Freed` rows add their entries to
-    the shed queues, as N29 says of one end's entries.
+  - No expiry rule allots a position, and each active lease has its own pocket.
+    When both lapses succeed, their order changes the report and shed entry order
+    while the pockets and live records end in the same state. If an outcome fails,
+    the double keeps the earlier committed outcomes. Changing the lapse order can
+    then change which pocket is still leased.
 
 ![Two orders: one the specification states, one the double picks. One lease end (N25, N29), the specification's since 2026-11-24: end_lease sends Freed smallest held position first, so any entries one end creates are added in that order; in S091 the superseded queue gains z then b and the dead letters y then a, the reverse of key order. One tick (N34), the double's choice: the due lapses, smallest expires_at first and equal ones in the order the leases were granted; then the due superseded records, in the queue's order; then the due dead letters, in the queue's order.](diagrams/ordering.svg)
 
@@ -1215,6 +1217,7 @@ flowchart TD
   `tickets/T41-tick-order-investigation.md` documents what the double does, verifies what
   the Rust does and explains, with worked examples, what each order makes visible, so that
   the maintainer can rule. It feeds `tickets/T42-clock-model.md`.
+  [Tick order](../docs/explanation/tick-order.md) shows the failed tick and both orders.
 
 ### N36: only a publish revives a parked pocket (open question 7, closed)
 

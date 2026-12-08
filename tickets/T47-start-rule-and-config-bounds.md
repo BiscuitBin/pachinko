@@ -2,7 +2,7 @@
 id: T47
 title: "State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position"
 status: todo
-depends_on: [T40, T43]
+depends_on: [T40, T43, T49]
 parallel_with: []
 branch: ticket/t47-start-rule-and-config-bounds
 estimated_size: M
@@ -72,10 +72,18 @@ assumed.
 
 - **T43** decides the refusal's name and how Allium states a named refusal. Step 1 reads
   T43's merged decision record and stops if it is absent or does not name this refusal.
-- **T40** decides the pocket-order model. Step 1 reads its merged decision record and
-  the follow-up tickets it created. If a follow-up ticket that changes `Queue`,
-  `next_position` or `Pocket.position` has not merged, step 1 says so and asks the
-  maintainer whether this ticket waits for it.
+- **T40** (`tickets/T40-pocket-order-model.md`) and **T49**
+  (`tickets/T49-pocket-position-when-active.md`) *(dated note, 2026-12-06)*: on 2026-12-05
+  and 2026-12-06 the maintainer ruled Model B1 (`Pocket.position: Integer when status =
+  queued | leased`, recorded in `docs/decisions/0023-pocket-order.md`), kept
+  `Queue.next_position` shared between pockets and records with zero record-position
+  shifts, and directed that T47 wait on T49 as well as T40 (`depends_on: [T40, T43, T49]`,
+  superseding the pre-ruling Open points bullet on whether T47 waits for a T40 follow-up
+  and requiring T49 to have merged alongside T40 and T43 before step 0 creates the
+  worktree). Because `Queue.next_position` stays shared and no record position shifts,
+  T47's first-position question and the six `N04`/`N16` rows stay on the same
+  shared-counter baseline once T49 lands. Step 1 reads `docs/decisions/0023-pocket-order.md`
+  and confirms T49 has merged.
 - **T39** (`tickets/T39-decide-q2-q6.md`) adds a sixth config value,
   `new_pocket_first: Boolean = false`. A Boolean has no bound, so the bounds stay five
   while the config values become six. T39 and this ticket are not ordered: whichever
@@ -302,9 +310,9 @@ in `double/SPEC-NOTES.md` still calls N04, N09 or N16 open.
 ## Steps
 
 0. **The worktree and the baseline.** Create the branch and its worktree from `main`
-   after T40 and T43 have merged (`CONVENTIONS.md` §11). Run `just initialize` (network,
-   authorised by this step). Run `just check` before any edit and quote its last line
-   as the baseline.
+   after T40 and T43 have merged (`CONVENTIONS.md` §11). Run `just initialize`
+   (network, authorised by this step). Run `just check` before any edit and quote its last
+   line as the baseline.
 1. **Read what the dependencies decided.** Read, and quote with their paths:
    - T43's merged decision record: the name of the start rule's refusal, how Allium
      states a named refusal, and the order refusals are checked in. **Stop** if the

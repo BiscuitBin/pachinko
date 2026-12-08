@@ -17,6 +17,7 @@
     {"path": "how-to/deploy-to-github-pages.md", "title": "Deploy to GitHub Pages", "kind": "how-to", "audience": ["maintainer", "operator", "agent"], "canonical_for": ["deployment_procedure"], "requires": []},
 
     {"path": "explanation/architecture.md", "title": "Architecture", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["system_architecture"], "requires": []},
+    {"path": "explanation/tick-order.md", "title": "Tick order", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["tick_order"], "requires": []},
     {"path": "explanation/layering.md", "title": "Layering and dependency direction", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["dependency_boundaries"], "requires": []},
     {"path": "explanation/specifications.md", "title": "Specifications", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["specification_model"], "requires": []},
     {"path": "explanation/prior-art.md", "title": "Prior art", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["prior_art"], "requires": []},
@@ -57,6 +58,7 @@
     {"path": "decisions/0019-service-runtime-tokio-and-http.md", "title": "Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_service_runtime"], "requires": []},
     {"path": "decisions/0020-held-set-until-lease-ends.md", "title": "Decision 0020: A held record stays held until its lease ends", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_held_set"], "requires": []},
     {"path": "decisions/0021-project-managed-quint-cli.md", "title": "Decision 0021: A project-managed Quint CLI", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_quint_cli"], "requires": []},
-    {"path": "decisions/0022-quint-model-of-the-queue.md", "title": "Decision 0022: A Quint model of the queue", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_quint_model"], "requires": []}
+    {"path": "decisions/0022-quint-model-of-the-queue.md", "title": "Decision 0022: A Quint model of the queue", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_quint_model"], "requires": []},
+    {"path": "decisions/0023-pocket-order.md", "title": "Decision 0023: Where the pocket order lives", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_order"], "requires": []}
   ]
 }

@@ -43,6 +43,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0020](0020-held-set-until-lease-ends.md) | A held record stays held until its lease ends |
 | [0021](0021-project-managed-quint-cli.md) | A project-managed Quint CLI |
 | [0022](0022-quint-model-of-the-queue.md) | A Quint model of the queue |
+| [0023](0023-pocket-order.md) | Where the pocket order lives |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -68,7 +69,10 @@ Renovate (T17). Each added its file, its manifest entry and its row above. Decis
 maintainer asked for a record of why (T35). Decision 0021 records how the Quint CLI is
 pinned and installed. Decision 0022 records what the Quint model of the queue is for, what
 it may not decide, and what a green run of it does and does not show.
-The next decision is 0023.
+Decision 0023 records where the pocket order lives (T40): `Pocket.position` stays on
+`Pocket` as a lifecycle-scoped field (`Integer when status = queued | leased`), cleared
+to `null` on idling and parking while `Queue.next_position` remains shared with records.
+The next decision is 0024.
 
 ## Writing a new one
 
