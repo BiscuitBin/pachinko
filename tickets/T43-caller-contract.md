@@ -728,6 +728,10 @@ recommended nothing.
 | Beside the nine, point 1: is the queue's `now` a UUIDv7 timestamp | 2026-12-07 | "Yes: the id's timestamp is `now` (Recommended)" |
 | Open point 9, the seam | 2026-12-07 | "9.1a. Behind LeaseIds, handed `now` (Recommended)" |
 | Open point 9, "never reused": a check or a count | 2026-12-07 | "9.2b. A count: ids only rise (Recommended)" |
+| Beside the nine, point 6, asked again with five diagrams | 2026-12-07 | "Stands as worded (Recommended)" |
+| Open point 9, the text form | 2026-12-07 | "9.3a. Hyphenated, lower case only (Recommended)" |
+| Beside the nine, point 2: the wire's answer for a rank out of range | 2026-12-07 | "The wire stays 400 bad_request (Recommended)" |
+| Beside the nine, point 3: what a refusal carries | 2026-12-07 | "The name and what was sent (Recommended)" |
 
 The two answers to open point 7 together are option 7b: a new outcome, the same whether or not a
 pocket is queued.
