@@ -215,7 +215,7 @@ which wins.
   `Lease expiry` comment, rewritten; one sentence added to the `Lease end` comment; a new
   `Decay` comment; and one clause of the TTL invariants comment.
 - **Unchanged by design.** No rule, invariant, guarantee, surface or entity is removed.
-  `NeverRefusedForCapacity` and `HeldRecordsOldestFirst` are untouched. The fifteen rules
+  `NeverRefusedForCapacity` and `HeldRecordsOldestFirst` are untouched. The thirteen rules
   that read no clock gain nothing; among them are `PublishIntoNewPocket`,
   `PublishNewKey`, `DeferBehindHeldVersion` and `PullFindsNoPocket`.
 
@@ -298,7 +298,8 @@ name. The rules do state the fifth.
 
 Re-read each at step 1. These were true on T42's branch, read first on its base,
 `origin/quint-spec` at `e3744d1`; the quoted phrases and the counts were checked again
-after T42 merged `origin/quint-spec` at `05f891d`. Line numbers move, so each is cited
+after T42 merged `origin/quint-spec` at `05f891d`, and those T45 moved after it merged
+`a4c07fe`. Line numbers move, so each is cited
 by the item it names. T42's hand-back, "The re-read and the refusal paths
 (step 1)", holds a table of every refusal path in both implementations.
 
@@ -311,9 +312,9 @@ scoped to queued and leased pockets, and `ReleaseIdlesEmptyPocket`,
 `LeaseExpiryParksPocket` and `LeaseExpiryIdlesEmptyPocket` each carry
 `ensures: pocket.position = null`. The three expiry rules answer
 `LeaseLapsed(lease)` and each repeats `requires: lease.status = active` and
-`requires: lease.expires_at <= now` with no label. It counted 32 rules, 12 guarantees
-and 35 invariants, 20 of them at the top level; the ruled text makes those 33, 16 and
-40. Step 1 counts again, because other tickets move the same numbers.
+`requires: lease.expires_at <= now` with no label. It counts 30 rules, 13 guarantees
+and 33 invariants, 18 of them at the top level; the ruled text makes those 31, 17 and
+38. Step 1 counts again, because other tickets move the same numbers.
 
 **The Rust library** (`crates/libpachinko/`).
 
@@ -352,17 +353,17 @@ and 35 invariants, 20 of them at the top level; the ruled text makes those 33, 1
   due prefix of the superseded records and then of the dead letters. That is already
   "Category, then expiry".
 - `src/queue/inspect.rs`: the `testing` feature's `Snapshot` holds `next_position`, the
-  publishers, consumers, pockets, pocket order, leases and both shed queues. It does not
+  pockets, pocket order, leases and both shed queues. It does not
   hold `latest`, so no test that compares snapshots sees the hold move. Only S085
   (`tests/queue/settle.rs`,
   `a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing`) shows where the
   hold stands after a refusal, by setting the clock back and renewing.
 - `tests/queue/walk.rs` and `tests/queue/walk/model.rs`: the walk records today's
   behaviour on purpose. The comment on `Walk::now` says the queue reads its clock "in an
-  accepted step and in a publish by a joined publisher", the `publish` step sets
-  `turn.reads = turn.pre.publishers.contains(&id)`, the `tick` step asserts "the
+  accepted step and in every publish, a refused one included", the `publish` step sets
+  `turn.reads = true`, the `tick` step asserts "the
   lapses, in (expires_at, lease id) order", and the model's `tick` sorts the due leases
-  by `(expires_at, lease id)`. `tests/queue/invariants.rs` says the walk checks "all 35
+  by `(expires_at, lease id)`. `tests/queue/invariants.rs` says the walk checks "all 33
   invariants".
 - `tests/queue/fixture.rs` holds each invariant's check by its specification name, and
   `tests/queue/main.rs` states the tag conventions: `// scenario:`, `// obligation:`
@@ -395,7 +396,7 @@ reads no field of `TickReport` but those counts.
   filter each queue "in the queue's order", and `tick()` takes the superseded records
   first.
 - `tests/test_coverage.py` reads the specification and the catalog. It holds
-  `RULE_COUNT = 32`, `INVARIANT_COUNT = 35` and `SCENARIO_COUNT = 93`, requires every
+  `RULE_COUNT = 30`, `INVARIANT_COUNT = 33` and `SCENARIO_COUNT = 95`, requires every
   rule of the module to be a registered row that fired, every catalog row to be tagged
   by a double test, and finds each rule's trigger with `SPEC_WHEN`, a pattern that ends
   a clock trigger at `<= now`. The ruled triggers end `<= max(now, queue.latest)`, so
@@ -422,7 +423,7 @@ A, and S085's row ends "and reads no clock".
 
 ### The other tickets
 
-Statuses are those in `tickets/` after T42 merged `origin/quint-spec` at `05f891d`.
+Statuses are those in `tickets/` after T42 merged `origin/quint-spec` at `a4c07fe`.
 This ticket depends on T42 alone. None of the tickets below has to land before it and
 none waits on it: for each, whichever lands second re-reads the other's merged text and
 starts from it. Each bullet says what the other ticket expects of "T42's follow-up",
@@ -528,17 +529,15 @@ leaves the other if this ticket merges first.
 - **T53** (`tickets/T53-pockets-as-object-storage.md`, todo) explores and rules
   nothing. It names neither T42, the clock, a tick nor decision 0019. Nothing is owed
   either way.
-- **T45** (`tickets/T45-drop-joining.md`, todo) removes the two join rules, which moves
-  the rule count, and revises decision 0019 for the join routes. With this ticket and
-  T50, three tickets revise that record; whichever lands later re-reads the notes the
-  earlier ones added and undoes none. If T45 has merged first, four joining refusals
-  are gone: the unknown-publisher and unknown-consumer refusals, and the two
-  already-joined ones, the Rust's `JoinError::PublisherExists` and
-  `JoinError::ConsumerExists` and the double's `PublisherAlreadyJoined` and
-  `ConsumerAlreadyJoined`. `tickets/T52-refusals.md` says "`UnknownPublisher`,
-  `UnknownConsumer` and the two already-joined refusals are joining's" and that T45
-  removes them. The list step 4 tests is then the refusal paths that exist on the
-  merged tree, and the hand-back names each row of T42's table that is gone.
+- **T45** (`tickets/T45-drop-joining.md`, done) has merged: decision 0027. It removed
+  the two join rules and two invariants, added the guarantee
+  `ConsumerIdAcceptedOnFirstUse`, and revised decision 0019 for the join routes. The
+  ruled text is cut on the module it left. With this ticket and T50, three tickets revise
+  decision 0019; whichever lands later re-reads the notes the earlier ones added and
+  undoes none. Four joining refusals that T42's table lists are gone: the
+  unknown-publisher and unknown-consumer refusals, and the two already-joined ones. The
+  list step 4 tests is the refusal paths that exist on the tree, and the hand-back names
+  each row of T42's table that is gone.
 - **T46** (`tickets/T46-no-claim-without-records.md`, todo) adds `requires: limit >= 1`
   to `PullClaimsFrontPocket`, a rule the ruled text changes, and
   **T48** (`tickets/T48-bound-rank-to-signed-64-bit.md`, todo) adds the refusal of a
@@ -621,7 +620,7 @@ two meet nothing below is a ruling unless it says so.
   moves, and the whole ticket merges as one change.
 - **A patch that no longer applies.** A ticket merged after the patch was cut may have
   changed a line the patch touches or the lines around it, and `git apply` then fails;
-  T45, T46 and T50 to T52 each change rules the patch changes. The ruled text is the
+  T46 and T50 to T52 each change rules the patch changes. The ruled text is the
   lines the patch adds and removes, not the lines around them: step 2 says how to carry
   it onto the merged module and when to stop.
 - **A second `now` in a rule that takes `at`.** A ticket merged since may have written a
@@ -1216,7 +1215,7 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      behind the queue's clamp".
    - `docs/project/terminology.md`: rows for Due, Tick, Outcome and Latest time; the
      page says "A ticket that adds a domain word to a specification adds its row here".
-   - `docs/project/repository-map.md`: "a checker of all 35 invariants".
+   - `docs/project/repository-map.md`: "a checker of all 33 invariants".
    - `docs/reference/api.md`, both crate READMEs and `CHANGELOG.md` (Unreleased, each
      crate): what `tick` returns and in what order, and what `SystemClock` reads.
    - Search `docs/` again for the clock, the hold, the tick's order and the counts, and
@@ -1587,8 +1586,8 @@ the reason. The same holds for the line that must find no bare `now`: a line the
 maintainer's answer leaves reading `now` is listed beside that answer.
 
 The record's patch held 357 lines that start with `+` or `-` when this ticket was
-written (294 added, 61 removed and the two file headers), 242
-obligations were planned for the module then, and the pattern found 23 tracked
+written (294 added, 61 removed and the two file headers), 231
+obligations were planned for the module after T45, and the pattern found 23 tracked
 manifests and lockfiles. Each is a figure for the positive control to be read against,
 not an expected result: step 1 counts the first two again on the base, and a merged
 ticket or a maintainer's answer that changed the record moves them. The reverse check

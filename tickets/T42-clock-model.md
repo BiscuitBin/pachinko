@@ -1561,3 +1561,24 @@ The commit that closes this ticket adds these notes and the two status changes.
 `just check` is run once more on it, and its result is in the final report, since a
 commit cannot quote its own run. Pushing the branch and opening the pull request are not
 authorised yet, and each is asked for.
+
+**After the pull request was opened.** T45 merged into the base on 2026-12-08 (`a4c07fe`),
+while pull request 80 was open, and the base was merged again, at `2de1b86`. Three index
+files conflicted (`docs/decisions/README.md`, `docs/manifest.yml` and `tickets/README.md`),
+and both sides were kept. Four of the ruled patch's 27 hunks no longer applied, so it was
+cut a third time by a three-way merge. It still adds 294 lines and removes 61. One phrase
+that lands differs from the text the maintainer ruled on: `ExpiryRecoversWithinTtl` opens
+"A consumer id whose", T45's words, where it had "A consumer whose". The record, T55 and
+the counts in both were brought up to the merged module. None of this had a review.
+
+`2de1b86`, with nothing uncommitted before the patch and after its reversal:
+
+| Text | `git apply` | `just check-specs` | `just analyse-specs` | `git apply -R` | Obligations planned |
+| --- | --- | --- | --- | --- | --- |
+| The module | | | | | 231 |
+| The ruled text | 0 | 0 | 0 | 0 | 236 |
+| The same with bare `<= now` triggers | 0 | not run | not run | 0 | 239 |
+
+The planner's differences are the ones measured at `68f6aaa`: eight ids added, three
+`temporal.*` ids dropped and four obligations reclassified with the ruled text, and only
+the eight additions with the bare triggers.

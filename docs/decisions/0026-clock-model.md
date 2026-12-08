@@ -300,10 +300,12 @@ leave the Rust's latest time at 950 and such a model's at 1,000", and such a mod
 reading departs from the Rust at the first backward step.
 
 **Sub-point 1c, ruled 2026-12-07: "Only rules that read now".** A rule that reads no
-clock leaves `queue.latest` alone. Fifteen rules of the module as it stands read no
-`now`. Six of them start an outcome of their own: the two joins, `PublishIntoNewPocket`,
-`PublishNewKey`, `DeferBehindHeldVersion` and `PullFindsNoPocket`; the rest are reached
-by a chain. `tickets/T45-drop-joining.md` removes the two join rules, which leaves four.
+clock leaves `queue.latest` alone. When this was ruled, fifteen rules of the module read
+no `now`. Six of them started an outcome of their own: the two joins,
+`PublishIntoNewPocket`, `PublishNewKey`, `DeferBehindHeldVersion` and
+`PullFindsNoPocket`; the rest are reached by a chain. `tickets/T45-drop-joining.md` has
+since removed the two join rules ([decision 0027](0027-no-joining.md)), which leaves
+thirteen, four of them starting an outcome.
 So a publish into a new pocket leaves the latest time alone, as a rejected action does:
 it stamps nothing, and a rule after it takes the greater of its own reading and the
 latest time, whatever the clock read when that publish was processed. With the answers
@@ -317,7 +319,7 @@ time on a tick reads the clock.
   have gained the same `let` and `ensures`, and the Rust would have gained clock reads it
   does not have today: the comment on `Walk::now` in
   `crates/libpachinko/tests/queue/walk.rs` says the queue reads its clock "never in a
-  refused lease action, a `NoPocketAvailable` pull, a join or an `Advance`". So the two
+  refused lease action, a `NoPocketAvailable` pull or an `Advance`". So the two
   answers pulled the Rust in opposite directions.
 
 The difference between the two answers shows only when an implementation's clock source
@@ -1613,8 +1615,8 @@ table above covers.
 ## The draft
 
 The texts below are patches against [`pachinko.allium`](../specs/pachinko.allium). The
-ruled text is cut against the module as it stands at `4a29333`, the merge that brought
-the change of `tickets/T49-pocket-position-when-active.md` to it. The other texts are cut
+ruled text is cut against the module as it stands at `2de1b86`, the merge that brought
+the change of `tickets/T45-drop-joining.md` to it, after T49's. The other texts are cut
 against the module as it stood at `e3744d1`, before that change; the module was the same
 at `1d53784`, where the ruled text was first checked
 (`git diff --stat e3744d1 1d53784 -- docs/specs` prints nothing). None of the texts is
@@ -1682,7 +1684,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 --- a/docs/specs/pachinko.allium
 +++ b/docs/specs/pachinko.allium
 @@ -14,12 +14,17 @@
- --   Publisher, Consumer, Pocket, Record, Lease, SupersededRecord,
+ --   Consumer, Pocket, Record, Lease, SupersededRecord,
  --   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
  --   release and lease expiry; parking after consecutive expiries;
 ---   decay of superseded records and dead letters.
@@ -1692,15 +1694,15 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  --
  -- Excludes
  --   - Storage, snapshots, replication and recovery: implementation.
- --   - Transport, wire format and client authentication: decision 0019
- --     records them, triggered by the surfaces below.
+ --   - Transport, wire format and client authentication: decisions 0019
+ --     and 0027 record them, triggered by the surfaces below.
 +--   - The clock's source and how often a tick comes: implementation.
 +--     The module states what the rules do with a reading and names no
 +--     source; decision 0026 records the implementations' source.
  --   - Memory bounds, disk spill and autoscaling: deployment. The module
  --     bounds no Record and refuses no publish for capacity; see
  --     NeverRefusedForCapacity.
-@@ -85,6 +90,15 @@
+@@ -86,6 +91,15 @@
  --     is queued then.
  --   Never primary queue or secondary queue: say the pocket order and the
  --     pocket's records.
@@ -1716,7 +1718,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  
  ------------------------------------------------------------
  -- Given
-@@ -106,8 +120,15 @@
+@@ -107,8 +121,15 @@ given {
  -- arrival position is allotted the same way when it arrives, and the two
  -- rules that queue it there when the lease ends assign that position
  -- without advancing the counter again.
@@ -1731,12 +1733,11 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +    latest: Timestamp
  }
  
- entity Publisher {
-@@ -304,6 +325,88 @@
- ------------------------------------------------------------
+ -- The party the Consuming surface faces, named by the consumer id it
+@@ -304,6 +325,88 @@ config {
  -- Rules
  ------------------------------------------------------------
-+
+ 
 +-- Clock ----------------------------------------------------
 +-- now is the deployment's clock, read when a trigger is processed. The
 +-- module names no source for it. A reading can be earlier than one
@@ -1818,18 +1819,19 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +-- Decided by the maintainer: on 2026-12-07 the reading held at the
 +-- latest time, a tick's several outcomes and that every tick moves
 +-- time on; on 2026-12-08 the tick's rule, its order and its report.
- 
- -- Identity -------------------------------------------------
- 
-@@ -394,6 +497,7 @@
++
+ -- Publish --------------------------------------------------
+ -- Five rules share the trigger with disjoint guards. No rule covers
+ -- rank = stored rank, so that publish is rejected and changes nothing,
+@@ -379,6 +482,7 @@ rule PublishNewKey {
  -- position does.
  rule Supersede {
-     when: Publish(publisher, pocket_key, record_key, rank, payload)
+     when: Publish(pocket_key, record_key, rank, payload)
 +    let at = max(now, queue.latest)
      let pocket = Pocket{key: pocket_key}
      requires: exists pocket
      let record = Record{pocket: pocket, key: record_key}
-@@ -408,12 +512,13 @@
+@@ -393,12 +497,13 @@ rule Supersede {
          rank: old_rank,
          payload: old_payload,
          reason: superseded,
@@ -1845,15 +1847,15 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- The loser is the held version. It is not shed and nothing about it
-@@ -441,6 +546,7 @@
+@@ -426,6 +531,7 @@ rule DeferBehindHeldVersion {
  
  rule DropStalePublish {
-     when: Publish(publisher, pocket_key, record_key, rank, payload)
+     when: Publish(pocket_key, record_key, rank, payload)
 +    let at = max(now, queue.latest)
      let pocket = Pocket{key: pocket_key}
      requires: exists pocket
      let record = Record{pocket: pocket, key: record_key}
-@@ -452,9 +558,10 @@
+@@ -437,9 +543,10 @@ rule DropStalePublish {
          rank: rank,
          payload: payload,
          reason: stale,
@@ -1866,7 +1868,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- Only a publish revives a parked pocket: ReviveParkedPocket answers
-@@ -514,6 +621,7 @@
+@@ -499,6 +606,7 @@ rule ReviveParkedPocket {
  -- only when a lease ends, in the rules under "Lease end".
  rule PullWithinLease {
      when: Pull(consumer, limit)
@@ -1874,7 +1876,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      let lease = Lease{consumer: consumer, status: active}
      requires: exists lease
      let pocket = lease.pocket
-@@ -521,15 +629,17 @@
+@@ -506,15 +614,17 @@ rule PullWithinLease {
      -- leased, so this cannot fail in a state the invariants hold in.
      requires: pocket.status = leased
      let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
@@ -1893,7 +1895,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: not exists Lease{consumer: consumer, status: active}
      let free = Pockets where status = queued
      requires: free.count > 0
-@@ -542,8 +652,8 @@
+@@ -527,8 +637,8 @@ rule PullClaimsFrontPocket {
          pocket: pocket,
          consumer: consumer,
          status: active,
@@ -1904,7 +1906,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      )
      ensures: pocket.status = leased
      ensures:
-@@ -555,6 +665,7 @@
+@@ -540,6 +650,7 @@ rule PullClaimsFrontPocket {
          pocket: pocket,
          records: batch
      )
@@ -1912,7 +1914,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  rule HoldRecord {
-@@ -604,6 +715,7 @@
+@@ -589,6 +700,7 @@ rule PullFindsNoPocket {
  
  rule AckMarksRecord {
      when: Ack(consumer, lease, record_key)
@@ -1920,7 +1922,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -611,13 +723,15 @@
+@@ -596,13 +708,15 @@ rule AckMarksRecord {
      requires: exists record
      requires: record.status = held
      requires: record.mark = unsettled
@@ -1937,7 +1939,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -625,11 +739,13 @@
+@@ -610,11 +724,13 @@ rule AckRepeats {
      requires: exists record
      requires: record.status = held
      requires: record.mark = acked
@@ -1952,7 +1954,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -637,14 +753,16 @@
+@@ -622,14 +738,16 @@ rule NackMarksRecord {
      requires: exists record
      requires: record.status = held
      requires: record.mark = unsettled
@@ -1971,7 +1973,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -652,7 +770,8 @@
+@@ -637,7 +755,8 @@ rule NackRepeats {
      requires: exists record
      requires: record.status = held
      requires: record.mark = nacked
@@ -1981,7 +1983,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- Renew and release ----------------------------------------
-@@ -664,13 +783,16 @@
+@@ -649,13 +768,16 @@ rule NackRepeats {
  
  rule Renew {
      when: Renew(consumer, lease)
@@ -1999,7 +2001,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -680,14 +802,15 @@
+@@ -665,14 +787,15 @@ rule ReleaseRequeuesPocket {
      requires: pocket.records.count > pocket.ending_records.count
      let position = queue.next_position
      ensures: lease.status = released
@@ -2017,7 +2019,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- Empty once the lease has ended: every record the pocket has is held,
-@@ -695,6 +818,7 @@
+@@ -680,6 +803,7 @@ rule ReleaseRequeuesPocket {
  -- Freed each one is sent removes it.
  rule ReleaseIdlesEmptyPocket {
      when: Release(consumer, lease)
@@ -2025,7 +2027,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -702,68 +826,82 @@
+@@ -687,68 +811,82 @@ rule ReleaseIdlesEmptyPocket {
      requires: pocket.status = leased
      requires: pocket.records.count = pocket.ending_records.count
      ensures: lease.status = released
@@ -2135,7 +2137,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
      ensures: pocket.status = queued
  }
-@@ -781,18 +919,20 @@
+@@ -766,18 +904,20 @@ rule LeaseExpiryKeepsPocketAtFront {
  -- lapse (MarkedPocketHasNoExpiries), and such a pocket parks only when
  -- max_consecutive_expiries is 1.
  rule LeaseExpiryIdlesEmptyPocket {
@@ -2160,7 +2162,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
      ensures: pocket.status = idle
      ensures: pocket.position = null
-@@ -833,7 +973,10 @@
+@@ -818,7 +958,10 @@ rule LeaseExpiryIdlesEmptyPocket {
  -- first, so the SupersededRecords and the DeadLetters that end creates
  -- are created in that order (HeldRecordsOldestFirst). Allium 3 has no
  -- ordered form for the loop that sends them, so the order is stated
@@ -2172,7 +2174,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  
  rule RequeueUnsettledRecord {
      when: Freed(lease, record_key, ended_at)
-@@ -958,15 +1101,31 @@
+@@ -943,15 +1086,31 @@ rule DeadLetterNackedVersionQueueDeferred {
  }
  
  -- Decay ----------------------------------------------------
@@ -2181,14 +2183,14 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +-- due and then DeadLetterDecays to every dead letter due, each
 +-- earliest expires_at first and then in the order the entries were
 +-- created.
- 
++
 +-- Every tick moves the latest time on, with or without something due.
 +rule TickMovesTimeOn {
 +    when: Tick()
 +    let at = max(now, queue.latest)
 +    ensures: queue.latest = at
 +}
-+
+ 
  rule SupersededRecordDecays {
 -    when: shed: SupersededRecord.expires_at <= now
 +    when: shed: SupersededRecord.expires_at <= max(now, queue.latest)
@@ -2206,7 +2208,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  ------------------------------------------------------------
-@@ -991,7 +1150,8 @@
+@@ -976,7 +1135,8 @@ invariant PullBatchPositive {
  -- or after the timestamp it is measured from, which GrantedBeforeExpiry,
  -- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
  -- expires_at then equals that timestamp. A dead letter's expires_at is
@@ -2216,12 +2218,10 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  -- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
  -- and the nack and the lease's end share a timestamp. A lease's
  -- expires_at moves with each renewal, ack, nack and pull while
-@@ -1108,8 +1268,38 @@
-     for r in Records:
-         r.status = held and r.deferred_position != null
+@@ -1085,6 +1245,36 @@ invariant ArrivalPositionsBelowNext {
              implies r.deferred_position < queue.next_position
-+}
-+
+ }
+ 
 +-- Latest time. No stamp of a past event is later than queue.latest:
 +-- each was written from the at of a rule that set queue.latest to it,
 +-- or from an ended_at that was, and queue.latest never decreases. An
@@ -2230,8 +2230,8 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +invariant GrantedNotAfterLatest {
 +    for l in Leases:
 +        l.granted_at <= queue.latest
- }
- 
++}
++
 +invariant EndedNotAfterLatest {
 +    for l in Leases:
 +        l.status in {released, expired} implies l.ended_at <= queue.latest
@@ -2255,21 +2255,21 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  ------------------------------------------------------------
  -- Surfaces
  ------------------------------------------------------------
-@@ -1238,21 +1428,64 @@
+@@ -1221,19 +1411,62 @@ surface Consuming {
  
      @guarantee ExpiryRecoversWithinTtl
-         -- A consumer whose pulls, acks, nacks and renewals all stop loses
--        -- its lease when the lapse is processed: lease_ttl after the last
--        -- of them, plus the delay before the lapse is processed. A late
--        -- pull, ack, nack or renew processed before the lapse extends the
--        -- lease instead, unless the extended expires_at has also passed
--        -- when the lapse is processed. Once a lapse is processed, its
+         -- A consumer id whose pulls, acks, nacks and renewals all stop
+-        -- loses its lease when the lapse is processed: lease_ttl after the
+-        -- last of them, plus the delay before the lapse is processed. A
+-        -- late pull, ack, nack or renew processed before the lapse extends
+-        -- the lease instead, unless the extended expires_at has also
+-        -- passed when the lapse is processed. Once a lapse is processed, its
 -        -- unsettled records and the versions deferred behind its held
 -        -- ones are queued and, unless that lapse parks the pocket, are
 -        -- pullable again at once. A pocket left with no records has
 -        -- nothing to recover; it parks at the threshold like any other,
 -        -- and below it LeaseExpiryIdlesEmptyPocket says where it goes.
-+        -- its lease at the first tick whose time is at or after the
++        -- loses its lease at the first tick whose time is at or after the
 +        -- lease's expires_at: lease_ttl after the last of them, plus the
 +        -- wait for that tick. A late pull, ack, nack or renew processed
 +        -- before that tick extends the lease instead, and the lease
@@ -2280,11 +2280,11 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +        -- once. A pocket left with no records has nothing to recover;
 +        -- it parks at the threshold like any other, and below it
 +        -- LeaseExpiryIdlesEmptyPocket says where it goes.
- 
-     timeout:
-         LeaseLapses
- }
- 
++
++    timeout:
++        LeaseLapses
++}
++
 +-- The boundary with whatever sends the deployment its ticks; decision
 +-- 0019 records the service's ticker.
 +surface Timekeeping {
@@ -2320,15 +2320,13 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +        -- them, the number of SupersededRecords it removed and the
 +        -- number of DeadLetters it removed, and nothing else. Decided
 +        -- by the maintainer on 2026-12-08.
-+
-+    timeout:
-+        LeaseLapses
+ 
+     timeout:
+         LeaseLapses
 +        SupersededRecordDecays
 +        DeadLetterDecays
-+}
-+
- ------------------------------------------------------------
- -- Open Questions
+ }
+ 
  ------------------------------------------------------------
 ```
 
@@ -2346,21 +2344,21 @@ What it adds and changes, by name:
   guards are labelled as restatements. No rule gains a `requires`, and none is removed.
   Three of these rules are ones T49 changed too, `ReleaseIdlesEmptyPocket`,
   `LeaseExpiryParksPocket` and `LeaseExpiryIdlesEmptyPocket`, and each keeps T49's
-  `ensures: pocket.position = null`. The module then has 33 rules, where it has 32.
+  `ensures: pocket.position = null`. The module then has 31 rules, where it has 30.
 - **The triggers.** `Tick()` is new, and a surface provides it. `LeaseLapsed(lease)`
   becomes `LeaseLapsed(lease, at)`. The three temporal triggers compare `expires_at` with
   `max(now, queue.latest)`.
 - **The invariants.** Five are new: `GrantedNotAfterLatest`, `EndedNotAfterLatest`,
   `ShedNotAfterLatest`, `HeldNackNotAfterLatest` and `DeadLetterNackNotAfterLatest`. None
-  changes. The module then has 25 at the top level, where it has 20; with the invariants
-  declared inside entities it has 40 in all, where it has 35.
+  changes. The module then has 23 at the top level, where it has 18; with the invariants
+  declared inside entities it has 38 in all, where it has 33.
 - **The surface and the guarantees.** `Timekeeping` is new. It provides `Tick()`, lists
   the three temporal rules under `timeout:` and carries four guarantees:
   `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` and
   `TickReportsLeasesAndCounts`. `Consuming` changes only in the wording of
   `ExpiryRecoversWithinTtl`. It keeps its `timeout: LeaseLapses`, so `LeaseLapses` is
   listed on two surfaces; moving it is a further choice that no ruling made. The module
-  then has 16 guarantees, where it has 12.
+  then has 17 guarantees, where it has 13.
 - **The comments.** The header's Includes and Excludes; four words in the vocabulary,
   due, tick, outcome and latest time; the Queue comment; a new Clock comment; the
   rewritten Lease expiry comment; one sentence added to the Lease end comment; a new
@@ -3328,7 +3326,7 @@ record and its ticket changed and uncommitted. There the unfiltered `git status 
 before the patch listed those two files, `git status --short docs/specs` listed the
 module after the `git apply`, and it printed nothing after the reversal. The first eight rows are still the fourth run.
 
-The tenth row, the ruled text, was checked twice. The first run of the driver, of that
+The tenth row, the ruled text, was checked three times. The first run of the driver, of that
 one patch, was at `1d53784`, before the merge of the base, with two files of the Quint
 series changed and uncommitted, `.scratch/quint-model/QM09-clock-timestamps-decay.md` and
 `.scratch/quint-model/README.md`. The unfiltered `git status --short` before the patch
@@ -3340,12 +3338,22 @@ run no longer applied to it. The ruled text was cut again on the merged module a
 checked again at `4a29333`, with nothing uncommitted: the unfiltered `git status --short`
 printed nothing before the patch and after the reversal, and
 `git status --short docs/specs` listed the module after the `git apply`. All four steps
-exit 0 again, and the row and the fence under [The ruled text](#the-ruled-text) are that
-second run's. The re-cut changed no line the ruled text adds or removes: the 294 added
+exit 0 again. The re-cut changed no line the ruled text adds or removes: the 294 added
 and 61 removed lines of the two patches are the same, line for line. What changed is the
 patch's context, which now carries the `ensures: pocket.position = null` that T49 gave
 `ReleaseIdlesEmptyPocket`, `LeaseExpiryParksPocket` and `LeaseExpiryIdlesEmptyPocket`,
-and the position of every hunk after the vocabulary. The nine rows before it are not run
+and the position of every hunk after the vocabulary.
+
+The merge at `2de1b86` brought T45's change, and the text was cut a third time, checked
+there the same way and with the same results. The row and the fence under
+[The ruled text](#the-ruled-text) are that third run's. It again adds 294 lines and
+removes 61. One phrase of what lands differs: `ExpiryRecoversWithinTtl` opens "A consumer
+id whose pulls, acks, nacks and renewals all stop", in T45's words, where the text the
+maintainer ruled on had "A consumer whose". The rest follows T45 without a choice: the
+header names decision 0027 beside 0019, `Publish` has no publisher, and the join rules are
+gone from the context.
+
+The nine rows before it are not run
 again; their texts are the ones that were weighed, against the module before T49. Three
 drafts that followed only the answers of 2026-12-07, one for each way to state the tick,
 were checked the same way before the third asking; their results are in the hand-back
@@ -3363,7 +3371,8 @@ the test obligations the pinned planner derives from the module. Review T42-2, t
 of this record and of T55 that `tickets/T42-clock-model.md` calls for at its step 7, ran
 it at `68f6aaa` on the module as it is and on the module with the ruled text applied. It
 prints 242 obligations for the module and 247 with the ruled text, and no diagnostic for
-either.
+either. At `2de1b86`, with T45 in the module, it prints 231 and 236, and 239 with the bare
+triggers described below; every difference listed here is the same there.
 
 - Eight are added: `invariant.GrantedNotAfterLatest`, `invariant.EndedNotAfterLatest`,
   `invariant.ShedNotAfterLatest`, `invariant.HeldNackNotAfterLatest`,
@@ -3479,8 +3488,8 @@ Each consequence follows from the ruling its line names.
   queues are read, and so whether a reader sees the order the ruled text creates entries
   in. `tickets/T49-pocket-position-when-active.md` has landed on this branch's base. It
   changed `Pocket.position` and left the `Queue` entity alone, and the ruled text is cut
-  on the module as T49 left it. T50 and `tickets/T45-drop-joining.md` revise decision
-  0019.
+  on the module as T49 and then `tickets/T45-drop-joining.md` left it. T45 has landed too,
+  and revised decision 0019. T50 revises it as well.
 
 What T55 owes, in one list. The ticket has the steps; this is only what the ruling
 obliges.
@@ -3489,8 +3498,8 @@ obliges.
 - **The Rust library.** The hold stays, and now answers to the rules. A refusal and an
   outcome that reads no clock no longer move it: the publish refused for an equal rank,
   the three accepted publishes that stamp nothing and the second, unreachable, return of
-  `release` each read the clock today, and the library's walk model counts any publish by
-  a joined publisher as a clock read. The lapses of one tick that share an `expires_at`
+  `release` each read the clock today, and the library's walk model counts every
+  publish as a clock read. The lapses of one tick that share an `expires_at`
   come in grant order. How the library keeps that order, by the lease id once ids only
   rise or by a grant sequence of its own, is not decided here: T55 stops for the
   maintainer first if T50 has landed, and otherwise keeps the order independent of the
