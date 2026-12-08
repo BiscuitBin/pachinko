@@ -1451,8 +1451,23 @@ and B01 partly resolved, and the triage found B01's high part resolved.
 | R2-10 | low | valid | 357 counts two file headers; 355 lines change. Corrected |
 | R2-11 | low | valid | The record claimed how the checker classes the triggers. It claims only that the checker accepts them |
 
-Handed back: nothing outside Files touched was needed. Left for the maintainer's eye, and
-listed in the record: B09's optional `requires`, B16's surface without an actor and C19's
+After the review, the `code-review` skill read the branch at `b278f9b`, once and without
+a triage of its own. This agent checked its eight findings:
+
+- Fixed: the record said T55 always stops on the grant-order tie-break and on the id's
+  timestamp, where T55 stops only if T50 has landed; and T55's Verification wrote outside
+  `ai_tmp/`.
+- Disclosed, the ruled text being left alone: one sentence of its Clock comment carries
+  the date 2026-11-24 for a ruling of 2026-12-07.
+- Already in the record: the text does not place `TickMovesTimeOn` among a tick's
+  outcomes.
+- Handed back: QM09's paragraph and the Quint series' README still call the `T42` blocker
+  a placeholder, which T55 rewrites by the maintainer's answer; and `docs/README.md` links
+  no decision from 0020 to 0025, which other tickets left out.
+- Not yet due then: step 8.
+
+Handed back from the review: nothing outside Files touched was needed. Left for the
+maintainer's eye, and listed in the record: B09's optional `requires`, B16's surface without an actor and C19's
 two sentences, each of which would change the ruled text. The fixes of round 2 had no
 third review (see Open points).
 

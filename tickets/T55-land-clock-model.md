@@ -248,8 +248,8 @@ where it differs from the list here the record's is the one shown.
   carries "Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket." The question
   put to the maintainer was about the two repeated guards.
 
-Two sentences of the ruled text say a little more than holds. They are wording for the
-maintainer's eye, shown with the clauses, and this ticket changes neither.
+Three sentences of the ruled text say a little more than holds. They are wording for the
+maintainer's eye, shown with the clauses, and this ticket changes none.
 
 - "An outcome has one time: a chained rule takes the at of the rule that emitted its
   trigger, which carries it." Only `LeaseLapsed` and `Freed` carry a time; `PocketTouched`
@@ -258,6 +258,8 @@ maintainer's eye, shown with the clauses, and this ticket changes neither.
   then lapses at the first tick at or after the extended expires_at". That holds while
   nothing else is processed before that tick: a release, or another extension, changes
   it.
+- "A rule that reads no clock leaves queue.latest alone too." The `Clock` comment has it
+  among the things "decided by the maintainer on 2026-11-24". It was ruled on 2026-12-07.
 
 The record says elsewhere of further choices in the ruled text that no ruling made them,
 and they are shown with the list: `LeaseLapses` stays under `timeout:` on two surfaces,
@@ -761,7 +763,7 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      this file, and it cannot be made again once the module has moved, short of
      checking the base out.
    - Re-read the record's list "Clauses that go a step past the rulings' own words",
-     the two wordings after it and the choices it says are made elsewhere, against the
+     the three wordings after it and the choices it says are made elsewhere, against the
      list under "The specification text" above. The record's list is the one the
      maintainer is shown.
    - Read the dated note T42 added to decision 0019, and any note T43's follow-up or T45
@@ -1447,7 +1449,7 @@ base=origin/quint-spec
 # the file step 1 saved: what the planner printed for the module as the base has it
 base_plan=
 [ -s "$base_plan" ] || stop "set base_plan to the file step 1 saved"
-tmp=$(mktemp -d) || stop "no temporary directory"
+mkdir -p ai_tmp/t55 && tmp=$(mktemp -d ai_tmp/t55/verify.XXXXXX) || stop "no temporary directory"
 mb=$(git merge-base HEAD "${base}") || stop "no merge base with ${base}"
 [ -n "$mb" ] || stop "empty merge base"
 # a model or a double the base held and the tree lost is a stop, not a skip
@@ -1638,7 +1640,7 @@ None yet.
   clock's reading is behind the latest time, the reading `now` or the held time `at`.
   Point (b) under "What T43's note asks of this ticket" gives both readings. Step 2
   stops on it if T50 has merged; otherwise it is left to T50, unasked.
-- **For the maintainer at review: the clauses and the two wordings** that go a step
+- **For the maintainer at review: the clauses and the three wordings** that go a step
   past the rulings' words, listed under "The specification text" from the record's own
   list. This ticket lands them as the record gives them.
 - **A reading the maintainer can overrule at review: the shape of the three time

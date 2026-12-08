@@ -543,8 +543,9 @@ costs each implementation; this record does not repeat them.
    without it.
    Whether the order of ids is the order of grants once T50 has landed, and so whether
    the Rust's index by lease id already gives the ruled order or the library needs a
-   grant sequence of its own, is left to T55, which stops and asks before it takes
-   either.
+   grant sequence of its own, is left to T55. If T50 has landed when T55 runs, T55 stops
+   and asks before it takes either. If not, T55 keeps the order independent of the lease
+   id, which needs no answer.
 3. **The shed entries of several lease ends in one tick. Ruled: "By lapse order
    (Recommended)".** Every entry of an earlier lapse is created before any of a later
    one, and those of one lapse as `HeldRecordsOldestFirst` already says. Not taken:
@@ -734,7 +735,8 @@ the two meet, nothing below is a ruling unless it says so.
     answer was given when `now` was the only time a rule had, and its confirmed reading
     says "`granted_at` stays `now`". Whether an id's timestamp follows the reading or
     the held time when the two differ was ruled by nobody, because each answer was given
-    before the two met. T55 stops on it and asks.
+    before the two met. T55 stops on it and asks if T50 has landed. If not, T55 records
+    it as unasked, and the question is T50's.
 - **Whether a stepped id timestamp advances the queue's time.** By the answer "(c) The
   generator steps ahead" an id can be stamped later than `now`, and the note says: "That
   a stepped timestamp does not advance the queue's time is T43's executor's reading of
@@ -2369,7 +2371,7 @@ What it adds and changes, by name:
 **Clauses that go a step past the rulings' own words.** Seven are listed. Each is one
 clause and can be struck without touching the rest. The maintainer sees them when T55's
 change to the specification is reviewed. The first four were listed when the ruling was
-recorded. The last three, the two wordings after them and the pointer that closes the
+recorded. The last three, the three wordings after them and the pointer that closes the
 list were added after review T42-2 found the list incomplete.
 
 - **The Tick is itself an outcome.** The Clock comment says "TickMovesTimeOn answers the
@@ -2409,8 +2411,8 @@ list were added after review T42-2 found the list incomplete.
   gave the same restatement in `PullWithinLease` and the two Release rules on
   2026-11-24 (open point 5).
 
-Two sentences of the ruled text say a little more than holds, and are listed for the
-maintainer's eye with the clauses. Neither is changed here.
+Three sentences of the ruled text say a little more than holds, and are listed for the
+maintainer's eye with the clauses. None is changed here.
 
 - "An outcome has one time: a chained rule takes the at of the rule that emitted its
   trigger, which carries it." Only `LeaseLapsed` and `Freed` carry a time. `PocketTouched`
@@ -2419,6 +2421,9 @@ maintainer's eye with the clauses. Neither is changed here.
   then lapses at the first tick at or after the extended expires_at". That holds while
   nothing else is processed before that tick: a release, or another extension, changes
   it. The guarantee's premise is a consumer whose actions all stop.
+- "A rule that reads no clock leaves queue.latest alone too." The Clock comment has it
+  among the things "decided by the maintainer on 2026-11-24". It was ruled on 2026-12-07,
+  "Only rules that read now", and the dates that close the comment leave it out.
 
 Three further choices in the ruled text that no ruling made are said elsewhere in this
 record and belong beside the list: `LeaseLapses` stays under `timeout:` on two surfaces
@@ -3462,7 +3467,8 @@ Each consequence follows from the ruling its line names.
   id a UUIDv7 whose timestamp is the claim's `now` and whose ids only rise, and
   `tickets/T50-lease-id.md` lands that. Under the anchored source that timestamp is the
   anchored time and not the wall clock's reading. Where the two rulings meet, three
-  points are left to T55 with a stop: whether the tie-break of the lapses may rest on
+  points are left to T55, the first two with a stop if T50 has landed by then and the
+  third shown to the maintainer at T55's first checkpoint, with a stop if it is corrected: whether the tie-break of the lapses may rest on
   the lease id once ids only rise (the order within a tick), which time an id takes when
   the reading is behind the latest time, and this record's inference that a stepped id
   timestamp does not move the latest time
@@ -3486,18 +3492,20 @@ obliges.
   `release` each read the clock today, and the library's walk model counts any publish by
   a joined publisher as a clock read. The lapses of one tick that share an `expires_at`
   come in grant order. How the library keeps that order, by the lease id once ids only
-  rise or by a grant sequence of its own, is not decided here: T55 establishes it and
-  stops for the maintainer first. What the library owes on a refusal is that the latest
+  rise or by a grant sequence of its own, is not decided here: T55 stops for the
+  maintainer first if T50 has landed, and otherwise keeps the order independent of the
+  lease id. What the library owes on a refusal is that the latest
   time stays where it was; a reading that is taken and discarded is allowed.
 - **The planner's ids.** T55 retags the three tests that cite `temporal.LeaseLapses`,
   `temporal.SupersededRecordDecays` and `temporal.DeadLetterDecays`, and compares the
   planner's output before and after the specification changes. The expected difference
   is the eight ids added, the three no longer printed and the four reclassified, as
   [The ruled text](#the-ruled-text) and [The checks](#the-checks) name them.
-- **The points T43's note leaves**, each a stop for the maintainer and none decided
-  here: which time a lease id's timestamp takes when the clock's reading is behind the
-  latest time, and the confirmation or correction of this record's inference that a
-  stepped id timestamp does not move the latest time.
+- **The points T43's note leaves**, none decided here. Which time a lease id's timestamp
+  takes when the clock's reading is behind the latest time is a stop for the maintainer
+  if T50 has landed, and is handed to T50 unasked if not. This record's inference that a
+  stepped id timestamp does not move the latest time is shown to the maintainer, and
+  T55 stops if it is corrected.
 - **The service's clock.** `SystemClock` becomes an anchored monotonic clock behind the
   existing `Clock` trait: `pachinko` reads `SystemTime` once and adds `Instant`'s elapsed
   time. libpachinko still performs no effect, and no second trait is needed, so that is
