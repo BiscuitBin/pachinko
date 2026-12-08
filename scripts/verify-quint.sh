@@ -706,7 +706,7 @@ while IFS= read -r inst <&3; do
         cu_st=$?
         [ "$cu_st" -eq 1 ] || fail "the model helper exited $cu_st"
         reported=yes
-        say "  $bounds gives $inst pass-shards=$shards; the list is the model's properties"
+        say "  while cutting the model's properties for $inst; pass shards: $shards, as $bounds says, or 1 if it does not"
         exit 1
     fi
     set --

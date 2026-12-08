@@ -191,7 +191,7 @@ only that the modules typecheck.
 many runs as that file says (one if it does not say) and refused unless each property is
 in exactly one, and each rule's witness, then each mutant under `quint/mutants/`. It needs
 `just install-quint`, `just install-apalache` and `just install-quint-evaluator`, runs
-offline, and takes a few minutes, so CI's `quint` job runs it and `just check` does
+offline, and takes twenty minutes or more, so CI's `quint` job runs it and `just check` does
 not. Each of its runs uses a free port of its own, while a `verify` by hand, like the
 one above, uses 8822, so never run two of those at once across worktrees. Decision 0022
 says what a green run shows, and

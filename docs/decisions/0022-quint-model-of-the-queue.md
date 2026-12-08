@@ -170,7 +170,8 @@ with its seconds and a last line with the counts.
   property and `Canary`, once per instance, before the first shard. The count is 1 while
   one CI job runs the whole recipe, as the maintainer ruled on 2026-12-07: on one arm64
   Mac four shards one after another took 957 s by hand, against 737 s for the pass whole
-  in the recipe, and CI's jobs had minutes to spare.
+  in the recipe, and the slowest of ten green `quint` jobs read that day took 3418 s of
+  the 60 minutes the job then had.
 - A witness's body must be exactly `fired.contains(<Rule>)`, compared on the parsed
   expression, so a witness cannot be reached for any other reason than its rule firing.
 - The mutants are the directory: every `*.patch` in `quint/mutants/` runs, and none
