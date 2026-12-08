@@ -838,8 +838,9 @@ one chosen first:
 - The rank refusal: `RankOutOfRange`; `RankRefused`; `InvalidRank`.
 - The new pull outcome: `NothingClaimed`, wire `nothing_claimed`; `NothingAsked`, wire
   `nothing_asked`; `NoLease`, wire `no_lease`.
-- The answers' names: the four with `Marked` for an ack and a nack alike; or `Acked` and
-  `Nacked` in place of `Marked`.
+- The answers' names: the four with `Marked` for an ack and a nack alike, whose option read
+  "Published, Renewed, Marked, Released, with the six lower-case values as declared enums.";
+  or `Acked` and `Nacked` in place of `Marked`.
 - What a release answers: the fate and the lease's id; the fate alone; the fate and the whole
   ended lease.
 - What a reply repeats: the rule as put; replies repeat everything the module's answer names;

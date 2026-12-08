@@ -11,8 +11,9 @@ requires: []
 > **Status: accepted (ruled 2026-12-07 under `tickets/T43-caller-contract.md`).** The maintainer
 > answered the nine open points and the seven points found beside them; each answer is quoted
 > below with its date and the options that lost. The contract is stated under "The contract as
-> decided". Follow-up tickets land it: T50 the lease's id, T51 the answers and T52 the refusals,
-> with `tickets/T46-no-claim-without-records.md`,
+> decided". Follow-up tickets land it: T50 (`tickets/T50-lease-id.md`) the lease's id, T51
+> (`tickets/T51-answers.md`) the answers and T52 (`tickets/T52-refusals.md`) the refusals, with
+> `tickets/T46-no-claim-without-records.md`,
 > `tickets/T47-start-rule-and-config-bounds.md` and
 > `tickets/T48-bound-rank-to-signed-64-bit.md` landing the parts they waited for. T43 changed no
 > specification, crate, double or Quint file itself.
@@ -413,6 +414,19 @@ of S053 asserts that a release answers nothing (`assertIsNone` on the release, i
 and S055 already assert the returned `PocketFate`. The wire half of S053, which asserts
 `{"pocket": "queued"}` and `{"pocket": "idle"}` today, moves with row 9.
 
+The Rust's tests of S053 and S055 also assert the ended `Lease`, which the release no longer
+returns. That returned lease is read as well by the test of S057, the release half of S066
+(`a_release_after_expires_at_but_before_the_lapse_succeeds`), the helper `Ending::end`,
+`a_lease_ends_entries_are_stamped_from_its_one_ended_at` and the walk, which hands it to
+`check_transitions` and `ended_after_grant`; all are under `crates/libpachinko/tests/queue/`.
+Four of those tests carry tags of obligations on the lease's end:
+`transition-edge.Lease.active.released`, `when-set.ReleaseRequeuesPocket.Lease.ended_at`
+and `when-presence.Lease.ended_at` on S053's, `when-set.ReleaseIdlesEmptyPocket.Lease.ended_at`
+on S055's, `invariant.Lease.EndedAfterGrant` and `transition-terminal.Lease.status` on S057's,
+and `transition-edge.Lease.active.released` on S066's release half. The answers ticket, T51
+(`tickets/T51-answers.md`), puts to the maintainer what those assertions rest on once the lease
+is not returned, and whether `LeaseStatus::Released` stays public.
+
 | Option that lost | What it was |
 | --- | --- |
 | 2a. Nothing | The module names no answer. The Rust's `(PocketFate, Lease)` and the service's `pocket` field become the implementation's own or go. |
@@ -543,7 +557,9 @@ that provides the trigger. The guarantee is prose: "Structurally validated by th
 content is not evaluated." (the reference's line 2221). Under this form:
 
 - No rule fires on a refusal. The trigger stays "rejected" in the reference's sense, so nothing
-  is changed and no clock is read, and the guarantee says so.
+  is changed, and the guarantee says so. The guarantee does not speak of the clock: that a
+  refusal does not advance `now` is T42's ruling, and whether a refusal may read the clock is
+  `tickets/T42-clock-model.md`'s to state (open point 5).
 - The names and the order live in prose that nothing checks. Tests check them: a guarantee has
   no checker id, and a catalog row tags it by name.
 - The double's rule tables stay. The names and the order it already has are checked against the
@@ -662,9 +678,9 @@ beside the nine.
 The id stays behind the library's `LeaseIds` trait, and `LeaseIds::next` is handed the rule's
 `now`. The library gains no randomness trait. A claim therefore has its `now` before it asks for
 its id, the reverse of today's order, where the id is drawn (`queue/pull.rs` line 99) before
-`now` is read (line 108). The rest of the seam is left to the lease-id ticket, T50, by
-consequence 6: "Left to the lease-id ticket: the shape of `LeaseIds::next` beyond being handed
-`now`, and the counter layout."
+`now` is read (line 108). The rest of the seam is left to the lease-id ticket, T50
+(`tickets/T50-lease-id.md`), by consequence 6: "Left to the lease-id ticket: the shape of
+`LeaseIds::next` beyond being handed `now`, and the counter layout."
 
 | Option that lost | What it was |
 | --- | --- |
@@ -698,7 +714,11 @@ named refusal. Today the Rust refuses a claim whose id is still active
 (`LeaseIdError::StillActive`) and a source with no id left (`LeaseIdError::Exhausted`). A sound
 source reaches neither. Which of the two stays, and where the check that catches a source that
 broke its contract lives, is not ruled by name: it goes with the shape of `LeaseIds::next`,
-which consequence 6 leaves to T50.
+which consequence 6 leaves to T50. Wherever it lives, a check that the id is above the last id
+granted, which is what the claim rule's restating `requires` states, catches more than
+`StillActive` does. No kept lease has an id above the last (`LeaseIdsBelowLast`), so it catches
+every id `StillActive` catches, and also the repeat of a forgotten lease's id, which
+`StillActive` does not catch today.
 
 **Restart.** A write-ahead log and recovery are outside this ticket. The requirement a log
 inherits: a deployment that restarts gives no lease an id that an earlier lease of the
@@ -824,9 +844,9 @@ Option 1 was "Leave it to T42's follow-up (Recommended)".
 
 The Rust reads the clock before it decides `EqualRank`, and that read moves the queue's held
 time; the double reads none. T42's ruling is that a refusal does not advance `now`. The fix
-belongs to the follow-up of `tickets/T42-clock-model.md`, and the refusals ticket, T52, does not
-move that read. The dated note the answer asks for is in that ticket, under "The other
-tickets".
+belongs to the follow-up of `tickets/T42-clock-model.md`, and the refusals ticket, T52
+(`tickets/T52-refusals.md`), does not move that read. The dated note the answer asks for is in
+T42's ticket, under "The other tickets".
 
 ### Point 5: the lease's id in other answers
 
@@ -878,11 +898,13 @@ outcome.
 
 **The object-storage note. Decided (2026-12-07):** "A ticket of its own (Recommended)". The
 maintainer's note, on referring to pockets as object storage refers to objects, is explored in a
-ticket of its own, T53. Nothing of it is in this contract.
+ticket of its own, T53 (`tickets/T53-pockets-as-object-storage.md`). Nothing of it is in this
+contract.
 
 **How the follow-up work is cut. Decided (2026-12-07):** "Three by theme (Recommended)". Three
-tickets land the contract, each through every layer: T50 the lease's id, T51 the answers and T52
-the refusals. "Consequences" says what each carries.
+tickets land the contract, each through every layer: T50 (`tickets/T50-lease-id.md`) the
+lease's id, T51 (`tickets/T51-answers.md`) the answers and T52 (`tickets/T52-refusals.md`) the
+refusals. "Consequences" says what each carries.
 
 ## The seven consequences
 
@@ -909,7 +931,8 @@ the question put them:
 7. Left to the refusals ticket, as a question it puts to the maintainer: how the Quint model
    carries a refusal's name.
 
-The lease-id ticket is T50 and the refusals ticket is T52.
+The lease-id ticket is T50 (`tickets/T50-lease-id.md`) and the refusals ticket is T52
+(`tickets/T52-refusals.md`).
 
 ## The contract as decided
 
@@ -965,9 +988,10 @@ What is not a refusal of this contract:
   lower-case values of `Published` and `Released` are declared as two enums.
 - **A refusal is stated in a `@guarantee` on the surface that provides the trigger** (open point
   6): its name, when it applies and its place in the order, in prose. No rule fires on a
-  refusal, so a refusal changes nothing and reads no clock. The publish's refusals are a
-  guarantee on `Publishing`, the lease actions' a guarantee on `Consuming`, and the start
-  rule's waits for the surface T47 gives the start trigger.
+  refusal, so a refusal changes nothing. That it does not advance `now` is T42's ruling, and
+  whether it may read the clock is `tickets/T42-clock-model.md`'s to state (open point 5). The
+  publish's refusals are a guarantee on `Publishing`, the lease actions' a guarantee on
+  `Consuming`, and the start rule's waits for the surface T47 gives the start trigger.
 - **A lease action carries the lease's id.** The rule looks the lease up, and the `Consuming`
   surface provides ack, nack, renew and release for any id a caller presents.
 - **What each carries** (point 3 beside the nine). In the module an answer or a refusal names
@@ -987,7 +1011,7 @@ What is not a refusal of this contract:
   6.2's counter layouts fills the 74 bits is left to T50.
 - **The seam.** The id stays behind the library's `LeaseIds` trait, whose `next` is handed the
   rule's `now`. The library gains no randomness trait. The rest of `next`'s shape is left to
-  T50.
+  T50 (`tickets/T50-lease-id.md`).
 - **Never reused.** The queue keeps the last id granted, `last_lease_id`, which starts at 0, and
   each id granted is above it. Ruling 2's wording stands (point 6 beside the nine). A sound
   source never fails, and pull has no named refusal.
@@ -1378,8 +1402,8 @@ for a consumer with no lease have disjoint guards:
 
 **The publish's refusals**, as a guarantee on the `Publishing` surface. The line for
 `RankOutOfRange` needs the bound `tickets/T48-bound-rank-to-signed-64-bit.md` lands; the
-refusals ticket, T52, writes the guarantee so that whichever of the two lands second adds that
-line:
+refusals ticket, T52 (`tickets/T52-refusals.md`), writes the guarantee so that whichever of the
+two lands second adds that line:
 
 ```diff
 @@ -1124,4 +1257,13 @@ surface Publishing
@@ -1475,9 +1499,11 @@ the rule's count and moves the id of every `requires` after it:
 
 The Rust tests tag an obligation by its id, in comments such as
 `// obligation: rule-failure.AckMarksRecord.2` (`crates/libpachinko/tests/queue/settle.rs`). The
-tags of these nine rules are therefore renumbered by the ticket that adds the `requires`: the
-refusals ticket, T52, for the seven lease rules, `tickets/T46-no-claim-without-records.md` for
-`limit >= 1`, and the lease-id ticket, T50, for the restating `requires`.
+tags of these nine rules are therefore renumbered by the ticket whose `requires` moves them: the
+refusals ticket, T52 (`tickets/T52-refusals.md`), for `exists lease` in the seven lease rules,
+and `tickets/T46-no-claim-without-records.md` for `limit >= 1` in the two Pull rules. The
+restating `requires` that the lease-id ticket, T50 (`tickets/T50-lease-id.md`), adds is
+`PullClaimsFrontPocket`'s last, so it moves no existing tag and adds one id.
 
 The four answers and the three guarantees add none: an emission is not an obligation of its
 own, and a guarantee has no checker id and is tagged by name.
@@ -1508,9 +1534,11 @@ contract or other than it, and each is its ticket's to reword. Among them:
   `tickets/T46-no-claim-without-records.md` rewords it.
 - `ActionsNameTheirLease` and the header's Vocabulary entry for a lease say an ack, nack, renew
   or release "carries that lease" or "carry that lease". Under the answer to open point 6 it
-  carries the lease's id. The refusals ticket, T52, re-reads both with the lookup.
+  carries the lease's id. The refusals ticket, T52 (`tickets/T52-refusals.md`), re-reads both
+  with the lookup.
 - The Vocabulary entry for a batch says it is "the lease, the pocket key and zero or more
-  records". It now carries the lease's `expires_at` too.
+  records". It now carries the lease's `expires_at` too. The answers ticket, T51
+  (`tickets/T51-answers.md`), rewords it.
 - The Publish comment, the comment above `PublishNewKey`, the Ack and nack comment,
   `MarksStandHoweverLeaseEnds` and the Open Questions comment each say "rejected" and name no
   refusal. T52 re-reads them against its guarantees.
@@ -1565,8 +1593,8 @@ Decided on 2026-12-07, under open points 8 and 6. The start rule's refusal has o
 `ConfigRefused`, and it lists every bound the config breaks, in the order the module declares
 them. It is stated as a `@guarantee` on the surface T47 gives the start trigger, and the bounds
 it lists take the names T47's rule gives its `requires`. The start rule also gives
-`last_lease_id` its first value, 0; whichever of T47 and the lease-id ticket, T50, lands second
-writes that line.
+`last_lease_id` its first value, 0; whichever of T47 and the lease-id ticket, T50
+(`tickets/T50-lease-id.md`), lands second writes that line.
 
 The rule itself stays T47's, with the questions T47 lists for the maintainer: whether a surface
 provides the start trigger, whether the Rust's compile-time exclusion of a negative TTL
@@ -1607,8 +1635,10 @@ one stated under "The contract as decided":
   arguments it answers. A refusal carries its name and what the caller sent.
 
 This record changes no specification, crate, double or model file. Three follow-up tickets land
-the contract, cut by theme: T50 the lease's id, T51 the answers and T52 the refusals. T46, T47
-and T48 land the parts they waited for. T53 explores the object-storage note and rules nothing.
+the contract, cut by theme: T50 (`tickets/T50-lease-id.md`) the lease's id, T51
+(`tickets/T51-answers.md`) the answers and T52 (`tickets/T52-refusals.md`) the refusals. T46, T47
+and T48 land the parts they waited for. T53 (`tickets/T53-pockets-as-object-storage.md`)
+explores the object-storage note and rules nothing.
 
 ## Consequences
 
@@ -1616,8 +1646,9 @@ and T48 land the parts they waited for. T53 explores the object-storage note and
 as "What exists today" has them, and they go on differing from this contract and from each
 other.
 
-What moves, by layer, and the ticket that carries it. Each of T50, T51 and T52 moves the module,
-the Quint model, the library, the double, the service and the catalog together.
+What moves, by layer, and the ticket that carries it. Each of T50 (`tickets/T50-lease-id.md`),
+T51 (`tickets/T51-answers.md`) and T52 (`tickets/T52-refusals.md`) moves the module, the Quint
+model, the library, the double, the service and the catalog together.
 
 - **The module, `docs/specs/pachinko.allium`.**
   - T50: `Lease.id`, `Queue.last_lease_id`, the black box that makes an id, the two invariants,
@@ -1642,7 +1673,8 @@ the Quint model, the library, the double, the service and the catalog together.
   - T47: `ConfigError` reports every broken bound.
 - **The double.**
   - T50: its `next_id` takes `now`.
-  - T51: `publish`, `ack`, `nack` and `release` return answers.
+  - T51: `publish`, `renew`, `ack`, `nack` and `release` return answers, and its `Batch` carries
+    the lease's `expires_at`; ruling 1 gives the renew's answer and the batch's `expires_at`.
   - T52: `LeaseFenced` splits in two, `EqualRankRefused` becomes `EqualRank`, and `MarkConflict`
     stops carrying the mark that stands.
 - **The service and [the HTTP API](../reference/http-api.md).**
@@ -1658,6 +1690,9 @@ the Quint model, the library, the double, the service and the catalog together.
   the draft adds to the obligations" sets out.
 - **[Decision 0019](0019-service-runtime-tokio-and-http.md).** T50 revises its "Lease ids"
   paragraph.
+- **[Decision 0022](0022-quint-model-of-the-queue.md).** Where the tree T50 lands on holds the
+  Quint model, T50 revises the sentence that begins "A lease has no such key in the Allium",
+  which `Lease.id` makes false, and that record's counts of properties and mutants.
 - **`loadgen/`.** It parses the service's replies, so it moves with the service in each ticket
   that changes a reply it reads.
 
@@ -1692,7 +1727,8 @@ What follows, and what it costs:
 - **A caller learns less from an ack.** A consumer that retries an ack or a nack is not told
   whether its first attempt was applied.
 - **The double's fencing may stop reading ended leases.** It looks an id up among every lease
-  today; under ruling 3 it may keep doing so, and nothing may depend on it.
+  today; under ruling 3 it may keep doing so, and nothing may depend on it: T52 leaves the
+  lookup as it is and lets nothing depend on telling an ended lease from an id never issued.
 - **A refused equal-rank publish still reads the clock in the Rust** until the follow-up of
   `tickets/T42-clock-model.md` moves that read.
 - **No surface provides the start trigger until T47 lands**, so `ConfigRefused` is named here

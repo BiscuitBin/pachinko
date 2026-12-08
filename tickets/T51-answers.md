@@ -1,0 +1,1153 @@
+---
+id: T51
+title: "Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled)"
+status: todo
+depends_on: [T43, T50]
+parallel_with: []
+branch: ticket/t51-answers
+estimated_size: L
+---
+
+# T51: Land what each action answers (`Published`, `Renewed`, `Marked`, `Released` and the batch's `expires_at`) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled)
+
+## Context
+
+`docs/specs/pachinko.allium` says what each action does to the state and little about
+what a caller gets back: a pull answers `Batch` or `NoPocketAvailable`, and every other
+trigger answers nothing. The Rust library and service (`crates/`) and the Python double
+(`double/`) each filled that gap their own way, and `double/SPEC-NOTES.md` records the
+gap as finding 2, resting on notes N13, N24 and N32.
+
+`tickets/T43-caller-contract.md` put the gap to the maintainer, and
+`docs/decisions/0025-caller-contract.md` records the caller contract as decided on
+2026-12-07. Three tickets land that contract, cut by theme ("Three by theme
+(Recommended)", 2026-12-07): `tickets/T50-lease-id.md` the lease's id, this ticket what
+each action answers, and `tickets/T52-refusals.md` the named refusals and their order.
+Each moves every layer in one change: the specification first (`AGENTS.md`, invariant
+1), the Quint model with it, then the Rust library with the double and
+`double/SPEC-NOTES.md`, the service with `docs/reference/http-api.md`, and the scenario
+catalog `docs/reference/testing.md`.
+
+Nothing in this ticket re-opens a ruling or an answer. A finding that one is wrong goes
+to the maintainer as a question, never into a fix. Where decision 0025 leaves something
+to this ticket, the step that settles it says so, and this ticket invents no name,
+field, status code or rule the record does not give.
+
+### The ruling and the answers this ticket lands
+
+Each answer is quoted as `tickets/T43-caller-contract.md` records it in its hand-back
+notes, under "The maintainer's answers (step 5)", and as decision 0025 restates it.
+"(Recommended)" in an answer marks the option the executing agent suggested in the
+question.
+
+- **Ruling 1 (2026-11-24): actions under a lease answer its `expires_at`.** Every action
+  that works under a lease and extends it answers the lease's `expires_at`: pull, renew,
+  ack and nack. The maintainer's reason for ack and nack: they operate under the lease
+  and implicitly renew it.
+- **What a publish answers (open point 1, 2026-12-07):** "1b. The Rust's four
+  (Recommended)". A publish answers one of four outcomes: `created`, `new_key`,
+  `superseded` or `stale`. A deferral answers `superseded`, as an ordinary supersede
+  does: `docs/decisions/0020-held-set-until-lease-ends.md` records that the maintainer
+  chose `superseded` for it. A publish that revives a pocket has no outcome of its own.
+- **What a release answers (open point 2, 2026-12-07):** "2b. The pocket's fate
+  (Recommended)", and, asked again in the second pass as what the Rust's return value
+  and the wire's reply carry, "The fate and the lease's id (Recommended)". A release
+  answers what became of the pocket: `queued` when a record outlasts the lease, `idle`
+  when none does. The second answer is the ruling on the lease's id.
+- **An ack or a nack, a first mark or a repeat (open point 3, 2026-12-07):** "3a.
+  expires_at alone (Recommended)". An ack and a nack answer the lease's `expires_at` and
+  nothing more, the same for a first mark and a repeat. A consumer that retries after a
+  lost answer, or after a 408, is not told which of the two its retry was.
+- **The names of the answers in the module (second pass, 2026-12-07):** "Confirm the
+  four (Recommended)", of `Published`, `Renewed`, `Marked` and `Released`. `Marked` is
+  one name for an ack and a nack alike; `Acked` and `Nacked` were put and not chosen.
+  Decision 0025 states the contract's form: "An answer is a trigger emission", and "The
+  six lower-case values of `Published` and `Released` are declared as two enums."
+- **What a reply repeats (second pass, 2026-12-07):** "Confirm the rule (Recommended)".
+  The rule, as the question put it: "in the module an answer or a refusal names the
+  caller and the arguments it answers; the Rust's return value and the wire's reply need
+  not repeat what the caller sent, and never add what the module does not name".
+- **The wire (second pass, 2026-12-07):** "Confirm; the outcome field goes
+  (Recommended)", of a table of nine rows. This ticket carries three of them, as the
+  question put them:
+  - Row 1: "The ack and nack replies become `{"expires_at": ...}`, as renew's is;
+    today's `{"outcome": "acked" | "nacked"}` field goes."
+  - Row 2: "The batch publish route keeps answering 200 with one value per row,
+    `equal_rank` among them."
+  - Row 9: "The release reply becomes `{"pocket": ..., "lease_id": ...}`."
+- **The seven consequences (second pass, 2026-12-07):** "Confirm all seven
+  (Recommended)". Item 4 is this ticket's: "The Rust's ack and nack return `expires_at`
+  (`SettleOutcome` goes); its release returns the fate and the lease's id."
+
+What a publish answers, by case, with pocket `pk` and key `k` (decision 0025, "Open
+point 1"):
+
+| The state before | The publish | It answers | Rule |
+| --- | --- | --- | --- |
+| no pocket `pk` | `k` at rank 1 | `created` | `PublishIntoNewPocket` |
+| `pk` exists, no `k` | `k` at rank 1 | `new_key` | `PublishNewKey` |
+| `k` queued at rank 3 | rank 4 | `superseded`; rank 3 is shed at once | `Supersede` |
+| `k` held at rank 3, nothing deferred | rank 4 | `superseded`; nothing is shed | `DeferBehindHeldVersion` |
+| `k` held at rank 3, rank 4 deferred | rank 5 | `superseded`; rank 4 is shed at once | `Supersede` |
+| `k` stored at rank 3 | rank 1 | `stale` | `DropStalePublish` |
+| `k` stored at rank 3 | rank 3 | refused; no rule accepts it, so nothing is answered | none |
+
+The name of that refusal, `EqualRank`, and where the module states it are
+`tickets/T52-refusals.md`'s.
+
+A publish that revives a pocket answers what its Publish rule answers. In the module
+that follows from the rules: the outcome is the Publish rule's, and `ReviveIdlePocket`
+and `ReviveParkedPocket` answer `PocketTouched` and emit nothing to the caller. In the
+Rust, `PublishOutcome` is chosen from the record alone, before the pocket's status is
+read. Decision 0025 names the tests, all under `crates/libpachinko/tests/queue/`:
+
+| The pocket before | The publish | The Rust answers | Test |
+| --- | --- | --- | --- |
+| idle (it has no record) | any key at any rank | `NewKey` | `lease.rs`, `a_publish_revives_an_idle_pocket_at_the_back` (S023) |
+| parked, key absent | any rank | `NewKey` | `expiry.rs`, `three_consecutive_lapses_park_the_pocket_and_a_publish_revives_it` (S062) |
+| parked, key stored | a higher rank | `Superseded` | `expiry.rs`, `a_supersede_revives_a_parked_pocket` (S024) |
+| parked, key stored | a lower rank | `Stale`; not revived | `expiry.rs`, `a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count` (S092) |
+| parked, key stored | the stored rank | refused, `EqualRank`; not revived | `expiry.rs`, `an_equal_rank_publish_does_not_revive_a_parked_pocket` (S025) |
+
+Two corners have no named test, and the record says so: a key the idle pocket held and
+lost, and any publish into a parked pocket with no records. The record reads both from
+the code as `NewKey`: "that is a reading of the code, not a run." Step 6 makes each a
+run.
+
+### What each action answers, layer by layer, once this ticket lands
+
+| Action | The module | The Rust library | The wire | The double |
+| --- | --- | --- | --- | --- |
+| publish | `Published(pocket_key, record_key, outcome)`, with `outcome` one of `created`, `new_key`, `superseded`, `stale` | `PublishOutcome`, unchanged | unchanged: the single `PUT` answers `{"outcome": ...}`; the batch route answers 200 `{"outcomes": [...]}`, one value per row, `equal_rank` among them | returns the outcome, where it returns `None` today |
+| pull | `Batch` gains the lease's `expires_at` | unchanged: `PullOutcome::Batch` carries `expires_at` already and names no consumer | unchanged | `Batch` gains `expires_at` |
+| renew | `Renewed(consumer, lease, expires_at)` | unchanged: the lease's `expires_at` | unchanged: `{"expires_at": ...}` | returns the lease's `expires_at`, where it returns `None` today |
+| ack, nack | `Marked(consumer, lease, record_key, expires_at)`, the same for a first mark and a repeat | the lease's `expires_at`; `SettleOutcome` goes | `{"expires_at": ...}`; the `outcome` field goes | returns the lease's `expires_at`, where it returns `None` today |
+| release | `Released(consumer, lease, pocket)`, with `pocket` one of `queued`, `idle` | the fate and the lease's id; no longer the ended `Lease` | `{"pocket": ..., "lease_id": ...}` | returns an answer that carries the fate, where it returns `None` today |
+
+The module's `Batch` goes on naming its consumer, and the Rust's and the wire's go on
+leaving it out; that is the reply rule applied, and decision 0025 says so. `Published`
+names the pocket key, the record key and the outcome, and not the publisher:
+`tickets/T45-drop-joining.md` removes the publisher argument of `Publish`. The record
+calls the parameter lists "the draft's", within the reply rule; the lists above are the
+ones its table "The contract as decided" gives.
+
+For the double the record says what moves and not the whole shape: its `publish`
+"returns an outcome", its `ack` and `nack` "return the timestamp", and its `release`
+"returns an answer where it returns nothing today", from which its port of S053 reads
+the fate. Ruling 1 covers a renew and a pull too, and the double's `renew` returns
+`None` and its `Batch` carries no expiry today, so this ticket moves both, as the
+record's list of what the double moves says. Whether the
+double's release answer also carries the lease's id the record does not say.
+
+### The text this ticket adds to the module
+
+Decision 0025 holds one drafted variant of the module, under "The specification text,
+drafted". Its hunks interleave the lines of four tickets, so it is not reapplied whole,
+and its line numbers and its obligation total (255 against 238) are the whole
+variant's, not this ticket's. This ticket's lines are these, and no other line of the
+variant:
+
+- **The two enums**, in the form steps 2 and 3 settle (see the next section). As
+  drafted:
+
+  ```text
+  ------------------------------------------------------------
+  -- Enumerations
+  ------------------------------------------------------------
+
+  -- What a publish answers: the outcome that Published carries.
+  enum PublishOutcome { created | new_key | superseded | stale }
+
+  -- What becomes of a released lease's pocket: the pocket that Released
+  -- carries.
+  enum PocketFate { queued | idle }
+  ```
+
+- **`Published`, one `ensures` in each of the five Publish rules.** As drafted for
+  `PublishIntoNewPocket`; `PublishNewKey` carries `new_key`, `Supersede` and
+  `DeferBehindHeldVersion` carry `superseded`, and `DropStalePublish` carries `stale`:
+
+  ```text
+      ensures: Published(
+          pocket_key: pocket_key,
+          record_key: record_key,
+          outcome: PublishOutcome.created
+      )
+  ```
+
+- **`expires_at` in the `Batch`**, one argument added to the emission of
+  `PullWithinLease` and of `PullClaimsFrontPocket`:
+  `expires_at: now + config.lease_ttl`. The other arguments are as
+  `tickets/T50-lease-id.md` left them.
+- **`Marked`, one `ensures` in each of `AckMarksRecord`, `AckRepeats`,
+  `NackMarksRecord` and `NackRepeats`**, the same text in all four:
+
+  ```text
+      ensures: Marked(
+          consumer: consumer,
+          lease: lease,
+          record_key: record_key,
+          expires_at: now + config.lease_ttl
+      )
+  ```
+
+- **`Renewed`, one `ensures` in `Renew`:**
+  `ensures: Renewed(consumer: consumer, lease: lease, expires_at: now + config.lease_ttl)`.
+- **`Released`, one `ensures` in each Release rule:**
+  `ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)` in
+  `ReleaseRequeuesPocket`, and the same with `PocketFate.idle` in
+  `ReleaseIdlesEmptyPocket`.
+- **The Vocabulary entry for a batch.** The header says a batch is "the lease, the
+  pocket key and zero or more records". The record lists that entry among the places
+  that "now say less than the contract" and names this ticket for it: it follows the
+  `expires_at` this ticket adds.
+
+Every rule this ticket changes gains `ensures` and no `requires`. `allium plan` numbers
+a rule's `rule-failure` obligations by the position of each `requires`, so no existing
+`rule-failure` id moves here; the ids that move are `tickets/T52-refusals.md`'s, for the
+seven lease rules, `tickets/T46-no-claim-without-records.md`'s and
+`tickets/T50-lease-id.md`'s. The record says of the draft: "The four answers and the
+three guarantees add none: an emission is not an obligation of its own". The only new
+obligations it lists for this ticket's lines are the enums':
+`enum-comparable.PublishOutcome` and `enum-comparable.PocketFate`. They exist only if
+the form that lands declares the enums.
+
+The names `PublishOutcome` and `PocketFate` are the draft's, taken from the Rust's type
+names: the record lists them under "What the draft chose that no answer fixes", where
+"the ticket that lands each may change it". This ticket keeps them unless step 3 rules
+otherwise.
+
+### How the six values are declared: left to this ticket
+
+Decision 0025 leaves one point of the module's text to this ticket: "The answers
+ticket, T51, lands the enums and settles the spelling against the checker pinned
+then." What it found, under "What the green run does not show" and "The sources", with
+Allium 3.6.1 pinned and the variants applied to the module uncommitted:
+
+| Form | What the record reports | What it lacks |
+| --- | --- | --- |
+| A. Two named enums, and the value qualified where it is given: `outcome: PublishOutcome.created` | It is the gated draft. It passed `just check-specs` and `just analyse-specs` with no diagnostics and no findings: "The pinned checker accepts that spelling and counts it as the reference." | "The language reference does not define the spelling, and the checker does not check it: a variant that gave `Published` a value the enum does not have passed both recipes." |
+| B. Two named enums, and the value written bare: `outcome: created` | It fails `just check-specs`: "Value 'PublishOutcome' is declared but not referenced elsewhere." | A gate that passes |
+| C. No enum, and the value written bare | The checker "reported nothing for" a bare identifier in an emission | It declares no enum, and the reference says such an identifier is "a checker warning" (`allium-skill-reference/allium/language-reference.md`, line 946) |
+
+The reference ties a literal in an emission to an enum through "a declared type on the
+receiving rule" (line 946), and an answer to a caller has no receiving rule. It defines
+one way to reference a named enum: "Reference them as field types:
+`recommendation: Recommendation`" (line 506). Whether a form exists that both declares
+the enums and names them in a way the reference defines, for a value no rule receives,
+was not established when this ticket was written. No recipe was run to write this
+ticket, so every statement in the table is the record's, at commit `1001fc2`, and every
+other form is unverified until step 2 tries it.
+
+The maintainer's answer, "Confirm the four (Recommended)", confirmed the names, and the
+record states the six values as declared enums. So a form that declares no enum is not
+what was confirmed, and a spelling the reference does not define is not one this ticket
+may settle by itself. Step 2 tries the forms; step 3 puts the result to the maintainer
+unless one form is all of: a declaration of the two enums, spelled as the reference
+defines, and adding no declaration beyond them.
+
+### What exists today
+
+Read at commit `1001fc2`, on the branch `ticket/t43-caller-contract`, whose base is
+`origin/quint-spec` at `e3744d1`. That tree holds no change of T45, T46, T47, T48, T49
+or T50. Re-read each at step 2; line numbers are approximate.
+
+The specification, `docs/specs/pachinko.allium`:
+
+- It declares no named enum and has no Enumerations section; its enums are inline, such
+  as `status: queued | leased | idle | parked` on `Pocket` and
+  `reason: superseded | stale` on `SupersededRecord`. So `queued`, `idle`, `superseded`
+  and `stale` are already literals of other fields.
+- The five Publish rules, `PublishIntoNewPocket`, `PublishNewKey`, `Supersede`,
+  `DeferBehindHeldVersion` and `DropStalePublish`, emit nothing to the caller. Three of
+  them emit `PocketTouched(pocket_key: pocket_key)`, which the two revive rules answer.
+- `PullWithinLease` ends
+  `ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)`.
+  `PullClaimsFrontPocket` emits a `Batch` with the same four arguments, its lease looked
+  up as `Lease{pocket: pocket, consumer: consumer, status: active}`. Neither carries
+  `expires_at`, though both rules ensure the lease's `expires_at` is
+  `now + config.lease_ttl`.
+- `AckMarksRecord`, `AckRepeats`, `NackMarksRecord` and `NackRepeats` each take
+  `Ack(consumer, lease, record_key)` or `Nack(consumer, lease, record_key)`, bind a
+  `Lease`, ensure `lease.expires_at = now + config.lease_ttl` and emit nothing.
+- `Renew` takes `Renew(consumer, lease)`, ensures the same and emits nothing.
+- `ReleaseRequeuesPocket` and `ReleaseIdlesEmptyPocket` take `Release(consumer, lease)`,
+  emit `Freed` for each held record and nothing to the caller.
+- The Vocabulary entry reads "Batch: what a pull hands back, the lease, the pocket key
+  and zero or more records."
+
+The library, `crates/libpachinko/`:
+
+- `src/queue/types.rs`: `PublishOutcome` has `Created`, `NewKey`, `Superseded` and
+  `Stale`; `PullOutcome::Batch { lease, pocket_key, expires_at, records }`;
+  `SettleOutcome` has `Acked` and `Nacked`; `PocketFate` has `Queued` and `Idle`;
+  `Lease` has `id`, `pocket_key`, `consumer_id`, `status`, `granted_at` and
+  `expires_at`, and `LeaseStatus` has `Active`, `Released { ended_at }` and
+  `Expired { ended_at }`. The doc comment on `Lease` says "as a release and a lapse
+  report hand it back, ended", and its doctest and `DeadLetter`'s read the lease a
+  release returns.
+- `src/queue/settle.rs`: `Queue::ack` and `Queue::nack` return
+  `Result<SettleOutcome, LeaseActionError>`. Both go through `mark_held`, which extends
+  the lease to `now + lease_ttl` and returns nothing.
+- `src/queue/renew.rs`: `Queue::renew` returns `Result<Timestamp, LeaseActionError>`,
+  the new `expires_at`. `Queue::release` returns
+  `Result<(PocketFate, Lease), LeaseActionError>`: "Returns the fate and the lease as it
+  ended."
+- `src/queue/expiry.rs`: `TickReport` has `pub lapsed: Vec<Lease>`, so `Lease` stays
+  public whatever a release returns.
+- `src/lib.rs` tabulates the answers of `Queue::ack` ("[`SettleOutcome`]: `Acked`"),
+  `Queue::nack` and `Queue::release` ("a [`PocketFate`], `Queued` or `Idle`, and the
+  ended [`Lease`]"), exports `SettleOutcome`, and its crate doctest asserts
+  `Ok(SettleOutcome::Acked)` and maps a release's pair to its fate.
+- `README.md` in the crate prints the signatures of `ack`, `nack` and `release`, a table
+  of answers ("`Acked`, `Nacked`" and "`(Queued or Idle, the ended lease)`") and an
+  example that asserts `Ok(SettleOutcome::Acked)` and binds `(fate, _ended)`.
+- `tests/queue/`: the tests that assert an ack's or a nack's answer as a
+  `SettleOutcome` are the owning tests of S040, S042, S047, S084 and S086 in
+  `settle.rs`, of S063, S077 and S067's ack half in `expiry.rs`, and of S068 in
+  `lease.rs`. `fixture.rs` returns `Result<SettleOutcome, LeaseActionError>` from its
+  `ack` and `nack` helpers. The tests that bind the pair a release returns are the
+  owning tests of S053, S054, S055 and S057 in `lease.rs`, of S056 and S066's release
+  half in `expiry.rs`, the helper `Ending::end` in `lease.rs`, and
+  `a_lease_ends_entries_are_stamped_from_its_one_ended_at` in `decay.rs`, which has no
+  scenario tag.
+- The invariant walk: `walk/model.rs` predicts `Result<SettleOutcome, LeaseActionError>`
+  from `mark` and `(Result<(PocketFate, Ended), LeaseActionError>, Rows)` from
+  `release`; `walk.rs` compares both with what the queue returned, and pushes the lease
+  a release returned into `turn.lapsed`. `invariants.rs` requires the walk to reach the
+  labels `"ack marks"`, `"ack repeats"`, `"nack marks"`, `"nack repeats"`,
+  `"renew accepted"`, `"release Queued"` and `"release Idle"`.
+- `benches/workloads.rs` calls `queue.ack` and `queue.release` and unwraps each; it
+  reads neither answer.
+
+The service, `crates/pachinko/`:
+
+- `src/http/leases.rs`: `SettleReply { outcome }`, filled by `settle_outcome`, which
+  maps `SettleOutcome::Acked` to `"acked"` and `Nacked` to `"nacked"`;
+  `RenewReply { expires_at }`, milliseconds since the Unix epoch;
+  `ReleaseReply { pocket }`, filled by `pocket_fate`. The `release` handler binds
+  `(fate, _ended)` and drops the lease. The module's unit test is
+  `every_settle_outcome_has_its_name`.
+- `src/actor.rs`: the `Ack` and `Nack` commands reply
+  `Result<SettleOutcome, LeaseActionError>`, and `Release` replies
+  `Result<(PocketFate, Lease), LeaseActionError>`.
+- `src/http.rs`: `publish_outcome` maps the four `PublishOutcome` values to `created`,
+  `new_key`, `superseded` and `stale`. `src/http/batch.rs`: `row_outcome` maps
+  `RowOutcome::Applied` through it and `RowOutcome::EqualRank` to `"equal_rank"`.
+- `tests/http.rs` asserts whole reply bodies: `(200, json!({"outcome": "acked"}))` in
+  the drivers `ack_marks` (S040, twice), `old_lease_fenced` (S068) and
+  `ack_resets_count` (S077); `(200, json!({"outcome": "nacked"}))` in `nack_marks`
+  (S047, twice); `(200, json!({"pocket": "queued"}))` and
+  `(200, json!({"pocket": "idle"}))` in `release_requeues` (S053). The comments above
+  `changed_mark_refused` (S085) and `nack_resets_count` (S064) check a mark by status
+  only and leave "the outcome name" to S040 and S047. The renew driver, `renew_extends`
+  (S050), compares the reply's `expires_at` with the lease read's.
+- `tests/batch_publish.rs`:
+  `a_batch_answers_one_outcome_per_row_in_order_and_applies_rows_independently` (driver
+  `per_row_outcomes`) pins wire row 2 today, asserting
+  `{"outcomes": ["created", "new_key", "superseded", "stale", "equal_rank", "created"]}`.
+
+The load generator, `loadgen/`, an excluded crate with its own lockfile:
+
+- `src/client.rs`: `ack` accepts a reply only when its `outcome` is `"acked"`, so wire
+  row 1 breaks it. `release` accepts a reply whose `pocket` is `"queued"` or `"idle"`,
+  which row 9 keeps. `publish`, `publish_batch` and `pull` read replies this ticket does
+  not change.
+- `just test-loadgen` runs the crate's unit tests, outside `just check`; CI's `loadgen`
+  job runs it. Nothing runs the load generator itself, so only a run by hand against a
+  service shows that it parses a changed reply.
+
+The handbook:
+
+- `docs/reference/http-api.md`: the route table gives ack 200 `{"outcome": "acked"}`,
+  nack 200 `{"outcome": "nacked"}` and release 200 `{"pocket": "queued"}` or
+  `{"pocket": "idle"}`; the prose says an ack or a nack marks a held record "answering
+  `acked` or `nacked`", and that "a repeat answers as the first did and changes nothing
+  but `expires_at`". The section "Batch publish" says an equal rank "is answered for its
+  row alone, where the single `PUT` answers 409 `equal_rank`".
+- `docs/reference/api.md`: `ack` and `nack` "return a `SettleOutcome`, `Acked` or
+  `Nacked`", and `release` returns a `PocketFate` "with the ended `Lease`".
+- `docs/explanation/architecture.md`: the crate root's row lists `SettleOutcome`, and
+  "The lease actions and fencing" says an ended lease "is returned to the caller as it
+  ended, never kept".
+- `docs/project/terminology.md`: the Batch row says "the lease, the pocket key and zero
+  or more records, smallest position first".
+- `CHANGELOG.md` has two sections, both Unreleased. The library's says "`SettleOutcome`
+  is `Acked` or `Nacked`", and the service's says "An ack answers 200
+  `{"outcome": "acked"}` and a nack `{"outcome": "nacked"}`".
+- `README.md` and `docs/how-to/test-and-debug.md` print replies in their console
+  sessions, a publish's and a pull's among them; neither prints an ack's, a nack's or a
+  release's.
+- `docs/reference/testing.md` holds 93 scenarios, S001 to S093, thirteen of them tagged
+  `wire`.
+
+The Python double, `double/`:
+
+- `pachinko_double/queue.py`: `Queue.publish`, `ack`, `nack`, `renew` and `release` are
+  each annotated `-> None`, and the docstrings of the last four say "it answers
+  nothing". `Outcome.answer` hands back at most one answer for an outcome, and raises
+  `Defect` on a second.
+- `pachinko_double/pull.py`: `Batch` is a frozen dataclass with `consumer`, `lease`,
+  `pocket` and `records`, where `lease` is the lease's id (N05); it carries no expiry.
+  `NoPocketAvailable` has `consumer`. Both are exported from
+  `pachinko_double/__init__.py`, and `tests/test_interface.py` pins each namespace's
+  list of names and their counts.
+- `pachinko_double/publish.py` holds the five Publish rules' effects and
+  `pachinko_double/settle.py` the four mark rules', `Renew`'s and the two Release
+  rules'; none calls `outcome.answer`.
+- `tests/fixtures.py`: `publish_answers_nothing` asserts that a publish returns `None`.
+  It is called from the ports of S011, S012, S013, S014, S015, S016, S018, S019 and S023
+  in `test_publish.py`; of S021, S043, S045, S046, S071, S072 and S083, and the helper
+  `the_publish_table_against_a_held_record`, in `test_deferral.py`; of S024, S026, S062
+  and S092, and a helper named `count`, in `test_expiry.py`; and from
+  `v3_deferred_behind_v1` in `test_endings.py`.
+- `tests/test_ack_nack.py` asserts `assertIsNone` of an ack or a nack in the ports of
+  S040, S042, S084 and S086 and in two untagged tests. `tests/test_settle.py` asserts
+  it of a renew in the port of S050, of a release in the port of S053, and of an ack in
+  the port of S068.
+- `README.md` in `double/` is run as one doctest by `tests/test_guide.py`. Its session
+  calls `queue.publish`, `queue.ack`, `queue.nack` and `queue.release` on lines that
+  print nothing today, and its prose says "the other actions answer nothing".
+- `SPEC-NOTES.md`: finding 2 is marked "Ruled (2026-11-24), in part" with a "Not yet
+  ruled" remainder; the table under the findings says the double answers "nothing" to a
+  publish, a renew, an ack, a nack and a release; N13, N24 and N32 each end with a
+  ruling of 2026-11-24 that points at `tickets/T43-caller-contract.md`; the rulings
+  table has a row of 2026-11-19, "A publish answers nothing, as the specification
+  states", and one of 2026-11-24 for findings 2, 3 and 5.
+
+The Quint model, `quint/pachinko.qnt`:
+
+- `type Answer` has three variants: `NoAnswer`,
+  `Batch({ consumer: str, lease: int, pocket: str, records: List[HandedRecord] })` and
+  `NoPocketAvailable({ consumer: str })`. The ghost `answer` holds what the last step
+  handed back.
+- It models four Publish rules; each branch of `publish` sets `answer' = NoAnswer`, and
+  `effect_PublishIntoNewPocket`, `effect_PublishNewKey`, `effect_Supersede` and
+  `effect_DropStalePublish` each assert `answer == NoAnswer`. Its header lists
+  `DeferBehindHeldVersion` under "Not yet modelled".
+- It models one Release rule, `ReleaseRequeuesPocket`, whose branch sets
+  `answer' = NoAnswer` and whose effect asserts it. The header lists
+  `ReleaseIdlesEmptyPocket`, and ack, nack and renew, under "Not yet modelled", and
+  also "The clock, every timestamp, the TTLs and decay".
+- `UnansweredStepChangesNothing` says a step no rule answers leaves the state as it was
+  and `answer == NoAnswer`.
+- Six patches under `quint/mutants/` carry a line `answer' = NoAnswer`:
+  `qm04-equal-rank-publish-replaces-payload.patch`,
+  `qm04-identical-stale-publish-lost.patch`, `qm04-new-pocket-counter-short.patch`,
+  `qm04-stale-publish-dropped-silently.patch`, `qm04-supersede-moves-position.patch`
+  and `qm05-stale-publish-requeues-held-record.patch`.
+- The tree holds no `quint/traces/`, no `scripts/quint-traces.py`, no replay under
+  `crates/libpachinko/tests/queue/walk/` and no `double/tests/test_replay.py`, and the
+  `Justfile` has no `quint-traces` recipe.
+
+Not verified when the ticket was written; the step named checks each:
+
+- What a test of an `enum-comparable` obligation has to show. Step 4 reads it from
+  `just plan-spec pachinko`.
+- Whether the pinned checker still reports what the table of forms says. Step 2 runs
+  each form.
+- That the two revive corners answer `new_key`. Step 6 runs them.
+- Whether `fuzz/` or any page outside Files touched states an answer this ticket
+  changes. A search of `fuzz/` for the names found none; the searches under
+  Verification are the check.
+
+### What a release stops showing: its ended lease
+
+Today the lease a release returns is the only place the Rust shows a released lease.
+The registry holds exactly the active leases, `Queue::snapshot` lists those alone
+(`tests/queue/invariants.rs`, `check_transitions`: "the registry holds only active
+leases"), and `TickReport.lapsed` carries lapsed leases, never released ones. Once a
+release returns the fate and the lease's id, no public value carries a lease whose
+status is `LeaseStatus::Released`, and its `ended_at` shows only where an entry is
+stamped from it: a superseded record's `shed_at`, or a dead letter's `expires_at` less
+`dead_letter_ttl`. A release that makes no such entry shows no `ended_at` at all.
+
+The maintainer ruled this: the options "The fate and `ended_at`" (2c) and "the whole
+ended lease" both lost. What the ruling does not say is what the tests then rest on.
+Read at `1001fc2`:
+
+- The owning tests of S053, S055 and S057, S066's release half and `Ending::end` assert
+  `ended.status` against `LeaseStatus::Released { ended_at: ... }`; S053 also asserts
+  `ended.id` and `ended.consumer_id`, and S057 `ended.granted_at`.
+- Their tags name obligations the returned lease is the witness of:
+  `when-set.ReleaseRequeuesPocket.Lease.ended_at`, `when-presence.Lease.ended_at` and
+  `transition-edge.Lease.active.released` on S053;
+  `when-set.ReleaseIdlesEmptyPocket.Lease.ended_at` on S055;
+  `invariant.Lease.EndedAfterGrant` and `transition-terminal.Lease.status` on S057;
+  `transition-edge.Lease.active.released` on S066's release half.
+- `a_lease_ends_entries_are_stamped_from_its_one_ended_at` runs on a clock that moves on
+  every read, and learns a release's `ended_at` from the returned lease alone.
+- The walk hands the returned lease to `check_transitions`, which asserts "an active
+  lease leaves only by ending", and to `ended_after_grant`.
+
+Step 3 puts this to the maintainer. This ticket adds no inspection seam for it.
+
+### The other tickets
+
+Whichever of two tickets lands second re-reads the other's merged text and starts from
+it.
+
+- **`tickets/T43-caller-contract.md`** decided; it changed no specification, crate,
+  double or model file. This ticket depends on it for decision 0025.
+- **`tickets/T50-lease-id.md`** lands the lease's id: `Lease.id`,
+  `Queue.last_lease_id`, the id in the `Batch` and in the lease view, the id's text form
+  on the wire, and wire rows 7 and 8. This ticket starts from T50's merged text, in
+  which the `Batch` already names its lease by the id. T50 owns the text form, so this
+  ticket writes no example id: the release reply's `lease_id` is the lease's id in the
+  form T50 landed, the form a batch carries.
+- **`tickets/T52-refusals.md`** lands the lease actions by id, looked up, the
+  guarantees that name the refusals and their order, and what a refusal carries. It
+  depends on this ticket. It changes the `when` of the seven lease rules and adds
+  `requires: exists lease` to each, which renumbers their `rule-failure` tags; this
+  ticket's `ensures` lines keep reading `lease: lease` under either binding. This ticket
+  changes no refusal, no error code and no check order.
+- **`tickets/T46-no-claim-without-records.md`** lands `NothingClaimed`, the rule that
+  emits it and the two `requires: limit >= 1`, with wire row 4 and a `PullOutcome`
+  variant. Both tickets edit the Pull rules: this one adds `expires_at` to the two
+  `Batch` emissions and touches no guard.
+- **`tickets/T42-clock-model.md`** owns what `now` is, what a tick reports and the
+  Rust's clock read on a publish refused for an equal rank. This ticket emits
+  `now + config.lease_ttl` as the rules already compute it, leaves `TickReport` and its
+  `lapsed` leases as they are, and moves no clock read.
+- **`tickets/T45-drop-joining.md`** removes joining and the publisher argument of
+  `Publish`. If it has merged, the fixtures, the double's guide and the wire drivers
+  have no joins; if it has not, they keep them. `Published` names no publisher in
+  either case (step 3 asks, if T45 has not merged).
+- **`tickets/T48-bound-rank-to-signed-64-bit.md`** lands `RankOutOfRange` and wire rows
+  5 and 6, among them "on the batch route one such row refuses the whole batch". This
+  ticket keeps the batch route's 200 and its row values and adds nothing for a rank out
+  of range.
+- **`tickets/T49-pocket-position-when-active.md`** adds an `ensures` to
+  `ReleaseIdlesEmptyPocket` and changes the owning test of S055. This ticket adds
+  another `ensures` to that rule and changes the same test's release.
+- **`tickets/T47-start-rule-and-config-bounds.md`** and this ticket meet only in the
+  catalog's counts.
+- **`tickets/T39-decide-q2-q6.md`** requires every scenario from S001 to S093 to pass
+  with its test unchanged when its switch is off. This ticket changes the tests named
+  under "What exists today"; if T39 lands second, its "unchanged" is measured against
+  the tree with this ticket in it.
+- **`tickets/T53-pockets-as-object-storage.md`** explores a separate note and lands
+  nothing of the contract.
+
+### Risks (`CONVENTIONS.md` §13)
+
+- **The specification moves first** (`AGENTS.md`, invariant 1). The emissions and the
+  enums land, and pass `just check-specs` and `just analyse-specs`, before any test or
+  code.
+- **A gate that cannot fire: the enum's values.** The pinned checker does not check
+  that a value given in an emission is one of its enum's, so a green run says nothing
+  about it. It is held by reading and by tests: the Rust's `PublishOutcome` and
+  `PocketFate`, the service's wire names and the double's values are compared with the
+  module's six.
+- **A gate that cannot fire: the reply's shape.** A wire test that reads one field of a
+  reply passes while a field that should have gone is still sent. Every wire test of a
+  changed reply asserts the whole body.
+- **A gate that cannot fire: a repeat that answers a stale time.** With the clock still,
+  a first mark and a repeat answer the same `expires_at`, and so would an answer read
+  before the lease was extended. The tests move the clock between the two.
+- **A gate that cannot fire: tags without a witness.** A test that keeps a
+  `when-set`, `when-presence` or `transition-edge` tag for a released lease, and no
+  longer observes one, pins nothing. See "What a release stops showing".
+- **Gates outside `just check`.** `just python-double`, `just test-loadgen`,
+  `just semver` and `just verify-quint` are not part of `just check`. Each is run by
+  name, and the load generator itself is run by hand, since nothing else exercises its
+  parse of an ack's reply.
+- **Half a contract.** The library, the service, the load generator and the double land
+  together. A library that returns `expires_at` under a service that still names an
+  `outcome`, or a double that still answers `None`, is a defect.
+- **A public surface changes.** `SettleOutcome` leaves the crate root and the return
+  types of `Queue::ack`, `Queue::nack` and `Queue::release` change. `just semver`
+  reports it, both Unreleased sections of `CHANGELOG.md` record it, and each new or
+  changed public item keeps invariant 3 and has a doctest.
+- **The wire changes for every client.** The ack and nack replies lose `outcome` and
+  the release reply gains `lease_id`. `docs/reference/http-api.md` and `CHANGELOG.md`
+  say so in the same change.
+- **The walk's model moves with the code.** The invariant walk predicts every answer,
+  so a model left unchanged fails loudly; a walk that stops reading the released lease
+  without another source lets a lease leave the registry unexplained.
+- **The double's guide is a doctest.** Each line of `double/README.md` that calls an
+  action now prints its answer, and `tests/test_guide.py` fails until the page shows
+  it.
+- **The small denominator.** A new branch in the service's reply code has its test, or
+  coverage falls below 90%.
+- **lychee and typos over `tickets/`.** The hand-back notes write paths and test names
+  as code spans, never as links.
+
+## Goal
+
+Every action answers what decision 0025 decided, in every layer. In
+`docs/specs/pachinko.allium` the five Publish rules emit `Published` with one of
+`created`, `new_key`, `superseded` and `stale`; both `Batch` emissions carry the lease's
+`expires_at`; `Renew` emits `Renewed`; the four mark rules emit `Marked`, the same for a
+first mark and a repeat; and the two Release rules emit `Released` with `queued` or
+`idle`. The six values are declared in the form steps 2 and 3 settle. The Quint model's
+`answer` carries the same for the actions it models. In the Rust library ack and nack
+return the lease's `expires_at`, `SettleOutcome` is gone, and release returns the fate
+and the lease's id. Over HTTP the ack and nack replies are `{"expires_at": ...}` with no
+`outcome` field, the release reply is `{"pocket": ..., "lease_id": ...}`, and the two
+publish routes answer as before. The double returns an answer from publish, renew, ack,
+nack and release, its `Batch` carries `expires_at`, and `double/SPEC-NOTES.md` says
+finding 2 is answered. The handbook, the catalog and the load generator agree.
+
+## Non-goals
+
+- No refusal, no refusal's name, no check order and no error code: those are
+  `tickets/T52-refusals.md`'s. An equal-rank publish stays refused as it is today.
+- No change to how a lease action names its lease. The seven lease rules go on binding
+  a `Lease` until T52 lands the lookup.
+- No change to the lease's id, its type, its text form or the lease view:
+  `tickets/T50-lease-id.md`'s.
+- No `NothingClaimed`, no `requires: limit >= 1` and no change to a Pull rule's guard:
+  `tickets/T46-no-claim-without-records.md`'s.
+- No change to what a tick reports, to `TickReport` or to any clock read:
+  `tickets/T42-clock-model.md`'s.
+- No change to `PublishOutcome` or `PullOutcome` in the Rust, to the single `PUT`'s
+  reply, to the batch route's reply or to the pull's and the renew's replies.
+- No fifth publish outcome for a deferral or for a revival, and nothing in an ack's or a
+  nack's answer that tells a first mark from a repeat. Both were put and lost.
+- No `ended_at` and no ended `Lease` in a release's answer, in any layer.
+- No new inspection seam and no new item in the `testing` feature, unless step 3's
+  answer asks for one.
+- No ack, nack or renew added to the Quint model, and no clock: the model's header
+  lists them under "Not yet modelled", and the tickets named there add them.
+- No edit to finished tickets that quote today's answers; they record what was true
+  when they ran.
+
+## Files touched
+
+| Path | Class | Content |
+| --- | --- | --- |
+| `docs/specs/pachinko.allium` | shared, own lines | The six values in the form steps 2 and 3 settle; `Published` in the five Publish rules; `expires_at` in the two `Batch` emissions; `Marked` in the four mark rules; `Renewed` in `Renew`; `Released` in the two Release rules; the Vocabulary entry for a batch |
+| `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt` | Only where that tree holds each path: what a step hands back, the model's `Answer` and `answer`, for the publish and release rules the model has, with the effects and properties that read it; each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator; and in each replay that exists, what it compares of an answer |
+| `crates/libpachinko/src/queue/settle.rs`, `queue/renew.rs`, `queue/types.rs`, `queue.rs`, `lib.rs` | shared, own lines | `ack` and `nack` return the lease's `expires_at`; `SettleOutcome` removed; `release` returns the fate and the lease's id; the doc comments, the doctests, the table in `lib.rs` and the exports |
+| `crates/libpachinko/tests/queue/settle.rs`, `lease.rs`, `expiry.rs`, `decay.rs`, `fixture.rs`, `invariants.rs`, `walk.rs`, `walk/model.rs` | shared, own lines | The answers of S040, S042, S047, S063, S067, S068, S077, S084 and S086; the releases of S053, S055, S057, S066, `Ending::end` and the stamping test; the two revive corners; the walk's model and what it reads of a release; the new obligations' tags |
+| `crates/libpachinko/src/queue/leases.rs` | shared, own lines, only if step 3's answer asks for it | A unit test of a release's ended lease, in the module that ends it |
+| `crates/libpachinko/benches/workloads.rs`, `crates/libpachinko/README.md` | shared, own lines | Only where a signature, a table or an example is made false |
+| `crates/pachinko/src/http/leases.rs`, `actor.rs`, `http.rs` | shared, own lines | The ack and nack replies as `{"expires_at": ...}`; `settle_outcome` and its test removed; the release reply with `lease_id`; the commands' reply types |
+| `crates/pachinko/tests/http.rs` | shared, own lines | The whole bodies of the ack, nack and release replies in `ack_marks`, `nack_marks`, `release_requeues`, `old_lease_fenced` and `ack_resets_count`; the comments on `changed_mark_refused` and `nack_resets_count` |
+| `loadgen/src/client.rs`, `loadgen/src/workloads.rs` | shared, own lines | `ack` reads the reply wire row 1 gives, with a unit test of that parse; `release` as wire row 9 gives it |
+| `docs/reference/http-api.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/project/terminology.md` | shared, own lines | The ack, nack and release rows and the prose on what each answers; the lease actions' return values; the sentence that an ended lease is returned to the caller; the Batch row |
+| `docs/reference/testing.md` | shared, own lines | Each row whose test is renamed or whose description is made false; any new row for a revive corner; the counts |
+| `CHANGELOG.md` | shared, own lines | Both Unreleased sections |
+| `double/pachinko_double/queue.py`, `publish.py`, `settle.py`, `pull.py`, `model.py`, `__init__.py` | shared, own lines, if the base holds `double/` | The answers of publish, renew, ack, nack and release; `expires_at` in `Batch`; the six values, beside the enums `model.py` holds, if they are declared as types; the exports; the docstrings that say an action answers nothing |
+| `double/tests/fixtures.py`, `test_publish.py`, `test_deferral.py`, `test_expiry.py`, `test_endings.py`, `test_ack_nack.py`, `test_settle.py`, `test_pull.py`, `test_interface.py` | shared, own lines, if the base holds `double/` | `publish_answers_nothing` replaced by an assertion on the outcome; every `assertIsNone` of an action; the batch's `expires_at`; the revive corners; the pinned lists of names, if a name is exported |
+| `double/README.md`, `double/SPEC-NOTES.md`, `double/diagrams/*` | shared, own lines, if the base holds `double/` | The guide's session and its prose; finding 2, N13, N24 and N32, the table of what each trigger answers, the rulings table and its flowchart; a figure or its alt text only if made false |
+| `tickets/README.md` | shared, own lines | T51's Status cell |
+| `tickets/T51-answers.md` | ticket | `status:` and hand-back notes |
+
+## Steps
+
+Adversarial reviews follow `CONVENTIONS.md` §14 with one delta.
+The adversarial reviews use Codex with `-m gpt-6.2-sol` at high reasoning effort, in
+place of the model `CONVENTIONS.md` §14 prints, by the maintainer's instruction, as the
+hand-back of `tickets/T43-caller-contract.md` records under "Deltas from this ticket's
+text, by the maintainer's instruction (2026-12-07)".
+The command also takes `< /dev/null`, and `-o` names a last-message file that is then
+copied to the findings file, since a read-only Codex cannot write one. Confirm the flags
+with `--help` on the day.
+
+0. **The worktree and the baseline.** Create the branch `ticket/t51-answers` and its
+   worktree from `main`, after T43 and T50 have merged (`CONVENTIONS.md` §11). If
+   `main` does not hold `double/` or `quint/pachinko.qnt`, **stop and ask** the
+   maintainer which base to use, as T43 did: it ran from `origin/quint-spec`, which
+   holds both. Run `just initialize` (network, authorised by this step). Run
+   `just check` before any edit and quote its last line as the baseline. A red baseline
+   is a defect of the base, not this ticket's work. Before any edit, run once each
+   search under Verification that must later find nothing: each must match now, which
+   shows it can.
+1. **The merged state.** Read `docs/decisions/0025-caller-contract.md` in full and
+   quote, with its commit, the sections this ticket restates. If
+   `tickets/T43-caller-contract.md` or `tickets/T50-lease-id.md` is not `status: done`
+   on the base, or the module's `Batch` does not name its lease by the id T50 landed,
+   stop and tell the maintainer. Then note, for each of T39, T45, T46, T48, T49, T52
+   and any follow-up of T42 that has merged, whether it changed a rule this ticket
+   adds an `ensures` to, a test or a page this ticket edits, the catalog's next free
+   id, or the Quint model.
+2. **The plan, and the forms of the six values.** Use the `plan-change` skill. Re-read
+   everything "What exists today" names, correct each line number, and settle the
+   unverified points listed there. Run `just plan-spec pachinko` and keep its output
+   for comparison. Then try each form of the six values against the pinned checker
+   and the language reference, as decision 0025 tried its variants: apply the form to
+   the module uncommitted, run `just check-specs` and `just analyse-specs`, keep both
+   outputs under `ai_tmp/`, and restore the module, with `git status --short` printing
+   nothing for `docs/specs` afterwards. Try at least:
+   - forms A, B and C of the table in Context. B is the positive control: it must
+     still fail with the unused-enum diagnostic, or the checker has changed and the
+     table is stale;
+   - form A with one value the enum does not declare. If it still passes, the gate
+     cannot check a value's membership, and the hand-back says so;
+   - every form the language reference defines that makes a named enum referenced,
+     read from the reference on the day. Quote the sentence of the reference each
+     form rests on, with its line.
+
+   For each form record: the text, both exit statuses, the diagnostics, whether it
+   declares the two enums, whether the reference defines its spelling and where, and
+   every declaration it adds beyond the two enums. Write down, before any test: the
+   module's lines to add; the Rust return types, with release returning
+   `(PocketFate, LeaseId)`, today's pair with the ended `Lease` replaced by its id, a
+   pair the record names no type for; what the double's five actions return, as
+   Context has it, with `renew` returning the lease's `expires_at` as `ack` and `nack`
+   do, and `release` returning the fate and the lease's id as the Rust's does; the
+   tests to change and to add; and each page and note to change. The Rust's pair, the
+   double's renew and what the double's release carries beside the fate are this
+   ticket's reading, not rulings: say so in the hand-back.
+
+   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T51-1, over the trial's
+   outputs and the questions as step 3 will put them. Does each quoted result match
+   its output file? Was the module restored? Is any form that passes missing from the
+   question? Does a question lead the maintainer, or put something decision 0025
+   already decided?
+3. **Authorisation required: the form of the six values, and a released lease.** Put
+   each of these to the maintainer, quoting this ticket's Context and step 2's
+   evidence:
+   - **The form of the six values**, unless step 2 found a form that declares the two
+     enums, is spelled as the language reference defines, and adds no declaration
+     beyond them. If it found one, land it, say so here and skip this question.
+     Otherwise put every form that passes both recipes, each with what it lacks: for
+     form A, that the reference does not define the qualified spelling and the checker
+     does not check the value; for form C, that it declares no enum and that the
+     reference calls a bare identifier in an emission a checker warning; for any other,
+     each declaration it adds that no answer names. The answer "Confirm the four
+     (Recommended)" confirmed the names. The option it chose read "Published, Renewed,
+     Marked, Released, with the six lower-case values as declared enums.", as the
+     hand-back of `tickets/T43-caller-contract.md` has it where it lists "The options
+     the second pass put"; quote it in the question. The record states the values as
+     declared enums; recommend nothing beyond what the option and the record say.
+   - **A released lease.** Once a release returns the fate and the lease's id, nothing
+     the Rust makes public carries a released lease or, for a release that makes no
+     superseded record and no dead letter, its `ended_at` (Context, "What a release
+     stops showing"). Ask what the tests rest on for `lease.status = released` and
+     `lease.ended_at = now`. The options this ticket can see, none of which re-opens
+     the ruling on what a release answers: a unit test in the module that ends the
+     lease, where the ended lease is still in reach (decision 0009); the entries
+     stamped from `ended_at`, where a release makes one; or a statement that the clause
+     is read from the code, as `docs/reference/testing.md` allows under "What no test
+     can see is said". Ask also whether `LeaseStatus::Released` stays in the public
+     enum; this ticket leaves it unless told otherwise.
+   - **`Published` and the publisher**, only if `tickets/T45-drop-joining.md` has not
+     merged: confirm that `Published` names no publisher while `Publish` still takes
+     one.
+
+   Stop until the maintainer answers, and quote each answer in the hand-back, dated. An
+   answer that names something outside these points is a new design: record it and
+   stop again.
+4. **The specification.** Use the `spec-change` skill. Land the lines listed under "The
+   text this ticket adds to the module", with the six values in the form step 3 fixed,
+   on T50's merged text. Add no `requires`, change no guard, and leave the `when` of
+   every rule as it is. Reword the Vocabulary entry for a batch so that it names the
+   lease's `expires_at`. Run `just check-specs` and `just analyse-specs`, then
+   `just plan-spec pachinko`, and list every obligation that appeared, went or changed
+   id against step 2's output. The list should hold the two `enum-comparable` ids if
+   the enums are declared, and nothing else; any other difference is explained before
+   the work goes on.
+5. **The Quint model**, if the tree this ticket lands on holds `quint/pachinko.qnt`, at
+   its base or after its closing merge or rebase. That model is derived from this
+   specification and never leads it, so the same change updates it wherever it models
+   what this ticket changes: the same-change rule in `AGENTS.md`, and
+   `docs/decisions/0022-quint-model-of-the-queue.md`, the record that introduced the
+   model. Read the condition again after the closing merge: if the merge brought in the
+   model, `quint/traces/` or a replay the base did not hold, or changed
+   `quint/pachinko.qnt` or a patch under `quint/mutants/`, this step is done again then,
+   against the merged tree, before any gate runs.
+
+   What this ticket touches in the model is what a step hands back: the type `Answer`
+   and the ghost `answer`. In this order:
+   - Give `Answer` a variant for `Published`, carrying the pocket key, the record key
+     and the outcome, and one for `Released`, carrying the consumer, the lease and the
+     fate, under the module's names. Each Publish rule the model has hands back
+     `Published` with its outcome, and each Release rule it has hands back `Released`
+     with its fate, where each hands back `NoAnswer` today; `effect_<Rule>` asserts
+     the new value. The joins, a refused step and `UnansweredStepChangesNothing` keep
+     `NoAnswer`.
+   - Re-read every definition that reads `answer` or matches on it, and say in the
+     hand-back that each still means what it meant.
+   - Change nothing for a behaviour the model's header lists under "Not yet
+     modelled", and say so in the hand-back. At `1001fc2` that covers
+     `DeferBehindHeldVersion`, `ReleaseIdlesEmptyPocket`, ack, nack and renew, and
+     every timestamp, so the model's `Batch` gains no `expires_at` and no step hands
+     back `Renewed` or `Marked` until the tickets named there add them. If one of
+     those has landed by the time this ticket runs, its rule hands back its answer
+     here.
+   - Re-cut each mutant patch under `quint/mutants/` that the edit breaks, keeping its
+     mutation and the property it names, and list each in the hand-back. The six
+     patches named under "What exists today" carry the line this step changes; check
+     every other patch by applying it.
+   - If `quint/traces/` exists, run `just quint-traces` to regenerate it, changing
+     `scripts/quint-traces.py` where a witness changes, and keep each replay that
+     exists green: the Rust test under `crates/libpachinko/tests/queue/walk/` in
+     `just test`, and `double/tests/test_replay.py` in `just python-double`. Say what
+     each replay compares of an answer. A field or a step the model gained is either
+     mapped there or added to that replay's own list of what it does not compare,
+     beside the ticket that will map it, and a step only with the maintainer's answer
+     on which ticket that is.
+   - Then run `just check-quint`, and `just verify-quint` if the recipe exists. The
+     fixtures come before the two gates because both fail on a model whose hash the
+     fixtures do not record.
+
+   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T51-2, over the
+   specification diff and the model diff, before any test or code. Is every added
+   line one this ticket lists, and is each of the twelve `ensures` on the rule the
+   contract names, with the outcome or fate that rule's row gives? Did any rule gain a
+   `requires` or lose a guard? Do both `Batch` emissions carry `expires_at`? Does a
+   refused or unanswered step still hand back nothing in the model? Was a mutant
+   re-cut into one that no longer breaks the property it names?
+6. **The tests, red first.** Derive each from the changed clauses, and show each
+   changed or new test failing against the unchanged code, with the failures quoted.
+   Where a test now expects another return type, the library's suite does not compile
+   against the unchanged code: quote that compile error as the red run, and say that it
+   shows the type and not the value. Step 7 shows the value by breaking the code. The
+   wire tests, the double's tests and the revive corners compile, and each is red on
+   its own assertion.
+   - **Ack and nack.** Each test named under "What exists today" asserts that the
+     answer is the lease's `expires_at`: `now + lease_ttl` on the fixture's clock, and
+     equal to the lease read's `expires_at` after the action. S084 moves the clock
+     between the first mark and the repeat and asserts that each answers the
+     `expires_at` of its own time. A refused ack or nack still answers its refusal and
+     changes nothing.
+   - **Release.** Each test asserts the fate and that the id returned is the id the
+     pull handed out. What each asserted of the ended lease moves as step 3 decided,
+     and a tag whose obligation the test no longer observes moves with the assertion
+     or is listed in the hand-back with the reason.
+   - **Publish.** The Rust's tests of the four outcomes stand. Add the two revive
+     corners, each asserting `NewKey`: a publish of a key the idle pocket held and
+     lost, and a publish into a parked pocket with no records. Put each in the owning
+     test of a row whose description covers it, or in a new row under the catalog's
+     next free id at the time, never an id assumed here.
+   - **The walk.** The model in `walk/model.rs` predicts the new answers, and the walk
+     stops reading the lease a release returned; where it needs the ended lease for
+     `check_transitions`, it takes it as step 3 decided. The labels the walk must reach
+     stay.
+   - **The wire.** Each driver named under "What exists today" asserts the whole body:
+     an ack's and a nack's reply equals `{"expires_at": ...}` with the value the lease
+     read then shows, as `renew_extends` does for a renew, and a release's reply
+     equals `{"pocket": ..., "lease_id": ...}` with the id the batch carried. The
+     batch route's test, driver `per_row_outcomes` in `tests/batch_publish.rs`, is not
+     edited and stays green: it is wire row 2's pin.
+   - **The new obligations.** If the enums are declared, tag one test for each
+     `enum-comparable` id with what step 4 read that obligation to require.
+7. **The code.** Use the `rust-change` skill. The library first, then the service, then
+   the load generator, in one commit or in commits that each leave `just check` green.
+   - **The library.** `Queue::ack` and `Queue::nack` return
+     `Result<Timestamp, LeaseActionError>`, the `expires_at` the action left on the
+     lease, as `Queue::renew` does. `SettleOutcome` is removed from `queue/types.rs`
+     and from the crate root. `Queue::release` returns the fate and the lease's id,
+     and the ended `Lease` stays inside the queue for `keep_ended`. `Lease`,
+     `LeaseStatus` and `TickReport` stay. Every doc comment, doctest and the table in
+     `lib.rs` that names an answer says the new one. The doctests on `Lease` and on
+     `DeadLetter` read the lease a release returns; once it returns none, a lapse
+     reported by `Queue::tick` is the one public source of an ended `Lease`, so each
+     doctest takes its lease from there or asserts what a release still shows.
+   - **The service.** The `Ack`, `Nack` and `Release` commands carry the new reply
+     types. The ack and nack handlers answer the renew's shape, `{"expires_at": ...}`
+     in milliseconds since the Unix epoch; `SettleReply`, `settle_outcome` and
+     `every_settle_outcome_has_its_name` go. `ReleaseReply` gains `lease_id`, written
+     as a batch's `lease_id` is. `publish_outcome`, `row_outcome` and the pull's and
+     the renew's replies are not edited.
+   - **The load generator.** `Client::ack` accepts a 200 that carries `expires_at`,
+     with a unit test of that parse beside the batch reply's, and `Client::release`
+     reads the reply wire row 9 gives. Run `just test-loadgen`. Then run the service
+     on the loopback address and `just loadgen consume` against it with a short
+     window and a small fill (`just loadgen --help` lists the flags), and quote the
+     run: a run with any error prints no rate and exits non-zero.
+
+   Run `just fmt-check`, `just clippy`, `just test`, `just coverage`, `just doc`,
+   `just effects` and `just semver` as the change needs them, and quote the
+   `just semver` report. That recipe is advisory before 1.0 and is expected to exit
+   non-zero here: removing `SettleOutcome` from the crate root is a deliberate break.
+   The report must name it, and anything it names that this ticket did not remove or
+   change is explained before the work goes on.
+
+   Then show that the tests bite (`docs/reference/testing.md`, "A test that passed when
+   first run is shown to bite"). Break the code on purpose, one break at a time, quote
+   the named test failing, and undo the break: an ack that answers the `expires_at` the
+   lease had before the action; a release that answers the other fate; a release that
+   answers an id other than the lease's; and, in the service, an ack reply that still
+   carries an `outcome` field beside `expires_at`.
+8. **The double**, if the base holds it.
+   - `Queue.publish`, `renew`, `ack`, `nack` and `release` return the answer their rule
+     hands back through `Outcome.answer`, as step 2 wrote it down: each of the five
+     Publish effects answers its outcome, each of the four mark effects and `Renew`'s
+     the lease's `expires_at`, and each Release effect its fate with the lease's id.
+     `Batch` gains `expires_at`. The outcome's and the fate's values are the module's
+     six, in the form step 3 fixed. The revive rules and the `Freed` rules answer
+     nothing, so one outcome still hands back one answer.
+   - `fixtures.publish_answers_nothing` goes; each caller asserts the outcome its
+     Publish rule answers, the deferrals `superseded` among them. Each `assertIsNone`
+     of an ack, nack, renew or release becomes an assertion on the answer: the lease's
+     `expires_at`, or the fate. The ports of S027 and S036 assert the batch's
+     `expires_at`. Port the two revive corners. If the answers add a name to what
+     `__init__.py` exports, update `tests/test_interface.py`, which pins the lists.
+   - `double/README.md`: every line of the session that calls an action shows the
+     answer it now prints, and the prose that says the other actions answer nothing
+     says what they answer. `tests/test_guide.py` runs the page.
+   - Run `just python-double`.
+   - `double/SPEC-NOTES.md`, in the form the answered findings already use: finding 2
+     is answered and applied, with the answers of 2026-12-07 and decision 0025; N13,
+     N24 and N32 each gain the ruling and say what the double now does; the table of
+     what each trigger answers shows the three columns as they now stand; the rulings
+     table gains the row for 2026-12-07 and its flowchart no longer says finding 2
+     stayed open. The ruling of 2026-11-19, under which the double's publish answers
+     nothing, stays in the table as history, marked as replaced. Leave to
+     `tickets/T50-lease-id.md` and `tickets/T52-refusals.md` what the notes say of
+     the lease's id, of an ended lease being forgotten and of the refusals. Cite notes
+     by N-id and finding number. Change a figure under `double/diagrams/` or its alt
+     text only if this ticket makes it false.
+9. **The handbook and the catalog.** Use the `review-docs` skill for every page in
+   Files touched.
+   - `docs/reference/http-api.md`: the ack and nack rows answer 200
+     `{"expires_at": ...}`; the release row answers 200 with `pocket` and `lease_id`;
+     the prose says an ack or a nack answers the lease's new `expires_at`, the same for
+     a first mark and a repeat, and that a repeat is not told apart; the page says what
+     `lease_id` in the release reply is. Leave the publish rows, the pull row, the
+     refusals and the text on the lease id's form as they are.
+   - `docs/reference/api.md`, `docs/explanation/architecture.md` and
+     `docs/project/terminology.md`: what `ack`, `nack` and `release` return; the
+     sentence that an ended lease is returned to the caller; the Batch row.
+   - `docs/reference/testing.md`: each row whose test was renamed, each description
+     made false, any new row and the counts. S084's description holds but for the
+     later `expires_at`, as decision 0025 says.
+   - `CHANGELOG.md`: both Unreleased sections record the change. Where an Unreleased
+     entry states what this ticket removes, correct that entry rather than leave two
+     that disagree: nothing of either crate has been released.
+   - `crates/libpachinko/README.md`: the signatures, the table of answers and the
+     example.
+
+   Run `just check-docs`.
+10. **Close.** Use the `project-check` skill. Run `git fetch origin` (network,
+    authorised by this step) and merge the base step 0 named, or rebase onto it. Read
+    step 5's condition again against the merged tree, and do that step again if the
+    merge brought in or changed the model, a mutant patch, the fixtures or a replay.
+    Re-read what any ticket merged since step 1 changed in the lines this ticket
+    touches.
+
+    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T51-3, over the whole
+    diff, both lenses. Can the gate pass while an ack still answers an `outcome`, in
+    the library, over HTTP, in the load generator or in the double? Does any layer
+    answer something the module does not name, or tell a first mark from a repeat?
+    Does any test keep a tag for a released lease it no longer observes? Does any page,
+    doc comment, docstring or note still state an old answer? Is a refusal, a guard or
+    the lease's id changed anywhere? Is every `// obligation:` id in
+    `just plan-spec pachinko`'s output?
+
+    Rerun Verification at the resulting commit, set `status: done` here and in
+    `tickets/README.md`, write the hand-back notes, each quoted output headed by its
+    commit, commit, and confirm that `just check` ends with
+    `All checks passed and the worktree is unchanged.` and `git status --short` prints
+    nothing.
+
+    **Authorisation required:** pushing the branch and opening the pull request are
+    each asked for separately.
+
+## Acceptance criteria
+
+- The baseline `just check` line is quoted, headed by its commit, and each
+  must-find-nothing search of Verification is shown matching before any edit.
+- Step 1 quotes decision 0025 with its path and commit, and says which of the other
+  tickets had merged.
+- Step 2's trial is in the hand-back: for each form, its text, both exit statuses and
+  diagnostics, and what it declares, with the module restored after each. Form B is
+  shown failing.
+- The maintainer's answers at step 3 are quoted with their dates, and nothing before
+  them chose a form or a witness. If the form question was skipped, the hand-back
+  names the form and quotes the reference's sentence that defines it.
+- In `docs/specs/pachinko.allium`: each of the five Publish rules emits `Published`
+  with the outcome its row of the contract gives; both `Batch` emissions carry
+  `expires_at: now + config.lease_ttl`; `Renew` emits `Renewed`; each of the four mark
+  rules emits `Marked` with the same arguments; each Release rule emits `Released` with
+  its fate; and the Vocabulary entry for a batch names `expires_at`. No rule gained a
+  `requires`, and no `when` changed. `just check-specs` and `just analyse-specs` pass
+  with no diagnostics and no findings.
+- The hand-back lists the obligations `just plan-spec pachinko` gained against step 2's
+  output, and no `rule-failure` id moved.
+- Where the tree holds `quint/pachinko.qnt`: every Publish and Release rule the model
+  has hands back its answer, a refused or unanswered step hands back nothing, each
+  re-cut mutant is listed with the property it still breaks, and `just check-quint`
+  passes, with `just verify-quint` where the recipe exists.
+- In the library and in the double, an ack and a nack answer the lease's `expires_at`,
+  equal to `now + lease_ttl` and to the lease read's value, for a first mark and for a
+  repeat, with the clock moved between them. Nothing in the answer tells the two apart.
+- In the library, `SettleOutcome` is gone and `Queue::release` returns the fate and the
+  id the pull handed out, for a requeued pocket and for an idled one. In the double,
+  `release` answers the same fate.
+- In the double, a publish answers `created`, `new_key`, `superseded` or `stale` as the
+  contract's table gives, a deferral `superseded` among them, and `Batch` carries the
+  lease's `expires_at`.
+- A publish that revives an idle or a parked pocket answers what its Publish rule
+  answers, in the library and in the double, the two corners included, each pinned by a
+  test.
+- Over HTTP an ack's and a nack's reply is exactly `{"expires_at": ...}`, a release's is
+  exactly `{"pocket": ..., "lease_id": ...}`, and the batch route's test is unedited
+  and green. Each changed wire test was red before the code changed, and the red output
+  is quoted.
+- The tests named under "What a release stops showing" assert what step 3 decided, and
+  each tag there is on a test that observes its obligation or is listed in the
+  hand-back with the reason.
+- `just test-loadgen` passes, and a `just loadgen consume` run against the changed
+  service is quoted with its exit status.
+- No doc comment, page, docstring or note says that an ack or a nack answers `acked` or
+  `nacked`, that a release returns the ended lease, or that a publish, renew, ack, nack
+  or release answers nothing. `double/SPEC-NOTES.md` marks finding 2 answered and
+  applied.
+- Every `// obligation:` id in `crates/` is in `just plan-spec pachinko`'s output or
+  names a `@guarantee` of the module.
+- Every new or changed public item keeps invariant 3 and has a doctest; `just coverage`
+  reports at or above 90%; `just effects` passes; the `just semver` report is quoted
+  with its exit status and names `SettleOutcome`; both Unreleased sections of
+  `CHANGELOG.md` record the change.
+- Each break step 7 lists was made, its named test is quoted failing, and the break
+  was undone.
+- No refusal, error code, guard, check order, lease-id form or clock read changed.
+- Each adversarial review in Steps ran, and every valid finding is fixed or handed
+  back.
+- `just check` ends with `All checks passed and the worktree is unchanged.` and
+  `git status --short` prints nothing.
+
+## Verification
+
+Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed"). A
+search that must find nothing passes only on `rg`'s status 1, never on an error, and
+follows a positive control over the same files. At step 0, before any edit, each such
+search is run once and must match. Set `base` to the base step 0 named. Drop `double`
+from a command if the base does not hold it, and say so. `CHANGELOG.md`,
+`docs/decisions/`, `double/SPEC-NOTES.md` and finished tickets are not searched for the
+old names: each may name what went. A new sentence in the double's tests or guide that
+says a join or a tick "answers nothing" fails the last search: word it otherwise, or
+narrow the pattern and say so in the hand-back.
+
+```sh
+set -o pipefail
+base=origin/main
+just check-specs; echo "exit $?"
+just analyse-specs; echo "exit $?"
+just plan-spec pachinko; echo "exit $?"
+# the four answers are emitted: these print 5, 1, 4 and 2 (exit 0 each)
+rg -c 'ensures: Published\(' docs/specs/pachinko.allium; echo "exit $?"
+rg -c 'ensures: Renewed\(' docs/specs/pachinko.allium; echo "exit $?"
+rg -c 'ensures: Marked\(' docs/specs/pachinko.allium; echo "exit $?"
+rg -c 'ensures: Released\(' docs/specs/pachinko.allium; echo "exit $?"
+# both Batch emissions carry the lease's expires_at: prints 2 (exit 0)
+rg -U --count-matches 'ensures: Batch\([^)]*expires_at: now \+ config\.lease_ttl\s*\)' \
+  docs/specs/pachinko.allium; echo "exit $?"
+# no rule gained or lost a requires, and no when changed. The diff is read into a
+# file first, so a failed git read cannot pass as "no match"
+mkdir -p ai_tmp
+git diff -U0 "${base}...HEAD" -- docs/specs/pachinko.allium >| ai_tmp/t51-spec.diff
+echo "git diff: exit $?"
+# positive control: the file holds the twelve added answers (prints 12, exit 0)
+rg -c '^\+\s*ensures: (Published|Renewed|Marked|Released)\(' ai_tmp/t51-spec.diff
+echo "exit $?"
+rg -n '^[+-]\s*(requires|when):' ai_tmp/t51-spec.diff
+[ "$?" -eq 1 ]; echo "exit $?"
+# positive control: the trees are read and a kept name is found (exit 0)
+rg -c 'PocketFate' crates docs/reference docs/explanation; echo "exit $?"
+# SettleOutcome is gone from the code and the current pages: rg must exit 1
+rg -n 'SettleOutcome|settle_outcome|SettleReply' crates loadgen fuzz docs/reference \
+  docs/explanation docs/project docs/how-to README.md
+[ "$?" -eq 1 ]; echo "exit $?"
+# positive control: the wire tests and the page still carry an outcome field (exit 0)
+rg -c '"outcome"' crates/pachinko/tests docs/reference/http-api.md; echo "exit $?"
+# no reply names acked or nacked as an outcome: rg must exit 1
+rg -n '"outcome": *"(acked|nacked)"' crates loadgen docs/reference docs/how-to README.md
+[ "$?" -eq 1 ]; echo "exit $?"
+# positive control: the load generator's client is read (exit 0)
+rg -c 'expires_at' loadgen/src/client.rs; echo "exit $?"
+# the load generator no longer waits for acked: rg must exit 1
+rg -n '"acked"' loadgen/src/client.rs
+[ "$?" -eq 1 ]; echo "exit $?"
+# the release reply carries the lease's id: the reply type, then both whole bodies
+# in the wire test, which prints 2 (exit 0 each)
+rg -U -n 'struct ReleaseReply \{[^}]*lease_id' crates/pachinko/src/http/leases.rs
+echo "exit $?"
+rg -U --count-matches '"pocket": "(queued|idle)",\s*"lease_id"' \
+  crates/pachinko/tests/http.rs; echo "exit $?"
+# wire row 2's pin is still there, and the base's copy of its file is unchanged:
+# the diff prints nothing (exit 0 each)
+rg -n '"superseded", "stale", "equal_rank"' crates/pachinko/tests/batch_publish.rs
+echo "exit $?"
+git diff --stat "${base}...HEAD" -- crates/pachinko/tests/batch_publish.rs
+echo "exit $? (must print nothing)"
+# positive control: the double's tests and guide are read (exit 0)
+rg -c 'expires_at' double/tests double/README.md; echo "exit $?"
+# the double no longer says an action answers nothing: rg must exit 1, twice
+rg -n -i 'answers? nothing|publish_answers_nothing' double/tests double/README.md
+[ "$?" -eq 1 ]; echo "exit $?"
+rg -n 'it answers nothing' double/pachinko_double/queue.py
+[ "$?" -eq 1 ]; echo "exit $?"
+# the Quint gates, where the tree holds the model. verify-quint runs only if the
+# recipe list was read (it names check-quint) and lists it
+if [ -f quint/pachinko.qnt ]; then
+  just check-quint; echo "exit $?"
+  recipes=$(just --summary); echo "just --summary exit $? (must be 0)"
+  case " $recipes " in
+    *" check-quint "*)
+      case " $recipes " in
+        *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+        *) echo "verify-quint: absent from the recipe list" ;;
+      esac ;;
+    *) echo "the recipe list was not read; stop (exit 1)" >&2 ;;
+  esac
+fi
+just python-double; echo "exit $?"
+just test; echo "exit $?"
+just test-loadgen; echo "exit $?"
+just coverage; echo "exit $?"
+just effects; echo "exit $?"
+# advisory before 1.0: a non-zero status whose report names SettleOutcome is the
+# expected result; the status and the report are quoted
+just semver; echo "exit $?"
+just check-docs; echo "exit $?"
+just check; echo "exit $?"
+git status --short; echo "exit $? (must print nothing)"
+```
+
+## Hand-back notes
+
+### Baseline, and the searches shown matching (step 0)
+
+### The merged state (step 1)
+
+### The plan and the trial of the forms (step 2)
+
+### The maintainer's answers (step 3)
+
+### The specification and the obligations (step 4)
+
+### The Quint model (step 5)
+
+### Red tests (step 6)
+
+### The code, the load generator and `just semver` (step 7)
+
+### The double and `double/SPEC-NOTES.md` (step 8)
+
+### The handbook and the catalog (step 9)
+
+### Adversarial reviews (T51-1, T51-2, T51-3)
+
+### Verification output (step 10)
+
+### Handed back
+
+## Open points
+
+- **The form of the six values.** Decision 0025 leaves it to this ticket. Step 2 tries
+  the forms and step 3 puts them to the maintainer unless one is a declared enum,
+  spelled as the language reference defines, with no further declaration.
+- **What witnesses a released lease in the Rust tests**, and whether
+  `LeaseStatus::Released` stays public: step 3.
+- **The names `PublishOutcome` and `PocketFate`** are the draft's. This ticket keeps
+  them unless step 3's answer changes the form in a way that removes or renames them.
+- **The Rust's release returns a pair,** `(PocketFate, LeaseId)`. Decision 0025 says
+  what it carries and names no type for it. A named type would be a new public name no
+  answer gives.
+- **What the double returns.** Decision 0025 gives the double's publish an outcome,
+  its ack and nack the timestamp and its release an answer that shows the fate. This
+  ticket adds, as its own reading: the double's renew returns the timestamp and its
+  `Batch` carries `expires_at`, both under ruling 1, and its release carries the
+  lease's id beside the fate, as the Rust's does.
+- **Where the two revive corners are pinned:** in an existing row's test or in a new
+  row. Step 6 decides, with the catalog's next free id read at the time.
+- **The base branch** is `main` if it holds `double/` and `quint/pachinko.qnt`; step 0
+  asks if it does not.
+- The order of this ticket and of T39, T45, T46, T48 and T49 is not fixed. The second
+  to land re-reads the first.

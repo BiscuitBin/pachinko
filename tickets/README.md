@@ -72,6 +72,10 @@ snapshot.
 | T47 | State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position | `T47-start-rule-and-config-bounds.md` | T40, T43, T49 | none | todo |
 | T48 | Bound rank to signed 64-bit integers in the specification, double and tests | `T48-bound-rank-to-signed-64-bit.md` | T43, T44 | none | todo |
 | T49 | Scope `Pocket.position` to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled) | `T49-pocket-position-when-active.md` | T40 | none | todo |
+| T50 | Land the lease's id through every layer: a UUIDv7 whose ids only rise, behind LeaseIds handed now, hyphenated lower case on the wire (decision 0025, ruled) | `T50-lease-id.md` | T43 | none | todo |
+| T51 | Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled) | `T51-answers.md` | T43, T50 | none | todo |
+| T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | todo |
+| T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
@@ -99,13 +103,17 @@ T22 ─ T23 ─ T24 ─┬─ T25 ─ T26 ─┬─ T28 ─┬─ T31 ─┬─ 
 
 The tickets from the rulings of 2026-11-24 on the Python double's findings. T40 hangs
 from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait on T40
-and T49; T44 (feeding T48) and T45 depend on no ticket:
+and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
+0025, T43's ruled record, one after the other, and T53 explores a note of the
+maintainer's that T43 set apart:
 
 ```text
 T41 ── T42
 T43 ─┬─ T46
      ├─ T47
-     └─ T48
+     ├─ T48
+     ├─ T50 ── T51 ── T52
+     └─ T53
 T44 ── T48
 T45
 ```
@@ -238,6 +246,15 @@ the MVP wave.
   the commit; T48 was drafted under T44; T49 was drafted and reviewed under T40's §14
   checkpoint T40-3 (originally drafted as T48 and renumbered to T49 after PR 71 merged
   T44's T48 on `origin/quint-spec`).
+- **T43's follow-up set, T50 to T53.** On 2026-12-07 the maintainer ruled on every point
+  of decision 0025 and cut the work that lands it in three by theme, each through the
+  specification, the Quint model, the library, the double, the service and the catalog:
+  T50 the lease's id, T51 what each action answers, T52 the named refusals and their
+  order. T51 starts from T50's merged text and T52 from T51's. T46, T47 and T48 each land
+  a piece of the same contract and read the record for the answer they waited on. T53
+  explores the maintainer's note on referring to pockets as an object store refers to
+  objects, and rules nothing. T54 was held for this set and is unused. The four were
+  drafted by one subagent each under T43's step 6 and reviewed at its closing checkpoint.
 - **Review of the follow-up set.** The four tickets were reviewed on 2026-11-07 before
   they were committed, on the same §14 procedure, from a baseline `just check` ending
   `All checks passed and the worktree is unchanged.` at `4daf9df`: two Codex

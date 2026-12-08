@@ -305,8 +305,11 @@ on the clock.
     does when no id stamped `now` would be above the last id granted, the maintainer
     answered "(c) The generator steps ahead": the id is stamped later than `now`, as
     RFC 9562 section 6.2 allows, and `granted_at` stays `now`. So an id's timestamp
-    can run ahead of the queue's `now`. It is never a clock reading, and it does not
-    advance the queue's time.
+    can run ahead of the queue's `now`. The answer the maintainer confirmed says the
+    timestamp is "never a second clock read". That a stepped timestamp does not advance
+    the queue's time is T43's executor's reading of ruling 1 here, shown to the
+    maintainer on a page and not part of the confirmed text; this ticket's follow-up
+    confirms it or corrects it.
 - **T45** (`tickets/T45-drop-joining.md`) revises decision 0019 for the join routes.
   With this ticket's follow-up and T43's, three tickets revise that record; whichever
   lands later re-reads the notes the earlier ones added.
