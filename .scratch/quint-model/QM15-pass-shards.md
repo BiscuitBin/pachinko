@@ -1,7 +1,7 @@
 ---
 id: QM15
 title: "The pass runs as shards the helper cuts, with the partition guard"
-status: todo
+status: done
 depends_on: [QM14]
 parallel_with: []
 branch: ticket/qm15-pass-shards
@@ -1060,25 +1060,814 @@ for the recount, the ruled count and checkpoint 1's findings (Departures).
 
 ### Base and branch
 
+- Branch `ticket/qm15-pass-shards`, in its own worktree.
+- `base`, step 1's commit: `e3744d18f36b3c07fb3d1b4ca8a4979b67735f5e`, the tip of
+  `origin/quint-spec` the maintainer named. It holds QM14's merge, `fc239f2`:
+  `git merge-base --is-ancestor fc239f2 HEAD`, exit 0. `run_verify` calls `server_up`
+  where QM14's hand-back says.
+- QM05 landed in between (pull request 65, merged 2026-12-05), so the counts are 40
+  properties, 12 witnesses, 19 mutants and 33 runs, not 28, 9, 10 and 21. The plan
+  recomputed every count.
+- Commits: `633326b`, the work; `deba405`, the merge of `origin/quint-spec` at
+  `a964e7a91f54cf7aa8a0b48a2f4cb841f06c528f`, which brought T49's change to the model and
+  pull request 74; `8df0e06`, a clause that merge dropped; `5cc904d`, three corrections
+  from the code review. The record's commit follows.
+
 ### Baseline
+
+At `e3744d18f36b3c07fb3d1b4ca8a4979b67735f5e`, untouched:
+
+- `just check`: exit 0, last line `All checks passed and the worktree is unchanged.`
+- The probe: `positive control (port 60062 bound): busy`, then `port 8822: free`.
+- `just verify-quint`: exit 0, 33 runs, 1276 s, 737 s of it the pass. The machine's load
+  rose to about 29 for part of it, and the witnesses took 208 s, against 135 s to 141 s
+  in five later runs.
+
+```text
+verify-quint: quint: 1 instance, 40 properties, 12 witnesses, 19 mutants
+verify-quint: pachinko_walk: 40 properties hold for 6 steps (737 s, port 60141)
+verify-quint: quint: verified in 1276 s: 1 instance, 40 properties, 12 witnesses, 19 mutants, 33 runs
+```
 
 ### Claims
 
+- **12, locally: holds, as far as these runs can show.** The committed recipe makes the
+  33 runs it made, and its one pass run names the same 40 properties in the same order.
+  Its time lies on both sides of the baseline's on the same model, and at or under T49's
+  two runs of the old recipe on the merged model ("Time budget"). One baseline run cannot
+  settle a few per cent (checkpoint 2, C07). **In CI: open**; see "In CI".
+- **F: the shards agree with the whole pass, and cost more.** By hand at `e3744d1` on port
+  8822, each of four shards of ten exited 0 with `State 0: Checking 10 state invariants`,
+  in 136, 159, 206 and 440 s. Another worktree's verify ran beside the last two; run again
+  without one they took 214 and 448 s. That is 957 s against 737 s whole, 30% more; light
+  scratch work overlapped part of the second timing. Through the recipe, on the copy:
+  147, 147, 174 and 399 s, 867 s in all, on the merged model, where the
+  pass whole took 780 s in the run just before. The static checks took 37.5 s to the first printed
+  line at the base, and 40.2 s and 42.6 s with the cut and the guard, by stamping each
+  line of output as it came.
+- **H: holds.** By hand at `e3744d1`, a shard of 11 names with `ScratchSplit` among them
+  printed `State 0: Checking 12 state invariants`, exit 0, 150 s. Through the recipe the
+  canary's count fails first, so no control reaches a shard's own count: it was read, not
+  run.
+
 ### Design rulings
+
+The maintainer, 2026-12-07, at step 4's Stop, by question dialog, with no tracked file
+changed:
+
+1. `pass-shards=1` lands and stays until QM18; four shards run on a scratch copy.
+2. Claim 12 becomes "no slower than the base": no added `verify` run and no measurable
+   time in the committed recipe, and the CI job inside its 60-minute timeout. A limit per
+   job is QM18's.
+3. Point 6 gains a check by name after an instance's last shard, with its stubbed control.
+4. Points 1 to 8 are accepted as recommended, apart from point 3's count (ruling 1) and
+   point 6's addition (ruling 3), with the counts updated for QM05. Step 7 uses the
+   stricter check of written files.
 
 ### Checkpoint 1: the plan
 
+Codex, `codex exec -m gpt-6.2-sol -s read-only`, over `ai_tmp/qm15/plan.md`, the drafts and
+step 2's output, at `e3744d1`. Both lenses exit 0. Triage by a fresh subagent. 18 findings,
+all valid, none high, so one round. All were applied to the plan, the drafts and the
+control scripts, apart from what the table says.
+
+| Findings | Severity | Outcome |
+| --- | --- | --- |
+| B01, C01: the guard approves files the runs open later | medium | the check by name (ruling 3) |
+| B02: a run given another shard's names passes every count | medium | the same, and `miswire-control.sh` |
+| B03, C06: a refused cut can remove a file it did not make | low | a path is recorded once its exclusive open succeeded |
+| B04, B05: two drivers hide a failed command | medium | both check every status |
+| B06, C02: the timings cannot settle the CI claim | medium | shards timed again; rulings 1 and 2. The merge commits CI tested are not recorded |
+| B07, C03: one shard needs its own Verification | medium | written |
+| B08, C07: controls that match too little | low | the message, the line's number and the whole diff are matched |
+| B09: `git status` misses a write in an ignored directory | low | `written.sh` |
+| C04, C05: the late controls' order, and running before the commit | medium | `late` compares the order; `QM15_BEFORE_COMMIT` |
+| C08, C09: the list for `todo` tickets; labels on port messages | low | handed back below; the plan's wording |
+
 ### Checkpoint 2: the diff
+
+Codex, `codex exec -m gpt-6.2-sol -s read-only`, over the uncommitted diff at `e3744d1` with
+the controls' output, before `633326b`. Both lenses complete. Triage and fixes by a fresh
+subagent. 21 findings, none high, so one round.
+
+| Findings | Severity | Verdict | Outcome |
+| --- | --- | --- | --- |
+| B01, C02: a failed read of the count becomes 1 | medium | valid | `shard_count` starts empty and fails without a row; a lost `pass-shards` line fails. Run on extracted functions, not through the recipe |
+| B02, C01: two shards exchanged whole pass | medium | valid in part: no property is lost, two labels are wrong | point 6 and the acceptance bullet say so |
+| B03, C06: the audit of written files failed on its own stamp | medium | valid | fixed, and rerun at `deba405` |
+| B04: the base may not be an ancestor | medium | valid in part | checked |
+| B05, C03: a failed cut can leave a file | low, medium | valid | the docstring and point 2 say so; the runner stops either way |
+| B06, C05: branches missing from the list | low | valid | listed; a control for `mutant-shards=2` |
+| B07, B08, B09: loose checks in Verification | low | valid | tightened |
+| B10, C08: pages that disagree on the pass | medium, low | valid | reworded |
+| B11, C09: stale text in this ticket | low | valid | reworded |
+| B12: Verification needs scripts a clone lacks | low | valid | both scripts are quoted whole below |
+| C04: a Python that fails to start leaves no FAILED line | low | valid, the same at the base | handed back |
+| C07: one baseline run is a weak comparison | medium | valid in part | claim 12 says so |
+
+Not seen by this checkpoint: the merge's resolutions in `repository-map.md` and
+`commands.md`, `8df0e06` and `5cc904d`. A Claude Code review of the branch at `deba405`
+found no correctness bug. It gave five findings: three are `5cc904d`, one is handed back (`quality-gates.md`),
+and one was that this record was not written yet.
 
 ### Time budget
 
+Whole runs of the recipe on `quint/`, each exit 0 and 33 runs. "Old" is the recipe without
+QM15. The last two old rows are quoted from T49's hand-back, whose cargo gates ran beside
+the first.
+
+| Recipe | Model | Commit | Total | Pass |
+| --- | --- | --- | --- | --- |
+| old | QM05's | `e3744d1`, the baseline | 1276 s | 737 s |
+| new | QM05's | `e3744d1` with uncommitted changes | 1318 s | 841 s |
+| new | QM05's | the same | 1260 s | 773 s |
+| new | QM05's | the same | 1298 s | 833 s |
+| new | QM05's | the same, in Verification before the commit | 1201 s | 731 s |
+| old | T49's | `e3744d1` with T49's changes | 1519 s | 1008 s |
+| old | T49's | T49's second run | 1515 s | 1026 s |
+| new | T49's | `deba405`, the audit | 1497 s | 1006 s |
+| new | T49's | `deba405`, Verification's first try | 1317 s | 849 s |
+| new | T49's | `5cc904d`, Verification | 1237 s | 780 s |
+
+The same pass run on the same model took from 731 s to 841 s, and on
+T49's from 780 s to 1026 s, so a few per cent cannot be read from these. The baseline's pass is
+near the fast end, and its witnesses are about 70 s slower than any other run's, under load. Other
+agents used the machine throughout.
+
+The copy with `pass-shards=4`, at `5cc904d`: shards 147, 147, 174, 399 s, 1321 s in all, 36 runs.
+Before the commit, on QM05's model: 156, 169, 242 and 413 s, 1549 s in all.
+
 ### In CI
+
+Not run: the push is not authorised yet, so claim 12's CI half is open.
+
+Before QM15, ten successful `quint` jobs since QM05 merged took 1831, 2324, 2351, 2585, 2599,
+2790, 2850, 2866, 3087 and 3418 s (30.5 to 57 minutes of the 60). The slowest is
+<https://github.com/BiscuitBin/pachinko/actions/runs/47745240190>, 2250 s of it the pass. The
+merge commits those runs tested were not recorded. All ten started before T49 merged.
 
 ### Departures
 
+1. **PATH.** `just initialize` failed at `check-toolchain` until `~/.cargo/bin` came before
+   pixi's `cargo`, and once more on a dropped Apalache download; the next try passed.
+2. **This ticket's text, for step 4's rulings and the recount.** Point 3 and the Goal:
+   `pass-shards=4` became 1, with four on a copy. Point 6: 24 runs became 33, and 36 with
+   four shards; shards of seven became ten; "The names the runs carried" is new. Claim 12
+   became ruling 2. Step 6: 29, 28 and position 29 became 41, 40 and 41, and
+   `checked 31 state invariants, not 30` became `43, not 42`. Step 7:
+   `git status --short --ignored` became every file by its change time, and the estimate
+   for CI became a stop if the recipe is measurably slower. Step 10: 15 minutes became the
+   60-minute timeout. Acceptance: 28 became 40, and the estimate for CI went.
+3. **This ticket's text, for checkpoint 2.** Point 2 (what a write error leaves); point 6
+   and an acceptance bullet (what the check by name does not see); steps 2 and 5 (counts);
+   step 6 (the `mutant-shards=2` row, and the branches without a row); the Open
+   point on the count and CI's one job (settled).
+4. **Verification's block is replaced whole**, for one committed shard, four on a copy and
+   the findings above.
+5. **The merge came before the final Verification**, not after a first one, so
+   Verification ran in full on the merged tree only. `base` was `a964e7a` there.
+   `baseline.log` is still `e3744d1`'s: its names, catches and lines are compared, and T49
+   changed none.
+6. **`make-controls.sh` after the merge.** Its self-check of `edits-property` compared hunk
+   line numbers, which T49's longer model moved; it now ignores them.
+7. **Two failed starts of the final Verification.** At `deba405` it exited 1: on the copy,
+   after all four shards had held, the third witness run printed
+   `did not start: the Apalache server Quint launched on localhost:64299 could not bind`.
+   That is the port race QM14 reports, with its advice to run the recipe again. The second
+   start lacked pixi's `PATH` and stopped before any run. The run quoted below is the
+   third, whole.
+8. **After `deba405`** one detail line of `scripts/verify-quint.sh`, printed after a failed
+   cut, changed. The audit and QM03's controls were not run again for it.
+9. **`develop-locally.md`** now says the recipe takes twenty minutes or more, not a few: QM05
+   made the old words false, in a sentence this ticket was already editing.
+
 ### Handed back
 
+For the maintainer. None of these files was edited.
+
+Rulings owed:
+
+1. What replaces "15 of 20 minutes" per job, once QM18 splits the job.
+2. Where the shards are sized: before or inside QM18, or in QM19 after QM18 lands with
+   longer jobs. By QM18's own table the heaviest of four takes 14.8 to 17.3 minutes.
+3. What QM19 is now that QM05 has merged.
+4. Whether "No new committed mutant ... while CI time is open" (QM22, lines 102 to 106)
+   still binds.
+
+**QM16 to QM22 and the README**, read at `e3744d1`. `n:m` is ticket `n`, line `m`.
+
+| Ticket | What is stale | Needs |
+| --- | --- | --- |
+| QM16 | The counts: 28/9/10 is 40/12/19; shards of seven are ten; 24 runs are 36; the join's 27 are 39; `canary pachinko_walk 6 29` is 41; `31, not 30` is `43, not 42`; 35 runs are 50 | a recount, which 16:639 already asks for |
+| QM16 | 16:734 to 736, "No patch of the base has a hunk at the file's end": `qm05-zero-pull-batch` has one. QM17's 815 to 821 builds the same copy | one control redesigned |
+| QM16 | 18 to 32, 68 to 81, 401: the 20-minute job, QM05 unmerged, the base's small model. Its Verification is about 1.6 hours by estimate | rewording |
+| QM17 | The same counts; mutant shards of five and five are ten and nine, with a new table at 159 to 165 and 718 to 725 | a recount |
+| QM17 | 703 and 713 use one value, 5, for both parts; 550, 802 and 811 expect `mutant-shards=11` to be refused, and 19 patches allow it | two controls changed; 20 or more |
+| QM18 | 248 to 259, 338, 370, 688 to 691, 727, 748 to 750, 885: every job "keeps" `timeout-minutes: 20` and fits 15 | rulings 1 and 2 |
+| QM18 | 357 to 361, 1011 to 1016: no shard count may change. QM15 landed 1, so QM18 sets the count its jobs need | ruling 2 |
+| QM18 | 15 to 43, 73, 121, 281, 359, 549, 586, 735, 796: counts, and QM05 unmerged | rewording |
+| QM19 | Step 1 fails at its first check, since pull request 65 must be open. The Goal, point 1, the merge, the push to QM05's branch and the CI evidence all go. The timed cuts and the edits to QM06 to QM13 survive | a redesign, ruling 3 |
+| QM20 to QM22 | 20:74, 115 and 134; 21:106, 145, 149, 422, 440, 784, 845 and 925; 22:102, 623 and 1020 lean on QM19's hand-back or on 15 of 20 | rulings 1, 3 and 4 |
+| README | 275, 297 to 307 and 357: the overrun, "QM05 does not merge before it", the model the split is built on, QM19 | a rewrite after ruling 3 |
+
+QM16 to QM18 also expect four committed shards; `pass-shards=1` landed, so each runs its
+four on a copy or sets the count.
+
+**Sentences of `todo` tickets that QM15's output makes false** (step 2's list):
+
+| Where | Now | Becomes |
+| --- | --- | --- |
+| 06:709 and 07:647, acceptance | "The instance's pass run, in the same output, shows each of those properties holding" | "The instance's pass runs, in the same output, show each of those properties holding", each named on one `pass <k> of <N>: properties:` line |
+| 06:833 and 07:775 | "the instance's pass run shows that property holding" | "one of the instance's pass runs shows that property holding" |
+| 13:317 | "knows one kind of line in `quint/verify.txt`" | two kinds, and three once QM17 lands |
+| 13:326, 593, 595, 1086 and 1088 | "a second kind of line", "has one kind of line" | "a further kind of line", "has no kind of line for it" |
+| 20:50 | `expected=$((i * (2 + w) + m))` | per instance one canary run, its `N` pass runs and its `w` witness runs, then the `m` mutant runs |
+| 21:1165 | "ends `steps, in <N> pass runs`" | add "or `steps, in 1 pass run`" |
+
+06:654, 07:594, 08:410, 09:600 and 13:804 and 917 quote the 20-minute job or a share of it.
+
+Pages that were false before QM15, left alone:
+
+- `docs/reference/quality-gates.md` line 300: "a twenty-minute timeout". It is 60 since
+  `6e1b246`.
+- `docs/how-to/work-with-the-specs.md`, "Verify the Quint model": "a few minutes", with a
+  sample of 149 s and 7 runs.
+- Decision 0022, "The recipe": the job is expected to overrun its twenty minutes, has not
+  run in CI, and QM05 does not merge before the split.
+
+The recipe:
+
+- C04: if Python itself fails to start with exit 1, the runner exits 1 without a FAILED
+  line, as at the base.
+- The port race ended one run in this ticket (Departures, 7). Every extra run is one more
+  chance of it, and CI has no retry.
+- T49 asked QM15 to time the merged model: "Time budget" has it.
+
 ### Verification
+
+#### At `5cc904db1821c300aa1810dd7c811563d7ec5dff`
+
+`base=a964e7a91f54cf7aa8a0b48a2f4cb841f06c528f sh ai_tmp/qm15/verification-1.sh`, exit 0, nothing
+skipped. The committed `quint/`, `just verify-quint`, exit 0:
+
+```text
+verify-quint: quint: 1 instance, 40 properties, 12 witnesses, 19 mutants
+verify-quint: pachinko_walk: max-steps 6; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease HeldVersionNotNewer HeldCopiesAgree PullBatchPositive UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket OneActiveLeasePerPocket OneActiveLeasePerConsumer OutstandingOnlyWhileLeased UniquePocketPosition UniqueRecordPosition PocketPositionsBelowNext RecordPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_DropStalePublish effect_PullWithinLease effect_PullClaimsFrontPocket effect_HoldRecord effect_PullFindsNoPocket effect_ReleaseRequeuesPocket effect_RequeueUnsettledRecord FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release AnsweredStepIsByJoinedParty LeaseHolderPullsWithinLease PublishAnsweredByOneRule QueuedRecordKeepsPosition ShedVersionIsQueued ExclusivePocket OldestFirst OneVisitPerKeyPerLease HeldSetStableUntilLeaseEnds
+verify-quint: pachinko_walk: pass 1 of 1: properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease HeldVersionNotNewer HeldCopiesAgree PullBatchPositive UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket OneActiveLeasePerPocket OneActiveLeasePerConsumer OutstandingOnlyWhileLeased UniquePocketPosition UniqueRecordPosition PocketPositionsBelowNext RecordPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_DropStalePublish effect_PullWithinLease effect_PullClaimsFrontPocket effect_HoldRecord effect_PullFindsNoPocket effect_ReleaseRequeuesPocket effect_RequeueUnsettledRecord FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release AnsweredStepIsByJoinedParty LeaseHolderPullsWithinLease PublishAnsweredByOneRule QueuedRecordKeepsPosition ShedVersionIsQueued ExclusivePocket OldestFirst OneVisitPerKeyPerLease HeldSetStableUntilLeaseEnds
+verify-quint: pachinko_walk: Canary violated (17 s, port 52410)
+verify-quint: pachinko_walk: pass 1 of 1: 40 properties hold for 6 steps (780 s, port 52445)
+verify-quint: pachinko_walk: witness_PublisherJoins reached (11 s, port 53486)
+verify-quint: pachinko_walk: witness_ConsumerJoins reached (9 s, port 53509)
+verify-quint: pachinko_walk: witness_PublishIntoNewPocket reached (10 s, port 53552)
+verify-quint: pachinko_walk: witness_PublishNewKey reached (10 s, port 53565)
+verify-quint: pachinko_walk: witness_Supersede reached (10 s, port 53581)
+verify-quint: pachinko_walk: witness_DropStalePublish reached (10 s, port 53597)
+verify-quint: pachinko_walk: witness_PullWithinLease reached (13 s, port 53608)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (11 s, port 53641)
+verify-quint: pachinko_walk: witness_HoldRecord reached (11 s, port 53672)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (10 s, port 53683)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (12 s, port 53704)
+verify-quint: pachinko_walk: witness_RequeueUnsettledRecord reached (13 s, port 53718)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (24 s, port 53741)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (17 s, port 53785)
+verify-quint: qm04-equal-rank-publish-replaces-payload: caught by UnansweredStepChangesNothing (11 s, port 53814)
+verify-quint: qm04-higher-rank-on-leased-pocket-shed-as-stale: caught by ShedVersionIsQueued (14 s, port 53824)
+verify-quint: qm04-identical-stale-publish-lost: caught by effect_DropStalePublish (11 s, port 53853)
+verify-quint: qm04-new-key-reuses-position: caught by UniqueRecordPosition (11 s, port 53888)
+verify-quint: qm04-new-pocket-counter-short: caught by RecordPositionsBelowNext (10 s, port 53902)
+verify-quint: qm04-stale-publish-dropped-silently: caught by ShedVersionIsQueued (10 s, port 53917)
+verify-quint: qm04-supersede-moves-position: caught by QueuedRecordKeepsPosition (10 s, port 53927)
+verify-quint: qm04-unjoined-publisher-opens-pocket: caught by AnsweredStepIsByJoinedParty (11 s, port 53945)
+verify-quint: qm05-batch-exceeds-cap: caught by OldestFirst (33 s, port 53990)
+verify-quint: qm05-batch-skips-oldest: caught by OldestFirst (14 s, port 54019)
+verify-quint: qm05-empty-batch-not-answered: caught by effect_PullWithinLease (16 s, port 54039)
+verify-quint: qm05-held-key-handed-again: caught by OneVisitPerKeyPerLease (12 s, port 54095)
+verify-quint: qm05-lease-holder-told-no-pocket: caught by LeaseHolderPullsWithinLease (12 s, port 54106)
+verify-quint: qm05-release-leaves-record-held: caught by OutstandingOnlyWhileLeased (12 s, port 54122)
+verify-quint: qm05-second-consumer-handed-leased-pocket: caught by ExclusivePocket (15 s, port 54136)
+verify-quint: qm05-stale-publish-requeues-held-record: caught by HeldSetStableUntilLeaseEnds (15 s, port 54164)
+verify-quint: qm05-zero-pull-batch: caught by PullBatchPositive (10 s, port 54201)
+verify-quint: pachinko_walk: 40 properties hold for 6 steps, in 1 pass run
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease HeldVersionNotNewer HeldCopiesAgree UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket UniquePocketPosition PocketPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_PullClaimsFrontPocket effect_HoldRecord effect_PullFindsNoPocket effect_ReleaseRequeuesPocket effect_RequeueUnsettledRecord FiredMatchesGuards ActionsNameTheirLease_release PublishAnsweredByOneRule
+verify-quint: quint: verified in 1237 s: 1 instance, 40 properties, 12 witnesses, 19 mutants, 33 runs
+```
+
+The copy whose only difference is `pass-shards=4`, exit 0:
+
+```text
+verify-quint: ai_tmp/qm15/verify/four: 1 instance, 40 properties, 12 witnesses, 19 mutants
+verify-quint: pachinko_walk: max-steps 6; properties: LeasedHasOneActiveLease UnleasedHasNoActiveLease HeldVersionNotNewer HeldCopiesAgree PullBatchPositive UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket OneActiveLeasePerPocket OneActiveLeasePerConsumer OutstandingOnlyWhileLeased UniquePocketPosition UniqueRecordPosition PocketPositionsBelowNext RecordPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_DropStalePublish effect_PullWithinLease effect_PullClaimsFrontPocket effect_HoldRecord effect_PullFindsNoPocket effect_ReleaseRequeuesPocket effect_RequeueUnsettledRecord FiredMatchesGuards UnansweredStepChangesNothing ActionsNameTheirLease_release AnsweredStepIsByJoinedParty LeaseHolderPullsWithinLease PublishAnsweredByOneRule QueuedRecordKeepsPosition ShedVersionIsQueued ExclusivePocket OldestFirst OneVisitPerKeyPerLease HeldSetStableUntilLeaseEnds
+verify-quint: pachinko_walk: pass 1 of 4: properties: LeasedHasOneActiveLease PullBatchPositive OneRecordPerKeyPerPocket UniquePocketPosition effect_PublisherJoins effect_Supersede effect_HoldRecord FiredMatchesGuards LeaseHolderPullsWithinLease ExclusivePocket
+verify-quint: pachinko_walk: pass 2 of 4: properties: UnleasedHasNoActiveLease UniquePublisherId OneActiveLeasePerPocket UniqueRecordPosition effect_ConsumerJoins effect_DropStalePublish effect_PullFindsNoPocket UnansweredStepChangesNothing PublishAnsweredByOneRule OldestFirst
+verify-quint: pachinko_walk: pass 3 of 4: properties: HeldVersionNotNewer UniqueConsumerId OneActiveLeasePerConsumer PocketPositionsBelowNext effect_PublishIntoNewPocket effect_PullWithinLease effect_ReleaseRequeuesPocket ActionsNameTheirLease_release QueuedRecordKeepsPosition OneVisitPerKeyPerLease
+verify-quint: pachinko_walk: pass 4 of 4: properties: HeldCopiesAgree OnePocketPerKey OutstandingOnlyWhileLeased RecordPositionsBelowNext effect_PublishNewKey effect_PullClaimsFrontPocket effect_RequeueUnsettledRecord AnsweredStepIsByJoinedParty ShedVersionIsQueued HeldSetStableUntilLeaseEnds
+verify-quint: pachinko_walk: Canary violated (17 s, port 54240)
+verify-quint: pachinko_walk: pass 1 of 4: 10 properties hold for 6 steps (147 s, port 54277)
+verify-quint: pachinko_walk: pass 2 of 4: 10 properties hold for 6 steps (147 s, port 54449)
+verify-quint: pachinko_walk: pass 3 of 4: 10 properties hold for 6 steps (174 s, port 54626)
+verify-quint: pachinko_walk: pass 4 of 4: 10 properties hold for 6 steps (399 s, port 54828)
+verify-quint: pachinko_walk: witness_PublisherJoins reached (10 s, port 55263)
+verify-quint: pachinko_walk: witness_ConsumerJoins reached (10 s, port 55279)
+verify-quint: pachinko_walk: witness_PublishIntoNewPocket reached (10 s, port 55303)
+verify-quint: pachinko_walk: witness_PublishNewKey reached (12 s, port 55340)
+verify-quint: pachinko_walk: witness_Supersede reached (10 s, port 55358)
+verify-quint: pachinko_walk: witness_DropStalePublish reached (10 s, port 55372)
+verify-quint: pachinko_walk: witness_PullWithinLease reached (13 s, port 55390)
+verify-quint: pachinko_walk: witness_PullClaimsFrontPocket reached (11 s, port 55416)
+verify-quint: pachinko_walk: witness_HoldRecord reached (11 s, port 55444)
+verify-quint: pachinko_walk: witness_PullFindsNoPocket reached (10 s, port 55514)
+verify-quint: pachinko_walk: witness_ReleaseRequeuesPocket reached (13 s, port 55556)
+verify-quint: pachinko_walk: witness_RequeueUnsettledRecord reached (13 s, port 55618)
+verify-quint: qm03-claim-ignores-held-lease: caught by OneActiveLeasePerConsumer (23 s, port 55669)
+verify-quint: qm03-claim-leaves-pocket-queued: caught by OneActiveLeasePerPocket (16 s, port 55735)
+verify-quint: qm04-equal-rank-publish-replaces-payload: caught by UnansweredStepChangesNothing (11 s, port 55765)
+verify-quint: qm04-higher-rank-on-leased-pocket-shed-as-stale: caught by ShedVersionIsQueued (14 s, port 55780)
+verify-quint: qm04-identical-stale-publish-lost: caught by effect_DropStalePublish (12 s, port 55818)
+verify-quint: qm04-new-key-reuses-position: caught by UniqueRecordPosition (10 s, port 55859)
+verify-quint: qm04-new-pocket-counter-short: caught by RecordPositionsBelowNext (10 s, port 55880)
+verify-quint: qm04-stale-publish-dropped-silently: caught by ShedVersionIsQueued (11 s, port 55898)
+verify-quint: qm04-supersede-moves-position: caught by QueuedRecordKeepsPosition (10 s, port 55914)
+verify-quint: qm04-unjoined-publisher-opens-pocket: caught by AnsweredStepIsByJoinedParty (10 s, port 55935)
+verify-quint: qm05-batch-exceeds-cap: caught by OldestFirst (25 s, port 55963)
+verify-quint: qm05-batch-skips-oldest: caught by OldestFirst (14 s, port 56025)
+verify-quint: qm05-empty-batch-not-answered: caught by effect_PullWithinLease (16 s, port 56057)
+verify-quint: qm05-held-key-handed-again: caught by OneVisitPerKeyPerLease (13 s, port 56097)
+verify-quint: qm05-lease-holder-told-no-pocket: caught by LeaseHolderPullsWithinLease (11 s, port 56143)
+verify-quint: qm05-release-leaves-record-held: caught by OutstandingOnlyWhileLeased (14 s, port 56167)
+verify-quint: qm05-second-consumer-handed-leased-pocket: caught by ExclusivePocket (15 s, port 56190)
+verify-quint: qm05-stale-publish-requeues-held-record: caught by HeldSetStableUntilLeaseEnds (15 s, port 56228)
+verify-quint: qm05-zero-pull-batch: caught by PullBatchPositive (10 s, port 56275)
+verify-quint: pachinko_walk: 40 properties hold for 6 steps, in 4 pass runs
+verify-quint: not mutation-tested: LeasedHasOneActiveLease UnleasedHasNoActiveLease HeldVersionNotNewer HeldCopiesAgree UniquePublisherId UniqueConsumerId OnePocketPerKey OneRecordPerKeyPerPocket UniquePocketPosition PocketPositionsBelowNext effect_PublisherJoins effect_ConsumerJoins effect_PublishIntoNewPocket effect_PublishNewKey effect_Supersede effect_PullClaimsFrontPocket effect_HoldRecord effect_PullFindsNoPocket effect_ReleaseRequeuesPocket effect_RequeueUnsettledRecord FiredMatchesGuards ActionsNameTheirLease_release PublishAnsweredByOneRule
+verify-quint: ai_tmp/qm15/verify/four: verified in 1321 s: 1 instance, 40 properties, 12 witnesses, 19 mutants, 36 runs
+```
+
+The rest of the script's output, the guard by hand and every row of step 6 with its exit
+status:
+
+```text
+partition, untouched: exit 0
+dropped: exit 1
+verify-quint: FAILED: UnleasedHasNoActiveLease is in no shard, of the list ai_tmp/qm15/verify/guard/properties
+verify-quint: FAILED: UnleasedHasNoActiveLease is in no shard, of the list ai_tmp/qm15/verify/guard/properties
+twice: exit 1
+verify-quint: FAILED: UnleasedHasNoActiveLease is in two shards, ai_tmp/qm15/verify/guard/cut/2 and ai_tmp/qm15/verify/guard/twice.3
+verify-quint: FAILED: UnleasedHasNoActiveLease is in two shards, ai_tmp/qm15/verify/guard/cut/2 and ai_tmp/qm15/verify/guard/twice.3
+foreign: exit 1
+verify-quint: FAILED: NoSuchProperty, in the shard ai_tmp/qm15/verify/guard/foreign.4, is not in the list ai_tmp/qm15/verify/guard/properties
+verify-quint: FAILED: NoSuchProperty, in the shard ai_tmp/qm15/verify/guard/foreign.4, is not in the list ai_tmp/qm15/verify/guard/properties
+cut 41: exit 1
+verify-quint: FAILED: 41 is more shards than the 40 names in ai_tmp/qm15/verify/guard/properties
+unedited: exit 0, 40 of 40 names carried: verify-quint: the loop ended, 4 runs
+neighbour: exit 1, 30 of 40 names carried: verify-quint: FAILED: Name3 is in two shards, ran/made_up/2 and ran/made_up/3
+first-only: exit 1, 10 of 40 names carried: verify-quint: FAILED: Name1 is in two shards, ran/made_up/1 and ran/made_up/2
+replaced: exit 1, 39 of 40 names carried: verify-quint: FAILED: Name3 is in two shards, ran/made_up/2 and ran/made_up/3
+counts-alone: exit 0, 30 of 40 names carried: verify-quint: the loop ended, 4 runs
+exchanged: exit 0, 40 of 40 names carried: verify-quint: the loop ended, 4 runs
+miswire: 3 refused; accepted: the loop as it is, the miswire without the guard, and the exchange
+miswire-control: exit 0
+zero-shards: exit 1
+verify-quint: FAILED: ai_tmp/qm15/verify/controls/zero-shards/verify.txt line 14 gives pachinko_walk a count of 0 pass shards: 'pachinko_walk pass-shards=0'
+twice-shards: exit 1
+verify-quint: FAILED: ai_tmp/qm15/verify/controls/twice-shards/verify.txt line 15 gives pachinko_walk a second count of pass shards: 'pachinko_walk pass-shards=2'
+none-shards: exit 1
+verify-quint: FAILED: ai_tmp/qm15/verify/controls/none-shards/verify.txt line 15 names pachinko_none, which the model does not have
+more-shards: exit 1
+verify-quint: FAILED: 41 is more shards than the 40 names in /var/folders/x3/_1vnt8qn6t35q6gngl9fn3s00000gn/T//verify-quint.ZweOlf/properties
+mutant-shards: exit 1
+verify-quint: FAILED: ai_tmp/qm15/verify/controls/mutant-shards/verify.txt line 15 is of a kind this recipe does not know, 'mutant-shards': 'pachinko_walk mutant-shards=2'
+pachinko_walk max-steps=2
+no-count: exit 1
+verify-quint: FAILED: pachinko_walk: witness_PublishNewKey was not reached within 2 steps
+verify-quint: pachinko_walk: pass 1 of 1: 40 properties hold for 2 steps (19 s, port 56429)
+         leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
+-        pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
+make-controls: built 18 controls in ai_tmp/qm15/verify/controls
+late-property: exit 1
+verify-quint: FAILED: pachinko_walk: pass 1 of 4: violated on the unchanged model: ScratchLate
+verify-quint: pachinko_walk: pass 1 of 4: properties: LeasedHasOneActiveLease PullBatchPositive OneRecordPerKeyPerPocket UniquePocketPosition effect_PublisherJoins effect_Supersede effect_HoldRecord FiredMatchesGuards LeaseHolderPullsWithinLease ExclusivePocket ScratchLate
+late-last: exit 1
+verify-quint: FAILED: pachinko_walk: pass 4 of 4: violated on the unchanged model: ScratchLate
+verify-quint: pachinko_walk: pass 4 of 4: properties: HeldCopiesAgree OnePocketPerKey OutstandingOnlyWhileLeased RecordPositionsBelowNext effect_PublishNewKey effect_PullClaimsFrontPocket effect_RequeueUnsettledRecord AnsweredStepIsByJoinedParty ShedVersionIsQueued ScratchLate
+split-property: exit 1
+verify-quint: FAILED: pachinko_walk: Apalache checked 43 state invariants, not 42
+```
+
+`late-last`'s own log, its runs and its failure:
+
+```text
+verify-quint: pachinko_walk: Canary violated (21 s, port 56584)
+verify-quint: pachinko_walk: pass 1 of 4: 11 properties hold for 6 steps (242 s, port 56658)
+verify-quint: pachinko_walk: pass 2 of 4: 10 properties hold for 6 steps (157 s, port 57013)
+verify-quint: pachinko_walk: pass 3 of 4: 10 properties hold for 6 steps (162 s, port 57151)
+verify-quint: FAILED: pachinko_walk: pass 4 of 4: violated on the unchanged model: ScratchLate
+```
+
+Then `just check-docs` and `just check`, which end the script:
+
+```text
+Validated 54 pages and 55 canonical topics.
+All checks passed and the worktree is unchanged.
+verification-1: passed in full
+```
+
+#### At `deba4055cd07a8ede1af1d402df04c7126dd2a8b`
+
+`sh ai_tmp/qm15/written.sh ai_tmp/qm15/audit.log just verify-quint`, exit 0. Beside
+`_apalache-out/`, the run wrote its own log and nothing else:
+
+```text
+exit 0; written:
+./ai_tmp/qm15/audit.log
+```
+
+`sh ai_tmp/qm15/qm03-controls.sh`, exit 0. QM03's 47 controls, rebuilt on this base:
+
+```text
+PASS empty: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/empty/pachinko.qnt: pachinko.qnt is missing
+PASS no-instance: exit 1: verify-quint: FAILED: no instance module: the model has no module named pachinko_<name>
+PASS second-file: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/second-file/other.qnt is a second .qnt file in ai_tmp/qm15/qm03-controls/second-file: the model is pachinko.qnt alone
+PASS hidden-file: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/hidden-file/.extra.qnt is a second .qnt file in ai_tmp/qm15/qm03-controls/hidden-file: the model is pachinko.qnt alone
+PASS dir-unreadable: exit 1: verify-quint: FAILED: cannot read ai_tmp/qm15/qm03-controls/dir-unreadable: [Errno 13] Permission denied: 'ai_tmp/qm15/qm03-controls/dir-unreadable'
+PASS stray-module: exit 1: verify-quint: FAILED: module qm03_stray is neither pachinko nor an instance named pachinko_<name>
+PASS linked: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/linked is a symbolic link: give the directory itself, not a link to it
+PASS unlisted: exit 1: verify-quint: FAILED: pachinko_walk is not in ai_tmp/qm15/qm03-controls/unlisted/verify.txt
+PASS stale-bound: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/stale-bound/verify.txt line 15 names pachinko_none, which the model does not have
+PASS unterminated-bound: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/unterminated-bound/verify.txt line 15 names pachinko_none, which the model does not have
+PASS nul-bound: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/nul-bound/verify.txt holds a NUL byte, which no row may hold
+PASS malformed-bound: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/malformed-bound/verify.txt line 8 is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': 'pachinko_walk max-steps=ten'
+PASS linked-bounds: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/linked-bounds/verify.txt is a symbolic link: the bounds are a file of ai_tmp/qm15/qm03-controls/linked-bounds itself
+PASS from-source: exit 1: verify-quint: FAILED: pachinko_walk takes pachinko from another file: ../ext/base
+PASS no-mutants: exit 1: verify-quint: FAILED: no mutant in ai_tmp/qm15/qm03-controls/no-mutants/mutants: it does not exist
+PASS mutants-empty: exit 1: verify-quint: FAILED: no mutant in ai_tmp/qm15/qm03-controls/mutants-empty/mutants: it holds no *.patch file
+PASS mutants-file: exit 1: verify-quint: FAILED: cannot read ai_tmp/qm15/qm03-controls/mutants-file/mutants: it is not a directory
+PASS mutants-unreadable: exit 1: verify-quint: FAILED: cannot read ai_tmp/qm15/qm03-controls/mutants-unreadable/mutants: [Errno 13] Permission denied: 'ai_tmp/qm15/qm03-controls/mutants-unreadable/mutants'
+PASS patch-dir: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/patch-dir/mutants/qm03-dir.patch is not a regular file
+PASS patch-subdir: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/patch-subdir/mutants/next-ticket is not a regular file
+PASS not-patch: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/not-patch/mutants/qm03-extra.diff is not a *.patch file: the directory holds mutants and nothing else
+PASS mutant-bad-name: exit 1: verify-quint: FAILED: 'extra\nqm03-claim-leaves-pocket-queued.patch' is not a valid name in ai_tmp/qm15/qm03-controls/mutant-bad-name/mutants
+PASS nul-header: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/nul-header/mutants/qm03-claim-leaves-pocket-queued.patch holds a NUL byte, which no header line or hunk may hold
+PASS blank-value: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/blank-value/mutants/qm03-claim-leaves-pocket-queued.patch: header line 1 gives '# mutant:' no value
+PASS no-property: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/no-property/mutants/qm03-claim-leaves-pocket-queued.patch has no '# property:' header line
+PASS no-such-property: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/no-such-property/mutants/qm03-claim-leaves-pocket-queued.patch names the property NoSuchProperty, which the recipe does not check
+PASS other-file: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/other-file/mutants/qm03-control.patch names another file than quint/pachinko.qnt, on line 4: --- a/quint/verify.txt
+PASS no-apply: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/no-apply/mutants/qm03-control.patch does not apply
+PASS ill-typed: exit 1: verify-quint: FAILED: qm03-control does not typecheck: an error, not a catch
+PASS mutant-from-source: exit 1: verify-quint: FAILED: pachinko_walk takes extra from another file: ../../../../../../../../../../../../../../../../../../../Users/scutting/.supacode/repos/pachinko/ticket/qm15-pass-shards/ai_tmp/qm15/qm03-controls/extra
+make-controls: built 18 controls in ai_tmp/qm15/qm03-controls
+PASS instance-property: exit 1: verify-quint: FAILED: ScratchInstance in an instance (pachinko_walk): an instance holds its import of pachinko and lower-case helpers only, and the lists are read from pachinko alone, so the recipe would never name it
+PASS no-witness: exit 1: verify-quint: FAILED: ReleaseRequeuesPocket has no witness: the model lacks witness_ReleaseRequeuesPocket
+PASS stray-witness: exit 1: verify-quint: FAILED: witness_Nothing names no rule: Rule has PublisherJoins ConsumerJoins PublishIntoNewPocket PublishNewKey Supersede DropStalePublish PullWithinLease PullClaimsFrontPocket HoldRecord PullFindsNoPocket ReleaseRequeuesPocket RequeueUnsettledRecord
+PASS qualified: exit 1: verify-quint: FAILED: ScratchQualified uses the invariant qualifier, which the README forbids
+PASS witness-true: exit 1: verify-quint: FAILED: witness_ReleaseRequeuesPocket is not fired.contains(ReleaseRequeuesPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+PASS witness-other-rule: exit 1: verify-quint: FAILED: witness_PullFindsNoPocket is not fired.contains(PullFindsNoPocket): the README's witness is that and nothing else, so that reaching it shows the rule fired
+PASS drifted: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/drifted/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+drifted-ws positive control: plain git apply exit 0
+PASS drifted-ws: exit 1: verify-quint: FAILED: ai_tmp/qm15/qm03-controls/drifted-ws/mutants/qm03-claim-leaves-pocket-queued.patch does not apply
+PASS edits-property: exit 1: verify-quint: FAILED: changes the property it names: OneActiveLeasePerPocket
+PASS instance-replaced: exit 1: verify-quint: FAILED: changes the instance pachinko_walk: a mutant edits module pachinko and, in an instance, the values of its constants alone, so that the property it names is the one the pass checked
+PASS canary-true: exit 1: verify-quint: FAILED: pachinko_walk: Canary was not violated
+PASS canary-deadlock: exit 1: verify-quint: FAILED: pachinko_walk: the canary run is not a counterexample to Canary: reached a deadlock
+PASS new-property: exit 1: verify-quint: FAILED: pachinko_walk: violated on the unchanged model: ScratchFalse
+PASS unreachable: exit 1: verify-quint: FAILED: pachinko_walk: witness_PublishNewKey was not reached within 2 steps
+PASS wrong-property: exit 1: verify-quint: FAILED: qm03-claim-leaves-pocket-queued: survives: UniquePocketPosition held for 6 steps
+PASS deadlock: exit 1: verify-quint: FAILED: qm03-control: not a counterexample to OneActiveLeasePerPocket: reached a deadlock
+PASS survivor: exit 1: verify-quint: FAILED: qm03-control: survives: OneActiveLeasePerPocket held for 6 steps
+PASS 47, MISS 0, asked 47, wanted 47
+qm03-controls: every control refused with its own message
+```
+
+#### The scripts Verification calls
+
+`ai_tmp/qm15/make-controls.sh`:
+
+<!-- markdownlint-disable MD010 -->
+
+```sh
+# ai_tmp/qm15/make-controls.sh <dir> [<source>]: QM03's control builder (its hand-back, "The
+# control builder") adapted to QM15's base, with late-last and split-property
+# added. Builds in <dir> each control marked "script", from <source>, quint/ by
+# default, as it stands (the model, verify.txt and every patch). Run from the repository's root as
+# `sh ai_tmp/qm15/make-controls.sh <dir> [<source>]`. It never edits quint/ and never runs
+# just or quint. Every edit is followed by a cmp that must exit 1, so an edit
+# that matched nothing stops the script; every line an edit aims at must occur
+# exactly once in its source. Patches are cut with diff -u.
+#
+# The controls, one directory each (a full copy of <source>):
+#   canary-true, new-property, late-property, instance-property, no-witness,
+#   stray-witness, qualified, witness-true, witness-other-rule, unreachable,
+#   drifted, drifted-ws (plus <dir>/drifted-ws.gitconfig), edits-property,
+#   deadlock, canary-deadlock, instance-replaced (QM03-C01), late-last,
+#   split-property.
+# Model edits stay outside every patch's hunks, the drifted controls apart.
+set -eu
+
+[ "$#" -eq 1 ] || [ "$#" -eq 2 ] || { echo "usage: make-controls.sh <dir> [<source>]" >&2; exit 2; }
+out=$1
+src=${2:-quint}
+model=$src/pachinko.qnt
+first=$src/mutants/qm03-claim-leaves-pocket-queued.patch
+test -d "$out"
+test -f "$model"
+test -f "$src/verify.txt"
+test -f "$first"
+test -f "$src/mutants/qm03-claim-ignores-held-lease.patch"
+
+# once <line> <file>: the line occurs exactly once, whole, in the file.
+once() {
+    n=$(grep -cFx -- "$1" "$2" || true)
+    if [ "$n" -ne 1 ]; then
+        echo "make-controls: '$1' occurs $n times in $2, not once" >&2
+        exit 1
+    fi
+}
+
+# changed <a> <b>: cmp must exit 1 (the edit changed the file).
+changed() {
+    if cmp -s "$1" "$2"; then
+        echo "make-controls: $2 is unchanged from $1: the edit matched nothing" >&2
+        exit 1
+    else
+        cst=$?
+        if [ "$cst" -ne 1 ]; then
+            echo "make-controls: cmp $1 $2 exited $cst" >&2
+            exit 1
+        fi
+    fi
+}
+
+# fresh <name>: a full copy of <source> at <out>/<name>, which must not exist yet.
+fresh() {
+    if [ -e "$out/$1" ]; then
+        echo "make-controls: $out/$1 exists already" >&2
+        exit 1
+    fi
+    cp -R "$src" "$out/$1"
+}
+
+# replace <name> <old line> <new line>: the copy's model with that one line replaced.
+replace() {
+    fresh "$1"
+    once "$2" "$model"
+    awk -v old="$2" -v new="$3" '$0 == old { print new; next } { print }' "$model" >| "$out/$1/pachinko.qnt"
+    changed "$model" "$out/$1/pachinko.qnt"
+}
+
+# before_canary <name> <line>: the copy's model with <line> inserted in pachinko,
+# just before `val Canary`.
+canary_line='  val Canary = last == StepInit'
+before_canary() {
+    fresh "$1"
+    once "$canary_line" "$model"
+    awk -v add="$2" -v at="$canary_line" '$0 == at { print add } { print }' "$model" >| "$out/$1/pachinko.qnt"
+    changed "$model" "$out/$1/pachinko.qnt"
+}
+
+# cut <from> <to> <patch>: a header naming OneActiveLeasePerPocket and the diff
+# -u from <from> to <to>, its labels a/quint/pachinko.qnt and b/quint/pachinko.qnt.
+# $1 is the header's mutant line.
+cut_patch() {
+    if diff -u "$2" "$3" >| "$4.diff"; then
+        echo "make-controls: diff -u $2 $3 found no difference" >&2
+        exit 1
+    else
+        dst=$?
+        if [ "$dst" -ne 1 ]; then
+            echo "make-controls: diff -u $2 $3 exited $dst" >&2
+            exit 1
+        fi
+    fi
+    {
+        printf '%s\n' "# mutant: $1" '# instance: pachinko_walk' '# property: OneActiveLeasePerPocket' \
+            '--- a/quint/pachinko.qnt' '+++ b/quint/pachinko.qnt'
+        sed '1,2d' "$4.diff"
+    } >| "$4"
+    rm "$4.diff"
+}
+
+# step_stuck <in> <out>: `step`'s `any {` becomes `all { false, any {`, and its
+# closing `    }` (the first after it) becomes `    } }`.
+any_line='    any {'
+step_stuck() {
+    once "$any_line" "$1"
+    awk -v at="$any_line" '
+        $0 == at { print "    all { false, any {"; open = 1; next }
+        open && $0 == "    }" { print "    } }"; open = 0; next }
+        { print }
+    ' "$1" >| "$2"
+    changed "$1" "$2"
+    # Exactly the two lines changed.
+    if diff "$1" "$2" >| "$2.d"; then exit 1; else test "$?" -eq 1; fi
+    test "$(grep -c '^[<>]' "$2.d")" -eq 4
+    rm "$2.d"
+}
+
+# --- the canary and the properties ---------------------------------------------
+
+replace canary-true "$canary_line" '  val Canary = true'
+before_canary new-property '  val ScratchFalse = false'
+# The first lease takes four steps from the empty start (a publisher and a consumer
+# join, a publish, a pull), so the canary run, which stops at the first, never sees it.
+late='  val ScratchLate = state.leases.length() < 1'
+# Just before Canary: the copy's last property, position 41, shard 1 of 4.
+before_canary late-property "$late"
+# Just before the model's fortieth and last property: position 40, shard 4 of 4.
+last_line='  val HeldSetStableUntilLeaseEnds ='
+fresh late-last
+once "$last_line" "$model"
+awk -v add="$late" -v at="$last_line" '$0 == at { print add } { print }' "$model" >| "$out/late-last/pachinko.qnt"
+changed "$model" "$out/late-last/pachinko.qnt"
+# A top-level conjunction of two conditions that hold: two state invariants.
+before_canary split-property '  val ScratchSplit = and { state.leases.length() >= 0, state.pockets.keys().size() >= 0 }'
+
+# A property in an instance: before pachinko_walk's closing brace, the file's last line.
+fresh instance-property
+test "$(tail -n 1 "$model")" = '}'
+once 'module pachinko_walk {' "$model"
+sed '$d' "$model" >| "$out/instance-property/pachinko.qnt"
+printf '%s\n' '  val ScratchInstance = false' '}' >> "$out/instance-property/pachinko.qnt"
+changed "$model" "$out/instance-property/pachinko.qnt"
+
+# --- the witnesses and the naming ------------------------------------------------
+
+fresh no-witness
+once '  val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)' "$model"
+awk '$0 != "  val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)"' "$model" >| "$out/no-witness/pachinko.qnt"
+changed "$model" "$out/no-witness/pachinko.qnt"
+
+before_canary stray-witness '  val witness_Nothing = true'
+before_canary qualified '  invariant ScratchQualified = true'
+replace witness-true '  val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)' \
+    '  val witness_ReleaseRequeuesPocket = true'
+replace witness-other-rule '  val witness_PullFindsNoPocket = fired.contains(PullFindsNoPocket)' \
+    '  val witness_PullFindsNoPocket = fired.contains(PullClaimsFrontPocket)'
+
+# An unreachable witness: the model untouched, the bound 2.
+fresh unreachable
+once 'pachinko_walk max-steps=6' "$src/verify.txt"
+sed 's/^pachinko_walk max-steps=6$/pachinko_walk max-steps=2/' "$src/verify.txt" >| "$out/unreachable/verify.txt"
+changed "$src/verify.txt" "$out/unreachable/verify.txt"
+cmp "$model" "$out/unreachable/pachinko.qnt"
+
+# --- drift ----------------------------------------------------------------------
+
+# Context of the first patch's hunk, in no hunk of qm03-claim-ignores-held-lease,
+# the one patch sorted before it.
+lease_line='        leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),'
+grep -Fx -- " $lease_line" "$first"
+if grep -Fx -- " $lease_line" "$src/mutants/qm03-claim-ignores-held-lease.patch"; then exit 1; else test "$?" -eq 1; fi
+replace drifted "$lease_line" "$lease_line // drift"
+replace drifted-ws "$lease_line" '        leases:  state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),'
+printf '%s\n' '[apply]' '	ignoreWhitespace = change' '	whitespace = fix' >| "$out/drifted-ws.gitconfig"
+
+# --- mutants --------------------------------------------------------------------
+
+# A mutant that edits its property: the first mutant's edit, plus
+# OneActiveLeasePerPocket's three-line body replaced by `false`.
+fresh edits-property
+claim_line='        pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),'
+prop_line='  val OneActiveLeasePerPocket ='
+grep -Fx -- "-$claim_line" "$first"
+once "$claim_line" "$model"
+once "$prop_line" "$model"
+awk -v gone="$claim_line" '$0 != gone' "$model" >| "$out/edits-property.once.qnt"
+changed "$model" "$out/edits-property.once.qnt"
+# The first edit alone is the first mutant: its diff equals the patch's hunks, line
+# numbers aside, which a model that grew above them shifts.
+cut_patch 'check' "$model" "$out/edits-property.once.qnt" "$out/edits-property.once.patch"
+sed '1,5d; s/^@@ .* @@/@@/' "$out/edits-property.once.patch" >| "$out/edits-property.once.hunks"
+sed '1,5d; s/^@@ .* @@/@@/' "$first" >| "$out/edits-property.first.hunks"
+cmp "$out/edits-property.once.hunks" "$out/edits-property.first.hunks"
+rm "$out/edits-property.once.patch" "$out/edits-property.once.hunks" "$out/edits-property.first.hunks"
+awk -v at="$prop_line" '
+    skip > 0 { skip--; next }
+    $0 == at { print; print "    false"; skip = 3; next }
+    { print }
+' "$out/edits-property.once.qnt" >| "$out/edits-property.twice.qnt"
+changed "$out/edits-property.once.qnt" "$out/edits-property.twice.qnt"
+cut_patch 'a control, not a mutation of the queue' "$model" "$out/edits-property.twice.qnt" \
+    "$out/edits-property/mutants/qm03-control.patch"
+rm "$out/edits-property.once.qnt" "$out/edits-property.twice.qnt"
+
+# A deadlock: a mutant whose `step` is never enabled.
+fresh deadlock
+step_stuck "$model" "$out/deadlock.qnt"
+cut_patch 'a control, not a mutation of the queue' "$model" "$out/deadlock.qnt" \
+    "$out/deadlock/mutants/qm03-control.patch"
+rm "$out/deadlock.qnt"
+
+# A canary run that deadlocks: the same edit in the model itself.
+fresh canary-deadlock
+step_stuck "$model" "$out/canary-deadlock/pachinko.qnt"
+
+# A mutant that replaces its instance (checkpoint 2, QM03-C01): pachinko
+# untouched, and pachinko_walk a module of its own, with its own init and step
+# and a property of the name the header gives that is false from the start.
+fresh instance-replaced
+once 'module pachinko_walk {' "$model"
+test "$(tail -n 1 "$model")" = '}'
+sed '/^module pachinko_walk {$/,$d' "$model" >| "$out/instance-replaced.qnt"
+printf '%s\n' 'module pachinko_walk {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" \
+    '  val OneActiveLeasePerPocket = false' '}' >> "$out/instance-replaced.qnt"
+changed "$model" "$out/instance-replaced.qnt"
+sed '/^module pachinko_walk {$/,$d' "$model" >| "$out/instance-replaced.head"
+sed '/^module pachinko_walk {$/,$d' "$out/instance-replaced.qnt" >| "$out/instance-replaced.head2"
+cmp "$out/instance-replaced.head" "$out/instance-replaced.head2"
+rm "$out/instance-replaced.head" "$out/instance-replaced.head2"
+cut_patch 'a control, not a mutation of the queue' "$model" "$out/instance-replaced.qnt" \
+    "$out/instance-replaced/mutants/qm03-control.patch"
+rm "$out/instance-replaced.qnt"
+
+echo "make-controls: built 18 controls in $out"
+```
+
+<!-- markdownlint-enable MD010 -->
+
+`ai_tmp/qm15/miswire-control.sh`:
+
+```sh
+# ai_tmp/qm15/miswire-control.sh [<scripts dir>]: is a runner that gives a pass run the
+# wrong shard's names refused? Run from the repository's root with
+# .pixi/envs/default/bin first on PATH. It takes the pass loop and the functions it
+# calls out of <scripts dir>/verify-quint.sh (default: scripts), by their marker
+# lines, and runs them on 40 made-up names in four shards the real helper cuts. Only
+# run_verify is a stand-in: it starts nothing and writes the log of a run that held.
+# So it shows what the loop does with its names, and nothing of Quint or Apalache.
+set -eu
+s=${1:-scripts}
+r=$s/verify-quint.sh
+w=$(mktemp -d "${TMPDIR:-/tmp}/qm15-miswire.XXXXXX")
+trap 'rm -rf "${w:?}"' EXIT
+once() { test "$(grep -cFx -- "$1" "$2")" -eq 1 || { echo "miswire: not once in $2: $1" >&2; exit 1; }; }
+
+# The functions, then the loop: from `passed=0` to the witnesses' loop.
+for f in say report fail show has_line has_match lines helper marks others checked deadlock; do
+    once "$f() {" "$r"
+    awk -v at="$f() {" '$0 == at { on = 1 } on { print } on && $0 == "}" { exit }' "$r"
+done >| "$w/functions"
+first='    passed=0'
+after='    while IFS= read -r witness <&4; do'
+reads='        shard=$tmp/cut/$inst/$k'
+guard='    helper partition "$tmp/properties" "$@"'
+once "$first" "$r"; once "$after" "$r"
+awk -v a="$first" -v b="$after" '$0 == a { on = 1 } $0 == b { exit } on { print }' "$r" >| "$w/loop"
+once "$reads" "$w/loop"; once "$guard" "$w/loop"
+
+cat >| "$w/head" <<'EOF'
+set -eu
+LC_ALL=C; export LC_ALL
+reported=''; runs=0; inst=made_up; bound=6; model=none; shards=4; p=40
+mark=$(printf '\342\235\214')
+run_verify() {
+    rv_log=$2; shift 6
+    runs=$((runs + 1)); st=0; secs=0; port=0
+    printf '%s\n' "$@" >>"$tmp/carried"
+    printf '%s\n' "State 0: Checking $# state invariants   I@00:00:00.000" '[ok] No violation found (1ms).' >"$rv_log"
+}
+EOF
+
+# try <name> <loop> <exit> <carried>: runs the loop on a fresh cut (or the cut in
+# $w/<name>.cut); <carried> is how many of the 40 names some run was given.
+try() {
+    t=$w/$1; mkdir -p "$t/cut/made_up" "$t/ran"
+    awk 'BEGIN { for (j = 1; j <= 40; j++) print "Name" j }' >| "$t/properties"
+    python -I -B "$s/verify-quint-model.py" cut "$t/properties" 4 "$t/cut/made_up"
+    if [ "$1" = replaced ]; then
+        # B01: after the guard's first call, shard 2's first name gives way to shard 3's.
+        { sed -n 1p "$t/cut/made_up/3"; sed 1d "$t/cut/made_up/2"; } >| "$t/new"
+        mv -f "$t/new" "$t/cut/made_up/2"
+    fi
+    { cat "$w/head"; printf 'helper=%s\ntmp=%s\n' "$s/verify-quint-model.py" "$t"; cat "$w/functions" "$2"; echo 'say "the loop ended, $runs runs"'; } >| "$t/run.sh"
+    if sh "$t/run.sh" >| "$t/out" 2>&1; then st=0; else st=$?; fi
+    c=$(sort -u "$t/carried" | wc -l)
+    printf '%s: exit %s, %s of 40 names carried: %s\n' "$1" "$st" "$((c))" "$(tail -n 1 "$t/out" | sed "s|$t/||g")"
+    test "$st" -eq "$3"; test "$((c))" -eq "$4"; test "$(wc -l < "$t/carried")" -eq 40
+    if [ "$3" -eq 0 ]; then
+        tail -n 1 "$t/out" | grep -qFx 'verify-quint: the loop ended, 4 runs'
+    else
+        test "$(grep -c '^verify-quint: FAILED:' "$t/out")" -eq 1
+        grep '^verify-quint: FAILED:' "$t/out" | grep -qF 'is in two shards'
+    fi
+}
+# edit <name> <line to put after the one that names the shard's file>
+edit() {
+    awk -v at="$reads" -v add="$2" '{ print } $0 == at { print add }' "$w/loop" >| "$w/loop.$1"
+    once "$2" "$w/loop.$1"
+}
+try unedited "$w/loop" 0 40
+edit neighbour '        [ "$k" -ne 2 ] || shard=$tmp/cut/$inst/3'
+try neighbour "$w/loop.neighbour" 1 30
+edit first-only '        shard=$tmp/cut/$inst/1'
+try first-only "$w/loop.first-only" 1 10
+try replaced "$w/loop" 1 39
+# What the counts alone see: the same miswire without the last guard call goes through.
+awk -v at="$guard" '$0 != at' "$w/loop.neighbour" >| "$w/loop.counts-alone"
+try counts-alone "$w/loop.counts-alone" 0 30
+# The limit: two whole shards exchanged. Every name is run; two labels are wrong.
+edit exchanged '        case $k in 2) shard=$tmp/cut/$inst/3 ;; 3) shard=$tmp/cut/$inst/2 ;; esac'
+try exchanged "$w/loop.exchanged" 0 40
+echo 'miswire: 3 refused; accepted: the loop as it is, the miswire without the guard, and the exchange'
+```
 
 ## Open points
 
