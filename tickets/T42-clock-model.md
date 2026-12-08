@@ -300,10 +300,13 @@ on the clock.
     meaning, the "Pure monotonic" row of "The source options weighed", and that the
     wall clock plus the hold and the anchored monotonic row both fit. That reading of
     the RFC is T43's and Neon's, not a ruling on this ticket's open point.
-  - *A refused claim.* T43's lease-id follow-up has a claim read `now` before it asks
-    for its id, the reverse of today's order in `queue/pull.rs`. A claim refused for
-    its id must not advance the queue's time, by ruling 1 here; that follow-up says so
-    and tests it.
+  - *A claim reads `now` before it asks for its id*, the reverse of today's order in
+    `queue/pull.rs`; T43's lease-id follow-up makes that change. Asked what a claim
+    does when no id stamped `now` would be above the last id granted, the maintainer
+    answered "(c) The generator steps ahead": the id is stamped later than `now`, as
+    RFC 9562 section 6.2 allows, and `granted_at` stays `now`. So an id's timestamp
+    can run ahead of the queue's `now`. It is never a clock reading, and it does not
+    advance the queue's time.
 - **T45** (`tickets/T45-drop-joining.md`) revises decision 0019 for the join routes.
   With this ticket's follow-up and T43's, three tickets revise that record; whichever
   lands later re-reads the notes the earlier ones added.

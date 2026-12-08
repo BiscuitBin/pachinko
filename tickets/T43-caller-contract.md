@@ -757,6 +757,20 @@ the files before use.
 | The name of the refusal of a rank out of range | 2026-12-07 | "RankOutOfRange (Recommended)" |
 | The name and wire value of open point 7's new pull outcome | 2026-12-07 | "NothingClaimed, nothing_claimed (Recommended)" |
 | The names of the answers in the module: `Published`, `Renewed`, `Marked`, `Released` | 2026-12-07 | "Confirm the four (Recommended)" |
+| What a release answers, asked again. It replaces the leaning recorded above for point 5 beside the nine | 2026-12-07 | "The fate and the lease's id (Recommended)" |
+| What a reply repeats of what the caller sent. The rule put: in the module an answer or a refusal names the caller and the arguments it answers; the Rust's return value and the wire's reply need not repeat what the caller sent, and never add what the module does not name | 2026-12-07 | "Confirm the rule (Recommended)" |
+| A claim whose id cannot be accepted. The options were (a) a defect and not the contract, recommended; (b) a named refusal of pull; (c) the generator steps its timestamp ahead | 2026-12-07 | "(c) The generator steps ahead" |
+| The type of the lease's id in the module | 2026-12-07 | "Integer (Recommended)" |
+
+The answer (c) was not the one suggested, and its option said what it costs: "The source never
+fails: it stamps the id later than `now`, which RFC 9562 section 6.2 allows. The id's timestamp
+parts from granted_at, against your answer today." So it qualifies the answer to point 1 beside
+the nine. Read together: the id's timestamp is the claim's `now`, and never a second clock
+read; where no id stamped `now` would be above the last id granted, the id is stamped later,
+and `granted_at` stays `now`. The executor's reading of what that leaves is put back to the
+maintainer as one item of the list of stated consequences, before the record relies on it: a
+source that still hands back an id that is not above the last has broken its contract, which
+is a defect of the deployment and never a refusal.
 
 The two answers to open point 7 together are option 7b: a new outcome, the same whether or not a
 pocket is queued.
