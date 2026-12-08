@@ -263,7 +263,7 @@ class RevivalTest(unittest.TestCase):
         queue.ack("c1", lease_id, "a2")
         queue.release("c1", lease_id)
         (a,) = queue.snapshot().pockets_keyed("a")
-        self.assertEqual(a.status, PocketStatus.IDLE)
+        self.assertEqual((a.status, a.position), (PocketStatus.IDLE, None))
         publish(queue, "c", "c1", 1, b"c")
         next_position = queue.snapshot().next_position
         publish_answers_nothing(self, queue, "a", "a3", 1, b"a3")

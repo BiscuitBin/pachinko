@@ -264,9 +264,9 @@ def _release_idles_empty_pocket(view: View, outcome: "Outcome", trigger: Release
     lease, pocket = found
     lease_end.end_lease(view, outcome, lease, LeaseStatus.RELEASED, view.now)
     # ensures: pocket.status = idle
+    # ensures: pocket.position = null
     # ensures: pocket.consecutive_expiries = 0
-    # The pocket keeps its position, which no rule reads while it is idle (N27).
-    outcome.replace(replace(pocket, status=PocketStatus.IDLE, consecutive_expiries=0))
+    outcome.replace(replace(pocket, status=PocketStatus.IDLE, position=None, consecutive_expiries=0))
 
 
 # rule Renew ---------------------------------------------------------------

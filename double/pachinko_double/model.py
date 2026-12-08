@@ -68,10 +68,19 @@ class Consumer:
 
 @dataclass(frozen=True)
 class Pocket:
+    """One pocket. `position` is present exactly while it is queued or leased."""
+
     key: str
     status: PocketStatus
-    position: int
+    position: int | None
     consecutive_expiries: int
+
+    def __post_init__(self) -> None:
+        if self.status in (PocketStatus.QUEUED, PocketStatus.LEASED):
+            if self.position is None:
+                raise ValueError(f"a {self.status} pocket has a position: {self!r}")
+        elif self.position is not None:
+            raise ValueError(f"a {self.status} pocket has no position: {self!r}")
 
 
 @dataclass(frozen=True)
