@@ -3,10 +3,10 @@
 # property: QueuedRecordKeepsPosition
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -364,7 +364,9 @@
+@@ -363,7 +363,9 @@
              ...record,
              rank: rank,
-             payload: payloadOf(publisher, pocket, key, rank),
+             payload: payloadOf(tag, pocket, key, rank),
 +            position: state.next_position,
            }),
 +          next_position: state.next_position + 1,

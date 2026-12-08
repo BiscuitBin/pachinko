@@ -26,7 +26,6 @@ from pachinko_double.inspection import Snapshot, View
 from pachinko_double.invariants import check
 from pachinko_double.lease_end import Freed
 from pachinko_double.model import (
-    Consumer,
     DeadLetter,
     Lease,
     LeaseStatus,
@@ -46,7 +45,6 @@ from pachinko_double.rules import Registry, Table, dispatch
 from . import fixtures
 from .fixtures import (
     DEAD_LETTER_TTL,
-    PUBLISHER,
     SUPERSEDED_TTL,
     T0,
     batch,
@@ -68,7 +66,7 @@ def at(millis: int) -> int:
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
+    queue.publish(pocket_key, record_key, rank, payload)
 
 
 def record(queue: Queue, pocket_key: str, record_key: str) -> Record:
@@ -616,7 +614,6 @@ class ParkedTest(unittest.TestCase):
         self.assertEqual(batch(queue, "c2", 10).pocket, "c")
         # Now a is parked, b idle and c leased: only d is claimable.
         self.assertEqual(batch(queue, "c3", 10).pocket, "d")
-        queue.consumer_joins("c4")
         self.assertIsInstance(queue.pull("c4", 10), NoPocketAvailable)
         self.assertEqual(check(queue.snapshot()), ())
 
@@ -693,7 +690,6 @@ class LapseTablesTest(unittest.TestCase):
         ended_at = None if lease_status is LeaseStatus.ACTIVE else T0 + 5
         return fixtures.snapshot(
             config=fixtures.config(max_consecutive_expiries=3),
-            consumers=(Consumer("c1"),),
             pockets=(fixtures.pocket("p", pocket_status, position=0, consecutive_expiries=count),),
             records=(fixtures.held("p", "k", position=1, mark=mark, nacked_at=T0 if mark is Mark.NACKED else None),),
             leases=(fixtures.lease("lease-1", "p", "c1", lease_status, T0, expires_at, ended_at),),
@@ -747,7 +743,7 @@ class LapseTablesTest(unittest.TestCase):
         kept, gone = fixtures.shed(rank=1), fixtures.shed(rank=2)
         letter, other = fixtures.letter(rank=1), fixtures.letter(rank=2)
         state = fixtures.snapshot(
-            consumers=(Consumer("c"),), pockets=(fixtures.pocket("p"),), superseded=(kept,), dead_letters=(letter,)
+            pockets=(fixtures.pocket("p"),), superseded=(kept,), dead_letters=(letter,)
         )
         for table, present, absent in (
             (

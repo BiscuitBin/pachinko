@@ -209,7 +209,6 @@ fn a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place() {
         snapshot.leases.is_empty(),
         "an ended lease leaves the registry"
     );
-    assert!(snapshot.consumers.iter().all(|(_, lease)| lease.is_none()));
     invariants::all(&snapshot);
     assert_eq!(fixture.pull("c1", 10).pocket_key.as_str(), "b");
 }
@@ -347,21 +346,6 @@ fn a_consumer_cannot_act_on_another_consumers_lease() {
     fixture.refused(&ended, |f| f.nack("c2", mine, "a1"));
     fixture.refused(&ended, |f| f.renew("c2", mine));
     fixture.refused(&ended, |f| f.release("c2", mine));
-}
-
-// obligation: guarantee.ActionsNameTheirLease
-#[test]
-fn an_unknown_consumer_is_refused_before_any_lease_guard() {
-    let mut fixture = Fixture::new();
-    fixture.publish("pk", "k", 1, "v").unwrap();
-    let lease = fixture.pull("c1", 10).lease;
-    let unknown = LeaseActionError::UnknownConsumer(consumer("nobody"));
-    for id in [lease, LeaseId::from_u128(42)] {
-        fixture.refused(&unknown, |f| f.ack("nobody", id, "absent"));
-        fixture.refused(&unknown, |f| f.nack("nobody", id, "absent"));
-        fixture.refused(&unknown, |f| f.renew("nobody", id));
-        fixture.refused(&unknown, |f| f.release("nobody", id));
-    }
 }
 
 // scenario: S076

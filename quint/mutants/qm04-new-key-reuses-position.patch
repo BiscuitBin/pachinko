@@ -3,10 +3,10 @@
 # property: UniqueRecordPosition
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -341,7 +341,7 @@
+@@ -340,7 +340,7 @@
          records: state.records.put((pocket, key), {
            rank: rank,
-           payload: payloadOf(publisher, pocket, key, rank),
+           payload: payloadOf(tag, pocket, key, rank),
 -          position: state.next_position,
 +          position: state.next_position - 1,
            status: RecordQueued,

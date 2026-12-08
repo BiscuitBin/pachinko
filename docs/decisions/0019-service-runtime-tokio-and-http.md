@@ -45,6 +45,9 @@ conclusion down, row by row.
 
 **Wire.** The service speaks HTTP/1.1 with JSON bodies through axum, on PR 39's routes,
 plus a batch publish route that answers with an outcome per row.
+[Decision 0027](0027-no-joining.md) supersedes this paragraph in part, on a ruling of
+2026-11-24: the two join routes among PR 39's are removed and the batch publish route
+has a new path; the rest of the paragraph stands.
 
 **Executor.** One tokio task owns the queue. Every handler sends a command on a bounded
 mpsc channel and awaits the reply on a oneshot; there is no `Mutex`. The sweep's `Tick`

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Pull:
-    """The trigger `Pull(consumer, limit)`; `consumer` is a joined consumer's id."""
+    """The trigger `Pull(consumer, limit)`; `consumer` is the consumer id the caller sent."""
 
     consumer: str
     limit: int

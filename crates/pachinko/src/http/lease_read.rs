@@ -70,13 +70,13 @@ impl TryFrom<LeaseView> for LeaseReply {
 }
 
 /// `GET /consumers/{consumer_id}/lease`: 200 with the lease, or 204 when the
-/// consumer holds none.
+/// consumer id holds none, whether or not it has ever been sent before.
 pub(super) async fn lease(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
 ) -> Result<Response, Refusal> {
     let Path(id) = path?;
-    let view = state.queue.lease_view(ConsumerId::new(id)).await??;
+    let view = state.queue.lease_view(ConsumerId::new(id)).await?;
     match view {
         Some(view) => Ok(Json(LeaseReply::try_from(view)?).into_response()),
         None => Ok(StatusCode::NO_CONTENT.into_response()),

@@ -22,22 +22,6 @@ class ConfigRefused(Refusal):
         self.invariants = invariants
 
 
-class PublisherAlreadyJoined(Refusal):
-    """PublisherJoins named an id a publisher already holds."""
-
-
-class ConsumerAlreadyJoined(Refusal):
-    """ConsumerJoins named an id a consumer already holds."""
-
-
-class UnknownPublisher(Refusal):
-    """A publish named a publisher id that never joined (spec note N10)."""
-
-    def __init__(self, publisher_id: str) -> None:
-        super().__init__(f"no publisher with id {publisher_id!r} has joined")
-        self.publisher_id = publisher_id
-
-
 class EqualRankRefused(Refusal):
     """A publish at the stored rank of its key: no Publish rule covers it (N11)."""
 
@@ -58,14 +42,6 @@ class PullRefused(Refusal):
 
     def __init__(self, consumer_id: str) -> None:
         super().__init__(f"no Pull rule answers a pull by {consumer_id!r}")
-        self.consumer_id = consumer_id
-
-
-class UnknownConsumer(Refusal):
-    """A consumer action or read named a consumer id that never joined (N18, N22)."""
-
-    def __init__(self, consumer_id: str) -> None:
-        super().__init__(f"no consumer with id {consumer_id!r} has joined")
         self.consumer_id = consumer_id
 
 

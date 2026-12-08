@@ -74,8 +74,9 @@ release's std documentation is the list to compare.
 moves the checker, and `just install-allium` installs it, as
 [Moving the Allium binary](../how-to/maintain-dependencies.md#moving-the-allium-binary)
 describes. A moved checker re-verifies every module under `docs/specs/`. The modules carry
-no waiver today; any waiver added later is valid only against the version it was verified
-on, so each is checked again.
+one waiver today, `allium.externalEntity.missingSourceHint` on `external entity Consumer`
+in `pachinko.allium`; it, and any waiver added later, is valid only against the version it
+was verified on, so each is checked again.
 
 Renovate lists the pending moves for these pins on its dependency dashboard, and each
 pull request opens only when it is approved there, except a vulnerability fix, which

@@ -82,27 +82,19 @@ impl Client {
         (status, value)
     }
 
-    fn join(&self, path: &str) {
-        assert_eq!(self.send("POST", path, None), (201, Value::Null), "{path}");
+    /// A batch publish of the raw body `body`.
+    fn batch_raw(&self, body: &str) -> (u16, Value) {
+        self.send("POST", "/records", Some(body))
     }
 
-    /// A batch publish by `publisher` of the raw body `body`.
-    fn batch_raw(&self, publisher: &str, body: &str) -> (u16, Value) {
-        self.send(
-            "POST",
-            &format!("/publishers/{publisher}/publish"),
-            Some(body),
-        )
+    /// A batch publish of `rows`, each `(pocket, key, rank, payload)`.
+    fn batch(&self, rows: &[(&str, &str, i64, &[u8])]) -> (u16, Value) {
+        self.batch_raw(&batch_body(rows))
     }
 
-    /// A batch publish by `publisher` of `rows`, each `(pocket, key, rank, payload)`.
-    fn batch(&self, publisher: &str, rows: &[(&str, &str, i64, &[u8])]) -> (u16, Value) {
-        self.batch_raw(publisher, &batch_body(rows))
-    }
-
-    /// A single `PUT` by `p1` of `payload` into pocket `a` under `key` at rank 1.
+    /// A single `PUT` of `payload` into pocket `a` under `key` at rank 1.
     fn publish(&self, key: &str, payload: &[u8]) -> (u16, Value) {
-        let body = json!({"publisher_id": "p1", "rank": 1, "payload": STANDARD.encode(payload)});
+        let body = json!({"rank": 1, "payload": STANDARD.encode(payload)});
         self.send(
             "PUT",
             &format!("/pockets/a/records/{key}"),
@@ -187,12 +179,6 @@ fn records(reply: &Value) -> Vec<(String, i64, Vec<u8>)> {
         .collect()
 }
 
-/// Joins `p1` and consumer `c1`.
-fn joined(client: &Client) {
-    client.join("/publishers/p1");
-    client.join("/consumers/c1");
-}
-
 /// Asserts that `c1` pulls no pocket: nothing landed.
 fn assert_nothing_landed(client: &Client) {
     assert_eq!(client.pull("c1"), (200, json!({"outcome": "no_pocket"})));
@@ -224,7 +210,6 @@ async fn serve_while(flags: &[&str], drive: fn(&Client)) {
 // obligation: rule-success.Supersede
 // obligation: rule-success.DropStalePublish
 fn per_row_outcomes(client: &Client) {
-    joined(client);
     let rows: [(&str, &str, i64, &[u8]); 6] = [
         ("a", "k1", 1, b"first"),
         ("a", "k2", 1, b"other"),
@@ -234,7 +219,7 @@ fn per_row_outcomes(client: &Client) {
         ("b", "k1", 1, b"b"),
     ];
     assert_eq!(
-        client.batch("p1", &rows),
+        client.batch(&rows),
         (
             200,
             json!({"outcomes": ["created", "new_key", "superseded", "stale", "equal_rank", "created"]})
@@ -259,7 +244,6 @@ async fn a_batch_answers_one_outcome_per_row_in_order_and_applies_rows_independe
 // guarantee: NeverRefusedForCapacity
 // obligation: rule-success.PublishIntoNewPocket
 fn maximum_requests(client: &Client) {
-    joined(client);
     let payload = vec![0xa5; 65_536];
     assert_eq!(
         client.publish("single", &payload),
@@ -270,7 +254,7 @@ fn maximum_requests(client: &Client) {
         .iter()
         .map(|pocket| (pocket.as_str(), "k", 1, payload.as_slice()))
         .collect();
-    let (status, reply) = client.batch("p1", &rows);
+    let (status, reply) = client.batch(&rows);
     assert_eq!(status, 200, "{reply}");
     assert_eq!(reply, json!({"outcomes": vec!["created"; 64]}));
 }
@@ -290,16 +274,15 @@ async fn the_largest_single_publish_and_the_largest_batch_the_caps_allow_are_acc
 
 // obligation: surface-provides.Publishing
 fn row_limit(client: &Client) {
-    joined(client);
     let row: (&str, &str, i64, &[u8]) = ("a", "k", 1, b"");
     assert_refused(
-        &client.batch("p1", &[row; 5]),
+        &client.batch(&[row; 5]),
         413,
         "too_many_rows",
         "5 rows, over the limit of 4",
     );
     assert_nothing_landed(client);
-    let (status, reply) = client.batch("p1", &[row; 4]);
+    let (status, reply) = client.batch(&[row; 4]);
     assert_eq!(
         (status, reply["outcomes"].as_array().unwrap().len()),
         (200, 4)
@@ -313,10 +296,9 @@ async fn more_rows_than_the_limit_are_too_many_rows_and_the_limit_itself_is_acce
 
 // obligation: surface-provides.Publishing
 fn payload_limit(client: &Client) {
-    joined(client);
     let (over, at) = ([7; 17], [7; 16]);
     assert_refused(
-        &client.batch("p1", &[("a", "k", 1, &over)]),
+        &client.batch(&[("a", "k", 1, &over)]),
         413,
         "payload_too_large",
         "row 1 is 17 bytes",
@@ -329,7 +311,7 @@ fn payload_limit(client: &Client) {
     );
     assert_nothing_landed(client);
     assert_eq!(
-        client.batch("p1", &[("a", "k", 1, &at)]),
+        client.batch(&[("a", "k", 1, &at)]),
         (200, json!({"outcomes": ["created"]}))
     );
     assert_eq!(
@@ -345,15 +327,14 @@ async fn a_payload_over_the_limit_is_payload_too_large_on_both_routes_and_the_li
 
 // obligation: surface-provides.Publishing
 fn body_limit(client: &Client) {
-    joined(client);
     let body = batch_body(&[("a", "k", 1, b"x")]);
     assert_refused(
-        &client.batch_raw("p1", &padded(&body, BODY_CAP + 1)),
+        &client.batch_raw(&padded(&body, BODY_CAP + 1)),
         413,
         "body_too_large",
         "limit of 368 bytes",
     );
-    let put = json!({"publisher_id": "p1", "rank": 1, "payload": "eA=="}).to_string();
+    let put = json!({"rank": 1, "payload": "eA=="}).to_string();
     let (status, reply) = client.send(
         "PUT",
         "/pockets/a/records/k",
@@ -362,7 +343,7 @@ fn body_limit(client: &Client) {
     assert_eq!((status, &reply["error"]), (413, &json!("body_too_large")));
     assert_nothing_landed(client);
     assert_eq!(
-        client.batch_raw("p1", &padded(&body, BODY_CAP)),
+        client.batch_raw(&padded(&body, BODY_CAP)),
         (200, json!({"outcomes": ["created"]}))
     );
 }
@@ -374,8 +355,7 @@ async fn a_body_over_the_cap_is_body_too_large_and_a_body_at_the_cap_is_accepted
 
 // obligation: surface-provides.Publishing
 fn streamed_body(client: &Client) {
-    joined(client);
-    let head = "POST /publishers/p1/publish HTTP/1.1\r\ncontent-type: text/plain";
+    let head = "POST /records HTTP/1.1\r\ncontent-type: text/plain";
     let reply = client.chunked(head, &[b' '; BODY_CAP + 32]);
     assert!(reply.starts_with("HTTP/1.1 413"), "{reply}");
     assert!(reply.contains(r#""error":"body_too_large""#), "{reply}");
@@ -387,46 +367,89 @@ async fn a_chunked_body_over_the_cap_is_body_too_large_whatever_its_content_type
     serve_while(&LIMITS, streamed_body).await;
 }
 
-// obligation: surface-actor.Publishing
-fn unjoined_publisher(client: &Client) {
-    client.join("/consumers/c1");
-    let row: (&str, &str, i64, &[u8]) = ("a", "k", 1, b"x");
-    assert_refused(
-        &client.batch("nobody", &[row, ("b", "k", 1, b"y")]),
-        404,
-        "unknown_publisher",
-        "publisher nobody has not joined",
+// The batch route is `POST /records` (T45): the body names its rows' pockets and no
+// publisher, and the rows land.
+// obligation: surface-provides.Publishing
+fn records_route(client: &Client) {
+    let body = batch_body(&[("a", "k1", 1, b"x"), ("b", "k1", 1, b"y")]);
+    assert_eq!(
+        client.send("POST", "/records", Some(&body)),
+        (200, json!({"outcomes": ["created", "created"]}))
     );
-    assert_nothing_landed(client);
-    assert_refused(
-        &client.batch("nobody", &[row; 5]),
-        413,
-        "too_many_rows",
-        "5 rows",
-    );
+    let (status, batch) = client.pull("c1");
+    assert_eq!((status, &batch["pocket_key"]), (200, &json!("a")));
+    assert_eq!(records(&batch), [(String::from("k1"), 1, b"x".to_vec())]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_unjoined_publishers_batch_lands_nothing_and_shape_checks_come_first() {
-    serve_while(&LIMITS, unjoined_publisher).await;
+async fn a_batch_is_published_at_post_records() {
+    serve_while(&[], records_route).await;
+}
+
+// A batch names no publisher. One that still sends `publisher_id`, on the body and
+// on a row, is accepted and the field ignored at both levels, as every unknown
+// field on every body is: it answers and lands as the same batch without the field
+// does (T45, the maintainer's answer 3b).
+// obligation: surface-provides.Publishing
+fn stale_publisher_id(client: &Client) {
+    let batch = |pocket: &str, stale: bool| {
+        let row = json!({"pocket_key": pocket, "record_key": "k", "rank": 1, "payload": "dg=="});
+        let mut body = json!({"records": [row.clone(), row]});
+        if stale {
+            body["publisher_id"] = json!("nobody");
+            body["records"][0]["publisher_id"] = json!("nobody");
+        }
+        client.batch_raw(&body.to_string())
+    };
+    let applied = (200, json!({"outcomes": ["created", "equal_rank"]}));
+    assert_eq!(
+        [batch("with", true), batch("without", false)],
+        [applied.clone(), applied]
+    );
+    for (consumer, pocket) in [("c1", "with"), ("c2", "without")] {
+        let (status, pulled) = client.pull(consumer);
+        assert_eq!((status, &pulled["pocket_key"]), (200, &json!(pocket)));
+        assert_eq!(records(&pulled), [(String::from("k"), 1, b"v".to_vec())]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_that_still_sends_publisher_id_is_accepted_and_the_field_ignored() {
+    serve_while(&[], stale_publisher_id).await;
+}
+
+// The batch route's old path is gone with the publisher it named (T45): a client
+// that still sends to it is answered as for any path the router does not know, 404
+// with no body, and nothing lands.
+fn old_batch_path_gone(client: &Client) {
+    let body = batch_body(&[("a", "k1", 1, b"x")]);
+    assert_eq!(
+        client.send("POST", "/publishers/p1/publish", Some(&body)),
+        (404, Value::Null)
+    );
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_batch_routes_old_path_no_longer_exists() {
+    serve_while(&[], old_batch_path_gone).await;
 }
 
 // obligation: surface-provides.Publishing
 fn late_row_refusals(client: &Client) {
-    joined(client);
     let not_base64 = json!({"records": [
         {"pocket_key": "a", "record_key": "k", "rank": 1, "payload": "eA=="},
         {"pocket_key": "b", "record_key": "k", "rank": 1, "payload": "not base64!"},
     ]});
     assert_refused(
-        &client.batch_raw("p1", &not_base64.to_string()),
+        &client.batch_raw(&not_base64.to_string()),
         400,
         "bad_request",
         "row 2: payload is not base64",
     );
     assert_nothing_landed(client);
     assert_refused(
-        &client.batch("p1", &[("a", "k", 1, b"x"), ("b", "k", 1, &[7; 17])]),
+        &client.batch(&[("a", "k", 1, b"x"), ("b", "k", 1, &[7; 17])]),
         413,
         "payload_too_large",
         "row 2 is 17 bytes",
@@ -439,9 +462,31 @@ async fn a_refusal_of_a_later_row_leaves_the_valid_first_row_unapplied() {
     serve_while(&LIMITS, late_row_refusals).await;
 }
 
+// Every row is checked for base64 before any row's size is checked: a first row
+// that decodes and is over the limit does not answer before a later row that does
+// not decode (`docs/reference/http-api.md`, "Batch publish").
+// obligation: surface-provides.Publishing
+fn base64_before_size(client: &Client) {
+    let body = json!({"records": [
+        {"pocket_key": "a", "record_key": "k", "rank": 1, "payload": STANDARD.encode([7; 17])},
+        {"pocket_key": "b", "record_key": "k", "rank": 1, "payload": "not base64!"},
+    ]});
+    assert_refused(
+        &client.batch_raw(&body.to_string()),
+        400,
+        "bad_request",
+        "row 2: payload is not base64",
+    );
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_row_that_is_not_base64_is_refused_before_an_earlier_row_over_the_payload_limit() {
+    serve_while(&LIMITS, base64_before_size).await;
+}
+
 // obligation: surface-provides.Publishing
 fn malformed(client: &Client) {
-    joined(client);
     for body in [
         String::from("{"),
         String::from(r#"{"records": []}"#),
@@ -449,7 +494,7 @@ fn malformed(client: &Client) {
         json!({"records": [{"pocket_key": "a", "record_key": "k", "rank": 1, "payload": "%%"}]})
             .to_string(),
     ] {
-        let (status, reply) = client.batch_raw("p1", &body);
+        let (status, reply) = client.batch_raw(&body);
         assert_eq!(
             (status, &reply["error"]),
             (400, &json!("bad_request")),
@@ -466,8 +511,7 @@ async fn malformed_json_an_empty_batch_and_a_non_base64_payload_are_bad_requests
 
 // obligation: surface-provides.Publishing
 fn malformed_content_type(client: &Client) {
-    joined(client);
-    let url = format!("http://{}/publishers/p1/publish", client.address);
+    let url = format!("http://{}/records", client.address);
     let mut response = client
         .agent
         .post(&url)
@@ -488,7 +532,6 @@ async fn a_malformed_json_content_type_is_a_bad_request() {
 
 // obligation: surface-provides.Consuming
 fn lease_body_limit(client: &Client) {
-    joined(client);
     let path = "/leases/00000000000000000000000000000001/ack";
     let body = json!({"consumer_id": "c1", "record_key": "k"}).to_string();
     let (status, reply) = client.send("POST", path, Some(&padded(&body, BODY_CAP + 1)));

@@ -128,16 +128,17 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
 - **The invariant walk.** `invariants.rs`, `walk.rs` and the model in `walk/model.rs`
   in the queue suite run `every_invariant_holds_after_every_step_of_any_walk`: 512
   seeded proptest walks of 1 to 80 steps over every trigger, refused ones included, on
-  small domains (two publishers, three consumers, three pockets, three keys, ranks 0 to
+  small domains (two payload tags, three consumer ids, three pockets, three keys, ranks 0 to
   3, limits -1 to 3, the clock moving forwards past `lease_ttl` and backwards). Before
   each step the walk projects the queue's `Snapshot` into a model and applies the step's
   rules to it, so it predicts both the outcome and the whole post-state, branch A of
   decision 0019, the `EqualRank` refusal and every row of the reconciliation at a
   lease's end included; a step that should change nothing must leave the snapshot
-  equal. After each step it checks all 35 invariants by name, every declared
+  equal. After each step it checks all 33 invariants by name, every declared
   transition, `OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
   `HeldSetStableUntilLeaseEnds` and `MarksStandHoweverLeaseEnds`, reading every limit
-  and TTL from the queue's own `config()`. Its functions are generic over the
+  and TTL from the queue's own `config()`, and it holds each consumer id's lease read
+  against the snapshot's active leases. Its functions are generic over the
   store, the clock and the lease-id source. `the_walk_reaches_every_state_and_every_outcome`
   draws the same walks and fails, naming the labels, when the generator never reaches a
   state or an outcome the module names. A failing walk prints the assertion that fired,
@@ -185,13 +186,14 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 93 scenarios, each with the one library test whose `// scenario:` tag pins it,
-found by `rg -n 'scenario: S0NN'`, and for the thirteen `wire` scenarios the test that
+The 95 scenarios, each with the one library test whose `// scenario:` tag pins it,
+found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
 placeholder for open question N, which no row carries today; `decision:NNNN`, a scenario decision NNNN settled. S066
 and S067 each have two halves in two tests; the tag sits on the first and the row names
-both.
+both. The ids S009 and S010 named a publisher's join and a consumer's; both scenarios
+went with joining (decision 0027), and the two ids are not reused.
 
 | Id | Description | Tags | Owning test | Wire test |
 | --- | --- | --- | --- | --- |
@@ -203,8 +205,6 @@ both.
 | S006 | A zero `lease_ttl` lapses at the instant of grant | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_zero_lease_ttl_lapses_at_the_instant_of_grant` | |
 | S007 | Zero superseded and dead-letter TTLs decay at once, the dead letter at its lease's end | edge | `crates/libpachinko/tests/queue/decay.rs`, `zero_superseded_and_dead_letter_ttls_decay_at_once` | |
 | S008 | `max_pull_batch = 1` caps every pull at one record | edge | `crates/libpachinko/tests/queue/identity.rs`, `a_pull_batch_of_one_caps_every_pull_at_one_record` | |
-| S009 | A publisher joins once | core | `crates/libpachinko/tests/queue/identity.rs`, `a_publisher_joins_once` | |
-| S010 | A consumer joins once | core | `crates/libpachinko/tests/queue/identity.rs`, `a_consumer_joins_once` | |
 | S011 | Publish into a new pocket creates a queued pocket and record | core | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record` | |
 | S012 | Publish of a new key appends to an existing pocket | core | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_of_a_new_key_appends_to_an_existing_pocket` | |
 | S013 | The same record key in two pockets is two records | edge | `crates/libpachinko/tests/queue/publish.rs`, `the_same_record_key_in_two_pockets_is_two_records` | |
@@ -288,6 +288,10 @@ both.
 | S091 | The entries one lease end creates come out smallest held position first | edge | `crates/libpachinko/tests/queue/lease.rs`, `the_entries_one_lease_end_creates_come_out_smallest_held_position_first` | |
 | S092 | A stale publish into a parked pocket leaves it parked with its count, and records the arrival as stale | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count` | |
 | S093 | At an expiry limit of 1, a pocket whose held version was acked or nacked with a newer version deferred behind it parks with that version queued at its arrival position | edge | `crates/libpachinko/tests/queue/lease.rs`, `at_an_expiry_limit_of_one_a_marked_version_with_a_deferred_one_parks_with_it_queued` | |
+| S094 | A pull by a consumer id never seen before claims a pocket | core, wire, decision:0027 | `crates/libpachinko/tests/queue/identity.rs`, `a_pull_by_an_id_never_seen_before_claims_a_pocket` | `crates/pachinko/tests/http.rs`, `a_pull_by_a_consumer_id_never_seen_before_claims_a_pocket_over_http` (driver `first_use_claims`) |
+| S095 | Two callers that send one consumer id share one lease: a pull by either extends it and is handed its batch under it, either can ack, and a release by one ends it for both | edge, wire, decision:0027 | `crates/libpachinko/tests/queue/identity.rs`, `two_callers_with_one_id_share_one_lease` | `crates/pachinko/tests/http.rs`, `two_callers_with_one_consumer_id_share_one_lease_over_http` (driver `shared_id`) |
+| S096 | The lease read by a consumer id never seen before answers no lease | edge, wire, decision:0027 | `crates/libpachinko/tests/queue/identity.rs`, `the_lease_read_by_an_id_never_seen_before_answers_no_lease` | `crates/pachinko/tests/http.rs`, `the_lease_read_by_a_consumer_id_never_seen_before_answers_204` (driver `first_use_lease_read`) |
+| S097 | An ack, nack, renew or release by a consumer id never seen before is answered by the lease refusals: not active for a lease that is not active, not yours for another id's active lease | edge, wire, decision:0027 | `crates/libpachinko/tests/queue/identity.rs`, `each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusals` | `crates/pachinko/tests/http.rs`, `each_lease_action_by_a_consumer_id_never_seen_before_is_answered_by_the_lease_refusals` (driver `first_use_lease_actions`) |
 
 ## Coverage
 
@@ -417,7 +421,7 @@ the whole reply, parse it, count it, send the next. The workloads are `publish`
 (single-record `PUT`, C=64), `batch` (batch publish, b=256 at C=8 by default), `consume`
 (an untimed fill, then pull, ack each, release, C=64), `mix` (half the clients publish,
 half consume) and `lapse`, the lapse probe. Run `just loadgen --help` for the flags and
-their defaults. The joins and the fill run before the timed window, and each run's ids
+their defaults. The fill runs before the timed window, and each run's ids
 carry the process id and a nonce, so two runs against one service never collide.
 
 A run fails closed. A reply counts only when its status is 2xx and its body parses and
@@ -469,7 +473,7 @@ be promoted to regression tests when domain targets arrive. See
 | In-module tests, `crates/libpachinko/src/lib.rs` | `the_version_is_the_manifests`: `version` returns the version the manifest states. |
 | Doctests | The example on `libpachinko::version`, which asserts the same value from outside the crate. |
 | In-module tests, `crates/pachinko/src/lib.rs` | `run_writes_the_name_and_the_library_version`: `run` writes `pachinko`, the library's version and a newline into a buffer. |
-| `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 35 invariants, the declared transitions and the `Consuming` guarantees on batches, the held set and marks hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, and a renew and a release with the clock behind the queue's `now`. |
+| `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 33 invariants, the declared transitions and the `Consuming` guarantees on batches, the held set and marks hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, and a renew and a release with the clock behind the queue's `now`. |
 | `crates/pachinko/tests/binary.rs` | `the_binary_prints_its_line_and_exits_zero`: the built binary exits zero, prints that line on standard output and writes nothing to standard error. |
 
 ## Related pages

@@ -24,8 +24,7 @@
 //! A batch publish is one `PublishBatch` command, so no other command runs between
 //! two of its rows. Its rows apply in order and independently: an equal rank refuses
 //! its row alone, and any other refusal ends the batch where it stands, leaving the
-//! rows before it applied. The only such refusal the library has, an unknown
-//! publisher, comes at the first row, before any row lands.
+//! rows before it applied. The library has no other publish refusal today.
 //!
 //! The owner reports [`Readiness::Serving`] as its first act, before it takes any
 //! command or tick, and leaves its loop between them once the scope tells it to
@@ -37,9 +36,8 @@ use std::time::Duration;
 
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
-    ConsumerId, JoinError, Lease, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication,
-    PublishError, PublishOutcome, PublisherId, PullError, PullOutcome, Queue, RecordKey,
-    SettleOutcome, Timestamp,
+    ConsumerId, Lease, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication, PublishError,
+    PublishOutcome, PullError, PullOutcome, Queue, RecordKey, SettleOutcome, Timestamp,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -59,25 +57,13 @@ pub(crate) type Reply<T> = oneshot::Sender<T>;
 /// travels on the tick lane instead, as a [`Tick`].
 #[derive(Debug)]
 pub(crate) enum Command {
-    /// `PublisherJoins`.
-    PublisherJoins {
-        publisher_id: PublisherId,
-        reply: Reply<Result<(), JoinError>>,
-    },
-    /// `ConsumerJoins`.
-    ConsumerJoins {
-        consumer_id: ConsumerId,
-        reply: Reply<Result<(), JoinError>>,
-    },
     /// `Publish` of one record.
     Publish {
-        publisher_id: PublisherId,
         publication: Publication,
         reply: Reply<Result<PublishOutcome, PublishError>>,
     },
     /// `Publish` of each row in order, as one command (T27).
     PublishBatch {
-        publisher_id: PublisherId,
         rows: Vec<Publication>,
         reply: Reply<Result<Vec<RowOutcome>, PublishError>>,
     },
@@ -88,11 +74,11 @@ pub(crate) enum Command {
         limit: i64,
         reply: Reply<Result<PullOutcome, PullError>>,
     },
-    /// The `Consuming` surface's `exposes` for one consumer: `None` when it holds no
-    /// lease.
+    /// The `Consuming` surface's `exposes` for one consumer id: `None` when it holds
+    /// no lease.
     LeaseView {
         consumer_id: ConsumerId,
-        reply: Reply<Result<Option<LeaseView>, PullError>>,
+        reply: Reply<Option<LeaseView>>,
     },
     /// `Ack` of `record_key` under `lease`.
     Ack {
@@ -232,53 +218,22 @@ impl QueueHandle {
         (Self { commands }, inbox)
     }
 
-    /// `PublisherJoins` for `publisher_id`.
-    pub(crate) async fn publisher_joins(
+    /// `Publish` of `publication`.
+    pub(crate) async fn publish(
         &self,
-        publisher_id: PublisherId,
-    ) -> Result<Result<(), JoinError>, Stopped> {
-        self.ask(|reply| Command::PublisherJoins {
-            publisher_id,
-            reply,
-        })
-        .await
-    }
-
-    /// `ConsumerJoins` for `consumer_id`.
-    pub(crate) async fn consumer_joins(
-        &self,
-        consumer_id: ConsumerId,
-    ) -> Result<Result<(), JoinError>, Stopped> {
-        self.ask(|reply| Command::ConsumerJoins { consumer_id, reply })
+        publication: Publication,
+    ) -> Result<Result<PublishOutcome, PublishError>, Stopped> {
+        self.ask(|reply| Command::Publish { publication, reply })
             .await
     }
 
-    /// `Publish` of `publication` by `publisher_id`.
-    pub(crate) async fn publish(
-        &self,
-        publisher_id: PublisherId,
-        publication: Publication,
-    ) -> Result<Result<PublishOutcome, PublishError>, Stopped> {
-        self.ask(|reply| Command::Publish {
-            publisher_id,
-            publication,
-            reply,
-        })
-        .await
-    }
-
-    /// `Publish` of each of `rows` by `publisher_id`, in order, as one command.
+    /// `Publish` of each of `rows`, in order, as one command.
     pub(crate) async fn publish_batch(
         &self,
-        publisher_id: PublisherId,
         rows: Vec<Publication>,
     ) -> Result<Result<Vec<RowOutcome>, PublishError>, Stopped> {
-        self.ask(|reply| Command::PublishBatch {
-            publisher_id,
-            rows,
-            reply,
-        })
-        .await
+        self.ask(|reply| Command::PublishBatch { rows, reply })
+            .await
     }
 
     /// `Pull` for `consumer_id`, up to `limit` records.
@@ -295,11 +250,11 @@ impl QueueHandle {
         .await
     }
 
-    /// The lease `consumer_id` holds, if any.
+    /// The lease `consumer_id` holds, if any. No id is refused.
     pub(crate) async fn lease_view(
         &self,
         consumer_id: ConsumerId,
-    ) -> Result<Result<Option<LeaseView>, PullError>, Stopped> {
+    ) -> Result<Option<LeaseView>, Stopped> {
         self.ask(|reply| Command::LeaseView { consumer_id, reply })
             .await
     }
@@ -456,23 +411,8 @@ fn sweep(queue: &mut ServiceQueue, Tick { done }: Tick) {
 /// Runs one command against the queue and sends its answer.
 fn apply(queue: &mut ServiceQueue, command: Command) -> Result<(), ServeError> {
     match command {
-        Command::PublisherJoins {
-            publisher_id,
-            reply,
-        } => answer(reply, queue.publisher_joins(publisher_id)),
-        Command::ConsumerJoins { consumer_id, reply } => {
-            answer(reply, queue.consumer_joins(consumer_id));
-        }
-        Command::Publish {
-            publisher_id,
-            publication,
-            reply,
-        } => answer(reply, queue.publish(&publisher_id, publication)),
-        Command::PublishBatch {
-            publisher_id,
-            rows,
-            reply,
-        } => answer(reply, publish_each(queue, &publisher_id, rows)),
+        Command::Publish { publication, reply } => answer(reply, queue.publish(publication)),
+        Command::PublishBatch { rows, reply } => answer(reply, publish_each(queue, rows)),
         Command::Pull {
             consumer_id,
             limit,
@@ -538,15 +478,14 @@ fn pull(
 
 /// Publishes each of `rows` in order. An equal rank refuses its row alone; any other
 /// refusal ends the batch, leaving the rows before it applied, as PR 38's
-/// `publish_each` did. An unknown publisher is refused at the first row, before any
-/// row has landed.
+/// `publish_each` did. The library has no other publish refusal today, so the arm
+/// is the one `#[non_exhaustive]` forces.
 fn publish_each(
     queue: &mut ServiceQueue,
-    publisher_id: &PublisherId,
     rows: Vec<Publication>,
 ) -> Result<Vec<RowOutcome>, PublishError> {
     rows.into_iter()
-        .map(|row| match queue.publish(publisher_id, row) {
+        .map(|row| match queue.publish(row) {
             Ok(outcome) => Ok(RowOutcome::Applied(outcome)),
             Err(PublishError::EqualRank { .. }) => Ok(RowOutcome::EqualRank),
             Err(error) => Err(error),
@@ -569,8 +508,8 @@ mod tests {
     use std::time::Duration;
 
     use libpachinko::{
-        Config, ConsumerId, JoinError, Payload, PocketKey, Publication, PublishError,
-        PublishOutcome, PublisherId, PullError, PullOutcome, Queue, Rank, RecordKey,
+        Config, ConsumerId, Payload, PocketKey, Publication, PublishError, PublishOutcome,
+        PullError, PullOutcome, Queue, Rank, RecordKey,
     };
     use tokio::sync::mpsc::error::TrySendError;
     use tokio::sync::{mpsc, oneshot, watch};
@@ -618,29 +557,15 @@ mod tests {
         tokio::time::timeout(BOUND, owner).await.unwrap()
     }
 
-    /// The setup commands: publisher `p`, consumers `c1` and `c2`, and one record
-    /// published into each of `pockets`.
+    /// The setup commands: one record published into each of `pockets`.
     fn setup(pockets: &[&str]) -> Vec<Command> {
-        let mut commands = vec![
-            Command::PublisherJoins {
-                publisher_id: PublisherId::new("p"),
+        pockets
+            .iter()
+            .map(|pocket| Command::Publish {
+                publication: publication(pocket),
                 reply: oneshot::channel().0,
-            },
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c1"),
-                reply: oneshot::channel().0,
-            },
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c2"),
-                reply: oneshot::channel().0,
-            },
-        ];
-        commands.extend(pockets.iter().map(|pocket| Command::Publish {
-            publisher_id: PublisherId::new("p"),
-            publication: publication(pocket),
-            reply: oneshot::channel().0,
-        }));
-        commands
+            })
+            .collect()
     }
 
     fn pull(consumer: &str) -> (Command, oneshot::Receiver<Result<PullOutcome, PullError>>) {
@@ -673,21 +598,24 @@ mod tests {
         assert_eq!(pocket_of(second_answer.await.unwrap()), "pk");
     }
 
+    // Each answer is the one only its place in the order gives: the pull before the
+    // publish finds no pocket and the one after it claims, and the first publish
+    // creates the record the second, at the same rank, is refused for.
     #[tokio::test]
     async fn the_owner_applies_commands_in_arrival_order() {
         let (early, early_answer) = pull("c");
-        let (join, join_answer) = oneshot::channel();
+        let (publish, publish_answer) = oneshot::channel();
         let (late, late_answer) = pull("c");
         let (again, again_answer) = oneshot::channel();
         let commands = vec![
             early,
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c"),
-                reply: join,
+            Command::Publish {
+                publication: publication("pk"),
+                reply: publish,
             },
             late,
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c"),
+            Command::Publish {
+                publication: publication("pk"),
                 reply: again,
             },
         ];
@@ -696,16 +624,16 @@ mod tests {
             .unwrap();
         assert_eq!(
             early_answer.await.unwrap(),
-            Err(PullError::UnknownConsumer(ConsumerId::new("c")))
-        );
-        assert_eq!(join_answer.await.unwrap(), Ok(()));
-        assert_eq!(
-            late_answer.await.unwrap(),
             Ok(PullOutcome::NoPocketAvailable)
         );
+        assert_eq!(publish_answer.await.unwrap(), Ok(PublishOutcome::Created));
+        assert_eq!(pocket_of(late_answer.await.unwrap()), "pk");
         assert_eq!(
             again_answer.await.unwrap(),
-            Err(JoinError::ConsumerExists(ConsumerId::new("c")))
+            Err(PublishError::EqualRank {
+                key: RecordKey::new("k"),
+                rank: Rank::new(1),
+            })
         );
     }
 
@@ -768,7 +696,7 @@ mod tests {
         drop(inbox);
         let handle = QueueHandle { commands };
         assert_eq!(
-            handle.consumer_joins(ConsumerId::new("c")).await,
+            handle.lease_view(ConsumerId::new("c")).await,
             Err(Stopped::Owner)
         );
     }
@@ -777,7 +705,7 @@ mod tests {
     async fn a_command_the_owner_drops_unanswered_is_stopped() {
         let (commands, mut inbox) = mpsc::channel(1);
         let handle = QueueHandle { commands };
-        let (answered, ()) = tokio::join!(handle.publisher_joins(PublisherId::new("p")), async {
+        let (answered, ()) = tokio::join!(handle.lease_view(ConsumerId::new("c")), async {
             drop(inbox.recv().await);
         });
         assert_eq!(answered, Err(Stopped::Owner));
@@ -791,8 +719,8 @@ mod tests {
         drop(handle);
         let mut both = std::pin::pin!(async move {
             tokio::join!(
-                first.consumer_joins(ConsumerId::new("c1")),
-                second.consumer_joins(ConsumerId::new("c2"))
+                first.lease_view(ConsumerId::new("c1")),
+                second.lease_view(ConsumerId::new("c2"))
             )
         });
         // With no owner, the first waits for its answer and the second for room in
@@ -805,7 +733,7 @@ mod tests {
         let queue = queue(EpochSerialLeaseIds::starting_at(1));
         let owner = tokio::spawn(own(queue, inbox, no_ticks(), never));
         let answers = tokio::time::timeout(BOUND, both).await.unwrap();
-        assert_eq!(answers, (Ok(Ok(())), Ok(Ok(()))));
+        assert_eq!(answers, (Ok(None), Ok(None)));
         let ended = tokio::time::timeout(BOUND, owner).await.unwrap();
         assert_eq!(ended.unwrap(), Ok(()));
     }
@@ -822,7 +750,6 @@ mod tests {
     #[test]
     fn each_row_applies_in_order_and_an_equal_rank_refuses_its_row_alone() {
         let mut queue = queue(EpochSerialLeaseIds::starting_at(1));
-        queue.publisher_joins(PublisherId::new("p")).unwrap();
         let rows = vec![
             row("a", "k1", 1),
             row("a", "k2", 1),
@@ -831,7 +758,7 @@ mod tests {
             row("a", "k1", 2),
             row("b", "k1", 1),
         ];
-        let outcomes = publish_each(&mut queue, &PublisherId::new("p"), rows).unwrap();
+        let outcomes = publish_each(&mut queue, rows).unwrap();
         assert_eq!(
             outcomes,
             [
@@ -845,56 +772,31 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_unjoined_publisher_is_refused_at_the_first_row_with_nothing_landed() {
-        let mut queue = queue(EpochSerialLeaseIds::starting_at(1));
-        let rows = vec![row("a", "k1", 1), row("b", "k1", 1)];
-        assert_eq!(
-            publish_each(&mut queue, &PublisherId::new("p"), rows),
-            Err(PublishError::UnknownPublisher(PublisherId::new("p")))
-        );
-        queue.consumer_joins(ConsumerId::new("c")).unwrap();
-        assert_eq!(
-            queue.pull(&ConsumerId::new("c"), 10),
-            Ok(PullOutcome::NoPocketAvailable)
-        );
-    }
-
     // guarantee: NeverRefusedForCapacity
     #[tokio::test]
     async fn a_full_channel_makes_a_batch_publish_wait_then_succeed() {
         let (handle, inbox) = QueueHandle::unowned(4);
         // Every filler's reply depends on the order the owner runs them in, and the
         // batch's outcomes depend on the fillers having run before it.
-        let (reply, mut joined) = oneshot::channel();
-        let join = Command::PublisherJoins {
-            publisher_id: PublisherId::new("p0"),
-            reply,
-        };
-        handle.commands.try_send(join).unwrap();
+        let (first, mut pulled) = pull("c0");
+        handle.commands.try_send(first).unwrap();
         let mut published = Vec::new();
         for rank in [1, 2, 1] {
             let (reply, answer) = oneshot::channel();
             let publish = Command::Publish {
-                publisher_id: PublisherId::new("p0"),
                 publication: row("a", "k1", rank),
                 reply,
             };
             handle.commands.try_send(publish).unwrap();
             published.push(answer);
         }
-        let (reply, _) = oneshot::channel();
-        let extra = Command::PublisherJoins {
-            publisher_id: PublisherId::new("p4"),
-            reply,
-        };
+        let (extra, _) = pull("c4");
         assert!(
             matches!(handle.commands.try_send(extra), Err(TrySendError::Full(_))),
             "the channel filled at its capacity"
         );
         let rows = vec![row("a", "k1", 3), row("a", "k2", 1)];
-        let mut batch =
-            std::pin::pin!(async move { handle.publish_batch(PublisherId::new("p0"), rows).await });
+        let mut batch = std::pin::pin!(async move { handle.publish_batch(rows).await });
         let waited = tokio::time::timeout(Duration::from_millis(50), batch.as_mut()).await;
         assert!(waited.is_err(), "the batch finished with no owner running");
         let (_stop, never) = watch::channel(false);
@@ -908,7 +810,11 @@ mod tests {
                 RowOutcome::Applied(PublishOutcome::NewKey),
             ]))
         );
-        assert_eq!(joined.try_recv(), Ok(Ok(())), "filler 0 ran first");
+        assert_eq!(
+            pulled.try_recv(),
+            Ok(Ok(PullOutcome::NoPocketAvailable)),
+            "filler 0 ran first, before any publish"
+        );
         let expected = [
             PublishOutcome::Created,
             PublishOutcome::Superseded,
@@ -934,15 +840,12 @@ mod tests {
         let owner = tokio::spawn(owner);
         let copy = handle.clone();
         assert_eq!(
-            copy.publisher_joins(PublisherId::new("p")).await,
-            Ok(Ok(()))
+            copy.pull(ConsumerId::new("c"), 10).await,
+            Ok(Ok(PullOutcome::NoPocketAvailable))
         );
-        let published = handle.publish(PublisherId::new("p"), publication("pk"));
+        let published = handle.publish(publication("pk"));
         assert!(published.await.unwrap().is_ok());
-        assert_eq!(
-            handle.lease_view(ConsumerId::new("c")).await,
-            Ok(Err(PullError::UnknownConsumer(ConsumerId::new("c"))))
-        );
+        assert_eq!(handle.lease_view(ConsumerId::new("c")).await, Ok(None));
         drop((handle, copy));
         assert_eq!(
             tokio::time::timeout(BOUND, owner).await.unwrap().unwrap(),
@@ -965,10 +868,7 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
-        assert_eq!(
-            handle.publisher_joins(PublisherId::new("p")).await,
-            Ok(Ok(()))
-        );
+        assert_eq!(handle.lease_view(ConsumerId::new("c")).await, Ok(None));
         stop.send_replace(true);
         let ended = tokio::time::timeout(BOUND, owner).await.unwrap().unwrap();
         assert_eq!(
@@ -977,7 +877,7 @@ mod tests {
             "the owner ended while a handle is still held"
         );
         assert_eq!(
-            handle.consumer_joins(ConsumerId::new("c")).await,
+            handle.lease_view(ConsumerId::new("c")).await,
             Err(Stopped::Owner)
         );
     }
@@ -1071,8 +971,8 @@ mod tests {
         }
     }
 
-    /// One sender of the backlog: joins consumer after consumer, each answered
-    /// within the bound, until `done` turns true.
+    /// One sender of the backlog: reads the lease of consumer id after consumer id,
+    /// each answered within the bound, until `done` turns true.
     struct Sender {
         id: usize,
         handle: QueueHandle,
@@ -1085,10 +985,10 @@ mod tests {
             let mut serial = 0_usize;
             while !*self.done.borrow() {
                 let consumer = ConsumerId::new(format!("c{}-{serial}", self.id));
-                let reply = tokio::time::timeout(BOUND, self.handle.consumer_joins(consumer))
+                let reply = tokio::time::timeout(BOUND, self.handle.lease_view(consumer))
                     .await
                     .expect("a command waited past the bound behind the ticks");
-                assert_eq!(reply, Ok(Ok(())));
+                assert_eq!(reply, Ok(None));
                 self.answered.fetch_add(1, Ordering::SeqCst);
                 serial += 1;
             }
@@ -1097,7 +997,7 @@ mod tests {
 
     /// Asks for `consumer`'s lease until it holds none.
     async fn until_no_lease(handle: &QueueHandle, consumer: &str) {
-        while handle.lease_view(ConsumerId::new(consumer)).await != Ok(Ok(None)) {
+        while handle.lease_view(ConsumerId::new(consumer)).await != Ok(None) {
             tokio::time::sleep(SMALLEST_SLEEP).await;
         }
     }
@@ -1172,23 +1072,7 @@ mod tests {
         let (handle, owner) = start(queue, readiness, stopping.clone(), ticks);
         let owner = tokio::spawn(owner);
         let ticker = tokio::spawn(ticker(lane, SMALLEST_SLEEP, stopping));
-        handle
-            .publisher_joins(PublisherId::new("p"))
-            .await
-            .unwrap()
-            .unwrap();
-        for consumer in ["c1", "c2"] {
-            handle
-                .consumer_joins(ConsumerId::new(consumer))
-                .await
-                .unwrap()
-                .unwrap();
-        }
-        handle
-            .publish(PublisherId::new("p"), publication("pk"))
-            .await
-            .unwrap()
-            .unwrap();
+        handle.publish(publication("pk")).await.unwrap().unwrap();
         let first = handle.pull(ConsumerId::new("c1"), 10).await.unwrap();
         assert_eq!(pocket_of(first), "pk");
         let lapsed = until_no_lease(&handle, "c1");

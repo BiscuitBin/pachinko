@@ -144,9 +144,9 @@ the queue from outside.
 | Surface | Holds |
 | --- | --- |
 | The crate root | `Queue`, its operations and the values they take and return: `Publication`, `PublishOutcome`, `PullOutcome`, `LeaseView`, `SettleOutcome`, `PocketFate`, `Lease`, `LeaseStatus`, `TickReport` |
-| The crate root | The names and values: `PublisherId`, `ConsumerId`, `PocketKey`, `RecordKey`, `Rank`, `Payload`, `HeldRecord`, `Mark`, `MarkedRecord`; `Timestamp`, milliseconds since the Unix epoch; `LeaseId`, an opaque `u128` written as 32 lower-case hex digits, and `ParseLeaseIdError` |
+| The crate root | The names and values: `ConsumerId`, `PocketKey`, `RecordKey`, `Rank`, `Payload`, `HeldRecord`, `Mark`, `MarkedRecord`; `Timestamp`, milliseconds since the Unix epoch; `LeaseId`, an opaque `u128` written as 32 lower-case hex digits, and `ParseLeaseIdError` |
 | The crate root | `Config`, the specification's five values with its defaults, and `Config::check` |
-| The crate root | One `thiserror` enum per operation: `JoinError`, `PublishError`, `PullError`, `LeaseActionError`, `ConfigError`; and `LeaseIdError`, which `PullError::LeaseId` carries: `Exhausted` from the lease-id source, `StillActive` from the queue |
+| The crate root | One `thiserror` enum per operation: `PublishError`, `PullError`, `LeaseActionError`, `ConfigError`; and `LeaseIdError`, which `PullError::LeaseId` carries: `Exhausted` from the lease-id source, `StillActive` from the queue |
 | The crate root | `version()` |
 | `clock` | The `Clock` trait; `FakeClock` |
 | `lease_ids` | The `LeaseIds` trait; `CountingLeaseIds` |
@@ -205,18 +205,24 @@ twice, keep two records for one key, or share state between clones.
 **`Queue<R, C, L>`** is generic over the store, the clock and the lease-id source. It is
 plain data with `&mut self` methods, so its owner applies one operation at a time, which
 is how decision 0019 serializes a lapse with a consumer's action. It holds the
-publishers, the consumers with their active lease, the pockets with the pocket order, the
-lease registry indexed by expiry, the shed queues of superseded records and dead
-letters, and the one `next_position` counter pockets and records share. A clone forks all of that; the two
-share only what the clock and lease-id source share between clones. Behind `testing`,
+pockets with the pocket order, the lease registry indexed by expiry, an index from each
+consumer id that holds an active lease to that lease, the shed queues of superseded
+records and dead letters, and the one `next_position` counter pockets and records share.
+A clone forks all of that; the two
+share only what the clock and lease-id source share between clones. Nothing registers a
+publisher or a consumer
+([decision 0027](../decisions/0027-no-joining.md)): a publish names no publisher, and a
+consumer id is accepted the first time it is sent, so the queue keeps nothing for an id
+that holds no lease. The index gains an entry when a pull claims a pocket and loses it
+when the lease ends, by release or by lapse. Behind `testing`,
 `Queue::snapshot` shows every entity as values, for tests, over a store that implements
 `InspectRecords`, and `Queue::tick_with_cost` returns a tick's `TickReport` beside a
 `TickCost`, the entries the tick read to find what was due.
 
 **The lease actions and fencing.** `ack`, `nack`, `renew` and `release` each name the
 lease they act under, and check, in the order of the rules' `requires` and before any
-effect, that the consumer has joined, that the lease is in the active registry, that it
-is the consumer's, and, for ack and nack, that its pocket holds the record and that the
+effect, that the lease is in the active registry, that it is the consumer's, and, for
+ack and nack, that its pocket holds the record and that the
 record is not already marked the other way. A refused action changes nothing, its
 lease's `expires_at` included. The registry holds only
 active leases: an ended lease leaves both its id index and its expiry index and is

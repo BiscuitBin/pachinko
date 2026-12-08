@@ -4,5 +4,13 @@
 # change may raise a bound and never lowers one (shared rule 5 of the Quint model
 # series); one that cannot fit the CI job's time stops and asks. QM04 asked: from
 # an empty start the pass at 8 was estimated to overrun it, and on 2026-12-01 the
-# maintainer ruled 6 for pachinko_walk, the one bound lowered (decision 0022).
-pachinko_walk max-steps=6
+# maintainer ruled 6 for pachinko_walk, the first bound lowered (decision 0022).
+# T45 asked: with joining gone a publish and a pull are enabled from the first
+# step, and the pass at 6 no longer fits the job. In one local run, checking
+# through step 5 took 29 minutes and the 6-step pass was stopped on its last
+# step after 90; the base's 6-step pass took about 17. Every trace the old model
+# answered spent at least one step on a join, so 5 steps reach everything 6
+# reached with the joins, and two active leases, which needed 7, need 4. On
+# 2026-12-08 the maintainer ruled 5 for pachinko_walk, the second bound lowered
+# (decision 0022 carries the note).
+pachinko_walk max-steps=5

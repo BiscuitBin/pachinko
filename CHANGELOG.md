@@ -13,6 +13,27 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: `Queue::publish` takes a `Publication` and no publisher, as
+  `publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>`.
+  Nothing registers a publisher, and `PublishError` is left with `EqualRank`.
+- BREAKING: `Queue::lease_view` returns `Option<LeaseView>` and refuses nothing: `None`
+  for any consumer id with no active lease, whether or not the id was ever sent before.
+  A `ConsumerId` is whatever the caller sends with a pull, ack, nack, renew or release,
+  and it is accepted on first use: `Queue::pull` by an id never seen before claims a
+  pocket, and a lease action by one is answered by the lease refusals alone,
+  `LeaseNotActive` and then `LeaseNotYours`, with no check of the id. `PullError` is
+  left with `LeaseId`. One id holds at most one active lease, so callers that send the
+  same id share it, and nothing detects that. The queue's index from a consumer id to
+  its lease holds an id only while that id has an active lease, and an ended lease is
+  returned and not kept. A dead letter still names the consumer that nacked it, in
+  `nacked_by`, until it decays.
+- The specification drops joining, by decision 0027. The rules `PublisherJoins` and
+  `ConsumerJoins`, `entity Publisher`, the publisher argument of `Publish` and the
+  invariants `UniquePublisherId` and `UniqueConsumerId` are gone, which leaves 30 rules
+  and 33 invariants. `Consumer` is an external entity named by the id it sends,
+  `OneActiveLeasePerConsumer` is stated over pairs of leases, and a new `Consuming`
+  guarantee, `ConsumerIdAcceptedOnFirstUse`, says that an id is accepted the first time
+  it is sent and that two workers sending one id share one lease undetected.
 - The specification closes open questions 3, 4, 5 and 7 and keeps two, questions 2 and
   6. `lease_ttl` stays one fixed value; only a publish revives a parked pocket; worker
   pools and priority classes run as separate deployments; and when space must be
@@ -104,10 +125,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   tick, each at 10, 1,000 and 100,000 pockets in ops per second, one op a library call;
   `just bench` runs them by hand, never in CI or the gate.
 - The invariant walk: a seeded proptest walk over every queue trigger that predicts each
-  step's outcome and post-state from the rules, checks all 35 invariants and every
+  step's outcome and post-state from the rules, checks all 33 invariants and every
   declared transition after every step, and proves its generator reaches every state
   and outcome; and the scenario catalog in the testing reference, mapping each of the
-  93 scenarios to the test that pins it.
+  95 scenarios to the test that pins it.
 - Lease expiry and decay: `Queue::tick` lapses every active lease whose `expires_at`
   has passed, in the time of the leases due rather than active, and reports them in
   `TickReport` with the superseded records and dead letters it decayed. A lapse keeps a
@@ -116,15 +137,14 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   until a publish that adds or raises a record revives it.
 - The lease actions: `Queue::ack`, `Queue::nack`, `Queue::renew` and `Queue::release`,
   each fenced to the lease it names and refusing, in rule order, with
-  `LeaseActionError` (`UnknownConsumer`, `LeaseNotActive`, `LeaseNotYours`,
-  `RecordNotHeld`, `MarkConflict`); `SettleOutcome` for an acked or nacked record,
+  `LeaseActionError` (`LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`,
+  `MarkConflict`); `SettleOutcome` for an acked or nacked record,
   `PocketFate` for a requeued or idled pocket, and `DeadLetter` for a nacked version
   kept beside the superseded records once its lease ends. An ended lease leaves the
   registry, and a publish revives an idle pocket at the back.
 - The library tracer: `Queue` over a record store, a clock and a lease-id source, with
-  publisher and consumer joins, publish (new pocket, new key, supersede, stale shed),
-  pull (claim the front pocket, pull within a lease, no pocket available) and the lease
-  view; the `Clock` and `LeaseIds` effect traits with `FakeClock` and
+  publish (new pocket, new key, supersede, stale shed), pull (claim the front pocket,
+  pull within a lease, no pocket available) and the lease view; the `Clock` and `LeaseIds` effect traits with `FakeClock` and
   `CountingLeaseIds`; the `PocketRecords` store seam with `MemoryRecords`; `Config` with
   the specification's defaults and load checks; one `thiserror` error enum per
   operation; and a `testing` feature with the records contract and the queue snapshot.
@@ -145,14 +165,24 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - Renovate configuration over the repository's pins, each update held for approval on its dashboard
   except vulnerability fixes, with the pins that stay manual named in the handbook.
 
+### Removed
+
+- BREAKING: joining, by decision 0027. `Queue::publisher_joins` and
+  `Queue::consumer_joins` are removed with their error enum `JoinError`
+  (`PublisherExists`, `ConsumerExists`); `PublisherId` is removed, since no call names a
+  publisher; and the refusals of an id that had not joined are removed,
+  `PublishError::UnknownPublisher`, `PullError::UnknownConsumer` and
+  `LeaseActionError::UnknownConsumer`.
+- BREAKING, behind the `testing` feature: `testing::Snapshot` loses its `publishers`
+  and `consumers` fields.
+
 ## pachinko [Unreleased][pachinko-unreleased]
 
 ### Added
 
 - An Apache-2.0 service, `pachinko`, that writes its name and the library version.
 - `pachinko serve`: an HTTP/1.1 JSON API over one owner task holding the queue, with
-  the publisher and consumer joins, single-record publish, pull and the lease read, and
-  `GET /healthz`; six flags for the listen address and the specification's five config
+  single-record publish, pull and the lease read, and `GET /healthz`; six flags for the listen address and the specification's five config
   values; the real `SystemClock` and `EpochSerialLeaseIds`; and a clean shutdown on
   SIGTERM or SIGINT (decision 0019).
 - The tick lane: a ticker sweeps every `--sweep-ms` (default 1000), on a lane the
@@ -161,9 +191,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - The four lease routes, `POST /leases/{lease_id}/ack`, `/nack`, `/renew` and
   `/release`, with the error codes `lease_not_active` (409), `lease_not_yours` (403)
   and `record_not_held` (404), and a 400 `bad_request` for a malformed lease id.
-- Batch publish, `POST /publishers/{publisher_id}/publish`: one owner command per
-  request answering one outcome per row in row order, an equal rank answered for its row
-  alone; and the request-shape limits `--max-batch-rows` (1000), `--max-payload-bytes`
+- Batch publish, `POST /records`: one owner command per request answering one outcome
+  per row in row order, an equal rank answered for its row alone; and the request-shape limits `--max-batch-rows` (1000), `--max-payload-bytes`
   (1 MiB) and `--max-body-bytes` (16 MiB, replacing axum's 2 MiB default on every route),
   refused as 413 `too_many_rows`, `payload_too_large` and `body_too_large` before any
   row applies, never for want of room.
@@ -184,6 +213,22 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
+  `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
+  and an empty `records` is still 400 `bad_request`.
+- BREAKING: a publish names no publisher. The body of
+  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`. A
+  body that still sends `publisher_id` is accepted and the field ignored, as every field
+  a route does not read is.
+- A consumer id is accepted on first use, by decision 0027.
+  `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket.
+  `GET /consumers/{consumer_id}/lease` answers 204 for every id that holds no lease,
+  where it answered 404 for an id that had not joined. The four lease routes check no
+  consumer id: they answer 409 `lease_not_active` and then 403 `lease_not_yours`, as
+  they did after the removed check. Two workers that send one consumer id share one
+  lease, and nothing detects it.
+- The load generator joins nothing, publishes its batches at `POST /records` and sends
+  no `publisher_id`.
 - Once the lease-id serial is exhausted, the owner stops with `LeaseIdsExhausted` only
   at a pull that needs a new lease id, leaving that pull unanswered; a pull within a
   lease and a pull that finds no pocket are still answered.
@@ -206,6 +251,15 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   a held key answers `superseded` while the version the consumer holds stays held.
 - A stale publish leaves a parked pocket parked with its count, and the `equal_rank`
   message no longer calls the refusal a placeholder.
+
+### Removed
+
+- BREAKING: the join routes, `POST /publishers/{publisher_id}` and
+  `POST /consumers/{consumer_id}`, by decision 0027. Each now answers 404 with no body,
+  as any path the router does not know does, and so does the batch route's old path.
+- BREAKING: the error codes `publisher_exists` (409), `consumer_exists` (409),
+  `unknown_publisher` (404) and `unknown_consumer` (404). Every other code keeps its
+  name, its status and its place in the order of checks.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

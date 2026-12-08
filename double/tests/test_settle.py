@@ -13,15 +13,14 @@ import unittest
 from collections.abc import Callable
 
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.model import Consumer, Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
+from pachinko_double.model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import LeaseFenced, UnknownConsumer
+from pachinko_double.refusals import LeaseFenced
 from pachinko_double.rules import Registry, Table, dispatch
 from pachinko_double.settle import ACK, NACK, RELEASE, RENEW, Ack, Nack, Release, Renew
 
 from .fixtures import (
-    PUBLISHER,
     T0,
     batch,
     config,
@@ -42,7 +41,7 @@ from .test_pull import RecordingOutcome
 def short_lease() -> tuple[Queue, object, str]:
     """A 10 ms lease_ttl and one record held under c1's lease, pulled at T0."""
     queue, clock, _ = scenario_setting(lease_ttl=10)
-    queue.publish(PUBLISHER, "pk", "k", 1, b"v")
+    queue.publish("pk", "k", 1, b"v")
     return queue, clock, batch(queue, "c1", 10).lease
 
 
@@ -57,17 +56,6 @@ class RenewTest(unittest.TestCase):
         self.assertEqual(lease.expires_at, T0 + 16)
         self.assertEqual(lease.granted_at, T0, "a renew is not a new grant")
 
-    # impl-choice (spec note N18): the Renew trigger takes a Consumer entity, so
-    # the double refuses an id that never joined before any rule is consulted.
-    def test_a_renew_by_a_consumer_that_never_joined_is_refused_and_changes_nothing(self) -> None:
-        queue, clock, lease_id = short_lease()
-        before, reads = queue.snapshot(), clock.reads
-        with self.assertRaises(UnknownConsumer) as raised:
-            queue.renew("stranger", lease_id)
-        self.assertEqual(raised.exception.consumer_id, "stranger")
-        self.assertEqual(queue.snapshot(), before)
-        self.assertEqual(clock.reads, reads)
-
 
 class RenewGuardTest(unittest.TestCase):
     """Renew's guard is the specification's in full: the lease is active and
@@ -77,7 +65,6 @@ class RenewGuardTest(unittest.TestCase):
 
     def test_it_holds_only_for_the_consumers_own_active_lease(self) -> None:
         state = snapshot(
-            consumers=(Consumer("c1"), Consumer("c2")),
             pockets=(pocket("p", PocketStatus.LEASED, position=0), pocket("q", PocketStatus.IDLE, position=None)),
             records=(held("p", "k", position=1),),
             leases=(
@@ -148,7 +135,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(state.next_position, next_position + 1)
         self.assertEqual(records_of(state, "a"), {"a2": a2}, "a2 is queued in place, the acked a1 is consumed")
         self.assertEqual(pocket_order(state), ["b", "a"])
-        self.assertEqual((state.active_leases_by_consumer["c1"], queue.lease_view("c1")), ((), None))
+        self.assertEqual((state.active_leases_by_consumer.get("c1", ()), queue.lease_view("c1")), ((), None))
         self.assertEqual((state.superseded, state.dead_letters), ((), ()))
         self.assertEqual(batch(queue, "c1", 10).pocket, "b")
 
@@ -206,18 +193,33 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotEqual(other.lease, lease_id)
         self.assertEqual(other.pocket, "b")
 
-    # impl-choice (spec note N22): the Release trigger takes a Consumer entity, so
-    # the double refuses an id that never joined before any rule is consulted.
-    def test_a_release_by_a_consumer_that_never_joined_is_refused_and_reads_no_clock(self) -> None:
-        queue, clock, lease_id = short_lease()
-        reads = clock.reads
-        unknown = refused(self, queue, UnknownConsumer, lambda: queue.release("nobody", lease_id))
-        self.assertEqual((unknown.consumer_id, clock.reads), ("nobody", reads))
-
 
 class FencingTest(unittest.TestCase):
     """Ack, nack, renew and release each require their lease to be active and
     the consumer's; the refusal is `LeaseFenced`, and it changes nothing."""
+
+    # guarantee: ConsumerIdAcceptedOnFirstUse (spec notes N18 and N22): no rule
+    # asks whether an id was sent before, so each action is judged by the
+    # lease it names. The double has one lease refusal, `LeaseFenced`, for a
+    # lease that is not active and for another id's active lease (N20, N21).
+    # scenario: S097
+    def test_each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusal(self) -> None:
+        queue, clock, theirs = short_lease()
+        reads = clock.reads
+        actions: dict[str, Callable[[str], None]] = {
+            "Ack": lambda lease_id: queue.ack("stranger", lease_id, "k"),
+            "Nack": lambda lease_id: queue.nack("stranger", lease_id, "k"),
+            "Renew": lambda lease_id: queue.renew("stranger", lease_id),
+            "Release": lambda lease_id: queue.release("stranger", lease_id),
+        }
+        for lease_id in ("never-issued", theirs):
+            for action, act in actions.items():
+                with self.subTest(lease=lease_id, action=action):
+                    fenced = refused(self, queue, LeaseFenced, lambda: act(lease_id))
+                    self.assertEqual(
+                        (fenced.action, fenced.consumer_id, fenced.lease_id), (action, "stranger", lease_id)
+                    )
+        self.assertEqual(clock.reads, reads, "no refusal read the clock")
 
     # scenario: S051
     def test_renewals_do_not_stack(self) -> None:
@@ -248,10 +250,10 @@ class FencingTest(unittest.TestCase):
     # scenario: S068
     def test_a_consumer_that_re_claims_the_same_pocket_cannot_use_its_old_lease(self) -> None:
         queue, clock = scenario_queue()
-        queue.publish(PUBLISHER, "pk", "k", 1, b"v1")
+        queue.publish("pk", "k", 1, b"v1")
         old = batch(queue, "c1", 10).lease
         queue.release("c1", old)
-        queue.publish(PUBLISHER, "pk", "k", 2, b"v2")
+        queue.publish("pk", "k", 2, b"v2")
         new = batch(queue, "c1", 10)
         self.assertNotEqual(new.lease, old)
         self.assertEqual((new.pocket, [r.rank for r in new.records]), ("pk", [2]))
@@ -307,7 +309,6 @@ class ResetsOnHandBuiltStatesTest(unittest.TestCase):
     def view(self, mark: Mark, *more: Record) -> View:
         state = snapshot(
             config=config(max_consecutive_expiries=5),
-            consumers=(Consumer("c1"),),
             pockets=(pocket("p", PocketStatus.LEASED, position=0, consecutive_expiries=2),),
             records=(held("p", "k", position=1, mark=mark, nacked_at=T0 if mark is Mark.NACKED else None), *more),
             leases=(lease("lease-1", "p", "c1", granted_at=T0, expires_at=T0 + 1_000),),

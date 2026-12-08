@@ -223,8 +223,11 @@ No gate or CI job installs or runs Studio, and `just check` never starts a machi
 `pachinko serve` listens for HTTP/1.1 on `--listen`, which is `127.0.0.1:8080` unless
 set, so by default only the host itself can reach it
 ([decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)). There is no
-authentication, no TLS and no rate limiting: anyone who can reach the address can join
-under any id, publish into any pocket and pull any record. `--listen 0.0.0.0:<port>`
+authentication, no TLS and no rate limiting: anyone who can reach the address can
+publish into any pocket, pull any record and use any consumer id. Nothing registers an
+id, and two clients that send the same one share its lease: either can read it, extend
+it, ack or nack under it and release it, and nothing detects that
+([decision 0027](../decisions/0027-no-joining.md)). `--listen 0.0.0.0:<port>`
 opens that to the network, and the service does not warn; put it behind a proxy or a
 firewall that decides who reaches it. [HTTP API](../reference/http-api.md) lists every
 route.

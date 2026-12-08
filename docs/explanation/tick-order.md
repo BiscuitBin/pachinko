@@ -53,7 +53,7 @@ aggregate fields.
 
 ### Two different deadlines
 
-With a lease TTL of 10 and two joined consumers, publish A and then B at 0.
+With a lease TTL of 10 and two consumers, publish A and then B at 0.
 The first consumer pulls A at 0 and renews it at 2. The second pulls B at 1.
 Before tick 12 both leases are active, B due at 11 and A at 12. Both reports
 list B then A. Rust does so even with B's numeric id greater than A's.

@@ -1,6 +1,6 @@
 //! The invariant walk: every trigger in any order, refused ones included, with
 //! each step's outcome and post-state predicted from the snapshot before it (in
-//! `walk`), and after every step all 35 invariants, every declared transition and
+//! `walk`), and after every step all 33 invariants, every declared transition and
 //! the `Consuming` guarantees checked by name.
 //!
 //! Six guards no direct test can make fail, because an invariant the walk checks
@@ -121,8 +121,6 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::shed_before_expiry(s);
     invariants::nacked_before_expiry(s);
     invariants::granted_before_expiry(s);
-    invariants::unique_publisher_id(s);
-    invariants::unique_consumer_id(s);
     invariants::one_pocket_per_key(s);
     invariants::one_record_per_key_per_pocket(s);
     invariants::one_active_lease_per_pocket(s);
@@ -408,8 +406,6 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: invariant.DeadLetter.NackedBeforeExpiry
 // obligation: invariant.Lease.GrantedBeforeExpiry
 // obligation: invariant.Lease.EndedAfterGrant
-// obligation: invariant.UniquePublisherId
-// obligation: invariant.UniqueConsumerId
 // obligation: invariant.OnePocketPerKey
 // obligation: invariant.OneRecordPerKeyPerPocket
 // obligation: invariant.OneActiveLeasePerPocket
@@ -483,10 +479,6 @@ fn every_invariant_holds_after_every_step_of_any_walk() {
 /// What a blind generator would miss: every state the module names and every
 /// outcome the rules give, refusals included.
 const WANTED: &[&str] = &[
-    "publisher joins true",
-    "publisher joins false",
-    "consumer joins true",
-    "consumer joins false",
     "publish Created",
     "publish NewKey",
     "publish Superseded",
@@ -495,11 +487,10 @@ const WANTED: &[&str] = &[
     "publish Stale",
     "stale publish leaves a parked pocket parked",
     "publish EqualRank",
-    "publish UnknownPublisher",
+    "publish EqualRank with other bytes",
     "revive Idle",
     "revive Parked",
     "pull NoPocketAvailable",
-    "pull UnknownConsumer",
     "pull claims",
     "pull within lease",
     "empty batch",
@@ -507,7 +498,6 @@ const WANTED: &[&str] = &[
     "ack marks",
     "ack repeats",
     "ack MarkConflict",
-    "ack UnknownConsumer",
     "ack LeaseNotActive",
     "ack LeaseNotYours",
     "ack RecordNotHeld",
@@ -515,18 +505,15 @@ const WANTED: &[&str] = &[
     "nack marks",
     "nack repeats",
     "nack MarkConflict",
-    "nack UnknownConsumer",
     "nack LeaseNotActive",
     "nack LeaseNotYours",
     "nack RecordNotHeld",
     "nack resets a counted pocket",
     "renew accepted",
-    "renew UnknownConsumer",
     "renew LeaseNotActive",
     "renew LeaseNotYours",
     "release Queued",
     "release Idle",
-    "release UnknownConsumer",
     "release LeaseNotActive",
     "release LeaseNotYours",
     "release RequeueUnsettledRecord",

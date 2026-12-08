@@ -288,10 +288,7 @@ fn payload_bytes_and_keys_round_trip_unchanged() {
         Rank::new(1),
         Payload::new(every_byte.clone()),
     );
-    fixture
-        .queue
-        .publish(&crate::fixture::publisher(), publication)
-        .unwrap();
+    fixture.queue.publish(publication).unwrap();
     let batch = fixture.pull("c1", 1);
     assert_eq!(batch.pocket_key.as_str(), pocket);
     assert_eq!(batch.records[0].key.as_str(), key);

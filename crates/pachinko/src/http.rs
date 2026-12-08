@@ -23,8 +23,8 @@ use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use libpachinko::{
-    ConsumerId, HeldRecord, JoinError, LeaseActionError, LeaseId, Payload, PocketKey, Publication,
-    PublishError, PublishOutcome, PublisherId, PullError, PullOutcome, Rank, RecordKey,
+    ConsumerId, HeldRecord, LeaseActionError, LeaseId, Payload, PocketKey, Publication,
+    PublishError, PublishOutcome, PullError, PullOutcome, Rank, RecordKey,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -92,13 +92,8 @@ pub(crate) fn router(
 /// timeout; `router` adds the unbounded probes after the bound is applied.
 fn api() -> Router<AppState> {
     Router::new()
-        .route("/publishers/{publisher_id}", post(publisher_joins))
-        .route("/consumers/{consumer_id}", post(consumer_joins))
         .route("/pockets/{pocket_key}/records/{record_key}", put(publish))
-        .route(
-            "/publishers/{publisher_id}/publish",
-            post(batch::publish_batch),
-        )
+        .route("/records", post(batch::publish_batch))
         .route("/consumers/{consumer_id}/pull", post(pull))
         .route("/consumers/{consumer_id}/lease", get(lease_read::lease))
         .route("/leases/{lease_id}/ack", post(leases::ack))
@@ -129,18 +124,6 @@ async fn run_bounded(bound: Duration, request: Request, next: Next) -> Response 
 /// Why a request was refused: one variant per code on the wire.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum Refusal {
-    /// `PublisherJoins` named a publisher that has already joined.
-    #[error("publisher {0} has already joined")]
-    PublisherExists(PublisherId),
-    /// `ConsumerJoins` named a consumer that has already joined.
-    #[error("consumer {0} has already joined")]
-    ConsumerExists(ConsumerId),
-    /// A publish named a publisher that has not joined.
-    #[error("publisher {0} has not joined")]
-    UnknownPublisher(PublisherId),
-    /// A pull or lease read named a consumer that has not joined.
-    #[error("consumer {0} has not joined")]
-    UnknownConsumer(ConsumerId),
     /// A publish carried the stored record's rank, which no publish rule covers:
     /// the specification rejects it, and it changes nothing.
     #[error(
@@ -217,14 +200,10 @@ impl Refusal {
     /// The status the refusal is answered with.
     pub(crate) const fn status(&self) -> StatusCode {
         match self {
-            Self::PublisherExists(_)
-            | Self::ConsumerExists(_)
-            | Self::EqualRank { .. }
-            | Self::LeaseNotActive(_)
-            | Self::MarkConflict(_) => StatusCode::CONFLICT,
-            Self::UnknownPublisher(_) | Self::UnknownConsumer(_) | Self::RecordNotHeld(_) => {
-                StatusCode::NOT_FOUND
+            Self::EqualRank { .. } | Self::LeaseNotActive(_) | Self::MarkConflict(_) => {
+                StatusCode::CONFLICT
             }
+            Self::RecordNotHeld(_) => StatusCode::NOT_FOUND,
             Self::LeaseNotYours(_) => StatusCode::FORBIDDEN,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::NotReady(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -238,10 +217,6 @@ impl Refusal {
     /// The refusal's code on the wire.
     pub(crate) const fn code(&self) -> &'static str {
         match self {
-            Self::PublisherExists(_) => "publisher_exists",
-            Self::ConsumerExists(_) => "consumer_exists",
-            Self::UnknownPublisher(_) => "unknown_publisher",
-            Self::UnknownConsumer(_) => "unknown_consumer",
             Self::EqualRank { .. } => "equal_rank",
             Self::LeaseNotActive(_) => "lease_not_active",
             Self::LeaseNotYours(_) => "lease_not_yours",
@@ -264,22 +239,11 @@ fn unmapped(error: &impl std::fmt::Debug) -> Refusal {
     Refusal::NotReady(format!("unmapped library refusal {error:?}"))
 }
 
-impl From<JoinError> for Refusal {
-    fn from(error: JoinError) -> Self {
-        match error {
-            JoinError::PublisherExists(id) => Self::PublisherExists(id),
-            JoinError::ConsumerExists(id) => Self::ConsumerExists(id),
-            other => unmapped(&other),
-        }
-    }
-}
-
 impl Refusal {
     /// The refusal for a publish into `pocket_key`: the library's error does not
     /// carry the pocket, so a publish error is converted only with it.
     pub(crate) fn from_publish(error: PublishError, pocket_key: &PocketKey) -> Self {
         match error {
-            PublishError::UnknownPublisher(id) => Self::UnknownPublisher(id),
             PublishError::EqualRank { key, rank } => Self::EqualRank {
                 pocket_key: pocket_key.clone(),
                 record_key: key,
@@ -290,19 +254,18 @@ impl Refusal {
     }
 }
 
+/// No pull refusal has a code on the wire. The library's one refusal,
+/// [`PullError::LeaseId`], never reaches a handler: the owner stops on it and
+/// leaves the pull unanswered. Any that does reach one is the forced arm's.
 impl From<PullError> for Refusal {
     fn from(error: PullError) -> Self {
-        match error {
-            PullError::UnknownConsumer(id) => Self::UnknownConsumer(id),
-            other => unmapped(&other),
-        }
+        unmapped(&error)
     }
 }
 
 impl From<LeaseActionError> for Refusal {
     fn from(error: LeaseActionError) -> Self {
         match error {
-            LeaseActionError::UnknownConsumer(id) => Self::UnknownConsumer(id),
             LeaseActionError::LeaseNotActive(id) => Self::LeaseNotActive(id),
             LeaseActionError::LeaseNotYours(id) => Self::LeaseNotYours(id),
             LeaseActionError::RecordNotHeld(key) => Self::RecordNotHeld(key),
@@ -391,10 +354,11 @@ impl IntoResponse for Refusal {
     }
 }
 
-/// The body of `PUT /pockets/{pocket_key}/records/{record_key}`.
+/// The body of `PUT /pockets/{pocket_key}/records/{record_key}`. It names no
+/// publisher; a field it does not declare, such as the `publisher_id` it once
+/// required, is ignored.
 #[derive(Debug, Deserialize)]
 struct PublishBody {
-    publisher_id: String,
     rank: i64,
     /// The payload bytes, base64 with the standard alphabet and padding.
     payload: String,
@@ -508,26 +472,6 @@ async fn readyz(State(state): State<AppState>) -> Result<StatusCode, Refusal> {
     }
 }
 
-/// `POST /publishers/{publisher_id}`: 201 with no body.
-async fn publisher_joins(
-    State(state): State<AppState>,
-    path: Result<Path<String>, PathRejection>,
-) -> Result<StatusCode, Refusal> {
-    let Path(id) = path?;
-    state.queue.publisher_joins(PublisherId::new(id)).await??;
-    Ok(StatusCode::CREATED)
-}
-
-/// `POST /consumers/{consumer_id}`: 201 with no body.
-async fn consumer_joins(
-    State(state): State<AppState>,
-    path: Result<Path<String>, PathRejection>,
-) -> Result<StatusCode, Refusal> {
-    let Path(id) = path?;
-    state.queue.consumer_joins(ConsumerId::new(id)).await??;
-    Ok(StatusCode::CREATED)
-}
-
 /// `PUT /pockets/{pocket_key}/records/{record_key}`: 200 with the outcome.
 async fn publish(
     State(state): State<AppState>,
@@ -544,7 +488,7 @@ async fn publish(
     );
     let outcome = state
         .queue
-        .publish(PublisherId::new(body.publisher_id), publication)
+        .publish(publication)
         .await?
         .map_err(|error| Refusal::from_publish(error, &pocket_key))?;
     Ok(Json(PublishReply {
@@ -552,7 +496,9 @@ async fn publish(
     }))
 }
 
-/// `POST /consumers/{consumer_id}/pull`: 200 with a batch or `no_pocket`.
+/// `POST /consumers/{consumer_id}/pull`: 200 with a batch or `no_pocket`. The
+/// consumer id is whatever the path carries: nothing registers one, so an id sent
+/// for the first time is accepted.
 async fn pull(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -591,8 +537,8 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::get;
     use libpachinko::{
-        Config, ConsumerId, JoinError, LeaseActionError, LeaseId, PocketKey, PublishError,
-        PublisherId, PullError, Queue, Rank, RecordKey,
+        Config, LeaseActionError, LeaseId, LeaseIdError, PocketKey, PublishError, PullError, Queue,
+        Rank, RecordKey,
     };
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
@@ -746,20 +692,18 @@ mod tests {
         let seen = serve_while(routes, |probe| {
             // One line per route in `api()`: a route added there gets a line here.
             [
-                probe.send("POST", "/publishers/p").0,
-                probe.send("POST", "/consumers/c").0,
                 probe
                     .send_json(
                         "PUT",
                         "/pockets/a/records/k",
-                        r#"{"publisher_id": "p", "rank": 1, "payload": ""}"#,
+                        r#"{"rank": 1, "payload": ""}"#,
                     )
                     .0,
                 probe
                     .send_json("POST", "/consumers/c/pull", r#"{"limit": 1}"#)
                     .0,
                 probe.send("GET", "/consumers/c/lease").0,
-                probe.send_json("POST", "/publishers/p/publish", BATCH).0,
+                probe.send_json("POST", "/records", BATCH).0,
                 probe.send_json("POST", &lease("ack"), SETTLE).0,
                 probe.send_json("POST", &lease("nack"), SETTLE).0,
                 probe.send_json("POST", &lease("renew"), CONSUMER).0,
@@ -769,9 +713,9 @@ mod tests {
             ]
         })
         .await;
-        let mut bounded = [408; 12];
-        bounded[10] = 200;
-        bounded[11] = 204;
+        let mut bounded = [408; 10];
+        bounded[8] = 200;
+        bounded[9] = 204;
         assert_eq!(seen, bounded);
     }
 
@@ -789,30 +733,6 @@ mod tests {
             answered(refusal).await,
             (status, json!({"error": code, "message": message}))
         );
-    }
-
-    #[tokio::test]
-    async fn publisher_exists_is_409() {
-        let refusal = Refusal::PublisherExists(PublisherId::new("p"));
-        assert_answered(refusal, StatusCode::CONFLICT, "publisher_exists").await;
-    }
-
-    #[tokio::test]
-    async fn consumer_exists_is_409() {
-        let refusal = Refusal::ConsumerExists(ConsumerId::new("c"));
-        assert_answered(refusal, StatusCode::CONFLICT, "consumer_exists").await;
-    }
-
-    #[tokio::test]
-    async fn unknown_publisher_is_404() {
-        let refusal = Refusal::UnknownPublisher(PublisherId::new("p"));
-        assert_answered(refusal, StatusCode::NOT_FOUND, "unknown_publisher").await;
-    }
-
-    #[tokio::test]
-    async fn unknown_consumer_is_404() {
-        let refusal = Refusal::UnknownConsumer(ConsumerId::new("c"));
-        assert_answered(refusal, StatusCode::NOT_FOUND, "unknown_consumer").await;
     }
 
     #[tokio::test]
@@ -952,52 +872,35 @@ mod tests {
     }
 
     #[test]
-    fn every_join_publish_and_pull_refusal_has_its_own_mapping() {
-        let (p, c) = (PublisherId::new("p"), ConsumerId::new("c"));
+    fn the_publish_refusal_has_its_own_mapping() {
         let (pocket, key, rank) = (PocketKey::new("q"), RecordKey::new("k"), Rank::new(1));
-        assert_mapped([
-            (
-                Refusal::from(JoinError::PublisherExists(p.clone())),
-                Refusal::PublisherExists(p.clone()),
-            ),
-            (
-                Refusal::from(JoinError::ConsumerExists(c.clone())),
-                Refusal::ConsumerExists(c.clone()),
-            ),
-            (
-                Refusal::from_publish(PublishError::UnknownPublisher(p.clone()), &pocket),
-                Refusal::UnknownPublisher(p),
-            ),
-            (
-                Refusal::from_publish(
-                    PublishError::EqualRank {
-                        key: key.clone(),
-                        rank,
-                    },
-                    &pocket,
-                ),
-                Refusal::EqualRank {
-                    pocket_key: pocket.clone(),
-                    record_key: key,
+        assert_mapped([(
+            Refusal::from_publish(
+                PublishError::EqualRank {
+                    key: key.clone(),
                     rank,
                 },
+                &pocket,
             ),
-            (
-                Refusal::from(PullError::UnknownConsumer(c.clone())),
-                Refusal::UnknownConsumer(c),
-            ),
-        ]);
+            Refusal::EqualRank {
+                pocket_key: pocket.clone(),
+                record_key: key,
+                rank,
+            },
+        )]);
+    }
+
+    #[test]
+    fn a_pull_refusal_that_reaches_a_handler_is_the_forced_arm() {
+        let refusal = Refusal::from(PullError::LeaseId(LeaseIdError::Exhausted));
+        assert_eq!(refusal.code(), "not_ready");
+        assert!(refusal.to_string().contains("Exhausted"), "{refusal}");
     }
 
     #[test]
     fn every_lease_action_refusal_has_its_own_mapping() {
-        let c = ConsumerId::new("c");
         let lease = LeaseId::from_u128(7);
         assert_mapped([
-            (
-                Refusal::from(LeaseActionError::UnknownConsumer(c.clone())),
-                Refusal::UnknownConsumer(c),
-            ),
             (
                 Refusal::from(LeaseActionError::LeaseNotActive(lease)),
                 Refusal::LeaseNotActive(lease),
