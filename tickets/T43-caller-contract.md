@@ -745,6 +745,19 @@ one merges or the note is carried over.
 The answer to point 5 begins "Maybe", so it is taken as a leaning and not yet as a ruling. It
 is asked again in the second pass, as a question of its own.
 
+**The second pass.** The first pass left names, wire forms and loose ends that the record has
+to state as decided. They were put the same way: a figure for each on the same scratch page,
+and a second read by Neon (`gemini-4-neon-high`, through `agy`, files only) of each question
+against the intent already encoded, quoted in the question. Its quotations were checked against
+the files before use.
+
+| Point | Date | The maintainer's answer |
+| --- | --- | --- |
+| The names of the six refusals that exist today: `LeaseNotActive`, `LeaseNotYours`, `EqualRank`, `RecordNotHeld`, `MarkConflict`, `ConfigRefused` | 2026-12-07 | "Confirm all six (Recommended)" |
+| The name of the refusal of a rank out of range | 2026-12-07 | "RankOutOfRange (Recommended)" |
+| The name and wire value of open point 7's new pull outcome | 2026-12-07 | "NothingClaimed, nothing_claimed (Recommended)" |
+| The names of the answers in the module: `Published`, `Renewed`, `Marked`, `Released` | 2026-12-07 | "Confirm the four (Recommended)" |
+
 The two answers to open point 7 together are option 7b: a new outcome, the same whether or not a
 pocket is queued.
 
@@ -754,7 +767,11 @@ advice of a second model on which option best fits the intent the decisions, the
 and the Quint model already encode: Neon, `gemini-4-neon-high`, run headless through `agy` in
 plan mode, reading files only. It found no conflict between the seven answers given before it
 was asked and that intent. Its advice was quoted in each question under the words "NEON ON
-ENCODED INTENT"; the executor checked its quotations against the files before using them.
+ENCODED INTENT"; the executor checked the quotations it used against the files. One detail did
+not check out and is not relied on: Neon dated the comment on `entity SupersededRecord` to
+2026-11-24, and that comment carries no date. The comment itself is there, an entity's
+clarification that is not a caller guarantee, which is what the advice on "may be forgotten"
+rested on.
 
 ## Open points
 
