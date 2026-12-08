@@ -1095,7 +1095,8 @@ verify-quint: quint: verified in 1276 s: 1 instance, 40 properties, 12 witnesses
   33 runs it made, and its one pass run names the same 40 properties in the same order.
   Its time lies on both sides of the baseline's on the same model, and at or under T49's
   two runs of the old recipe on the merged model ("Time budget"). One baseline run cannot
-  settle a few per cent (checkpoint 2, C07). **In CI: open**; see "In CI".
+  settle a few per cent (checkpoint 2, C07). **In CI: holds in one run**, 53 of the job's 60
+  minutes; see "In CI".
 - **F: the shards agree with the whole pass, and cost more.** By hand at `e3744d1` on port
   8822, each of four shards of ten exited 0 with `State 0: Checking 10 state invariants`,
   in 136, 159, 206 and 440 s. Another worktree's verify ran beside the last two; run again
@@ -1199,7 +1200,28 @@ Before the commit, on QM05's model: 156, 169, 242 and 413 s, 1549 s in all.
 
 ### In CI
 
-Not run: the push is not authorised yet, so claim 12's CI half is open.
+The maintainer authorised the push and the pull request, number 78, on 2026-12-08, with no
+further round of checkpoint 2. `quint-spec` had moved to `05f891d` by then: T43's documents
+and tickets alone, which merge cleanly, so nothing was merged or rerun here.
+
+- Run: <https://github.com/BiscuitBin/pachinko/actions/runs/48138073188>, every job green.
+- Tested: `bd82d116d278ba11d63e248bd4dc5a47a00c3e75`, the merge of
+  `fae1bb8ea9d50cfb630ee58be9c94509225148a9` into
+  `05f891da77eff90a3e8b919ddbbc95bda1aa9da0`.
+- The `quint` job: success in 3186 s, 53 minutes 6 seconds of its 60. Its pass and its
+  last line:
+
+```text
+verify-quint: pachinko_walk: pass 1 of 1: 40 properties hold for 6 steps (2175 s, port 39545)
+verify-quint: quint: verified in 3093 s: 1 instance, 40 properties, 12 witnesses, 19 mutants, 33 runs
+```
+
+That leaves 414 s, and the next job may not fit. With T49's model and the recipe without
+QM15, four `quint` jobs on 2026-12-08 took 2204 s (run 48131516789), 2889 s (48137173065),
+3368 s (47992282390) and the whole 60 minutes: run 47987824449, on T49's branch, was
+stopped in its mutants by `The job has exceeded the maximum execution time of 1h0m0s`. So
+QM15's job is inside the range the old recipe gives, and the timeout is too near for this
+model with or without QM15. Handed back with ruling 1.
 
 Before QM15, ten successful `quint` jobs since QM05 merged took 1831, 2324, 2351, 2585, 2599,
 2790, 2850, 2866, 3087 and 3418 s (30.5 to 57 minutes of the 60). The slowest is
