@@ -1246,6 +1246,10 @@ What the answers settle beyond their own words:
   by" cells there.
 - One question was new at this Stop, the last in the table. It follows from two answers
   already given and names no design of its own, so step 7 went on.
+- The question on tick order 1 was put with this sentence: "With your answer \"Leases and
+  two counts\" the tick reports the lapsed leases, so this order is what a caller sees."
+  The maintainer answered it as put. No answer says in its own words that the report
+  lists the leases in lapse order.
 
 ### The follow-up tickets and review T42-2 (step 7)
 

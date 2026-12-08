@@ -11,6 +11,14 @@ requires: []
 This record supersedes [decision 0014](0014-service-runtime-deferred.md), which deferred
 the runtime until a specification named a surface the service exposes.
 
+**Note, 2026-12-08.** [Decision 0026](0026-clock-model.md) has ruled the clock model. The
+hold, which this record calls the clamp, moves into the specification as the queue's
+latest time. Anchored monotonic replaces the wall clock as the service's clock source.
+The tick is stated on a surface, with a rule of its own. The code has not moved yet, and
+this record still describes the code as it is: "Clock" and the last line of "What would
+reopen this" below are the code today, not the ruled model.
+`tickets/T55-land-clock-model.md` lands the change and revises this record then.
+
 ## Context
 
 Decision 0014 chose no async runtime, transport or HTTP stack and named its trigger: the

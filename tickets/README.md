@@ -72,6 +72,7 @@ snapshot.
 | T47 | State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position | `T47-start-rule-and-config-bounds.md` | T40, T43, T49 | none | todo |
 | T48 | Bound rank to signed 64-bit integers in the specification, double and tests | `T48-bound-rank-to-signed-64-bit.md` | T43, T44 | none | todo |
 | T49 | Scope `Pocket.position` to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled) | `T49-pocket-position-when-active.md` | T40 | none | todo |
+| T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
@@ -102,7 +103,7 @@ from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait 
 and T49; T44 (feeding T48) and T45 depend on no ticket:
 
 ```text
-T41 ── T42
+T41 ── T42 ── T55
 T43 ─┬─ T46
      ├─ T47
      └─ T48
@@ -237,7 +238,11 @@ the MVP wave.
   drafted by one subagent each and reviewed once by two Codex `gpt-6-astra` lenses before
   the commit; T48 was drafted under T44; T49 was drafted and reviewed under T40's §14
   checkpoint T40-3 (originally drafted as T48 and renumbered to T49 after PR 71 merged
-  T44's T48 on `origin/quint-spec`).
+  T44's T48 on `origin/quint-spec`). T55 lands the clock model the maintainer ruled on
+  2026-12-07 and 2026-12-08 under T42 (decision 0026), the specification first and then
+  the library, the service and the double, and revises the note T42 added to decision
+  0019; it was drafted at T42's step 7, with the id the maintainer allotted, since the
+  ids between were given to tickets open beside T42.
 - **Review of the follow-up set.** The four tickets were reviewed on 2026-11-07 before
   they were committed, on the same §14 procedure, from a baseline `just check` ending
   `All checks passed and the worktree is unchanged.` at `4daf9df`: two Codex

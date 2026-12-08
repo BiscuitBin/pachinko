@@ -73,9 +73,11 @@ it may not decide, and what a green run of it does and does not show.
 Decision 0023 records where the pocket order lives (T40): `Pocket.position` stays on
 `Pocket` as a lifecycle-scoped field (`Integer when status = queued | leased`), cleared
 to `null` on idling and parking while `Queue.next_position` remains shared with records.
-Decision 0026 records the clock model put to the maintainer (T42). It is proposed and
-awaits the maintainer's ruling: what the specification is to say of `now`, the tick that
-applies the lapses and the decays, and the clock sources compared. Numbers 0024, 0025 and
+Decision 0026 records the clock model put to the maintainer (T42). It is accepted, ruled
+on 2026-12-07 and 2026-12-08: the queue keeps its latest time and holds a clock reading
+behind it there, the tick that applies the lapses and the decays is stated on a surface
+with a rule of its own, and anchored monotonic is the service's clock source.
+`tickets/T55-land-clock-model.md` lands it. Numbers 0024, 0025 and
 0027 were allotted to tickets open beside T42 when 0026 was written, and are not free.
 The next decision is 0028.
 
