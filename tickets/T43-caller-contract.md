@@ -1,7 +1,7 @@
 ---
 id: T43
 title: "Decide the caller contract: what each action answers, the lease's id, and the named refusals and their order"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t43-caller-contract
@@ -855,37 +855,119 @@ not advance the queue's time"; and that "the library's check catches" a source t
 an id not above the last. The record quotes the question's text. The three clauses are the
 executor's reading, and the lease-id ticket states them as such.
 
+### The record, ruled, and the follow-up tickets (step 6)
+
+**The record.** `docs/decisions/0025-caller-contract.md` now states the decision: each answer
+quoted with its date under the point it belongs to, the options that lost, the contract by
+trigger, each named refusal and the check order, how the module states an answer and a refusal,
+the lease's id with its sources and text form, the wire, and the answers T46, T47 and T48 wait
+on under their own headings. "What exists today" and "The sources" are kept. A subagent
+rewrote it from the answers above; the executor read its report and the sections that state
+the contract.
+
+Its specification text is one variant of the module, `ruled`, composed from the step-4
+variants and gated whole by the fail-closed script of step 4. Rerun by the executor after the
+last edit of the record:
+
+```text
+# commit 96a957c (the variant copied over the module, both gates run, the module restored)
+$ PATH="$HOME/.cargo/bin:$PATH" sh ai_tmp/t43/gate-runs.sh ruled; echo "script exit $?"
+ruled: check-specs exit 0; analyse-specs exit 0
+git status --short docs/specs: exit 0 (nothing printed above means clean)
+script exit 0
+$ git status --short docs/specs; echo "docs/specs status exit $?"
+docs/specs status exit 0
+```
+
+The two outputs end `allium check: 1 specifications, no diagnostics and no findings.` and
+`allium analyse: 1 specifications, no diagnostics and no findings.` The record's nine `diff`
+blocks hold the variant's 190 changed lines, compared line for line by script at `96a957c`.
+The planner counts 255 obligations for the variant against the module's 238, 17 more and none
+fewer; the record lists them by position, since the planner numbers a rule's `rule-failure`
+ids by the place of each `requires`.
+
+What the green run does not show, which the record says in its own section: the pinned
+checker does not check the value after an enum's name, and the language reference does not
+define the spelling `PublishOutcome.created` that the draft uses so that the two declared
+enums are referenced. Two probes through the same script, at `1fdeee1`: the draft with the six
+values written bare and the enums declared fails `just check-specs`
+(`allium.definition.unused`), and the draft with `PublishOutcome.nonsense` passes. The form is
+left to T51, which tries the forms and puts them to the maintainer if none is both a declared
+enum and defined by the reference.
+
+Corrections of fact made in the rewrite, each against its source: option 9.1b would have needed
+no new decision record, since decision 0003 names randomness among its six effects ("A trait
+for one of the six named effects is this decision applied, not a reopening of it"); the id's
+timestamp is no longer said to equal `granted_at`; the batch route is no longer an open
+sub-question. The ticket writers then re-verified the record against the tree at `1001fc2` and
+found it loose or incomplete in nine places, which a third subagent corrected: what a refusal
+and the clock is said to be (the drafted guarantees say a refused action "changes nothing";
+whether a refusal may read the clock stays T42's), the tests that read the ended `Lease` a
+release stops returning, `renew` and the batch's `expires_at` in the double, the owner of the
+Vocabulary entry for a batch, which `requires` renumbers which obligation tags, decision 0022's
+sentence and counts that T50 makes stale, what the new check catches that `StillActive` does
+not, and the owner of the double's reading of ended leases.
+
+**The follow-up tickets.** One subagent each, from the committed record and a shared brief;
+the executor read each writer's report and settled the seams between them.
+
+| Ticket | Lands | Stops it has for the maintainer |
+| --- | --- | --- |
+| `tickets/T50-lease-id.md` | the lease's id through every layer, and the revision of decision 0019's "Lease ids" paragraph | before a counter layout gives up what today's random bits give (ids hard to predict, ids that differ between two runs with no log, a refusal to start when the random source fails) or changes the record; push and pull request |
+| `tickets/T51-answers.md` | `Published`, `Renewed`, `Marked`, `Released`, the batch's `expires_at`, wire rows 1, 2 and 9 | the form of the six values if none is both a declared enum and defined by the reference; what the tests of a released lease rest on once a release no longer returns it, and whether `LeaseStatus::Released` stays public; push and pull request |
+| `tickets/T52-refusals.md` | the two guarantees and their order, lease actions by id, the double's names, what a refusal carries | how the Quint model carries a refusal's name; whether an id never issued gets a catalog row of its own; push and pull request |
+| `tickets/T53-pockets-as-object-storage.md` | nothing: it explores the maintainer's note | which reading of the note is meant; the options; push and pull request |
+
+T54 was held for this set and is unused. Each of T50 to T52 carries the Quint model's
+conditional row and step written out in full. The rows and edges are in `tickets/README.md`.
+
+**For the maintainer: the tickets that waited.** T46, T47 and T48 can now be given their
+answers; each is under its own heading in the record. Editing those three tickets is their
+owners' work and was not done here. Their texts predate the record in places the writers
+noticed: T48 still says T43's inventory "does not yet list an out-of-range rank refusal", and
+T47 does not mention `last_lease_id`, whose first value the start rule now owes.
+
+**The note in T42.** `tickets/T42-clock-model.md` gained a dated note under "The other
+tickets", by the maintainer's answer to point 4 beside the nine. It is outside this ticket's
+Files touched and is the only such edit. T42 is being worked in its own worktree, which does
+not have the note until this branch merges.
+
 ## Open points
 
-- The nine open points in Context are step 5's to settle, with the seven points the record
-  lists beside them. Point 6 beside the nine (is "never reused" to be restated as a
-  likelihood?) is put before open point 9, since its answer decides whether random bits with
-  nothing kept is available at all.
-- How the follow-up work is cut into tickets is proposed at step 5 and fixed at step 6.
-- Whether this ticket's record can serve as the decision record a new randomness effect needs
-  depends on the answer to open point 9.
+The nine open points, the seven beside them and the ticket cut were all ruled on 2026-12-07
+(step 5), so none of them is open. Of the points review T43-1 left for the follow-ups, the
+answers closed these: the form of a refusal is 6b, so the undrafted forms 6c and 6d are moot;
+the batch route keeps its row values (wire row 2); the id's timestamp is `now`; the last id
+starts at 0, written by whichever of T47 and T50 lands second; a claim's generator steps ahead
+and pull has no named refusal; open point 7's wire form is 200
+`{"outcome": "nothing_claimed"}`.
 
-Left open by review T43-1, for the follow-up tickets:
+What stays open, and where it goes:
 
-- **No checked draft of form 6d.** The one-rule-per-action form of open point 6 was drafted on
-  Ack alone, binds a `Lease`, and reads `record.mark` outside a `requires`, which the Allium
-  reference's line 456 calls an error. The pinned checker does not report it. If the maintainer
-  rules for 6d, the follow-up that lands it first shows a form that meets line 456 and works
-  for an id that is looked up.
-- **Form 6c is drafted on one rule.** The comments exist for `AckMarksRecord` and the Publish
-  comment; the other six lease rules are extrapolation until a follow-up writes them.
-- **By-id rules rest on reading order.** Every by-id draft tests `exists lease` in a `requires`
+- **The form of the six lower-case values in the module.** The reference does not define the
+  spelling the gated draft uses for a declared enum's value. `tickets/T51-answers.md` tries the
+  forms and puts them to the maintainer if none is both declared and defined.
+- **By-id rules rest on reading order.** Every by-id rule tests `exists lease` in a `requires`
   before the clauses that read the lease, and the reference defines no order between clauses.
-  The follow-up that lands the lookup tests that a missing id is refused, not an error.
-- **The batch route.** Whether a batch row answers as a single publish does, and whether an
-  equal rank is a refusal on both routes, is a sub-question of open point 1 with no draft.
-- **A timestamp that is not the queue's `now`.** If point 1 beside the nine is answered "the
-  queue's `now` is not a UUIDv7 timestamp", nothing is drafted for where it comes from.
-- **The first state of the id history.** The two options for "never reused" each add a field to
-  the `Queue`, and the start of a deployment has to give it a first value. That is T47's start
-  rule or the follow-up that lands the lease id, and the two have to agree which.
-- **What a claim does when its id cannot be made**: wait, be refused under a name, or stop the
-  deployment as today. Not drafted.
-- **Open point 7's wire forms** are not drafted; T46 asks for them at its step 1.
-- **The checker cannot vouch for the drafts.** The follow-ups show disjoint guards, resolved
-  literals and guarded reads by tests and by reading against the reference.
+  `tickets/T52-refusals.md` tests that a missing id is refused and is not an error.
+- **The checker cannot vouch for the drafts.** It reports nothing for overlapping guards, a
+  rule that never fires or an unresolved literal. T50, T51 and T52 each show what they land by
+  tests and by reading against the reference.
+- **How the Quint model carries a refusal's name.** Left to T52 as a question for the
+  maintainer (consequence 7).
+- **The shape of `LeaseIds::next` beyond being handed `now`, and the counter layout.** Left to
+  T50 (consequence 6), which stops before a layout gives up what today's random bits give.
+  Two cases no answer covers go with it: the end of the ids, and a `now` past 48 bits.
+- **What the tests of a released lease rest on** once a release returns the fate and the id,
+  and whether `LeaseStatus::Released` stays public. T51 puts it to the maintainer.
+- **`ConfigRefused` if no surface provides the start trigger.** Consequence 5 presumes T47
+  gives the trigger a surface; T47 puts to the maintainer whether one does. If none does,
+  where that refusal is stated is not ruled, and the record lists it under "What would reopen
+  this".
+- **Three readings the maintainer saw but did not confirm in words**, on consequence 1 (when
+  the stepping happens, that it does not advance the queue's time, that the library's check
+  catches a faulty source). T50 states them as readings and confirms them against the record.
+- **T46, T47 and T48 predate the record.** Their owners bring them up to it; nothing in them
+  was edited here.
+- **The note in `tickets/T42-clock-model.md`** reaches T42's own worktree only when this
+  branch merges or the note is carried over.
