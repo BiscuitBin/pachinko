@@ -127,12 +127,14 @@ confirmed against the record at step 2. They are not rulings:
 2. "Stepping an id's timestamp does not advance the queue's time".
 3. "the library's check catches" a source that hands back an id not above the last.
 
-The first and the second agree with the confirmed text: "where no id stamped `now`
-would be above the last id" and "`granted_at` stays `now`". The third is the question
-the record leaves open by name, where the check lives, so step 5 treats it as an option
-and not as given. The second is about the queue's time, which is T42's: the dated note
-from T43 in `tickets/T42-clock-model.md` names it as T43's executor's reading and says
-of T42's follow-up that it "confirms it or corrects it".
+The first and the second agree with the confirmed text: "where no id stamped `now` would
+be above the last id" and "`granted_at` stays `now`". The third touches the question the
+record leaves open by name, where the check lives. Step 5 keeps the queue's own check,
+which the drafted claim rule restates and without which a library that accepts any
+source catches nothing, and sets out whether the source checks too. The second is about
+the queue's time, which is T42's: the dated note from T43 in
+`tickets/T42-clock-model.md` names it as T43's executor's reading and says of T42's
+follow-up that it "confirms it or corrects it".
 
 ### The specification text
 
@@ -453,8 +455,11 @@ The HTTP reference, `docs/reference/http-api.md`:
   anything reaches the owner)".
 - Lines 137 to 147, on a lost batch: the client "never sees the lease id, and the lease
   read does not carry one", and recovers by a pull with `{"limit": 0}`, "which holds
-  nothing more but returns the lease id". Both go false once the lease read carries
-  `lease_id`. `tickets/T46-no-claim-without-records.md` edits the same paragraph.
+  nothing more but returns the lease id". The first goes false once the lease read
+  carries `lease_id`. The second stays true: that pull is inside a lease, and it goes
+  on returning the lease id, after `tickets/T46-no-claim-without-records.md` too. The
+  lease read becomes a second way to learn the id, and the paragraph says so. T46
+  edits the same paragraph.
 - Line 267, the `bad_request` row of the error table: "a lease id is not 32 lower-case
   hexadecimal digits".
 
@@ -548,11 +553,12 @@ and starts from it.
   lease actions to carry an id that the rule looks up, which needs `Lease.id`. The
   record gives it `ActionsNameTheirLease` and the Vocabulary entry for a lease to read
   again with the lookup, and the test that a missing id is refused and is not an error.
-  In the model this ticket gives a lease its id and leaves a release naming its lease
-  by the list's index; T52 moves the release to the id. This ticket leaves the four
-  actions binding a `Lease` in the module, and its hand-back tells T52 that two clauses
-  of the comment on `entity Lease` become true of the module's letter only with the
-  lookup.
+  In the model this ticket gives a lease its id and leaves a release, and the `Batch` a
+  claim hands back, naming the lease by the list's index; T52 moves the release to the
+  id, and with it every answer of the model that names a lease. This ticket leaves the
+  four actions binding a `Lease` in the module, and its hand-back tells T52 that two
+  clauses of the comment on `entity Lease` become true of the module's letter only with
+  the lookup.
 - **`tickets/T47-start-rule-and-config-bounds.md`** lands the start rule. Consequence 3:
   "`last_lease_id` starts at 0; whichever of T47 and the lease-id ticket lands second
   writes that line." If T47 has merged, this ticket adds the line to the start rule's
@@ -668,10 +674,12 @@ and recorded, and decision 0019's "Lease ids" paragraph is revised.
 
 - **No write-ahead log and no recovery.** The record: "A write-ahead log and recovery
   are outside this ticket. The requirement a log inherits: a deployment that restarts
-  gives no lease an id that an earlier lease of the deployment had. Under this answer
-  recovery restores the last id granted, made durable before the id was exposed, and no
-  lease is then given an id at or below it." This ticket stores the last id in memory
-  and states the requirement in the handbook, and builds nothing for a restart.
+  gives no lease an id that an earlier lease of the deployment had." It says how a log
+  meets that, "recovery resumes from a mark at or above every id exposed before the
+  restart, made durable before those ids were exposed", and that "the requirement
+  fixes no mechanism". This ticket stores the last id in memory, states the requirement
+  in the handbook with what the record says holds until a log exists, and builds
+  nothing for a restart.
 - No named refusal of a pull. A source that breaks its contract is a defect of the
   deployment.
 - No randomness trait in the library (option 9.1b lost).
@@ -703,14 +711,14 @@ and recorded, and decision 0019's "Lease ids" paragraph is revised.
 | `crates/libpachinko/src/lease_ids.rs`, `ids.rs`, `error.rs`, `queue.rs`, `queue/pull.rs`, `queue/leases.rs`, `queue/types.rs`, `queue/inspect.rs`, `lib.rs` | shared, own lines | `LeaseIds::next` as step 5 shapes it and the fake that builds UUIDv7s; `LeaseId`'s text form, parse error and doc comment; `LeaseIdError` as step 5 decides; the queue's last id and the claim's order; the check on a source; `LeaseView`'s id; the last id in the `testing` snapshot; the table in `lib.rs` |
 | `crates/libpachinko/tests/queue/pull.rs`, `lease.rs`, `settle.rs`, `fixture.rs`, `invariants.rs`, `walk.rs`, `walk/model.rs`, and any other file under `tests/` or `benches/` that step 2 finds building a source or an id | shared, own lines | S027, S076 and S090; the tests of a source that breaks its contract, of the stepping and of one clock read per claim; the two invariants' checks and the count of invariants; the walk's model of a claim; the new tags |
 | `crates/pachinko/src/lease_ids.rs`, `actor.rs`, `error.rs`, `http.rs`, `http/leases.rs`, `http/lease_read.rs`, `serve.rs`, `lib.rs` | shared, own lines | The real source; the owner's stop; `lease_id` in the lease read; the doc comments and unit tests that state the id's form |
-| `crates/pachinko/Cargo.toml`, `Cargo.toml`, `Cargo.lock` | shared, own lines, only if step 6 leaves `getrandom` unused | The dependency, its decision-0007 note and its lock entries, removed |
+| `crates/pachinko/Cargo.toml`, `Cargo.toml`, `Cargo.lock` | shared, own lines, only if step 6 leaves `getrandom` unused | The dependency, its decision-0007 note and its lock entries, removed; the lock entries by `just lock` (network), which step 6's stop asks for |
 | `crates/pachinko/tests/http.rs`, `batch_publish.rs` | shared, own lines | S028's shape assertion; `UNKNOWN_LEASE`; the malformed-id test; the lease read's `lease_id`; row 8; the lease path at the body cap |
 | `docs/reference/http-api.md`, `docs/reference/api.md`, `docs/reference/testing.md` | shared, own lines | The id's form, the lease read's `lease_id`, the route order's first check, the lost-batch paragraph and the `bad_request` row; the library's source and errors; the catalog rows, any new row and the counts |
 | `docs/explanation/architecture.md`, `docs/explanation/tick-order.md`, `docs/project/terminology.md`, `docs/project/repository-map.md`, `README.md`, `crates/libpachinko/README.md`, `crates/pachinko/README.md` | shared, own lines, each only where step 2 finds a sentence made false | The source, its errors, the id's form in an example, and the requirement a log inherits |
 | `docs/decisions/0019-service-runtime-tokio-and-http.md`, and `docs/decisions/README.md` where its index says which record supersedes which | shared, own lines | The revision of the "Lease ids" paragraph |
 | `CHANGELOG.md` | shared, own lines | Both Unreleased sections |
 | `double/pachinko_double/effects.py`, `model.py`, `queue.py`, `pull.py`, `consuming.py`, `invariants.py`, `harness.py`, `__init__.py`, and any other module there that step 2 finds typing or building a lease id (`settle.py`, `expiry.py`, `lease_end.py` and `refusals.py` type one `str` today) | shared, own lines, if the base holds `double/` | `next_id` handed `now`, and the last id if step 5 chooses so; the source that builds UUIDv7s; `Lease.id` as the specification's; the last id in the state; the claim; the view's id; the two invariants |
-| `double/tests/fixtures.py`, `test_effects.py`, `test_pull.py`, `test_endings.py`, `test_ack_nack.py`, `test_expiry.py`, `test_inspection.py`, `test_interface.py`, `test_invariants.py`, `test_lease_end.py`, `test_settle.py`, `test_queue.py`, `test_guide.py`, and any other test there that step 2 finds building a lease id | shared, own lines, if the base holds `double/` | The ports of S027, S076 and S090; every literal `lease-N`; the source's tests; a positive control for each new invariant; the guide's transcripts |
+| `double/tests/fixtures.py`, `test_effects.py`, `test_pull.py`, `test_endings.py`, `test_ack_nack.py`, `test_expiry.py`, `test_inspection.py`, `test_interface.py`, `test_invariants.py`, `test_lease_end.py`, `test_settle.py`, `test_queue.py`, `test_guide.py`, `test_coverage.py`, and any other test there that step 2 finds building a lease id | shared, own lines, if the base holds `double/` | The ports of S027, S076 and S090; every literal `lease-N`; the source's tests; a positive control for each new invariant; the guide's transcripts; the pinned counts, `INVARIANT_COUNT` and, if step 7 adds a catalog row, `SCENARIO_COUNT` |
 | `double/README.md`, `double/SPEC-NOTES.md`, `double/diagrams/*` | shared, own lines, if the base holds `double/` | The guide's ids and transcripts; finding 3, N05, N15, N23 and N24 marked applied, and the rulings table; a figure or its alt text only if made false |
 | `tickets/README.md` | shared, own lines | T50's Status cell |
 | `tickets/T50-lease-id.md` | ticket | `status:` and hand-back notes |
@@ -764,7 +772,7 @@ are T50-1, T50-2 and T50-3.
    match, which shows it can. Run `just plan-spec pachinko` and keep its output for
    comparison. Read the three readings under "Three readings that are not rulings"
    against the record as merged, and write for each whether the record states it,
-   implies it, is silent on it or contradicts it. Reading 3 is step 5's to decide,
+   implies it, is silent on it or contradicts it. Reading 3 is step 5's to set out,
    whatever the record says of it. Reading 2 is T42's follow-up's to confirm: read what
    that follow-up merged, if it has. Reading 1, if the record does not at least imply
    it, is one of the cases of step 6's stop. Write down, before any test:
@@ -813,7 +821,8 @@ are T50-1, T50-2 and T50-3.
      the verify recipe compares the number of invariants Apalache reports with the
      number named, and that Apalache splits such a body into one per conjunct.
    - What stays: a `Batch` and a release name a lease by its index in the list, as the
-     module's release still binds a `Lease`. How a release names a lease by id is
+     module's release still binds a `Lease`. How a release names a lease by id, and how
+     the model's `Batch` then names it, is
      `tickets/T52-refusals.md`'s, and so is dropping the release step's "one index past
      its end", which stands for every lease never issued, if the id replaces it.
      Correct the sentence of the decision record that says a lease "has no such key in
@@ -828,8 +837,14 @@ are T50-1, T50-2 and T50-3.
    or a step the model gained is either mapped or added to that replay's own list of
    what it does not compare, with the ticket that will map it, and a step only with the
    maintainer's answer on which ticket that is; then run `just check-quint`, and
-   `just verify-quint` if the recipe exists. The fixtures come before the two gates
-   because both fail on a model whose hash the fixtures do not record. In the two
+   `just verify-quint` if the recipe exists. The fixtures come before the two gates:
+   where the landing tree's gates check the model against its fixtures, both fail on a
+   model whose hash the fixtures do not record. Read what that tree's recipes check
+   and say so in the hand-back. At `2c55524` neither reads a fixture, since
+   `just check-quint` typechecks the model and `just verify-quint` runs its
+   properties, witnesses and mutants, and the `Justfile` has no `quint-traces` recipe.
+   If `quint/traces/` exists and `just --summary` lists no `quint-traces`, stop and
+   ask. In the two
    replays this ticket touches how each maps a lease, a model's index to an
    implementation's id, and the row of each replay's list that waits for a lease id's
    value: the model's id is an integer with no timestamp, so a replay can compare that
@@ -874,8 +889,10 @@ are T50-1, T50-2 and T50-3.
    *What becomes of `LeaseIdError::StillActive` and `Exhausted`, and where does the
    check live?* The library accepts any `LeaseIds`, so something has to compare the id a
    source hands back with the last id granted: that is the module's restating
-   `requires`, and reading 3. Set out where it lives: in the queue, in the source alone,
-   or in both. Then:
+   `requires`, and reading 3. The queue checks: the claim compares the id it is handed
+   with the last id granted before it writes anything. A check in the source alone is
+   not an option, since a source that breaks its contract is the thing to be caught and
+   the library accepts any source. Set out whether the source checks as well. Then:
    - `StillActive` asks whether the id names an active lease. By `LeaseIdsBelowLast`
      every lease that is kept has an id at or below the last, so "not above the last"
      refuses every id `StillActive` refuses, and also the repeat of a forgotten lease's
@@ -885,7 +902,9 @@ are T50-1, T50-2 and T50-3.
    - `Exhausted` is a source with no id left. A sound source never fails, yet the ids
      are finite: nothing is above the largest version 7 value, and a `now` at or past
      2^48 milliseconds does not fit the timestamp's 48 bits. The record rules neither
-     (Open points). Say whether `next` stays fallible, and what the variant then means.
+     (Open points), and what a claim does in each is the maintainer's to answer at step
+     6's stop. Say whether `next` stays fallible and what the variant then means, in a
+     form that either answer fits, or finish this part after the answer.
    - Whatever error is left is the Rust's report of a defect. It is not a refusal of
      the contract, and `lib.rs`, `docs/reference/api.md` and
      `crates/libpachinko/README.md` say so where they list a pull's refusals.
@@ -895,7 +914,12 @@ are T50-1, T50-2 and T50-3.
      in the library, and the owner that stops, in the service, where `ServiceQueue` is
      concrete over the real source.
    - What else of a source's contract the library checks, the version bits or the
-     timestamp against `now`, is not ruled. Say what is checked and why.
+     timestamp against `now`, is not ruled. Say what is checked and why. Row 8 of the
+     wire table answers 409 `lease_not_active` to every well-formed id that is not a
+     version 7 UUID, which is true only while no lease has such an id. If the library
+     does not check the version of an id it is handed, say what else keeps a lease
+     from being granted one, or say that row 8 then rests on the source being sound,
+     and tell the maintainer in the hand-back.
 
    This step coins the names it needs: an error variant, a parse error, the real
    source's type. None is ruled.
@@ -912,13 +936,22 @@ are T50-1, T50-2 and T50-3.
 
    - **"Fixed Bit-Length Dedicated Counter (Method 1)".** A counter in `rand_a`, 12
      bits, which "MAY" run on into the leftmost bits of `rand_b`; "the counter SHOULD be
-     at least 12 bits but no longer than 42 bits". The bits after it are random for
-     each id, or fixed. A 12-bit counter is full after 4096 claims in one millisecond,
-     and the next id then steps its timestamp.
+     at least 12 bits but no longer than 42 bits". As the RFC describes it, the
+     counter is seeded at random at each tick ("randomly initialize the counter with
+     each new timestamp tick") and the bits after it are random for each id. A counter
+     that starts at 0, or trailing bits that are fixed, is this ticket's variant for a
+     source with no draw and is not the RFC's text: say so wherever it is chosen. A
+     12-bit counter has 4096 values, and the room left in a millisecond is what lies
+     between its seed and its last value: 4096 claims if it starts at 0, and as few as
+     one if a random seed lands at the top. The RFC says Method 1 "is prone to
+     overflows" where "the random data generated leaves little room for the required
+     number of increments", and describes a leftmost counter bit "initialized as zero"
+     as a guard. The id after a full counter steps its timestamp.
    - **"Monotonic Random (Method 2)".** The bits after the timestamp are one counter,
-     seeded when the timestamp moves and raised within it. "The increment value MAY be 1
-     when the number of UUIDs generated in a particular period of time is important and
-     guessability is not an issue". The seed is random, or zero.
+     which the RFC calls a "randomly seeded counter", seeded when the timestamp moves
+     and raised within it. "The increment value MAY be 1 when the number of UUIDs
+     generated in a particular period of time is important and guessability is not an
+     issue". A seed of zero is this ticket's variant and not the RFC's text.
    - **"Replace Leftmost Random Bits with Increased Clock Precision (Method 3)".** It
      needs time finer than a millisecond. `Timestamp` counts whole milliseconds and the
      id's timestamp is never a second clock read, so this is set aside unless step 1
@@ -933,39 +966,71 @@ are T50-1, T50-2 and T50-3.
      start can refuse to start, as today.
    - **What today's source gives that no answer names.** Its epoch is 64 random bits,
      drawn once: ids are not predictable from outside, ids of two runs of the service
-     differ with no log between them, and "The service refuses to start if the RNG
-     fails" (decision 0019). A fill with no random bit gives up all three: across a
-     restart with no log, ids then differ only while the clock has not gone back past
-     the last id's timestamp. RFC 9562 section 6.3 says a generator with no stable
-     store "MAY proceed with UUID generation as if this were the first UUID created
-     within a batch", which "increases the probability of duplicates". The record puts
-     recovery outside these tickets and says nothing of a restart without one.
+     differ with no log between them unless the two draws collide, and "The service
+     refuses to start if the RNG fails" (decision 0019). A fill with no random bit
+     gives up all three: across a restart with no log, an id can then repeat whenever
+     a claim after the restart has a `now` at or before the last id's timestamp. RFC
+     9562 section 6.3 says a generator with no stable store "MAY proceed with UUID
+     generation as if this were the first UUID created within a batch", which
+     "increases the probability of duplicates". The record puts recovery outside these
+     tickets. Of a restart without one it says that nothing restores the last id, that
+     what holds then rests on the source alone, and that whether ruling 2 reaches
+     across it is not ruled. This step's stop puts that boundary to the maintainer.
    - **When the timestamp steps.** With the chosen layout, say exactly when an id takes
      the last id's timestamp and when the next: the clock behind the last id's
      timestamp, and the counter full within a millisecond (reading 1).
    - **Where the arithmetic lives.** Composing the bits performs no effect. It can live
      in the library, shared by the fake and the real source, or be written twice.
-   - **`getrandom`.** It stays if the layout draws, and goes if it does not.
+   - **`getrandom`.** It stays if the layout draws, and goes if it does not. Its lock
+     entries go with it, and the recipe that writes `Cargo.lock` is `just lock`, a
+     network recipe that also runs `pixi lock` and an `npm install` for the Quint
+     package lock (`Justfile`). No step of this ticket authorises it. A choice that
+     removes the draw reaches the stop below, and the question there asks for that
+     run. After it, run `just lock-check`, and say in the hand-back every file the run
+     changed: anything beyond the dependency's own entries is put to the maintainer
+     before it is committed.
 
-   **Authorisation required**, only in the three cases below; otherwise the two choices
-   stand on this ticket's authority and the work goes on. Stop and put the question to
-   the maintainer, with the options and what each costs, if:
+   **Authorisation required: the two cases no answer covers.** Stop here in every run,
+   before any test, and put to the maintainer the two cases the record does not rule:
+   what a claim does once no version 7 value is above the last id, and what it does at
+   a `now` that does not fit 48 bits. This ticket settles neither and calls neither
+   ruled. Put each with what the code does today and the options this step can see,
+   and recommend nothing beyond the evidence:
+   - *The end of the ids.* Today a source with no id left answers
+     `LeaseIdError::Exhausted` on every later call (`crates/libpachinko/src/lease_ids.rs`
+     and `crates/pachinko/src/lease_ids.rs`). The claim fails with `PullError::LeaseId`
+     and changes nothing, the service's owner stops with
+     `ServeError::LeaseIdsExhausted` (`crates/pachinko/src/actor.rs`), and that pull is
+     never answered.
+   - *A `now` past 48 bits.* Today no `now` is too large: `Timestamp` wraps a `u64`
+     (`crates/libpachinko/src/timestamp.rs`) and no id carries a timestamp. The case is
+     new with this ticket, and today's code gives it no answer to keep.
+   - *A restart with no log.* The same question states the boundary the record gives
+     under "Restart": until a write-ahead log exists nothing restores the last id, what
+     holds across a restart rests on the source alone, and whether ruling 2's "the
+     deployment's life" runs across such a restart is not ruled. Say what step 6's
+     layout gives across a restart, beside what today's random epoch gives, so that the
+     maintainer answers with both in view.
+
+   Stop until the maintainer answers, and quote the answer in the hand-back, dated,
+   under "The two cases the record does not rule". An answer that names something
+   outside these points is a new design: record it and stop again.
+
+   The two choices of steps 5 and 6 stand on this ticket's authority, and the same
+   message reports them without asking, unless one of the three cases below holds. If
+   one does, the question also puts that choice, with the options and what each costs:
    - a choice of step 5 or 6 would change anything the record states, such as a
      timestamp that is neither `now` nor the stepped one, a source that can fail in
      ordinary use, an id that does not rise, or a new effect trait in the library;
    - a choice gives up something today's service has and no answer says goes, which is
-     each of the three under "What today's source gives";
+     each of the three under "What today's source gives". A choice that removes the
+     startup draw also asks there for the run of `just lock` (see "`getrandom`" above);
    - step 2 found that the record does not at least imply reading 1, in which case the
      question quotes the reading and what the record says.
 
-   Whenever the question is asked, it also puts the two cases the record does not rule:
-   what a claim does once no version 7 value is above the last id, and what it does at
-   a `now` that does not fit 48 bits. If no stop is reached, those two cases are decided
-   as defects of the deployment, in the form step 5 chose for a source that fails, and
-   the hand-back says so under a heading of its own for the maintainer to confirm.
-
-   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T50-2: the two choices as
-   written, before the question if there is one and before any test. Is an option
+   **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T50-2: the two choices and
+   the question as written, before the question is put and before any test. Does the
+   question settle either unruled case, or lean on one option? Is an option
    missing? Is anything the RFC or the record does not state presented as fact? Does
    either choice change the contract or give up something of today's service without
    the stop? Can each failing branch be reached by a test?
@@ -981,14 +1046,24 @@ are T50-1, T50-2 and T50-3.
      come from `now`; a claim when the counter for the millisecond is full, at whatever
      level reaches it.
    - A stepped id does not move the queue's time: after one, the next action's `now` is
-     the clock's. The test's comment says it rests on reading 2, unless T42's follow-up
-     has merged and says otherwise.
+     what it would have been had no id stepped, the clock's reading held at the latest
+     instant the queue has read (`Queue::now`), and not the stepped id's timestamp. The
+     test's comment says it rests on reading 2, unless T42's follow-up has merged and
+     says otherwise.
    - One clock read per claim: with a clock that moves at every read, the id's
      timestamp and `granted_at` are the same reading.
    - A source that breaks its contract: it hands back the last id again, a lower one,
      and the id of a lease that has ended and been forgotten. Each claim fails with the
      error step 5 chose, the whole snapshot is equal before and after, and the last id
-     is unchanged. The third case is not caught today and is red.
+     is unchanged. The third case is not caught today and is red. The snapshot cannot
+     show the queue's held time: `Snapshot` carries no `latest`, and under the new order
+     the claim has read `now` before it fails. Today a claim that fails has read no
+     clock, so it leaves the held time alone. Keep that, and pin it where it can be
+     seen: with the clock ahead at the failed claim and set back after it, the next
+     action's `now` is the reading taken then and not the failed claim's higher one.
+     Whether a claim that fails on a defect may move the queue's time is not ruled,
+     since T42's ruling speaks of a refusal: the test's comment says it keeps today's
+     behaviour, and the hand-back tells T42.
    - `UniqueLeaseId` and `LeaseIdsBelowLast`: a positive control for each, and both
      checked after every step of the walk. The walk's model predicts what it can of a
      claim's id.
@@ -1009,7 +1084,9 @@ are T50-1, T50-2 and T50-3.
 8. **The code.** Use the `rust-change` skill. The library first, then the service, in
    one commit or in commits that each leave `just check` green. In the claim, `now` is
    read once, then the source is asked, then the id is checked against the last, and
-   only then is anything written; the last id is set with the grant. Run
+   only then is anything written; the last id is set with the grant. "Anything" takes
+   in the queue's held time: `Queue::now` holds what it reads, so a claim that fails
+   must not leave its reading held. Run
    `just fmt-check`, `just clippy`, `just test`, `just coverage`, `just doc`,
    `just effects`, `just semver` and `just deps-unused` as the change needs them, and
    quote the `just semver` report. Read `loadgen/src/client.rs` again and run
@@ -1020,8 +1097,12 @@ are T50-1, T50-2 and T50-3.
    the state keeps the last id, from 0, and the claim checks and records it;
    `Lease.id` is the specification's, typed as the module types it unless step 2 finds
    a reason against, which the hand-back states; `LeaseView` carries the id; the two
-   invariants join `REGISTRY`, each with its positive control. Port every test of step
-   7 that is not the Rust's alone, and replace every literal `lease-N`. Bring
+   invariants join `REGISTRY`, each with its positive control.
+   `double/tests/test_coverage.py` pins the counts it reads from the module and the
+   catalog: `INVARIANT_COUNT` (35 at `2c55524`) rises by two, and `SCENARIO_COUNT` (93)
+   by each catalog row step 7 added, whose id a test of the double then tags. Port
+   every test of step 7 that is not the Rust's alone, and replace every literal
+   `lease-N`. Bring
    `double/README.md` and its transcripts into line; `double/tests/test_guide.py`
    checks them. Run `just python-double`. Then `double/SPEC-NOTES.md`: mark finding 3
    applied, in the form the answered findings use; N05, N15 and N23 say the id is the
@@ -1048,7 +1129,9 @@ are T50-1, T50-2 and T50-3.
       T42 merged a revision of the same record in another form, follow that form and
       undo nothing of theirs.
     - The other pages, each where step 2 found a sentence made false. State the
-      requirement a log inherits once, in the page that owns the lease-id source.
+      requirement a log inherits once, in the page that owns the lease-id source, with
+      what holds across a restart until a log exists, as the record and the answer at
+      step 6's stop have it.
     - `CHANGELOG.md`, both Unreleased sections.
 
     Run `just check-docs`.
@@ -1083,11 +1166,15 @@ are T50-1, T50-2 and T50-3.
   last id granted, the two invariants and the guarantee as properties, and a "Not yet
   modelled" line for the id's timestamp; each new property has a mutant or the
   hand-back says why not; every re-cut patch is listed; `just check-quint` passes, and
-  `just verify-quint` where the recipe exists.
+  `just verify-quint` where the recipe exists; the hand-back says what that tree's
+  gates check of the fixtures.
 - The hand-back records step 5's and step 6's choices with the options that lost and
-  what each cost, the bit layout, and either the maintainer's dated answer or the
-  statement that no stop was reached, with the two unruled cases under their own
-  heading.
+  what each cost, the bit layout and where it departs from the RFC's description of
+  its method, and, under its own heading, the maintainer's dated
+  answer on the two cases the record does not rule, with what the question said of a
+  restart with no log. Nothing before that answer settled either case. If one of step
+  6's three cases held, the answer on that choice is quoted too; if none did, the
+  hand-back says so.
 - In the library and in the double a claim reads the clock once and then asks its
   source; the id is a version 7 UUID whose timestamp is that reading, or the last id's
   timestamp or the next where the reading would not give an id above the last;
@@ -1095,8 +1182,10 @@ are T50-1, T50-2 and T50-3.
   before it. Each is pinned by a tagged test, and each test that could be red was, with
   the red output quoted.
 - A source that hands back an id at or below the last, the id of a forgotten lease
-  among them, fails the claim, leaves the snapshot and the last id as they were, and
-  stops the service's owner; a test shows each.
+  among them, fails the claim, leaves the snapshot, the last id and the queue's held
+  time as they were, and stops the service's owner; a test shows each, the held time
+  by a later action's `now`. The hand-back says what else the library checks of an id
+  it is handed, and what wire row 8 rests on if it does not check the version.
 - `UniqueLeaseId` and `LeaseIdsBelowLast` are checked after every step of the walk, in
   the fixture and in the double's registry, each with a positive control.
 - `LeaseId` prints as 36 characters, hyphenated and lower case, and parses only that.
@@ -1110,12 +1199,16 @@ are T50-1, T50-2 and T50-3.
 - No page, doc comment, docstring, note or example states a 32-digit id, an epoch and a
   serial, a lease read with no id, or an id that is "the double's, not the
   specification's". Decision 0019's "Lease ids" paragraph carries its dated revision.
+  The page that owns the lease-id source states the requirement a log inherits and
+  what holds across a restart until a log exists.
 - `double/SPEC-NOTES.md` marks finding 3, N05, N15, N23 and N24 as this ticket leaves
   them, and `just python-double` passes.
 - Every count of invariants and of scenarios matches the tree.
 - Every new or changed public item keeps invariant 3 and has a doctest; `just coverage`
   reports at or above 90%; `just effects` passes; the `just semver` report is quoted;
   both Unreleased sections of `CHANGELOG.md` record the change; no dependency was added.
+  If `getrandom` went, `just lock` ran on the maintainer's word at step 6's stop,
+  `just lock-check` passes, and the hand-back names every file that run changed.
 - `loadgen/` is unchanged and `just test-loadgen` passes, or the hand-back says what
   moved and why.
 - Nothing of `tickets/T51-answers.md` or `tickets/T52-refusals.md` landed here: the
@@ -1181,13 +1274,19 @@ rg -n -U -i "the double's, not the specification's|exposes no lease identity|Epo
 # decision 0019 carries its revision: both must match (exit 0)
 rg -c 'Lease ids' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
 rg -c '0025' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
-# the scenarios on the id and the lease view are tagged, in the library and on the wire (exit 0)
-rg -n 'scenario: S0(27|76|90)' crates/libpachinko/tests/queue; echo "exit $?"
+# each of the three scenarios on the id and the lease view is still tagged in the
+# library: the distinct ids found are counted and the count is tested, so one or two
+# tags, or a failed search, is not a pass (exit 0, "3 of 3"). The tags are there before
+# the change too; step 7's red runs are what show the tests assert the id
+n=$(rg -o --no-filename 'scenario: S0(27|76|90)' crates/libpachinko/tests/queue | sort -u | wc -l)
+[ "$((n))" -eq 3 ]; echo "exit $? ($((n)) of 3)"
 rg -n 'scenario: S028' crates/pachinko/tests/http.rs; echo "exit $?"
-# the new obligations are tagged (exit 0), and the two tags step 5 may have moved
+# each of the three new obligations is tagged: the distinct ids found are counted
+# and the count is tested (exit 0, "3 of 3"). The two tags step 5 may have moved
 # still have a home (exit 0)
-rg -n 'obligation: (invariant\.UniqueLeaseId|invariant\.LeaseIdsBelowLast|guarantee\.LeaseIdsNeverReused)$' \
-  crates; echo "exit $?"
+n=$(rg -o --no-filename 'obligation: (invariant\.UniqueLeaseId|invariant\.LeaseIdsBelowLast|guarantee\.LeaseIdsNeverReused)$' \
+  crates | sort -u | wc -l)
+[ "$((n))" -eq 3 ]; echo "exit $? ($((n)) of 3)"
 rg -n 'obligation: rule-failure\.PullClaimsFrontPocket\.[0-9]+$' crates; echo "exit $?"
 rg -c 'obligation: rule-success\.PullWithinLease$' crates; echo "exit $?"
 rg -c 'obligation: rule-success\.PullFindsNoPocket$' crates; echo "exit $?"
@@ -1198,20 +1297,20 @@ git diff --stat "${base}...HEAD" -- loadgen; echo "exit $?"
 just test-loadgen; echo "exit $?"
 if [ -f quint/pachinko.qnt ]; then
   just check-quint; echo "exit $?"
+  # the recipe list is read, and holds check-quint, before its silence on
+  # verify-quint counts: a list that was not read stops the block (exit 1)
   recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
   if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
-    echo "verify-quint discovery failed; stop (exit 1)" >&2
-  else
-    case " $recipes " in
-      *" check-quint "*)
-        case " $recipes " in
-          *" verify-quint "*) just verify-quint; echo "exit $?" ;;
-          *) echo "verify-quint: absent from validated recipe list" ;;
-        esac
-        ;;
-      *) echo "verify-quint discovery positive control failed (check-quint missing); stop (exit 1)" >&2 ;;
-    esac
+    echo "verify-quint discovery failed; stop" >&2; exit 1
   fi
+  case " $recipes " in
+    *" check-quint "*) ;;
+    *) echo "verify-quint discovery control failed (check-quint missing); stop" >&2; exit 1 ;;
+  esac
+  case " $recipes " in
+    *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+    *) echo "verify-quint: absent from the validated recipe list" ;;
+  esac
 fi
 if [ -d double ]; then
   just python-double; echo "exit $?"
@@ -1260,19 +1359,24 @@ git status --short; echo "exit $? (must print nothing)"
 
 - **The shape of `LeaseIds::next`** beyond being handed `now`, with what becomes of
   `LeaseIdError::Exhausted` and `StillActive`: step 5 chooses, on this ticket's
-  authority unless step 6's stop is reached.
+  authority unless one of step 6's three cases holds.
 - **The counter layout:** step 6 chooses, on the same terms.
 - **Random bits.** No answer says whether a lease id has to stay hard to predict, or
   whether two runs of the service with no log between them have to give different ids.
-  Today's source gives both by its random epoch. Step 6 stops and asks before a choice
-  gives either up.
+  Today's source gives the first by its random epoch, and the second unless two draws
+  of 64 bits collide. Step 6 stops and asks before a choice gives either up.
 - **The end of the ids and a `now` past 48 bits.** The record says a sound source never
   fails, and rules neither what a claim does once no version 7 value is above the last
-  id nor what it does at a `now` of 2^48 milliseconds or more. Step 6 says how each is
-  handled and by whose word.
+  id nor what it does at a `now` of 2^48 milliseconds or more. This ticket settles
+  neither: step 6 stops in every run and asks.
+- **A restart with no log.** The record says nothing restores the last id until a
+  write-ahead log exists, and that whether "never reused" reaches across such a restart
+  is not ruled. Step 6's question states that boundary and what the chosen layout
+  gives across it.
 - **The three readings** of T43's executor are read against the record at step 2, and
   not before. The first can reach step 6's stop, the second is T42's follow-up's to
-  confirm or correct, and the third is step 5's choice.
+  confirm or correct, and the third is step 5's to set out: the queue checks, and
+  whether the source checks too is the choice.
 - **The comment on `entity Lease`** says more than the module's letter does until
   `tickets/T52-refusals.md` lands the lookup. This ticket lands it whole. If the
   maintainer would rather the two clauses wait, they move to T52 with one edit.

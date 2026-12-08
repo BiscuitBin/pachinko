@@ -488,8 +488,12 @@ instruction and names the model used.
    once T43 has merged there (`CONVENTIONS.md` §11), and run `just initialize` in it
    (network, authorised by this step). T43 itself was worked from `origin/quint-spec`,
    not from `main`. So if `main` lacks `double/`, `quint/pachinko.qnt`, T43's hand-back
-   answers or any other item "What exists today" names, stop and ask the maintainer
-   which base to use. `<base>` below is the base this step settled. Run `just check` on
+   answers or `docs/decisions/0025-caller-contract.md`, stop and ask the maintainer
+   which base to use. Any other item "What exists today" names may have been changed on
+   purpose by a ticket that merged since: `tickets/T45-drop-joining.md` removes the
+   publisher argument of `Publish`, and `tickets/T50-lease-id.md` the lease id of 32
+   hexadecimal digits. That is not a wrong base, and step 2 records each such item as
+   corrected. `<base>` below is the base this step settled. Run `just check` on
    the untouched worktree and quote its last line as the baseline.
 2. **The re-read.** Use the `plan-change` skill. Re-read every item under "The rulings
    and exclusions that bound this ticket" and "What exists today", and record each as
@@ -597,10 +601,14 @@ instruction and names the model used.
    that `just check` does not resolve. Ask whether to run `just check-links-online`
    (network). If authorised, run it and quote its result; if not, say in the hand-back
    that it was not run.
-7. **Authorisation required: the maintainer's ruling.** Commit the section on the ticket
-   branch, then give the maintainer:
-   - each confirmed reading with its upsides and downsides from the section, and what
-     could not be verified;
+7. **Authorisation required: the maintainer's ruling.** This step does not run if the
+   maintainer withdrew the idea at step 3. If step 5 wrote a section, commit it on the
+   ticket branch. If step 3's answer left no store to read, there is no section and
+   nothing to commit: the upsides and downsides of each confirmed reading are written
+   in the hand-back, each drawn from this repository's facts and naming the fact it
+   rests on. Then give the maintainer:
+   - each confirmed reading with its upsides and downsides, from the section or from
+     the hand-back, and what could not be verified;
    - step 3's answers on what the service does today with the keys it was asked about;
    - each place a reading meets a bounding ruling or exclusion, put as a question;
    - for each confirmed reading, these options, which are suggestions for the question
@@ -642,8 +650,14 @@ instruction and names the model used.
    authorises the new file or files under `tickets/` and their rows in
    `tickets/README.md`; add them to the hand-back's list of changed files. Otherwise
    write none.
-9. **Close.** Set `status: done` here and in `tickets/README.md`, and write the
-   hand-back notes. Confirm no probe is left in the tree.
+9. **Close.** Run `git fetch origin` (network, authorised by this step) and merge the
+   base step 1 settled, or rebase onto it (`CONVENTIONS.md` §11). If the merge changed
+   `docs/explanation/prior-art.md`, reconcile the section, the introduction, the
+   evidence grades and "What this page does not establish" with what it brought, and
+   re-read each "Today" fact that a ticket merged meanwhile has changed. Set
+   `status: done` here and in `tickets/README.md`, and write the hand-back notes, each
+   quoted output headed by its commit. Confirm no probe is left in the tree. Verification
+   is rerun and requoted at the resulting commit, after the review below.
 
    **Adversarial review** (`CONVENTIONS.md` §14): the whole diff, both lenses. Does any
    text treat a reading as the maintainer's before step 3's answer, or as adopted before
@@ -674,13 +688,18 @@ instruction and names the model used.
 - No text says a reading is adopted. A recommendation, if given, is labelled as the
   executor's.
 - `git diff <base>...HEAD` touches no path under `docs/specs/`, `crates/`, `double/` or
-  `quint/`.
+  `quint/`, and no path outside Files touched.
 - The maintainer's ruling at step 7 is quoted in the hand-back with its date, and
   nothing before it chose an option. The list of what a follow-up would change follows
-  it, or the hand-back says why there is none.
+  it, or the hand-back says why there is none. If the maintainer withdrew the idea at
+  step 3, that answer is quoted in the ruling's place, steps 4 to 8 did not run and no
+  page was edited. If step 3's answer left no store to read, no section was written and
+  the upsides and downsides the ruling was given on are in the hand-back.
 - `just check-links-online` was run with authorisation and its result quoted, or the
   hand-back says it was not run, or no outward link was added.
 - Each adversarial review in Steps ran, and every valid finding is fixed or handed back.
+- The closing merge or rebase of step 9 ran, and Verification was rerun and requoted
+  at the resulting commit.
 - `just check` ends with `All checks passed and the worktree is unchanged.` and
   `git status --short` prints nothing.
 
@@ -705,6 +724,15 @@ git diff --no-renames --name-only <base>...HEAD | rg -c -F 'docs/explanation/pri
 # pass as "no match": both lines must print "exit 0"
 mkdir -p ai_tmp && git diff --no-renames --name-only <base>...HEAD -- docs/specs crates double quint >| ai_tmp/t53-protected.txt; echo "git diff: exit $?"
 [ ! -s ai_tmp/t53-protected.txt ]; echo "exit $?"
+# every changed path is one of this ticket's Files touched. The list is read into a
+# file first and must not be empty (exit 0 twice). The search then prints each path
+# that is not the page, the index or this ticket: it must print nothing and exit 1,
+# so the last line prints "exit 0". If the maintainer asked at step 7 for a follow-up
+# ticket, its new files under tickets/ are printed instead: name each in the hand-back
+git diff --no-renames --name-only <base>...HEAD >| ai_tmp/t53-names.txt; echo "git diff: exit $?"
+[ -s ai_tmp/t53-names.txt ]; echo "exit $?"
+rg -n -v '^(docs/explanation/prior-art\.md|tickets/README\.md|tickets/T53-pockets-as-object-storage\.md)$' ai_tmp/t53-names.txt
+[ "$?" -eq 1 ]; echo "exit $?"
 just check; echo "exit $?"
 status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 ```

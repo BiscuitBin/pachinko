@@ -65,13 +65,16 @@ answer marks the option the executing agent suggested in the question.
 
   A refusal carries its name and what the caller sent, and reveals nothing else of a
   lease. `ConfigRefused` lists the bounds broken, by the answer to open point 8: that
-  list is the one stated exception.
+  list is the one stated exception. No answer says whether "what the caller sent" is
+  every argument the caller sent. `tickets/T51-answers.md` puts that to the maintainer
+  at its step 3, as one question on which arguments an answer or a refusal names, and
+  this ticket reads the answer at step 1.
 - **The wire** (the nine-row table, "Confirm; the outcome field goes (Recommended)").
   Row 3: "409 `lease_not_active` and 403 `lease_not_yours` stay." Row 5: "A rank out of
   range stays 400 `bad_request`, and on the batch route one such row refuses the whole
   batch." Row 6: "The rank refusal comes before the unknown-publisher check while
-  joining exists." The shape of an error reply, `{"error": code, "message": text}`,
-  stays.
+  joining exists." No answer changes the shape of an error reply,
+  `{"error": code, "message": text}`, and none rules on it.
 - **A refused publish and the clock** (point 4 beside the nine): "option 1. leave it to
   t42, but be sure to add a dated note to t42." Option 1 was "Leave it to T42's
   follow-up (Recommended)". The Rust reads the clock before it decides `EqualRank`.
@@ -138,7 +141,9 @@ that passed `just check-specs` and `just analyse-specs` under Allium 3.6.1. This
 ticket's part of it is below. The other parts are T50's (`Lease.id`, the id in the
 lease view, the invariants, `LeaseIdsNeverReused`), T51's (the emissions and the enums)
 and T46's. T51's emissions in the seven lease rules read the binding `lease`, so the
-lookup keeps that name.
+lookup keeps that name. If the maintainer's answer at T51's step 3 has those emissions
+name the lease's id itself, this ticket changes them with the trigger that carries the
+id; step 1 reads the answer.
 
 Each of the seven lease rules (`AckMarksRecord`, `AckRepeats`, `NackMarksRecord`,
 `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`) takes the
@@ -216,7 +221,12 @@ deliberate breaks of its drafts under Allium 3.6.1.
   `requires: exists lease`, before `lease.status` or `lease.pocket` is read, rests on
   the clauses being read top to bottom, which the reference does not promise. The
   record says: "The follow-up that lands the lookup tests that a missing id is refused
-  and is not an error." That is this ticket.
+  and is not an error." That is this ticket. Those tests show what the two
+  implementations do. They cannot show how the module's clauses are read, which no
+  tool evaluates, so that half stays a reading. The module already rests on the same
+  order for a record: each mark rule has
+  `let record = Record{pocket: pocket, key: record_key}` and `requires: exists record`
+  before `requires: record.status = held`.
 - **The prose is not evaluated.** Of a guarantee the reference says "Structurally
   validated by the checker; prose content is not evaluated." (line 2221). The names of
   the refusals, their order and "changes nothing" are held in place by tests alone, in
@@ -251,8 +261,9 @@ The specification, `docs/specs/pachinko.allium`:
   `for lease in leases:` (lines 1177 to 1181), where `leases` is the facing consumer's
   active leases. So today the surface provides an ack, nack, renew or release only for
   the consumer's own active lease.
-- No guarantee names a refusal. `surface Publishing` (line 1117) has one guarantee,
-  `NeverRefusedForCapacity`.
+- No guarantee names a refusal. `surface Publishing` (line 1117) has three guarantees,
+  `NeverRefusedForCapacity`, `EveryDropIsVisible` and `OldestSlotNewestPayload` (lines
+  1124, 1134 and 1144); step 4 adds one beside them and changes none.
 - "rejected" stands in the Publish comment (lines 324, 326, 332 and 337), the comment
   above `PublishNewKey` (369), the Ack and nack comment (584 and 592),
   `ActionsNameTheirLease` (1190), `MarksStandHoweverLeaseEnds` (1226) and the Open
@@ -340,8 +351,10 @@ The handbook:
   S049 (rejected acks and nacks); S052, S057, S068, S069 and S070 (the lease
   refusals); S085 (`MarkConflict`). The double's tests of S046 and S075 assert an
   equal-rank refusal too. No row's description speaks of a lease id never issued; the
-  tests of S042 and S049 send one. S003, S004 and S005 read `ConfigRefused` and are
-  T47's; S009 and S010 read joining's refusals and are T45's.
+  tests of S042 and S049 send one. S003, S004 and S005 are the start rule's bounds and
+  are T47's: the double's tests of them read `ConfigRefused`, and their owners in the
+  Rust are two tests of `ConfigError` and, for S005, the `compile_fail` doctest on
+  `Config`; S009 and S010 read joining's refusals and are T45's.
 
 The Quint model, `quint/pachinko.qnt`, and the replays:
 
@@ -455,8 +468,9 @@ and starts from it.
 
 - **T50** (`tickets/T50-lease-id.md`) lands `Lease.id`, on which this ticket's lookup
   `Lease{id: lease_id}` rests, the id in the lease view, and the id's text form on the
-  wire. In the model it gives a lease its id and leaves a release naming its lease by
-  the list's index; this ticket moves the release to the id. T50 lands the comment on
+  wire. In the model it gives a lease its id and leaves a release, and the `Batch`,
+  naming the lease by the list's index; this ticket moves the release to the id, and
+  with it every answer of the model that names a lease. T50 lands the comment on
   `entity Lease` whole. Two of its clauses become true of the module's letter only with
   this ticket's lookup: that every ack, nack, renew and release presents the id, and
   that an id that names no active lease is refused whether or not its lease is still
@@ -471,8 +485,9 @@ and starts from it.
 - **T48** (`tickets/T48-bound-rank-to-signed-64-bit.md`) lands the rank's bound and
   `RankOutOfRange`. The record: "T48 and the refusals ticket, T52, each write their
   part, and whichever lands second adds the line." Step 4 has the three cases.
-- **T47** (`tickets/T47-start-rule-and-config-bounds.md`) lands the start rule, the
-  surface for its trigger and the guarantee naming `ConfigRefused`. This ticket writes
+- **T47** (`tickets/T47-start-rule-and-config-bounds.md`) lands the start rule and, if
+  the maintainer gives its trigger a surface, the guarantee naming `ConfigRefused` on
+  that surface; whether one does is a question T47 puts. This ticket writes
   no guarantee for the start rule and leaves the double's `ConfigRefused` as it is.
 - **T46** (`tickets/T46-no-claim-without-records.md`) lands `NothingClaimed`, an
   outcome. This ticket's guarantee on `Consuming` speaks of ack, nack, renew and
@@ -537,7 +552,9 @@ id `just plan-spec pachinko` prints for it.
 - No lease id in the specification, no `last_lease_id`, no change to the id's text form
   or to the lease view. Those are `tickets/T50-lease-id.md`'s.
 - No answer: `Published`, `Renewed`, `Marked`, `Released` and `expires_at` in the
-  `Batch` are `tickets/T51-answers.md`'s.
+  `Batch` are `tickets/T51-answers.md`'s. One exception: if the maintainer's answer at
+  T51's step 3 has `Renewed`, `Marked` and `Released` name the lease's id itself, this
+  ticket makes that one change to them, with the trigger that carries the id.
 - No rank bound and no check for a rank out of range. This ticket leaves room for the
   `RankOutOfRange` line; `tickets/T48-bound-rank-to-signed-64-bit.md` lands the bound
   and the refusal.
@@ -560,8 +577,8 @@ id `just plan-spec pachinko` prints for it.
 
 | Path | Class | Content |
 | --- | --- | --- |
-| `docs/specs/pachinko.allium` | shared, own lines | The seven lease rules by id, each with its lookup and `requires: exists lease`; the four actions in `Consuming`'s `provides`, outside the loop; `@guarantee PublishRefusals` and `@guarantee LeaseActionRefusals`; `ActionsNameTheirLease` and the Vocabulary entry for a lease, re-read with the lookup; the Publish comment, the comment above `PublishNewKey`, the Ack and nack comment, `MarksStandHoweverLeaseEnds` and the Open Questions comment, re-read against the guarantees |
-| `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt`, at the base or after the closing merge or rebase, and each path only where that tree holds it | The lease's id as the argument of every lease action the model has, in place of the list's index T50 leaves there, with the lookup in its guard and `step`'s choice of an id never granted; `ActionsNameTheirLease` for each of them; how the model carries a refusal's name, as the maintainer answers at step 2 (`Answer`, `unanswered`, `UnansweredStepChangesNothing` and a property per name, or none of these); each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator and the two replays, and in each replay's list of what it does not compare the row for a refusal's name |
+| `docs/specs/pachinko.allium` | shared, own lines | The seven lease rules by id, each with its lookup and `requires: exists lease`; the id named in their emissions, only if the maintainer's answer at T51's step 3 asks for it; the four actions in `Consuming`'s `provides`, outside the loop; `@guarantee PublishRefusals` and `@guarantee LeaseActionRefusals`; `ActionsNameTheirLease` and the Vocabulary entry for a lease, re-read with the lookup; the Publish comment, the comment above `PublishNewKey`, the Ack and nack comment, `MarksStandHoweverLeaseEnds` and the Open Questions comment, re-read against the guarantees |
+| `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt`, at the base or after the closing merge or rebase, and each path only where that tree holds it | The lease's id as the argument of every lease action the model has, in place of the list's index T50 leaves there, with the lookup in its guard and `step`'s choice of an id never granted; the id in each answer of the model that names a lease, the `Batch` and T51's `Released`; `ActionsNameTheirLease` for each of them; how the model carries a refusal's name, as the maintainer answers at step 2 (`Answer`, `unanswered`, `UnansweredStepChangesNothing` and a property per name, or none of these); each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator and the two replays, how each replay maps a lease, and in each replay's list of what it does not compare the row for a refusal's name |
 | `quint/verify.txt`, `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines, on the same condition, and only as the maintainer answers at step 2 | The record of any property, mutant or measured time the answer adds; a bound is raised or kept, never lowered |
 | `crates/libpachinko/src/error.rs`, `lib.rs`, `queue/renew.rs`, `queue/settle.rs`, `queue/publish.rs`, `queue/leases.rs` | shared, own lines | The doc comments that give the order's basis or say "rejected": the basis becomes the guarantee; no variant, field, message or behaviour changes |
 | `crates/libpachinko/tests/queue/settle.rs`, `lease.rs`, `expiry.rs`, `invariants.rs`, `publish.rs` | shared, own lines | The `rule-failure` tags of the seven lease rules, moved up one; the tests of an id never issued, tagged with the seven new `.1` ids; `// obligation: guarantee.<Name>` on the tests that pin each guarantee |
@@ -600,7 +617,9 @@ copied to the findings file, since a read-only Codex cannot write one.
    match. One that does not match means an earlier ticket has taken that part of the
    work: stop, name the ticket and the part, and ask before going on.
 1. **The merged state and the plan.** Use the `plan-change` skill. Read
-   `docs/decisions/0025-caller-contract.md` in full, and what T50 and T51 merged. Note
+   `docs/decisions/0025-caller-contract.md` in full, and what T50 and T51 merged, with
+   the maintainer's answer in T51's hand-back on which arguments an answer or a refusal
+   names. If T51's hand-back holds no such answer, stop and ask. Note
    for each of T45, T46, T47, T48 and T42's follow-up whether it has merged and what it
    changed in a text this ticket edits. Re-read everything "What exists today" names
    and correct each line number. Run `just plan-spec pachinko`, keep its output as the
@@ -644,7 +663,9 @@ copied to the findings file, since a read-only Codex cannot write one.
    Allium work to the `allium` skill. In each of the seven lease rules change the
    trigger to carry `lease_id`, add `let lease = Lease{id: lease_id}` and, directly
    after it and before any clause that reads `lease`, `requires: exists lease`. Keep
-   the binding name `lease`, which T51's emissions read. Move `Ack`, `Nack`, `Renew`
+   the binding name `lease`, which T51's emissions read; where the answer step 1 read
+   has `Renewed`, `Marked` and `Released` name the id itself, change those emissions
+   here and no other part of them. Move `Ack`, `Nack`, `Renew`
    and `Release` out of `for lease in leases:` in `Consuming`'s `provides`, each with
    `lease_id`. Re-read `ActionsNameTheirLease` and the Vocabulary entry for a lease so
    that an action carries the lease's id. Confirm by reading, since the checker does
@@ -688,7 +709,11 @@ copied to the findings file, since a read-only Codex cannot write one.
    action the model has takes the lease's id, as the specification now does, and looks
    the lease up. `tickets/T50-lease-id.md` gives the model's lease its id and leaves a
    release naming its lease by the list's index; this step moves the release, and any
-   other lease action the tree has, to the id. So the step's lease argument is an id;
+   other lease action the tree has, to the id. Every answer of the model that names a
+   lease moves with it: the `Batch` a pull hands back, and the `Released` that
+   `tickets/T51-answers.md` added, name the lease by its id, where T50 and T51 left
+   the list's index. A release that takes an id and is answered with an index is a
+   defect of this step. So the step's lease argument is an id;
    the guard's first conjunct is `requires: exists lease`, a lease of the list with
    that id (at `2c55524` it is `guard_ReleaseRequeuesPocket`'s two bounds on the
    index, under comments that quote `when: Release(consumer, lease)`); `step` chooses
@@ -716,10 +741,19 @@ copied to the findings file, since a read-only Codex cannot write one.
    model gained is either mapped or added to that replay's own list of what it does
    not compare, with the ticket that will map it, and a step only with the
    maintainer's answer on which ticket that is; then run `just check-quint`, and
-   `just verify-quint` if the recipe exists. The fixtures come before the two gates
-   because both fail on a model whose hash the fixtures do not record. In each replay
+   `just verify-quint` if the recipe exists. The fixtures come before the two gates:
+   where the landing tree's gates check the model against its fixtures, both fail on a
+   model whose hash the fixtures do not record. Read what that tree's recipes check
+   and say so in the hand-back. At `2c55524` neither reads a fixture, since
+   `just check-quint` typechecks the model and `just verify-quint` runs its
+   properties, witnesses and mutants, and the `Justfile` has no `quint-traces` recipe.
+   If `quint/traces/` exists and `just --summary` lists no `quint-traces`, stop and
+   ask. In each replay
    that exists, the row for a refusal's name is dropped, rewritten or kept as step 2's
-   answer says, and the row for a lease id's value is T50's.
+   answer says, and the row for a lease id's value is T50's. How each replay maps a
+   lease moves with the model: where it mapped the model's index to the
+   implementation's id, it maps the model's id, in a lease action's argument and in
+   each answer that names a lease.
 
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T52-2: the specification
    diff, and the model's diff if there is one, against decision 0025 and step 2's
@@ -753,10 +787,14 @@ copied to the findings file, since a read-only Codex cannot write one.
    release naming a well-formed id never issued, by a consumer that holds a lease of
    its own, are each refused as `LeaseNotActive` (409 `lease_not_active` on the wire),
    never as an error, a panic, a defect or a 5xx, and the whole snapshot is equal
-   before and after. For ack and nack, use a key the consumer's own lease holds, so
-   that the lease is seen to be checked before the record. Keep the cases the tests of
-   S042 and S049 already have, and add what is missing: the renew and the release in
-   the library, the release in the double, and all four over the wire. Tag the Rust
+   before and after. For ack and nack, send two cases. With a key the consumer's own
+   lease holds, the refusal and the equal snapshot show that the id is not passed over
+   for the consumer's own lease: no mark lands on the record it holds. That case does
+   not show the order, since a check of the record first would find the record. With a
+   key no lease holds, `LeaseNotActive` and not `RecordNotHeld` shows the lease checked
+   before the record. Keep the cases the tests of S042 and S049 already have, and add
+   what is missing: the second ack and nack case, the renew and the release in the
+   library, the release in the double, and all four over the wire. Tag the Rust
    tests with the seven new `.1` ids and, if step 2 gave the case a row of its own,
    the new scenario id, taken from the catalog's next free id at the time, never by
    assumption. Tag the tests that pin each guarantee with
@@ -773,14 +811,19 @@ copied to the findings file, since a read-only Codex cannot write one.
    the restored pass. Assert nothing about the clock of a Rust publish refused for an
    equal rank.
 8. **The code.** Use the `rust-change` skill for the Rust: the doc comments in Files
-   touched, with the guarantee as the order's basis, and nothing else. Then the
-   double: split `LeaseFenced`, rename `EqualRankRefused`, drop the mark from
-   `MarkConflict`'s fields and message, update `exceptions.py`, and bring the
-   transcribed `when:`, `let` and `requires` comments in `settle.py` in line with the
-   module. The double may go on looking an id up among every lease it keeps; nothing
-   may depend on telling an ended lease from an id never issued. Run `just fmt-check`,
-   `just clippy`, `just test`, `just coverage`, `just doc`, `just effects`,
-   `just semver` and `just python-double` as the change needs them.
+   touched, with the guarantee as the order's basis, and nothing else. Then the double:
+   split `LeaseFenced`, rename `EqualRankRefused`, drop the mark from `MarkConflict`'s
+   fields and message, update `exceptions.py`, and bring the transcribed `when:`, `let`
+   and `requires` comments in `settle.py` in line with the module. The double may go on
+   looking an id up among every lease it keeps; nothing may depend on telling an ended
+   lease from an id never issued. What each of the double's refusals carries of what the
+   caller sent follows the answer step 1 read. Today `EqualRankRefused` carries the
+   pocket key, the record key and the rank, and not the payload or the publisher: under
+   "every argument" its fields gain what is missing, and under the other reading they
+   stay. The Rust's variants do not move with it, since a return value "need not repeat
+   what the caller sent". Run `just fmt-check`, `just clippy`, `just test`,
+   `just coverage`, `just doc`, `just effects`, `just semver` and `just python-double`
+   as the change needs them.
 9. **The notes and the handbook.** `double/SPEC-NOTES.md`: finding 5 says the names,
    the order and the form are ruled and landed, citing decision 0025; N11, N20 and N21
    say which names the double now uses, N21's flowchart draws two lease refusals and a
@@ -799,10 +842,11 @@ copied to the findings file, since a read-only Codex cannot write one.
     5's condition again against the merged tree, and step 2's: if the merge brought in
     or changed the model, a mutant patch, the fixtures, a replay or a lease action in
     the model, do step 5 again there, and put step 2's question again if it brought in
-    ack, nack, renew or a replay. Re-read what T45, T46, T47 and T48 merged meanwhile,
-    step 4's three cases among it. Rerun and requote the Verification block at the
-    resulting commit. Set `status: done` here and in `tickets/README.md`, and write the
-    hand-back notes, each quoted output headed by its commit.
+    ack, nack or renew, a replay, or `quint/traces/`, as step 2 says. Re-read what T45,
+    T46, T47 and T48 merged meanwhile, step 4's three cases among it. Rerun and requote
+    the Verification block at the resulting commit. Set `status: done` here and in
+    `tickets/README.md`, and write the hand-back notes, each quoted output headed by its
+    commit.
 
     **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T52-3: the whole diff,
     both lenses, with the `review-change` skill's questions beside them. Can the gate
@@ -835,12 +879,17 @@ copied to the findings file, since a read-only Codex cannot write one.
   refusal or its guarantee.
 - An ack, a nack, a renew and a release naming an id never issued are each refused as
   `LeaseNotActive`, with the snapshot equal before and after, in the library, in the
-  double and over HTTP (409 `lease_not_active`). Each test is tagged, and each was
+  double and over HTTP (409 `lease_not_active`), an ack and a nack with a key no lease
+  holds among them. Each test is tagged, and each was
   shown to fail: against the unchanged double, or by a deliberate break of the Rust.
 - The double has `LeaseNotActive`, `LeaseNotYours` and `EqualRank`, exports them from
   `pachinko_double.exceptions`, and has no `LeaseFenced` or `EqualRankRefused`. Its
   `MarkConflict` has no `mark` field and its message names no mark. `ConfigRefused`,
   `PullRefused` and `ReleaseRefused` are unchanged. `just python-double` passes.
+- The hand-back quotes the maintainer's answer at T51's step 3 on which arguments an
+  answer or a refusal names. Each of the double's refusals carries of what the caller
+  sent what that answer gives, and the seven lease rules' emissions name the lease as
+  that answer gives.
 - Every refusal test asserts the refusal's name. S070's case, an ack by another
   consumer of a key the lease's pocket does not hold, is `LeaseNotYours` in both
   implementations, and a test in each pins the record before the mark.
@@ -855,10 +904,13 @@ copied to the findings file, since a read-only Codex cannot write one.
 - No comment or page gives "the order of the rules' `requires`" as the basis of the
   check order.
 - `quint/pachinko.qnt`, where the tree holds it, takes the lease in every lease action
-  it has as the specification does, carries a refusal's name as step 2's answer says
-  and no further, and passes `just check-quint` and `just verify-quint`; each re-cut
-  mutant is listed with the property it names; a bound in `quint/verify.txt` is not
-  lowered. Where a replay exists, its row for a refusal's name is as the answer says.
+  it has as the specification does, names a lease by its id in every answer that names
+  one, carries a refusal's name as step 2's answer says and no further, and passes
+  `just check-quint`, and `just verify-quint` where the recipe exists; each re-cut mutant
+  is listed with the property it names; a bound in `quint/verify.txt` is not lowered. Where
+  a replay exists, its row for a refusal's name is as the answer says, and it maps a
+  lease by the model's id in a lease action's argument and in each answer. The hand-back
+  says what that tree's gates check of the fixtures.
 - `double/SPEC-NOTES.md` says finding 5 is ruled and landed, and N11, N20 and N21 name
   the refusals the double now raises.
 - The Rust's public items are unchanged: `just semver` reports no change, and its
@@ -892,7 +944,9 @@ mkdir -p ai_tmp/t52
 just plan-spec pachinko >| ai_tmp/t52/plan-after.json; echo "exit $?"
 # the seven lease rules look the lease up (prints 7, exit 0)
 rg -c 'let lease = Lease\{id: lease_id\}' docs/specs/pachinko.allium; echo "exit $?"
-# each lookup is followed directly by its existence test (prints 7, exit 0)
+# each lookup is followed directly by its existence test (prints 7, exit 0). This
+# shows adjacency and no more: that no clause above the test reads the lease is step
+# 3's reading, and the order in which a rule's clauses are read is defined by no tool
 rg -c -U 'let lease = Lease\{id: lease_id\}\n\s+requires: exists lease\n' \
   docs/specs/pachinko.allium; echo "exit $?"
 # positive control: the surface the next search reads is found (exit 0)
@@ -907,8 +961,10 @@ echo "exit $?"
 rg -o --no-filename "rule-failure\.($rules)\.[0-9]+" crates | sort | uniq -c
 echo "exit $?"
 # the ids tagged are exactly the ids the planner prints for the seven rules: neither
-# list is empty, both hold 37 ids, and diff prints nothing (exit 0)
-rg -o --no-filename "rule-failure\.($rules)\.[0-9]+" crates | sort -u >| ai_tmp/t52/tagged.txt
+# list is empty, both hold 37 ids, and diff prints nothing (exit 0). Only a line that
+# is a tag counts, so an id named in another comment cannot stand in for one
+rg -o --no-filename "^\s*// obligation: rule-failure\.($rules)\.[0-9]+\s*$" crates \
+  | sed 's/^.*obligation: //; s/[[:space:]]*$//' | sort -u >| ai_tmp/t52/tagged.txt
 echo "exit $?"
 rg -o "rule-failure\.($rules)\.[0-9]+" ai_tmp/t52/plan-after.json | sort -u >| ai_tmp/t52/planned.txt
 echo "exit $?"
@@ -946,21 +1002,20 @@ git diff --stat "${base}...HEAD" -- loadgen; echo "exit $?"
 git diff "${base}...HEAD" -- crates/libpachinko/src/queue/publish.rs; echo "exit $?"
 if [ -f quint/pachinko.qnt ]; then
   just check-quint; echo "exit $?"
-  # fail-closed discovery of verify-quint: exit 0, a non-empty list, a positive control
+  # the recipe list is read, and holds check-quint, before its silence on
+  # verify-quint counts: a list that was not read stops the block (exit 1)
   recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
   if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
-    echo "verify-quint discovery failed; stop (exit 1)" >&2
-  else
-    case " $recipes " in
-      *" check-quint "*)
-        case " $recipes " in
-          *" verify-quint "*) just verify-quint; echo "exit $?" ;;
-          *) echo "verify-quint: absent from the validated recipe list" ;;
-        esac
-        ;;
-      *) echo "verify-quint discovery control failed (check-quint missing); stop (exit 1)" >&2 ;;
-    esac
+    echo "verify-quint discovery failed; stop" >&2; exit 1
   fi
+  case " $recipes " in
+    *" check-quint "*) ;;
+    *) echo "verify-quint discovery control failed (check-quint missing); stop" >&2; exit 1 ;;
+  esac
+  case " $recipes " in
+    *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+    *) echo "verify-quint: absent from the validated recipe list" ;;
+  esac
 fi
 just test; echo "exit $?"
 just coverage; echo "exit $?"
@@ -1006,8 +1061,11 @@ None yet.
 - **The order of this ticket and T48** is not fixed. Step 4 has a case for each, and
   the second to land adds the `RankOutOfRange` line.
 - **The order of this ticket and T45** is not fixed. Until T45 lands, both
-  implementations answer a caller that never joined before any refusal of this
-  contract, and the module says nothing of it.
+  implementations answer a consumer that never joined before any lease refusal of this
+  contract, and a publisher that never joined before `EqualRank`. The rank refusal is
+  the exception: it comes before the unknown-publisher check (wire row 6), and
+  `tickets/T48-bound-rank-to-signed-64-bit.md` lands it. The module says nothing of a
+  caller that never joined.
 - **The guarantees' names**, `PublishRefusals` and `LeaseActionRefusals`, are the
   draft's. This ticket lands them unless T48's merged text or the maintainer gives
   another.
