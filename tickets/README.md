@@ -106,7 +106,7 @@ The tickets from the rulings of 2026-11-24 on the Python double's findings. T40 
 from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait on T40
 and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
 0025, T43's ruled record, one after the other, and T53 explores a note of the
-maintainer's that T43 set apart:
+maintainer's that T43 set apart. T55 lands decision 0026, T42's ruled record:
 
 ```text
 T41 ── T42 ── T55
@@ -249,8 +249,8 @@ the MVP wave.
   T44's T48 on `origin/quint-spec`). T55 lands the clock model the maintainer ruled on
   2026-12-07 and 2026-12-08 under T42 (decision 0026), the specification first and then
   the library, the service and the double, and revises the note T42 added to decision
-  0019; it was drafted at T42's step 7, with the id the maintainer allotted, since the
-  ids between were given to tickets open beside T42.
+  0019; it was drafted at T42's step 7, with the first of the ids the maintainer allotted
+  to T42's follow-ups, T50 to T54 being held for T43's.
 - **T43's follow-up set, T50 to T53.** On 2026-12-07 the maintainer ruled on every point
   of decision 0025 and cut the work that lands it in three by theme, each through the
   specification, the Quint model, the library, the double, the service and the catalog:

@@ -1278,6 +1278,12 @@ What the answers settle beyond their own words:
   two counts\" the tick reports the lapsed leases, so this order is what a caller sees."
   The maintainer answered it as put. No answer says in its own words that the report
   lists the leases in lapse order.
+- The option "Grant order (Recommended)" was shown with this description: "The lease
+  granted first lapses first. The double already keeps it. The Rust needs a grant
+  sequence that does not depend on the lease id." That description was written before
+  decision 0025 was in this tree; its "9.2b. A count: ids only rise (Recommended)" came
+  in with the merge of the base at step 7. The answer rules the order. How the Rust keeps
+  it was not asked as a question of its own.
 
 ### The follow-up tickets and review T42-2 (step 7)
 

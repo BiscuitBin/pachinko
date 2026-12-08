@@ -494,8 +494,9 @@ Not taken, for where the tick is stated:
   surface is read-only by T39's ruling, "nothing the operator does changes state", so it
   could carry a guarantee about the tick but not a `Tick()` the operator provides.
 
-`tickets/T43-caller-contract.md` owns what pull, renew, ack, nack, publish and release
-answer. What a tick reports is this record's.
+[Decision 0025](0025-caller-contract.md), ruled under `tickets/T43-caller-contract.md`,
+says what pull, renew, ack, nack, publish and release answer. What a tick reports is this
+record's.
 
 ### The order of work within a tick
 
@@ -509,12 +510,26 @@ costs each implementation; this record does not repeat them.
    pocket position or grant order, and leaving it open.
 2. **The tie-break at equal `expires_at`. Ruled: "Grant order (Recommended)".** Of leases
    that share an `expires_at`, the lease granted first lapses first. The double keeps
-   grant order today. The Rust breaks the tie by lease id. Tick order says that the
-   Rust's two id sources increase within one service instance, so that they give grant
-   order there, and that under the UUIDv7 id of `tickets/T43-caller-contract.md` "Two ids
-   from one millisecond can then sort in either grant order." So the Rust needs a grant
-   order that does not depend on the lease id. Not taken: lease id, pocket position,
-   renewal order, and leaving it open.
+   grant order today. The Rust breaks the tie by lease id, and Tick order says that its
+   two id sources increase within one service instance, so that they give grant order
+   there. What is ruled is the order, and not how an implementation keeps it. Not taken:
+   lease id, pocket position, renewal order, and leaving it open.
+
+   Whether the Rust may rest the tie-break on the lease id is not decided here. The
+   option's description in the dialog said "The Rust needs a grant sequence that does not
+   depend on the lease id". That was written before
+   [decision 0025](0025-caller-contract.md) was in this tree, when the ground this record
+   gave for it was Tick order's sentence about a UUIDv7 id: "Two ids from one millisecond
+   can then sort in either grant order." Decision 0025 has since decided otherwise for
+   the lease's id, on 2026-12-07: "9.2b. A count: ids only rise (Recommended)". Each id
+   granted is above the last, and the guarantee it drafts, `LeaseIdsNeverReused`, says
+   "Ids only rise: each lease's id is above the id of the lease granted before it."
+   `tickets/T50-lease-id.md` lands that, and has not landed. So the description's premise
+   is no longer a fact, and the answer "Grant order (Recommended)" stands without it.
+   Whether the order of ids is the order of grants once T50 has landed, and so whether
+   the Rust's index by lease id already gives the ruled order or the library needs a
+   grant sequence of its own, is left to T55, which stops and asks before it takes
+   either.
 3. **The shed entries of several lease ends in one tick. Ruled: "By lapse order
    (Recommended)".** Every entry of an earlier lapse is created before any of a later
    one, and those of one lapse as `HeldRecordsOldestFirst` already says. Not taken:
@@ -668,6 +683,51 @@ out of [The equal-timestamp check](#the-equal-timestamp-check).
   Nothing reclaims for capacity today, so nothing observes it yet. This is an open point,
   not a decision that any order will do.
 
+### What T43's note asks of this ruling
+
+`tickets/T43-caller-contract.md` is done, and [decision 0025](0025-caller-contract.md)
+records what was ruled under it on 2026-12-07. It left a note of that date in
+`tickets/T42-clock-model.md`, under "The other tickets", with three answers the
+maintainer gave there that bear on this ruling. Each of those answers was given without
+this record's ruling, and each answer here without decision 0025 in this tree. So where
+the two meet, nothing below is a ruling unless it says so.
+
+- **The clock read on a refused publish stays here.** The answer the note quotes is
+  "option 1. leave it to t42, but be sure to add a dated note to t42." It agrees with the
+  answer here, "Fix it in the follow-up (Recommended)". T55 has the fix, and
+  `tickets/T52-refusals.md` does not move that read.
+- **The lease id's timestamp is the rule's `now`.** The answer the note quotes is "Yes:
+  the id's timestamp is `now` (Recommended)". Two things follow here.
+  - The calendar meaning agrees. The note says the answer leaves out a `now` with no
+    calendar meaning, the pure monotonic source, and that the wall clock with the hold
+    and anchored monotonic both fit. The ruling here keeps a `now` that is shaped like
+    calendar time: "Anchored monotonic stands (Recommended)" and "Calendar-shaped is
+    enough (Recommended)", with pure monotonic not taken. Decision 0025 lists a ruling
+    here that `now` has no calendar meaning among the things that would reopen it; no
+    such ruling was made. An id's timestamp is then calendar time as right as the other
+    stamps are: off by the wall clock's error at start, and behind by any suspend the
+    monotonic clock did not count.
+  - Which time the id takes when the reading is behind is an open point. Under "Form
+    (a), held" `now` is the clock's reading, which can be behind the latest time, and a
+    rule stamps from `at = max(now, queue.latest)`; `granted_at` is `at`. Decision 0025's
+    answer was given when `now` was the only time a rule had, and its confirmed reading
+    says "`granted_at` stays `now`". Whether an id's timestamp follows the reading or
+    the held time when the two differ was ruled by nobody, because each answer was given
+    before the two met. T55 stops on it and asks.
+- **Whether a stepped id timestamp advances the queue's time.** By the answer "(c) The
+  generator steps ahead" an id can be stamped later than `now`, and the note says: "That
+  a stepped timestamp does not advance the queue's time is T43's executor's reading of
+  ruling 1 here, shown to the maintainer on a page and not part of the confirmed text;
+  this ticket's follow-up confirms it or corrects it." This record's reading of its own
+  ruling agrees with the note's. By "Only rules that read now" and the ruled rules, the
+  only thing that moves `queue.latest` is a clock reading a rule takes: every write of it
+  is `queue.latest = max(now, queue.latest)`. An id's timestamp is not a reading of the
+  clock; decision 0025's confirmed text says it is "never a second clock read". So a
+  stepped timestamp leaves `queue.latest` alone, and an id's timestamp can be later than
+  `queue.latest`: the five invariants bound the stamps of past events and none of them
+  covers an id. That is this record's inference from the ruling and not a new ruling.
+  T55 shows it to the maintainer, who confirms it or corrects it.
+
 ### Where decision 0019 is marked
 
 **Ruled, 2026-12-08: "Here, with this record".** `tickets/T42-clock-model.md` had
@@ -703,10 +763,10 @@ far as it changes what the passage says, and only once T55 has landed.
   [the suspend example](#a-worked-example-a-suspend) shows: where the monotonic clock
   does not count the suspend, a lease lasts its awake time.
 
-Decision 0019 is history and is not rewritten. The follow-up of
-`tickets/T43-caller-contract.md`, for the lease id, and `tickets/T45-drop-joining.md`,
-for the join routes, add notes to decision 0019 too. Whichever lands later re-reads the
-notes the earlier ones added and undoes none.
+Decision 0019 is history and is not rewritten. `tickets/T50-lease-id.md`, which is
+T43's follow-up for the lease id, and `tickets/T45-drop-joining.md`, for the join routes,
+revise decision 0019 too. Whichever lands later re-reads the notes the earlier ones added
+and undoes none.
 
 ### The follow-up
 
@@ -1458,13 +1518,17 @@ table above covers.
 
 ## The draft
 
-The texts below are patches against [`pachinko.allium`](../specs/pachinko.allium) as it
-stands at `e3744d1`. The module is the same at `1d53784`, where the ruled text was
-checked: `git diff --stat e3744d1 1d53784 -- docs/specs` prints nothing. None of the texts
-is applied. The specification moves first in `tickets/T55-land-clock-model.md`, which
+The texts below are patches against [`pachinko.allium`](../specs/pachinko.allium). The
+ruled text is cut against the module as it stands at `4a29333`, the merge that brought
+the change of `tickets/T49-pocket-position-when-active.md` to it. The other texts are cut
+against the module as it stood at `e3744d1`, before that change; the module was the same
+at `1d53784`, where the ruled text was first checked
+(`git diff --stat e3744d1 1d53784 -- docs/specs` prints nothing). None of the texts is
+applied. The specification moves first in `tickets/T55-land-clock-model.md`, which
 owns the change. Each text was applied to the worktree's copy of the module with
 `git apply`, checked with `just check-specs` and `just analyse-specs`, and reversed with
-`git apply -R`, so the module is unchanged on this branch. The results are under
+`git apply -R`, so no commit of this ticket's own changes the module; the merge of the
+base is the only thing on this branch that did. The results are under
 [The checks](#the-checks). The patches themselves stay in the ticket's scratch space; the
 fenced texts below are copied from them and from the drafted modules.
 
@@ -1472,8 +1536,12 @@ fenced texts below are copied from them and from the drafted modules.
 answer under [Decision](#decision). The texts after it are those that were weighed before
 the ruling: the two base variants, form (b) and form (a) guarded; the other reading of
 open point 5; and the alternates. They are kept as they were checked, and none of them
-is what T55 lands. The prose around them is kept from before the ruling too, so it speaks
-of options and of answers where the Decision section speaks of what was ruled.
+is what T55 lands. They were cut against the module before T49's change landed and are
+not re-cut: where one shows `ReleaseIdlesEmptyPocket`, `LeaseExpiryParksPocket` or
+`LeaseExpiryIdlesEmptyPocket`, it lacks the `ensures: pocket.position = null` that T49
+gave each, and its line numbers are the older module's. The prose around them is kept
+from before the ruling too, so it speaks of options and of answers where the Decision
+section speaks of what was ruled.
 
 **What the checked text does not bind.** In the ruled text, as in both forms and in
 every alternate but "the tick as rules", the three temporal rules `LeaseLapses`,
@@ -1518,7 +1586,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  --   - Memory bounds, disk spill and autoscaling: deployment. The module
  --     bounds no Record and refuses no publish for capacity; see
  --     NeverRefusedForCapacity.
-@@ -83,6 +88,15 @@
+@@ -85,6 +90,15 @@
  --     is queued then.
  --   Never primary queue or secondary queue: say the pocket order and the
  --     pocket's records.
@@ -1534,7 +1602,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  
  ------------------------------------------------------------
  -- Given
-@@ -104,8 +118,15 @@
+@@ -106,8 +120,15 @@
  -- arrival position is allotted the same way when it arrives, and the two
  -- rules that queue it there when the lease ends assign that position
  -- without advancing the counter again.
@@ -1550,7 +1618,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  entity Publisher {
-@@ -300,6 +321,88 @@
+@@ -304,6 +325,88 @@
  ------------------------------------------------------------
  -- Rules
  ------------------------------------------------------------
@@ -1639,7 +1707,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  
  -- Identity -------------------------------------------------
  
-@@ -390,6 +493,7 @@
+@@ -394,6 +497,7 @@
  -- position does.
  rule Supersede {
      when: Publish(publisher, pocket_key, record_key, rank, payload)
@@ -1647,7 +1715,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      let pocket = Pocket{key: pocket_key}
      requires: exists pocket
      let record = Record{pocket: pocket, key: record_key}
-@@ -404,12 +508,13 @@
+@@ -408,12 +512,13 @@
          rank: old_rank,
          payload: old_payload,
          reason: superseded,
@@ -1663,7 +1731,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- The loser is the held version. It is not shed and nothing about it
-@@ -437,6 +542,7 @@
+@@ -441,6 +546,7 @@
  
  rule DropStalePublish {
      when: Publish(publisher, pocket_key, record_key, rank, payload)
@@ -1671,7 +1739,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      let pocket = Pocket{key: pocket_key}
      requires: exists pocket
      let record = Record{pocket: pocket, key: record_key}
-@@ -448,9 +554,10 @@
+@@ -452,9 +558,10 @@
          rank: rank,
          payload: payload,
          reason: stale,
@@ -1684,7 +1752,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- Only a publish revives a parked pocket: ReviveParkedPocket answers
-@@ -510,6 +617,7 @@
+@@ -514,6 +621,7 @@
  -- only when a lease ends, in the rules under "Lease end".
  rule PullWithinLease {
      when: Pull(consumer, limit)
@@ -1692,7 +1760,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      let lease = Lease{consumer: consumer, status: active}
      requires: exists lease
      let pocket = lease.pocket
-@@ -517,15 +625,17 @@
+@@ -521,15 +629,17 @@
      -- leased, so this cannot fail in a state the invariants hold in.
      requires: pocket.status = leased
      let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
@@ -1711,7 +1779,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: not exists Lease{consumer: consumer, status: active}
      let free = Pockets where status = queued
      requires: free.count > 0
-@@ -538,8 +648,8 @@
+@@ -542,8 +652,8 @@
          pocket: pocket,
          consumer: consumer,
          status: active,
@@ -1722,7 +1790,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      )
      ensures: pocket.status = leased
      ensures:
-@@ -551,6 +661,7 @@
+@@ -555,6 +665,7 @@
          pocket: pocket,
          records: batch
      )
@@ -1730,7 +1798,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  rule HoldRecord {
-@@ -600,6 +711,7 @@
+@@ -604,6 +715,7 @@
  
  rule AckMarksRecord {
      when: Ack(consumer, lease, record_key)
@@ -1738,7 +1806,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -607,13 +719,15 @@
+@@ -611,13 +723,15 @@
      requires: exists record
      requires: record.status = held
      requires: record.mark = unsettled
@@ -1755,7 +1823,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -621,11 +735,13 @@
+@@ -625,11 +739,13 @@
      requires: exists record
      requires: record.status = held
      requires: record.mark = acked
@@ -1770,7 +1838,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -633,14 +749,16 @@
+@@ -637,14 +753,16 @@
      requires: exists record
      requires: record.status = held
      requires: record.mark = unsettled
@@ -1789,7 +1857,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -648,7 +766,8 @@
+@@ -652,7 +770,8 @@
      requires: exists record
      requires: record.status = held
      requires: record.mark = nacked
@@ -1799,7 +1867,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- Renew and release ----------------------------------------
-@@ -660,13 +779,16 @@
+@@ -664,13 +783,16 @@
  
  rule Renew {
      when: Renew(consumer, lease)
@@ -1817,7 +1885,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -676,14 +798,15 @@
+@@ -680,14 +802,15 @@
      requires: pocket.records.count > pocket.ending_records.count
      let position = queue.next_position
      ensures: lease.status = released
@@ -1835,7 +1903,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  -- Empty once the lease has ended: every record the pocket has is held,
-@@ -691,6 +814,7 @@
+@@ -695,6 +818,7 @@
  -- Freed each one is sent removes it.
  rule ReleaseIdlesEmptyPocket {
      when: Release(consumer, lease)
@@ -1843,7 +1911,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      requires: lease.status = active
      requires: lease.consumer = consumer
      let pocket = lease.pocket
-@@ -698,66 +822,80 @@
+@@ -702,68 +826,82 @@
      requires: pocket.status = leased
      requires: pocket.records.count = pocket.ending_records.count
      ensures: lease.status = released
@@ -1854,6 +1922,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 -            Freed(lease: lease, record_key: record.key, ended_at: now)
 +            Freed(lease: lease, record_key: record.key, ended_at: at)
      ensures: pocket.status = idle
+     ensures: pocket.position = null
      ensures: pocket.consecutive_expiries = 0
 +    ensures: queue.latest = at
  }
@@ -1927,6 +1996,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +            Freed(lease: lease, record_key: record.key, ended_at: at)
      ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
      ensures: pocket.status = parked
+     ensures: pocket.position = null
  }
  
  rule LeaseExpiryKeepsPocketAtFront {
@@ -1951,7 +2021,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
      ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
      ensures: pocket.status = queued
  }
-@@ -775,18 +913,20 @@
+@@ -781,18 +919,20 @@
  -- lapse (MarkedPocketHasNoExpiries), and such a pocket parks only when
  -- max_consecutive_expiries is 1.
  rule LeaseExpiryIdlesEmptyPocket {
@@ -1975,8 +2045,8 @@ Timekeeping surface, the tick's rule, the four orders and the report.
 +            Freed(lease: lease, record_key: record.key, ended_at: at)
      ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
      ensures: pocket.status = idle
- }
-@@ -826,7 +966,10 @@
+     ensures: pocket.position = null
+@@ -833,7 +973,10 @@
  -- first, so the SupersededRecords and the DeadLetters that end creates
  -- are created in that order (HeldRecordsOldestFirst). Allium 3 has no
  -- ordered form for the loop that sends them, so the order is stated
@@ -1988,7 +2058,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  
  rule RequeueUnsettledRecord {
      when: Freed(lease, record_key, ended_at)
-@@ -951,15 +1094,31 @@
+@@ -958,15 +1101,31 @@
  }
  
  -- Decay ----------------------------------------------------
@@ -2022,7 +2092,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  }
  
  ------------------------------------------------------------
-@@ -984,7 +1143,8 @@
+@@ -991,7 +1150,8 @@
  -- or after the timestamp it is measured from, which GrantedBeforeExpiry,
  -- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
  -- expires_at then equals that timestamp. A dead letter's expires_at is
@@ -2032,7 +2102,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  -- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
  -- and the nack and the lease's end share a timestamp. A lease's
  -- expires_at moves with each renewal, ack, nack and pull while
-@@ -1100,8 +1260,38 @@
+@@ -1108,8 +1268,38 @@
      for r in Records:
          r.status = held and r.deferred_position != null
              implies r.deferred_position < queue.next_position
@@ -2071,7 +2141,7 @@ Timekeeping surface, the tick's rule, the four orders and the report.
  ------------------------------------------------------------
  -- Surfaces
  ------------------------------------------------------------
-@@ -1230,21 +1420,64 @@
+@@ -1238,21 +1428,64 @@
  
      @guarantee ExpiryRecoversWithinTtl
          -- A consumer whose pulls, acks, nacks and renewals all stop loses
@@ -2160,7 +2230,9 @@ What it adds and changes, by name:
   `LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront` and
   `LeaseExpiryIdlesEmptyPocket`, read the `at` that `LeaseLapsed` carries, and their
   guards are labelled as restatements. No rule gains a `requires`, and none is removed.
-  The module then has 33 rules, where it has 32.
+  Three of these rules are ones T49 changed too, `ReleaseIdlesEmptyPocket`,
+  `LeaseExpiryParksPocket` and `LeaseExpiryIdlesEmptyPocket`, and each keeps T49's
+  `ensures: pocket.position = null`. The module then has 33 rules, where it has 32.
 - **The triggers.** `Tick()` is new, and a surface provides it. `LeaseLapsed(lease)`
   becomes `LeaseLapsed(lease, at)`. The three temporal triggers compare `expires_at` with
   `max(now, queue.latest)`.
@@ -2199,10 +2271,12 @@ specification is reviewed.
   as the module's other rulings carry theirs.
 - **The report lists the leases in lapse order.** `TickReportsLeasesAndCounts` and the
   Clock comment say "the leases it lapsed, in the order it lapsed them". "Leases and two
-  counts" does not say that in its own words. It is the drafting's inference from two
-  things: the order of the lapses is ruled, and the Rust's `TickReport` already documents
-  its leases as "earliest `expires_at` first"
-  (`crates/libpachinko/src/queue/expiry.rs`).
+  counts" does not say that in its own words, and no other answer does. Its footing is
+  how the question on the primary order of the lapses was put. The ticket's hand-back
+  records the sentence: "With your answer \"Leases and two counts\" the tick reports the
+  lapsed leases, so this order is what a caller sees." The maintainer answered the
+  question as put. The Rust's `TickReport` already documents its leases as "earliest
+  `expires_at` first" (`crates/libpachinko/src/queue/expiry.rs`).
 
 **What Allium 3 could not express, and how the text leaves it.**
 
@@ -3083,12 +3157,25 @@ record and its ticket changed and uncommitted. There the unfiltered `git status 
 before the patch listed those two files, `git status --short docs/specs` listed the
 module after the `git apply`, and it printed nothing after the reversal. The first eight rows are still the fourth run.
 
-The tenth row, the ruled text, is a run of the driver of that one patch at `1d53784`,
-with two files of the Quint series changed and uncommitted,
-`.scratch/quint-model/QM09-clock-timestamps-decay.md` and
+The tenth row, the ruled text, was checked twice. The first run of the driver, of that
+one patch, was at `1d53784`, before the merge of the base, with two files of the Quint
+series changed and uncommitted, `.scratch/quint-model/QM09-clock-timestamps-decay.md` and
 `.scratch/quint-model/README.md`. The unfiltered `git status --short` before the patch
 listed those two files and nothing under `docs/specs`, `git status --short docs/specs`
-listed the module after the `git apply`, and it printed nothing after the reversal. Three
+listed the module after the `git apply`, and it printed nothing after the reversal.
+
+The merge at `4a29333` brought T49's change to the module, and the patch of the first
+run no longer applied to it. The ruled text was cut again on the merged module and
+checked again at `4a29333`, with nothing uncommitted: the unfiltered `git status --short`
+printed nothing before the patch and after the reversal, and
+`git status --short docs/specs` listed the module after the `git apply`. All four steps
+exit 0 again, and the row and the fence under [The ruled text](#the-ruled-text) are that
+second run's. The re-cut changed no line the ruled text adds or removes: the 294 added
+and 61 removed lines of the two patches are the same, line for line. What changed is the
+patch's context, which now carries the `ensures: pocket.position = null` that T49 gave
+`ReleaseIdlesEmptyPocket`, `LeaseExpiryParksPocket` and `LeaseExpiryIdlesEmptyPocket`,
+and the position of every hunk after the vocabulary. The other nine rows are not run
+again; their texts are the ones that were weighed, against the module before T49. Three
 drafts that followed only the answers of 2026-12-07, one for each way to state the tick,
 were checked the same way before the third asking; their results are in the hand-back
 notes of `tickets/T42-clock-model.md`, and the ruled text replaces them.
@@ -3130,9 +3217,10 @@ Each consequence follows from the ruling its line names.
   lasts its awake time and the stamps fall behind true time by the time suspended
   ([the worked examples](#a-worked-example-a-correction-after-start)). The Rust's tick
   reports what it reports today, and the double's report keeps its lapsed leases and
-  gives two counts where it gives the decayed entries today (open point 4). At equal `expires_at` the Rust's lapses come in grant order, which is today's order
-  for as long as its lease ids increase in the order of granting (the order within a
-  tick). When a lease ends does not change (open point 6).
+  gives two counts where it gives the decayed entries today (open point 4). At equal
+  `expires_at` the lapses come in grant order, which is the Rust's order today for as
+  long as its lease ids increase in the order of granting (the order within a tick).
+  When a lease ends does not change (open point 6).
 - **The Quint model.** It has no clock yet. The Quint series' clock ticket, QM09, adds it
   after the specification changes, and picks its clock by what the landed rules do with a
   reading behind the latest time. As ruled that is the held row: two values, `clock` and
@@ -3151,16 +3239,23 @@ Each consequence follows from the ruling its line names.
   A value that is not below every reading departs from the Rust, whose `latest` starts at
   0, at the first backward step of the clock, and QM09 says such a model cannot be
   replayed over a negative advance (open point 1, on the first value of `latest`).
-  `tickets/T43-caller-contract.md` makes the lease id a UUIDv7 and leaves the source of
-  its timestamp as a point to put. If that source is the specified time, then under the
-  anchored source it is the anchored time and not the wall clock's reading. Two UUIDv7
-  ids from one millisecond can sort in either grant order (Tick order), so the Rust's
-  tie-break cannot rest on the lease id. `tickets/T39-decide-q2-q6.md` rewords the Lease
-  expiry comment too; whichever lands second starts from the other's merged text. T39
-  also owns how the shed queues are read, and so whether a reader sees the order the
-  ruled text creates entries in. `tickets/T49-pocket-position-when-active.md` changes
-  `Pocket.position` and leaves the `Queue` entity alone. T43's follow-up and
-  `tickets/T45-drop-joining.md` add notes to decision 0019.
+  `tickets/T43-caller-contract.md` is done. Its record, decision 0025, makes the lease
+  id a UUIDv7 whose timestamp is the claim's `now` and whose ids only rise, and
+  `tickets/T50-lease-id.md` lands that. Under the anchored source that timestamp is the
+  anchored time and not the wall clock's reading. Where the two rulings meet, three
+  points are left to T55 with a stop: whether the tie-break of the lapses may rest on
+  the lease id once ids only rise (the order within a tick), which time an id takes when
+  the reading is behind the latest time, and this record's inference that a stepped id
+  timestamp does not move the latest time
+  ([What T43's note asks of this ruling](#what-t43s-note-asks-of-this-ruling)). T50's
+  claim rule and the ruled text change the same rule, `PullClaimsFrontPocket`; whichever
+  lands second starts from the other's merged text. `tickets/T39-decide-q2-q6.md` rewords
+  the Lease expiry comment too, and the same holds there. T39 also owns how the shed
+  queues are read, and so whether a reader sees the order the ruled text creates entries
+  in. `tickets/T49-pocket-position-when-active.md` has landed on this branch's base. It
+  changed `Pocket.position` and left the `Queue` entity alone, and the ruled text is cut
+  on the module as T49 left it. T50 and `tickets/T45-drop-joining.md` revise decision
+  0019.
 
 What T55 owes, in one list. The ticket has the steps; this is only what the ruling
 obliges.
@@ -3170,8 +3265,14 @@ obliges.
   outcome that reads no clock no longer move it: the publish refused for an equal rank,
   the three accepted publishes that stamp nothing and the second, unreachable, return of
   `release` each read the clock today, and the library's walk model counts any publish by
-  a joined publisher as a clock read. The tie-break of the lapses becomes grant order,
-  independent of the lease id.
+  a joined publisher as a clock read. The lapses of one tick that share an `expires_at`
+  come in grant order. How the library keeps that order, by the lease id once ids only
+  rise or by a grant sequence of its own, is not decided here: T55 establishes it and
+  stops for the maintainer first.
+- **The points T43's note leaves**, each a stop for the maintainer and none decided
+  here: which time a lease id's timestamp takes when the clock's reading is behind the
+  latest time, and the confirmation or correction of this record's inference that a
+  stepped id timestamp does not move the latest time.
 - **The service's clock.** `SystemClock` becomes an anchored monotonic clock behind the
   existing `Clock` trait: `pachinko` reads `SystemTime` once and adds `Instant`'s elapsed
   time. libpachinko still performs no effect, and no second trait is needed, so that is
@@ -3182,7 +3283,9 @@ obliges.
   and gives two counts in place of the decayed entries, its decays go by expiry and then
   arrival within a category, and it gains no real clock.
 - **`double/SPEC-NOTES.md`.** Findings 9, 10 and 13 (the time part) and notes N01, N28,
-  N33, N35 and N37 are marked as applied.
+  N33, N35 and N37 are marked as applied. So is N34, the order of one tick's work, which
+  the four answers on the order within a tick settle; it was not on the ticket's list,
+  which was written before that order was deferred here.
 - **The scenario catalog.** S085 stays as the probe that a refusal does not move the
   hold. Each finding that a refusal moved it gains a row. S066 and S067 keep pinning
   branch A.
@@ -3217,6 +3320,12 @@ obliges.
   `NeverRefusedForCapacity` was left open and needs a decision then.
 - The rest of the maintainer's note on the tick's report, if it is given and says other
   than the selection.
+- The maintainer's answers on the points T43's note leaves. An answer that a lease id's
+  timestamp moves the queue's time would give `queue.latest` a writer that reads no
+  clock, against "Only rules that read now" as this record reads it.
+- An answer under T55 or `tickets/T50-lease-id.md` that the order of lease ids is not
+  the order of grants for some pair of leases a tick can compare: the library then needs
+  a grant order of its own.
 - A version of Allium with a form for a value that never decreases, for the order of a
   temporal rule's firings or for what a tick hands back: the `let` in each rule, or the
   prose of the guarantees, could become a declaration.
@@ -3232,4 +3341,5 @@ obliges.
 - [Decision 0020: A held record stays held until its lease ends](0020-held-set-until-lease-ends.md)
 - [Decision 0022: A Quint model of the queue](0022-quint-model-of-the-queue.md)
 - [Decision 0023: Where the pocket order lives](0023-pocket-order.md)
+- [Decision 0025: The caller contract](0025-caller-contract.md)
 - [`pachinko.allium`](../specs/pachinko.allium), the root module
