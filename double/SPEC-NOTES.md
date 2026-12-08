@@ -16,7 +16,7 @@ order within it, keeping the id it was written with. By the ticket that wrote it
 | --- | --- | --- | --- | --- |
 | PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-a-join-with-an-id-already-taken-is-refused) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-does-not-declare), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-by-a-publisher-that-never-joined-is-refused-impl-choice) |
 | PD02 | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-still-claims-a-pocket), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-or-a-renew-by-a-consumer-that-never-joined-is-refused-impl-choice) |
-| PD03 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-pocket-keeps-its-position) | [N22](#n22-an-ack-nack-release-or-lease-read-by-a-consumer-that-never-joined-is-refused-impl-choice), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
+| PD03 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-release-or-lease-read-by-a-consumer-that-never-joined-is-refused-impl-choice), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
 | PD04 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N32](#n32-a-deferral-answers-nothing-where-the-rust-answers-superseded) | — | [N30](#n30-a-deferred-version-shed-by-a-later-publish-takes-the-publishs-now) | [N29](#n29-s091-pins-the-order-of-the-entries-one-lease-end-creates) |
 | PD05 | [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) | [N35](#n35-an-entry-a-lapse-creates-with-a-zero-ttl-decays-in-the-same-tick), [N37](#n37-the-expiry-rules-answer-when-no-guard-holds-is-unreachable-through-tick) | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did), [N34](#n34-one-tick-lapses-in-expires_at-order-then-decays-in-queue-order), [N36](#n36-only-a-publish-revives-a-parked-pocket-open-question-7-closed) | — |
 
@@ -29,10 +29,12 @@ double's classes, tables and checker entries.
 
 Each finding is a question for the maintainer, with the notes that hold its evidence.
 The maintainer has ruled on all fifteen: finding 1 on 2026-11-20 and the other fourteen
-on 2026-11-24. Four rulings change no behaviour and are in the specification: findings
-15 and 8, and the parts of findings 6 and 7 that a tick does not decide. Every other
+on 2026-11-24. Four of those rulings change no behaviour and are in the specification:
+findings 15 and 8, and the parts of findings 6 and 7 that a tick does not decide.
+Finding 12 went to a ticket, was ruled on 2026-12-05 and 2026-12-06, and is in the
+specification too. Every other
 ruling adds or changes behaviour, or asks for an investigation first, and is written up
-as a ticket, T40 to T47 under `tickets/`; until its ticket lands, the specification and
+as a ticket, T41 to T47 under `tickets/`; until its ticket lands, the specification and
 the double stand as the notes describe them. None of the findings answers one of the
 specification's open questions. A note whose question is "none" is not a finding; it
 records a reading, and is listed at the end of this section.
@@ -73,6 +75,7 @@ flowchart LR
     f7 --> r6
     r6 --> now
     r6 --> tix
+    tix -- "T40, then T49" --> r7["2026-12-06, decision 0023<br/>finding 12 answered:<br/>an idle or parked pocket<br/>has no position"]
 ```
 
 | Date | Ruling | Rows | Note |
@@ -93,6 +96,7 @@ flowchart LR
 | 2026-11-24 | Finding 11. No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 lands it. | S031, S032 | N19 |
 | 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
 | 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
+| 2026-12-06 | Finding 12, applied, by decision 0023 (ruled 2026-12-05 and 2026-12-06). `Pocket.position` is `Integer when status = queued \| leased`: an idle or parked pocket has none. The claim order and `Queue.next_position` do not change. | S055, S061, S062, S092 | N27 |
 
 ### Questions for the maintainer
 
@@ -102,7 +106,7 @@ marks a ruling that is in the specification; "Ruled" marks one that a ticket lan
 
 The matrix shows which notes each finding rests on.
 
-![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (ruled): N13, N24, N32, N33. Finding 3 (ruled): N05, N15, N23. Finding 4 (ruled): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered in part): N14, N26, N37. Finding 7 (answered in part): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (ruled): N33, N35. Finding 10 (ruled): N28. Finding 11 (ruled): N19. Finding 12 (widened): N27. Finding 13 (ruled): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
+![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (ruled): N13, N24, N32, N33. Finding 3 (ruled): N05, N15, N23. Finding 4 (ruled): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered in part): N14, N26, N37. Finding 7 (answered in part): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (ruled): N33, N35. Finding 10 (ruled): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (ruled): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
 
 1. **Is the inspection shape part of the contract?** Five Rust tests assert facts about
    the Rust's snapshot that the specification does not state. S053's and S066's empty
@@ -253,14 +257,19 @@ The matrix shows which notes each finding rests on.
       with findings 2 and 5.
     - **Lands in:** `tickets/T46-no-claim-without-records.md`. It is a behaviour change,
       and S031 and S032 move with it.
-12. **Does an idle pocket's position mean anything?** An idle pocket keeps the position
-    it had, which no rule reads and a revival replaces (N27).
+12. **Does an idle pocket's position mean anything?** An idle pocket kept the position
+    it had, which no rule read and a revival replaced (N27).
     - **Not ruled as asked (2026-11-24):** the maintainer asks a wider question: should
       `position` be a property of the Pocket at all, or a concern of the Queue the pockets
       sit in? If it stays on the Pocket, the leaning is to clear it on idling, so that it
-      is null while the pocket is idle. The specification is unchanged for now.
-    - **Lands in:** `tickets/T40-pocket-order-model.md`, which explores the two models for
-      pockets only and changes no behaviour itself.
+      is null while the pocket is idle. `tickets/T40-pocket-order-model.md` explored the
+      two models, for pockets only.
+    - **Answered (2026-12-05 and 2026-12-06), by decision 0023:** `position` stays on the
+      Pocket, as `Integer when status = queued | leased`. An idle or a parked pocket has
+      none, a leased one keeps its own so that a lapse can restore its place, and the
+      claim order and `Queue.next_position` are as they were.
+      `tickets/T49-pocket-position-when-active.md` applied it to the specification, the
+      Quint model, the Rust and the double, and S055 asserts it.
 13. **Should the specification fix its numeric domains?** Is the queue's first position
     meant to be unspecified, given that six rows assert absolute positions that hold only
     because the double starts at 0 (N04, N16)? Should a rank be bounded, so that S019's
@@ -549,6 +558,9 @@ flowchart LR
   belongs on the Pocket or on the Queue is now asked under finding 12, which
   `tickets/T40-pocket-order-model.md` explores; S075's port is unchanged until it is
   ruled.
+- **Ruling (2026-12-06):** decision 0023 keeps the position on the Pocket, so the pocket
+  order is still only derived from positions and the port stands. An idle or a parked
+  pocket has no position, so S075's step reads those of the queued and leased pockets.
 
 ## Where the specification is ambiguous
 
@@ -606,21 +618,24 @@ and N26 each also label one hand-built test `impl-choice`.
 - **Ticket:** PD01.
 - **Concerns:** `Record.held_rank`, `held_payload`, `mark`, `nacked_at` and
   `deferred_position`, declared `when status = held`; `Lease.ended_at`, declared
-  `when status = released | expired`.
+  `when status = released | expired`; and, since decision 0023, `Pocket.position`,
+  declared `when status = queued | leased`.
 - **The specification says:** `held_rank`, `held_payload` and `mark` are present when
   the record is held, `nacked_at` and `deferred_position` are optional (`?`) then, and
   the rules that queue a record set all five to null. `ended_at` is present once a lease
-  has ended.
-- **The double does:** constructing a record or a lease that breaks those declarations
-  raises `ValueError`, so the checker never meets a held record with no `held_rank` or
-  `mark`. The checker compares `nacked_at` and `deferred_position` with null exactly as
+  has ended. `position` is present while a pocket is queued or leased, and the rules that
+  idle or park it set it to null.
+- **The double does:** constructing a record, a lease or a pocket that breaks those
+  declarations raises `ValueError`, so the checker never meets a held record with no
+  `held_rank` or `mark`, or a queued pocket with no `position`. The checker compares `nacked_at` and `deferred_position` with null exactly as
   each invariant does.
 
-| Field | Entity | When the entity is held or ended | Otherwise |
+| Field | Entity | When the field is declared | Otherwise |
 | --- | --- | --- | --- |
 | `held_rank`, `held_payload`, `mark` | `Record` | required while `held` | absent; queuing sets it to null |
 | `nacked_at`, `deferred_position` | `Record` | optional (`?`) while `held` | absent; queuing sets it to null |
 | `ended_at` | `Lease` | required once `released` or `expired` | absent while `active` |
+| `position` | `Pocket` | required while `queued` or `leased` | absent; idling or parking sets it to null |
 
 - **Question:** none; recorded because an invariant such as `HeldVersionNotNewer` would
   otherwise have to say what `null <= rank` means.
@@ -1094,34 +1109,41 @@ The figure under [N34](#n34-one-tick-lapses-in-expires_at-order-then-decays-in-q
   sends `Freed` smallest held position first. The Lease end comment and the
   `HeldRecordsOldestFirst` guarantee state it, and the double already did it.
 
-### N27: an idle pocket keeps its position
+### N27: an idle or parked pocket has no position
 
 - **Ticket:** PD03.
 - **Concerns:** `ReleaseIdlesEmptyPocket`, `ReviveIdlePocket`, the Pocket comment ("Queued
   pockets are ordered by position"), `UniquePocketPosition`, `PocketPositionsBelowNext`
   and scenario S055.
-- **The specification says:** `ReleaseIdlesEmptyPocket` ensures `status = idle` and
-  `consecutive_expiries = 0` and leaves `position` alone. Only queued pockets are in the
-  pocket order. `ReviveIdlePocket` gives a revived pocket a fresh position.
-- **The double does:** an idle pocket keeps the position it had when its lease was
-  claimed, and the release allots none (S055 asserts both). No rule reads an idle
-  pocket's position, and a revival replaces it, so the stale value is never used. It stays
-  unique and below `next_position`, so both position invariants hold.
+- **The specification says:** `position` is an `Integer when status = queued | leased`.
+  `ReleaseIdlesEmptyPocket`, `LeaseExpiryIdlesEmptyPocket` and `LeaseExpiryParksPocket`
+  ensure `position = null`, and `ReviveIdlePocket` and `ReviveParkedPocket` give a revived
+  pocket a fresh one. Only queued pockets are in the pocket order. When this note was
+  written, `position` was unconditional and those three rules left it alone.
+- **The double does:** the rules that idle or park a pocket clear its position, and the
+  release allots none (S055 asserts both for an idle pocket, S062 and S092 the absence
+  for a parked one). Both position invariants read the queued and leased pockets only.
+  Until decision 0023 an idle or parked pocket kept a stale position that no rule read.
 
 ```mermaid
 flowchart TD
     q["queued at position p<br/>(in the pocket order)"] -- "a pull claims it" --> l["leased, position p"]
-    l -- "ReleaseIdlesEmptyPocket:<br/>no position allotted" --> i["idle, still position p<br/>(out of the pocket order;<br/>no rule reads it)"]
+    l -- "LeaseExpiryKeepsPocketAtFront:<br/>position kept" --> q
+    l -- "ReleaseIdlesEmptyPocket,<br/>LeaseExpiryIdlesEmptyPocket:<br/>position = null" --> i["idle, no position"]
+    l -- "LeaseExpiryParksPocket:<br/>position = null" --> k["parked, no position"]
     i -- "ReviveIdlePocket:<br/>a fresh next_position" --> q2["queued at position p′"]
+    k -- "ReviveParkedPocket:<br/>a fresh next_position" --> q2
 ```
 
-- **Question:** does an idle pocket's position mean anything? If not, the specification
-  might say so, so that no reader orders idle pockets by it.
+- **Question (answered):** does an idle pocket's position mean anything? If not, the
+  specification might say so, so that no reader orders idle pockets by it.
 - **Ruling (2026-11-24):** under finding 12, not ruled as asked. The maintainer asks
   whether `position` belongs on the Pocket at all or is the Queue's concern, and
   `tickets/T40-pocket-order-model.md` explores it. If it stays on the Pocket, the leaning
-  is to make it optional and null while the pocket is idle. The specification is unchanged
-  until then.
+  is to make it optional and null while the pocket is idle.
+- **Ruling (2026-12-05 and 2026-12-06), applied:** decision 0023 keeps `position` on the
+  Pocket and clears it while the pocket is idle or parked.
+  `tickets/T49-pocket-position-when-active.md` applied it.
 
 ### N30: a deferred version shed by a later publish takes the publish's `now`
 

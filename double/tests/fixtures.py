@@ -66,7 +66,7 @@ def snapshot(
 def pocket(
     key: str = "p",
     status: PocketStatus = PocketStatus.QUEUED,
-    position: int = 0,
+    position: int | None = 0,
     consecutive_expiries: int = 0,
 ) -> Pocket:
     return Pocket(key=key, status=status, position=position, consecutive_expiries=consecutive_expiries)

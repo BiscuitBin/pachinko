@@ -300,6 +300,7 @@ class ExpiryRulesTest(unittest.TestCase):
         position = pocket(queue, "a").position
         first = batch(queue, "c1", 10)
         self.assertEqual(keys(first), ["a1", "a2"])
+        self.assertEqual(pocket(queue, "a").position, position, "a claim leaves the position")
         lapse(self, queue, clock)
         found = pocket(queue, "a")
         self.assertEqual(
@@ -323,7 +324,7 @@ class ExpiryRulesTest(unittest.TestCase):
         report = lapse(self, queue, clock)
         self.assertEqual((report.lapsed[0].status, report.lapsed[0].ended_at), (LeaseStatus.EXPIRED, at(10)))
         found = pocket(queue, "a")
-        self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.IDLE, 1))
+        self.assertEqual((found.status, found.position, found.consecutive_expiries), (PocketStatus.IDLE, None, 1))
         self.assertEqual(pocket_order(queue.snapshot()), ["b"])
 
     # scenario: S062
@@ -336,7 +337,7 @@ class ExpiryRulesTest(unittest.TestCase):
         report = claim_and_lapse(self, queue, clock, "a")
         self.assertEqual(report.lapsed[0].status, LeaseStatus.EXPIRED)
         found = pocket(queue, "a")
-        self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.PARKED, 3))
+        self.assertEqual((found.status, found.position, found.consecutive_expiries), (PocketStatus.PARKED, None, 3))
         self.assertEqual(record(queue, "a", "a1").status, RecordStatus.QUEUED)
         self.assertEqual(batch(queue, "c2", 10).pocket, "b")
         fresh = queue.snapshot().next_position
@@ -537,14 +538,13 @@ class ParkedTest(unittest.TestCase):
     def test_a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count(self) -> None:
         queue, clock = parked(self)
         before = queue.snapshot()
-        position = pocket(queue, "a").position
         now = at(3 * TTL)
         self.assertEqual(clock.now(), now)
         publish_answers_nothing(self, queue, "a", "a1", 0, b"x")
         found = pocket(queue, "a")
         self.assertEqual(
             (found.status, found.position, found.consecutive_expiries),
-            (PocketStatus.PARKED, position, 3),
+            (PocketStatus.PARKED, None, 3),
             "a stale publish touches nothing",
         )
         state = queue.snapshot()
@@ -602,8 +602,8 @@ class ParkedTest(unittest.TestCase):
 
 
 class OneStrictOrderTest(unittest.TestCase):
-    # The Rust's step is its one_strict_order: the pocket positions and the
-    # record positions are each distinct and below next_position (the four
+    # The Rust's step is its one_strict_order: the positions of the queued and
+    # leased pockets and the record positions are each distinct and below next_position (the four
     # position invariants), the records of each pocket have distinct
     # positions, and its stored pocket order is the queued pockets sorted by
     # position. The double stores no pocket order, since it is the queued
@@ -615,7 +615,8 @@ class OneStrictOrderTest(unittest.TestCase):
 
         def step() -> None:
             state = queue.snapshot()
-            pockets = [p.position for p in state.pockets]
+            active = (PocketStatus.QUEUED, PocketStatus.LEASED)
+            pockets = [p.position for p in state.pockets if p.status in active]
             records = [r.position for r in state.records]
             self.assertEqual(len(pockets), len(set(pockets)), "UniquePocketPosition")
             self.assertEqual(len(records), len(set(records)), "UniqueRecordPosition")

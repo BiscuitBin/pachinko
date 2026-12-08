@@ -405,10 +405,11 @@ pub(crate) mod invariants {
     }
 
     pub(crate) fn unique_pocket_position(s: &Snapshot) {
-        assert!(
-            distinct(s.pockets.iter().map(|p| p.position)),
-            "UniquePocketPosition"
-        );
+        let active = s
+            .pockets
+            .iter()
+            .filter(|p| matches!(p.status, PocketStatus::Queued | PocketStatus::Leased));
+        assert!(distinct(active.map(|p| p.position)), "UniquePocketPosition");
     }
 
     pub(crate) fn unique_record_position(s: &Snapshot) {
@@ -419,13 +420,22 @@ pub(crate) mod invariants {
         assert!(distinct(positions), "UniqueRecordPosition");
     }
 
+    /// With the invariant, the field's `when status = queued | leased`: a queued or
+    /// leased pocket has a position, and an idle or parked one has none.
     pub(crate) fn pocket_positions_below_next(s: &Snapshot) {
         for pocket in &s.pockets {
-            assert!(
-                pocket.position < s.next_position,
-                "PocketPositionsBelowNext: {}",
-                pocket.key
-            );
+            match (pocket.status, pocket.position) {
+                (PocketStatus::Queued | PocketStatus::Leased, Some(position)) => assert!(
+                    position < s.next_position,
+                    "PocketPositionsBelowNext: {}",
+                    pocket.key
+                ),
+                (PocketStatus::Idle | PocketStatus::Parked, None) => {}
+                (status, position) => panic!(
+                    "Pocket.position when queued or leased: {} is {status:?} at {position:?}",
+                    pocket.key
+                ),
+            }
         }
     }
 
@@ -705,7 +715,7 @@ pub(crate) mod invariants {
             .pockets
             .iter()
             .filter(|p| p.status == PocketStatus::Queued)
-            .map(|p| (p.position, p.key.clone()))
+            .filter_map(|p| Some((p.position?, p.key.clone())))
             .collect();
         queued.sort();
         assert_eq!(
@@ -761,7 +771,7 @@ pub(crate) mod invariants {
         }
     }
 
-    /// One strict, deterministic order: the pocket positions and the record
+    /// One strict, deterministic order: the active pockets' positions and the record
     /// positions are each distinct and below `next_position`, and the pocket order
     /// is the queued pockets sorted by position.
     pub(crate) fn one_strict_order(s: &Snapshot) {

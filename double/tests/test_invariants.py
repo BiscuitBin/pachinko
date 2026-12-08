@@ -28,8 +28,8 @@ IN_PARKED = queued("k", "y", position=31)
 
 LEASED = pocket("p", PocketStatus.LEASED, position=0)
 QUEUED = pocket("q", PocketStatus.QUEUED, position=10)
-IDLE = pocket("i", PocketStatus.IDLE, position=20)
-PARKED = pocket("k", PocketStatus.PARKED, position=30, consecutive_expiries=3)
+IDLE = pocket("i", PocketStatus.IDLE, position=None)
+PARKED = pocket("k", PocketStatus.PARKED, position=None, consecutive_expiries=3)
 
 ACTIVE = lease("lease-2", "p", "c", granted_at=0, expires_at=300)
 RELEASED = lease("lease-1", "q", "d", LeaseStatus.RELEASED, granted_at=0, expires_at=300, ended_at=10)
@@ -240,8 +240,15 @@ class PositionControlsTest(CheckerTestCase):
 
     # invariant-control: PocketPositionsBelowNext
     def test_a_pocket_at_next_position(self) -> None:
-        moved = replace(PARKED, position=BASE.next_position)
-        self.assert_names(replace(BASE, pockets=swap(BASE.pockets, PARKED, moved)), {"PocketPositionsBelowNext"})
+        for active in (QUEUED, LEASED):
+            moved = replace(active, position=BASE.next_position)
+            with self.subTest(status=active.status):
+                self.assert_names(replace(BASE, pockets=swap(BASE.pockets, active, moved)), {"PocketPositionsBelowNext"})
+
+    # BASE has one idle and one parked pocket; a second of each is still clean.
+    def test_pockets_with_no_position_do_not_share_one(self) -> None:
+        more = (pocket("i2", PocketStatus.IDLE, position=None), pocket("k2", PocketStatus.PARKED, position=None))
+        self.assertEqual(check(replace(BASE, pockets=BASE.pockets + more)), ())
 
     # invariant-control: RecordPositionsBelowNext
     def test_a_record_at_next_position(self) -> None:
@@ -270,3 +277,19 @@ class PositionControlsTest(CheckerTestCase):
     def test_an_arrival_position_at_next_position(self) -> None:
         late = replace(DEFERRED, deferred_position=BASE.next_position)
         self.assert_names(replace(BASE, records=swap(BASE.records, DEFERRED, late)), {"ArrivalPositionsBelowNext"})
+
+
+class PocketPositionShapeTest(unittest.TestCase):
+    """`position: Integer when status = queued | leased`."""
+
+    def test_a_queued_or_leased_pocket_has_a_position(self) -> None:
+        for status in (PocketStatus.QUEUED, PocketStatus.LEASED):
+            self.assertEqual(pocket("x", status, position=0).position, 0)
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                pocket("x", status, position=None)
+
+    def test_an_idle_or_parked_pocket_has_none(self) -> None:
+        for status in (PocketStatus.IDLE, PocketStatus.PARKED):
+            self.assertIsNone(pocket("x", status, position=None).position)
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                pocket("x", status, position=0)

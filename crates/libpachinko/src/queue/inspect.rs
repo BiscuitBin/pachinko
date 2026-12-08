@@ -31,7 +31,7 @@ use crate::records::{PocketRecords, Position, RecordView};
 /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
 /// queue.publish(&publisher, publication).unwrap();
 /// let pocket = &queue.snapshot().pockets[0];
-/// assert_eq!((pocket.status, pocket.position), (PocketStatus::Queued, Position::new(0)));
+/// assert_eq!((pocket.status, pocket.position), (PocketStatus::Queued, Some(Position::new(0))));
 /// assert_eq!(pocket.records[0].position, Position::new(1));
 /// assert_eq!(queue.snapshot().pocket_order, vec![(Position::new(0), PocketKey::new("pk"))]);
 /// ```
@@ -42,8 +42,10 @@ pub struct PocketView {
     pub key: PocketKey,
     /// Queued, leased, idle or parked.
     pub status: PocketStatus,
-    /// Its position in the pocket order, or where it last stood there.
-    pub position: Position,
+    /// Its position, while it is queued or leased; `None` while it is idle or parked.
+    /// A leased pocket is out of the pocket order and keeps the position it was
+    /// claimed from, where a lapse below the expiry limit puts it back.
+    pub position: Option<Position>,
     /// How many of its leases have lapsed since the last ack, nack, release or revive.
     pub consecutive_expiries: u32,
     /// Its records, by key.
