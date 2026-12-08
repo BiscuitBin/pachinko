@@ -1219,8 +1219,8 @@ Round 2:
 ### Close (step 7)
 
 `status: done` is set here and in `tickets/README.md`. The base was fetched and merged before
-the review (see "The merge"); `origin/quint-spec` was still at `a964e7a` when these commands
-ran. The ticket's Verification block, with `<base>` as `origin/quint-spec`, then the stronger
+the review (see "The merge"), and fetched again after the last fix: `origin/quint-spec` was
+still at `a964e7a`, so nothing more was merged. The ticket's Verification block, with `<base>` as `origin/quint-spec`, then the stronger
 scope checks:
 
 ```text
@@ -1248,7 +1248,7 @@ exit 0
 # the stronger scope checks
 $ [ -s ai_tmp/t43-names.txt ]; echo "exit $?"
 exit 0
-$ rg -n -v <the ten paths> ai_tmp/t43-names.txt; [ "$?" -eq 1 ]; echo "exit $?"
+$ rg -n -v '^(docs/decisions/(0025-caller-contract|README)\.md|docs/manifest\.yml|tickets/(README|T42-clock-model|T43-caller-contract|T50-lease-id|T51-answers|T52-refusals|T53-pockets-as-object-storage)\.md)$' ai_tmp/t43-names.txt; [ "$?" -eq 1 ]; echo "exit $?"
 exit 0
 $ git log --format=%h origin/quint-spec..HEAD >| ai_tmp/t43-commits.txt; echo "git log: exit $?"; [ -s ai_tmp/t43-commits.txt ]; echo "exit $?"; wc -l < ai_tmp/t43-commits.txt
 git log: exit 0
@@ -1285,7 +1285,8 @@ exit 0
 ```
 
 These notes were written after those runs, so the commit that holds them differs from `94efe8e`
-in this file alone. Pushing the branch and opening the pull request are each asked of the
+in this file alone. `just check` was run once more on the clean worktree at `1629919`, the
+first commit to hold these notes, and ended with the same line and exit 0. Pushing the branch and opening the pull request are each asked of the
 maintainer separately and neither was done.
 
 ## Open points
