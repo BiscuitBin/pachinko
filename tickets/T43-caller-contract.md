@@ -724,6 +724,10 @@ recommended nothing.
 | Open point 7, first of two: what kind of answer a pull with a limit below 1 and no lease gets | 2026-12-07 | "A new outcome (7b or 7c) (Recommended)" |
 | Open point 7, second of two: does that answer depend on whether a pocket is queued | 2026-12-07 | "The same whatever is queued (Recommended)" |
 | Open point 8, the start rule's refusal | 2026-12-07 | "8a. One name, every broken bound (Recommended)" |
+| Beside the nine, point 6: does ruling 2 stand as worded | 2026-12-07 | Not ruled at the first asking. The maintainer answered: "/show-me  using diagrams and visuals that will effectively impart understanding and drive towards alignment." Asked again with more diagrams; see below. |
+| Beside the nine, point 1: is the queue's `now` a UUIDv7 timestamp | 2026-12-07 | "Yes: the id's timestamp is `now` (Recommended)" |
+| Open point 9, the seam | 2026-12-07 | "9.1a. Behind LeaseIds, handed `now` (Recommended)" |
+| Open point 9, "never reused": a check or a count | 2026-12-07 | "9.2b. A count: ids only rise (Recommended)" |
 
 The two answers to open point 7 together are option 7b: a new outcome, the same whether or not a
 pocket is queued.
