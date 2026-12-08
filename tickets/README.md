@@ -249,7 +249,8 @@ the MVP wave.
   T44's T48 on `origin/quint-spec`). T55 lands the clock model the maintainer ruled on
   2026-12-07 and 2026-12-08 under T42 (decision 0026), the specification first and then
   the library, the service and the double, and revises the note T42 added to decision
-  0019; it was drafted at T42's step 7, with the first of the ids the maintainer allotted
+  0019; it was drafted at T42's step 7 and reviewed
+  at T42's §14 checkpoint T42-2, with the first of the ids the maintainer allotted
   to T42's follow-ups, T50 to T54 being held for T43's.
 - **T43's follow-up set, T50 to T53.** On 2026-12-07 the maintainer ruled on every point
   of decision 0025 and cut the work that lands it in three by theme, each through the

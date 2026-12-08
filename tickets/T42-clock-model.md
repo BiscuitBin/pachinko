@@ -643,6 +643,11 @@ git status --short; echo "exit $?"
   (sub-point 1c), whether the draft's two own statements stand (one `now` for each
   outcome; no action inside a tick), and the tie among equal stamps in the capacity
   order. Step 6 asks them beside the points they belong to.
+- From review T42-2: the fixes for round 2's eleven findings (none high) had no third
+  review, for the same reason.
+- From review T42-2: the shape of the three time triggers, `<= max(now, queue.latest)`, is
+  this agent's choice by the maintainer's test, and the maintainer can overrule it when
+  the work is reviewed.
 - The Verification block's `git diff --name-only origin/main...HEAD` compares commits, so
   it sees nothing until the work is committed, and its base is `origin/quint-spec` here.
   With the Quint series' two blockers edited at step 7, the acceptance bullet that limits
@@ -1300,8 +1305,8 @@ The first answer gives a test and leaves the choice to this agent. By that test 
 ruled trigger stands, and this is the agent's reading of the answer, which the maintainer
 can overrule when the work is reviewed:
 
-- With the trigger against the held time, the rule is true in every case. With the bare
-  trigger it is false whenever a deadline lies between the clock's reading and the latest
+- With the trigger against the held time, the rule is right in every case. With the bare
+  trigger it is wrong whenever a deadline lies between the clock's reading and the latest
   time (the latest time is 100, a lease with a zero `lease_ttl` is granted while the clock
   reads 90, and a tick reads 90), and a sentence then has to overrule the rule. An
   implementation, and the Quint model's guards, are written from the rule.
@@ -1340,5 +1345,115 @@ What the two questions showed, for what the answers cover:
   that speaks only of the latest time."
 
 ### The follow-up tickets and review T42-2 (step 7)
+
+**What was written.**
+
+- Decision 0026's Decision section holds the rulings, and its ruled text is one checked
+  patch against the specification.
+- One follow-up ticket, `tickets/T55-land-clock-model.md`, on `quint-spec`, as the
+  maintainer ruled. It lands the specification first, then the Quint model where the tree
+  holds it, the library, the service, the double and the handbook. It has its row and its
+  place in the graph in `tickets/README.md`. T56 to T59 are unused: "No change" on the
+  lapse intent leaves nothing for a second ticket.
+- The Quint series' blockers: QM09 waits for T55 in place of T42, in its `depends_on` and
+  in its "Blocked by" cell. QM11 gains no id, because T55 also lands the Rust.
+
+**Departures.**
+
+- `docs/decisions/0019-service-runtime-tokio-and-http.md` gained a dated note and is not
+  in Files touched. The maintainer chose that at step 6 ("Here, with this record").
+- The base was merged during this step, at `4a29333` (`origin/quint-spec` at `05f891d`),
+  and not first at step 8, so that T55 was written and reviewed on the tree it starts
+  from. Decisions 0024 and 0025, T49 and T50 to T54 came in with it. The ruled patch no
+  longer applied, and was re-cut by a three-way merge with the same 294 added and 61
+  removed lines. `git apply`, `just check-specs`, `just analyse-specs` and `git apply -R`
+  each exited 0 on it at `4a29333`.
+
+**Where decision 0025 meets these rulings.** T55 carries three points that no answer
+settles:
+
+- Which time a lease id's timestamp takes when the clock's reading is behind the latest
+  time is ruled by nobody. It is an open point of T55 and a stop there.
+- That a stepped id timestamp does not move the latest time is an inference, shown to the
+  maintainer at T55's first checkpoint.
+- Whether the Rust may rest the grant-order tie-break on ids that only rise is a stop in
+  T55 if T50 has landed first.
+
+**Review T42-2.** Harness and model: the Codex CLI 0.174.0 with `-m gpt-6.2-sol`,
+`model_reasoning_effort` high and a read-only sandbox, in place of the model
+`CONVENTIONS.md` §14 prints, as the maintainer instructed on 2026-12-07. Round 1 ran two
+lenses in parallel at `68f6aaa`. Two distinct high findings were valid (B01, and B03 with
+C11), so round 2 ran over the fix diff, `68f6aaa` to `43e2bac`, as one run covering both
+lenses. A separate subagent triaged each round, neither a reviewer nor the author. Round
+2 had a fresh one, because the first had reached its model's usage limit. In place of the
+triage subagents, as §14 has it, the two drafting subagents applied round 1's fixes, and
+the executing agent applied round 2's, as the exact texts the triage wrote. The raw files
+stayed in `ai_tmp/review/T42-2/`.
+
+Round 1: 38 findings (breakage B01 to B17, conformance C01 to C21); 19 valid, 17 partly
+valid, 2 invalid. The severity is the triage's.
+
+| Id | Severity | Verdict | The finding, and what was done |
+| --- | --- | --- | --- |
+| B01 | high | valid | With the ruled triggers the planner drops three `temporal.*` ids and reclassifies four obligations, and T55 could not see it. Measured, put to the maintainer (step 6, "two questions from review T42-2"), stated in the record; T55 compares the planner's output and stops on any other change |
+| B02 | medium | partly valid | The test seam did not exist when T55's red tests need it. It is added first |
+| B03 | high | valid | Nothing made one tick judge every due time at the held time. T55 gains the fixture that tells the two apart, in the Rust and in the double |
+| B04 | medium | valid | Several Verification lines passed on wrong text. Rewritten, with a reverse check of the patch |
+| B05 | medium | partly valid | Printed stops did not stop, and an empty merge base fell back. A `stop` function and guards |
+| B06 | low | valid | More figures go stale than T55 named. All nine are checked |
+| B07 | low | partly valid | The anchored clock's cost under suspend was missing from T55. Stated |
+| B08 | none | invalid | Line-number locators in text T55 does not write |
+| B09 | medium | partly valid | No rule binds the sample the trigger was judged at to the `at` of the body. The record says so |
+| B10 | medium | valid | The double needs a first value for its latest time when T55 lands. Said |
+| B11 | none | invalid | A saturating addition at `u64::MAX` is no counter-example to the sentence |
+| B12 | medium | partly valid | The closing merge re-read too little, and the T48, T50 and T51 hand-offs were thin. Added |
+| B13 | low | partly valid | Step 9's list of the Quint series' sentences was short. Extended |
+| B14 | low | partly valid | The model's rules each gain the write of the latest time. Named |
+| B15 | medium | valid | The list of clauses that go past the rulings was incomplete. Completed in the record and T55 |
+| B16 | low | valid | The planner prints `surface-actor.Timekeeping` with no actor to test. Disclosed; the text is unchanged |
+| B17 | low | partly valid | T55 "confirmed" an inference. It is called a reading, with a stop if it is corrected |
+| C01 | medium | valid | `queue/pockets.rs` was missing from T55's Files touched. Added |
+| C02 | medium | valid | As B10: the double's first value is not the module's, which stays T47's |
+| C03 | medium | valid | No control told an anchored clock from the wall clock. An arithmetic test and two searches |
+| C04 | medium | partly valid | As B12, for the closing merge. Step 10 re-reads it |
+| C05 | medium | valid | As B05 |
+| C06 | medium | valid | As B04 |
+| C07 | low | partly valid | Step 2's stop had no review before it. T55-1 runs first |
+| C08 | low | partly valid | "No `now`" in the model was literally false. "Outside a comment" |
+| C09 | low | valid | "A new kind of effect" was wider than decision 0003. Narrowed |
+| C10 | low | partly valid | The record kept no losing option for "Narrows to counts". Added |
+| C11 | high | valid | As B03 |
+| C12 | low | valid | A positional citation. It cites by words |
+| C13 | low | valid | With T45 first, four joining refusals go, not two. Corrected |
+| C14 | low | partly valid | As B17; and a premise was called gone before T50 lands. Corrected |
+| C15 | medium | valid | T51 could emit a deadline that is not the lease's. T55 hands T51 the value |
+| C16 | low | partly valid | Whether a refusal may read the clock and discard the reading was unasked. Asked, and answered "State only (Recommended)" |
+| C17 | low | partly valid | A landed QM12, and a "no" on shared rule 4, had no path. Both have one |
+| C18 | medium | valid | As B15 |
+| C19 | low | partly valid | Two sentences of the ruled text overstate. Listed in the record for the maintainer; the text is unchanged |
+| C20 | low | partly valid | The invariant count was of the top level only. Both counts given |
+| C21 | low | valid | This ticket's path bullet cannot hold. Already an open point; see step 8 below |
+
+Round 2: 11 findings, none high; 8 valid, 3 partly valid. It found B03 and C11 resolved
+and B01 partly resolved, and the triage found B01's high part resolved.
+
+| Id | Severity | Verdict | The finding, and what was done |
+| --- | --- | --- | --- |
+| R2-01 | low | partly valid | The planner comparison does not see an id that keeps its name and changes its content. T55 says so, and S011 gains an assertion on `latest` |
+| R2-02 | low | partly valid | No stop if one of the eight expected new ids is missing. Added. That a failed planner run passes is wrong for empty or cut-off output |
+| R2-03 | medium | valid | "Only the tag lines change" was impossible: four Rust tests (S058, S059, S065, S084) compare whole snapshots across a step that moves the latest time. T55 says how they change |
+| R2-04 | medium | valid | Summaries in the record and T55 showed the agent's choice of the trigger as the maintainer's selection. Each now says whose it is |
+| R2-05 | low | valid | "The rule is true in every case" could be read as "the trigger always holds". "Right", in the record, T55 and these notes |
+| R2-06 | low | valid | "Every test of a refusal asserts the latest time" took in HTTP tests that cannot see it. Rescoped |
+| R2-07 | medium | valid | `git apply --check -R` stops at the first failing hunk, so one hunk carried by hand hides the rest. T55 states the limit and has every hunk read by hand then |
+| R2-08 | low | partly valid | Both clock searches pass on `SystemTime::elapsed`. T55's hand-back quotes the body of `now` |
+| R2-09 | low | valid | The lost-model guard used `-e`. It uses `-f` |
+| R2-10 | low | valid | 357 counts two file headers; 355 lines change. Corrected |
+| R2-11 | low | valid | The record claimed how the checker classes the triggers. It claims only that the checker accepts them |
+
+Handed back: nothing outside Files touched was needed. Left for the maintainer's eye, and
+listed in the record: B09's optional `requires`, B16's surface without an actor and C19's
+two sentences, each of which would change the ruled text. The fixes of round 2 had no
+third review (see Open points).
 
 ### Merge and gate (step 8)

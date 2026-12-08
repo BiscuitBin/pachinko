@@ -119,9 +119,12 @@ points. What was ruled on them is under [The findings](#the-findings):
 quoted here as that ticket's hand-back notes record them, under "The maintainer's ruling
 (step 6)", each with its date.
 
-The points were put as question dialogs, and each answer is the option the maintainer
-selected. In the dialogs of 2026-12-08 the drafting agent's own recommendation was marked
-on an option. An answer that ends "(Recommended)" is an option so marked, which the
+The points were put as question dialogs, and each answer but one is the option the
+maintainer selected. The exception is the answer on how the three time triggers are
+written, which selects no option and leaves the choice to the drafting agent
+([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)). In
+the dialogs of 2026-12-08 the drafting agent's own recommendation was marked on an
+option. An answer that ends "(Recommended)" is an option so marked, which the
 maintainer was free to take or not. An outside adviser's reading was shown beside each
 question as advice, and is part of no answer. Except for one note, quoted under open
 point 4, the hand-back records no reason given with an answer. So what this record keeps
@@ -764,8 +767,8 @@ either shape in its own words. By that test the ruled trigger stands. That is th
 drafting agent's reading of the answer and not a selection by the maintainer, who can
 overrule it when the work is reviewed. The ground of the reading:
 
-- With the trigger against the held time, the rule is true in every case. With the bare
-  trigger it is false whenever a deadline lies between the clock's reading and the latest
+- With the trigger against the held time, the rule is right in every case. With the bare
+  trigger it is wrong whenever a deadline lies between the clock's reading and the latest
   time. The worked case: the latest time is 100, a lease with a zero `lease_ttl` is
   granted while the clock reads 90, and a tick reads 90. The grant is stamped 100 and the
   lease's `expires_at` is 100. The ruled trigger holds, since `100 <= max(90, 100)`, and
@@ -776,11 +779,11 @@ overrule it when the work is reviewed. The ground of the reading:
   pinned planner no longer prints three ids and gives four obligations another trigger
   source. [The ruled text](#the-ruled-text) names all seven and
   [The checks](#the-checks) gives the measurement. The planner's list is outside
-  `just check`. The answer was given with that cost shown, and covers it.
+  `just check`. The answer was given with that cost shown.
 
 Not taken: the bare trigger, with the hold in each rule's body. With it the planner
 keeps the three ids and the temporal class, and both gates pass it. By the test it lost:
-its rule is false in the case above, and either the rule or `TickDrains` would have had
+its rule is wrong in the case above, and either the rule or `TickDrains` would have had
 to give way.
 
 **Whether an implementation may read its clock on the way to a refusal. Ruled,
@@ -1664,8 +1667,9 @@ in a `requires` of its own would change the ruled text, and is the maintainer's.
 
 Nor does a pass of the two gates say how the pinned planner classes the three rules.
 With the ruled triggers `just plan-spec pachinko` no longer plans them as temporal, and
-neither gate shows it. The figures are under [The checks](#the-checks). The answer of
-2026-12-08 keeps the ruled triggers with that cost.
+neither gate shows it. The figures are under [The checks](#the-checks). By the
+drafting agent's reading of the answer of 2026-12-08 the ruled triggers stand with that
+cost.
 
 ### The ruled text
 
@@ -2462,8 +2466,8 @@ of the three time triggers, which has since been put and stands
     `rule-success.LeaseLapses`, `rule-failure.LeaseLapses.1`,
     `rule-success.SupersededRecordDecays` and `rule-success.DeadLetterDecays`.
 
-  The text keeps the ruled shape. The maintainer's answer of 2026-12-08 on the shape of
-  the triggers covers these seven changes
+  The text keeps the ruled shape. That is the drafting agent's reading of the
+  maintainer's answer of 2026-12-08, which was given with the planner's change shown
   ([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)), and
   the measurement is under [The checks](#the-checks).
 
@@ -3372,9 +3376,10 @@ says of `timeout:` "References to temporal rules that apply within this surface'
 (the rule name must correspond to a defined rule with a temporal trigger)", and its
 validation rule 35 says "Rule names referenced in `timeout` clauses must correspond to a
 defined rule with a temporal trigger." It does not say whether a trigger against
-`max(now, queue.latest)` is a temporal one. So the planner and the checker treat the
-ruled triggers differently, and which of the two readings is the language's is not
-established.
+`max(now, queue.latest)` is a temporal one. So the checker accepts under `timeout:`
+three rules the planner does not class as temporal. Whether the checker classes them as
+temporal or does not apply rule 35 here is not established, nor is which class is the
+language's.
 
 What rests on the three ids in the tree today is three test tags,
 `// obligation: temporal.LeaseLapses` in `crates/libpachinko/tests/queue/expiry.rs` and
@@ -3390,13 +3395,14 @@ this record and T55's ticket changed and uncommitted, `git apply` exit 0,
 `just check-specs` exit 0, `just analyse-specs` exit 0 and `git apply -R` exit 0, the
 module listed as modified between the apply and the gates and not after the reversal. A
 bare trigger judges "due" against the clock's reading and not against the held time, so
-it is false for a deadline that lies between the reading and the latest time, while
+it is wrong for a deadline that lies between the reading and the latest time, while
 `TickDrains` says the tick applies every lapse due at the greater of the two. That is a
 reading of the two texts and not a measurement.
 
 This cost was found after the ruling. It was not among the costs of "Form (a), held" or
 of "Surface plus a tick rule" that the maintainer was shown at the time. It was put on
-2026-12-08 with the measurement above, and by the answer the ruled triggers stand
+2026-12-08 with the measurement above, and by the drafting agent's reading of the answer
+the ruled triggers stand
 ([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)). The
 fence under [The ruled text](#the-ruled-text) is unchanged.
 

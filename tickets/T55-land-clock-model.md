@@ -54,8 +54,8 @@ These came first and T42 built on them (`tickets/T42-clock-model.md`, "The rulin
 
 Each answer is quoted as `tickets/T42-clock-model.md` records it in its hand-back notes,
 under "The maintainer's ruling (step 6)". The answers are the labels of the options the
-maintainer selected; "(Recommended)" is part of a label and marks the option the asking
-agent recommended. `docs/decisions/0026-clock-model.md` gives every option that lost and
+maintainer selected, but for the one on the three time triggers, which names no option;
+"(Recommended)" is part of a label and marks the option the asking agent recommended. `docs/decisions/0026-clock-model.md` gives every option that lost and
 what it cost.
 
 On 2026-12-07, the second asking:
@@ -153,8 +153,8 @@ hand-back and in the record; it is restated here so that this ticket can be run 
   the answer, which the maintainer can overrule when the work is reviewed". So
   `LeaseLapses`, `SupersededRecordDecays` and `DeadLetterDecays` land with the trigger
   `<= max(now, queue.latest)`, as the record's patch has them. The ground the hand-back
-  gives is that with the trigger against the held time "the rule is true in every
-  case", and that with the bare trigger it is false whenever a deadline lies between
+  gives is that with the trigger against the held time "the rule is right in every
+  case", and that with the bare trigger it is wrong whenever a deadline lies between
   the clock's reading and the latest time. What the ruled shape costs, in the
   hand-back's words, "is in the tooling and not in behaviour": the planner no longer
   prints three obligations and gives four others another trigger source. Step 2 names
@@ -266,7 +266,8 @@ which stands by T42's reading of the answer of 2026-12-08 (see the last item of 
 next list).
 
 **What Allium 3 could not express, and how the text leaves it.** An implementation owes
-each of these although no rule states it, and a test cites the guarantee by name.
+each of the first four although no rule states it, and a test cites the guarantee by
+name. The rules do state the fifth.
 
 - A tick's report is prose, under the name `TickReportsLeasesAndCounts`. A rule has no
   clause for a return value, and no one rule spans a tick's several outcomes.
@@ -287,7 +288,7 @@ each of these although no rule states it, and a test cites the guarantee by name
   says the checker and the analyser accept the ruled triggers, and that "The pinned
   planner does not class them as temporal". That was found after the ruling and put to
   the maintainer, and the ruled shape stands (the answer of 2026-12-08 above, as T42
-  read it). So the text keeps a rule that is true in every case and pays for it in the
+  read it). So the text keeps a rule that is right in every case and pays for it in the
   planner's list: step 2 names what the planner stops printing and reclassifies, and
   compares its output before and after.
 
@@ -854,8 +855,7 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      three time triggers costs, and the answer of 2026-12-08 on the triggers, as T42's
      hand-back reads it, covers them. `docs/decisions/0026-clock-model.md` names each
      under "The ruled text", in the item "A time trigger judged against the held
-     time", and says "The maintainer's answer of 2026-12-08 on the shape of the
-     triggers covers these seven changes". Three ids are no longer printed:
+     time". Three ids are no longer printed:
      `temporal.LeaseLapses`, `temporal.SupersededRecordDecays` and
      `temporal.DeadLetterDecays`. Four have the `trigger_source` `external` where they
      had `temporal`: `rule-success.LeaseLapses`, `rule-failure.LeaseLapses.1`,
@@ -870,18 +870,23 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      the answer was given on.
    - The record expects eight ids added and names them under "The checks": the five
      `invariant.<Name>` ids of the new invariants, `rule-success.TickMovesTimeOn`,
-     `surface-actor.Timekeeping` and `surface-provides.Timekeeping`. Say of any other
-     id on the second list where it came from. Of the ids on that list, name the test
-     that will carry each, or say in the hand-back why no test can. An obligation with
-     nothing behind it to test is named there with its reason, and is never tagged
-     onto a test that does not prove it. The four new guarantees have no checker id
+     `surface-actor.Timekeeping` and `surface-provides.Timekeeping`. Stop and ask if one
+     of the eight is missing. Say of any other id on the second list where it came from.
+     Of the ids on that list, name the test that will carry each, or say in the
+     hand-back why no test can. An obligation with nothing behind it to test is named
+     there with its reason, and is never tagged onto a test that does not prove it. The four new guarantees have no checker id
      and are tagged `guarantee.<Name>`.
    - Three tests cite the ids the plan no longer prints: `temporal.LeaseLapses` in
      `crates/libpachinko/tests/queue/expiry.rs`, and `temporal.SupersededRecordDecays`
      and `temporal.DeadLetterDecays` in `crates/libpachinko/tests/queue/decay.rs`. Step
      4 retags them. No gate asserts on a tag: `docs/reference/testing.md` calls the
      planner's list "a suggestion for a ticket's test list, not a gate". So only this
-     comparison, run again in Verification, shows a tag left behind.
+     comparison, run again in Verification, shows a tag left behind. It reads an id and
+     its `trigger_source` and no more. `entity-fields.Queue` keeps both and gains
+     `latest`, so S011 in `crates/libpachinko/tests/queue/publish.rs`, which carries
+     that tag, gains an assertion on the field. An id that a merged ticket renumbered,
+     as T46 says its new `requires` does, does not show here either: read the tags of
+     such a rule against its clauses.
 
    If either stop of this step is reached, run the adversarial review of checkpoint
    T55-1 first (`CONVENTIONS.md` §14 runs one before each "Authorisation required"
@@ -961,7 +966,13 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    the failing runs. One change comes ahead of them, because a test cannot name a field
    that does not exist: the `testing` seam's field for the latest time is added first,
    as a change of no behaviour, in a commit of its own or shown apart in the hand-back.
-   The tests that read it are written after it. Where a test passes at once because
+   The tests that read it are written after it. Four tests compare whole snapshots
+   across a step that rightly moves the latest time: S058, S059 and S065 across a tick
+   with nothing due, and S084 across a repeated mark. If the field sits in `Snapshot`,
+   each then expects the new latest time and everything else equal, changed with the
+   field. They were found by reading. The double's tests of the same four ids, and the
+   test after its S084, meet the same at step 7. An equal-rank test or the walk that turns red
+   with the field stays red until step 5. Where a test passes at once because
    the Rust already does what the text says, break the code on purpose and show the
    test fail (`docs/reference/testing.md`, "A test that passed when first run is shown
    to bite").
@@ -983,12 +994,12 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      `a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing`, keeps its
      method and gains the assertion on the seam's field.
    - Retag the three tests that cite the ids the planner no longer prints (step 2).
-     Only the tag lines change: each test's assertions before, at and after its
-     deadline stay as they are, and the hand-back shows the three still passing.
+     What each test shows of its deadline stays, S059's snapshot comparison changing
+     only as said above, and the hand-back shows the three still passing.
      - S059, `a_lease_lapses_exactly_at_expires_at` in
        `crates/libpachinko/tests/queue/expiry.rs`: `// obligation: temporal.LeaseLapses`
        becomes `// obligation: rule-success.LeaseLapses`. The planner prints that id
-       for the ruled text, and the test shows it: a tick before the deadline changes
+       for the ruled text, and the test shows it: a tick before the deadline lapses
        nothing, and at the deadline the rule answers and the lease is expired with its
        `ended_at` there.
      - S073, `superseded_entries_decay_at_shed_at_plus_superseded_ttl` in
@@ -1002,7 +1013,8 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
 
      What the three dropped ids stood for, a trigger that fires at its deadline, not
      before it and once, is no longer an obligation the planner prints. The assertions
-     that show it stay, under the rule's success id, and the hand-back says so. If the
+     that show it stay, under the rule's success id, and the hand-back says so. For a
+     lease the "once" is S065's, `a_lapse_fires_once_per_lease`, and not S059's. If the
      comparison at step 2 showed another id for one of these rules, name it here in
      place of a guess.
    - A tick with nothing due moves the latest time on (`TickMovesTimeOn`), and a reading
@@ -1107,7 +1119,9 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    1250. Unit tests cover that function, the anchor, a reading that does not go back,
    and the refusal before the epoch. After the change `SystemTime::now()` is called in
    one place outside the test module, where the clock is made, and `now` calls it no
-   more; Verification has the two searches. The ticker and `sweep` do not change. Run
+   more; Verification has the two searches. They look for words, and
+   `SystemTime::elapsed` or an alias passes both, so the hand-back quotes the body of
+   `now` as landed. The ticker and `sweep` do not change. Run
    `just fmt-check`, `just clippy`, `just test`, `just coverage`, `just doc` and
    `just effects`.
 7. **The Python double and its notes**, if the base holds `double/`.
@@ -1393,12 +1407,13 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
   beside it.
 - Every `// obligation:` id in `crates/` is in `just plan-spec pachinko`'s output or
   names a `@guarantee` of the module. No tag names a `temporal.` id the planner does
-  not print: S059, S073 and S074 are retagged as step 4 says, with their assertions
-  before, at and after the deadline unchanged. Each of `TickMovesTimeOn`, the five
+  not print: S059, S073 and S074 are retagged as step 4 says, and still show what they
+  showed of their deadlines. Each of `TickMovesTimeOn`, the five
   invariants and the four `Timekeeping` guarantees has a test that names it, and each
   planned id that no test tags is named in the hand-back with its reason.
-- Every test of a refusal asserts the latest time. No test of the Rust asserts whether
-  a refusal read the clock, and the library's `FakeClock` has no read counter. S085's
+- Every refusal that the library or the double decides on the landed tree has a test
+  there that asserts the latest time; a test over HTTP cannot see it and owes nothing.
+  No test of the Rust asserts whether a refusal read the clock, and the library's `FakeClock` has no read counter. S085's
   catalog row says "leaves the latest time alone". `double/SPEC-NOTES.md` N28 labels
   the double's count of clock reads as the double's own check.
 - `just coverage` is at or above 90%, and `just semver` is quoted.
@@ -1438,7 +1453,7 @@ mb=$(git merge-base HEAD "${base}") || stop "no merge base with ${base}"
 # a model or a double the base held and the tree lost is a stop, not a skip
 for p in quint/pachinko.qnt double/pachinko_double/queue.py; do
   if git cat-file -e "${mb}:${p}" 2>/dev/null; then
-    [ -e "$p" ] || stop "$p was on the base and is gone"
+    [ -f "$p" ] || stop "$p was on the base and is gone"
   fi
 done
 # the module holds the record's ruled text, line for line (\140 is a backtick: the
@@ -1446,7 +1461,7 @@ done
 awk '/^### The ruled text/{f=1} f&&/^\140\140\140diff$/{g=1;next} g&&/^\140\140\140$/{exit} g' docs/decisions/0026-clock-model.md > "$tmp/ruled.patch"; echo "exit $?"
 rg -c '^[+-]' "$tmp/ruled.patch"; echo "exit $? (positive control: the count step 1 recorded)"
 git apply --check "$tmp/ruled.patch"; echo "exit $? (control: must be 1, the text is already applied)"
-git apply --check -R "$tmp/ruled.patch"; echo "exit $? (must be 0, or each failing hunk is one step 2 carried by hand)"
+git apply --check -R "$tmp/ruled.patch"; echo "exit $? (must be 0; 1 if step 2 carried a hunk by hand, and it then shows nothing of the other hunks)"
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
 # the planner's obligations at the base and now: an id and its trigger_source on each line
@@ -1472,7 +1487,7 @@ rg -n '^invariant\.GrantedNotAfterLatest ' "$tmp/base.ids"; echo "exit $? (must 
 LC_ALL=C comm -23 "$tmp/base.ids" "$tmp/plan.ids"; echo "exit $?"
 # added, or the new class of a reclassified id (the four of step 2 shown with external)
 LC_ALL=C comm -13 "$tmp/base.ids" "$tmp/plan.ids"; echo "exit $?"
-# the tags against the plan, by id alone, the guarantees aside
+# the tags against the plan, by id alone, the guarantees aside (review T55-2 asks of those)
 cut -d' ' -f1 "$tmp/plan.ids" | LC_ALL=C sort -u > "$tmp/plan.only"; echo "exit $?"
 rg -No --no-filename '^\s*(?:/// )?// obligation: (\S+)$' -r '$1' crates | rg -v '^guarantee\.' | LC_ALL=C sort -u > "$tmp/tag.ids"; echo "exit $?"
 wc -l < "$tmp/tag.ids"; echo "exit $? (positive control: must not print 0)"
@@ -1569,13 +1584,17 @@ removed a rule that reads the clock, the hand-back restates each expected number
 the reason. The same holds for the line that must find no bare `now`: a line the
 maintainer's answer leaves reading `now` is listed beside that answer.
 
-The record's patch held 357 added and removed lines when this ticket was written, 242
+The record's patch held 357 lines that start with `+` or `-` when this ticket was
+written (294 added, 61 removed and the two file headers), 242
 obligations were planned for the module then, and the pattern found 23 tracked
 manifests and lockfiles. Each is a figure for the positive control to be read against,
 not an expected result: step 1 counts the first two again on the base, and a merged
 ticket or a maintainer's answer that changed the record moves them. The reverse check
-of the patch is the line that shows the module differs from the ruled text by a single
-word; the counts above it cannot.
+of the patch, where it exits 0, shows that the module holds the ruled text word for
+word; the counts above it cannot. `git apply` stops at the first hunk that fails, so
+once step 2 has carried a hunk by hand the check shows nothing of the others. Every hunk
+of the patch is then read against the module by hand, again after the closing merge, and
+the hand-back says so.
 
 The two comparisons of the planner's obligations print what step 2 recorded. They are
 not expected to print nothing: the ruled text adds obligations, and the first prints
