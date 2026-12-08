@@ -10,6 +10,7 @@
     {"path": "tutorials/first-change.md", "title": "Make your first change", "kind": "tutorial", "audience": ["contributor", "agent"], "canonical_for": ["first_change_tutorial"], "requires": []},
 
     {"path": "how-to/develop-locally.md", "title": "Develop locally", "kind": "how-to", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["local_development"], "requires": []},
+    {"path": "how-to/run-quint-studio.md", "title": "Run Quint Studio", "kind": "how-to", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["quint_studio_workflow"], "requires": []},
     {"path": "how-to/test-and-debug.md", "title": "Test and debug", "kind": "how-to", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["test_workflow"], "requires": []},
     {"path": "how-to/work-with-the-specs.md", "title": "Work with the specifications", "kind": "how-to", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["specification_workflow"], "requires": []},
     {"path": "how-to/maintain-dependencies.md", "title": "Maintain dependencies", "kind": "how-to", "audience": ["maintainer", "agent"], "canonical_for": ["dependency_maintenance"], "requires": []},
@@ -59,6 +60,7 @@
     {"path": "decisions/0020-held-set-until-lease-ends.md", "title": "Decision 0020: A held record stays held until its lease ends", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_held_set"], "requires": []},
     {"path": "decisions/0021-project-managed-quint-cli.md", "title": "Decision 0021: A project-managed Quint CLI", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_quint_cli"], "requires": []},
     {"path": "decisions/0022-quint-model-of-the-queue.md", "title": "Decision 0022: A Quint model of the queue", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_quint_model"], "requires": []},
-    {"path": "decisions/0023-pocket-order.md", "title": "Decision 0023: Where the pocket order lives", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_order"], "requires": []}
+    {"path": "decisions/0023-pocket-order.md", "title": "Decision 0023: Where the pocket order lives", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_order"], "requires": []},
+    {"path": "decisions/0024-quint-studio-machine.md", "title": "Decision 0024: A project-managed machine for Quint Studio", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_quint_studio_machine"], "requires": []}
   ]
 }

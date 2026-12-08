@@ -41,7 +41,10 @@ pin; run `just check` and commit all five. A tool pin itself moves in `pyproject
 `tools/quint/package.json`, then `just lock`, and the Apalache pin in
 `tools/quint/apalache.txt` and the evaluator pin in `tools/quint/evaluator.txt` are
 reviewed against it, since gate 2 fails until they are, as
-[The Quint CLI](../how-to/maintain-dependencies.md#the-quint-cli) describes. A line in `tools.txt` or
+[The Quint CLI](../how-to/maintain-dependencies.md#the-quint-cli) describes. The smolvm pin,
+`tools/smolvm/smolvm.txt`, moves by hand, with this worktree's machine state purged
+first, as [Moving the smolvm pin](../how-to/maintain-dependencies.md#moving-the-smolvm-pin)
+describes. A line in `tools.txt` or
 `tools-source.txt` moves in Renovate's pull request once approved on the dashboard, and
 takes effect at the next `just install-tools`; a `tools-source.txt` line moves one release
 at a time, with `just check` run on each, because rustqual is a gate. A hook `rev` or a
