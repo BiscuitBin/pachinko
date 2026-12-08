@@ -732,6 +732,18 @@ recommended nothing.
 | Open point 9, the text form | 2026-12-07 | "9.3a. Hyphenated, lower case only (Recommended)" |
 | Beside the nine, point 2: the wire's answer for a rank out of range | 2026-12-07 | "The wire stays 400 bad_request (Recommended)" |
 | Beside the nine, point 3: what a refusal carries | 2026-12-07 | "The name and what was sent (Recommended)" |
+| Beside the nine, point 7: where the module says "may be forgotten" | 2026-12-07 | "A comment on entity Lease (Recommended)" |
+| Beside the nine, point 4: which ticket fixes the Rust's clock read on a refused publish. Option 1 was "Leave it to T42's follow-up (Recommended)" | 2026-12-07 | "option 1. leave it to t42, but be sure to add a dated note to t42." |
+| Beside the nine, point 5: the lease's id in a release's answer. Option 2 was "Release: the fate and the id" | 2026-12-07 | "Maybe option 2, because the lease could be useful for debug[g]ing (e.g. when added to logs/traces)." The bracketed letter is the executor's: the answer was typed with one "g", which the spelling gate refuses. |
+| How the follow-up work is cut into tickets | 2026-12-07 | "Three by theme (Recommended)" |
+
+The answer to point 4 asks for a dated note in T42's ticket. It is added under "The other
+tickets" in `tickets/T42-clock-model.md`, in the commit that records the answer. T42 is being
+worked in its own worktree at the same time, so its branch does not have the note until this
+one merges or the note is carried over.
+
+The answer to point 5 begins "Maybe", so it is taken as a leaning and not yet as a ruling. It
+is asked again in the second pass, as a question of its own.
 
 The two answers to open point 7 together are option 7b: a new outcome, the same whether or not a
 pocket is queued.

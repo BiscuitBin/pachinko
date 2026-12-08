@@ -282,6 +282,28 @@ on the clock.
   timestamp should come from the specified `now`. T43 notes this ticket and does not
   wait on it. T43 owns what the actions answer; what a tick reports is this ticket's.
   T43's follow-up revises decision 0019 for the lease id.
+
+  **Note from T43, dated 2026-12-07.** At T43's step 5 the maintainer answered three
+  things that bear on this ticket. Decision 0025 records them, and T43's hand-back
+  notes quote each answer as given.
+
+  - *The clock read on a refused publish stays here.* Asked which ticket fixes the
+    Rust's call of `self.now()` before a publish is refused for an equal rank, the
+    maintainer answered: "option 1. leave it to t42, but be sure to add a dated note to
+    t42." Option 1 was to leave the fix to this ticket's follow-up; T43's refusals
+    follow-up does not move that read.
+  - *The lease id's timestamp is the rule's `now`.* The answer was "Yes: the id's
+    timestamp is `now` (Recommended)". The id is a UUIDv7, whose timestamp RFC 9562
+    counts in milliseconds since the Unix epoch, and section 6.1 says "If other
+    timestamp sources or a custom timestamp Epoch are required, UUIDv8 MUST be used".
+    The question put it to the maintainer that this leaves out a `now` with no calendar
+    meaning, the "Pure monotonic" row of "The source options weighed", and that the
+    wall clock plus the hold and the anchored monotonic row both fit. That reading of
+    the RFC is T43's and Neon's, not a ruling on this ticket's open point.
+  - *A refused claim.* T43's lease-id follow-up has a claim read `now` before it asks
+    for its id, the reverse of today's order in `queue/pull.rs`. A claim refused for
+    its id must not advance the queue's time, by ruling 1 here; that follow-up says so
+    and tests it.
 - **T45** (`tickets/T45-drop-joining.md`) revises decision 0019 for the join routes.
   With this ticket's follow-up and T43's, three tickets revise that record; whichever
   lands later re-reads the notes the earlier ones added.
