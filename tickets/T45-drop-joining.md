@@ -1313,7 +1313,30 @@ None of these is this ticket's to edit.
 
 ### Verification output
 
-Filled in by the next commit.
+At `4cf13c5`, a clean worktree. `origin/quint-spec` was fetched just before and was still
+`05f891d`, already merged. The removed-names search also read `double/pachinko_double`,
+`double/tests`, `double/README.md` and `quint`.
+
+```text
+just check-specs     allium check: 1 specifications, no diagnostics and no findings.     exit 0
+just analyse-specs   allium analyse: 1 specifications, no diagnostics and no findings.   exit 0
+just plan-spec pachinko   231 distinct ids                                               exit 0
+removed names        no match (rg's status 1)                                            exit 0
+join routes          no match (rg's status 1)                                            exit 0
+join prose           no match (rg's status 1)                                            exit 0
+module invariants    33; the prose counts agree                                          exit 0
+just test            277 tests run: 277 passed, 0 skipped; doctests 106, 4, 26           exit 0
+just test-loadgen    14 passed; 0 failed                                                 exit 0
+just coverage        TOTAL 4467 lines, 40 missed, 99.10%                                 exit 0
+just effects         the fixture trips every ban exactly once, and pachinko trips none.  exit 0
+just semver 126cb09  202 checks: 196 pass, 6 fail (the intended removals)                exit 100
+just python-double   Ran 281 tests, OK                                                   exit 0
+just check           All checks passed and the worktree is unchanged.                    exit 0
+git status --short   (nothing)                                                           exit 0
+```
+
+`just verify-quint` is the one check without a result here; "The stop at step 6" says why.
+The commit that adds this section changes this file alone.
 
 ## Open points
 
