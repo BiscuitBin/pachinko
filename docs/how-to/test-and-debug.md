@@ -80,16 +80,14 @@ $ cargo run -p pachinko --locked -- serve --listen 127.0.0.1:0
 listening on 127.0.0.1:53817
 ```
 
-In another terminal, with `ADDR` set to that address, join a publisher and a consumer,
-publish `hello` (`aGVsbG8=` in base64), pull it, read the lease, and check health:
+In another terminal, with `ADDR` set to that address, publish `hello` (`aGVsbG8=` in
+base64), pull it as consumer `c1`, read the lease, and check health:
 
 ```console
 $ ADDR=127.0.0.1:53817
-$ curl -i -X POST "http://$ADDR/publishers/p1"
-$ curl -i -X POST "http://$ADDR/consumers/c1"
 $ curl -s -X PUT "http://$ADDR/pockets/tenant-a/records/k1" \
     -H 'content-type: application/json' \
-    -d '{"publisher_id": "p1", "rank": 1, "payload": "aGVsbG8="}'
+    -d '{"rank": 1, "payload": "aGVsbG8="}'
 {"outcome":"created"}
 $ curl -s -X POST "http://$ADDR/consumers/c1/pull" \
     -H 'content-type: application/json' -d '{"limit": 10}'
@@ -100,7 +98,8 @@ $ curl -s "http://$ADDR/healthz"
 ok
 ```
 
-The joins answer `201 Created` with no body. Press ctrl-c in the first terminal; the
+Nothing is joined first: a publish names no publisher, and the consumer id `c1` is
+accepted the first time it is sent. Press ctrl-c in the first terminal; the
 service shuts down and exits 0. The lease actions, `POST /leases/{lease_id}/ack`,
 `/nack`, `/renew` and `/release`, take the `lease_id` the pull returned. Every route,
 body and error code is in [HTTP API](../reference/http-api.md); the request log is at

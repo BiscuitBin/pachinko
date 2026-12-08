@@ -1,41 +1,19 @@
 //! Why an operation was refused: one `thiserror` enum per operation, one variant per
 //! refusal (invariant 10).
 
-use crate::ids::{ConsumerId, LeaseId, PublisherId, Rank, RecordKey};
-
-/// A refused join.
-///
-/// ```
-/// use libpachinko::{JoinError, PublisherId};
-///
-/// let error = JoinError::PublisherExists(PublisherId::new("p1"));
-/// assert_eq!(error.to_string(), "publisher p1 has already joined");
-/// ```
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum JoinError {
-    /// `PublisherJoins` requires that no publisher has the id.
-    #[error("publisher {0} has already joined")]
-    PublisherExists(PublisherId),
-    /// `ConsumerJoins` requires that no consumer has the id.
-    #[error("consumer {0} has already joined")]
-    ConsumerExists(ConsumerId),
-}
+use crate::ids::{LeaseId, Rank, RecordKey};
 
 /// A refused publish. A refused publish changes nothing.
 ///
 /// ```
-/// use libpachinko::{PublishError, PublisherId};
+/// use libpachinko::{PublishError, Rank, RecordKey};
 ///
-/// let error = PublishError::UnknownPublisher(PublisherId::new("p1"));
-/// assert_eq!(error.to_string(), "publisher p1 has not joined");
+/// let error = PublishError::EqualRank { key: RecordKey::new("k1"), rank: Rank::new(7) };
+/// assert!(error.to_string().starts_with("rank 7 equals the stored rank of k1;"));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum PublishError {
-    /// The publish names a publisher that has not joined.
-    #[error("publisher {0} has not joined")]
-    UnknownPublisher(PublisherId),
     /// The rank equals the stored record's, whatever its payload. No publish rule
     /// covers it, so the publish is rejected and changes nothing: the maintainer's
     /// decision, which closed the specification's question on an equal rank.
@@ -61,21 +39,23 @@ pub enum PublishError {
     },
 }
 
-/// A refused pull or lease read. Finding no pocket is not a refusal: that is
-/// [`PullOutcome::NoPocketAvailable`](crate::PullOutcome::NoPocketAvailable).
+/// A refused pull. Finding no pocket is not a refusal: that is
+/// [`PullOutcome::NoPocketAvailable`](crate::PullOutcome::NoPocketAvailable). Nor
+/// is a consumer id never sent before: a pull is accepted from an id the first
+/// time it is sent (`ConsumerIdAcceptedOnFirstUse`).
 ///
 /// ```
-/// use libpachinko::{ConsumerId, PullError};
+/// use libpachinko::{LeaseId, LeaseIdError, PullError};
 ///
-/// let error = PullError::UnknownConsumer(ConsumerId::new("c1"));
-/// assert_eq!(error.to_string(), "consumer c1 has not joined");
+/// let error = PullError::from(LeaseIdError::StillActive(LeaseId::from_u128(1)));
+/// assert_eq!(
+///     error.to_string(),
+///     "no lease id for the claim: the lease-id source returned 00000000000000000000000000000001, which is still active"
+/// );
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum PullError {
-    /// The pull or lease read names a consumer that has not joined.
-    #[error("consumer {0} has not joined")]
-    UnknownConsumer(ConsumerId),
     /// A pull that claims a pocket found no lease id for it: the source is
     /// exhausted, or it returned an id that is still active. A pull within a lease
     /// and a pull that finds no pocket draw no id, so they never meet this.
@@ -125,7 +105,8 @@ pub enum LeaseIdError {
 
 /// A refused ack, nack, renew or release. The guards are checked in this order,
 /// the order of the rules' `requires`, and a refused action changes nothing, the
-/// lease's `expires_at` included.
+/// lease's `expires_at` included. No guard asks whether the consumer id was sent
+/// before: an action is judged by the lease it names.
 ///
 /// ```
 /// use libpachinko::{LeaseActionError, LeaseId};
@@ -136,9 +117,6 @@ pub enum LeaseIdError {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum LeaseActionError {
-    /// The action names a consumer that has not joined; checked first.
-    #[error("consumer {0} has not joined")]
-    UnknownConsumer(ConsumerId),
     /// The lease is not in the active registry: it has ended, or never existed.
     /// An ended lease leaves the registry, so the two are one refusal.
     #[error("lease {0} is not active")]
@@ -185,20 +163,12 @@ pub enum ConfigError {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConfigError, JoinError, LeaseActionError, LeaseIdError, PublishError, PullError};
-    use crate::ids::{ConsumerId, LeaseId, PublisherId, Rank, RecordKey};
+    use super::{ConfigError, LeaseActionError, LeaseIdError, PublishError, PullError};
+    use crate::ids::{LeaseId, Rank, RecordKey};
 
     #[test]
     fn every_variant_says_what_was_refused() {
         let cases = [
-            (
-                JoinError::ConsumerExists(ConsumerId::new("c")).to_string(),
-                "consumer c has already joined",
-            ),
-            (
-                PullError::UnknownConsumer(ConsumerId::new("c")).to_string(),
-                "consumer c has not joined",
-            ),
             (
                 PullError::LeaseId(LeaseIdError::Exhausted).to_string(),
                 "no lease id for the claim: the lease-id source is exhausted: \
@@ -208,14 +178,6 @@ mod tests {
                 PullError::LeaseId(LeaseIdError::StillActive(LeaseId::from_u128(0xab))).to_string(),
                 "no lease id for the claim: the lease-id source returned \
                 000000000000000000000000000000ab, which is still active",
-            ),
-            (
-                JoinError::PublisherExists(PublisherId::new("p")).to_string(),
-                "publisher p has already joined",
-            ),
-            (
-                LeaseActionError::UnknownConsumer(ConsumerId::new("c")).to_string(),
-                "consumer c has not joined",
             ),
             (
                 LeaseActionError::LeaseNotYours(LeaseId::from_u128(0xab)).to_string(),

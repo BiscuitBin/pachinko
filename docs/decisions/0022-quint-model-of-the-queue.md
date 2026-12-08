@@ -8,6 +8,13 @@ requires: []
 
 # Decision 0022: A Quint model of the queue
 
+> **Note of 2026-12-08.** T45 dropped joining ([decision 0027](0027-no-joining.md)), and
+> the model moved with the specification. Two passages below carry a dated note of their
+> own, "What is true by representation" and "Where the Allium is silent". Every other
+> mention here of a join, of a publisher or a consumer that has joined and of
+> `AnsweredStepIsByJoinedParty`, and every count, depth and timing this record states
+> outside those notes, describes the model as it was when that passage was written.
+
 ## Context
 
 `docs/specs/pachinko.allium` decides what the queue does
@@ -223,6 +230,11 @@ its effect, which reads a `created` as absent in `prev` and present in the state
 - `OneRecordPerKeyPerPocket`: the records are a map from a pocket key and a record key,
   because a record is "the one slot a record key has in a pocket".
 
+Note of 2026-12-08: `UniquePublisherId` and `UniqueConsumerId` went with joining in T45
+([decision 0027](0027-no-joining.md)). The Allium no longer has either invariant, and the
+model keeps no set of publishers or of consumers. Two of the four remain, `OnePocketPerKey`
+and `OneRecordPerKeyPerPocket`.
+
 The other invariants are not. Leases are a list of entities, ended ones included, so
 two active leases can name one pocket or one consumer. A position is a field, of a
 pocket and of a record, that two can share, and the counter is a number a position can
@@ -309,6 +321,17 @@ The maintainer ruled on each on 2026-12-01, and each stays open in the specifica
   party that had joined. The release's guard needs no conjunct: it names a lease of
   the consumer's own, and only a consumer that has joined is issued one. T45 drops
   joining, and removes the conjunct and the property with it.
+
+  Note of 2026-12-08: done ([decision 0027](0027-no-joining.md)). The conjunct,
+  `AnsweredStepIsByJoinedParty` and the two join rules are gone, so no property of the
+  model now stands for a ruling where the Allium is silent. A publish's payload takes a
+  tag of its own from a constant, `payloadTags`, where it took the publisher's id.
+  `ConsumerIdAcceptedOnFirstUse`, the `Consuming` surface's new guarantee, is a property
+  under its Allium name: a pull is answered by exactly one of the three pull rules,
+  whoever sends it. So the sentence under Consequences that no check says a pull by a
+  consumer with no lease must be answered no longer holds for a pull. Counted from the
+  parsed model, it now has 10 rules, 36 properties, 10 witnesses and 18 mutants. The
+  timings and depths in this record were not measured again for this note.
 - The counter's first value. The Allium declares the Queue in a `given` block and
   gives `next_position` no first value. The model reads it from a constant,
   `firstPosition`, which `pachinko_walk` sets to 0, and no property reads an absolute

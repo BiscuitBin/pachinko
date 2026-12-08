@@ -13,8 +13,8 @@ use libpachinko::{
 };
 
 use crate::fixture::{
-    DEAD_LETTER_TTL, Fixture, LEASE_TTL, SUPERSEDED_TTL, T0, config, consumer, held_as, invariants,
-    keys, letter_rows, shed_rows,
+    DEAD_LETTER_TTL, Fixture, LEASE_TTL, SUPERSEDED_TTL, T0, config, held_as, invariants, keys,
+    letter_rows, shed_rows,
 };
 
 /// `T0` plus `millis`.
@@ -112,8 +112,10 @@ fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
     let lease = fixture.pull("c1", 1).lease;
     let theirs = fixture.pull("c2", 1).lease;
     fixture.advance(500);
-    let unknown = LeaseActionError::UnknownConsumer(consumer("nobody"));
-    fixture.refused(&unknown, |f| f.ack("nobody", lease, "k"));
+    // An id never seen before is judged by the lease it names, and `lease` is
+    // `c1`'s (`ConsumerIdAcceptedOnFirstUse`).
+    let strangers = LeaseActionError::LeaseNotYours(lease);
+    fixture.refused(&strangers, |f| f.ack("nobody", lease, "k"));
     let never = LeaseId::from_u128(99);
     let not_active = LeaseActionError::LeaseNotActive(never);
     fixture.refused(&not_active, |f| f.ack("c1", never, "k"));
@@ -355,8 +357,10 @@ fn rejected_nacks_change_nothing_and_create_no_dead_letter() {
     let lease = fixture.pull("c1", 1).lease;
     let theirs = fixture.pull("c2", 1).lease;
     fixture.advance(500);
-    let unknown = LeaseActionError::UnknownConsumer(consumer("nobody"));
-    fixture.refused(&unknown, |f| f.nack("nobody", lease, "k"));
+    // An id never seen before is judged by the lease it names, and `lease` is
+    // `c1`'s (`ConsumerIdAcceptedOnFirstUse`).
+    let strangers = LeaseActionError::LeaseNotYours(lease);
+    fixture.refused(&strangers, |f| f.nack("nobody", lease, "k"));
     let never = LeaseId::from_u128(99);
     let not_active = LeaseActionError::LeaseNotActive(never);
     fixture.refused(&not_active, |f| f.nack("c1", never, "k"));

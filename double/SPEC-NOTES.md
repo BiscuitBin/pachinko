@@ -14,9 +14,9 @@ order within it, keeping the id it was written with. By the ticket that wrote it
 
 | Ticket | [A ported scenario disagreed](#where-a-ported-scenario-disagreed-with-the-specification) | [Ambiguous](#where-the-specification-is-ambiguous) | [Silent](#where-the-specification-is-silent) | [The `impl-choice` rows](#the-impl-choice-rows) |
 | --- | --- | --- | --- | --- |
-| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-a-join-with-an-id-already-taken-is-refused) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-does-not-declare), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-by-a-publisher-that-never-joined-is-refused-impl-choice) |
-| PD02 | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-still-claims-a-pocket), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-or-a-renew-by-a-consumer-that-never-joined-is-refused-impl-choice) |
-| PD03 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-release-or-lease-read-by-a-consumer-that-never-joined-is-refused-impl-choice), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
+| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-does-not-declare), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-names-no-publisher) |
+| PD02 | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-still-claims-a-pocket), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
+| PD03 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-or-release-by-a-consumer-id-never-sent-before-is-judged-by-its-lease-and-the-lease-read-answers-none), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
 | PD04 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N32](#n32-a-deferral-answers-nothing-where-the-rust-answers-superseded) | — | [N30](#n30-a-deferred-version-shed-by-a-later-publish-takes-the-publishs-now) | [N29](#n29-s091-pins-the-order-of-the-entries-one-lease-end-creates) |
 | PD05 | [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) | [N35](#n35-an-entry-a-lapse-creates-with-a-zero-ttl-decays-in-the-same-tick), [N37](#n37-the-expiry-rules-answer-when-no-guard-holds-is-unreachable-through-tick) | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did), [N34](#n34-one-tick-lapses-in-expires_at-order-then-decays-in-queue-order), [N36](#n36-only-a-publish-revives-a-parked-pocket-open-question-7-closed) | — |
 
@@ -32,10 +32,11 @@ The maintainer has ruled on all fifteen: finding 1 on 2026-11-20 and the other f
 on 2026-11-24. Four of those rulings change no behaviour and are in the specification:
 findings 15 and 8, and the parts of findings 6 and 7 that a tick does not decide.
 Finding 12 went to a ticket, was ruled on 2026-12-05 and 2026-12-06, and is in the
-specification too. Every other
+specification too. So is finding 4, with the second join of finding 5: its ticket, T45,
+landed the ruling, and decision 0027 records it. Every other
 ruling adds or changes behaviour, or asks for an investigation first, and is written up
-as a ticket, T41 to T47 under `tickets/`; until its ticket lands, the specification and
-the double stand as the notes describe them. None of the findings answers one of the
+as a ticket, T41 to T44, T46 or T47 under `tickets/`; until its ticket lands, the
+specification and the double stand as the notes describe them. None of the findings answers one of the
 specification's open questions. A note whose question is "none" is not a finding; it
 records a reading, and is listed at the end of this section.
 
@@ -76,6 +77,7 @@ flowchart LR
     r6 --> now
     r6 --> tix
     tix -- "T40, then T49" --> r7["2026-12-06, decision 0023<br/>finding 12 answered:<br/>an idle or parked pocket<br/>has no position"]
+    tix -- "T45" --> r8["2026-12-08, decision 0027<br/>finding 4 answered:<br/>nothing joins, and a consumer id<br/>is accepted on first use"]
 ```
 
 | Date | Ruling | Rows | Note |
@@ -92,7 +94,7 @@ flowchart LR
 | 2026-11-24 | Finding 12, not ruled as asked. The maintainer asks instead whether the pocket order belongs on the Pocket or on the Queue; T40 explores it. If position stays on the Pocket, the leaning is to clear it on idling. | S055 | N27 |
 | 2026-11-24 | Findings 9 and 10, and finding 13's time question. The specification is to model the clock: `now` never decreases, a refusal does not advance it, and a tick drains everything due at its `now`. T42 explores the model. | S007, S085 | N01, N28, N33, N35 |
 | 2026-11-24 | Findings 2, 3 and 5. Pull, renew, ack and nack answer the lease's `expires_at`. A lease has an id, a UUIDv7, never reused and exposed. The specification names its refusals and fixes their order. T43 works out the rest of the caller contract. | S053, S070 and the rows that read an answer | N05, N11, N13, N15, N20, N21, N23, N24, N32 |
-| 2026-11-24 | Finding 4, and finding 5's second join. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 lands it. | S009, S010, S042, S049 | N10, N12, N18, N22 |
+| 2026-11-24 | Finding 4, and finding 5's second join, applied. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 landed it, with what the ruling left open answered on 2026-12-07 and 2026-12-08, and decision 0027 records it. | S009 and S010, which went; S042, S049; S094 to S097, which are new | N10, N12, N18, N22 |
 | 2026-11-24 | Finding 11. No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 lands it. | S031, S032 | N19 |
 | 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
 | 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
@@ -106,7 +108,7 @@ marks a ruling that is in the specification; "Ruled" marks one that a ticket lan
 
 The matrix shows which notes each finding rests on.
 
-![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (ruled): N13, N24, N32, N33. Finding 3 (ruled): N05, N15, N23. Finding 4 (ruled): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered in part): N14, N26, N37. Finding 7 (answered in part): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (ruled): N33, N35. Finding 10 (ruled): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (ruled): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
+![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (ruled): N13, N24, N32, N33. Finding 3 (ruled): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered in part): N14, N26, N37. Finding 7 (answered in part): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (ruled): N33, N35. Finding 10 (ruled): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (ruled): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
 
 1. **Is the inspection shape part of the contract?** Five Rust tests assert facts about
    the Rust's snapshot that the specification does not state. S053's and S066's empty
@@ -151,30 +153,42 @@ The matrix shows which notes each finding rests on.
    - **Lands in:** `tickets/T43-caller-contract.md`, which works out where the UUIDv7's
      timestamp and random bits come from.
 4. **Should a publish, a pull, a renew, an ack, a nack and a release require a joined
-   publisher or consumer?** Each trigger takes a `Publisher` or a `Consumer` entity, which
-   only a join creates, and nothing says what an id that never joined does. No Publish
-   rule reads the publisher at all. The consumer rules compare it with a lease's
-   consumer, which says nothing of a consumer that never joined. The double refuses such
-   an id before any rule runs, and every such test is `impl-choice` (N10, N18, N22).
+   publisher or consumer?** Each trigger took a `Publisher` or a `Consumer` entity, which
+   only a join created, and nothing said what an id that never joined did. No Publish
+   rule read the publisher at all. The consumer rules compared it with a lease's
+   consumer, which said nothing of a consumer that never joined. The double refused such
+   an id before any rule ran, and every such test was `impl-choice` (N10, N18, N22).
    - **Ruled (2026-11-24):** joining is dropped, for publishers and for consumers. The
      maintainer's reason: it was never wanted, nothing plans to use it, the first use is
      one consumer with many workers and one or a few publishers, and it can be added later
      with intent. A caller-supplied consumer id stays on pull, renew, ack, nack and
      release, accepted on first use. Two workers that send the same id then share one
      lease, and nothing catches that mistake.
-   - **Lands in:** `tickets/T45-drop-joining.md`. Until it lands, the double's
-     `UnknownPublisher` and `UnknownConsumer` refusals stand.
+   - **Answered (2026-12-07 and 2026-12-08), by decision 0027:** what the ruling left
+     open. A consumer is a plain id: `Lease.consumer` and `DeadLetter.nacked_by` are
+     strings, and `external entity Consumer` is only the party the `Consuming` surface
+     faces. `Publish` takes no publisher, and the `Publishing` surface faces no one. A
+     pull by an id never sent before is accepted. The lease read answers no lease for an
+     id that holds none. An ack, nack, renew or release by such an id gets no new check:
+     the lease refusals answer it, which in the double is `LeaseFenced`.
+     `OneActiveLeasePerConsumer` is written pairwise over the leases, and the
+     `ConsumerIdAcceptedOnFirstUse` guarantee states all of it, the shared lease
+     included. `tickets/T45-drop-joining.md` applied it to the specification, the Quint
+     model, the Rust and the double, and S094 to S097 assert it. The double's two join
+     refusals, its `UnknownPublisher` and its `UnknownConsumer` are gone.
 5. **Should the specification name its refusals, and the order in which an action's
    `requires` are checked?** The specification names none of its rejections, so the
    double's `EqualRankRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict` and the
    rest are its own; decision 0020 names `MarkConflict` for the Rust. S070's ack by another consumer of
    a key its lease does not hold is fenced, not "not held", only because the double checks
    the lease first (N11, N20, N21). And should a second join with a taken id be refused,
-   as the double and the Rust do, or succeed and change nothing, which the words also
-   allow (N12)?
+   as the double and the Rust did, or succeed and change nothing, which the words also
+   allowed (N12)?
    - **Ruled (2026-11-24):** yes. The specification names its refusals and fixes the order
      in which they are checked. The second join (N12) is moot once joining is dropped
      (finding 4).
+   - **Applied, for N12:** `tickets/T45-drop-joining.md` dropped joining, by decision
+     0027, so there is no second join to rule on.
    - **Not yet ruled:** the names (one lease refusal, as the double's `LeaseFenced`, or
      two, as the Rust's `LeaseNotActive` and `LeaseNotYours`), the order, and how Allium
      states them. T43 puts them to the maintainer.
@@ -585,23 +599,29 @@ and N26 each also label one hand-built test `impl-choice`.
 - **Ticket:** PD01.
 - **Concerns:** `Record.pocket`, `Lease.pocket`, `Lease.consumer`,
   `SupersededRecord.pocket`, `DeadLetter.pocket` and `DeadLetter.nacked_by`.
-- **The specification says:** each is a reference to a `Pocket` or a `Consumer`, and
-  every lookup is by key, such as `Pocket{key: pocket_key}`.
-- **The double does:** each holds the pocket's key or the consumer's id.
-  `OnePocketPerKey` and `UniqueConsumerId` make the key an identity in every reachable
-  state. In a hand-built snapshot that breaks one of them, the checker reads a reference
-  as naming every entity with that key.
+- **The specification says:** each pocket field is a reference to a `Pocket`, and every
+  lookup is by key, such as `Pocket{key: pocket_key}`. `Lease.consumer` and
+  `DeadLetter.nacked_by` were references to a `Consumer` when this note was written.
+  Since decision 0027 each is a `String`, the consumer id itself, and no reference.
+- **The double does:** each holds the pocket's key or the consumer id.
+  `OnePocketPerKey` makes the key an identity in every reachable state. In a hand-built
+  snapshot that breaks it, the checker reads a reference as naming every pocket with
+  that key. Until decision 0027 removed it, `UniqueConsumerId` did the same for a
+  consumer's id.
 - **Question:** none; recorded so the reader knows why `Record.pocket` is a string.
 
 ### N07: `a != b` in an invariant compares entities, not their fields
 
 - **Ticket:** PD01.
 - **Concerns:** the invariants of the form `for a in X: for b in X: a != b implies …`,
-  such as `UniquePublisherId`, `OnePocketPerKey` and `UniqueRecordPosition`; and
-  `ArrivalPositionUnoccupied`, which had no `a != b` until the ruling below.
+  such as `OnePocketPerKey` and `UniqueRecordPosition`, and, until decision 0027 removed
+  them, `UniquePublisherId` and `UniqueConsumerId`; and `ArrivalPositionUnoccupied`,
+  which had no `a != b` until the ruling below.
 - **The specification says:** `a != b` between two entities of one collection.
 - **The double does:** it reads `a != b` as two distinct members of the collection, so
-  two publishers with equal fields still count as two and break `UniquePublisherId`.
+  two pockets with equal fields still count as two and break `OnePocketPerKey`. The test
+  of that was two equal publishers breaking `UniquePublisherId` until decision 0027
+  removed both; it is now two equal idle pockets.
   Until the ruling below, `ArrivalPositionUnoccupied` ranged over every pair, a record
   paired with itself included, so a held record whose `deferred_position` equals its own
   `position` broke it as well as `DeferredArrivedAfterHeld`. It now ranges over distinct
@@ -640,23 +660,29 @@ and N26 each also label one hand-built test `impl-choice`.
 - **Question:** none; recorded because an invariant such as `HeldVersionNotNewer` would
   otherwise have to say what `null <= rank` means.
 
-### N12: a join with an id already taken is refused
+### N12: nothing joins, so no join names an id already taken
 
 - **Ticket:** PD01.
-- **Concerns:** `PublisherJoins` and `ConsumerJoins`, scenarios S009 and S010.
-- **The specification says:** each join `requires: not exists Publisher{id:
-  publisher_id}` (or `Consumer`), and says nothing more about a join whose id is taken.
-- **The double does:**
-  - Each join's table answers a refusal when its one guard does not hold:
-    `PublisherAlreadyJoined` and `ConsumerAlreadyJoined`. The refusal changes nothing.
-  - A publisher and a consumer may share an id, since each guard reads its own entity
+- **Concerns:** `PublisherJoins` and `ConsumerJoins`, scenarios S009 and S010. All four
+  went with decision 0027.
+- **The specification said, until the ruling below:** each join `requires: not exists
+  Publisher{id: publisher_id}` (or `Consumer`), and nothing more about a join whose id
+  is taken. It now has no join rule.
+- **The double did, until then:**
+  - Each join's table answered a refusal when its one guard did not hold:
+    `PublisherAlreadyJoined` and `ConsumerAlreadyJoined`. The refusal changed nothing.
+  - A publisher and a consumer could share an id, since each guard read its own entity
     only.
-- **Question:** should a second join with the same id be refused, as here, or succeed
-  and change nothing, which the specification's words also allow? The Rust refuses it
-  (`JoinError::PublisherExists`), and the catalog rows S009 and S010 say "joins once".
-- **Ruling (2026-11-24):** under findings 4 and 5, the question is moot: joining is
-  dropped, and with it both join rules and S009 and S010. `tickets/T45-drop-joining.md`
-  lands it.
+- **The double does:** nothing joins. `Queue` has no join method, the module
+  `identity.py` and the two refusals are gone, and so are the tests of S009 and S010,
+  whose ids the catalog leaves unused.
+- **Question (moot):** should a second join with the same id be refused, as it was
+  here, or succeed and change nothing, which the specification's words also allowed? The
+  Rust refused it (`JoinError::PublisherExists`), and the catalog rows S009 and S010 said
+  "joins once".
+- **Ruling (2026-11-24), applied:** under findings 4 and 5, the question is moot: joining
+  is dropped, and with it both join rules and S009 and S010.
+  `tickets/T45-drop-joining.md` applied it, and decision 0027 records it.
 
 ### N14: the Pull table's refusal is unreachable
 
@@ -778,8 +804,9 @@ The figure under [N14](#n14-the-pull-tables-refusal-is-unreachable) sets this ta
   - No guard or refusal of the Ack, Nack, Renew or Release tables reads `now`, so a
     refused action reads no clock. S085 asserts it through `FakeClock`'s read count, and
     keeps the Rust's renew at an earlier time.
-  - A committed outcome whose rules never read `now`, such as a join, now reads no clock
-    either.
+  - A committed outcome whose rules never read `now`, such as a publish into a new
+    pocket, now reads no clock either. The example was a join until decision 0027
+    dropped joining.
 - **Question:** is "reads no clock" behaviour the specification should state, for
   instance that a rejected action has no effect at all, time included? Or is it a property
   of the Rust's monotonic clock only?
@@ -937,7 +964,7 @@ scenarios that rest on it.
 
 ```mermaid
 flowchart TD
-    p["Publish(publisher, pocket_key, record_key, rank, payload)"] --> q1{"Pocket{key: pocket_key}<br/>exists?"}
+    p["Publish(pocket_key, record_key, rank, payload)"] --> q1{"Pocket{key: pocket_key}<br/>exists?"}
     q1 -- no --> a["PublishIntoNewPocket"]
     q1 -- yes --> q2{"Record{pocket, key: record_key}<br/>exists?"}
     q2 -- no --> b["PublishNewKey"]
@@ -969,22 +996,23 @@ flowchart TD
   - An id drawn in an outcome that is then refused is not given back (PD01's open
     point). No PD02 outcome can draw and then refuse: after the claim, only `HoldRecord`
     and the checker run, and a failure there is a defect, not a refusal.
-  - The tests count draws (S027, S033, S036 and the unknown-consumer refusal), and none
-    asserts a literal id. The Rust's S027 asserts lease id 1, which only the fake source
-    fixes.
+  - The tests count draws (S027, S033, S036, and S094's first pull by an id never sent
+    before), and none asserts a literal id. The Rust's S027 asserts lease id 1, which
+    only the fake source fixes.
 
 ```mermaid
 flowchart LR
-    pull["Queue.pull"] --> j{"consumer<br/>joined?"}
-    j -- "no (N18)" --> x0(["UnknownConsumer"])
-    j -- yes --> t{"which Pull row<br/>holds?"}
+    pull["Queue.pull,<br/>by any consumer id (N18)"] --> t{"which Pull row<br/>holds?"}
     t --> w["PullWithinLease"]
     t --> c["PullClaimsFrontPocket"]
     t --> n["PullFindsNoPocket:<br/>NoPocketAvailable"]
     t -- "none: hand-built<br/>state only (N14)" --> r(["PullRefused"])
     c ==> draw[["draws a lease id:<br/>outcome.draw_lease_id()"]]
-    x0 & w & n & r -.- nodraw["draws none"]
+    w & n & r -.- nodraw["draws none"]
 ```
+
+Until decision 0027 the figure began with a gate, "consumer joined?", whose "no" was
+`UnknownConsumer` and drew none either.
 
 - **Question:** none, unless the maintainer wants lease identity in the specification
   (N05).
@@ -1030,7 +1058,7 @@ sequenceDiagram
     participant c1 as consumer c1
     participant Q as Queue
     participant c2 as consumer c2
-    Note over c1,c2: both joined, neither holds a lease,<br/>and p is the only queued pocket
+    Note over c1,c2: neither holds a lease,<br/>and p is the only queued pocket
     c1->>Q: pull(c1, limit=0)
     Note over Q: PullClaimsFrontPocket: a lease on p,<br/>expires_at = now + lease_ttl,<br/>p leased, its records still queued
     Q-->>c1: Batch with no records
@@ -1065,9 +1093,12 @@ sequenceDiagram
   - Since the specification names no refusal, the name is the double's: the Renew
     table refuses with `LeaseFenced`, carrying the action, the consumer's id
     and the lease's id. PD03's fencing can reuse it for ack, nack and release.
-  - A lease id that names no lease fails the same guard and meets the same refusal. It
-    is not refused before the outcome, as an unknown consumer is (N18), because a lease
-    id, unlike a consumer id, is the double's own (N05).
+  - A lease id that names no lease fails the same guard and meets the same refusal. So
+    does a consumer id never sent before, which holds no lease: since decision 0027
+    nothing is refused before the outcome, and such an id is judged by the lease it
+    names (N18). When this note was written an unknown consumer was refused before the
+    outcome and an unknown lease id was not, because a lease id, unlike a consumer id,
+    was the double's own (N05).
   - PD02 tests the guard in full on a hand-built state, and tests the refusal on the one
     input that needs nothing PD03 lands: a renew naming a lease id never issued is
     refused with `LeaseFenced`, and the complete snapshot is unchanged. That test is
@@ -1281,7 +1312,10 @@ flowchart LR
 A catalog row the double ports although it asserts more than the specification states.
 Each such test carries the `impl-choice` label and names its note. N23 and N29 were two
 of them until 2026-11-24, when the maintainer's ruling on finding 7 made their orders the
-specification's. They keep their place here and their tests lose the label.
+specification's. They keep their place here and their tests lose the label. N10, N18 and
+N22 were three more, each for a refusal of an id that never joined. T45 landed the
+ruling on finding 4, the refusals are gone, and no test or note labels one `impl-choice`
+any longer. The three keep their place here too.
 
 ### N04: the queue's first position is 0 (S011, S014 and S016 are `impl-choice`)
 
@@ -1338,47 +1372,57 @@ specification's. They keep their place here and their tests lose the label.
   settles whether the Rust's compile-time refusal of a negative `Duration` satisfies it.
   S005 stays `impl-choice` until then.
 
-### N10: a publish by a publisher that never joined is refused (`impl-choice`)
+### N10: a publish names no publisher
 
 - **Ticket:** PD01.
-- **Concerns:** the `Publish(publisher, …)` trigger, the `Publishing` surface's
+- **Concerns:** the `Publish` trigger and the `Publishing` surface. When this note was
+  written: the `Publish(publisher, …)` trigger, the surface's
   `facing publisher: Publisher`, and `PublisherJoins`.
-- **The specification says:** `Publish` takes a `Publisher` entity, and only
-  `PublisherJoins` creates one. No rule's guard reads the publisher, and nothing says
-  what a publish naming an id that never joined does.
-- **The double does:**
-  - `Queue.publish` takes a publisher id and raises `UnknownPublisher` when no publisher
-    with that id has joined.
-  - It does so before the outcome starts, as the gate below shows for every `Queue`
-    method it names.
-  - The reading is that such a trigger cannot be formed, since there is no `Publisher`
-    to pass it.
-  - This is `impl-choice`, because the specification states no such refusal. The Rust
-    has the same refusal, `PublishError::UnknownPublisher`, in a test the catalog does
+- **The specification said, until the ruling below:** `Publish` took a `Publisher`
+  entity, and only `PublisherJoins` created one. No rule's guard read the publisher, and
+  nothing said what a publish naming an id that never joined did.
+- **The specification says:** `Publish(pocket_key, record_key, rank, payload)` takes no
+  publisher. There is no `Publisher` entity and no join, and the `Publishing` surface has
+  no `facing` clause.
+- **The double did, until then:**
+  - `Queue.publish` took a publisher id and raised `UnknownPublisher` when no publisher
+    with that id had joined, before the outcome started.
+  - The reading was that such a trigger could not be formed, since there was no
+    `Publisher` to pass it.
+  - That was `impl-choice`, because the specification stated no such refusal. The Rust
+    had the same refusal, `PublishError::UnknownPublisher`, in a test the catalog did
     not list.
+- **The double does:**
+  - `Queue.publish(pocket_key, record_key, rank, payload)` takes no publisher and hands
+    its trigger straight to the Publish table.
+  - `UnknownPublisher` and its test are gone, so nothing under this note is
+    `impl-choice`.
+  - No `Queue` method refuses anything before its outcome starts, as the figure below
+    shows for every method it names.
 
 ```mermaid
 flowchart LR
-    pub["Queue.publish"] --> jp{"publisher<br/>joined?"}
-    jp -- no --> up(["UnknownPublisher"])
-    jp -- yes --> apply["the outcome starts"]
-    act["Queue.pull, renew,<br/>ack, nack, release"] --> jc{"consumer<br/>joined?"}
-    jc -- no --> uc(["UnknownConsumer"])
-    jc -- yes --> apply
-    view["Queue.lease_view"] --> jv{"consumer<br/>joined?"}
-    jv -- no --> uc
-    jv -- yes --> read["a read of the committed<br/>snapshot, not an outcome"]
-    up --> none["raised before any outcome:<br/>no clock read, no table<br/>consulted, no lease id drawn,<br/>snapshot unchanged"]
-    uc --> none
+    pub["Queue.publish<br/>(no publisher)"] --> apply["the outcome starts:<br/>the trigger's table decides"]
+    pull["Queue.pull<br/>(any consumer id)"] --> apply
+    act["Queue.renew, ack,<br/>nack, release<br/>(any consumer id)"] --> apply
+    apply -- "a pull by an id<br/>with no active lease" --> claim["PullClaimsFrontPocket or<br/>PullFindsNoPocket (N18)"]
+    apply -- "a lease action naming a lease<br/>that is not active and the id's" --> fenced(["LeaseFenced<br/>(N18, N22)"])
+    view["Queue.lease_view<br/>(any consumer id)"] --> read["a read of the committed<br/>snapshot, not an outcome:<br/>None for an id that holds<br/>no active lease (N22)"]
 ```
 
-- **Question:** should the specification say that a publish requires a joined
+Until decision 0027 a gate stood before each of these: "publisher joined?" before a
+publish, with `UnknownPublisher` for no, and "consumer joined?" before a pull, a lease
+action and the lease read, with `UnknownConsumer` for no. Either was raised before any
+outcome, with no clock read, no table consulted, no lease id drawn and the snapshot
+unchanged.
+
+- **Question (answered):** should the specification say that a publish requires a joined
   publisher, for example as a `requires` on each Publish rule or as a surface
-  guarantee? As written, the guard of every Publish rule ignores the publisher.
-- **Ruling (2026-11-24):** under finding 4, joining is dropped, so no publish requires a
-  joined publisher: `entity Publisher`, `PublisherJoins` and the publisher argument of
-  `Publish` go. `tickets/T45-drop-joining.md` lands it; `UnknownPublisher` and this test
-  stand until then.
+  guarantee? As written then, the guard of every Publish rule ignored the publisher.
+- **Ruling (2026-11-24), applied:** under finding 4, joining is dropped, so no publish
+  requires a joined publisher: `entity Publisher`, `PublisherJoins` and the publisher
+  argument of `Publish` go. `tickets/T45-drop-joining.md` applied it, and decision 0027
+  records it.
 
 ### N16: S012, S015 and S022 assert absolute positions (`impl-choice`)
 
@@ -1410,47 +1454,89 @@ moves by 10 and the relative facts hold.
 - **Question:** as N04.
 - **Ruling (2026-11-24):** as N04.
 
-### N18: a pull or a renew by a consumer that never joined is refused (`impl-choice`)
+### N18: a pull by a consumer id never sent before is accepted, and a renew is judged by its lease
 
 - **Ticket:** PD02.
 - **Concerns:** the `Pull(consumer, limit)` and `Renew(consumer, lease)` triggers, the
-  `Consuming` surface's `facing consumer: Consumer`, and `ConsumerJoins`.
-- **The specification says:** both triggers take a `Consumer` entity, and only
-  `ConsumerJoins` creates one. Nothing says what a pull or renew naming an id that never
-  joined does.
+  `Consuming` surface and its `ConsumerIdAcceptedOnFirstUse` guarantee,
+  `OneActiveLeasePerConsumer`, and scenarios S094, S095 and S097. When this note was
+  written: the surface's `facing consumer: Consumer`, and `ConsumerJoins`.
+- **The specification said, until the ruling below:** both triggers took a `Consumer`
+  entity, and only `ConsumerJoins` created one. Nothing said what a pull or renew naming
+  an id that never joined did.
+- **The specification says:**
+  - A consumer id is a string its caller sends: `Lease.consumer: String`.
+    `external entity Consumer` is only the party the `Consuming` surface faces.
+  - `ConsumerIdAcceptedOnFirstUse`: nothing registers an id, a pull is accepted from an
+    id the first time it is sent, and no rule asks whether an id was sent before.
+  - One id holds at most one active lease (`OneActiveLeasePerConsumer`, pairwise over
+    the leases), so two workers that send one id share one lease, and nothing detects
+    that.
+- **The double did, until then:**
+  - `Queue.pull` and `Queue.renew` raised `UnknownConsumer` when no consumer with that
+    id had joined. They did so before the outcome started: the clock was not read, no
+    lease id was drawn, no table was consulted, and the snapshot was unchanged.
+  - Without the check, such a pull would have claimed a pocket under a lease naming a
+    consumer the state did not hold, which the snapshot refused as a dangling reference.
+  - That was `impl-choice`, because the specification stated no such refusal.
 - **The double does:**
-  - `Queue.pull` and `Queue.renew` take a consumer id and raise `UnknownConsumer` when
-    no consumer with that id has joined.
-  - They do so before the outcome starts, as N10 does for a publisher: the clock is not
-    read, no lease id is drawn, no table is consulted, and the snapshot is unchanged.
-  - Without the check, such a pull would claim a pocket under a lease naming a consumer
-    the state does not hold, which the snapshot refuses as a dangling reference.
-  - This is `impl-choice`, because the specification states no such refusal.
+  - `Queue.pull` hands any id to the Pull table. An id with no active lease claims the
+    front pocket, or is answered `NoPocketAvailable` when none is queued (S094).
+  - A second caller that sends the same id pulls within the first's lease: it extends
+    it and is handed its batch under it, and either caller can ack or release (S095).
+  - `Queue.renew` hands any id to the Renew table, whose one guard reads the lease. An
+    id never sent before holds no lease, so its renew is refused with `LeaseFenced`,
+    whether it names a lease id never issued or another id's active lease (S097, N20).
+  - The queue keeps nothing for a consumer id. The snapshot holds no list of consumers
+    and refuses no lease or dead letter for the id it carries. An id is found only in
+    the leases, the ended ones the double keeps included (N24), and in a dead letter's
+    `nacked_by`.
+  - Nothing under this note is `impl-choice`.
 
-The gate is drawn under [N10](#n10-a-publish-by-a-publisher-that-never-joined-is-refused-impl-choice).
+The figure under [N10](#n10-a-publish-names-no-publisher) draws it.
 
-- **Question:** should the specification say that a pull and a renew require a joined
-  consumer, as N10 asks for a publish?
-- **Ruling (2026-11-24):** under finding 4, no: joining is dropped. A consumer id is
-  supplied by the caller and accepted on first use, with no registration.
-  `tickets/T45-drop-joining.md` lands it; `UnknownConsumer` stands until then.
+- **Question (answered):** should the specification say that a pull and a renew require
+  a joined consumer, as N10 asks for a publish?
+- **Ruling (2026-11-24), applied:** under finding 4, no: joining is dropped. A consumer
+  id is supplied by the caller and accepted on first use, with no registration. On
+  2026-12-07 the maintainer answered what that left open: a consumer is a plain id, and
+  a lease action by an id never sent before gets no new check; and on 2026-12-08, that
+  the snapshot's list of consumers goes. `tickets/T45-drop-joining.md` applied it, and
+  decision 0027 records it.
 
-### N22: an ack, nack, release or lease read by a consumer that never joined is refused (`impl-choice`)
+### N22: an ack, nack or release by a consumer id never sent before is judged by its lease, and the lease read answers none
 
 - **Ticket:** PD03.
 - **Concerns:** the `Ack`, `Nack` and `Release` triggers, the `Consuming` surface's
-  `facing consumer: Consumer` and its exposure, N18, and scenarios S042 and S049.
-- **The specification says:** each trigger takes a `Consumer` entity, which only
-  `ConsumerJoins` creates. It says nothing of an id that never joined.
-- **The double does:** as N18 does for a pull and a renew. `Queue.ack`, `Queue.nack`,
-  `Queue.release` and `Queue.lease_view` raise `UnknownConsumer` before any outcome
-  starts. No clock is read, no table is consulted, and the snapshot is unchanged. S042 and
-  S049 port the Rust's `"nobody"` case this way, marked `impl-choice`.
+  exposure and its `ConsumerIdAcceptedOnFirstUse` guarantee, N18, and scenarios S042,
+  S049, S096 and S097.
+- **The specification said, until the ruling below:** each trigger took a `Consumer`
+  entity, which only `ConsumerJoins` created. It said nothing of an id that never joined.
+- **The specification says:** as N18. In the guarantee's words, "an id that holds no
+  active lease is shown no lease, and an ack, nack, renew or release sent with it is
+  judged by the lease it names".
+- **The double did, until then:** as N18 did for a pull and a renew. `Queue.ack`,
+  `Queue.nack`, `Queue.release` and `Queue.lease_view` raised `UnknownConsumer` before
+  any outcome started. S042 and S049 ported the Rust's `"nobody"` case that way, marked
+  `impl-choice`.
+- **The double does:**
+  - `Queue.ack`, `Queue.nack` and `Queue.release` hand any id to their tables, which
+    refuse with `LeaseFenced` when the lease named is not active and the id's (N21).
+    S097 asserts it for each action, for a lease id never issued and for another id's
+    active lease. The `"nobody"` case of S042 and S049 is that refusal too.
+  - The Rust answers the first `LeaseNotActive` and the second `LeaseNotYours`. The
+    double's one lease refusal against the Rust's two is finding 5's matter, whose names
+    `tickets/T52-refusals.md` lands; this note changes none.
+  - `Queue.lease_view` answers None for an id that holds no active lease, whether or
+    not it was ever sent before (S096).
+  - No such refusal reads the clock or changes the snapshot (N28).
+  - Nothing under this note is `impl-choice`.
 
-The gate is drawn under [N10](#n10-a-publish-by-a-publisher-that-never-joined-is-refused-impl-choice).
+The figure under [N10](#n10-a-publish-names-no-publisher) draws it.
 
-- **Question:** as N18.
-- **Ruling (2026-11-24):** as N18.
+- **Question (answered):** as N18.
+- **Ruling (2026-11-24), applied:** as N18. That the lease read answers no lease is the
+  maintainer's answer of 2026-12-07 too.
 
 ### N23: S090's lease view lists the held records smallest position first
 

@@ -2,15 +2,15 @@
 //! `Snapshot`, and the rules applied to it, so the walk predicts each step's
 //! outcome and the whole state after it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use libpachinko::records::{Position, RecordStatus, RecordView};
 use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
-    Config, ConsumerId, HeldRecord, JoinError, Lease, LeaseActionError, LeaseId, LeaseStatus, Mark,
-    Payload, PocketFate, PocketKey, Publication, PublishError, PublishOutcome, PublisherId,
-    PullError, PullOutcome, Rank, RecordKey, SettleOutcome, Timestamp,
+    Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload,
+    PocketFate, PocketKey, Publication, PublishError, PublishOutcome, PullOutcome, Rank, RecordKey,
+    SettleOutcome, Timestamp,
 };
 
 /// An active lease, as the rules see it.
@@ -70,8 +70,6 @@ pub(super) type Lapse = (Ended, PocketStatus, Rows);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Model {
     next_position: Position,
-    publishers: BTreeSet<PublisherId>,
-    consumers: BTreeMap<ConsumerId, Option<LeaseId>>,
     pockets: BTreeMap<PocketKey, ModelPocket>,
     pocket_order: Vec<(Position, PocketKey)>,
     pub(super) leases: BTreeMap<LeaseId, ModelLease>,
@@ -113,8 +111,6 @@ impl Model {
     pub(crate) fn of(s: &Snapshot) -> Self {
         Self {
             next_position: s.next_position,
-            publishers: s.publishers.iter().cloned().collect(),
-            consumers: s.consumers.iter().cloned().collect(),
             pockets: s
                 .pockets
                 .iter()
@@ -173,23 +169,14 @@ impl Model {
         self.pocket_order.sort();
     }
 
+    /// `Leases where consumer = consumer and status = active`, as the `Consuming`
+    /// surface reads it: zero or one lease, by `OneActiveLeasePerConsumer`. Read
+    /// from the leases, so an id never sent before holds none.
     pub(super) fn active_lease(&self, consumer: &ConsumerId) -> Option<LeaseId> {
-        self.consumers.get(consumer).copied().flatten()
-    }
-
-    pub(super) fn publisher_joins(&mut self, id: &PublisherId) -> Result<(), JoinError> {
-        if !self.publishers.insert(id.clone()) {
-            return Err(JoinError::PublisherExists(id.clone()));
-        }
-        Ok(())
-    }
-
-    pub(super) fn consumer_joins(&mut self, id: &ConsumerId) -> Result<(), JoinError> {
-        if self.consumers.contains_key(id) {
-            return Err(JoinError::ConsumerExists(id.clone()));
-        }
-        self.consumers.insert(id.clone(), None);
-        Ok(())
+        self.leases
+            .iter()
+            .find(|(_, lease)| &lease.consumer_id == consumer)
+            .map(|(id, _)| *id)
     }
 
     /// The five publish rules, then `PocketTouched` for the three that add or raise
@@ -198,14 +185,10 @@ impl Model {
     /// is rejected and changes nothing.
     pub(super) fn publish(
         &mut self,
-        publisher: &PublisherId,
         publication: &Publication,
         now: Timestamp,
         superseded_ttl: Duration,
     ) -> (Result<PublishOutcome, PublishError>, Option<PocketStatus>) {
-        if !self.publishers.contains(publisher) {
-            return (Err(PublishError::UnknownPublisher(publisher.clone())), None);
-        }
         let Some(pocket) = self.pockets.get(&publication.pocket_key) else {
             self.publish_into_new_pocket(publication);
             return (Ok(PublishOutcome::Created), None);
@@ -348,30 +331,27 @@ impl Model {
         limit: i64,
         now: Timestamp,
         config: &Config,
-    ) -> Result<PullOutcome, PullError> {
-        let Some(active) = self.consumers.get(consumer).copied() else {
-            return Err(PullError::UnknownConsumer(consumer.clone()));
-        };
+    ) -> PullOutcome {
         let expires_at = now + config.lease_ttl;
-        let (lease, pocket_key) = if let Some(lease) = active {
+        let (lease, pocket_key) = if let Some(lease) = self.active_lease(consumer) {
             let held = self.leases.get_mut(&lease).expect("an active lease");
             held.expires_at = expires_at;
             (lease, held.pocket_key.clone())
         } else {
             let Some(pocket_key) = self.front() else {
-                return Ok(PullOutcome::NoPocketAvailable);
+                return PullOutcome::NoPocketAvailable;
             };
             self.claim(consumer, &pocket_key, now, expires_at);
             (LeaseId::from_u128(0), pocket_key)
         };
         let size = usize::try_from(limit.clamp(0, i64::from(config.max_pull_batch))).unwrap();
         let records = self.hold(&pocket_key, size);
-        Ok(PullOutcome::Batch {
+        PullOutcome::Batch {
             lease,
             pocket_key,
             expires_at,
             records,
-        })
+        }
     }
 
     /// `min_by(Pockets where status = queued, position)`, read from the pockets,
@@ -433,7 +413,6 @@ impl Model {
     /// Adopts the id the queue gave a claimed lease.
     pub(super) fn adopt(&mut self, id: LeaseId) {
         if let Some(lease) = self.pending.take() {
-            self.consumers.insert(lease.consumer_id.clone(), Some(id));
             self.leases.insert(id, lease);
         }
     }
@@ -445,9 +424,6 @@ impl Model {
         consumer: &ConsumerId,
         lease: LeaseId,
     ) -> Result<PocketKey, LeaseActionError> {
-        if !self.consumers.contains_key(consumer) {
-            return Err(LeaseActionError::UnknownConsumer(consumer.clone()));
-        }
         match self.leases.get(&lease) {
             None => Err(LeaseActionError::LeaseNotActive(lease)),
             Some(active) if &active.consumer_id != consumer => {
@@ -522,10 +498,10 @@ impl Model {
         Ok(now + lease_ttl)
     }
 
-    /// Ends `lease` with `status`: it leaves the registry and its consumer.
+    /// Ends `lease` with `status`: it leaves the registry, so its consumer id
+    /// holds no lease.
     fn end(&mut self, lease: LeaseId, status: LeaseStatus) -> Ended {
         let ended = self.leases.remove(&lease).expect("an active lease");
-        self.consumers.insert(ended.consumer_id.clone(), None);
         (lease, ended, status)
     }
 
@@ -780,8 +756,6 @@ fn six_rows() -> Model {
     };
     Model {
         next_position: Position::new(13),
-        publishers: BTreeSet::new(),
-        consumers: BTreeMap::new(),
         pockets: BTreeMap::from([(PocketKey::new("a"), pocket)]),
         pocket_order: Vec::new(),
         leases: BTreeMap::new(),

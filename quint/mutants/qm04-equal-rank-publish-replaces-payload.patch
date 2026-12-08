@@ -3,12 +3,12 @@
 # property: UnansweredStepChangesNothing
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -382,6 +382,10 @@
+@@ -381,6 +381,10 @@
          fired' = Set(DropStalePublish),
          answer' = NoAnswer,
        }
-+    } else if (and { publisherHasJoined(state, publisher), state.records.keys().contains((pocket, key)), state.records.get((pocket, key)).rank == rank }) all {
-+      state' = { ...state, records: state.records.setBy((pocket, key), r => { ...r, payload: payloadOf(publisher, pocket, key, rank) }) },
++    } else if (and { state.records.keys().contains((pocket, key)), state.records.get((pocket, key)).rank == rank }) all {
++      state' = { ...state, records: state.records.setBy((pocket, key), r => { ...r, payload: payloadOf(tag, pocket, key, rank) }) },
 +      fired' = Set(),
 +      answer' = NoAnswer,
      } else unanswered

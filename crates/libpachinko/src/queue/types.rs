@@ -209,16 +209,13 @@ pub enum LeaseStatus {
 /// use libpachinko::{LeaseStatus, PullOutcome};
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank, RecordKey,
+/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
 /// # };
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
 /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-/// # let publisher = PublisherId::new("p");
-/// # queue.publisher_joins(publisher.clone()).unwrap();
 /// # let consumer = ConsumerId::new("c");
-/// # queue.consumer_joins(consumer.clone()).unwrap();
 /// # let publication = |rank| Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(rank), Payload::default());
-/// queue.publish(&publisher, publication(1)).unwrap();
+/// queue.publish(publication(1)).unwrap();
 /// let Ok(PullOutcome::Batch { lease: id, .. }) = queue.pull(&consumer, 1) else { panic!() };
 /// let (_, lease) = queue.release(&consumer, id).unwrap();
 /// assert_eq!((lease.id, &lease.consumer_id), (id, &consumer));
@@ -276,17 +273,14 @@ pub enum ShedReason {
 /// use libpachinko::testing::ShedReason;
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank, RecordKey,
+/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
 /// # };
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
 /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-/// # let publisher = PublisherId::new("p");
-/// # queue.publisher_joins(publisher.clone()).unwrap();
 /// # let consumer = ConsumerId::new("c");
-/// # queue.consumer_joins(consumer.clone()).unwrap();
 /// # let publication = |rank| Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(rank), Payload::default());
-/// queue.publish(&publisher, publication(2)).unwrap();
-/// queue.publish(&publisher, publication(1)).unwrap();
+/// queue.publish(publication(2)).unwrap();
+/// queue.publish(publication(1)).unwrap();
 /// let shed = &queue.snapshot().superseded[0];
 /// assert_eq!(shed.reason, ShedReason::Stale);
 /// assert!(shed.shed_at <= shed.expires_at);
@@ -363,16 +357,13 @@ pub enum PocketFate {
 /// use libpachinko::{LeaseStatus, PullOutcome, SettleOutcome};
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank, RecordKey,
+/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
 /// # };
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
 /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-/// # let publisher = PublisherId::new("p");
-/// # queue.publisher_joins(publisher.clone()).unwrap();
 /// # let consumer = ConsumerId::new("c");
-/// # queue.consumer_joins(consumer.clone()).unwrap();
 /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
-/// queue.publish(&publisher, publication).unwrap();
+/// queue.publish(publication).unwrap();
 /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&consumer, 1) else { panic!() };
 /// assert_eq!(queue.nack(&consumer, lease, &RecordKey::new("rk")), Ok(SettleOutcome::Nacked));
 /// assert!(queue.snapshot().dead_letters.is_empty());

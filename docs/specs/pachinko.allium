@@ -11,15 +11,15 @@
 --   and its reconciliation when the lease ends were decided on 2026-11-13.
 --
 -- Includes
---   Publisher, Consumer, Pocket, Record, Lease, SupersededRecord,
+--   Consumer, Pocket, Record, Lease, SupersededRecord,
 --   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
 --   release and lease expiry; parking after consecutive expiries;
 --   decay of superseded records and dead letters.
 --
 -- Excludes
 --   - Storage, snapshots, replication and recovery: implementation.
---   - Transport, wire format and client authentication: decision 0019
---     records them, triggered by the surfaces below.
+--   - Transport, wire format and client authentication: decisions 0019
+--     and 0027 record them, triggered by the surfaces below.
 --   - Memory bounds, disk spill and autoscaling: deployment. The module
 --     bounds no Record and refuses no publish for capacity; see
 --     NeverRefusedForCapacity.
@@ -50,8 +50,9 @@
 --   Lease: a consumer's exclusive, renewable claim on one pocket. A batch
 --     names the lease it was pulled under; ack, nack, renew and release
 --     carry that lease and act only while it is active.
---   Consumer: the party that pulls, acks, nacks, renews and releases.
---     Never holder, subscriber or worker.
+--   Consumer: the party that pulls, acks, nacks, renews and releases,
+--     named by the consumer id it sends with each of them. Nothing
+--     registers an id. Never holder, subscriber or worker.
 --   Publisher: the party that publishes. Never producer.
 --   Payload: the opaque bytes a record carries; pachinko never reads them.
 --     Typed String below because Allium 3 has no byte type; the
@@ -110,15 +111,13 @@ entity Queue {
     next_position: Integer
 }
 
-entity Publisher {
+-- The party the Consuming surface faces, named by the consumer id it
+-- sends. A party is governed outside this module, which creates none;
+-- leases and dead letters carry the id.
+-- The reminder asks for a governing import; such a party has none.
+-- allium-ignore allium.externalEntity.missingSourceHint
+external entity Consumer {
     id: String
-}
-
-entity Consumer {
-    id: String
-
-    leases: Lease with consumer = this
-    active_leases: leases where status = active
 }
 
 -- Queued pockets are ordered by position, smallest first. That order is
@@ -249,7 +248,7 @@ entity DeadLetter {
     key: String
     rank: Integer
     payload: String
-    nacked_by: Consumer
+    nacked_by: String
     nacked_at: Timestamp
     expires_at: Timestamp
 
@@ -260,7 +259,7 @@ entity DeadLetter {
 
 entity Lease {
     pocket: Pocket
-    consumer: Consumer
+    consumer: String
     status: active | released | expired
     granted_at: Timestamp
     expires_at: Timestamp
@@ -305,20 +304,6 @@ config {
 -- Rules
 ------------------------------------------------------------
 
--- Identity -------------------------------------------------
-
-rule PublisherJoins {
-    when: PublisherJoins(publisher_id)
-    requires: not exists Publisher{id: publisher_id}
-    ensures: Publisher.created(id: publisher_id)
-}
-
-rule ConsumerJoins {
-    when: ConsumerJoins(consumer_id)
-    requires: not exists Consumer{id: consumer_id}
-    ensures: Consumer.created(id: consumer_id)
-}
-
 -- Publish --------------------------------------------------
 -- Five rules share the trigger with disjoint guards. No rule covers
 -- rank = stored rank, so that publish is rejected and changes nothing,
@@ -339,7 +324,7 @@ rule ConsumerJoins {
 -- when a newer version is deferred, since it is below it.
 
 rule PublishIntoNewPocket {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(pocket_key, record_key, rank, payload)
     requires: not exists Pocket{key: pocket_key}
     let pocket_position = queue.next_position
     let record_position = queue.next_position + 1
@@ -370,7 +355,7 @@ rule PublishIntoNewPocket {
 -- question 11.
 
 rule PublishNewKey {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(pocket_key, record_key, rank, payload)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     requires: not exists Record{pocket: pocket, key: record_key}
@@ -393,7 +378,7 @@ rule PublishNewKey {
 -- version's arrival position stays with the record, as a queued record's
 -- position does.
 rule Supersede {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(pocket_key, record_key, rank, payload)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
@@ -423,7 +408,7 @@ rule Supersede {
 -- and is given the counter's value as its arrival position. Decided by
 -- the maintainer on 2026-11-13, closing open question 10.
 rule DeferBehindHeldVersion {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(pocket_key, record_key, rank, payload)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
@@ -440,7 +425,7 @@ rule DeferBehindHeldVersion {
 }
 
 rule DropStalePublish {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(pocket_key, record_key, rank, payload)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
@@ -1010,18 +995,6 @@ invariant DeadLetterTtlNonNegative {
     config.dead_letter_ttl >= 0.seconds
 }
 
-invariant UniquePublisherId {
-    for a in Publishers:
-        for b in Publishers:
-            a != b implies a.id != b.id
-}
-
-invariant UniqueConsumerId {
-    for a in Consumers:
-        for b in Consumers:
-            a != b implies a.id != b.id
-}
-
 invariant OnePocketPerKey {
     for a in Pockets:
         for b in Pockets:
@@ -1042,8 +1015,10 @@ invariant OneActiveLeasePerPocket {
 }
 
 invariant OneActiveLeasePerConsumer {
-    for c in Consumers:
-        c.active_leases.count <= 1
+    for a in Leases:
+        for b in Leases:
+            a != b and a.status = active and b.status = active
+                implies a.consumer != b.consumer
 }
 
 invariant OutstandingOnlyWhileLeased {
@@ -1115,11 +1090,8 @@ invariant ArrivalPositionsBelowNext {
 ------------------------------------------------------------
 
 surface Publishing {
-    facing publisher: Publisher
-
     provides:
-        PublisherJoins(publisher_id)
-        Publish(publisher, pocket_key, record_key, rank, payload)
+        Publish(pocket_key, record_key, rank, payload)
 
     @guarantee NeverRefusedForCapacity
         -- A publish is never rejected because the deployment is full.
@@ -1156,10 +1128,10 @@ surface Publishing {
 }
 
 surface Consuming {
-    facing consumer: Consumer
+    facing party: Consumer
 
     -- Zero or one lease by the invariant; iterating avoids a null read.
-    let leases = Leases where consumer = consumer and status = active
+    let leases = Leases where consumer = party.id and status = active
 
     exposes:
         for lease in leases:
@@ -1172,17 +1144,28 @@ surface Consuming {
                 record.mark
 
     provides:
-        ConsumerJoins(consumer_id)
-        Pull(consumer, limit)
+        Pull(party.id, limit)
         for lease in leases:
-            Ack(consumer, lease, record_key)
-            Nack(consumer, lease, record_key)
-            Renew(consumer, lease)
-            Release(consumer, lease)
+            Ack(party.id, lease, record_key)
+            Nack(party.id, lease, record_key)
+            Renew(party.id, lease)
+            Release(party.id, lease)
+
+    @guarantee ConsumerIdAcceptedOnFirstUse
+        -- A consumer id is sent with every pull, ack, nack, renew and
+        -- release. Nothing registers one: a pull is accepted from an id
+        -- the first time it is sent. No rule asks whether an id was sent
+        -- before: an id that holds no active lease is shown no lease, and
+        -- an ack, nack, renew or release sent with it is judged by the
+        -- lease it names, as ActionsNameTheirLease says. One id holds at
+        -- most one active lease (OneActiveLeasePerConsumer). So two
+        -- workers that send the same id share one lease: a pull by either
+        -- extends it and is handed its batch under it, and either can
+        -- ack, nack, renew or release under it. Nothing detects that.
 
     @guarantee ExclusivePocket
-        -- While a lease is active no other consumer is handed a record
-        -- from its pocket.
+        -- While a lease is active no other consumer id is handed a
+        -- record from its pocket.
 
     @guarantee ActionsNameTheirLease
         -- A batch names the lease it was pulled under. An ack, nack, renew
@@ -1213,7 +1196,7 @@ surface Consuming {
         -- The held set does not change under the consumer. A record
         -- handed out under a lease stays in it, at the rank and payload
         -- it was handed out with, until that lease ends: a pull adds
-        -- records, the consumer's own ack or nack sets a mark, and
+        -- records, an ack or a nack under that lease sets a mark, and
         -- nothing else changes it. While the lease is active the version
         -- handed out is not dropped, not made a SupersededRecord and not
         -- made a DeadLetter. The lease's end, by release or by lapse,
@@ -1237,12 +1220,12 @@ surface Consuming {
         -- version handed out.
 
     @guarantee ExpiryRecoversWithinTtl
-        -- A consumer whose pulls, acks, nacks and renewals all stop loses
-        -- its lease when the lapse is processed: lease_ttl after the last
-        -- of them, plus the delay before the lapse is processed. A late
-        -- pull, ack, nack or renew processed before the lapse extends the
-        -- lease instead, unless the extended expires_at has also passed
-        -- when the lapse is processed. Once a lapse is processed, its
+        -- A consumer id whose pulls, acks, nacks and renewals all stop
+        -- loses its lease when the lapse is processed: lease_ttl after the
+        -- last of them, plus the delay before the lapse is processed. A
+        -- late pull, ack, nack or renew processed before the lapse extends
+        -- the lease instead, unless the extended expires_at has also
+        -- passed when the lapse is processed. Once a lapse is processed, its
         -- unsettled records and the versions deferred behind its held
         -- ones are queued and, unless that lapse parks the pocket, are
         -- pullable again at once. A pocket left with no records has

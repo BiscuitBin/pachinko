@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Ack:
-    """The trigger `Ack(consumer, lease, record_key)`: a joined consumer's id and a lease id."""
+    """The trigger `Ack(consumer, lease, record_key)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: str
@@ -33,7 +33,7 @@ class Ack:
 
 @dataclass(frozen=True)
 class Nack:
-    """The trigger `Nack(consumer, lease, record_key)`: a joined consumer's id and a lease id."""
+    """The trigger `Nack(consumer, lease, record_key)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: str
@@ -45,7 +45,7 @@ type Marking = Ack | Nack
 
 @dataclass(frozen=True)
 class Renew:
-    """The trigger `Renew(consumer, lease)`: a joined consumer's id and a lease id."""
+    """The trigger `Renew(consumer, lease)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: str
@@ -53,7 +53,7 @@ class Renew:
 
 @dataclass(frozen=True)
 class Release:
-    """The trigger `Release(consumer, lease)`: a joined consumer's id and a lease id."""
+    """The trigger `Release(consumer, lease)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: str

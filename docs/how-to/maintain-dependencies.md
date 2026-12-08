@@ -300,7 +300,8 @@ longer runs, so an installation damaged by other means repairs itself rather tha
 A version change can move what the checker reports, in both directions. After moving the
 pin, run `just check-specs` and `just analyse-specs`: a new version can report something
 the modules were clean of, and it can also stop needing a waiver they carry. The modules
-carry none at present, so any waiver added later must be re-verified on the commit that
+carry one, `allium.externalEntity.missingSourceHint` on `external entity Consumer` in
+`pachinko.allium`. It, and any waiver added later, must be re-verified on the commit that
 moves the pin, dropped where the new version no longer needs it, and its count and shape
 updated in [Work with the specifications](work-with-the-specs.md) in that same commit.
 Moving the package pin in `pyproject.toml` is itself a trigger for both specification

@@ -61,7 +61,6 @@ impl Client {
         let url = format!("{}{path}", self.base_url);
         let sent = match (method, body) {
             ("GET", None) => self.agent.get(&url).call(),
-            ("POST", None) => self.agent.post(&url).send_empty(),
             ("POST", Some(body)) => self
                 .agent
                 .post(&url)
@@ -104,28 +103,15 @@ impl Client {
         }
     }
 
-    /// `POST /publishers/{id}`: 201.
-    pub(crate) fn join_publisher(&self, publisher_id: &str) -> Result<(), String> {
-        self.expect("POST", &format!("/publishers/{publisher_id}"), None, 201)
-            .map(drop)
-    }
-
-    /// `POST /consumers/{id}`: 201.
-    pub(crate) fn join_consumer(&self, consumer_id: &str) -> Result<(), String> {
-        self.expect("POST", &format!("/consumers/{consumer_id}"), None, 201)
-            .map(drop)
-    }
-
     /// `PUT /pockets/{pocket}/records/{record}`: 200 carrying an applied outcome.
     pub(crate) fn publish(
         &self,
-        publisher_id: &str,
         pocket_key: &str,
         record_key: &str,
         payload: &str,
     ) -> Result<(), String> {
         let path = format!("/pockets/{pocket_key}/records/{record_key}");
-        let body = json!({"publisher_id": publisher_id, "rank": 1, "payload": payload});
+        let body = json!({"rank": 1, "payload": payload});
         let reply = self.expect("PUT", &path, Some(&body), 200)?;
         match reply.get("outcome").and_then(Value::as_str) {
             Some(outcome) if APPLIED.contains(&outcome) => Ok(()),
@@ -135,24 +121,23 @@ impl Client {
         }
     }
 
-    /// `POST /publishers/{id}/publish` with `rows`, each `(pocket_key, record_key)`
-    /// at rank 1 with `payload`: 200 carrying one applied outcome per row, in order.
+    /// `POST /records` with `rows`, each `(pocket_key, record_key)` at rank 1 with
+    /// `payload`: 200 carrying one applied outcome per row, in order.
     /// Returns the rows the reply carried an applied outcome for, which is every
     /// row, or the whole reply is an error.
     pub(crate) fn publish_batch(
         &self,
-        publisher_id: &str,
         rows: &[(String, String)],
         payload: &str,
     ) -> Result<usize, String> {
-        let path = format!("/publishers/{publisher_id}/publish");
+        let path = "/records";
         let records: Vec<Value> = rows
             .iter()
             .map(|(pocket_key, record_key)| {
                 json!({"pocket_key": pocket_key, "record_key": record_key, "rank": 1, "payload": payload})
             })
             .collect();
-        let reply = self.expect("POST", &path, Some(&json!({"records": records})), 200)?;
+        let reply = self.expect("POST", path, Some(&json!({"records": records})), 200)?;
         let outcomes = reply
             .get("outcomes")
             .and_then(Value::as_array)

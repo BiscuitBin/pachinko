@@ -60,13 +60,8 @@ fn now_ms() -> Result<u64, String> {
 /// Publishes the probe record and has A claim its pocket; returns `expires_at` as
 /// `GET /consumers/{a}/lease` reads it.
 fn claim_probe(client: &Client, run: usize, probe_pocket: &str) -> Result<u64, String> {
-    let (publisher, a) = (
-        format!("{}-probe", prefix(run)),
-        format!("{}-a", prefix(run)),
-    );
-    client.join_publisher(&publisher)?;
-    client.join_consumer(&a)?;
-    client.publish(&publisher, probe_pocket, "probe", &zero_payload(1))?;
+    let a = format!("{}-a", prefix(run));
+    client.publish(probe_pocket, "probe", &zero_payload(1))?;
     match client.pull(&a, 1)? {
         Pull::Batch {
             pocket_key,
@@ -133,7 +128,7 @@ fn drain(options: &Options, run: usize) -> Result<(), Vec<String>> {
         ..options.clone()
     };
     let (_, _, errors) = timed(DRAIN_CLIENTS, Duration::from_secs(3_600), |thread| {
-        consuming(&drainer, run, thread, 0, WhenEmpty::Finish)
+        Ok(consuming(&drainer, run, thread, 0, WhenEmpty::Finish))
     });
     if !errors.is_empty() {
         return Err(errors
@@ -143,14 +138,12 @@ fn drain(options: &Options, run: usize) -> Result<(), Vec<String>> {
     }
     let client = Client::new(&options.base_url);
     let check = format!("{}-check", prefix(run));
-    let checked = client
-        .join_consumer(&check)
-        .and_then(|()| match client.pull(&check, 0)? {
-            Pull::NoPocket => Ok(()),
-            other @ Pull::Batch { .. } => Err(format!(
-                "after the drain a pocket was still queued: {other:?}"
-            )),
-        });
+    let checked = client.pull(&check, 0).and_then(|pulled| match pulled {
+        Pull::NoPocket => Ok(()),
+        other @ Pull::Batch { .. } => Err(format!(
+            "after the drain a pocket was still queued: {other:?}"
+        )),
+    });
     checked.map_err(|error| vec![error])
 }
 
@@ -164,7 +157,7 @@ fn load_until(
     loaded_at: &AtomicU64,
 ) -> (Vec<u64>, Duration, Vec<String>) {
     timed(options.clients, Duration::from_secs(3_600), |thread| {
-        let mut next = batch_publisher(options, run, thread, "l")?;
+        let mut next = batch_publisher(options, run, thread, "l");
         Ok(move || {
             if claimed.load(Ordering::SeqCst) {
                 return Ok(Step::Done);
@@ -185,7 +178,6 @@ pub(crate) fn lapse(options: &Options, run: usize) -> Result<Lapse, Vec<String>>
     let probe_pocket = format!("{}-probe", prefix(run));
     let expires_at = claim_probe(&client, run, &probe_pocket).map_err(|error| vec![error])?;
     let b = format!("{}-b", prefix(run));
-    client.join_consumer(&b).map_err(|error| vec![error])?;
     let claimed = AtomicBool::new(false);
     let loaded_at = AtomicU64::new(0);
     let (polled, (counts, _, mut errors)) = thread::scope(|scope| {

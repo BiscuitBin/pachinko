@@ -13,9 +13,8 @@
 // `effect_<Rule>`; no definition uses the `invariant` qualifier, so a `verify`
 // checks only the properties named on its command line.
 //
-// The start is an empty deployment: nobody has joined, and there is no pocket,
-// no record, no lease and no superseded record. The joins and the publish rules
-// build every later state.
+// The start is an empty deployment: there is no pocket, no record, no lease and
+// no superseded record. The publish rules build every later state.
 //
 // The four publish rules read no size: no guard below counts the pockets, the
 // records or the superseded queue, so none refuses a publish for capacity. That
@@ -44,7 +43,7 @@ module pachinko {
 
   // An instance at the foot of this file sets these. Each constant enters with
   // the ticket that first reads it.
-  const publisherIds: Set[str]
+  const payloadTags: Set[str]
   const consumerIds: Set[str]
   const pocketKeys: Set[str]
   const recordKeys: Set[str]
@@ -70,10 +69,12 @@ module pachinko {
   type PocketPosition = NoPosition | PositionAt(int)
   type Pocket = { status: PocketStatus, position: PocketPosition }
 
-  // Payload. The Allium's is opaque; the model's is the publish's own
-  // arguments, as the walk builds it, so two publishes carry the same payload
-  // only if they have the same arguments.
-  type Payload = { publisher: str, pocket: str, key: str, rank: int }
+  // Payload. The Allium's is opaque, and it is its own argument of `Publish`,
+  // beside the pocket key, the record key and the rank. The model's is a tag,
+  // the payload's own input and one of `payloadTags`, with the publish's three
+  // other arguments, so two publishes carry the same payload only if they have
+  // the same tag, pocket key, record key and rank.
+  type Payload = { tag: str, pocket: str, key: str, rank: int }
 
   // Record. Its pocket and its key are its key in `records`. A held record
   // carries what the Allium gives a record "when status = held": `held_rank`,
@@ -91,18 +92,16 @@ module pachinko {
   type SupersededRecord = { pocket: str, key: str, rank: int, payload: Payload, reason: ShedReason }
 
   // Lease. Its identity is its index in `leases`, the order of granting. An
-  // ended lease stays in the list, so an action can name one.
+  // ended lease stays in the list, so an action can name one. Its consumer is
+  // the consumer id the pull sent: the Allium's `Lease.consumer` is a String,
+  // and nothing registers an id, so the state holds no consumer.
   type LeaseStatus = LeaseActive | LeaseReleased | LeaseExpired
   type Lease = { pocket: str, consumer: str, status: LeaseStatus }
 
-  // The queue's state. `next_position` is the Queue's; `publishers` and
-  // `consumers` hold the ids of the publishers and the consumers that have
-  // joined; `superseded` holds the superseded records in the order they were
-  // shed.
+  // The queue's state. `next_position` is the Queue's; `superseded` holds the
+  // superseded records in the order they were shed.
   type State = {
     next_position: int,
-    publishers: Set[str],
-    consumers: Set[str],
     pockets: str -> Pocket,
     records: (str, str) -> Record,
     superseded: List[SupersededRecord],
@@ -112,8 +111,6 @@ module pachinko {
   // One variant for each Allium rule the model has so far, spelt as the Allium
   // spells it.
   type Rule =
-    | PublisherJoins
-    | ConsumerJoins
     | PublishIntoNewPocket
     | PublishNewKey
     | Supersede
@@ -128,9 +125,7 @@ module pachinko {
   // The step taken, with the arguments `step` chose.
   type Step =
     | StepInit
-    | StepPublisherJoins({ publisher: str })
-    | StepConsumerJoins({ consumer: str })
-    | StepPublish({ publisher: str, pocket: str, key: str, rank: int })
+    | StepPublish({ tag: str, pocket: str, key: str, rank: int })
     | StepPull({ consumer: str, limit: int })
     | StepRelease({ consumer: str, lease: int })
 
@@ -155,16 +150,8 @@ module pachinko {
   var answer: Answer
   var prev: State
 
-  // exists Publisher{id: publisher}: the publisher has joined. A trigger that
-  // takes a Publisher names one that exists, and only a join creates one.
-  pure def publisherHasJoined(s: State, publisher: str): bool =
-    s.publishers.contains(publisher)
-
-  // exists Consumer{id: consumer}: the consumer has joined.
-  pure def consumerHasJoined(s: State, consumer: str): bool =
-    s.consumers.contains(consumer)
-
-  // Consumer.active_leases: leases where status = active, by index.
+  // Lease{consumer: consumer, status: active}: the active leases that carry
+  // the consumer id, by index.
   pure def consumer_active_leases(s: State, consumer: str): Set[int] =
     s.leases.indices().filter(i => s.leases[i].consumer == consumer and s.leases[i].status == LeaseActive)
 
@@ -250,11 +237,9 @@ module pachinko {
   // Start
   // ---------------------------------------------------------------------------
 
-  // An empty deployment: nobody has joined, and nothing has been published.
+  // An empty deployment: nothing has been published, and no lease was granted.
   pure val emptyDeployment: State = {
     next_position: firstPosition,
-    publishers: Set(),
-    consumers: Set(),
     pockets: Map(),
     records: Map(),
     superseded: List(),
@@ -277,50 +262,22 @@ module pachinko {
   }
 
   // ---------------------------------------------------------------------------
-  // Identity
-  // ---------------------------------------------------------------------------
-
-  pure def guard_PublisherJoins(s: State, publisher_id: str): bool =
-    // requires: not exists Publisher{id: publisher_id}
-    not(publisherHasJoined(s, publisher_id))
-
-  pure def guard_ConsumerJoins(s: State, consumer_id: str): bool =
-    // requires: not exists Consumer{id: consumer_id}
-    not(consumerHasJoined(s, consumer_id))
-
-  action publisherJoins(publisher: str): bool =
-    if (guard_PublisherJoins(state, publisher)) all {
-      state' = { ...state, publishers: state.publishers.union(Set(publisher)) },
-      fired' = Set(PublisherJoins),
-      answer' = NoAnswer,
-    } else unanswered
-
-  action consumerJoins(consumer: str): bool =
-    if (guard_ConsumerJoins(state, consumer)) all {
-      state' = { ...state, consumers: state.consumers.union(Set(consumer)) },
-      fired' = Set(ConsumerJoins),
-      answer' = NoAnswer,
-    } else unanswered
-
-  // ---------------------------------------------------------------------------
   // Publish
   // ---------------------------------------------------------------------------
 
   // Four of the five rules that share the trigger, with disjoint guards. No
   // rule covers rank = stored rank, so that publish "is rejected and changes
-  // nothing, whatever its payload". Each guard's first conjunct is the
-  // trigger's `publisher`, a Publisher that exists.
+  // nothing, whatever its payload". No guard reads the payload, so none takes
+  // the tag.
 
-  pure def guard_PublishIntoNewPocket(s: State, publisher: str, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(publisher, pocket_key, record_key, rank, payload)
-    publisherHasJoined(s, publisher),
+  pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    // when: Publish(pocket_key, record_key, rank, payload)
     // requires: not exists Pocket{key: pocket_key}
     not(s.pockets.keys().contains(pocket_key)),
   }
 
-  pure def guard_PublishNewKey(s: State, publisher: str, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(publisher, pocket_key, record_key, rank, payload)
-    publisherHasJoined(s, publisher),
+  pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    // when: Publish(pocket_key, record_key, rank, payload)
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -328,9 +285,8 @@ module pachinko {
     not(s.records.keys().contains((pocket_key, record_key))),
   }
 
-  pure def guard_Supersede(s: State, publisher: str, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(publisher, pocket_key, record_key, rank, payload)
-    publisherHasJoined(s, publisher),
+  pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    // when: Publish(pocket_key, record_key, rank, payload)
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -344,9 +300,8 @@ module pachinko {
     s.records.get((pocket_key, record_key)).status == RecordQueued,
   }
 
-  pure def guard_DropStalePublish(s: State, publisher: str, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(publisher, pocket_key, record_key, rank, payload)
-    publisherHasJoined(s, publisher),
+  pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    // when: Publish(pocket_key, record_key, rank, payload)
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -357,19 +312,20 @@ module pachinko {
     rank < s.records.get((pocket_key, record_key)).rank,
   }
 
-  // The payload of a publish: its own arguments.
-  pure def payloadOf(publisher: str, pocket: str, key: str, rank: int): Payload =
-    { publisher: publisher, pocket: pocket, key: key, rank: rank }
+  // The payload of a publish: its tag, with the publish's three other
+  // arguments.
+  pure def payloadOf(tag: str, pocket: str, key: str, rank: int): Payload =
+    { tag: tag, pocket: pocket, key: key, rank: rank }
 
-  action publish(publisher: str, pocket: str, key: str, rank: int): bool =
-    if (guard_PublishIntoNewPocket(state, publisher, pocket, key, rank)) {
+  action publish(tag: str, pocket: str, key: str, rank: int): bool =
+    if (guard_PublishIntoNewPocket(state, pocket, key, rank)) {
       val entered = newAtBack(state, pocket)
       all {
         state' = {
           ...entered,
           records: entered.records.put((pocket, key), {
             rank: rank,
-            payload: payloadOf(publisher, pocket, key, rank),
+            payload: payloadOf(tag, pocket, key, rank),
             position: entered.next_position,
             status: RecordQueued,
           }),
@@ -378,12 +334,12 @@ module pachinko {
         fired' = Set(PublishIntoNewPocket),
         answer' = NoAnswer,
       }
-    } else if (guard_PublishNewKey(state, publisher, pocket, key, rank)) all {
+    } else if (guard_PublishNewKey(state, pocket, key, rank)) all {
       state' = {
         ...state,
         records: state.records.put((pocket, key), {
           rank: rank,
-          payload: payloadOf(publisher, pocket, key, rank),
+          payload: payloadOf(tag, pocket, key, rank),
           position: state.next_position,
           status: RecordQueued,
         }),
@@ -391,7 +347,7 @@ module pachinko {
       },
       fired' = Set(PublishNewKey),
       answer' = NoAnswer,
-    } else if (guard_Supersede(state, publisher, pocket, key, rank)) {
+    } else if (guard_Supersede(state, pocket, key, rank)) {
       val record = state.records.get((pocket, key))
       all {
         state' = {
@@ -406,18 +362,18 @@ module pachinko {
           records: state.records.set((pocket, key), {
             ...record,
             rank: rank,
-            payload: payloadOf(publisher, pocket, key, rank),
+            payload: payloadOf(tag, pocket, key, rank),
           }),
         },
         fired' = Set(Supersede),
         answer' = NoAnswer,
       }
-    } else if (guard_DropStalePublish(state, publisher, pocket, key, rank)) {
+    } else if (guard_DropStalePublish(state, pocket, key, rank)) {
       val stale = {
         pocket: pocket,
         key: key,
         rank: rank,
-        payload: payloadOf(publisher, pocket, key, rank),
+        payload: payloadOf(tag, pocket, key, rank),
         reason: ReasonStale,
       }
       all {
@@ -442,7 +398,6 @@ module pachinko {
 
   pure def guard_PullWithinLease(s: State, consumer: str, limit: int): bool = and {
     // when: Pull(consumer, limit)
-    consumerHasJoined(s, consumer),
     // let lease = Lease{consumer: consumer, status: active}
     // requires: exists lease
     consumer_active_leases(s, consumer).size() > 0,
@@ -453,7 +408,6 @@ module pachinko {
 
   pure def guard_PullClaimsFrontPocket(s: State, consumer: str, limit: int): bool = and {
     // when: Pull(consumer, limit)
-    consumerHasJoined(s, consumer),
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
     // let free = Pockets where status = queued
@@ -475,7 +429,6 @@ module pachinko {
 
   pure def guard_PullFindsNoPocket(s: State, consumer: str, limit: int): bool = and {
     // when: Pull(consumer, limit)
-    consumerHasJoined(s, consumer),
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
     // let free = Pockets where status = queued
@@ -664,7 +617,7 @@ module pachinko {
   // never issued. `step` writes `last` from the arguments it chose, and `prev`;
   // no action writes either.
   action step = {
-    nondet publisher = publisherIds.oneOf()
+    nondet tag = payloadTags.oneOf()
     nondet consumer = consumerIds.oneOf()
     nondet pocket = pocketKeys.oneOf()
     nondet key = recordKeys.oneOf()
@@ -672,9 +625,7 @@ module pachinko {
     nondet limit = pullLimits.oneOf()
     nondet lease = state.leases.indices().union(Set(state.leases.length())).oneOf()
     any {
-      all { publisherJoins(publisher), last' = StepPublisherJoins({ publisher: publisher }), prev' = state },
-      all { consumerJoins(consumer), last' = StepConsumerJoins({ consumer: consumer }), prev' = state },
-      all { publish(publisher, pocket, key, rank), last' = StepPublish({ publisher: publisher, pocket: pocket, key: key, rank: rank }), prev' = state },
+      all { publish(tag, pocket, key, rank), last' = StepPublish({ tag: tag, pocket: pocket, key: key, rank: rank }), prev' = state },
       all { pull(consumer, limit), last' = StepPull({ consumer: consumer, limit: limit }), prev' = state },
       all { release(consumer, lease), last' = StepRelease({ consumer: consumer, lease: lease }), prev' = state },
     }
@@ -716,16 +667,6 @@ module pachinko {
   val PullBatchPositive =
     max_pull_batch >= 1
 
-  // for a in Publishers: for b in Publishers: a != b implies a.id != b.id
-  // True by representation: a publisher is its id (decision 0022).
-  val UniquePublisherId =
-    state.publishers.forall(a => state.publishers.forall(b => a != b implies a != b))
-
-  // for a in Consumers: for b in Consumers: a != b implies a.id != b.id
-  // True by representation: a consumer is its id (decision 0022).
-  val UniqueConsumerId =
-    state.consumers.forall(a => state.consumers.forall(b => a != b implies a != b))
-
   // for a in Pockets: for b in Pockets: a != b implies a.key != b.key
   // True by representation: a pocket is named by its key (decision 0022).
   val OnePocketPerKey =
@@ -745,9 +686,12 @@ module pachinko {
       (a != b and state.leases[a].status == LeaseActive and state.leases[b].status == LeaseActive)
         implies state.leases[a].pocket != state.leases[b].pocket))
 
-  // for c in Consumers: c.active_leases.count <= 1
+  // for a in Leases: for b in Leases:
+  //   a != b and a.status = active and b.status = active implies a.consumer != b.consumer
   val OneActiveLeasePerConsumer =
-    state.consumers.forall(c => consumer_active_leases(state, c).size() <= 1)
+    state.leases.indices().forall(a => state.leases.indices().forall(b =>
+      (a != b and state.leases[a].status == LeaseActive and state.leases[b].status == LeaseActive)
+        implies state.leases[a].consumer != state.leases[b].consumer))
 
   // for r in Records: r.status = held implies r.pocket.status = leased
   val OutstandingOnlyWhileLeased =
@@ -797,42 +741,6 @@ module pachinko {
   // `created` is read as: absent in `prev`, and present in the state as the
   // rule says.
 
-  val effect_PublisherJoins = fired.contains(PublisherJoins) implies
-    match last {
-      | StepPublisherJoins(taken) => and {
-          // ensures: Publisher.created(id: publisher_id)
-          not(prev.publishers.contains(taken.publisher)),
-          state.publishers == prev.publishers.union(Set(taken.publisher)),
-          // Frame.
-          state.next_position == prev.next_position,
-          state.consumers == prev.consumers,
-          state.pockets == prev.pockets,
-          state.records == prev.records,
-          state.superseded == prev.superseded,
-          state.leases == prev.leases,
-          answer == NoAnswer,
-        }
-      | _ => false
-    }
-
-  val effect_ConsumerJoins = fired.contains(ConsumerJoins) implies
-    match last {
-      | StepConsumerJoins(taken) => and {
-          // ensures: Consumer.created(id: consumer_id)
-          not(prev.consumers.contains(taken.consumer)),
-          state.consumers == prev.consumers.union(Set(taken.consumer)),
-          // Frame.
-          state.next_position == prev.next_position,
-          state.publishers == prev.publishers,
-          state.pockets == prev.pockets,
-          state.records == prev.records,
-          state.superseded == prev.superseded,
-          state.leases == prev.leases,
-          answer == NoAnswer,
-        }
-      | _ => false
-    }
-
   val effect_PublishIntoNewPocket = fired.contains(PublishIntoNewPocket) implies
     match last {
       | StepPublish(taken) => and {
@@ -847,15 +755,13 @@ module pachinko {
           not(prev.records.keys().contains((taken.pocket, taken.key))),
           state.records == prev.records.put((taken.pocket, taken.key), {
             rank: taken.rank,
-            payload: { publisher: taken.publisher, pocket: taken.pocket, key: taken.key, rank: taken.rank },
+            payload: { tag: taken.tag, pocket: taken.pocket, key: taken.key, rank: taken.rank },
             position: prev.next_position + 1,
             status: RecordQueued,
           }),
           // ensures: queue.next_position = record_position + 1
           state.next_position == prev.next_position + 1 + 1,
           // Frame.
-          state.publishers == prev.publishers,
-          state.consumers == prev.consumers,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
           answer == NoAnswer,
@@ -875,7 +781,7 @@ module pachinko {
           not(prev.records.keys().contains((taken.pocket, taken.key))),
           state.records == prev.records.put((taken.pocket, taken.key), {
             rank: taken.rank,
-            payload: { publisher: taken.publisher, pocket: taken.pocket, key: taken.key, rank: taken.rank },
+            payload: { tag: taken.tag, pocket: taken.pocket, key: taken.key, rank: taken.rank },
             position: prev.next_position,
             status: RecordQueued,
           }),
@@ -884,8 +790,6 @@ module pachinko {
           // ensures: PocketTouched(pocket_key: pocket_key)
           // No rule answers it yet: no pocket is idle or parked.
           // Frame.
-          state.publishers == prev.publishers,
-          state.consumers == prev.consumers,
           state.pockets == prev.pockets,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
@@ -917,7 +821,7 @@ module pachinko {
           // the record's position and status are `prev`'s.
           state.records == prev.records.set((taken.pocket, taken.key), {
             rank: taken.rank,
-            payload: { publisher: taken.publisher, pocket: taken.pocket, key: taken.key, rank: taken.rank },
+            payload: { tag: taken.tag, pocket: taken.pocket, key: taken.key, rank: taken.rank },
             position: prev.records.get((taken.pocket, taken.key)).position,
             status: prev.records.get((taken.pocket, taken.key)).status,
           }),
@@ -925,8 +829,6 @@ module pachinko {
           // No rule answers it yet: no pocket is idle or parked.
           // Frame.
           state.next_position == prev.next_position,
-          state.publishers == prev.publishers,
-          state.consumers == prev.consumers,
           state.pockets == prev.pockets,
           state.leases == prev.leases,
           answer == NoAnswer,
@@ -944,7 +846,7 @@ module pachinko {
             pocket: taken.pocket,
             key: taken.key,
             rank: taken.rank,
-            payload: { publisher: taken.publisher, pocket: taken.pocket, key: taken.key, rank: taken.rank },
+            payload: { tag: taken.tag, pocket: taken.pocket, key: taken.key, rank: taken.rank },
             reason: ReasonStale,
           }),
           // "A stale publish changes no record and does not touch the pocket".
@@ -952,8 +854,6 @@ module pachinko {
           state.pockets == prev.pockets,
           state.next_position == prev.next_position,
           // Frame.
-          state.publishers == prev.publishers,
-          state.consumers == prev.consumers,
           state.leases == prev.leases,
           answer == NoAnswer,
         }
@@ -1046,8 +946,6 @@ module pachinko {
                 // Not written yet: the model has no clock.
                 // Frame.
                 state.next_position == prev.next_position,
-                state.publishers == prev.publishers,
-                state.consumers == prev.consumers,
                 state.pockets == prev.pockets,
                 state.superseded == prev.superseded,
                 state.leases == prev.leases,
@@ -1096,8 +994,6 @@ module pachinko {
                   onlyBatchRecordsChange(batch.pocket, batch.records),
                   // Frame.
                   state.next_position == prev.next_position,
-                  state.publishers == prev.publishers,
-                  state.consumers == prev.consumers,
                   state.superseded == prev.superseded,
                 }
               }
@@ -1192,8 +1088,6 @@ module pachinko {
             },
           }) implies fired.contains(RequeueUnsettledRecord),
           // Frame.
-          state.publishers == prev.publishers,
-          state.consumers == prev.consumers,
           state.superseded == prev.superseded,
           answer == NoAnswer,
         }
@@ -1241,15 +1135,11 @@ module pachinko {
   pure def answers(rule: Rule, s: State, taken: Step): bool =
     match taken {
       | StepInit => false
-      | StepPublisherJoins(j) =>
-          rule == PublisherJoins and guard_PublisherJoins(s, j.publisher)
-      | StepConsumerJoins(j) =>
-          rule == ConsumerJoins and guard_ConsumerJoins(s, j.consumer)
       | StepPublish(p) => or {
-          rule == PublishIntoNewPocket and guard_PublishIntoNewPocket(s, p.publisher, p.pocket, p.key, p.rank),
-          rule == PublishNewKey and guard_PublishNewKey(s, p.publisher, p.pocket, p.key, p.rank),
-          rule == Supersede and guard_Supersede(s, p.publisher, p.pocket, p.key, p.rank),
-          rule == DropStalePublish and guard_DropStalePublish(s, p.publisher, p.pocket, p.key, p.rank),
+          rule == PublishIntoNewPocket and guard_PublishIntoNewPocket(s, p.pocket, p.key, p.rank),
+          rule == PublishNewKey and guard_PublishNewKey(s, p.pocket, p.key, p.rank),
+          rule == Supersede and guard_Supersede(s, p.pocket, p.key, p.rank),
+          rule == DropStalePublish and guard_DropStalePublish(s, p.pocket, p.key, p.rank),
         }
       | StepPull(p) => or {
           rule == PullWithinLease and guard_PullWithinLease(s, p.consumer, p.limit),
@@ -1263,7 +1153,6 @@ module pachinko {
   // Every rule the model has. A change that adds a variant to `Rule` adds it
   // here: `FiredMatchesGuards` fails if `fired` holds a rule this set lacks.
   pure val rules: Set[Rule] = Set(
-    PublisherJoins, ConsumerJoins,
     PublishIntoNewPocket, PublishNewKey, Supersede, DropStalePublish,
     PullWithinLease, PullClaimsFrontPocket, HoldRecord, PullFindsNoPocket,
     ReleaseRequeuesPocket, RequeueUnsettledRecord
@@ -1325,16 +1214,6 @@ module pachinko {
       | _ => true
     }
 
-  // A publish, a pull or a release that a rule answers is by a party that had
-  // joined. Read from `prev`, through no `guard_` definition.
-  val AnsweredStepIsByJoinedParty =
-    match last {
-      | StepPublish(taken) => fired != Set() implies prev.publishers.contains(taken.publisher)
-      | StepPull(taken) => fired != Set() implies prev.consumers.contains(taken.consumer)
-      | StepRelease(taken) => fired != Set() implies prev.consumers.contains(taken.consumer)
-      | _ => true
-    }
-
   // A pull by a consumer that holds a lease fires PullWithinLease, and neither
   // PullClaimsFrontPocket nor PullFindsNoPocket: each of those two requires
   // `not exists Lease{consumer: consumer, status: active}`. Read from `prev`,
@@ -1374,24 +1253,25 @@ module pachinko {
     },
   }
 
-  // Part of NeverRefusedForCapacity. In any state, a publish by a publisher
-  // that has joined is answered by exactly one publish rule, unless the pocket
-  // has a record of that key at that rank, or DeferBehindHeldVersion would
-  // answer it: then by none. It counts guards in the state, whatever step was
-  // taken, and reads no ghost.
+  // Part of NeverRefusedForCapacity. In any state, a publish is answered by
+  // exactly one publish rule, unless the pocket has a record of that key at
+  // that rank, or DeferBehindHeldVersion would answer it: then by none. It
+  // counts guards in the state, whatever step was taken, and reads no ghost.
+  // No guard reads the payload, so the count is taken over the pocket key, the
+  // record key and the rank.
   val PublishAnsweredByOneRule =
-    state.publishers.forall(publisher => pocketKeys.forall(pocket_key => recordKeys.forall(record_key => ranks.forall(rank => {
+    pocketKeys.forall(pocket_key => recordKeys.forall(record_key => ranks.forall(rank => {
       val answering =
-        (if (guard_PublishIntoNewPocket(state, publisher, pocket_key, record_key, rank)) 1 else 0) +
-        (if (guard_PublishNewKey(state, publisher, pocket_key, record_key, rank)) 1 else 0) +
-        (if (guard_Supersede(state, publisher, pocket_key, record_key, rank)) 1 else 0) +
-        (if (guard_DropStalePublish(state, publisher, pocket_key, record_key, rank)) 1 else 0)
+        (if (guard_PublishIntoNewPocket(state, pocket_key, record_key, rank)) 1 else 0) +
+        (if (guard_PublishNewKey(state, pocket_key, record_key, rank)) 1 else 0) +
+        (if (guard_Supersede(state, pocket_key, record_key, rank)) 1 else 0) +
+        (if (guard_DropStalePublish(state, pocket_key, record_key, rank)) 1 else 0)
       val atStoredRank = and {
         state.records.keys().contains((pocket_key, record_key)),
         state.records.get((pocket_key, record_key)).rank == rank,
       }
       answering == (if (atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
-    }))))
+    })))
 
   // Part of OldestSlotNewestPayload. A record that is queued before a step and
   // queued after it has the same position in both.
@@ -1406,10 +1286,10 @@ module pachinko {
   // Part of EveryDropIsVisible. For a record that is queued before a step: if
   // its rank or its payload differs after it, the version it had before is
   // among the entries the step appended to the superseded queue, with reason
-  // superseded; if the step is a publish of its key, by a publisher that has
-  // joined, below the rank it had, the published version is among them with
-  // reason stale; and if that publish is above the rank it had, the version it
-  // had before is among them with reason superseded.
+  // superseded; if the step is a publish of its key below the rank it had, the
+  // published version is among them with reason stale; and if that publish is
+  // above the rank it had, the version it had before is among them with reason
+  // superseded.
   val ShedVersionIsQueued =
     prev.records.keys().forall(r => prev.records.get(r).status == RecordQueued implies {
       val before = prev.records.get(r)
@@ -1428,7 +1308,6 @@ module pachinko {
         match last {
           | StepPublish(taken) =>
               (and {
-                prev.publishers.contains(taken.publisher),
                 taken.pocket == r._1,
                 taken.key == r._2,
                 taken.rank < before.rank,
@@ -1436,7 +1315,7 @@ module pachinko {
                 pocket: taken.pocket,
                 key: taken.key,
                 rank: taken.rank,
-                payload: { publisher: taken.publisher, pocket: taken.pocket, key: taken.key, rank: taken.rank },
+                payload: { tag: taken.tag, pocket: taken.pocket, key: taken.key, rank: taken.rank },
                 reason: ReasonStale,
               })
           | _ => true
@@ -1444,7 +1323,6 @@ module pachinko {
         match last {
           | StepPublish(taken) =>
               (and {
-                prev.publishers.contains(taken.publisher),
                 taken.pocket == r._1,
                 taken.key == r._2,
                 taken.rank > before.rank,
@@ -1464,14 +1342,49 @@ module pachinko {
   // The consuming guarantees
   // ---------------------------------------------------------------------------
 
-  // Four guarantees of the Consuming surface, each read from the ghosts and
+  // Five guarantees of the Consuming surface, each read from the ghosts and
   // from no definition the pull's or the release's action reads. Each is said
-  // of one step; a later ticket adds steps and never edits one of the four.
+  // of one step; a later ticket adds steps and never edits one of the five.
 
-  // ExclusivePocket: "While a lease is active no other consumer is handed a
+  // ConsumerIdAcceptedOnFirstUse: "A consumer id is supplied by the caller
+  // with every pull, ack, nack, renew and release. Nothing registers one: a
+  // pull is accepted from an id the first time it is sent. No rule asks
+  // whether an id was sent before: an id that holds no active lease is shown
+  // no lease, and an ack, nack, renew or release sent with it is judged by
+  // the lease it names, as ActionsNameTheirLease says. One id holds at most
+  // one active lease (OneActiveLeasePerConsumer). So two workers that send
+  // the same id share one lease: a pull by either extends it and is handed
+  // its batch under it, and either can ack, nack, renew or release under it.
+  // Nothing detects that."
+  // The property checks "a pull is accepted from an id the first time it is
+  // sent": a pull is answered whoever sends it and whatever was sent before.
+  // Where the step is a pull, exactly one of the three rules that answer the
+  // trigger is in `fired`; HoldRecord may be there beside it. Read from the
+  // ghosts, through no `guard_` definition.
+  // The other sentences are other properties', or nobody's yet. "One id
+  // holds at most one active lease" is OneActiveLeasePerConsumer. The ack,
+  // nack, renew and release "judged by the lease it names" are
+  // ActionsNameTheirLease, whose owner has not landed; for a release,
+  // ActionsNameTheirLease_release stands for it. "Shown no lease" is the
+  // surface's `exposes`, which the model does not have: no step reads a
+  // lease. That a pull by either worker "is handed its batch under it" is
+  // LeaseHolderPullsWithinLease and effect_PullWithinLease, a consumer being
+  // its id; that it "extends it" is `lease.expires_at`, which the model does
+  // not write ("Not yet modelled").
+  val ConsumerIdAcceptedOnFirstUse =
+    match last {
+      | StepPull(taken) =>
+          ((if (fired.contains(PullWithinLease)) 1 else 0) +
+            (if (fired.contains(PullClaimsFrontPocket)) 1 else 0) +
+            (if (fired.contains(PullFindsNoPocket)) 1 else 0)) == 1
+      | _ => true
+    }
+
+  // ExclusivePocket: "While a lease is active no other consumer id is handed a
   // record from its pocket." Where a step hands out a batch with a record: it
-  // is addressed to the consumer that pulled, no lease that was active on its
-  // pocket is another's, and its lease is active, on that pocket, and that one's.
+  // is addressed to the consumer id that pulled, no lease that was active on
+  // its pocket carries another id, and its lease is active, on that pocket,
+  // and carries that id.
   val ExclusivePocket =
     match answer {
       | Batch(batch) => batch.records.length() > 0 implies
@@ -1517,9 +1430,9 @@ module pachinko {
       | _ => true
     }
 
-  // "the consumer's own ack or nack sets a mark": the step is an ack or a
-  // nack by the lease's consumer that names that lease and that key. `Step`
-  // has neither yet, so no step is one (QM06).
+  // "an ack or a nack under that lease sets a mark": the step is an ack or a
+  // nack that names that lease and that key, sent with the lease's consumer
+  // id. `Step` has neither yet, so no step is one (QM06).
   def ownMark(lease: int, record_key: str): bool =
     false
 
@@ -1541,15 +1454,16 @@ module pachinko {
 
   // HeldSetStableUntilLeaseEnds: "A record handed out under a lease stays in
   // it, at the rank and payload it was handed out with, until that lease
-  // ends: a pull adds records, the consumer's own ack or nack sets a mark, and
-  // nothing else changes it. While the lease is active the version handed out
-  // is not dropped, not made a SupersededRecord and not made a DeadLetter."
-  // For a lease active before a step and after it, each record its pocket
-  // held is still held, at the same held rank and held payload, with the same
-  // mark unless the step is the consumer's own ack or nack of it, and its
-  // held version was not shed. For a lease active after a step, each record
-  // its pocket holds that was not held before is in the batch the step handed
-  // out, which names that lease, and the step is a pull by its consumer.
+  // ends: a pull adds records, an ack or a nack under that lease sets a mark,
+  // and nothing else changes it. While the lease is active the version handed
+  // out is not dropped, not made a SupersededRecord and not made a
+  // DeadLetter." For a lease active before a step and after it, each record
+  // its pocket held is still held, at the same held rank and held payload,
+  // with the same mark unless the step is an ack or a nack of it under that
+  // lease, and its held version was not shed. For a lease active after a
+  // step, each record its pocket holds that was not held before is in the
+  // batch the step handed out, which names that lease, and the step is a pull
+  // sent with the lease's consumer id.
   // The first part, for the lease `l`: what it held, it holds.
   def heldSetKept(l: int): bool =
     (and { l < prev.leases.length(), prev.leases[l].status == LeaseActive, state.leases[l].status == LeaseActive }) implies
@@ -1571,8 +1485,8 @@ module pachinko {
           | RecordQueued => true
         })
 
-  // The second part, for the lease `l`: what it newly holds, a pull by its
-  // consumer handed out.
+  // The second part, for the lease `l`: what it newly holds, a pull sent with
+  // its consumer id handed out.
   def heldSetGrowsByPull(l: int): bool =
     state.leases[l].status == LeaseActive implies
       state.records.keys().forall(r => (and { r._1 == state.leases[l].pocket, holds(state, r), not(holds(prev, r)) }) implies
@@ -1598,8 +1512,6 @@ module pachinko {
   // Witnesses
   // ---------------------------------------------------------------------------
 
-  val witness_PublisherJoins = fired.contains(PublisherJoins)
-  val witness_ConsumerJoins = fired.contains(ConsumerJoins)
   val witness_PublishIntoNewPocket = fired.contains(PublishIntoNewPocket)
   val witness_PublishNewKey = fired.contains(PublishNewKey)
   val witness_Supersede = fired.contains(Supersede)
@@ -1643,7 +1555,7 @@ module pachinko {
 // the walk's, "Not yet modelled" says so.
 module pachinko_walk {
   import pachinko(
-    publisherIds = Set("p0", "p1"),
+    payloadTags = Set("v0", "v1"),
     consumerIds = Set("c0", "c1", "c2"),
     pocketKeys = Set("a", "b", "c"),
     recordKeys = Set("k0", "k1", "k2"),

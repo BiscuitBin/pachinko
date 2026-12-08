@@ -35,12 +35,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Publish:
-    """The trigger `Publish(publisher, pocket_key, record_key, rank, payload)`.
+    """The trigger `Publish(pocket_key, record_key, rank, payload)`."""
 
-    `publisher` is the id of a publisher that has joined (spec note N10).
-    """
-
-    publisher: str
     pocket_key: str
     record_key: str
     rank: int

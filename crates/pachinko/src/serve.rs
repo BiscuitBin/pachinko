@@ -426,7 +426,7 @@ mod tests {
     const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
 
     /// A whole publish body.
-    const PUBLISH: &[u8] = br#"{"publisher_id": "p", "rank": 1, "payload": ""}"#;
+    const PUBLISH: &[u8] = br#"{"rank": 1, "payload": ""}"#;
 
     /// A head promising [`PUBLISH`], asking to be told when the handler starts reading
     /// it. The body is the caller's to send, or to withhold. It does not ask for the
@@ -758,7 +758,7 @@ expect: 100-continue\r\n\r\n",
                 let mut stream = TcpStream::connect(address).unwrap();
                 stream.set_read_timeout(Some(BOUND)).unwrap();
                 stream
-                    .write_all(b"POST /publishers/p HTTP/1.1\r\nhost: test\r\n\r\n")
+                    .write_all(b"GET /consumers/c/lease HTTP/1.1\r\nhost: test\r\n\r\n")
                     .unwrap();
                 let reply = read_reply(&mut stream);
                 drop(stop);

@@ -1,5 +1,5 @@
-//! The queue: the specification's `Queue` entity with its publishers, consumers,
-//! pockets, records, leases and shed queue, and one method per trigger.
+//! The queue: the specification's `Queue` entity with its pockets, records, leases
+//! and shed queue, and one method per trigger.
 //!
 //! The module is private: the crate root exports `Queue` and the values its
 //! operations take and return, and the crate's front page carries the one-owner
@@ -18,12 +18,12 @@ mod settle;
 mod shed;
 mod types;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::clock::Clock;
 use crate::config::Config;
-use crate::error::{ConfigError, JoinError, PullError};
-use crate::ids::{ConsumerId, LeaseId, PublisherId};
+use crate::error::ConfigError;
+use crate::ids::{ConsumerId, LeaseId};
 use crate::lease_ids::LeaseIds;
 use crate::records::PocketRecords;
 use crate::timestamp::Timestamp;
@@ -61,22 +61,20 @@ pub use types::{
 /// use libpachinko::lease_ids::CountingLeaseIds;
 /// use libpachinko::records::MemoryRecords;
 /// use libpachinko::{
-///     Config, ConsumerId, Payload, PocketKey, Publication, PublishOutcome, PublisherId,
-///     PullOutcome, Queue, Rank, RecordKey, Timestamp,
+///     Config, ConsumerId, Payload, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
+///     Rank, RecordKey, Timestamp,
 /// };
 ///
 /// let clock = FakeClock::new(Timestamp::from_millis(0));
 /// let mut queue: Queue<MemoryRecords, _, _> =
 ///     Queue::new(Config::default(), clock, CountingLeaseIds::default()).unwrap();
-/// let (publisher, consumer) = (PublisherId::new("p"), ConsumerId::new("c"));
-/// queue.publisher_joins(publisher.clone()).unwrap();
-/// queue.consumer_joins(consumer.clone()).unwrap();
+/// let consumer = ConsumerId::new("c");
 /// let publication = Publication::new(PocketKey::new("orders"), RecordKey::new("o-1"), Rank::new(1), Payload::default());
-/// assert_eq!(queue.publish(&publisher, publication), Ok(PublishOutcome::Created));
+/// assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
 /// let forked = queue.clone();
 /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&consumer, 10) else { panic!() };
 /// assert_eq!(records.len(), 1);
-/// assert_eq!(forked.lease_view(&consumer), Ok(None));
+/// assert_eq!(forked.lease_view(&consumer), None);
 /// ```
 ///
 /// A store that is not `Send + Sync` cannot be a [`PocketRecords`], so no queue can
@@ -109,9 +107,11 @@ pub struct Queue<R: PocketRecords, C: Clock, L: LeaseIds> {
     config: Config,
     clock: C,
     lease_ids: L,
-    publishers: BTreeSet<PublisherId>,
-    /// Each consumer with its active lease, if any (`OneActiveLeasePerConsumer`).
-    consumers: BTreeMap<ConsumerId, Option<LeaseId>>,
+    /// The active lease of each consumer id that holds one
+    /// (`OneActiveLeasePerConsumer`). An entry exists exactly while its lease is
+    /// active: a claim inserts it, and a release or a lapse removes it. Nothing
+    /// registers a consumer id, so nothing is kept for an id that holds no lease.
+    active_by_consumer: BTreeMap<ConsumerId, LeaseId>,
     pockets: Pockets<R>,
     leases: Leases,
     shed: Shed,
@@ -145,8 +145,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
             config,
             clock,
             lease_ids,
-            publishers: BTreeSet::new(),
-            consumers: BTreeMap::new(),
+            active_by_consumer: BTreeMap::new(),
             pockets: Pockets::default(),
             leases: Leases::default(),
             shed: Shed::default(),
@@ -168,106 +167,43 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         &self.config
     }
 
-    /// `PublisherJoins`.
-    ///
-    /// # Errors
-    ///
-    /// [`JoinError::PublisherExists`] when a publisher with this id has joined;
-    /// nothing changes.
-    ///
-    /// ```
-    /// use libpachinko::{JoinError, PublisherId};
-    /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, Queue};
-    /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
-    /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// assert_eq!(queue.publisher_joins(PublisherId::new("p")), Ok(()));
-    /// assert_eq!(
-    ///     queue.publisher_joins(PublisherId::new("p")),
-    ///     Err(JoinError::PublisherExists(PublisherId::new("p")))
-    /// );
-    /// ```
-    pub fn publisher_joins(&mut self, publisher_id: PublisherId) -> Result<(), JoinError> {
-        if self.publishers.contains(&publisher_id) {
-            return Err(JoinError::PublisherExists(publisher_id));
-        }
-        self.publishers.insert(publisher_id);
-        Ok(())
-    }
-
-    /// `ConsumerJoins`.
-    ///
-    /// # Errors
-    ///
-    /// [`JoinError::ConsumerExists`] when a consumer with this id has joined;
-    /// nothing changes.
-    ///
-    /// ```
-    /// use libpachinko::{ConsumerId, JoinError};
-    /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, Queue};
-    /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
-    /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// assert_eq!(queue.consumer_joins(ConsumerId::new("c")), Ok(()));
-    /// assert_eq!(
-    ///     queue.consumer_joins(ConsumerId::new("c")),
-    ///     Err(JoinError::ConsumerExists(ConsumerId::new("c")))
-    /// );
-    /// ```
-    pub fn consumer_joins(&mut self, consumer_id: ConsumerId) -> Result<(), JoinError> {
-        if self.consumers.contains_key(&consumer_id) {
-            return Err(JoinError::ConsumerExists(consumer_id));
-        }
-        self.consumers.insert(consumer_id, None);
-        Ok(())
-    }
-
     /// The `Consuming` surface's `exposes` for `consumer_id`: its active lease's
     /// pocket key, `expires_at` and held records, each with its mark, smallest
-    /// position first, or `None` for a joined consumer with no active lease.
-    ///
-    /// # Errors
-    ///
-    /// [`PullError::UnknownConsumer`] when no consumer with this id has joined.
+    /// position first, or `None` for an id with no active lease. Nothing registers
+    /// a consumer id, so the read cannot be refused: an id never sent before reads
+    /// `None`, as one whose lease has ended does
+    /// (`ConsumerIdAcceptedOnFirstUse`).
     ///
     /// ```
     /// use libpachinko::{ConsumerId, Mark, PocketKey};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, Payload, Publication, PublisherId, Queue, Rank, RecordKey};
+    /// # use libpachinko::{Config, Payload, Publication, Queue, Rank, RecordKey};
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let publisher = PublisherId::new("p");
-    /// # queue.publisher_joins(publisher.clone()).unwrap();
     /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
-    /// # queue.publish(&publisher, publication).unwrap();
+    /// # queue.publish(publication).unwrap();
     /// let consumer = ConsumerId::new("c");
-    /// assert!(queue.lease_view(&consumer).is_err());
-    /// queue.consumer_joins(consumer.clone()).unwrap();
-    /// assert_eq!(queue.lease_view(&consumer), Ok(None));
+    /// assert_eq!(queue.lease_view(&consumer), None);
     /// queue.pull(&consumer, 10).unwrap();
-    /// let view = queue.lease_view(&consumer).unwrap().unwrap();
+    /// let view = queue.lease_view(&consumer).unwrap();
     /// assert_eq!(view.pocket_key, PocketKey::new("pk"));
     /// assert_eq!(view.records[0].key.as_str(), "rk");
     /// assert_eq!(view.records[0].mark, Mark::Unsettled);
+    /// assert_eq!(queue.lease_view(&ConsumerId::new("another")), None);
     /// ```
-    pub fn lease_view(&self, consumer_id: &ConsumerId) -> Result<Option<LeaseView>, PullError> {
-        let active = self.active_lease(consumer_id)?;
-        Ok(active.and_then(|id| {
-            let lease = self.leases.get(id)?;
-            Some(LeaseView::new(
-                lease.pocket_key.clone(),
-                lease.expires_at,
-                self.pockets.held(&lease.pocket_key),
-            ))
-        }))
+    #[must_use]
+    pub fn lease_view(&self, consumer_id: &ConsumerId) -> Option<LeaseView> {
+        let lease = self.leases.get(self.active_lease(consumer_id)?)?;
+        Some(LeaseView::new(
+            lease.pocket_key.clone(),
+            lease.expires_at,
+            self.pockets.held(&lease.pocket_key),
+        ))
     }
 
-    /// The consumer's active lease, if any.
-    fn active_lease(&self, consumer_id: &ConsumerId) -> Result<Option<LeaseId>, PullError> {
-        self.consumers
-            .get(consumer_id)
-            .copied()
-            .ok_or_else(|| PullError::UnknownConsumer(consumer_id.clone()))
+    /// The consumer id's active lease, if it holds one.
+    fn active_lease(&self, consumer_id: &ConsumerId) -> Option<LeaseId> {
+        self.active_by_consumer.get(consumer_id).copied()
     }
 
     /// The specification's `now`: the clock's reading, held at the latest instant
@@ -281,12 +217,14 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::fmt::Debug;
     use std::time::Duration;
 
-    use super::Queue;
+    use super::{Publication, PullOutcome, Queue};
     use crate::clock::{Clock, FakeClock};
     use crate::config::Config;
+    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
     use crate::lease_ids::{CountingLeaseIds, LeaseIds};
     use crate::records::{MemoryRecords, PocketRecords};
     use crate::timestamp::Timestamp;
@@ -301,6 +239,45 @@ mod tests {
     #[test]
     fn every_queue_is_clone_debug_send_sync_and_static() {
         queue_meets_invariant_3::<MemoryRecords, FakeClock, CountingLeaseIds>();
+    }
+
+    #[test]
+    fn nothing_is_kept_for_a_consumer_id_that_holds_no_lease() {
+        let mut queue: Queue<MemoryRecords, _, _> = Queue::new(
+            Config::default(),
+            FakeClock::default(),
+            CountingLeaseIds::default(),
+        )
+        .unwrap();
+        let (holder, stranger) = (ConsumerId::new("holder"), ConsumerId::new("stranger"));
+        let key = RecordKey::new("k");
+        assert_eq!(
+            queue.pull(&stranger, 10),
+            Ok(PullOutcome::NoPocketAvailable)
+        );
+        assert!(queue.active_by_consumer.is_empty());
+        let publication = Publication::new(
+            PocketKey::new("pk"),
+            key.clone(),
+            Rank::new(1),
+            Payload::default(),
+        );
+        queue.publish(publication).unwrap();
+        let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&holder, 10) else {
+            panic!("expected a batch")
+        };
+        assert_eq!(
+            queue.pull(&stranger, 10),
+            Ok(PullOutcome::NoPocketAvailable)
+        );
+        assert_eq!(queue.lease_view(&stranger), None);
+        for named in [lease, LeaseId::from_u128(99)] {
+            assert!(queue.ack(&stranger, named, &key).is_err());
+            assert!(queue.nack(&stranger, named, &key).is_err());
+            assert!(queue.renew(&stranger, named).is_err());
+            assert!(queue.release(&stranger, named).is_err());
+        }
+        assert_eq!(queue.active_by_consumer, BTreeMap::from([(holder, lease)]));
     }
 
     #[test]

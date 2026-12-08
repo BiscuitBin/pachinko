@@ -2,10 +2,10 @@
 //! 100,000 pockets (decision 0019's "Evidence from the MVP").
 //!
 //! Every sample runs over one `Queue<MemoryRecords, FakeClock, CountingLeaseIds>`
-//! with `Config::default()`, one publisher and one consumer joined and the P pockets
-//! pre-created, built outside the timed region by divan's `with_inputs`, as are the
-//! publications the sample sends; the queue is dropped outside it too. Payloads are
-//! 64 bytes and keys go round-robin over the P pockets.
+//! with `Config::default()` and the P pockets pre-created, built outside the timed
+//! region by divan's `with_inputs`, as are the publications the sample sends; the
+//! queue is dropped outside it too. Every pull, ack and release sends one consumer
+//! id. Payloads are 64 bytes and keys go round-robin over the P pockets.
 //!
 //! The unit of one op is one library call on the queue: a `publish`, a `pull`, an
 //! `ack`, a `release` or a `tick`. Each workload declares the calls a sample makes
@@ -50,8 +50,8 @@ use libpachinko::clock::FakeClock;
 use libpachinko::lease_ids::CountingLeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
-    Config, ConsumerId, Payload, PocketKey, Publication, PublishOutcome, PublisherId, PullOutcome,
-    Queue, Rank, RecordKey,
+    Config, ConsumerId, Payload, PocketKey, Publication, PublishOutcome, PullOutcome, Queue, Rank,
+    RecordKey,
 };
 
 fn main() {
@@ -88,10 +88,6 @@ struct Input {
     publications: Vec<Publication>,
 }
 
-fn publisher() -> PublisherId {
-    PublisherId::new("publisher")
-}
-
 fn consumer() -> ConsumerId {
     ConsumerId::new("consumer")
 }
@@ -105,27 +101,24 @@ fn publication(pocket: usize, key: &str, rank: i64) -> Publication {
     )
 }
 
-/// An empty queue with the publisher and the consumer joined.
-fn joined() -> (BenchQueue, FakeClock) {
+/// An empty queue and the clock it reads.
+fn empty() -> (BenchQueue, FakeClock) {
     let clock = FakeClock::default();
-    let mut queue = Queue::new(
+    let queue = Queue::new(
         Config::default(),
         clock.clone(),
         CountingLeaseIds::default(),
     )
     .unwrap();
-    queue.publisher_joins(publisher()).unwrap();
-    queue.consumer_joins(consumer()).unwrap();
     (queue, clock)
 }
 
 /// A queue whose P pockets each hold `fill` records, keyed `fill-{index}`.
 fn filled(pockets: usize, fill: usize) -> Input {
-    let (mut queue, clock) = joined();
-    let publisher = publisher();
+    let (mut queue, clock) = empty();
     for index in 0..pockets * fill {
         let seed = publication(index % pockets, &format!("fill-{index}"), 1);
-        queue.publish(&publisher, seed).unwrap();
+        queue.publish(seed).unwrap();
     }
     Input {
         queue,
@@ -165,9 +158,8 @@ fn w1_publish(bencher: Bencher<'_, '_>, pockets: usize) {
             ..filled(pockets, 1)
         })
         .bench_local_values(|mut input| {
-            let publisher = publisher();
             for publication in input.publications.drain(..) {
-                let outcome = black_box(input.queue.publish(&publisher, publication));
+                let outcome = black_box(input.queue.publish(publication));
                 assert_eq!(outcome, Ok(PublishOutcome::NewKey));
             }
             input
@@ -191,9 +183,8 @@ fn w2_supersede(bencher: Bencher<'_, '_>, pockets: usize) {
             input
         })
         .bench_local_values(|mut input| {
-            let publisher = publisher();
             for publication in input.publications.drain(..) {
-                let outcome = black_box(input.queue.publish(&publisher, publication));
+                let outcome = black_box(input.queue.publish(publication));
                 assert_eq!(outcome, Ok(PublishOutcome::Superseded));
             }
             input
@@ -227,11 +218,11 @@ fn w4_publish_and_consume(bencher: Bencher<'_, '_>, pockets: usize) {
             ..filled(pockets, FILL)
         })
         .bench_local_values(|mut input| {
-            let (publisher, consumer) = (publisher(), consumer());
+            let consumer = consumer();
             let mut publications = input.publications.drain(..);
             for _ in 0..rounds {
                 for publication in publications.by_ref().take(4) {
-                    let outcome = black_box(input.queue.publish(&publisher, publication));
+                    let outcome = black_box(input.queue.publish(publication));
                     assert_eq!(outcome, Ok(PublishOutcome::NewKey));
                 }
                 consume_cycle(&mut input.queue, &consumer);

@@ -1,6 +1,6 @@
 """The `Consuming` surface's exposure: what a consumer reads of its lease.
 
-    let leases = Leases where consumer = consumer and status = active
+    let leases = Leases where consumer = caller.id and status = active
     exposes:
         for lease in leases:
             lease.pocket.key

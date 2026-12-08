@@ -1,16 +1,20 @@
 """The inspection seam: one complete, immutable snapshot of the queue's state.
 
 Tests, the checker and the rules' guards all read state through a `Snapshot`.
-It holds the config, `queue.next_position`, and every publisher, consumer,
-pocket, record, lease, superseded record and dead letter, each a frozen
-entity from model.py, in tuples. The specification's derived sets, such as a
-pocket's `held_records` and a consumer's `active_leases`, are computed once,
-when the snapshot is made, into read-only maps keyed by pocket key or
-consumer id.
+It holds the config, `queue.next_position`, and every pocket, record, lease,
+superseded record and dead letter, each a frozen entity from model.py, in
+tuples. The specification's derived sets, such as a pocket's `held_records`,
+are computed once, when the snapshot is made, into read-only maps keyed by
+pocket key. The `Consuming` surface's `Leases where consumer = caller.id and
+status = active` is computed with them, keyed by consumer id: the map is built
+from the active leases, so it has an entry exactly for each id that holds one,
+and a reader asks it with `.get(consumer_id, ())`.
 
-A snapshot refuses a reference to a pocket or consumer it does not hold. Two
-snapshots of the same state are equal, so a test proves that a refusal changed
-nothing by comparing the snapshot before and after.
+A snapshot refuses a reference to a pocket it does not hold. A consumer id is
+a plain string that nothing registers, so there is no list of consumers for a
+lease or a dead letter to dangle from. Two snapshots of the same state are
+equal, so a test proves that a refusal changed nothing by comparing the
+snapshot before and after.
 """
 
 from collections.abc import Callable, Iterable, Mapping
@@ -19,14 +23,12 @@ from types import MappingProxyType
 
 from .config import Config
 from .model import (
-    Consumer,
     DeadLetter,
     Duration,
     Lease,
     LeaseStatus,
     Mark,
     Pocket,
-    Publisher,
     Record,
     RecordStatus,
     SupersededRecord,
@@ -70,8 +72,6 @@ def _is_ending(record: Record) -> bool:
 class Snapshot:
     config: ConfigValues
     next_position: int
-    publishers: tuple[Publisher, ...] = ()
-    consumers: tuple[Consumer, ...] = ()
     pockets: tuple[Pocket, ...] = ()
     records: tuple[Record, ...] = ()
     leases: tuple[Lease, ...] = ()
@@ -88,7 +88,7 @@ class Snapshot:
     active_leases_by_consumer: Index[Lease] = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
-        for name in ("publishers", "consumers", "pockets", "records", "leases", "superseded", "dead_letters"):
+        for name in ("pockets", "records", "leases", "superseded", "dead_letters"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
         self._refuse_dangling_references()
         pocket_keys = [pocket.key for pocket in self.pockets]
@@ -102,25 +102,18 @@ class Snapshot:
             "ending_by_pocket": _index(pocket_keys, filter(_is_ending, self.records), "pocket"),
             "leases_by_pocket": _index(pocket_keys, self.leases, "pocket"),
             "active_leases_by_pocket": _index(pocket_keys, active, "pocket"),
-            "active_leases_by_consumer": _index((c.id for c in self.consumers), active, "consumer"),
+            "active_leases_by_consumer": _index((lease.consumer for lease in active), active, "consumer"),
         }
         for name, value in derived.items():
             object.__setattr__(self, name, value)
 
     def _refuse_dangling_references(self) -> None:
         pocket_keys = {pocket.key for pocket in self.pockets}
-        consumer_ids = {consumer.id for consumer in self.consumers}
         dangling = [
             *(f"record {r.key!r} names pocket {r.pocket!r}" for r in self.records if r.pocket not in pocket_keys),
             *(f"lease {x.id!r} names pocket {x.pocket!r}" for x in self.leases if x.pocket not in pocket_keys),
-            *(f"lease {x.id!r} names consumer {x.consumer!r}" for x in self.leases if x.consumer not in consumer_ids),
             *(f"superseded {s.key!r} names pocket {s.pocket!r}" for s in self.superseded if s.pocket not in pocket_keys),
             *(f"dead letter {d.key!r} names pocket {d.pocket!r}" for d in self.dead_letters if d.pocket not in pocket_keys),
-            *(
-                f"dead letter {d.key!r} names consumer {d.nacked_by!r}"
-                for d in self.dead_letters
-                if d.nacked_by not in consumer_ids
-            ),
         ]
         if dangling:
             raise ValueError(f"a snapshot holds every entity it references: {'; '.join(dangling)}")

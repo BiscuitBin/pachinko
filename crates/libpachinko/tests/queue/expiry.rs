@@ -10,13 +10,13 @@ use libpachinko::records::{Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
     ConsumerId, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload, PocketFate, PocketKey,
-    Publication, PublishError, PublishOutcome, PublisherId, PullOutcome, Queue, Rank, RecordKey,
-    SettleOutcome, TickReport, Timestamp,
+    Publication, PublishError, PublishOutcome, PullOutcome, Queue, Rank, RecordKey, SettleOutcome,
+    TickReport, Timestamp,
 };
 
 use crate::counting::{Counting, recording};
 use crate::fixture::{
-    DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, consumer, held_as, invariants, keys, letter_rows,
+    DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, held_as, invariants, keys, letter_rows,
     shed_rows, short_lease,
 };
 
@@ -430,7 +430,6 @@ fn idle_parked_and_leased_pockets_are_never_claimed() {
     assert_eq!(fixture.pull("c2", 10).pocket_key.as_str(), "c");
     // Now `a` is parked, `b` idle and `c` leased: only `d` is claimable.
     assert_eq!(fixture.pull("c3", 10).pocket_key.as_str(), "d");
-    fixture.queue.consumer_joins(consumer("c4")).unwrap();
     assert_eq!(
         fixture.try_pull("c4", 10),
         Ok(PullOutcome::NoPocketAvailable)
@@ -762,8 +761,6 @@ fn a_tick_examines_only_what_is_due() {
     let config = short_lease(TTL);
     let mut queue: Queue<Counting, _, _> =
         Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
-    let publisher = PublisherId::new("p");
-    queue.publisher_joins(publisher.clone()).unwrap();
     let publish = |queue: &mut Queue<Counting, _, _>, pocket: usize, rank| {
         let publication = Publication::new(
             PocketKey::new(format!("p{pocket:03}")),
@@ -771,7 +768,7 @@ fn a_tick_examines_only_what_is_due() {
             Rank::new(rank),
             Payload::default(),
         );
-        queue.publish(&publisher, publication).unwrap();
+        queue.publish(publication).unwrap();
     };
     for pocket in 0..POCKETS {
         publish(&mut queue, pocket, 1);
@@ -784,7 +781,6 @@ fn a_tick_examines_only_what_is_due() {
             clock.set(at(5));
         }
         let id = ConsumerId::new(format!("c{consumer}"));
-        queue.consumer_joins(id.clone()).unwrap();
         queue.pull(&id, 10).unwrap();
     }
     clock.set(at(TTL));

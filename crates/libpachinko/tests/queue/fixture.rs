@@ -1,7 +1,7 @@
 //! A queue over `MemoryRecords`, a `FakeClock` the test keeps a handle on and
-//! `CountingLeaseIds`, with one publisher, `p`, and three consumers, `c1`, `c2` and
-//! `c3`, already joined; helpers that publish and pull by literal keys; and the
-//! state invariants this ticket owns, each checked by name over a `Snapshot`.
+//! `CountingLeaseIds`; helpers that publish and pull by literal keys, a consumer
+//! named by whatever id the test sends; and the state invariants this ticket owns,
+//! each checked by name over a `Snapshot`.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -13,8 +13,7 @@ use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
     Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, LeaseView, Mark,
     MarkedRecord, Payload, PocketFate, PocketKey, Publication, PublishError, PublishOutcome,
-    PublisherId, PullError, PullOutcome, Queue, Rank, RecordKey, SettleOutcome, TickReport,
-    Timestamp,
+    PullError, PullOutcome, Queue, Rank, RecordKey, SettleOutcome, TickReport, Timestamp,
 };
 
 /// The instant every fixture starts at.
@@ -62,10 +61,6 @@ pub(crate) fn short_lease(millis: u64) -> Config {
     config
 }
 
-pub(crate) fn publisher() -> PublisherId {
-    PublisherId::new("p")
-}
-
 pub(crate) fn consumer(id: &str) -> ConsumerId {
     ConsumerId::new(id)
 }
@@ -77,11 +72,7 @@ impl Fixture {
 
     pub(crate) fn with_config(config: Config) -> Self {
         let clock = FakeClock::new(T0);
-        let mut queue = Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
-        queue.publisher_joins(publisher()).unwrap();
-        for id in ["c1", "c2", "c3"] {
-            queue.consumer_joins(consumer(id)).unwrap();
-        }
+        let queue = Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
         Self { queue, clock }
     }
 
@@ -102,7 +93,7 @@ impl Fixture {
             Rank::new(rank),
             Payload::from(payload.as_bytes()),
         );
-        self.queue.publish(&publisher(), publication)
+        self.queue.publish(publication)
     }
 
     pub(crate) fn try_pull(
@@ -132,7 +123,7 @@ impl Fixture {
     }
 
     pub(crate) fn lease_view(&self, consumer_id: &str) -> Option<LeaseView> {
-        self.queue.lease_view(&consumer(consumer_id)).unwrap()
+        self.queue.lease_view(&consumer(consumer_id))
     }
 
     pub(crate) fn snapshot(&self) -> Snapshot {
@@ -363,8 +354,8 @@ fn distinct<T: Ord>(items: impl IntoIterator<Item = T>) -> bool {
 /// Every state invariant this ticket owns, each by its specification name.
 pub(crate) mod invariants {
     use super::{
-        BTreeSet, Lease, LeaseStatus, Mark, Payload, PocketStatus, PocketView, Position, Rank,
-        RecordKey, RecordStatus, RecordView, Snapshot, Timestamp, distinct,
+        Lease, LeaseStatus, Mark, Payload, PocketStatus, PocketView, Position, Rank, RecordKey,
+        RecordStatus, RecordView, Snapshot, Timestamp, distinct,
     };
 
     /// A held record's held version and what sits beside it.
@@ -374,17 +365,6 @@ pub(crate) mod invariants {
         mark: Mark,
         nacked_at: Option<Timestamp>,
         deferred_position: Option<Position>,
-    }
-
-    pub(crate) fn unique_publisher_id(s: &Snapshot) {
-        assert!(distinct(s.publishers.iter()), "UniquePublisherId");
-    }
-
-    pub(crate) fn unique_consumer_id(s: &Snapshot) {
-        assert!(
-            distinct(s.consumers.iter().map(|(id, _)| id)),
-            "UniqueConsumerId"
-        );
     }
 
     pub(crate) fn one_pocket_per_key(s: &Snapshot) {
@@ -501,19 +481,6 @@ pub(crate) mod invariants {
             distinct(active.map(|l| &l.consumer_id)),
             "OneActiveLeasePerConsumer"
         );
-        for (id, lease) in &s.consumers {
-            let registered: BTreeSet<_> = s
-                .leases
-                .iter()
-                .filter(|l| &l.consumer_id == id && l.status == LeaseStatus::Active)
-                .map(|l| l.id)
-                .collect();
-            assert_eq!(
-                registered,
-                lease.iter().copied().collect(),
-                "OneActiveLeasePerConsumer: {id}'s lease and the registry agree"
-            );
-        }
     }
 
     pub(crate) fn granted_before_expiry(s: &Snapshot) {
@@ -794,8 +761,6 @@ pub(crate) mod invariants {
 
     /// Every state invariant, for a test that wants them all after its steps.
     pub(crate) fn all(s: &Snapshot) {
-        unique_publisher_id(s);
-        unique_consumer_id(s);
         one_pocket_per_key(s);
         one_record_per_key_per_pocket(s);
         unique_pocket_position(s);

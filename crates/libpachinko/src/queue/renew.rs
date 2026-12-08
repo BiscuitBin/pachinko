@@ -23,10 +23,9 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     ///
     /// # Errors
     ///
-    /// In this order: [`LeaseActionError::UnknownConsumer`],
-    /// [`LeaseActionError::LeaseNotActive`] for a lease that has ended or never
-    /// existed, and [`LeaseActionError::LeaseNotYours`]. A refused renew changes
-    /// nothing.
+    /// In this order: [`LeaseActionError::LeaseNotActive`] for a lease that has
+    /// ended or never existed, and [`LeaseActionError::LeaseNotYours`]. A refused
+    /// renew changes nothing.
     ///
     /// ```
     /// use std::time::Duration;
@@ -34,19 +33,15 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{PullOutcome, Timestamp};
     /// # use libpachinko::{lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank,
-    /// #     RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
     /// # };
     /// let clock = FakeClock::new(Timestamp::from_millis(0));
     /// let mut config = Config::default();
     /// config.lease_ttl = Duration::from_millis(10);
     /// # let ids = CountingLeaseIds::default();
     /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
-    /// # let p = PublisherId::new("p");
-    /// # queue.publisher_joins(p.clone()).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.consumer_joins(c.clone()).unwrap();
-    /// # queue.publish(&p, Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
     /// clock.advance(Duration::from_millis(6));
     /// assert_eq!(queue.renew(&c, lease), Ok(Timestamp::from_millis(16)));
@@ -80,16 +75,12 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{LeaseActionError, LeaseStatus, PocketFate, PullOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank,
-    /// #     RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
     /// # };
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let p = PublisherId::new("p");
-    /// # queue.publisher_joins(p.clone()).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.consumer_joins(c.clone()).unwrap();
-    /// # queue.publish(&p, Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
     /// let (fate, ended) = queue.release(&c, lease).unwrap();
     /// assert_eq!(fate, PocketFate::Queued);
@@ -107,7 +98,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
             .leases
             .end(lease, LeaseStatus::Released { ended_at: now })
             .ok_or(LeaseActionError::LeaseNotActive(lease))?;
-        self.consumers.insert(consumer_id.clone(), None);
+        self.active_by_consumer.remove(consumer_id);
         // A lease's pocket always exists: no rule removes a pocket.
         let (fate, versions) = self
             .pockets
@@ -156,17 +147,14 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     }
 
     /// The guards every lease action shares, in the order of the rules'
-    /// `requires`: the consumer has joined, the lease is active, and it is the
-    /// consumer's. Reads nothing but the registries, never the clock. Returns the
-    /// lease's pocket key.
+    /// `requires`: the lease is active, and it is the consumer's. No guard asks
+    /// whether the consumer id was sent before. Reads nothing but the registry,
+    /// never the clock. Returns the lease's pocket key.
     pub(super) fn authorise(
         &self,
         consumer_id: &ConsumerId,
         lease: LeaseId,
     ) -> Result<PocketKey, LeaseActionError> {
-        if !self.consumers.contains_key(consumer_id) {
-            return Err(LeaseActionError::UnknownConsumer(consumer_id.clone()));
-        }
         self.leases.check(lease, consumer_id)
     }
 
@@ -181,11 +169,12 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::time::Duration;
 
     use crate::clock::FakeClock;
     use crate::config::Config;
-    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, PublisherId, Rank, RecordKey};
+    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
     use crate::lease_ids::CountingLeaseIds;
     use crate::queue::{Publication, PullOutcome, Queue};
     use crate::records::MemoryRecords;
@@ -200,16 +189,14 @@ mod tests {
         };
         let mut queue: Queue<MemoryRecords, _, _> =
             Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
-        let (p, c) = (PublisherId::new("p"), ConsumerId::new("c"));
-        queue.publisher_joins(p.clone()).unwrap();
-        queue.consumer_joins(c.clone()).unwrap();
+        let c = ConsumerId::new("c");
         let publication = Publication::new(
             PocketKey::new("pk"),
             RecordKey::new("k"),
             Rank::new(1),
             Payload::default(),
         );
-        queue.publish(&p, publication).unwrap();
+        queue.publish(publication).unwrap();
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 10) else {
             panic!("expected a batch")
         };
@@ -226,5 +213,36 @@ mod tests {
         assert_eq!(queue.leases.by_expiry(), at(16));
         queue.release(&c, lease).unwrap();
         assert_eq!(queue.leases.by_expiry().len(), 0);
+    }
+
+    #[test]
+    fn the_consumer_index_holds_an_id_only_while_it_holds_a_lease_across_a_release() {
+        let mut queue: Queue<MemoryRecords, _, _> = Queue::new(
+            Config::default(),
+            FakeClock::default(),
+            CountingLeaseIds::default(),
+        )
+        .unwrap();
+        let (c1, c2) = (ConsumerId::new("c1"), ConsumerId::new("c2"));
+        for pocket in ["a", "b"] {
+            let publication = Publication::new(
+                PocketKey::new(pocket),
+                RecordKey::new("k"),
+                Rank::new(1),
+                Payload::default(),
+            );
+            queue.publish(publication).unwrap();
+        }
+        let mut claim = |consumer| match queue.pull(consumer, 10) {
+            Ok(PullOutcome::Batch { lease, .. }) => lease,
+            other => panic!("expected a batch, got {other:?}"),
+        };
+        let (first, second) = (claim(&c1), claim(&c2));
+        assert_eq!(
+            queue.active_by_consumer,
+            BTreeMap::from([(c1.clone(), first), (c2.clone(), second)])
+        );
+        queue.release(&c1, first).unwrap();
+        assert_eq!(queue.active_by_consumer, BTreeMap::from([(c2, second)]));
     }
 }
