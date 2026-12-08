@@ -31,8 +31,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     ///
     /// # Errors
     ///
-    /// [`PullError::UnknownConsumer`] when the consumer has not joined, checked
-    /// first. [`PullError::LeaseId`] when a claim needs a lease id and the source
+    /// [`PullError::LeaseId`] when a claim needs a lease id and the source
     /// cannot give one ([`LeaseIdError::Exhausted`]), or gives one that is still
     /// active ([`LeaseIdError::StillActive`]); the source is not drawn again, and
     /// the refused pull changes nothing. Finding no pocket is an outcome, never an
@@ -42,25 +41,21 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::PullOutcome;
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank,
-    /// #     RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
     /// # };
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let p = PublisherId::new("p");
-    /// # queue.publisher_joins(p.clone()).unwrap();
     /// let c = ConsumerId::new("c");
-    /// queue.consumer_joins(c.clone()).unwrap();
     /// assert_eq!(queue.pull(&c, 10), Ok(PullOutcome::NoPocketAvailable));
     /// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
-    /// queue.publish(&p, publication).unwrap();
+    /// queue.publish(publication).unwrap();
     /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 0) else { panic!() };
     /// assert!(records.is_empty());
     /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 10) else { panic!() };
     /// assert_eq!(records[0].key.as_str(), "rk");
     /// ```
     pub fn pull(&mut self, consumer_id: &ConsumerId, limit: i64) -> Result<PullOutcome, PullError> {
-        let active = self.active_lease(consumer_id)?;
+        let active = self.active_lease(consumer_id);
         let size = batch_size(limit, self.config.max_pull_batch);
         match active {
             Some(lease) => Ok(self.pull_within_lease(lease, size)),
@@ -116,7 +111,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
                 expires_at,
             },
         );
-        self.consumers.insert(consumer_id.clone(), Some(lease));
+        self.active_by_consumer.insert(consumer_id.clone(), lease);
         let records = self.pockets.hold(&pocket_key, size);
         Ok(PullOutcome::Batch {
             lease,
@@ -136,7 +131,7 @@ mod tests {
     use crate::clock::FakeClock;
     use crate::config::Config;
     use crate::error::{LeaseIdError, PullError};
-    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, PublisherId, Rank, RecordKey};
+    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
     use crate::lease_ids::LeaseIds;
     use crate::queue::{Publication, PullOutcome, Queue};
     use crate::records::MemoryRecords;
@@ -172,8 +167,6 @@ mod tests {
             Repeating::default(),
         )
         .unwrap();
-        let publisher = PublisherId::new("p");
-        queue.publisher_joins(publisher.clone()).unwrap();
         for pocket in ["a", "b"] {
             let publication = Publication::new(
                 PocketKey::new(pocket),
@@ -181,11 +174,9 @@ mod tests {
                 Rank::new(1),
                 Payload::default(),
             );
-            queue.publish(&publisher, publication).unwrap();
+            queue.publish(publication).unwrap();
         }
         let (c1, c2) = (ConsumerId::new("c1"), ConsumerId::new("c2"));
-        queue.consumer_joins(c1.clone()).unwrap();
-        queue.consumer_joins(c2.clone()).unwrap();
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c1, 1) else {
             panic!("expected a batch");
         };
@@ -206,7 +197,7 @@ mod tests {
         let only = queue.leases.get(LeaseId::from_u128(1)).unwrap();
         assert_eq!(only.pocket_key.as_str(), "a", "a is the only pocket leased");
         assert_eq!(queue.pockets.front().map(PocketKey::as_str), Some("b"));
-        assert_eq!(queue.consumers.get(&c2), Some(&None));
+        assert_eq!(queue.active_by_consumer.get(&c2), None);
     }
 
     /// A faulty source that returns id 1 on every draw and counts its draws. It
@@ -228,8 +219,6 @@ mod tests {
         let source = AlwaysOne::default();
         let mut queue: Queue<MemoryRecords, _, _> =
             Queue::new(Config::default(), FakeClock::default(), source.clone()).unwrap();
-        let publisher = PublisherId::new("p");
-        queue.publisher_joins(publisher.clone()).unwrap();
         for pocket in ["a", "b"] {
             let publication = Publication::new(
                 PocketKey::new(pocket),
@@ -237,11 +226,9 @@ mod tests {
                 Rank::new(1),
                 Payload::default(),
             );
-            queue.publish(&publisher, publication).unwrap();
+            queue.publish(publication).unwrap();
         }
         let (c1, c2) = (ConsumerId::new("c1"), ConsumerId::new("c2"));
-        queue.consumer_joins(c1.clone()).unwrap();
-        queue.consumer_joins(c2.clone()).unwrap();
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c1, 1) else {
             panic!("expected a batch");
         };

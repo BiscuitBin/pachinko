@@ -3,12 +3,12 @@
 # property: LeaseHolderPullsWithinLease
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -543,7 +543,7 @@
+@@ -510,7 +510,7 @@
            records: handedOut(state, pocket, batch),
          }),
        }
 -    } else if (guard_PullFindsNoPocket(state, consumer, limit)) all {
-+    } else if (and { consumerHasJoined(state, consumer), queued_pockets(state).size() == 0 }) all {
++    } else if (queued_pockets(state).size() == 0) all {
        state' = state,
        fired' = Set(PullFindsNoPocket),
        answer' = NoPocketAvailable({ consumer: consumer }),

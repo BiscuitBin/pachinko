@@ -20,7 +20,6 @@ from pachinko_double.queue import Queue
 from .fixtures import (
     DEAD_LETTER_TTL,
     LEASE_TTL,
-    PUBLISHER,
     SUPERSEDED_TTL,
     T0,
     batch,
@@ -30,7 +29,7 @@ from .fixtures import (
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
+    queue.publish(pocket_key, record_key, rank, payload)
 
 
 class DefaultsTest(unittest.TestCase):
@@ -45,8 +44,6 @@ class DefaultsTest(unittest.TestCase):
         self.assertEqual(
             (config.max_consecutive_expiries, config.superseded_ttl, config.dead_letter_ttl), (3, 12 * HOUR, 12 * HOUR)
         )
-        queue.publisher_joins(PUBLISHER)
-        queue.consumer_joins("c1")
         publish(queue, "d", "d1", 1, b"d1")
         lease_id = batch(queue, "c1", 10).lease
         queue.nack("c1", lease_id, "d1")

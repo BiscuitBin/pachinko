@@ -69,9 +69,9 @@ ignores diagnostics entirely, so a module that does not parse passes it with the
 sitting in the JSON it has just printed. `bg-run-allium` runs the subcommand,
 prints its output whole, and asserts what the contract actually says: every module reports
 an empty `diagnostics` array and an empty `findings` array. A diagnostic may be waived
-only where the checker itself is wrong, on the terms in
-[Work with the specifications](../how-to/work-with-the-specs.md); a finding cannot be
-waived at all.
+only on the terms in
+[Work with the specifications](../how-to/work-with-the-specs.md), which also names the one
+waiver the modules carry; a finding cannot be waived at all.
 
 Gate 7 does not trust a green run either. rustqual skips its architecture section without
 a word when the section is switched off or misconfigured, and exits 0 over a directory that

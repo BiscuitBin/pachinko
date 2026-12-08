@@ -6,12 +6,10 @@ import unittest
 from pachinko_double.config import Config
 from pachinko_double.inspection import ConfigValues, Snapshot
 from pachinko_double.model import (
-    Consumer,
     Lease,
     LeaseStatus,
     Mark,
     PocketStatus,
-    Publisher,
     Record,
     RecordStatus,
 )
@@ -26,8 +24,6 @@ class SnapshotShapeTest(unittest.TestCase):
             [
                 "config",
                 "next_position",
-                "publishers",
-                "consumers",
                 "pockets",
                 "records",
                 "leases",
@@ -52,8 +48,8 @@ class SnapshotShapeTest(unittest.TestCase):
             view.held_by_pocket["p"] = ()
 
     def test_its_collections_are_tuples_whatever_it_was_given(self) -> None:
-        view = Snapshot(config=DEFAULT_CONFIG, next_position=1, publishers=[Publisher("a")])
-        self.assertIsInstance(view.publishers, tuple)
+        view = Snapshot(config=DEFAULT_CONFIG, next_position=1, pockets=[pocket()])
+        self.assertIsInstance(view.pockets, tuple)
 
     def test_two_snapshots_of_the_same_state_are_equal(self) -> None:
         first = snapshot(pockets=(pocket(),), records=(queued(),))
@@ -72,7 +68,6 @@ class DerivedSetsTest(unittest.TestCase):
         self.active = lease(id="lease-2")
         self.ended = lease(id="lease-1", status=LeaseStatus.RELEASED, ended_at=10)
         self.view = snapshot(
-            consumers=(Consumer("c"),),
             pockets=(pocket(status=PocketStatus.LEASED), pocket("o", position=6)),
             records=(self.unsettled, self.acked, self.deferred, self.waiting, self.other),
             leases=(self.ended, self.active),
@@ -94,6 +89,13 @@ class DerivedSetsTest(unittest.TestCase):
         self.assertEqual(self.view.active_leases_by_pocket["o"], ())
         self.assertEqual(self.view.active_leases_by_consumer["c"], (self.active,))
 
+    def test_the_consumer_index_has_an_entry_only_for_an_id_that_holds_an_active_lease(self) -> None:
+        # Nothing registers a consumer id, so the index is built from the
+        # active leases: an id whose only lease has ended has no entry.
+        ended = lease(id="lease-0", consumer="d", status=LeaseStatus.RELEASED, ended_at=10)
+        view = snapshot(pockets=(pocket(status=PocketStatus.LEASED),), leases=(ended, self.active))
+        self.assertEqual(dict(view.active_leases_by_consumer), {"c": (self.active,)})
+
     def test_a_record_and_a_pocket_are_found_by_key(self) -> None:
         self.assertEqual(self.view.pockets_keyed("o"), (pocket("o", position=6),))
         self.assertEqual(self.view.record("p", "a"), self.acked)
@@ -105,15 +107,23 @@ class ReferencesTest(unittest.TestCase):
     def test_every_reference_names_an_entity_the_snapshot_holds(self) -> None:
         cases = {
             "record": dict(records=(queued(pocket="nowhere"),)),
-            "lease pocket": dict(consumers=(Consumer("c"),), leases=(lease(pocket="nowhere"),)),
-            "lease consumer": dict(pockets=(pocket(),), leases=(lease(consumer="nobody"),)),
+            "lease pocket": dict(leases=(lease(pocket="nowhere"),)),
             "superseded": dict(superseded=(shed(pocket="nowhere"),)),
-            "dead letter pocket": dict(consumers=(Consumer("c"),), dead_letters=(letter(pocket="nowhere"),)),
-            "dead letter consumer": dict(pockets=(pocket(),), dead_letters=(letter(nacked_by="nobody"),)),
+            "dead letter pocket": dict(dead_letters=(letter(pocket="nowhere"),)),
         }
         for case, fields in cases.items():
             with self.subTest(case=case), self.assertRaises(ValueError):
                 snapshot(**fields)
+
+    def test_a_consumer_id_is_a_plain_string_with_nothing_to_dangle_from(self) -> None:
+        # A lease and a dead letter carry a consumer id that nothing registers
+        # (`ConsumerIdAcceptedOnFirstUse`), so any id is held as given.
+        view = snapshot(
+            pockets=(pocket(status=PocketStatus.LEASED),),
+            leases=(lease(consumer="nobody"),),
+            dead_letters=(letter(nacked_by="somebody"),),
+        )
+        self.assertEqual((view.leases[0].consumer, view.dead_letters[0].nacked_by), ("nobody", "somebody"))
 
 
 class EntityShapeTest(unittest.TestCase):

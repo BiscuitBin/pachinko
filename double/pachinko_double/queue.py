@@ -30,15 +30,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import consuming, decay, expiry, identity, lease_end, publish, pull, settle
+from . import consuming, decay, expiry, lease_end, publish, pull, settle
 from .config import Config
 from .consuming import LeaseView
 from .effects import Clock, LeaseIds
 from .inspection import ConfigValues, Snapshot, View
 from .invariants import InvariantsBroken, check
-from .model import Consumer, DeadLetter, Lease, LeaseStatus, Pocket, Publisher, Record, SupersededRecord, Timestamp
+from .model import DeadLetter, Lease, LeaseStatus, Pocket, Record, SupersededRecord, Timestamp
 from .pull import Batch, NoPocketAvailable
-from .refusals import UnknownConsumer, UnknownPublisher
 from .rules import Defect, Table, dispatch
 
 # The tables of the events a rule emits, by event type.
@@ -49,12 +48,10 @@ EVENT_TABLES: Mapping[type, Table] = {
     expiry.LeaseLapsed: expiry.LEASE_LAPSED,
 }
 
-type Entity = Publisher | Consumer | Pocket | Record | Lease | SupersededRecord | DeadLetter
+type Entity = Pocket | Record | Lease | SupersededRecord | DeadLetter
 
 # Each keyed entity's collection in the state, and its key there.
 _KEYED: dict[type, tuple[str, Callable[[Any], Any]]] = {
-    Publisher: ("publishers", lambda e: e.id),
-    Consumer: ("consumers", lambda e: e.id),
     Pocket: ("pockets", lambda e: e.key),
     Record: ("records", lambda e: (e.pocket, e.key)),
     Lease: ("leases", lambda e: e.id),
@@ -65,11 +62,13 @@ _LISTED: dict[type, str] = {SupersededRecord: "superseded", DeadLetter: "dead_le
 
 @dataclass
 class _State:
-    """The queue's mutable state, which only the apply step changes."""
+    """The queue's mutable state, which only the apply step changes.
+
+    It holds nothing for a consumer id: an id is found only in the leases
+    and the dead letters that carry it.
+    """
 
     next_position: int = 0
-    publishers: dict[str, Publisher] = field(default_factory=dict)
-    consumers: dict[str, Consumer] = field(default_factory=dict)
     pockets: dict[str, Pocket] = field(default_factory=dict)
     records: dict[tuple[str, str], Record] = field(default_factory=dict)
     leases: dict[str, Lease] = field(default_factory=dict)
@@ -79,8 +78,6 @@ class _State:
     def copy(self) -> "_State":
         return _State(
             next_position=self.next_position,
-            publishers=dict(self.publishers),
-            consumers=dict(self.consumers),
             pockets=dict(self.pockets),
             records=dict(self.records),
             leases=dict(self.leases),
@@ -92,8 +89,6 @@ class _State:
         return Snapshot(
             config=config,
             next_position=self.next_position,
-            publishers=tuple(self.publishers.values()),
-            consumers=tuple(self.consumers.values()),
             pockets=tuple(self.pockets.values()),
             records=tuple(self.records.values()),
             leases=tuple(self.leases.values()),
@@ -234,48 +229,37 @@ class Queue:
         """The inspection seam: the whole committed state, immutable."""
         return self._state.snapshot(self._config_values)
 
-    # Identity ------------------------------------------------------------
-
-    def publisher_joins(self, publisher_id: str) -> None:
-        self._apply(identity.PUBLISHER_JOINS, identity.PublisherJoins(publisher_id))
-
-    def consumer_joins(self, consumer_id: str) -> None:
-        self._apply(identity.CONSUMER_JOINS, identity.ConsumerJoins(consumer_id))
-
     # Publish -------------------------------------------------------------
 
-    def publish(self, publisher_id: str, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-        # The trigger takes a Publisher, so an id that never joined cannot make
-        # one: refused before the outcome starts (spec note N10, impl-choice).
-        if not any(publisher.id == publisher_id for publisher in self._state.publishers.values()):
-            raise UnknownPublisher(publisher_id)
-        trigger = publish.Publish(publisher_id, pocket_key, record_key, rank, payload)
-        self._apply(publish.PUBLISH, trigger)
+    def publish(self, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
+        """`Publish(pocket_key, record_key, rank, payload)`; it answers nothing."""
+        self._apply(publish.PUBLISH, publish.Publish(pocket_key, record_key, rank, payload))
 
     # Pull ----------------------------------------------------------------
+    #
+    # A pull, an ack, a nack, a renew and a release each take the consumer id
+    # their caller sends. Nothing registers an id, and no method asks whether
+    # one was sent before (`ConsumerIdAcceptedOnFirstUse`): a pull is judged
+    # by the Pull rules, and each lease action by the lease it names.
 
     def pull(self, consumer_id: str, limit: int) -> Batch | NoPocketAvailable:
         """`Pull(consumer, limit)`: the pull's answer, a `Batch` or `NoPocketAvailable`."""
-        self._require_consumer(consumer_id)
         return self._apply(pull.PULL, pull.Pull(consumer_id, limit))
 
     # Ack and nack --------------------------------------------------------
 
     def ack(self, consumer_id: str, lease_id: str, record_key: str) -> None:
         """`Ack(consumer, lease, record_key)`, naming the lease by its id; it answers nothing."""
-        self._require_consumer(consumer_id)
         self._apply(settle.ACK, settle.Ack(consumer_id, lease_id, record_key))
 
     def nack(self, consumer_id: str, lease_id: str, record_key: str) -> None:
         """`Nack(consumer, lease, record_key)`, naming the lease by its id; it answers nothing."""
-        self._require_consumer(consumer_id)
         self._apply(settle.NACK, settle.Nack(consumer_id, lease_id, record_key))
 
     # Renew and release ---------------------------------------------------
 
     def renew(self, consumer_id: str, lease_id: str) -> None:
         """`Renew(consumer, lease)`, naming the lease by its id (N05); it answers nothing."""
-        self._require_consumer(consumer_id)
         self._apply(settle.RENEW, settle.Renew(consumer_id, lease_id))
 
     def release(self, consumer_id: str, lease_id: str) -> None:
@@ -283,7 +267,6 @@ class Queue:
 
         The release and every `Freed` it sends are one outcome, checked once.
         """
-        self._require_consumer(consumer_id)
         self._apply(settle.RELEASE, settle.Release(consumer_id, lease_id))
 
     # The clock -----------------------------------------------------------
@@ -331,16 +314,10 @@ class Queue:
         """The consumer's active lease and its held records, or None (consuming.py).
 
         A read, not a trigger: it reads the committed snapshot, no clock and
-        no rule. An id that never joined is refused, as for the actions (N22).
+        no rule. An id that holds no active lease is answered None, whether
+        or not it was ever sent before (N22).
         """
-        self._require_consumer(consumer_id)
         return consuming.lease_view(self.snapshot(), consumer_id)
-
-    def _require_consumer(self, consumer_id: str) -> None:
-        # The trigger takes a Consumer, so an id that never joined cannot make
-        # one: refused before the outcome starts (spec note N18, impl-choice).
-        if consumer_id not in self._state.consumers:
-            raise UnknownConsumer(consumer_id)
 
     # The apply step ------------------------------------------------------
 

@@ -1,6 +1,6 @@
 """The Pull section: the claim of the front pocket, pulls within a lease, the
-batch's size and order, `NoPocketAvailable`, the held set, and the refusal of
-a consumer that never joined.
+batch's size and order, `NoPocketAvailable`, the held set, and a consumer id's
+first use.
 
 Each scenario test drives `Queue`'s trigger methods. The batch is the pull's
 answer, so it is read from `Queue.pull`'s return value; the lease, its
@@ -19,16 +19,16 @@ import unittest
 
 from pachinko_double.config import Config
 from pachinko_double.inspection import ConfigValues, Snapshot, View
-from pachinko_double.model import MINUTE, Consumer, Lease, LeaseStatus, Mark, PocketStatus, Record, RecordStatus
+from pachinko_double.invariants import check
+from pachinko_double.model import MINUTE, Lease, LeaseStatus, Mark, PocketStatus, Record, RecordStatus
 from pachinko_double.pull import HANDED, PULL, Batch, Handed, NoPocketAvailable, Pull, oldest
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import PullRefused, UnknownConsumer
+from pachinko_double.refusals import LeaseFenced, PullRefused
 from pachinko_double.rules import Defect, Registry, dispatch
 
 from .fixtures import (
     DEFAULT_CONFIG,
     LEASE_TTL,
-    PUBLISHER,
     T0,
     batch,
     config,
@@ -38,13 +38,15 @@ from .fixtures import (
     new_queue,
     pocket,
     queued,
+    refused,
     scenario_setting,
     snapshot,
+    two_pockets,
 )
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int = 1, payload: bytes | None = None) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, record_key.encode() if payload is None else payload)
+    queue.publish(pocket_key, record_key, rank, record_key.encode() if payload is None else payload)
 
 
 def pocket_of(count: int, **config_fields: int):
@@ -73,17 +75,57 @@ def held_keys(state: Snapshot, pocket_key: str) -> list[str]:
     return [r.key for r in sorted(state.held_by_pocket[pocket_key], key=lambda r: r.position)]
 
 
-class UnknownConsumerTest(unittest.TestCase):
-    # impl-choice (spec note N18): the Pull trigger takes a Consumer entity, so the
-    # double refuses an id that never joined before any rule is consulted.
-    def test_a_pull_by_a_consumer_that_never_joined_is_refused_and_changes_nothing(self) -> None:
-        queue, clock, lease_ids = pocket_of(1)
-        before, reads = queue.snapshot(), clock.reads
-        with self.assertRaises(UnknownConsumer) as raised:
-            queue.pull("stranger", 10)
-        self.assertEqual(raised.exception.consumer_id, "stranger")
-        self.assertEqual(queue.snapshot(), before)
-        self.assertEqual((clock.reads, lease_ids.drawn), (reads, 0))
+class FirstUseTest(unittest.TestCase):
+    """`ConsumerIdAcceptedOnFirstUse`: a consumer id is the caller's, and
+    nothing registers one (spec note N18)."""
+
+    # scenario: S094
+    def test_a_pull_by_an_id_never_seen_before_claims_a_pocket(self) -> None:
+        queue, _, lease_ids = pocket_of(1)
+        answer = batch(queue, "stranger", 10)
+        state = queue.snapshot()
+        (lease,) = state.leases
+        self.assertEqual(lease_ids.drawn, 1)
+        self.assertEqual((answer.consumer, answer.lease, answer.pocket), ("stranger", lease.id, "pk"))
+        self.assertEqual([(r.key, r.rank, r.payload) for r in answer.records], [("r0", 1, b"r0")])
+        self.assertEqual((lease.consumer, lease.pocket), ("stranger", "pk"))
+        self.assertEqual((lease.status, lease.granted_at, lease.expires_at), (LeaseStatus.ACTIVE, T0, T0 + LEASE_TTL))
+        (pocket,) = state.pockets_keyed("pk")
+        self.assertEqual(pocket.status, PocketStatus.LEASED)
+        self.assertEqual(active_lease(state, "stranger"), lease)
+        self.assertEqual(check(state), ())
+
+    # The double cannot tell two callers apart, which is the point: the two
+    # callers are two calls that send one id.
+    # scenario: S095
+    def test_two_callers_with_one_id_share_one_lease(self) -> None:
+        queue, clock = two_pockets()
+        first = batch(queue, "shared", 1)
+        self.assertEqual((first.pocket, keys(first)), ("a", ["a1"]))
+        clock.advance(400)
+        second = batch(queue, "shared", 1)
+        self.assertEqual(
+            (second.lease, second.pocket, keys(second)),
+            (first.lease, "a", ["a2"]),
+            "the second caller is handed its batch under the first's lease",
+        )
+        state = queue.snapshot()
+        (lease,) = state.leases
+        self.assertEqual((lease.id, lease.expires_at), (first.lease, T0 + 400 + LEASE_TTL), "and extends it")
+        queued_pockets = [p.key for p in state.pockets if p.status is PocketStatus.QUEUED]
+        self.assertEqual(queued_pockets, ["b"], "the second caller claimed nothing")
+        self.assertEqual(check(state), ())
+        self.assertIsNone(queue.ack("shared", first.lease, "a1"), "either caller acks what the other was handed")
+        self.assertEqual(record(queue.snapshot(), "a", "a1").mark, Mark.ACKED)
+        self.assertIsNone(queue.release("shared", first.lease))
+        after = queue.snapshot()
+        (ended,) = after.leases
+        self.assertEqual((ended.id, ended.status), (first.lease, LeaseStatus.RELEASED))
+        self.assertEqual(after.pockets_keyed("a")[0].status, PocketStatus.QUEUED)
+        self.assertIsNone(queue.lease_view("shared"), "a release by one ends the lease for both")
+        fenced = refused(self, queue, LeaseFenced, lambda: queue.renew("shared", first.lease))
+        self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), ("Renew", "shared", first.lease))
+        self.assertEqual(check(queue.snapshot()), ())
 
 
 class ClaimTest(unittest.TestCase):
@@ -215,8 +257,6 @@ class BatchSizeTest(unittest.TestCase):
     def test_the_default_lease_ttl_and_pull_batch_apply(self) -> None:
         queue, _, _ = new_queue(Config(), now=T0)
         self.assertEqual((queue.snapshot().config.lease_ttl, queue.snapshot().config.max_pull_batch), (5 * MINUTE, 100))
-        queue.publisher_joins(PUBLISHER)
-        queue.consumer_joins("c1")
         for index in range(101):
             publish(queue, "pk", f"r{index:03}")
         answer = batch(queue, "c1", 1_000)
@@ -365,7 +405,6 @@ class PullRowsOnHandBuiltStatesTest(unittest.TestCase):
         # position; y is leased by c2 at the smallest position of all.
         return snapshot(
             config=config_values,
-            consumers=(Consumer("c1"), Consumer("c2")),
             pockets=(
                 pocket("x", position=7),
                 pocket("y", PocketStatus.LEASED, position=1),
@@ -404,7 +443,6 @@ class PullRowsOnHandBuiltStatesTest(unittest.TestCase):
 
     def test_a_pull_within_a_lease_hands_only_its_own_pockets_queued_records(self) -> None:
         state = snapshot(
-            consumers=(Consumer("c2"),),
             pockets=(pocket("y", PocketStatus.LEASED, position=1),),
             records=(held("y", "y1", position=2), queued("y", "y3", position=6), queued("y", "y2", position=4)),
             leases=(lease("lease-9", "y", "c2"),),
@@ -419,7 +457,6 @@ class PullRowsOnHandBuiltStatesTest(unittest.TestCase):
     # Queue never reaches it; it shows the Pull table's refusal is the only gap.
     def test_no_pull_rule_answers_an_active_lease_on_a_pocket_that_is_not_leased(self) -> None:
         state = snapshot(
-            consumers=(Consumer("c1"),),
             pockets=(pocket("y", PocketStatus.QUEUED, position=1),),
             records=(queued("y", "y1", position=2),),
             leases=(lease("lease-9", "y", "c1"),),
@@ -461,7 +498,6 @@ class HoldRecordGuardTest(unittest.TestCase):
     def test_it_holds_for_a_queued_record_only(self) -> None:
         state = snapshot(
             pockets=(pocket("p", PocketStatus.LEASED, position=0),),
-            consumers=(Consumer("c"),),
             records=(queued("p", "q", position=1), held("p", "h", position=2)),
             leases=(lease("lease-1", "p", "c"),),
         )

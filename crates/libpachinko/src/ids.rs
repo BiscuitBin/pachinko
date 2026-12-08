@@ -1,8 +1,8 @@
-//! The specification's names and values: who publishes and consumes, which pocket
-//! and key a record has, its rank and payload, a held record as a batch carries it
-//! and, with its mark, as the lease read shows it, and the id of a lease, the
-//! fencing token every ack, nack, renew and release carries back, with the one
-//! text form the wire carries it in.
+//! The specification's names and values: the id a consumer sends, which pocket and
+//! key a record has, its rank and payload, a held record as a batch carries it and,
+//! with its mark, as the lease read shows it, and the id of a lease, the fencing
+//! token every ack, nack, renew and release carries back, with the one text form
+//! the wire carries it in.
 
 use std::fmt;
 use std::str::FromStr;
@@ -69,12 +69,11 @@ macro_rules! name {
 }
 
 name!(
-    /// A publisher's id, unique in the deployment (`UniquePublisherId`).
-    PublisherId,
-    "p1"
-);
-name!(
-    /// A consumer's id, unique in the deployment (`UniqueConsumerId`).
+    /// A consumer id: the caller supplies it with each pull, ack, nack, renew and
+    /// release, and nothing registers it, so one is accepted the first time it is
+    /// sent (`ConsumerIdAcceptedOnFirstUse`). One id holds at most one active lease
+    /// (`OneActiveLeasePerConsumer`), so two callers that send the same id share
+    /// that lease, and nothing tells them apart.
     ConsumerId,
     "c1"
 );
@@ -365,12 +364,12 @@ impl FromStr for LeaseId {
 mod tests {
     use super::{
         ConsumerId, HeldRecord, LeaseId, Mark, MarkedRecord, ParseLeaseIdError, Payload, PocketKey,
-        PublisherId, Rank, RecordKey,
+        Rank, RecordKey,
     };
 
     #[test]
     fn names_convert_from_text_and_display_as_it() {
-        assert_eq!(PublisherId::from(String::from("p")).as_str(), "p");
+        assert_eq!(ConsumerId::from(String::from("c")).as_str(), "c");
         assert_eq!(ConsumerId::new("c").to_string(), "c");
         assert!(PocketKey::from("a") < PocketKey::from("b"));
         assert_eq!(RecordKey::new(String::from("k")), RecordKey::from("k"));

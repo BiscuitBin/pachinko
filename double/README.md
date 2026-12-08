@@ -21,9 +21,9 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 93 scenarios in the
+of tests run. The suite holds a tagged test for each of the 95 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
-the 35 invariants, and the walkthrough at the end of this page, which
+the 33 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
 the run if a scenario has no tagged test, a rule has no row or never fired, or an
 invariant has no checker entry or control.
@@ -48,7 +48,6 @@ it; the outcome only writes. The rule modules follow the specification's section
 
 | Section of the specification | Module |
 | --- | --- |
-| Identity | `identity.py` |
 | Publish, and the `PocketTouched` revivals | `publish.py` |
 | Pull, and `HoldRecord` | `pull.py` |
 | Ack and nack; Renew and release | `settle.py` |
@@ -64,20 +63,20 @@ Dispatch evaluates every guard of a table: if two hold, it raises `GuardOverlap`
 would be a finding against the specification's claim that the guards are disjoint. When
 no guard holds, the table's own answer applies, and the three edges out of "The table's
 own answer" list every table by its answer. On `Handed` and `Freed` some guard always
-holds, so reaching none is a `Defect`. A publisher or consumer id that never joined
-is refused, with `UnknownPublisher` or `UnknownConsumer`, before `_apply` starts. "No
-commit" leaves the queue as it was, except that a lease id drawn in the outcome stays
-drawn.
+holds, so reaching none is a `Defect`. No method refuses anything before `_apply`
+starts: nothing joins, a consumer id is whatever its caller sends, and a pull or a lease
+action by an id never sent before goes through its table like any other. "No commit"
+leaves the queue as it was, except that a lease id drawn in the outcome stays drawn.
 
 ```mermaid
 flowchart TD
-    method(["A Queue method:<br/>a join, publish, pull, ack, nack, renew, release,<br/>or each outcome of tick()"])
+    method(["A Queue method:<br/>a publish, pull, ack, nack, renew, release,<br/>or each outcome of tick()"])
     method --> copy["_apply takes a working copy of the state"]
     copy -- "the trigger" --> dispatch{"dispatch through the table:<br/>how many guards hold?"}
     dispatch -- "one" --> effect["Run its effect,<br/>which may emit events"]
     dispatch -- "two or more" --> overlap["GuardOverlap<br/>no commit"]
     dispatch -- "none" --> answer{"The table's own answer"}
-    answer -- "PublisherJoins, ConsumerJoins, Publish, Pull,<br/>Ack, Nack, Renew, Release" --> refusal["A refusal from refusals.py<br/>no commit"]
+    answer -- "Publish, Pull,<br/>Ack, Nack, Renew, Release" --> refusal["A refusal from refusals.py<br/>no commit"]
     answer -- "PocketTouched, LeaseLapsed, Lease.expires_at,<br/>SupersededRecord.expires_at, DeadLetter.expires_at" --> nothing["Nothing happens"]
     answer -- "Handed, Freed" --> defect["Defect<br/>no commit"]
     effect --> fifo{"An event waiting<br/>in the FIFO?"}
@@ -99,7 +98,7 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 | --- | --- | --- |
 | `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `Batch`, `NoPocketAvailable`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
-| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `PublisherAlreadyJoined`, `ConsumerAlreadyJoined`, `UnknownPublisher`, `UnknownConsumer`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
+| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
 | `pachinko_double.model` | The entities, their enums and the durations | `Pocket`, `Record`, `Lease`, `Mark`, `MINUTE` and the rest of `model.py` |
 
@@ -120,12 +119,6 @@ classDiagram
         next_position: int
     }
     note for Snapshot "Queue's one field, next_position,<br/>is Snapshot.next_position"
-    class Publisher {
-        id: str
-    }
-    class Consumer {
-        id: str
-    }
     class Pocket {
         key: str
         status: PocketStatus
@@ -206,10 +199,8 @@ classDiagram
     }
     Record "*" --> "1" Pocket : pocket
     Lease "*" --> "1" Pocket : pocket
-    Lease "*" --> "1" Consumer : consumer
     SupersededRecord "*" --> "1" Pocket : pocket
     DeadLetter "*" --> "1" Pocket : pocket
-    DeadLetter "*" --> "1" Consumer : nacked_by
     Pocket ..> PocketStatus
     Record ..> RecordStatus
     Record ..> Mark
@@ -218,11 +209,13 @@ classDiagram
 ```
 
 A reference to another entity is held as that entity's key: `Record.pocket` is a pocket
-key, `Lease.consumer` a consumer id (spec note N06). `Lease` has one field the
-specification does not declare, `id`, which is how an action names its lease (N05). The
-derived sets, such as a pocket's `held_records` or a consumer's `active_leases`, are
-computed once, in the snapshot. A pocket has at most one active lease and a consumer at
-most one, but the double keeps ended leases too, so the `*` ends count them.
+key (spec note N06). `Lease.consumer` and `DeadLetter.nacked_by` hold a consumer id,
+which is a string in the specification too: a consumer is the id a caller sends, no
+entity, and nothing registers it. `Lease` has one field the specification does not
+declare, `id`, which is how an action names its lease (N05). The derived sets, such as a
+pocket's `held_records`, and each consumer id's active lease are computed once, in the
+snapshot. A pocket has at most one active lease, and so has a consumer id, but the
+double keeps ended leases too, so the `*` end of `Lease` counts them.
 
 ### Lifecycles
 
@@ -317,10 +310,6 @@ The five rules that end a lease call `end_lease`, drawn as a subroutine, and it 
 
 ```mermaid
 flowchart LR
-    subgraph identity["identity.py"]
-        t_pj(["PublisherJoins<br/>PUBLISHER_JOINS"]) --> r_pj["PublisherJoins"]
-        t_cj(["ConsumerJoins<br/>CONSUMER_JOINS"]) --> r_cj["ConsumerJoins"]
-    end
     subgraph publish["publish.py"]
         t_pub(["Publish<br/>PUBLISH"])
         t_pub --> PublishIntoNewPocket & PublishNewKey & Supersede & DeferBehindHeldVersion & DropStalePublish
@@ -355,7 +344,7 @@ flowchart LR
     ReleaseRequeuesPocket & ReleaseIdlesEmptyPocket & LeaseExpiryParksPocket & LeaseExpiryKeepsPocketAtFront & LeaseExpiryIdlesEmptyPocket --> end_lease
     classDef trigger fill:#e8f0fe,stroke:#1a56db,color:#000
     classDef event fill:#fef3c7,stroke:#b45309,color:#000
-    class t_pj,t_cj,t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_lexp,t_sexp,t_dexp trigger
+    class t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_lexp,t_sexp,t_dexp trigger
     class t_touch,t_handed,t_lapsed,t_freed event
 ```
 
@@ -393,8 +382,6 @@ entity in the specification; the rest are top level.
 | `LeaseTtlNonNegative` | top level | `_lease_ttl_non_negative` |
 | `SupersededTtlNonNegative` | top level | `_superseded_ttl_non_negative` |
 | `DeadLetterTtlNonNegative` | top level | `_dead_letter_ttl_non_negative` |
-| `UniquePublisherId` | top level | `_unique_publisher_id` |
-| `UniqueConsumerId` | top level | `_unique_consumer_id` |
 | `OnePocketPerKey` | top level | `_one_pocket_per_key` |
 | `OneRecordPerKeyPerPocket` | top level | `_one_record_per_key_per_pocket` |
 | `OneActiveLeasePerPocket` | top level | `_one_active_lease_per_pocket` |
@@ -485,10 +472,11 @@ specification's.
 
 ### The setting
 
-A queue with short TTLs and a fake clock at 0, then a publisher `p` and consumers `c1` and
-`c2`. `show` prints the queue's position counter, each pocket, the named records of pocket
-`pk` (looked up by key), each lease, and the superseded and dead-letter queues, field by
-field in the specification's names, leaving out fields that are null.
+A queue with short TTLs and a fake clock at 0. Nothing joins: `c1` and `c2` below are the
+consumer ids the calls send, each accepted the first time it is sent. `show` prints the
+queue's position counter, each pocket, the named records of pocket `pk` (looked up by
+key), each lease, and the superseded and dead-letter queues, field by field in the
+specification's names, leaving out fields that are null.
 
 ```pycon
 >>> from dataclasses import fields
@@ -499,9 +487,6 @@ field in the specification's names, leaving out fields that are null.
 ...     clock = FakeClock(0)
 ...     config = Config(lease_ttl=1_000, superseded_ttl=5_000, dead_letter_ttl=7_000)
 ...     queue = Queue(config, clock=clock, lease_ids=SequentialLeaseIds())
-...     queue.publisher_joins("p")
-...     queue.consumer_joins("c1")
-...     queue.consumer_joins("c2")
 ...     return queue, clock
 
 >>> def line(entity, *leave_out):
@@ -536,8 +521,8 @@ pocket `pk`. `PublishIntoNewPocket` allots the pocket a position and then `k` on
 
 ```pycon
 >>> queue, clock = setting()
->>> queue.publish("p", "pk", "k", 1, b"v1")
->>> queue.publish("p", "pk", "early", 1, b"e")
+>>> queue.publish("pk", "k", 1, b"v1")
+>>> queue.publish("pk", "early", 1, b"e")
 >>> show(queue, "k", "early")
 next_position: 3
 pocket: key=pk, status=queued, position=0, consecutive_expiries=0
@@ -568,7 +553,7 @@ not change, and `deferred_position` takes the next position, where `v3` arrived:
 
 ```pycon
 >>> clock.set(10)
->>> queue.publish("p", "pk", "k", 3, b"v3")
+>>> queue.publish("pk", "k", 3, b"v3")
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -582,11 +567,11 @@ The scenarios repeat that start through this function:
 ```pycon
 >>> def v3_deferred_behind_v1():
 ...     queue, clock = setting()
-...     queue.publish("p", "pk", "k", 1, b"v1")
-...     queue.publish("p", "pk", "early", 1, b"e")
+...     queue.publish("pk", "k", 1, b"v1")
+...     queue.publish("pk", "early", 1, b"e")
 ...     queue.pull("c1", 1)
 ...     clock.set(10)
-...     queue.publish("p", "pk", "k", 3, b"v3")
+...     queue.publish("pk", "k", 3, b"v3")
 ...     return queue, clock
 
 ```
@@ -614,7 +599,7 @@ flowchart TD
 
 ```mermaid
 sequenceDiagram
-    participant p as Publisher p
+    participant p as Publisher
     participant Q as Queue
     participant c1
     participant c2
@@ -680,7 +665,7 @@ lease: id=lease-1, pocket=pk, consumer=c1, status=released, granted_at=0, expire
 
 ```mermaid
 sequenceDiagram
-    participant p as Publisher p
+    participant p as Publisher
     participant Q as Queue
     participant c1
     participant c2
@@ -752,7 +737,7 @@ dead letter: pocket=pk, key=k, rank=1, payload=b'v1', nacked_by=c1, nacked_at=20
 
 ```mermaid
 sequenceDiagram
-    participant p as Publisher p
+    participant p as Publisher
     participant Q as Queue
     participant c1
     participant c2
@@ -793,9 +778,9 @@ superseded queue at once, and `v5` takes its place and its arrival position. The
 ```pycon
 >>> queue, clock = v3_deferred_behind_v1()
 >>> clock.set(15)
->>> queue.publish("p", "pk", "between", 1, b"b")
+>>> queue.publish("pk", "between", 1, b"b")
 >>> clock.set(18)
->>> queue.publish("p", "pk", "k", 5, b"v5")
+>>> queue.publish("pk", "k", 5, b"v5")
 >>> show(queue, "k")
 next_position: 5
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -830,7 +815,7 @@ dead letter: pocket=pk, key=k, rank=1, payload=b'v1', nacked_by=c1, nacked_at=20
 
 ```mermaid
 sequenceDiagram
-    participant p as Publisher p
+    participant p as Publisher
     participant Q as Queue
     participant c1
     participant c2

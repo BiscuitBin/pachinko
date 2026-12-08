@@ -61,6 +61,8 @@
     {"path": "decisions/0021-project-managed-quint-cli.md", "title": "Decision 0021: A project-managed Quint CLI", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_quint_cli"], "requires": []},
     {"path": "decisions/0022-quint-model-of-the-queue.md", "title": "Decision 0022: A Quint model of the queue", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_quint_model"], "requires": []},
     {"path": "decisions/0023-pocket-order.md", "title": "Decision 0023: Where the pocket order lives", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_order"], "requires": []},
-    {"path": "decisions/0024-quint-studio-machine.md", "title": "Decision 0024: A project-managed machine for Quint Studio", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_quint_studio_machine"], "requires": []}
+    {"path": "decisions/0024-quint-studio-machine.md", "title": "Decision 0024: A project-managed machine for Quint Studio", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_quint_studio_machine"], "requires": []},
+    {"path": "decisions/0025-caller-contract.md", "title": "Decision 0025: The caller contract", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_caller_contract"], "requires": []},
+    {"path": "decisions/0027-no-joining.md", "title": "Decision 0027: No joining: a consumer is the id it sends", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_no_joining"], "requires": []}
   ]
 }

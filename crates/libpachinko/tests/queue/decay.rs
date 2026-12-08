@@ -17,9 +17,7 @@ use libpachinko::{
     RecordKey, Timestamp,
 };
 
-use crate::fixture::{
-    DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, config, consumer, letter_rows, publisher,
-};
+use crate::fixture::{DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, config, consumer, letter_rows};
 
 /// Milliseconds of a TTL.
 fn millis(ttl: Duration) -> u64 {
@@ -192,8 +190,6 @@ fn stepping(lease_ttl: Duration) -> (SteppingQueue, LeaseId) {
     settings.lease_ttl = lease_ttl;
     let clock = SteppingClock(Arc::new(AtomicU64::new(1_000)));
     let mut queue = Queue::new(settings, clock, CountingLeaseIds::default()).unwrap();
-    queue.publisher_joins(publisher()).unwrap();
-    queue.consumer_joins(consumer("c1")).unwrap();
     let publish = |key: &str, rank| {
         Publication::new(
             PocketKey::new("a"),
@@ -202,12 +198,12 @@ fn stepping(lease_ttl: Duration) -> (SteppingQueue, LeaseId) {
             Payload::from(key.as_bytes()),
         )
     };
-    queue.publish(&publisher(), publish("a1", 1)).unwrap();
-    queue.publish(&publisher(), publish("a2", 1)).unwrap();
+    queue.publish(publish("a1", 1)).unwrap();
+    queue.publish(publish("a2", 1)).unwrap();
     let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&consumer("c1"), 10) else {
         panic!("expected a batch")
     };
-    queue.publish(&publisher(), publish("a1", 2)).unwrap();
+    queue.publish(publish("a1", 2)).unwrap();
     queue
         .nack(&consumer("c1"), lease, &RecordKey::new("a2"))
         .unwrap();

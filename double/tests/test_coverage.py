@@ -57,9 +57,9 @@ SPEC_INVARIANT = re.compile(r"^\s*invariant (\w+) \{", re.MULTILINE)
 # the `Entity.field` it waits on, which is the name of that trigger's table.
 SPEC_WHEN = re.compile(r"^\s*when: (?:(?P<event>\w+)\(|\w+: (?P<clock>\w+\.\w+) <= now$)", re.MULTILINE)
 
-SCENARIO_COUNT = 93
-RULE_COUNT = 32
-INVARIANT_COUNT = 35
+SCENARIO_COUNT = 95
+RULE_COUNT = 30
+INVARIANT_COUNT = 33
 
 # Any comment line that looks like a tag, however misspelt, then the one form
 # a tag may take. A line the first matches and the second does not is a typo.
@@ -132,17 +132,17 @@ def defined_tests() -> list[tuple[str, tuple[str, int]]]:
 class SourcesTest(unittest.TestCase):
     """The three lists parse to their known counts, each name once."""
 
-    def test_the_catalog_holds_93_scenarios(self) -> None:
+    def test_the_catalog_holds_95_scenarios(self) -> None:
         ids = parse(CATALOG_ROW, CATALOG)
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)
 
-    def test_the_specification_holds_32_rules(self) -> None:
+    def test_the_specification_holds_30_rules(self) -> None:
         names = parse(SPEC_RULE, SPECIFICATION)
         self.assertEqual(len(names), RULE_COUNT)
         self.assertEqual(len(set(names)), RULE_COUNT)
 
-    def test_the_specification_holds_35_invariants(self) -> None:
+    def test_the_specification_holds_33_invariants(self) -> None:
         names = parse(SPEC_INVARIANT, SPECIFICATION)
         self.assertEqual(len(names), INVARIANT_COUNT)
         self.assertEqual(len(set(names)), INVARIANT_COUNT)
