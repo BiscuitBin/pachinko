@@ -606,7 +606,12 @@ instruction and names the model used.
    ticket branch. If step 3's answer left no store to read, there is no section and
    nothing to commit: the upsides and downsides of each confirmed reading are written
    in the hand-back, each drawn from this repository's facts and naming the fact it
-   rests on. Then give the maintainer:
+   rests on. Step 5's review did not run on this branch, so the adversarial review of
+   `CONVENTIONS.md` §14 runs here, before the stop, over that hand-back text: both
+   lenses, the conformance reviewer with the questions step 5 gives it, read for the
+   hand-back in place of a section, and the breakage reviewer for any statement about
+   this repository that the tree does not bear out. No source was fetched, so that
+   review uses no network and grades no row. Then give the maintainer:
    - each confirmed reading with its upsides and downsides, from the section or from
      the hand-back, and what could not be verified;
    - step 3's answers on what the service does today with the keys it was asked about;
@@ -651,7 +656,10 @@ instruction and names the model used.
    `tickets/README.md`; add them to the hand-back's list of changed files. Otherwise
    write none.
 9. **Close.** Run `git fetch origin` (network, authorised by this step) and merge the
-   base step 1 settled, or rebase onto it (`CONVENTIONS.md` §11). If the merge changed
+   base step 1 settled, or rebase onto it (`CONVENTIONS.md` §11): the remote-tracking
+   branch as that fetch left it, `origin/main` or the `origin/` branch of another
+   base, and never a local branch of the same name, which the fetch does not move.
+   If the merge changed
    `docs/explanation/prior-art.md`, reconcile the section, the introduction, the
    evidence grades and "What this page does not establish" with what it brought, and
    re-read each "Today" fact that a ticket merged meanwhile has changed. Set
@@ -688,7 +696,9 @@ instruction and names the model used.
 - No text says a reading is adopted. A recommendation, if given, is labelled as the
   executor's.
 - `git diff <base>...HEAD` touches no path under `docs/specs/`, `crates/`, `double/` or
-  `quint/`, and no path outside Files touched.
+  `quint/`, and no path outside Files touched. It touches
+  `docs/explanation/prior-art.md` only if step 5 ran, and a new file under `tickets/`
+  only if the maintainer asked for that follow-up ticket at step 7.
 - The maintainer's ruling at step 7 is quoted in the hand-back with its date, and
   nothing before it chose an option. The list of what a follow-up would change follows
   it, or the hand-back says why there is none. If the maintainer withdrew the idea at
@@ -697,7 +707,10 @@ instruction and names the model used.
   the upsides and downsides the ruling was given on are in the hand-back.
 - `just check-links-online` was run with authorisation and its result quoted, or the
   hand-back says it was not run, or no outward link was added.
-- Each adversarial review in Steps ran, and every valid finding is fixed or handed back.
+- Each adversarial review the branch taken reaches ran, and every valid finding is
+  fixed or handed back: step 5's and the closing one where a section was written; the
+  one before step 7's stop, over the hand-back, and the closing one where no store was
+  read; the closing one alone after a withdrawal at step 3.
 - The closing merge or rebase of step 9 ran, and Verification was rerun and requoted
   at the resulting commit.
 - `just check` ends with `All checks passed and the worktree is unchanged.` and
@@ -706,9 +719,11 @@ instruction and names the model used.
 ## Verification
 
 Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed").
-Replace `<base>` with the base step 1 settled. The heading in the commands is the
-suggested one; use the heading step 5 chose. The two lines about the section apply only
-if step 5 ran; the hand-back says so when it did not.
+Replace `<base>` with the remote-tracking branch of the base step 1 settled,
+`origin/main` unless the maintainer named another, as step 9's fetch left it. The
+heading in the commands is the suggested one; use the heading step 5 chose. The two lines about the section apply only
+if step 5 ran; the hand-back says so when it did not. Set `section` and `followups` as
+the comment above them says, for the branch taken, and quote the values used.
 
 ```sh
 set -o pipefail
@@ -724,14 +739,23 @@ git diff --no-renames --name-only <base>...HEAD | rg -c -F 'docs/explanation/pri
 # pass as "no match": both lines must print "exit 0"
 mkdir -p ai_tmp && git diff --no-renames --name-only <base>...HEAD -- docs/specs crates double quint >| ai_tmp/t53-protected.txt; echo "git diff: exit $?"
 [ ! -s ai_tmp/t53-protected.txt ]; echo "exit $?"
-# every changed path is one of this ticket's Files touched. The list is read into a
-# file first and must not be empty (exit 0 twice). The search then prints each path
-# that is not the page, the index or this ticket: it must print nothing and exit 1,
-# so the last line prints "exit 0". If the maintainer asked at step 7 for a follow-up
-# ticket, its new files under tickets/ are printed instead: name each in the hand-back
+# every changed path is one the branch taken allows. The index and this ticket are
+# always allowed. The page is allowed only if step 5 ran: set section=yes then, and
+# leave it "no" after a withdrawal or an answer that left no store to read, so that
+# an edit to the page fails there. A follow-up ticket is allowed only if the
+# maintainer asked for it at step 7: set followups to its exact path, or to several
+# joined by "|", each dot written "\.", and leave it empty otherwise. The list is read
+# into a file first and must not be empty (exit 0 twice). The search then prints each
+# path that is not allowed: it must print nothing and exit 1, so the last line prints
+# "exit 0"
+section=no
+followups=''
+allowed='tickets/README\.md|tickets/T53-pockets-as-object-storage\.md'
+if [ "$section" = yes ]; then allowed="${allowed}|docs/explanation/prior-art\.md"; fi
+if [ -n "$followups" ]; then allowed="${allowed}|${followups}"; fi
 git diff --no-renames --name-only <base>...HEAD >| ai_tmp/t53-names.txt; echo "git diff: exit $?"
 [ -s ai_tmp/t53-names.txt ]; echo "exit $?"
-rg -n -v '^(docs/explanation/prior-art\.md|tickets/README\.md|tickets/T53-pockets-as-object-storage\.md)$' ai_tmp/t53-names.txt
+rg -n -v "^(${allowed})\$" ai_tmp/t53-names.txt
 [ "$?" -eq 1 ]; echo "exit $?"
 just check; echo "exit $?"
 status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"

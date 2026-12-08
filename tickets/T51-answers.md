@@ -132,10 +132,19 @@ under "What the draft chose that no answer fixes": "The parameter lists are the 
 too, and no answer fixes them." The confirmed rule says an answer "names the caller and
 the arguments it answers", and no answer says whether that is every argument of the
 trigger or only those that tell which action is answered. The draft took the second
-reading without asking: `Published` names no rank, no payload and no publisher, the
+reading without asking: `Published` names no rank and no payload, the
 Pull answers name no `limit`, and `Renewed`, `Marked` and `Released` name the lease the
 rule looked up and not a `lease_id`. Step 3 puts the two readings to the maintainer
 before any emission lands, and the lists land as that answer leaves them.
+
+The caller is not part of that question. The rule has an answer name the caller under
+either reading, and the record says so: "The caller is not part of what is open." The
+draft was written on a module whose `Publish` still binds a publisher, and the drafted
+`Published` names none, which is short of the rule. While `Publish` takes a publisher,
+the caller of a publish is that publisher, and on such a tree this ticket's `Published`
+names it beside the drafted arguments. Once `tickets/T45-drop-joining.md` has removed
+the argument, a publish has no caller to name and the drafted list stands. "The other
+tickets" says which ticket removes the publisher in each landing order.
 
 For the double the record says what moves and not the whole shape: its `publish`
 "returns an outcome", its `ack` and `nack` "return the timestamp", and its `release`
@@ -214,7 +223,9 @@ the variant:
   `expires_at` this ticket adds.
 
 The argument lists above are the draft's. Step 3's answer on which arguments an answer
-names may add to them, and they land as it leaves them.
+names may add to them, and they land as it leaves them. On a tree where `Publish` still
+takes a publisher, each of the five `Published` emissions also names that publisher,
+whatever step 3's answer is.
 
 Every rule this ticket changes gains `ensures` and no `requires`. `allium plan` numbers
 a rule's `rule-failure` obligations by the position of each `requires`, so no existing
@@ -531,9 +542,21 @@ it.
   `lapsed` leases as they are, and moves no clock read.
 - **`tickets/T45-drop-joining.md`** removes joining and the publisher argument of
   `Publish`. If it has merged, the fixtures, the double's guide and the wire drivers
-  have no joins; if it has not, they keep them. Whether `Published` names the
-  publisher while `Publish` still takes one is part of step 3's question on which
-  arguments an answer names.
+  have no joins; if it has not, they keep them. The confirmed rule has an answer name
+  the caller, and while `Publish` takes a publisher the caller is the publisher. So
+  the landing order says what `Published` names and which ticket takes the publisher
+  out:
+  - *T45 merged before this ticket's step 1.* `Published` lands with no publisher, in
+    the module and in the model.
+  - *T45 merges while this ticket runs.* This ticket's closing merge, step 10, takes
+    the publisher out of everything this ticket put it in.
+  - *This ticket merges first.* `Published` names the publisher in the module and in
+    the model. T45 then removes it with the trigger's argument, since an emission
+    cannot name what its trigger no longer binds. T45's text predates decision 0025:
+    its Non-goals say "no change to what an action answers", and its Files touched
+    name the `Publish` trigger and not the emissions. Bringing T45 in line is its
+    owner's work. This ticket's hand-back says that `Published` landed with a
+    publisher and lists each place that carries it, for T45's executor.
 - **`tickets/T48-bound-rank-to-signed-64-bit.md`** lands `RankOutOfRange` and wire rows
   5 and 6, among them "on the batch route one such row refuses the whole batch". This
   ticket keeps the batch route's 200 and its row values and adds nothing for a rank out
@@ -622,8 +645,9 @@ finding 2 is answered. The handbook, the catalog and the load generator agree.
 - No `NothingClaimed`, no `requires: limit >= 1` and no change to a Pull rule's guard:
   `tickets/T46-no-claim-without-records.md`'s. One exception: if T46 has merged and
   step 3's answer adds an argument to `NothingClaimed`, this ticket adds that argument
-  to the emission, and to what the double and the model hand back for it, and changes
-  nothing else T46 landed.
+  to the emission (step 4), to what the model hands back for it (step 5) and, where
+  that answer has the double carry it, to what the double hands back (step 8), and
+  changes nothing else T46 landed.
 - No change to what a tick reports, to `TickReport` or to any clock read:
   `tickets/T42-clock-model.md`'s.
 - No change to `PublishOutcome` or `PullOutcome` in the Rust, to the single `PUT`'s
@@ -642,8 +666,8 @@ finding 2 is answered. The handbook, the catalog and the load generator agree.
 
 | Path | Class | Content |
 | --- | --- | --- |
-| `docs/specs/pachinko.allium` | shared, own lines | The six values in the form steps 2 and 3 settle; `Published` in the five Publish rules; `expires_at` in the two `Batch` emissions; `Marked` in the four mark rules; `Renewed` in `Renew`; `Released` in the two Release rules; the Vocabulary entry for a batch; the arguments of each of those emissions as step 3's answer leaves them, and of `NothingClaimed` only if T46 has merged and that answer changes them |
-| `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt` | Only where that tree holds each path: what a step hands back, the model's `Answer` and `answer`, for the publish and release rules the model has, with the effects and properties that read it; each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator; and in each replay that exists, what it compares of an answer |
+| `docs/specs/pachinko.allium` | shared, own lines | The six values in the form steps 2 and 3 settle; `Published` in the five Publish rules; `expires_at` in the two `Batch` emissions; `Marked` in the four mark rules; `Renewed` in `Renew`; `Released` in the two Release rules; the Vocabulary entry for a batch; the arguments of each of those emissions as step 3's answer leaves them, and of `NothingClaimed` only if T46 has merged and that answer changes them; the publisher in `Published`, only while `Publish` takes one |
+| `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt` | Only where that tree holds each path: what a step hands back, the model's `Answer` and `answer`, for the publish and release rules the model has, and for the `Batch` and `NothingClaimed` where step 3's answer changed their lists, with the effects and properties that read it; each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator; and in each replay that exists, what it compares of an answer |
 | `crates/libpachinko/src/queue/settle.rs`, `queue/renew.rs`, `queue/types.rs`, `queue.rs`, `lib.rs` | shared, own lines | `ack` and `nack` return the lease's `expires_at`; `SettleOutcome` removed; `release` returns the fate and the lease's id; the doc comments, the doctests, the table in `lib.rs` and the exports |
 | `crates/libpachinko/tests/queue/settle.rs`, `lease.rs`, `expiry.rs`, `decay.rs`, `fixture.rs`, `invariants.rs`, `walk.rs`, `walk/model.rs` | shared, own lines | The answers of S040, S042, S047, S063, S067, S068, S077, S084 and S086; the releases of S053, S055, S057, S066, `Ending::end` and the stamping test; the two revive corners; the walk's model and what it reads of a release; the new obligations' tags |
 | `crates/libpachinko/src/queue/leases.rs` | shared, own lines, only if step 3's answer asks for it | A unit test of a release's ended lease, in the module that ends it |
@@ -756,19 +780,28 @@ with `--help` on the day.
    - **Which arguments an answer names.** The rule the maintainer confirmed says an
      answer or a refusal "names the caller and the arguments it answers". No answer
      says whether that is every argument of the trigger, and decision 0025 says so
-     under "What the draft chose that no answer fixes". Put the two readings, each
+     under "What the draft chose that no answer fixes". The caller is not part of the
+     question: the rule has an answer name the caller under either reading, so while
+     `Publish` still takes a publisher `Published` names it. Say so in the question,
+     with which ticket removes it ("The other tickets"), so that the maintainer can
+     object, and do not put it as an option. Put the two readings, each
      with what it changes, and recommend nothing beyond the evidence:
-     - *Every argument of the trigger.* `Published` gains the rank and the payload,
-       and the publisher while `Publish` still takes one. `Batch`, `NoPocketAvailable`
+     - *Every argument of the trigger.* `Published` gains the rank and the payload.
+       `Batch`, `NoPocketAvailable`
        and `NothingClaimed` gain the `limit`. `Renewed`, `Marked` and `Released` name
        the lease the rule looked up: ask whether that names the `lease_id` the trigger
        carries once `tickets/T52-refusals.md` lands, or whether each is to name the id
        itself. A refusal carries every argument too, the payload of a refused publish
        among them.
      - *The arguments that tell which action is answered.* The lists stand as
-       drafted. While `Publish` still takes a publisher the drafted `Published` names
-       no caller, which "names the caller" does not fit: ask whether it names the
-       publisher until `tickets/T45-drop-joining.md` lands.
+       drafted, with the publisher in `Published` while `Publish` takes one. A
+       refusal then carries its name and those arguments, and not, for one, the
+       payload of a refused publish. The two guarantees `tickets/T52-refusals.md`
+       lands close by saying that a refusal tells the caller its name and what the
+       caller sent, after the answer to point 3 beside the nine, "The name and what
+       was sent (Recommended)". Ask whether that sentence stands as worded under
+       this reading, or how it is to read: T52 lands it as this answer leaves it
+       and does not reword it alone.
 
      Under either reading the Rust's return values and the wire's replies stay as
      Context has them, since by the same rule they "need not repeat what the caller
@@ -788,6 +821,9 @@ with `--help` on the day.
 4. **The specification.** Use the `spec-change` skill. Land the lines listed under "The
    text this ticket adds to the module", with the six values in the form step 3 fixed
    and each emission's arguments as step 3's answer leaves them, on T50's merged text.
+   If the tree's `Publish` takes a publisher, each `Published` names it. If T46 has
+   merged and step 3's answer adds an argument to `NothingClaimed`, add it to the
+   emission T46 landed, the one line this ticket changes of T46's.
    Add no `requires`, change no guard, and leave the `when` of every rule as it is.
    Reword the Vocabulary entry for a batch so that it names the lease's `expires_at`.
    Run `just check-specs` and `just analyse-specs`, then `just plan-spec pachinko`, and
@@ -809,11 +845,21 @@ with `--help` on the day.
    - Give `Answer` a variant for `Published`, carrying the pocket key, the record key
      and the outcome, and one for `Released`, carrying the consumer, the lease and the
      fate, under the module's names, with whatever step 3's answer added to either
-     list in the module. Each Publish rule the model has hands back
+     list in the module, and with the publisher in `Published` while the model's
+     publish step carries one (`StepPublish` does at `2c55524`). Each Publish rule
+     the model has hands back
      `Published` with its outcome, and each Release rule it has hands back `Released`
      with its fate, where each hands back `NoAnswer` today; `effect_<Rule>` asserts
      the new value. The joins, a refused step and `UnansweredStepChangesNothing` keep
      `NoAnswer`.
+   - Every other answer of the model follows what step 4 landed for it in the
+     module. If step 3's answer added an argument to the module's `Batch`, the
+     model's `Batch` gains it: at `2c55524` `StepPull` carries the `limit` and the
+     model's `Batch` does not. If T46 has merged, brought `NothingClaimed` into the
+     model, and step 4 added an argument to its emission, the model's
+     `NothingClaimed` gains it. `NoPocketAvailable` moves only with the ticket the
+     maintainer named for it at step 3. Each `effect_<Rule>`, property, witness and
+     mutant that builds or matches the changed answer follows.
    - Re-read every definition that reads `answer` or matches on it, and say in the
      hand-back that each still means what it meant.
    - Change nothing for a behaviour the model's header lists under "Not yet
@@ -827,7 +873,9 @@ with `--help` on the day.
      mutation and the property it names, and list each in the hand-back. The six
      patches named under "What exists today" carry the line this step changes; check
      every other patch by applying it.
-   - If `quint/traces/` exists, run `just quint-traces` to regenerate it, changing
+   - If `quint/traces/` exists, read `just --summary` before anything is run for it.
+     If that lists no `quint-traces`, stop and ask, running nothing in its place. If
+     it lists one, run `just quint-traces` to regenerate the fixtures, changing
      `scripts/quint-traces.py` where a witness changes, and keep each replay that
      exists green: the Rust test under `crates/libpachinko/tests/queue/walk/` in
      `just test`, and `double/tests/test_replay.py` in `just python-double`. Say what
@@ -841,8 +889,8 @@ with `--help` on the day.
      record. Read what that tree's recipes check and say so in the hand-back. At
      `2c55524` neither reads a fixture, since `just check-quint` typechecks the model
      and `just verify-quint` runs its properties, witnesses and mutants, and the
-     `Justfile` has no `quint-traces` recipe. If `quint/traces/` exists and
-     `just --summary` lists no `quint-traces`, stop and ask.
+     `Justfile` has no `quint-traces` recipe, which is why the recipe list is read
+     before that recipe is run.
 
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T51-2, over the
    specification diff and the model diff, before any test or code. Is every added
@@ -933,7 +981,15 @@ with `--help` on the day.
      hands back through `Outcome.answer`, as step 2 wrote it down: each of the five
      Publish effects answers its outcome, each of the four mark effects and `Renew`'s
      the lease's `expires_at`, and each Release effect its fate with the lease's id.
-     `Batch` gains `expires_at`. The outcome's and the fate's values are the module's
+     The id in the double's release is this ticket's reading and no ruling (Context,
+     Open points): if the maintainer has said the double answers the fate alone, it
+     carries none, and its tests assert none.
+     `Batch` gains `expires_at`. Where step 3's answer changed an emission's list in
+     the module, the `Batch`'s or, if T46 has merged, `NothingClaimed`'s, the
+     double's value for that answer gains the argument only if that answer says the
+     double carries it; if it does not say, ask before the double moves, since the
+     rule lets a reply leave out what the caller sent and no answer says which the
+     double is. The outcome's and the fate's values are the module's
      six, in the form step 3 fixed. The revive rules and the `Freed` rules answer
      nothing, so one outcome still hands back one answer.
    - `fixtures.publish_answers_nothing` goes; each caller asserts the outcome its
@@ -983,11 +1039,17 @@ with `--help` on the day.
 
    Run `just check-docs`.
 10. **Close.** Use the `project-check` skill. Run `git fetch origin` (network,
-    authorised by this step) and merge the base step 0 named, or rebase onto it. Read
+    authorised by this step) and merge the base step 0 named, or rebase onto it: the
+    remote-tracking branch as that fetch left it, `origin/main` or the `origin/`
+    branch of another base, and never a local branch of the same name, which the
+    fetch does not move. Read
     step 5's condition again against the merged tree, and do that step again if the
     merge brought in or changed the model, a mutant patch, the fixtures or a replay.
     Re-read what any ticket merged since step 1 changed in the lines this ticket
-    touches.
+    touches. If `tickets/T45-drop-joining.md` merged meanwhile, `Publish` no longer
+    binds a publisher: take the publisher out of the five `Published` emissions and
+    out of the model's `Published`, with each mutant, fixture and replay line that
+    carries it, before any gate runs.
 
     **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T51-3, over the whole
     diff, both lenses. Can the gate pass while an ack still answers an `outcome`, in
@@ -1019,7 +1081,11 @@ with `--help` on the day.
   shown failing.
 - The maintainer's answers at step 3 are quoted with their dates, and nothing before
   them chose a form, a witness or a reading of which arguments an answer names. Each
-  emission in the module carries the arguments that answer gives. If the form question
+  emission this ticket lands carries the arguments that answer gives, and `Published`
+  names the publisher if the landed `Publish` takes one. An answer that has `Renewed`,
+  `Marked` and `Released` name `lease_id` itself is `tickets/T52-refusals.md`'s to
+  land, and the hand-back says it was left to T52. If T46 had merged and the answer
+  added an argument to `NothingClaimed`, its emission carries it. If the form question
   was skipped, the hand-back names the form and quotes the reference's sentence that
   defines it.
 - In `docs/specs/pachinko.allium`: each of the five Publish rules emits `Published`
@@ -1032,7 +1098,10 @@ with `--help` on the day.
 - The hand-back lists the obligations `just plan-spec pachinko` gained against step 2's
   output, and no `rule-failure` id moved.
 - Where the tree holds `quint/pachinko.qnt`: every Publish and Release rule the model
-  has hands back its answer, a refused or unanswered step hands back nothing, each
+  has hands back its answer, `Published` with the publisher while the model's publish
+  step carries one; the model's `Batch`, and its `NothingClaimed` if it has one, carry
+  each argument step 4 added to their emissions in the module; a refused or
+  unanswered step hands back nothing, each
   re-cut mutant is listed with the property it still breaks, and `just check-quint`
   passes, with `just verify-quint` where the recipe exists. The hand-back says what
   that tree's gates check of the fixtures.
@@ -1043,7 +1112,8 @@ with `--help` on the day.
   repeat, with the clock moved between them. Nothing in the answer tells the two apart.
 - In the library, `SettleOutcome` is gone and `Queue::release` returns the fate and the
   id the pull handed out, for a requeued pocket and for an idled one. In the double,
-  `release` answers the same fate and the same id.
+  `release` answers the same fate and, by this ticket's reading unless the maintainer
+  has said otherwise, the same id; the hand-back names it as a reading.
 - In the double, a publish answers `created`, `new_key`, `superseded` or `stale` as the
   contract's table gives, a deferral `superseded` among them, and `Batch` carries the
   lease's `expires_at`.
@@ -1106,6 +1176,13 @@ rg -c 'ensures: Published\(' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: Renewed\(' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: Marked\(' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: Released\(' docs/specs/pachinko.allium; echo "exit $?"
+# Published names the publisher exactly while Publish binds one: the two counts are
+# equal, 5 and 5 on a tree without T45 and 0 and 0 on one with it, and neither
+# search failed (exit 0). The count of 5 emissions above is the positive control
+t=$(rg -c 'when: Publish\(publisher,' docs/specs/pachinko.allium); rt=$?
+p=$(rg -U --count-matches 'ensures: Published\([^)]*publisher' docs/specs/pachinko.allium); rp=$?
+echo "triggers that bind a publisher: ${t:-0} (rg exit $rt); emissions that name one: ${p:-0} (rg exit $rp)"
+[ "$rt" -le 1 ] && [ "$rp" -le 1 ] && [ "${t:-0}" -eq "${p:-0}" ]; echo "exit $?"
 # both Batch emissions carry the lease's expires_at: prints 2 (exit 0)
 rg -U --count-matches 'ensures: Batch\([^)]*expires_at: now \+ config\.lease_ttl\s*\)' \
   docs/specs/pachinko.allium; echo "exit $?"
@@ -1223,6 +1300,8 @@ git status --short; echo "exit $? (must print nothing)"
 - **Which arguments an answer names.** The confirmed rule says "the arguments it
   answers" and no answer says whether that is every argument of the trigger. Step 3
   puts the two readings, and the drafted lists land only as the answer leaves them.
+  The caller is not part of it: `Published` names the publisher while `Publish` takes
+  one, and whichever of this ticket and T45 lands second takes it out.
 - **The names `PublishOutcome` and `PocketFate`** are the draft's. This ticket keeps
   them unless step 3's answer changes the form in a way that removes or renames them.
 - **The Rust's release returns a pair,** `(PocketFate, LeaseId)`. Decision 0025 says

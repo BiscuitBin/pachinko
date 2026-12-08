@@ -68,7 +68,10 @@ answer marks the option the executing agent suggested in the question.
   list is the one stated exception. No answer says whether "what the caller sent" is
   every argument the caller sent. `tickets/T51-answers.md` puts that to the maintainer
   at its step 3, as one question on which arguments an answer or a refusal names, and
-  this ticket reads the answer at step 1.
+  this ticket reads the answer at step 1. Both drafted guarantees close with the
+  sentence that a refusal tells the caller its name and what the caller sent. Those
+  are the answer's words, so T51's question also asks whether the sentence stands
+  under a narrower reading, and this ticket lands it as that answer leaves it.
 - **The wire** (the nine-row table, "Confirm; the outcome field goes (Recommended)").
   Row 3: "409 `lease_not_active` and 403 `lease_not_yours` stay." Row 5: "A rank out of
   range stays 400 `bad_request`, and on the batch route one such row refuses the whole
@@ -481,7 +484,11 @@ and starts from it.
   of an id never issued may be one driver; step 1 reads what T50 merged.
 - **T51** (`tickets/T51-answers.md`) lands `Renewed`, `Marked` and `Released` in the
   same seven rules. This ticket adds its two lines at the head of each rule and leaves
-  T51's `ensures` as merged.
+  T51's `ensures` as merged, with one exception. If the maintainer's answer at T51's
+  step 3 has those three answers name the lease's id itself, this ticket changes that
+  one argument in each of the seven emissions, at step 3, since the trigger carries
+  the id only once this ticket lands. T51's acceptance leaves that change to this
+  ticket.
 - **T48** (`tickets/T48-bound-rank-to-signed-64-bit.md`) lands the rank's bound and
   `RankOutOfRange`. The record: "T48 and the refusals ticket, T52, each write their
   part, and whichever lands second adds the line." Step 4 has the three cases.
@@ -619,7 +626,12 @@ copied to the findings file, since a read-only Codex cannot write one.
 1. **The merged state and the plan.** Use the `plan-change` skill. Read
    `docs/decisions/0025-caller-contract.md` in full, and what T50 and T51 merged, with
    the maintainer's answer in T51's hand-back on which arguments an answer or a refusal
-   names. If T51's hand-back holds no such answer, stop and ask. Note
+   names. If T51's hand-back holds no such answer, stop and ask. Read with it what
+   that answer says of the guarantees' closing sentence, that a refusal tells the
+   caller its name and what the caller sent. If the answer narrowed what a refusal
+   carries and says nothing of that sentence, stop and ask whether it stands as
+   worded: the words are the answer to point 3 beside the nine, and this ticket does
+   not reword them alone. Note
    for each of T45, T46, T47, T48 and T42's follow-up whether it has merged and what it
    changed in a text this ticket edits. Re-read everything "What exists today" names
    and correct each line number. Run `just plan-spec pachinko`, keep its output as the
@@ -674,7 +686,11 @@ copied to the findings file, since a read-only Codex cannot write one.
    of the two Ack rules, of the two Nack rules and of the two Release rules are still
    disjoint.
 4. **The specification: the guarantees.** Add `LeaseActionRefusals` to `Consuming` as
-   drafted. For `Publishing`, read what T48 merged and take the case that holds:
+   drafted. Its closing sentence, on what a refusal tells the caller, lands as the
+   answer step 1 read leaves it, and so does the same sentence in the guarantee on
+   `Publishing`: as drafted if that answer lets it stand, and in the maintainer's
+   words if it does not. The guarantee and the double's fields at step 8 then say the
+   same thing. For `Publishing`, read what T48 merged and take the case that holds:
    - *T48 has not merged.* The module has no bound, so the `RankOutOfRange` sentence
      has nothing to rest on. Write `PublishRefusals` with the `EqualRank` sentence, the
      sentence on the order and the sentence on what a refusal tells, and say in the
@@ -729,12 +745,17 @@ copied to the findings file, since a read-only Codex cannot write one.
    reach is not added to it. Where the model's header lists a behaviour under "Not yet
    modelled", change nothing there and say so in the hand-back.
 
-   In this order: edit the model; time each new property on a draft, one at a time,
-   before relying on it, and **stop and ask** if `just verify-quint` no longer fits its
-   CI job, never dropping an instance, shrinking a domain or lowering a bound; re-cut
+   In this order: read `just --summary` and say in the hand-back whether it lists
+   `verify-quint` and `quint-traces`; edit the model; where `verify-quint` is listed,
+   time each new property on a draft, one at a time, before relying on it, and **stop
+   and ask** if `just verify-quint` no longer fits its CI job, never dropping an
+   instance, shrinking a domain or lowering a bound; where it is not listed, run
+   nothing in its place and say in the hand-back that no new property was timed or
+   verified on this tree; re-cut
    each mutant patch under `quint/mutants/` that the edit breaks, keeping its mutation
    and the property it names, and list each in the hand-back; if `quint/traces/`
-   exists, run `just quint-traces` to regenerate it, changing
+   exists and `quint-traces` is not listed, stop and ask, running nothing in its
+   place; if it is listed, run `just quint-traces` to regenerate the fixtures, changing
    `scripts/quint-traces.py` where a witness changes, and keep each replay that exists
    green, the Rust test under `crates/libpachinko/tests/queue/walk/` in `just test` and
    `double/tests/test_replay.py` in `just python-double`, where a field or a step the
@@ -746,9 +767,8 @@ copied to the findings file, since a read-only Codex cannot write one.
    model whose hash the fixtures do not record. Read what that tree's recipes check
    and say so in the hand-back. At `2c55524` neither reads a fixture, since
    `just check-quint` typechecks the model and `just verify-quint` runs its
-   properties, witnesses and mutants, and the `Justfile` has no `quint-traces` recipe.
-   If `quint/traces/` exists and `just --summary` lists no `quint-traces`, stop and
-   ask. In each replay
+   properties, witnesses and mutants, and the `Justfile` has no `quint-traces` recipe,
+   which is why the recipe list is read first. In each replay
    that exists, the row for a refusal's name is dropped, rewritten or kept as step 2's
    answer says, and the row for a lease id's value is T50's. How each replay maps a
    lease moves with the model: where it mapped the model's index to the
@@ -818,10 +838,19 @@ copied to the findings file, since a read-only Codex cannot write one.
    looking an id up among every lease it keeps; nothing may depend on telling an ended
    lease from an id never issued. What each of the double's refusals carries of what the
    caller sent follows the answer step 1 read. Today `EqualRankRefused` carries the
-   pocket key, the record key and the rank, and not the payload or the publisher: under
-   "every argument" its fields gain what is missing, and under the other reading they
-   stay. The Rust's variants do not move with it, since a return value "need not repeat
-   what the caller sent". Run `just fmt-check`, `just clippy`, `just test`,
+   pocket key, the record key and the rank, and not the payload or the publisher. Under
+   "every argument" its fields gain what is missing. Under the other reading its fields
+   are the arguments that answer names as telling which action is refused, which need
+   not be today's three: compare the two and change what differs. Under either
+   reading the confirmed rule has a refusal name the caller, and while `Publish` takes
+   a publisher the caller is the publisher, which `EqualRankRefused` does not carry
+   today. Whether the double's refusal carries it until
+   `tickets/T45-drop-joining.md` lands is read from that answer; if the answer does
+   not say, ask before the fields move, since the rule lets a reply leave out what the
+   caller sent and no answer says which the double is. Read each other refusal this
+   ticket touches against the answer in the same way. The Rust's variants do not move
+   with it, since a return value "need not repeat what the caller sent". Run
+   `just fmt-check`, `just clippy`, `just test`,
    `just coverage`, `just doc`, `just effects`, `just semver` and `just python-double`
    as the change needs them.
 9. **The notes and the handbook.** `double/SPEC-NOTES.md`: finding 5 says the names,
@@ -838,7 +867,10 @@ copied to the findings file, since a read-only Codex cannot write one.
    Record the change in both Unreleased sections of `CHANGELOG.md`. Run
    `just check-docs`.
 10. **Close.** Use the `project-check` skill. Run `git fetch origin` (network,
-    authorised by this step) and merge or rebase onto the base step 0 named. Read step
+    authorised by this step) and merge or rebase onto the base step 0 named: the
+    remote-tracking branch as that fetch left it, `origin/main` or the `origin/`
+    branch of another base, and never a local branch of the same name, which the
+    fetch does not move. Read step
     5's condition again against the merged tree, and step 2's: if the merge brought in
     or changed the model, a mutant patch, the fixtures, a replay or a lease action in
     the model, do step 5 again there, and put step 2's question again if it brought in
@@ -889,7 +921,8 @@ copied to the findings file, since a read-only Codex cannot write one.
 - The hand-back quotes the maintainer's answer at T51's step 3 on which arguments an
   answer or a refusal names. Each of the double's refusals carries of what the caller
   sent what that answer gives, and the seven lease rules' emissions name the lease as
-  that answer gives.
+  that answer gives. The closing sentence of each guarantee is worded as that answer
+  leaves it, and says the same as the double's fields do.
 - Every refusal test asserts the refusal's name. S070's case, an ack by another
   consumer of a key the lease's pocket does not hold, is `LeaseNotYours` in both
   implementations, and a test in each pins the record before the mark.

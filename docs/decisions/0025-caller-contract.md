@@ -380,7 +380,8 @@ trigger answers").
 In the module each of the five Publish rules emits `Published`, which as drafted carries the
 pocket key, the record key and the outcome. The name was confirmed in the second pass with the
 names of the three other answers, `Renewed`, `Marked` and `Released`: "Confirm the four
-(Recommended)".
+(Recommended)". The other option put, and not chosen, was `Acked` and `Nacked` in place of
+`Marked`.
 
 The proposed record left the batch route as a sub-question. Row 2 of the wire table settles it:
 "The batch publish route keeps answering 200 with one value per row, `equal_rank` among them."
@@ -728,15 +729,17 @@ which consequence 6 leaves to T50. Wherever it lives, a check that the id is abo
 granted, which is what the claim rule's restating `requires` states, catches more than
 `StillActive` does. No kept lease has an id above the last (`LeaseIdsBelowLast`), so it catches
 every id `StillActive` catches, and also the repeat of a forgotten lease's id, which
-`StillActive` does not catch today.
+`StillActive` does not catch today. No answer says whether anything checks that an id a source
+hands back is a version 7 UUID, by its version and variant bits. Row 8 of the wire table holds
+only while no lease has an id that is not one, and T50's stop puts the question to the
+maintainer.
 
 **Restart.** A write-ahead log and recovery are outside this ticket. The requirement a log
 inherits: a deployment that restarts gives no lease an id that an earlier lease of the
-deployment had. Under this answer recovery resumes from a mark at or above every id exposed
-before the restart, made durable before those ids were exposed, and no lease is then given an
-id at or below it. Restoring the last id granted is one way to meet that, and the requirement
-fixes no mechanism. RFC 9562 section 6.3 names stable storage for "monotonic error checking
-with UUIDv6 and UUIDv7" and requires none.
+deployment had. The requirement is over every id granted, whether or not its batch reached a
+caller, and it fixes no mechanism: how recovery meets it is for the ticket that adds the log.
+RFC 9562 section 6.3 names stable storage for "monotonic error checking with UUIDv6 and
+UUIDv7" and requires none.
 
 **Until a log exists** nothing restores the last id at a restart. The queue starts again with
 `last_lease_id` at 0, and whether an id of an earlier run can be given again rests on the
@@ -1055,9 +1058,9 @@ What is not a refusal of this contract:
   3; point 7 beside the nine). An id that names no active lease is refused as `LeaseNotActive`
   whether or not its lease is still kept.
 - **Restart.** A write-ahead log is outside these tickets. It inherits the requirement that a
-  deployment that restarts gives no lease an id an earlier lease had: recovery resumes from a
-  durable mark at or above every id exposed, by restoring the last id granted or another way.
-  Until a log exists, what holds across a restart rests on the source (open point 9).
+  deployment that restarts gives no lease an id an earlier lease had. That is over every id
+  granted, and it fixes no mechanism. Until a log exists, what holds across a restart rests on
+  the source (open point 9).
 - **Its text form.** On the wire, 36 characters, hyphenated, lower case:
   `017f22e2-79b0-7cc3-98c4-dc0c0c07398f`. The lease routes refuse upper or mixed case, and any
   other shape, with 400 `bad_request`. A well-formed id that is not a version 7 UUID is looked
@@ -1582,8 +1585,7 @@ only those that tell which action is answered. The draft took the second reading
 asking:
 
 - `Published` names the pocket key, the record key and the outcome, and not the rank or the
-  payload. It names no publisher either: `tickets/T45-drop-joining.md` removes the publisher
-  argument of `Publish`, and until it lands the drafted `Published` names no caller.
+  payload.
 - `Batch`, `NoPocketAvailable` and `NothingClaimed` name the consumer and not the `limit`.
 - `Renewed`, `Marked` and `Released` name the lease the rule looked up, as `lease: lease`, and
   not the `lease_id` the trigger carries. The lease carries that id.
@@ -1594,6 +1596,17 @@ each reading changes. `NothingClaimed` is `tickets/T46-no-claim-without-records.
 and whichever of T46 and T51 lands second brings its list in line with the answer. What a
 refusal carries of "what the caller sent" is read the same way and waits on the same answer;
 the refusals ticket, T52 (`tickets/T52-refusals.md`), reads it.
+
+The caller is not part of what is open. The same rule has an answer name the caller, under
+either reading of "the arguments it answers". The draft was written on the module as it
+stands, whose `Publish` still binds a publisher, and the drafted `Published` names none. There
+the draft falls short of the confirmed rule: while `Publish` takes a publisher, the caller of a
+publish is that publisher. `tickets/T45-drop-joining.md` removes the argument, and a publish
+then has no caller to name. So if T51 lands before T45, its `Published` names the publisher
+beside the drafted arguments, and T45 then takes the publisher out of the five emissions, and
+out of the Quint model's answer, with the trigger's argument. If T45 lands first, `Published`
+lands as drafted, with no publisher. T45's text predates this record and says it makes "no
+change to what an action answers"; bringing it in line is its owner's.
 
 ### What the draft leaves as it is
 
