@@ -96,6 +96,14 @@ On 2026-12-08, the remaining dialogs:
 | The follow-up tickets' split and base | "One ticket, on quint-spec (Recommended)" |
 | Who rewrites the Quint series' text that "Surface plus a tick rule" and "Leases and two counts" change | "T55 rewrites them" |
 
+On 2026-12-08, after the review of T42's step 7, two more questions. The hand-back
+records them under "2026-12-08, two questions from review T42-2":
+
+| Question | Answer |
+| --- | --- |
+| How the three time triggers are written: against the held time, `<= max(now, queue.latest)`, as the ruled text has them, or bare, `<= now`, with the hold in the rule's body | "Which option would be considered most correct and would lead to an implementation that is the most correct?  Remember that you own the spec and the implementation." |
+| Whether an implementation may read its clock on the way to a refusal, so long as it discards the reading and the latest time does not move | "State only (Recommended)" |
+
 What those labels mean is T42's reading of them, recorded beside the answers in the same
 hand-back and in the record; it is restated here so that this ticket can be run alone.
 
@@ -139,13 +147,39 @@ hand-back and in the record; it is restated here so that this ticket can be run 
 - **"T55 rewrites them".** The Quint model series' own tickets under
   `.scratch/quint-model/` hold sentences the rulings overtake. This ticket rewrites
   them (step 9).
+- **The time triggers: the ruled shape stands.** The answer names no option. T42's
+  hand-back says it "gives a test and leaves the choice to this agent", and records the
+  choice: "By that test the ruled trigger stands, and this is the agent's reading of
+  the answer, which the maintainer can overrule when the work is reviewed". So
+  `LeaseLapses`, `SupersededRecordDecays` and `DeadLetterDecays` land with the trigger
+  `<= max(now, queue.latest)`, as the record's patch has them. The ground the hand-back
+  gives is that with the trigger against the held time "the rule is true in every
+  case", and that with the bare trigger it is false whenever a deadline lies between
+  the clock's reading and the latest time. What the ruled shape costs, in the
+  hand-back's words, "is in the tooling and not in behaviour": the planner no longer
+  prints three obligations and gives four others another trigger source. Step 2 names
+  the seven and compares the planner's output before and after; step 4 retags the three
+  tests. Because the choice is a reading, it stays open to the maintainer at review: it
+  is shown at checkpoint T55-1 with the clauses that go past the rulings' own words,
+  and a finding against it goes to the maintainer as a question, never into a fix.
+- **"State only (Recommended)".** The option was shown with this description, which the
+  hand-back quotes: "The contract is that a refusal leaves the latest time alone. An
+  implementation may read its clock and discard the reading. Tests assert the latest
+  time; the double's count of clock reads stays as the double's own check, not a
+  specification obligation." It goes on to say that scenario S085's wording, "reads no
+  clock", becomes "leaves the latest time alone", and ends "Fits T50's claim as
+  designed." The hand-back adds that the answer "answers the point decision 0025 and
+  `tickets/T52-refusals.md` leave to this ticket". So what this ticket owes on a
+  refusal is about state: the latest time does not move. It asserts nothing on whether
+  the Rust read its clock on the way, and adds no count of reads to the Rust.
 
 ### The specification text
 
 The ruled text is a checked draft, not this ticket's to write.
 `docs/decisions/0026-clock-model.md` carries it under the heading "The ruled text",
 inside "The draft", as a patch against `docs/specs/pachinko.allium`, with the list of
-what it adds and changes, the four clauses below and what Allium 3 could not express.
+what it adds and changes, the clauses below that go past the rulings' own words and
+what Allium 3 could not express.
 The record says the patch was checked with `just check-specs` and `just analyse-specs`,
 and that it is cut against the module as T42's merge of the base left it, with T49's
 change in it. When this ticket was written the patch applied cleanly to that module,
@@ -185,22 +219,51 @@ which wins.
   that read no clock gain nothing; among them are `PublishIntoNewPocket`,
   `PublishNewKey`, `DeferBehindHeldVersion` and `PullFindsNoPocket`.
 
-**Four clauses of the draft go a step past the rulings' own words.** Each is one clause
+**Clauses of the draft that go a step past the rulings' own words.** Each is one clause
 and can be struck without touching the rest. The maintainer sees each at review, and
-this ticket lands them as the record gives them and decides none.
+this ticket lands them as the record gives them and decides none. The record's own list
+is under "Clauses that go a step past the rulings' own words"; step 1 re-reads it, and
+where it differs from the list here the record's is the one shown.
 
-1. *The tick is itself an outcome.* The `Clock` comment says `TickMovesTimeOn` answers
-   the `Tick` itself, "which is one outcome more, the only one of a tick with nothing
-   due". The ruling's list of a tick's outcomes names only lapses and decays.
-2. *No tie-break for capacity.* After the order, the `Clock` comment says "It is no
-   tie-break for NeverRefusedForCapacity", so that the creation order is not read as the
-   tie-break the maintainer left open.
-3. *The dates.* The `Clock` comment, the two new guarantees `TickAppliesInOrder` and
-   `TickReportsLeasesAndCounts`, and the sentence added to the `Lease end` comment each
-   say "Decided by the maintainer" with a date, as the module's other rulings do.
-4. *The report lists the leases in lapse order.* `TickReportsLeasesAndCounts` and the
-   `Clock` comment say "the leases it lapsed, in the order it lapsed them". "Leases and
-   two counts" does not say that in its own words.
+- *The tick is itself an outcome.* The `Clock` comment says `TickMovesTimeOn` answers
+  the `Tick` itself, "which is one outcome more, the only one of a tick with nothing
+  due". The ruling's list of a tick's outcomes names only lapses and decays.
+- *No tie-break for capacity.* After the order, the `Clock` comment says "It is no
+  tie-break for NeverRefusedForCapacity", so that the creation order is not read as the
+  tie-break the maintainer left open.
+- *The dates.* The `Clock` comment, the two new guarantees `TickAppliesInOrder` and
+  `TickReportsLeasesAndCounts`, and the sentence added to the `Lease end` comment each
+  say "Decided by the maintainer" with a date, as the module's other rulings do.
+- *The report lists the leases in lapse order.* `TickReportsLeasesAndCounts` and the
+  `Clock` comment say "the leases it lapsed, in the order it lapsed them". "Leases and
+  two counts" does not say that in its own words.
+- *The decays' third key.* `TickAppliesInOrder` and the `Clock` comment say that entries
+  which share an `expires_at` are removed "in the order they were created". The answer's
+  own words are "Category, then expiry"; the third key is the gloss T42's hand-back
+  gives that answer, "each by expiry and then arrival".
+- *Grants are processed one at a time.* The `Clock` comment says "Grants are processed
+  one at a time, so that order is total where granted_at ties." No answer says it. It is
+  there because no field holds the grant order.
+- *The label on the third guard.* Each expiry rule's `requires: pocket.status = leased`
+  carries "Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket." The question
+  put to the maintainer was about the two repeated guards.
+
+Two sentences of the ruled text say a little more than holds. They are wording for the
+maintainer's eye, shown with the clauses, and this ticket changes neither.
+
+- "An outcome has one time: a chained rule takes the at of the rule that emitted its
+  trigger, which carries it." Only `LeaseLapsed` and `Freed` carry a time; `PocketTouched`
+  and `Handed` carry none, and the rules that answer them read none.
+- In `ExpiryRecoversWithinTtl`, a late action "extends the lease instead, and the lease
+  then lapses at the first tick at or after the extended expires_at". That holds while
+  nothing else is processed before that tick: a release, or another extension, changes
+  it.
+
+The record says elsewhere of further choices in the ruled text that no ruling made them,
+and they are shown with the list: `LeaseLapses` stays under `timeout:` on two surfaces,
+`surface Timekeeping` has no `facing` clause, and the shape of the three time triggers,
+which stands by T42's reading of the answer of 2026-12-08 (see the last item of the
+next list).
 
 **What Allium 3 could not express, and how the text leaves it.** An implementation owes
 each of these although no rule states it, and a test cites the guarantee by name.
@@ -218,6 +281,15 @@ each of these although no rule states it, and a test cites the guarantee by name
   as the order the entries are created in, the way `HeldRecordsOldestFirst` already
   states an order. Nothing says a reader sees that order: the listing of the shed
   queues is ruled and not landed (`tickets/T39-decide-q2-q6.md`, deferred).
+- A time trigger judged against the held time. The record says every temporal trigger
+  Allium's reference shows compares with a bare `now`, and that the reference does not
+  say whether a trigger whose other side is `max(now, queue.latest)` is temporal. It
+  says the checker and the analyser accept the ruled triggers, and that "The pinned
+  planner does not class them as temporal". That was found after the ruling and put to
+  the maintainer, and the ruled shape stands (the answer of 2026-12-08 above, as T42
+  read it). So the text keeps a rule that is true in every case and pays for it in the
+  planner's list: step 2 names what the planner stops printing and reclassifies, and
+  compares its output before and after.
 
 ### What exists today
 
@@ -387,9 +459,10 @@ leaves the other if this ticket merges first.
     merged, this ticket does what it says." This ticket says it under point (c) below.
   - *A claim that fails after reading `now`.* T50 keeps the queue's held time where it
     was and says "Whether a claim that fails on a defect may move the queue's time is
-    not ruled, since T42's ruling speaks of a refusal". This ticket's answer is the
-    inference of point (c): a claim that fails fires no rule, and only a rule that reads
-    the clock writes `queue.latest`.
+    not ruled, since T42's ruling speaks of a refusal". This ticket does not rule it
+    either. Its reading, under point (c), is that a claim that fails fires no rule, and
+    only a rule that reads the clock writes `queue.latest`; the maintainer's word on it
+    is asked at checkpoint T55-1.
   - *Ties between leases.* T50 says ids that only rise keep true what
     `docs/explanation/tick-order.md` says of the Rust's tie-break, and that it "rules
     nothing on the tick's order". Step 1's plan says how this ticket reads that.
@@ -406,8 +479,10 @@ leaves the other if this ticket merges first.
   may put resting the tie-break on rising ids to the maintainer. If this ticket merges
   first: T50 finds `at` in the claim rule and its own step 6 stop covers "a timestamp
   that is neither `now` nor the stepped one"; this ticket's hand-back, under "What T50,
-  T51 and T52 are owed", gives T50 the maintainer's word on point (c) and says that
-  point (b) has not been asked.
+  T51 and T52 are owed", gives T50 the maintainer's word on point (c), says that
+  point (b) has not been asked, and says that T50's line
+  `let lease_id = new_lease_id(now, queue.last_lease_id)` would then stand beside `at`
+  in a rule that takes it, so T50 asks point (b) before it writes that line.
 - **T51** (`tickets/T51-answers.md`, todo) lands what each action answers: `Published`,
   `Renewed`, `Marked`, `Released` and the batch's `expires_at`. It says "This ticket
   emits `now + config.lease_ttl` as the rules already compute it, leaves `TickReport`
@@ -418,35 +493,59 @@ leaves the other if this ticket merges first.
   T51 has merged first: each `now + config.lease_ttl` it emits sits in a rule that now
   takes `at`, and step 2 stops on each; T51's table calls the value "the lease's
   `expires_at`", which the ruled rule computes from `at`. `TickReport` keeps `lapsed`
-  as leases in any case. If this ticket merges first: T51 emits what the rules then
-  compute, and nothing else is owed.
+  as leases in any case. If this ticket merges first: the rules then compute
+  `at + config.lease_ttl`, and T51's text still writes `now + config.lease_ttl`. With
+  the latest time at 100, a reading of 90 and a TTL of 10, that literal is 100 for a
+  lease that expires at 110. So this ticket's hand-back, under "What T50, T51 and T52
+  are owed", tells T51 three things: that the value it emits is the lease's
+  `expires_at`, written `at + config.lease_ttl` in each rule that takes `at`; that its
+  own `now + config.lease_ttl` is to be read so; and that a bare `now` there breaks "an
+  outcome has one time" and is found by the command in this ticket's Verification that
+  lists every `now` outside the held form, which T51 can run.
 - **T52** (`tickets/T52-refusals.md`, todo) lands the named refusals and their order,
   with the lease actions by id. It says of the Rust's clock read before a publish is
   refused for an equal rank that it "does not move that read and asserts nothing that
   the read breaks", its tests "Assert nothing about the clock of a Rust publish refused
   for an equal rank", and its Open points say "Whether a refusal may read the clock is
-  T42's to state". This ticket moves that read (step 5). What the ruled text states is
-  about state: a rejected action is no outcome and leaves `queue.latest` alone. It does
-  not say whether an implementation may read its clock on the way to a refusal, since
-  the module sees only a reading a rule uses. If T52 has merged first: the ruled text
-  is carried onto its triggers, which name the lease by id; this ticket's tests of a
-  refusal use T52's names; and this ticket adds the assertion about the Rust's refused
-  publish that T52 left out. If this ticket merges first: T52 finds the read already
-  moved and has nothing to step around.
+  T42's to state". That point is answered: "State only (Recommended)", on 2026-12-08.
+  The contract is about state: a rejected action is no outcome and leaves
+  `queue.latest` alone, and an implementation may read its clock on the way to a
+  refusal and discard the reading. This ticket makes the Rust's refused publish keep
+  the contract (step 5): today that read is kept, and so moves the latest time. If T52
+  has merged first: the ruled text is carried onto its triggers, which name the lease
+  by id; this ticket's tests of a refusal use T52's names; and this ticket adds the
+  assertion T52 left out, that a Rust publish refused for an equal rank leaves the
+  latest time alone. If this ticket merges first: T52 finds that a refused publish no
+  longer moves the latest time, and has nothing to step around. Either way this
+  ticket's hand-back, under "What T50, T51 and T52 are owed", tells T52 and decision
+  0025 that the point they leave to T42 is answered, with the answer and the
+  description shown for it quoted from T42's hand-back: tests of a refusal assert the
+  latest time, and an assertion on the double's count of clock reads, which T52 keeps,
+  is the double's own check and not an obligation of the specification.
 - **T53** (`tickets/T53-pockets-as-object-storage.md`, todo) explores and rules
   nothing. It names neither T42, the clock, a tick nor decision 0019. Nothing is owed
   either way.
 - **T45** (`tickets/T45-drop-joining.md`, todo) removes the two join rules, which moves
   the rule count, and revises decision 0019 for the join routes. With this ticket and
   T50, three tickets revise that record; whichever lands later re-reads the notes the
-  earlier ones added and undoes none. If T45 has merged first, the unknown-publisher
-  and unknown-consumer refusals are gone from the list step 4 tests.
+  earlier ones added and undoes none. If T45 has merged first, four joining refusals
+  are gone: the unknown-publisher and unknown-consumer refusals, and the two
+  already-joined ones, the Rust's `JoinError::PublisherExists` and
+  `JoinError::ConsumerExists` and the double's `PublisherAlreadyJoined` and
+  `ConsumerAlreadyJoined`. `tickets/T52-refusals.md` says "`UnknownPublisher`,
+  `UnknownConsumer` and the two already-joined refusals are joining's" and that T45
+  removes them. The list step 4 tests is then the refusal paths that exist on the
+  merged tree, and the hand-back names each row of T42's table that is gone.
 - **T46** (`tickets/T46-no-claim-without-records.md`, todo) adds `requires: limit >= 1`
   to `PullClaimsFrontPocket`, a rule the ruled text changes, and
   **T48** (`tickets/T48-bound-rank-to-signed-64-bit.md`, todo) adds the refusal of a
   rank out of range. If either has merged first, step 2 carries the ruled text beside
   its lines, and step 4 tests that the new refusal, and any new outcome whose rule
-  reads no clock, leaves the latest time alone.
+  reads no clock, leaves the latest time alone. A refusal that is decided before the
+  library is called has no library test to give: T48 says `crates/libpachinko` "already
+  stores `Rank(i64)`" and tests its refusal in `crates/pachinko/tests/http.rs`. For
+  such a refusal the hand-back says where it is decided and that the queue is never
+  reached, in place of a test.
 - **T47** (`tickets/T47-start-rule-and-config-bounds.md`, todo) adds a start rule that
   creates the `Queue`. Its own text says that if the latest time has merged as `Queue`
   state the start rule gives the field its first value, and that if it merges later
@@ -488,14 +587,29 @@ two meet nothing below is a ruling unless it says so.
 - **(c) Whether a stepped id timestamp advances the queue's time.** The note says that
   it does not "is T43's executor's reading of ruling 1 here, shown to the maintainer on
   a page and not part of the confirmed text; this ticket's follow-up confirms it or
-  corrects it." This ticket confirms the reading, on this ground: by "Only rules that
-  read now" only a clock reading a rule takes moves the latest time, every write of it
-  in the ruled text is `queue.latest = at` with `at = max(now, queue.latest)`, and an
-  id's timestamp is no reading of the clock. So a stepped timestamp leaves
-  `queue.latest` alone, an id's timestamp can be later than it, and a claim that fails
-  after it read the clock leaves it alone too. That is an inference from the ruling and
-  the ruled text, not a new ruling. It is shown to the maintainer at checkpoint T55-1,
-  who confirms it or corrects it.
+  corrects it." This ticket's reading agrees with the note's, and it is the
+  maintainer who confirms or corrects. There are two parts, on different footing.
+  - *A stepped timestamp.* By "Only rules that read now" only a clock reading a rule
+    takes moves the latest time, every write of it in the ruled text is
+    `queue.latest = at` with `at = max(now, queue.latest)`, and an id's timestamp is no
+    reading of the clock. So a stepped timestamp leaves `queue.latest` alone, and an
+    id's timestamp can be later than it. That follows from the ruled writes of
+    `queue.latest`. It is an inference from the ruling and the ruled text, not a new
+    ruling, and decision 0026 calls it so: "That is this record's inference from the
+    ruling and not a new ruling."
+  - *A claim that fails after it read the clock.* T50 has a claim fail on a defect of
+    the id source after its read, and says "Whether a claim that fails on a defect may
+    move the queue's time is not ruled, since T42's ruling speaks of a refusal".
+    Decision 0025 calls a source that breaks its contract "a defect and never a
+    refusal", and decision 0026's rulings speak of refusals. This ticket's reading is
+    that such a claim leaves `queue.latest` alone, because a claim that fails fires no
+    rule. That is this ticket's reading and no more: it needs the maintainer's word,
+    and is not written anywhere as inferred from a ruling. The description shown with
+    "State only (Recommended)" ends "Fits T50's claim as designed.", which bears on it:
+    a claim may read its clock and then leave the latest time where it was. It speaks
+    of a refusal, and a defect is not one, so the word is still asked.
+
+  Both are shown to the maintainer at checkpoint T55-1, each as what it is.
 
 ### Risks (`CONVENTIONS.md` §13)
 
@@ -519,13 +633,18 @@ two meet nothing below is a ruling unless it says so.
 - **A new kind of effect.** None is added. `docs/decisions/0026-clock-model.md`,
   "Consequences", says why: `pachinko` reads `SystemTime` once and adds `Instant`'s
   elapsed time behind the existing `Clock` trait, libpachinko still performs no effect,
-  and no second trait is needed. So this ticket needs no decision record. If the work
-  turns out to need a second trait in the library, that is a new kind of effect: stop,
-  and the record takes the next free number in `docs/decisions/README.md`.
+  and no second trait is needed. So this ticket needs no decision record. A second
+  trait for the clock would be decision 0003 applied
+  (`docs/decisions/0003-effects-behind-traits.md`: "A second effect that can be passed
+  is a second trait beside the first, not a reopening of this decision"), and a new
+  kind of effect needs a decision record first (`AGENTS.md`). This ticket needs
+  neither, and **stops and asks** if it finds it needs either.
 - **A hold no test can see.** A test that compares snapshots is blind to `latest` until
-  the inspection seam shows it, and S085's method passes if a refusal reads the clock
-  and throws the reading away. Each test of "leaves the latest time alone" says which of
-  the two it shows.
+  the inspection seam shows it. S085's method, the clock set back and a renew, does
+  show where the latest time stands, and under "State only (Recommended)" that is the
+  whole contract: a refusal that reads the clock and discards the reading keeps it.
+  Each test of "leaves the latest time alone" asserts the latest time, and none of the
+  Rust's asserts whether the clock was read.
 - **A breaking change behind `testing`.** `Snapshot` is a public struct of the `testing`
   feature. A field added to it keeps invariant 3, and `just semver` is quoted.
 - **The small denominator.** Every new branch is exercised, so `just coverage` stays at
@@ -571,7 +690,16 @@ green.
 - No rewrite of a decision record. Decisions 0019 and 0026 are history and are marked
   with dated notes.
 - No edit to a clause the record's ruled text does not change, and no choice among the
-  four clauses named under "The specification text".
+  clauses and wordings listed under "The specification text" as going past the rulings'
+  own words.
+- No other shape for the three time triggers. The ruled shape stands by T42's reading
+  of the answer of 2026-12-08, and a finding against it goes to the maintainer.
+- No change to `surface Timekeeping`'s clauses beyond the ruled text, and no `requires`
+  on time added to `LeaseLapses`. The ruled text has neither, and neither was among
+  the questions of 2026-12-08.
+- No count of clock reads in the Rust: no read counter is added to the library's
+  `FakeClock`, and no test of the Rust asserts whether a refusal read the clock
+  ("State only (Recommended)").
 
 ## Files touched
 
@@ -579,11 +707,11 @@ green.
 | --- | --- | --- |
 | `docs/specs/pachinko.allium` | shared, own lines | The ruled text of `docs/decisions/0026-clock-model.md`, "The ruled text": every name listed under "The specification text" above |
 | `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt` | Each only where that tree holds it: the model wherever it models what this ticket changes, the mutant patches the edit breaks, the regenerated fixtures and their generator, and both replays (step 3) |
-| `crates/libpachinko/src/queue.rs`, `src/queue/publish.rs`, `src/queue/pull.rs`, `src/queue/renew.rs`, `src/queue/settle.rs`, `src/queue/expiry.rs`, `src/queue/leases.rs`, `src/queue/shed.rs`, `src/queue/inspect.rs` | shared, own lines | The latest time moved only where a rule reads the clock; no clock read ahead of a refusal; the lapses' tie-break in grant order; the report's order and content documented against the guarantees; the latest time in the `testing` seam; doc comments and doctests |
+| `crates/libpachinko/src/queue.rs`, `crates/libpachinko/src/queue/publish.rs`, `crates/libpachinko/src/queue/pockets.rs`, `crates/libpachinko/src/queue/pull.rs`, `crates/libpachinko/src/queue/renew.rs`, `crates/libpachinko/src/queue/settle.rs`, `crates/libpachinko/src/queue/expiry.rs`, `crates/libpachinko/src/queue/leases.rs`, `crates/libpachinko/src/queue/shed.rs`, `crates/libpachinko/src/queue/inspect.rs` | shared, own lines | The latest time moved only where a rule reads the clock; in `pockets.rs`, which publish rule answered, told to `publish` before a stamp is taken; no refusal moves the latest time, the publish refused for an equal rank among them (the contract is the latest time, "State only (Recommended)": whether the code reads no clock ahead of a refusal or discards the reading is the executor's); the lapses' tie-break in grant order; the report's order and content documented against the guarantees; the latest time in the `testing` seam; doc comments and doctests |
 | `crates/libpachinko/tests/queue/*.rs`, `crates/libpachinko/tests/queue/walk/model.rs` | shared, own lines | The five new invariants by name in `fixture.rs`; scenario tests and obligation tags for the new rule, guarantees and invariants; the walk and its model following the ruled reads and the ruled order |
-| `crates/pachinko/src/clock.rs`, and `src/serve.rs`, `src/lib.rs` and `src/http.rs` only where they build or describe the clock | shared, own lines | `SystemClock` anchored: `SystemTime` read once, `Instant`'s elapsed time added, behind `Clock`; its doc comment, doctests and unit tests |
+| `crates/pachinko/src/clock.rs`, and `crates/pachinko/src/serve.rs`, `crates/pachinko/src/lib.rs` and `crates/pachinko/src/http.rs` only where they build or describe the clock | shared, own lines | `SystemClock` anchored: `SystemTime` read once, `Instant`'s elapsed time added, behind `Clock`; its doc comment, doctests and unit tests |
 | `double/pachinko_double/*.py` | shared, own lines, if the base holds `double/` | The latest time as state, held by every row whose rule reads the clock; a `TickMovesTimeOn` row on a `Tick` trigger; `LeaseLapsed` carrying the time; `TickReport` narrowed to counts; the five invariants; the lapse and decay orders pinned |
-| `double/tests/*.py` | shared, own lines, if the base holds `double/` | The counts and `SPEC_WHEN` in `test_coverage.py`; a tagged test for each new catalog row; tests of the hold, the tick rule, the report and the orders; controls for the five invariants |
+| `double/tests/*.py` | shared, own lines, if the base holds `double/` | The counts and `SPEC_WHEN` in `test_coverage.py`; a tagged test for each new catalog row; tests of the hold, the first value, the tick's one held time, the tick rule, the report and the orders; controls for the five invariants |
 | `double/README.md`, `double/SPEC-NOTES.md`, `double/diagrams/*` | shared, own lines, if the base holds `double/` | What stands in for time, the `tick()` flowchart and `TickReport`; findings 9, 10 and 13 and notes N01, N28, N33, N34, N35 and N37 marked answered and applied; the clauses of findings 2, 6 and 7 that waited on the clock; a diagram and its alt text only where a label is made false |
 | `docs/reference/testing.md`, `docs/explanation/tick-order.md`, `docs/explanation/tick-order/*.svg`, `scripts/diagrams.py`, `docs/explanation/architecture.md`, `docs/project/terminology.md`, `docs/project/repository-map.md`, `docs/reference/api.md`, `crates/libpachinko/README.md`, `crates/pachinko/README.md`, `CHANGELOG.md` | shared, own lines | The catalog's rows and counts; every sentence step 8 lists; the tick diagrams redrawn from the script; four rows of terminology; an Unreleased note for each crate |
 | `docs/decisions/0019-service-runtime-tokio-and-http.md`, `docs/decisions/0026-clock-model.md`, `docs/decisions/README.md` | shared, own lines | The dated note T42 added to decision 0019, revised to say the code has landed; a dated note in decision 0026 and its line in the index, only where either still says the text or the code has not landed |
@@ -621,7 +749,20 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      from T43 in `tickets/T42-clock-model.md`.
    - Count the module's rules, guarantees, invariants and the catalog's scenarios at the
      base, and state the counts the ruled text makes of them. Use those numbers
-     wherever a step below says "the counts".
+     wherever a step below says "the counts". Count the lines the record's patch adds
+     and removes as well; Verification has the command.
+   - Save what the planner prints for the module as the base has it, before step 2
+     changes a line of it: run `just plan-spec pachinko` with its standard output sent
+     to a file in the worktree's gitignored scratch, and quote the exit status. The
+     recipe prints one JSON document whose `obligations` each carry an `id`, and an
+     obligation of a rule carries a `trigger_source` under `dependencies` as well.
+     Record how many obligations it holds. Step 2 and Verification compare against
+     this file, and it cannot be made again once the module has moved, short of
+     checking the base out.
+   - Re-read the record's list "Clauses that go a step past the rulings' own words",
+     the two wordings after it and the choices it says are made elsewhere, against the
+     list under "The specification text" above. The record's list is the one the
+     maintainer is shown.
    - Read the dated note T42 added to decision 0019, and any note T43's follow-up or T45
      added since.
    - Check the inference of point (c) under "What T43's note asks of this ticket"
@@ -656,9 +797,19 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      - Where the latest time shows in the `testing` seam, so that the five new
        invariants are checked by name and a snapshot comparison sees the hold.
      - The shape of the anchored `SystemClock`, which stays `Clone`, `Debug`,
-       `Send + Sync + 'static` and `#[non_exhaustive]`.
+       `Send + Sync + 'static` and `#[non_exhaustive]`. Today it also derives `Copy`,
+       `PartialEq` and `Eq`. It keeps those three as well, or the hand-back says which
+       went and why: `just semver` checks `libpachinko` and does not look at
+       `pachinko`, so nothing else reports a derive that was dropped.
      - How `publish` learns whether a rule that reads the clock answers before it moves
-       the latest time.
+       the latest time. The rule is chosen in
+       `crates/libpachinko/src/queue/pockets.rs`, in `raise`, and the public outcome
+       does not say which: `PublishOutcome::Superseded` is returned both where
+       `Supersede` answers, which reads the clock, and where `DeferBehindHeldVersion`
+       does, which does not; and the shed record `raise` returns beside it is an
+       `Option` in the `Supersede` branch too, so whether something was shed does not
+       say it either. The plan names the signal `raise` gives `publish`, and does not
+       infer it from the public outcome.
      - The new catalog rows.
 
      A design that changes a public item outside the `testing` feature beyond
@@ -691,12 +842,51 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
 
      If T50 has not merged, point (b) is not asked here: record under "What T50, T51
      and T52 are owed" that it is unasked.
-   - Run `just check-specs`, `just analyse-specs` and `just plan-spec pachinko`. Quote
-     the first two with their exit status. From the third, record every obligation id
-     that is new or renamed: those of `TickMovesTimeOn`, of the five invariants, of
-     `Queue.latest`, of the changed `LeaseLapsed` trigger and of the `Timekeeping`
-     surface. The four new guarantees have no checker id and are tagged
-     `guarantee.<Name>`.
+   - Run `just check-specs` and `just analyse-specs`, and quote both with their exit
+     status. A pass of the two says nothing of the next bullet: neither gate shows how
+     the planner classes a rule.
+   - Run `just plan-spec pachinko`, save what it prints beside the file step 1 saved,
+     and compare the two in both directions; Verification has the commands. Record
+     three lists in the hand-back: every obligation id the base's plan holds and the
+     landed module's does not; every id the landed module's holds and the base's does
+     not; and every id both hold whose `trigger_source` differs.
+   - Seven lines of that comparison are expected. They are what the ruled shape of the
+     three time triggers costs, and the answer of 2026-12-08 on the triggers, as T42's
+     hand-back reads it, covers them. `docs/decisions/0026-clock-model.md` names each
+     under "The ruled text", in the item "A time trigger judged against the held
+     time", and says "The maintainer's answer of 2026-12-08 on the shape of the
+     triggers covers these seven changes". Three ids are no longer printed:
+     `temporal.LeaseLapses`, `temporal.SupersededRecordDecays` and
+     `temporal.DeadLetterDecays`. Four have the `trigger_source` `external` where they
+     had `temporal`: `rule-success.LeaseLapses`, `rule-failure.LeaseLapses.1`,
+     `rule-success.SupersededRecordDecays` and `rule-success.DeadLetterDecays`. Find
+     each of the seven in the comparison, read the record as merged for the same
+     seven, and quote the answer and T42's reading of it beside them in the hand-back.
+   - **Stop and ask** the maintainer if the first list or the third holds any other
+     id. A removal or a reclassification beyond those seven is covered by no answer,
+     unless a maintainer's answer that names it is recorded with its date in that
+     record or in the hand-back of `tickets/T42-clock-model.md`. Stop as well if one of
+     the seven does not show as described: the module or the planner is then not what
+     the answer was given on.
+   - The record expects eight ids added and names them under "The checks": the five
+     `invariant.<Name>` ids of the new invariants, `rule-success.TickMovesTimeOn`,
+     `surface-actor.Timekeeping` and `surface-provides.Timekeeping`. Say of any other
+     id on the second list where it came from. Of the ids on that list, name the test
+     that will carry each, or say in the hand-back why no test can. An obligation with
+     nothing behind it to test is named there with its reason, and is never tagged
+     onto a test that does not prove it. The four new guarantees have no checker id
+     and are tagged `guarantee.<Name>`.
+   - Three tests cite the ids the plan no longer prints: `temporal.LeaseLapses` in
+     `crates/libpachinko/tests/queue/expiry.rs`, and `temporal.SupersededRecordDecays`
+     and `temporal.DeadLetterDecays` in `crates/libpachinko/tests/queue/decay.rs`. Step
+     4 retags them. No gate asserts on a tag: `docs/reference/testing.md` calls the
+     planner's list "a suggestion for a ticket's test list, not a gate". So only this
+     comparison, run again in Verification, shows a tag left behind.
+
+   If either stop of this step is reached, run the adversarial review of checkpoint
+   T55-1 first (`CONVENTIONS.md` §14 runs one before each "Authorisation required"
+   stop), over the specification diff as far as it stands and over the questions as
+   they will be put to the maintainer. It runs again, whole, at the end of step 3.
 3. **The Quint model**, if the tree this ticket lands on holds `quint/pachinko.qnt`, at
    its base or after its closing merge or rebase. The model is derived from
    `docs/specs/pachinko.allium` and never leads it, so it moves in the same change
@@ -706,16 +896,21 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    - What this ticket touches in the model: `LeaseLapses`, the lease extensions, the two
      decay rules and `ExpiryRecoversWithinTtl`; and, from the rulings, `Queue.latest`,
      `TickMovesTimeOn`, the time `LeaseLapsed` carries, the five latest-time invariants
-     and the four `Timekeeping` guarantees.
-   - While the model has no clock (no `now` in `quint/pachinko.qnt`), the parts of this
-     ticket that only say when something is due, or what time a stamp takes, change
-     nothing the model checks. Say so in the hand-back, one line for each name in the
-     bullet above: modelled and moved, or covered by a line of the header's "Not yet
-     modelled" list, quoted, or given a new line there that names the ticket the
-     maintainer's answer at step 1 gave it, as each line of that list names the ticket
-     that adds what it lacks. The model series' own clock ticket adds the clock
-     afterwards. A comment in the model that quotes a line of the Allium this ticket
-     changed is brought to the landed words.
+     and the four `Timekeeping` guarantees; and the `ensures: queue.latest = at` that
+     each rule the model already holds gains. When this ticket was written the model's
+     `Rule` type named five of the fourteen rules that gain it: `Supersede`,
+     `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket` and
+     `ReleaseRequeuesPocket`. Read the type again and give each rule it names its own
+     line.
+   - While the model has no clock (no `now` outside a comment in
+     `quint/pachinko.qnt`), the parts of this ticket that only say when something is
+     due, or what time a stamp takes, change nothing the model checks. Say so in the
+     hand-back, one line for each name in the bullet above: modelled and moved, or
+     covered by a line of the header's "Not yet modelled" list, quoted, or given a new
+     line there that names the ticket the maintainer's answer at step 1 gave it, as
+     each line of that list names the ticket that adds what it lacks. The model
+     series' own clock ticket adds the clock afterwards. A comment in the model that
+     quotes a line of the Allium this ticket changed is brought to the landed words.
    - Where the model does hold one of them, because the series has moved on since this
      ticket was written, move it with the Allium, transcribed whole.
    - Re-cut each mutant patch under `quint/mutants/` that the edit breaks, keeping its
@@ -734,41 +929,116 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    specification diff, the Quint diff if there is one, and step 1's plan, before any
    test or code is written. Ask: whether the module differs from the record's ruled text
    in anything but wrapping; whether every rule that reads the clock takes `at` and sets
-   `queue.latest`, and no other rule does; whether any of the four clauses was changed or
-   a fifth added; whether the plan's grant order can differ from the order of granting
-   under any `LeaseIds` source the tree allows; whether the plan keeps the hold in front
-   of the anchored clock; whether the plan lets any refusal, or any rule that reads no
-   clock, move the latest time; whether the inference of point (c) under "What T43's
-   note asks of this ticket" follows from the module as landed; and whether a mutant
-   was re-cut into a weaker one.
+   `queue.latest`, and no other rule does; whether any clause or wording the record
+   lists as going past the rulings' own words was changed, or one added that the record
+   does not list; whether the comparison of the planner's obligations shows an id
+   removed or reclassified that the hand-back does not account for; whether the plan's
+   grant order can differ from the order of granting under any `LeaseIds` source the
+   tree allows; whether the plan keeps the hold in front of the anchored clock;
+   whether the plan lets any refusal, or any rule that reads no clock, move the latest
+   time; whether the inference of point (c) under "What T43's note asks of this
+   ticket" follows from the module as landed; and whether a mutant was re-cut into a
+   weaker one.
 
-   With the review's findings in hand, show the maintainer that inference, as an
-   inference and not a ruling: a stepped id timestamp, and a claim that fails after it
-   read the clock, leave the latest time alone. Quote the maintainer's word on it,
-   dated, in the hand-back, under the heading for T50, T51 and T52. Go on meanwhile:
-   nothing in this ticket moves the latest time from an id.
-4. **Tests red first.** Write these against the unchanged implementation, tag each with
-   its `// scenario:` id or its `// obligation:` id, and quote the failing runs. Where a
-   test passes at once because the Rust already does what the text says, break the code
-   on purpose and show the test fail (`docs/reference/testing.md`, "A test that passed
-   when first run is shown to bite").
+   With the review's findings in hand, show the maintainer the two parts of point (c),
+   each as what it is: the inference that a stepped id timestamp leaves the latest time
+   alone, and this ticket's reading, which no ruling covers, that a claim which fails
+   after it read the clock leaves it alone too. Show with them the record's list of
+   clauses and wordings that go past the rulings' own words, and T42's reading of the
+   answer of 2026-12-08 that the ruled trigger stands, with the seven lines of the
+   planner's comparison it costs. Quote the maintainer's word on each part of point
+   (c), dated, in the hand-back, under the heading for T50, T51 and T52, and any word
+   on the rest beside what it is about.
+   Go on meanwhile: nothing in this ticket moves the latest time from an id, and while
+   T50 has not landed no claim can fail after its read. If the maintainer corrects
+   either part, **stop**: a correction gives `queue.latest` a writer that reads no
+   clock, or lets a failed claim move it, which the ruled text does not have, so step 2
+   is taken up again with that answer, and with it the tests of step 4 and the code of
+   step 5 that hold a claim's or an id's effect on the latest time, where T50 has
+   merged.
+4. **Tests red first.** Write these against an implementation whose behaviour is
+   unchanged, tag each with its `// scenario:` id or its `// obligation:` id, and quote
+   the failing runs. One change comes ahead of them, because a test cannot name a field
+   that does not exist: the `testing` seam's field for the latest time is added first,
+   as a change of no behaviour, in a commit of its own or shown apart in the hand-back.
+   The tests that read it are written after it. Where a test passes at once because
+   the Rust already does what the text says, break the code on purpose and show the
+   test fail (`docs/reference/testing.md`, "A test that passed when first run is shown
+   to bite").
    - A publish refused for an equal rank leaves the latest time where it was. T42's
      probe is the method: a grant at 100, the refusal at 500, the clock back to 100, and
      a renew that must extend from 100. Red today.
    - A publish answered by `PublishIntoNewPocket`, by `PublishNewKey` or by
      `DeferBehindHeldVersion` leaves the latest time where it was, and one answered by
      `Supersede` or `DropStalePublish` moves it. The first three are red today.
-   - Every other refusal of T42's table leaves the latest time alone, shown through the
-     inspection seam once it holds the latest time, so that "changes nothing" tests see
-     it.
+   - Every other refusal of T42's table that exists on the tree leaves the latest time
+     alone, shown through the inspection seam's field for it, so that "changes nothing"
+     tests see it. A row of the table that a merged ticket removed, or a refusal a
+     merged ticket decides before the library is called, is named in the hand-back
+     with what stands in its place ("The other tickets", T45, T46 and T48).
+   - What a test of a refusal asserts is the latest time ("State only (Recommended)"):
+     read through the seam's field, or, where the seam cannot be used, by T42's method
+     of a clock set back and a renew. No test of the Rust asserts that a refusal read
+     no clock, and no read counter is added to the library's `FakeClock` for it. S085,
+     `a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing`, keeps its
+     method and gains the assertion on the seam's field.
+   - Retag the three tests that cite the ids the planner no longer prints (step 2).
+     Only the tag lines change: each test's assertions before, at and after its
+     deadline stay as they are, and the hand-back shows the three still passing.
+     - S059, `a_lease_lapses_exactly_at_expires_at` in
+       `crates/libpachinko/tests/queue/expiry.rs`: `// obligation: temporal.LeaseLapses`
+       becomes `// obligation: rule-success.LeaseLapses`. The planner prints that id
+       for the ruled text, and the test shows it: a tick before the deadline changes
+       nothing, and at the deadline the rule answers and the lease is expired with its
+       `ended_at` there.
+     - S073, `superseded_entries_decay_at_shed_at_plus_superseded_ttl` in
+       `crates/libpachinko/tests/queue/decay.rs`: the line
+       `// obligation: temporal.SupersededRecordDecays` goes. The test already carries
+       `rule-success.SupersededRecordDecays`, which is what it shows: nothing decays a
+       tick before the deadline, the entry decays at it, and "a decay fires once".
+     - S074, `dead_letters_decay_at_the_lease_end_plus_dead_letter_ttl` in the same
+       file: the line `// obligation: temporal.DeadLetterDecays` goes. The test already
+       carries `rule-success.DeadLetterDecays`, and shows the same three things.
+
+     What the three dropped ids stood for, a trigger that fires at its deadline, not
+     before it and once, is no longer an obligation the planner prints. The assertions
+     that show it stay, under the rule's success id, and the hand-back says so. If the
+     comparison at step 2 showed another id for one of these rules, name it here in
+     place of a guess.
    - A tick with nothing due moves the latest time on (`TickMovesTimeOn`), and a reading
      behind the latest time is held at it by every rule that reads the clock
      (`TimeNeverDecreases`).
+   - A tick has one time, the greater of its reading and the latest time, and judges
+     what is due at that time, not at its reading (`guarantee.TickDrains`). The bullet
+     above does not show it: a lease already due at the raw reading lapses whichever
+     time the tick selects with. The deadline must lie strictly after the tick's
+     reading and at or before the latest time. One fixture that does it: a `lease_ttl`
+     of 95; consumer c1 claims pocket a at a reading of 0, so its lease is due at 95;
+     consumer c2 claims pocket b at a reading of 100, which moves the latest time to
+     100 and touches no field of c1's lease, and c2's lease is due at 195; the clock is
+     set back to 90; one tick. Expected: c1's lease lapses with `ended_at` 100, c2's
+     does not, and the report lists c1's lease alone. Run it again with zero
+     `superseded_ttl` and `dead_letter_ttl` and with c1's lease holding what
+     `with_zero_ttls_a_lapses_entries_decay_in_the_tick_that_made_them` in
+     `crates/libpachinko/tests/queue/decay.rs` gives its lease to shed: the entries
+     that lapse makes decay in the same tick. The same shape covers the two decays: a
+     superseded record and a dead letter each due at 95 (shed at a reading of 0 under a
+     TTL of 95), the latest time moved to 100 by another consumer's claim, the clock
+     set back to 90, one tick, and both are gone. In the Rust these pass at once,
+     because `tick_counting` already hands its one held time to the lapses and the
+     decays, so break the code on purpose and show each bite. Step 7 writes the same
+     tests for the double, where they are red until `tick()` selects with the held
+     time.
    - Two leases with equal `expires_at` lapse in the order they were granted, under a
      lease-id source whose ids do not follow that order; and the shed entries their ends
      create stand lapse by lapse in that order. If the tree no longer allows such a
-     source, because ids must rise, say in the hand-back what was read from the code in
-     place of the test.
+     source, because ids must rise, keep a test in which the order of granting differs
+     from the order of the last renewals, as in "Two equal deadlines after renewal" in
+     `docs/explanation/tick-order.md`, where "the active leases were granted B then A,
+     last renewed A then B, and both expire at 20". Say in the hand-back that the test
+     then tells grant order from renewal order and from pocket position, that it can
+     no longer tell grant order from the order of the ids, and what was read from the
+     code for that.
    - The report: the lapsed leases in the order they lapsed and two counts
      (`TickReportsLeasesAndCounts`); the drain at a zero TTL (`TickDrains`), which
      `with_zero_ttls_a_lapses_entries_decay_in_the_tick_that_made_them` in
@@ -783,12 +1053,17 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    - The latest time moves exactly where a ruled rule sets `queue.latest`: in the
      fourteen rules that take `at`, and on every tick. `Queue::publish` moves it only
      when `Supersede` or `DropStalePublish` answers. No refusal moves it.
-   - No refusal moves the latest time. `Queue::now` keeps whatever it reads, so today
-     that means no read ahead of a refusal's return: the second `LeaseNotActive` return
-     of `release` is removed or moved ahead of the read, whichever the code allows
-     without a branch no test reaches. Where T50 has merged, a claim reads the clock
-     before it asks for its id; keep that order and T50's tests that a claim which then
-     fails leaves the held time alone.
+   - No refusal moves the latest time. That is the whole contract ("State only
+     (Recommended)"): the code may read its clock on the way to a refusal as long as
+     the reading is discarded. `Queue::now` keeps whatever it reads, so a path that
+     calls it and then refuses breaks the contract as the code stands. Either the call
+     comes after the last refusal of the path, or the path takes a reading it does not
+     keep until the outcome is accepted; the choice is the executor's and the plan says
+     which. The second `LeaseNotActive` return of `release` comes after such a call: it
+     is removed or moved ahead of it, whichever the code allows without a branch no
+     test reaches. Where T50 has merged, a claim reads the clock before it asks for its
+     id; keep that order and T50's tests that a claim which then fails leaves the held
+     time alone.
    - The lapses of one tick go earliest `expires_at` first and then in grant order, as
      step 1's plan has it, and each lapse's shed entries are kept before the next
      lapse's.
@@ -799,9 +1074,11 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      guarantees and state the tie-break.
    - The `testing` seam shows the latest time; `Snapshot` keeps invariant 3 and a
      passing doctest.
-   - The walk and its model follow: a publish is a clock read only where a rule that
-     reads the clock answers it, a tick always is, the lapses are asserted in the ruled
-     order, and the walk checks every invariant of the module by name.
+   - The walk and its model follow: the walk expects the latest time to move on a
+     publish only where a rule that reads the clock answers it, and on every tick; the
+     lapses are asserted in the ruled order; and the walk checks every invariant of the
+     module by name. What the walk tracks is where the latest time stands, not whether
+     the queue called its clock.
    - Run `just fmt-check`, `just clippy`, `just test`, `just coverage`, `just doc`,
      `just effects` and `just semver`, and quote `just semver`. Give `just semver` the
      merge base with step 0's base as its baseline, as Verification does: with none it
@@ -815,16 +1092,48 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    no trait. The queue's hold stays in front of it. Its doc comment says what its stamps
    are: calendar-shaped time, as right as the wall clock was at the anchor reading and
    as the monotonic clock has run since, which a later correction of the system clock
-   no longer moves. `Timestamp` still counts milliseconds since the Unix epoch. Unit tests cover the anchor, a reading that
-   does not go back, and the refusal before the epoch. The ticker and `sweep` do not
-   change. Run `just fmt-check`, `just clippy`, `just test`, `just coverage`, `just doc`
-   and `just effects`.
+   no longer moves. It also says what that costs across a suspend, in the words of
+   decision 0026's Consequences: "where the monotonic clock does not count a suspend a
+   lease lasts its awake time and the stamps fall behind true time by the time
+   suspended". A lease's deadline is counted on this clock, so the recovery bound of
+   branch A (decision 0019: "`lease_ttl`, plus up to one sweep interval", and the
+   rest of that sentence) is counted on the service's clock and not on true time, and
+   the doc comment says that too. `Timestamp` still counts milliseconds since the Unix
+   epoch.
+
+   The reading is a pure function of the anchor and an elapsed duration, kept apart
+   from the two reads so that it is unit-tested with a given elapsed time and the test
+   does not depend on a clock moving: an anchor of 1000 ms and 250 ms elapsed read
+   1250. Unit tests cover that function, the anchor, a reading that does not go back,
+   and the refusal before the epoch. After the change `SystemTime::now()` is called in
+   one place outside the test module, where the clock is made, and `now` calls it no
+   more; Verification has the two searches. The ticker and `sweep` do not change. Run
+   `just fmt-check`, `just clippy`, `just test`, `just coverage`, `just doc` and
+   `just effects`.
 7. **The Python double and its notes**, if the base holds `double/`.
    - The state gains the latest time, and every row whose rule takes `at` holds its
      reading at it, stamps from the held time and writes it back. A refusal and a row
      whose rule reads no clock leave it alone. `FakeClock.set` still accepts an earlier
      time; its docstring is brought up to date, because a clock set back no longer
      reaches a rule.
+   - The double's latest time needs a first value on the day it lands, whatever the
+     module says of a start. No ruling is needed for it: the module's first value
+     stays T47's, and the ruled `Queue` comment says a "first value at or before every
+     reading holds nothing back". The double's starts where it holds nothing back that
+     the Rust would not; the Rust's starts at `Timestamp::default()`. The constructor
+     reads no clock. The hand-back names the value chosen and why. A test shows a
+     fresh queue stamping its first grant with the first reading, and
+     `FakeClock.reads` at 0 after construction; the count is the double's own check.
+   - `tick()` reads the clock once, takes the greater of that reading and the latest
+     time, and passes that one value to `due_lapses`, `due_superseded` and
+     `due_dead_letters` and to every row of the tick. No selector sees the raw
+     reading. Today all three are handed the raw reading, and a row that holds its own
+     reading does not mend that: which leases and entries are offered to a row is
+     `tick()`'s choice. The tests are step 4's, with its fixture: the lease due at 95
+     under a latest time of 100 and a reading of 90, and the two decays in the same
+     shape, each tagged `guarantee.TickDrains`. In each, `FakeClock.reads` rises by
+     exactly one across the tick, which is again the double's own check: the guarantee
+     is one time for the tick, and what the test owes it is the lapse and the decays.
    - A `TickMovesTimeOn` row answers a `Tick` trigger in the rule tables, and `tick()`
      dispatches it on every call. The `LeaseLapsed` event carries the tick's time and
      the expiry rows read it.
@@ -848,8 +1157,19 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      and 2026-12-08, decision 0026 and this ticket; the rulings table; notes N01, N28,
      N33, N34, N35 and N37; finding 2's sentence that what a tick reports stays with the
      clock ticket; finding 6's part for N37; finding 7's part for N34; and what "the
-     double does" in N28, N33, N34 and N37 where this step changed it. The figures under
+     double does" in N28, N33, N34 and N37 where this step changed it. N28, "a refused
+     action reads no clock (S085)", is answered "State only (Recommended)" on
+     2026-12-08: the contract is that a refusal leaves the latest time alone, and an
+     implementation may read its clock and discard the reading. The note says so, and
+     labels the double's count of clock reads, `FakeClock`'s, as the double's own
+     check and not an obligation of the specification. The double's tests of a refusal
+     keep that count and gain an assertion on the latest time. The figures under
      `double/diagrams/` and their alt text change only where a label is made false.
+     Find what draws them before changing one. When this ticket was written nothing in
+     the tree did: `scripts/diagrams.py` names none of them, and only
+     `double/SPEC-NOTES.md` refers to them. If that still holds, edit the SVG's text and
+     its alt text by hand and say so in the hand-back; if a generator is found, change
+     the figure there.
    - Run `just python-double`.
 8. **The catalog, the handbook and the decision notes.** Use the `review-docs` skill.
    Each topic has one owning page; change that page.
@@ -857,16 +1177,24 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      next free id, with its owning test; the count in "The 93 scenarios"; "all 35
      invariants", twice; the paragraph "What the specification leaves open is pinned as
      the implementation's choice", which gains the tick's order as an order that is now
-     the specification's; and S085's row if its method changed.
+     the specification's; and S085's row, whose "reads no clock" becomes "leaves the
+     latest time alone" ("State only (Recommended)").
    - `docs/explanation/tick-order.md`: "The specification leaves ordering within those
      phases open." stops being true. So do the rows of "The implementations today" this
      ticket changes: the Rust's tie-break by "the numeric `u128` order of `LeaseId`",
      the double's "`TickReport` has three tuples of entities", and how each reads time.
      "Questions for the maintainer" gains the four rulings with their dates, and
      "Evidence for T42" says where each point it lists was ruled. A worked example whose
-     run this ticket changes is rerun and restated. The two tick diagrams and their alt
-     text are redrawn by editing `scripts/diagrams.py` and running `just diagrams`,
-     never by editing an SVG.
+     run this ticket changes is rerun and restated, and its figure with it. Every
+     figure under `docs/explanation/tick-order/` whose label or alt text the change
+     makes false, the worked examples' among them, is redrawn by editing
+     `scripts/diagrams.py` and running `just diagrams`, never by editing an SVG, and
+     its alt text in the page is brought to it. `scripts/diagrams.py` draws nine
+     figures there. Check all nine, not the two tick diagrams alone: the alt texts of
+     `tied-expiries.svg`, `paired-shed.svg`, `backward-clock.svg` and
+     `partial-tick.svg` each state a tie-break by id, a report of entities or a raw
+     reading that this ticket changes. The hand-back lists each figure redrawn and each
+     left as it was.
    - `docs/explanation/architecture.md`: "the service's implementation reads the system
      time" and "`SystemClock` reads `SystemTime` in milliseconds since the Unix epoch,
      behind the queue's clamp".
@@ -879,10 +1207,16 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
      list what else was found and changed.
    - `docs/decisions/0019-service-runtime-tokio-and-http.md`: revise the note dated
      2026-12-08 under the record's title so that it says the code has landed, with this
-     ticket's id and the date, and that "Clock" and the last bullet of "What would
-     reopen this" are thereby overtaken while "Open question 8, closed with branch A"
-     stands, as decision 0026 says under "Where decision 0019 is marked". The record's
-     own paragraphs keep their words, and no note another ticket added is undone.
+     ticket's id and the date, and that "Clock" and the bullet of "What would reopen
+     this" that opens "A machine that sleeps, or a wall clock that steps" are thereby
+     overtaken while "Open question 8, closed with branch A" stands, as decision 0026
+     says under "Where decision 0019 is marked". The note keeps its opening, the bold
+     label `Note, 2026-12-08.` followed by the link text `[Decision 0026]`, which
+     Verification searches for, since other tickets add dated notes to the same
+     record. It states the suspend cost in the words of decision 0026's Consequences
+     quoted at step 6, and that branch A's recovery bound is counted on the service's
+     clock. The record's own paragraphs keep their words, and no note another ticket
+     added is undone.
    - `docs/decisions/0026-clock-model.md` and its line in `docs/decisions/README.md`:
      where either still says the ruled text or the code has not landed, add a dated
      note; rewrite nothing.
@@ -901,13 +1235,13 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
 
    | Sentence | What the ruling makes of it |
    | --- | --- |
-   | "A step that no rule answers changes nothing and leaves `fired` empty; from QM09, `advance` and a `tick` with nothing due move only the clock." (shared rule 4) | A tick with nothing due fires `TickMovesTimeOn`, which moves the latest time. Only `advance` moves the clock with `fired` empty. Change it in this README and in QM09, QM11 and QM12. Every other ticket of the series carries the same sentence: list each that is still `todo`, and change those copies only if the maintainer's answer at step 1 says so |
+   | "A step that no rule answers changes nothing and leaves `fired` empty; from QM09, `advance` and a `tick` with nothing due move only the clock." (shared rule 4) | A tick with nothing due fires `TickMovesTimeOn`, which moves the latest time. Only `advance` moves the clock with `fired` empty. Change it in this README and in QM09, QM11 and QM12. Every other ticket of the series carries the same sentence: list each that is still `todo`, and change those copies only if the maintainer's answer at step 1 says so. If the answer is no, the hand-back names each ticket whose copy now differs from the README's |
    | "From QM09 the clock is the one exception, and the property states it by the step `last` names: after `advance`, and after a `tick` that finds nothing due, the clock may differ from `prev` as the action says and everything else is equal" | The exception is `advance` alone. After any tick `fired` is not empty, so `UnansweredStepChangesNothing` has no case for a tick |
    | "`docs/specs/pachinko.allium` decides what the queue does: 32 rules, 35 invariants and 12 surface guarantees." and "Each of the 32 rules, 35 invariants and 12 guarantees is owned by exactly one ticket." with the table's rows "QM09" and "Total" | The counts are the landed module's. The ruled text adds one rule, five invariants and four guarantees that no row owns. Which ticket of the series owns each is the series' design: write the rows from the maintainer's answer at step 1 |
    | "QM09's last blocker has no id yet." and "QM09's `depends_on` is `[QM08, T41, T42]`, where `T42` stands for that ticket." | The blocker is T55, and T42 has already put that id in QM09's `depends_on` and in the index |
    | "T41 ─> T42 ─> (the specification ticket T42 creates) ─> QM09" | That ticket is T55 |
    | "If the ticket that lands the clock in the Rust is not the specification ticket, QM11 waits for it as well." and "QM11 by the ticket that lands the ruled clock in the Rust, where that is another ticket" | T55 lands both, so QM11 reaches it through QM09 and needs no new id |
-   | "The specification ticket it creates blocks QM09, and T42 carries the obligation into it." (the T42 row of "The T tickets that touch the model") | Name T55, and say what it touched in the model, from step 3's hand-back |
+   | "The specification ticket it creates blocks QM09, and T42 carries the obligation into it." and the rest of that cell, from "While the model has no clock, that ticket changes nothing in the model" to "a change to a lapse rule the model already has moves the model in the same change" (the T42 row of "The T tickets that touch the model") | Name T55. It has landed, so the cell says what happened and no longer what would: what T55 touched in the model and what a "Not yet modelled" line covers, from step 3's hand-back |
    | "The clock, the timestamps, the TTLs and decay wait for the tickets T42 creates." (ruling 5) | One ticket, T55 |
 
    `.scratch/quint-model/QM09-clock-timestamps-decay.md`:
@@ -927,6 +1261,9 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    | "the Rust reads its clock in an accepted step and in a publish by a joined publisher, and the walk counts such a publish as a read whatever its outcome" | After T55 the Rust moves its latest time only where a rule that reads the clock answers, and the walk counts so |
    | "It owns the last two rules, nine invariants and the last guarantee.", the Owns table, "Each of the 32 rules has its witness reached under the clock" and "Read every "32" here as that count plus two" | The same ownership question as the README's; write both from the one answer |
    | The four sentences of `ExpiryRecoversWithinTtl` quoted in the table under "`ExpiryRecoversWithinTtl`, as safety fragments", the first opening "A consumer whose pulls, acks, nacks and renewals all stop loses its lease when the lapse is processed" | The guarantee is reworded around the tick. Quote the landed sentences; the fragments are the ticket's to keep or change |
+   | "**The specification ticket's id.**" under Open points, ending "Until then the ticket is blocked." | The id is T55, and T42 put it in the frontmatter and in the index. The point is closed |
+   | "**A step that moves the clock and fires no rule.**" under Open points, with "and so may a tick with nothing due" and "What stays open is what a tick that finds nothing due does to the clock (T42's open point 3)" | Ruled "Yes", with a rule: a tick with nothing due fires `TickMovesTimeOn`. Only `advance` changes the state with `fired` empty, and nothing of the point stays open |
+   | "**The Rust and a refused publish.**" under Open points, ending "the ticket that lands the clock in the Rust settles it." | T55 is that ticket and settled it: a publish refused for an equal rank no longer moves the Rust's latest time |
 
    `.scratch/quint-model/QM11-replay-lapses-and-time.md`:
 
@@ -935,12 +1272,13 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    | "For `tick`, `fired` is empty exactly when `TickReport::is_empty()`." | `fired` holds `TickMovesTimeOn` after every tick. It holds nothing else exactly when `TickReport::is_empty()` |
    | "**One more blocker, with no id yet: the ticket that lands the ruled clock in the Rust.**" and the paragraph it opens | T55 landed the specification and the Rust together; no id is owed |
    | "**The order of lapses is earliest `expires_at` first, then lease id.**" and "The walk asserts this order" | After T55: then grant order, and the walk asserts that |
-   | "*The same reads.* The model's steps that read the clock are exactly the Rust's", which goes on "an accepted step and a publish by a joined publisher" | After T55 the Rust's reads are the Allium's |
+   | "*The same reads.* The model's steps that read the clock are exactly the Rust's", which goes on "an accepted step and a publish by a joined publisher" | After T55 the Rust moves its latest time exactly where a rule of the Allium reads the clock. A reading the Rust takes on the way to a refusal and discards is not one the Allium sees ("State only (Recommended)"), so the comparison is of the latest time and not of calls to the clock |
    | "There are three cases." under "The order of lapses due at the same `now` is not this ticket's to choose", with "It fixes another order. Then the Rust departs from the Allium." and "It fixes none." | The Allium fixes earliest `expires_at` first and then grant order, and after T55 the Rust follows it. Cases 2 and 3 no longer apply |
    | "QM09 proposes one of three clocks" with the cases "*One `now` that never decreases.*" and "*Two values, and a reading behind the latest time is refused.*" | The held clock landed. Those two cases no longer apply |
    | "`pachinko_zero_ttl` is left out of the replay until T42's ruling says what one tick does there" and "Whether those two agree is what T41 investigates and T42 rules." | Ruled: a tick drains, and one pass of the lapses and then one of the decays is enough. Whether the instance joins the replay is QM11's own design |
    | "The generator's list of rules grows from 25 to all 32", "The fixture holds a witness trace for each of the 32 rules" and "lists 32 rules" | One more rule, `TickMovesTimeOn`; the count is the landed module's |
    | "and where the Allium fixes none (case 3), as the maintainer rules at step 3 among the Open point's options" | The Allium fixes the order |
+   | "**`pachinko_zero_ttl`.** No fixture comes from it." under Open points, with "T41 investigates whether one pass leaves anything due, and T42 rules." | Ruled: a tick drains (`TickDrains`), so nothing due at the tick's time is left when it ends. Whether a later ticket adds fixtures from that instance stays the maintainer's, as the point says |
 
    `.scratch/quint-model/QM12-double-replay.md`:
 
@@ -952,26 +1290,38 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
    | "The other refuses one: a rule that reads the clock answers only when `clock` is at or after `now`." through "that is a finding for the ticket of `tickets/T42-clock-model.md`'s follow-ups that lands the ruled clock in the double" | No refusing clock was ruled, and T55 is that ticket |
    | "or, where the Allium fixes none, as the maintainer ruled at QM11's step 3" | The Allium fixes the order |
    | "so they are compared in order only where the tick's `lapsed` is" | Ruled "By lapse order (Recommended)": compared in order |
+   | "**Which lapse runs first in a tick.**" under Open points, ending "The maintainer settles it through T41 and QM09, before step 5 maps a tick." | Settled by the rulings. Ties lapse in grant order, "Grant order (Recommended)", which is the order the double lists the leases in and step 7 pins by test. The shed entries stand lapse by lapse, "By lapse order (Recommended)". The rewritten point names the double's text by item and not by line |
 
-   List in the hand-back every sentence rewritten, by file and by its first words, and
-   every further sentence found that a ruling overtakes. A sentence dated to a commit,
-   such as "What the Allium says today, at `cf1f3f3`", is history and stays.
+   The tables are what was found when this ticket was written, not a boundary. Rewrite
+   every further sentence found in these four files that a ruling overtakes, and list
+   in the hand-back every sentence rewritten, by file and by its first words, those of
+   the tables and the further ones alike. A sentence dated to a commit, such as "What
+   the Allium says today, at `cf1f3f3`", is history and stays.
 10. **Close.** Use the `project-check` skill: `just check`, with `fix-quality` for any
     failing recipe. Run `git fetch origin` (network, authorised by this step) and merge
     the base branch step 0 named. Read step 3's condition again against the merged tree:
     if the merge brought in or changed `quint/pachinko.qnt`, a mutant patch, the
     fixtures or a replay, do step 3 again there before the closing gates. If the merge
-    brought in a change to a rule this ticket changed, re-read step 2's stop.
+    brought in a change to a rule this ticket changed, re-read step 2's stop. For each
+    ticket under "The other tickets" that the merge brought in, take the "has merged
+    first" branch of its bullet now, and redo what it names in steps 1, 4, 7, 8 and 9
+    before the closing gates: the counts, the list of refusals, the catalog's ids and
+    the sentences. Run step 2's comparison of the planner's obligations again on the
+    merged tree. A line of it that a merged ticket caused, such as the ids of a rule
+    that ticket removed, is named beside that ticket in the hand-back and is not step
+    2's stop; a line no merged ticket and no recorded answer accounts for is.
 
     **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T55-2, over the whole
     diff, both lenses, before the ticket is marked done. Ask: whether the specification,
     the Quint model, the library, the walk, the service, the double, its notes, the
     catalog and the handbook all say the same thing; whether any refusal, or any rule
     that reads no clock, can move the latest time in either implementation, and which
-    test would fail if it did; whether the hold still stands in front of the anchored
-    clock; whether a tie at equal `expires_at` can lapse out of grant order; whether
-    `crates/libpachinko` reads a clock itself; whether every `// obligation:` id is in
-    `just plan-spec pachinko`'s output or names a guarantee of the module; whether
+    test would fail if it did; whether a tick in either implementation can judge what
+    is due at its reading and not at its one held time; whether the hold still stands
+    in front of the anchored clock; whether a tie at equal `expires_at` can lapse out
+    of grant order; whether `crates/libpachinko` reads a clock itself; whether every
+    `// obligation:` id is in `just plan-spec pachinko`'s output or names a guarantee
+    of the module, and none names a `temporal.` id the planner no longer prints; whether
     coverage held; whether a sentence in the Quint series' text or the handbook still
     states what a ruling overtook; whether, for each ticket under "The other tickets"
     that had merged, the branch of its bullet was taken as written; and whether
@@ -980,7 +1330,9 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
     Rerun the Verification block at the resulting commit and requote it. Set
     `status: done` here and T55's Status cell in `tickets/README.md`, write the
     hand-back notes, each quoted output headed by its commit and showing its exit
-    status, and commit.
+    status, commit, and confirm `just check` ends with
+    `All checks passed and the worktree is unchanged.` and `git status --short` is
+    empty.
 
     **Authorisation required:** pushing the branch and opening the pull request are
     each asked for separately.
@@ -1000,25 +1352,55 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
   `just check-quint` and, if present, `just verify-quint` pass.
 - In the Rust, the latest time moves on an accepted action only where `Supersede`,
   `DropStalePublish` or one of the nine pull, mark, renew and release rules that take
-  `at` answers, and on every tick. No refusal of T42's table moves it, the equal-rank
-  publish among them, and a test that would fail if it did is named for each.
+  `at` answers, and on every tick. No refusal of T42's table that exists on the landed
+  tree moves it, the equal-rank publish among them, and a test that would fail if it
+  did is named for each. A row of that table a merged ticket removed, and a refusal
+  decided before the library is called, is named in the hand-back with what stands in
+  its place.
 - Two leases with equal `expires_at` lapse in grant order in both implementations. In
   the Rust the order is independent of the lease id and a test shows it with ids that
   do not follow the order of granting, or the maintainer's answer that the tie-break
   may rest on rising ids is quoted with its date.
 - The hand-back's "What T50, T51 and T52 are owed" says, for each of the three, whether
   it had merged, which branch of its bullet under "The other tickets" was taken, and
-  what is left for it; it quotes the maintainer's word on point (c), and the answer on
-  point (b) or that it was not asked.
+  what is left for it; it quotes the maintainer's word on each part of point (c), and
+  the answer on point (b) or that it was not asked. If T51 had not merged, it tells T51
+  that the value it emits is the lease's `expires_at`, written `at + config.lease_ttl`
+  in each rule that takes `at`, and names the Verification command that finds a bare
+  `now`. If T50 had not merged, it tells T50 that its `new_lease_id` line would stand
+  beside `at`. Whether or not T52 had merged, it tells T52 and decision 0025 that the
+  point they leave to T42, whether a refusal may read the clock, is answered, and
+  quotes "State only (Recommended)" with its date and the description shown for it.
 - `TickReport` in both implementations is the lapsed leases, in the order they lapsed,
   and two counts, and nothing else.
 - `SystemClock` is anchored monotonic behind the unchanged `Clock` trait, the queue's
-  hold is unchanged in front of it, and `just effects` passes.
+  hold is unchanged in front of it, and `just effects` passes. Its `now` reads no
+  `SystemTime`, its reading is unit-tested as a function of the anchor and a given
+  elapsed time, and it keeps `Copy`, `PartialEq` and `Eq` or the hand-back says which
+  went and why.
+- In both implementations one tick judges what is due at its one held time: a lease
+  whose deadline lies after the tick's reading and at or before the latest time lapses
+  in that tick, and so do a superseded record and a dead letter so placed, each shown
+  by a test tagged `guarantee.TickDrains`. In the double the clock is read once for the
+  tick, and the hand-back names the first value of the double's latest time.
 - All of the module's invariants, the five new ones among them, are checked by name in
   `fixture.rs`, in the walk and in the double's checker.
+- The hand-back shows the comparison of the planner's obligations at the base and on
+  the landed module: the ids gone, the ids added and each `trigger_source` that
+  changed. Every id gone or reclassified is one of the seven step 2 names, with the
+  answer of 2026-12-08 and T42's reading of it quoted beside them, or is covered by
+  another maintainer's answer quoted with its date, or came from a merged ticket named
+  beside it.
 - Every `// obligation:` id in `crates/` is in `just plan-spec pachinko`'s output or
-  names a `@guarantee` of the module, and each of `TickMovesTimeOn`, the five invariants
-  and the four `Timekeeping` guarantees has a test that names it.
+  names a `@guarantee` of the module. No tag names a `temporal.` id the planner does
+  not print: S059, S073 and S074 are retagged as step 4 says, with their assertions
+  before, at and after the deadline unchanged. Each of `TickMovesTimeOn`, the five
+  invariants and the four `Timekeeping` guarantees has a test that names it, and each
+  planned id that no test tags is named in the hand-back with its reason.
+- Every test of a refusal asserts the latest time. No test of the Rust asserts whether
+  a refusal read the clock, and the library's `FakeClock` has no read counter. S085's
+  catalog row says "leaves the latest time alone". `double/SPEC-NOTES.md` N28 labels
+  the double's count of clock reads as the double's own check.
 - `just coverage` is at or above 90%, and `just semver` is quoted.
 - If the base holds `double/`: `just python-double` passes, and `double/SPEC-NOTES.md`
   marks findings 9, 10 and 13's time part and notes N01, N28, N33, N34, N35 and N37
@@ -1027,9 +1409,11 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
   the double; S066 and S067 are unchanged.
 - No sentence step 8 lists is left as it was, `just check-docs` passes, and the note in
   decision 0019 says the code has landed.
-- Every sentence step 9 lists is rewritten in the series' README, QM09, QM11 and QM12,
-  or the hand-back says why not, with the maintainer's answers at step 1, on ownership
-  and on the other copies of shared rule 4, quoted.
+- Every sentence step 9 lists, and every further one found there that a ruling
+  overtakes, is rewritten in the series' README, QM09, QM11 and QM12, or the hand-back
+  says why not, with the maintainer's answers at step 1, on ownership and on the other
+  copies of shared rule 4, quoted; if the second answer is no, each ticket whose copy
+  now differs from the README's is named.
 - Both adversarial reviews ran, and every valid finding is fixed or handed back.
 - `just check` ends with `All checks passed and the worktree is unchanged.` and
   `git status --short` prints nothing.
@@ -1038,16 +1422,66 @@ place of the model §14 prints, as the maintainer instructed on 2026-12-07 for t
 
 Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed"). A
 line that must print nothing follows its positive control. Set `base` to the base branch
-step 0 named.
+step 0 named, and `base_plan` to the file step 1 saved. `stop` prints its reason and
+ends the run with status 1: run the block as a script, or in a shell that may be lost.
 
 ```sh
 set -o pipefail
+stop() { echo "STOP: $*" >&2; exit 1; }
 base=origin/quint-spec
-# the record carries the ruled text (must match, exit 0)
-rg -n '^### The ruled text' docs/decisions/0026-clock-model.md; echo "exit $?"
+# the file step 1 saved: what the planner printed for the module as the base has it
+base_plan=
+[ -s "$base_plan" ] || stop "set base_plan to the file step 1 saved"
+tmp=$(mktemp -d) || stop "no temporary directory"
+mb=$(git merge-base HEAD "${base}") || stop "no merge base with ${base}"
+[ -n "$mb" ] || stop "empty merge base"
+# a model or a double the base held and the tree lost is a stop, not a skip
+for p in quint/pachinko.qnt double/pachinko_double/queue.py; do
+  if git cat-file -e "${mb}:${p}" 2>/dev/null; then
+    [ -e "$p" ] || stop "$p was on the base and is gone"
+  fi
+done
+# the module holds the record's ruled text, line for line (\140 is a backtick: the
+# patch is the fence marked diff under the heading)
+awk '/^### The ruled text/{f=1} f&&/^\140\140\140diff$/{g=1;next} g&&/^\140\140\140$/{exit} g' docs/decisions/0026-clock-model.md > "$tmp/ruled.patch"; echo "exit $?"
+rg -c '^[+-]' "$tmp/ruled.patch"; echo "exit $? (positive control: the count step 1 recorded)"
+git apply --check "$tmp/ruled.patch"; echo "exit $? (control: must be 1, the text is already applied)"
+git apply --check -R "$tmp/ruled.patch"; echo "exit $? (must be 0, or each failing hunk is one step 2 carried by hand)"
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
-just plan-spec pachinko; echo "exit $?"
+# the planner's obligations at the base and now: an id and its trigger_source on each line
+just plan-spec pachinko > "$tmp/plan.json"; echo "exit $?"
+ids() {
+  python3 -I -c 'import json, sys
+for o in json.load(open(sys.argv[1]))["obligations"]:
+    print(o["id"], o.get("dependencies", {}).get("trigger_source", "-"))' "$1" | LC_ALL=C sort
+}
+ids "$base_plan" > "$tmp/base.ids"; echo "exit $?"
+ids "$tmp/plan.json" > "$tmp/plan.ids"; echo "exit $?"
+[ -s "$tmp/base.ids" ] || stop "no obligation read from the base's plan"
+[ -s "$tmp/plan.ids" ] || stop "no obligation read from the landed module's plan"
+wc -l < "$tmp/base.ids"; echo "exit $? (positive control: the count step 1 recorded)"
+wc -l < "$tmp/plan.ids"; echo "exit $?"
+# positive control: the landed module's list holds an id the ruled text adds (must print 1 line)
+rg -n '^invariant\.GrantedNotAfterLatest ' "$tmp/plan.ids"; echo "exit $?"
+# and the base's list does not, so base_plan is the base's and not a later plan (must print nothing)
+rg -n '^invariant\.GrantedNotAfterLatest ' "$tmp/base.ids"; echo "exit $? (must be 1)"
+# gone or reclassified: the seven lines step 2 names (three temporal ids, and four ids
+# shown with temporal), and any other only with a maintainer's answer quoted with its
+# date or a merged ticket named beside it
+LC_ALL=C comm -23 "$tmp/base.ids" "$tmp/plan.ids"; echo "exit $?"
+# added, or the new class of a reclassified id (the four of step 2 shown with external)
+LC_ALL=C comm -13 "$tmp/base.ids" "$tmp/plan.ids"; echo "exit $?"
+# the tags against the plan, by id alone, the guarantees aside
+cut -d' ' -f1 "$tmp/plan.ids" | LC_ALL=C sort -u > "$tmp/plan.only"; echo "exit $?"
+rg -No --no-filename '^\s*(?:/// )?// obligation: (\S+)$' -r '$1' crates | rg -v '^guarantee\.' | LC_ALL=C sort -u > "$tmp/tag.ids"; echo "exit $?"
+wc -l < "$tmp/tag.ids"; echo "exit $? (positive control: must not print 0)"
+# a tagged id the planner does not print (must print nothing: step 4 retagged the
+# three tests that cited a temporal id)
+LC_ALL=C comm -23 "$tmp/tag.ids" "$tmp/plan.only"; echo "exit $?"
+# a planned id no test tags (must print nothing, or each line is named in the hand-back
+# with its reason)
+LC_ALL=C comm -13 "$tmp/tag.ids" "$tmp/plan.only"; echo "exit $?"
 # positive controls: each name the ruled text adds is in the module
 rg -n '^    latest: Timestamp' docs/specs/pachinko.allium; echo "exit $? (must print 1 line)"
 rg -n '^surface Timekeeping|^rule TickMovesTimeOn' docs/specs/pachinko.allium; echo "exit $? (must print 2 lines)"
@@ -1055,16 +1489,20 @@ rg -c '@guarantee (TimeNeverDecreases|TickDrains|TickAppliesInOrder|TickReportsL
 rg -c '^invariant (GrantedNotAfterLatest|EndedNotAfterLatest|ShedNotAfterLatest|HeldNackNotAfterLatest|DeadLetterNackNotAfterLatest) ' docs/specs/pachinko.allium; echo "exit $? (must print 5)"
 rg -c 'when: LeaseLapsed\(lease, at\)' docs/specs/pachinko.allium; echo "exit $? (must print 3)"
 rg -c 'let at = max\(now, queue\.latest\)' docs/specs/pachinko.allium; echo "exit $? (must print 15)"
+# every rule that takes at writes it back (must print 15)
+rg -c 'ensures: queue\.latest = at$' docs/specs/pachinko.allium; echo "exit $?"
 # positive control: the three temporal triggers compare with the held time (must print 3)
 rg -c 'expires_at <= max\(now, queue\.latest\)$' docs/specs/pachinko.allium; echo "exit $?"
 # then no trigger or guard compares with a bare now (must print nothing, exit 1)
 rg -n 'expires_at <= now$' docs/specs/pachinko.allium; echo "exit $?"
-# positive control: the module still reads now (must print a count)
-rg -c '\bnow\b' docs/specs/pachinko.allium; echo "exit $?"
-# then no line outside a comment reads it but in the held form (must print nothing)
-rg -n '\bnow\b' docs/specs/pachinko.allium | rg -v '^[0-9]+:\s*--' | rg -v 'max\(now, queue\.latest\)'; echo "exit $? (1 with nothing printed)"
+# positive control: the module still reads now, each line saved with its number
+rg -n '\bnow\b' docs/specs/pachinko.allium > "$tmp/now.txt"; echo "exit $? (must be 0)"
+# then no line outside a comment reads it but in the held form: the held form is cut
+# out of each line first, so that a second now on such a line is still found
+rg -v '^[0-9]+:\s*--' "$tmp/now.txt" | sed 's/max(now, queue\.latest)//g' | rg '\bnow\b'; echo "exit $? (must be 1, nothing printed)"
 # the service's clock is anchored, and the library reads no clock itself
-rg -n 'Instant' crates/pachinko/src/clock.rs; echo "exit $? (must match)"
+rg -n 'SystemTime::now\(\)' crates/pachinko/src/clock.rs; echo "exit $? (must print one line outside the test module, where the clock is made; two before the change)"
+rg -n 'Instant::now\(\)|\.elapsed\(\)' crates/pachinko/src/clock.rs; echo "exit $? (must match; exit 1 before the change)"
 just effects; echo "exit $?"
 # run the Quint gates whenever quint/pachinko.qnt exists on the tree
 if [ -f quint/pachinko.qnt ]; then
@@ -1072,7 +1510,7 @@ if [ -f quint/pachinko.qnt ]; then
   # fail-closed discovery of verify-quint: exit 0, a non-empty list and a positive control
   recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
   if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
-    echo "verify-quint discovery failed; stop (exit 1)" >&2
+    stop "verify-quint discovery failed"
   else
     case " $recipes " in
       *" check-quint "*)
@@ -1086,42 +1524,64 @@ if [ -f quint/pachinko.qnt ]; then
         esac
         ;;
       *)
-        echo "verify-quint discovery positive control failed (check-quint missing); stop (exit 1)" >&2
+        stop "verify-quint discovery positive control failed (check-quint missing)"
         ;;
     esac
   fi
+else
+  echo "quint/pachinko.qnt: on neither the base nor the tree"
 fi
 # run the Python double's suite whenever double/ exists on the tree
 if [ -d double ]; then
   just python-double; echo "exit $?"
+else
+  echo "double/: on neither the base nor the tree"
 fi
 just test; echo "exit $?"
 just coverage; echo "exit $?"
-just semver "$(git merge-base HEAD "${base}")"; echo "exit $?"
+just semver "$mb"; echo "exit $?"
 just check-docs; echo "exit $?"
 # positive controls, then three sentences the rulings overtook are gone (each second line prints nothing)
 rg -n '^# Tick order' docs/explanation/tick-order.md; echo "exit $?"
 rg -n 'leaves ordering within' docs/explanation/tick-order.md; echo "exit $?"
-rg -n '^\*\*Note, ' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
+# the clock note by its own opening words, since other tickets add dated notes there
+rg -n '^\*\*Note, 2026-12-08\.\*\* \[Decision 0026\]' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $? (must match)"
 rg -n 'The code has not moved yet' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
 if [ -d double ]; then
   rg -n '^SPEC_WHEN = ' double/tests/test_coverage.py; echo "exit $?"
   rg -n '<= now\$\)' double/tests/test_coverage.py; echo "exit $?"
 fi
-# positive control: the branch changed its own files (must list the module among them)
+# positive control: the branch changed its own files (must list the module among them).
+# Nothing here compares the list with Files touched: review T55-2's question is that control
 git diff --name-only "${base}...HEAD"; echo "exit $?"
-# then no manifest and no lockfile (must print nothing)
-git diff --stat "${base}...HEAD" -- Cargo.toml Cargo.lock crates/libpachinko/Cargo.toml crates/pachinko/Cargo.toml fuzz/Cargo.lock pixi.lock pyproject.toml; echo "exit $?"
+# positive control: the pattern finds the tracked manifests and lockfiles (must print a count, not 0)
+git ls-files | rg -c '(^|/)(Cargo\.(toml|lock)|pixi\.lock|pyproject\.toml|package(-lock)?\.json)$'; echo "exit $?"
+# then the branch changed none of them (must print nothing)
+git diff --name-only "${base}...HEAD" | rg '(^|/)(Cargo\.(toml|lock)|pixi\.lock|pyproject\.toml|package(-lock)?\.json)$'; echo "exit $? (must be 1, nothing printed)"
 just check; echo "exit $?"
 git status --short; echo "exit $? (must print nothing)"
 ```
 
-The count of 15 is the fourteen rules that take `at` and `TickMovesTimeOn`, and the
-other counts are the ruled text's own names. If step 2's stop changed the text with the
-maintainer's answer, or a ticket merged since added or removed a rule that reads the
-clock, the hand-back restates each expected number beside the reason. The same holds
-for the line that must find no bare `now`: a line the maintainer's answer leaves
-reading `now` is listed beside that answer.
+The count of 15, both times, is the fourteen rules that take `at` and
+`TickMovesTimeOn`, and the other counts are the ruled text's own names. If step 2's
+stop changed the text with the maintainer's answer, or a ticket merged since added or
+removed a rule that reads the clock, the hand-back restates each expected number beside
+the reason. The same holds for the line that must find no bare `now`: a line the
+maintainer's answer leaves reading `now` is listed beside that answer.
+
+The record's patch held 357 added and removed lines when this ticket was written, 242
+obligations were planned for the module then, and the pattern found 23 tracked
+manifests and lockfiles. Each is a figure for the positive control to be read against,
+not an expected result: step 1 counts the first two again on the base, and a merged
+ticket or a maintainer's answer that changed the record moves them. The reverse check
+of the patch is the line that shows the module differs from the ruled text by a single
+word; the counts above it cannot.
+
+The two comparisons of the planner's obligations print what step 2 recorded. They are
+not expected to print nothing: the ruled text adds obligations, and the first prints
+the seven lines step 2 names, which the answer of 2026-12-08 on the time triggers
+covers as T42's hand-back reads it. Any other line the first comparison prints is step
+2's stop, and is accounted for in the hand-back as step 2 says.
 
 ## Hand-back notes
 
@@ -1159,15 +1619,30 @@ None yet.
   clock's reading is behind the latest time, the reading `now` or the held time `at`.
   Point (b) under "What T43's note asks of this ticket" gives both readings. Step 2
   stops on it if T50 has merged; otherwise it is left to T50, unasked.
-- **For the maintainer at review: the four clauses** that go a step past the rulings'
-  words, listed under "The specification text". This ticket lands them as the record
-  gives them.
-- **An inference for the maintainer at T55-1:** that a stepped id timestamp, and a claim
-  that fails after it read the clock, leave the latest time alone (point (c)).
-- **Not stated by the ruled text:** whether an implementation may read its clock on the
-  way to a refusal and discard the reading. T52 and decision 0025 call that T42's to
-  state. The text states what happens to `queue.latest` and no more, and this ticket
-  adds nothing to it.
+- **For the maintainer at review: the clauses and the two wordings** that go a step
+  past the rulings' words, listed under "The specification text" from the record's own
+  list. This ticket lands them as the record gives them.
+- **A reading the maintainer can overrule at review: the shape of the three time
+  triggers.** The answer of 2026-12-08 gave a test and left the choice, and T42's
+  hand-back records the reading that the ruled trigger stands. This ticket lands that
+  shape, names the seven lines of the planner's comparison it costs (step 2) and
+  retags three tests (step 4). If the maintainer overrules the reading, the record's
+  patch changes and step 2 is taken up again from it.
+- **Not asked of the maintainer:** whether `surface Timekeeping` gains a `facing`
+  actor, and whether `LeaseLapses` restates the due test against `at` in a `requires`
+  of its own. The record says the planner prints `surface-actor.Timekeeping` "with no
+  actor to test", and that the second "would change the ruled text, and is the
+  maintainer's". This ticket lands the ruled text, which has neither, and step 2 has
+  an id with nothing to test named in the hand-back with its reason.
+- **For the maintainer at T55-1, point (c):** an inference, that a stepped id timestamp
+  leaves the latest time alone; and a reading no ruling covers, that a claim which
+  fails after it read the clock leaves it alone too.
+- **Answered on 2026-12-08, "State only (Recommended)":** an implementation may read
+  its clock on the way to a refusal and discard the reading; the contract is that a
+  refusal leaves the latest time alone. T52 and decision 0025 call the point T42's to
+  state, and this ticket's hand-back tells them it is answered. How the Rust keeps a
+  refused publish from moving the latest time, by reading later or by not keeping the
+  reading, is left to the executor (step 5).
 - **For the maintainer at step 1:** which ticket of the Quint model series owns
   `TickMovesTimeOn`, the five latest-time invariants and the four `Timekeeping`
   guarantees.
@@ -1189,11 +1664,12 @@ None yet.
   learns which rule answers.
 - **Left open by the maintainer:** the tie among equal `shed_at` or equal `nacked_at` in
   the capacity order, and the end of the note on "Leases and two counts".
-- **Not ruled:** the first value of `Queue.latest`. It matters only once a start rule
-  exists (step 2's stop).
+- **Not ruled:** the first value of `Queue.latest` in the module. It waits on the start
+  rule (step 2's stop). The double needs a first value of its own on the day this
+  ticket lands; that one is step 7's, and the hand-back names it.
 - **Not found:** what draws the figures under `double/diagrams/`. `scripts/diagrams.py`
-  names only the decision and tick-order diagrams. Step 7 finds out before it changes
-  one.
+  names only the decision and tick-order diagrams. Step 7 looks again before it changes
+  one, and says what to do if nothing does.
 - **No test can see** the order of the Rust's decays, which reports counts (step 4).
 - **Not on the tree this ticket was written on:** `quint/traces/`,
   `scripts/quint-traces.py`, the `just quint-traces` recipe and both replays. Step 3

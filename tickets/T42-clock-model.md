@@ -1285,6 +1285,60 @@ What the answers settle beyond their own words:
   in with the merge of the base at step 7. The answer rules the order. How the Rust keeps
   it was not asked as a question of its own.
 
+**2026-12-08, two questions from review T42-2.** The review of step 7 found a cost of
+"Form (a), held" that the maintainer had not been shown, and a question no dialog had
+asked. Both were put with a third page of diagrams and Neon's third reading as advice
+(`agy`, `gemini-4-neon-high`; 46 of its quotes were found in the files it names and are
+shown, 2 were not found and are left out). The maintainer's answers, each quoted as given:
+
+| Question | Answer |
+| --- | --- |
+| How the three time triggers are written: against the held time, `<= max(now, queue.latest)`, as the ruled text has them, or bare, `<= now`, with the hold in the rule's body | "Which option would be considered most correct and would lead to an implementation that is the most correct?  Remember that you own the spec and the implementation." |
+| Whether an implementation may read its clock on the way to a refusal, so long as it discards the reading and the latest time does not move | "State only (Recommended)" |
+
+The first answer gives a test and leaves the choice to this agent. By that test the
+ruled trigger stands, and this is the agent's reading of the answer, which the maintainer
+can overrule when the work is reviewed:
+
+- With the trigger against the held time, the rule is true in every case. With the bare
+  trigger it is false whenever a deadline lies between the clock's reading and the latest
+  time (the latest time is 100, a lease with a zero `lease_ttl` is granted while the clock
+  reads 90, and a tick reads 90), and a sentence then has to overrule the rule. An
+  implementation, and the Quint model's guards, are written from the rule.
+- What the ruled trigger costs is in the tooling and not in behaviour. Measured at
+  `68f6aaa`: `just plan-spec pachinko` prints 242 obligations on the module and 247 with
+  the ruled text, and with it no longer prints `temporal.LeaseLapses`,
+  `temporal.SupersededRecordDecays` or `temporal.DeadLetterDecays`, and gives the three
+  rules' obligations the trigger source `external`. With the bare triggers it prints 250
+  and keeps all three. `just check-specs` and `just analyse-specs` pass on both texts.
+  The planner's list is outside `just check`. T55 retags the three tests that cite those
+  ids and compares the planner's output before and after.
+
+"State only" was shown with this description: "The contract is that a refusal leaves the
+latest time alone. An implementation may read its clock and discard the reading. Tests
+assert the latest time; the double's count of clock reads stays as the double's own
+check, not a specification obligation. Scenario S085's wording \"reads no clock\" becomes
+\"leaves the latest time alone\". Fits T50's claim as designed." It answers the point
+decision 0025 and `tickets/T52-refusals.md` leave to this ticket.
+
+What the two questions showed, for what the answers cover:
+
+- The question on the triggers said of the planner: "The pinned spec planner (just
+  plan-spec) then no longer treats LeaseLapses and the two decay rules as temporal: it
+  drops their three temporal.* test obligations and classes the rules as external. just
+  check-specs and just analyse-specs still pass." Its two options were "Keep the ruled
+  trigger (Recommended)" and "Bare trigger, hold in the body". The page beside it listed
+  the three obligation ids no longer printed and the trigger source of each rule's
+  obligations under the three texts.
+- The question on the refusal had two more options, not taken. "No read before a
+  refusal": "Both implementations read no clock until an action is known to be accepted,
+  pinned by counting clock reads. The Rust's fake clock gains a read counter, every
+  refusal path gets a count assertion, and the rule cannot be stated in Allium or checked
+  in the Quint model. T50's claim that reads and then fails needs a stated exception."
+  "Left unstated": "T55 says nothing either way. T52's and decision 0025's open point
+  stays open after T42 closes, and S085's \"reads no clock\" stands beside a guarantee
+  that speaks only of the latest time."
+
 ### The follow-up tickets and review T42-2 (step 7)
 
 ### Merge and gate (step 8)

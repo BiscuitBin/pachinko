@@ -153,6 +153,8 @@ was weighed before the ruling, and not a reason the maintainer stated.
 | Where decision 0019 is marked with its dated note | "Here, with this record" | 2026-12-08 |
 | The follow-up tickets' split and base | "One ticket, on quint-spec (Recommended)" | 2026-12-08 |
 | Who rewrites the Quint series' text that the answers on open point 4 change | "T55 rewrites them" | 2026-12-08 |
+| From review T42-2: how the three time triggers are written, against the held time or bare | "Which option would be considered most correct and would lead to an implementation that is the most correct?  Remember that you own the spec and the implementation." | 2026-12-08 |
+| From review T42-2: whether an implementation may read its clock on the way to a refusal and discard the reading | "State only (Recommended)" | 2026-12-08 |
 
 The one text that follows every answer is under [The ruled text](#the-ruled-text).
 `tickets/T55-land-clock-model.md` lands it, with the code. This record still changes no
@@ -207,6 +209,11 @@ What it costs:
   `at`. `max` is a black box, as `min` already is in the module.
 - The rulings' words, as above.
 - A first value for `latest`, which is not ruled (below).
+- Found after the ruling, by review: with the triggers the held form gives the three
+  time rules, the pinned planner no longer classes those rules as temporal. This was not
+  among the costs shown when the answer was given. It was put on 2026-12-08, and the
+  ruled triggers stand
+  ([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)).
 
 The held form was drafted after the first asking, on 2026-12-07, following an outside
 adviser's read of the Quint series. It was neither of the two variants the ticket asked
@@ -418,6 +425,10 @@ the rest of the note.
 report gives the decayed entries today, which is more than the specification will say. It
 keeps the lapsed leases, and in place of the entries it gives the two counts.
 
+Not taken, for the double's report: that the double keep reporting the decayed entries
+themselves, which is more than the specification says and from which the two counts
+follow.
+
 Not taken, for the report:
 
 - Not stated. The module would have said that it does not say what a tick reports, and
@@ -525,7 +536,8 @@ costs each implementation; this record does not repeat them.
    granted is above the last, and the guarantee it drafts, `LeaseIdsNeverReused`, says
    "Ids only rise: each lease's id is above the id of the lease granted before it."
    `tickets/T50-lease-id.md` lands that, and has not landed. So the description's premise
-   is no longer a fact, and the answer "Grant order (Recommended)" stands without it.
+   stops being a fact once T50 lands, and the answer "Grant order (Recommended)" stands
+   without it.
    Whether the order of ids is the order of grants once T50 has landed, and so whether
    the Rust's index by lease id already gives the ruled order or the library needs a
    grant sequence of its own, is left to T55, which stops and asks before it takes
@@ -593,8 +605,11 @@ time, with no action between. The lease the expiry rule reads is then the lease
 succeeds because it is processed before the tick, not because a lapse stops at a guard.
 Both implementations work this way today. The time is carried: `LeaseLapsed` carries the
 tick's time as `at`, as `Freed` carries `ended_at`, and the expiry rules read `at` and no
-clock of their own. So the one time of the outcome is carried by the rules, and not only
-said in a comment.
+clock of their own. So from the body of `LeaseLapses` onward the one time of the outcome
+is carried by the rules, and not only said in a comment. That the trigger of
+`LeaseLapses` judged the lease due at that same time still rests on the Clock comment's
+one time for a tick, which no rule binds ([The draft](#the-draft), "What the checked text
+does not bind").
 
 The ruled text also labels the third guard of each expiry rule, `pocket.status = leased`,
 as restating `UnleasedHasNoActiveLease`. It is the same restatement the maintainer had
@@ -674,6 +689,9 @@ out of [The equal-timestamp check](#the-equal-timestamp-check).
   alone. T55 fixes it. Leaving it as a recorded difference was not taken.
 - **Only the mark conflict has a test that a refusal does not move the hold.** It was
   reported with the finding above. The hand-back records no answer of its own for it.
+  The later answer "State only (Recommended)" bears on it: what a test owes is where the
+  latest time stands after a refusal, which is what that test shows
+  ([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)).
 - **The two implementations disagree on which accepted outcomes read the clock.** Sub-point
   1c answers it.
 - **The tie among equal `shed_at`, or equal `nacked_at`, in the capacity order. Ruled,
@@ -727,6 +745,77 @@ the two meet, nothing below is a ruling unless it says so.
   `queue.latest`: the five invariants bound the stamps of past events and none of them
   covers an id. That is this record's inference from the ruling and not a new ruling.
   T55 shows it to the maintainer, who confirms it or corrects it.
+
+### The two questions review T42-2 raised
+
+The review of this record and of T55 that `tickets/T42-clock-model.md` calls for at its
+step 7 found a cost of "Form (a), held" that the maintainer had not been shown, and a
+question that no dialog had asked. Both were put to the maintainer on 2026-12-08, and the
+answers are quoted from the same hand-back.
+
+**How the three time triggers are written.** The question was whether they stand against
+the held time, `<= max(now, queue.latest)`, as the ruled text has them, or bare,
+`<= now`, with the hold in the rule's body. The answer, 2026-12-08, as given:
+
+> Which option would be considered most correct and would lead to an implementation that is the most correct?  Remember that you own the spec and the implementation.
+
+The answer gives a test and leaves the choice to the drafting agent. It does not select
+either shape in its own words. By that test the ruled trigger stands. That is the
+drafting agent's reading of the answer and not a selection by the maintainer, who can
+overrule it when the work is reviewed. The ground of the reading:
+
+- With the trigger against the held time, the rule is true in every case. With the bare
+  trigger it is false whenever a deadline lies between the clock's reading and the latest
+  time. The worked case: the latest time is 100, a lease with a zero `lease_ttl` is
+  granted while the clock reads 90, and a tick reads 90. The grant is stamped 100 and the
+  lease's `expires_at` is 100. The ruled trigger holds, since `100 <= max(90, 100)`, and
+  the tick lapses the lease, as `TickDrains` says it must. The bare trigger does not
+  hold, since `100 <= 90` is false, and a sentence would then have to overrule the rule.
+  An implementation, and the Quint model's guards, are written from the rule.
+- What the ruled trigger costs is in the tooling and not in behaviour. With it the
+  pinned planner no longer prints three ids and gives four obligations another trigger
+  source. [The ruled text](#the-ruled-text) names all seven and
+  [The checks](#the-checks) gives the measurement. The planner's list is outside
+  `just check`. The answer was given with that cost shown, and covers it.
+
+Not taken: the bare trigger, with the hold in each rule's body. With it the planner
+keeps the three ids and the temporal class, and both gates pass it. By the test it lost:
+its rule is false in the case above, and either the rule or `TickDrains` would have had
+to give way.
+
+**Whether an implementation may read its clock on the way to a refusal. Ruled,
+2026-12-08: "State only (Recommended)".** The contract is about state: a refusal leaves
+the latest time alone. An implementation may read its clock on the way to a refusal and
+discard the reading. The option was shown with this description: "The contract is that a
+refusal leaves the latest time alone. An implementation may read its clock and discard
+the reading. Tests assert the latest time; the double's count of clock reads stays as the
+double's own check, not a specification obligation. Scenario S085's wording \"reads no
+clock\" becomes \"leaves the latest time alone\". Fits T50's claim as designed."
+
+The answer settles what two other texts leave to T42.
+[Decision 0025](0025-caller-contract.md) says "that a refusal does not advance `now` is
+T42's ruling, and whether a refusal may read the clock is `tickets/T42-clock-model.md`'s
+to state (open point 5)". `tickets/T52-refusals.md` says "Whether a refusal may read the
+clock is T42's to state, and the Rust's `EqualRank` reads it until T42's follow-up
+lands."
+
+The ruled text already says this of state, so the fence needs no change. Its guarantee
+`TimeNeverDecreases` says "A rejected action does not move it", and its Clock comment
+says a rejected action "stamps nothing and changes nothing, queue.latest included". The
+answer does not undo the fix of the first finding. The Rust's `fn now` keeps whatever it
+reads, so its read ahead of a publish refused for an equal rank moves the latest time
+today, and that is what the contract forbids.
+
+Not taken:
+
+- **No read before a refusal**, in both implementations, pinned by a count of reads. The
+  specification would then speak of a reading no rule used, which it cannot see: a rule
+  sees only the `now` it reads. The count would be a second contract beside the state.
+  The double's fake clock counts its reads today; the Rust's `FakeClock` does not, and
+  would have had to.
+- **Left unstated.** Decision 0025 and T52 would have kept pointing here for an answer
+  that was never given, and the double's count of reads would have stood as a test with
+  no contract behind it or against it.
 
 ### Where decision 0019 is marked
 
@@ -1559,6 +1648,25 @@ four into rules: the one `now`, carried as `at` through the lapses and the decay
 that lapses and decays fire only from `Tick()`. It leaves the other two as prose: that
 every lapse's chain has finished before the decays are read, and so that the tick drains.
 
+One instance of this in the ruled text has its own line here, because two sentences of
+this record lean on it. In `LeaseLapses` the test for "due" is in the trigger,
+`when: lease: Lease.expires_at <= max(now, queue.latest)`, and the time the lapse is
+stamped with is bound in the body, `let at = max(now, queue.latest)`. Allium's reference
+gives those as two evaluations of `now`: "in ensures clauses, `now` is bound to the rule
+execution timestamp (a snapshot); in temporal triggers, `now` is the evaluation timestamp
+with fire-once semantics" (`allium-skill-reference/allium/language-reference.md`). The
+evaluation of a trigger writes nothing, so the hold is not applied to the reading the
+trigger used. That the lease was due at the very `at` its expiry rule reads, and so the
+expiry rules' label that neither restated guard can fail, rests on the Clock comment's "A
+tick has one time", which no rule binds. No implementation is exposed by it: both read
+the clock once for a tick. Whether `LeaseLapses` should restate the due test against `at`
+in a `requires` of its own would change the ruled text, and is the maintainer's.
+
+Nor does a pass of the two gates say how the pinned planner classes the three rules.
+With the ruled triggers `just plan-spec pachinko` no longer plans them as temporal, and
+neither gate shows it. The figures are under [The checks](#the-checks). The answer of
+2026-12-08 keeps the ruled triggers with that cost.
+
 ### The ruled text
 
 The whole patch against the specification. It is the held form of open point 1 with the
@@ -2238,7 +2346,8 @@ What it adds and changes, by name:
   `max(now, queue.latest)`.
 - **The invariants.** Five are new: `GrantedNotAfterLatest`, `EndedNotAfterLatest`,
   `ShedNotAfterLatest`, `HeldNackNotAfterLatest` and `DeadLetterNackNotAfterLatest`. None
-  changes. The module then has 25, where it has 20.
+  changes. The module then has 25 at the top level, where it has 20; with the invariants
+  declared inside entities it has 40 in all, where it has 35.
 - **The surface and the guarantees.** `Timekeeping` is new. It provides `Tick()`, lists
   the three temporal rules under `timeout:` and carries four guarantees:
   `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` and
@@ -2253,16 +2362,18 @@ What it adds and changes, by name:
 
 `NeverRefusedForCapacity` and `HeldRecordsOldestFirst` are untouched.
 
-**Four clauses go a step past the rulings' own words.** Each is one clause and can be
-struck without touching the rest. The maintainer sees them when T55's change to the
-specification is reviewed.
+**Clauses that go a step past the rulings' own words.** Seven are listed. Each is one
+clause and can be struck without touching the rest. The maintainer sees them when T55's
+change to the specification is reviewed. The first four were listed when the ruling was
+recorded. The last three, the two wordings after them and the pointer that closes the
+list were added after review T42-2 found the list incomplete.
 
 - **The Tick is itself an outcome.** The Clock comment says "TickMovesTimeOn answers the
   Tick itself, which is one outcome more, the only one of a tick with nothing due." It
   follows from the vocabulary's definition of an outcome and from the tick having a rule.
   "Several outcomes" was asked of the lapses and the decays. The text does not say where
-  that outcome stands among the others. Every one of them takes the same `at`, so its
-  place changes no state.
+  that outcome stands among the others. By the Clock comment's one time for a tick, which
+  no rule binds, every one of them takes the same `at`, so its place changes no state.
 - **No tie-break for capacity.** After the order, the Clock comment says "It is no
   tie-break for NeverRefusedForCapacity." It is there so that the order the shed entries
   are created in is not read as the capacity tie-break, which the maintainer left open.
@@ -2277,6 +2388,41 @@ specification is reviewed.
   lapsed leases, so this order is what a caller sees." The maintainer answered the
   question as put. The Rust's `TickReport` already documents its leases as "earliest
   `expires_at` first" (`crates/libpachinko/src/queue/expiry.rs`).
+- **The decays' third key.** `TickAppliesInOrder` and the Clock comment say that entries
+  that share an `expires_at` are removed "in the order they were created", and the Decay
+  comment says the same in its own words. The answer's own words are "Category, then
+  expiry". The third key is the hand-back's gloss of that answer, under "What the answers
+  settle beyond their own words": the Rust's order today, "each by expiry and then
+  arrival".
+- **Grants are processed one at a time.** The Clock comment says "Grants are processed
+  one at a time, so that order is total where granted_at ties." No answer says it. It is
+  the drafting's, written because no field holds the grant order (below), and its
+  footing is the module's own sentence that a tick and the consumers' actions are
+  processed in one serialized stream (decision 0019).
+- **The label on the third guard.** Each expiry rule's `requires: pocket.status = leased`
+  carries "Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket." The question
+  put was about the two repeated guards. The third label follows the one the maintainer
+  gave the same restatement in `PullWithinLease` and the two Release rules on
+  2026-11-24 (open point 5).
+
+Two sentences of the ruled text say a little more than holds, and are listed for the
+maintainer's eye with the clauses. Neither is changed here.
+
+- "An outcome has one time: a chained rule takes the at of the rule that emitted its
+  trigger, which carries it." Only `LeaseLapsed` and `Freed` carry a time. `PocketTouched`
+  and `Handed` carry none, and the rules that answer them read none.
+- In `ExpiryRecoversWithinTtl`, a late action "extends the lease instead, and the lease
+  then lapses at the first tick at or after the extended expires_at". That holds while
+  nothing else is processed before that tick: a release, or another extension, changes
+  it. The guarantee's premise is a consumer whose actions all stop.
+
+Three further choices in the ruled text that no ruling made are said elsewhere in this
+record and belong beside the list: `LeaseLapses` stays under `timeout:` on two surfaces
+(above); `surface Timekeeping` has no `facing` clause
+([Open point 4](#open-point-4-what-a-tick-reports-and-where-the-tick-is-stated)), for
+which the planner prints `surface-actor.Timekeeping` with no actor to test; and the shape
+of the three time triggers, which has since been put and stands
+([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)).
 
 **What Allium 3 could not express, and how the text leaves it.**
 
@@ -2305,6 +2451,21 @@ specification is reviewed.
   tie-break is stated the same way, "in the order they were created". Nothing in the text
   says that a reader sees that order. How the shed queues are read is the module's open
   question 2, which `tickets/T39-decide-q2-q6.md` owns.
+- **A time trigger judged against the held time.** Every temporal trigger the reference
+  shows compares with a bare `now`, and it does not say whether a trigger whose other
+  side is `max(now, queue.latest)` is temporal. The checker and the analyser accept the
+  ruled triggers. The pinned planner does not class them as temporal, and its output
+  changes in seven ids when the ruled text is applied:
+  - three are no longer printed: `temporal.LeaseLapses`,
+    `temporal.SupersededRecordDecays` and `temporal.DeadLetterDecays`;
+  - four have the `trigger_source` `external` where they had `temporal`:
+    `rule-success.LeaseLapses`, `rule-failure.LeaseLapses.1`,
+    `rule-success.SupersededRecordDecays` and `rule-success.DeadLetterDecays`.
+
+  The text keeps the ruled shape. The maintainer's answer of 2026-12-08 on the shape of
+  the triggers covers these seven changes
+  ([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)), and
+  the measurement is under [The checks](#the-checks).
 
 ### The two base variants
 
@@ -3151,6 +3312,7 @@ reversal it printed nothing.
 | Form (b), the tick as rules | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
 | Form (a), held | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
 | The ruled text | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
+| The ruled text with the three triggers bare (not taken) | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
 
 The ninth row is a fifth run of the driver, of that one patch, at `1b7c51a` with this
 record and its ticket changed and uncommitted. There the unfiltered `git status --short`
@@ -3174,7 +3336,7 @@ second run's. The re-cut changed no line the ruled text adds or removes: the 294
 and 61 removed lines of the two patches are the same, line for line. What changed is the
 patch's context, which now carries the `ensures: pocket.position = null` that T49 gave
 `ReleaseIdlesEmptyPocket`, `LeaseExpiryParksPocket` and `LeaseExpiryIdlesEmptyPocket`,
-and the position of every hunk after the vocabulary. The other nine rows are not run
+and the position of every hunk after the vocabulary. The nine rows before it are not run
 again; their texts are the ones that were weighed, against the module before T49. Three
 drafts that followed only the answers of 2026-12-07, one for each way to state the tick,
 were checked the same way before the third asking; their results are in the hand-back
@@ -3186,6 +3348,57 @@ implementation meets it. A pass of "the tick as rules" shows that its rules pars
 that every trigger has a provider and a listener; it does not show that a tick drains. A
 pass of the ruled text shows the same and no more: nothing in it shows that a tick drains,
 applies its work in the ruled order or reports what the guarantee says.
+
+**What the planner prints, measured after the ruling.** `just plan-spec pachinko` lists
+the test obligations the pinned planner derives from the module. Review T42-2, the review
+of this record and of T55 that `tickets/T42-clock-model.md` calls for at its step 7, ran
+it at `68f6aaa` on the module as it is and on the module with the ruled text applied. It
+prints 242 obligations for the module and 247 with the ruled text, and no diagnostic for
+either.
+
+- Eight are added: `invariant.GrantedNotAfterLatest`, `invariant.EndedNotAfterLatest`,
+  `invariant.ShedNotAfterLatest`, `invariant.HeldNackNotAfterLatest`,
+  `invariant.DeadLetterNackNotAfterLatest`, `rule-success.TickMovesTimeOn`,
+  `surface-actor.Timekeeping` and `surface-provides.Timekeeping`.
+- Three are no longer printed: `temporal.LeaseLapses`, `temporal.SupersededRecordDecays`
+  and `temporal.DeadLetterDecays`.
+- Four change class: `rule-success.LeaseLapses`, `rule-failure.LeaseLapses.1`,
+  `rule-success.SupersededRecordDecays` and `rule-success.DeadLetterDecays` have the
+  `trigger_source` "external" where they had "temporal".
+
+`just check-specs` and `just analyse-specs` show none of this. Both pass the ruled text,
+as the table says, with `timeout:` naming the three rules on two surfaces. The reference
+says of `timeout:` "References to temporal rules that apply within this surface's context
+(the rule name must correspond to a defined rule with a temporal trigger)", and its
+validation rule 35 says "Rule names referenced in `timeout` clauses must correspond to a
+defined rule with a temporal trigger." It does not say whether a trigger against
+`max(now, queue.latest)` is a temporal one. So the planner and the checker treat the
+ruled triggers differently, and which of the two readings is the language's is not
+established.
+
+What rests on the three ids in the tree today is three test tags,
+`// obligation: temporal.LeaseLapses` in `crates/libpachinko/tests/queue/expiry.rs` and
+the two decay ids in `crates/libpachinko/tests/queue/decay.rs`. No gate asserts on a
+tag: [Testing](../reference/testing.md) calls the planner's list "a suggestion for a
+ticket's test list, not a gate".
+
+The same text with the three triggers written bare, `<= now`, and the hold kept in each
+rule's body, was planned as well. It prints 250 obligations: the eight above are added,
+none is dropped, and the four keep "temporal". Both gates pass that text too, and the
+run is the eleventh row of the table: the driver at `68f6aaa`, of that one patch, with
+this record and T55's ticket changed and uncommitted, `git apply` exit 0,
+`just check-specs` exit 0, `just analyse-specs` exit 0 and `git apply -R` exit 0, the
+module listed as modified between the apply and the gates and not after the reversal. A
+bare trigger judges "due" against the clock's reading and not against the held time, so
+it is false for a deadline that lies between the reading and the latest time, while
+`TickDrains` says the tick applies every lapse due at the greater of the two. That is a
+reading of the two texts and not a measurement.
+
+This cost was found after the ruling. It was not among the costs of "Form (a), held" or
+of "Surface plus a tick rule" that the maintainer was shown at the time. It was put on
+2026-12-08 with the measurement above, and by the answer the ruled triggers stand
+([The two questions review T42-2 raised](#the-two-questions-review-t42-2-raised)). The
+fence under [The ruled text](#the-ruled-text) is unchanged.
 
 ## Consequences
 
@@ -3268,7 +3481,13 @@ obliges.
   a joined publisher as a clock read. The lapses of one tick that share an `expires_at`
   come in grant order. How the library keeps that order, by the lease id once ids only
   rise or by a grant sequence of its own, is not decided here: T55 establishes it and
-  stops for the maintainer first.
+  stops for the maintainer first. What the library owes on a refusal is that the latest
+  time stays where it was; a reading that is taken and discarded is allowed.
+- **The planner's ids.** T55 retags the three tests that cite `temporal.LeaseLapses`,
+  `temporal.SupersededRecordDecays` and `temporal.DeadLetterDecays`, and compares the
+  planner's output before and after the specification changes. The expected difference
+  is the eight ids added, the three no longer printed and the four reclassified, as
+  [The ruled text](#the-ruled-text) and [The checks](#the-checks) name them.
 - **The points T43's note leaves**, each a stop for the maintainer and none decided
   here: which time a lease id's timestamp takes when the clock's reading is behind the
   latest time, and the confirmation or correction of this record's inference that a
@@ -3287,8 +3506,13 @@ obliges.
   the four answers on the order within a tick settle; it was not on the ticket's list,
   which was written before that order was deferred here.
 - **The scenario catalog.** S085 stays as the probe that a refusal does not move the
-  hold. Each finding that a refusal moved it gains a row. S066 and S067 keep pinning
-  branch A.
+  hold. Its wording changes from "reads no clock" to "leaves the latest time alone", and
+  the double's count of clock reads stays as the double's own check and not an
+  obligation of the specification. Each finding that a refusal moved the hold gains a
+  row. S066 and S067 keep pinning branch A.
+- **The answer owed to two other texts.** T55's hand-back tells
+  `tickets/T52-refusals.md` and the open point of decision 0025 that whether a refusal
+  may read the clock is answered, and how.
 - **The handbook pages that go stale**, such as the sentence of
   [Tick order](../explanation/tick-order.md) "The specification leaves ordering within
   those phases open.", the account of `SystemClock` in
@@ -3323,6 +3547,12 @@ obliges.
 - The maintainer's answers on the points T43's note leaves. An answer that a lease id's
   timestamp moves the queue's time would give `queue.latest` a writer that reads no
   clock, against "Only rules that read now" as this record reads it.
+- The maintainer overruling, at review, the drafting agent's reading that the ruled
+  triggers stand. Another shape changes the ruled text, and with it what the planner
+  prints and what `timeout:` names.
+- A release of Allium whose checker enforces the planner's narrower reading of a
+  temporal trigger against `timeout:`. The two `timeout:` clauses that name the three
+  rules would then fail the gate, and the shape of the triggers would be asked again.
 - An answer under T55 or `tickets/T50-lease-id.md` that the order of lease ids is not
   the order of grants for some pair of leases a tick can compare: the library then needs
   a grant order of its own.
