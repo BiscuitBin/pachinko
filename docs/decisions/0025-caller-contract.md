@@ -8,10 +8,14 @@ requires: []
 
 # Decision 0025: The caller contract
 
-> **Status: proposed (drafted 2026-12-07 under `tickets/T43-caller-contract.md`).** Four rulings
-> of 2026-11-24 are decided and are drafted below. Nine open points, and seven points found
-> beside them, are not ruled: each is set out with its options and no option is chosen. This
-> record changes no specification, crate or double file; follow-up tickets land what is ruled.
+> **Status: accepted (ruled 2026-12-07 under `tickets/T43-caller-contract.md`).** The maintainer
+> answered the nine open points and the seven points found beside them; each answer is quoted
+> below with its date and the options that lost. The contract is stated under "The contract as
+> decided". Follow-up tickets land it: T50 the lease's id, T51 the answers and T52 the refusals,
+> with `tickets/T46-no-claim-without-records.md`,
+> `tickets/T47-start-rule-and-config-bounds.md` and
+> `tickets/T48-bound-rank-to-signed-64-bit.md` landing the parts they waited for. T43 changed no
+> specification, crate, double or Quint file itself.
 
 ## Context
 
@@ -44,13 +48,13 @@ Three rulings of the same day belong to other tickets and bound this record:
 
 - **Joining is dropped** (`tickets/T45-drop-joining.md`). A caller-supplied consumer id stays on
   pull, renew, ack, nack and release, accepted on first use. `UnknownPublisher`,
-  `UnknownConsumer` and the two already-joined refusals are today's and are not in the intended
-  contract.
+  `UnknownConsumer` and the two already-joined refusals are today's and are not in the contract
+  decided here.
 - **No claim without records** (`tickets/T46-no-claim-without-records.md`). A pull with a limit
   below 1 by a consumer with no lease claims no pocket and hands nothing; inside a held lease it
-  still extends the lease with an empty batch. What that pull answers is open point 7.
+  still extends the lease with an empty batch. What that pull answers was open point 7.
 - **Starting a deployment is a rule** whose `requires` are the five config bounds
-  (`tickets/T47-start-rule-and-config-bounds.md`). The name of its refusal is open point 8.
+  (`tickets/T47-start-rule-and-config-bounds.md`). The name of its refusal was open point 8.
 
 What a tick reports, and what `now` is, belong to `tickets/T42-clock-model.md`. Its ruling 1 of
 the same day bounds this record too: "Time never runs back: `now` never decreases. A refusal
@@ -58,8 +62,8 @@ does not advance it."
 
 A ruling of 2026-12-05 bounds a rank to a signed 64-bit integer
 (`tickets/T48-bound-rank-to-signed-64-bit.md`). That ticket waits on this record "for the name,
-check order and HTTP mapping of the refusal of an out-of-range rank". It is point 2 under
-"Points found beside the nine".
+check order and HTTP mapping of the refusal of an out-of-range rank". That was point 2 of the
+seven found beside the nine.
 
 ## What exists today
 
@@ -252,18 +256,20 @@ states one removal that no rule makes in a guarantee's prose (`NeverRefusedForCa
 inputs within a rule execution." (line 1251). The reference says nothing of two executions.
 
 **What the pinned checker shows.** `just check-specs` and `just analyse-specs` run Allium 3.6.1.
-Every excerpt in this record was applied to the module at `e3744d1`, uncommitted, and both
-recipes were run on the result; the module was then restored. Deliberate breaks of a draft
+Every draft of an option in the proposed record was applied to the module at `e3744d1`,
+uncommitted, and both recipes were run on the result; the module was then restored. The decided
+contract was run the same way, as one variant (see "The specification text, drafted").
+Deliberate breaks of a draft
 showed what the two catch: a syntax error, an annotation with no body, a rule that listens for
 a trigger nothing provides or emits, and a `requires` on a field value nothing establishes.
 They reported nothing for two rules on one trigger with overlapping guards, a rule that can
 never fire, a `.created()` that omits a field, a bare identifier in an emission, a read of a
 field that does not exist in an `exposes` block, or a read of a `when`-qualified field with no
-`requires` guard. So a green run of an excerpt below shows that it parses and wires its
+`requires` guard. So a green run of a draft shows that it parses and wires its
 triggers. It does not show that its guards are disjoint or complete, that its emissions
 resolve, or that it meets the reference's line 456; those are by reading. The obligation
-counts below are what `allium plan` printed for each draft, given as a comparison of the forms
-and nothing more.
+counts in this record are what `allium plan` printed for a draft, given as a comparison and
+nothing more.
 
 ### RFC 9562
 
@@ -324,32 +330,841 @@ and 8.
   digits joined by hyphens. "the alphabetic characters may be all uppercase, all lowercase, or
   mixed case". No rule makes output lower case, and no form without hyphens is defined.
 
-## The ruled parts, drafted
+## The points, as decided
 
-This excerpt states rulings 1, 2 and 3 for the parts no open point shapes. Applied to the
-module at `e3744d1`, uncommitted, under Allium 3.6.1, it passed `just check-specs` and
-`just analyse-specs` with no diagnostics and no findings. `allium plan` reports 239 obligations
-for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
+The proposed form of this record set out nine open points from the ticket and seven points the
+work found beside them. The maintainer answered every one on 2026-12-07. Each answer below is
+quoted as `tickets/T43-caller-contract.md` records it in its hand-back notes, under "The
+maintainer's answers (step 5)". "(Recommended)" in an answer marks the option the executing
+agent suggested in the question; the proposed record recommended nothing. The options that lost
+are kept short. Each one's draft, and what it would have moved, is in this file's history, in
+the proposed form of the record.
+
+The answers came in two passes. The first chose among the options. The second fixed the names,
+the wire forms and the loose ends the first left, and closed with two lists the maintainer
+confirmed whole: nine rows for the wire, set out under "The wire", and seven consequences, set
+out under "The seven consequences". From the third asking of open point 4 on, each question
+carried diagrams and a second model's reading of which option best fits the intent the
+decisions, the specification and the Quint model already encode. That reading advised and ruled
+nothing; where it bears on a follow-up it is noted under "Consequences".
+
+### Open point 1: what a publish answers
+
+**Decided (2026-12-07):** "1b. The Rust's four (Recommended)".
+
+A publish answers one of four outcomes: `created`, `new_key`, `superseded` or `stale`. Examples,
+with pocket `pk` and key `k`:
+
+| The state before | The publish | It answers | Rule |
+| --- | --- | --- | --- |
+| no pocket `pk` | `k` at rank 1 | `created` | `PublishIntoNewPocket` |
+| `pk` exists, no `k` | `k` at rank 1 | `new_key` | `PublishNewKey` |
+| `k` queued at rank 3 | rank 4 | `superseded`; rank 3 is shed at once | `Supersede` |
+| `k` held at rank 3, nothing deferred | rank 4 | `superseded`; nothing is shed | `DeferBehindHeldVersion` |
+| `k` held at rank 3, rank 4 deferred | rank 5 | `superseded`; rank 4 is shed at once | `Supersede` |
+| `k` stored at rank 3 | rank 1 | `stale` | `DropStalePublish` |
+| `k` stored at rank 3 | rank 3 | refused, `EqualRank` | none |
+
+A deferral answers `superseded`, as an ordinary supersede does:
+[decision 0020](0020-held-set-until-lease-ends.md) records that the maintainer chose
+`superseded` for it. A publish that revives a pocket has no outcome of its own (see "What each
+trigger answers").
+
+In the module each of the five Publish rules emits `Published`, which carries the pocket key,
+the record key and the outcome. The name was confirmed in the second pass with the names of the
+three other answers, `Renewed`, `Marked` and `Released`: "Confirm the four (Recommended)".
+
+The proposed record left the batch route as a sub-question. Row 2 of the wire table settles it:
+"The batch publish route keeps answering 200 with one value per row, `equal_rank` among them."
+So an equal rank is a refusal of the single `PUT`, 409 `equal_rank`, and a row value inside the
+batch route's 200.
+
+What moves: the double's `publish` returns an outcome, and `fixtures.publish_answers_nothing`
+and the rows that use it (S021, S043, S045, S071, S072 and S082 among them) assert the outcome
+instead. The ruling of 2026-11-19, under which the double's publish answers nothing, stood until
+this point was ruled. The Rust stays, and so does the service's reply on both routes.
+
+| Option that lost | What it was |
+| --- | --- |
+| 1a. Nothing | The module names no outcome. The Rust's `PublishOutcome` and the service's `outcome` and `outcomes` fields become the implementation's own or go. |
+| 1c. A deferral told apart | A fifth outcome, `deferred`, from `DeferBehindHeldVersion` alone. A publisher would learn that a consumer holds the key. |
+
+### Open point 2: what a release answers
+
+**Decided (2026-12-07):** "2b. The pocket's fate (Recommended)". Asked again in the second pass,
+as what the Rust's return value and the wire's reply carry: "The fate and the lease's id
+(Recommended)".
+
+A release answers what became of the pocket: `queued` under `ReleaseRequeuesPocket`, when a
+record outlasts the lease, and `idle` under `ReleaseIdlesEmptyPocket`, when none does. Examples:
+a lease holding `a`, acked, and `b`, unsettled, is released, `b` outlasts it, and the answer is
+`queued`; with both acked and nothing deferred the pocket empties and the answer is `idle`.
+Under ruling 3 the release's answer is the last a caller can be sure to see of the ended lease.
+
+In the module both Release rules emit `Released`, which names the consumer, the lease and the
+fate. The Rust's release returns the fate and the lease's id, and no longer the ended `Lease`
+(consequence 4). The wire's reply becomes `{"pocket": ..., "lease_id": ...}` (row 9 of the wire
+table). The second asking followed from point 5 beside the nine, where the maintainer first
+leaned to the id.
+
+What moves: the double's `release` returns an answer where it returns nothing today. Its port
+of S053 asserts that a release answers nothing (`assertIsNone` on the release, in
+`double/tests/test_settle.py`); that assertion becomes one on the fate. The Rust's tests of S053
+and S055 already assert the returned `PocketFate`. The wire half of S053, which asserts
+`{"pocket": "queued"}` and `{"pocket": "idle"}` today, moves with row 9.
+
+| Option that lost | What it was |
+| --- | --- |
+| 2a. Nothing | The module names no answer. The Rust's `(PocketFate, Lease)` and the service's `pocket` field become the implementation's own or go. |
+| 2c. The fate and `ended_at` | The answer also carries the time the lease ended. |
+| In the second asking: the fate alone | The Rust's return value and the wire's reply carry the fate and nothing of the lease, as the wire does today. |
+| In the second asking: the whole ended lease | The Rust goes on returning the ended `Lease`. That lease carries `ended_at`, which was option 2c. |
+
+### Open point 3: whether an ack or a nack tells a first mark from a repeat
+
+**Decided (2026-12-07):** "3a. expires_at alone (Recommended)".
+
+An ack and a nack answer the lease's `expires_at` and nothing more, the same for a first mark
+and a repeat. Example: `ack(k)` twice under one lease runs `AckMarksRecord`, then `AckRepeats`;
+both succeed and both answer the lease's `expires_at`, and only the first resets the pocket's
+`consecutive_expiries`. A consumer that retries after a lost answer, or after a 408, is not told
+which of the two its retry was.
+
+In the module all four mark rules emit `Marked`, one name for an ack and a nack alike, with the
+consumer, the lease, the record key and `expires_at`. On the wire, row 1 of the wire table: "The
+ack and nack replies become `{"expires_at": ...}`, as renew's is; today's
+`{"outcome": "acked" | "nacked"}` field goes." The answer to that table was "Confirm; the
+outcome field goes (Recommended)". The Rust's ack and nack return `expires_at`, and
+`SettleOutcome` goes (consequence 4).
+
+What moves: the double's `ack` and `nack` return the timestamp, so the `None` its port of S084
+asserts for both replies (`double/tests/test_ack_nack.py`) becomes the timestamp, as does every
+other `None` its tests assert of an ack or a nack. S084, "A repeat ack or nack answers like the
+first", holds but for the later `expires_at`.
+
+| Option that lost | What it was |
+| --- | --- |
+| 3b. `expires_at` and the mark | The answer also carries `acked` or `nacked`, which repeats what the caller asked for. On the wire it is the `outcome` field kept beside `expires_at`. |
+| 3c. `expires_at` and whether this was the first mark | The answer also says whether the mark was new. A repeat would no longer answer like the first. |
+| 3d. All three | 3b and 3c together. |
+
+### Open point 4: one lease refusal or two
+
+**Decided (2026-12-07):** "4b. Two refusals (Recommended)", at the third asking. At the first
+two the maintainer asked for diagrams, and then for a second model's advice on encoded intent;
+neither reply chose an option. The two names were confirmed in the second pass with the four
+other refusals that exist today: "Confirm all six (Recommended)", of `LeaseNotActive`,
+`LeaseNotYours`, `EqualRank`, `RecordNotHeld`, `MarkConflict` and `ConfigRefused`.
+
+- `LeaseNotActive`: no active lease has the id. An ended lease, a forgotten lease and an id
+  never issued are answered alike.
+- `LeaseNotYours`: an active lease has the id and it is another consumer's.
+
+"Not active" is checked first, since "another consumer's" is asked only of an active lease. On
+the wire, row 3 of the wire table: "409 `lease_not_active` and 403 `lease_not_yours` stay."
+
+What ruling 3 settles, and what it leaves to this answer:
+
+- **The contract cannot require ended to be told from never issued.** Ruling 3 lets an
+  implementation keep nothing of an ended lease, so a refusal for one that differs from the
+  other would rest on history an implementation may not have.
+- **Not active can be told from another consumer's.** An active lease is never forgotten: the
+  rules read it. So every implementation can tell an id that names no active lease from an id
+  that names another consumer's active lease.
+
+What a caller learns: which of the two it was. A consumer that sent the wrong consumer id hears
+so. Any caller also learns that an id it does not own names an active lease. Consumer ids are
+caller-supplied and unauthenticated, and RFC 9562 section 8 says a UUID is not to be assumed
+hard to guess.
+
+Example, with `c1` and `c2` both joined: after `c1` releases lease `L`, `c2` renews `L`. Before
+the release the answer is `LeaseNotYours`, after it `LeaseNotActive`. Until
+`tickets/T45-drop-joining.md` lands, a `c2` that never joined is answered `UnknownConsumer` both
+times.
+
+What moves: the double splits `LeaseFenced` in two, with its tests of S052, S068 and S070 among
+those that assert it. The Rust and the service stay.
+
+| Option that lost | What it was |
+| --- | --- |
+| 4a. One refusal | One name, the double's `LeaseFenced`, for an id that names no active lease of this consumer. The Rust's two variants and the service's 409 and 403 would have merged. |
+
+### Open point 5: the check order
+
+**Decided (2026-12-07):** "Confirm as drafted (Recommended)".
+
+The answer confirmed the order the proposed record drafted: today's order in both
+implementations, less the consumer and publisher checks `tickets/T45-drop-joining.md` removes,
+with the rank bound of `tickets/T48-bound-rank-to-signed-64-bit.md` first among a publish's
+refusals. It keeps what S070 pins. Four cells of the drafted table pointed at points then open;
+the answers to those points fill them, and the table reads:
+
+| Trigger | The refusals, in the order checked |
+| --- | --- |
+| the start rule | `ConfigRefused`, which lists every broken bound in the order the module declares them: `ExpiryLimitPositive`, `PullBatchPositive`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative` (open point 8) |
+| publish | `RankOutOfRange` (point 2 beside the nine), then `EqualRank`, which can arise only once the pocket and the record are found |
+| pull, inside a lease | none |
+| pull, with no lease | none: open point 7's answer is an outcome and not a refusal, and the lease-id source refuses nothing under a name (consequence 1) |
+| renew, release | `LeaseNotActive`, then `LeaseNotYours` (open point 4) |
+| ack, nack | `LeaseNotActive`, `LeaseNotYours`, then `RecordNotHeld`, then `MarkConflict` |
+| the lease view | none; a consumer with no lease is shown no lease |
+
+While joining still exists its checks keep a place. The rank refusal comes before the
+unknown-publisher check (row 6 of the wire table). The unknown-consumer check stays first for a
+pull (consequence 2), and it is first for every lease action today.
+
+Two lines bound the order rather than sit in it, and were confirmed with it:
+
+- **The transport's refusals are not the specification's.** A refusal that depends on a
+  request's encoding, size or timing, or on the service's readiness, is the transport's: the six
+  codes listed under "Today's refusals". They are not a stage that always comes first (see "The
+  order of the checks today"). The specification names a refusal that the queue's state, its
+  config or an action's own values decide. A rank out of range is decided by the action's values
+  alone, so it is the specification's, though the wire answers it with a transport's code (point
+  2 beside the nine). A lease id that does not parse is on the transport's side of the line.
+- **A refusal changes nothing, and does not advance `now`.** Every refusal above leaves the
+  state as it was. T42's ruling adds that a refusal does not advance `now`. Whether a refusal
+  may read the clock at all is `tickets/T42-clock-model.md`'s to state; the Rust's `EqualRank`
+  reads it and moves the queue's held time today (point 4 beside the nine).
+
+What moves with the order: the Rust checks its two config bounds in the module's order already
+and reports the first, and open point 8 has it report every one. The Rust and the service cannot
+be handed a rank out of range, since `Rank` wraps an `i64`; the double takes any integer today,
+and T48 gives it the check.
+
+### Open point 6: how Allium states a named refusal
+
+**Decided (2026-12-07):** "6b. A guarantee per surface (Recommended)". On how an action names
+its lease, decided with this point: "By id, looked up (Recommended)".
+
+Allium 3 has no construct for a named rejection or for an order of checks (see "The sources").
+A named refusal and its place in the order are therefore stated in a `@guarantee` on the surface
+that provides the trigger. The guarantee is prose: "Structurally validated by the checker; prose
+content is not evaluated." (the reference's line 2221). Under this form:
+
+- No rule fires on a refusal. The trigger stays "rejected" in the reference's sense, so nothing
+  is changed and no clock is read, and the guarantee says so.
+- The names and the order live in prose that nothing checks. Tests check them: a guarantee has
+  no checker id, and a catalog row tags it by name.
+- The double's rule tables stay. The names and the order it already has are checked against the
+  prose by tests. The Rust's and the service's error enums and codes stay as their shape for a
+  refusal.
+- The guarantees add no obligation to what `allium plan` reports.
+
+**A lease action carries the lease's id, and the rule looks the lease up.** Today the lease
+actions bind a `Lease`, and the `Consuming` surface provides them inside `for lease in leases:`,
+where `leases` is the facing consumer's active leases. So today's surface provides an ack, nack,
+renew or release only for the consumer's own active lease, and a refusal for another consumer's
+lease, for an ended lease or for an id never issued would answer an action the surface does not
+provide. Under the answer the trigger carries the id, the rule looks the lease up, and the
+surface provides the four actions outside the loop, for any id a caller presents.
+
+**The lookup's null case rests on reading order.** Once the surface provides the actions for any
+id, a rule meets an id that names no kept lease. Each by-id rule tests `exists lease` in a
+`requires` placed before any `requires` or `let` that reads the lease. The reference makes a
+field read on a null binding an error (line 1023) and defines no order between the clauses of
+one rule: `test-generation.md` line 132 says it "does not formally define rule atomicity or
+evaluation order". So that a missing lease stops at `requires: exists lease`, before
+`lease.status` or `lease.pocket` is read, rests on the clauses being read top to bottom, which
+the reference does not promise. The follow-up that lands the lookup tests that a missing id is
+refused and is not an error.
+
+| Option that lost | What it was |
+| --- | --- |
+| 6a. A rule per refusal | Each refusal a rule that fires and emits a trigger named for it, with guards that carry the order. A refusal would no longer be "rejected" in the reference's sense, and the pinned checker reports no overlap between guards. |
+| 6c. A comment on each `requires` | The name in a comment and the order as the reading order of a rule, which the reference does not define. |
+| 6d. One rule per action with a conditional `ensures` | The refusals as the first branches of one rule. As drafted it read `record.mark` outside a `requires`, against the reference's line 456, and the pinned checker did not report it. |
+| Binding a `Lease` | The lease actions as they are today. The module could not speak of an id that names no kept lease. |
+
+### Open point 7: what a pull with `limit <= 0` and no lease answers
+
+**Decided (2026-12-07):** "A new outcome (7b or 7c) (Recommended)", and, asked whether that
+answer depends on what is queued, "The same whatever is queued (Recommended)". The two together
+are option 7b. Its name and wire value, in the second pass: "NothingClaimed, nothing_claimed
+(Recommended)".
+
+A pull with a limit below 1 by a consumer with no lease claims no pocket and answers
+`NothingClaimed(consumer)`. It is a successful outcome and not a refusal, and it is the same
+whether or not a pocket is queued. `PullFindsNoPocket` gains `requires: limit >= 1`, so
+`NoPocketAvailable` is answered only to a pull that asked for records. On the wire, row 4 of the
+wire table: "The new pull outcome is 200 `{"outcome": "nothing_claimed"}`."
+
+Where the check sits is consequence 2: "The new pull outcome's check sits after "the consumer
+holds an active lease" and before any pocket is looked at; the unknown-consumer check stays
+first while joining exists."
+
+A pull inside a lease is untouched: it extends the lease and answers a batch, which may be
+empty. [The HTTP API](../reference/http-api.md) tells a client that lost a batch to pull with
+`{"limit": 0}` to get its lease id back; that pull is inside a lease. A client with no lease
+that sends the same probe is the case this point answers.
+
+The `OldestFirst` guarantee says a limit that is not positive "yields an empty batch, not an
+error". That stays true inside a lease and stops being true of a consumer with no lease. The new
+wording is `tickets/T46-no-claim-without-records.md`'s to write.
+
+What moves: the Rust gains a `PullOutcome` variant, the service an `outcome` value in a 200 and
+the double an answer class. S031 and S032 assert no claim and the new outcome, and a row pins
+the same answer with nothing queued. `tickets/T46-no-claim-without-records.md` lands it.
+
+| Option that lost | A pocket is queued | No pocket is queued |
+| --- | --- | --- |
+| 7a. `NoPocketAvailable` | `NoPocketAvailable`, which is false of the queue | `NoPocketAvailable` |
+| 7c. A new outcome only when a pocket is queued | the new outcome | `NoPocketAvailable`, as today |
+| 7d. A named refusal, whatever is queued | refused | refused |
+| 7e. A named refusal only when a pocket is queued | refused | `NoPocketAvailable`, as today |
+
+Two other names were put and not chosen: `NothingAsked`, the proposed record's placeholder, and
+`NoLease`.
+
+### Open point 8: the name of the start rule's refusal
+
+**Decided (2026-12-07):** "8a. One name, every broken bound (Recommended)". The name was
+confirmed in the second pass among the six: `ConfigRefused`.
+
+A start with a config outside its bounds is refused under one name, `ConfigRefused`, and the
+refusal lists every bound the config breaks, in the order the module declares them. Example,
+from `double/tests/test_config.py`: `max_pull_batch = 0`, `lease_ttl = -1` and
+`max_consecutive_expiries = 0`. The refusal lists `ExpiryLimitPositive`, `PullBatchPositive`
+and `LeaseTtlNonNegative`, in that order.
+
+Where it is stated is consequence 5: "The guarantee naming `ConfigRefused` waits for the surface
+T47 gives the start trigger; the bounds it lists take the names T47's rule gives them." No
+surface provides a start trigger today, so this record drafts no excerpt for it.
+
+What moves: the double's `ConfigRefused` stays. The Rust's `ConfigError` has one variant for
+each of two bounds and reports the first; its two variants become one that carries the broken
+bounds, or stay as the names it lists, and its check reports both zero counts where it reports
+the first today. S003 and S004 each assert a list of one, and a row for several broken bounds,
+which the double tests today, asserts them all.
+
+Two things stay with `tickets/T47-start-rule-and-config-bounds.md`, which lists them among the
+points it puts to the maintainer. Whether the Rust's compile-time exclusion of a negative TTL
+satisfies a rule that refuses at run time (S005), and so whether the Rust gains anything for the
+three TTL bounds. And where the refusal has to be observable under its name: the service's flags
+only, or the library too. Today a negative TTL flag is a usage error and never reaches the
+config refusal.
+
+| Option that lost | What it was |
+| --- | --- |
+| 8b. One name, the first broken bound | One refusal that names `ExpiryLimitPositive` alone, for the example. |
+| 8c. A name per bound, the first broken bound | Five names, and the first broken bound's own refusal. |
+| 8d. A name per bound, every broken bound | Five names, all the broken ones in one answer. |
+
+### Open point 9: where the UUIDv7's timestamp and random bits come from
+
+A UUIDv7 carries a 48-bit millisecond timestamp and 74 other bits (see "The sources"). The
+point had three parts with options of their own, and the second pass added two questions. Its
+timestamp is point 1 beside the nine, and whether "never reused" stands as worded is point 6
+beside the nine.
+
+**The seam. Decided (2026-12-07):** "9.1a. Behind LeaseIds, handed `now` (Recommended)".
+
+The id stays behind the library's `LeaseIds` trait, and `LeaseIds::next` is handed the rule's
+`now`. The library gains no randomness trait. A claim therefore has its `now` before it asks for
+its id, the reverse of today's order, where the id is drawn (`queue/pull.rs` line 99) before
+`now` is read (line 108). The rest of the seam is left to the lease-id ticket, T50, by
+consequence 6: "Left to the lease-id ticket: the shape of `LeaseIds::next` beyond being handed
+`now`, and the counter layout."
+
+| Option that lost | What it was |
+| --- | --- |
+| 9.1b. The library builds the id from `now` and a randomness trait | A trait for random bits with a fake beside it, and the service supplying the operating system's random source. |
+
+The proposed record said of 9.1b that it "adds a new kind of effect" and so needed a decision
+record first. That was wrong. [Decision 0003](0003-effects-behind-traits.md) names randomness
+among its six effects and says: "A trait for one of the six named effects is this decision
+applied, not a reopening of it." 9.1b would have needed no new decision record. It was not
+chosen.
+
+**"Never reused". Decided (2026-12-07):** "9.2b. A count: ids only rise (Recommended)".
+
+Each id granted is above the last, and the queue keeps the last id granted. Nothing else is kept
+when a lease is forgotten: a new id is above the last, so it repeats none. In the module the
+`Queue` gains `last_lease_id`, the claim rule draws its id from the black box
+`new_lease_id(now, queue.last_lease_id)`, restates that the id is above the last, and records
+it. The first value is consequence 3: "`last_lease_id` starts at 0; whichever of T47 and the
+lease-id ticket lands second writes that line."
+
+| Option that lost | What it was |
+| --- | --- |
+| 9.2a. A check: random bits, checked against every id granted | A record of every id granted, kept when its lease is forgotten and growing for the deployment's life. |
+| Random bits with nothing kept | The RFC's default fill. It does not meet "never reused" as ruling 2 words it, and point 6 beside the nine kept that wording. |
+
+**A claim whose id cannot be accepted. Decided (2026-12-07):** "(c) The generator steps ahead".
+The options were (a) a defect and not the contract, which was the one suggested; (b) a named
+refusal of pull; (c) the generator steps its timestamp ahead. The answer qualifies the answer to
+point 1 beside the nine, and the two are read together there. Under that reading pull has no
+named refusal. Today the Rust refuses a claim whose id is still active
+(`LeaseIdError::StillActive`) and a source with no id left (`LeaseIdError::Exhausted`). A sound
+source reaches neither. Which of the two stays, and where the check that catches a source that
+broke its contract lives, is not ruled by name: it goes with the shape of `LeaseIds::next`,
+which consequence 6 leaves to T50.
+
+**Restart.** A write-ahead log and recovery are outside this ticket. The requirement a log
+inherits: a deployment that restarts gives no lease an id that an earlier lease of the
+deployment had. Under this answer recovery restores the last id granted, made durable before
+the id was exposed, and no lease is then given an id at or below it. RFC 9562 section 6.3 names
+stable storage for "monotonic error checking with UUIDv6 and UUIDv7" and requires none.
+
+**The text form. Decided (2026-12-07):** "9.3a. Hyphenated, lower case only (Recommended)".
+
+On the wire a lease id is the RFC's hex-and-dash form in lower case, 36 characters:
+`017f22e2-79b0-7cc3-98c4-dc0c0c07398f`. The service sends lower case, and the lease routes
+refuse upper or mixed case, and any other shape, with 400 `bad_request`, as they refuse a
+malformed id today. The routes check the shape and not the version, by row 8 of the wire table:
+"A well-formed lease id that is not a version 7 UUID is looked up like any other and answered
+409 `lease_not_active`."
+
+What moves: every client's lease paths; `LeaseId`'s `Display` and parse and
+`ParseLeaseIdError::NotThirtyTwoHexDigits`; [the HTTP API](../reference/http-api.md);
+[decision 0019](0019-service-runtime-tokio-and-http.md)'s "Lease ids" paragraph.
+
+| Option that lost | What it was |
+| --- | --- |
+| 9.3b. Hex-and-dash, either case accepted | The same form, with any case accepted, so that two spellings name one lease. |
+| 9.3c. 32 lower-case hexadecimal digits, as today | No change on the wire. RFC 9562 defines no such form. |
+
+**The id's type in the module. Decided (2026-12-07):** "Integer (Recommended)".
+
+The module types the id `Integer`: the UUID's 128-bit value, which the claim rule compares with
+the last id granted. A comment on `entity Lease` says it is a UUIDv7. The text form is the
+wire's.
+
+| Option that lost | What it was |
+| --- | --- |
+| `String` | As `Publisher.id` and `Consumer.id` are typed, and as the proposed record's ruled excerpt typed it before a count was chosen. |
+| A `value` type | A `value LeaseId` wrapping the text form. |
+
+## The seven points beside the nine, as decided
+
+### Point 1: is the queue's `now` a UUIDv7 timestamp?
+
+**Decided (2026-12-07):** "Yes: the id's timestamp is `now` (Recommended)". Later the same day,
+asked what a claim does when its id cannot be accepted, the maintainer chose "(c) The generator
+steps ahead", which was not the option suggested. The option's own text said what it costs: "The
+source never fails: it stamps the id later than `now`, which RFC 9562 section 6.2 allows. The
+id's timestamp parts from granted_at, against your answer today."
+
+So the second answer qualifies the first. The reading of the two together was put back to the
+maintainer as the first of the seven consequences and confirmed with them, "Confirm all seven
+(Recommended)":
+
+> How "(c) the generator steps ahead" reads with "the id's timestamp is `now`": the timestamp is
+> the claim's `now` and never a second clock read; where no id stamped `now` would be above the
+> last id, it is stamped with the last id's timestamp or the next, and `granted_at` stays `now`;
+> a sound source never fails; a source that still hands back an id not above the last has broken
+> its contract, which is a defect and never a refusal, so the service stops as today and pull
+> has no named refusal.
+
+What "the service stops as today" names is the behaviour of the queue's owner in `actor.rs`, set
+out under "Today's refusals": the owner stops, and that pull is never answered.
+
+The answer bears on `tickets/T42-clock-model.md`, which decides what `now` is. A UUIDv7's
+timestamp counts milliseconds since the Unix epoch (RFC 9562 section 5.7), so this record reads
+"the id's timestamp is `now`" as needing `now` to keep a calendar meaning. That reading is this
+ticket's and rules nothing on T42's own open point; a dated note in that ticket puts it there.
+
+The reading that lost: that the queue's `now` is another timestamp source, for which RFC 9562
+section 6.1 says "UUIDv8 MUST be used".
+
+### Point 2: the refusal of a rank out of range
+
+**Decided (2026-12-07):** "The wire stays 400 bad_request (Recommended)". Its name, in the
+second pass: "RankOutOfRange (Recommended)".
+
+The ruling of 2026-12-05 bounds a rank to a signed 64-bit integer, and
+`tickets/T48-bound-rank-to-signed-64-bit.md` waited on this record for three things:
+
+- **The name:** `RankOutOfRange`.
+- **The place in the order:** first among a publish's refusals, confirmed with open point 5,
+  and, by row 6 of the wire table, "The rank refusal comes before the unknown-publisher check
+  while joining exists."
+- **The HTTP mapping:** row 5 of the wire table, "A rank out of range stays 400 `bad_request`,
+  and on the batch route one such row refuses the whole batch." The decoder's 400 is that
+  refusal on the wire; it gains no status or code of its own.
+
+| Option that lost | What it was |
+| --- | --- |
+| A status and a code of its own | The wire telling a rank out of range from a body it cannot decode. |
+| `RankRefused`, `InvalidRank` | The two other names put. |
+
+### Point 3: what an answer or a refusal carries
+
+**Decided (2026-12-07):** "The name and what was sent (Recommended)", of a refusal. In the
+second pass a rule for every answer and refusal was put and confirmed, "Confirm the rule
+(Recommended)":
+
+> in the module an answer or a refusal names the caller and the arguments it answers; the Rust's
+> return value and the wire's reply need not repeat what the caller sent, and never add what the
+> module does not name
+
+A refusal carries its name and what the caller sent, and reveals nothing else of a lease. A
+refusal that goes to a caller who does not own the lease, such as `LeaseNotYours`, tells that
+caller the id it sent and nothing of the lease. `ConfigRefused` lists the bounds broken, by the
+answer to open point 8.
+
+What follows from the rule:
+
+- The module's `Batch` goes on naming its consumer, and the Rust's and the wire's go on leaving
+  it out.
+- The double's `MarkConflict` stops carrying the mark that stands, which the caller did not
+  send.
+- The wire's `{"error": code, "message": text}` shape stays.
+- The release reply repeats the lease's id, by its own answer under open point 2.
+
+| Option that lost | What it was |
+| --- | --- |
+| The name only | A refusal that carries nothing the caller sent. |
+| A fixed field list each | The contract fixing a list of fields for every refusal. |
+
+### Point 4: a refused publish and the clock
+
+**Decided (2026-12-07):** "option 1. leave it to t42, but be sure to add a dated note to t42."
+Option 1 was "Leave it to T42's follow-up (Recommended)".
+
+The Rust reads the clock before it decides `EqualRank`, and that read moves the queue's held
+time; the double reads none. T42's ruling is that a refusal does not advance `now`. The fix
+belongs to the follow-up of `tickets/T42-clock-model.md`, and the refusals ticket, T52, does not
+move that read. The dated note the answer asks for is in that ticket, under "The other
+tickets".
+
+### Point 5: the lease's id in other answers
+
+**Decided (2026-12-07):** "The fate and the lease's id (Recommended)", in the second pass. At
+the first asking the maintainer answered: "Maybe option 2, because the lease could be useful for
+debug[g]ing (e.g. when added to logs/traces)." Option 2 was "Release: the fate and the id". The
+bracketed letter is the executing agent's: the answer was typed with one "g", which the spelling
+gate refuses. An answer that begins "Maybe" was taken as a leaning, so the question was asked
+again, and the second answer is the ruling.
+
+Ruling 2 names the `Batch` and the lease view. This answer adds the release's reply, in the Rust
+and on the wire (open point 2). What a tick reports, lapsed leases and their ids among it, is
+T42's.
+
+### Point 6: is "never reused" to be restated as a likelihood?
+
+**Decided (2026-12-07):** "Stands as worded (Recommended)", at the second asking. At the first
+the maintainer asked for diagrams and chose no option.
+
+Ruling 2's "unique for the deployment's life, never reused" is a guarantee that something
+enforces, and not a likelihood. So random bits with nothing kept, the RFC's default fill, is not
+admitted: under ruling 3 an implementation may hold nothing of an ended lease, a check against
+the active leases cannot catch a repeat of a forgotten id, and a repeated id that reached the
+same consumer's next lease would let a late ack for the old lease land on the new one. The
+answer left open point 9 with a check or a count, and that point chose the count.
+
+| Option that lost | What it was |
+| --- | --- |
+| Restated as a likelihood | Ruling 2 reworded so that RFC 9562's "low likelihood of collision" (section 6.9) meets it. |
+
+### Point 7: where the module says "may be forgotten"
+
+**Decided (2026-12-07):** "A comment on entity Lease (Recommended)".
+
+Ruling 3 says the specification "is to say that one may be forgotten". Allium has no construct
+for a discretion (see "The sources"). The module says it in the comment on `entity Lease`: a
+lease may be forgotten once the outcome that ends it is over. The module makes a lease's end one
+outcome with the rules that answer its `Freed`, and those rules read the ended lease's pocket
+and, for a dead letter, its consumer, so the comment gives the permission only after that
+outcome, as the ruling of 2026-11-20 words it. A release's answer is formed inside the same
+outcome.
+
+| Option that lost | What it was |
+| --- | --- |
+| A named `@guarantee` on the `Consuming` surface | The same sentence as prose with a name, alone or beside the comment. |
+| A rule that removes an ended lease | It would say the lease is removed, which is more than "may". |
+
+## Two answers outside the points
+
+**The object-storage note. Decided (2026-12-07):** "A ticket of its own (Recommended)". The
+maintainer's note, on referring to pockets as object storage refers to objects, is explored in a
+ticket of its own, T53. Nothing of it is in this contract.
+
+**How the follow-up work is cut. Decided (2026-12-07):** "Three by theme (Recommended)". Three
+tickets land the contract, each through every layer: T50 the lease's id, T51 the answers and T52
+the refusals. "Consequences" says what each carries.
+
+## The seven consequences
+
+The second pass closed with seven consequences that follow from the answers, stated to the
+maintainer as one list and confirmed whole on 2026-12-07: "Confirm all seven (Recommended)". As
+the question put them:
+
+1. How "(c) the generator steps ahead" reads with "the id's timestamp is `now`": the timestamp
+   is the claim's `now` and never a second clock read; where no id stamped `now` would be above
+   the last id, it is stamped with the last id's timestamp or the next, and `granted_at` stays
+   `now`; a sound source never fails; a source that still hands back an id not above the last
+   has broken its contract, which is a defect and never a refusal, so the service stops as
+   today and pull has no named refusal.
+2. The new pull outcome's check sits after "the consumer holds an active lease" and before any
+   pocket is looked at; the unknown-consumer check stays first while joining exists.
+3. `last_lease_id` starts at 0; whichever of T47 and the lease-id ticket lands second writes
+   that line.
+4. The Rust's ack and nack return `expires_at` (`SettleOutcome` goes); its release returns the
+   fate and the lease's id.
+5. The guarantee naming `ConfigRefused` waits for the surface T47 gives the start trigger; the
+   bounds it lists take the names T47's rule gives them.
+6. Left to the lease-id ticket: the shape of `LeaseIds::next` beyond being handed `now`, and
+   the counter layout.
+7. Left to the refusals ticket, as a question it puts to the maintainer: how the Quint model
+   carries a refusal's name.
+
+The lease-id ticket is T50 and the refusals ticket is T52.
+
+## The contract as decided
+
+This is the contract once `tickets/T45-drop-joining.md` has dropped joining. Every cell follows
+from an answer above, and nothing here is new.
+
+### What each trigger answers, and its refusals in the order checked
+
+| Trigger | It answers | Its refusals, in the order checked |
+| --- | --- | --- |
+| the start rule | T47's | `ConfigRefused`, which lists every broken bound in the module's order |
+| publish | `Published(pocket_key, record_key, outcome)`, with `outcome` one of `created`, `new_key`, `superseded`, `stale` | `RankOutOfRange`, then `EqualRank` |
+| pull, inside a lease | `Batch`, which names the lease and carries its `expires_at`; the batch may be empty | none |
+| pull, with no lease | with a limit below 1, `NothingClaimed(consumer)`, whatever is queued; otherwise `Batch`, or `NoPocketAvailable(consumer)` when no pocket is queued | none |
+| renew | `Renewed(consumer, lease, expires_at)` | `LeaseNotActive`, then `LeaseNotYours` |
+| ack, nack | `Marked(consumer, lease, record_key, expires_at)`, the same for a first mark and a repeat | `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
+| release | `Released(consumer, lease, pocket)`, with `pocket` one of `queued`, `idle` | `LeaseNotActive`, then `LeaseNotYours` |
+| the lease view | the lease's id, pocket key, `expires_at` and held records, or no lease | none |
+
+The right-hand column is the check order for every trigger that can be refused: the first
+refusal that applies is the one the caller is told. While joining still exists, the rank refusal
+comes before the unknown-publisher check and the unknown-consumer check stays first for a pull;
+it is first for every lease action today. The two lines that bound the order, the transport's
+refusals and that a refusal changes nothing, are under open point 5.
+
+### Each named refusal
+
+| Refusal | Of | When | On the wire |
+| --- | --- | --- | --- |
+| `ConfigRefused` | the start rule | the config breaks one or more of its five bounds; the refusal lists every one it breaks, in the module's order | none: a service whose config is refused does not start. Where the refusal has to be observable under its name is T47's |
+| `RankOutOfRange` | publish | the rank is outside the signed 64-bit range | 400 `bad_request`; on the batch route one such row refuses the whole batch |
+| `EqualRank` | publish | the pocket has a record for the key and the publish's rank equals its rank | 409 `equal_rank` on the single `PUT`; the row value `equal_rank` inside the batch route's 200 |
+| `LeaseNotActive` | renew, ack, nack, release | no active lease has the id | 409 `lease_not_active` |
+| `LeaseNotYours` | renew, ack, nack, release | an active lease has the id and it is another consumer's | 403 `lease_not_yours` |
+| `RecordNotHeld` | ack, nack | the lease's pocket holds no record for the key in its held set | 404 `record_not_held`, as today |
+| `MarkConflict` | ack, nack | the record is held and carries the other mark | 409 `mark_conflict`, as today |
+
+What is not a refusal of this contract:
+
+- `NothingClaimed` and `NoPocketAvailable` are outcomes of a pull that succeeded.
+- `PullRefused` and `ReleaseRefused` stay the double's: the maintainer ruled on 2026-11-24 that
+  the `requires` they stand behind are restatements that cannot fail in a valid state.
+- A lease-id source that hands back an id not above the last has broken its contract. That is a
+  defect of the deployment and never a refusal (consequence 1).
+- `UnknownPublisher`, `UnknownConsumer` and the two already-joined refusals are joining's, and
+  `tickets/T45-drop-joining.md` removes them.
+- The transport's six codes are the transport's (open point 5).
+
+### How the module states an answer and a refusal
+
+- **An answer is a trigger emission** from the rule that accepts the action: `Published`,
+  `Batch`, `NoPocketAvailable`, `NothingClaimed`, `Renewed`, `Marked`, `Released`. The six
+  lower-case values of `Published` and `Released` are declared as two enums.
+- **A refusal is stated in a `@guarantee` on the surface that provides the trigger** (open point
+  6): its name, when it applies and its place in the order, in prose. No rule fires on a
+  refusal, so a refusal changes nothing and reads no clock. The publish's refusals are a
+  guarantee on `Publishing`, the lease actions' a guarantee on `Consuming`, and the start
+  rule's waits for the surface T47 gives the start trigger.
+- **A lease action carries the lease's id.** The rule looks the lease up, and the `Consuming`
+  surface provides ack, nack, renew and release for any id a caller presents.
+- **What each carries** (point 3 beside the nine). In the module an answer or a refusal names
+  the caller and the arguments it answers. The Rust's return value and the wire's reply need not
+  repeat what the caller sent, and never add what the module does not name. A refusal carries
+  its name and what the caller sent, and reveals nothing else of a lease.
+
+### The lease's id, its sources and its text form
+
+- **What it is.** A UUIDv7 (ruling 2). In the module it is `id: Integer`, the UUID's 128-bit
+  value, with a comment that says it is a UUIDv7. A `Batch` names its lease and the `Consuming`
+  surface's lease view exposes the id.
+- **Its timestamp.** The claim's `now`, and never a second clock read. Where no id stamped `now`
+  would be above the last id, it is stamped with the last id's timestamp or the next, and
+  `granted_at` stays `now` (point 1 beside the nine).
+- **Its other bits.** A count, so that ids only rise (open point 9). Which of RFC 9562 section
+  6.2's counter layouts fills the 74 bits is left to T50.
+- **The seam.** The id stays behind the library's `LeaseIds` trait, whose `next` is handed the
+  rule's `now`. The library gains no randomness trait. The rest of `next`'s shape is left to
+  T50.
+- **Never reused.** The queue keeps the last id granted, `last_lease_id`, which starts at 0, and
+  each id granted is above it. Ruling 2's wording stands (point 6 beside the nine). A sound
+  source never fails, and pull has no named refusal.
+- **Forgetting.** An ended lease may be forgotten once the outcome that ends it is over (ruling
+  3; point 7 beside the nine). An id that names no active lease is refused as `LeaseNotActive`
+  whether or not its lease is still kept.
+- **Restart.** Recovery restores the last id granted, and no lease is then given an id at or
+  below it. A write-ahead log is outside these tickets and inherits that requirement.
+- **Its text form.** On the wire, 36 characters, hyphenated, lower case:
+  `017f22e2-79b0-7cc3-98c4-dc0c0c07398f`. The lease routes refuse upper or mixed case, and any
+  other shape, with 400 `bad_request`. A well-formed id that is not a version 7 UUID is looked
+  up like any other.
+
+### The wire
+
+The second pass put the wire as one table of nine rows, and the maintainer confirmed it on
+2026-12-07: "Confirm; the outcome field goes (Recommended)". The rows, as the question put them:
+
+1. The ack and nack replies become `{"expires_at": ...}`, as renew's is; today's
+   `{"outcome": "acked" | "nacked"}` field goes.
+2. The batch publish route keeps answering 200 with one value per row, `equal_rank` among them.
+3. 409 `lease_not_active` and 403 `lease_not_yours` stay.
+4. The new pull outcome is 200 `{"outcome": "nothing_claimed"}`.
+5. A rank out of range stays 400 `bad_request`, and on the batch route one such row refuses the
+   whole batch.
+6. The rank refusal comes before the unknown-publisher check while joining exists.
+7. The lease view gains a `lease_id` field.
+8. A well-formed lease id that is not a version 7 UUID is looked up like any other and answered
+   409 `lease_not_active`.
+9. The release reply becomes `{"pocket": ..., "lease_id": ...}`.
+
+Beside the nine rows, the lease id's text form changes on every lease route and in every batch
+(open point 9). The shape of an error reply, `{"error": code, "message": text}`, stays.
+
+## The specification text, drafted
+
+The decided contract was composed into one variant of
+[`pachinko.allium`](../specs/pachinko.allium). The excerpts below are that variant's whole
+difference from the module, in the module's order. Each hunk header gives the module's line
+numbers and, where the hunk does not show it, the rule or surface the change sits in. The
+variant was applied to the module, uncommitted, at commit `1fdeee1`, whose module
+is the one read at `e3744d1`. Under Allium 3.6.1 it passed `just check-specs` and
+`just analyse-specs` with no diagnostics and no findings, and the module was then restored.
+`allium plan` reports 255 obligations for it against the module's 238.
+
+Every excerpt in this section was gated, as that one variant. The start rule's guarantee is not
+in the variant and was not gated; it is prose at the end of this section. The follow-up tickets
+land the text, each with its code. This record lands none of it.
+
+**The answers' values**, declared as two enums:
 
 ```diff
+@@ -95,4 +95,15 @@
+ 
+ ------------------------------------------------------------
++-- Enumerations
++------------------------------------------------------------
++
++-- What a publish answers: the outcome that Published carries.
++enum PublishOutcome { created | new_key | superseded | stale }
++
++-- What becomes of a released lease's pocket: the pocket that Released
++-- carries.
++enum PocketFate { queued | idle }
++
++------------------------------------------------------------
+ -- Entities
+ ------------------------------------------------------------
+```
+
+**The last id granted and the lease's id.** The comment on `entity Lease` says that the id is a
+UUIDv7 and that an ended lease may be forgotten:
+
+```diff
+@@ -107,4 +118,8 @@
+ entity Queue {
+     next_position: Integer
++    -- The id of the lease granted last, as a number. Every lease granted
++    -- after it takes an id above it, so no id is given twice, whether or
++    -- not the lease that had it is still kept.
++    last_lease_id: Integer
+ }
+ 
+@@ -255,5 +270,16 @@
+ }
+ 
 +-- id names the lease to its consumer: a batch carries it and every ack,
-+-- nack, renew and release presents it. It is a UUIDv7 (RFC 9562), unique
++-- nack, renew and release presents it. It is a UUIDv7 (RFC 9562), held
++-- here as its 128-bit value; its text form is the wire's. It is unique
 +-- for the deployment's life and never given to a second lease. A lease
 +-- may be forgotten once the outcome that ends it is over: the rule that
 +-- ends it and the rules that answer its Freed are one outcome, and those
 +-- rules read its pocket and its consumer. Outside that outcome every rule
 +-- that acts under a lease requires it to be active, so an id that names
 +-- no active lease is refused whether or not its lease is still kept.
-+-- Decided by the maintainer on 2026-11-24.
++-- Decided by the maintainer on 2026-11-24 and 2026-12-07.
  entity Lease {
-+    id: String
++    id: Integer
      pocket: Pocket
      consumer: Consumer
 ```
 
+**What a publish answers**, from each of the five Publish rules:
+
 ```diff
- rule PullWithinLease {
-@@
+@@ -355,4 +381,9 @@ rule PublishIntoNewPocket
+     )
+     ensures: queue.next_position = record_position + 1
++    ensures: Published(
++        pocket_key: pocket_key,
++        record_key: record_key,
++        outcome: PublishOutcome.created
++    )
+ }
+ 
+@@ -382,4 +413,9 @@ rule PublishNewKey
+     ensures: queue.next_position = position + 1
+     ensures: PocketTouched(pocket_key: pocket_key)
++    ensures: Published(
++        pocket_key: pocket_key,
++        record_key: record_key,
++        outcome: PublishOutcome.new_key
++    )
+ }
+ 
+@@ -411,4 +447,9 @@ rule Supersede
+     ensures: record.payload = payload
+     ensures: PocketTouched(pocket_key: pocket_key)
++    ensures: Published(
++        pocket_key: pocket_key,
++        record_key: record_key,
++        outcome: PublishOutcome.superseded
++    )
+ }
+ 
+@@ -434,4 +475,9 @@ rule DeferBehindHeldVersion
+     ensures: queue.next_position = position + 1
+     ensures: PocketTouched(pocket_key: pocket_key)
++    ensures: Published(
++        pocket_key: pocket_key,
++        record_key: record_key,
++        outcome: PublishOutcome.superseded
++    )
+ }
+ 
+@@ -452,4 +498,9 @@ rule DropStalePublish
+         expires_at: now + config.superseded_ttl
+     )
++    ensures: Published(
++        pocket_key: pocket_key,
++        record_key: record_key,
++        outcome: PublishOutcome.stale
++    )
+ }
+ 
+```
+
+**Pull.** The black box that makes an id; `expires_at` in the `Batch` (ruling 1); the claim's
+id, its restating `requires` and the `ensures` that records it; and the outcome of open point 7.
+`requires: limit >= 1` on `PullClaimsFrontPocket` is the no-claim ruling's guard, which
+`tickets/T46-no-claim-without-records.md` lands. It is in the variant so that the three rules
+for a consumer with no lease have disjoint guards:
+
+```diff
+@@ -489,4 +540,9 @@
+ -- count and none when n is not positive. min_by and min are black boxes:
+ -- the element with the smallest key, and the smaller of two integers.
++--
++-- new_lease_id(now, last) is a black box: a UUIDv7 (RFC 9562) as its
++-- 128-bit value, above last. Its timestamp is now, and never a second
++-- reading of the clock. Where no id stamped now would be above last, it
++-- is stamped with last's timestamp or the next one; granted_at stays now.
+ --
+ -- A pull emits Handed for each record of the batch and HoldRecord moves
+@@ -522,5 +578,11 @@ rule PullWithinLease
+         for record in batch:
+             Handed(pocket: pocket, record_key: record.key)
 -    ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
 +    ensures: Batch(
 +        consumer: consumer,
@@ -359,13 +1174,31 @@ for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
 +        expires_at: now + config.lease_ttl
 +    )
  }
- rule PullClaimsFrontPocket {
-@@
-+    let lease_id = new_lease_id(now)
+ 
+@@ -528,4 +590,5 @@ rule PullClaimsFrontPocket
+     when: Pull(consumer, limit)
+     requires: not exists Lease{consumer: consumer, status: active}
++    requires: limit >= 1
+     let free = Pockets where status = queued
+     requires: free.count > 0
+@@ -535,5 +598,10 @@ rule PullClaimsFrontPocket
+     requires: pocket.status = queued
+     let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
++    let lease_id = new_lease_id(now, queue.last_lease_id)
++    -- Restates new_lease_id: the id it gives is above the last id
++    -- granted, so this cannot fail.
++    requires: lease_id > queue.last_lease_id
      ensures: Lease.created(
 +        id: lease_id,
          pocket: pocket,
-@@
+         consumer: consumer,
+@@ -542,4 +610,5 @@ rule PullClaimsFrontPocket
+         expires_at: now + config.lease_ttl
+     )
++    ensures: queue.last_lease_id = lease_id
+     ensures: pocket.status = leased
+     ensures:
+@@ -548,7 +617,8 @@ rule PullClaimsFrontPocket
      ensures: Batch(
          consumer: consumer,
 -        lease: Lease{pocket: pocket, consumer: consumer, status: active},
@@ -376,8 +1209,38 @@ for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
 +        expires_at: now + config.lease_ttl
      )
  }
+@@ -570,7 +640,15 @@ rule PullFindsNoPocket
+     when: Pull(consumer, limit)
+     requires: not exists Lease{consumer: consumer, status: active}
++    requires: limit >= 1
+     let free = Pockets where status = queued
+     requires: free.count = 0
+     ensures: NoPocketAvailable(consumer: consumer)
++}
++
++rule PullClaimsNothing {
++    when: Pull(consumer, limit)
++    requires: not exists Lease{consumer: consumer, status: active}
++    requires: limit < 1
++    ensures: NothingClaimed(consumer: consumer)
+ }
+ 
+```
+
+**Ack and nack**, by id and looked up, with `Marked` from all four mark rules:
+
+```diff
+@@ -600,5 +678,7 @@
+ 
  rule AckMarksRecord {
-@@
+-    when: Ack(consumer, lease, record_key)
++    when: Ack(consumer, lease_id, record_key)
++    let lease = Lease{id: lease_id}
++    requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -611,8 +691,16 @@ rule AckMarksRecord
+     ensures: pocket.consecutive_expiries = 0
      ensures: record.mark = acked
 +    ensures: Marked(
 +        consumer: consumer,
@@ -386,8 +1249,16 @@ for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
 +        expires_at: now + config.lease_ttl
 +    )
  }
+ 
  rule AckRepeats {
-@@
+-    when: Ack(consumer, lease, record_key)
++    when: Ack(consumer, lease_id, record_key)
++    let lease = Lease{id: lease_id}
++    requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -623,8 +711,16 @@ rule AckRepeats
+     requires: record.mark = acked
      ensures: lease.expires_at = now + config.lease_ttl
 +    ensures: Marked(
 +        consumer: consumer,
@@ -396,8 +1267,16 @@ for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
 +        expires_at: now + config.lease_ttl
 +    )
  }
+ 
  rule NackMarksRecord {
-@@
+-    when: Nack(consumer, lease, record_key)
++    when: Nack(consumer, lease_id, record_key)
++    let lease = Lease{id: lease_id}
++    requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -638,8 +734,16 @@ rule NackMarksRecord
+     ensures: record.mark = nacked
      ensures: record.nacked_at = now
 +    ensures: Marked(
 +        consumer: consumer,
@@ -406,8 +1285,16 @@ for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
 +        expires_at: now + config.lease_ttl
 +    )
  }
+ 
  rule NackRepeats {
-@@
+-    when: Nack(consumer, lease, record_key)
++    when: Nack(consumer, lease_id, record_key)
++    let lease = Lease{id: lease_id}
++    requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -650,4 +754,10 @@ rule NackRepeats
+     requires: record.mark = nacked
      ensures: lease.expires_at = now + config.lease_ttl
 +    ensures: Marked(
 +        consumer: consumer,
@@ -416,14 +1303,61 @@ for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
 +        expires_at: now + config.lease_ttl
 +    )
  }
+ 
+```
+
+**Renew and release**, by id and looked up, with `Renewed` and `Released`:
+
+```diff
+@@ -660,12 +770,17 @@
+ 
  rule Renew {
-@@
+-    when: Renew(consumer, lease)
++    when: Renew(consumer, lease_id)
++    let lease = Lease{id: lease_id}
++    requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
      ensures: lease.expires_at = now + config.lease_ttl
 +    ensures: Renewed(consumer: consumer, lease: lease, expires_at: now + config.lease_ttl)
  }
+ 
+ rule ReleaseRequeuesPocket {
+-    when: Release(consumer, lease)
++    when: Release(consumer, lease_id)
++    let lease = Lease{id: lease_id}
++    requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -685,4 +800,5 @@ rule ReleaseRequeuesPocket
+     ensures: pocket.consecutive_expiries = 0
+     ensures: queue.next_position = position + 1
++    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
+ }
+ 
+@@ -691,5 +807,7 @@
+ -- Freed each one is sent removes it.
+ rule ReleaseIdlesEmptyPocket {
+-    when: Release(consumer, lease)
++    when: Release(consumer, lease_id)
++    let lease = Lease{id: lease_id}
++    requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -705,4 +823,5 @@ rule ReleaseIdlesEmptyPocket
+     ensures: pocket.status = idle
+     ensures: pocket.consecutive_expiries = 0
++    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.idle)
+ }
+ 
 ```
 
+**The two invariants over the leases that are kept:**
+
 ```diff
+@@ -1016,4 +1135,18 @@
+ }
+ 
 +-- Over the leases that are kept. That an id is never given to a second
 +-- lease, kept or forgotten, is the LeaseIdsNeverReused guarantee.
 +invariant UniqueLeaseId {
@@ -431,466 +1365,50 @@ for it against the module's 238; the new one is `invariant.UniqueLeaseId`.
 +        for b in Leases:
 +            a != b implies a.id != b.id
 +}
-@@ surface Consuming
++
++-- Over the leases that are kept: none has an id above the last granted.
++invariant LeaseIdsBelowLast {
++    for l in Leases:
++        l.id <= queue.last_lease_id
++}
++
+ invariant OnePocketPerKey {
+     for a in Pockets:
+```
+
+**The publish's refusals**, as a guarantee on the `Publishing` surface. The line for
+`RankOutOfRange` needs the bound `tickets/T48-bound-rank-to-signed-64-bit.md` lands; the
+refusals ticket, T52, writes the guarantee so that whichever of the two lands second adds that
+line:
+
+```diff
+@@ -1124,4 +1257,13 @@ surface Publishing
+         -- question 3.
+ 
++    @guarantee PublishRefusals
++        -- A publish no rule accepts is refused and changes nothing. The
++        -- refusals are checked in this order and the first that applies
++        -- is the one the caller is told. RankOutOfRange: the publish's
++        -- rank is outside the range a rank may take. EqualRank: the
++        -- pocket has a record for the key and the publish's rank equals
++        -- its rank. A refusal tells the caller its name and what the
++        -- caller sent, and nothing else.
++
+     @guarantee EveryDropIsVisible
+         -- A version leaves its pocket in one of three ways, and nothing
+```
+
+**The `Consuming` surface:** the id in the lease view, the four lease actions provided for any
+id, and two guarantees, one for "never reused" and one for the lease actions' refusals:
+
+```diff
+@@ -1156,4 +1298,5 @@ surface Consuming
+     exposes:
          for lease in leases:
 +            lease.id
              lease.pocket.key
              lease.expires_at
-@@
-+    @guarantee LeaseIdsNeverReused
-+        -- A lease's id is given to no other lease for the deployment's
-+        -- life, whether the first lease is active, ended or forgotten.
-```
-
-**When a lease may be forgotten.** The module makes a lease's end one outcome with the rules
-that answer its `Freed` (the "Lease end" comment), and those rules read the ended lease's
-pocket and, for a dead letter, its consumer. So the drafted comment gives the permission only
-after that outcome, as the ruling of 2026-11-20 words it. If open point 2 rules that a release
-answers `ended_at` or the fate, that answer is formed inside the same outcome. The comment
-says "every rule that acts under a lease", not every rule that names one, so that it stays true
-if open point 6 lands rules that answer a refusal for an ended lease (form 6a). Under form 6d
-one rule both acts and refuses by branch, and the sentence would need rewording again.
-
-Six things in the excerpt are provisional. Each is shaped by an open point or by a point under
-"Points found beside the nine", which its line names:
-
-- **The id's type and source.** `id: String` and the black box `new_lease_id(now)` stand in for
-  open point 9, which decides the type, where the module says "UUIDv7" and how it states "never
-  reused". The call names one input, `now`. Two leases granted at one `now` must get two ids,
-  and the reference makes a black box deterministic only "for the same inputs within a rule
-  execution" (line 1251). So the excerpt leaves unsaid what differs between two grants at one
-  `now`; each option of open point 9 says it.
-- **The names `Renewed` and `Marked`.** The module has no name for a renew's answer or for an
-  ack's or a nack's; both are invented here. Ruling 1 fixes that each carries the lease's
-  `expires_at`. What else an ack's or a nack's answer carries is open point 3.
-- **Every parameter list.** What an answer or a refusal carries is point 3 under "Points found
-  beside the nine". `Renewed` and `Marked` carry `lease: lease` as the module's `Batch` does; a
-  whole `Lease` now includes its id.
-- **How an action names its lease.** The excerpt leaves `Ack(consumer, lease, record_key)`
-  binding a `Lease`. With that form the module cannot speak of an id that names no kept lease,
-  which rulings 2 and 3 make a case every caller can meet. Open point 6 sets out the other form,
-  an id that the rule looks up.
-- **The `Batch`'s consumer.** The module's and the double's `Batch` carry the consumer; the
-  Rust's and the service's do not. The excerpt leaves the module as it is; whether an answer
-  carries the consumer falls under point 3 beside the nine.
-- **How the module says "may be forgotten".** The excerpt says it in the comment on
-  `entity Lease`. Where the sentence lives is point 7 under "Points found beside the nine".
-
-## The open points
-
-Each is put to the maintainer at step 5 of `tickets/T43-caller-contract.md`. The options are the
-ticket's, with any the reading added; none is chosen here. Every excerpt named was applied to
-the module at `e3744d1`, uncommitted, on top of the ruled parts, and passed `just check-specs`
-and `just analyse-specs` under Allium 3.6.1, in the weak sense set out under "What the pinned
-checker shows".
-
-Three things hold for every excerpt below:
-
-- **The names are invented.** `Published`, `Released`, `Marked`, `Renewed`, `NothingAsked`,
-  `LimitBelowOne` and the start rule's names are here so that an excerpt can be checked.
-- **Every parameter list is provisional.** What an answer or a refusal carries is point 3 under
-  "Points found beside the nine".
-- **A literal in an emission is a bare identifier.** `created`, `new_key`, `superseded`,
-  `stale`, `deferred`, `queued`, `idle`, `acked`, `nacked` and the bound names of open point 8
-  sit in emissions no rule receives, so no parameter gives them a declared type. The reference's
-  line 946 makes that "a checker warning"; the pinned checker reported none. The follow-up that
-  lands an answer has to give each such value a type.
-
-### Open point 1: what a publish answers
-
-The specification and the double: nothing, the double by the ruling of 2026-11-19, which stands
-until this point is ruled. The Rust: one of four outcomes. Examples, with pocket `pk` and key
-`k`:
-
-| The state before | The publish | The Rust answers | Rule |
-| --- | --- | --- | --- |
-| no pocket `pk` | `k` at rank 1 | `Created` | `PublishIntoNewPocket` |
-| `pk` exists, no `k` | `k` at rank 1 | `NewKey` | `PublishNewKey` |
-| `k` queued at rank 3 | rank 4 | `Superseded`; rank 3 is shed at once | `Supersede` |
-| `k` held at rank 3, nothing deferred | rank 4 | `Superseded`; nothing is shed | `DeferBehindHeldVersion` |
-| `k` held at rank 3, rank 4 deferred | rank 5 | `Superseded`; rank 4 is shed at once | `Supersede` |
-| `k` stored at rank 3 | rank 1 | `Stale` | `DropStalePublish` |
-| `k` stored at rank 3 | rank 3 | refused, `EqualRank` | none |
-
-[Decision 0020](0020-held-set-until-lease-ends.md) records that the maintainer chose
-`superseded` for a deferral. A revive has no outcome of its own (see "What each trigger
-answers").
-
-| Option | In the module | What moves |
-| --- | --- | --- |
-| **1a. Nothing** | no change | The Rust's `PublishOutcome` and the service's `outcome` and `outcomes` fields become the implementation's own, outside the contract, or go. The double and its ported rows stay. |
-| **1b. The Rust's four** | each of the five Publish rules gains one `ensures`, as below | The double's `publish` returns an outcome; `fixtures.publish_answers_nothing` and the rows that use it (S021, S043, S045, S071, S072 and S082 among them) assert the outcome instead. The Rust stays, and so does the service's reply on the single `PUT`. What a batch row answers is the sub-question below. |
-| **1c. A deferral told apart** | as 1b, with `outcome: deferred` in `DeferBehindHeldVersion` alone | As 1b, and the Rust gains a fifth `PublishOutcome`, the service a fifth `outcome` value on the single `PUT`, and decision 0020's publish table changes. Whether the batch route's rows gain the value too is the sub-question below. A publisher learns that a consumer holds the key. |
-
-The five edits of 1b:
-
-```diff
- rule PublishIntoNewPocket {
-@@
-     ensures: queue.next_position = record_position + 1
-+    ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: created)
- }
- rule PublishNewKey {
-@@
-     ensures: PocketTouched(pocket_key: pocket_key)
-+    ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: new_key)
- }
- rule Supersede {
-@@
-     ensures: PocketTouched(pocket_key: pocket_key)
-+    ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: superseded)
- }
- rule DeferBehindHeldVersion {
-@@
-     ensures: PocketTouched(pocket_key: pocket_key)
-+    ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: superseded)
- }
- rule DropStalePublish {
-@@
-     )
-+    ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: stale)
- }
-```
-
-Under 1c the fourth edit reads `outcome: deferred` and the other four are the same. In the
-fifth example row a second higher rank meets a version already deferred: `Supersede` fires, so
-it answers `superseded` under 1b and under 1c alike, and only the first deferral answers
-`deferred`.
-
-**The batch route** is a sub-question under every option. Today the single `PUT` answers 200
-with one `outcome`, or 409 `equal_rank`; the batch route answers 200 with one value per row,
-and an equal rank there is the row value `equal_rank`, not a refusal of the request. Under 1a
-the contract says nothing of either reply. Under 1b or 1c it has to say whether a batch row
-answers as a single publish does, which under 1c would give the batch route a sixth row value,
-and under every option whether an equal rank is a refusal on both routes. Neither is drafted,
-and a ruling for 1b or 1c on the single publish does not by itself answer either.
-
-### Open point 2: what a release answers
-
-The specification and the double: nothing. The Rust: the pocket's fate and the lease as it
-ended, whose status carries `ended_at`; the service sends the fate alone. Examples: a lease
-holding `a`, acked, and `b`, unsettled, is released, `b` outlasts it, and the answer is
-`Queued`; with both acked and nothing deferred the pocket empties and the answer is `Idle`.
-Under ruling 3 the release's answer is the last a caller can be sure to see of the ended lease.
-
-| Option | In the module | What moves |
-| --- | --- | --- |
-| **2a. Nothing** | no change | The Rust's `(PocketFate, Lease)` and the service's `pocket` field become the implementation's own or go. The double stays; its ports of S053 and S055 read the pocket's status from the state. The Rust tests of S053 and S055 assert the returned `PocketFate`, and the wire half of S053 asserts `{"pocket": "queued"}` and `{"pocket": "idle"}`; under 2a those assert something outside the contract, or move to the pocket's status. |
-| **2b. The pocket's fate** | `ReleaseRequeuesPocket` gains `ensures: Released(consumer: consumer, lease: lease, pocket: queued)`; `ReleaseIdlesEmptyPocket` the same with `idle` | The double's `release` returns the fate. Its port of S053 asserts today that a release answers nothing (`assertIsNone` on the release, in `double/tests/test_settle.py`); that assertion has to become one on the fate, and the ports of S053 and S055 may read the answer where they read the snapshot. The Rust keeps the fate; the `Lease` beside it becomes the implementation's own or goes. The service stays. |
-| **2c. The fate and `ended_at`** | as 2b, with `ended_at: now` | As 2b. The Rust already returns the time, inside the ended `Lease`'s status. The service's reply gains `ended_at`. The double's `release` returns the fate and the time, which its tests read from the kept lease today, and the same `assertIsNone` changes. S053's wire half gains the field. |
-
-The drafted `Released` goes to the consumer that held the lease and carries the lease whole.
-That list is provisional like every other.
-
-### Open point 3: whether an ack or a nack tells a first mark from a repeat
-
-Ruling 1 gives both the lease's `expires_at`, and the ruled parts draft it as `Marked` in all
-four mark rules. Example: `ack(k)` twice under one lease runs `AckMarksRecord`, then
-`AckRepeats`; both succeed, and only the first resets the pocket's `consecutive_expiries`. The
-question is whether a consumer that retries after a lost answer needs to know which it was. The
-service does not withdraw a command whose reply timed out, so the retry case arises after a 408
-as well as after a lost reply.
-
-| Option | In the module | What moves |
-| --- | --- | --- |
-| **3a. `expires_at` alone** | nothing beyond the ruled parts | The Rust's `SettleOutcome` gives way to the timestamp, or carries it. The service's reply gains `expires_at`; whether its `outcome` field goes, or stays as the service's own outside the contract, is part of the answer, since a reply that keeps it is 3b's on the wire. The double's `ack` and `nack` return the timestamp, so the `None` its port of S084 asserts for both replies (`double/tests/test_ack_nack.py`) becomes the timestamp, as does every other `None` its tests assert of an ack or a nack. S084, "A repeat ack or nack answers like the first", holds but for the later `expires_at`. |
-| **3b. `expires_at` and the mark** | each `Marked` gains `mark: acked` or `mark: nacked` | As 3a, but the service keeps `outcome` beside `expires_at` as part of the contract. The mark repeats what the caller asked for. S084 holds as under 3a, and the double's `None` assertions change as under 3a. |
-| **3c. `expires_at` and whether this was the first mark** | each `Marked` gains `first: true` in `AckMarksRecord` and `NackMarksRecord` and `first: false` in the two repeat rules | As 3a, and a new field in the Rust, the service and the double. A reply that kept the service's `outcome` would here be 3d's on the wire. S084's title and its reply assertions change in the Rust and in the double: a repeat no longer answers like the first. |
-| **3d. All three** (not in the ticket's list) | each `Marked` gains both | As 3b and 3c together. |
-
-3c as checked, on `AckRepeats`:
-
-```allium
-    ensures: Marked(
-        consumer: consumer,
-        lease: lease,
-        record_key: record_key,
-        expires_at: now + config.lease_ttl,
-        first: false
-    )
-```
-
-### Open point 4: one lease refusal or two
-
-The double refuses with one, `LeaseFenced`, for a lease id that is absent, ended or another
-consumer's. The Rust has two: `LeaseNotActive`, for a lease that has ended and one that never
-existed alike, and `LeaseNotYours`, for an active lease of another consumer.
-
-What ruling 3 settles and what it leaves:
-
-- **The contract cannot require ended to be told from never issued.** Ruling 3 lets an
-  implementation keep nothing of an ended lease, so a refusal for one that differs from the
-  other would rest on history an implementation may not have. Requiring a three-way split is
-  ruled out. Ruling 3 does not say such history can never exist: under option 9.2a of open
-  point 9 every id granted is kept, and an implementation could then tell the two apart. This
-  record drafts no third refusal and proposes none.
-- **Not active against another consumer's can be.** "Another consumer's" is asked only of an
-  active lease. An active lease is never forgotten: the rules read it. So every implementation
-  can tell an id that names no active lease from an id that names another consumer's active
-  lease. Ruling 3 permits two refusals and does not require them.
-
-Example, with `c1` and `c2` both joined: after `c1` releases lease `L`, `c2` renews `L`. Before
-the release the Rust answers `LeaseNotYours`, after it `LeaseNotActive`; the double answers
-`LeaseFenced` both times. Until `tickets/T45-drop-joining.md` lands, a `c2` that never joined is
-answered `UnknownConsumer` both times.
-
-| Option | What a caller learns | What moves |
-| --- | --- | --- |
-| **4a. One refusal** | That the id does not name an active lease of this consumer, and nothing more. | The Rust's `LeaseActionError::LeaseNotActive` and `LeaseNotYours` merge. The service's 409 `lease_not_active` and 403 `lease_not_yours` become one status and one code; which status is part of the answer. The catalog rows whose tests assert them change. Among them: `LeaseNotActive` in the Rust tests of S042, S049, S052, S057, S066, S067, S068, S069 and S070, `LeaseNotYours` in those of S042, S049 and S070, and both codes in the wire half of S068. The walk and invariant tests under `crates/libpachinko/tests/queue/` name both refusals too. The double stays, but for the name. |
-| **4b. Two refusals** | Which of the two it was. A consumer that sent the wrong consumer id hears so. Any caller also learns that an id it does not own names an active lease. Consumer ids are caller-supplied and unauthenticated, and RFC 9562 section 8 says a UUID is not to be assumed hard to guess. | The double splits `LeaseFenced` in two, with its tests of S052, S068 and S070 among those that assert it. The Rust and the service stay. With two, "not active" is checked first, since "another consumer's" is asked only of an active lease. |
-
-What a caller of a renew meets under each, written by id and as a rule per refusal so that it
-can be checked; both of those forms are open point 6's:
-
-```allium
--- 4a
-rule RenewFenced {
-    when: Renew(consumer, lease_id)
-    let lease = Lease{id: lease_id}
-    requires: not exists lease or lease.status != active or lease.consumer != consumer
-    ensures: LeaseFenced(consumer: consumer, lease_id: lease_id)
-}
-
--- 4b
-rule RenewOfLeaseNotActive {
-    when: Renew(consumer, lease_id)
-    let lease = Lease{id: lease_id}
-    requires: not exists lease or lease.status != active
-    ensures: LeaseNotActive(consumer: consumer, lease_id: lease_id)
-}
-
-rule RenewOfLeaseNotYours {
-    when: Renew(consumer, lease_id)
-    let lease = Lease{id: lease_id}
-    requires: exists lease
-    requires: lease.status = active
-    requires: lease.consumer != consumer
-    ensures: LeaseNotYours(consumer: consumer, lease_id: lease_id)
-}
-```
-
-The name or names are part of the answer: `LeaseFenced` is the double's, `LeaseNotActive` and
-`LeaseNotYours` the Rust's.
-
-### Open point 5: the check order
-
-The order drafted for the intended contract, once `tickets/T45-drop-joining.md` has removed the
-consumer and publisher checks. It is today's order in both implementations less those checks,
-with the rank bound of `tickets/T48-bound-rank-to-signed-64-bit.md` added, and it keeps what
-S070 pins.
-
-| Trigger | The refusals, in the order checked |
-| --- | --- |
-| the start rule | the config bounds, in the order the module declares them: `ExpiryLimitPositive`, `PullBatchPositive`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative` (open point 8 decides whether the first or every broken bound is reported) |
-| publish | a rank out of range, drafted first, since T48's Goal asks for it "before any success rule" (its name and its place are point 2 beside the nine); then the equal rank, which can arise only once the pocket and the record are found |
-| pull, inside a lease | none |
-| pull, with no lease | open point 7's answer, if it is a refusal, before or after "no pocket is queued" as that point's option has it; then, only for a pull that claims, whatever the lease-id source may refuse (open point 9) |
-| renew, release | the lease refusal or refusals (open point 4) |
-| ack, nack | the lease refusal or refusals, then the record not held, then the mark conflict |
-| the lease view | none; a consumer with no lease is shown no lease |
-
-What moves with the order, beyond what each open point lists:
-
-- **The start rule.** The Rust checks its two bounds in the module's order already. The double
-  evaluates all five; whether it stops at the first is open point 8.
-- **Publish.** The Rust and the service cannot be handed a rank out of range: `Rank` wraps an
-  `i64`, and the service decodes the body's `rank` as an `i64` and answers 400 `bad_request`
-  for a body it cannot decode. The double takes any integer today, and T48 gives it the check.
-- **Pull.** The Rust answers `NoPocketAvailable` before it draws an id, and draws the id before
-  it claims. Where open point 7's check sits against those two is part of that point.
-
-Two lines bound the order rather than sit in it:
-
-- **The transport's refusals are not the specification's.** A refusal that depends on a
-  request's encoding, size or timing, or on the service's readiness, is the transport's: the
-  six codes listed under "Today's refusals". They are not a stage that always comes first (see
-  "The order of the checks today"). The specification names a refusal that the queue's state,
-  its config or an action's own values decide. A rank out of range is decided by the action's
-  values alone, and so is a limit below 1 if option 7d is ruled; under 7e the limit and what is
-  queued decide together. None of these is the transport's for that reason. A lease id that
-  does not parse is on the transport's side of that line today.
-- **A refusal changes nothing, and does not advance `now`.** Every refusal above leaves the
-  state as it was. T42's ruling adds that a refusal does not advance `now`. Whether a refusal
-  may read the clock at all is `tickets/T42-clock-model.md`'s to state; the Rust's `EqualRank`
-  reads it and moves the queue's held time today, and the other refusals do not.
-
-The names put for confirmation with the order: `EqualRank` (the Rust's; the double's is
-`EqualRankRefused`), `RecordNotHeld` and `MarkConflict` (the same in both), and the names open
-points 4, 7 and 8 and point 2 beside the nine decide.
-
-### Open point 6: how Allium states a named refusal
-
-Allium 3 has no construct for a named rejection or for an order of checks (see "The sources").
-Four forms were drafted, with two lease refusals so that an order has something to carry; the
-same forms serve one. They were not drafted to the same breadth:
-
-- **6a** was drafted in full: the equal-rank publish and all four lease actions, with one lease
-  refusal and with two, binding a `Lease` and by id.
-- **6b** was drafted on both surfaces: one guarantee for the publish and one for the lease
-  actions.
-- **6c** was drafted on `AckMarksRecord` and on the Publish comment alone. The other six lease
-  rules would take the same comments; they were not written, so 6c beyond that one rule is
-  extrapolation, each rule with its own sibling guards to word.
-- **6d** was drafted on Ack alone: the two Ack rules folded into one. No 6d form of Publish,
-  Nack, Renew or Release was written or checked, so the 6d draft has no equal-rank refusal.
-
-**6a. A rule per refusal**, each emitting a trigger named for the refusal, with guards that
-carry the order:
-
-```allium
-rule AckOfLeaseNotYours {
-    when: Ack(consumer, lease, record_key)
-    requires: lease.status = active
-    requires: lease.consumer != consumer
-    ensures: LeaseNotYours(consumer: consumer, lease_id: lease.id)
-}
-
-rule AckOfRecordNotHeld {
-    when: Ack(consumer, lease, record_key)
-    requires: lease.status = active
-    requires: lease.consumer = consumer
-    let record = Record{pocket: lease.pocket, key: record_key}
-    requires: not exists record or record.status != held
-    ensures: RecordNotHeld(consumer: consumer, lease_id: lease.id, record_key: record_key)
-}
-
-rule PublishAtStoredRank {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
-    let pocket = Pocket{key: pocket_key}
-    requires: exists pocket
-    let record = Record{pocket: pocket, key: record_key}
-    requires: exists record
-    requires: rank = record.rank
-    ensures: EqualRank(pocket_key: pocket_key, record_key: record_key, rank: rank)
-}
-```
-
-**6b. A `@guarantee` on each surface** that names the refusals and their order in prose:
-
-```allium
-    @guarantee LeaseActionRefusals
-        -- An ack, nack, renew or release no rule accepts is refused and
-        -- changes nothing. The refusals are checked in this order and
-        -- the first that applies is the one the caller is told.
-        -- LeaseNotActive: the lease is not active. LeaseNotYours: the
-        -- lease is active and another consumer's. RecordNotHeld, of an
-        -- ack or a nack: the lease's pocket holds no record for the key
-        -- in its held set. MarkConflict, of an ack or a nack: the
-        -- record is held and carries the other mark.
-```
-
-**6c. A comment on each `requires`**, with the order as the reading order of the rule:
-
-```allium
-rule AckMarksRecord {
-    when: Ack(consumer, lease, record_key)
-    -- Refused as LeaseNotActive.
-    requires: lease.status = active
-    -- Refused as LeaseNotYours.
-    requires: lease.consumer = consumer
-    let pocket = lease.pocket
-    let record = Record{pocket: pocket, key: record_key}
-    -- Refused as RecordNotHeld, this one and the next.
-    requires: exists record
-    requires: record.status = held
-    -- Refused as MarkConflict when no rule on Ack accepts the mark.
-    requires: record.mark = unsettled
-```
-
-A `requires` that fails in one rule is a refusal only when no rule on the trigger accepts. An
-acked record fails `AckMarksRecord`'s `record.mark = unsettled`, and `AckRepeats` accepts the
-ack, so that guard's comment has to say "when no rule on Ack accepts the mark". Every guard a
-sibling rule can satisfy needs the same care, and nothing checks it.
-
-**6d. One rule per action with a conditional `ensures`**, refusals first:
-
-```allium
-rule Ack {
-    when: Ack(consumer, lease, record_key)
-    let pocket = lease.pocket
-    let record = Record{pocket: pocket, key: record_key}
-    let not_active = lease.status != active
-    let not_yours = lease.consumer != consumer
-    let not_held = not exists record or record.status != held
-    let first = exists record and record.status = held and record.mark = unsettled
-    let conflict = exists record and record.status = held and record.mark = nacked
-    ensures:
-        if not_active:
-            LeaseNotActive(consumer: consumer, lease_id: lease.id)
-        else if not_yours:
-            LeaseNotYours(consumer: consumer, lease_id: lease.id)
-        else if not_held:
-            RecordNotHeld(consumer: consumer, lease_id: lease.id, record_key: record_key)
-        else if conflict:
-            MarkConflict(consumer: consumer, lease_id: lease.id, record_key: record_key, mark: nacked)
-        else if first:
-            lease.expires_at = now + config.lease_ttl
-            pocket.consecutive_expiries = 0
-            record.mark = acked
-            Marked(
-                consumer: consumer,
-                lease: lease,
-                record_key: record_key,
-                expires_at: now + config.lease_ttl
-            )
-        else:
-            lease.expires_at = now + config.lease_ttl
-            Marked(
-                consumer: consumer,
-                lease: lease,
-                record_key: record_key,
-                expires_at: now + config.lease_ttl
-            )
-}
-```
-
-As drafted, 6d breaks a rule of the reference. `Record.mark` is declared `when status = held`,
-and the `let first` and `let conflict` lines read `record.mark` with no `requires` that narrows
-the record to held. The `and` before each read short-circuits, so the read is never evaluated
-for a record that is not held, but the reference's line 456 asks for a `requires` guard and
-calls its absence an error. The pinned checker did not report it. A 6d form that keeps the
-record refusals as branches and also meets line 456 was not drafted, so this record does not
-show that one exists. A maintainer who picks 6d therefore picks a form this record has not
-shown can be written within the reference, either for a record's mark or for an id that is
-looked up, and the follow-up that lands it would have to show that first.
-
-| | 6a. A rule per refusal | 6b. A guarantee | 6c. Comments | 6d. A conditional `ensures` |
-| --- | --- | --- | --- | --- |
-| Where the name lives | a trigger name a rule emits | prose | prose | a trigger name a rule emits |
-| Where the order lives | each rule's guards, which must exclude the earlier refusals | prose | the reading order of a rule, which the reference does not define | the order of the branches |
-| New rules for the equal rank and the four lease actions | 9 with one lease refusal, 13 with two | none | none | none; the seven rules on Ack, Nack, Renew and Release would fold into four, of which the Ack fold alone was drafted |
-| Obligations `allium plan` reports, against 239 for the ruled parts | 271 with one lease refusal, 283 with two | 239; a guarantee has no checker id and is tagged by name | 239 | 228 for the Ack fold alone: 12 fewer and 1 more, with no obligation for a branch |
-| Is a refusal still "rejected" in the reference's sense | no: it is a rule that fires and answers | yes | yes | no |
-| What keeps it true | the guards, by reading; the checker does not report an overlap | nothing checks the prose | nothing checks the comments | the branches; as drafted it breaks the reference's line 456, and the checker did not report it |
-| A refusal changes nothing and reads no clock | each refusal rule ensures an emission alone and names no `now` | no rule fires, so nothing is changed or read; the prose says so | no rule fires; a comment says so | a refusal branch ensures an emission alone; the rule names `now` in its other branches, and the reference does not say whether a rule that takes a branch without `now` has read it |
-| The Rust and the service | their error enums and codes stay as their shape for a refusal; the names move to the ruled ones | as 6a | as 6a | as 6a |
-| The double | its rule tables gain a rule per refusal, and a refusal stops being "the answer to a trigger no rule accepts" (`refusals.py`); the functions that pick a refusal once no guard holds give way to guards | its tables stay; the names and the order it already has are checked against the prose by tests | as 6b | its tables for the four lease actions fold from seven rules to four, each with branches |
-| The catalog | new obligations for each refusal rule, a `rule-success` and its `rule-failure` ids, beside the `rule-failure` ids the rows tag today (S070 tags `rule-failure.AckMarksRecord.2`) | the rows stay; a guarantee is tagged by name | the rows stay | the `rule-failure` ids of the folded rules go, and with them the tags of the rows that pin a refusal (S042, S070 and S085 among them); `allium plan` gives a branch no id |
-
-**How an action names its lease** is decided with this point. Today the lease actions bind a
-`Lease`, and the `Consuming` surface provides them inside `for lease in leases:`, where
-`leases` is the facing consumer's active leases. So with the entity-bound form, which is
-today's module and the 6a and 6d excerpts above, the surface provides an ack, nack, renew or
-release only for the consumer's own active lease. A refusal for another consumer's lease, for an
-ended lease or for an id never issued then answers an action the surface does not provide.
-Such a rule can be written and passes the checker; it cannot be reached through the surface as
-written. The same holds for the prose forms: 6b and 6c would name refusals of actions the
-surface does not offer.
-
-To state a refusal for any id a caller presents, the trigger carries the id, the rule looks it
-up, and the surface provides the action outside the loop:
-
-```allium
-rule Renew {
-    when: Renew(consumer, lease_id)
-    let lease = Lease{id: lease_id}
-    requires: exists lease
-    requires: lease.status = active
-    requires: lease.consumer = consumer
-```
-
-```diff
-     provides:
+@@ -1167,9 +1310,8 @@ surface Consuming
          ConsumerJoins(consumer_id)
          Pull(consumer, limit)
 -        for lease in leases:
@@ -902,634 +1420,290 @@ rule Renew {
 +        Nack(consumer, lease_id, record_key)
 +        Renew(consumer, lease_id)
 +        Release(consumer, lease_id)
+ 
+     @guarantee ExclusivePocket
+@@ -1182,4 +1324,22 @@
+         -- active and the consumer's; one naming an ended lease is rejected
+         -- rather than landing on a successor lease over the same pocket.
++
++    @guarantee LeaseIdsNeverReused
++        -- A lease's id is given to no other lease for the deployment's
++        -- life, whether the first lease is active, ended or forgotten.
++        -- Ids only rise: each lease's id is above the id of the lease
++        -- granted before it.
++
++    @guarantee LeaseActionRefusals
++        -- An ack, nack, renew or release no rule accepts is refused and
++        -- changes nothing. The refusals are checked in this order and
++        -- the first that applies is the one the caller is told.
++        -- LeaseNotActive: no active lease has the id. LeaseNotYours: an
++        -- active lease has the id and it is another consumer's.
++        -- RecordNotHeld, of an ack or a nack: the lease's pocket holds no
++        -- record for the key in its held set. MarkConflict, of an ack or
++        -- a nack: the record is held and carries the other mark. A
++        -- refusal tells the caller its name and what the caller sent,
++        -- and nothing else of a lease.
+ 
+     @guarantee OldestFirst
 ```
 
-With the lookup, 6a's first lease rule reads
-`requires: not exists lease or lease.status != active`, as open point 4's excerpts show. The
-lookup adds 7 obligations to the ruled parts (246), and 6a on top of it comes to 282 with one
-lease refusal and 298 with two. A 6d rule moved to the lookup as it stands would read
-`lease.pocket` before it tests the lookup, and "accessing fields on a null binding is an
-error" (line 1023); that form was not drafted. Without the lookup, a refusal for a forgotten or
-never-issued id can be stated in prose alone, of an action the surface does not provide.
-
-**The lookup's null case rests on reading order.** Once the surface provides the actions for
-any id, a rule meets an id that names no kept lease. Each by-id rule tests `exists lease` in a
-`requires` placed before any `requires` or `let` that reads the lease. The reference makes a
-field read on a null binding an error and defines no order between the clauses of one rule:
-`test-generation.md` line 132 says it "does not formally define rule atomicity or evaluation
-order". So that a missing lease stops at `requires: exists lease`, before `lease.status` or
-`lease.pocket` is read, rests on the clauses being read top to bottom, which the reference
-does not promise. The excerpts that rely on it are the `Renew` rule above and
-`RenewOfLeaseNotYours` under open point 4, and with them every success rule and every
-not-yours, record-not-held and mark-conflict rule of the by-id drafts. The rules whose guard is
-one expression, `not exists lease or lease.status != active`, rest on the short-circuit the
-reference does define (line 1116).
-
-### Open point 7: what a pull with `limit <= 0` and no lease answers
-
-Today, with a pocket queued, it claims the front pocket and answers an empty batch; S031 and
-S032 both start with a queued pocket. Under the no-claim ruling it claims nothing, by
-`requires: limit >= 1` on `PullClaimsFrontPocket`, which
-`tickets/T46-no-claim-without-records.md` adds. The excerpts below sit on that guard.
-
-The neighbouring case goes with it: no lease, no pocket queued and `limit <= 0` answers
-`NoPocketAvailable` today.
-
-| Option | A pocket is queued | No pocket is queued |
-| --- | --- | --- |
-| **7a. `NoPocketAvailable`** | `NoPocketAvailable`, which is false of the queue | `NoPocketAvailable` |
-| **7b. A new outcome, whatever is queued** | the new outcome | the new outcome |
-| **7c. A new outcome only when a pocket is queued** | the new outcome | `NoPocketAvailable`, as today |
-| **7d. A named refusal, whatever is queued** | refused | refused |
-| **7e. A named refusal only when a pocket is queued** | refused | `NoPocketAvailable`, as today |
-
-Under 7c and 7e the same call is answered differently by what is queued.
-
-7a, one rule changed:
-
-```allium
-rule PullFindsNoPocket {
-    when: Pull(consumer, limit)
-    requires: not exists Lease{consumer: consumer, status: active}
-    let free = Pockets where status = queued
-    requires: free.count = 0 or limit < 1
-    ensures: NoPocketAvailable(consumer: consumer)
-}
-```
-
-7b, one rule changed and one added:
-
-```allium
-rule PullFindsNoPocket {
-    when: Pull(consumer, limit)
-    requires: not exists Lease{consumer: consumer, status: active}
-    requires: limit >= 1
-    let free = Pockets where status = queued
-    requires: free.count = 0
-    ensures: NoPocketAvailable(consumer: consumer)
-}
-
-rule PullAsksForNothing {
-    when: Pull(consumer, limit)
-    requires: not exists Lease{consumer: consumer, status: active}
-    requires: limit < 1
-    ensures: NothingAsked(consumer: consumer)
-}
-```
-
-7c, `PullFindsNoPocket` as it is today and one rule added:
-
-```allium
-rule PullAsksForNothing {
-    when: Pull(consumer, limit)
-    requires: not exists Lease{consumer: consumer, status: active}
-    requires: limit < 1
-    let free = Pockets where status = queued
-    requires: free.count > 0
-    ensures: NothingAsked(consumer: consumer)
-}
-```
-
-7d and 7e take the form open point 6 decides. As a rule per refusal (6a) they are 7b's and
-7c's rules with a refusal's name, checked as `PullWithLimitBelowOne` emitting
-`LimitBelowOne(consumer: consumer)`. Under 6b or 6c no rule covers the pull and prose names the
-refusal; for 7d that is 7b's `PullFindsNoPocket` and this guarantee:
-
-```allium
-    @guarantee PullRefusals
-        -- A pull with a limit below 1 by a consumer with no active lease
-        -- is refused as LimitBelowOne and changes nothing, whatever is
-        -- queued.
-```
-
-For 7e it is `PullFindsNoPocket` as it is today and this guarantee:
-
-```allium
-    @guarantee PullRefusals
-        -- A pull with a limit below 1 by a consumer with no active lease
-        -- is refused as LimitBelowOne and changes nothing when a pocket
-        -- is queued. With no pocket queued it is answered
-        -- NoPocketAvailable.
-```
-
-Under either prose form the double's Pull table has to change with it. When no Pull rule's
-guard holds, the table answers `PullRefused` today (`pull.py`), and that answer is documented
-as unreachable. With a prose form this pull is exactly a pull no rule covers, so the double as
-built would answer `PullRefused` where the guarantee promises `LimitBelowOne`. The fallback has
-to answer the named refusal for this case. `tickets/T46-no-claim-without-records.md` carries
-the same point: the claim that a Pull rule always holds stops being true.
-
-**The `OldestFirst` guarantee needs rewording under every option**, not only under a refusal.
-It says a limit that is not positive "yields an empty batch, not an error". Once the pull
-claims nothing, a consumer with no lease gets no batch under any of the five. With a pocket
-queued, 7a answers `NoPocketAvailable`, 7b and 7c another outcome, 7d and 7e a refusal. With
-no pocket queued, 7a, 7c and 7e answer `NoPocketAvailable`, 7b the other outcome and 7d the
-refusal. Inside a lease the sentence stays true under every option. The new wording is T46's
-to write.
-
-[The HTTP API](../reference/http-api.md) tells a client that lost a batch to pull with
-`{"limit": 0}` to get its lease id back. That pull is inside a lease and is untouched. A client
-with no lease that sends the same probe is the case this point answers.
-
-| Option | The Rust | The service | The double | The catalog |
-| --- | --- | --- | --- | --- |
-| **7a** | no new variant: the claim is skipped and `PullOutcome::NoPocketAvailable` is answered | no new value: `{"outcome": "no_pocket"}` | no new class: `NoPocketAvailable` | S031 and S032 assert no claim and `NoPocketAvailable` |
-| **7b** | a new `PullOutcome` variant, answered whatever is queued | a new `outcome` value in a 200 | a new answer class | S031 and S032 assert no claim and the new outcome; a row pins the same answer with nothing queued |
-| **7c** | the same variant, answered only when a pocket is queued; with none queued, `NoPocketAvailable` as today | the same value; with none queued, `{"outcome": "no_pocket"}` as today | the same class; with none queued, `NoPocketAvailable` | S031 and S032 as under 7b; a row pins `NoPocketAvailable` with nothing queued |
-| **7d** | a new `PullError` variant, whatever is queued | a status and an error code | a new refusal class; under a prose form the Pull table's fallback answers it | S031 and S032 assert no claim and the refusal; a row pins the refusal with nothing queued |
-| **7e** | the same variant, only when a pocket is queued; with none queued, `NoPocketAvailable` as today | the same status and code; with none queued, `{"outcome": "no_pocket"}` as today | the same class; with none queued, `NoPocketAvailable` | S031 and S032 as under 7d; a row pins `NoPocketAvailable` with nothing queued |
-
-`tickets/T46-no-claim-without-records.md` asks two more things of this record, at its step 1,
-and both are part of this open point:
-
-- **Where the check sits** "among the others a pull meets, the unknown-consumer check included
-  if joining still exists". In the excerpts the check is asked only of a consumer with no
-  active lease, before any id is drawn. Under 7b and 7d it comes before "no pocket is queued";
-  under 7c and 7e after. Its place against the unknown-consumer check is not drafted: today a
-  pull by a consumer that never joined is `UnknownConsumer` before any Pull rule is asked, and
-  `tickets/T45-drop-joining.md` removes that check. Which refusal such a pull meets first
-  matters only if T46 lands before T45, and is then T46's to put.
-- **The wire form:** "the HTTP status and the error code or `outcome` value". 7a needs none: it
-  is today's `{"outcome": "no_pocket"}`. For 7b and 7c the `outcome` value, and for 7d and 7e
-  the status and the code, are not drafted.
-
-### Open point 8: the name of the start rule's refusal
-
-Today the double raises `ConfigRefused` when a `Config` is made, naming every config invariant
-the config breaks. The Rust's `ConfigError` has one variant for each of two bounds and reports
-the first; its types cannot hold a negative TTL or a negative count. The service has two
-paths: a flag that does not parse, a negative TTL or count among them, is `ServeError::Usage`,
-and a zero count reaches the library's check and is `ServeError::Config`.
-
-The ticket asks two things: one name or one per bound, and whether the refusal reports every
-broken bound or the first. An example with more than one bound broken, from
-`double/tests/test_config.py`: `max_pull_batch = 0`, `lease_ttl = -1` and
-`max_consecutive_expiries = 0`. The double names `ExpiryLimitPositive`, `PullBatchPositive` and
-`LeaseTtlNonNegative`, in that order. The Rust cannot build that config; with the two counts at
-zero alone its check returns `MaxConsecutiveExpiriesZero` and never reaches the second.
-
-| Option | What a caller is told, for the example | In the module |
-| --- | --- | --- |
-| **8a. One name, every broken bound** | one refusal that lists all three, in the module's order | one name whose emission carries the list |
-| **8b. One name, the first broken bound** | one refusal that names `ExpiryLimitPositive` | one name whose emission carries one bound; the order is guards or prose |
-| **8c. A name per bound, the first broken bound** | the first broken bound's own refusal | five names; under 6a, five rules whose guards each require the earlier bounds to hold |
-| **8d. A name per bound, every broken bound** | all three names in one answer | five names, in one of two shapes. As five rules that each fire on their own bound, drafted below, the rules overlap on one trigger, which the reference calls "a spec ambiguity" (line 745). As one emission that carries the names it is 8a's excerpt, and differs from 8a only in whether each bound's name is a refusal of the contract or a value inside one |
-
-The excerpts sit on a start rule written only to carry them. The rule's shape, its trigger and
-who starts a deployment are `tickets/T47-start-rule-and-config-bounds.md`'s. That the rule
-creates the queue is ruled: T47 records that "the rule creates the Queue". The scaffold's
-`Started(operator: operator)` stands in for that creation and is not a draft of it:
-
-```allium
-rule StartDeployment {
-    when: Start(operator)
-    requires: config.max_consecutive_expiries >= 1
-    requires: config.max_pull_batch >= 1
-    requires: config.lease_ttl >= 0.seconds
-    requires: config.superseded_ttl >= 0.seconds
-    requires: config.dead_letter_ttl >= 0.seconds
-    ensures: Started(operator: operator)
-}
-```
-
-8a, with `broken_bounds(config)` a black box over the config's five values: the names of the
-config invariants they break, in the order the module declares them. The excerpt does not
-define it further; a list of names has no other checked form here:
-
-```allium
-rule StartOutsideBounds {
-    when: Start(operator)
-    requires:
-        not (config.max_consecutive_expiries >= 1
-             and config.max_pull_batch >= 1
-             and config.lease_ttl >= 0.seconds
-             and config.superseded_ttl >= 0.seconds
-             and config.dead_letter_ttl >= 0.seconds)
-    ensures: ConfigRefused(operator: operator, broken: broken_bounds(config))
-}
-```
-
-8b, the first two of five rules:
-
-```allium
-rule StartRefusedForMaxConsecutiveExpiriesBelowOne {
-    when: Start(operator)
-    requires: not (config.max_consecutive_expiries >= 1)
-    ensures: ConfigRefused(operator: operator, bound: expiry_limit_positive)
-}
-
-rule StartRefusedForMaxPullBatchBelowOne {
-    when: Start(operator)
-    requires: config.max_consecutive_expiries >= 1
-    requires: not (config.max_pull_batch >= 1)
-    ensures: ConfigRefused(operator: operator, bound: pull_batch_positive)
-}
-```
-
-8c, the first two of five rules:
-
-```allium
-rule StartWithMaxConsecutiveExpiriesBelowOne {
-    when: Start(operator)
-    requires: not (config.max_consecutive_expiries >= 1)
-    ensures: MaxConsecutiveExpiriesBelowOne(operator: operator)
-}
-
-rule StartWithMaxPullBatchBelowOne {
-    when: Start(operator)
-    requires: config.max_consecutive_expiries >= 1
-    requires: not (config.max_pull_batch >= 1)
-    ensures: MaxPullBatchBelowOne(operator: operator)
-}
-```
-
-8d as rules, the first two of five. They are 8c's rules without the guards that require the
-earlier bounds to hold, so a config that breaks both bounds matches both rules. The pinned
-checker reported nothing for the overlap:
-
-```allium
-rule StartWithMaxConsecutiveExpiriesBelowOne {
-    when: Start(operator)
-    requires: not (config.max_consecutive_expiries >= 1)
-    ensures: MaxConsecutiveExpiriesBelowOne(operator: operator)
-}
-
-rule StartWithMaxPullBatchBelowOne {
-    when: Start(operator)
-    requires: not (config.max_pull_batch >= 1)
-    ensures: MaxPullBatchBelowOne(operator: operator)
-}
-```
-
-8d as one emission has no excerpt of its own: it is 8a's rule, with the list's elements read as
-refusal names.
-
-**These excerpts check the shape of the guards and nothing more.** The scaffold keeps the
-module's `given { queue: Queue }` and its five config invariants. The invariants exclude every
-config outside the bounds, so no state the module admits has a broken bound, and no refusal
-rule on the scaffold can fire from a valid state. The queue also exists before `Start`, where
-the ruling has the rule create it. So the excerpts show that each option parses and how its
-guards divide the configs, if configs outside the bounds are admitted. The rule's shape, the lifecycle of the queue and the fate of `given`
-and of the five invariants are T47's to settle at its own stop. Against 239 for the ruled
-parts, `allium plan` reports 248 for the scaffold alone, 250 with 8a's rule, 268 with 8b's
-five rules or with 8c's, and 258 with 8d's five overlapping rules.
-
-| Option | The Rust and the service | The double | The catalog |
-| --- | --- | --- | --- |
-| **8a** | `ConfigError`'s two variants become one that carries the broken bounds, or stay as the names it lists; the check reports both zero counts where it reports the first today | `ConfigRefused` stays | S003 and S004 each assert a list of one; a row for several broken bounds, which the double tests today, asserts them all |
-| **8b** | one variant that carries one bound, or the two as they are; the check stays first-only | `ConfigRefused` reports one bound | S003 and S004 assert one bound; the double's test of several broken bounds asserts the first alone |
-| **8c** | the two variants stay, under the ruled names | `ConfigRefused` splits into a refusal per bound and reports the first | as 8b, with a name per bound |
-| **8d** | the two variants stay as names and the check reports both zero counts | `ConfigRefused` lists refusal names where it lists invariant names today | as 8a, with a name per bound |
-
-The catalog column leaves S005 out on purpose. S005 is a `compile_fail` doctest in the Rust
-and a run-time test in the double; whether it gains a run-time assertion of a name or a list
-in the Rust depends on T47's answer below, and until then it stays as it is. The double's port
-of S005 moves with S003 and S004.
-
-Under every option two things stay with T47, which lists them among the points it puts to the
-maintainer. Whether the Rust's compile-time exclusion of a negative TTL satisfies a rule that
-refuses at run time (S005), and so whether the Rust gains anything for the three TTL bounds.
-And where the refusal has to be observable under its name: the service's flags only, or the
-library too. Today a negative TTL flag is a usage error and never reaches the config refusal.
-
-### Open point 9: where the UUIDv7's timestamp and random bits come from
-
-A UUIDv7 carries a 48-bit millisecond timestamp and 74 other bits (see "The sources"), so an id
-draws on the clock and, by the RFC's default fill, on randomness. `AGENTS.md` names randomness
-among the effects the library reaches only through its own traits, and says a new kind of
-effect needs a decision record first.
-
-**The seam.**
-
-| Option | The library | The service | The fake and the double |
-| --- | --- | --- | --- |
-| **9.1a. The id stays behind `LeaseIds`, which is handed the rule's `now`** | `fn next(&self, now: Timestamp)`; no new kind of effect in the library | its source builds the id; what it draws from the random source, and how often, follows from the "never reused" option below | the counting fake builds an id from `now` and a count; the double's `next_id` takes `now` |
-| **9.1b. The library builds the id from `now` and a new randomness trait** | a new trait for random bits with a fake beside it; `LeaseIds` goes or becomes the library's own | supplies the operating system's random source | a fake random source; the double takes one too |
-
-9.1b adds a new kind of effect. This record can be the decision record `AGENTS.md` asks for only
-if the maintainer rules for 9.1b. Under 9.1a the library goes on accepting any `LeaseIds`
-implementation, so whatever check it keeps on a drawn id is what stands between a faulty source
-and the registry.
-
-Both rows hand the generator the rule's `now`. That rests on point 1 under "Points found beside
-the nine" being answered yes. If the answer is that the queue's `now` is not a UUIDv7
-timestamp, both rows would need a time other than the rule's `now`, and where it comes from is
-not drafted in this record.
-
-**The timestamp.** The ticket asks that it "should come from the specified `now`, the time the
-rule that grants the lease reads, not a second clock read". Whether an id stamped that way is a
-UUIDv7 is point 1 under "Points found beside the nine". If it is ruled otherwise, the bullets
-below do not hold and the timestamp's source is not drafted here. If it is ruled so:
-
-- The timestamp is the claim's `now`, the same value as `granted_at`. A UUIDv7 needs it as a
-  count of milliseconds since the Unix epoch that fits 48 bits.
-- The claim has its `now` before it builds its id. That is the reverse of today's order, where
-  the id is drawn (`queue/pull.rs` line 99) before `now` is read (line 108).
-- A refused claim must not advance the queue's time. T42's ruling is that "A refusal does not
-  advance it". The Rust's `now()` moves the queue's held latest time whenever it is called
-  (`queue.rs`), so a claim that called it and was then refused for its id would advance time,
-  as a refused equal-rank publish does today.
-- `tickets/T42-clock-model.md` decides what `now` is. Its ruling so far is that `now` never
-  decreases and may repeat, and that "No rule depends on a resolution, and milliseconds is each
-  implementation's choice". So two leases granted at one `now` share a timestamp, and two
-  different values of `now` can share one encoded millisecond where an implementation's `now`
-  is finer than a millisecond.
-
-**"Never reused", and what becomes of `StillActive` and `Exhausted`.** Ruling 2 says the id is
-"unique for the deployment's life, never reused". The ticket notes: "With random bits,
-uniqueness is a matter of probability unless something checks or counts." So two options meet
-the ruling as it is worded, a check and a count. Example for each: two claims at one `now`,
-then a release of the first lease, which the implementation forgets, then a restart.
-
-| Option | Two claims at one `now` | After the first lease is forgotten | Across a restart, once a log exists | `StillActive` and `Exhausted` |
-| --- | --- | --- | --- | --- |
-| **9.2a. A check: random bits, checked against every id granted** | the same timestamp and two draws of the other 74 bits; a draw that repeats any id granted is caught | the record of ids granted is kept when the lease is forgotten; it grows for the deployment's life | the record is restored, and each id is made durable in it before the id is exposed | the check takes the place of `StillActive` and covers ended leases too. A caught repeat is drawn again or refused. The generator can fail: the random source, or the record |
-| **9.2b. A count: ids only rise** | the second id is above the first: the same timestamp and a counter one step on in the other bits (RFC 9562 section 6.2) | nothing but the last id granted is kept; a new id is above it, so it repeats none | the last id granted is restored, having been made durable before the id was exposed | `StillActive` cannot be reached by a source that meets the rule; a source that breaks it is stopped only by a check the library keeps. `Exhausted` has three forms: the counter rolls over, the timestamp passes 48 bits, or the clock is behind the restored mark |
-
-9.2a in the module, checked on top of the ruled parts:
-
-```diff
- entity Queue {
-     next_position: Integer
-+    -- Every lease id granted in the deployment's life, kept when its
-+    -- lease is forgotten. An id is here by its value: where the wire
-+    -- accepts more than one spelling of an id, one spelling stands for it.
-+    granted_lease_ids: Set<String>
- }
-@@ rule PullClaimsFrontPocket
-     let lease_id = new_lease_id(now)
-+    -- The id has been given to no lease before.
-+    requires: lease_id not in queue.granted_lease_ids
-     ensures: Lease.created(
-@@
-+    ensures: queue.granted_lease_ids = queue.granted_lease_ids + {lease_id}
-     ensures: pocket.status = leased
-@@
-+invariant LeaseIdsWereGranted {
-+    for l in Leases:
-+        l.id in queue.granted_lease_ids
-+}
-```
-
-9.2b in the module, checked on top of the ruled parts with the id typed `Integer`:
-
-```diff
- entity Queue {
-     next_position: Integer
-+    -- The id of the lease granted last, read as a 128-bit number; every
-+    -- id granted is above it.
-+    last_lease_id: Integer
- }
-@@ entity Lease
--    id: String
-+    id: Integer
-@@ rule PullClaimsFrontPocket
--    let lease_id = new_lease_id(now)
-+    let lease_id = new_lease_id(now, queue.last_lease_id)
-+    -- Restates new_lease_id: the id it gives is above every id given.
-+    requires: lease_id > queue.last_lease_id
-     ensures: Lease.created(
-@@
-+    ensures: queue.last_lease_id = lease_id
-     ensures: pocket.status = leased
-@@
-+invariant LeaseIdsBelowLast {
-+    for l in Leases:
-+        l.id <= queue.last_lease_id
-+}
-```
-
-In both, the invariant alone does not state that a forgotten lease's id is never given again:
-it speaks only of the leases that are kept. The transition states it: the `requires` on the new
-id and the `ensures` that records it. Each adds 2 obligations to the ruled parts (241): the
-invariant, and a failure case of `PullClaimsFrontPocket` for the new `requires`. Under both, a
-claim whose id fails the `requires` is "rejected" in the reference's sense, so a named refusal
-of a claim joins open points 5 and 6 unless the implementation draws again or waits.
-
-Three things both drafts leave to be stated:
-
-- **The first state.** Neither excerpt gives its new field a first value: the module's queue is
-  given, not created. A queue whose `granted_lease_ids` already holds ids, or whose
-  `last_lease_id` is already the largest number, meets the invariant and then refuses or
-  cannot grant. The start of a deployment, which is T47's rule, has to give
-  `granted_lease_ids` as empty under 9.2a and `last_lease_id` a floor below every id under
-  9.2b. Recovery sets the same field from what was made durable.
-- **Values, not spellings (9.2a).** The record of ids granted holds each id by its value. Under
-  text form 9.3b two spellings name one id, so a set of spellings as they were sent would let
-  one id in twice. The excerpt's comment says so; typing the id as a `value` is the other way
-  to say it.
-- **What a claim does when its id cannot be made.** None of the forms of `Exhausted` above is
-  today's: today a lease-id failure stops the queue's owner. Whether such a claim waits, is
-  refused under a name, or stops the deployment is part of the answer under 9.2a and 9.2b.
-
-Two boundaries 9.2b has to state:
-
-- **Within one encoded millisecond the counter continues.** The counter restarts when the
-  encoded millisecond moves, not when `now` moves, since two values of `now` can encode to one
-  millisecond. The logic of RFC 9562 section 6.2 is "If the current timestamp is equal to the
-  previous timestamp, increment the counter according to the desired method." A counter that
-  rolls over within one millisecond is `Exhausted`'s first form, and the RFC's guidance is to
-  wait for the timestamp or to step it ahead of the actual time. Stepping it ahead puts the
-  id's timestamp ahead of `granted_at`. The counter then continues from the stored id and not
-  from the clock. In the logic the RFC offers, the counter is re-initialised "If the current
-  timestamp is greater than the previous timestamp", and the previous timestamp is the one in
-  the last id, so a generator that restarted its counter when the clock reached the
-  stepped-ahead millisecond could give an id at or below the last.
-- **Recovery restores a mark made durable before the id was exposed.** If the clock after a
-  restart is behind that mark's timestamp, an id built from the grant's `now` would be below
-  the mark. Then the claim waits, or is refused, or the generator reuses the mark's timestamp
-  and steps its counter, which RFC 9562 section 6.2 allows ("the application MAY reuse the
-  previous timestamp and increment the previous counter method") and which also parts the
-  id's timestamp from `granted_at`.
-
-**Random bits with nothing kept is not put as a third option.** It is the RFC's default fill:
-74 random bits for each id, no record and no counter. It does not meet "never reused" as
-ruling 2 words it. A claim can draw the id of a lease that was released and forgotten; a check
-against the active leases, today's `StillActive`, does not see it; and if the new lease is the
-same consumer's, a late ack for the old lease lands on the new one. Uniqueness is then a
-likelihood, within a run and across a restart. A draft may not assume a ruling says less than
-it does, so this record does not offer it beside 9.2a and 9.2b, and it does not rule it out
-either: it would become available only if the maintainer restates ruling 2 as a likelihood,
-which is the question of point 6 under "Points found beside the nine". Its facts, for that
-question:
-
-- Two claims at one `now` share a timestamp and differ in their 74 random bits, by likelihood.
-- Nothing records a forgotten id, and nothing is restored after a restart. The likelihood
-  rests on the random source being seeded afresh (RFC 9562 section 6.9).
-- `StillActive` could stay as a check of active ids and would be the only check there is.
-  `Exhausted` has no counterpart in a random draw. What is new is a random source that fails
-  at a claim.
-- In the module "never reused" would stay the prose guarantee drafted under the ruled parts,
-  with no state behind it.
-
-**Restart.** The requirement a future write-ahead log inherits is stated whichever is ruled: a
-deployment that restarts gives no lease an id that an earlier lease of the deployment had.
-Under 9.2a recovery restores every id granted. Under 9.2b recovery restores the last id. RFC
-9562 section 6.3 names stable storage for "monotonic error checking with UUIDv6 and UUIDv7"
-and requires none.
-
-**The text form.**
-
-| Option | On the wire | What moves |
-| --- | --- | --- |
-| **9.3a. Hex-and-dash, lower case only** | `017f22e2-79b0-7cc3-98c4-dc0c0c07398f`: 36 characters, the RFC's form. The service sends lower case and the routes refuse upper or mixed case with 400, as they refuse it today | every client's lease paths; `LeaseId`'s `Display` and parse and `ParseLeaseIdError::NotThirtyTwoHexDigits`; [the HTTP API](../reference/http-api.md); [decision 0019](0019-service-runtime-tokio-and-http.md)'s "Lease ids" paragraph |
-| **9.3b. Hex-and-dash, either case accepted** | the same form. The service sends lower case and the routes accept any case, which RFC 9562 section 4 allows: "the alphabetic characters may be all uppercase, all lowercase, or mixed case" | as 9.3a, and two spellings of one id name one lease, so the parse folds case before the lookup |
-| **9.3c. 32 lower-case hexadecimal digits, as today** | `017f22e279b07cc398c4dc0c0c07398f`; RFC 9562 defines no such form | nothing on the wire; the id is a UUIDv7 in its bits and not in its text; decision 0019's sentence on the form stands |
-
-**In the specification.** The id's type is `String`, as `Publisher.id` and `Consumer.id` are, or
-a `value` type, or under 9.2b a number that can be compared. The `value` form, checked on top
-of the ruled parts, adds 2 obligations (241):
-
-```diff
-+-- A lease's id in its text form, a UUIDv7 (RFC 9562).
-+value LeaseId {
-+    text: String
-+}
-@@ entity Lease
--    id: String
-+    id: LeaseId
-     pocket: Pocket
-```
-
-The module says "UUIDv7" in the comment on `entity Lease` and, where the id is made, in the
-comment that defines the black box.
-
-**The catalog.** Under every option the rows that send or read a lease id on the wire move with
-9.3a or 9.3b and stay under 9.3c. The Rust tests of a source with no id left and of an id that
-is still active (`crates/libpachinko/tests/queue/pull.rs`) are rewritten to whatever the ruled
-option leaves of `Exhausted` and `StillActive`. Under 9.2a and 9.2b a new row pins what a claim
-does when its id cannot be made.
-
-## Points found beside the nine
-
-Each is outside the nine open points, so each is put to the maintainer as its own question and
-none is resolved here.
-
-1. **Is the queue's `now` a UUIDv7 timestamp?** RFC 9562 section 6.1 says "If other timestamp
-   sources or a custom timestamp Epoch are required, UUIDv8 MUST be used", and also that
-   "Implementations MAY alter the actual timestamp". The ruling is that the id is a UUIDv7 and
-   the ticket asks that its timestamp be the specified `now`. That `now` is the wall clock held
-   from running back (decision 0019), and in a test it is whatever a fake clock says. Whether
-   that is an altered Unix timestamp, so the id is a UUIDv7, or another source, so the RFC would
-   call it a UUIDv8, is the maintainer's reading to make. It bears on ruling 2.
-2. **The refusal of a rank out of range.** The ruling of 2026-12-05, as
-   `tickets/T48-bound-rank-to-signed-64-bit.md` records it, bounds a rank to a signed 64-bit
-   integer and makes that ticket wait on this record "for the name, check order and HTTP mapping
-   of the refusal of an out-of-range rank". The ruling's bullets speak of "the specification's
-   bound" and of "the refusal of an out-of-range rank", so a bound in the specification and a
-   refusal of a rank outside it are settled. T48's own text adds more, in its Goal and its step
-   2 and not in the dated bullets: the specification is to name and order the refusal "per
-   T43", and an invalid rank is to be "refused before any success rule", with state and clock
-   unchanged. Three things are left to this record and none is ruled:
-   - **The name.** None exists in either implementation: the Rust's `Rank` cannot hold such a
-     rank and the double takes any integer.
-   - **The place in the order.** Open point 5 drafts it first among a publish's refusals, as
-     T48's Goal reads. While joining still exists there is one more question, which T48's Files
-     touched raises: whether it comes before or after the unknown-publisher check.
-   - **The HTTP mapping.** Today a rank the decoder cannot read as an `i64` is a 400
-     `bad_request` before anything reaches the queue; T48's Context lists `2^63`, `-2^63 - 1`,
-     `1.5` and `1e3` as answered so. T48's Non-goals let the response change only "if T43's
-     refusal contract distinguishes it from `400 bad_request`". Whether it does is the
-     question.
-3. **What an answer or a refusal carries.** Naming an answer or a refusal leaves open whether
-   the contract also fixes what it tells the caller: the lease id, the record key, the mark that
-   stands, the rank, the consumer. The two implementations differ today, and every parameter
-   list drafted in this record is provisional for that reason. One case needs its own answer:
-   a refusal that goes to a caller who does not own the lease, such as `LeaseNotYours`. The
-   excerpts give it the id the caller sent and nothing of the lease.
-4. **A refused publish and the clock.** The Rust reads the clock before it decides `EqualRank`,
-   and that read moves the queue's held time; the double reads none. T42's ruling is that a
-   refusal does not advance `now`, so the Rust's behaviour is for the ticket that lands that
-   ruling. `tickets/T42-clock-model.md` owns whether a refusal may read the clock at all; the
-   order drafted under open point 5 does not depend on it.
-5. **The lease's id in other answers.** The Rust's release returns the ended `Lease` and its
-   tick report lists lapsed leases, each with its id. Ruling 2 names the `Batch` and the lease
-   view. What a tick reports is T42's.
-6. **Is "never reused" to be restated as a likelihood?** Ruling 2 says the id is "unique for
-   the deployment's life, never reused", and that it is a UUIDv7. RFC 9562 fills a UUIDv7's 74
-   bits with random bits by default and speaks of "a low likelihood of collision" (section
-   6.9); it requires no check. The ticket notes that with random bits "uniqueness is a matter
-   of probability unless something checks or counts". As worded, ruling 2 is met by a check or
-   a count, options 9.2a and 9.2b of open point 9. Random bits with nothing kept does not meet
-   it: under ruling 3 an implementation may hold nothing of an ended lease, so a check against
-   the active leases cannot catch a repeat of a forgotten id, and a repeated id that reached
-   the same consumer's next lease would let a late ack for the old lease land on the new one.
-   This record takes ruling 2 as worded and drafts nothing on another reading. The question
-   is the maintainer's alone: does ruling 2 stand as worded, or is it restated as a
-   likelihood, which is the only way random bits with nothing kept would be admitted? It bears
-   on ruling 2 and on what a write-ahead log has to keep.
-7. **Where the module says "may be forgotten".** Ruling 3 says the specification "is to say
-   that one may be forgotten" and does not say where. Allium has no construct for a discretion
-   (see "The sources"). The forms it does have: a comment on `entity Lease`, which the ruled
-   excerpt drafts; a `@guarantee` on the `Consuming` surface, prose that has a name; or a rule
-   that removes an ended lease, which states that the lease is removed and so says more than
-   "may". The first two were not compared by a check, since the checker reads neither.
-
-## The intended contract
-
-What is left to name once `tickets/T45-drop-joining.md` has dropped joining. Every cell marked
-with an open point is not ruled.
-
-| Trigger | It answers | Its refusals |
-| --- | --- | --- |
-| the start rule | T47's | the config refusal (open point 8) |
-| publish | open point 1 | a rank out of range (beside the nine, point 2); the equal rank |
-| pull | a `Batch` with the lease's id and `expires_at`, or `NoPocketAvailable` (ruled); open point 7 for a limit below 1 with no lease | open point 7's, if it is a refusal; whatever the lease-id source may still refuse (open point 9) |
-| renew | the lease's `expires_at` (ruled) | the lease refusal or refusals (open point 4) |
-| ack, nack | the lease's `expires_at` (ruled), and what open point 3 adds | the lease refusal or refusals; the record not held; the mark conflict |
-| release | open point 2 | the lease refusal or refusals |
-| the lease view | the lease's id (ruled), pocket key, `expires_at` and held records, or no lease | none |
-
-`PullRefused` and `ReleaseRefused` stay the double's: the maintainer ruled on 2026-11-24 that
-the `requires` they stand behind are restatements that cannot fail in a valid state. One case
-changes that for `PullRefused`: under a prose form of option 7d or 7e a pull no rule covers is
-an ordinary call, and the Pull table's answer for it has to be the named refusal (open point
-7).
+**The start rule** has no excerpt. The rule, its trigger and the surface that provides it are
+`tickets/T47-start-rule-and-config-bounds.md`'s, and no surface provides a start trigger until
+T47 lands. The guarantee that ticket writes says, in substance: a start whose config breaks one
+or more of its bounds is refused as `ConfigRefused` and no queue is made; the refusal lists
+every bound the config breaks, in the order the module declares them. The start rule also gives
+`last_lease_id` its first value, 0 (consequence 3). T47 puts to the maintainer whether a surface
+provides the start trigger at all; where the refusal is stated if none does is not ruled here.
+
+### What the draft adds to the obligations
+
+`allium plan` reports 17 obligations beyond the module's 238. It numbers a rule's `rule-failure`
+obligations by the position of each `requires` in the rule. So an added `requires` adds one to
+the rule's count and moves the id of every `requires` after it:
+
+- **`requires: exists lease`** is the first `requires` of each of the seven lease rules. It
+  takes `.1`, and each id the rule had moves up one. `AckMarksRecord`, `AckRepeats`,
+  `NackMarksRecord` and `NackRepeats` go from five to six, `Renew` from two to three, and
+  `ReleaseRequeuesPocket` and `ReleaseIdlesEmptyPocket` from four to five.
+- **`requires: limit >= 1`** is the second `requires` of `PullClaimsFrontPocket` and of
+  `PullFindsNoPocket`, and takes `.2` in each. The `requires` that restates `new_lease_id` is
+  `PullClaimsFrontPocket`'s fifth. `PullClaimsFrontPocket` goes from three to five and
+  `PullFindsNoPocket` from two to three.
+- **New ids:** `rule-success.PullClaimsNothing`, with `rule-failure.PullClaimsNothing.1` and
+  `.2`; `invariant.UniqueLeaseId` and `invariant.LeaseIdsBelowLast`;
+  `enum-comparable.PublishOutcome` and `enum-comparable.PocketFate`.
+
+The Rust tests tag an obligation by its id, in comments such as
+`// obligation: rule-failure.AckMarksRecord.2` (`crates/libpachinko/tests/queue/settle.rs`). The
+tags of these nine rules are therefore renumbered by the ticket that adds the `requires`: the
+refusals ticket, T52, for the seven lease rules, `tickets/T46-no-claim-without-records.md` for
+`limit >= 1`, and the lease-id ticket, T50, for the restating `requires`.
+
+The four answers and the three guarantees add none: an emission is not an obligation of its
+own, and a guarantee has no checker id and is tagged by name.
+
+### What the draft chose that no answer fixes
+
+The answers fix the names of the seven refusals, of the four answers and of `NothingClaimed`,
+and the consequences name `last_lease_id`. The draft had to name more so that it could be
+checked. These names are the draft's, and the ticket that lands each may change it:
+
+- the enums `PublishOutcome` and `PocketFate`, which are the Rust's type names;
+- the guarantees `PublishRefusals`, `LeaseActionRefusals` and `LeaseIdsNeverReused`;
+- the invariants `UniqueLeaseId` and `LeaseIdsBelowLast`;
+- the rule `PullClaimsNothing`;
+- the black box `new_lease_id`.
+
+The parameter lists are the draft's too, within the rule on what an answer carries (point 3
+beside the nine). `Published` names the pocket key, the record key and the outcome, and not the
+publisher: `tickets/T45-drop-joining.md` removes the publisher argument of `Publish`.
+
+### What the draft leaves as it is
+
+The variant changes no prose it did not have to. Places in the module now say less than the
+contract or other than it, and each is its ticket's to reword. Among them:
+
+- `OldestFirst` says a limit that is not positive "yields an empty batch, not an error". That is
+  no longer true of a consumer with no lease.
+  `tickets/T46-no-claim-without-records.md` rewords it.
+- `ActionsNameTheirLease` and the header's Vocabulary entry for a lease say an ack, nack, renew
+  or release "carries that lease" or "carry that lease". Under the answer to open point 6 it
+  carries the lease's id. The refusals ticket, T52, re-reads both with the lookup.
+- The Vocabulary entry for a batch says it is "the lease, the pocket key and zero or more
+  records". It now carries the lease's `expires_at` too.
+- The Publish comment, the comment above `PublishNewKey`, the Ack and nack comment,
+  `MarksStandHoweverLeaseEnds` and the Open Questions comment each say "rejected" and name no
+  refusal. T52 re-reads them against its guarantees.
+
+### What the green run does not show
+
+The pinned checker cannot vouch for what "The sources" says it does not check. The run shows
+that the variant parses and that its triggers are wired. These are by reading, and the
+follow-up that lands each shows it by tests:
+
+- **That the guards are disjoint.** For a consumer with no lease the three Pull rules ask
+  `limit >= 1` with a pocket queued, `limit >= 1` with none queued, and `limit < 1`. The checker
+  reports no overlap where there is one.
+- **That the prose is true.** Nothing reads a guarantee's body or a comment: the names of the
+  refusals, their order and "changes nothing" are checked by tests alone.
+- **That a missing lease is refused and is not an error.** The seven by-id rules rest on
+  `requires: exists lease` being read before the clauses that read the lease (open point 6).
+- **That the black box behaves.** `new_lease_id` is defined by its comment. The reference makes
+  a black box deterministic only "for the same inputs within a rule execution" (line 1251); two
+  claims differ in the last id they pass, so two claims at one `now` get two ids.
+- **That an enum's value is one of the enum's.** The reference ties a literal in an emission to
+  an enum through "a declared type on the receiving rule" (line 946), and an answer to a caller
+  has no receiving rule. A named enum that nothing references fails `just check-specs`: with the
+  values written bare, the pinned checker reported "Value 'PublishOutcome' is declared but not
+  referenced elsewhere." So the draft names the enum where it gives the value, as in
+  `PublishOutcome.created`. The pinned checker accepts that spelling and counts it as the
+  reference. The language reference does not define the spelling, and the checker does not
+  check it: a variant that gave `Published` a value the enum does not have passed both recipes.
+  The answers ticket, T51, lands the enums and settles the spelling against the checker pinned
+  then.
 
 ## The answer `tickets/T46-no-claim-without-records.md` waits on
 
-Not ruled. It is open point 7: what a pull with a limit below 1 and no lease answers, its name,
-whether the answer differs when no pocket is queued, where the check sits among the others a
-pull meets, and its wire form.
+Decided on 2026-12-07, under open point 7. A pull with a limit below 1 by a consumer with no
+lease answers `NothingClaimed(consumer)`. T46's step 1 asks five things of this record:
+
+- **Whether the answer is a named refusal or a Pull rule with an answer of its own, and its
+  name.** A rule with an answer of its own. The answer is `NothingClaimed`, a successful outcome
+  and not a refusal. The name of the rule is not ruled; the draft calls it `PullClaimsNothing`.
+- **Whether the pull is answered the same way with no pocket queued.** Yes. The answer is the
+  same whether or not a pocket is queued, and `PullFindsNoPocket` gains `requires: limit >= 1`.
+- **Where the check sits.** After "the consumer holds an active lease" and before any pocket is
+  looked at. The unknown-consumer check stays first while joining exists.
+- **The wire form.** 200 `{"outcome": "nothing_claimed"}`.
+- **The new titles of S031 and S032.** Not ruled here. T46 puts them to the maintainer.
+
+T46 lands the outcome, with the `OldestFirst` wording.
 
 ## The answer `tickets/T47-start-rule-and-config-bounds.md` waits on
 
-Not ruled. It is open point 8: the name of the start rule's refusal, one or one per bound, and
-whether it reports every broken bound or the first. How Allium states it is open point 6. The
-rule itself, and where its refusal is observable, stay T47's.
+Decided on 2026-12-07, under open points 8 and 6. The start rule's refusal has one name,
+`ConfigRefused`, and it lists every bound the config breaks, in the order the module declares
+them. It is stated as a `@guarantee` on the surface T47 gives the start trigger, and the bounds
+it lists take the names T47's rule gives its `requires`. The start rule also gives
+`last_lease_id` its first value, 0; whichever of T47 and the lease-id ticket, T50, lands second
+writes that line.
+
+The rule itself stays T47's, with the questions T47 lists for the maintainer: whether a surface
+provides the start trigger, whether the Rust's compile-time exclusion of a negative TTL
+satisfies the rule, and where the refusal has to be observable under its name.
+
+## The answer `tickets/T48-bound-rank-to-signed-64-bit.md` waits on
+
+Decided on 2026-12-07, under point 2 beside the nine. The refusal of a rank out of range is
+`RankOutOfRange`. It is first among a publish's refusals, and it comes before the
+unknown-publisher check while joining exists. The wire stays 400 `bad_request`, and on the batch
+route one such row refuses the whole batch. In the module it is a line of the publish's
+guarantee on the `Publishing` surface (open point 6); T48 and the refusals ticket, T52, each
+write their part, and whichever lands second adds the line. T48 lands the bound and the refusal.
 
 ## Decision
 
-The four rulings of 2026-11-24 stand as stated under "The rulings". Nothing else is decided: the
-nine open points and the seven points beside them wait for the maintainer.
+The four rulings of 2026-11-24 stand as stated under "The rulings". On 2026-12-07 the maintainer
+answered the nine open points and the seven points beside them, and the caller contract is the
+one stated under "The contract as decided":
+
+- **What each trigger answers.** A publish answers one of `created`, `new_key`, `superseded` and
+  `stale`. A pull answers a `Batch` with its lease and the lease's `expires_at`,
+  `NoPocketAvailable`, or `NothingClaimed` for a limit below 1 with no lease. A renew, an ack
+  and a nack answer the lease's `expires_at`, an ack and a nack alike and a repeat like a first
+  mark. A release answers the pocket's fate, `queued` or `idle`.
+- **The lease's id.** A UUIDv7 whose timestamp is the claim's `now`, stepped to the last id's
+  timestamp or the next where no id stamped `now` would be above the last. Ids only rise, the
+  queue keeps the last id granted, and "never reused" stands as worded. The id stays behind
+  `LeaseIds`, which is handed `now`. On the wire it is hyphenated lower case; in the module it
+  is an `Integer`. An ended lease may be forgotten once the outcome that ends it is over.
+- **The named refusals and their order.** `ConfigRefused` of the start rule; `RankOutOfRange`,
+  then `EqualRank`, of a publish; `LeaseNotActive`, then `LeaseNotYours`, of every lease action;
+  then `RecordNotHeld`, then `MarkConflict`, of an ack or a nack. A pull has none.
+- **How the module states them.** An answer is an emission. A refusal is named and ordered in a
+  `@guarantee` on the surface that provides the trigger. A lease action carries the lease's id,
+  and the rule looks the lease up.
+- **What each carries.** In the module an answer or a refusal names the caller and the
+  arguments it answers. A refusal carries its name and what the caller sent.
+
+This record changes no specification, crate, double or model file. Three follow-up tickets land
+the contract, cut by theme: T50 the lease's id, T51 the answers and T52 the refusals. T46, T47
+and T48 land the parts they waited for. T53 explores the object-storage note and rules nothing.
 
 ## Consequences
 
-These hold whichever options are ruled.
+**Nothing has moved yet.** Until the follow-ups land, the module and both implementations are
+as "What exists today" has them, and they go on differing from this contract and from each
+other.
 
-- **The wire changes.** The lease view gains the lease's id, and an ack's and a nack's reply
-  gains `expires_at`. Open points 1 to 4, 7 and 9 can each change a reply, a status code or the
-  lease id's form on top of that.
+What moves, by layer, and the ticket that carries it. Each of T50, T51 and T52 moves the module,
+the Quint model, the library, the double, the service and the catalog together.
+
+- **The module, `docs/specs/pachinko.allium`.**
+  - T50: `Lease.id`, `Queue.last_lease_id`, the black box that makes an id, the two invariants,
+    the "never reused" guarantee and the id in the lease view.
+  - T51: `Published`, `Renewed`, `Marked`, `Released` and the two enums, and `expires_at` in the
+    `Batch`.
+  - T52: the lease actions by id, looked up, and the guarantees that name the refusals and
+    their order.
+  - T46: `NothingClaimed`, the two `requires: limit >= 1` and the `OldestFirst` wording.
+  - T47: the start rule, its surface and the `ConfigRefused` guarantee.
+  - T48: the rank's bound and the `RankOutOfRange` line.
+- **The Quint model, `quint/pachinko.qnt`.**
+  - T50: the lease's id, which the model keeps as a list index.
+  - T51: what a step hands back, the model's `answer`, for the actions the model has.
+  - T52: how the model carries a refusal's name, put to the maintainer first (consequence 7).
+- **The Rust library.**
+  - T50: `LeaseIds::next` is handed `now`, so a claim reads `now` before it asks for its id;
+    `LeaseId`'s text form.
+  - T51: ack and nack return `expires_at` and `SettleOutcome` goes; release returns the fate and
+    the lease's id.
+  - T46: a `PullOutcome` variant for `NothingClaimed`.
+  - T47: `ConfigError` reports every broken bound.
+- **The double.**
+  - T50: its `next_id` takes `now`.
+  - T51: `publish`, `ack`, `nack` and `release` return answers.
+  - T52: `LeaseFenced` splits in two, `EqualRankRefused` becomes `EqualRank`, and `MarkConflict`
+    stops carrying the mark that stands.
+- **The service and [the HTTP API](../reference/http-api.md).**
+  - T50: the lease id's text form on every lease route and in every batch, and rows 7 and 8 of
+    the wire table.
+  - T51: rows 1, 2 and 9.
+  - T52: row 3, which stays.
+  - T46: row 4.
+  - T48: rows 5 and 6.
+- **The catalog, [Testing](../reference/testing.md).** Each ticket moves the rows that read
+  what it changes: an answer or a refusal, S053, S070 and S084 among them. It also tags the new
+  obligations and renumbers the `rule-failure` tags that an added `requires` moves, as "What
+  the draft adds to the obligations" sets out.
+- **[Decision 0019](0019-service-runtime-tokio-and-http.md).** T50 revises its "Lease ids"
+  paragraph.
+- **`loadgen/`.** It parses the service's replies, so it moves with the service in each ticket
+  that changes a reply it reads.
+
+What follows, and what it costs:
+
+- **The wire changes for every client.** The lease id's form changes on every lease route and in
+  every batch, the ack and nack replies lose their `outcome` field, and the release reply and
+  the lease view gain `lease_id`.
 - **Decision 0019's "Lease ids" paragraph is revised.** The UUIDv7 ruling supersedes its
-  epoch-and-serial source. Its 32-digit form stands or goes with open point 9's text form. Its
-  last sentence, "An ended lease leaves the active registry", agrees with ruling 3 and stands.
-  The follow-up that lands the UUIDv7 revises the paragraph; `tickets/T42-clock-model.md` and
-  `tickets/T45-drop-joining.md` revise the same record, and whichever lands later re-reads the
-  others' merged text.
-- **If the id's timestamp is the rule's `now`, a claim has its `now` before it builds its id**
-  in both implementations, and a claim that is then refused does not advance the queue's time.
+  epoch-and-serial source, and the answer to open point 9 its 32-digit form. Its last sentence,
+  "An ended lease leaves the active registry", agrees with ruling 3 and stands.
+  `tickets/T42-clock-model.md` and `tickets/T45-drop-joining.md` revise the same record, and
+  whichever lands later re-reads the others' merged text.
+- **A claim has its `now` before it asks for its id**, in both implementations, the reverse of
+  today's order in the Rust. An id's timestamp can then run ahead of `granted_at`, where the
+  generator steps ahead.
+- **`now` has to keep a calendar meaning.** A UUIDv7's timestamp counts milliseconds since the
+  Unix epoch, so the answer that the id's timestamp is `now` bears on what
+  `tickets/T42-clock-model.md` decides `now` is. A dated note in that ticket says so. This
+  record does not rule on T42's open point.
+- **The names and the order of the refusals live in prose.** Nothing checks a guarantee's body,
+  so tests hold the contract's refusals in place, in both implementations.
+- **The Quint model has no place for a refusal's name.** It treats a refused step as one no rule
+  answers: `UnansweredStepChangesNothing` says such a step "changes nothing and hands nothing
+  back". The replays `tickets/T43-caller-contract.md` plans for wait to compare a refusal's
+  name and a lease id's value. So T52 puts to the maintainer how the model carries a name before
+  it moves the model. [Decision 0022](0022-quint-model-of-the-queue.md) asks the model to move
+  with "a rule, an invariant or a guarantee the model has"; it does not model ack, nack or
+  renew, and nothing here asks it to start.
+- **A caller learns more from a refusal.** With two lease refusals any caller learns that an id
+  it does not own names an active lease.
+- **A caller learns less from an ack.** A consumer that retries an ack or a nack is not told
+  whether its first attempt was applied.
 - **The double's fencing may stop reading ended leases.** It looks an id up among every lease
   today; under ruling 3 it may keep doing so, and nothing may depend on it.
-- **The Quint model moves where it models what changes** ([decision 0022](0022-quint-model-of-the-queue.md)).
-  That decision asks the model to move with "a rule, an invariant or a guarantee the model
-  has". Of this contract it has a pull's answers, a lease's identity, which it keeps as a list
-  index, and release. It does not model ack, nack or renew, and nothing here asks it to start.
-- **The scenario catalog moves.** The rows of [Testing](../reference/testing.md) that read an
-  answer or a refusal, S053 and S070 among them, are re-read against the ruled contract.
-- **A green check of a drafted excerpt is weak evidence.** The pinned checker does not report
+- **A refused equal-rank publish still reads the clock in the Rust** until the follow-up of
+  `tickets/T42-clock-model.md` moves that read.
+- **No surface provides the start trigger until T47 lands**, so `ConfigRefused` is named here
+  and stated nowhere in the module until then.
+- **A green check of the draft is weak evidence.** The pinned checker does not report
   overlapping guards, an unresolved literal in an emission or a guarded field read outside a
-  `requires`, so the follow-up that lands rules for refusals shows their guards disjoint by
-  tests and reads each rule against the reference.
+  `requires`, so each follow-up shows by tests what "What the green run does not show" lists.
+
+Three of these were raised by the second model's read of encoded intent and are stated where
+they bear: the Quint model's place for a refusal's name, the surface the start trigger lacks,
+and the calendar meaning of `now`.
 
 ## What would reopen this
 
@@ -1541,6 +1715,10 @@ These hold whichever options are ruled.
 - A second transport, which would test where the line between the specification's refusals and
   the transport's was drawn.
 - Joining returning with intent, which brings back refusals this contract leaves out.
+- A ruling under `tickets/T42-clock-model.md` that `now` has no calendar meaning, which the
+  answer on the id's timestamp does not allow for.
+- A ruling under `tickets/T47-start-rule-and-config-bounds.md` that no surface provides the
+  start trigger, which leaves `ConfigRefused` without the surface its guarantee waits for.
 
 ## Related pages
 

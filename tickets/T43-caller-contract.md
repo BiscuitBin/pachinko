@@ -830,6 +830,30 @@ not check out and is not relied on: Neon dated the comment on `entity Superseded
 clarification that is not a caller guarantee, which is what the advice on "may be forgotten"
 rested on.
 
+The options the second pass put, for each question that had more than a confirmation, with the
+one chosen first:
+
+- The start rule's refusal, within the six names: `ConfigRefused`; `ConfigOutOfBounds`;
+  `InvalidConfig`.
+- The rank refusal: `RankOutOfRange`; `RankRefused`; `InvalidRank`.
+- The new pull outcome: `NothingClaimed`, wire `nothing_claimed`; `NothingAsked`, wire
+  `nothing_asked`; `NoLease`, wire `no_lease`.
+- The answers' names: the four with `Marked` for an ack and a nack alike; or `Acked` and
+  `Nacked` in place of `Marked`.
+- What a release answers: the fate and the lease's id; the fate alone; the fate and the whole
+  ended lease.
+- What a reply repeats: the rule as put; replies repeat everything the module's answer names;
+  the module's answers stop naming what the caller sent.
+- The id's type: `Integer`; `String`; a `value LeaseId`.
+- The wire table: confirmed with the `outcome` field gone; confirmed with it kept; a row wrong.
+
+The scratch page showed the first of the seven consequences with three clauses the question's
+text did not carry: that the stepping happens when "the clock is behind the last id's
+timestamp, or the counter for that millisecond is full"; that "Stepping an id's timestamp does
+not advance the queue's time"; and that "the library's check catches" a source that hands back
+an id not above the last. The record quotes the question's text. The three clauses are the
+executor's reading, and the lease-id ticket states them as such.
+
 ## Open points
 
 - The nine open points in Context are step 5's to settle, with the seven points the record

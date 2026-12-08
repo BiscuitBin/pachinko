@@ -74,8 +74,8 @@ Decision 0023 records where the pocket order lives (T40): `Pocket.position` stay
 `Pocket` as a lifecycle-scoped field (`Integer when status = queued | leased`), cleared
 to `null` on idling and parking while `Queue.next_position` remains shared with records.
 Decision 0025 sets out the caller contract (T43): what each action answers, the lease's id,
-and the named refusals and their order. It is proposed until the maintainer rules on its open
-points. Its number was assigned ahead of 0024, which a change still in review takes; 0026 and
+and the named refusals and their order. The maintainer ruled on its points on 2026-12-07.
+Its number was assigned ahead of 0024, which a change still in review takes; 0026 and
 0027 are held for T42 and T45.
 The next decision is 0028.
 
