@@ -866,11 +866,13 @@ rewrote it from the answers above; the executor read its report and the sections
 the contract.
 
 Its specification text is one variant of the module, `ruled`, composed from the step-4
-variants and gated whole by the fail-closed script of step 4. Rerun by the executor after the
-last edit of the record:
+variants and gated whole by the fail-closed script of step 4. It was gated first at `1fdeee1`,
+on the module of the base as this ticket branched from it. The base then moved (see "The
+merge" below), so the variant was rebuilt on the merged module and gated again. Rerun by the
+executor after the last edit of the record:
 
 ```text
-# commit 96a957c (the variant copied over the module, both gates run, the module restored)
+# commit 850fa42 (the variant copied over the module, both gates run, the module restored)
 $ PATH="$HOME/.cargo/bin:$PATH" sh ai_tmp/t43/gate-runs.sh ruled; echo "script exit $?"
 ruled: check-specs exit 0; analyse-specs exit 0
 git status --short docs/specs: exit 0 (nothing printed above means clean)
@@ -881,10 +883,10 @@ docs/specs status exit 0
 
 The two outputs end `allium check: 1 specifications, no diagnostics and no findings.` and
 `allium analyse: 1 specifications, no diagnostics and no findings.` The record's nine `diff`
-blocks hold the variant's 190 changed lines, compared line for line by script at `96a957c`.
-The planner counts 255 obligations for the variant against the module's 238, 17 more and none
-fewer; the record lists them by position, since the planner numbers a rule's `rule-failure`
-ids by the place of each `requires`.
+blocks equal the variant's difference from the module, every line, compared by script at
+`850fa42`. The planner counts 259 obligations for the variant against the merged module's 242,
+17 more and none fewer (255 against 238 before the merge); the record lists them by position,
+since the planner numbers a rule's `rule-failure` ids by the place of each `requires`.
 
 What the green run does not show, which the record says in its own section: the pinned
 checker does not check the value after an enum's name, and the language reference does not
@@ -926,6 +928,21 @@ answers; each is under its own heading in the record. Editing those three ticket
 owners' work and was not done here. Their texts predate the record in places the writers
 noticed: T48 still says T43's inventory "does not yet list an out-of-range rank refusal", and
 T47 does not mention `last_lease_id`, whose first value the start rule now owes.
+
+**The merge.** While this ticket was at its Stop the base, `origin/quint-spec`, moved from
+`e3744d1` to `a964e7a`: T49 landed, which scopes `Pocket.position` to queued and leased pockets
+in the module, the Quint model, the library and the double, and decision 0024 landed. The base
+was merged in at `2c55524` (`git fetch origin`, network, authorised by `CONVENTIONS.md` §11
+before a push is asked for). Three files conflicted, each in this ticket's own lines beside the
+base's: the decisions index, the manifest and the ticket index. Decision 0025 keeps its number
+after 0024. A subagent then re-read the record and T50 to T53 against the merged tree and
+brought their line numbers, counts, quoted lines and what they say of T49 up to it (`850fa42`).
+One line of the drafted text moved: in `PullClaimsFrontPocket`,
+`ensures: queue.last_lease_id = lease_id` now follows `ensures: pocket.status = leased`. With
+the two the other way round the pinned planner stops reporting
+`when-set.PullClaimsFrontPocket.Pocket.position`, an obligation the module has since T49; the
+reference gives `ensures` clauses no order, so this is a property of the planner, and the
+record and T50 say so.
 
 **The note in T42.** `tickets/T42-clock-model.md` gained a dated note under "The other
 tickets", by the maintainer's answer to point 4 beside the nine. It is outside this ticket's
