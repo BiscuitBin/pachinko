@@ -44,6 +44,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0021](0021-project-managed-quint-cli.md) | A project-managed Quint CLI |
 | [0022](0022-quint-model-of-the-queue.md) | A Quint model of the queue |
 | [0023](0023-pocket-order.md) | Where the pocket order lives |
+| [0026](0026-clock-model.md) | The clock model |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -72,7 +73,11 @@ it may not decide, and what a green run of it does and does not show.
 Decision 0023 records where the pocket order lives (T40): `Pocket.position` stays on
 `Pocket` as a lifecycle-scoped field (`Integer when status = queued | leased`), cleared
 to `null` on idling and parking while `Queue.next_position` remains shared with records.
-The next decision is 0024.
+Decision 0026 records the clock model put to the maintainer (T42). It is proposed and
+awaits the maintainer's ruling: what the specification is to say of `now`, the tick that
+applies the lapses and the decays, and the clock sources compared. Numbers 0024, 0025 and
+0027 were allotted to tickets open beside T42 when 0026 was written, and are not free.
+The next decision is 0028.
 
 ## Writing a new one
 

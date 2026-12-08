@@ -608,20 +608,442 @@ git status --short; echo "exit $?"
   when their steps run.
 - Whether the follow-up tickets can start from `main` depends on where `double/` is
   when they are written.
+- From review T42-1: the fixes for round 2's four high-severity findings (R2-01 to
+  R2-04) had no third review, because `CONVENTIONS.md` §14 allows two rounds.
+- From review T42-1: the record puts three questions to the maintainer that step 6's list
+  does not name, each raised by a finding: which outcomes move the latest time
+  (sub-point 1c), whether the draft's two own statements stand (one `now` for each
+  outcome; no action inside a tick), and the tie among equal stamps in the capacity
+  order. Step 6 asks them beside the points they belong to.
+- The Verification block's `git diff --name-only origin/main...HEAD` compares commits, so
+  it sees nothing until the work is committed, and its base is `origin/quint-spec` here.
+  With the Quint series' two blockers edited at step 7, the acceptance bullet that limits
+  the changed paths to `docs/` and `tickets/` cannot hold as written; Files touched lists
+  `.scratch/quint-model/` and is the list followed.
 
 ## Hand-back notes
 
 ### Baseline
 
+The maintainer set this ticket's base on 2026-12-07: the worktree was created from
+`origin/quint-spec` at `e3744d1`, which holds T41, `double/` and `quint/pachinko.qnt`, and
+"where the ticket or CONVENTIONS.md says `main`, read `quint-spec`". The same instruction
+replaced the reviewer `CONVENTIONS.md` §14 prints with Codex Sol (`gpt-6.2-sol`, high
+effort), and gave this ticket decision number 0026 and follow-up ids T55 to T59, because
+tickets running beside it took 0024, 0025 and T50 to T54.
+
+`just initialize` (network, authorised by step 0) failed once at `check-toolchain` with
+`cargo resolves to ~/.pixi/bin/cargo, not rustup's proxy` (the home directory shortened
+here), and exited 0 when
+rerun with `$HOME/.cargo/bin` first on `PATH`. Every `just` command below ran with that
+prefix.
+
+`e3744d1`, the untouched worktree:
+
+```text
+$ just check
+...
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+exit 0
+$ git status --short
+exit 0
+```
+
+The session's wrapper asked for test-first work and a typecheck after each step. This
+ticket changes no code, so neither had anything to act on.
+
 ### The re-read and the refusal paths (step 1)
+
+Read at `e3744d1`. Line numbers are as read there and will move; each row also names its
+item.
+
+**"What exists today".** Thirty-five statements of the section were checked against the
+tree. Thirty-one hold as written. Four no longer match, and three hold with a precision:
+
+| Statement | What the tree says |
+| --- | --- |
+| The double "lives on the branch `build-python-double` and was not on `main`" | `double/` is in this worktree: its base, `origin/quint-spec` at `e3744d1`, holds it. `main` at `611a86e` does not. The follow-up tickets' base branch is asked at step 6 |
+| T40 "may reshape the `Queue` entity", so "T40's outcome may move the field" | Settled: it does not. T40 is done, decision 0023 keeps the order on `Pocket` (`position: Integer when status = queued \| leased`), and `entity Queue` is unchanged. `tickets/T49-pocket-position-when-active.md`, which this ticket does not name, lands it |
+| T41: "if none is ruled, the order stays an open point" | Known now: on 2026-12-05 the maintainer deferred all four order questions of `docs/explanation/tick-order.md` to this ticket. Step 6 asks them |
+| T39 and T47 as "The other tickets" describes them | T39 is `deferred` and depends on T35, T40 and T49. T47 depends on T40, T43 and T49 and still adds the start rule that creates the `Queue` |
+| Precision: the `Queue` doc comment "never goes back, even when the clock does" | The words are on the field `latest` (`crates/libpachinko/src/queue.rs`), not on `fn now` |
+| Precision: `tick_counting` "returns a `TickReport` of the lapsed leases and two counts" | It returns the report and two cost counts as a tuple (`crates/libpachinko/src/queue/expiry.rs`) |
+| Precision: the ticker "sends one `Tick` every `--sweep-ms`" | It sleeps one sweep, sends one tick, waits for the owner's answer and sleeps again, so two ticks are a sweep plus the tick's service apart (`crates/pachinko/src/actor.rs`, `ticker`) |
+
+T41's page and its hand-back were read. The maintainer ruled nothing on the order; all
+four questions came here.
+
+**The Rust: every path that returns a refusal.** One row for each action, error variant
+and return site of `Queue` (`crates/libpachinko/src/`; tests under
+`crates/libpachinko/tests/queue/`). `Queue::now` is called at seven sites: `publish.rs`
+`publish`; `pull.rs` `pull_within_lease` and `claim_front_pocket`; `renew.rs` `release`
+and `extend_lease`; `settle.rs` `mark_held`; `expiry.rs` `tick_counting`.
+
+| # | Action | Refusal | File, item | `now()` ran before it? | Evidence (line order) | Test: state unchanged | Test: the hold did not move |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `publisher_joins` | `JoinError::PublisherExists` | `queue.rs`, `publisher_joins` | no | returns at 191-193; the function never calls `now()` (190-196) | `identity.rs`, `a_publisher_joins_once` (S009) | none |
+| 2 | `consumer_joins` | `JoinError::ConsumerExists` | `queue.rs`, `consumer_joins` | no | 218-220; never calls `now()` (217-223) | `identity.rs`, `a_consumer_joins_once` (S010) | none |
+| 3 | `publish` | `PublishError::UnknownPublisher` | `queue/publish.rs`, `publish` | no | guard and return 67-69; `self.now()` is 70 | `identity.rs`, `a_publish_by_a_publisher_that_never_joined_is_refused_and_changes_nothing` | none |
+| 4 | `publish` | `PublishError::EqualRank` | `queue/pockets.rs`, `raise`, through `Pockets::publish` and `publish` | **yes** | `let now = self.now();` `publish.rs` 70; `self.pockets.publish(publication, stamp)?` 75; `raise(...)?` `pockets.rs` 109; `return Err(PublishError::EqualRank { .. })` `pockets.rs` 308-313 | `publish.rs`: `an_equal_rank_publish_is_rejected` (S017), `equal_then_lower` (S082), S083; `expiry.rs`: S025, and the `EqualRank` at 801 (S075); `settle.rs` 281 (S046) | none. The walk models it as a clock read (note B-n1) |
+| 5 | `pull` | `PullError::UnknownConsumer` | `queue.rs`, `active_lease` | no | `pull.rs` 63 `self.active_lease(consumer_id)?`; `active_lease` 266-271 takes `&self`; the two `now()` sites are 73 and 108 | `identity.rs`, `a_pull_or_lease_read_by_a_consumer_that_never_joined_is_refused_and_changes_nothing` | none |
+| 6 | `pull` (claim) | `PullError::LeaseId(LeaseIdError::Exhausted)` | `queue/pull.rs`, `claim_front_pocket` | no | `self.lease_ids.next()?` 99; `self.now()` 108 | `pull.rs`, `an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing` | none |
+| 7 | `pull` (claim) | `PullError::LeaseId(LeaseIdError::StillActive)` | `queue/pull.rs`, `claim_front_pocket` | no | 100-102; `self.now()` 108 | `pull.rs`, `a_claim_refused_for_a_still_active_id_changes_nothing`; unit tests in `src/queue/pull.rs` 168 and 227 | none |
+| 8 | `lease_view` | `PullError::UnknownConsumer` | `queue.rs`, `active_lease` | no | `lease_view` takes `&self` (253) and `now` takes `&mut self` (276), so it cannot call it | `identity.rs`, same test as row 5 | none |
+| 9 | `renew` | `LeaseActionError::UnknownConsumer` | `queue/renew.rs`, `authorise` | no | `renew` 60 `self.authorise(consumer_id, lease)?`; `authorise` 162-171 takes `&self`, return at 167-169; `now()` is in `extend_lease` 176, called at 61 | `lease.rs`, `an_unknown_consumer_is_refused_before_any_lease_guard` | none |
+| 10 | `renew` | `LeaseActionError::LeaseNotActive` | `queue/leases.rs`, `Leases::check` | no | `check` 76-79, from `authorise` 170 | `lease.rs` S052, S068; `expiry.rs` S069 and `tick_then_refused` (612); unit test `src/queue/renew.rs` 225-226 (the expiry index is unchanged) | none |
+| 11 | `renew` | `LeaseActionError::LeaseNotYours` | `queue/leases.rs`, `Leases::check` | no | `check` 80-82 | `lease.rs`, `a_consumer_cannot_act_on_another_consumers_lease` (S070) | none |
+| 12 | `release` | `UnknownConsumer` | `queue/renew.rs`, `authorise` | no | `release` 104 `self.authorise(..)?`; `let now = self.now();` 105 | `lease.rs` 339 | none |
+| 13 | `release` | `LeaseNotActive` (the guard) | `queue/leases.rs`, `Leases::check` | no | as row 10, before 105 | `lease.rs` S057, S068, S070; `expiry.rs` S069 | none |
+| 14 | `release` | `LeaseNotYours` | `queue/leases.rs`, `Leases::check` | no | as row 11, before 105 | `lease.rs` S070 | none |
+| 15 | `release` | `LeaseNotActive` (second site) | `queue/renew.rs`, `release` | **yes, by line order; unreachable (inferred)** | `let now = self.now();` 105; `self.leases.end(lease, ..).ok_or(LeaseActionError::LeaseNotActive(lease))?` 106-109. Inferred unreachable: `authorise` at 104 has just found the lease active through `Leases::check`, `release` holds `&mut self`, and nothing runs between 104 and 106 that could end it | none | none |
+| 16 | `ack` | `UnknownConsumer` | `queue/renew.rs`, `authorise` | no | `settle.rs` `mark_held` 120 `self.authorise(..)?`; `let at = self.now();` 129 | `settle.rs` S042; `lease.rs` 339 | none |
+| 17 | `ack` | `LeaseNotActive` | `Leases::check` | no | before `settle.rs` 129 | `settle.rs` S042; `lease.rs` S068, S070; `expiry.rs` S069 | none |
+| 18 | `ack` | `LeaseNotYours` | `Leases::check` | no | before 129 | `settle.rs` S042; `lease.rs` S070 | none |
+| 19 | `ack` | `RecordNotHeld` | `queue/settle.rs`, `mark_held` | no | 121-124; `now()` 129 | `settle.rs` S042; `expiry.rs` 491 | none |
+| 20 | `ack` | `MarkConflict` | `queue/settle.rs`, `mark_held` | no | 126-128; `now()` 129 | `settle.rs` S085 | **S085**: clock at 500, refused, clock back to 100, a renew extends from 100 (435-440) |
+| 21 | `nack` | `UnknownConsumer` | as row 16 | no | as row 16 | `settle.rs` S049; `lease.rs` 339 | none |
+| 22 | `nack` | `LeaseNotActive` | as row 17 | no | as row 17 | `settle.rs` S049; `lease.rs` S068, S070 | none |
+| 23 | `nack` | `LeaseNotYours` | as row 18 | no | as row 18 | `settle.rs` S049; `lease.rs` S070 | none |
+| 24 | `nack` | `RecordNotHeld` | as row 19 | no | as row 19 | `settle.rs` S049 | none |
+| 25 | `nack` | `MarkConflict` | as row 20 | no | as row 20 | `settle.rs` S085 | **S085** |
+
+Twenty-five paths; `now()` runs first on two. Row 4 is reachable and is the finding below.
+Row 15 is unreachable by reading: `authorise` has just found the lease active in the
+same `&mut self` call. `Queue::new` returns a `ConfigError` before any queue exists and
+is outside the count. The service adds no clock read before a library refusal
+(`crates/pachinko/src/actor.rs`, `apply`); its batch publish calls `Queue::publish` once
+for each row it processes (`publish_each`), so the rows of one batch can carry different
+`now`s. An unknown publisher ends the batch at its first row, before any read. The last
+column is S085's kind of test: it shows where the hold stands after the refusal. It would
+also pass if the refusal read the clock and threw the reading away, so that no clock was
+read rests on the line order in the sixth column.
+
+**The double: every path that raises a refusal.** One row for each `Queue` method,
+`Refusal` subclass and raise site (`double/pachinko_double/`; tests under
+`double/tests/`). The clock is read through `_Now` (`queue.py`), at most once for each
+outcome and only when a guard, a refusal function or an effect evaluates `view.now`; no
+guard of an action's table and no refusal function does.
+
+| # | Method | Refusal | File, item | Clock read before it? | Evidence | Test: state unchanged | Test: `clock.reads` unchanged |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `Config(...)` | `ConfigRefused` | `config.py` 34 | no: no queue or clock exists yet | raised when the config is made | `test_config.py` 26-27, 58 | not applicable |
+| 2 | `publisher_joins` | `PublisherAlreadyJoined` | `identity.py`, `PUBLISHER_JOINS` 59-66 | no | guard 36-38 and the refusal lambda 64 read `view.state` and the trigger only | `test_identity.py`, `test_a_publisher_joins_once` (S009) | none |
+| 3 | `consumer_joins` | `ConsumerAlreadyJoined` | `identity.py`, `CONSUMER_JOINS` 68-75 | no | guard 49-51, lambda 73 | `test_identity.py`, `test_a_consumer_joins_once` (S010) | none |
+| 4 | `publish` | `UnknownPublisher` | `queue.py`, `publish` 250-251 | no | raised before `_apply`, so no `_Now` is made | `test_publish.py` 49-56 | **yes**, 56 |
+| 5 | `publish` | `EqualRankRefused` | `publish.py`, `PUBLISH` 285-298 | no | the five guards (66-68, 95-102, 127-142, 173-189, 210-219) read `view.state` and the trigger; the refusal lambda (296) reads the trigger only | `test_publish.py`, `test_an_equal_rank_publish_is_rejected` (S017, 133-141); `test_deferral.py` 173, 183, 216; `test_expiry.py` 560, 631 | **none: code reading only** |
+| 6 | `pull` | `UnknownConsumer` | `queue.py`, `_require_consumer` 339-343, from 259 | no | before `_apply` | `test_pull.py` 79-86 | **yes**, 86 |
+| 7 | `pull` | `PullRefused` | `pull.py`, `PULL` 233-244 | no; unreachable through `Queue` (N14, `refusals.py` 51-57) | the three guards (120-123, 149-156, 221-225) read `view.state` only | `test_pull.py` 418-433, a hand-built dispatch over `View(state, T0)` | not applicable: no clock in that test |
+| 8 | `ack` | `UnknownConsumer` | `queue.py` 266 | no | before `_apply` | `test_ack_nack.py` 92 (S042) | none |
+| 9 | `ack` | `LeaseFenced` | `settle.py`, `_mark_refusal` 118-120 | no | `_acting_lease` 70-77 reads `view.state` | `test_ack_nack.py` 96 (S042), with "no refusal moved the expiry" at 103 | none |
+| 10 | `ack` | `RecordNotHeld` | `settle.py`, `_mark_refusal` 121-123 | no | `_held_record` 80-98 | `test_ack_nack.py` 101; `test_expiry.py` 468 | none |
+| 11 | `ack` | `MarkConflict` | `settle.py`, `_mark_refusal` 124-128 | no | reads the record's mark | `test_ack_nack.py` S085, 228-248 | **yes**, 236, and the renew from 100 at 246-248 |
+| 12 | `nack` | `UnknownConsumer` | `queue.py` 271 | no | as row 8 | `test_ack_nack.py` 119 (S049) | none |
+| 13 | `nack` | `LeaseFenced` | as row 9 | no | as row 9 | `test_ack_nack.py` 123 | none |
+| 14 | `nack` | `RecordNotHeld` | as row 10 | no | as row 10 | `test_ack_nack.py` 127 | none |
+| 15 | `nack` | `MarkConflict` | as row 11 | no | as row 11 | `test_ack_nack.py` S085 | **yes**, 236 |
+| 16 | `renew` | `UnknownConsumer` | `queue.py` 278 | no | before `_apply` | `test_settle.py` 62-69 | **yes**, 69 |
+| 17 | `renew` | `LeaseFenced` | `settle.py`, `RENEW` 301-308 | no | `_renew_guard` 275-279 and the lambda 306 | `test_settle.py` 102-112, 241, 244 (S052), 265 (S068), 285 and 290 (S070) | none |
+| 18 | `release` | `UnknownConsumer` | `queue.py` 286 | no | before `_apply` | `test_settle.py` 209-213 | **yes**, 213 |
+| 19 | `release` | `LeaseFenced` | `settle.py`, `_release_refusal` 224-225 | no | `_releasing` 206-214 reads `view.state` | `test_settle.py` 186 | none |
+| 20 | `release` | `ReleaseRefused` | `settle.py`, `_release_refusal` 226 | no; unreachable through `Queue` (N26, `refusals.py` 120-127) | as row 19 | `test_lease_end.py` 250-259, hand-built | not applicable |
+| 21 | `lease_view` | `UnknownConsumer` | `queue.py` 336 | no | a read: no apply step and no clock (330-337; `consuming.py` 14-16) | `test_ack_nack.py` 289-294 | **yes**, 294 |
+
+Twenty paths on `Queue`'s methods, none of which reads the clock. Seven have a test of
+the read count; the others rest on reading the code. The double holds no latest time,
+`FakeClock.set` accepts an earlier time, `Queue.tick()` reads the clock once even when
+nothing is due, and each lapse and each decay is its own outcome, checked and committed
+as it goes.
+
+**The probe.** A temporary test, `probe_t42_a_publish_refused_for_an_equal_rank_reads_no_clock`,
+was appended to `crates/libpachinko/tests/queue/settle.rs`, run and removed. It uses
+S085's method: a lease is granted with the clock at 100, one step is taken at 500, the
+clock is set back to 100, and a renew shows where the queue's time stands. `e3744d1` with
+the probe as the only change to `crates/`:
+
+```text
+$ just test
+        FAIL [   0.013s] (148/274) libpachinko::queue settle::probe_t42_a_publish_refused_for_an_equal_rank_reads_no_clock
+    T42 PROBE, clock 100, step at 500, clock back to 100, renew:
+      control, nothing at 500: read NO clock (renew extended from 100)
+      control, publish by an unknown publisher at 500: read NO clock (renew extended from 100)
+      control, accepted publish (NewKey) at 500: READ the clock and advanced `latest` (renew extended from 500)
+      SUBJECT, publish refused for an equal rank at 500: READ the clock and advanced `latest` (renew extended from 500)
+     Summary [   0.188s] 165/274 tests run: 164 passed, 1 failed, 0 skipped
+exit 100
+```
+
+The test's name states ruling 1's expectation, so its failure is the finding. The probe
+observes where the hold stands, not whether the clock was read: "read NO clock" in its
+output means that the renew extended from 100. The file was then restored byte for byte
+(`cmp` against the saved copy) and `git status --short` showed only this ticket.
+
+**Findings for the maintainer** (step 6 asks each):
+
+1. A publish refused for an equal rank reads the clock and moves the Rust's `latest`,
+   against ruling 1 (row 4, and the probe). It also holds for a refused row of a batch
+   publish. The walk model records it on purpose:
+   `crates/libpachinko/tests/queue/walk.rs` counts any publish by a joined publisher as
+   a clock read, so a fix changes the walk too.
+2. `release` has a second `LeaseNotActive` return after its `now()` (row 15),
+   unreachable.
+3. The two implementations disagree on which accepted outcomes read the clock. A publish
+   answered `Created`, `NewKey` or deferred reads it in the Rust and not in the double.
+   A tick with nothing due reads it in both, and only the Rust keeps what it read.
+4. In the Rust only the mark conflict (S085) has a test that a refusal does not move the
+   hold. That test would also pass if a refusal read the clock and discarded the reading;
+   the double's S085 counts the clock's reads instead. The testing snapshot holds no
+   `latest`, so every snapshot-equality test is blind to the hold.
 
 ### The clocks, verified (step 2)
 
+Read on 2026-12-07, network authorised by step 2, read-only. Every page was fetched at
+its versioned address with HTTP 200 and no fallback:
+`https://doc.rust-lang.org/1.99.1/std/time/struct.Instant.html`,
+`https://doc.rust-lang.org/1.99.1/std/time/struct.SystemTime.html`,
+`https://docs.python.org/3.14/library/time.html` (the page documents 3.14.10, the
+release `pixi.lock` resolves) and `https://peps.python.org/pep-0418/`. tokio 1.54.1 was
+read from the registry copy of its source. The quotes, the comparison filled from them
+and the two worked examples are in `docs/decisions/0026-clock-model.md`, "The clock
+sources compared". `time.get_clock_info()` was read as the step asks: the page defines
+its fields and prints no value of them (Q10 there), and none was read from a running
+interpreter.
+
+The quotes were checked by a script over the record itself, after the fixes of both
+rounds of review T42-1 (`ai_tmp/review/T42-1/check_record_quotes.py`). `e3744d1` with this ticket's
+uncommitted changes:
+
+```text
+$ python3 -I ai_tmp/review/T42-1/check_record_quotes.py docs/decisions/0026-clock-model.md
+...
+27 quote ids, 27 blocks, 156 quoted lines checked; fragments: 12 checked against a quote, 8 against a file, 2 the record's own terms; 0 failures
+exit 0
+```
+
+What that checks, and no more: each line of each quote is one whole line of the saved
+text of its page, or of the source file; the lines of a quote stand in the source's
+order; they are adjacent in the source wherever no `[...]` line stands between them; and
+each short fragment quoted in the section's prose is in the quote or the file it names.
+Q42's page was saved as one running line, so Q42 is checked as a run of that line. The
+script does not compare the saved text with the live pages. Run on the record as it stood
+before the review, the same script fails at Q15, Q20, Q30, Q31 and Q41, where lines that
+are not adjacent in the source had been joined with no mark, and at one fragment of
+decision 0019 quoted with a changed capital (exit 1). The whole output is in
+`ai_tmp/review/T42-1/quote-check.txt`.
+
+What the step established:
+
+- **Suspend.** The `Instant` page says "it is also not specified whether system suspends
+  count as elapsed time or not. The behavior varies across platforms and Rust versions."
+  By its system-call table and the Python and PEP 418 entries for those clocks, the
+  monotonic clock does not count suspended time on Linux or, for Rust, on macOS. For
+  Python on macOS the listed sources conflict, and for Windows PEP 418 prints a question
+  mark.
+- **A step of the system clock.** Python says directly that `time.monotonic()` "is not
+  affected by system clock updates". The `Instant` page is silent on steps; it is
+  unaffected only by a chain through its system-call table. For a forward step on Linux
+  that chain ends at a source outside the ticket's list. For Windows, PEP 418 says the
+  counter Rust reads "cannot be adjusted"; no source read establishes what a
+  discontinuous step does there.
+- **The ticket's claim about anchored stamps is corrected.** They do not drift when the
+  system clock is corrected after start. They carry the wall clock's error at the anchor
+  reading, the same before and after the correction. Stamps that move further from true
+  time need a suspend the monotonic clock does not count, or a monotonic clock that runs
+  at another rate than true time.
+- **Not in the ticket's table.** A forward step of the wall clock cuts leases short under
+  both wall-clock options. And the ticker sleeps on tokio's clock, which is
+  `std::time::Instant` in the service's build, where tokio's `test-util` feature is off.
+  No option changes the clock the ticker sleeps on, so today a tick's cadence and its
+  `now` come from two clocks. An option can still change when ticks come: the ticker
+  sleeps again only after a tick is answered.
+
+Two sources outside the ticket's list were read to close two gaps, and are labelled so in
+the record: the macOS manual page `clock_gettime(3)` and Linux man-pages 6.19
+`clock_gettime(2)`. Not verified from any source read: the paths current Rust and Python
+take on Windows across a suspend (PEP 418 gives a result only for
+`GetSystemTimeAsFileTime`); that
+Linux falls under the Rust table's UNIX row; a container freeze or a virtual machine
+pause as distinct from a host suspend; how promptly a parked tokio thread wakes after a
+suspend.
+
 ### The equal-timestamp check (step 3)
+
+The table is in `docs/decisions/0026-clock-model.md`, "The equal-timestamp check": one
+row for each rule and invariant that reads `now` or compares two times, for
+`NeverRefusedForCapacity`'s two orders, and for each case step 3 lists. The row list was
+built from every line of the module outside comments that matches `now` or a field ending
+`_at`. It found no rule that gives a wrong or undefined answer; five orders left open,
+four of them T41's questions and the fifth the capacity tie among equal stamps, which
+T41's page flags and does not ask; thirteen rows that rest on ruling 1, `now` never
+decreasing; and no rule that needs a resolution.
 
 ### The draft and its checks (step 4)
 
+The two variants and six alternates are in `docs/decisions/0026-clock-model.md`, "The
+draft", as fenced text. The patches themselves stayed under `ai_tmp/t42/`. Each was
+applied to the worktree's `docs/specs/pachinko.allium` with `git apply`, checked, and
+reversed with `git apply -R`, in turn; no scratch copy of the module was used. The run
+quoted is the fourth run of the driver, and it covers all eight patches
+(`ai_tmp/t42/check-drafts-4.log`; the third run covered two). The draft texts were
+revised after each of the two rounds of review T42-1, and the driver was revised so that
+each positive control is printed before the check it guards.
+
+`e3744d1` with this ticket's uncommitted changes under `docs/` and `tickets/`, each line
+`command: exit status`:
+
+```text
+form (a)                                   git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+form (b)                                   git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+form (a) without the requires              git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+form (a), LeaseLapsed carries at           git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+form (a), TickMovesTimeOn, no surface      git apply: 0  just check-specs: 1  just analyse-specs: 1  git apply -R: 0
+form (a), TickMovesTimeOn and a surface    git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+form (b) and a Timekeeping surface         git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+form (b), the tick as rules                git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+```
+
+A passing run printed `allium check: 1 specifications, no diagnostics and no findings.`
+and `allium analyse: 1 specifications, no diagnostics and no findings.` The one failing
+patch is quoted as a finding, not a draft: its first failure is
+`docs/specs/pachinko.allium:1090:11: info: allium.rule.unreachableTrigger: Rule 'TickMovesTimeOn' listens for trigger 'Tick' but no local surface provides or rule emits it.`
+
+The positive controls come first in that run. Before any patch, the unfiltered status
+lists this ticket's own files and nothing under `docs/specs`:
+
+```text
+positive control, before any patch: git status --short (must list this ticket's files, nothing under docs/specs)
+ M docs/README.md
+ M docs/decisions/README.md
+ M docs/manifest.yml
+ M tickets/T42-clock-model.md
+?? docs/decisions/0026-clock-model.md
+exit 0
+```
+
+Then, for each of the eight patches, the filtered status lists the module after the
+`git apply` and prints nothing after the `git apply -R`. The first patch's lines, which
+the other seven repeat:
+
+```text
+===== form-a
+git apply exit 0
+positive control: git status --short docs/specs (must list the module)
+ M docs/specs/pachinko.allium
+exit 0
+...
+git apply -R exit 0
+git status --short docs/specs (must print nothing):
+exit 0
+```
+
+The ticket's Verification block is not evidence of scope at this checkpoint. Its
+`git diff ... origin/main...HEAD` lines compare commits, so they see nothing while the
+work is uncommitted; an uncommitted edit under `crates/` would pass them. Step 8 re-runs
+the block at the merge commit, beside `git status --short`, which does see the worktree.
+
+One departure, recorded: the probe's `just test` ran while a `just verify-quint` of
+another ticket was live in its own worktree on this machine. The maintainer had asked
+that heavy runs not overlap that ticket's timings; the check for it and the run were
+chained in one command, so the run was not held back. The run took under a minute.
+
 ### The decision record and review T42-1 (step 5)
+
+`docs/decisions/0026-clock-model.md` was written in the shape of decision 0020, with its
+Decision section marked proposed, and registered in `docs/manifest.yml`,
+`docs/decisions/README.md` and `docs/README.md`. `e3744d1` with this ticket's uncommitted
+changes, after the last fix of the review below:
+
+```text
+$ just check-docs
+prek run --all-files markdownlint-cli2 typos lychee
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+bg-validate-docs
+Validated 53 pages and 54 canonical topics.
+exit 0
+```
+
+The decisions index said "The next decision is 0024." Numbers 0024, 0025 and 0027 were
+allotted by the maintainer to tickets open beside this one, so the index now says so and
+names 0028 as the next. Nothing else in the tree names 0027.
+
+**Review T42-1.** Harness and model: the Codex CLI 0.174.0 with `-m gpt-6.2-sol`,
+`model_reasoning_effort` high and a read-only sandbox, in place of the model
+`CONVENTIONS.md` §14 prints, as the maintainer instructed on 2026-12-07. Two lenses ran
+in parallel over the record, the two patches, the alternates and the hand-back tables.
+A separate subagent, neither a reviewer nor the author, checked each finding against the
+tree and applied the fixes to the record and the hand-back; the author revised the draft
+texts. Three high-severity findings were valid, so a second round ran over the fix diff,
+as one run covering both lenses. The raw files stayed in `ai_tmp/review/T42-1/`.
+
+Round 1: 32 findings (conformance C-01 to C-16, breakage B-01 to B-16); 29 valid, 3
+partly valid, none invalid.
+
+| Id | Severity | Verdict | The finding, and what was done |
+| --- | --- | --- | --- |
+| C-01 | medium | valid | No `time.get_clock_info()` quote, no locator for the macOS page or the tokio files, and the ticker's chain skipped a link. Quotes and locators added |
+| C-02 | medium | valid | "Slewed with the wall clock" and a claim about container freezes went past their quotes. Reworded to what the quotes say; the claim removed |
+| C-03 | medium | valid | The clock examples assumed a read they did not show and said "every lease". The read is stated; the wording narrowed |
+| C-04 | high | valid | Consequences stated the source and the overtaking of decision 0019 as settled. Every consequence is now conditional on the ruling it follows from |
+| C-05 | medium | valid | The lapse intent's first option overstated its likeness to today. Reworded, with the counter-example |
+| C-06 | low | valid | The record left out that form (a) is the sketch the maintainer selected, and counted the capacity tie among T41's questions. Both corrected |
+| C-07 | medium | partly valid | The record said rulings 1 and 3 settle that no action runs inside a tick, and that no rule's outcome changes for a caller. Isolation is now the draft's own, to confirm; the caller-visible cases are given. "A rejected action has no now" had already left the drafts |
+| C-08 | medium | valid | Open point 4's replacement text was a placeholder and open point 5's other reading claimed a later `now`. Concrete sentences given; the reading rewritten |
+| C-09 | medium | valid | The tick's drain lives in prose over three independent temporal rules, and one alternate contradicted itself. The record says what the checked text does not bind; the alternate was fixed |
+| C-10 | medium | valid | One call with no error return is not all-or-nothing. Stated under open point 2 |
+| C-11 | medium | valid | The equal-timestamp table grouped rules and three verdicts were too broad. One row for each rule and invariant; the verdicts corrected |
+| C-12 | medium | valid | The hold was not stated for anchored monotonic or for the double under form (b). Stated |
+| C-13 | medium | valid | The guard of form (a) can fail when a rule is handed a raw reading, and the alternate without it still said "requires". Costs added; the alternate fixed |
+| C-14 | low | valid | The decisions index contradicted itself on the next number. Fixed |
+| C-15 | low | valid | S085 shows the hold did not move, not that no clock was read; a batch reads once for each row it processes. Reworded here and in the record |
+| C-16 | medium | partly valid | No `just check-docs` result after the registrations, and no positive control before the filtered status. The result is quoted above; the driver now prints the controls first. Step 5's notes were not yet due when the review ran |
+| B-01 | medium | valid | Five quotes joined lines that are not adjacent in their source, and the quote check read the working notes, not the record. `[...]` marks the gaps; a script now checks the record itself |
+| B-02 | medium | valid | As C-02; and the ticker's timing is not the same under every source. Reworded |
+| B-03 | medium | valid | As C-03; and the hold and refusal do not always agree. The comparison says so |
+| B-04 | medium | valid | As C-04; and T43 leaves the UUIDv7 timestamp's source open. Consequences reworded |
+| B-05 | medium | valid | A guard can fail at the same `now`, and "one `now` for each outcome" sat beside "Decided by the maintainer". The reading rewritten; the sentence moved in every draft |
+| B-06 | medium | valid | Three lapse-intent examples depended on open choices or lacked times. Conditions and times added |
+| B-07 | medium | valid | The base answers change the Rust's stamps after a backward step. Two examples given under Consequences |
+| B-08 | high | valid | Nothing in the rules makes the three temporal rules one drained tick. The record says so at the top of The draft and under open point 4; a new alternate, "the tick as rules", was drafted and checked |
+| B-09 | medium | valid | Draining does not need full isolation, and the Rust has no rollback. Stated under open point 2 |
+| B-10 | medium | valid | As C-11; "the last of them" means the last accepted grant or extension. Corrected |
+| B-11 | medium | valid | As C-12. Stated |
+| B-12 | high | valid | `requires: now >= queue.latest` on a temporal rule silently holds back a due lapse or decay when fed a raw reading. Stated as a cost of form (a); the draft says what `now` is |
+| B-13 | medium | valid | `latest` had no first value and "every outcome" was too wide. The Queue comment and open point 1 say so |
+| B-14 | low | valid | As C-15; a join and a pull that finds no pocket read no clock. Reworded |
+| B-15 | medium | partly valid | "A scratch copy" was wrong: the patches were applied to the worktree's file. Fixed. The Verification block's `git diff origin/main...HEAD` is blind to uncommitted work; that block is the ticket's, and step 8 runs it at a commit |
+| B-16 | low | valid | As C-14; the index described 0026 as decided. It says proposed |
+
+Round 2: 13 findings over the fix diff; all valid.
+
+| Id | Severity | Verdict | The finding, and what was done |
+| --- | --- | --- | --- |
+| R2-01 | high | valid | In "the tick as rules", nothing orders the decays after every lapse's chain. The record says what that alternate binds and does not |
+| R2-02 | high | valid | One trigger chain is not all-or-nothing. The claim was withdrawn |
+| R2-03 | high | valid | "The hold under every source" settled the refusal option before it was asked. Open point 7 asks it; the example is given |
+| R2-04 | high | valid | The "guards" reading did not say where noticing, applying and the tick's end sit, against ruling 3. Two placements are given, each with what it costs |
+| R2-05 | medium | valid | A temporal firing rejected by form (a)'s guard has no stated retry. Added to its costs |
+| R2-06 | medium | valid | The one-`now` sentence still followed the attribution, and two replacement texts contradicted each other. The sentence is its own paragraph in every draft; the replacement fixed |
+| R2-07 | medium | valid | The clock examples took a lease's due time for its lapse time, and their first read was an idle tick. The assumption is stated; the read is an action that stamps |
+| R2-08 | medium | valid | The lapse intent's fourth point dropped the hard-bound branch. Added |
+| R2-09 | medium | valid | "Several outcomes" leaves a valid state only if each lapse is applied whole; in the Rust a panic inside one lapse can leave a leased pocket with no active lease. Stated |
+| R2-10 | medium | valid | "Windows: silent" was wider than the sources. Narrowed to what is not established |
+| R2-11 | medium | valid | The step 4 notes quoted a stale run and the controls came after the filtered output. One fourth run is quoted, with the controls first |
+| R2-12 | low | valid | A saved check transcript was stale. Re-run and saved |
+| R2-13 | low | valid | Two examples lacked their starting hold. Added |
+
+Applied: every fix above, in `docs/decisions/0026-clock-model.md`,
+`docs/decisions/README.md` and these notes. Handed back: nothing outside Files touched
+was needed. Left open, since §14 allows two rounds: the fixes of round 2 were not
+reviewed again. See Open points.
+
+After the fixes, at `e3744d1` with this ticket's uncommitted changes: the eight patches
+were run through the driver a fourth time (the table under step 4), a script compared
+every quoted line of the record with the saved page it names (27 quote ids, 156 lines, 0
+failures) and every fenced draft text with its file (0 failures), and `just check-docs`
+passed as quoted above.
 
 ### The maintainer's ruling (step 6)
 
