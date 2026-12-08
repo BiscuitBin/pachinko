@@ -62,8 +62,10 @@
 --     hands out positions.
 --   Position: where a pocket stands in the pocket order and a record in its
 --     pocket: the queue's counter when it entered or re-entered, smallest
---     first. A supersede keeps a record's position; a release or revival
---     gives a pocket a fresh one. The first version deferred behind a
+--     first. A pocket carries a position only while queued or leased; an
+--     idle or parked pocket has none. A supersede keeps a record's position;
+--     a release with records left or a revival gives a pocket a fresh one.
+--     The first version deferred behind a
 --     held one is given the counter's value when it arrives, its arrival
 --     position; a version that supersedes it while it waits inherits that
 --     position. The record takes it when the lease ends only if the held
@@ -120,11 +122,13 @@ entity Consumer {
 }
 
 -- Queued pockets are ordered by position, smallest first. That order is
--- the pocket order; nothing else positions a pocket.
+-- the pocket order; nothing else positions a pocket. A leased pocket
+-- keeps its position so a lapse below the threshold restores its place;
+-- an idle or parked pocket has no position.
 entity Pocket {
     key: String
     status: queued | leased | idle | parked
-    position: Integer
+    position: Integer when status = queued | leased
     consecutive_expiries: Integer
 
     records: Record with pocket = this
@@ -703,6 +707,7 @@ rule ReleaseIdlesEmptyPocket {
         for record in pocket.held_records:
             Freed(lease: lease, record_key: record.key, ended_at: now)
     ensures: pocket.status = idle
+    ensures: pocket.position = null
     ensures: pocket.consecutive_expiries = 0
 }
 
@@ -743,6 +748,7 @@ rule LeaseExpiryParksPocket {
             Freed(lease: lease, record_key: record.key, ended_at: now)
     ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
     ensures: pocket.status = parked
+    ensures: pocket.position = null
 }
 
 rule LeaseExpiryKeepsPocketAtFront {
@@ -789,6 +795,7 @@ rule LeaseExpiryIdlesEmptyPocket {
             Freed(lease: lease, record_key: record.key, ended_at: now)
     ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
     ensures: pocket.status = idle
+    ensures: pocket.position = null
 }
 
 -- Lease end ------------------------------------------------
@@ -1056,7 +1063,8 @@ invariant MarkedPocketHasNoExpiries {
 invariant UniquePocketPosition {
     for a in Pockets:
         for b in Pockets:
-            a != b implies a.position != b.position
+            a != b and a.status in {queued, leased} and b.status in {queued, leased}
+                implies a.position != b.position
 }
 
 invariant UniqueRecordPosition {
@@ -1067,7 +1075,7 @@ invariant UniqueRecordPosition {
 
 invariant PocketPositionsBelowNext {
     for p in Pockets:
-        p.position < queue.next_position
+        p.status in {queued, leased} implies p.position < queue.next_position
 }
 
 invariant RecordPositionsBelowNext {

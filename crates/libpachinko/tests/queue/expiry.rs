@@ -169,6 +169,7 @@ fn a_released_lease_never_lapses_afterwards() {
 // obligation: rule-failure.LeaseExpiryParksPocket.4
 // obligation: rule-failure.LeaseExpiryIdlesEmptyPocket.5
 // obligation: rule-success.RequeueUnsettledRecord
+// obligation: when-set.PullClaimsFrontPocket.Pocket.position
 // obligation: guarantee.ExpiryRecoversWithinTtl
 #[test]
 fn a_lapse_keeps_the_pocket_at_the_front_and_requeues_its_records() {
@@ -177,8 +178,15 @@ fn a_lapse_keeps_the_pocket_at_the_front_and_requeues_its_records() {
         .map(|key| fixture.record("a", key).position)
         .to_vec();
     let position = fixture.pocket("a").position;
+    assert_eq!(position, Some(Position::new(0)));
     let first = fixture.pull("c1", 10);
     assert_eq!(keys(&first.records), ["a1", "a2"]);
+    let leased = fixture.pocket("a");
+    assert_eq!(
+        (leased.status, leased.position),
+        (PocketStatus::Leased, position),
+        "a claim leaves the position"
+    );
     fixture.lapse();
     let pocket = fixture.pocket("a");
     assert_eq!(
@@ -203,6 +211,31 @@ fn a_lapse_keeps_the_pocket_at_the_front_and_requeues_its_records() {
     assert_eq!(keys(&second.records), ["a1", "a2"]);
 }
 
+// obligation: rule-success.LeaseExpiryKeepsPocketAtFront
+#[test]
+fn two_lapsed_pockets_are_claimed_in_their_old_order_whichever_lapses_first() {
+    for (first, lapses) in [("a", [10, 11]), ("b", [11, 12])] {
+        let mut fixture = two_pockets();
+        fixture.publish("c", "c1", 1, "c1").unwrap();
+        let lease = fixture.pull("c1", 10).lease;
+        fixture.at(1);
+        assert_eq!(fixture.pull("c2", 10).pocket_key.as_str(), "b");
+        if first == "b" {
+            // Renewed at 2, `a`'s lease outlives `b`'s by 1 ms.
+            fixture.at(2);
+            fixture.renew("c1", lease).unwrap();
+        }
+        let orders = [vec![first, "c"], vec!["a", "b", "c"]];
+        for (later, order) in lapses.into_iter().zip(orders) {
+            fixture.at(later);
+            assert_eq!(fixture.tick().lapsed.len(), 1, "{first} first");
+            assert_eq!(fixture.order(), order, "{first} first");
+        }
+        let claims = ["c1", "c2", "c3"].map(|consumer| fixture.pull(consumer, 10).pocket_key);
+        assert_eq!(claims, ["a", "b", "c"].map(PocketKey::new), "{first} first");
+    }
+}
+
 // scenario: S061
 // obligation: rule-success.LeaseExpiryIdlesEmptyPocket
 // obligation: rule-failure.LeaseExpiryKeepsPocketAtFront.5
@@ -220,8 +253,8 @@ fn a_lapse_with_no_records_idles_the_pocket() {
     ));
     let pocket = fixture.pocket("a");
     assert_eq!(
-        (pocket.status, pocket.consecutive_expiries),
-        (PocketStatus::Idle, 1)
+        (pocket.status, pocket.position, pocket.consecutive_expiries),
+        (PocketStatus::Idle, None, 1)
     );
     assert_eq!(fixture.order(), ["b"]);
 }
@@ -233,6 +266,7 @@ fn a_lapse_with_no_records_idles_the_pocket() {
 // obligation: when-set.LeaseExpiryParksPocket.Lease.ended_at
 // obligation: invariant.Pocket.ExpiriesWithinLimit
 // obligation: rule-success.ReviveParkedPocket
+// obligation: when-set.ReviveParkedPocket.Pocket.position
 // obligation: transition-edge.Pocket.parked.queued
 #[test]
 fn three_consecutive_lapses_park_the_pocket_and_a_publish_revives_it() {
@@ -252,8 +286,8 @@ fn three_consecutive_lapses_park_the_pocket_and_a_publish_revives_it() {
     ));
     let pocket = fixture.pocket("a");
     assert_eq!(
-        (pocket.status, pocket.consecutive_expiries),
-        (PocketStatus::Parked, 3)
+        (pocket.status, pocket.position, pocket.consecutive_expiries),
+        (PocketStatus::Parked, None, 3)
     );
     assert_eq!(fixture.record("a", "a1").status, RecordStatus::Queued);
     assert_eq!(fixture.pull("c2", 10).pocket_key.as_str(), "b");
@@ -265,7 +299,7 @@ fn three_consecutive_lapses_park_the_pocket_and_a_publish_revives_it() {
     let pocket = fixture.pocket("a");
     assert_eq!(
         (pocket.status, pocket.position, pocket.consecutive_expiries),
-        (PocketStatus::Queued, next.next(), 0),
+        (PocketStatus::Queued, Some(next.next()), 0),
         "revived at the back, after a3's own position, with the count reset"
     );
     fixture.check();
@@ -285,7 +319,7 @@ fn a_supersede_revives_a_parked_pocket() {
     let pocket = fork.pocket("a");
     assert_eq!(
         (pocket.status, pocket.position, pocket.consecutive_expiries),
-        (PocketStatus::Queued, next, 0),
+        (PocketStatus::Queued, Some(next), 0),
         "a supersede revives at the back"
     );
     assert_eq!(fork.order(), ["b", "a"]);
@@ -303,7 +337,6 @@ fn a_supersede_revives_a_parked_pocket() {
 fn a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count() {
     let mut fixture = parked();
     let before = fixture.snapshot();
-    let position = fixture.pocket("a").position;
     let now = at(3 * TTL);
     assert_eq!(
         fixture.publish("a", "a1", 0, "x"),
@@ -312,7 +345,7 @@ fn a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count() {
     let pocket = fixture.pocket("a");
     assert_eq!(
         (pocket.status, pocket.position, pocket.consecutive_expiries),
-        (PocketStatus::Parked, position, 3),
+        (PocketStatus::Parked, None, 3),
         "a stale publish touches nothing"
     );
     assert_eq!(fixture.order(), ["b"]);
@@ -646,7 +679,7 @@ fn a_release_after_expires_at_but_before_the_lapse_succeeds() {
     assert_eq!(ended.status, LeaseStatus::Released { ended_at: at(11) });
     assert_eq!(second.snapshot().leases.len(), 0);
     assert_eq!(second.tick().lapsed.len(), 0);
-    assert_eq!(second.pocket("a").position, next, "a fresh position");
+    assert_eq!(second.pocket("a").position, Some(next), "a fresh position");
     assert_eq!(second.order(), ["b", "a"]);
 }
 

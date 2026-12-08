@@ -64,7 +64,7 @@ Renovate's `separateMajorMinor` is on and takes precedence over a group. A branc
 moves a pixi pin carries its own `pixi.lock` relock, which `just lock-check` and CI's
 setup verify like anyone's.
 
-Three moves stay with you:
+Five moves stay with you:
 
 - **lychee.** `LYCHEE_VERSION` in both of its argument lists must match its rev comment,
   and its tags are prefixed `lychee-v`, so `renovate.json` disables it. Move all three
@@ -73,6 +73,11 @@ Three moves stay with you:
   they move when that tag moves ([Moving the Allium binary](#moving-the-allium-binary)).
 - **`requires-python`.** pixi owns Python, so `renovate.json` disables the `pep621`
   manager's reading of this floor in `pyproject.toml`; move it with the `python` pin.
+- **smolvm.** No manager reads `tools/smolvm/smolvm.txt`, and its machine state has to
+  be purged around the move ([Moving the smolvm pin](#moving-the-smolvm-pin)).
+- **Quint Studio.** No manager reads `tools/quint-studio/studio.txt`, and upstream
+  publishes no checksum, so the maintainer reviews each new build
+  ([Quint Studio](#quint-studio)).
 
 A toolchain pull request is a prompt, not a finished change. clippy's lint set moves with
 the release, so a red `rust` job on that branch is often new lints, but the job runs
@@ -95,11 +100,17 @@ each with `--manifest-path fuzz/Cargo.toml` and `--manifest-path loadgen/Cargo.t
 `npm ci --dry-run --offline --prefix tools/quint` for the Quint CLI's lock, and
 `scripts/check-apalache-pin.sh`, which fails unless the `quint=` line of
 `tools/quint/apalache.txt` is the Quint CLI version both npm files pin
-([Moving the Apalache pin](#moving-the-apalache-pin)), and
+([Moving the Apalache pin](#moving-the-apalache-pin)),
 `scripts/check-quint-evaluator-pin.sh`, which fails unless the `quint=` line of
 `tools/quint/evaluator.txt` is that version too and the file holds one hash for each
-platform `pyproject.toml` lists ([Moving the evaluator pin](#moving-the-evaluator-pin));
-a platform added to pixi also needs its asset mapped in `scripts/install-quint-evaluator.sh`. None
+platform `pyproject.toml` lists ([Moving the evaluator pin](#moving-the-evaluator-pin);
+a platform added to pixi also needs its asset mapped in `scripts/install-quint-evaluator.sh`),
+`scripts/check-smolvm-pin.sh`, which fails unless `tools/smolvm/smolvm.txt` holds
+exactly its three keys in their form, reading that file alone
+([Moving the smolvm pin](#moving-the-smolvm-pin)), and
+`scripts/check-quint-studio-pin.sh`, which fails unless
+`tools/quint-studio/studio.txt` holds exactly its four keys in their form, reading that
+file alone and never the clock ([Quint Studio](#quint-studio)). None
 rewrites a lockfile, installs a package or fetches anything; npm creates its cache and
 log directories if they are missing and writes its log there, wherever its configuration
 puts them (by default `~/.npm`, outside the worktree). It is gate 2 of
@@ -418,6 +429,108 @@ branch out. Run `just install-quint` first, so the tag and the constant you read
 new CLI's and not the ones installed before; then read both and edit both pin files as
 above, run `just install-apalache`, `just install-quint-evaluator` and `just lock-check`,
 and run the Quint commands you use before merging.
+
+## smolvm
+
+`tools/smolvm/smolvm.txt` pins smolvm, the microVM that runs Quint Studio
+([decision 0024](../decisions/0024-quint-studio-machine.md)): `version=`, `asset=`, the
+release's darwin-arm64 tarball, and `sha256=`, its SHA-256. Renovate does not track it,
+and `just lock-check` checks only its form.
+
+### Moving the smolvm pin
+
+To read a new release's hash, download
+`https://github.com/smol-machines/smolvm/releases/download/v<version>/smolvm-<version>-darwin-arm64.tar.gz`
+and the same release's `checksums.sha256` into an empty directory under `ai_tmp/`, hash
+the tarball with `shasum -a 256`, and compare it with the tarball's line in
+`checksums.sha256`; never copy a hash from a page or a chat. Read the release's notes
+for any new variable or option that moves smolvm's state or changes what it loads,
+which `scripts/smolvm.sh` must refuse as it refuses the others.
+
+A machine's state, kept outside the worktree, can supply a new release with the old
+one's expanded templates and its database, as smolvm's source reads, so purge it before
+the first boot under a new pin. The purge needs a stamped install that matches the pin in the checkout, which
+sets the order. In the worktree that moves the pin, purge first, with the old pin and
+its install still in place:
+
+```console
+just smolvm machine ls
+just smolvm machine delete -f --name <machine>
+just smolvm-purge
+```
+
+Then edit `version=`, `asset=` and `sha256=` together, and check and install:
+
+```console
+just lock-check
+just install-smolvm
+just smolvm --version
+```
+
+`just install-smolvm` unpacks the new release into a new, empty directory before it
+replaces the old tree, so no template from the old install survives.
+
+Every other worktree that receives the moved pin with state already made installs
+first, then deletes its machines and purges, before any other smolvm command:
+
+```console
+just install-smolvm
+just smolvm machine ls
+just smolvm machine delete -f --name <machine>
+just smolvm-purge
+```
+
+Under a state made with another pin, `just smolvm` runs only `machine ls`,
+`machine stop` and `machine delete`, and the purge accepts that state, so those are
+the commands that work there until it is purged. If the new release cannot read the
+old state, so that its listing or its delete fails, put the old pin back in
+`tools/smolvm/smolvm.txt`, run `just install-smolvm`, delete the machines and purge,
+then restore the new pin and run `just install-smolvm` again.
+
+## Quint Studio
+
+`tools/quint-studio/studio.txt` pins Quint Studio's Linux AppImage, which runs in the
+smolvm machine: `url=`, upstream's moving `stable/latest` URL, `version=`, `sha256=`, the
+SHA-256 of the build the maintainer reviewed, and `reviewed=`, the date of that review.
+Renovate does not track it, and `just lock-check` checks only its form.
+[Decision 0024](../decisions/0024-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)
+records what the pin checks and what it does not. Upstream publishes no checksum, and
+the installer fetches only `stable/latest`. Once that URL moves to a new build, an
+install that passes its skip test still skips, offline, and exits 0; but every run that
+has to download, because there is no install or the one there fails its skip test,
+fails with a checksum mismatch, printing both hashes, the final URL the download
+reached and the version that URL names, until the pin is moved.
+
+To move it, download `stable/latest` into a new, empty directory under `ai_tmp/` with the
+installer's own `curl` flags, which print the final URL the redirect reached, then hash
+the download; never copy a hash from a page, a chat or the installer's message:
+
+```console
+mkdir -p ai_tmp &&
+mkdir ai_tmp/quint-studio-repin &&
+curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -g --max-filesize 1073741824 -o ai_tmp/quint-studio-repin/quint-studio.AppImage -w '%{url_effective}' -- https://studio.quint.sh/dl/stable/latest/appimage-x86_64 &&
+shasum -a 256 ai_tmp/quint-studio-repin/quint-studio.AppImage
+```
+
+The commands are joined with `&&`, so a failed `mkdir` or `curl` stops them before
+anything is hashed, and no earlier file or partial download is hashed in its place.
+`mkdir` refuses a directory that exists; pick another name rather than reuse one. Take
+the version from the final URL, the segment after `/dl/stable/` in a URL of the form
+`https://<host>/dl/stable/<version>/linux-x86_64-appimage/<file>`, never from the build,
+which prints none. Then review what changed against the pinned build.
+[Decision 0024](../decisions/0024-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)
+records how 0.3.0 was reviewed; no committed tool makes that comparison, and the pin
+covers none of what Studio does at run time. Only then edit `version=`, `sha256=` and `reviewed=` together, leaving
+`url=` as it is, and check and install:
+
+```console
+just lock-check
+just install-quint-studio
+```
+
+`just install-quint-studio` downloads `stable/latest` again and installs it only if its
+SHA-256 is the new pin's, replacing the old tree. If `stable/latest` has moved again
+meanwhile, it fails with the mismatch, and the procedure starts over.
 
 ## Actions in the workflows
 

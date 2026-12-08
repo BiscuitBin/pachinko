@@ -33,6 +33,7 @@ Specifications, under Understand, to see how the two relate.
 ## How to
 
 - [Develop locally](how-to/develop-locally.md)
+- [Run Quint Studio](how-to/run-quint-studio.md)
 - [Test and debug](how-to/test-and-debug.md)
 - [Work with the specifications](how-to/work-with-the-specs.md)
 - [Maintain dependencies](how-to/maintain-dependencies.md)
