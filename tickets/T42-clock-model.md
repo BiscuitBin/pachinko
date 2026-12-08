@@ -282,6 +282,34 @@ on the clock.
   timestamp should come from the specified `now`. T43 notes this ticket and does not
   wait on it. T43 owns what the actions answer; what a tick reports is this ticket's.
   T43's follow-up revises decision 0019 for the lease id.
+
+  **Note from T43, dated 2026-12-07.** At T43's step 5 the maintainer answered three
+  things that bear on this ticket. Decision 0025 records them, and T43's hand-back
+  notes quote each answer as given.
+
+  - *The clock read on a refused publish stays here.* Asked which ticket fixes the
+    Rust's call of `self.now()` before a publish is refused for an equal rank, the
+    maintainer answered: "option 1. leave it to t42, but be sure to add a dated note to
+    t42." Option 1 was to leave the fix to this ticket's follow-up; T43's refusals
+    follow-up does not move that read.
+  - *The lease id's timestamp is the rule's `now`.* The answer was "Yes: the id's
+    timestamp is `now` (Recommended)". The id is a UUIDv7, whose timestamp RFC 9562
+    counts in milliseconds since the Unix epoch, and section 6.1 says "If other
+    timestamp sources or a custom timestamp Epoch are required, UUIDv8 MUST be used".
+    The question put it to the maintainer that this leaves out a `now` with no calendar
+    meaning, the "Pure monotonic" row of "The source options weighed", and that the
+    wall clock plus the hold and the anchored monotonic row both fit. That reading of
+    the RFC is T43's and Neon's, not a ruling on this ticket's open point.
+  - *A claim reads `now` before it asks for its id*, the reverse of today's order in
+    `queue/pull.rs`; T43's lease-id follow-up makes that change. Asked what a claim
+    does when no id stamped `now` would be above the last id granted, the maintainer
+    answered "(c) The generator steps ahead": the id is stamped later than `now`, as
+    RFC 9562 section 6.2 allows, and `granted_at` stays `now`. So an id's timestamp
+    can run ahead of the queue's `now`. The answer the maintainer confirmed says the
+    timestamp is "never a second clock read". That a stepped timestamp does not advance
+    the queue's time is T43's executor's reading of ruling 1 here, shown to the
+    maintainer on a page and not part of the confirmed text; this ticket's follow-up
+    confirms it or corrects it.
 - **T45** (`tickets/T45-drop-joining.md`) revises decision 0019 for the join routes.
   With this ticket's follow-up and T43's, three tickets revise that record; whichever
   lands later re-reads the notes the earlier ones added.

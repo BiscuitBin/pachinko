@@ -17,7 +17,8 @@ use crate::timestamp::Timestamp;
 #[derive(Clone, Debug)]
 pub(super) struct Pocket<R> {
     pub(super) status: PocketStatus,
-    pub(super) position: Position,
+    /// Present while the pocket is queued or leased, and only then.
+    pub(super) position: Option<Position>,
     pub(super) consecutive_expiries: u32,
     pub(super) records: R,
 }
@@ -71,10 +72,11 @@ fn touch<R>(
     match pocket.status {
         PocketStatus::Queued | PocketStatus::Leased => {}
         PocketStatus::Idle | PocketStatus::Parked => {
+            let position = take_position(next_position);
             pocket.status = PocketStatus::Queued;
-            pocket.position = take_position(next_position);
+            pocket.position = Some(position);
             pocket.consecutive_expiries = 0;
-            order.insert((pocket.position, key.clone()));
+            order.insert((position, key.clone()));
         }
     }
 }
@@ -140,7 +142,7 @@ impl<R: PocketRecords> Pockets<R> {
         self.order.insert((pocket_position, pocket_key.clone()));
         let pocket = Pocket {
             status: PocketStatus::Queued,
-            position: pocket_position,
+            position: Some(pocket_position),
             consecutive_expiries: 0,
             records,
         };
@@ -211,9 +213,9 @@ impl<R: PocketRecords> Pockets<R> {
     /// A release's pocket step: the lease's end over every held record, by the six
     /// `Freed` rules, in one `end_lease`; then, with records left, the pocket
     /// rejoins the order at the back (`ReleaseRequeuesPocket`), and with none it
-    /// goes idle (`ReleaseIdlesEmptyPocket`). Either way its expiry count resets.
-    /// Returns the fate and the held versions the lease's end took out, for the
-    /// shed queues, or `None` when no such pocket exists.
+    /// goes idle and has no position (`ReleaseIdlesEmptyPocket`). Either way its
+    /// expiry count resets. Returns the fate and the held versions the lease's end
+    /// took out, for the shed queues, or `None` when no such pocket exists.
     pub(super) fn release(
         &mut self,
         pocket_key: &PocketKey,
@@ -223,11 +225,13 @@ impl<R: PocketRecords> Pockets<R> {
         pocket.consecutive_expiries = 0;
         if pocket.records.record_count() == 0 {
             pocket.status = PocketStatus::Idle;
+            pocket.position = None;
             return Some((PocketFate::Idle, ended));
         }
+        let position = take_position(&mut self.next_position);
         pocket.status = PocketStatus::Queued;
-        pocket.position = take_position(&mut self.next_position);
-        self.order.insert((pocket.position, pocket_key.clone()));
+        pocket.position = Some(position);
+        self.order.insert((position, pocket_key.clone()));
         Some((PocketFate::Queued, ended))
     }
 
@@ -238,24 +242,27 @@ impl<R: PocketRecords> Pockets<R> {
     /// its records are counted, so an empty one parks too; else one with records
     /// rejoins the order at the position it was claimed from, which keeps it at the
     /// front (`LeaseExpiryKeepsPocketAtFront`); else it goes idle
-    /// (`LeaseExpiryIdlesEmptyPocket`). Returns the held versions the lease's end
-    /// took out, for the shed queues. A pocket that is not leased is left alone.
+    /// (`LeaseExpiryIdlesEmptyPocket`). A pocket that parks or goes idle has no
+    /// position. Returns the held versions the lease's end took out, for the shed
+    /// queues. A pocket that is not leased at a position is left alone.
     pub(super) fn lapse(&mut self, pocket_key: &PocketKey, limit: u32) -> Vec<EndedVersion> {
         let Some(pocket) = self.by_key.get_mut(pocket_key) else {
             return Vec::new();
         };
-        if pocket.status != PocketStatus::Leased {
+        let (PocketStatus::Leased, Some(position)) = (pocket.status, pocket.position) else {
             return Vec::new();
-        }
+        };
         pocket.consecutive_expiries = pocket.consecutive_expiries.saturating_add(1);
         let ended = pocket.records.end_lease();
         if pocket.consecutive_expiries >= limit {
             pocket.status = PocketStatus::Parked;
+            pocket.position = None;
         } else if pocket.records.record_count() > 0 {
             pocket.status = PocketStatus::Queued;
-            self.order.insert((pocket.position, pocket_key.clone()));
+            self.order.insert((position, pocket_key.clone()));
         } else {
             pocket.status = PocketStatus::Idle;
+            pocket.position = None;
         }
         ended
     }

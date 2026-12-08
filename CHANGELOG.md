@@ -27,6 +27,12 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   first. A comment on `SupersededRecord` says `shed_at` does not order a key's versions.
   The `requires` lines that restate a selection or an invariant are labelled as such.
   The rulings that do change behaviour are tickets T40 to T47.
+- BREAKING, behind the `testing` feature: `testing::PocketView::position` is
+  `Option<Position>`, `Some` while the pocket is queued or leased and `None` while it is
+  idle or parked. The specification declares `Pocket.position` as
+  `Integer when status = queued | leased` by decision 0023, and the release or lapse that
+  idles or parks a pocket clears it, where the pocket used to keep a stale position no
+  rule read. The order pockets are claimed in and every record's position are unchanged.
 - The crate root is the caller's interface, and one `use libpachinko::{…}` names it:
   `Queue`, `Config`, the names and values, `Timestamp`, `LeaseId`, `ParseLeaseIdError`,
   `HeldRecord`, every outcome and every error enum moved there, and `ids`, `config`,

@@ -40,7 +40,7 @@ fn a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record() {
     );
     let pocket = fixture.pocket("pk");
     assert_eq!(pocket.status, PocketStatus::Queued);
-    assert_eq!(pocket.position, Position::new(0));
+    assert_eq!(pocket.position, Some(Position::new(0)));
     assert_eq!(pocket.consecutive_expiries, 0);
     let record = fixture.record("pk", "a");
     assert_eq!(record.position, Position::new(1));
@@ -65,7 +65,7 @@ fn a_publish_of_a_new_key_appends_to_an_existing_pocket() {
     );
     let snapshot = fixture.snapshot();
     assert_eq!(snapshot.pockets.len(), 1);
-    assert_eq!(fixture.pocket("pk").position, Position::new(0));
+    assert_eq!(fixture.pocket("pk").position, Some(Position::new(0)));
     let record = fixture.record("pk", "b");
     assert_eq!(
         (record.position, record.status),
@@ -355,7 +355,7 @@ fn publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order() {
     fixture.publish("first", "b", 1, "b").unwrap();
     fixture.publish("first", "a", 2, "a2").unwrap();
     fixture.publish("first", "a", 0, "a0").unwrap();
-    assert_eq!(fixture.pocket("first").position, Position::new(0));
+    assert_eq!(fixture.pocket("first").position, Some(Position::new(0)));
     assert_eq!(fixture.pocket("first").status, PocketStatus::Queued);
     assert_eq!(fixture.order(), ["first", "second"]);
     invariants::order_is_the_queued_pockets(&fixture.snapshot());

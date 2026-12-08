@@ -48,6 +48,7 @@ fn short_lease() -> (Fixture, LeaseId) {
 // obligation: rule-success.ReviveIdlePocket
 // obligation: transition-edge.Pocket.idle.queued
 // obligation: rule-failure.ReviveIdlePocket.2
+// obligation: when-set.ReviveIdlePocket.Pocket.position
 #[test]
 fn a_publish_revives_an_idle_pocket_at_the_back() {
     let mut fixture = two_pockets();
@@ -55,7 +56,8 @@ fn a_publish_revives_an_idle_pocket_at_the_back() {
     fixture.ack("c1", lease, "a1").unwrap();
     fixture.ack("c1", lease, "a2").unwrap();
     fixture.release("c1", lease).unwrap();
-    assert_eq!(fixture.pocket("a").status, PocketStatus::Idle);
+    let idle = fixture.pocket("a");
+    assert_eq!((idle.status, idle.position), (PocketStatus::Idle, None));
     fixture.publish("c", "c1", 1, "c").unwrap();
     let next = fixture.snapshot().next_position;
     assert_eq!(
@@ -69,13 +71,17 @@ fn a_publish_revives_an_idle_pocket_at_the_back() {
         next,
         "PublishNewKey takes its position first"
     );
-    assert_eq!(pocket.position, next.next(), "then the revive: the back");
+    assert_eq!(
+        pocket.position,
+        Some(next.next()),
+        "then the revive: the back"
+    );
     assert_eq!(pocket.consecutive_expiries, 0);
     assert_eq!(fixture.order(), ["b", "c", "a"]);
     fixture.publish("a", "a4", 1, "a4").unwrap();
     assert_eq!(
         fixture.pocket("a").position,
-        next.next(),
+        Some(next.next()),
         "a queued pocket stays put"
     );
     invariants::all(&fixture.snapshot());
@@ -192,7 +198,7 @@ fn a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place() {
     let pocket = fixture.pocket("a");
     assert_eq!(
         (pocket.status, pocket.position, pocket.consecutive_expiries),
-        (PocketStatus::Queued, next, 0)
+        (PocketStatus::Queued, Some(next), 0)
     );
     let record = fixture.record("a", "a2");
     assert_eq!((record.status, record.position), (RecordStatus::Queued, a2));
@@ -239,6 +245,7 @@ fn a_release_with_only_an_acked_record_and_its_deferred_version_requeues_the_poc
 // obligation: rule-failure.ReleaseRequeuesPocket.4
 // obligation: transition-edge.Pocket.leased.idle
 // obligation: when-set.ReleaseIdlesEmptyPocket.Lease.ended_at
+// obligation: when-presence.Pocket.position
 // obligation: invariant.Pocket.IdleHasNoRecords
 #[test]
 fn a_release_idles_an_empty_pocket() {
@@ -247,16 +254,24 @@ fn a_release_idles_an_empty_pocket() {
     for key in ["a1", "a2"] {
         fixture.ack("c1", lease, key).unwrap();
     }
-    let position = fixture.pocket("a").position;
+    let leased = fixture.pocket("a");
+    assert_eq!(
+        (leased.status, leased.position),
+        (PocketStatus::Leased, Some(Position::new(0))),
+        "a leased pocket keeps the position it was claimed from"
+    );
+    let next = fixture.snapshot().next_position;
     let (fate, ended) = fixture.release("c1", lease).unwrap();
     assert_eq!(fate, PocketFate::Idle);
     assert_eq!(ended.status, LeaseStatus::Released { ended_at: T0 });
     let pocket = fixture.pocket("a");
     assert_eq!(
         (pocket.status, pocket.consecutive_expiries, pocket.position),
-        (PocketStatus::Idle, 0, position)
+        (PocketStatus::Idle, 0, None),
+        "an idle pocket has no position"
     );
     let snapshot = fixture.snapshot();
+    assert_eq!(snapshot.next_position, next, "and the release allots none");
     invariants::idle_has_no_records(&snapshot);
     invariants::all(&snapshot);
     assert_eq!(fixture.order(), ["b"]);
@@ -607,10 +622,11 @@ fn a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse
         assert_eq!(
             (
                 pocket.status,
+                pocket.position,
                 pocket.consecutive_expiries,
                 pocket.records.len()
             ),
-            (PocketStatus::Idle, ending.count(), 0),
+            (PocketStatus::Idle, None, ending.count(), 0),
             "{ending:?}"
         );
         let letter = ("a", "a2", 1, "a2", "c1", at(20), ended + DEAD_LETTER_TTL);
@@ -693,10 +709,11 @@ fn at_an_expiry_limit_of_one_a_pocket_of_nacks_parks_with_no_records_and_its_dea
     assert_eq!(
         (
             pocket.status,
+            pocket.position,
             pocket.consecutive_expiries,
             pocket.records.len()
         ),
-        (PocketStatus::Parked, 1, 0)
+        (PocketStatus::Parked, None, 1, 0)
     );
     let expires_at = ended + DEAD_LETTER_TTL;
     assert_eq!(
@@ -733,8 +750,8 @@ fn at_an_expiry_limit_of_one_a_marked_version_with_a_deferred_one_parks_with_it_
         let ended = Ending::Lapse.end(&mut fixture, lease);
         let pocket = fixture.pocket("pk");
         assert_eq!(
-            (pocket.status, pocket.consecutive_expiries),
-            (PocketStatus::Parked, 1),
+            (pocket.status, pocket.position, pocket.consecutive_expiries),
+            (PocketStatus::Parked, None, 1),
             "{mark:?}"
         );
         assert_eq!(fixture.order(), ["other"], "{mark:?}");

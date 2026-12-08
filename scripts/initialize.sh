@@ -56,6 +56,16 @@ just install-apalache
 # where Quint looks for it. It follows `install-quint` for the same reason.
 just install-quint-evaluator
 
+# The fifth: smolvm, the microVM that runs Quint Studio, from the release
+# tarball tools/smolvm/smolvm.txt pins by SHA-256, into the gitignored
+# .tools/smolvm/ (decision 0024). It runs on macOS on arm64 alone, so any other
+# host skips it, and Quint Studio with it, and the first run goes on.
+if [ "$(/usr/bin/uname -s) $(/usr/bin/uname -m)" = 'Darwin arm64' ]; then
+    just install-smolvm
+else
+    printf '%s\n' 'Untested host: skipping install-smolvm; smolvm and Quint Studio run on macOS on arm64 only (decision 0024).' >&2
+fi
+
 # `Cargo.lock` is committed and every gate passes `--locked`; this line exists
 # for a clone whose lockfile was deleted by hand.
 test -f Cargo.lock || cargo generate-lockfile
