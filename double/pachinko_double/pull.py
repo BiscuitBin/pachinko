@@ -139,11 +139,17 @@ def _pull_within_lease(view: View, outcome: "Outcome", trigger: Pull) -> None:
 # rule PullClaimsFrontPocket -----------------------------------------------
 
 
+def _position(pocket: Pocket) -> int:
+    """A queued pocket's position, which the entity's shape says it has."""
+    assert pocket.position is not None
+    return pocket.position
+
+
 def _front_pocket(view: View) -> Pocket | None:
     # let free = Pockets where status = queued
     # let pocket = min_by(free, p => p.position)
     free = _queued_pockets(view)
-    return min(free, key=lambda pocket: pocket.position) if free else None
+    return min(free, key=_position) if free else None
 
 
 def _pull_claims_front_pocket_guard(view: View, trigger: Pull) -> bool:

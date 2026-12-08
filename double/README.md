@@ -132,6 +132,7 @@ classDiagram
         position: int
         consecutive_expiries: int
     }
+    note for Pocket "position: exactly while queued or leased."
     class Record {
         pocket: str
         key: str
@@ -234,13 +235,13 @@ stateDiagram-v2
     queued --> leased: PullClaimsFrontPocket<br/>the queued pocket with the smallest position
     leased --> queued: ReleaseRequeuesPocket<br/>new position at the back, count 0
     leased --> queued: LeaseExpiryKeepsPocketAtFront<br/>same position, count + 1
-    leased --> idle: ReleaseIdlesEmptyPocket, count 0<br/>LeaseExpiryIdlesEmptyPocket, count + 1
-    leased --> parked: LeaseExpiryParksPocket<br/>count + 1 reaches max_consecutive_expiries
+    leased --> idle: ReleaseIdlesEmptyPocket, no position, count 0<br/>LeaseExpiryIdlesEmptyPocket, no position, count + 1
+    leased --> parked: LeaseExpiryParksPocket, no position<br/>count + 1 reaches max_consecutive_expiries
     idle --> queued: ReviveIdlePocket<br/>new position, count 0
     parked --> queued: ReviveParkedPocket<br/>new position, count 0
     note right of parked
         No rule removes a pocket.
-        An idle pocket keeps its old position, which no rule reads (N27).
+        An idle or parked pocket has no position (N27).
         AckMarksRecord and NackMarksRecord reset the count to 0 while leased.
     end note
 ```
