@@ -761,6 +761,8 @@ the files before use.
 | What a reply repeats of what the caller sent. The rule put: in the module an answer or a refusal names the caller and the arguments it answers; the Rust's return value and the wire's reply need not repeat what the caller sent, and never add what the module does not name | 2026-12-07 | "Confirm the rule (Recommended)" |
 | A claim whose id cannot be accepted. The options were (a) a defect and not the contract, recommended; (b) a named refusal of pull; (c) the generator steps its timestamp ahead | 2026-12-07 | "(c) The generator steps ahead" |
 | The type of the lease's id in the module | 2026-12-07 | "Integer (Recommended)" |
+| The wire, as one table of nine rows, set out below | 2026-12-07 | "Confirm; the outcome field goes (Recommended)" |
+| Seven consequences the record states without a question each, set out below | 2026-12-07 | "Confirm all seven (Recommended)" |
 
 The answer (c) was not the one suggested, and its option said what it costs: "The source never
 fails: it stamps the id later than `now`, which RFC 9562 section 6.2 allows. The id's timestamp
@@ -771,6 +773,47 @@ and `granted_at` stays `now`. The executor's reading of what that leaves is put 
 maintainer as one item of the list of stated consequences, before the record relies on it: a
 source that still hands back an id that is not above the last has broken its contract, which
 is a defect of the deployment and never a refusal.
+
+The nine rows of the wire table, as the question put them:
+
+1. The ack and nack replies become `{"expires_at": ...}`, as renew's is; today's
+   `{"outcome": "acked" | "nacked"}` field goes.
+2. The batch publish route keeps answering 200 with one value per row, `equal_rank` among them.
+3. 409 `lease_not_active` and 403 `lease_not_yours` stay.
+4. The new pull outcome is 200 `{"outcome": "nothing_claimed"}`.
+5. A rank out of range stays 400 `bad_request`, and on the batch route one such row refuses the
+   whole batch.
+6. The rank refusal comes before the unknown-publisher check while joining exists.
+7. The lease view gains a `lease_id` field.
+8. A well-formed lease id that is not a version 7 UUID is looked up like any other and answered
+   409 `lease_not_active`.
+9. The release reply becomes `{"pocket": ..., "lease_id": ...}`.
+
+The seven consequences, as the question put them:
+
+1. How "(c) the generator steps ahead" reads with "the id's timestamp is `now`": the timestamp
+   is the claim's `now` and never a second clock read; where no id stamped `now` would be above
+   the last id, it is stamped with the last id's timestamp or the next, and `granted_at` stays
+   `now`; a sound source never fails; a source that still hands back an id not above the last
+   has broken its contract, which is a defect and never a refusal, so the service stops as
+   today and pull has no named refusal.
+2. The new pull outcome's check sits after "the consumer holds an active lease" and before any
+   pocket is looked at; the unknown-consumer check stays first while joining exists.
+3. `last_lease_id` starts at 0; whichever of T47 and the lease-id ticket lands second writes
+   that line.
+4. The Rust's ack and nack return `expires_at` (`SettleOutcome` goes); its release returns the
+   fate and the lease's id.
+5. The guarantee naming `ConfigRefused` waits for the surface T47 gives the start trigger; the
+   bounds it lists take the names T47's rule gives them.
+6. Left to the lease-id ticket: the shape of `LeaseIds::next` beyond being handed `now`, and
+   the counter layout.
+7. Left to the refusals ticket, as a question it puts to the maintainer: how the Quint model
+   carries a refusal's name.
+
+Neon's second read checked three of the seven and corrected two (the unknown-consumer check in
+item 2; the value and the owning ticket in item 3). It also found that a consequence the
+executor had meant to state, that the module's `Batch` keeps its consumer, was a decision not
+yet made; it became the question on what a reply repeats.
 
 The two answers to open point 7 together are option 7b: a new outcome, the same whether or not a
 pocket is queued.
