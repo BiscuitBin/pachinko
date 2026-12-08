@@ -716,6 +716,7 @@ recommended nothing.
 | Open point 2, what a release answers | 2026-12-07 | "2b. The pocket's fate (Recommended)" |
 | Open point 3, an ack or a nack and a first mark or a repeat | 2026-12-07 | "3a. expires_at alone (Recommended)" |
 | Open point 4, one lease refusal or two | 2026-12-07 | Not ruled at the first asking. The maintainer answered: "/show-me  via visuals and diagrams that will provide greater context and impart better understanding more effectively." Asked again with diagrams; see below. |
+| Open point 4, asked again with four diagrams | 2026-12-07 | Not ruled. The maintainer answered: "/show-me  using diagrams and visuals that will effectively impart understanding and drive towards alignment. Also request advice from Neon (`agy`), ensure that we are aligned with encoded intent from the Quint specs, decisions, and other sources." The remaining questions wait for a page of diagrams and for that advice. |
 | Open point 5, the check order | 2026-12-07 | "Confirm as drafted (Recommended)" |
 | Open point 6, how Allium states a named refusal | 2026-12-07 | "6b. A guarantee per surface (Recommended)" |
 | Open point 6, how an action names its lease | 2026-12-07 | "By id, looked up (Recommended)" |
