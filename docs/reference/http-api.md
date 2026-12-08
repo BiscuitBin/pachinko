@@ -21,16 +21,14 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 
 | Method and path | Body | Surface action | Replies |
 | --- | --- | --- | --- |
-| `POST /publishers/{publisher_id}` | none | `PublisherJoins` | 201 with no body; 409 `publisher_exists` |
-| `POST /consumers/{consumer_id}` | none | `ConsumerJoins` | 201 with no body; 409 `consumer_exists` |
-| `PUT /pockets/{pocket_key}/records/{record_key}` | `{"publisher_id": "p1", "rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 404 `unknown_publisher`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` |
-| `POST /publishers/{publisher_id}/publish` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 404 `unknown_publisher`; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
-| `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`; 404 `unknown_consumer`; 400 `bad_request` |
-| `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer holds none; 404 `unknown_consumer` |
-| `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Ack` | 200 `{"outcome": "acked"}`; 404 `unknown_consumer`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
+| `PUT /pockets/{pocket_key}/records/{record_key}` | `{"rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` |
+| `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
+| `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`; 400 `bad_request` |
+| `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer id holds none |
+| `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Ack` | 200 `{"outcome": "acked"}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
 | `POST /leases/{lease_id}/nack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Nack` | 200 `{"outcome": "nacked"}`; the refusals as ack |
-| `POST /leases/{lease_id}/renew` | `{"consumer_id": "c1"}` | `Renew` | 200 `{"expires_at": 1762500300000}`; 404 `unknown_consumer`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
-| `POST /leases/{lease_id}/release` | `{"consumer_id": "c1"}` | `Release` | 200 `{"pocket": "queued"}` or `{"pocket": "idle"}`; 404 `unknown_consumer`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
+| `POST /leases/{lease_id}/renew` | `{"consumer_id": "c1"}` | `Renew` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
+| `POST /leases/{lease_id}/release` | `{"consumer_id": "c1"}` | `Release` | 200 `{"pocket": "queued"}` or `{"pocket": "idle"}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
 | `GET /healthz` | none | none | 200 `ok` as text |
 | `GET /readyz` | none | none | 204 with no body while serving; 503 `not_ready` otherwise |
 
@@ -38,6 +36,21 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 `-9223372036854775808` to `9223372036854775807` round-trips exactly. A `limit` of zero or
 less claims a pocket and returns an empty batch; a `limit` above `--max-pull-batch`
 returns at most that many. Finding no pocket is data, not an error.
+
+No route registers a publisher or a consumer
+([decision 0027](../decisions/0027-no-joining.md)). A publish names no publisher. A consumer
+id is whatever the caller sends, in the path of a pull or a lease read and in the body
+of a lease action, and it is accepted the first time it is sent: a pull by an id the
+service has never seen claims a pocket, and the lease read answers 204 for every id that
+holds no lease, seen before or not. One consumer id holds at most one active lease, so two
+workers that send the same consumer id share one lease: the second worker's pull is a
+pull within the first's lease, either can ack, nack, renew or release under it, a
+release by one ends it for both, and nothing detects or refuses the sharing. Workers
+that are each to hold a pocket of their own each send an id of their own.
+
+A field a JSON body carries that its route does not read is ignored, on every route. A
+client that still sends the `publisher_id` a publish once required is therefore
+accepted, and the field changes nothing.
 
 A publish above the stored rank answers `superseded` whether or not a consumer holds the
 key. When the record is waiting, the version it replaces is shed at once. When the
@@ -129,11 +142,13 @@ a pocket under a new lease, and is handed the records the lapse queued, up to it
 
 A lease route checks, in this order, the order of the rules' `requires`: the path's
 `lease_id` parses as 32 lower-case hexadecimal digits (400 `bad_request`, before
-anything reaches the owner), the consumer has joined (404 `unknown_consumer`), the lease
-is active (409 `lease_not_active`, for a lease that has ended and one that never existed
-alike), the lease is the consumer's (403 `lease_not_yours`), and, for ack and nack, the
-lease's pocket holds the record (404 `record_not_held`) and the record is not already
-marked the other way (409 `mark_conflict`).
+anything reaches the owner), the lease is active (409 `lease_not_active`, for a lease
+that has ended and one that never existed alike), the lease is the consumer id's (403
+`lease_not_yours`), and, for ack and nack, the lease's pocket holds the record (404
+`record_not_held`) and the record is not already marked the other way (409
+`mark_conflict`). The consumer id itself is never checked: one the service has never
+seen is answered by the same checks, `lease_not_active` for a lease that is not active
+and `lease_not_yours` for another id's active lease.
 
 Every command reaches the queue through one owner task, in arrival order. A pull whose
 client has disconnected before the owner reaches it is skipped, so no lease is granted
@@ -155,7 +170,7 @@ These are refusals of a request's shape, never of the queue's room.
 
 ## Batch publish
 
-`POST /publishers/{publisher_id}/publish` publishes many records in one request:
+`POST /records` publishes many records in one request:
 
 ```json
 {"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="},
@@ -186,11 +201,11 @@ fails:
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row |
 | A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row |
-| The publisher has not joined | 404 `unknown_publisher` |
 
 Rows are counted from 1. Every row is checked for base64 before any row's size is
-checked. An empty `records` is refused so that the first row always exists to find an
-unknown publisher by.
+checked. An empty `records` is refused because a batch carries at least one row: a
+request that publishes nothing is answered as malformed, not with 200 and no outcomes.
+No other check depends on a first row.
 
 The three caps are not chosen to fit together, and the body cap is the outer bound. A
 1,000-row batch, the `--max-batch-rows` default, fits under the 16 MiB `--max-body-bytes`
@@ -255,13 +270,9 @@ exhaustive map in `crates/pachinko/src/http.rs` gives each code its status:
 
 | Code | Status | When |
 | --- | --- | --- |
-| `publisher_exists` | 409 | The publisher id has already joined. |
-| `consumer_exists` | 409 | The consumer id has already joined. |
-| `unknown_publisher` | 404 | A publish names a publisher that has not joined. |
-| `unknown_consumer` | 404 | A pull, lease read or lease action names a consumer that has not joined. |
 | `equal_rank` | 409 | The rank equals the stored record's. The specification rejects it, whatever the payload, and nothing changes. |
 | `lease_not_active` | 409 | A lease action names a lease that has ended or never existed. |
-| `lease_not_yours` | 403 | A lease action names another consumer's active lease. |
+| `lease_not_yours` | 403 | A lease action names another consumer id's active lease. |
 | `record_not_held` | 404 | An ack or nack names a record the lease's pocket does not hold. |
 | `mark_conflict` | 409 | An ack names a record already nacked under the lease, or a nack one already acked; the first mark stands. |
 | `bad_request` | 400 | The body is not the JSON the route takes, a field is missing, a batch's `records` is empty, a payload is not base64, or a lease id is not 32 lower-case hexadecimal digits. |

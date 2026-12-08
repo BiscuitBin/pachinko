@@ -20,7 +20,6 @@ from pachinko_double.lease_end import (
     no_record_outlasts_the_lease,
 )
 from pachinko_double.model import (
-    Consumer,
     DeadLetter,
     Lease,
     LeaseStatus,
@@ -56,7 +55,6 @@ def state(*records: Record, the_lease: Lease = ACTIVE, status: PocketStatus = Po
     """Pocket p, in `status`, with `records` and one lease of consumer c."""
     return snapshot(
         config=config(superseded_ttl=SUPERSEDED_TTL, dead_letter_ttl=DEAD_LETTER_TTL),
-        consumers=(Consumer("c"),),
         pockets=(pocket("p", status),),
         records=records,
         leases=(the_lease,),

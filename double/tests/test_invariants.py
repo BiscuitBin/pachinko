@@ -1,4 +1,4 @@
-"""The invariant checker: a positive control for each of the 35 invariants.
+"""The invariant checker: a positive control for each of the 33 invariants.
 
 Each control takes BASE, a hand-built snapshot that breaks no invariant, makes
 one change, and asserts the exact set of invariants `check` names. Asserting
@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from pachinko_double.inspection import Snapshot
 from pachinko_double.invariants import REGISTRY, check
-from pachinko_double.model import Consumer, LeaseStatus, Mark, PocketStatus, Publisher
+from pachinko_double.model import LeaseStatus, Mark, PocketStatus
 
 from .fixtures import config, held, lease, letter, pocket, queued, shed, snapshot
 
@@ -36,8 +36,6 @@ RELEASED = lease("lease-1", "q", "d", LeaseStatus.RELEASED, granted_at=0, expire
 
 BASE = snapshot(
     next_position=100,
-    publishers=(Publisher("pub"),),
-    consumers=(Consumer("c"), Consumer("d")),
     pockets=(LEASED, QUEUED, IDLE, PARKED),
     records=(UNSETTLED, ACKED, NACKED, DEFERRED, WAITING, IN_QUEUED, IN_PARKED),
     leases=(RELEASED, ACTIVE),
@@ -68,8 +66,8 @@ class CleanStatesTest(CheckerTestCase):
         edge = config(lease_ttl=0, superseded_ttl=0, dead_letter_ttl=0, max_consecutive_expiries=1, max_pull_batch=1)
         self.assertEqual(check(snapshot(config=edge)), ())
 
-    def test_the_registry_holds_35_invariants(self) -> None:
-        self.assertEqual(len(REGISTRY), 35)
+    def test_the_registry_holds_33_invariants(self) -> None:
+        self.assertEqual(len(REGISTRY), 33)
 
     def test_check_names_every_violation_with_a_witness_each(self) -> None:
         state = replace(BASE, records=swap(swap(BASE.records, UNSETTLED, replace(UNSETTLED, nacked_at=1)), ACKED, replace(ACKED, nacked_at=2)))
@@ -180,19 +178,16 @@ class ConfigControlsTest(CheckerTestCase):
 
 
 class UniquenessControlsTest(CheckerTestCase):
-    # invariant-control: UniquePublisherId
-    def test_two_publishers_with_one_id(self) -> None:
-        # Value-equal twins: the check must count them as two publishers.
-        self.assert_names(replace(BASE, publishers=(Publisher("pub"), Publisher("pub"))), {"UniquePublisherId"})
-
-    # invariant-control: UniqueConsumerId
-    def test_two_consumers_with_one_id(self) -> None:
-        self.assert_names(replace(BASE, consumers=(*BASE.consumers, Consumer("c"))), {"UniqueConsumerId"})
-
     # invariant-control: OnePocketPerKey
     def test_two_pockets_with_one_key(self) -> None:
         twin = pocket("q", PocketStatus.QUEUED, position=12)
         self.assert_names(replace(BASE, pockets=(*BASE.pockets, twin)), {"OnePocketPerKey"})
+
+    def test_two_value_equal_pockets_count_as_two(self) -> None:
+        # Value-equal twins (spec note N07): `a != b` is two members of the
+        # collection, so the check must count them as two pockets. An idle
+        # pocket has no position, record or lease for a second invariant to read.
+        self.assert_names(replace(BASE, pockets=(*BASE.pockets, IDLE)), {"OnePocketPerKey"})
 
     # invariant-control: OneRecordPerKeyPerPocket
     def test_two_records_with_one_key_in_one_pocket(self) -> None:
@@ -209,6 +204,7 @@ class UniquenessControlsTest(CheckerTestCase):
             replace(BASE, leases=(*BASE.leases, second)), {"OneActiveLeasePerPocket", "LeasedHasOneActiveLease"}
         )
 
+    # The invariant is pairwise over the leases: no list of consumers is read.
     # invariant-control: OneActiveLeasePerConsumer
     def test_a_consumer_with_two_active_leases(self) -> None:
         leased = replace(QUEUED, status=PocketStatus.LEASED)

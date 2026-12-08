@@ -41,8 +41,6 @@ sequenceDiagram
     participant P as Publisher
     participant Q as pachinko
     participant C1 as Consumer c1
-    P->>Q: join as p1
-    C1->>Q: join as c1
     P->>Q: PUT tenant-a/k1 at rank 1
     Q-->>P: created
     C1->>Q: pull
@@ -122,13 +120,9 @@ apply
 ```console
 $ cargo run -p pachinko --locked -- serve
 listening on 127.0.0.1:8080
-$ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/publishers/p1
-201
-$ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/consumers/c1
-201
 $ curl -s -X PUT http://127.0.0.1:8080/pockets/tenant-a/records/k1 \
     -H 'content-type: application/json' \
-    -d '{"publisher_id": "p1", "rank": 1, "payload": "aGVsbG8="}'
+    -d '{"rank": 1, "payload": "aGVsbG8="}'
 {"outcome":"created"}
 $ curl -s -X POST http://127.0.0.1:8080/consumers/c1/pull \
     -H 'content-type: application/json' -d '{"limit": 10}'

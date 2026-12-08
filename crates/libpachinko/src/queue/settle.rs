@@ -23,29 +23,24 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     ///
     /// # Errors
     ///
-    /// In this order: [`LeaseActionError::UnknownConsumer`],
-    /// [`LeaseActionError::LeaseNotActive`], [`LeaseActionError::LeaseNotYours`],
-    /// [`LeaseActionError::RecordNotHeld`] when the lease's pocket does not hold
-    /// the key, and [`LeaseActionError::MarkConflict`] when the record is already
-    /// nacked. A refused ack changes nothing, `expires_at` included, and reads no
-    /// clock.
+    /// In this order: [`LeaseActionError::LeaseNotActive`],
+    /// [`LeaseActionError::LeaseNotYours`], [`LeaseActionError::RecordNotHeld`]
+    /// when the lease's pocket does not hold the key, and
+    /// [`LeaseActionError::MarkConflict`] when the record is already nacked. A
+    /// refused ack changes nothing, `expires_at` included, and reads no clock.
     ///
     /// ```
     /// use libpachinko::{LeaseActionError, PullOutcome, SettleOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank,
-    /// #     RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
     /// # };
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let p = PublisherId::new("p");
-    /// # queue.publisher_joins(p.clone()).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.consumer_joins(c.clone()).unwrap();
     /// let publish = |key| Publication::new(PocketKey::new("pk"), RecordKey::new(key), Rank::new(1), Payload::default());
-    /// queue.publish(&p, publish("a")).unwrap();
-    /// queue.publish(&p, publish("b")).unwrap();
+    /// queue.publish(publish("a")).unwrap();
+    /// queue.publish(publish("b")).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 2) else { panic!() };
     /// let (a, b) = (RecordKey::new("a"), RecordKey::new("b"));
     /// assert_eq!(queue.ack(&c, lease, &a), Ok(SettleOutcome::Acked));
@@ -81,21 +76,17 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{PullOutcome, SettleOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank,
-    /// #     RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
     /// # };
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let p = PublisherId::new("p");
-    /// # queue.publisher_joins(p.clone()).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.consumer_joins(c.clone()).unwrap();
-    /// # queue.publish(&p, Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
     /// assert_eq!(queue.nack(&c, lease, &RecordKey::new("rk")), Ok(SettleOutcome::Nacked));
     /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 1) else { panic!() };
     /// assert!(records.is_empty());
-    /// assert_eq!(queue.lease_view(&c).unwrap().unwrap().records.len(), 1);
+    /// assert_eq!(queue.lease_view(&c).unwrap().records.len(), 1);
     /// ```
     pub fn nack(
         &mut self,

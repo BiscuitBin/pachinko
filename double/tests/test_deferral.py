@@ -43,7 +43,6 @@ from pachinko_double.rules import Registry, dispatch
 
 from .fixtures import (
     DEAD_LETTER_TTL,
-    PUBLISHER,
     SUPERSEDED_TTL,
     T0,
     batch,
@@ -56,7 +55,7 @@ from .test_pull import RecordingOutcome
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
+    queue.publish(pocket_key, record_key, rank, payload)
 
 
 def record(queue: Queue, pocket_key: str, record_key: str) -> Record:
@@ -411,7 +410,7 @@ class PublishGuardsOnAHeldRecordTest(unittest.TestCase):
 
     def holding(self, queue: Queue, rank: int) -> list[str]:
         view = View(queue.snapshot(), T0)
-        trigger = Publish(PUBLISHER, "pk", "k", rank, b"v")
+        trigger = Publish("pk", "k", rank, b"v")
         return [row.name for row in PUBLISH.rows if row.guard(view, trigger)]
 
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
@@ -471,7 +470,7 @@ class DeferralTouchesItsPocketTest(unittest.TestCase):
         state = queue.snapshot()
         before = record(queue, "pk", "k")
         outcome = RecordingOutcome()
-        trigger = Publish(PUBLISHER, "pk", "k", 3, b"v3")
+        trigger = Publish("pk", "k", 3, b"v3")
         fired = dispatch(PUBLISH, View(state, T0), outcome, trigger, registry=Registry())
         self.assertEqual(fired, "DeferBehindHeldVersion")
         deferred = replace(before, rank=3, payload=b"v3", deferred_position=1_001)

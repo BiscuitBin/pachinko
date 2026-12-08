@@ -69,8 +69,8 @@ Every public type is `Send + Sync + 'static`, `Clone` and `Debug`, so a caller m
 a value between threads, copy it or print it. Public structs and enums are
 `#[non_exhaustive]`, so a field or variant added later breaks no caller. These are
 invariants of [the agent contract](agent-contract.md). Every refusal is a variant of a
-`thiserror` enum for its operation (`JoinError`, `PublishError`, `PullError`,
-`LeaseActionError`, `ConfigError`), and an outcome that is not a refusal, such as
+`thiserror` enum for its operation (`PublishError`, `PullError`, `LeaseActionError`,
+`ConfigError`), and an outcome that is not a refusal, such as
 `NoPocketAvailable`, is a variant of the operation's outcome instead. A pull that
 claims a pocket can be refused with `PullError::LeaseId`, which carries a
 `LeaseIdError`: `Exhausted` is the lease-id source's refusal once it has no id it has
@@ -79,18 +79,22 @@ returned that is still active.
 
 `libpachinko`'s public API has three surfaces, and each item has one path. The crate
 root is the caller's, and one `use libpachinko::{…}` names all of it: `version`, `Config`
-and `Queue` with its joins, `publish`, `pull`, `lease_view`, the four lease actions and
-`tick`, beside every value those take, return or refuse with. The seam modules hold the
+and `Queue` with `publish`, `pull`, `lease_view`, the four lease actions and `tick`,
+beside every value those take, return or refuse with. The seam modules hold the
 effect traits `clock::Clock` and `lease_ids::LeaseIds` beside their fakes
 `clock::FakeClock` and `lease_ids::CountingLeaseIds`, and the store seam
 `records::PocketRecords` with `records::MemoryRecords`.
 [Architecture](../explanation/architecture.md#the-library) lists what each surface holds.
 `pachinko`'s public API is `run`.
 
-The lease actions each name the consumer and the `LeaseId` its pull returned, and each
-refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark the held
-record and return a `SettleOutcome`, `Acked` or `Nacked`, a repeat answering as the first
-mark did; the other mark is refused with `MarkConflict`. The record stays held, and
+`publish` takes a `Publication` and names no publisher. A `ConsumerId` is whatever the
+caller sends: nothing registers it, so `pull` accepts an id the first time it is sent,
+and `lease_view` returns `None` for any id with no active lease and refuses nothing.
+
+The lease actions each name the consumer id and the `LeaseId` its pull returned, and
+each refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark the held record and return a
+`SettleOutcome`, `Acked` or `Nacked`, a repeat answering as the first mark did; the
+other mark is refused with `MarkConflict`. The record stays held, and
 `lease_view` shows each held record's `Mark` in a `MarkedRecord`, until the lease ends.
 `renew` returns the lease's new `expires_at`, a `Timestamp`. `release` returns a
 `PocketFate`, `Queued` or `Idle`, with the ended `Lease`. `tick` takes nothing, refuses

@@ -1,6 +1,6 @@
 """The invariant checker: `check(snapshot) -> violations`.
 
-Each of the specification's 35 invariants is one function here, registered
+Each of the specification's 33 invariants is one function here, registered
 under its name in `REGISTRY`, in the specification's order. Each is a direct
 reading of the invariant, and yields one witness for each entity, or pair of
 entities, that breaks it:
@@ -225,21 +225,7 @@ def _dead_letter_ttl_non_negative(s: Snapshot) -> Iterator[str]:
         yield f"dead_letter_ttl is {s.config.dead_letter_ttl}"
 
 
-# Identity and uniqueness -------------------------------------------------
-
-
-@invariant("UniquePublisherId")
-def _unique_publisher_id(s: Snapshot) -> Iterator[str]:
-    for a, b in _distinct_pairs(s.publishers):
-        if not a.id != b.id:
-            yield f"two publishers share id {a.id!r}"
-
-
-@invariant("UniqueConsumerId")
-def _unique_consumer_id(s: Snapshot) -> Iterator[str]:
-    for a, b in _distinct_pairs(s.consumers):
-        if not a.id != b.id:
-            yield f"two consumers share id {a.id!r}"
+# Uniqueness --------------------------------------------------------------
 
 
 @invariant("OnePocketPerKey")
@@ -265,9 +251,9 @@ def _one_active_lease_per_pocket(s: Snapshot) -> Iterator[str]:
 
 @invariant("OneActiveLeasePerConsumer")
 def _one_active_lease_per_consumer(s: Snapshot) -> Iterator[str]:
-    for c in s.consumers:
-        if not len(s.active_leases_by_consumer[c.id]) <= 1:
-            yield f"consumer {c.id!r} has {len(s.active_leases_by_consumer[c.id])} active leases"
+    for a, b in _distinct_pairs(s.leases):
+        if a.status is LeaseStatus.ACTIVE and b.status is LeaseStatus.ACTIVE and not a.consumer != b.consumer:
+            yield f"active leases {a.id!r} and {b.id!r} share consumer {a.consumer!r}"
 
 
 @invariant("OutstandingOnlyWhileLeased")

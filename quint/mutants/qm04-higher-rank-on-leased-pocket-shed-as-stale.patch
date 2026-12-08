@@ -3,15 +3,15 @@
 # property: ShedVersionIsQueued
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -299,6 +299,7 @@
+@@ -298,6 +298,7 @@
      // requires: record.status = queued or (record.status = held and record.deferred_position != null)
      // The first disjunct only: no version is deferred yet.
      s.records.get((pocket_key, record_key)).status == RecordQueued,
 +    s.pockets.get(pocket_key).status != PocketLeased,
    }
  
-   pure def guard_DropStalePublish(s: State, publisher: str, pocket_key: str, record_key: str, rank: int): bool = and {
-@@ -311,7 +312,7 @@
+   pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+@@ -309,7 +310,7 @@
      // requires: exists record
      s.records.keys().contains((pocket_key, record_key)),
      // requires: rank < record.rank
@@ -19,4 +19,4 @@
 +    or { rank < s.records.get((pocket_key, record_key)).rank, and { rank > s.records.get((pocket_key, record_key)).rank, s.records.get((pocket_key, record_key)).status == RecordQueued, s.pockets.get(pocket_key).status == PocketLeased } },
    }
  
-   // The payload of a publish: its own arguments.
+   // The payload of a publish: its tag, with the publish's three other

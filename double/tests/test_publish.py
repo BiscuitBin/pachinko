@@ -1,5 +1,5 @@
 """The Publish section: the four Publish rules PD01 lands, the equal-rank
-refusal, and the refusal of a publisher that never joined.
+refusal.
 
 Each test drives `Queue.publish` and reads the outcome through the snapshot,
 and where the Rust asserts a `PublishOutcome` it asserts that the publish
@@ -13,10 +13,9 @@ from pachinko_double.inspection import Snapshot, View
 from pachinko_double.model import PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRankRefused, UnknownPublisher
+from pachinko_double.refusals import EqualRankRefused
 
 from .fixtures import (
-    PUBLISHER,
     SUPERSEDED_TTL,
     T0,
     batch,
@@ -28,7 +27,7 @@ from .fixtures import (
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
+    queue.publish(pocket_key, record_key, rank, payload)
 
 
 def record(state: Snapshot, pocket_key: str, record_key: str) -> Record:
@@ -41,19 +40,6 @@ def pocket_order(state: Snapshot) -> list[str]:
     """The queued pockets' keys, smallest position first: the pocket order."""
     queued = sorted((p for p in state.pockets if p.status is PocketStatus.QUEUED), key=lambda p: p.position)
     return [p.key for p in queued]
-
-
-class UnknownPublisherTest(unittest.TestCase):
-    # impl-choice (spec note N10): the Publish trigger takes a Publisher entity, so
-    # the double refuses an id that never joined before any rule is consulted.
-    def test_a_publish_by_a_publisher_that_never_joined_is_refused_and_changes_nothing(self) -> None:
-        queue, clock = scenario_queue()
-        before, reads = queue.snapshot(), clock.reads
-        with self.assertRaises(UnknownPublisher) as raised:
-            queue.publish("stranger", "pk", "a", 1, b"")
-        self.assertEqual(raised.exception.publisher_id, "stranger")
-        self.assertEqual(queue.snapshot(), before)
-        self.assertEqual(clock.reads, reads)
 
 
 class NewPocketTest(unittest.TestCase):
@@ -287,7 +273,7 @@ class PublishGuardsTest(unittest.TestCase):
 
     def holding(self, queue: Queue, rank: int) -> list[str]:
         view = View(queue.snapshot(), T0)
-        trigger = Publish(PUBLISHER, "pk", "a", rank, b"v")
+        trigger = Publish("pk", "a", rank, b"v")
         return [row.name for row in PUBLISH.rows if row.guard(view, trigger)]
 
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:

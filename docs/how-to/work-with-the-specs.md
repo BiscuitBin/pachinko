@@ -32,7 +32,8 @@ find or define its owner before proceeding.
    A test already green may be covered already or may prove nothing.
 4. Implement until the tests pass without weakening them.
 5. Run `just check-specs`, then `just analyse-specs`. Fix diagnostics and findings
-   at their root; the narrow waiver terms below apply only to checker errors.
+   at their root; the narrow waiver terms below apply only to checker errors and to
+   the one party case they name.
 6. If the change touches a rule, an invariant or a guarantee the Quint model has, update
    `quint/pachinko.qnt` in the same change, then run `just check-quint` and
    `just verify-quint` ([Verify the Quint model](#verify-the-quint-model)). The model
@@ -164,9 +165,11 @@ contradictory guards, such as two numeric bounds that cannot both be true, pass,
 green `just analyse-specs` is not proof that every guard is satisfiable. Read the rule
 and its tests for that. Use these recipes so the project's pin and report checks apply.
 
-The following section is carried verbatim from libpawdoku at `ccdd001`. Its
-historical module examples describe that repository; this repository has only the
-root module listed above.
+The following section is carried from libpawdoku at `ccdd001`, verbatim except for the
+party waiver: the one further case its terms admit and the waiver the root module
+carries, both added on 2026-12-08 by
+[decision 0027](../decisions/0027-no-joining.md). Its historical module examples describe
+that repository; this repository has only the root module listed above.
 
 ### Diagnostics and waivers
 
@@ -195,13 +198,22 @@ resolve — and then it is waived in place:
 -- allium-ignore allium.reference.unknownName
 ```
 
+One further case is admitted, and it is one waiver, not a class of them:
+`allium.externalEntity.missingSourceHint` on `external entity Consumer`, the party the
+`Consuming` surface faces ([decision 0027](../decisions/0027-no-joining.md)). The reminder
+asks for the governing specification to import, and a consumer is governed by no
+specification. The diagnostic is not wrong there; it has nothing to name. A second
+external party needs a ruling of its own before its diagnostic is waived.
+
 The directive is a whole-line comment holding the full diagnostic code and nothing else —
 prose on the directive line disables it, which is why the reason sits on its own line
 above — and it covers only the line directly beneath it. One rule, one line, one stated
 reason. Upstream documents none of this: the directive was found in the binary and
 re-verified against 3.6.1, so every waiver must be re-verified whenever the pinned version
-moves — see [Maintain dependencies](maintain-dependencies.md). No waiver is currently in
-the modules.
+moves — see [Maintain dependencies](maintain-dependencies.md). The modules carry exactly
+one waiver: `allium.externalEntity.missingSourceHint` on `external entity Consumer` in
+`pachinko.allium`, the party the `Consuming` surface faces, with the reason "The reminder
+asks for a governing import; such a party has none."
 
 Where a shape can be retired rather than waived, that is the better route. A `related:`
 clause that names a surface through a module alias is one the checker cannot resolve, and

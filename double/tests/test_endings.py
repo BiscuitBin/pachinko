@@ -39,7 +39,6 @@ from pachinko_double.queue import Queue
 from .fixtures import (
     DEAD_LETTER_TTL,
     LEASE_TTL,
-    PUBLISHER,
     SUPERSEDED_TTL,
     T0,
     batch,
@@ -57,7 +56,7 @@ def at(millis: int) -> Timestamp:
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
+    queue.publish(pocket_key, record_key, rank, payload)
 
 
 def record(queue: Queue, pocket_key: str, record_key: str) -> Record:
