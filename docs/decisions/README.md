@@ -45,6 +45,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0022](0022-quint-model-of-the-queue.md) | A Quint model of the queue |
 | [0023](0023-pocket-order.md) | Where the pocket order lives |
 | [0024](0024-quint-studio-machine.md) | A project-managed machine for Quint Studio |
+| [0025](0025-caller-contract.md) | The caller contract |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -76,7 +77,10 @@ Decision 0023 records where the pocket order lives (T40): `Pocket.position` stay
 to `null` on idling and parking while `Queue.next_position` remains shared with records.
 Decision 0024 records the smolvm machine that runs Quint Studio, whose state lives
 outside the worktree.
-The next decision is 0025.
+Decision 0025 sets out the caller contract (T43): what each action answers, the lease's id,
+and the named refusals and their order. The maintainer ruled on its points on 2026-12-07.
+0026 and 0027 are held for T42 and T45.
+The next decision is 0028.
 
 ## Writing a new one
 
