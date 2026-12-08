@@ -244,14 +244,14 @@ impl<R: PocketRecords> Pockets<R> {
     /// front (`LeaseExpiryKeepsPocketAtFront`); else it goes idle
     /// (`LeaseExpiryIdlesEmptyPocket`). A pocket that parks or goes idle has no
     /// position. Returns the held versions the lease's end took out, for the shed
-    /// queues. A pocket that is not leased is left alone.
+    /// queues. A pocket that is not leased at a position is left alone.
     pub(super) fn lapse(&mut self, pocket_key: &PocketKey, limit: u32) -> Vec<EndedVersion> {
         let Some(pocket) = self.by_key.get_mut(pocket_key) else {
             return Vec::new();
         };
-        if pocket.status != PocketStatus::Leased {
+        let (PocketStatus::Leased, Some(position)) = (pocket.status, pocket.position) else {
             return Vec::new();
-        }
+        };
         pocket.consecutive_expiries = pocket.consecutive_expiries.saturating_add(1);
         let ended = pocket.records.end_lease();
         if pocket.consecutive_expiries >= limit {
@@ -259,8 +259,7 @@ impl<R: PocketRecords> Pockets<R> {
             pocket.position = None;
         } else if pocket.records.record_count() > 0 {
             pocket.status = PocketStatus::Queued;
-            let place = pocket.position.map(|at| (at, pocket_key.clone()));
-            self.order.extend(place);
+            self.order.insert((position, pocket_key.clone()));
         } else {
             pocket.status = PocketStatus::Idle;
             pocket.position = None;

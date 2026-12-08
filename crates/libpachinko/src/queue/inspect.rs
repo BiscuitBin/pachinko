@@ -44,7 +44,8 @@ pub struct PocketView {
     pub status: PocketStatus,
     /// Its position, while it is queued or leased; `None` while it is idle or parked.
     /// A leased pocket is out of the pocket order and keeps the position it was
-    /// claimed from, where a lapse below the expiry limit puts it back.
+    /// claimed from, where a lapse below the expiry limit puts it back if it still
+    /// has records.
     pub position: Option<Position>,
     /// How many of its leases have lapsed since the last ack, nack, release or revive.
     pub consecutive_expiries: u32,

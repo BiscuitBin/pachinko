@@ -315,6 +315,26 @@ class ExpiryRulesTest(unittest.TestCase):
         self.assertNotEqual(second.lease, first.lease)
         self.assertEqual(keys(second), ["a1", "a2"])
 
+    def test_two_lapsed_pockets_are_claimed_in_their_old_order_whichever_lapses_first(self) -> None:
+        # No catalog row covers two lapses, so it is untagged.
+        for first, lapses in (("a", (10, 11)), ("b", (11, 12))):
+            with self.subTest(first=first):
+                queue, clock = two_pockets()
+                publish(queue, "c", "c1", 1, b"c1")
+                lease_id = batch(queue, "c1", 10).lease
+                clock.set(at(1))
+                self.assertEqual(batch(queue, "c2", 10).pocket, "b")
+                if first == "b":
+                    # Renewed at 2, a's lease outlives b's by 1 ms.
+                    clock.set(at(2))
+                    queue.renew("c1", lease_id)
+                for later, order in zip(lapses, ([first, "c"], ["a", "b", "c"])):
+                    clock.set(at(later))
+                    self.assertEqual(len(queue.tick().lapsed), 1)
+                    self.assertEqual(pocket_order(queue.snapshot()), order)
+                claims = [batch(queue, consumer, 10).pocket for consumer in ("c1", "c2", "c3")]
+                self.assertEqual(claims, ["a", "b", "c"])
+
     # scenario: S061
     def test_a_lapse_with_no_records_idles_the_pocket(self) -> None:
         queue, clock = two_pockets()

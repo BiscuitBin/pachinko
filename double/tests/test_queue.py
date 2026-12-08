@@ -195,7 +195,7 @@ class ApplyStepTest(unittest.TestCase):
     def test_creating_an_entity_twice_is_a_defect(self) -> None:
         def twice(view: View, outcome: Outcome, trigger: Open) -> None:
             outcome.create(Pocket(trigger.key, PocketStatus.IDLE, None, 0))
-            outcome.create(Pocket(trigger.key, PocketStatus.IDLE, None, 0))
+            outcome.create(Pocket(trigger.key, PocketStatus.IDLE, None, 1))
 
         doubles = Table("Open", (Rule("Twice", lambda view, t: True, twice),), NoGuardHolds.NOTHING)
         queue, _, _ = new_queue()

@@ -715,7 +715,10 @@ pub(crate) mod invariants {
             .pockets
             .iter()
             .filter(|p| p.status == PocketStatus::Queued)
-            .filter_map(|p| Some((p.position?, p.key.clone())))
+            .map(|p| {
+                let position = p.position.expect("a queued pocket has a position");
+                (position, p.key.clone())
+            })
             .collect();
         queued.sort();
         assert_eq!(

@@ -211,6 +211,31 @@ fn a_lapse_keeps_the_pocket_at_the_front_and_requeues_its_records() {
     assert_eq!(keys(&second.records), ["a1", "a2"]);
 }
 
+// obligation: rule-success.LeaseExpiryKeepsPocketAtFront
+#[test]
+fn two_lapsed_pockets_are_claimed_in_their_old_order_whichever_lapses_first() {
+    for (first, lapses) in [("a", [10, 11]), ("b", [11, 12])] {
+        let mut fixture = two_pockets();
+        fixture.publish("c", "c1", 1, "c1").unwrap();
+        let lease = fixture.pull("c1", 10).lease;
+        fixture.at(1);
+        assert_eq!(fixture.pull("c2", 10).pocket_key.as_str(), "b");
+        if first == "b" {
+            // Renewed at 2, `a`'s lease outlives `b`'s by 1 ms.
+            fixture.at(2);
+            fixture.renew("c1", lease).unwrap();
+        }
+        let orders = [vec![first, "c"], vec!["a", "b", "c"]];
+        for (later, order) in lapses.into_iter().zip(orders) {
+            fixture.at(later);
+            assert_eq!(fixture.tick().lapsed.len(), 1, "{first} first");
+            assert_eq!(fixture.order(), order, "{first} first");
+        }
+        let claims = ["c1", "c2", "c3"].map(|consumer| fixture.pull(consumer, 10).pocket_key);
+        assert_eq!(claims, ["a", "b", "c"].map(PocketKey::new), "{first} first");
+    }
+}
+
 // scenario: S061
 // obligation: rule-success.LeaseExpiryIdlesEmptyPocket
 // obligation: rule-failure.LeaseExpiryKeepsPocketAtFront.5
