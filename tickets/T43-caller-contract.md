@@ -720,6 +720,21 @@ recommended nothing.
 | Open point 5, the check order | 2026-12-07 | "Confirm as drafted (Recommended)" |
 | Open point 6, how Allium states a named refusal | 2026-12-07 | "6b. A guarantee per surface (Recommended)" |
 | Open point 6, how an action names its lease | 2026-12-07 | "By id, looked up (Recommended)" |
+| Open point 4, asked a third time, with the diagrams and Neon's advice | 2026-12-07 | "4b. Two refusals (Recommended)" |
+| Open point 7, first of two: what kind of answer a pull with a limit below 1 and no lease gets | 2026-12-07 | "A new outcome (7b or 7c) (Recommended)" |
+| Open point 7, second of two: does that answer depend on whether a pocket is queued | 2026-12-07 | "The same whatever is queued (Recommended)" |
+| Open point 8, the start rule's refusal | 2026-12-07 | "8a. One name, every broken bound (Recommended)" |
+
+The two answers to open point 7 together are option 7b: a new outcome, the same whether or not a
+pocket is queued.
+
+From the third asking of open point 4 on, each question carried a page of diagrams
+(`ai_tmp/t43/stop5-visual.html`, scratch, not committed) and, at the maintainer's request, the
+advice of a second model on which option best fits the intent the decisions, the specification
+and the Quint model already encode: Neon, `gemini-4-neon-high`, run headless through `agy` in
+plan mode, reading files only. It found no conflict between the seven answers given before it
+was asked and that intent. Its advice was quoted in each question under the words "NEON ON
+ENCODED INTENT"; the executor checked its quotations against the files before using them.
 
 ## Open points
 
