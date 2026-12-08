@@ -659,6 +659,10 @@ Validated 53 pages and 54 canonical topics.
 exit 0
 ```
 
+That quote is of the proposed record at step 4. The recipe was run again at the closing commit,
+after the merge of the base and both review rounds of step 7; that run is quoted under "Close
+(step 7)".
+
 ### Adversarial review T43-1 (step 4)
 
 Harness and model: Codex, `gpt-6.2-sol`, high reasoning effort, read-only, two lenses in
@@ -702,6 +706,76 @@ Files touched. What is valid and cannot be closed inside the record is under Ope
 
 After the last fix the checkpoint's commands were rerun: the gate runs and `just check-docs`
 quoted above are those reruns.
+
+Each verdict, with its reason in one line. `C-` and `B-` are round 1's conformance and breakage
+findings, `C2-` and `B2-` round 2's. The reasons cite the record's lines as they stood at
+that checkpoint, and scratch paths that are not committed.
+
+| Finding | Severity | Verdict | Reason, in one line |
+| --- | --- | --- | --- |
+| C-1 | high | valid in part | The defect is real: option 9.2a said "never reused" "holds by likelihood" and listed `StillActive` as "the one check that can be made", without saying that this may not satisfy ruling 2. |
+| C-2 | high | valid | `docs/specs/pachinko.allium:798-800` makes the lease's end and the rules that answer its `Freed` one outcome; those rules read `lease.pocket` (833, 848, 875, 885, 902, 925) and `lease.consumer` (916, 940) after `lease.status = ... |
+| C-3 | high | valid | The ticket's step 4 (`:356-358`) asks for fenced excerpts of "`expires_at` as the answer of pull, renew, ack and nack". |
+| C-4 | high | valid | `ai_tmp/t43/diffs/I.diff` keeps `for lease in leases:` round the by-id actions; `docs/specs/pachinko.allium:1153-1154` binds `leases` to the facing consumer's active leases; the reference's line 1785 calls `provides` ... |
+| C-5 | medium | valid | Record `:364-367` said "Whatever a publish answers has a per-row form", which presumes an answer under 1a. |
+| C-6 | medium | valid | Rel1 and Rel2 emit `lease: lease`, and the 6a and 6d refusals emit `lease: lease` to a caller that may not own it (`ai_tmp/t43/variants.py`, `head`, `D_NEW`). |
+| C-7 | medium | valid | The ticket's third option (`:111-112`) is "`expires_at` and whether this was the first mark"; the record's 3c added the mark to it. |
+| C-8 | medium | valid | Point 5's publish row called the equal rank "the one refusal a publish has" while "Points found beside the nine" left a rank out of range open. |
+| C-9 | medium | valid | `ai_tmp/t43/diffs/C.diff` edits `AckMarksRecord` and two comments only; `D.diff` folds the two Ack rules only. |
+| C-10 | medium | valid | Point 7 had a table and no excerpt; `ai_tmp/t43/diffs/L-none.diff` reuses `NoPocketAvailable`, so 7a needs no new variant, against the record's summary; `docs/specs/pachinko.allium:1188-1189` promises "an empty batch, not an ... |
+| C-11 | medium | valid | The ticket (`:170-172`) asks two things, the name and what is reported; the record removed "a name per bound, every broken bound". |
+| C-12 | medium | valid | Record `:629-630` made reading `now` first unconditional while point 1 beside the nine asks whether that `now` is a UUIDv7 timestamp at all; `:681` and `:684` disagree on upper case; the reference's line 1251 makes a black box ... |
+| C-13 | low | valid | The ticket's ruling 3 (`:48-50`) ends "the specification's letter still keeps every ended lease, and it is to say that one may be forgotten", and its no-claim bullet (`:62`) says "claims no pocket and hands nothing". |
+| C-14 | low | valid in part | Decision records here do state what a recipe reported ([decision 0023] `:251-252`, `:264-265`), and `tickets/CONVENTIONS.md:746-748` binds tickets, not records, so the record may keep such statements. |
+| B-1 | high | valid | As C-4. |
+| B-2 | high | valid | As C-2: `docs/specs/pachinko.allium:678`, `:682`, `:833`, `:739-743`. |
+| B-3 | high | valid | As C-1. |
+| B-4 | high | valid | `ai_tmp/t43/diffs/U-order.diff` passes `queue.last_lease_id` to `new_lease_id` and the record's excerpt omitted it and showed the invariant alone; `l.id <= queue.last_lease_id` does not by itself forbid a new lease taking a ... |
+| B-5 | high | valid | `ai_tmp/t43/specs/S-one.allium:92-94` keeps `given { queue: Queue }` and the five config invariants stay, so a state with a broken bound is not a valid state and no refusal rule on the scaffold can fire from one. |
+| B-6 | high | valid in part | The dated ruling in `tickets/T48-bound-rank-to-signed-64-bit.md:20-30` (2026-12-05) bounds a rank and leaves to T43 "the name, check order and HTTP mapping of the refusal of an out-of-range rank": it presumes a refusal the ... |
+| B-7 | high | valid | `crates/libpachinko/src/queue.rs:276-279`: `now()` moves `latest`. |
+| B-8 | medium | valid | `docs/specs/pachinko.allium:185` declares `mark ... when status = held`; the reference's line 456: "Accessing a `when`-qualified field without a `requires` guard narrowing to a qualifying state is an error". |
+| B-9 | medium | valid | As C-9; the D count of 228 is for folding the two Ack rules alone. |
+| B-10 | medium | valid | The reference's line 946: "enum literals if the parameter has a declared type on the receiving rule" and "Bare identifiers that resolve to neither a binding nor an enum literal are a checker warning". |
+| B-11 | medium | valid | `S-one` emitted `ConfigRefused(operator: operator)` only. |
+| B-12 | medium | valid | `docs/reference/http-api.md:219-225`: a command already sent "is not withdrawn" and "a 408 can come before the command reaches the owner". |
+| B-13 | medium | valid | As C-10. |
+| B-14 | medium | valid | `rfc9562.txt:1369-1379` (section 6.2, "Monotonic Error Checking"), `:1387-1391` (section 6.3, stable storage "with UUIDv6 and UUIDv7"), `:1651-1653` (section 6.9, reseeding). |
+| B-15 | medium | valid | Record `:681` ("the routes refuse any other") against `:684-685` ("Whether the routes accept upper case under 9.3a is part of the answer"). |
+| B-16 | medium | valid | `crates/pachinko/src/config.rs:119` (`config.queue.check()?`), `:297-302` and the test at `:512-515` (`--lease-ttl-ms -1` is `ServeError::Usage`), `:554-563` (a zero count is `ServeError::Config`), `:524-527` (a negative count ... |
+| B-17 | low | valid | `double/pachinko_double/pull.py:71-75` (`NoPocketAvailable.consumer`); `consuming.py:29-50` (`pocket`; `key`, `held_rank`, `held_payload`, `mark`); `crates/libpachinko/src/ids.rs:256-265` (`key`, `rank`, `payload`, `mark`); ... |
+| B-18 | low | valid | `crates/pachinko/src/actor.rs:515-519` and `http.rs:315-319` (the requester sees 503 `not_ready`); `double/pachinko_double/settle.py:216-226` (`ReleaseRefused` after fencing); `crates/libpachinko/src/queue/renew.rs:167-170` ... |
+| B-19 | low | valid | The reference's line 275: "Entities have identity, lifecycle and rules that govern them"; line 1184: "In `ensures` clauses, `not exists` asserts that an entity has been removed from the system". |
+| B-20 | low | valid | `docs/decisions/0019-service-runtime-tokio-and-http.md:77-81`: the paragraph's last sentence, "An ended lease leaves the active registry", agrees with ruling 3, and its 32-digit form stands under one text-form option. |
+| C2-1 | high | valid | Ruling 2 (`tickets/T43-caller-contract.md:43-45`) says "unique for the deployment's life, never reused". |
+| C2-2 | high | valid | The dated bullet (`tickets/T48-bound-rank-to-signed-64-bit.md:26-30`) makes T48 wait "for the name, check order and HTTP mapping of the refusal of an out-of-range rank": that a refusal exists is ruled and three things are open. |
+| C2-3 | medium | valid | Both seam rows hand the rule's `now` to the generator, and point 1 beside the nine asks whether that `now` is a UUIDv7 timestamp; nothing said what happens on "no". |
+| C2-4 | medium | valid | Record `:518-519`: 1b said "The Rust and the service stay" and 1c promised "a sixth row value on the batch route", while the paragraph below leaves the batch mapping open. |
+| C2-5 | medium | valid | `double/tests/test_settle.py:139`: `self.assertIsNone(queue.release("c1", lease_id))`. |
+| C2-6 | medium | valid | `crates/pachinko/src/http/leases.rs:82-84` sends `outcome`; `double/tests/test_ack_nack.py:206-207` asserts `None` for both replies of S084. |
+| C2-7 | medium | valid | The reference's line 456 asks for a `requires` guard, and a rule whose refusals are branches cannot put the record's state behind one; the 6d draft binds a `Lease` and was drafted on Ack alone; 6c was drafted on ... |
+| C2-8 | medium | valid | `double/pachinko_double/pull.py:241-242`: the Pull table's fallback is `PullRefused(trigger.consumer)`. |
+| C2-9 | medium | valid | `ai_tmp/review/T43-1/variants-after-round1.py`, `S_ALL`: `broken_bounds()` took no input. 8d had no excerpt. |
+| C2-10 | low | valid | `crates/libpachinko/tests/queue/expiry.rs:603-613`: the `LeaseNotActive` assertion at line 612 is in the helper `tick_then_refused`, called by the tests of S066 (renew, release) and S067 (ack), not by S063's test (`:552`). |
+| C2-11 | low | valid in part | As C-14 in round 1, and nothing new is seen: decision 0023 states recipe results the same way and the record names the commit, "uncommitted" and the Allium version. |
+| B2-1 | high | valid | As C2-2. |
+| B2-2 | high | valid | As C2-1. |
+| B2-3 | medium | valid | `ai_tmp/t43/specs/A-I2.allium:734-737`: `requires: exists lease`, then `requires: lease.status = active`, then `let record = Record{pocket: lease.pocket, ...}`. |
+| B2-4 | medium | valid | `ai_tmp/t43/specs/U-order.allium` and `U-seen.allium` keep `given { queue: Queue }` and give the new field no first value; a queue whose `last_lease_id` is the largest number, or whose set already holds ids, meets both invariants. |
+| B2-5 | medium | valid | `U-seen` tests membership in a `Set<String>`; under the either-case text form two spellings are one id (`rfc9562.txt:387-388`). |
+| B2-6 | medium | valid | `rfc9562.txt:1358-1366`: the counter is re-initialised only when the current timestamp "is greater than the previous timestamp". |
+| B2-7 | medium | valid | The drafted comment said "every rule that names a lease requires it to be active"; `ai_tmp/t43/specs/A-E2.allium` has refusal rules with `requires: lease.status != active`. |
+| B2-8 | medium | valid | Record `:993-997` (the per-option table merged 7b with 7c and 7d with 7e) and `:699-702` ("so is a limit below 1 if option 7d or 7e is ruled"). |
+| B2-9 | medium | valid | `tickets/T47-start-rule-and-config-bounds.md:39-40`: "The rule's `requires` are the five config bounds, and the rule creates the Queue." The record said what the rule creates is T47's. |
+| B2-10 | medium | valid | As C2-9; `docs/reference/testing.md:202` gives S005 to the `compile_fail` doctest. |
+| B2-11 | low | valid | As C2-10. |
+| B2-12 | low | valid | `crates/pachinko/src/actor.rs:515-519` (never answered); `http.rs:315-319` (`Stopped` is `NotReady`); `docs/reference/http-api.md:217-219`: "Every route but `/healthz` and `/readyz` is bounded" and a handler still running at ... |
+| B2-13 | low | valid | `docs/reference/http-api.md:50-53`: a batch is `outcome: "batch"`, `lease_id`, `pocket_key`, `expires_at`, `records`. |
+
+One line of the summary above has since moved. "Recovery restores a mark made durable before
+the id was exposed" (B-4) was true of the record after T43-1. Review T43-2's second round
+reduced the record's two passages on a restart to the requirement a write-ahead log inherits,
+with no mechanism (C2-4, B2-3).
 
 ### The maintainer's answers (step 5)
 
@@ -869,10 +943,10 @@ Its specification text is one variant of the module, `ruled`, composed from the 
 variants and gated whole by the fail-closed script of step 4. It was gated first at `1fdeee1`,
 on the module of the base as this ticket branched from it. The base then moved (see "The
 merge" below), so the variant was rebuilt on the merged module and gated again. Rerun by the
-executor after the last edit of the record:
+executor at the closing commit, after the last fix of step 7:
 
 ```text
-# commit 850fa42 (the variant copied over the module, both gates run, the module restored)
+# commit 94efe8e (the variant copied over the module, both gates run, the module restored)
 $ PATH="$HOME/.cargo/bin:$PATH" sh ai_tmp/t43/gate-runs.sh ruled; echo "script exit $?"
 ruled: check-specs exit 0; analyse-specs exit 0
 git status --short docs/specs: exit 0 (nothing printed above means clean)
@@ -884,7 +958,7 @@ docs/specs status exit 0
 The two outputs end `allium check: 1 specifications, no diagnostics and no findings.` and
 `allium analyse: 1 specifications, no diagnostics and no findings.` The record's nine `diff`
 blocks equal the variant's difference from the module, every line, compared by script at
-`850fa42`. The planner counts 259 obligations for the variant against the merged module's 242,
+`94efe8e`. The planner counts 259 obligations for the variant against the merged module's 242,
 17 more and none fewer (255 against 238 before the merge); the record lists them by position,
 since the planner numbers a rule's `rule-failure` ids by the place of each `requires`.
 
@@ -915,19 +989,68 @@ the executor read each writer's report and settled the seams between them.
 
 | Ticket | Lands | Stops it has for the maintainer |
 | --- | --- | --- |
-| `tickets/T50-lease-id.md` | the lease's id through every layer, and the revision of decision 0019's "Lease ids" paragraph | before a counter layout gives up what today's random bits give (ids hard to predict, ids that differ between two runs with no log, a refusal to start when the random source fails) or changes the record; push and pull request |
-| `tickets/T51-answers.md` | `Published`, `Renewed`, `Marked`, `Released`, the batch's `expires_at`, wire rows 1, 2 and 9 | the form of the six values if none is both a declared enum and defined by the reference; what the tests of a released lease rest on once a release no longer returns it, and whether `LeaseStatus::Released` stays public; push and pull request |
-| `tickets/T52-refusals.md` | the two guarantees and their order, lease actions by id, the double's names, what a refusal carries | how the Quint model carries a refusal's name; whether an id never issued gets a catalog row of its own; push and pull request |
+| `tickets/T50-lease-id.md` | the lease's id through every layer, and the revision of decision 0019's "Lease ids" paragraph | in every run: the two cases no answer covers (the end of the ids, a `now` past 48 bits), whether the library checks that an id it is handed is a version 7 UUID, and what holds across a restart with no log. Before a counter layout gives up what today's random bits give (a first id that cannot be predicted before any id of the run is seen, ids that differ between two runs with no log unless two draws collide, a refusal to start when the random source fails), steps its timestamp while a higher value is left at the one it leaves, or changes the record. Push and pull request |
+| `tickets/T51-answers.md` | `Published`, `Renewed`, `Marked`, `Released`, the batch's `expires_at`, wire rows 1, 2 and 9 | the form of the six values if none is both a declared enum and defined by the reference; which arguments an answer or a refusal names, the caller aside, and whether the guarantees' sentence on what a refusal tells stands under a narrower reading; what the tests of a released lease rest on once a release no longer returns it, and whether `LeaseStatus::Released` stays public; push and pull request |
+| `tickets/T52-refusals.md` | the two guarantees and their order, lease actions by id, the double's names, what a refusal carries | how the Quint model carries a refusal's name; whether an id never issued gets a catalog row of its own; T51's answer on which arguments an answer names and on that sentence, if T51's hand-back holds none; push and pull request |
 | `tickets/T53-pockets-as-object-storage.md` | nothing: it explores the maintainer's note | which reading of the note is meant; the options; push and pull request |
 
 T54 was held for this set and is unused. Each of T50 to T52 carries the Quint model's
 conditional row and step written out in full. The rows and edges are in `tickets/README.md`.
+Step 6 of this ticket has each follow-up say that "both gates fail on a model whose hash the
+fixtures do not record". That is true of a tree that holds fixtures and a gate that reads
+them. At this tree `just check-quint` typechecks the model, `just verify-quint` runs its
+properties, witnesses and mutants, and no `quint-traces` recipe exists; T50, T51 and T52 say
+so and look for the recipe before they run it.
 
 **For the maintainer: the tickets that waited.** T46, T47 and T48 can now be given their
-answers; each is under its own heading in the record. Editing those three tickets is their
-owners' work and was not done here. Their texts predate the record in places the writers
-noticed: T48 still says T43's inventory "does not yet list an out-of-range rank refusal", and
-T47 does not mention `last_lease_id`, whose first value the start rule now owes.
+answers; each is under its own heading in the record. Editing those tickets is their owners'
+work and was not done here. Their texts predate the record, and review T43-2 found what each
+owner has to take up. The record states each as a fact under the ticket's heading.
+
+- **T46** (`tickets/T46-no-claim-without-records.md`). Its step 4 names
+  `requires: limit >= 1` for `PullClaimsFrontPocket` alone; the record gives the same line to
+  `PullFindsNoPocket`, without which a zero-limit pull with no lease and nothing queued
+  matches two rules. No step tests that pull or gives it a catalog row. `loadgen/` is not in
+  its Files touched: `loadgen/src/probe.rs` pulls with a limit of 0 and no lease in two
+  places, and `Client::pull` in `loadgen/src/client.rs` accepts two outcomes only. Nor is
+  `double/tests/test_coverage.py`, whose `RULE_COUNT` and `SCENARIO_COUNT` a new rule and a
+  new row move. If T46 lands after T51 it brings `NothingClaimed` in line with T51's answer on
+  which arguments an answer names.
+- **T47** (`tickets/T47-start-rule-and-config-bounds.md`). It does not mention
+  `last_lease_id`, whose first value, 0, the start rule owes when T50 has landed first. Its own
+  questions on the surface and on the TTL bounds decide where `ConfigRefused` is stated and
+  what the Rust reports; the bounds' names are its rule's.
+- **T48** (`tickets/T48-bound-rank-to-signed-64-bit.md`). It still says T43's inventory "does
+  not yet list an out-of-range rank refusal". Wire row 6 puts the rank refusal before the
+  unknown-publisher check while joining exists, so its conditional row for
+  `double/pachinko_double/queue.py` applies, and its steps and acceptance do not yet name that
+  order.
+- **T45** (`tickets/T45-drop-joining.md`). By the confirmed rule an answer names the caller, so
+  `Published` names the publisher while `Publish` takes one. If T51 lands first, T45 takes the
+  publisher out of the five `Published` emissions and the Quint model's `Published` with the
+  trigger's argument. T45's Non-goals say "no change to what an action answers", and its Files
+  touched name the trigger and not the emissions.
+
+**For the maintainer: what a follow-up will ask, which an answer now would save.** None of
+these is ruled, and no document here decides one.
+
+- Which arguments an answer or a refusal names, the caller aside: every argument of the
+  trigger, or those that tell which action is answered. T51 asks at its step 3; T46 and T52
+  land lists that depend on it.
+- What the library checks of an id it is handed: its version and variant as a UUIDv7, or the
+  order alone. Wire row 8 holds only while no lease has an id that is not a version 7 UUID.
+  T50 asks in every run.
+- What holds across a restart with no log. Nothing restores the last id until a write-ahead
+  log exists, so across such a restart "never reused" rests on what the source does; today
+  that is an epoch drawn from the random source at start. T50 asks.
+- The end of the ids, and a `now` past 48 bits. T50 asks in every run.
+- When a layout may step an id's timestamp: the confirmed words are "where no id stamped `now`
+  would be above the last id", and a layout that steps as soon as its counter is full steps
+  sooner. T50 asks only if the layout it chooses does that.
+- What the double carries of what the caller sent: the lease's id in its release (T51 has it
+  carry the id, as its own reading), and the publisher in its refusals while joining exists.
+- A claim that fails after reading `now`: T50 leaves the queue's held time alone, as today.
+  Whether it may move it is T42's.
 
 **The merge.** While this ticket was at its Stop the base, `origin/quint-spec`, moved from
 `e3744d1` to `a964e7a`: T49 landed, which scopes `Pocket.position` to queued and leased pockets
@@ -948,6 +1071,222 @@ record and T50 say so.
 tickets", by the maintainer's answer to point 4 beside the nine. It is outside this ticket's
 Files touched and is the only such edit. T42 is being worked in its own worktree, which does
 not have the note until this branch merges.
+
+### Adversarial review T43-2 (step 7)
+
+Harness and model: Codex, `gpt-6.2-sol`, high reasoning effort, read-only, two lenses in
+parallel, two rounds. The artefact was the whole diff against `origin/quint-spec` (`a964e7a`,
+merged in at `2c55524`), reviewed at `93eeeca`; round 2 reviewed the fix diff at `b6308b9`.
+Triage and apply: one fresh-context subagent for each round, neither a reviewer nor the
+executing agent, the only writer while it ran. The briefs gave the reviewers the ticket, the
+answers table and the diff, and none of these notes' conclusions.
+
+| Round | Lens | Findings | Verdicts |
+| --- | --- | --- | --- |
+| 1 | conformance | 27 (5 high, 19 medium, 3 low) | 14 valid, 11 valid in part, 2 invalid (C-13, C-27) |
+| 1 | breakage | 28 (4 high, 20 medium, 4 low) | 21 valid, 6 valid in part, 1 invalid (B-8) |
+| 2, over the fix diff | conformance | 17 (14 medium, 3 low) | 15 valid, 2 valid in part (C2-6, C2-17) |
+| 2, over the fix diff | breakage | 14 (1 high, 12 medium, 1 low) | 14 valid |
+
+The three invalid findings each reported something the record or a ticket already states.
+The fixes are commits `b6308b9` (round 1) and `94efe8e` (round 2), in the record and T50 to
+T53 alone. No fix adds a decision and none changed the drafted specification text. What the
+valid high findings changed:
+
+- **What an answer names** (C-1, B-3). The confirmed rule says an answer "names the caller and
+  the arguments it answers"; the drafted `Published` leaves out the rank and the payload, and
+  the pull answers the limit. Whether "the arguments" are all of them was never asked. The
+  record now says that is not ruled, and T51 asks. The caller is named under either reading.
+- **A restart with no log** (B-1). The record states the boundary: nothing restores the last
+  id until a log exists. T50's stop puts it.
+- **Two cases no answer covers** (C-3): the end of the ids and a `now` past 48 bits. T50 no
+  longer settles them as defects; it asks.
+- **Where the check lives** (B-2). T50 keeps the queue's own check of each id against the
+  last, as the question answered for 9.1a said, and sets out only whether the source checks
+  too.
+- **The rank's place** (C-4). T52's Open points now agree with wire row 6.
+- **T46** (C-2, B-4). Handed to T46's owner, above; the record states the facts under T46's
+  heading.
+- **This ticket marked done before its closing review and gate were recorded** (C-5). They are
+  recorded here.
+- **An id that is not a UUIDv7** (B2-1, round 2). Whether the library checks the version and
+  variant of an id a source hands it is not ruled. T50 sets out both ways and asks. `§14`
+  allows no third round, so it is also under Open points.
+
+Handed to the executing agent and done in these notes: each verdict of both checkpoints with
+its reason (C-24, C2-13); the requoted gate and docs runs; the stops table and the Open
+points; and scope checks that fail closed, run beside the ticket's own Verification (B-24,
+C2-14, B2-11), since the ticket's block passes on one matching path, reads a net diff and
+does not look at `quint/` or `loadgen/`. Handed to other owners: the items for T45, T46, T47
+and T48 above. Nothing was applied outside this ticket's Files touched.
+
+Round 1, each verdict with its reason in one line:
+
+| Finding | Severity | Verdict | Reason, in one line |
+| --- | --- | --- | --- |
+| C-1 | high | valid in part | The confirmed rule says an answer "names the caller and the arguments it answers"; no answer says whether that is every argument of the trigger or the ones that identify the action, and the record presents the drafted lists as ... |
+| C-2 | high | valid | T46 step 4 names `requires: limit >= 1` for `PullClaimsFrontPocket` alone; `PullFindsNoPocket` (`docs/specs/pachinko.allium` lines 573 to 578) has no limit guard, and the record gives it one. |
+| C-3 | high | valid | T50 step 6 says that if no stop is reached the end of the ids and a `now` past 48 bits "are decided as defects of the deployment"; no answer covers either, and T50's own Open points says "rules neither". |
+| C-4 | high | valid | T52's Open points says both implementations answer a caller that never joined "before any refusal of this contract"; wire row 6 puts the rank refusal before the unknown-publisher check, and T52 says so itself at "The other ... |
+| C-5 | high | valid | `status: done` is set while the closing review's record and the final `just check` are still owed; expected at this point of step 7. |
+| C-6 | medium | valid in part | Same unruled reading as C-1: the three Pull answers name the consumer and not `limit`. |
+| C-7 | medium | valid in part | The by-id rules take `lease_id` and emit `lease: lease`, the lease looked up. |
+| C-8 | medium | valid | The Decision summary says "A release answers the pocket's fate"; the answer is "The fate and the lease's id", and consequence 4 and wire row 9 carry the id. |
+| C-9 | medium | valid in part | The start row reads "T47's" and "Consequences" gives T47 "its surface" as settled, while T47 asks whether the trigger has a surface. |
+| C-10 | medium | valid | The check-order table lists five bound names as what the refusal lists; consequence 5 says the bounds "take the names T47's rule gives them". |
+| C-11 | medium | valid | T47 does not mention `last_lease_id` (`git grep -c last_lease_id tickets/T47-start-rule-and-config-bounds.md` finds none), so T47 landing second cannot follow its own steps to the line consequence 3 owes. |
+| C-12 | medium | valid | T46 step 5 tests a pull with a pocket queued; no step tests or catalogs the same answer with nothing queued, which the record says a row pins. |
+| C-13 | medium | invalid | T50 states this itself ("The comment on `entity Lease` runs ahead of this ticket"), lands the comment whole because the answer to point 7 was given on that text, names the two clauses in its hand-back, has T52 re-read the ... |
+| C-14 | medium | valid in part | The record calls the calendar meaning "this ticket's" reading that "rules nothing on T42's own open point", then states it in bold as "`now` has to keep a calendar meaning". |
+| C-15 | medium | valid in part | The readings are labelled as readings and the tests are marked as resting on them, so they are not rulings. |
+| C-16 | medium | valid | Step 5 offers a check "in the source alone" and step 8 writes the check into the claim. |
+| C-17 | medium | valid | "recovery restores the last id granted, made durable before the id was exposed" prescribes one mechanism; the requirement is that no lease gets an id an earlier lease had, which a durable mark above every exposed id also meets. |
+| C-18 | medium | valid in part | T51's steps 2 and 8 have the double's release return the fate and the id, and its test list and acceptance ask for the fate alone: the two disagree. |
+| C-19 | medium | valid in part | `EqualRankRefused` carries the pocket key, the record key and the rank and not the payload or the publisher (`double/pachinko_double/publish.py` line 296). |
+| C-20 | medium | valid in part | True, and already stated by the record, T52 and T43's Open points: the reference defines no order between clauses. |
+| C-21 | medium | valid in part | Each step is asked to name what its own ticket touches, and T50's and T51's do. |
+| C-22 | medium | valid | Step 2 reopens the question if the merge brings `quint/traces/`; step 10 names a replay and ack, nack or renew only. |
+| C-23 | medium | valid | Step 3 skips the section or steps 4 to 8; step 7 still says "Commit the section" and acceptance still asks for a step-7 ruling. |
+| C-24 | medium | valid | §14 asks for "each verdict with a one-line reason"; the T43-1 table gives counts. |
+| C-25 | low | valid in part | The record leaves out lost options that the hand-back lists: the two other wire values of the pull outcome, the two other start-refusal names, the two alternatives to the reply rule, and the two alternatives to the wire table. |
+| C-26 | low | valid | "What follows from the rule" lists the error reply's shape, which no answer and no row of the wire table rules; it is the HTTP API's as documented. |
+| C-27 | low | invalid | T50 cites no scratch path and no transcript. |
+| B-1 | high | valid | No write-ahead log exists, so nothing restores the last id at a restart; across one, "never reused" rests on the source alone, and the record states the guarantee without that boundary. |
+| B-2 | high | valid | The library accepts any `LeaseIds` and the drafted claim rule keeps `requires: lease_id > queue.last_lease_id`, so a check "in the source alone" meets neither. |
+| B-3 | high | valid in part | The argument lists are the C-1 question, not ruled. |
+| B-4 | high | valid | `loadgen/src/probe.rs` pulls with a limit of 0 and no lease at lines 101 and 148, to claim the probe pocket and to check the queue is empty; `loadgen/src/client.rs` lines 184 to 190 accept `no_pocket` and `batch` alone. |
+| B-5 | medium | valid in part | As C-20. |
+| B-6 | medium | valid | Under the new order the claim reads `now` before it asks for its id, `Queue::now` holds what it reads, and `Snapshot` has no `latest` (`crates/libpachinko/src/queue/inspect.rs` lines 73 to 90). |
+| B-7 | medium | valid | As C-3. |
+| B-8 | medium | invalid | The record says this beside the excerpt ("The line for `RankOutOfRange` needs the bound"), T52 step 4 lands the guarantee without that line while T48 has not merged, and "What the green run does not show" says no prose is checked. |
+| B-9 | medium | valid | As C-2. |
+| B-10 | medium | valid in part | "T47: `ConfigError` reports every broken bound" drops the record's own qualification that whether the Rust gains anything for the three TTL bounds is T47's question. |
+| B-11 | medium | valid | T50 leaves the model's `Batch` and release on the list's index, T51 adds `Released` carrying "the lease", and T52 moves only the release's argument and lookup. |
+| B-12 | medium | valid in part | Form C declares no enum, against the option chosen ("as declared enums"), and step 3 lists it among the forms with "what it lacks" as if it were a spelling. |
+| B-13 | medium | valid | RFC 9562 section 6.2 has Method 1's counter randomly initialised at each tick and its trailing bits random; "or fixed", "or zero" and "full after 4096 claims" are true of a counter that starts at 0, which is this tree's fake ... |
+| B-14 | medium | valid | Removing `getrandom` changes `Cargo.lock`, and the recipe that writes it is `just lock`, a network recipe (`Justfile` lines 151 to 156) no step authorises. |
+| B-15 | medium | valid | `double/tests/test_coverage.py` line 60 pins `SCENARIO_COUNT = 93`; T50 and T51 may add a row and neither lists the file. |
+| B-16 | medium | valid | A missing key in an existing pocket already answers `NewKey` (`crates/libpachinko/src/queue/pockets.rs`, `raise`), so the Rust's two revive corners cannot be red. |
+| B-17 | medium | valid in part | The sentence is the one T43's step 6 asked each follow-up to carry, about a tree with fixtures. |
+| B-18 | medium | valid | The discovery branches print "stop (exit 1)" and go on; T51's block does not test the status of `just --summary`. |
+| B-19 | medium | valid | The branch has no diff at step 0, so `rg -n '^[+-]\s*(requires\|when):'` over it cannot match then. |
+| B-20 | medium | valid | With a key the consumer's own lease holds, a record-first check finds the record and still answers `LeaseNotActive`, so the case does not show the order; it shows that the id is not ignored. |
+| B-21 | medium | valid | Step 1 stops if `main` lacks "any other item" of "What exists today", which a merged T45 or T50 removes on purpose; step 2 is where such items are corrected. |
+| B-22 | medium | valid | As C-23. |
+| B-23 | medium | valid | §11 asks for a fetch, a merge or rebase, and a rerun before a push is asked for; T53's close has none. |
+| B-24 | medium | valid in part | T53's check reads four directories and not its Files touched. |
+| B-25 | low | valid | A pull with a limit of 0 inside a lease still returns the lease id after T50 and T46 (`docs/reference/http-api.md` lines 143 to 146), so only the first of the two quoted statements goes false. |
+| B-26 | low | valid | `surface Publishing` has three guarantees (`docs/specs/pachinko.allium` lines 1124, 1134 and 1144). |
+| B-27 | low | valid | The Rust and the wire already tell `lease_not_active` from `lease_not_yours`, so only the double's callers learn more. |
+| B-28 | low | valid | `rg -n 'scenario: S0(27\|76\|90)'` and the three-name obligation search exit 0 on one match. |
+
+Round 2:
+
+| Finding | Severity | Verdict | Reason, in one line |
+| --- | --- | --- | --- |
+| C2-1 | medium | valid | The confirmed rule says an answer "names the caller and the arguments it answers". |
+| C2-2 | medium | valid | T51 landing first adds the publisher to five emissions and to the model's `Published`; T45 landing second removes the trigger's argument, and its Non-goals say "no change to what an action answers" ... |
+| C2-3 | medium | valid | No answer says whether the library checks the version and variant bits of an id a source hands it: ruling 2 says the id is a UUIDv7, the 9.1a question has the queue check each id "against the last", and wire row 8 holds only ... |
+| C2-4 | medium | valid | "recovery resumes from a mark ... made durable before those ids were exposed" is a mechanism. |
+| C2-5 | medium | valid | T51's Non-goals promise the `NothingClaimed` edit "to what the double and the model hand back for it" when T46 has merged; step 4 lands only the lines under "The text this ticket adds", and steps 5 and 8 do not mention it. |
+| C2-6 | medium | valid in part | True that no answer covers the double's release and the id; round 1 listed it for the maintainer, and T51's Context and Open points call it this ticket's reading. |
+| C2-7 | medium | valid | T52's "The other tickets" says it "leaves T51's `ensures` as merged"; its Non-goals and step 3 change those emissions if the answer names the id itself. |
+| C2-8 | medium | valid | Step 8 says that under the narrower reading the fields of `EqualRankRefused` "stay". |
+| C2-9 | medium | valid | In T50 step 4, T51 step 5 and T52 step 5 the run of `just quint-traces` is written before the stop for a tree that has `quint/traces/` and no such recipe (`Justfile` has none at `b6308b9`). |
+| C2-10 | medium | valid | T53 step 1 branches from `main` and step 9 merges "the base step 1 settled" after a fetch, which moves `origin/main` and not a local `main`. |
+| C2-11 | medium | valid | Run here: the allowlist fails on an authorised `tickets/T54-*.md` and passes a `docs/explanation/prior-art.md` edit on the withdrawal and no-store branches. |
+| C2-12 | medium | valid | On the no-store branch steps 4 to 6 do not run, so step 5's review does not, and step 7's stop is reached with nothing reviewed; the acceptance criterion "Each adversarial review in Steps ran" cannot then be met as written. |
+| C2-13 | medium | valid | T43's table for T43-1 gives counts and names a subset; its `just check-docs` quote is headed `e3744d1`, before the merge. §14 and §11 ask for more. |
+| C2-14 | medium | valid | T43's Verification reads one net diff, filters three directories and tests both registrations with one `rg -c`. |
+| C2-15 | low | valid | Run here: `S0270`, `S0761` and `S0902` print "exit 0 (3 of 3)"; a prose line ending in an obligation id counts as a tag; the `PullClaimsFrontPocket` search passes on the three ids the base already has. |
+| C2-16 | low | valid | The record's paragraph on "Confirm the four" does not name the option that lost; T43's hand-back lists "`Acked` and `Nacked` in place of `Marked`". |
+| C2-17 | low | valid in part | The same sentence as round 1's C-27, which round 1 ruled invalid and did not change. |
+| B2-1 | high | valid | As C2-3. |
+| B2-2 | medium | valid | "The id after a full counter steps its timestamp" is not the confirmed text, which steps "where no id stamped `now` would be above the last id". |
+| B2-3 | medium | valid | The record's mark is "at or above every id exposed"; the guarantee is over ids granted. |
+| B2-4 | medium | valid | As C2-1 and C2-2. |
+| B2-5 | medium | valid | Under "every argument" the module's `Batch` gains `limit`; T51's model step changes `Published` and `Released` alone, and `quint/pachinko.qnt` line 145 defines `Batch` with no limit. |
+| B2-6 | medium | valid | T51's acceptance asks that "Each emission in the module carries the arguments that answer gives" while an answer that names `lease_id` is T52's to land. |
+| B2-7 | medium | valid | T52 applies the answer to the double's fields and lands both guarantees "as drafted", whose last sentence says a refusal tells "what the caller sent". |
+| B2-8 | medium | valid | `Cargo.lock` has one `getrandom` package (0.4.3), named by `pachinko` and by `rand` (under `proptest`). |
+| B2-9 | medium | valid | Run here: with one unreadable input `rg` exits 2, the pipeline's status is dropped by the command substitution, and the count test prints "exit 0 (3 of 3)". |
+| B2-10 | medium | valid | As C2-11. |
+| B2-11 | medium | valid | As C2-14. |
+| B2-12 | medium | valid | As C2-9. |
+| B2-13 | medium | valid | `Queue::now` is `self.latest.max(self.clock.now())` (`crates/libpachinko/src/queue.rs` lines 276 to 278). |
+| B2-14 | low | valid | The source's id is the epoch and a serial (`crates/pachinko/src/lease_ids.rs`, `next`), and a batch reply carries it. |
+
+### Close (step 7)
+
+`status: done` is set here and in `tickets/README.md`. The base was fetched and merged before
+the review (see "The merge"); `origin/quint-spec` was still at `a964e7a` when these commands
+ran. The ticket's Verification block, with `<base>` as `origin/quint-spec`, then the stronger
+scope checks:
+
+```text
+# commit 94efe8e
+$ just check-docs; echo "exit $?"
+prek run --all-files markdownlint-cli2 typos lychee
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+bg-validate-docs
+Validated 55 pages and 56 canonical topics.
+exit 0
+$ git diff --name-only origin/quint-spec...HEAD | rg -c "^(docs/decisions|tickets)/"; echo "exit $?"
+9
+exit 0
+$ mkdir -p ai_tmp && git diff --name-only origin/quint-spec...HEAD >| ai_tmp/t43-names.txt; echo "git diff: exit $?"
+git diff: exit 0
+$ rg -n "^(docs/specs|crates|double)/" ai_tmp/t43-names.txt; [ "$?" -eq 1 ]; echo "exit $?"
+exit 0
+$ rg -c "caller-contract" docs/manifest.yml docs/decisions/README.md; echo "exit $?"
+docs/manifest.yml:1
+docs/decisions/README.md:1
+exit 0
+
+# the stronger scope checks
+$ [ -s ai_tmp/t43-names.txt ]; echo "exit $?"
+exit 0
+$ rg -n -v <the ten paths> ai_tmp/t43-names.txt; [ "$?" -eq 1 ]; echo "exit $?"
+exit 0
+$ git log --format=%h origin/quint-spec..HEAD >| ai_tmp/t43-commits.txt; echo "git log: exit $?"; [ -s ai_tmp/t43-commits.txt ]; echo "exit $?"; wc -l < ai_tmp/t43-commits.txt
+git log: exit 0
+exit 0
+      19
+$ git log --format=%h -1 origin/quint-spec -- docs/specs crates double quint loadgen >| ai_tmp/t43-protected-control.txt; echo "git log: exit $?"; [ -s ai_tmp/t43-protected-control.txt ]; echo "exit $?"
+git log: exit 0
+exit 0
+$ git log --format=%h origin/quint-spec..HEAD -- docs/specs crates double quint loadgen >| ai_tmp/t43-protected.txt; echo "git log: exit $?"; [ ! -s ai_tmp/t43-protected.txt ]; echo "exit $?"
+git log: exit 0
+exit 0
+$ rg -c "caller-contract" docs/manifest.yml; echo "exit $?"
+1
+exit 0
+$ rg -c "caller-contract" docs/decisions/README.md; echo "exit $?"
+1
+exit 0
+$ git status --short; echo "exit $?"
+exit 0
+```
+
+The full gate, run on the clean worktree at the same commit:
+
+```text
+# commit 94efe8e
+$ PATH="$HOME/.cargo/bin:$PATH" just check; echo "exit $?"
+bg-project-check clean "$1"
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+exit 0
+$ git status --short; echo "exit $?"
+exit 0
+```
+
+These notes were written after those runs, so the commit that holds them differs from `94efe8e`
+in this file alone. Pushing the branch and opening the pull request are each asked of the
+maintainer separately and neither was done.
 
 ## Open points
 
@@ -973,8 +1312,26 @@ What stays open, and where it goes:
 - **How the Quint model carries a refusal's name.** Left to T52 as a question for the
   maintainer (consequence 7).
 - **The shape of `LeaseIds::next` beyond being handed `now`, and the counter layout.** Left to
-  T50 (consequence 6), which stops before a layout gives up what today's random bits give.
-  Two cases no answer covers go with it: the end of the ids, and a `now` past 48 bits.
+  T50 (consequence 6), which stops in every run to ask about the two cases no answer covers,
+  the end of the ids and a `now` past 48 bits, and before a layout gives up what today's
+  random bits give or steps its timestamp while a higher value is left.
+- **What the library checks of an id it is handed** is not ruled: its version and variant as
+  a UUIDv7, or the order alone. Wire row 8 holds only while no lease has an id that is not a
+  version 7 UUID. T50 sets out the two ways and asks. This was the one high finding of review
+  T43-2's second round, and no third round runs.
+- **Which arguments an answer or a refusal names** is not ruled. The record says so under
+  "What the draft chose that no answer fixes"; T51 asks, and T46 and T52 follow the answer.
+  With it goes whether the guarantees' sentence on what a refusal tells stands under a
+  narrower reading.
+- **What holds across a restart with no log** is not ruled. The record states the boundary
+  under open point 9, and T50 puts it.
+- **`Published` names the publisher while `Publish` takes one**, by the confirmed rule, and
+  whichever of T45 and T51 lands second takes it out. `tickets/T45-drop-joining.md` does not
+  yet say so.
+- **What the double carries of what the caller sent** is ruled nowhere. T51 and T52 read
+  T51's answer and ask where it is silent.
+- **A claim that fails after reading `now`** leaves the queue's held time alone in T50, as
+  today; whether it may move it is `tickets/T42-clock-model.md`'s.
 - **What the tests of a released lease rest on** once a release returns the fate and the id,
   and whether `LeaseStatus::Released` stays public. T51 puts it to the maintainer.
 - **`ConfigRefused` if no surface provides the start trigger.** Consequence 5 presumes T47
@@ -984,7 +1341,8 @@ What stays open, and where it goes:
 - **Three readings the maintainer saw but did not confirm in words**, on consequence 1 (when
   the stepping happens, that it does not advance the queue's time, that the library's check
   catches a faulty source). T50 states them as readings and confirms them against the record.
-- **T46, T47 and T48 predate the record.** Their owners bring them up to it; nothing in them
-  was edited here.
+  T50 keeps the queue's own check and sets out only whether the source checks too.
+- **T45, T46, T47 and T48 predate the record.** Their owners bring them up to it, from the list
+  under "For the maintainer: the tickets that waited"; nothing in them was edited here.
 - **The note in `tickets/T42-clock-model.md`** reaches T42's own worktree only when this
   branch merges or the note is carried over.
