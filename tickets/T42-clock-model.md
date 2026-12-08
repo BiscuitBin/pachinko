@@ -1122,6 +1122,68 @@ there. What followed:
   is recommended in the record; Neon's own choices are shown to the maintainer as Neon's,
   apart from the options.
 
+**2026-12-07, the second asking.** With the page of diagrams open and Neon's reading
+shown under each question as advice, the first two dialogs were put again. The
+maintainer's answers, each quoted as given:
+
+| Question | Answer |
+| --- | --- |
+| Open point 1: what the rules do with a clock reading behind the latest time, and where "never decreases" lives | "Form (a), held" |
+| Sub-point 1c: which accepted outcomes move the latest time | "Only rules that read now" |
+| Open point 3: does a tick with nothing due move time on | "Yes" |
+| Open point 2: is a tick one outcome, or several | "Several outcomes" |
+| The draft's own two statements (an outcome has one time; no action is processed inside a tick) | "Both stand" |
+| Open point 4: what a tick reports | Not answered: "I'm not sure.", with the same request for diagrams and Neon's advice as at the first asking |
+| Open point 4: where the tick is stated | Not answered: the same request |
+| Open point 5: the expiry rules' two guards (N37) | Not answered: "I'm not sure I follow.", with the same request |
+
+"Form (a), held" is the fourth form, drafted after Neon's first read: `now` is the
+clock's reading and may be behind an earlier one, and each rule that reads the clock
+takes `max(now, queue.latest)`, stamps from it and sets `queue.latest` to it. It moves
+the hold into the module, so the wording of rulings 1 and 4 ("`now` never decreases";
+"the hold stays as a backstop") is restated by this answer: what never decreases is the
+queue's time.
+
+For the three unanswered questions a second, narrower read was asked of Neon, with the
+five answers above as fixed, and a second page was built that walks through those three
+alone, with the text each option would give. Three more drafts that follow the answers
+so far were written and checked, one for each way to state the tick: in the Clock comment
+only, on a Timekeeping surface with named guarantees and no rule for the tick, and on a
+surface with a rule that moves the latest time on every tick. `8d132b7`, with this ticket
+changed and uncommitted:
+
+```text
+the answers so far, tick in the Clock comment       git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+the answers so far, a surface with guarantees        git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+the answers so far, a surface and TickMovesTimeOn    git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+```
+
+Neon's second read (`agy`, `gemini-4-neon-high`, plan mode, file reads only) judged, as
+advice: open point 4's report "Not stated"; the tick stated on a Timekeeping surface with
+named guarantees and no rule for the tick, with the Clock comment alone as a runner-up
+that also fits; and the two guards as labelled restatements with `LeaseLapsed` carrying
+the time. It found nothing written against the latest time moving on a step where no
+rule fires: the Quint series' README calls the clock "the one exception" from QM09 on.
+What was checked of it before it was shown:
+
+- Of its 58 quotes, 53 are in the repository's files word for word, 3 are close
+  paraphrases of sentences that are there, and 2 are this agent's wording of the
+  maintainer's answers, from the brief. The 16 quotes shown on the page are each in the
+  file Neon attributes them to.
+- Three of its verdicts were softened. It called "each expiry rule reads the clock
+  itself", "guards" and "wait for T39's surface" inconsistent with the answers already
+  given. The options the maintainer chose do not say enough for that: the first is
+  coherent and is not the text that was drafted, the second fits only with a notice from
+  outside the tick, which nothing has, and the third is the Clock comment for now. Its
+  verdict on "the tick as rules" stands, because the record says the same.
+- The counts shown are counts of the checked drafts, not Neon's: 32 rules and 12
+  guarantees with the Clock comment only, 32 and 15 with the surface, 33 and 14 with the
+  surface and the rule.
+
+One point the page states that the first dialogs did not: with "Only rules that read
+now" and "Yes" together, an idle tick is the one case where the latest time moves and no
+rule fires, unless the tick has a rule of its own.
+
 ### The follow-up tickets and review T42-2 (step 7)
 
 ### Merge and gate (step 8)
