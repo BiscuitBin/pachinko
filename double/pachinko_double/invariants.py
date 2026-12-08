@@ -290,11 +290,14 @@ def _marked_pocket_has_no_expiries(s: Snapshot) -> Iterator[str]:
 
 # Positions ---------------------------------------------------------------
 
+# The states a pocket has a position in: `when status = queued | leased`.
+_POSITIONED = (PocketStatus.QUEUED, PocketStatus.LEASED)
+
 
 @invariant("UniquePocketPosition")
 def _unique_pocket_position(s: Snapshot) -> Iterator[str]:
     for a, b in _distinct_pairs(s.pockets):
-        if not a.position != b.position:
+        if a.status in _POSITIONED and b.status in _POSITIONED and not a.position != b.position:
             yield f"pockets {a.key!r} and {b.key!r} share position {a.position}"
 
 
@@ -308,7 +311,7 @@ def _unique_record_position(s: Snapshot) -> Iterator[str]:
 @invariant("PocketPositionsBelowNext")
 def _pocket_positions_below_next(s: Snapshot) -> Iterator[str]:
     for p in s.pockets:
-        if not p.position < s.next_position:
+        if p.status in _POSITIONED and not (p.position is not None and p.position < s.next_position):
             yield f"pocket {p.key!r} at {p.position} is not below next_position {s.next_position}"
 
 

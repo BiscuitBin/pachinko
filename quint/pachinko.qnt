@@ -63,9 +63,12 @@ module pachinko {
   // Entities
   // ---------------------------------------------------------------------------
 
-  // Pocket. Its key is its key in `pockets`.
+  // Pocket. Its key is its key in `pockets`. Its position is the Allium's
+  // "when status = queued | leased": an idle or a parked pocket has
+  // `NoPosition`. No pocket is idle or parked yet, so nothing writes it.
   type PocketStatus = PocketQueued | PocketLeased | PocketIdle | PocketParked
-  type Pocket = { status: PocketStatus, position: int }
+  type PocketPosition = NoPosition | PositionAt(int)
+  type Pocket = { status: PocketStatus, position: PocketPosition }
 
   // Payload. The Allium's is opaque; the model's is the publish's own
   // arguments, as the walk builds it, so two publishes carry the same payload
@@ -211,16 +214,27 @@ module pachinko {
   // position. It yields "" where no pocket is queued, and is read only behind
   // `queued_pockets(s).size() > 0`. A fold, not `chooseSome`: the pinned Rust
   // evaluator, which names a violated property, does not support `chooseSome`.
+  // Every queued pocket has a position (PocketPositionsBelowNext), so neither
+  // `NoPosition` arm is taken.
   pure def frontPocket(s: State): str = {
     val free = queued_pockets(s)
-    free.fold("", (front, p) => if (free.forall(q => s.pockets.get(p).position <= s.pockets.get(q).position)) p else front)
+    free.fold("", (front, p) =>
+      match s.pockets.get(p).position {
+        | PositionAt(at) =>
+            if (free.forall(q =>
+              match s.pockets.get(q).position {
+                | PositionAt(other) => at <= other
+                | NoPosition => false
+              })) p else front
+        | NoPosition => front
+      })
   }
 
   // The state with `pocket` at the back: at `next_position`, and the counter
   // advanced. For a pocket the state holds.
   pure def atBack(s: State, pocket: str): State = {
     ...s,
-    pockets: s.pockets.setBy(pocket, p => { ...p, position: s.next_position }),
+    pockets: s.pockets.setBy(pocket, p => { ...p, position: PositionAt(s.next_position) }),
     next_position: s.next_position + 1,
   }
 
@@ -228,7 +242,7 @@ module pachinko {
   // the counter advanced. For a pocket key the state has no pocket of.
   pure def newAtBack(s: State, pocket: str): State = {
     ...s,
-    pockets: s.pockets.put(pocket, { status: PocketQueued, position: s.next_position }),
+    pockets: s.pockets.put(pocket, { status: PocketQueued, position: PositionAt(s.next_position) }),
     next_position: s.next_position + 1,
   }
 
@@ -743,19 +757,32 @@ module pachinko {
         | RecordQueued => true
       })
 
-  // for a in Pockets: for b in Pockets: a != b implies a.position != b.position
+  // for a in Pockets: for b in Pockets:
+  //   a != b and a.status in {queued, leased} and b.status in {queued, leased}
+  //     implies a.position != b.position
   val UniquePocketPosition =
     state.pockets.keys().forall(a => state.pockets.keys().forall(b =>
-      a != b implies state.pockets.get(a).position != state.pockets.get(b).position))
+      (and {
+        a != b,
+        state.pockets.get(a).status.in(Set(PocketQueued, PocketLeased)),
+        state.pockets.get(b).status.in(Set(PocketQueued, PocketLeased)),
+      }) implies state.pockets.get(a).position != state.pockets.get(b).position))
 
   // for a in Records: for b in Records: a != b implies a.position != b.position
   val UniqueRecordPosition =
     state.records.keys().forall(a => state.records.keys().forall(b =>
       a != b implies state.records.get(a).position != state.records.get(b).position))
 
-  // for p in Pockets: p.position < queue.next_position
+  // for p in Pockets: p.status in {queued, leased} implies p.position < queue.next_position
+  // With it, the field's "when status = queued | leased", which the Allium's
+  // checker keeps and Quint's does not: a queued or a leased pocket has a
+  // position, and an idle or a parked one has none.
   val PocketPositionsBelowNext =
-    state.pockets.keys().forall(p => state.pockets.get(p).position < state.next_position)
+    state.pockets.keys().forall(p =>
+      match state.pockets.get(p).position {
+        | PositionAt(at) => state.pockets.get(p).status.in(Set(PocketQueued, PocketLeased)) and at < state.next_position
+        | NoPosition => state.pockets.get(p).status.in(Set(PocketIdle, PocketParked))
+      })
 
   // for r in Records: r.position < queue.next_position
   val RecordPositionsBelowNext =
@@ -813,7 +840,7 @@ module pachinko {
           // ensures: Pocket.created(key: pocket_key, status: queued, position: pocket_position)
           // `consecutive_expiries: 0` is not written yet: the field is not modelled.
           not(prev.pockets.keys().contains(taken.pocket)),
-          state.pockets == prev.pockets.put(taken.pocket, { status: PocketQueued, position: prev.next_position }),
+          state.pockets == prev.pockets.put(taken.pocket, { status: PocketQueued, position: PositionAt(prev.next_position) }),
           // let record_position = queue.next_position + 1
           // ensures: Record.created(pocket: Pocket{key: pocket_key}, key: record_key, rank: rank,
           //   payload: payload, position: record_position, status: queued)
@@ -1042,7 +1069,14 @@ module pachinko {
                 and {
                   // let pocket = min_by(free, p => p.position)
                   free.contains(batch.pocket),
-                  free.forall(other => prev.pockets.get(batch.pocket).position <= prev.pockets.get(other).position),
+                  match prev.pockets.get(batch.pocket).position {
+                    | PositionAt(at) => free.forall(other =>
+                        match prev.pockets.get(other).position {
+                          | PositionAt(behind) => at <= behind
+                          | NoPosition => false
+                        })
+                    | NoPosition => false
+                  },
                   // ensures: Lease.created(pocket: pocket, consumer: consumer, status: active)
                   state.leases == prev.leases.append({ pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive }),
                   // ensures: pocket.status = leased
@@ -1134,7 +1168,7 @@ module pachinko {
           // ensures: pocket.status = queued
           // ensures: pocket.position = position
           // `pocket.consecutive_expiries = 0` is not written yet: the field is not modelled.
-          state.pockets == prev.pockets.set(prev.leases[taken.lease].pocket, { status: PocketQueued, position: prev.next_position }),
+          state.pockets == prev.pockets.set(prev.leases[taken.lease].pocket, { status: PocketQueued, position: PositionAt(prev.next_position) }),
           // ensures: queue.next_position = position + 1
           state.next_position == prev.next_position + 1,
           // ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: now)

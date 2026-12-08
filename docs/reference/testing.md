@@ -249,7 +249,7 @@ both.
 | S052 | A renew of an ended lease is rejected and moves nothing | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_renew_of_an_ended_lease_is_rejected_and_moves_nothing` | |
 | S053 | A release requeues the pocket at the back and its unsettled records in place, and consumes the acked ones | core, wire | `crates/libpachinko/tests/queue/lease.rs`, `a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place` | `crates/pachinko/tests/http.rs`, `a_release_requeues_or_idles_the_pocket_over_http` (driver `release_requeues`) |
 | S054 | A release with only an acked record and its deferred version requeues the pocket rather than idling it | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_release_with_only_an_acked_record_and_its_deferred_version_requeues_the_pocket` | |
-| S055 | A release idles an empty pocket | core | `crates/libpachinko/tests/queue/lease.rs`, `a_release_idles_an_empty_pocket` | |
+| S055 | A release idles an empty pocket, which then has no position | core | `crates/libpachinko/tests/queue/lease.rs`, `a_release_idles_an_empty_pocket` | |
 | S056 | A release resets the consecutive-expiry count | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_release_resets_the_consecutive_expiry_count` | |
 | S057 | A second release is rejected; a release at the grant instant is legal | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_second_release_is_rejected_and_a_release_at_the_grant_instant_is_legal` | |
 | S058 | A released lease never lapses afterwards | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_released_lease_never_lapses_afterwards` | |
@@ -269,7 +269,7 @@ both.
 | S072 | A key nacked, then published again within the same lease, waits until the lease ends; the dead letter appears then | edge, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_key_nacked_then_published_again_within_the_lease_waits_until_the_lease_ends` | |
 | S073 | Superseded entries decay at `shed_at` plus `superseded_ttl` | core | `crates/libpachinko/tests/queue/decay.rs`, `superseded_entries_decay_at_shed_at_plus_superseded_ttl` | |
 | S074 | Dead letters decay at the lease's end plus `dead_letter_ttl` | core | `crates/libpachinko/tests/queue/decay.rs`, `dead_letters_decay_at_the_lease_end_plus_dead_letter_ttl` | |
-| S075 | Pockets and records form one strict, deterministic order | edge | `crates/libpachinko/tests/queue/expiry.rs`, `pockets_and_records_form_one_strict_deterministic_order` | |
+| S075 | Queued and leased pockets, and records, form one strict, deterministic order | edge | `crates/libpachinko/tests/queue/expiry.rs`, `pockets_and_records_form_one_strict_deterministic_order` | |
 | S076 | The consumer view exposes only the active lease and its held versions, each with its mark | core | `crates/libpachinko/tests/queue/lease.rs`, `the_consumer_view_exposes_only_the_active_lease_and_its_held_versions` | |
 | S077 | An ack resets the consecutive-expiry count | edge, wire | `crates/libpachinko/tests/queue/expiry.rs`, `an_ack_resets_the_consecutive_expiry_count` | `crates/pachinko/tests/http.rs`, `an_ack_resets_the_expiry_count_over_http` (driver `ack_resets_count`) |
 | S078 | Scenario A: an acked version is consumed at the lease's end, by release or lapse, and the version deferred behind it is queued at its arrival position | core, decision:0020 | `crates/libpachinko/tests/queue/lease.rs`, `scenario_a_an_acked_version_is_consumed_and_the_deferred_one_queued_at_its_arrival` | |
@@ -429,7 +429,7 @@ cases: the probe pocket is not the front, no batch landed before `expires_at`, t
 takes more than 60 s, or the queue still holds a pocket after the drain.
 
 The recipe runs `cargo run --locked` against `loadgen/Cargo.lock`, which `just lock-check`
-checks beside the workspace, fuzz, pixi and Quint CLI lockfiles, the Apalache pin and the evaluator pin. The gates `fmt-check` and `clippy` cover the crate
+checks beside the workspace, fuzz, pixi and Quint CLI lockfiles and the Apalache, evaluator, smolvm and Quint Studio pins. The gates `fmt-check` and `clippy` cover the crate
 by `--manifest-path`, as they cover `fuzz/`. `loadgen/Cargo.toml` copies the root lint
 table, so keep it aligned. `just test-loadgen` runs the crate's own unit tests, which
 `just test` cannot reach, and CI's `loadgen` job runs them; they are not a gate in

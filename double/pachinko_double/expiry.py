@@ -109,16 +109,19 @@ def _at_threshold(view: View, pocket: Pocket) -> bool:
     return pocket.consecutive_expiries + 1 >= view.config.max_consecutive_expiries
 
 
-def _expire(view: View, outcome: "Outcome", lease: Lease, pocket: Pocket, status: PocketStatus) -> None:
-    """The writes every expiry rule shares, then the pocket's status."""
+def _expire(
+    view: View, outcome: "Outcome", lease: Lease, pocket: Pocket, status: PocketStatus, position: int | None
+) -> None:
+    """The writes every expiry rule shares, then the pocket's status and position."""
     # ensures: lease.status = expired
     # ensures: lease.ended_at = now
     # ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: now)
     lease_end.end_lease(view, outcome, lease, LeaseStatus.EXPIRED, view.now)
     # ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
     # ensures: pocket.status = <status>
-    # The pocket's position is untouched: queued, it keeps its place at the front.
-    outcome.replace(replace(pocket, status=status, consecutive_expiries=pocket.consecutive_expiries + 1))
+    # pocket.position is the calling rule's.
+    expiries = pocket.consecutive_expiries + 1
+    outcome.replace(replace(pocket, status=status, position=position, consecutive_expiries=expiries))
 
 
 # rule LeaseExpiryParksPocket ----------------------------------------------
@@ -133,7 +136,8 @@ def _lease_expiry_parks_pocket_guard(view: View, event: LeaseLapsed) -> bool:
 def _lease_expiry_parks_pocket(view: View, outcome: "Outcome", event: LeaseLapsed) -> None:
     found = _lapsing(view, event)
     assert found is not None
-    _expire(view, outcome, *found, PocketStatus.PARKED)
+    # ensures: pocket.position = null
+    _expire(view, outcome, *found, PocketStatus.PARKED, position=None)
 
 
 # rule LeaseExpiryKeepsPocketAtFront ---------------------------------------
@@ -153,7 +157,8 @@ def _lease_expiry_keeps_pocket_at_front_guard(view: View, event: LeaseLapsed) ->
 def _lease_expiry_keeps_pocket_at_front(view: View, outcome: "Outcome", event: LeaseLapsed) -> None:
     found = _lapsing(view, event)
     assert found is not None
-    _expire(view, outcome, *found, PocketStatus.QUEUED)
+    # The pocket's position is untouched, so it keeps its place at the front.
+    _expire(view, outcome, *found, PocketStatus.QUEUED, position=found[1].position)
 
 
 # rule LeaseExpiryIdlesEmptyPocket -----------------------------------------
@@ -173,8 +178,8 @@ def _lease_expiry_idles_empty_pocket_guard(view: View, event: LeaseLapsed) -> bo
 def _lease_expiry_idles_empty_pocket(view: View, outcome: "Outcome", event: LeaseLapsed) -> None:
     found = _lapsing(view, event)
     assert found is not None
-    # The pocket keeps its position, which no rule reads while it is idle (N27).
-    _expire(view, outcome, *found, PocketStatus.IDLE)
+    # ensures: pocket.position = null
+    _expire(view, outcome, *found, PocketStatus.IDLE, position=None)
 
 
 LEASE_EXPIRES_AT = SPECIFICATION.register(

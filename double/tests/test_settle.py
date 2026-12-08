@@ -78,7 +78,7 @@ class RenewGuardTest(unittest.TestCase):
     def test_it_holds_only_for_the_consumers_own_active_lease(self) -> None:
         state = snapshot(
             consumers=(Consumer("c1"), Consumer("c2")),
-            pockets=(pocket("p", PocketStatus.LEASED, position=0), pocket("q", PocketStatus.IDLE, position=2)),
+            pockets=(pocket("p", PocketStatus.LEASED, position=0), pocket("q", PocketStatus.IDLE, position=None)),
             records=(held("p", "k", position=1),),
             leases=(
                 lease("lease-1", "p", "c1"),
@@ -159,7 +159,9 @@ class ReleaseTest(unittest.TestCase):
         for key in ("a1", "a2"):
             queue.ack("c1", lease_id, key)
         before = queue.snapshot()
-        (a,) = before.pockets_keyed("a")
+        (leased,) = before.pockets_keyed("a")
+        self.assertEqual(leased.status, PocketStatus.LEASED)
+        self.assertIsNotNone(leased.position, "a leased pocket has a position")
         queue.release("c1", lease_id)
         state = queue.snapshot()
         ended = ended_lease(state, lease_id)
@@ -167,8 +169,8 @@ class ReleaseTest(unittest.TestCase):
         (idle,) = state.pockets_keyed("a")
         self.assertEqual(
             (idle.status, idle.consecutive_expiries, idle.position),
-            (PocketStatus.IDLE, 0, a.position),
-            "an idle pocket keeps its position (spec note N27)",
+            (PocketStatus.IDLE, 0, None),
+            "an idle pocket has no position (spec note N27)",
         )
         self.assertEqual(records_of(state, "a"), {}, "IdleHasNoRecords")
         self.assertEqual(state.next_position, before.next_position, "an idle pocket takes no position")

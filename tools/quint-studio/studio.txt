@@ -1,0 +1,11 @@
+# Quint Studio's Linux AppImage, which runs in the smolvm machine (decision 0024). Pinned
+# by the SHA-256 of the build the maintainer reviewed, since upstream publishes only the
+# moving stable/latest URL and no checksum (ruling 1). Moved by hand, never by Renovate:
+# docs/how-to/maintain-dependencies.md, "Quint Studio". version= is read from the final
+# URL stable/latest redirected to; the build prints none, and nothing checks it against
+# the build. Read with sed, never sourced; scripts/check-quint-studio-pin.sh checks its
+# form in gate 2, and just install-quint-studio checks the download against it.
+url=https://studio.quint.sh/dl/stable/latest/appimage-x86_64
+version=0.3.0
+sha256=47d20dafa93dff0f465b748841d43c1555a935636e398b5ea8c383c0b72524da
+reviewed=2026-11-30

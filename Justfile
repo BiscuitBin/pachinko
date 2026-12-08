@@ -113,6 +113,33 @@ install-quint-evaluator:
 check-quint-evaluator-archive file:
     sh scripts/install-quint-evaluator.sh --check-archive "$1"
 
+# The four smolvm script lines (here, lock-check's, smolvm, smolvm-purge) clear
+# SHELLOPTS, BASH_ENV, ENV and PS4 so none can make the script's /bin/sh skip or
+# trace it; the recipe's own sh has read them already, which this cannot undo.
+# smolvm, the microVM that runs Quint Studio, from the release tarball
+# tools/smolvm/smolvm.txt pins by SHA-256, into the gitignored .tools/smolvm/
+# (network, unless the stamped install is already in place, when it skips).
+# macOS on arm64 only. Replaces a tree its stamp does not match, after checking
+# the download's hash, its members, its own checksums.txt and the binary's
+# signature and Hypervisor entitlement; a symlink or non-directory at .tools or
+# .tools/smolvm is refused, not replaced, and so is a run while another holds
+# the install lock, .tools/smolvm.lock (decision 0024). It never runs smolvm.
+install-smolvm:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-smolvm.sh
+
+# Quint Studio's Linux AppImage, from stable/latest, installed into the
+# gitignored .tools/quint-studio/ only if its SHA-256 is the one
+# tools/quint-studio/studio.txt pins (network, unless the stamped install is
+# already in place, when it skips). macOS on arm64 only. On a mismatch it
+# prints both hashes and the re-pin procedure and installs nothing; a symlink
+# or non-directory at .tools or .tools/quint-studio, a symlink or non-regular
+# file at the AppImage or its stamp, and a run while another holds
+# .tools/quint-studio.lock are refused (decision 0024). It never runs Studio.
+# Its env -u clears what the smolvm lines clear, for the same purpose and with
+# the same limit.
+install-quint-studio:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-quint-studio.sh
+
 # The four Cargo and pixi lockfiles, exactly as committed. Never rewrites any.
 # The fifth, tools/quint/package-lock.json, is `install-quint`'s.
 sync:
@@ -149,11 +176,17 @@ lock-upgrade:
 # node_modules/: its quint= must be the Quint CLI version both
 # npm files pin, so a move of that pin fails here until the Apalache pin is
 # reviewed against the new CLI. It checks that quint= was edited, not that
-# apalache= is the new CLI's; `install-apalache` checks that. The last line
+# apalache= is the new CLI's; `install-apalache` checks that. The seventh line
 # does the same for tools/quint/evaluator.txt, the Rust evaluator's pin, and
 # also requires one sha256.<platform>= line for each platform pyproject.toml
 # lists, reading pyproject.toml too; `install-quint-evaluator` checks that
-# evaluator= is the new CLI's QUINT_EVALUATOR_VERSION.
+# evaluator= is the new CLI's QUINT_EVALUATOR_VERSION. The line after it checks
+# the form of tools/smolvm/smolvm.txt, the smolvm pin, from the file alone
+# (decision 0024); `install-smolvm` checks the download against it. The last
+# checks the form of tools/quint-studio/studio.txt, Quint Studio's pin, from the
+# file alone and never against the clock; `install-quint-studio` checks the
+# download against it. Its env -u clears what the smolvm lines clear, for the
+# same reason and with the same limit.
 lock-check:
     cargo update --workspace --locked --offline
     cargo update --workspace --locked --offline --manifest-path fuzz/Cargo.toml
@@ -162,6 +195,8 @@ lock-check:
     npm ci --dry-run --offline --prefix tools/quint
     sh scripts/check-apalache-pin.sh
     sh scripts/check-quint-evaluator-pin.sh
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-smolvm-pin.sh
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-quint-studio-pin.sh
 
 # The shim, then every hook environment (seven clones; Go under prek's cache;
 # the ripsecrets build with the machine's rustup and the pinned toolchain), so
@@ -566,6 +601,42 @@ quint *args:
     sh scripts/install-apalache.sh --check -- "$@"
     sh scripts/install-quint-evaluator.sh --check -- "$@"
     env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH={{ quote(justfile_directory() / ".pixi" / "envs" / "default" / "lib" / "jvm" / "bin") }}:"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+
+# The stamped smolvm, run by path in a cleared environment with its machine
+# state outside the worktree (decision 0024): the state directory
+# ~/Library/Caches/pachinko/smolvm/<worktree>-<hash>/, reached through the state
+# link /tmp/pachinko-smolvm-<hash>, which is made again after a restart. One
+# process checks the install under .tools/smolvm.lock, refuses a caller's
+# SMOLVM_*, DYLD_*, XDG_*_HOME or DOCKER_CONFIG and --state-dir, takes the state
+# lock beside the state directory, checks the state, then runs smolvm, holding
+# both locks until smolvm ends; a second smolvm command for this worktree is
+# refused meanwhile. Network: smolvm pulls images and its guests reach out.
+smolvm *args:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/smolvm.sh run "$@"
+
+# Removes this worktree's smolvm state, the state link and the state directory,
+# and nothing else; it refuses while smolvm lists any machine there, or when the
+# listing fails. The lock entry, the parents and .tools/smolvm-state-id stay.
+# `--orphan <name>` does the same for the state of a worktree that is gone, and
+# `--orphan <name> --delete <machine>` deletes one machine left in it.
+smolvm-purge *args:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/smolvm.sh purge "$@"
+
+# Quint Studio's `serve` in this worktree's own smolvm machine, on host loopback
+# only (decision 0024): `up` makes, provisions, checks and starts the machine and
+# prints the URL with its token and the port; `status` confirms it and prints the
+# same, changing nothing; `stop` stops it; `down` deletes it, keeps Studio's data
+# directory and prints the command that would delete that; `mcp` is the command of
+# Studio's MCP server on standard input and output, which refuses in one line unless
+# the machine runs as `up` left it (QS05). Every smolvm command goes through
+# scripts/smolvm.sh. Network: the first `up` pulls the image and installs packages
+# from the snapshot.debian.org timestamp tools/quint-studio/snapshot.txt fixes, and
+# the guest reaches out. Its env -u clears what the smolvm lines clear, for the same
+# purpose and with the same limit. The line is quiet and the recipe has no exit
+# message, so `just` adds nothing to `mcp`'s standard error.
+[no-exit-message]
+studio *args:
+    @/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/studio.sh "$@"
 
 # Redraw the SVG diagrams a decision record embeds, from scripts/diagrams.py,
 # which owns their layout and words: edit the script, never an SVG. It writes

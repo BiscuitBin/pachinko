@@ -300,6 +300,7 @@ class ExpiryRulesTest(unittest.TestCase):
         position = pocket(queue, "a").position
         first = batch(queue, "c1", 10)
         self.assertEqual(keys(first), ["a1", "a2"])
+        self.assertEqual(pocket(queue, "a").position, position, "a claim leaves the position")
         lapse(self, queue, clock)
         found = pocket(queue, "a")
         self.assertEqual(
@@ -314,6 +315,26 @@ class ExpiryRulesTest(unittest.TestCase):
         self.assertNotEqual(second.lease, first.lease)
         self.assertEqual(keys(second), ["a1", "a2"])
 
+    def test_two_lapsed_pockets_are_claimed_in_their_old_order_whichever_lapses_first(self) -> None:
+        # No catalog row covers two lapses, so it is untagged.
+        for first, lapses in (("a", (10, 11)), ("b", (11, 12))):
+            with self.subTest(first=first):
+                queue, clock = two_pockets()
+                publish(queue, "c", "c1", 1, b"c1")
+                lease_id = batch(queue, "c1", 10).lease
+                clock.set(at(1))
+                self.assertEqual(batch(queue, "c2", 10).pocket, "b")
+                if first == "b":
+                    # Renewed at 2, a's lease outlives b's by 1 ms.
+                    clock.set(at(2))
+                    queue.renew("c1", lease_id)
+                for later, order in zip(lapses, ([first, "c"], ["a", "b", "c"])):
+                    clock.set(at(later))
+                    self.assertEqual(len(queue.tick().lapsed), 1)
+                    self.assertEqual(pocket_order(queue.snapshot()), order)
+                claims = [batch(queue, consumer, 10).pocket for consumer in ("c1", "c2", "c3")]
+                self.assertEqual(claims, ["a", "b", "c"])
+
     # scenario: S061
     def test_a_lapse_with_no_records_idles_the_pocket(self) -> None:
         queue, clock = two_pockets()
@@ -323,7 +344,7 @@ class ExpiryRulesTest(unittest.TestCase):
         report = lapse(self, queue, clock)
         self.assertEqual((report.lapsed[0].status, report.lapsed[0].ended_at), (LeaseStatus.EXPIRED, at(10)))
         found = pocket(queue, "a")
-        self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.IDLE, 1))
+        self.assertEqual((found.status, found.position, found.consecutive_expiries), (PocketStatus.IDLE, None, 1))
         self.assertEqual(pocket_order(queue.snapshot()), ["b"])
 
     # scenario: S062
@@ -336,7 +357,7 @@ class ExpiryRulesTest(unittest.TestCase):
         report = claim_and_lapse(self, queue, clock, "a")
         self.assertEqual(report.lapsed[0].status, LeaseStatus.EXPIRED)
         found = pocket(queue, "a")
-        self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.PARKED, 3))
+        self.assertEqual((found.status, found.position, found.consecutive_expiries), (PocketStatus.PARKED, None, 3))
         self.assertEqual(record(queue, "a", "a1").status, RecordStatus.QUEUED)
         self.assertEqual(batch(queue, "c2", 10).pocket, "b")
         fresh = queue.snapshot().next_position
@@ -537,14 +558,13 @@ class ParkedTest(unittest.TestCase):
     def test_a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count(self) -> None:
         queue, clock = parked(self)
         before = queue.snapshot()
-        position = pocket(queue, "a").position
         now = at(3 * TTL)
         self.assertEqual(clock.now(), now)
         publish_answers_nothing(self, queue, "a", "a1", 0, b"x")
         found = pocket(queue, "a")
         self.assertEqual(
             (found.status, found.position, found.consecutive_expiries),
-            (PocketStatus.PARKED, position, 3),
+            (PocketStatus.PARKED, None, 3),
             "a stale publish touches nothing",
         )
         state = queue.snapshot()
@@ -602,8 +622,8 @@ class ParkedTest(unittest.TestCase):
 
 
 class OneStrictOrderTest(unittest.TestCase):
-    # The Rust's step is its one_strict_order: the pocket positions and the
-    # record positions are each distinct and below next_position (the four
+    # The Rust's step is its one_strict_order: the positions of the queued and
+    # leased pockets and the record positions are each distinct and below next_position (the four
     # position invariants), the records of each pocket have distinct
     # positions, and its stored pocket order is the queued pockets sorted by
     # position. The double stores no pocket order, since it is the queued
@@ -615,7 +635,8 @@ class OneStrictOrderTest(unittest.TestCase):
 
         def step() -> None:
             state = queue.snapshot()
-            pockets = [p.position for p in state.pockets]
+            active = (PocketStatus.QUEUED, PocketStatus.LEASED)
+            pockets = [p.position for p in state.pockets if p.status in active]
             records = [r.position for r in state.records]
             self.assertEqual(len(pockets), len(set(pockets)), "UniquePocketPosition")
             self.assertEqual(len(records), len(set(records)), "UniqueRecordPosition")

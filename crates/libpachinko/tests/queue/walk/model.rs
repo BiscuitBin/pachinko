@@ -26,7 +26,7 @@ pub(super) struct ModelLease {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ModelPocket {
     status: PocketStatus,
-    position: Position,
+    position: Option<Position>,
     consecutive_expiries: u32,
     records: BTreeMap<RecordKey, RecordView>,
 }
@@ -263,7 +263,7 @@ impl Model {
         );
         let pocket = ModelPocket {
             status: PocketStatus::Queued,
-            position: pocket_position,
+            position: Some(pocket_position),
             consecutive_expiries: 0,
             records: BTreeMap::from([(publication.record_key.clone(), record)]),
         };
@@ -333,7 +333,7 @@ impl Model {
         let position = self.take_position();
         let pocket = self.pocket(key);
         pocket.status = PocketStatus::Queued;
-        pocket.position = position;
+        pocket.position = Some(position);
         pocket.consecutive_expiries = 0;
         self.enqueue(key, position);
         Some(status)
@@ -393,8 +393,9 @@ impl Model {
     ) {
         let pocket = self.pocket(key);
         pocket.status = PocketStatus::Leased;
-        let entry = (pocket.position, key.clone());
-        self.pocket_order.retain(|queued| queued != &entry);
+        let position = pocket.position;
+        self.pocket_order
+            .retain(|(at, queued)| (Some(*at), queued) != (position, key));
         let lease = ModelLease {
             pocket_key: key.clone(),
             consumer_id: consumer.clone(),
@@ -548,12 +549,13 @@ impl Model {
         pocket.consecutive_expiries = 0;
         if pocket.records.is_empty() {
             pocket.status = PocketStatus::Idle;
+            pocket.position = None;
             return (Ok((PocketFate::Idle, ended)), rows);
         }
         let position = self.take_position();
         let pocket = self.pocket(&pocket_key);
         pocket.status = PocketStatus::Queued;
-        pocket.position = position;
+        pocket.position = Some(position);
         self.enqueue(&pocket_key, position);
         (Ok((PocketFate::Queued, ended)), rows)
     }
@@ -602,9 +604,12 @@ impl Model {
         } else {
             PocketStatus::Queued
         };
-        let (status, position) = (pocket.status, pocket.position);
+        let status = pocket.status;
         if status == PocketStatus::Queued {
+            let position = pocket.position.expect("a leased pocket has a position");
             self.enqueue(&key, position);
+        } else {
+            pocket.position = None;
         }
         (ended, status, rows)
     }
@@ -769,7 +774,7 @@ fn six_rows() -> Model {
     ]);
     let pocket = ModelPocket {
         status: PocketStatus::Leased,
-        position: Position::new(0),
+        position: Some(Position::new(0)),
         consecutive_expiries: 0,
         records,
     };
