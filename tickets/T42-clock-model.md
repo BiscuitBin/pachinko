@@ -1,7 +1,7 @@
 ---
 id: T42
 title: "Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it"
-status: todo
+status: done
 depends_on: [T41]
 parallel_with: []
 branch: ticket/t42-clock-model
@@ -1472,3 +1472,92 @@ two sentences, each of which would change the ruled text. The fixes of round 2 h
 third review (see Open points).
 
 ### Merge and gate (step 8)
+
+The base was merged at step 7 (`4a29333`). `git fetch origin` before this gate and again
+after it left `origin/quint-spec` at `05f891d`, so there was nothing more to merge, and
+the ruled patch, checked at `4a29333`, still meets the same specification. No
+`just verify-quint` ran here: the branch changes neither the specification nor the model.
+The gate waited for another worktree's run of that recipe to end.
+
+`b548a9b`, the Verification block with `origin/quint-spec` as the base:
+
+```text
+$ rg -n 'self\.latest = self\.latest\.max\(self\.clock\.now\(\)\)' crates/libpachinko/src/queue.rs
+277:        self.latest = self.latest.max(self.clock.now());
+exit 0
+$ rg -n "The queue's clock never runs back" crates/libpachinko/tests/queue/settle.rs
+433:    // The queue's clock never runs back: had a refusal read the clock at 500, a
+exit 0
+$ rg -n 'SystemTime::now\(\)' crates/pachinko/src/clock.rs
+41:        Self::reading(SystemTime::now())
+54:        since_epoch(SystemTime::now()).unwrap_or_default()
+exit 0
+$ rg -n '^rule LeaseLapses|^-- Lease expiry -|@guarantee ExpiryRecoversWithinTtl' docs/specs/pachinko.allium
+714:-- Lease expiry ---------------------------------------------
+731:rule LeaseLapses {
+1239:    @guarantee ExpiryRecoversWithinTtl
+exit 0 (must print 3 lines)
+$ rg -n 'closed with branch A' docs/decisions/0019-service-runtime-tokio-and-http.md
+62:**Open question 8, closed with branch A.** A late action, one the owner applies after
+exit 0
+$ rg -c 'clock-model' docs/manifest.yml docs/decisions/README.md docs/README.md
+docs/manifest.yml:1
+docs/README.md:1
+docs/decisions/README.md:2
+exit 0 (must print three count lines, one per file)
+$ just check-docs
+prek run --all-files markdownlint-cli2 typos lychee
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+bg-validate-docs
+Validated 56 pages and 57 canonical topics.
+exit 0
+$ git check-ignore -v ai_tmp/t42
+.gitignore:13:ai_tmp/ ai_tmp/t42
+exit 0 (must be 0)
+$ git diff --name-only origin/quint-spec...HEAD
+.scratch/quint-model/QM09-clock-timestamps-decay.md
+.scratch/quint-model/README.md
+docs/README.md
+docs/decisions/0019-service-runtime-tokio-and-http.md
+docs/decisions/0026-clock-model.md
+docs/decisions/README.md
+docs/manifest.yml
+tickets/README.md
+tickets/T42-clock-model.md
+tickets/T55-land-clock-model.md
+exit 0
+$ git diff --stat origin/quint-spec...HEAD -- docs/specs crates double Cargo.toml Cargo.lock Justfile
+exit 0
+$ just check
+[...]
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+exit 0
+$ git status --short
+exit 0
+```
+
+The path list holds three files that the acceptance bullet on changed paths does not
+foresee or that Files touched does not name. The two under `.scratch/quint-model/` are in
+Files touched, for the two blocker edits of step 7. Decision 0019 carries the note the
+maintainer asked for. At `b548a9b`, what the first two change:
+
+```text
+$ git diff -U0 origin/quint-spec...HEAD -- .scratch/quint-model/ | rg '^[+-]'
+--- a/.scratch/quint-model/QM09-clock-timestamps-decay.md
++++ b/.scratch/quint-model/QM09-clock-timestamps-decay.md
+-depends_on: [QM08, T41, T42]
++depends_on: [QM08, T41, T55]
+--- a/.scratch/quint-model/README.md
++++ b/.scratch/quint-model/README.md
+-| QM09 | The clock, timestamps and decay | `QM09-clock-timestamps-decay.md` | QM08, T41, and the specification ticket T42 creates | L | todo |
++| QM09 | The clock, timestamps and decay | `QM09-clock-timestamps-decay.md` | QM08, T41, T55 | L | todo |
+```
+
+The commit that closes this ticket adds these notes and the two status changes.
+`just check` is run once more on it, and its result is in the final report, since a
+commit cannot quote its own run. Pushing the branch and opening the pull request are not
+authorised yet, and each is asked for.

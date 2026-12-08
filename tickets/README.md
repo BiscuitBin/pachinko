@@ -64,7 +64,7 @@ snapshot.
 | T39 | Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled | `T39-decide-q2-q6.md` | T35, T40, T49 | none | deferred |
 | T40 | Decide where the pocket order lives: a position on the Pocket, or an order the Queue owns | `T40-pocket-order-model.md` | T35 | none | done |
 | T41 | Tick order: what one tick does first in the double and in the Rust, and what each order lets a caller or an operator see | `T41-tick-order-investigation.md` | none | none | done |
-| T42 | Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it | `T42-clock-model.md` | T41 | none | todo |
+| T42 | Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it | `T42-clock-model.md` | T41 | none | done |
 | T43 | Decide the caller contract: what each action answers, the lease's id, and the named refusals and their order | `T43-caller-contract.md` | none | none | done |
 | T44 | Research the width of a rank against primary sources, and put the options to the maintainer | `T44-rank-width-research.md` | none | none | done |
 | T45 | Drop joining for publishers and consumers; a caller-supplied consumer id stays, accepted on first use | `T45-drop-joining.md` | none | none | todo |
