@@ -490,7 +490,8 @@ else in the code.
 | C02: the Rust order assertion skipped a queued pocket with no position | low | it now requires one |
 | C03: S075's catalog row spoke of all pockets | low | it names queued and leased pockets |
 
-**Verification**, at `5da1106`, with `base=origin/quint-spec`. Every command exited 0:
+**Verification**, at `5da1106`, with `base=origin/quint-spec`. Every command exited 0.
+The block is condensed to one line or so per command, not quoted whole:
 
 ```text
 allium check: 1 specifications, no diagnostics and no findings.          exit 0
@@ -533,8 +534,8 @@ The commit after `5da1106` holds these notes and the two status cells only.
   (line 70) say a lapse keeps the pocket's place, with no word on the expiry limit or on
   a pocket left with no records. They are outside Files touched.
 - **The pass may be slower.** The 40-property pass took 1008 s and 1026 s here. QM05
-  measured 735 s before this change. Other worktrees were busy during both runs, so how
-  much of the difference the optional position costs is not measured. QM15 should time
-  the merged model.
+  measured 735 s before this change. This worktree's own cargo gates ran beside the first
+  run and other worktrees were in use during both, so how much of the difference the
+  optional position costs is not measured. QM15 should time the merged model.
 - All domain, inspection-seam, counter, and ordering questions were settled by decision
   0023 (`docs/decisions/0023-pocket-order.md`) on 2026-12-05 and 2026-12-06.
