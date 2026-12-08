@@ -386,6 +386,38 @@ async fn a_batch_is_published_at_post_records() {
     serve_while(&[], records_route).await;
 }
 
+// A batch names no publisher. One that still sends `publisher_id`, on the body and
+// on a row, is accepted and the field ignored at both levels, as every unknown
+// field on every body is: it answers and lands as the same batch without the field
+// does (T45, the maintainer's answer 3b).
+// obligation: surface-provides.Publishing
+fn stale_publisher_id(client: &Client) {
+    let batch = |pocket: &str, stale: bool| {
+        let row = json!({"pocket_key": pocket, "record_key": "k", "rank": 1, "payload": "dg=="});
+        let mut body = json!({"records": [row.clone(), row]});
+        if stale {
+            body["publisher_id"] = json!("nobody");
+            body["records"][0]["publisher_id"] = json!("nobody");
+        }
+        client.batch_raw(&body.to_string())
+    };
+    let applied = (200, json!({"outcomes": ["created", "equal_rank"]}));
+    assert_eq!(
+        [batch("with", true), batch("without", false)],
+        [applied.clone(), applied]
+    );
+    for (consumer, pocket) in [("c1", "with"), ("c2", "without")] {
+        let (status, pulled) = client.pull(consumer);
+        assert_eq!((status, &pulled["pocket_key"]), (200, &json!(pocket)));
+        assert_eq!(records(&pulled), [(String::from("k"), 1, b"v".to_vec())]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_that_still_sends_publisher_id_is_accepted_and_the_field_ignored() {
+    serve_while(&[], stale_publisher_id).await;
+}
+
 // The batch route's old path is gone with the publisher it named (T45): a client
 // that still sends to it is answered as for any path the router does not know, 404
 // with no body, and nothing lands.
@@ -428,6 +460,29 @@ fn late_row_refusals(client: &Client) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refusal_of_a_later_row_leaves_the_valid_first_row_unapplied() {
     serve_while(&LIMITS, late_row_refusals).await;
+}
+
+// Every row is checked for base64 before any row's size is checked: a first row
+// that decodes and is over the limit does not answer before a later row that does
+// not decode (`docs/reference/http-api.md`, "Batch publish").
+// obligation: surface-provides.Publishing
+fn base64_before_size(client: &Client) {
+    let body = json!({"records": [
+        {"pocket_key": "a", "record_key": "k", "rank": 1, "payload": STANDARD.encode([7; 17])},
+        {"pocket_key": "b", "record_key": "k", "rank": 1, "payload": "not base64!"},
+    ]});
+    assert_refused(
+        &client.batch_raw(&body.to_string()),
+        400,
+        "bad_request",
+        "row 2: payload is not base64",
+    );
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_row_that_is_not_base64_is_refused_before_an_earlier_row_over_the_payload_limit() {
+    serve_while(&LIMITS, base64_before_size).await;
 }
 
 // obligation: surface-provides.Publishing

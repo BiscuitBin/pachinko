@@ -23,8 +23,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   pocket, and a lease action by one is answered by the lease refusals alone,
   `LeaseNotActive` and then `LeaseNotYours`, with no check of the id. `PullError` is
   left with `LeaseId`. One id holds at most one active lease, so callers that send the
-  same id share it, and nothing detects that. The queue keeps a consumer id only while
-  it holds a lease.
+  same id share it, and nothing detects that. The queue's index from a consumer id to
+  its lease holds an id only while that id has an active lease, and an ended lease is
+  returned and not kept. A dead letter still names the consumer that nacked it, in
+  `nacked_by`, until it decays.
 - The specification drops joining, by decision 0027. The rules `PublisherJoins` and
   `ConsumerJoins`, `entity Publisher`, the publisher argument of `Publish` and the
   invariants `UniquePublisherId` and `UniqueConsumerId` are gone, which leaves 30 rules

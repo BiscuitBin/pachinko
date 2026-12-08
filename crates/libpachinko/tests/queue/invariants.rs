@@ -487,6 +487,7 @@ const WANTED: &[&str] = &[
     "publish Stale",
     "stale publish leaves a parked pocket parked",
     "publish EqualRank",
+    "publish EqualRank with other bytes",
     "revive Idle",
     "revive Parked",
     "pull NoPocketAvailable",

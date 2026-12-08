@@ -14,6 +14,20 @@ requires: []
 > mention here of a join, of a publisher or a consumer that has joined and of
 > `AnsweredStepIsByJoinedParty`, and every count, depth and timing this record states
 > outside those notes, describes the model as it was when that passage was written.
+>
+> **Note of 2026-12-08, the bound.** `quint/verify.txt` now holds
+> `pachinko_walk max-steps=5`, the second bound lowered. With joining gone a publish and a
+> pull are enabled from the first step, and at six steps the pass no longer fits CI's
+> `quint` job: on one arm64 Mac it was through step 5 after 29 minutes and was stopped in
+> step 6 after 90, with no violation reported. T45 asked, and the maintainer ruled 5: "Lower
+> to 5 (Recommended)". Every trace the old model answered spent at least one step on a
+> join, so five steps reach every state that six reached with the joins, join-only
+> behaviour aside. Two active leases, which took seven steps, now take four. In simulation
+> no mutant needs more than four steps and no witness more than three. The same ruling
+> raises the job's timeout from 60 to 90 minutes if a five-step run projects past 60, until
+> the recipe is split across CI jobs. It did: the pass alone had run more than 22 minutes
+> on that Mac, the rest of the recipe took about 8 there before T45, and CI took about 1.9
+> times as long as that Mac.
 
 ## Context
 

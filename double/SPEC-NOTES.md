@@ -173,9 +173,13 @@ The matrix shows which notes each finding rests on.
      the lease refusals answer it, which in the double is `LeaseFenced`.
      `OneActiveLeasePerConsumer` is written pairwise over the leases, and the
      `ConsumerIdAcceptedOnFirstUse` guarantee states all of it, the shared lease
-     included. `tickets/T45-drop-joining.md` applied it to the specification, the Quint
-     model, the Rust and the double, and S094 to S097 assert it. The double's two join
-     refusals, its `UnknownPublisher` and its `UnknownConsumer` are gone.
+     included. `tickets/T45-drop-joining.md` applied it to the specification, the Rust
+     and the double, and S094 to S097 assert it. It applied to the Quint model what the
+     model has a step for: a pull is accepted from an id on first use, one id holds at
+     most one active lease, and a release is judged by the lease it names. The model
+     has no step that reads a lease and none for an ack, a nack or a renew, so it says
+     nothing of those. The double's two join refusals, its `UnknownPublisher` and its
+     `UnknownConsumer` are gone.
 5. **Should the specification name its refusals, and the order in which an action's
    `requires` are checked?** The specification names none of its rejections, so the
    double's `EqualRankRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict` and the

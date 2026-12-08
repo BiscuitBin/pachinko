@@ -1342,25 +1342,55 @@ module pachinko {
   // The consuming guarantees
   // ---------------------------------------------------------------------------
 
-  // Five guarantees of the Consuming surface, each read from the ghosts and
-  // from no definition the pull's or the release's action reads. Each is said
-  // of one step; a later ticket adds steps and never edits one of the five.
+  // Five guarantees of the Consuming surface. The first has a part that counts
+  // the pull guards in the state. The other four are each read from the ghosts
+  // and from no definition the pull's or the release's action reads; each is
+  // said of one step, and a later ticket adds steps and never edits one of
+  // the four.
 
-  // ConsumerIdAcceptedOnFirstUse: "A consumer id is supplied by the caller
-  // with every pull, ack, nack, renew and release. Nothing registers one: a
-  // pull is accepted from an id the first time it is sent. No rule asks
-  // whether an id was sent before: an id that holds no active lease is shown
-  // no lease, and an ack, nack, renew or release sent with it is judged by
-  // the lease it names, as ActionsNameTheirLease says. One id holds at most
-  // one active lease (OneActiveLeasePerConsumer). So two workers that send
-  // the same id share one lease: a pull by either extends it and is handed
-  // its batch under it, and either can ack, nack, renew or release under it.
-  // Nothing detects that."
+  // The first part of ConsumerIdAcceptedOnFirstUse, below: where the step is a
+  // pull, exactly one of the three rules that answer the trigger is in
+  // `fired`; HoldRecord may be there beside it. Read from the ghosts, through
+  // no `guard_` definition. It speaks only of the ids that pulled.
+  val pullFiredOneRule =
+    match last {
+      | StepPull(taken) =>
+          ((if (fired.contains(PullWithinLease)) 1 else 0) +
+            (if (fired.contains(PullClaimsFrontPocket)) 1 else 0) +
+            (if (fired.contains(PullFindsNoPocket)) 1 else 0)) == 1
+      | _ => true
+    }
+
+  // The second part: in any state, for every id in `consumerIds`, exactly one
+  // of the three pull guards holds. It counts guards in the state, whatever
+  // step was taken, and reads no ghost, as PublishAnsweredByOneRule does. No
+  // pull guard reads the limit, so the count is taken at one limit, 0, which
+  // stands for every limit. T46 changes the count when it adds its rule for a
+  // pull that claims nothing.
+  val everyIdAnsweredByOneRule =
+    consumerIds.forall(consumer => {
+      val answering =
+        (if (guard_PullWithinLease(state, consumer, 0)) 1 else 0) +
+        (if (guard_PullClaimsFrontPocket(state, consumer, 0)) 1 else 0) +
+        (if (guard_PullFindsNoPocket(state, consumer, 0)) 1 else 0)
+      answering == 1
+    })
+
+  // ConsumerIdAcceptedOnFirstUse: "A consumer id is sent with every pull, ack,
+  // nack, renew and release. Nothing registers one: a pull is accepted from
+  // an id the first time it is sent. No rule asks whether an id was sent
+  // before: an id that holds no active lease is shown no lease, and an ack,
+  // nack, renew or release sent with it is judged by the lease it names, as
+  // ActionsNameTheirLease says. One id holds at most one active lease
+  // (OneActiveLeasePerConsumer). So two workers that send the same id share
+  // one lease: a pull by either extends it and is handed its batch under it,
+  // and either can ack, nack, renew or release under it. Nothing detects
+  // that."
   // The property checks "a pull is accepted from an id the first time it is
   // sent": a pull is answered whoever sends it and whatever was sent before.
-  // Where the step is a pull, exactly one of the three rules that answer the
-  // trigger is in `fired`; HoldRecord may be there beside it. Read from the
-  // ghosts, through no `guard_` definition.
+  // Both parts above, and the second is what makes it speak of every id and
+  // not only of the ids that pulled. An `if`, not a conjunction, for the
+  // reason HeldSetStableUntilLeaseEnds gives.
   // The other sentences are other properties', or nobody's yet. "One id
   // holds at most one active lease" is OneActiveLeasePerConsumer. The ack,
   // nack, renew and release "judged by the lease it names" are
@@ -1372,13 +1402,7 @@ module pachinko {
   // its id; that it "extends it" is `lease.expires_at`, which the model does
   // not write ("Not yet modelled").
   val ConsumerIdAcceptedOnFirstUse =
-    match last {
-      | StepPull(taken) =>
-          ((if (fired.contains(PullWithinLease)) 1 else 0) +
-            (if (fired.contains(PullClaimsFrontPocket)) 1 else 0) +
-            (if (fired.contains(PullFindsNoPocket)) 1 else 0)) == 1
-      | _ => true
-    }
+    if (pullFiredOneRule) everyIdAnsweredByOneRule else false
 
   // ExclusivePocket: "While a lease is active no other consumer id is handed a
   // record from its pocket." Where a step hands out a batch with a record: it

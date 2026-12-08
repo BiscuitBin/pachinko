@@ -1,14 +1,15 @@
 //! A queue over `MemoryRecords`, a `FakeClock` the test keeps a handle on and
 //! `CountingLeaseIds`; helpers that publish and pull by literal keys, a consumer
-//! named by whatever id the test sends; and the state invariants this ticket owns,
-//! each checked by name over a `Snapshot`.
+//! named by whatever id the test sends; the state invariants this ticket owns,
+//! each checked by name over a `Snapshot`; and the lease read checked against the
+//! snapshot's leases, for the consumer index no snapshot shows.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use libpachinko::clock::FakeClock;
-use libpachinko::lease_ids::CountingLeaseIds;
-use libpachinko::records::{MemoryRecords, Position, RecordStatus, RecordView};
+use libpachinko::clock::{Clock, FakeClock};
+use libpachinko::lease_ids::{CountingLeaseIds, LeaseIds};
+use libpachinko::records::{MemoryRecords, PocketRecords, Position, RecordStatus, RecordView};
 use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
     Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, LeaseView, Mark,
@@ -42,6 +43,9 @@ pub(crate) struct Batch {
 pub(crate) struct Fixture {
     pub(crate) queue: TestQueue,
     pub(crate) clock: FakeClock,
+    /// Every consumer id a helper here has sent: the ids [`Fixture::check`] reads
+    /// the lease of.
+    pub(crate) sent: BTreeSet<ConsumerId>,
 }
 
 /// The fixture's configuration: short TTLs, the specification's limits.
@@ -65,6 +69,38 @@ pub(crate) fn consumer(id: &str) -> ConsumerId {
     ConsumerId::new(id)
 }
 
+/// The lease read agrees with the snapshot's leases, for each of `ids` and for
+/// every id a lease in the snapshot carries: an id with an active lease reads that
+/// lease's pocket and `expires_at`, and any other id reads `None`.
+///
+/// The snapshot does not show the queue's index from consumer id to active lease;
+/// the lease read goes through it. So an active lease whose id the index has lost,
+/// or an index entry that leads to another id's lease, fails here. An entry left
+/// behind by a lease that ended does not: the read finds no active lease behind it
+/// and answers `None` all the same. That one shows at the id's next pull, which
+/// finds no pocket where one is queued.
+pub(crate) fn lease_reads_agree<R: PocketRecords, C: Clock, L: LeaseIds>(
+    queue: &Queue<R, C, L>,
+    s: &Snapshot,
+    ids: impl IntoIterator<Item = ConsumerId>,
+) {
+    let holders = s.leases.iter().map(|lease| lease.consumer_id.clone());
+    let ids: BTreeSet<ConsumerId> = ids.into_iter().chain(holders).collect();
+    for id in ids {
+        let active: Vec<(PocketKey, Timestamp)> = (s.leases.iter())
+            .filter(|lease| lease.consumer_id == id && lease.status == LeaseStatus::Active)
+            .map(|lease| (lease.pocket_key.clone(), lease.expires_at))
+            .collect();
+        let read: Vec<(PocketKey, Timestamp)> = (queue.lease_view(&id).into_iter())
+            .map(|view| (view.pocket_key, view.expires_at))
+            .collect();
+        assert_eq!(
+            read, active,
+            "the lease read of {id} and the snapshot's active leases agree"
+        );
+    }
+}
+
 impl Fixture {
     pub(crate) fn new() -> Self {
         Self::with_config(config())
@@ -73,7 +109,18 @@ impl Fixture {
     pub(crate) fn with_config(config: Config) -> Self {
         let clock = FakeClock::new(T0);
         let queue = Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
-        Self { queue, clock }
+        Self {
+            queue,
+            clock,
+            sent: BTreeSet::new(),
+        }
+    }
+
+    /// The consumer id `id` names, noted as sent.
+    fn sends(&mut self, id: &str) -> ConsumerId {
+        let id = consumer(id);
+        self.sent.insert(id.clone());
+        id
     }
 
     pub(crate) fn advance(&self, millis: u64) {
@@ -101,7 +148,8 @@ impl Fixture {
         consumer_id: &str,
         limit: i64,
     ) -> Result<PullOutcome, PullError> {
-        self.queue.pull(&consumer(consumer_id), limit)
+        let consumer = self.sends(consumer_id);
+        self.queue.pull(&consumer, limit)
     }
 
     /// A pull that must return a batch.
@@ -152,8 +200,9 @@ impl Fixture {
         lease: LeaseId,
         record_key: &str,
     ) -> Result<SettleOutcome, LeaseActionError> {
+        let consumer = self.sends(consumer_id);
         self.queue
-            .ack(&consumer(consumer_id), lease, &RecordKey::new(record_key))
+            .ack(&consumer, lease, &RecordKey::new(record_key))
     }
 
     pub(crate) fn nack(
@@ -162,8 +211,9 @@ impl Fixture {
         lease: LeaseId,
         record_key: &str,
     ) -> Result<SettleOutcome, LeaseActionError> {
+        let consumer = self.sends(consumer_id);
         self.queue
-            .nack(&consumer(consumer_id), lease, &RecordKey::new(record_key))
+            .nack(&consumer, lease, &RecordKey::new(record_key))
     }
 
     pub(crate) fn renew(
@@ -171,7 +221,8 @@ impl Fixture {
         consumer_id: &str,
         lease: LeaseId,
     ) -> Result<Timestamp, LeaseActionError> {
-        self.queue.renew(&consumer(consumer_id), lease)
+        let consumer = self.sends(consumer_id);
+        self.queue.renew(&consumer, lease)
     }
 
     pub(crate) fn release(
@@ -179,7 +230,8 @@ impl Fixture {
         consumer_id: &str,
         lease: LeaseId,
     ) -> Result<(PocketFate, Lease), LeaseActionError> {
-        self.queue.release(&consumer(consumer_id), lease)
+        let consumer = self.sends(consumer_id);
+        self.queue.release(&consumer, lease)
     }
 
     /// Runs `action`, which must be refused with `expected`, and checks that the
@@ -204,8 +256,8 @@ impl Fixture {
         self.clock.set(T0.saturating_add_millis(millis));
     }
 
-    /// One tick, after which every state invariant and `ExpiriesWithinLimit`
-    /// are checked.
+    /// One tick, after which every state invariant, `ExpiriesWithinLimit` and the
+    /// lease reads are checked.
     pub(crate) fn tick(&mut self) -> TickReport {
         let report = self.queue.tick();
         self.check();
@@ -213,11 +265,13 @@ impl Fixture {
     }
 
     /// Every state invariant and `ExpiriesWithinLimit` at the queue's limit, over
-    /// a fresh snapshot.
+    /// a fresh snapshot, and the lease read of every consumer id sent so far
+    /// against that snapshot's leases.
     pub(crate) fn check(&self) {
         let snapshot = self.snapshot();
         invariants::all(&snapshot);
         invariants::expiries_within_limit(&snapshot, self.queue.config().max_consecutive_expiries);
+        lease_reads_agree(&self.queue, &snapshot, self.sent.iter().cloned());
     }
 
     /// The pocket keys in the pocket order, front first.

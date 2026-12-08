@@ -622,8 +622,8 @@ async fn a_pull_by_a_consumer_id_never_seen_before_claims_a_pocket_over_http() {
 }
 
 // Two callers that send one consumer id share one lease, and nothing detects it:
-// the second caller's pull is a pull within the first's lease, either acks what the
-// other was handed, and a release by one ends the lease for both.
+// the second caller's pull is a pull within the first's lease and extends it, either
+// acks what the other was handed, and a release by one ends the lease for both.
 // scenario: S095 (exercised over HTTP; the library test owns it)
 // obligation: guarantee.ConsumerIdAcceptedOnFirstUse
 // obligation: invariant.OneActiveLeasePerConsumer
@@ -639,6 +639,9 @@ fn shared_id(client: &Client) {
         "the first pull an id sends claims a pocket: {first}"
     );
     assert_eq!(records(&first), [record("a1", 1, b"a1")]);
+    // The server reads a real millisecond clock: step past the first pull's
+    // millisecond, so a second pull that left the lease's expiry alone would show.
+    std::thread::sleep(Duration::from_millis(5));
     let (status, second) = other.pull("shared", 1);
     assert_eq!(
         (status, &second["lease_id"], &second["pocket_key"]),
@@ -646,6 +649,15 @@ fn shared_id(client: &Client) {
         "the second caller is handed its batch under the first's lease: {second}"
     );
     assert_eq!(records(&second), [record("a2", 1, b"a2")]);
+    assert!(
+        second["expires_at"].as_u64().unwrap() > first["expires_at"].as_u64().unwrap(),
+        "the second caller's pull extends the lease: {first} then {second}"
+    );
+    assert_eq!(
+        client.lease("shared").1["expires_at"],
+        second["expires_at"],
+        "the lease both callers read expires when the second pull said"
+    );
     let lease = lease_of(&first);
     assert_eq!(
         other.ack("shared", &lease, "a1"),

@@ -110,7 +110,8 @@ pub struct Queue<R: PocketRecords, C: Clock, L: LeaseIds> {
     /// The active lease of each consumer id that holds one
     /// (`OneActiveLeasePerConsumer`). An entry exists exactly while its lease is
     /// active: a claim inserts it, and a release or a lapse removes it. Nothing
-    /// registers a consumer id, so nothing is kept for an id that holds no lease.
+    /// registers a consumer id, so this index keeps nothing for an id that holds
+    /// no lease. A dead letter keeps the id that nacked it, until it decays.
     active_by_consumer: BTreeMap<ConsumerId, LeaseId>,
     pockets: Pockets<R>,
     leases: Leases,

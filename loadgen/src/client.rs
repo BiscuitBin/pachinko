@@ -16,6 +16,25 @@ const REQUEST_BOUND: Duration = Duration::from_secs(30);
 /// The publish outcomes a reply may carry for a row that was applied.
 const APPLIED: [&str; 4] = ["created", "new_key", "superseded", "stale"];
 
+/// The single publish as the service takes it: the path that names the pocket and
+/// the record, and a body of a rank and a payload. Nothing names a publisher.
+fn publish_request(pocket_key: &str, record_key: &str, payload: &str) -> (String, Value) {
+    let path = format!("/pockets/{pocket_key}/records/{record_key}");
+    (path, json!({"rank": 1, "payload": payload}))
+}
+
+/// The batch publish as the service takes it: `POST /records`, whose body is the
+/// rows, each naming its pocket and its record. Nothing names a publisher.
+fn batch_request(rows: &[(String, String)], payload: &str) -> (&'static str, Value) {
+    let records: Vec<Value> = rows
+        .iter()
+        .map(|(pocket_key, record_key)| {
+            json!({"pocket_key": pocket_key, "record_key": record_key, "rank": 1, "payload": payload})
+        })
+        .collect();
+    ("/records", json!({"records": records}))
+}
+
 /// What a pull handed back.
 #[derive(Debug)]
 pub(crate) enum Pull {
@@ -110,8 +129,7 @@ impl Client {
         record_key: &str,
         payload: &str,
     ) -> Result<(), String> {
-        let path = format!("/pockets/{pocket_key}/records/{record_key}");
-        let body = json!({"rank": 1, "payload": payload});
+        let (path, body) = publish_request(pocket_key, record_key, payload);
         let reply = self.expect("PUT", &path, Some(&body), 200)?;
         match reply.get("outcome").and_then(Value::as_str) {
             Some(outcome) if APPLIED.contains(&outcome) => Ok(()),
@@ -130,14 +148,8 @@ impl Client {
         rows: &[(String, String)],
         payload: &str,
     ) -> Result<usize, String> {
-        let path = "/records";
-        let records: Vec<Value> = rows
-            .iter()
-            .map(|(pocket_key, record_key)| {
-                json!({"pocket_key": pocket_key, "record_key": record_key, "rank": 1, "payload": payload})
-            })
-            .collect();
-        let reply = self.expect("POST", path, Some(&json!({"records": records})), 200)?;
+        let (path, body) = batch_request(rows, payload);
+        let reply = self.expect("POST", path, Some(&body), 200)?;
         let outcomes = reply
             .get("outcomes")
             .and_then(Value::as_array)
@@ -258,7 +270,7 @@ pub(crate) fn zero_payload(bytes: usize) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{Pull, batch, zero_payload};
+    use super::{Pull, batch, batch_request, publish_request, zero_payload};
 
     #[test]
     fn the_zero_payload_is_padded_base64_of_its_length() {
@@ -267,6 +279,36 @@ mod tests {
         assert_eq!(zero_payload(2), "AAA=");
         assert_eq!(zero_payload(3), "AAAA");
         assert_eq!(zero_payload(64).len(), 88);
+    }
+
+    // The whole request is compared, so a path the service no longer routes, or a
+    // field it no longer takes, such as `publisher_id`, fails here: nothing else
+    // in this crate's tests sends a request.
+    #[test]
+    fn a_publish_is_put_to_the_record_with_a_rank_and_a_payload_and_no_publisher() {
+        assert_eq!(
+            publish_request("p", "k", "AA=="),
+            (
+                String::from("/pockets/p/records/k"),
+                json!({"rank": 1, "payload": "AA=="})
+            )
+        );
+    }
+
+    #[test]
+    fn a_batch_is_posted_to_records_with_its_rows_and_no_publisher() {
+        let rows = [
+            (String::from("p"), String::from("k1")),
+            (String::from("q"), String::from("k2")),
+        ];
+        let records = json!([
+            {"pocket_key": "p", "record_key": "k1", "rank": 1, "payload": "AA=="},
+            {"pocket_key": "q", "record_key": "k2", "rank": 1, "payload": "AA=="},
+        ]);
+        assert_eq!(
+            batch_request(&rows, "AA=="),
+            ("/records", json!({"records": records}))
+        );
     }
 
     #[test]

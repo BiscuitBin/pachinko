@@ -66,6 +66,7 @@ impl Fixture {
         Self {
             queue: self.queue.clone(),
             clock: self.clock.clone(),
+            sent: self.sent.clone(),
         }
     }
 }

@@ -198,11 +198,12 @@ resolve — and then it is waived in place:
 -- allium-ignore allium.reference.unknownName
 ```
 
-One further case is admitted. `allium.externalEntity.missingSourceHint` may be waived on an
-external entity that stands for a party governed outside every module: the reminder asks
-for the governing specification to import, and no such specification exists
-([decision 0027](../decisions/0027-no-joining.md)). The diagnostic is not wrong there; it
-has nothing to name.
+One further case is admitted, and it is one waiver, not a class of them:
+`allium.externalEntity.missingSourceHint` on `external entity Consumer`, the party the
+`Consuming` surface faces ([decision 0027](../decisions/0027-no-joining.md)). The reminder
+asks for the governing specification to import, and a consumer is governed by no
+specification. The diagnostic is not wrong there; it has nothing to name. A second
+external party needs a ruling of its own before its diagnostic is waived.
 
 The directive is a whole-line comment holding the full diagnostic code and nothing else —
 prose on the directive line disables it, which is why the reason sits on its own line

@@ -8,6 +8,9 @@
 //! `Snapshot` and asserts it equals the prediction; a step that should change
 //! nothing must leave the snapshot equal, `Vec` for `Vec`. The model is built
 //! afresh from each pre-state, so an error in it never carries to a later step.
+//! No snapshot shows the queue's index from consumer id to active lease, so after
+//! every step each consumer id's lease read is checked against the snapshot's
+//! leases too.
 //!
 //! Every function here is generic over the queue's store, clock and lease-id
 //! source, and moves the clock only through the closure it is given, so another
@@ -27,6 +30,7 @@ use libpachinko::{
 use proptest::prelude::*;
 use proptest::test_runner::{Config as RunnerConfig, RngAlgorithm, TestRng, TestRunner};
 
+use super::fixture::lease_reads_agree;
 use super::invariants;
 
 mod model;
@@ -35,7 +39,9 @@ use model::{Ended, Model, ended};
 
 /// The payload tags a publish may carry: the tag is the publish's own input and
 /// goes into the payload beside the pocket, key and rank, so two publishes of one
-/// pocket, key and rank can still differ in their payloads.
+/// pocket, key and rank can still differ in their payloads. The reach test wants
+/// an equal-rank publish whose bytes differ from the stored ones, which only a
+/// second tag gives.
 const PAYLOAD_TAGS: [&str; 2] = ["v0", "v1"];
 /// The consumer ids a step may send. Nothing registers one: each is accepted the
 /// first time a step sends it.
@@ -281,12 +287,18 @@ fn publish<R: PocketRecords, C: Clock, L: LeaseIds>(
     let parked = pocket.is_some_and(|p| p.status == PocketStatus::Parked);
     let held = pocket.and_then(|p| held_status(p, &publication.record_key));
     let deferred = held.map(|(_, deferred)| deferred);
+    let other_bytes = pocket
+        .and_then(|p| p.records.iter().find(|r| r.key == publication.record_key))
+        .is_some_and(|stored| stored.payload != publication.payload);
     let (now, ttl) = (turn.now, turn.config.superseded_ttl);
     let (expected, revived) = turn.expected.publish(&publication, now, ttl);
     let got = queue.publish(publication);
     assert_eq!(got, expected, "publish");
     turn.reads = true;
     turn.reach(format!("publish {}", publish_label(&got)));
+    if other_bytes && matches!(got, Err(PublishError::EqualRank { .. })) {
+        turn.reach("publish EqualRank with other bytes");
+    }
     match (&got, deferred) {
         (Ok(PublishOutcome::Superseded), Some(false)) => {
             turn.reach("publish defers behind a held version");
@@ -557,6 +569,7 @@ fn run<R: InspectRecords, C: Clock, L: LeaseIds>(
     }
     let post = queue.snapshot();
     finish(turn, &post, queue.config());
+    lease_reads_agree(queue, &post, CONSUMERS.map(ConsumerId::new));
 }
 
 /// The checks after a step, and what the walk carries to the next.

@@ -41,8 +41,10 @@
 //! reads `None`, sent before or not, and a lease action sent with it is judged by
 //! the lease it names. One id holds at most one active lease, so two callers that
 //! send the same id share that lease, and nothing detects it (the specification's
-//! `ConsumerIdAcceptedOnFirstUse`). The queue keeps an id only while it holds a
-//! lease.
+//! `ConsumerIdAcceptedOnFirstUse`). The queue's index from a consumer id to its
+//! lease holds an id only while that id has an active lease, and an ended lease is
+//! handed back to the caller and not kept. A dead letter still names the consumer
+//! that nacked it, in `nacked_by`, until it decays.
 //!
 //! The names and values are the specification's: the id a consumer sends
 //! ([`ConsumerId`]), which pocket and key a record has

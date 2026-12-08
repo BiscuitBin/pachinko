@@ -137,7 +137,8 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   equal. After each step it checks all 33 invariants by name, every declared
   transition, `OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
   `HeldSetStableUntilLeaseEnds` and `MarksStandHoweverLeaseEnds`, reading every limit
-  and TTL from the queue's own `config()`. Its functions are generic over the
+  and TTL from the queue's own `config()`, and it holds each consumer id's lease read
+  against the snapshot's active leases. Its functions are generic over the
   store, the clock and the lease-id source. `the_walk_reaches_every_state_and_every_outcome`
   draws the same walks and fails, naming the labels, when the generator never reaches a
   state or an outcome the module names. A failing walk prints the assertion that fired,

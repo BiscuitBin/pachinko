@@ -5,7 +5,7 @@ It holds the config, `queue.next_position`, and every pocket, record, lease,
 superseded record and dead letter, each a frozen entity from model.py, in
 tuples. The specification's derived sets, such as a pocket's `held_records`,
 are computed once, when the snapshot is made, into read-only maps keyed by
-pocket key. The `Consuming` surface's `Leases where consumer = caller.id and
+pocket key. The `Consuming` surface's `Leases where consumer = party.id and
 status = active` is computed with them, keyed by consumer id: the map is built
 from the active leases, so it has an entry exactly for each id that holds one,
 and a reader asks it with `.get(consumer_id, ())`.

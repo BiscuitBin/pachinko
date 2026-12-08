@@ -67,7 +67,7 @@ snapshot.
 | T42 | Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it | `T42-clock-model.md` | T41 | none | todo |
 | T43 | Decide the caller contract: what each action answers, the lease's id, and the named refusals and their order | `T43-caller-contract.md` | none | none | done |
 | T44 | Research the width of a rank against primary sources, and put the options to the maintainer | `T44-rank-width-research.md` | none | none | done |
-| T45 | Drop joining for publishers and consumers; a caller-supplied consumer id stays, accepted on first use | `T45-drop-joining.md` | none | none | todo |
+| T45 | Drop joining for publishers and consumers; a caller-supplied consumer id stays, accepted on first use | `T45-drop-joining.md` | none | none | done |
 | T46 | No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket (finding 11, ruled) | `T46-no-claim-without-records.md` | T43 | none | todo |
 | T47 | State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position | `T47-start-rule-and-config-bounds.md` | T40, T43, T49 | none | todo |
 | T48 | Bound rank to signed 64-bit integers in the specification, double and tests | `T48-bound-rank-to-signed-64-bit.md` | T43, T44 | none | todo |
@@ -76,6 +76,7 @@ snapshot.
 | T51 | Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled) | `T51-answers.md` | T43, T50 | none | todo |
 | T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | todo |
 | T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | todo |
+| T54 | Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row | `T54-reject-unknown-fields.md` | T45 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
@@ -115,7 +116,7 @@ T43 ─┬─ T46
      ├─ T50 ── T51 ── T52
      └─ T53
 T44 ── T48
-T45
+T45 ── T54
 ```
 
 The graph was acyclic: T00, then six wave-1 lanes, then T11, then wave 2, then T19 and
@@ -253,7 +254,8 @@ the MVP wave.
   order. T51 starts from T50's merged text and T52 from T51's. T46, T47 and T48 each land
   a piece of the same contract and read the record for the answer they waited on. T53
   explores the maintainer's note on referring to pockets as an object store refers to
-  objects, and rules nothing. T54 was held for this set and is unused. The four were
+  objects, and rules nothing. T54 was held for this set, which
+  left it unused; T45 took it. The four were
   drafted by one subagent each under T43's step 6 and reviewed at its closing checkpoint.
 - **Review of the follow-up set.** The four tickets were reviewed on 2026-11-07 before
   they were committed, on the same §14 procedure, from a baseline `just check` ending

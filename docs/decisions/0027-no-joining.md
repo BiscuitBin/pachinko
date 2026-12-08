@@ -104,8 +104,10 @@ left the path to practice: "Follow best practice for REST api's. Remember that t
 base, and we can do whatever we need to do going forward." The executing agent chose
 `POST /records`. Codex Sol, asked for a read on REST practice, preferred
 `POST /records:batchPublish` (Google AIP-136). Asked to veto the agent's choice, the
-maintainer answered "POST /records (Recommended)". A body that still sends `publisher_id`
-is ignored, as every unknown field is on every body today. Rejecting unknown fields on
+maintainer answered "POST /records (Recommended)". An empty `records` is still refused
+with a 400. In a body that still sends `publisher_id`, on a single publish, on a batch or
+on a batch's row, the field is ignored, as every unknown field is on every body today,
+and the publish is applied as it would be without it. Rejecting unknown fields on
 every body, with a 400 that names the field, is a ticket of its own, drafted at T45's
 close: "Draft a ticket (Recommended)".
 
@@ -118,7 +120,10 @@ when the code lands.
 
 **What goes with the joins (2026-12-08).** Scenarios S009 and S010 are a gap in the
 catalog and their ids are not reused: "Leave a gap, say why (Recommended)".
-`Snapshot.consumers` goes with `Snapshot.publishers`: "It goes (Recommended)".
+`Snapshot.consumers` goes with `Snapshot.publishers`: "It goes (Recommended)". It goes in
+the library and in the double. The double builds its index of each consumer id's active
+lease from the leases, and a test pins that the library's index loses its entry on
+release and on expiry.
 
 **What this supersedes in decision 0019 (point 6, 2026-12-08): "New record 0027
 (Recommended)".** Decision 0019's Wire paragraph fixes the wire as "PR 39's routes, plus a
@@ -155,7 +160,8 @@ and QM22 is rewritten against `pachinko_walk`.
   join's refusal of a taken id was the only check, and it is gone.
 - **Nothing is kept per id.** Any client can send any id, so the ids are unbounded. The
   library keeps one index entry for a consumer id only while that id holds an active
-  lease, and removes it on release and on expiry.
+  lease, and removes it on release and on expiry. It keeps no ended lease. A dead letter
+  still names the consumer that nacked it, in `nacked_by`, until it decays.
 - **No authentication.** Anyone who can reach the address can use any consumer id, as
   [Security model](../explanation/security-model.md#the-network-surface) says.
 - **A public API shrinks.** `Queue::publisher_joins`, `Queue::consumer_joins`, `JoinError`,

@@ -121,10 +121,40 @@ pub enum LeaseActionError {
     /// An ended lease leaves the registry, so the two are one refusal.
     #[error("lease {0} is not active")]
     LeaseNotActive(LeaseId),
-    /// The lease is active and another consumer's.
+    /// The lease is active and another consumer's. The id that sent the action
+    /// need not have been sent before: the lease it names decides.
+    ///
+    /// ```
+    /// use libpachinko::{ConsumerId, LeaseActionError, PullOutcome};
+    /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
+    /// # use libpachinko::{Config, Payload, PocketKey, Publication, Queue, Rank, RecordKey};
+    /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
+    /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
+    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
+    /// # queue.publish(publication).unwrap();
+    /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&ConsumerId::new("holder"), 1) else { panic!() };
+    /// let error = queue.renew(&ConsumerId::new("another"), lease).unwrap_err();
+    /// assert_eq!(error, LeaseActionError::LeaseNotYours(lease));
+    /// assert_eq!(error.to_string(), "lease 00000000000000000000000000000001 is not this consumer's");
+    /// ```
     #[error("lease {0} is not this consumer's")]
     LeaseNotYours(LeaseId),
     /// An ack or nack named a record key the lease's pocket does not hold.
+    ///
+    /// ```
+    /// use libpachinko::{ConsumerId, LeaseActionError, PullOutcome, RecordKey};
+    /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
+    /// # use libpachinko::{Config, Payload, PocketKey, Publication, Queue, Rank};
+    /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
+    /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
+    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
+    /// # queue.publish(publication).unwrap();
+    /// let holder = ConsumerId::new("holder");
+    /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&holder, 1) else { panic!() };
+    /// let error = queue.nack(&holder, lease, &RecordKey::new("other")).unwrap_err();
+    /// assert_eq!(error, LeaseActionError::RecordNotHeld(RecordKey::new("other")));
+    /// assert_eq!(error.to_string(), "record other is not held under this lease");
+    /// ```
     #[error("record {0} is not held under this lease")]
     RecordNotHeld(RecordKey),
     /// An ack named a record already nacked under the lease, or a nack one already

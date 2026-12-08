@@ -37,7 +37,8 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 less claims a pocket and returns an empty batch; a `limit` above `--max-pull-batch`
 returns at most that many. Finding no pocket is data, not an error.
 
-No route registers a publisher or a consumer. A publish names no publisher. A consumer
+No route registers a publisher or a consumer
+([decision 0027](../decisions/0027-no-joining.md)). A publish names no publisher. A consumer
 id is whatever the caller sends, in the path of a pull or a lease read and in the body
 of a lease action, and it is accepted the first time it is sent: a pull by an id the
 service has never seen claims a pocket, and the lease read answers 204 for every id that

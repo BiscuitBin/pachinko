@@ -303,9 +303,11 @@ fn held_records_exist_only_in_leased_pockets() {
     invariants::outstanding_only_while_leased(&snapshot);
 }
 
-/// A lease-id source with one id, 1, to give; every draw after it is
-/// [`LeaseIdError::Exhausted`]. `spent()` is a source with none to give. It
-/// counts every draw, refused ones included, in `draws()`.
+/// A lease-id source with one id to give; every draw after it is
+/// [`LeaseIdError::Exhausted`], until `refill()` gives it one more. `spent()` is a
+/// source with none to give. It counts every draw, refused ones included, in
+/// `draws()`, and the id it gives is that count, so the first is 1 and none
+/// repeats.
 #[derive(Clone, Debug, Default)]
 struct OneId {
     spent: Arc<AtomicBool>,
@@ -323,15 +325,20 @@ impl OneId {
     fn draws(&self) -> usize {
         self.draws.load(Ordering::SeqCst)
     }
+
+    /// Gives the source one more id to give.
+    fn refill(&self) {
+        self.spent.store(false, Ordering::SeqCst);
+    }
 }
 
 impl LeaseIds for OneId {
     fn next(&self) -> Result<LeaseId, LeaseIdError> {
-        self.draws.fetch_add(1, Ordering::SeqCst);
+        let drawn = self.draws.fetch_add(1, Ordering::SeqCst) + 1;
         if self.spent.swap(true, Ordering::SeqCst) {
             Err(LeaseIdError::Exhausted)
         } else {
-            Ok(LeaseId::from_u128(1))
+            Ok(LeaseId::from_u128(u128::try_from(drawn).unwrap()))
         }
     }
 }
@@ -396,6 +403,20 @@ fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
         Err(PullError::LeaseId(LeaseIdError::Exhausted))
     );
     assert_eq!(queue.snapshot(), before, "a refused claim changes nothing");
+    // The snapshot does not show the index from consumer id to active lease. The
+    // refused id reads no lease, and its next pull, once the source has an id to
+    // give, claims the pocket still queued: the refusal left nothing behind for it.
+    assert_eq!(queue.lease_view(&consumer("c2")), None);
+    source.refill();
+    let Ok(PullOutcome::Batch {
+        lease: later,
+        pocket_key,
+        ..
+    }) = queue.pull(&consumer("c2"), 1)
+    else {
+        panic!("c2 claims b once the source has an id to give");
+    };
+    assert_eq!((later, pocket_key.as_str()), (LeaseId::from_u128(3), "b"));
 }
 
 // obligation: rule-success.PullFindsNoPocket

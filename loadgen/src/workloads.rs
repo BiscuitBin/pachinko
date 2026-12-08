@@ -5,8 +5,10 @@
 //! clock starts when every thread has reached it, before any thread passes the go
 //! barrier, so any fill is outside the timed window and no unit is counted before
 //! the clock starts. Nothing joins: a publish names no publisher, and the service
-//! accepts a consumer id the first time it is sent. Each thread then sends, reads the whole
-//! reply, checks it and counts it, and sends the next, until the window closes.
+//! accepts a consumer id the first time it is sent. So a client's first timed
+//! request also opens its connection, and those connects are inside the window.
+//! Each thread then sends, reads the whole reply, checks it and counts it, and
+//! sends the next, until the window closes.
 //! The first error stops the whole run: a run with any error has no rate.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
