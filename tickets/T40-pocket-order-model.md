@@ -716,16 +716,15 @@ Nothing before step 6 chose an option. The maintainer's verbatim answers (each d
 
 ### Verification
 
-Fetched `origin` and merged `origin/quint-spec` (`2f29119`, including PR 71 for T44's
-`T48` and the 60-minute CI quint timeout, and PR 70 for T41) into
-`ticket/t40-pocket-order-model` at merge commit `fc18785`, resolving the
-`tickets/README.md` conflict and keeping T40's follow-up ticket as `T49`
-(`tickets/T49-pocket-position-when-active.md`).
+Fetched `origin` and merged `origin/quint-spec` (`3490ef5`, including PR 71 for T44's
+`T48` and the 60-minute CI quint timeout, PR 70 for T41, and PR 75 updating `serde_json`
+to `1.0.157`) into `ticket/t40-pocket-order-model` at merge commit `7cc9473`, keeping
+T40's follow-up ticket as `T49` (`tickets/T49-pocket-position-when-active.md`).
 
-Ran the Verification block at commit `fc18785` with `base=origin/quint-spec`:
+Ran the Verification block at commit `7cc9473` with `base=origin/quint-spec`:
 
 ```text
-# commit fc18785 (base=origin/quint-spec)
+# commit 7cc9473 (base=origin/quint-spec)
 $ rg -n 'min_by\(free, p => p\.position\)' docs/specs/pachinko.allium; echo "exit $? (must be 0)"
 532:    let pocket = min_by(free, p => p.position)
 exit 0 (must be 0)
