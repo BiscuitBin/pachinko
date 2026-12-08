@@ -594,7 +594,7 @@ Each excerpt is a variant of the module built by exact replacement. Each was cop
 `git restore docs/specs/pachinko.allium`. R is the ruled parts; every other variant sits on R.
 
 ```text
-# commit e3744d1, with uncommitted changes (the variant applied to the module)
+# commit 092e013, with uncommitted changes (the variant applied to the module)
 $ just check-specs; just analyse-specs     (once for each variant)
 R: check-specs exit 0; analyse-specs exit 0
 I: check-specs exit 0; analyse-specs exit 0
@@ -602,7 +602,6 @@ A-E1: check-specs exit 0; analyse-specs exit 0
 A-E2: check-specs exit 0; analyse-specs exit 0
 A-I1: check-specs exit 0; analyse-specs exit 0
 A-I2: check-specs exit 0; analyse-specs exit 0
-A-reason: check-specs exit 0; analyse-specs exit 0
 B: check-specs exit 0; analyse-specs exit 0
 C: check-specs exit 0; analyse-specs exit 0
 D: check-specs exit 0; analyse-specs exit 0
@@ -632,6 +631,10 @@ U-order: check-specs exit 0; analyse-specs exit 0
 $ git status --short docs/specs; echo "exit $?"
 exit 0
 ```
+
+These lines are a rerun by the executing agent after the last review fix. The script that
+copies a variant over the module stops if the variant is missing, if the copy fails, or if the
+module then equals `HEAD`, so a pass cannot be the untouched module's.
 
 For R the two recipes end `allium check: 1 specifications, no diagnostics and no findings.` and
 `allium analyse: 1 specifications, no diagnostics and no findings.`
@@ -699,6 +702,19 @@ Files touched. What is valid and cannot be closed inside the record is under Ope
 
 After the last fix the checkpoint's commands were rerun: the gate runs and `just check-docs`
 quoted above are those reruns.
+
+### The maintainer's answers (step 5)
+
+Asked through the question dialog, with an overview page beside it. Each selection is quoted as
+given. "(Recommended)" marks the executor's suggestion in the dialog; the record itself
+recommended nothing.
+
+| Point | Date | The maintainer's answer |
+| --- | --- | --- |
+| The object-storage note: does it belong in T43? | 2026-12-07 | "A ticket of its own (Recommended)" |
+| Open point 1, what a publish answers | 2026-12-07 | "1b. The Rust's four (Recommended)" |
+| Open point 2, what a release answers | 2026-12-07 | "2b. The pocket's fate (Recommended)" |
+| Open point 3, an ack or a nack and a first mark or a repeat | 2026-12-07 | "3a. expires_at alone (Recommended)" |
 
 ## Open points
 
