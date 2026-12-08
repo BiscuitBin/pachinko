@@ -1184,6 +1184,69 @@ One point the page states that the first dialogs did not: with "Only rules that 
 now" and "Yes" together, an idle tick is the one case where the latest time moves and no
 rule fires, unless the tick has a rule of its own.
 
+**2026-12-08, the third asking.** With the second page open (the three questions alone,
+the text each option gives, and Neon's second reading under each as advice), the three
+were put again, this time with this agent's own recommendation marked beside Neon's. The
+maintainer's answers, each quoted as given:
+
+| Question | Answer |
+| --- | --- |
+| Open point 5: the expiry rules' two repeated `requires` (N37) | "Restatements, time carried (Recommended)" |
+| Open point 4: what a tick reports (N33) | "Leases and two counts", with the note: "We should go with option 2 or option 3. Given our performance" |
+| Open point 4: where the tick is stated, and how the idle tick's move is written | "Surface plus a tick rule" |
+
+The note on the report ends there as received. The selection is taken as the answer, and
+the note's end is asked for with the next dialog.
+
+"Surface plus a tick rule" is the third of the three checked drafts: `surface
+Timekeeping` provides `Tick()`, and `rule TickMovesTimeOn` sets `queue.latest` on every
+tick, so "Only rules that read now" has no exception. It is neither Neon's pick nor this
+agent's. Its cost, as the dialog gave it: an idle tick fires a rule, so the Quint series'
+shared rule 4, QM11's "`fired` is empty exactly when `TickReport::is_empty()`" and QM09's
+`UnansweredStepChangesNothing` and `TickIsItsStages` are rewritten, the double's rule
+table gains the rule, and the module has 33 rules.
+
+**2026-12-08, the remaining dialogs.** Four more dialogs followed in one sitting, each
+question with Neon's first reading and this agent's recommendation marked apart. The
+maintainer's answers, each quoted as given:
+
+| Question | Answer |
+| --- | --- |
+| Tick order 1: the primary order of the lapses of one tick | "Earliest expires_at (Recommended)" |
+| Tick order 2: the tie-break at equal `expires_at` | "Grant order (Recommended)" |
+| Tick order 3: the shed entries of several lease ends in one tick | "By lapse order (Recommended)" |
+| Tick order 4: the due decays of one tick | "Category, then expiry" |
+| Open point 6, the lapse intent: does the behaviour change | "No change" |
+| Following "Leases and two counts": what the double's report does | "Narrows to counts" |
+| Open point 7: does anchored monotonic stand on the evidence | "Anchored monotonic stands (Recommended)" |
+| Must the stamps be calendar time | "Calendar-shaped is enough (Recommended)" |
+| Does the double gain a real clock | "Guidance only (Recommended)" |
+| Is "wall clock with refusal" the reading the record gave it | "Yes (Recommended)" |
+| Finding: the refused equal-rank publish moves the Rust's latest time | "Fix it in the follow-up (Recommended)" |
+| Finding: the tie among equal `shed_at` in the capacity order | "Leave open for now (Recommended)" |
+| Where decision 0019 is marked with its dated note | "Here, with this record" |
+| The follow-up tickets' split and base | "One ticket, on quint-spec (Recommended)" |
+| Who rewrites the Quint series' text that "Surface plus a tick rule" and "Leases and two counts" change | "T55 rewrites them" |
+
+What the answers settle beyond their own words:
+
+- "No change" on the lapse intent leaves its three further points (where an overdue
+  pocket stands, when expiries count, whether a dead consumer's records may stay held)
+  unasked: they apply only if the behaviour changes. No lapse-intent ticket is written.
+- The cut-off note on the report was asked for again with "Narrows to counts", and no
+  more of it was given. "Leases and two counts" stands as selected.
+- "Category, then expiry" is the Rust's order today: superseded records, then dead
+  letters, each by expiry and then arrival. It is not what Neon or this agent
+  recommended ("Left open"). With two counts reported, no caller sees this order.
+- "Here, with this record" widens this ticket: `docs/decisions/0019-service-runtime-tokio-and-http.md`
+  is not in Files touched, and the maintainer chose that over the ticket's proposal. The
+  note is added at step 7 and says the code has not moved yet.
+- "T55 rewrites them" puts the rewrite of the Quint series' README, QM09, QM11 and QM12
+  in T55's Files touched. This ticket still changes only `depends_on` and the "Blocked
+  by" cells there.
+- One question was new at this Stop, the last in the table. It follows from two answers
+  already given and names no design of its own, so step 7 went on.
+
 ### The follow-up tickets and review T42-2 (step 7)
 
 ### Merge and gate (step 8)
