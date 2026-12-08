@@ -478,6 +478,8 @@ sending one id share it. Everything else a caller can observe is unchanged.
 | `docs/decisions/0019-service-runtime-tokio-and-http.md`, or a new record with `docs/manifest.yml` and `docs/decisions/README.md` | shared, own lines, or new | The revision, in the form step 1 decides |
 | `README.md`, `CHANGELOG.md` | shared, own lines | The diagram and transcript; both Unreleased sections |
 | `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt`, at the base or after the closing merge or rebase, and each path only where that tree holds it | `PublisherJoins`, `ConsumerJoins`, `UniquePublisherId` and `UniqueConsumerId` removed, the publish and consumer actions without a join, and the start every fixture is generated from; each mutant patch the edit breaks, re-cut, and a patch whose rule or property is gone, as the maintainer rules at this step's stop; the generator's witness list and its start; the trace fixtures, regenerated if they exist; the joins, the two rules and the two steps taken out of each replay |
+| `docs/how-to/work-with-the-specs.md` | shared, own lines; added at step 1's stop | One sentence in "Diagnostics and waivers" admitting the waiver the `Consuming` surface's external party needs |
+| `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines; added at step 1's stop | A dated note where the record lists what is true by representation and where it says what T45 removes |
 | `tickets/README.md` | shared, own lines | T45's Status cell |
 | `tickets/T45-drop-joining.md` | ticket | `status:` and hand-back notes |
 
@@ -679,12 +681,163 @@ is left on the wire; if none is, it joins `names`.
 
 ## Hand-back notes
 
-None yet.
+The base branch is `quint-spec` in place of `main`. The session's brief of 2026-12-07
+set it: "this worktree is on `ticket/t45-drop-joining`, created from `origin/quint-spec`
+at e3744d1. That is the base branch for this ticket: where the ticket or CONVENTIONS.md
+says `main`, read `quint-spec`." That answers point 7 of step 1. The adversarial reviews
+use Codex Sol (`gpt-6.2-sol`, high effort) in place of the model
+`tickets/CONVENTIONS.md` §14 prints, by the same brief. The raw files named below are
+under `ai_tmp/` and are not committed.
+
+### Baseline (step 0)
+
+At `e3744d1`, the untouched worktree, after `just initialize` (exit 0):
+
+```text
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+`git status --short` printed nothing. The base holds `double/`, the specification edits
+of 2026-11-24 and `quint/pachinko.qnt` with 19 mutant patches. It holds no
+`quint/traces/`, no `scripts/quint-traces.py` and neither replay, so step 6's paragraphs
+on the fixtures and the replays have nothing to act on unless a merge brings them.
+
+### The trials (step 1)
+
+At `e3744d1`, with the module restored after each trial by
+`git restore docs/specs/pachinko.allium`. Fifteen trial edits, each run through
+`just check-specs` and `just analyse-specs`; the diff and both outputs of each are under
+`ai_tmp/t45/trials/`. Every trial makes the ruling's removals and states the shared-lease
+consequence.
+
+| Trial | What it tried | `just check-specs` | `just analyse-specs` |
+| --- | --- | --- | --- |
+| `A` | Option A: a `Consumer` entity created by a dispatch rule on any pull; the surface still faces it | exit 0 | exit 0 |
+| `A-keep-unique` | `A` with `UniqueConsumerId` kept | exit 0 | exit 0 |
+| `A-free-id` | `A` with no `facing` and a free name in the surface's `let` | exit 0 | exit 0 |
+| `A-sketch` | The ticket's sketch, `ConsumerFirstSeen` sharing the `Pull` trigger; a checker control | exit 0 | exit 0 |
+| `A-publisher-placeholder` | `A` with `external entity Publisher {}` faced by `Publishing` | exit 1: `allium.externalEntity.missingSourceHint`, `allium.surface.unusedBinding` | exit 1, the same |
+| `B` | Option B: ids on leases and dead letters, no `facing`, a free name in the surface's `let` | exit 0 | exit 0 |
+| `B-every-lease` | `B` with the surface ranging over every active lease | exit 0 | exit 0 |
+| `B-party` | `B`'s data with an internal `entity Consumer { id: String }` that only the surface faces | exit 0 | exit 0 |
+| `B-external-party` | `B-party` with `external entity` | exit 1: `allium.externalEntity.missingSourceHint` alone | exit 1, the same |
+| `B-external-party-waived` | `B-external-party` with `-- allium-ignore allium.externalEntity.missingSourceHint` | exit 0 | exit 0 |
+| `B-all-leases` | Every active lease exposed and each lease action given `lease.consumer` | exit 0 | exit 0 |
+| `B-unbound` | Today's surface less its `facing` line | exit 0 | exit 0 |
+| `B-context` | A `context` on an active lease | exit 0 | exit 0 |
+| `C` | Option C: `external entity Consumer` with both relationships, referenced by leases | exit 1: `allium.externalEntity.missingSourceHint`, `allium.field.unused` | exit 1, the same |
+| `C-no-relationships` | `C` without the relationships | exit 1, the same two | exit 1, the same |
+
+What the trials showed that the ticket's sketches could not:
+
+- The pinned checker accepts every surface form tried under A and B, including a name
+  nothing binds (`B`, `A-free-id`, `B-unbound`) and the sketch whose first pull has no
+  sound reading (`A-sketch`). The choice between the forms was made by reading the
+  language reference, not by the gate.
+- An external entity fails `just check-specs` on `missingSourceHint` wherever it is
+  declared, because this repository has no second module to import one from. The
+  directive `-- allium-ignore` silences it.
+- In `C`, the relationships on an external entity and `for c in Consumers` drew no
+  diagnostic of their own, which answers the ticket's two unverified language points.
+- `allium plan` gives 238 obligations for the base module, 233 for `A`, 226 for `B` and
+  227 for the party forms. It plans no `rule-entity-creation` for a creation bound in a
+  `let`, the blind spot `docs/how-to/work-with-the-specs.md` names for the checker.
+
+### Review T45-1 (before the stop)
+
+Harness and model: `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s
+read-only`, both lenses, two rounds. Triage by a separate Claude subagent each round.
+The artefact was the trial diffs and the question list; there was no code diff.
+
+- **Round 1:** 10 conformance and 13 breakage findings, 16 distinct. All 23 judged
+  valid. The high ones: the surface first recommended for B exposed every active lease
+  and gave each action the lease's own consumer id, so the caller's id was lost; A's
+  surface could not offer a first pull; C left the mapping from a caller's string to an
+  entity undefined; and the payload question had been deferred although the equal-rank
+  mutant already needs it. Applied: four more surface forms tried, the guarantee's
+  wording narrowed to the pull, the questions on the payload, `Snapshot.consumers` and
+  the QM tickets added, and the runner hardened.
+- **Round 2:** 10 conformance and 12 breakage findings. All 22 judged valid; 20 fixed
+  and 2 partly, whose remainder the triage listed with nine other errors in the
+  rewritten list (N1 to N11), all applied. The high one: the form then recommended,
+  every active lease with the caller's id only in `provides`, widened the read. That
+  finding is why the party forms were tried.
+- **Handed back:** nothing. Round 2's fixes were checked by the second triage and not
+  by a third review, since §14 allows two rounds.
+- **Deviation from §14:** the fixes were applied to the question list by the executing
+  agent, not by the triage subagents, because the list is what the agent itself puts to
+  the maintainer.
+
+Raw files: `ai_tmp/review/T45-1/findings-conformance.md`, `findings-breakage.md`,
+`verdicts.md`, and the same three with a `-2` suffix.
+
+### Two outside reads, asked for by the maintainer at the stop
+
+- **Neon** (`agy --model gemini-4-neon-high`, headless, file reads only), asked what the
+  repository already encodes on each point. It agreed on 1a, 2, 3b, 4, 5, 6, X2 and X4;
+  found nothing encoded on 3a; said `B-party` goes beyond Option B's "`entity Consumer`
+  goes" and advised the external party with a waiver, which changed the recommendation
+  on 1b; said T45 before the QM tickets contradicts the rulings of 2026-12-03 and needs
+  them overturned in so many words; and said the payload as its own input contradicts
+  the series README and is forced by the Allium. The lines it quoted were spot-checked.
+  Raw file: `ai_tmp/t45/neon/advice.md`.
+- **Codex Sol**, a narrow read on REST practice for 3a and 3b after the maintainer left
+  both to best practice. It preferred `POST /records:batchPublish` (Google AIP-136) and
+  advised rejecting unknown fields on every request body, in a ticket of its own. Raw
+  file: `ai_tmp/t45/advice/last-rest.md`.
+
+### The maintainer's answers (step 1)
+
+Given through question dialogs on 2026-12-07 (1a, 1b, 2 and 4) and 2026-12-08 (the
+rest), beside a page of diagrams, `ai_tmp/t45/stop1.html`. Each answer is the label of
+the option chosen, quoted.
+
+| Point | Answer, quoted | What it means for the work |
+| --- | --- | --- |
+| 1a, the model | "B: a plain id (Recommended)" | `Lease.consumer: String` and `DeadLetter.nacked_by: String`; the rules keep their text and the name `consumer`; `OneActiveLeasePerConsumer` is written pairwise over leases; `UniqueConsumerId` goes |
+| 1b, the surface | "External party + waiver (Recommended)" | `external entity Consumer { id: String }` is what `surface Consuming` faces; the read is scoped by `consumer.id` and each action carries it; the module's first `allium-ignore` waiver, for `missingSourceHint`; nothing is said on whether two parties may share an id |
+| 2, `Publishing` | "No facing clause (Recommended)" | `surface Publishing` has no `facing`; no placeholder is declared |
+| 3a, the batch path | First: "Follow best practice for REST api's. Remember that this is your code base, and we can do whatever we need to do going forward." Then, asked to veto the agent's choice: "POST /records (Recommended)" | The batch route is `POST /records`. An empty `records` stays a 400 and the reference's reason for it is reworded |
+| 3b, a body with `publisher_id` | "The service is not currently in use, so we should do whatever is considered best practice, and what will result in the best user experience. You can ask Codex or Neon for advice. Remember that this is your code base, so we can do whatever we need to do to do the right thing." Then, on the follow-up: "Draft a ticket (Recommended)" | T45 removes the field and leaves unknown fields ignored, as on every body today, and says so in the reference. Rejecting unknown fields on every body with a 400 that names the field is a ticket of its own, drafted at T45's close |
+| 4, a never-seen id | "204, no new check (Recommended)" | The lease read answers 204, so `Queue::lease_view` returns `Option<LeaseView>`. Ack, nack, renew and release get no new check: the lease checks that exist answer, under the names and in the order merged when the code lands |
+| 5, S009 and S010 | "Leave a gap, say why (Recommended)" | The two ids are not reused; one sentence under the catalog's heading says why |
+| 6, decision 0019 | "New record 0027 (Recommended)" | Decision 0027 records the ruling and supersedes 0019's Wire paragraph in part; 0019 gets a dated pointer |
+| 7, the base | Answered in the brief, quoted at the head of these notes | `quint-spec` |
+| X1, the QM tickets | "T45 first (Recommended)" | Overturns the order ruled on 2026-12-03. QM20 and QM21 stop with nothing to do, QM22 is rewritten against `pachinko_walk`, and the planning session edits those texts, not this ticket |
+| X2, the mutant | "Remove the patch (Recommended)" | `quint/mutants/qm04-unjoined-publisher-opens-pocket.patch` goes; this answers step 6's stop for it |
+| X3, the model's payload | "Payload is its own input (Recommended)" | Two payload tags replace the two `publisherIds`; the equal-rank mutant keeps its mutation and property; the Rust walk draws a tag in place of the publisher id |
+| X4, `Snapshot.consumers` | "It goes (Recommended)" | Removed in the library and the double; the double builds its active-lease index from the leases; a test pins that the library's index loses its entry on release and on expiry |
+| X5, two more files | "Add both, dated (Recommended)" | `docs/how-to/work-with-the-specs.md` and `docs/decisions/0022-quint-model-of-the-queue.md` join Files touched, above |
+
+X1 to X5 are outside the ticket's seven points. Each was asked as a question of its own
+and none was assumed.
+
+### Carried to later steps
+
+- **Step 6 stops if the model outgrows CI.** `just verify-quint` on `pachinko_walk` at 6
+  steps has not been timed with publishes and pulls enabled from the first step. A
+  bound is never lowered without a ruling.
+- **Six mutant patches need a re-cut** and keep their mutation and property, by
+  reading: `qm03-claim-ignores-held-lease`, `qm05-lease-holder-told-no-pocket`,
+  `qm04-equal-rank-publish-replaces-payload`,
+  `qm04-higher-rank-on-leased-pocket-shed-as-stale`, `qm04-new-key-reuses-position` and
+  `qm04-supersede-moves-position`. Step 6 runs them.
+- **The model's `OneActiveLeasePerConsumer` and `PublishAnsweredByOneRule`** range over
+  the joined sets and are rewritten.
+- **For T39 and T47:** each has an acceptance line that the scenario ids "run
+  contiguously". After this ticket S009 and S010 are a gap.
+- **For T39:** an Operator has no id to scope a read by, so its surface follows the
+  answer to point 2, no `facing`, and not the external party of 1b.
+- **For the QM series:** the series README's "not a free domain" sentence and shared
+  rule 5's domain list change with X3, and the planning session edits them with the QM
+  tickets.
 
 ## Open points
 
-- The seven points of "What the ruling leaves open" are step 1's to settle.
-- Whether the double moves in this ticket depends on the base step 1 names.
-- Whether the `PublisherId` type goes follows from the answer on the publish routes.
-- The checker's verdict on each option was not known when the ticket was written; step
-  1 produces it.
+- The seven points of "What the ruling leaves open" were settled at step 1; the
+  hand-back notes quote each answer.
+- The double moves in this ticket: the base holds it.
+- `PublisherId` goes: no publisher id is left on the wire.
+- Not settled: whether `just verify-quint` still fits the CI job at 6 steps without the
+  joins. Step 6 measures it and stops if it does not.
