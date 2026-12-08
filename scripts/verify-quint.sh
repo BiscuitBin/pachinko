@@ -7,15 +7,33 @@
 # The runs (point 7). Static checks first, so a broken list or patch fails in
 # seconds: scripts/verify-quint-model.py reads the parsed model and lists its
 # instances, rules, witnesses and properties; quint/verify.txt gives each
-# instance its bound; each mutant's header, files, apply, cmp, typecheck and
-# the property it names are checked. Then, for each instance at its bound: the
+# instance its bound and its count of pass shards; the properties are cut into
+# that many shards; each mutant's header, files, apply, cmp, typecheck and the
+# property it names are checked. Then, for each instance at its bound: the
 # canary run (every property and Canary, which must be the one violated), the
-# pass (every property, `[ok]`) and one run per witness (`[observed]`). Then
-# each mutant on its patched copy. Every run is
+# pass (one run per shard, its properties, `[ok]`) and one run per witness
+# (`[observed]`). Then each mutant on its patched copy. Every run is
 #   FORCE_COLOR=0 just quint verify <file> --main=<instance> --init=init
 #     --step=step --max-steps=<n> --verbosity=4
 #     --server-endpoint=localhost:<P> <property flags>
 # with the model first, since --invariants takes every word after it.
+#
+# The pass shards (QM15). `<module> pass-shards=<n>` in verify.txt is the
+# instance's count, 1 without a line; it changes time and never what is
+# checked. The helper's `cut` deals the property list it wrote into <n> files
+# by position, so no shard is listed by hand, and its `partition` then refuses
+# the files unless every property is in exactly one. Both run in the static
+# checks, once per instance. Each shard's line of the roster and the arguments
+# of its run are read from its file, the one `partition` read, and from nowhere
+# else. Apalache must check as many state invariants as each run names: a
+# shard's own count, and every property and Canary for the canary run. The
+# shards as run must add up to the property list. Each pass run that holds
+# leaves the names it was given, from its own arguments, in a file, and
+# `partition` reads those files after the instance's last shard: every property
+# was named in exactly one run that held. The runs made must add up to one
+# canary run, the shards and the witnesses of each instance, and the mutants.
+# The canary run is never cut: it names every property, once per instance,
+# before the instance's first pass run.
 #
 # The directory is refused if it is itself a symbolic link, and so is
 # verify.txt; a patch is refused if it holds a NUL byte; mutants/ may hold no
@@ -28,7 +46,8 @@
 # named property as the model does; and its run exits 1 with
 # `[violation] Found an issue`, `error: found a counterexample`, no
 # `error: reached a deadlock`, and one cross-mark line, naming that property.
-# The pass, on the unchanged model at the same bound, held for every property.
+# The pass, on the unchanged model at the same bound, held for every property,
+# each in its shard, before the first mutant runs.
 # The set of mutants is the directory: every *.patch under mutants/, and zero
 # fails.
 #
@@ -610,41 +629,94 @@ fi
 sed -n '/^#/d; /^[[:space:]]*$/d; =; p' "$bounds" >"$tmp/bounds.lines" || fail "cannot read $bounds"
 : >"$tmp/bounds"
 : >"$tmp/bound.names"
+: >"$tmp/shards"
+: >"$tmp/shard.names"
 while IFS= read -r num <&3 && { IFS= read -r line <&3 || [ -n "$line" ]; }; do
     case $line in
         *' '*) ;;
-        *) fail "$bounds line $num is not '<module> max-steps=<n>': '$line'" ;;
+        *) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
     esac
     name=${line%% *}
     rest=${line#* }
     case $rest in
         *=*) ;;
-        *) fail "$bounds line $num is not '<module> max-steps=<n>': '$line'" ;;
+        *) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
     esac
     key=${rest%%=*}
     value=${rest#*=}
     case $key in
-        max-steps) ;;
-        *[!a-z-]* | '') fail "$bounds line $num is not '<module> max-steps=<n>': '$line'" ;;
+        max-steps | pass-shards) ;;
+        *[!a-z-]* | '') fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
         *) fail "$bounds line $num is of a kind this recipe does not know, '$key': '$line'" ;;
     esac
     case $name in
-        '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) fail "$bounds line $num is not '<module> max-steps=<n>': '$line'" ;;
+        '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
+    esac
+    case $key=$value in
+        max-steps=0) fail "$bounds line $num gives $name a bound of 0: '$line'" ;;
+        pass-shards=0) fail "$bounds line $num gives $name a count of 0 pass shards: '$line'" ;;
     esac
     case $value in
-        0) fail "$bounds line $num gives $name a bound of 0: '$line'" ;;
-        '' | 0* | *[!0-9]*) fail "$bounds line $num is not '<module> max-steps=<n>': '$line'" ;;
+        '' | 0* | *[!0-9]*) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
     esac
-    if has_line "$tmp/bound.names" "$name"; then
-        fail "$bounds line $num gives $name a second bound: '$line'"
+    case $key in
+        max-steps) row=bound rows=$tmp/bounds what='bound' ;;
+        pass-shards) row=shard rows=$tmp/shards what='count of pass shards' ;;
+    esac
+    if has_line "$tmp/$row.names" "$name"; then
+        fail "$bounds line $num gives $name a second $what: '$line'"
     fi
     has_line "$tmp/instances" "$name" ||
         fail "$bounds line $num names $name, which the model does not have"
-    printf '%s\n' "$name" >>"$tmp/bound.names"
-    printf '%s %s\n' "$name" "$value" >>"$tmp/bounds"
+    printf '%s\n' "$name" >>"$tmp/$row.names"
+    printf '%s %s\n' "$name" "$value" >>"$rows"
 done 3<"$tmp/bounds.lines"
 while IFS= read -r inst <&3; do
     has_line "$tmp/bound.names" "$inst" || fail "$inst is not in $bounds"
+    # No pass-shards line means one shard, written down as a row like any other.
+    # grep looks for the line again, so one the loop above lost is not read as none.
+    if ! has_line "$tmp/shard.names" "$inst"; then
+        if has_match -E "^$inst pass-shards=" "$tmp/bounds.lines"; then
+            fail "$bounds gives $inst a count of pass shards, which was not read"
+        fi
+        printf '%s 1\n' "$inst" >>"$tmp/shards"
+    fi
+done 3<"$tmp/instances"
+
+# shard_count <instance>: sets shards to its count of pass shards. Every instance has
+# a row, so a row not found is a file not read, and fails. Never call it in a subshell.
+shard_count() {
+    shards=''
+    while IFS= read -r sc_line <&5; do
+        [ "${sc_line%% *}" != "$1" ] || shards=${sc_line#* }
+    done 5<"$tmp/shards"
+    [ -n "$shards" ] || fail "found no count of pass shards for $1 in $tmp/shards"
+}
+
+# The pass shards: the helper cuts the property list for each instance, and its
+# guard reads back the files the pass runs then read.
+pass_runs=0
+mkdir "$tmp/cut" "$tmp/ran" || fail "cannot make $tmp/cut and $tmp/ran"
+while IFS= read -r inst <&3; do
+    shard_count "$inst"
+    mkdir "$tmp/cut/$inst" || fail "cannot make $tmp/cut/$inst"
+    if python -I -B "$helper" cut "$tmp/properties" "$shards" "$tmp/cut/$inst"; then
+        :
+    else
+        cu_st=$?
+        [ "$cu_st" -eq 1 ] || fail "the model helper exited $cu_st"
+        reported=yes
+        say "  $bounds gives $inst pass-shards=$shards; the list is the model's properties"
+        exit 1
+    fi
+    set --
+    k=1
+    while [ "$k" -le "$shards" ]; do
+        set -- "$@" "$tmp/cut/$inst/$k"
+        k=$((k + 1))
+    done
+    helper partition "$tmp/properties" "$@"
+    pass_runs=$((pass_runs + shards))
 done 3<"$tmp/instances"
 
 # The mutants: the directory is the set, read by the helper.
@@ -789,7 +861,7 @@ fi
 counts="$i $instances_word, $p properties, $w witnesses, $m mutants"
 say "$dir: $counts"
 
-# --- each instance: canary, pass, witnesses --------------------------------------
+# --- each instance: canary, pass shards, witnesses -------------------------------
 
 while IFS= read -r line <&3; do
     inst=${line%% *}
@@ -799,6 +871,16 @@ while IFS= read -r line <&3; do
         set -- "$@" "$prop"
     done 4<"$tmp/properties"
     say "$inst: max-steps $bound; properties: $*"
+    shard_count "$inst"
+    k=1
+    while [ "$k" -le "$shards" ]; do
+        names=''
+        while IFS= read -r prop <&4; do
+            names="$names${names:+ }$prop"
+        done 4<"$tmp/cut/$inst/$k"
+        say "$inst: pass $k of $shards: properties: $names"
+        k=$((k + 1))
+    done
 
     [ "$#" -eq "$p" ] || fail "$inst: built $# property arguments for $p properties"
     log=$tmp/$inst.canary.log
@@ -825,30 +907,55 @@ while IFS= read -r line <&3; do
         exit 1
     fi
 
-    [ "$#" -eq "$p" ] || fail "$inst: built $# property arguments for $p properties"
-    log=$tmp/$inst.pass.log
-    run_verify "$inst" "$log" "$model" "$inst" "$bound" --invariants "$@"
-    marks "$log"
-    others ''
-    if [ -n "$others" ]; then
-        report "$inst: violated on the unchanged model: $others"
-        sed "s/^/verify-quint:   $mark /" "$tmp/marks" || true
-        show "$log"
-        exit 1
-    fi
-    if [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$log"; then
-        checked "$log" "$inst" "$p"
-        say "$inst: $p properties hold for $bound steps ($secs s, port $port)"
-    else
-        deadlock "$log"
-        if [ -n "$suffix" ]; then
-            report "$inst: the pass reached a deadlock" "exit $st"
-        else
-            report "$inst: the pass is not '[ok] No violation found'" "exit $st"
+    passed=0
+    mkdir "$tmp/ran/$inst" || fail "cannot make $tmp/ran/$inst"
+    k=1
+    while [ "$k" -le "$shards" ]; do
+        label="$inst: pass $k of $shards"
+        shard=$tmp/cut/$inst/$k
+        lines "$shard"
+        s=$n
+        set --
+        while IFS= read -r prop <&4; do
+            set -- "$@" "$prop"
+        done 4<"$shard"
+        [ "$s" -gt 0 ] && [ "$#" -eq "$s" ] || fail "$label: built $# property arguments for $s properties"
+        log=$tmp/$inst.pass.$k.log
+        run_verify "$label" "$log" "$model" "$inst" "$bound" --invariants "$@"
+        marks "$log"
+        others ''
+        if [ -n "$others" ]; then
+            report "$label: violated on the unchanged model: $others"
+            sed "s/^/verify-quint:   $mark /" "$tmp/marks" || true
+            show "$log"
+            exit 1
         fi
-        show "$log"
-        exit 1
-    fi
+        if [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$log"; then
+            checked "$log" "$label" "$s"
+            say "$label: $s properties hold for $bound steps ($secs s, port $port)"
+        else
+            deadlock "$log"
+            if [ -n "$suffix" ]; then
+                report "$label: the pass reached a deadlock" "exit $st"
+            else
+                report "$label: the pass is not '[ok] No violation found'" "exit $st"
+            fi
+            show "$log"
+            exit 1
+        fi
+        printf '%s\n' "$@" >"$tmp/ran/$inst/$k" || fail "cannot write $tmp/ran/$inst/$k"
+        passed=$((passed + s))
+        k=$((k + 1))
+    done
+    [ "$passed" -eq "$p" ] || fail "$inst: its $shards pass shards named $passed properties, not $p"
+    # The names the runs carried, not the files the cut wrote.
+    set --
+    k=1
+    while [ "$k" -le "$shards" ]; do
+        set -- "$@" "$tmp/ran/$inst/$k"
+        k=$((k + 1))
+    done
+    helper partition "$tmp/properties" "$@"
 
     while IFS= read -r witness <&4; do
         log=$tmp/$inst.$witness.log
@@ -895,8 +1002,18 @@ done 3<"$tmp/mutants.run"
 
 # --- the report -------------------------------------------------------------------
 
-expected=$((i * (2 + w) + m))
-[ "$runs" -eq "$expected" ] || fail "made $runs runs, not the $expected that $counts need"
+expected=$((i * (1 + w) + pass_runs + m))
+[ "$runs" -eq "$expected" ] || fail "made $runs runs, not the $expected that $counts and $pass_runs pass shards need"
+while IFS= read -r line <&3; do
+    inst=${line%% *}
+    shard_count "$inst"
+    if [ "$shards" -eq 1 ]; then
+        runs_word=run
+    else
+        runs_word=runs
+    fi
+    say "$inst: $p properties hold for ${line#* } steps, in $shards pass $runs_word"
+done 3<"$tmp/bounds"
 untested=''
 while IFS= read -r prop <&3; do
     tested=no

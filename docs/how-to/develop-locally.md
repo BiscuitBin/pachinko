@@ -181,13 +181,15 @@ for deadlocks alone. No gate in `just check` runs `verify`: `just check-quint` p
 only that the modules typecheck.
 
 `just verify-quint` runs the model's checks in full: for each instance at the bound
-`quint/verify.txt` gives it, the canary run, the pass over every property and each
-rule's witness, then each mutant under `quint/mutants/`. It needs `just install-quint`,
-`just install-apalache` and `just install-quint-evaluator`, runs offline, and takes a
-few minutes, so CI's `quint` job runs it and `just check` does not. Each of its runs
-uses a free port of its own, while a `verify` by hand, like the one above, uses 8822,
-so never run two of those at once across worktrees. Decision 0022 says what a green run
-shows, and [Work with the specifications](work-with-the-specs.md#verify-the-quint-model)
+`quint/verify.txt` gives it, the canary run, the pass over every property, cut into as
+many runs as that file says (one if it does not say) and refused unless each property is
+in exactly one, and each rule's witness, then each mutant under `quint/mutants/`. It needs
+`just install-quint`, `just install-apalache` and `just install-quint-evaluator`, runs
+offline, and takes a few minutes, so CI's `quint` job runs it and `just check` does
+not. Each of its runs uses a free port of its own, while a `verify` by hand, like the
+one above, uses 8822, so never run two of those at once across worktrees. Decision 0022
+says what a green run shows, and
+[Work with the specifications](work-with-the-specs.md#verify-the-quint-model)
 when to run it and how to cut a mutant.
 
 `typecheck` works offline. `run`, `test`, the REPL and a `verify` that reports a

@@ -115,12 +115,13 @@ before the first pass shard.
 and CI's `quint` job runs it as it does today. The witnesses and the mutants run as
 they did.
 
-The change is built and verified on the base's model. With `pachinko_walk pass-shards=4`
-its 28 properties run as four shards of seven, and the recipe makes 24 runs where it
-made 21: one canary, four pass runs, nine witnesses and ten mutants. At the end a
-reader runs `just verify-quint` and sees four lines
-`pass <k> of 4: 7 properties hold for 6 steps`, the line
-`28 properties hold for 6 steps, in 4 pass runs`, and a last line with 24 runs; and
+The change is built and verified on the base's model. `quint/verify.txt` lands with
+`pachinko_walk pass-shards=1` (ruled at step 4), so the recipe makes the 33 runs it
+made: one canary, one pass run, twelve witnesses and nineteen mutants. On a scratch
+copy with `pass-shards=4` its 40 properties run as four shards of ten, in 36 runs. At
+the end a reader runs `just verify-quint` on that copy and sees four lines
+`pass <k> of 4: 10 properties hold for 6 steps`, the line
+`40 properties hold for 6 steps, in 4 pass runs`, and a last line with 36 runs; and
 runs Verification's guard block and sees a dropped, a repeated and a foreign name each
 refused.
 
@@ -165,16 +166,17 @@ them: the two subcommands of points 2 and 5, and the lines of point 8.
    Nothing lists a shard's members by hand, and a new property lands wherever its
    place in the source puts it. Adding one in the middle moves the later ones to other
    shards, which changes times and nothing else. The subcommand is named here:
-   `cut <list> <n> <dir>`, which writes `<dir>/1` to `<dir>/<n>` and nothing on a
-   refusal. The runner cuts in the static checks, once per instance, so a bad count
-   fails in seconds.
+   `cut <list> <n> <dir>`, which writes `<dir>/1` to `<dir>/<n>`. A refused count or
+   list writes nothing; after a write error the helper removes what it wrote, as far as
+   it can, and the runner stops either way. The runner cuts in the static checks, once
+   per instance, so a bad count fails in seconds.
 3. **The counts.** `quint/verify.txt` gains one kind of line, read by its kind as QM03's
    point 5 planned (`scripts/verify-quint.sh` lines 582 to 586):
    `<module> pass-shards=<n>`. It is optional and means 1 when absent. A count of 0, a
    count given twice, a count for a module the model lacks and a count larger than the
-   list (an empty shard) each fail. Recommended at the base:
-   `pachinko_walk pass-shards=4`, enough to exercise the cut. The count QM05 needs is
-   not known; QM19 measures it. A second kind, `mutant-shards`, is coming in QM17, and
+   list (an empty shard) each fail. Ruled at step 4:
+   `pachinko_walk pass-shards=1` until QM18 gives each part a CI job, with 4 exercised
+   on a scratch copy. The count the sharded jobs need is not known. A second kind, `mutant-shards`, is coming in QM17, and
    until then the recipe refuses it as a kind it does not know, as it refuses any
    other.
    - *Alternative: the count as an argument CI passes.* The file then says nothing of
@@ -206,10 +208,19 @@ them: the two subcommands of points 2 and 5, and the lines of point 8.
    - after an instance's last shard, the sizes of its shards as run sum to `p`;
    - the run count: the last line is printed only if the process made, for each
      instance, one canary run, its `N` pass runs and its `w` witness runs, and then the
-     `m` mutant runs. At the base that is 1 + 4 + 9 + 10 = 24.
+     `m` mutant runs. At the base that is 1 + 1 + 12 + 19 = 33, and 36 with four shards.
+
+   *The names the runs carried* (added at step 4). Each pass run that holds leaves the
+   names on its command line in a file of its own, and after the instance's last shard
+   `partition` reads those files against the list. So every property was named in
+   exactly one pass run that held, as the loop passed the names to `run_verify`. A
+   stubbed control runs the extracted loop with a run's names taken from another shard,
+   which leaves some property out, and must be refused. The check does not see two
+   shards exchanged whole, which loses no property and mislabels two runs, nor a fault
+   inside `run_verify` that swaps a name.
 
    *Which names a run carries.* No count tells one shard from another of its size, and
-   at the base all four have seven names: a runner that printed four right shards and
+   at the base all four of a cut in four have ten names: a runner that printed four right shards and
    gave every run the first shard's names would pass each count above. So this is
    fixed as well. A pass run's arguments are read from its shard's file, the file the
    guard read and the roster's line for that shard was printed from, and from nowhere
@@ -267,7 +278,7 @@ stated is a design change: stop and bring it to the maintainer.
 
 | # | Claim | Check |
 | --- | --- | --- |
-| 12 | The `quint` job, which still runs the whole recipe in one job, finishes inside 15 of its 20 minutes with the pass in four runs. At the base it took 6 min 15 s and 11 min 50 s (measured), and this ticket adds three runs | step 7, locally: three totals beside the baseline's, and the estimate for CI; step 10, in CI, the job's duration with the run's URL |
+| 12 | Ruled at step 4: no slower than the base. The committed recipe makes no more `verify` runs than at the base and takes no measurably longer, and the `quint` job finishes inside its 60-minute timeout. A limit per job is QM18's | step 7, locally: three totals beside the baseline's; step 10, in CI, the job's duration with the run's URL |
 | F | The pass in shards agrees with the pass whole on the base's model, and its cost: the four shards' seconds against the pass's 78 s, and the static checks' seconds, which nothing prints today | step 2: by hand on port 8822; step 5: the recipe's own lines |
 | H | A property whose body is a top-level conjunction makes Apalache check one state invariant more than was named (QM03's ruling 14, run then; QM05's builder saw the same on a `forall` over an `and`) | step 2: one shard by hand on port 8822; step 6: the control "a property Apalache splits" |
 
@@ -478,7 +489,7 @@ above line 427, so every later line of that file has moved by as many.
 | --- | --- | --- |
 | `scripts/verify-quint.sh` | shared, own lines | the `pass-shards` kind of `verify.txt`; the cut and the guard in the static checks; the pass as one run per shard, each through `checked` with its own size; the lines of point 8; the run count; and the header comment, which states points 2, 5, 6 and 7 |
 | `scripts/verify-quint-model.py` | shared, own lines | the cutter and the partition guard; the docstring and `USAGE` |
-| `quint/verify.txt` | shared, own lines | the line `pachinko_walk pass-shards=4`, and the comment that says what it is and that it changes time only |
+| `quint/verify.txt` | shared, own lines | the line `pachinko_walk pass-shards=1`, and the comment that says what it is and that it changes time only |
 | `Justfile` | shared, own lines | the `verify-quint` comment, where it says "the pass over every property" |
 | `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | "The recipe": the cut by position, the count line, the guard, each shard's count, and that the canary stays whole |
 | `docs/reference/configuration.md` | shared, own lines | the `quint/verify.txt` row, which gains the second kind of line; and the helper's row, which gains the cut and the guard |
@@ -516,7 +527,7 @@ to 189) stays true.
      the static checks of the baseline's run as well, the seconds before its first
      run starts, which nothing prints today, and say how they were measured.
    - For claim H, on a scratch copy of the model with `val ScratchSplit`, a top-level
-     `and` of two conditions that hold, run by hand the one shard of the copy's 29
+     `and` of two conditions that hold, run by hand the one shard of the copy's 41
      properties that holds it, and quote its `State 0: Checking` line: one more than
      the names on the command line. This is the line a shard's own count would read.
    - Search QM06 to QM13 for each sentence, acceptance bullet and Verification line
@@ -557,10 +568,11 @@ to 189) stays true.
 5. **The recipe, green.** Add the helper's two subcommands, the runner's change and
    the line of `quint/verify.txt`. With port 8822 shown free, run `just verify-quint`
    and quote its whole output and exit status, headed by the commit and "with
-   uncommitted changes". Compare with step 1's baseline: the same 28 names in the same
-   order in the roster, the same nine witnesses reached, each of the ten mutants
+   uncommitted changes". Compare with step 1's baseline: the same 40 names in the same
+   order in the roster, the same twelve witnesses reached, each of the nineteen mutants
    caught by the property the baseline names, and the same `not mutation-tested:`
-   line. Quote the four shards' seconds beside the baseline's pass, and the static
+   line. Quote the four shards' seconds, from the copy with `pass-shards=4`, beside the
+   baseline's pass, and the static
    checks' seconds, with the cut and the guard in them, beside step 2's (claim F). Run
    `sh -n scripts/verify-quint.sh`. The script uses no array, no `local` and no `[[`,
    as its header says, and the recipe runs once under `/bin/sh` on macOS, which is
@@ -576,14 +588,15 @@ to 189) stays true.
    | A shard count of 0 | `pass-shards=0` in a copy's `verify.txt` | a message quoting the line |
    | A count given twice | a second `pass-shards` line | a message quoting the second line |
    | A count for no instance | `pachinko_none pass-shards=2` | `which the model does not have` |
-   | More shards than items | `pass-shards=29` with 28 properties | `more shards than` |
+   | More shards than items | `pass-shards=41` with 40 properties | `more shards than` |
+   | A kind of line the recipe does not know | `pachinko_walk mutant-shards=2`, QM17's kind | `is of a kind this recipe does not know`, quoting the line |
    | A dropped name (the guard) | the guard run by hand on four shard files the cutter wrote from the helper's list, one name removed from one. Positive control: the untouched files pass | `is in no shard`, naming it |
    | A repeated name (the guard) | that name copied into a second file | `is in two shards`, naming it |
    | A foreign name (the guard) | `NoSuchProperty` added to one file | `is not in the list`, naming it |
-   | No count | a copy whose `verify.txt` has no `pass-shards` line and a bound of 2 | `pass 1 of 1: 28 properties hold for 2 steps`, and then a witness `was not reached within 2 steps` |
-   | A property that fails late | script: QM03's `ScratchLate`, adapted to the base's model as the plan lists, on a copy, `late-property`. QM03's builder defines it just before `Canary`, so it is the copy's last property, position 29, which the cut sends to shard 1 | `Canary violated`, then `violated on the unchanged model` under the label of the one shard that holds it, naming it, and no `verified in` line |
+   | No count | a copy whose `verify.txt` has no `pass-shards` line and a bound of 2 | `pass 1 of 1: 40 properties hold for 2 steps`, and then a witness `was not reached within 2 steps` |
+   | A property that fails late | script: QM03's `ScratchLate`, adapted to the base's model as the plan lists, on a copy, `late-property`. QM03's builder defines it just before `Canary`, so it is the copy's last property, position 41, which the cut sends to shard 1 | `Canary violated`, then `violated on the unchanged model` under the label of the one shard that holds it, naming it, and no `verified in` line |
    | The same property in the last shard | script: a second copy, `late-last`, in which `ScratchLate` is defined where the cut puts it in shard 4, at a position of the roster that is a multiple of 4. The copy's roster line for shard 4 names it | `Canary violated`, then `pass 1 of 4`, `pass 2 of 4` and `pass 3 of 4` each holding, then `violated on the unchanged model` under the label `pass 4 of 4`, naming it, and no `verified in` line |
-   | A property Apalache splits | script: `val ScratchSplit`, a top-level `and` of two conditions that hold, added to `pachinko` | `Apalache checked 31 state invariants, not 30`, from the canary, which names the copy's 29 properties and `Canary` |
+   | A property Apalache splits | script: `val ScratchSplit`, a top-level `and` of two conditions that hold, added to `pachinko` | `Apalache checked 43 state invariants, not 42`, from the canary, which names the copy's 41 properties and `Canary` |
 
    The last row shows what fires first. The canary names every property, so a split
    property fails the recipe before any shard's own count is read: no control reaches
@@ -593,9 +606,16 @@ to 189) stays true.
    on the other, and each copy must fail under its own shard's label, the one its
    roster names. The rows on the guard show that the guard refuses; that the runner
    calls it after every cut, on the files its runs read, is read at checkpoint 2. The
-   branches without a row, each read at checkpoint 2: the per-shard count; the three
-   counts of point 6; the runner's call of the guard; and each of QM03's own lists,
-   which this change keeps, with QM14's branch.
+   branches without a row, each read at checkpoint 2:
+   - in the runner: the per-shard count; the three counts of point 6; its call of the
+     guard on the cut; a `pass-shards` line the loop lost, and an instance with no row in
+     the count's file; a helper exit other than 0 and 1; a directory for the cut or for
+     the runs' names that cannot be made; and a run's names that cannot be written;
+   - in the helper, which the runner never gives such input: a count such as `04`; a
+     list or a shard file that cannot be read, is empty, lacks its last newline or holds
+     a line that is not a plain name; a list with a repeat; a name twice in one shard; a
+     cut directory that is not empty; and a write error;
+   - each of QM03's own lists, which this change keeps, with QM14's branch.
 
    Then rebuild QM03's red controls on the changed recipe (its ticket, step 6's table;
    its hand-back, Verification), since every one of them passes through the changed
@@ -604,15 +624,11 @@ to 189) stays true.
    patch the base has, and `nul-bound` uses the base's bound. Quote each: every one
    must still fail with its own message.
 7. **Clean and timed.** Show that a run writes nothing in the worktree outside
-   `_apalache-out/`: `git status --short --ignored` before and after one run, compared.
+   `_apalache-out/`: every file and directory whose change time is later than the run's start, since `git status` does not see a write inside an ignored directory (ruled at step 4).
    The shard files live in the recipe's temporary directory and go with it. Run the
    whole recipe three times and quote each total and each shard's seconds beside step
-   1's baseline. Then the estimate for claim 12, as QM04's step 6 made it: to the
-   slower CI run of the base, 11 min 50 s for the job, add the seconds the recipe
-   gained here times 2.5, the pass's ratio in that run, and say that the sum is an
-   estimate until the job runs. If it does not leave the job inside 15 of its 20
-   minutes, **stop** and ask; do not lower the count, the bound or a domain on your
-   own.
+   1's baseline. If the recipe is measurably slower than the baseline, **stop** and ask;
+   do not lower the bound or a domain on your own.
 8. **Words.** Edit the script's header, the helper's docstring, the comment in
    `quint/verify.txt`, the `Justfile` comment and each page in Files touched, then run
    `just check-docs`. Decision 0022 gains what a green run now shows of the pass: every
@@ -650,18 +666,24 @@ to 189) stays true.
     (`tickets/CONVENTIONS.md` §11, "Separately authorised actions"), and claim 12's CI
     half needs them. Once a push is authorised and the `quint` job has run, record
     under "In CI" its URL, the commit it tested, the job's duration and the recipe's
-    last line. If the job took more than 15 minutes, or failed for a reason the local
+    last line. If the job ran into its 60-minute timeout, or failed for a reason the local
     runs did not show, **stop**.
 
 ## Acceptance criteria
 
 - `just verify-quint` exits 0 on the committed `quint/`. Its quoted output shows the
-  bound; the roster, which holds the baseline's 28 names in the baseline's order; four
-  shard lines, each holding every fourth name of the roster from its own position;
-  `Canary` violated once; four pass runs of seven properties each; the line
-  `28 properties hold for 6 steps, in 4 pass runs`; the nine witnesses reached; the ten
-  mutants each caught by the property the baseline names; and the last line with 24
+  bound; the roster, which holds the baseline's 40 names in the baseline's order;
+  `Canary` violated once; one pass run; the line
+  `40 properties hold for 6 steps, in 1 pass run`; the twelve witnesses reached; the
+  nineteen mutants each caught by the property the baseline names; and the last line
+  with 33 runs. On a copy that differs only in `pass-shards=4` it shows four shard
+  lines, each holding every fourth name of the roster from its own position; four pass
+  runs of ten properties each; `40 properties hold for 6 steps, in 4 pass runs`; and 36
   runs.
+- The stubbed control refuses a pass loop that gives a run names from another shard and
+  so leaves a property out. Every property is named in exactly one pass run that held,
+  as the loop passed the names. Two shards exchanged whole are not refused: no property
+  is lost, and two labels are wrong.
 - A dropped property fails the guard on a shard file, quoted with its exit status and
   the property's name on the FAILED line, after the untouched files passed; and so do
   a repeated and a foreign name.
@@ -682,9 +704,9 @@ to 189) stays true.
   unchanged, and the bound in `quint/verify.txt` is the base's: the diff of
   `quint/verify.txt` adds one line and comment lines only.
 - The whole recipe's local total is quoted three times beside the baseline's, with
-  each shard's seconds, and the estimate for the `quint` job beside 15 minutes. The
+  each shard's seconds on the copy. The
   job's duration in CI is recorded with its URL and commit, or the hand-back says the
-  push was not authorised and that claim 12 stays an estimate.
+  push was not authorised and that claim 12's CI half is open.
 - Decision 0022 and every page in Files touched describe the count line, the cut and
   the guard, and `just check-docs` passes.
 - Each of claims 12, F and H has its outcome recorded with what settled it.
@@ -700,75 +722,153 @@ to 189) stays true.
 
 Run from a file as one `sh` script, from the repository's root, with
 `.pixi/envs/default/bin` first on `PATH`, with `base` set to the commit step 1
-recorded, and with port 8822 free. `ai_tmp/qm15/baseline.log` is step 1's and
-`ai_tmp/qm15/make-controls.sh` is step 6's. The counts are the base's as this ticket
-was written, and the subcommands' names and the lines are points 2, 5 and 8's; where
+recorded, or after a merge of the series base to the tip merged, and with port 8822
+free. `ai_tmp/qm15/baseline.log` is step 1's and
+`ai_tmp/qm15/make-controls.sh` is step 6's. The counts are the base's as step 1
+recounted them, and the subcommands' names and the lines are points 2, 5 and 8's; where
 step 1's recount or step 4's ruling changed one, the plan lists the replacement and
 Departures quotes it.
 
 ```sh
+# QM15's Verification, for a committed quint/verify.txt that holds
+# `pachinko_walk pass-shards=1`.
+# Two green runs: quint/ in one shard, and a scratch copy in four, on which the shards
+# are checked and from which every control is built.
+# Run it as `base=<step 1's commit> sh ai_tmp/qm15/verification-1.sh`, from the
+# repository's root, with .pixi/envs/default/bin first on PATH and port 8822 free.
+# QM15_BEFORE_COMMIT=1 runs it before the commit: it skips the two clean-tree checks
+# and the block that reads the committed diff, and nothing else, and says so.
+# After a merge of the series base, set base to the tip merged: the committed diff
+# would otherwise hold what that merge brought.
 set -eu
+before=${QM15_BEFORE_COMMIT:-0}
+case $before in 0 | 1) ;; *) echo "QM15_BEFORE_COMMIT is '$before', not 0 or 1"; exit 2 ;; esac
 git rev-parse HEAD
 : "${base:?set base to the commit step 1 recorded}"
-status=$(git status --short)
-test -z "$status"
+git merge-base --is-ancestor "$base" HEAD
+# clean: the tree holds no change; skipped, out loud, before the commit.
+clean() {
+    status=$(git status --short)
+    if [ "$before" -eq 1 ]; then
+        printf 'SKIPPED before the commit: the clean-tree check. Uncommitted changes:\n%s\n' "$status"
+    else
+        test -z "$status"
+    fi
+}
+clean
+command -v python
+test -f ai_tmp/qm15/baseline.log
+test -f ai_tmp/qm15/make-controls.sh
+test -f ai_tmp/qm15/miswire-control.sh
+grep -Fx 'pachinko_walk pass-shards=1' quint/verify.txt
+grep -Fx 'pachinko_walk max-steps=6' quint/verify.txt
 out=ai_tmp/qm15/verify
 controls=$out/controls
 g=$out/guard
-mkdir -p "$out"
-rm -rf "${controls:?}" "${g:?}"
-mkdir "$controls" "$g" "$g/cut" "$g/cut29"
+rm -rf "${out:?}"
+mkdir -p "$controls" "$g/cut" "$g/cut41"
 run='\([0-9]+ s, port [0-9]+\)'
-counts='1 instance, 28 properties, 9 witnesses, 10 mutants'
+counts='1 instance, 40 properties, 12 witnesses, 19 mutants'
 
-# Green: one process, the canary, four pass runs, the witnesses, the mutants.
-just check-quint
-if just verify-quint >| "$out/whole.log" 2>&1; then st=0; else st=$?; fi
-echo "whole: exit $st"
-test "$st" -eq 0
-head -n 1 "$out/whole.log" | grep -Fx "verify-quint: quint: $counts"
-grep '^verify-quint: pachinko_walk: max-steps 6; properties: ' "$out/whole.log" >| "$out/roster"
-test "$(wc -l < "$out/roster")" -eq 1
-sed 's/^.*; properties: //' "$out/roster" | tr ' ' '\n' >| "$out/roster.names"
-test "$(wc -l < "$out/roster.names")" -eq 28
-test "$(grep -Ec "^verify-quint: pachinko_walk: Canary violated $run\$" "$out/whole.log")" -eq 1
-for k in 1 2 3 4; do
-    # The shard as the roster's positions give it, beside the shard as printed.
-    awk -v k="$k" '(NR - 1) % 4 + 1 == k' "$out/roster.names" >| "$out/shard.$k.expected"
-    test "$(wc -l < "$out/shard.$k.expected")" -eq 7
-    grep "^verify-quint: pachinko_walk: pass $k of 4: properties: " "$out/whole.log" >| "$out/shard.$k.line"
-    test "$(wc -l < "$out/shard.$k.line")" -eq 1
-    sed 's/^.*: properties: //' "$out/shard.$k.line" | tr ' ' '\n' | cmp - "$out/shard.$k.expected"
-    grep -Ex "verify-quint: pachinko_walk: pass $k of 4: 7 properties hold for 6 steps $run" "$out/whole.log"
-done
-grep -Fx 'verify-quint: pachinko_walk: 28 properties hold for 6 steps, in 4 pass runs' "$out/whole.log"
-test "$(grep -Ec " reached $run\$" "$out/whole.log")" -eq 9
-test "$(grep -Ec ": caught by [A-Za-z0-9_]+ $run\$" "$out/whole.log")" -eq 10
-test "$(grep -Ec ", port [0-9]+\)\$" "$out/whole.log")" -eq 24
-if grep -F ', port 8822)' "$out/whole.log"; then exit 1; else test "$?" -eq 1; fi
-tail -n 1 "$out/whole.log" | grep -Ex "verify-quint: quint: verified in [0-9]+ s: $counts, 24 runs"
-
-# The counts, the roster, the witnesses, the mutants and the untested list are the
-# baseline's, seconds and ports aside.
+# order <log>: the shards' roster lines (their names cut), Canary, the pass runs and
+# the FAILED line, in the order printed, seconds and ports aside.
+order() {
+    grep -E '^verify-quint: (FAILED: |pachinko_walk: (Canary |pass [0-9]+ of [0-9]+: ))' "$1" |
+        sed -E "s/(: properties: ).*/\1.../; s/ $run\$//"
+}
+# in_order <shards> <size>...: what `order` prints when the first runs held, one a size.
+in_order() {
+    io_n=$1
+    shift
+    io_j=1
+    while [ "$io_j" -le "$io_n" ]; do
+        echo "verify-quint: pachinko_walk: pass $io_j of $io_n: properties: ..."
+        io_j=$((io_j + 1))
+    done
+    echo 'verify-quint: pachinko_walk: Canary violated'
+    io_j=1
+    for io_s do
+        echo "verify-quint: pachinko_walk: pass $io_j of $io_n: $io_s properties hold for 6 steps"
+        io_j=$((io_j + 1))
+    done
+}
+# same <log> <dir>: the counts, the roster, the witnesses, the mutants and the untested
+# list, seconds and ports aside, with <dir> read as quint.
 same() {
-    sed -E 's/ \([0-9]+ s, port [0-9]+\)$//' "$1" |
+    sed -E 's/ \([0-9]+ s, port [0-9]+\)$//' "$1" | sed "s|^verify-quint: $2: 1 instance|verify-quint: quint: 1 instance|" |
         grep -E ' reached$|: caught by |; properties: |: not mutation-tested: |^verify-quint: quint: 1 instance'
 }
-same ai_tmp/qm15/baseline.log >| "$out/same.baseline"
-same "$out/whole.log" >| "$out/same.whole"
-test "$(wc -l < "$out/same.baseline")" -eq 22
-cmp "$out/same.baseline" "$out/same.whole"
+same ai_tmp/qm15/baseline.log quint >| "$out/same.baseline"
+test "$(wc -l < "$out/same.baseline")" -eq 34
+
+# whole <dir> <shards> <size> <runs> <word>: one green run of the whole recipe on <dir>,
+# its pass in <shards> runs of <size> properties, <runs> runs in all. Files: $out/<shards>.*
+whole() {
+    o=$out/$2
+    if just verify-quint "$1" >| "$o.log" 2>&1; then st=0; else st=$?; fi
+    echo "whole, $1, $2 pass $5: exit $st"
+    test "$st" -eq 0
+    cat "$o.log"
+    logged "$@"
+}
+# logged <the same>: what that run's log must hold.
+logged() {
+    o=$out/$2
+    head -n 1 "$o.log" | grep -Fx "verify-quint: $1: $counts"
+    grep '^verify-quint: pachinko_walk: max-steps 6; properties: ' "$o.log" >| "$o.roster"
+    test "$(wc -l < "$o.roster")" -eq 1
+    sed 's/^.*; properties: //' "$o.roster" | tr ' ' '\n' >| "$o.names"
+    test "$(wc -l < "$o.names")" -eq 40
+    sizes=''
+    k=1
+    while [ "$k" -le "$2" ]; do
+        # The shard as the roster's positions give it, beside the shard as printed.
+        awk -v k="$k" -v n="$2" '(NR - 1) % n + 1 == k' "$o.names" >| "$o.shard.$k"
+        test "$(wc -l < "$o.shard.$k")" -eq "$3"
+        grep "^verify-quint: pachinko_walk: pass $k of $2: properties: " "$o.log" >| "$o.line.$k"
+        test "$(wc -l < "$o.line.$k")" -eq 1
+        sed 's/^.*: properties: //' "$o.line.$k" | tr ' ' '\n' | cmp - "$o.shard.$k"
+        grep -Ex "verify-quint: pachinko_walk: pass $k of $2: $3 properties hold for 6 steps $run" "$o.log"
+        sizes="$sizes $3"
+        k=$((k + 1))
+    done
+    # Each label once, in order: the shards' roster lines, Canary, then the pass runs.
+    in_order "$2" $sizes >| "$o.in_order"
+    order "$o.log" >| "$o.order"
+    cmp "$o.order" "$o.in_order"
+    grep -Fx "verify-quint: pachinko_walk: 40 properties hold for 6 steps, in $2 pass $5" "$o.log"
+    test "$(grep -Ec " reached $run\$" "$o.log")" -eq 12
+    test "$(grep -Ec ": caught by [A-Za-z0-9_]+ $run\$" "$o.log")" -eq 19
+    test "$(grep -Ec ", port [0-9]+\)\$" "$o.log")" -eq "$4"
+    if grep -F ', port 8822)' "$o.log"; then exit 1; else test "$?" -eq 1; fi
+    tail -n 1 "$o.log" | grep -Ex "verify-quint: $1: verified in [0-9]+ s: $counts, $4 runs"
+    same "$o.log" "$1" >| "$o.same"
+    cmp "$out/same.baseline" "$o.same"
+}
+
+# Green, and nothing beside it.
+just check-quint
+whole quint 1 40 33 run
+# Four shards, on a scratch copy of quint/ whose only difference is the count's row. The
+# Justfile says only a run on quint is evidence, so this shows the cut, not the model.
+src=$out/four
+cp -R quint "$src"
+sed 's/^pachinko_walk pass-shards=1$/pachinko_walk pass-shards=4/' quint/verify.txt >| "$src/verify.txt"
+if diff -r quint "$src" >| "$out/four.diff"; then exit 1; else test "$?" -eq 1; fi
+# The whole diff, so that no second difference, a binary file's included, goes unseen.
+tr '\n' '|' < "$out/four.diff" | grep -Ex "diff -r quint/verify.txt $src/verify.txt\|[0-9]+c[0-9]+\|< pachinko_walk pass-shards=1\|---\|> pachinko_walk pass-shards=4\|"
+whole "$src" 4 10 36 runs
 
 # The guard, by hand, on shard files the cutter wrote from the helper's own list.
 h=scripts/verify-quint-model.py
 just quint parse quint/pachinko.qnt --out="$g/model.json"
 python -I -B "$h" lists "$g/model.json" "$g/lists"
 sed -n 's/^property //p' "$g/lists" >| "$g/properties"
-cmp "$g/properties" "$out/roster.names"
+cmp "$g/properties" "$out/4.names"
 python -I -B "$h" cut "$g/properties" 4 "$g/cut"
 /bin/ls "$g/cut" | tr '\n' ' ' | grep -Fx '1 2 3 4 '
 for k in 1 2 3 4; do
-    cmp "$g/cut/$k" "$out/shard.$k.expected"
+    cmp "$g/cut/$k" "$out/4.shard.$k"
 done
 python -I -B "$h" partition "$g/properties" "$g/cut/1" "$g/cut/2" "$g/cut/3" "$g/cut/4"
 echo "partition, untouched: exit $?"
@@ -794,114 +894,167 @@ grep -Fw -- "$dropped" "$g/twice.failed"
 { cat "$g/cut/4"; printf 'NoSuchProperty\n'; } >| "$g/foreign.4"
 guard foreign 'is not in the list' "$g/cut/1" "$g/cut/2" "$g/cut/3" "$g/foreign.4"
 grep -Fw 'NoSuchProperty' "$g/foreign.failed"
-if python -I -B "$h" cut "$g/properties" 29 "$g/cut29" >| "$g/cut29.out" 2>&1; then st=0; else st=$?; fi
-echo "cut 29: exit $st"
+if python -I -B "$h" cut "$g/properties" 41 "$g/cut41" >| "$g/cut41.out" 2>&1; then st=0; else st=$?; fi
+echo "cut 41: exit $st"
 test "$st" -eq 1
-grep '^verify-quint: FAILED:' "$g/cut29.out" | grep -F 'more shards than'
-/bin/ls -A "$g/cut29" >| "$g/cut29.ls"
-test ! -s "$g/cut29.ls"
+grep '^verify-quint: FAILED:' "$g/cut41.out" | grep -F 'more shards than'
+/bin/ls -A "$g/cut41" >| "$g/cut41.ls"
+test ! -s "$g/cut41.ls"
 
-# Red, through the recipe. refuses <name> <text>: it fails on the copy and says <text>.
-refuses() {
-    if just verify-quint "$controls/$1" >| "$controls/$1.log" 2>&1; then st=0; else st=$?; fi
+# The pass loop, taken out of the runner, with a run given the wrong names. Only with
+# the addition to point 6: without that ruling these two lines go.
+sh ai_tmp/qm15/miswire-control.sh scripts
+echo "miswire-control: exit $?"
+
+# Red, through the recipe. red <name>: runs it on the copy and keeps its exit status.
+red() {
+    if just verify-quint "$controls/$1" >| "$controls/$1.log" 2>&1; then rd_st=0; else rd_st=$?; fi
+    echo "$rd_st" >| "$controls/$1.st"
+}
+# refused <name> <text>: that run exited 1 with one FAILED line, which says <text>.
+refused() {
+    st=$(cat "$controls/$1.st")
     printf '%s: exit %s\n' "$1" "$st"
     test "$st" -eq 1
     grep '^verify-quint: FAILED:' "$controls/$1.log" >| "$controls/$1.failed"
+    test "$(wc -l < "$controls/$1.failed")" -eq 1
     grep -F -- "$2" "$controls/$1.failed"
 }
-grep -Fx 'pachinko_walk pass-shards=4' quint/verify.txt
-grep -Fx 'pachinko_walk max-steps=6' quint/verify.txt
+# line_of <name> <row>: the number of the one line of the copy's verify.txt that is <row>.
+line_of() {
+    grep -nFx -- "$2" "$controls/$1/verify.txt" >| "$controls/$1.row"
+    test "$(wc -l < "$controls/$1.row")" -eq 1
+    num=$(cut -d: -f1 "$controls/$1.row")
+}
 
-cp -R quint "$controls/zero-shards"
-sed 's/^pachinko_walk pass-shards=4$/pachinko_walk pass-shards=0/' quint/verify.txt >| "$controls/zero-shards/verify.txt"
-refuses zero-shards "'pachinko_walk pass-shards=0'"
+cp -R "$src" "$controls/zero-shards"
+sed 's/^pachinko_walk pass-shards=4$/pachinko_walk pass-shards=0/' "$src/verify.txt" >| "$controls/zero-shards/verify.txt"
+line_of zero-shards 'pachinko_walk pass-shards=0'
+red zero-shards
+refused zero-shards "verify.txt line $num gives pachinko_walk a count of 0 pass shards: 'pachinko_walk pass-shards=0'"
 
-cp -R quint "$controls/twice-shards"
+cp -R "$src" "$controls/twice-shards"
 printf 'pachinko_walk pass-shards=2\n' >> "$controls/twice-shards/verify.txt"
-refuses twice-shards "'pachinko_walk pass-shards=2'"
+line_of twice-shards 'pachinko_walk pass-shards=2'
+red twice-shards
+refused twice-shards "verify.txt line $num gives pachinko_walk a second count of pass shards: 'pachinko_walk pass-shards=2'"
 
-cp -R quint "$controls/none-shards"
+cp -R "$src" "$controls/none-shards"
 printf 'pachinko_none pass-shards=2\n' >> "$controls/none-shards/verify.txt"
-refuses none-shards 'pachinko_none, which the model does not have'
+red none-shards
+refused none-shards 'pachinko_none, which the model does not have'
 
-cp -R quint "$controls/more-shards"
-sed 's/^pachinko_walk pass-shards=4$/pachinko_walk pass-shards=29/' quint/verify.txt >| "$controls/more-shards/verify.txt"
-refuses more-shards 'more shards than'
+cp -R "$src" "$controls/more-shards"
+sed 's/^pachinko_walk pass-shards=4$/pachinko_walk pass-shards=41/' "$src/verify.txt" >| "$controls/more-shards/verify.txt"
+line_of more-shards 'pachinko_walk pass-shards=41'
+red more-shards
+refused more-shards '41 is more shards than the 40 names in'
 
+# QM17's kind of line, which this recipe does not know yet.
+cp -R "$src" "$controls/mutant-shards"
+printf 'pachinko_walk mutant-shards=2\n' >> "$controls/mutant-shards/verify.txt"
+line_of mutant-shards 'pachinko_walk mutant-shards=2'
+red mutant-shards
+refused mutant-shards "verify.txt line $num is of a kind this recipe does not know, 'mutant-shards': 'pachinko_walk mutant-shards=2'"
+
+# ordered <name>: `order` of that run's log is what standard input says.
+ordered() {
+    cat >| "$controls/$1.in_order"
+    order "$controls/$1.log" >| "$controls/$1.order"
+    cmp "$controls/$1.order" "$controls/$1.in_order"
+}
 # No count means one shard. The bound of 2 is the copy's alone: it stops the run at
 # the first witness deeper than two steps, after the one pass run has printed.
-cp -R quint "$controls/no-count"
-grep -v '^pachinko_walk pass-shards=' quint/verify.txt |
+cp -R "$src" "$controls/no-count"
+grep -v '^pachinko_walk pass-shards=' "$src/verify.txt" |
     sed 's/^pachinko_walk max-steps=6$/pachinko_walk max-steps=2/' >| "$controls/no-count/verify.txt"
 grep -Fx 'pachinko_walk max-steps=2' "$controls/no-count/verify.txt"
 if grep '^pachinko_walk pass-shards=' "$controls/no-count/verify.txt"; then exit 1; else test "$?" -eq 1; fi
-refuses no-count 'was not reached within 2 steps'
-grep -Ex "verify-quint: pachinko_walk: pass 1 of 1: 28 properties hold for 2 steps $run" "$controls/no-count.log"
+red no-count
+refused no-count 'was not reached within 2 steps'
+grep -Ex "verify-quint: pachinko_walk: pass 1 of 1: 40 properties hold for 2 steps $run" "$controls/no-count.log"
+{ in_order 1 40 | sed 's/ for 6 steps$/ for 2 steps/'; cat "$controls/no-count.failed"; } | ordered no-count
 
-sh ai_tmp/qm15/make-controls.sh "$controls"
-# late <name>: the copy fails late under the label of the shard whose roster line names
-# ScratchLate, after every shard before it held; sets k to that shard.
+# The slow ones side by side: none of their seconds is quoted. Each leaves its status
+# in a file, and `refused` needs the file; a worker that could not write it fails here.
+sh ai_tmp/qm15/make-controls.sh "$controls" "$src"
+pids=''
+for name in late-property late-last split-property; do
+    red "$name" &
+    pids="$pids $!"
+done
+for pid in $pids; do
+    wait "$pid"
+done
+# late <name> <k> <size>...: ScratchLate is in shard k of the copy's roster, and the log
+# holds, in this order and nothing more: the roster's four labels, Canary, each shard
+# before k held, with its size, and the FAILED line under k's label.
 late() {
-    refuses "$1" 'violated on the unchanged model'
-    grep -Fw 'ScratchLate' "$controls/$1.failed"
-    grep -E '^verify-quint: pachinko_walk: pass [1-4] of 4: properties: (.* )?ScratchLate( |$)' "$controls/$1.log" >| "$controls/$1.shard"
-    test "$(wc -l < "$controls/$1.shard")" -eq 1
-    k=$(sed 's/^verify-quint: pachinko_walk: pass \([1-4]\) of 4: .*/\1/' "$controls/$1.shard")
-    printf '%s: ScratchLate is in shard %s\n' "$1" "$k"
-    grep -F "pachinko_walk: pass $k of 4: violated" "$controls/$1.failed"
-    test "$(grep -Ec "^verify-quint: pachinko_walk: Canary violated $run\$" "$controls/$1.log")" -eq 1
-    test "$(grep -Ec "^verify-quint: pachinko_walk: pass [1-4] of 4: [0-9]+ properties hold for 6 steps $run\$" "$controls/$1.log")" -eq "$((k - 1))"
-    if grep -F 'verified in' "$controls/$1.log"; then exit 1; else test "$?" -eq 1; fi
+    lt=$1
+    k=$2
+    shift 2
+    violated="FAILED: pachinko_walk: pass $k of 4: violated on the unchanged model: ScratchLate"
+    refused "$lt" "$violated"
+    grep -E '^verify-quint: pachinko_walk: pass [0-9]+ of [0-9]+: properties: (.* )?ScratchLate( |$)' "$controls/$lt.log" >| "$controls/$lt.shard"
+    test "$(wc -l < "$controls/$lt.shard")" -eq 1
+    grep "^verify-quint: pachinko_walk: pass $k of 4: " "$controls/$lt.shard"
+    { in_order 4 "$@"; echo "verify-quint: $violated"; } >| "$controls/$lt.in_order"
+    order "$controls/$lt.log" >| "$controls/$lt.order"
+    cmp "$controls/$lt.order" "$controls/$lt.in_order"
+    if grep -F 'verified in' "$controls/$lt.log"; then exit 1; else test "$?" -eq 1; fi
 }
-late late-property
-late late-last
-test "$k" -eq 4
-refuses split-property 'Apalache checked 31 state invariants, not 30'
+# 41 names in four shards: 11, 10, 10 and 10.
+late late-property 1
+late late-last 4 11 10 10
+refused split-property 'pachinko_walk: Apalache checked 43 state invariants, not 42'
+# At the canary: no Canary line and no pass run before it.
+{ in_order 4 | sed '$d'; cat "$controls/split-property.failed"; } | ordered split-property
 
-# The model, the patches, the gate's list and CI are as the base has them.
-if git diff --quiet "$base"...HEAD -- quint/verify.txt; then exit 1; else test "$?" -eq 1; fi
-git diff --quiet "$base"...HEAD -- quint/pachinko.qnt quint/mutants pyproject.toml .github
+# added_only <old> <new>: <new> is <old> with the one row and comment lines added.
+added_only() {
+    if diff "$1" "$2" >| "$out/verify.txt.diff"; then exit 1; else test "$?" -eq 1; fi
+    test "$(grep -cFx '> pachinko_walk pass-shards=1' "$out/verify.txt.diff")" -eq 1
+    if grep -Ev '^[0-9]+a[0-9,]+$|^> #|^> pachinko_walk pass-shards=1$' "$out/verify.txt.diff"; then exit 1; else test "$?" -eq 1; fi
+}
+if [ "$before" -eq 1 ]; then
+    echo 'SKIPPED before the commit: the committed diff of quint/, pyproject.toml and .github'
+else
+    # The model, the patches, the gate's list and CI are as the base has them.
+    if git diff --quiet "$base"...HEAD -- quint/verify.txt; then exit 1; else test "$?" -eq 1; fi
+    from=$(git merge-base "$base" HEAD)
+    git show "$from:quint/verify.txt" >| "$out/verify.txt.old"
+    git show HEAD:quint/verify.txt >| "$out/verify.txt.new"
+    added_only "$out/verify.txt.old" "$out/verify.txt.new"
+    git diff --quiet "$base"...HEAD -- quint/pachinko.qnt quint/mutants pyproject.toml .github
+fi
 
 just check-docs
 just check
-status=$(git status --short)
-test -z "$status"
+clean
+if [ "$before" -eq 1 ]; then
+    echo 'verification-1: passed BEFORE THE COMMIT, without the clean-tree checks and the committed diff'
+else
+    echo 'verification-1: passed in full'
+fi
 ```
 
 Each `if grep … then exit 1; else test "$?" -eq 1; fi` passes by printing nothing, and
-each follows its positive control: the `verified in` line and the 24 port lines are
+each follows its positive control: the `verified in` line and the port lines are
 matched in the whole run's log first, and the `pass-shards` line is matched in
 `quint/verify.txt` before the copy without it is searched. The first `git diff --quiet`
 shows that the comparison sees a changed file before the second passes on the
-unchanged ones. `refuses` and `guard` look for their text on the recipe's or the
+unchanged ones. `refused` and `guard` look for their text on the recipe's or the
 helper's own `verify-quint: FAILED:` line, as QM03's `refuses` does, and print the exit
 status. The `cmp` of `dropped.2` shows that the doctored file is not the original, so a
 `sed` that removed nothing is not read as a control. The loop over the shards compares
 the printed shard with every fourth name of the printed roster, so it checks the rule
 of point 2 on the recipe's own output, and the guard block then shows that the helper's
-list and its cut are those same names. `late` reads the shard that holds `ScratchLate`
-from the copy's own roster, requires the FAILED line to carry that shard's label, and
-counts the pass lines printed before it, one for each earlier shard; the last line of
-that block requires the second copy's shard to be the fourth, so a run that carried
-another shard's names fails there. The rest of QM03's controls, the timings and
-the CI run are quoted in steps 6, 7 and 10 and not rerun here.
-
-Two blocks were run on 2026-12-03, as written here, under `/bin/sh` on macOS: the guard
-block from `python -I -B "$h" cut` to the listing of `cut29`, against a scratch copy of
-the helper that held prototypes of `cut` and `partition`, on a list of 28 made-up
-names; and the checks of the whole run's log, from the roster to the comparison with
-the baseline, on a made-up log in the form of point 8. Every line that runs `just` was
-written without being run. Three things are inferred and not run: that the first
-witness deeper than two steps fails the no-count copy after its pass run prints, from
-the witnesses' order and depths at the base; that a bad `pass-shards` line is quoted
-between single quotes, as today's messages for a bad bound quote theirs
-(`scripts/verify-quint.sh` lines 570 to 596); and that `ScratchLate`'s FAILED line
-carries its shard's label before `violated`. A fourth is read in QM03's control
-builder and not run: that `ScratchLate`, defined just before `Canary`, is the copy's
-last property and so falls in shard 1; `late` takes the shard from the copy's roster
-either way. `late` was run the same day on two made-up logs in the form of point 8,
-one for each copy. If any does not hold, correct the line and record the correction
-under Departures.
+list and its cut are those same names. `late`
+pins the shard that holds `ScratchLate`, requires the FAILED line to carry that shard's
+label, and compares the order of the roster, the canary line, each earlier shard's line
+and the failure. The rest of QM03's controls, the timings and the CI run are quoted in
+steps 6, 7 and 10 and not rerun here. The script replaced the ticket's own at step 4,
+for the recount, the ruled count and checkpoint 1's findings (Departures).
 
 ## Hand-back notes
 
@@ -932,13 +1085,10 @@ under Departures.
 - **The series base.** QM04's tip, `0774928`, is not an ancestor of the local
   `quint-spec` (`7cfd453`), read on 2026-12-03 with no fetch. The maintainer names the
   base at step 1, and it must hold QM14.
-- **The count at the base, and CI's one job.** Until QM18 the `quint` job still runs
-  the whole recipe, now with three more runs. The base's job took 6 min 15 s and 11
-  min 50 s (measured), so the head-room in the slower run is about three minutes, and
-  what four pass runs cost against one at the base is not measured: the one figure,
-  803 s against 735 s, is of another model. Step 7 estimates and step 10 measures. If
-  the estimate crosses 15 minutes the maintainer chooses: a count of 2 or 1 at the
-  base until QM18, or QM18 before this ticket's push.
+- **The count at the base, and CI's one job.** Settled at step 4, on 2026-12-07:
+  `pass-shards=1` lands and stays until QM18, so the `quint` job makes the 33 runs it
+  made. Claim 12 is now "no slower than the base", inside the job's 60-minute timeout.
+  A limit per job is QM18's.
 - **A control for the runner's call of the guard.** The guard is shown to refuse a bad
   cut, by hand. Nothing runs the runner's own call of it on a bad cut, since the
   runner cuts with the cutter and a correct cutter never drops a name. A cutter broken
