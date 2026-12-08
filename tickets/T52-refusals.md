@@ -229,32 +229,35 @@ deliberate breaks of its drafts under Allium 3.6.1.
   field). So a green run of this ticket's text shows that it parses and that each of
   the four actions is still provided. That the guards stay disjoint and that
   `record.mark` is still read behind `requires: record.status = held` are by reading.
-- **The obligation counts are a comparison.** `allium plan` printed 255 obligations for
-  the record's whole variant against the module's 238. The two guarantees add none: a
-  guarantee has no checker id and is tagged by name.
+- **The obligation counts are a comparison.** At `2c55524` `allium plan` printed 259
+  obligations for the record's whole variant against the module's 242. The two
+  guarantees add none: a guarantee has no checker id and is tagged by name.
 
 ### What exists today
 
-Read at commit `1001fc2`, which holds neither T50 nor T51. Both land first, so every
-line number below moves; step 1 re-reads each and corrects it.
+Written at commit `1001fc2`, and re-read at `2c55524`, after the base was merged in, for
+every file that merge changed: it brought `tickets/T49-pocket-position-when-active.md`,
+which has landed, and the line numbers of those files are that tree's. Neither commit
+holds T50 or T51. Both land first, so every line number below moves; step 1 re-reads
+each and corrects it.
 
 The specification, `docs/specs/pachinko.allium`:
 
 - The seven lease rules bind a `Lease`: `when: Ack(consumer, lease, record_key)` (lines
-  602 and 616), `when: Nack(consumer, lease, record_key)` (628 and 643),
-  `when: Renew(consumer, lease)` (662) and `when: Release(consumer, lease)` (669 and
-  693). None looks a lease up, and `Lease` has no `id` field.
-- `surface Consuming` (line 1150) provides the four actions inside
-  `for lease in leases:` (lines 1169 to 1173), where `leases` is the facing consumer's
+  606 and 620), `when: Nack(consumer, lease, record_key)` (632 and 647),
+  `when: Renew(consumer, lease)` (666) and `when: Release(consumer, lease)` (673 and
+  697). None looks a lease up, and `Lease` has no `id` field.
+- `surface Consuming` (line 1158) provides the four actions inside
+  `for lease in leases:` (lines 1177 to 1181), where `leases` is the facing consumer's
   active leases. So today the surface provides an ack, nack, renew or release only for
   the consumer's own active lease.
-- No guarantee names a refusal. `surface Publishing` (line 1109) has one guarantee,
+- No guarantee names a refusal. `surface Publishing` (line 1117) has one guarantee,
   `NeverRefusedForCapacity`.
-- "rejected" stands in the Publish comment (lines 320, 322, 328 and 333), the comment
-  above `PublishNewKey` (365), the Ack and nack comment (580 and 588),
-  `ActionsNameTheirLease` (1182), `MarksStandHoweverLeaseEnds` (1218) and the Open
-  Questions comment (1265). The Vocabulary entry for a lease says "carry that lease"
-  (line 52) and `ActionsNameTheirLease` says "carries that lease" (line 1181).
+- "rejected" stands in the Publish comment (lines 324, 326, 332 and 337), the comment
+  above `PublishNewKey` (369), the Ack and nack comment (584 and 592),
+  `ActionsNameTheirLease` (1190), `MarksStandHoweverLeaseEnds` (1226) and the Open
+  Questions comment (1273). The Vocabulary entry for a lease says "carry that lease"
+  (line 52) and `ActionsNameTheirLease` says "carries that lease" (line 1189).
 
 The Rust library, `crates/libpachinko/`:
 
@@ -275,8 +278,8 @@ The Rust library, `crates/libpachinko/`:
   nack of a key the consumer's own lease holds; each asserts `LeaseNotActive` with the
   snapshot equal. No scenario test does so for a renew or a release. The invariant
   walk does for all four (`tests/queue/walk.rs`, `never_issued`), and its model
-  predicts each refusal by name (`tests/queue/walk/model.rs` lines 247 and 451 to
-  487); `tests/queue/invariants.rs` lists the labels the walk must reach, the five
+  predicts each refusal by name (`tests/queue/walk/model.rs` lines 247 and 452 to
+  488); `tests/queue/invariants.rs` lists the labels the walk must reach, the five
   names among them (lines 497 to 531).
 - `Queue::publish` reads the clock (`src/queue/publish.rs` line 70) before the record
   decides `EqualRank`. That read is T42's follow-up's to move.
@@ -306,7 +309,7 @@ The Python double, `double/`:
   fifth field `mark` is "the mark that stands" and whose message prints it
   ("is already {mark}"). `ConfigRefused` carries `invariants`, the bounds broken.
 - `pachinko_double/settle.py` builds `LeaseFenced` in three places (lines 120, 225 and
-  306) and `MarkConflict` with the standing mark (line 127). `_lease` (line 61) looks
+  306) and `MarkConflict` with the standing mark (line 128). `_lease` (line 62) looks
   the id up among every lease the double keeps, ended ones included.
   `pachinko_double/publish.py` builds `EqualRankRefused` (line 296).
   `pachinko_double/exceptions.py` re-exports both names.
@@ -343,18 +346,18 @@ The handbook:
 The Quint model, `quint/pachinko.qnt`, and the replays:
 
 - The model names no refusal. `Answer` has three variants, `NoAnswer`, `Batch` and
-  `NoPocketAvailable` (lines 140 to 143). A step no rule answers takes
-  `action unanswered` (line 259), which leaves the state, empties `fired` and sets
+  `NoPocketAvailable` (lines 143 to 146). A step no rule answers takes
+  `action unanswered` (line 273), which leaves the state, empties `fired` and sets
   `answer` to `NoAnswer`; it is the last branch of `publisherJoins`, `consumerJoins`,
   `publish`, `pull` and `release`. The property `UnansweredStepChangesNothing` (line
-  1277) says `fired == Set() implies and { state == prev, answer == NoAnswer }`.
+  1311) says `fired == Set() implies and { state == prev, answer == NoAnswer }`.
 - The model has no ack, nack or renew; its header gives them to the ticket it calls
   QM06, under "Not yet modelled". It has one release rule, `ReleaseRequeuesPocket`. A
-  lease is a list index: `guard_ReleaseRequeuesPocket` (line 573) begins `0 <= lease`
-  and `lease < s.leases.length()`, and `step` (line 659) picks the lease from the
+  lease is a list index: `guard_ReleaseRequeuesPocket` (line 587) begins `0 <= lease`
+  and `lease < s.leases.length()`, and `step` (line 673) picks the lease from the
   list's indices and the one index past its end, "which stands for every lease never
-  issued". `ActionsNameTheirLease_release` (line 1283) transcribes the guarantee for a
-  release, and `staleReleaseRefused` (line 1584) is a witness, not a property.
+  issued". `ActionsNameTheirLease_release` (line 1317) transcribes the guarantee for a
+  release, and `staleReleaseRefused` (line 1618) is a witness, not a property.
 - Steps that are not refusals of this contract also end in `unanswered`: a publish or a
   pull by a party that has not joined, a second join, and a publish above the rank of a
   held record with nothing deferred, which the header lists under "Not yet modelled".
@@ -398,7 +401,8 @@ the seven lease rules, so it takes `.1` and each id the rule had moves up one. T
 mark rules go from five to six, `Renew` from two to three, and the two release rules
 from four to five.
 
-The tests tag an obligation by its id. At `1001fc2`, 48 lines in five files carry a
+The tests tag an obligation by its id. At `2c55524`, as at `1001fc2`, 48 lines in five
+files carry a
 `rule-failure` id of one of the seven rules, and every one moves up one:
 
 | File | Lines |
@@ -686,7 +690,7 @@ copied to the findings file, since a read-only Codex cannot write one.
    release naming its lease by the list's index; this step moves the release, and any
    other lease action the tree has, to the id. So the step's lease argument is an id;
    the guard's first conjunct is `requires: exists lease`, a lease of the list with
-   that id (at `1001fc2` it is `guard_ReleaseRequeuesPocket`'s two bounds on the
+   that id (at `2c55524` it is `guard_ReleaseRequeuesPocket`'s two bounds on the
    index, under comments that quote `when: Release(consumer, lease)`); `step` chooses
    among the ids granted and one never granted, where it chooses an index past the
    list's end today; `ActionsNameTheirLease_release`, and its like for any other lease
@@ -738,10 +742,10 @@ copied to the findings file, since a read-only Codex cannot write one.
    lease that is not active is an id never issued, as in S042 and S049 at `1001fc2`,
    that case pins `.1` and the test gains the `.1` tag. It drops its `.2` only if
    another test carries that id; otherwise it gains a case that ends a lease and keeps
-   it. At `1001fc2` the lease-is-active id of `AckRepeats`, of `NackMarksRecord` and
+   it. At `2c55524` the lease-is-active id of `AckRepeats`, of `NackMarksRecord` and
    of `NackRepeats` is tagged in S042 or S049 alone. No id loses its last tag: the ids
    tagged for the seven rules are exactly the ids the planner prints for them, 30 at
-   `1001fc2` and 37 once each rule has its new `requires`. The hand-back's table
+   `2c55524` and 37 once each rule has its new `requires`. The hand-back's table
    gives, for each id of the seven rules, the tests that carry it and the case each
    rests on.
 7. **The tests, red first where the code will change.** In the library, the service

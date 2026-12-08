@@ -68,8 +68,12 @@ seven found beside the nine.
 
 ## What exists today
 
-Read at commit `e3744d1`. Paths are under `crates/libpachinko/src/` for the Rust library,
-`crates/pachinko/src/` for the service and `double/pachinko_double/` for the double.
+Read at commit `e3744d1`, and re-read at `2c55524` after the base was merged in at `a964e7a`.
+The merge brought `tickets/T49-pocket-position-when-active.md`, under which a pocket has a
+position only while it is queued or leased, and
+[decision 0024](0024-quint-studio-machine.md); nothing this section states changed with them.
+Paths are under `crates/libpachinko/src/` for the Rust library, `crates/pachinko/src/` for the
+service and `double/pachinko_double/` for the double.
 
 ### What each trigger answers
 
@@ -93,9 +97,10 @@ record alone, before the pocket's status is read:
 | parked, key stored | a lower rank | `Stale`; not revived | `expiry.rs`, `a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count` |
 | parked, key stored | the stored rank | refused, `EqualRank`; not revived | `expiry.rs`, `an_equal_rank_publish_does_not_revive_a_parked_pocket` |
 
-Each test named is in the tree at `e3744d1`. Two corners have no named test: a key the idle
-pocket held and lost, and any publish into a parked pocket with no records. Both follow from
-the same code path and answer `NewKey`; that is a reading of the code, not a run.
+Each test named is in the tree at `e3744d1` and at `2c55524`. Two corners have no named
+test: a key the idle pocket held and lost, and any publish into a parked pocket with no
+records. Both follow from the same code path and answer `NewKey`; that is a reading of the
+code, not a run.
 
 ### Today's refusals
 
@@ -259,8 +264,9 @@ inputs within a rule execution." (line 1251). The reference says nothing of two 
 **What the pinned checker shows.** `just check-specs` and `just analyse-specs` run Allium 3.6.1.
 Every draft of an option in the proposed record was applied to the module at `e3744d1`,
 uncommitted, and both recipes were run on the result; the module was then restored. The decided
-contract was run the same way, as one variant (see "The specification text, drafted").
-Deliberate breaks of a draft
+contract was run the same way, as one variant: at `1fdeee1` on that module, and again at
+`2c55524` on the module as the merge of the base left it (see "The specification text,
+drafted"). Deliberate breaks of a draft
 showed what the two catch: a syntax error, an annotation with no body, a rule that listens for
 a trigger nothing provides or emits, and a `requires` on a field value nothing establishes.
 They reported nothing for two rules on one trigger with overlapping guards, a rule that can
@@ -1051,11 +1057,15 @@ Beside the nine rows, the lease id's text form changes on every lease route and 
 The decided contract was composed into one variant of
 [`pachinko.allium`](../specs/pachinko.allium). The excerpts below are that variant's whole
 difference from the module, in the module's order. Each hunk header gives the module's line
-numbers and, where the hunk does not show it, the rule or surface the change sits in. The
-variant was applied to the module, uncommitted, at commit `1fdeee1`, whose module
-is the one read at `e3744d1`. Under Allium 3.6.1 it passed `just check-specs` and
-`just analyse-specs` with no diagnostics and no findings, and the module was then restored.
-`allium plan` reports 255 obligations for it against the module's 238.
+numbers at `2c55524` and, where the hunk does not show it, the rule or surface the change sits
+in. The variant was applied to the module, uncommitted, twice. The first run was at commit
+`1fdeee1`, whose module is the one read at `e3744d1`. The base then moved, with
+`tickets/T49-pocket-position-when-active.md` among what it brought, and was merged in; the
+variant was rebuilt on the merged module and run again at `2c55524`. That second variant is the
+one shown. Under Allium 3.6.1 it passed `just check-specs` and `just analyse-specs` with no
+diagnostics and no findings both times, and the module was then restored. At `2c55524`
+`allium plan` reports 259 obligations for it against the module's 242; at `1fdeee1` the two
+figures were 255 and 238, and the 17 between them are the same ids.
 
 Every excerpt in this section was gated, as that one variant. The start rule's guarantee is not
 in the variant and was not gated; it is prose at the end of this section. The follow-up tickets
@@ -1064,7 +1074,7 @@ land the text, each with its code. This record lands none of it.
 **The answers' values**, declared as two enums:
 
 ```diff
-@@ -95,4 +95,15 @@
+@@ -97,4 +97,15 @@
  
  ------------------------------------------------------------
 +-- Enumerations
@@ -1086,7 +1096,7 @@ land the text, each with its code. This record lands none of it.
 UUIDv7 and that an ended lease may be forgotten:
 
 ```diff
-@@ -107,4 +118,8 @@
+@@ -109,4 +120,8 @@
  entity Queue {
      next_position: Integer
 +    -- The id of the lease granted last, as a number. Every lease granted
@@ -1095,7 +1105,7 @@ UUIDv7 and that an ended lease may be forgotten:
 +    last_lease_id: Integer
  }
  
-@@ -255,5 +270,16 @@
+@@ -259,5 +274,16 @@
  }
  
 +-- id names the lease to its consumer: a batch carries it and every ack,
@@ -1117,7 +1127,7 @@ UUIDv7 and that an ended lease may be forgotten:
 **What a publish answers**, from each of the five Publish rules:
 
 ```diff
-@@ -355,4 +381,9 @@ rule PublishIntoNewPocket
+@@ -359,4 +385,9 @@ rule PublishIntoNewPocket
      )
      ensures: queue.next_position = record_position + 1
 +    ensures: Published(
@@ -1127,7 +1137,7 @@ UUIDv7 and that an ended lease may be forgotten:
 +    )
  }
  
-@@ -382,4 +413,9 @@ rule PublishNewKey
+@@ -386,4 +417,9 @@ rule PublishNewKey
      ensures: queue.next_position = position + 1
      ensures: PocketTouched(pocket_key: pocket_key)
 +    ensures: Published(
@@ -1137,7 +1147,7 @@ UUIDv7 and that an ended lease may be forgotten:
 +    )
  }
  
-@@ -411,4 +447,9 @@ rule Supersede
+@@ -415,4 +451,9 @@ rule Supersede
      ensures: record.payload = payload
      ensures: PocketTouched(pocket_key: pocket_key)
 +    ensures: Published(
@@ -1147,7 +1157,7 @@ UUIDv7 and that an ended lease may be forgotten:
 +    )
  }
  
-@@ -434,4 +475,9 @@ rule DeferBehindHeldVersion
+@@ -438,4 +479,9 @@ rule DeferBehindHeldVersion
      ensures: queue.next_position = position + 1
      ensures: PocketTouched(pocket_key: pocket_key)
 +    ensures: Published(
@@ -1157,7 +1167,7 @@ UUIDv7 and that an ended lease may be forgotten:
 +    )
  }
  
-@@ -452,4 +498,9 @@ rule DropStalePublish
+@@ -456,4 +502,9 @@ rule DropStalePublish
          expires_at: now + config.superseded_ttl
      )
 +    ensures: Published(
@@ -1176,7 +1186,7 @@ id, its restating `requires` and the `ensures` that records it; and the outcome 
 for a consumer with no lease have disjoint guards:
 
 ```diff
-@@ -489,4 +540,9 @@
+@@ -493,4 +544,9 @@
  -- count and none when n is not positive. min_by and min are black boxes:
  -- the element with the smallest key, and the smaller of two integers.
 +--
@@ -1186,7 +1196,7 @@ for a consumer with no lease have disjoint guards:
 +-- is stamped with last's timestamp or the next one; granted_at stays now.
  --
  -- A pull emits Handed for each record of the batch and HoldRecord moves
-@@ -522,5 +578,11 @@ rule PullWithinLease
+@@ -526,5 +582,11 @@ rule PullWithinLease
          for record in batch:
              Handed(pocket: pocket, record_key: record.key)
 -    ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
@@ -1199,13 +1209,13 @@ for a consumer with no lease have disjoint guards:
 +    )
  }
  
-@@ -528,4 +590,5 @@ rule PullClaimsFrontPocket
+@@ -532,4 +594,5 @@ rule PullClaimsFrontPocket
      when: Pull(consumer, limit)
      requires: not exists Lease{consumer: consumer, status: active}
 +    requires: limit >= 1
      let free = Pockets where status = queued
      requires: free.count > 0
-@@ -535,5 +598,10 @@ rule PullClaimsFrontPocket
+@@ -539,5 +602,10 @@ rule PullClaimsFrontPocket
      requires: pocket.status = queued
      let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
 +    let lease_id = new_lease_id(now, queue.last_lease_id)
@@ -1216,13 +1226,13 @@ for a consumer with no lease have disjoint guards:
 +        id: lease_id,
          pocket: pocket,
          consumer: consumer,
-@@ -542,4 +610,5 @@ rule PullClaimsFrontPocket
-         expires_at: now + config.lease_ttl
+@@ -547,4 +615,5 @@ rule PullClaimsFrontPocket
      )
-+    ensures: queue.last_lease_id = lease_id
      ensures: pocket.status = leased
++    ensures: queue.last_lease_id = lease_id
      ensures:
-@@ -548,7 +617,8 @@ rule PullClaimsFrontPocket
+         for record in batch:
+@@ -552,7 +621,8 @@ rule PullClaimsFrontPocket
      ensures: Batch(
          consumer: consumer,
 -        lease: Lease{pocket: pocket, consumer: consumer, status: active},
@@ -1233,7 +1243,7 @@ for a consumer with no lease have disjoint guards:
 +        expires_at: now + config.lease_ttl
      )
  }
-@@ -570,7 +640,15 @@ rule PullFindsNoPocket
+@@ -574,7 +644,15 @@ rule PullFindsNoPocket
      when: Pull(consumer, limit)
      requires: not exists Lease{consumer: consumer, status: active}
 +    requires: limit >= 1
@@ -1254,7 +1264,7 @@ for a consumer with no lease have disjoint guards:
 **Ack and nack**, by id and looked up, with `Marked` from all four mark rules:
 
 ```diff
-@@ -600,5 +678,7 @@
+@@ -604,5 +682,7 @@
  
  rule AckMarksRecord {
 -    when: Ack(consumer, lease, record_key)
@@ -1263,7 +1273,7 @@ for a consumer with no lease have disjoint guards:
 +    requires: exists lease
      requires: lease.status = active
      requires: lease.consumer = consumer
-@@ -611,8 +691,16 @@ rule AckMarksRecord
+@@ -615,8 +695,16 @@ rule AckMarksRecord
      ensures: pocket.consecutive_expiries = 0
      ensures: record.mark = acked
 +    ensures: Marked(
@@ -1281,7 +1291,7 @@ for a consumer with no lease have disjoint guards:
 +    requires: exists lease
      requires: lease.status = active
      requires: lease.consumer = consumer
-@@ -623,8 +711,16 @@ rule AckRepeats
+@@ -627,8 +715,16 @@ rule AckRepeats
      requires: record.mark = acked
      ensures: lease.expires_at = now + config.lease_ttl
 +    ensures: Marked(
@@ -1299,7 +1309,7 @@ for a consumer with no lease have disjoint guards:
 +    requires: exists lease
      requires: lease.status = active
      requires: lease.consumer = consumer
-@@ -638,8 +734,16 @@ rule NackMarksRecord
+@@ -642,8 +738,16 @@ rule NackMarksRecord
      ensures: record.mark = nacked
      ensures: record.nacked_at = now
 +    ensures: Marked(
@@ -1317,7 +1327,7 @@ for a consumer with no lease have disjoint guards:
 +    requires: exists lease
      requires: lease.status = active
      requires: lease.consumer = consumer
-@@ -650,4 +754,10 @@ rule NackRepeats
+@@ -654,4 +758,10 @@ rule NackRepeats
      requires: record.mark = nacked
      ensures: lease.expires_at = now + config.lease_ttl
 +    ensures: Marked(
@@ -1333,7 +1343,7 @@ for a consumer with no lease have disjoint guards:
 **Renew and release**, by id and looked up, with `Renewed` and `Released`:
 
 ```diff
-@@ -660,12 +770,17 @@
+@@ -664,12 +774,17 @@
  
  rule Renew {
 -    when: Renew(consumer, lease)
@@ -1353,13 +1363,13 @@ for a consumer with no lease have disjoint guards:
 +    requires: exists lease
      requires: lease.status = active
      requires: lease.consumer = consumer
-@@ -685,4 +800,5 @@ rule ReleaseRequeuesPocket
+@@ -689,4 +804,5 @@ rule ReleaseRequeuesPocket
      ensures: pocket.consecutive_expiries = 0
      ensures: queue.next_position = position + 1
 +    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
  }
  
-@@ -691,5 +807,7 @@
+@@ -695,5 +811,7 @@
  -- Freed each one is sent removes it.
  rule ReleaseIdlesEmptyPocket {
 -    when: Release(consumer, lease)
@@ -1368,8 +1378,8 @@ for a consumer with no lease have disjoint guards:
 +    requires: exists lease
      requires: lease.status = active
      requires: lease.consumer = consumer
-@@ -705,4 +823,5 @@ rule ReleaseIdlesEmptyPocket
-     ensures: pocket.status = idle
+@@ -710,4 +828,5 @@ rule ReleaseIdlesEmptyPocket
+     ensures: pocket.position = null
      ensures: pocket.consecutive_expiries = 0
 +    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.idle)
  }
@@ -1379,7 +1389,7 @@ for a consumer with no lease have disjoint guards:
 **The two invariants over the leases that are kept:**
 
 ```diff
-@@ -1016,4 +1135,18 @@
+@@ -1023,4 +1142,18 @@
  }
  
 +-- Over the leases that are kept. That an id is never given to a second
@@ -1406,7 +1416,7 @@ refusals ticket, T52 (`tickets/T52-refusals.md`), writes the guarantee so that w
 two lands second adds that line:
 
 ```diff
-@@ -1124,4 +1257,13 @@ surface Publishing
+@@ -1132,4 +1265,13 @@ surface Publishing
          -- question 3.
  
 +    @guarantee PublishRefusals
@@ -1426,13 +1436,13 @@ two lands second adds that line:
 id, and two guarantees, one for "never reused" and one for the lease actions' refusals:
 
 ```diff
-@@ -1156,4 +1298,5 @@ surface Consuming
+@@ -1164,4 +1306,5 @@ surface Consuming
      exposes:
          for lease in leases:
 +            lease.id
              lease.pocket.key
              lease.expires_at
-@@ -1167,9 +1310,8 @@ surface Consuming
+@@ -1175,9 +1318,8 @@ surface Consuming
          ConsumerJoins(consumer_id)
          Pull(consumer, limit)
 -        for lease in leases:
@@ -1446,7 +1456,7 @@ id, and two guarantees, one for "never reused" and one for the lease actions' re
 +        Release(consumer, lease_id)
  
      @guarantee ExclusivePocket
-@@ -1182,4 +1324,22 @@
+@@ -1190,4 +1332,22 @@
          -- active and the consumer's; one naming an ended lease is rejected
          -- rather than landing on a successor lease over the same pocket.
 +
@@ -1481,7 +1491,7 @@ provides the start trigger at all; where the refusal is stated if none does is n
 
 ### What the draft adds to the obligations
 
-`allium plan` reports 17 obligations beyond the module's 238. It numbers a rule's `rule-failure`
+`allium plan` reports 17 obligations beyond the module's 242. It numbers a rule's `rule-failure`
 obligations by the position of each `requires` in the rule. So an added `requires` adds one to
 the rule's count and moves the id of every `requires` after it:
 
@@ -1507,6 +1517,16 @@ restating `requires` that the lease-id ticket, T50 (`tickets/T50-lease-id.md`), 
 
 The four answers and the three guarantees add none: an emission is not an obligation of its
 own, and a guarantee has no checker id and is tagged by name.
+
+One of the module's 242 depends on where a line of the draft sits. T49 gave the module
+`when-set.PullClaimsFrontPocket.Pocket.position`, which the pinned planner reports with a
+`source_state` of `unknown`. With `ensures: queue.last_lease_id = lease_id` placed before
+`ensures: pocket.status = leased` in `PullClaimsFrontPocket`, the planner stops reporting that
+obligation and the variant's total is 258; placed after it, as the draft has it, the obligation
+stays. The reference defines no order between the clauses of one rule (open point 6), so
+this is a property of the pinned planner and not of the language. T50
+(`tickets/T50-lease-id.md`), which lands that `ensures`, checks the obligation with
+`just plan-spec pachinko`.
 
 ### What the draft chose that no answer fixes
 

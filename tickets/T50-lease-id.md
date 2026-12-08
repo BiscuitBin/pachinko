@@ -138,10 +138,12 @@ of T42's follow-up that it "confirms it or corrects it".
 
 The record drafted the whole contract as one variant of `docs/specs/pachinko.allium`
 and ran `just check-specs` and `just analyse-specs` on it under Allium 3.6.1, at commit
-`1fdeee1`, uncommitted, with no diagnostics and no findings. Its hunks mix the three
-follow-ups and T46. The part below is this ticket's alone, cut from those hunks. It was
-never checked alone: step 3 is the first run of it. Apply it by hand against the module
-as merged, and not with `git apply`.
+`1fdeee1` and, rebuilt on the module that holds
+`tickets/T49-pocket-position-when-active.md`, again at `2c55524`, uncommitted, with no
+diagnostics and no findings either time. Its hunks mix the three follow-ups and T46. The
+part below is this ticket's alone, cut from the hunks of the second run. It was never
+checked alone: step 3 is the first run of it. Apply it by hand against the module as
+merged, and not with `git apply`.
 
 `Queue.last_lease_id`, and `Lease.id` with the comment that says the id is a UUIDv7 and
 that an ended lease may be forgotten:
@@ -204,8 +206,8 @@ The black box, in the Pull comment, after the sentence on `min_by` and `min`:
          granted_at: now,
          expires_at: now + config.lease_ttl
      )
-+    ensures: queue.last_lease_id = lease_id
      ensures: pocket.status = leased
++    ensures: queue.last_lease_id = lease_id
      ensures:
          for record in batch:
              Handed(pocket: pocket, record_key: record.key)
@@ -257,8 +259,12 @@ The `Consuming` surface: the id in the lease view, and the guarantee, placed aft
 +        -- granted before it.
 ```
 
-Four things about this text:
+Five things about this text:
 
+- **Where the recording `ensures` sits.** `ensures: queue.last_lease_id = lease_id`
+  comes after `ensures: pocket.status = leased`, and not before it. Placed before it,
+  the pinned planner stops reporting `when-set.PullClaimsFrontPocket.Pocket.position`,
+  an obligation the module has had since T49. See "The obligations".
 - **The names are the draft's.** The record says of `UniqueLeaseId`,
   `LeaseIdsBelowLast`, `LeaseIdsNeverReused` and `new_lease_id`: "These names are the
   draft's, and the ticket that lands each may change it". `last_lease_id` is named in
@@ -285,30 +291,45 @@ Four things about this text:
 
 ### The obligations
 
-The record: "`allium plan` reports 255 obligations for it against the module's 238",
-for the whole variant, and "It numbers a rule's `rule-failure` obligations by the
-position of each `requires` in the rule. So an added `requires` adds one to the rule's
-count and moves the id of every `requires` after it". By the record's own breakdown
-three of the 17 are this ticket's: the restating `requires`, `invariant.UniqueLeaseId`
-and `invariant.LeaseIdsBelowLast`. The guarantee adds none: "a guarantee has no checker
-id and is tagged by name", as `// obligation: guarantee.LeaseIdsNeverReused`.
+The record: "`allium plan` reports 259 obligations for it against the module's 242", for
+the whole variant at `2c55524`, and "It numbers a rule's `rule-failure` obligations by
+the position of each `requires` in the rule. So an added `requires` adds one to the
+rule's count and moves the id of every `requires` after it". By the record's own
+breakdown three of the 17 are this ticket's: the restating `requires`,
+`invariant.UniqueLeaseId` and `invariant.LeaseIdsBelowLast`. The guarantee adds none: "a
+guarantee has no checker id and is tagged by name", as
+`// obligation: guarantee.LeaseIdsNeverReused`.
 
 The record says the tags are renumbered "by the ticket whose `requires` moves them", and
-that this ticket's restating `requires` moves none. Read against the tree at `1001fc2`,
+that this ticket's restating `requires` moves none. Read against the tree at `2c55524`,
 the rule has three `requires` today, and its `rule-failure` tags are:
 
 | Tag | File and line |
 | --- | --- |
-| `rule-failure.PullClaimsFrontPocket.1` | `crates/libpachinko/tests/queue/lease.rs` line 86; `crates/libpachinko/tests/queue/pull.rs` line 174 |
-| `rule-failure.PullClaimsFrontPocket.2` | `crates/libpachinko/tests/queue/pull.rs` line 153; `crates/libpachinko/tests/queue/expiry.rs` line 387 |
+| `rule-failure.PullClaimsFrontPocket.1` | `crates/libpachinko/tests/queue/lease.rs` line 92; `crates/libpachinko/tests/queue/pull.rs` line 174 |
+| `rule-failure.PullClaimsFrontPocket.2` | `crates/libpachinko/tests/queue/pull.rs` line 153; `crates/libpachinko/tests/queue/expiry.rs` line 420 |
 | `rule-failure.PullClaimsFrontPocket.3` | `crates/libpachinko/tests/queue/pull.rs` line 267 |
 
 The restating `requires` is the rule's last. So it moves none of these three and adds
 one id: `.4` on a module without T46's `requires: limit >= 1`, and `.5` on one with it,
 where T46 has already moved `.2` and `.3` up by one. That is a reading of the record's
-numbering rule and was not run: `just plan-spec pachinko` at step 3 is the check. If T46
+numbering rule. The pinned planner, run at `2c55524` on scratch copies of the module,
+agrees: with this ticket's lines alone it reports 245 obligations against the module's
+242 and adds `.4`, and with `requires: limit >= 1` in the rule as well it adds `.4` and
+`.5`. `just plan-spec pachinko` at step 3 is the check. If T46
 lands after this ticket, T46 moves this ticket's new tag with the two others. The
 double carries no `// obligation:` tag.
+
+One obligation the module already has can be lost by this ticket's text.
+`when-set.PullClaimsFrontPocket.Pocket.position` came with T49 and is tagged in
+`crates/libpachinko/tests/queue/expiry.rs` (line 172). At `2c55524` the pinned planner
+reports it, for the record's whole variant (259 obligations) and for this ticket's lines
+alone (245), only while `ensures: queue.last_lease_id = lease_id` comes after
+`ensures: pocket.status = leased`; with the two lines the other way round it reports 258
+and 244, and that id is the one missing.
+The record says the reference defines no order between the clauses of one rule, so the
+order is kept for the planner's sake alone. Step 3 checks that the id is still
+in `just plan-spec pachinko`'s output, and a planner pinned later may behave otherwise.
 
 Two more tags sit on tests step 5 may rewrite: `rule-success.PullWithinLease` on
 `an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing`
@@ -319,24 +340,27 @@ its test goes; the Verification's last tag check shows it.
 
 ### What exists today
 
-Read at commit `1001fc2`. The module, the crates, the double, the model, `loadgen/` and
-the reference pages are unchanged from `e3744d1`, the commit the record's "What exists
-today" was read at. Re-read each at step 2: other tickets land between this one's
-writing and its running, so every line number is approximate.
+Written at commit `1001fc2`, whose module, crates, double, model, `loadgen/` and
+reference pages were those of `e3744d1`, the commit the record's "What exists today"
+was first read at. Re-read at `2c55524`, after the base was merged in, for every file
+that merge changed: it brought `tickets/T49-pocket-position-when-active.md`, which has
+landed, and decision 0024. The line numbers of those files are that tree's. Re-read each
+at step 2: other tickets land between this one's writing and its running, so every line
+number is approximate.
 
 The specification, `docs/specs/pachinko.allium`:
 
-- `entity Queue { next_position: Integer }`, lines 107 to 109. The `given` block, lines
-  92 to 94, binds `queue: Queue`; no rule creates a `Queue`.
-- `entity Lease`, lines 257 to 278: `pocket`, `consumer`, `status`, `granted_at`,
+- `entity Queue { next_position: Integer }`, lines 109 to 111. The `given` block, lines
+  94 to 96, binds `queue: Queue`; no rule creates a `Queue`.
+- `entity Lease`, lines 261 to 282: `pocket`, `consumer`, `status`, `granted_at`,
   `expires_at`, `ended_at`. No id, and no comment above it.
-- The Pull comment, lines 485 to 498, which defines the black boxes `oldest`, `min_by`
+- The Pull comment, lines 490 to 502, which defines the black boxes `oldest`, `min_by`
   and `min`, and says of `PullClaimsFrontPocket` that "its emission looks the lease up,
   which reads the resulting state". That stays true of `Lease{id: lease_id}`.
-- `PullClaimsFrontPocket`, lines 527 to 554, with three `requires` (lines 529, 531 and
-  535). Its `Batch` names `lease: Lease{pocket: pocket, consumer: consumer, status:
+- `PullClaimsFrontPocket`, lines 531 to 558, with three `requires` (lines 533, 535 and
+  539). Its `Batch` names `lease: Lease{pocket: pocket, consumer: consumer, status:
   active}`.
-- The `Consuming` surface, from line 1150: `exposes` lists `lease.pocket.key`,
+- The `Consuming` surface, from line 1158: `exposes` lists `lease.pocket.key`,
   `lease.expires_at` and the held records, and no id; `provides` offers the four lease
   actions inside `for lease in leases:`.
 - The page `docs/reference/testing.md` counts "all 35 invariants"; this ticket adds
@@ -368,7 +392,7 @@ The library, `crates/libpachinko/`:
   inserts under the id, so `is_active` is what stops a repeated id from overwriting an
   active lease. A repeat of an ended lease's id is not caught.
 - `src/queue/types.rs`: `LeaseView { pocket_key, expires_at, records }` (line 119), no
-  id. `src/queue/inspect.rs`: `Snapshot` (line 70) carries `next_position` and
+  id. `src/queue/inspect.rs`: `Snapshot` (line 73) carries `next_position` and
   `leases`, and no last id.
 - `src/timestamp.rs`: `Timestamp` wraps a `u64`, "milliseconds since the Unix epoch". A
   UUIDv7's timestamp field is 48 bits.
@@ -376,14 +400,14 @@ The library, `crates/libpachinko/`:
   The sources `OneId` and `RepeatsOne` (lines 316 to 357) implement today's `next`, and
   three tests use them: the two named under "The obligations" and
   `a_claim_refused_for_a_still_active_id_changes_nothing` (line 429).
-- `tests/queue/lease.rs` line 344 and `tests/queue/settle.rs` lines 117 and 360 build
+- `tests/queue/lease.rs` line 359 and `tests/queue/settle.rs` lines 117 and 360 build
   ids no pull issued with `LeaseId::from_u128(42)` and `from_u128(99)`, in the tests of
   S070's neighbour `an_unknown_consumer_is_refused_before_any_lease_guard`, S042 and
   S049. `tests/queue/walk.rs` `never_issued` (line 234) picks the smallest `u128` no
   pull has handed out, and `tests/queue/walk/model.rs` line 365 answers a claim with
   `LeaseId::from_u128(0)`. How the walk compares that placeholder with the queue's id
   was not read: step 2 reads it.
-- `tests/queue/lease.rs` holds S076 (line 352) and `tests/queue/settle.rs` S090 (line
+- `tests/queue/lease.rs` holds S076 (line 367) and `tests/queue/settle.rs` S090 (line
   459), the two rows on the lease view.
 
 The service, `crates/pachinko/`:
@@ -461,7 +485,7 @@ The double, `double/`:
   `leases: dict[str, Lease]`, and no last id. `Outcome.draw_lease_id` draws straight
   from the shared source, outside the working copy, and its docstring says "whether a
   draw may survive an outcome that is not committed is PD01's open point".
-- `pachinko_double/pull.py` line 168: `id=outcome.draw_lease_id()`, under the comment
+- `pachinko_double/pull.py` line 174: `id=outcome.draw_lease_id()`, under the comment
   "The lease's id is the double's (N05), drawn here and only here (N15)."
 - `pachinko_double/consuming.py` line 40: `LeaseView`, whose docstring says "The surface
   exposes no lease identity, so neither does the view".
@@ -485,11 +509,11 @@ The double, `double/`:
 
 The Quint model, `quint/pachinko.qnt`:
 
-- Line 90: "Lease. Its identity is its index in `leases`, the order of granting. An
+- Line 93: "Lease. Its identity is its index in `leases`, the order of granting. An
   ended lease stays in the list, so an action can name one."
   `type Lease = { pocket: str, consumer: str, status: LeaseStatus }`, and the state
   holds `leases: List[Lease]`.
-- A claim appends to the list (line 532) and its `Batch` names `state.leases.length()`.
+- A claim appends to the list (line 546) and its `Batch` names `state.leases.length()`.
   `StepRelease({ consumer: str, lease: int })` names a lease by index, and the release
   step chooses from the list's indices "and the one index past its end, which stands for
   every lease never issued".
@@ -578,7 +602,9 @@ and starts from it.
   next free id as read at step 7, and every count is the count found plus this ticket's.
 - **`tickets/T48-bound-rank-to-signed-64-bit.md`** and
   `tickets/T49-pocket-position-when-active.md` change nothing this ticket decides. T49
-  edits `fixture.rs`, the walk's model and the invariant checks this ticket also edits.
+  has landed, and this ticket starts from its merged text: it edited `fixture.rs`, the
+  walk's model and the invariant checks this ticket also edits, and it gave
+  `PullClaimsFrontPocket` the obligation "The obligations" warns of.
 
 ### Risks (`CONVENTIONS.md` §13)
 
@@ -714,12 +740,12 @@ are T50-1, T50-2 and T50-3.
      if it is absent, if its status is not accepted, if
      `tickets/T43-caller-contract.md` is not `status: done`, or if any quotation under
      "The rulings and the answers this ticket lands" differs from the record as merged.
-   - Whether T45, T46, T47, T39, T49 and a follow-up of T42 have merged, and what each
-     changed in `PullClaimsFrontPocket`, `entity Queue`, the `given` block, the
-     `Consuming` surface, the claim in `queue/pull.rs`, the catalog's counts and next
-     free id, and decision 0019. **Stop and ask** if a merged follow-up of T42 changed
-     what `now` is, so that `Timestamp` no longer counts milliseconds since the Unix
-     epoch.
+   - Whether T45, T46, T47, T39 and a follow-up of T42 have merged, and what each of
+     them and T49, which has landed, changed in `PullClaimsFrontPocket`, `entity Queue`,
+     the `given` block, the `Consuming` surface, the claim in `queue/pull.rs`, the
+     catalog's counts and next free id, and decision 0019. **Stop and ask** if a merged
+     follow-up of T42 changed what `now` is, so that `Timestamp` no longer counts
+     milliseconds since the Unix epoch.
    - Whether the tree holds `quint/pachinko.qnt`, `quint/traces/` and either replay.
 2. **The plan.** Use the `plan-change` skill. Re-read everything "What exists today"
    names and correct each line number; read how the walk compares its model's lease id
@@ -750,7 +776,9 @@ are T50-1, T50-2 and T50-3.
    another ticket's. Run `just check-specs` and `just analyse-specs`, then
    `just plan-spec pachinko`, and list the obligations that appeared or changed id
    against step 2's output: the expected ones are under "The obligations", and a
-   difference is reported, not explained away.
+   difference is reported, not explained away. No id of step 2's output may be missing:
+   `when-set.PullClaimsFrontPocket.Pocket.position` is the one "The obligations" says
+   the place of the recording `ensures` can lose.
 4. **The Quint model**, if the tree this ticket lands on holds `quint/pachinko.qnt`, at
    the base or after the closing merge or rebase onto `main`: that model is derived
    from this specification and never leads it, so the same change updates it wherever

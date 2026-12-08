@@ -74,8 +74,9 @@ Re-read each at step 2. Each was true when this ticket was written.
   specification adds its row here".
 - **Where the pocket order lives** (decision 0023,
   `docs/decisions/0023-pocket-order.md`, ruled 2026-12-05 and 2026-12-06): "Model B1
-  (`Pocket.position: Integer when status = queued | leased`) is adopted", landing in
-  `tickets/T49-pocket-position-when-active.md`. `tickets/T40-pocket-order-model.md`
+  (`Pocket.position: Integer when status = queued | leased`) is adopted", and
+  `tickets/T49-pocket-position-when-active.md` has landed it.
+  `tickets/T40-pocket-order-model.md`
   wrote the record. Its scope was "Pockets only": how a pocket's records are ordered was
   out of it.
 - **The width of a rank** (`tickets/T44-rank-width-research.md`, ruled 2026-12-05):
@@ -102,8 +103,10 @@ Re-read each at step 2. Each was true when this ticket was written.
 ### What exists today
 
 Re-read each at step 2; these were true when the ticket was written, on the branch
-`ticket/t43-caller-contract` at `1fdeee1`, whose base is `origin/quint-spec`. They are
-cited by item, not by line.
+`ticket/t43-caller-contract` at `1fdeee1`, whose base is `origin/quint-spec`. They were
+re-read at `2c55524`, after that base was merged in with T49, for every file the merge
+changed; one item moved, the Quint model's `Pocket` type. They are cited by item, not
+by line.
 
 The specification, `docs/specs/pachinko.allium`:
 
@@ -127,12 +130,12 @@ The specification, `docs/specs/pachinko.allium`:
   other four Publish rules look the pocket up as `Pocket{key: pocket_key}` and the
   record as `Record{pocket: pocket, key: record_key}`. No trigger creates a pocket
   without a record.
-- **No rule removes a pocket.** A search of the module at `1fdeee1` finds
-  `ensures: not exists` four times: two on a `record`, one on `shed` and one on
-  `letter`. A pocket whose records are all gone is `idle` (`IdleHasNoRecords`), and
-  `ReviveIdlePocket` queues it again on a publish. So a pocket key, once used, names the
-  same pocket for the life of the deployment. That is a search and a reading of the
-  rules, not a stated guarantee.
+- **No rule removes a pocket.** A search of the module at `1fdeee1`, and again at
+  `2c55524`, finds `ensures: not exists` four times: two on a `record`, one on `shed`
+  and one on `letter`. A pocket whose records are all gone is `idle`
+  (`IdleHasNoRecords`), and `ReviveIdlePocket` queues it again on a publish. So a pocket
+  key, once used, names the same pocket for the life of the deployment. That is a search
+  and a reading of the rules, not a stated guarantee.
 - **A publish is decided by rank, and the caller states no condition.** `Supersede` and
   `DeferBehindHeldVersion` each require `rank > record.rank`, `DropStalePublish`
   requires `rank < record.rank`, and the Publish comment says "No rule covers rank =
@@ -214,7 +217,7 @@ The double, `double/pachinko_double/`:
 The Quint model, `quint/pachinko.qnt`:
 
 - The state holds `pockets: str -> Pocket`, a map from the pocket key, and
-  `type Pocket = { status: PocketStatus, position: int }` has no key field.
+  `type Pocket = { status: PocketStatus, position: PocketPosition }` has no key field.
 
 The handbook:
 
@@ -421,9 +424,10 @@ by this ticket.
   readings, and its evidence grades and "What this page does not establish" describe
   them. A section read on a later day must not be covered by those sentences as they
   stand.
-- **Tickets in flight.** T45, T49 and T43's follow-ups may each have merged, or not,
-  when this ticket runs. The facts above are re-read against the base, and a fact a
-  merge has moved is corrected in the hand-back.
+- **Tickets in flight.** T45 and T43's follow-ups may each have merged, or not, when
+  this ticket runs. T49 has landed, and the facts above were re-read against its merged
+  text. The facts above are re-read against the base, and a fact a merge has moved is
+  corrected in the hand-back.
 - **A probe left in the tree.** Step 3 may run the service from a scratch client. None
   of it is committed.
 - **The network at first run, none in `check`.** Step 4's reads need the network and are
@@ -605,8 +609,8 @@ instruction and names the model used.
      is answered; or defer, naming what the decision waits on;
    - these questions, none of which this ticket assumes an answer to: which option for
      each reading; for an option that changes the specification, whether a follow-up
-     ticket is written now, how the work is cut, and which of T43's follow-ups, T45, T49,
-     T39 and T48 it waits on or lands with.
+     ticket is written now, how the work is cut, and which of T43's follow-ups, T45, T39
+     and T48 it waits on or lands with.
 
    Then stop until the maintainer answers. Quote the answer in the hand-back, dated. An
    answer that names something outside these points is a new design: record it and stop

@@ -143,9 +143,9 @@ double's release answer also carries the lease's id the record does not say.
 
 Decision 0025 holds one drafted variant of the module, under "The specification text,
 drafted". Its hunks interleave the lines of four tickets, so it is not reapplied whole,
-and its line numbers and its obligation total (255 against 238) are the whole
-variant's, not this ticket's. This ticket's lines are these, and no other line of the
-variant:
+and its line numbers and its obligation total (259 against 242, at `2c55524`) are the
+whole variant's, not this ticket's. This ticket's lines are these, and no other line of
+the variant:
 
 - **The two enums**, in the form steps 2 and 3 settle (see the next section). As
   drafted:
@@ -248,9 +248,11 @@ defines, and adding no declaration beyond them.
 
 ### What exists today
 
-Read at commit `1001fc2`, on the branch `ticket/t43-caller-contract`, whose base is
-`origin/quint-spec` at `e3744d1`. That tree holds no change of T45, T46, T47, T48, T49
-or T50. Re-read each at step 2; line numbers are approximate.
+Written at commit `1001fc2`, on the branch `ticket/t43-caller-contract`, whose base was
+`origin/quint-spec` at `e3744d1`. Re-read at `2c55524`, after that base was merged in at
+`a964e7a`, for every file the merge changed. The merged tree holds
+`tickets/T49-pocket-position-when-active.md`, which has landed, and no change of T45,
+T46, T47, T48 or T50. Re-read each at step 2; line numbers are approximate.
 
 The specification, `docs/specs/pachinko.allium`:
 
@@ -464,7 +466,7 @@ stamped from it: a superseded record's `shed_at`, or a dead letter's `expires_at
 
 The maintainer ruled this: the options "The fate and `ended_at`" (2c) and "the whole
 ended lease" both lost. What the ruling does not say is what the tests then rest on.
-Read at `1001fc2`:
+Read at `1001fc2`, and again at `2c55524`:
 
 - The owning tests of S053, S055 and S057, S066's release half and `Ending::end` assert
   `ended.status` against `LeaseStatus::Released { ended_at: ... }`; S053 also asserts
@@ -517,8 +519,9 @@ it.
   5 and 6, among them "on the batch route one such row refuses the whole batch". This
   ticket keeps the batch route's 200 and its row values and adds nothing for a rank out
   of range.
-- **`tickets/T49-pocket-position-when-active.md`** adds an `ensures` to
-  `ReleaseIdlesEmptyPocket` and changes the owning test of S055. This ticket adds
+- **`tickets/T49-pocket-position-when-active.md`** has landed, and this ticket starts
+  from its merged text. It added `ensures: pocket.position = null` to
+  `ReleaseIdlesEmptyPocket` and changed the owning test of S055. This ticket adds
   another `ensures` to that rule and changes the same test's release.
 - **`tickets/T47-start-rule-and-config-bounds.md`** and this ticket meet only in the
   catalog's counts.
@@ -762,7 +765,7 @@ with `--help` on the day.
    - Re-read every definition that reads `answer` or matches on it, and say in the
      hand-back that each still means what it meant.
    - Change nothing for a behaviour the model's header lists under "Not yet
-     modelled", and say so in the hand-back. At `1001fc2` that covers
+     modelled", and say so in the hand-back. At `2c55524` that covers
      `DeferBehindHeldVersion`, `ReleaseIdlesEmptyPocket`, ack, nack and renew, and
      every timestamp, so the model's `Batch` gains no `expires_at` and no step hands
      back `Renewed` or `Marked` until the tickets named there add them. If one of
@@ -1149,5 +1152,5 @@ git status --short; echo "exit $? (must print nothing)"
   row. Step 6 decides, with the catalog's next free id read at the time.
 - **The base branch** is `main` if it holds `double/` and `quint/pachinko.qnt`; step 0
   asks if it does not.
-- The order of this ticket and of T39, T45, T46, T48 and T49 is not fixed. The second
-  to land re-reads the first.
+- The order of this ticket and of T39, T45, T46 and T48 is not fixed. The second to
+  land re-reads the first. T49 has landed, and this ticket starts from its merged text.
