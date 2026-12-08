@@ -433,7 +433,7 @@ and run the Quint commands you use before merging.
 ## smolvm
 
 `tools/smolvm/smolvm.txt` pins smolvm, the microVM that runs Quint Studio
-([decision 0023](../decisions/0023-quint-studio-machine.md)): `version=`, `asset=`, the
+([decision 0024](../decisions/0024-quint-studio-machine.md)): `version=`, `asset=`, the
 release's darwin-arm64 tarball, and `sha256=`, its SHA-256. Renovate does not track it,
 and `just lock-check` checks only its form.
 
@@ -493,7 +493,7 @@ then restore the new pin and run `just install-smolvm` again.
 smolvm machine: `url=`, upstream's moving `stable/latest` URL, `version=`, `sha256=`, the
 SHA-256 of the build the maintainer reviewed, and `reviewed=`, the date of that review.
 Renovate does not track it, and `just lock-check` checks only its form.
-[Decision 0023](../decisions/0023-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)
+[Decision 0024](../decisions/0024-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)
 records what the pin checks and what it does not. Upstream publishes no checksum, and
 the installer fetches only `stable/latest`. Once that URL moves to a new build, an
 install that passes its skip test still skips, offline, and exits 0; but every run that
@@ -518,7 +518,7 @@ anything is hashed, and no earlier file or partial download is hashed in its pla
 the version from the final URL, the segment after `/dl/stable/` in a URL of the form
 `https://<host>/dl/stable/<version>/linux-x86_64-appimage/<file>`, never from the build,
 which prints none. Then review what changed against the pinned build.
-[Decision 0023](../decisions/0023-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)
+[Decision 0024](../decisions/0024-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)
 records how 0.3.0 was reviewed; no committed tool makes that comparison, and the pin
 covers none of what Studio does at run time. Only then edit `version=`, `sha256=` and `reviewed=` together, leaving
 `url=` as it is, and check and install:

@@ -110,7 +110,7 @@ for tests are never a source to use where unpredictability matters.
   provenance. The stamp detects drift and damage in a tree the installer wrote, not a
   stamp rewritten by hand, and does not vouch for the two templates smolvm expands
   beside its binary on first use
-  ([decision 0023](../decisions/0023-quint-studio-machine.md)). No gate or CI job runs
+  ([decision 0024](../decisions/0024-quint-studio-machine.md)). No gate or CI job runs
   smolvm.
 - **Dependency updates.** Renovate proposes pin moves through the Mend-hosted Renovate
   app, installed on 2026-10-24 for every repository in the `BiscuitBin` organisation, not
@@ -157,7 +157,7 @@ for tests are never a source to use where unpredictability matters.
 ## The development machine
 
 `just studio` runs Quint Studio in a smolvm machine, a Linux guest on the developer's
-Mac, which [decision 0023](../decisions/0023-quint-studio-machine.md) records in full and
+Mac, which [decision 0024](../decisions/0024-quint-studio-machine.md) records in full and
 [Run Quint Studio](../how-to/run-quint-studio.md#what-the-guest-can-read-write-and-reach)
 lists path by path. Of the host's files, the guest writes only in one subdirectory of
 the worktree, `quint-specs/` (a tracked file there included), and in Studio's data
@@ -192,7 +192,7 @@ graph cache stays on the guest's own disk, and `down` loses it.
 Studio's MCP tools reach an agent through `just studio mcp`, which a Claude Code session
 started with `--mcp-config` runs on standard input and output, and which runs Studio's
 own MCP command in the guest through the launcher, so no port is published for it.
-[Decision 0023](../decisions/0023-quint-studio-machine.md#consequences) records who can
+[Decision 0024](../decisions/0024-quint-studio-machine.md#consequences) records who can
 call the tools, as which account, what the calls reach, and what stays open.
 
 The machine's state, its images, disks, database and the registry tokens smolvm caches,
@@ -215,7 +215,7 @@ covers nothing Studio downloads or sends once it runs. QS01's Open point 7, obse
 0.2.11 and not observed again on the pinned build, lists what that leaves open: Studio
 downloads an executable into its data directory, checks for updates, has an `upgrade`
 command, queues telemetry and carries a crash-report client
-([decision 0023](../decisions/0023-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
+([decision 0024](../decisions/0024-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
 No gate or CI job installs or runs Studio, and `just check` never starts a machine.
 
 ## The network surface
@@ -273,6 +273,6 @@ See `SECURITY.md` at the repository root.
 - [Quality gates](../reference/quality-gates.md)
 - [Decision 0007](../decisions/0007-dependency-policy.md)
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)
-- [Decision 0023](../decisions/0023-quint-studio-machine.md)
+- [Decision 0024](../decisions/0024-quint-studio-machine.md)
 - [Run Quint Studio](../how-to/run-quint-studio.md)
 - [HTTP API](../reference/http-api.md)

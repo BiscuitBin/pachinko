@@ -123,7 +123,7 @@ check-quint-evaluator-archive file:
 # the download's hash, its members, its own checksums.txt and the binary's
 # signature and Hypervisor entitlement; a symlink or non-directory at .tools or
 # .tools/smolvm is refused, not replaced, and so is a run while another holds
-# the install lock, .tools/smolvm.lock (decision 0023). It never runs smolvm.
+# the install lock, .tools/smolvm.lock (decision 0024). It never runs smolvm.
 install-smolvm:
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-smolvm.sh
 
@@ -134,7 +134,7 @@ install-smolvm:
 # prints both hashes and the re-pin procedure and installs nothing; a symlink
 # or non-directory at .tools or .tools/quint-studio, a symlink or non-regular
 # file at the AppImage or its stamp, and a run while another holds
-# .tools/quint-studio.lock are refused (decision 0023). It never runs Studio.
+# .tools/quint-studio.lock are refused (decision 0024). It never runs Studio.
 # Its env -u clears what the smolvm lines clear, for the same purpose and with
 # the same limit.
 install-quint-studio:
@@ -182,7 +182,7 @@ lock-upgrade:
 # lists, reading pyproject.toml too; `install-quint-evaluator` checks that
 # evaluator= is the new CLI's QUINT_EVALUATOR_VERSION. The line after it checks
 # the form of tools/smolvm/smolvm.txt, the smolvm pin, from the file alone
-# (decision 0023); `install-smolvm` checks the download against it. The last
+# (decision 0024); `install-smolvm` checks the download against it. The last
 # checks the form of tools/quint-studio/studio.txt, Quint Studio's pin, from the
 # file alone and never against the clock; `install-quint-studio` checks the
 # download against it. Its env -u clears what the smolvm lines clear, for the
@@ -603,7 +603,7 @@ quint *args:
     env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH={{ quote(justfile_directory() / ".pixi" / "envs" / "default" / "lib" / "jvm" / "bin") }}:"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
 
 # The stamped smolvm, run by path in a cleared environment with its machine
-# state outside the worktree (decision 0023): the state directory
+# state outside the worktree (decision 0024): the state directory
 # ~/Library/Caches/pachinko/smolvm/<worktree>-<hash>/, reached through the state
 # link /tmp/pachinko-smolvm-<hash>, which is made again after a restart. One
 # process checks the install under .tools/smolvm.lock, refuses a caller's
@@ -623,7 +623,7 @@ smolvm-purge *args:
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/smolvm.sh purge "$@"
 
 # Quint Studio's `serve` in this worktree's own smolvm machine, on host loopback
-# only (decision 0023): `up` makes, provisions, checks and starts the machine and
+# only (decision 0024): `up` makes, provisions, checks and starts the machine and
 # prints the URL with its token and the port; `status` confirms it and prints the
 # same, changing nothing; `stop` stops it; `down` deletes it, keeps Studio's data
 # directory and prints the command that would delete that; `mcp` is the command of

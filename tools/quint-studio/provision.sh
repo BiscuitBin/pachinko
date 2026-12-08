@@ -1,5 +1,5 @@
 #!/bin/sh
-# Provisions the Quint Studio machine (decision 0023). `just studio up` runs it once, as
+# Provisions the Quint Studio machine (decision 0024). `just studio up` runs it once, as
 # root under /bin/sh (dash) in the guest, on a machine it has just made, from a copy on
 # the guest's disk whose SHA-256 it checked against the hash it computed on the host:
 #

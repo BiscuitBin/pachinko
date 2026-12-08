@@ -16,7 +16,7 @@ case $? in
         exit 1
         ;;
 esac
-# `just studio up|status|stop|down` (decision 0023): Quint Studio's `serve`, from the
+# `just studio up|status|stop|down` (decision 0024): Quint Studio's `serve`, from the
 # AppImage .tools/quint-studio/ holds, in this worktree's own smolvm machine, reached on
 # host loopback only. Every smolvm command goes through scripts/smolvm.sh, the launcher
 # `just smolvm` runs, so QS02's state, lock and environment checks hold for each; this
@@ -63,7 +63,7 @@ esac
 # down    deletes the machine and its records, keeps the data directory, and prints the
 #         guarded command that deletes it, after its identity check; it never runs it.
 # mcp     the command of Quint Studio's MCP server on standard input and output (QS05,
-#         decision 0023). It makes, boots and changes nothing, and prints nothing on
+#         decision 0024). It makes, boots and changes nothing, and prints nothing on
 #         standard output. First CLAUDE_PROJECT_DIR must name this worktree; then, under
 #         the Studio install lock (fd 6), which it keeps for the whole session, it runs
 #         status's checks without reading the token: the state, the stamps, the listing
@@ -86,7 +86,7 @@ esac
 # lstat, O_NOFOLLOW read, hash, JSON parse, exclusive write and port read. Every child
 # runs with descriptors 5, 6 and 7 closed, but for the one a lock is being taken on.
 # Changing a Studio machine by hand with `just smolvm`, or running `just smolvm` on it
-# while `just studio` runs, is unsupported (decision 0023): `down` then `up` rebuilds it.
+# while `just studio` runs, is unsupported (decision 0024): `down` then `up` rebuilds it.
 set -eu
 umask 077
 
@@ -553,7 +553,7 @@ try:
         except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
             no(args[0] + " is not valid TOML: " + str(error).replace("\n", " "))
         if not same(parsed, json.loads(args[1])):
-            no(args[0] + " does not hold exactly the approved settings (decision 0023), so it is refused: it holds " + json.dumps(parsed, sort_keys=True, default=str)[:600])
+            no(args[0] + " does not hold exactly the approved settings (decision 0024), so it is refused: it holds " + json.dumps(parsed, sort_keys=True, default=str)[:600])
         print(hashlib.sha256(data).hexdigest())
     elif command == "digest":
         print(hashlib.sha256(args[0].encode("utf-8", "surrogateescape")).hexdigest())
@@ -1192,7 +1192,7 @@ maybe_serving() {
 }
 
 # Names from the worktree: home, the state directory and its link, the machine, the data
-# directory and the port lock, as decision 0023 forms them.
+# directory and the port lock, as decision 0024 forms them.
 home=$(h home) || {
     cleaning=yes
     refuse "cannot read your home directory from the user database"
@@ -1230,7 +1230,7 @@ port_var() {
 host_check() {
     h_host="$(/usr/bin/uname -s 5<&- 6<&- 7<&-) $(/usr/bin/uname -m 5<&- 6<&- 7<&-)"
     [ "$h_host" = 'Darwin arm64' ] ||
-        refuse "Quint Studio runs in the smolvm machine, on macOS on arm64 only (ruling 4, decision 0023); this host is $h_host"
+        refuse "Quint Studio runs in the smolvm machine, on macOS on arm64 only (ruling 4, decision 0024); this host is $h_host"
     [ -e "$rosetta" ] ||
         refuse "Rosetta is not installed ($rosetta is absent); smolvm does not refuse to make an amd64 machine without it (QS01 claim 3), so up refuses first. Install Rosetta (softwareupdate --install-rosetta), then run just studio up again"
 }
@@ -1279,7 +1279,7 @@ layout_list() {
         count=$((count + 1))
     done
     [ "$count" -le "$budget" ] ||
-        refuse "the layout needs $count mounts, over the budget of $budget that QS01 claim 16 found for these network settings (decision 0023); shorten the writable or hidden list, then run just studio up again"
+        refuse "the layout needs $count mounts, over the budget of $budget that QS01 claim 16 found for these network settings (decision 0024); shorten the writable or hidden list, then run just studio up again"
 }
 
 # up.7: the layout refusals, made again before every create and start.
@@ -1288,10 +1288,10 @@ layout_checks() {
     why=$(h realdir "$G" 2>&1) || refuse "$why"
     envs=$(h envfiles "$root") || refuse "cannot list $root"
     [ -z "$envs" ] ||
-        refuse "the worktree holds $(printf '%s' "$envs" | /usr/bin/tr '\n' ' ' 5<&- 6<&- 7<&-) at its root, which the guest could read and send out (decision 0023); move it out of the worktree, then run just studio up again (one made while Studio runs is readable at once)"
+        refuse "the worktree holds $(printf '%s' "$envs" | /usr/bin/tr '\n' ' ' 5<&- 6<&- 7<&-) at its root, which the guest could read and send out (decision 0024); move it out of the worktree, then run just studio up again (one made while Studio runs is readable at once)"
     c_state=$(h lexists "$root/.cache") || refuse "cannot check $root/.cache"
     [ "$c_state" = absent ] ||
-        refuse "$root/.cache exists, and the guest could read whatever a tool caches there (decision 0023); move it out of the worktree, then run just studio up again"
+        refuse "$root/.cache exists, and the guest could read whatever a tool caches there (decision 0024); move it out of the worktree, then run just studio up again"
     for x in $writable; do
         c_state=$(h lexists "$root/$x") || refuse "cannot check $root/$x"
         [ "$c_state" = absent ] && continue
@@ -1350,7 +1350,7 @@ data_dir() {
         why=$(h hardlinks "$S/data" 2>&1) || refuse "$why"
     fi
     why=$(h instances "$S/data/instances" 2>&1) ||
-        refuse "$why. A stale instance record holds a token, so up refuses it (decision 0023). Recovery: just studio stop; look at the names alone, /bin/ls -la '$S/data/instances' (a token there is of a stopped serve, so dead, and a hit is worth reporting); then /bin/rm -rfx -- '$S/data/instances', which keeps the sign-in; then just studio up"
+        refuse "$why. A stale instance record holds a token, so up refuses it (decision 0024). Recovery: just studio stop; look at the names alone, /bin/ls -la '$S/data/instances' (a token there is of a stopped serve, so dead, and a hit is worth reporting); then /bin/rm -rfx -- '$S/data/instances', which keeps the sign-in; then just studio up"
 }
 
 # The identity, the device and inode of S and S/data, and S on one filesystem, again.

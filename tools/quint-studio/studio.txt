@@ -1,4 +1,4 @@
-# Quint Studio's Linux AppImage, which runs in the smolvm machine (decision 0023). Pinned
+# Quint Studio's Linux AppImage, which runs in the smolvm machine (decision 0024). Pinned
 # by the SHA-256 of the build the maintainer reviewed, since upstream publishes only the
 # moving stable/latest URL and no checksum (ruling 1). Moved by hand, never by Renovate:
 # docs/how-to/maintain-dependencies.md, "Quint Studio". version= is read from the final

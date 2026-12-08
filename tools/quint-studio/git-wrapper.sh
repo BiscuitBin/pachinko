@@ -1,5 +1,5 @@
 #!/bin/sh
-# The guest's git (decision 0023, ruling 7): tools/quint-studio/provision.sh installs it
+# The guest's git (decision 0024, ruling 7): tools/quint-studio/provision.sh installs it
 # as /usr/bin/git in the Quint Studio machine, in front of the real git, diverted to
 # /usr/bin/git.real. When the repository's common directory, as the real git prints it
 # in absolute form for this call's own leading options and environment, is exactly the

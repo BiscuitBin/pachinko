@@ -43,12 +43,13 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0020](0020-held-set-until-lease-ends.md) | A held record stays held until its lease ends |
 | [0021](0021-project-managed-quint-cli.md) | A project-managed Quint CLI |
 | [0022](0022-quint-model-of-the-queue.md) | A Quint model of the queue |
-| [0023](0023-quint-studio-machine.md) | A project-managed machine for Quint Studio |
+| [0023](0023-pocket-order.md) | Where the pocket order lives |
+| [0024](0024-quint-studio-machine.md) | A project-managed machine for Quint Studio |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
 which replaces its deferral with the runtime the prototypes chose; 0014's consequences
-on the effects boundary stand. Decision 0023 reverses decision 0021's sentence that
+on the effects boundary stand. Decision 0024 reverses decision 0021's sentence that
 Quint Studio stays outside the repository; the rest of 0021 stands. Two recipes in the
 gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
 `just metrics`, and decision 0008 holds gate 8, `just effects`.
@@ -69,9 +70,13 @@ Renovate (T17). Each added its file, its manifest entry and its row above. Decis
 0020 is about what the queue does, which the specification already states; the
 maintainer asked for a record of why (T35). Decision 0021 records how the Quint CLI is
 pinned and installed. Decision 0022 records what the Quint model of the queue is for, what
-it may not decide, and what a green run of it does and does not show. Decision 0023
-records the smolvm machine that runs Quint Studio, whose state lives outside the worktree.
-The next decision is 0024.
+it may not decide, and what a green run of it does and does not show.
+Decision 0023 records where the pocket order lives (T40): `Pocket.position` stays on
+`Pocket` as a lifecycle-scoped field (`Integer when status = queued | leased`), cleared
+to `null` on idling and parking while `Queue.next_position` remains shared with records.
+Decision 0024 records the smolvm machine that runs Quint Studio, whose state lives
+outside the worktree.
+The next decision is 0025.
 
 ## Writing a new one
 

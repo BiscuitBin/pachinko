@@ -1,12 +1,12 @@
 ---
-title: "Decision 0023: A project-managed machine for Quint Studio"
+title: "Decision 0024: A project-managed machine for Quint Studio"
 kind: "decision"
 audience: [maintainer, agent]
 canonical_for: [decision_quint_studio_machine]
 requires: []
 ---
 
-# Decision 0023: A project-managed machine for Quint Studio
+# Decision 0024: A project-managed machine for Quint Studio
 
 ## Context
 

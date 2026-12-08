@@ -16,7 +16,7 @@ case $? in
         exit 1
         ;;
 esac
-# Quint Studio's Linux AppImage, which runs in the smolvm machine (decision 0023),
+# Quint Studio's Linux AppImage, which runs in the smolvm machine (decision 0024),
 # downloaded from the stable/latest URL tools/quint-studio/studio.txt pins and
 # installed into .tools/quint-studio/ only if its SHA-256 is the pinned one.
 # macOS on arm64 only. Two modes:
@@ -147,7 +147,7 @@ say() {
 
 host="$(/usr/bin/uname -s) $(/usr/bin/uname -m)"
 [ "$host" = 'Darwin arm64' ] ||
-    fail "Quint Studio runs in the smolvm machine, on macOS on arm64 only (ruling 4, decision 0023); this host is $host"
+    fail "Quint Studio runs in the smolvm machine, on macOS on arm64 only (ruling 4, decision 0024); this host is $host"
 
 status=0
 /bin/sh scripts/check-quint-studio-pin.sh || status=$?

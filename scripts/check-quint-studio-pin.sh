@@ -17,7 +17,7 @@ case $? in
         ;;
 esac
 # Gate 2's check of tools/quint-studio/studio.txt, Quint Studio's pin (decision
-# 0023). Offline and read-only; it reads only the pin file, as it is in the
+# 0024). Offline and read-only; it reads only the pin file, as it is in the
 # checkout, so it fires in CI, where nothing is installed, and it never reads the
 # clock, so its answer does not change from one day to the next. It fails, exit 1,
 # unless every byte of the file is printable ASCII, a tab or a newline (checked

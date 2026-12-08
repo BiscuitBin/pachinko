@@ -1,4 +1,4 @@
-# Quint Studio's machine, shared by every worktree (decision 0023). scripts/studio.sh
+# Quint Studio's machine, shared by every worktree (decision 0024). scripts/studio.sh
 # adds each worktree's mounts (-v) and its host port (-p) as flags at machine create,
 # and refuses this file unless its settings are exactly the ones below (comments are
 # free, but change the machine's digest). No workload, no init and no auto-ports:

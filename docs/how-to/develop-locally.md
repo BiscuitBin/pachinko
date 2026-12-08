@@ -227,7 +227,7 @@ from your shell is not this one, or is nothing at all.
 Quint Studio is Informal Systems' desktop application for Quint. Its own installer,
 `https://studio.quint.sh/install.sh`, is a curl-pipe that downloads the latest release,
 unpinned and with no checksum, and installs it system-wide.
-[Decision 0023](../decisions/0023-quint-studio-machine.md) brings Studio under this
+[Decision 0024](../decisions/0024-quint-studio-machine.md) brings Studio under this
 repository instead: `just studio up` runs the AppImage `tools/quint-studio/studio.txt`
 pins, headless, in this worktree's own smolvm machine, on macOS on Apple silicon.
 [Run Quint Studio](run-quint-studio.md) says how, and what that machine can read, write
@@ -237,7 +237,7 @@ pinned one above, whatever Studio installs.
 ## smolvm
 
 smolvm runs the Linux machine that Quint Studio runs in
-([decision 0023](../decisions/0023-quint-studio-machine.md)). `tools/smolvm/smolvm.txt`
+([decision 0024](../decisions/0024-quint-studio-machine.md)). `tools/smolvm/smolvm.txt`
 pins its release, and `just initialize` installs it into the gitignored `.tools/smolvm/`
 on macOS on Apple silicon, or `just install-smolvm` on its own, which reaches the network
 unless the stamped install is already in place. Any other host is untested: the
@@ -264,14 +264,14 @@ test -e /Library/Apple/usr/libexec/oah/RosettaLinux/rosetta
 ```
 
 What a machine may read and write is the configuration you give it. The read-only
-worktree with a few writable subdirectories that decision 0023 describes is the one
+worktree with a few writable subdirectories that decision 0024 describes is the one
 `just studio` runs; `just smolvm` passes its arguments through, and a directory you
 mount with `-v` is open to the guest as you mount it.
 
 ### Where the machine's state lives
 
 The state is outside the worktree, one for each worktree, named as
-[decision 0023](../decisions/0023-quint-studio-machine.md) forms `<worktree>-<hash>`:
+[decision 0024](../decisions/0024-quint-studio-machine.md) forms `<worktree>-<hash>`:
 
 | Path | What it is |
 | --- | --- |
@@ -362,4 +362,4 @@ your own risk.
 - [Troubleshooting](../operations/troubleshooting.md)
 - [Configuration](../reference/configuration.md)
 - [Run Quint Studio](run-quint-studio.md)
-- [Decision 0023: A project-managed machine for Quint Studio](../decisions/0023-quint-studio-machine.md)
+- [Decision 0024: A project-managed machine for Quint Studio](../decisions/0024-quint-studio-machine.md)
