@@ -44,6 +44,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0021](0021-project-managed-quint-cli.md) | A project-managed Quint CLI |
 | [0022](0022-quint-model-of-the-queue.md) | A Quint model of the queue |
 | [0023](0023-pocket-order.md) | Where the pocket order lives |
+| [0025](0025-caller-contract.md) | The caller contract |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -72,7 +73,11 @@ it may not decide, and what a green run of it does and does not show.
 Decision 0023 records where the pocket order lives (T40): `Pocket.position` stays on
 `Pocket` as a lifecycle-scoped field (`Integer when status = queued | leased`), cleared
 to `null` on idling and parking while `Queue.next_position` remains shared with records.
-The next decision is 0024.
+Decision 0025 sets out the caller contract (T43): what each action answers, the lease's id,
+and the named refusals and their order. It is proposed until the maintainer rules on its open
+points. Its number was assigned ahead of 0024, which a change still in review takes; 0026 and
+0027 are held for T42 and T45.
+The next decision is 0028.
 
 ## Writing a new one
 

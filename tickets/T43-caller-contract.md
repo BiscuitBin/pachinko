@@ -490,12 +490,247 @@ git status --short; echo "exit $?"
 
 ## Hand-back notes
 
-None yet.
+Written as the ticket runs. Steps 0 to 4 are below; steps 5 to 7 are added as they happen.
+
+### Deltas from this ticket's text, by the maintainer's instruction (2026-12-07)
+
+- **Base branch (step 0's question).** `origin/quint-spec` at `e3744d1`, which holds `double/`
+  and `quint/pachinko.qnt`. Where this ticket or `CONVENTIONS.md` says `main`, read
+  `quint-spec`. `<base>` in Verification is `origin/quint-spec`.
+- **Numbers.** The decision record is 0025: 0024 is taken by a change in review, and 0026 and
+  0027 are held for T42 and T45. Follow-up tickets take T50 to T54.
+- **Reviewer.** The adversarial reviews use Codex with `-m gpt-6.2-sol` at high reasoning
+  effort, in place of the model `CONVENTIONS.md` §14 prints. The command also takes
+  `< /dev/null`, and `-o` names a last-message file that is then copied to the findings file,
+  since a read-only Codex cannot write one.
+
+### Baseline (step 0)
+
+`just initialize` ran in this worktree and exited 0. Then, before any edit:
+
+```text
+# commit e3744d1
+$ just check
+...
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+### What exists today, re-verified (step 2)
+
+Read at `e3744d1` by a read-only pass over `crates/`, `double/`, `docs/reference/http-api.md`,
+`docs/reference/testing.md`, decisions 0019 and 0020 and `quint/pachinko.qnt`. Both tables of
+"What exists today" hold cell by cell. Corrections and additions:
+
+| This ticket says | At `e3744d1` |
+| --- | --- |
+| "`docs/decisions/README.md` says 'The next decision is 0021'" | It said 0024; records 0021 to 0023 exist. |
+| "T40 to T47 are the last ticket files" | T48 and T49 exist. T48 has `depends_on: [T43, T44]` and waits on this ticket for the name, order and HTTP mapping of the refusal of a rank out of range, which the nine open points do not include. |
+| `double/` and `double/SPEC-NOTES.md` are on `build-python-double` | Both are in this worktree; `main` still has neither. |
+| Context: "A `Lease` has no identity" | An Allium entity has identity; what a `Lease` lacks is an id a caller can present. |
+| making a queue, the service: "`ServeError::Config`; the service does not start" | Two paths. A flag that does not parse, a negative TTL among them, is `ServeError::Usage`; a zero count reaches the library's check and is `ServeError::Config`. |
+| pull, the service: "the queue's owner stops with `ServeError::LeaseIdsExhausted`" | True, and the pull is never answered: its requester sees 503 `not_ready`, or 408 if its own deadline comes first. |
+| pull, the service: "a batch with `lease_id` and `expires_at`" | The reply has `outcome: "batch"`, `lease_id`, `pocket_key`, `expires_at` and `records`. |
+| publish, the service | The batch route answers one value per row, and an equal rank there is a fifth row value, `equal_rank`, inside a 200. |
+| open point 4's example | It needs `c2` to have joined; until T45 lands a `c2` that never joined is answered `UnknownConsumer` both times. |
+| open point 5: "the service, before any of those: the path's lease id parses" | It does precede every library check. In the lease handlers the body is decoded before the lease id is parsed; that is an inference from the handler signatures, not a run. The service's six codes are not one stage that always comes first: a 408 can replace a reply after the command was applied. |
+| open point 5, the Rust's order, "all before it reads the clock" | True of every lease action. Not of publish: the Rust calls `now()` (`crates/libpachinko/src/queue/publish.rs` line 70) before it decides `EqualRank`, and that call moves the queue's held time. |
+| open point 7: "Today it claims a pocket" | With a pocket queued. S031 and S032 both start with one. |
+| open point 9: "Today the Rust refuses a claim whose id is still active" | True, and only that: a repeat of an ended lease's id is not caught, since the registry has forgotten the lease. A claim also draws its id (`queue/pull.rs` line 99) before it reads `now` (line 108). |
+
+**The revive outcome of open point 1, settled.** `PublishOutcome` is chosen from the record
+alone, before the pocket's status is read, so no outcome is specific to a revive. An idle
+pocket has no record, so a publish that revives it answers `NewKey`. A parked pocket answers
+`NewKey` for an absent key and `Superseded` for a stored key at a higher rank; a lower rank is
+`Stale` and an equal rank is refused, and neither revives. The tests that show it, in
+`crates/libpachinko/tests/queue/`, all green in the baseline run above:
+`lease.rs`, `a_publish_revives_an_idle_pocket_at_the_back`; `expiry.rs`,
+`three_consecutive_lapses_park_the_pocket_and_a_publish_revives_it`,
+`a_supersede_revives_a_parked_pocket`,
+`a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count` and
+`an_equal_rank_publish_does_not_revive_a_parked_pocket`. Two corners have no named test: a key
+the idle pocket held and lost, and any publish into a parked pocket with no records. Both
+answer `NewKey` by a reading of the code; no test was added, since this ticket changes nothing
+under `crates/`.
+
+The planned replays this ticket's step 6 names (`crates/libpachinko/tests/queue/walk/replay.rs`,
+`crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py`) do not
+exist at `e3744d1`.
+
+### The sources (step 3)
+
+**Allium.** `allium-skill-reference/allium/language-reference.md` was read in full (2,224
+lines), with the other files under `allium-skill-reference/`. Allium 3 has no construct that
+names a rejection and none that orders checks. Section "Preconditions (requires)", line 820:
+"Preconditions must be true for the rule to execute. If not met, the trigger is rejected."
+Line 833: "For external stimulus triggers: The action is rejected; caller receives an error".
+Section "Multiple rules for the same trigger", line 745: "If preconditions overlap such that
+multiple rules could match simultaneously, this is a spec ambiguity."
+`allium-skill-reference/allium/test-generation.md` line 132: "The language reference does not
+formally define rule atomicity or evaluation order." The record's section "The sources" holds
+the rest, and a fourth form the ticket did not list, one rule with a conditional `ensures`.
+
+**RFC 9562.** Fetched from `https://www.rfc-editor.org/rfc/rfc9562.txt` and read raw: sections
+4, 5.7, 6.1 to 6.4, 6.7 to 6.13 and 8. This ticket's statement of the layout holds. Section
+5.7: "UUIDv7 values are created by allocating a Unix timestamp in milliseconds in the most
+significant 48 bits and filling the remaining 74 bits, excluding the required version and
+variant bits, with random bits for each new UUIDv7 generated to provide uniqueness as per
+Section 6.9." Within one millisecond a counter is optional (sections 5.7 and 6.2). Uniqueness
+of a random id is put as likelihood: section 6.9, "a low likelihood of collision". Two things
+differ from what the ticket expected. Section 4 defines the hyphenated form and sets no case:
+"the alphabetic characters may be all uppercase, all lowercase, or mixed case". And section 6.1
+says "If other timestamp sources or a custom timestamp Epoch are required, UUIDv8 MUST be
+used", beside "Implementations MAY alter the actual timestamp"; whether the queue's `now` is a
+UUIDv7 timestamp is point 1 beside the nine in the record.
+
+### The draft and the record (step 4)
+
+`docs/decisions/0025-caller-contract.md`, status "proposed", registered in `docs/manifest.yml`
+and `docs/decisions/README.md`. It chooses no option. Beside the nine open points it lists
+seven more that the work found, each put as its own question.
+
+Each excerpt is a variant of the module built by exact replacement. Each was copied over
+`docs/specs/pachinko.allium`, both gates were run, and the module was restored with
+`git restore docs/specs/pachinko.allium`. R is the ruled parts; every other variant sits on R.
+
+```text
+# commit e3744d1, with uncommitted changes (the variant applied to the module)
+$ just check-specs; just analyse-specs     (once for each variant)
+R: check-specs exit 0; analyse-specs exit 0
+I: check-specs exit 0; analyse-specs exit 0
+A-E1: check-specs exit 0; analyse-specs exit 0
+A-E2: check-specs exit 0; analyse-specs exit 0
+A-I1: check-specs exit 0; analyse-specs exit 0
+A-I2: check-specs exit 0; analyse-specs exit 0
+A-reason: check-specs exit 0; analyse-specs exit 0
+B: check-specs exit 0; analyse-specs exit 0
+C: check-specs exit 0; analyse-specs exit 0
+D: check-specs exit 0; analyse-specs exit 0
+P4: check-specs exit 0; analyse-specs exit 0
+P5: check-specs exit 0; analyse-specs exit 0
+Rel1: check-specs exit 0; analyse-specs exit 0
+Rel2: check-specs exit 0; analyse-specs exit 0
+M2: check-specs exit 0; analyse-specs exit 0
+M3: check-specs exit 0; analyse-specs exit 0
+M4: check-specs exit 0; analyse-specs exit 0
+T46: check-specs exit 0; analyse-specs exit 0
+L-none: check-specs exit 0; analyse-specs exit 0
+L-new: check-specs exit 0; analyse-specs exit 0
+L-new-q: check-specs exit 0; analyse-specs exit 0
+L-ref: check-specs exit 0; analyse-specs exit 0
+L-ref-q: check-specs exit 0; analyse-specs exit 0
+L-gap: check-specs exit 0; analyse-specs exit 0
+L-gap-q: check-specs exit 0; analyse-specs exit 0
+S: check-specs exit 0; analyse-specs exit 0
+S-all: check-specs exit 0; analyse-specs exit 0
+S-first: check-specs exit 0; analyse-specs exit 0
+S-each: check-specs exit 0; analyse-specs exit 0
+S-every: check-specs exit 0; analyse-specs exit 0
+U-value: check-specs exit 0; analyse-specs exit 0
+U-seen: check-specs exit 0; analyse-specs exit 0
+U-order: check-specs exit 0; analyse-specs exit 0
+$ git status --short docs/specs; echo "exit $?"
+exit 0
+```
+
+For R the two recipes end `allium check: 1 specifications, no diagnostics and no findings.` and
+`allium analyse: 1 specifications, no diagnostics and no findings.`
+
+**What a green run shows.** Deliberate breaks, run through the same two recipes at the same
+commit, showed that the gates fire: a syntax error and a rule listening for a trigger nothing
+emits each failed both recipes (exit 1), and a `requires` on a field value nothing establishes
+failed `just analyse-specs` (exit 1). The pinned checker reported nothing for overlapping
+guards on one trigger, a rule that can never fire, a `.created()` missing a field, a bare
+identifier in an emission, or a `when`-qualified field read with no `requires` guard. So the
+runs above show that each excerpt parses and wires its triggers, and nothing about whether its
+guards are disjoint. The record says so.
+
+```text
+# commit e3744d1, with uncommitted changes (the record and its registration)
+$ just check-docs; echo "exit $?"
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+bg-validate-docs
+Validated 53 pages and 54 canonical topics.
+exit 0
+```
+
+### Adversarial review T43-1 (step 4)
+
+Harness and model: Codex, `gpt-6.2-sol`, high reasoning effort, read-only, two lenses in
+parallel, two rounds. Triage and apply: one fresh-context subagent that was neither a reviewer
+nor the executing agent, the only writer while it ran.
+
+| Round | Lens | Findings | Verdicts |
+| --- | --- | --- | --- |
+| 1 | conformance | 14 (4 high, 8 medium, 2 low) | 12 valid, 2 valid in part (C-1, C-14) |
+| 1 | breakage | 20 (7 high, 9 medium, 4 low) | 19 valid, 1 valid in part (B-6) |
+| 2, over the fix diff | conformance | 11 (2 high, 7 medium, 2 low) | 10 valid, 1 valid in part (C2-11) |
+| 2, over the fix diff | breakage | 13 (2 high, 8 medium, 3 low) | 13 valid |
+
+No finding was judged invalid. What the valid high findings changed:
+
+- **The by-id lease actions could not reach their refusals** (B-1, C-4): the surface still
+  provided them for the consumer's own active leases alone. They are now provided for any id,
+  and the record says the entity-bound forms cannot reach a refusal through the surface.
+- **Forgetting too early** (B-2, C-2): the drafted comment now gives the permission only once
+  the outcome that ends the lease is over, as the ruling of 2026-11-20 words it.
+- **Random-only lease ids** (B-3, C-1, B2-2, C2-1): random bits with nothing kept cannot meet
+  "never reused" as ruling 2 words it. The record no longer offers it as a peer option; the
+  two options are a check against every id granted and ids that only rise, and whether
+  ruling 2 is restated as a likelihood is point 6 beside the nine.
+- **The monotone option's boundaries** (B-4): the counter continues within one encoded
+  millisecond, and recovery restores a mark made durable before the id was exposed.
+- **The start-rule scaffold** (B-5): its excerpts check the shape of guards alone, and the
+  record says why no refusal on it is reachable from a valid state.
+- **A rank out of range** (B-6, B2-1, C2-2): the transport-only branch is gone. T48's ruling of
+  2026-12-05 has a refusal; its name, place and HTTP mapping are point 2 beside the nine.
+- **A refused claim and the clock** (B-7): reading `now` before the id is built must not make a
+  refused claim advance the queue's time.
+- **The ack and nack answer** (C-3): the ruled excerpt now shows `expires_at` answered by all
+  four mark rules.
+
+C-1 and B-6 were valid in part because each proposed remedy would have chosen an option. C-14
+and C2-11 (the record cites recipe results) were valid in part: the verbatim output is in
+these notes, and the record keeps the statement of what each recipe reported, with its commit
+and Allium version, as decision 0023 does. Nothing was handed back outside this ticket's
+Files touched. What is valid and cannot be closed inside the record is under Open points.
+
+After the last fix the checkpoint's commands were rerun: the gate runs and `just check-docs`
+quoted above are those reruns.
 
 ## Open points
 
-- The nine open points in Context are step 5's to settle.
-- The base branch is step 0's to ask.
+- The nine open points in Context are step 5's to settle, with the seven points the record
+  lists beside them. Point 6 beside the nine (is "never reused" to be restated as a
+  likelihood?) is put before open point 9, since its answer decides whether random bits with
+  nothing kept is available at all.
 - How the follow-up work is cut into tickets is proposed at step 5 and fixed at step 6.
-- Whether this ticket's record can serve as the decision record a new randomness
-  effect needs depends on the answer to open point 9.
+- Whether this ticket's record can serve as the decision record a new randomness effect needs
+  depends on the answer to open point 9.
+
+Left open by review T43-1, for the follow-up tickets:
+
+- **No checked draft of form 6d.** The one-rule-per-action form of open point 6 was drafted on
+  Ack alone, binds a `Lease`, and reads `record.mark` outside a `requires`, which the Allium
+  reference's line 456 calls an error. The pinned checker does not report it. If the maintainer
+  rules for 6d, the follow-up that lands it first shows a form that meets line 456 and works
+  for an id that is looked up.
+- **Form 6c is drafted on one rule.** The comments exist for `AckMarksRecord` and the Publish
+  comment; the other six lease rules are extrapolation until a follow-up writes them.
+- **By-id rules rest on reading order.** Every by-id draft tests `exists lease` in a `requires`
+  before the clauses that read the lease, and the reference defines no order between clauses.
+  The follow-up that lands the lookup tests that a missing id is refused, not an error.
+- **The batch route.** Whether a batch row answers as a single publish does, and whether an
+  equal rank is a refusal on both routes, is a sub-question of open point 1 with no draft.
+- **A timestamp that is not the queue's `now`.** If point 1 beside the nine is answered "the
+  queue's `now` is not a UUIDv7 timestamp", nothing is drafted for where it comes from.
+- **The first state of the id history.** The two options for "never reused" each add a field to
+  the `Queue`, and the start of a deployment has to give it a first value. That is T47's start
+  rule or the follow-up that lands the lease id, and the two have to agree which.
+- **What a claim does when its id cannot be made**: wait, be refused under a name, or stop the
+  deployment as today. Not drafted.
+- **Open point 7's wire forms** are not drafted; T46 asks for them at its step 1.
+- **The checker cannot vouch for the drafts.** The follow-ups show disjoint guards, resolved
+  literals and guarded reads by tests and by reading against the reference.
