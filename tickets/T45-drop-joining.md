@@ -1004,15 +1004,23 @@ pass took about 17.
   The option's text carried the rest: record it in `quint/verify.txt` and decision 0022,
   time a 5-step run, and raise the `quint` job's `timeout-minutes` from 60 to 90 if the run
   projects past 60 in CI, until the recipe is split.
-- **The projection:** the 5-step run's pass alone had passed 22 minutes; the rest of the
-  recipe took about 8 on the base; CI took about 1.9 times this machine's time (48
-  minutes against 25, run 48137173065). So the timeout is 90.
+- **The projection:** CI took about 1.9 times this machine's time on the base (48 minutes
+  against 25, run 48137173065). The timeout was raised to 90 while the 5-step run was
+  still in its pass. Its whole time, 2668 s, projects to about 85 minutes, so 90 leaves
+  little room until the recipe is split.
 - **Simulation at 5 steps:** 36 properties held, 10 of 10 witnesses observed, 18 of 18
   mutants violated; the deepest mutant needs 4 steps, the deepest witness 3.
-- **The 5-step `just verify-quint`** was still running, with no violation reported, when
-  the branch was first pushed. The maintainer said to push without waiting for it: "if we
-  are only waiting on `just verify-quint` go ahead and push." Cargo runs and `just check`
-  overlapped it, so its time is not a clean one.
+- **The 5-step `just verify-quint`**, at `b715254` with uncommitted changes; `quint/` was
+  as `4cf13c5` commits it. The pass took 2294 s, every witness was reached and every
+  mutant caught. Cargo runs and `just check` overlapped it, so the time is not a clean one.
+
+  ```text
+  verify-quint: quint: verified in 2668 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 30 runs
+  exit 0
+  ```
+
+  The branch was first pushed before it ended, on the maintainer's word: "if we are only
+  waiting on `just verify-quint` go ahead and push."
 
 ### Tests, red first (step 4)
 
@@ -1335,8 +1343,7 @@ just check           All checks passed and the worktree is unchanged.           
 git status --short   (nothing)                                                           exit 0
 ```
 
-`just verify-quint` is the one check without a result here; "The stop at step 6" says why.
-The commit that adds this section changes this file alone.
+`just verify-quint` is quoted under "The stop at step 6".
 
 ## Open points
 
@@ -1346,4 +1353,6 @@ The commit that adds this section changes this file alone.
 - `PublisherId` goes: no publisher id is left on the wire.
 - Settled at step 6: `just verify-quint` does not fit the CI job at 6 steps without the
   joins. The maintainer ruled 5 steps, and a 90-minute job until the recipe is split.
-- Open when the branch was first pushed: the local 5-step run's result.
+- `just audit` fails in CI on pull request 79: `serde`, `serde_core` and `serde_derive`
+  1.0.229 were yanked on 2026-12-08. This ticket changes no lock file, so the base has
+  the same pins; the update is a change of its own.

@@ -25,9 +25,10 @@ requires: []
 > behaviour aside. Two active leases, which took seven steps, now take four. In simulation
 > no mutant needs more than four steps and no witness more than three. The same ruling
 > raises the job's timeout from 60 to 90 minutes if a five-step run projects past 60, until
-> the recipe is split across CI jobs. It did: the pass alone had run more than 22 minutes
-> on that Mac, the rest of the recipe took about 8 there before T45, and CI took about 1.9
-> times as long as that Mac.
+> the recipe is split across CI jobs. It did: on that Mac, with other work running for part
+> of it, the five-step pass took 2294 s and the whole recipe 2668 s, and CI took about 1.9
+> times as long as that Mac before T45. That projects to about 85 minutes, so 90 leaves
+> little room.
 
 ## Context
 
