@@ -1,7 +1,7 @@
 ---
 id: T49
 title: "Scope Pocket.position to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled)"
-status: todo
+status: done
 depends_on: [T40]
 parallel_with: []
 branch: ticket/t49-pocket-position-when-active
@@ -393,19 +393,148 @@ git status --short; echo "exit $? (must print nothing)"
 
 ## Hand-back notes
 
-None yet.
+The base branch is `quint-spec` in place of `main`, named by the maintainer when the
+ticket was started. The adversarial reviews used Codex Sol (`gpt-6.2-sol`, high effort) in
+place of the model `tickets/CONVENTIONS.md` §14 prints, also at the maintainer's request.
 
 ### Baseline (step 1)
 
+At `e3744d1`, the untouched worktree, after `just initialize` (exit 0):
+
+```text
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+Since `d9c32ea`, where decision 0023's draft was cut, `docs/specs/pachinko.allium` and
+`crates/libpachinko/` had not changed. `quint/` had grown to 40 properties, 12 witnesses
+and 19 mutants.
+
 ### Specification and Quint model (steps 2–3) and T49-1
+
+- The specification diff is `+14/-6`, the size decision 0023 gives. `just check-specs` and
+  `just analyse-specs` report no diagnostics and no findings.
+- `just plan-spec pachinko` went from 238 obligation ids to 242; none was removed or
+  renamed. The four new ones: `when-presence.Pocket.position` (tagged on S055),
+  `when-set.ReviveIdlePocket.Pocket.position` (S023),
+  `when-set.ReviveParkedPocket.Pocket.position` (S062) and
+  `when-set.PullClaimsFrontPocket.Pocket.position` (S060). The checker plans no
+  `when-clear` id.
+- The model's `Pocket.position` is `NoPosition | PositionAt(int)`. The pocket-order
+  section, the effects of the first publish, the claim and the release, and the two
+  invariants moved. `PocketPositionsBelowNext` also states the `when` clause, so the
+  property count stays 40 and decision 0022's counts stay true.
+- Not modelled, and left alone: idling and revival (QM06), the lapse and parking (QM08).
+  No modelled step writes `NoPosition` yet.
+- No mutant patch was re-cut: all 19 apply to the edited model and all 19 are caught.
+  `quint/traces/` and the replays do not exist on this tree, so those sub-steps did not
+  apply.
+- At `e3744d1` with uncommitted changes, `just verify-quint`, exit 0:
+
+  ```text
+  verify-quint: pachinko_walk: 40 properties hold for 6 steps (1008 s, port 64070)
+  verify-quint: quint: verified in 1519 s: 1 instance, 40 properties, 12 witnesses, 19 mutants, 33 runs
+  ```
+
+**T49-1** (over the uncommitted diff at `e3744d1`). Conformance: no finding. Breakage: two,
+triaged by a separate subagent, both valid and both handed back (Open points).
+
+| Finding | Severity | Verdict | Outcome |
+| --- | --- | --- | --- |
+| B1: QM08 plans an unchanged position on the parking and idling lapses | medium | valid; the Allium now clears it | handed back, outside Files touched |
+| B2: no mutant names `UniquePocketPosition` or `PocketPositionsBelowNext` | low | valid, mostly there before this ticket | handed back; new mutants would move decision 0022's counts |
+
+For B2, simulator probes on scratch copies of the model showed that each property does
+fail when it should: the first when a new pocket reuses a leased pocket's position, the
+second when `atBack` writes `NoPosition`.
 
 ### Red-first tests, Rust library, double, and handbook (steps 4–7)
 
+The tests went red on behaviour, not on a compile error: `PocketView.position` was made
+`Option<Position>` first, still always `Some`. At `aff530e`'s parent with uncommitted
+changes, `just test` exited 100 (it stops early: 5 failures in 53 tests) and
+`just python-double` exited 1 (`failures=12, errors=37`). The whole Rust list was then
+taken with the implementation in place less its three `pocket.position = None` lines:
+
+```text
+Summary [   0.080s] 118 tests run: 99 passed, 19 failed, 0 skipped
+```
+
+Among the 19: S055, S061, S062, S063, S087, S089, S092, S093 and both invariant walks.
+
+- `double/tests/test_settle.py` asserts that a leased pocket has a position and not which,
+  so S055 does not become an `impl-choice` row (N04).
+- `double/diagrams/findings-notes.svg` and its alt text called finding 12 "widened"; both
+  now say "answered".
+- `docs/explanation/architecture.md` needed no edit.
+- `just semver` passes, but that does not show the change is compatible: it did not
+  report `PocketView.position` changing type. `CHANGELOG.md` marks it BREAKING.
+
 ### Closing merge, T49-2, and Verification (step 8)
+
+`origin/quint-spec` at `7d99a4e` was merged as `86576c2`. It brought nothing under
+`quint/`, `crates/`, `double/` or `docs/specs/`, so step 3 was not run again.
+
+**T49-2** (over `origin/quint-spec...86576c2`, both lenses). Neither lens found a shift in
+claim order or in a record's position. Seven findings, none high, so there was one round.
+A separate subagent triaged them, found all seven valid and applied the fixes in
+`5da1106`. A `code-review` pass over the same diff raised B01 and C02 as well, and nothing
+else in the code.
+
+| Finding | Severity | Outcome |
+| --- | --- | --- |
+| B01, C01: a leased pocket with no position would be queued but never join the order | medium | `lapse`'s guard binds the position, and re-queueing is a plain insert |
+| B02: no test required both two-lapse claim orders | medium | one deterministic test in the Rust and one in the double; both fail against a "prepend" mutant |
+| B03: the double's duplicate-create test used two equal pockets | low | the two differ again |
+| B04: some text says any lapse keeps the pocket's place | low | `inspect.rs` fixed; the rest handed back (Open points) |
+| C02: the Rust order assertion skipped a queued pocket with no position | low | it now requires one |
+| C03: S075's catalog row spoke of all pockets | low | it names queued and leased pockets |
+
+**Verification**, at `5da1106`, with `base=origin/quint-spec`. Every command exited 0:
+
+```text
+allium check: 1 specifications, no diagnostics and no findings.          exit 0
+allium analyse: 1 specifications, no diagnostics and no findings.        exit 0
+just plan-spec pachinko (242 ids)                                        exit 0
+rg -c 'position: Integer when status = queued \| leased'      1          exit 0
+rg -c 'ensures: pocket\.position = null'                      3          exit 0
+rg -c -i 'pocket' crates/pachinko (matches in several files)             exit 0
+git diff --stat origin/quint-spec...HEAD -- crates/pachinko (nothing)    exit 0
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0                  exit 0
+just --summary                                                           exit 0
+verify-quint: pachinko_walk: 40 properties hold for 6 steps (1026 s)
+verify-quint: quint: verified in 1515 s: 1 instance, 40 properties,
+  12 witnesses, 19 mutants, 33 runs                                      exit 0
+just python-double: Ran 284 tests, OK                                    exit 0
+just test: 274 tests run: 274 passed, 0 skipped; doctests ok             exit 0
+just coverage: TOTAL lines 4644, missed 38, 99.18%                       exit 0
+effects: libpachinko names none of 8 banned crates and uses none of
+  121 banned std APIs                                                    exit 0
+just semver: baseline 611a86e; 202 checks: 202 pass, 58 skip;
+  no semver update required                                              exit 0
+just check-docs: Validated 54 pages and 55 canonical topics.             exit 0
+just check: All checks passed and the worktree is unchanged.             exit 0
+git status --short (nothing)                                             exit 0
+```
+
+The commit after `5da1106` holds these notes and the two status cells only.
 
 ## Open points
 
-- **Base branch (step 1):** If `main` does not hold `double/` or `quint/pachinko.qnt` when
-  this ticket starts, stop at step 1 and confirm the base branch with the maintainer.
+- **QM08 (from T49-1 B1).** `.scratch/quint-model/QM08-untimed-lapse-and-parking.md`,
+  lines 188 and 189, plans that the parking and idling lapses leave the position
+  unchanged. They must state `NoPosition`; built as planned, QM08 fails
+  `PocketPositionsBelowNext`.
+- **Two mutants (from T49-1 B2).** `UniquePocketPosition` and `PocketPositionsBelowNext`
+  are still not mutation-tested. Adding a mutant for each moves the counts in
+  `docs/decisions/0022-quint-model-of-the-queue.md`.
+- **Lapse wording (from T49-2 B04).** `README.md` (lines 11 and 30),
+  `docs/project/purpose-and-scope.md` (line 24) and `docs/explanation/prior-art.md`
+  (line 70) say a lapse keeps the pocket's place, with no word on the expiry limit or on
+  a pocket left with no records. They are outside Files touched.
+- **The pass may be slower.** The 40-property pass took 1008 s and 1026 s here. QM05
+  measured 735 s before this change. Other worktrees were busy during both runs, so how
+  much of the difference the optional position costs is not measured. QM15 should time
+  the merged model.
 - All domain, inspection-seam, counter, and ordering questions were settled by decision
   0023 (`docs/decisions/0023-pocket-order.md`) on 2026-12-05 and 2026-12-06.
