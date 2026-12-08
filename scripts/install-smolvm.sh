@@ -1,7 +1,7 @@
 #!/bin/sh
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
-# smolvm, the microVM that runs Quint Studio (decision 0022), from the release
+# smolvm, the microVM that runs Quint Studio (decision 0023), from the release
 # tarball tools/smolvm/smolvm.txt pins by SHA-256, unpacked to .tools/smolvm/.
 # macOS on arm64 only. Two modes:
 #
@@ -126,7 +126,7 @@ say() {
 
 host="$(/usr/bin/uname -s) $(/usr/bin/uname -m)"
 [ "$host" = 'Darwin arm64' ] ||
-    fail "smolvm and Quint Studio run on macOS on arm64 only (ruling 4, decision 0022); this host is $host"
+    fail "smolvm and Quint Studio run on macOS on arm64 only (ruling 4, decision 0023); this host is $host"
 
 status=0
 /bin/sh scripts/check-smolvm-pin.sh || status=$?

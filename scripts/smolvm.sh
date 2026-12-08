@@ -13,7 +13,7 @@ case $? in
         exit 1
         ;;
 esac
-# The launcher for the stamped smolvm (decision 0022). `just smolvm <args>` runs
+# The launcher for the stamped smolvm (decision 0023). `just smolvm <args>` runs
 # `run`, `just smolvm-purge` runs `purge`; QS04's and QS05's scripts call this file
 # directly, without `just`, as `/bin/sh <path>/scripts/smolvm.sh <mode> ...` or as
 # the executable it is. Each mode is one shell process that traps HUP, INT and TERM
@@ -398,7 +398,7 @@ caller_env() {
     for var_name in $var_names; do
         case $var_name in
             SMOLVM_* | DYLD_* | XDG_CACHE_HOME | XDG_DATA_HOME | XDG_CONFIG_HOME | DOCKER_CONFIG)
-                refuse "$var_name is set; it would move smolvm's state or change what it loads, which this launcher fixes (decision 0022); unset it, then run again"
+                refuse "$var_name is set; it would move smolvm's state or change what it loads, which this launcher fixes (decision 0023); unset it, then run again"
                 ;;
         esac
     done
@@ -409,7 +409,7 @@ caller_args() {
         case $arg in
             --) return 0 ;;
             --state-dir | --state-dir=*)
-                refuse "--state-dir would move smolvm's state, which this launcher keeps where decision 0022 says"
+                refuse "--state-dir would move smolvm's state, which this launcher keeps where decision 0023 says"
                 ;;
         esac
     done
@@ -439,7 +439,7 @@ parents() {
 }
 
 # Sets state_dir, state_link, marker, link_hash from the worktree at $1 (a physical
-# path); <name>-<hash> as decision 0022 forms it.
+# path); <name>-<hash> as decision 0023 forms it.
 names_for() {
     out=$(h ident "$1") || refuse "cannot form the state's name for $1"
     base=$(/usr/bin/printf '%s\n' "$out" | /usr/bin/sed -n 1p)

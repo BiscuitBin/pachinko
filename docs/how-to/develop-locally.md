@@ -87,12 +87,13 @@ just initialize
 This installs the pixi environment from `pixi.lock`, installs the pinned toolchain,
 refuses a cargo that is not rustup's, installs cargo-hack, cargo-release and cargo-fuzz
 from `tools.txt` and rustqual from `tools-source.txt` into `.tools/bin`, then the Allium
-checker, the Quint CLI and the Apalache it runs, and, on macOS on Apple silicon alone,
-smolvm (any other host says it skips it), syncs the four Cargo and pixi lockfiles, and
-installs the pre-commit hook with every hook environment. Run it once per clone. It needs the network for the pixi environment, the
-toolchain, the `tools.txt` binaries, rustqual (a signed build if one exists, otherwise a
-build from its crates.io source),
-the Allium checker, the Quint CLI's npm packages, Apalache, smolvm, `cargo fetch` and the hook clones. It never formats, stages,
+checker, the Quint CLI and the Apalache and Rust evaluator it runs, and, on macOS on Apple
+silicon alone, smolvm (any other host says it skips it), syncs the four Cargo and pixi
+lockfiles, and installs the pre-commit hook with every hook environment. Run it once per
+clone. It needs the network for the pixi environment, the toolchain, the `tools.txt`
+binaries, rustqual (a signed build if one exists, otherwise a build from its crates.io
+source), the Allium checker, the Quint CLI's npm packages, Apalache, the Rust evaluator,
+smolvm, `cargo fetch` and the hook clones. It never formats, stages,
 commits, tags or pushes.
 
 The hook is installed from the primary checkout only, because every worktree shares one
@@ -151,25 +152,61 @@ It installs a moved `pixi.lock` exactly as committed and fetches what `Cargo.loc
 `fuzz/Cargo.lock` and `loadgen/Cargo.lock` name.
 After `tools.txt` or `tools-source.txt` has moved, run `just install-tools` as well; it
 skips a version that is already there. After `tools/quint/package-lock.json` has moved,
-run `just install-quint`, then `just install-apalache`. After `tools/smolvm/smolvm.txt`
-has moved, follow [Moving the smolvm pin](maintain-dependencies.md#moving-the-smolvm-pin)
-before any other smolvm command: install, delete this worktree's machines, purge.
+run `just install-quint`, then `just install-apalache` and `just install-quint-evaluator`.
+After `tools/smolvm/smolvm.txt` has moved, follow
+[Moving the smolvm pin](maintain-dependencies.md#moving-the-smolvm-pin) before any other
+smolvm command: install, delete this worktree's machines, purge.
 
 ## Quint
 
 The Quint CLI is pinned in `tools/quint/` and installed into the worktree by
 `just initialize`, or on its own by `just install-quint`, which reaches the network
-([decision 0021](../decisions/0021-project-managed-quint-cli.md)). Run it through its
-recipe:
+([decision 0021](../decisions/0021-project-managed-quint-cli.md)). `just check` needs it:
+gate 21, `just check-quint`, typechecks every module under `quint/` with it, so a worktree
+that has no CLI, or one that is not the pinned version, fails `just check` until
+`just install-quint` has run there.
+
+The Quint model of the queue is `quint/pachinko.qnt`
+([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). It holds one module,
+`pachinko`, whose domains are constants, and at its foot the instance `pachinko_walk`,
+which sets them. Run the CLI through its recipe, and name that instance, with
+`--main=pachinko_walk`, in a command that needs the constants set:
 
 ```console
 just quint --version
-just quint typecheck path/to/module.qnt
-just quint run path/to/module.qnt
+just quint typecheck quint/pachinko.qnt
+just check-quint
+just quint verify --main=pachinko_walk --max-steps=5 --verbosity=4 --invariant=Canary quint/pachinko.qnt
 ```
 
-`typecheck` works offline. `run`, `test` and the REPL download Quint's Rust evaluator
-the first time, unchecked, and so does a `verify` that reports a violation. `verify` and
+The last command is a run by hand, not a gate, and it exits 1: `Canary` is false on
+purpose after any step, and its counterexample shows that the instance's `init` and `step`
+ran. The model declares nothing with Quint's `invariant` qualifier, so a `verify` of it
+checks only the properties named on its command line, and a run that names none checks
+for deadlocks alone. No gate in `just check` runs `verify`: `just check-quint` proves
+only that the modules typecheck.
+
+`just verify-quint` runs the model's checks in full: for each instance at the bound
+`quint/verify.txt` gives it, the canary run, the pass over every property and each
+rule's witness, then each mutant under `quint/mutants/`. It needs `just install-quint`,
+`just install-apalache` and `just install-quint-evaluator`, runs offline, and takes a
+few minutes, so CI's `quint` job runs it and `just check` does not. Each of its runs
+uses a free port of its own, while a `verify` by hand, like the one above, uses 8822,
+so never run two of those at once across worktrees. Decision 0022 says what a green run
+shows, and [Work with the specifications](work-with-the-specs.md#verify-the-quint-model)
+when to run it and how to cut a mutant.
+
+`typecheck` works offline. `run`, `test`, the REPL and a `verify` that reports a
+violation or an observation run Quint's Rust evaluator, which `just install-quint-evaluator` installs into
+`.quint/` from the archive `tools/quint/evaluator.txt` pins by SHA-256 for this
+platform. The recipe refuses `run`, `test`, the REPL and `verify`, whatever `--backend`
+they name, until that install is in place and matches its stamp, so Quint never
+downloads the evaluator itself through it, unless `just install-quint-evaluator` is
+replacing the directory while a run starts, or the installed CLI looks for it elsewhere
+through a change the guard's text check does not see. The stamp detects a local change, not a
+rewrite of the directory and the stamp together, and gate 2 checks that the pin was
+reviewed against the CLI, not that the review was right
+([decision 0021](../decisions/0021-project-managed-quint-cli.md)). `verify` and
 `compile --target tlaplus` run Apalache, which
 `just install-apalache` installs from the archive `tools/quint/apalache.txt` pins by
 SHA-256, and which runs on the `openjdk` pixi pins; the `quint` recipe alone puts that
@@ -179,7 +216,7 @@ place and matches its stamp, and refuses any option naming Apalache except
 `just install-apalache` is replacing the tree while a run starts.
 `verify` and `compile --target tlaplus` use any Apalache server already listening on
 `localhost:8822`, or the one `--server-endpoint` names, whatever Java it runs on, and
-start their own only when none answers. Reporting a violation also needs the evaluator, which `verify` downloads then on first use.
+start their own only when none answers.
 Every recipe sets `QUINT_HOME` to `.quint`, the gitignored `.quint/` directory, and it
 must stay exactly that value,
 so both land in the worktree and `~/.quint` is never written. A bare `quint`
@@ -190,7 +227,7 @@ from your shell is not this one, or is nothing at all.
 Quint Studio is Informal Systems' desktop application for Quint. Its own installer,
 `https://studio.quint.sh/install.sh`, is a curl-pipe that downloads the latest release,
 unpinned and with no checksum, and installs it system-wide.
-[Decision 0022](../decisions/0022-quint-studio-machine.md) brings Studio under this
+[Decision 0023](../decisions/0023-quint-studio-machine.md) brings Studio under this
 repository instead: `just studio up` runs the AppImage `tools/quint-studio/studio.txt`
 pins, headless, in this worktree's own smolvm machine, on macOS on Apple silicon.
 [Run Quint Studio](run-quint-studio.md) says how, and what that machine can read, write
@@ -200,7 +237,7 @@ pinned one above, whatever Studio installs.
 ## smolvm
 
 smolvm runs the Linux machine that Quint Studio runs in
-([decision 0022](../decisions/0022-quint-studio-machine.md)). `tools/smolvm/smolvm.txt`
+([decision 0023](../decisions/0023-quint-studio-machine.md)). `tools/smolvm/smolvm.txt`
 pins its release, and `just initialize` installs it into the gitignored `.tools/smolvm/`
 on macOS on Apple silicon, or `just install-smolvm` on its own, which reaches the network
 unless the stamped install is already in place. Any other host is untested: the
@@ -227,14 +264,14 @@ test -e /Library/Apple/usr/libexec/oah/RosettaLinux/rosetta
 ```
 
 What a machine may read and write is the configuration you give it. The read-only
-worktree with a few writable subdirectories that decision 0022 describes is the one
+worktree with a few writable subdirectories that decision 0023 describes is the one
 `just studio` runs; `just smolvm` passes its arguments through, and a directory you
 mount with `-v` is open to the guest as you mount it.
 
 ### Where the machine's state lives
 
 The state is outside the worktree, one for each worktree, named as
-[decision 0022](../decisions/0022-quint-studio-machine.md) forms `<worktree>-<hash>`:
+[decision 0023](../decisions/0023-quint-studio-machine.md) forms `<worktree>-<hash>`:
 
 | Path | What it is |
 | --- | --- |
@@ -325,4 +362,4 @@ your own risk.
 - [Troubleshooting](../operations/troubleshooting.md)
 - [Configuration](../reference/configuration.md)
 - [Run Quint Studio](run-quint-studio.md)
-- [Decision 0022: A project-managed machine for Quint Studio](../decisions/0022-quint-studio-machine.md)
+- [Decision 0023: A project-managed machine for Quint Studio](../decisions/0023-quint-studio-machine.md)

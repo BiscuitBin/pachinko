@@ -10,15 +10,16 @@ set shell := ["sh", "-eu", "-c"]
 # first for the compiler (check-toolchain proves it).
 export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + env("PATH")
 
-# Quint downloads its Rust evaluator (`run`, `test`, the REPL, and `verify`
-# when it reports a violation) on first use, unchecked, into QUINT_HOME,
-# which defaults to ~/.quint. Apalache (`verify`, `compile --target tlaplus`)
-# it would download the same way, but
-# `install-apalache` puts the copy tools/quint/apalache.txt pins by SHA-256
-# where Quint looks first, and the `quint` recipe refuses those commands
-# without it; only a guarded run racing `install-apalache` can still make Quint
-# download Apalache itself. Every recipe points QUINT_HOME into the gitignored
-# .quint/ instead, so the downloads stay in the worktree like every other tool
+# Quint would download its Rust evaluator (`run`, `test`, the REPL, and
+# `verify` when it reports a violation or an observation) and Apalache (`verify`, `compile
+# --target tlaplus`) on first use, unchecked, into QUINT_HOME, which defaults
+# to ~/.quint. Instead `install-quint-evaluator` and `install-apalache` put the
+# copies tools/quint/evaluator.txt (per platform) and tools/quint/apalache.txt
+# pin by SHA-256 where Quint looks first, and the `quint` recipe refuses those
+# commands without them; only a guarded run racing either installer, or a CLI
+# that looks for the evaluator through lines the guard does not check, can
+# still make Quint download one itself. Every recipe points QUINT_HOME into the
+# gitignored .quint/, so the installs stay in the worktree like every other tool
 # (decision 0021). Relative, because every recipe runs from this directory and
 # Quint 0.34.0 pastes the path unquoted into shell `tar` and `chmod` commands,
 # which a checkout path with a space would break. It must stay `.quint`: the
@@ -77,8 +78,10 @@ install-allium:
 
 # The Quint CLI from tools/quint/package-lock.json into the gitignored
 # tools/quint/node_modules (network), through the environment's npm. Not in
-# `sync`: the setup action runs that in every CI job, and no job needs Quint
-# until a gate does (decision 0021).
+# `sync`: the setup action runs that in every CI job, and only two callers need
+# Quint, for gate 21, `just check-quint`: the `documents` job and the release
+# workflow, which each install it as a step of their own (decisions 0021 and
+# 0022).
 install-quint:
     npm ci --prefix tools/quint
 
@@ -92,6 +95,24 @@ install-quint:
 install-apalache:
     sh scripts/install-apalache.sh
 
+# The Rust evaluator from the archive tools/quint/evaluator.txt pins by SHA-256
+# for this platform (pixi's node names it, as it names it to the CLI), into
+# .quint/rust-evaluator-<v>/, where Quint looks before it downloads one itself
+# (network, unless the stamped install is already in place, when it skips).
+# Refuses a pin the installed CLI's QUINT_EVALUATOR_VERSION disagrees with, so
+# it runs after `install-quint`, and replaces a directory its stamp does not
+# match, Quint's own download included; a symlink or non-directory at .quint or
+# the evaluator's directory is refused, not replaced (decision 0021).
+install-quint-evaluator:
+    sh scripts/install-quint-evaluator.sh
+
+# The installer's archive member check alone, offline and read-only, on an
+# evaluator archive downloaded by hand when the pin moves: it must hold exactly
+# one regular file, quint_evaluator (docs/how-to/maintain-dependencies.md,
+# "Moving the evaluator pin"). A relative path is read from this directory.
+check-quint-evaluator-archive file:
+    sh scripts/install-quint-evaluator.sh --check-archive "$1"
+
 # The four smolvm script lines (here, lock-check's, smolvm, smolvm-purge) clear
 # SHELLOPTS, BASH_ENV, ENV and PS4 so none can make the script's /bin/sh skip or
 # trace it; the recipe's own sh has read them already, which this cannot undo.
@@ -102,7 +123,7 @@ install-apalache:
 # the download's hash, its members, its own checksums.txt and the binary's
 # signature and Hypervisor entitlement; a symlink or non-directory at .tools or
 # .tools/smolvm is refused, not replaced, and so is a run while another holds
-# the install lock, .tools/smolvm.lock (decision 0022). It never runs smolvm.
+# the install lock, .tools/smolvm.lock (decision 0023). It never runs smolvm.
 install-smolvm:
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-smolvm.sh
 
@@ -113,7 +134,7 @@ install-smolvm:
 # prints both hashes and the re-pin procedure and installs nothing; a symlink
 # or non-directory at .tools or .tools/quint-studio, a symlink or non-regular
 # file at the AppImage or its stamp, and a run while another holds
-# .tools/quint-studio.lock are refused (decision 0022). It never runs Studio.
+# .tools/quint-studio.lock are refused (decision 0023). It never runs Studio.
 # Its env -u clears what the smolvm lines clear, for the same purpose and with
 # the same limit.
 install-quint-studio:
@@ -150,14 +171,18 @@ lock-upgrade:
 # would otherwise rewrite a stale lock from that restricted solve. npm's
 # --dry-run installs nothing and --offline fetches nothing: a manifest the lock
 # does not satisfy fails, on a warm cache as out of sync and on a cold one as
-# not cached. The last line checks tools/quint/apalache.txt, the Apalache pin,
+# not cached. The sixth line checks tools/quint/apalache.txt, the Apalache pin,
 # reading it and the two npm files as they are in the checkout, never
 # node_modules/: its quint= must be the Quint CLI version both
 # npm files pin, so a move of that pin fails here until the Apalache pin is
 # reviewed against the new CLI. It checks that quint= was edited, not that
-# apalache= is the new CLI's; `install-apalache` checks that. The line after it
-# checks the form of tools/smolvm/smolvm.txt, the smolvm pin, from the file alone
-# (decision 0022); `install-smolvm` checks the download against it. The last
+# apalache= is the new CLI's; `install-apalache` checks that. The seventh line
+# does the same for tools/quint/evaluator.txt, the Rust evaluator's pin, and
+# also requires one sha256.<platform>= line for each platform pyproject.toml
+# lists, reading pyproject.toml too; `install-quint-evaluator` checks that
+# evaluator= is the new CLI's QUINT_EVALUATOR_VERSION. The line after it checks
+# the form of tools/smolvm/smolvm.txt, the smolvm pin, from the file alone
+# (decision 0023); `install-smolvm` checks the download against it. The last
 # checks the form of tools/quint-studio/studio.txt, Quint Studio's pin, from the
 # file alone and never against the clock; `install-quint-studio` checks the
 # download against it. Its env -u clears what the smolvm lines clear, for the
@@ -169,6 +194,7 @@ lock-check:
     pixi lock --check --offline --dry-run
     npm ci --dry-run --offline --prefix tools/quint
     sh scripts/check-apalache-pin.sh
+    sh scripts/check-quint-evaluator-pin.sh
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-smolvm-pin.sh
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-quint-studio-pin.sh
 
@@ -489,6 +515,27 @@ check-specs:
 analyse-specs:
     bg-run-allium analyse
 
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
+# (decision 0022). The script first holds the installed CLI to the version
+# tools/quint/package.json pins, and fails when quint/ holds no .qnt file.
+# Offline and read-only. It runs no `verify`, so a green gate says nothing about
+# what the model checks. A fresh worktree needs `just install-quint` first.
+check-quint:
+    sh scripts/check-quint.sh
+
+# The model verified (decision 0022): for each instance in <dir>/verify.txt, at
+# its bound, the canary run, the pass over every property and one run per
+# witness, then each mutant under <dir>/mutants/ caught by the property it
+# names. Each `verify` runs on a free port the OS assigns, never 8822. The `@`
+# keeps every printed line starting `verify-quint:`. A <dir> other than quint
+# is a scratch copy, and only a run on quint is evidence. Offline; in the
+# worktree it writes only Apalache's ignored _apalache-out/, and its scratch
+# copies go in a temporary directory under $TMPDIR that it removes. Slow, so
+# not a gate in `just check`: CI's `quint` job runs it.
+# Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
+verify-quint dir="quint":
+    @sh scripts/verify-quint.sh "$1"
+
 # The test obligations allium derives from one module, as JSON: what each
 # rule, invariant, transition and surface clause would have a test for. A
 # suggestion list for a test list, not a gate: nothing asserts on it and it
@@ -504,11 +551,12 @@ plan-spec module:
 # The path is the package's own entry point, in the package the guard reads,
 # not the node_modules/.bin shim, which could name another CLI.
 # `typecheck` is offline; `run`, `test`, the REPL and a `verify` that reports a
-# violation download the evaluator into .quint/ on first use. Not a gate
-# (decision 0021). The first line is the guard, offline and read-only
-# (scripts/install-apalache.sh --check). It refuses any option whose name
-# contains `apalache`, except --apalache-config, since --apalache-version would
-# make Quint download that Apalache unchecked. Unless there are no arguments
+# violation or an observation run the Rust evaluator, which the CLI would download unchecked
+# when .quint/ lacks it. Not a gate (decision 0021). The first line is the
+# guard, offline and read-only (scripts/install-apalache.sh --check). It
+# refuses any option whose name contains `apalache`, except --apalache-config,
+# since --apalache-version would make Quint download that Apalache unchecked.
+# Unless there are no arguments
 # (the REPL), the first is parse, typecheck, run, test, repl or docs, or the
 # only one is --help or --version, it refuses to go on unless the stamped
 # install `install-apalache` made is in place and matches its stamp, and pixi's
@@ -530,12 +578,32 @@ plan-spec module:
 # _JAVA_OPTIONS, which the JVM reads, are unset too, since any of them can load
 # an agent; the guard refuses an exported bash function. TMPDIR defaults to /tmp,
 # since an unset one makes the launcher create tmp/ in this directory.
+# The second line is the evaluator's guard, offline and read-only too
+# (scripts/install-quint-evaluator.sh --check). Unless the first argument is
+# parse, typecheck, compile or docs, or the only one is --help or --version, it
+# refuses to go on unless the stamped install `install-quint-evaluator` made for
+# this platform is in place and matches its stamp. So `run`, `test`, `verify`,
+# the REPL, a leading option and an unknown word need it; the guard never reads
+# --backend, so `run --backend typescript` needs it too, and Quint never
+# downloads the evaluator through this recipe unless `install-quint-evaluator`
+# is replacing the directory at the same time, or the installed CLI looks
+# elsewhere through a change, a release's or an in-place edit, outside the
+# lines of its text the guard checks, which name the evaluator, its asset and
+# its directory; the guard does not check what node loads. NODE_OPTIONS is
+# unset, since a --require preload could change what the CLI reads after both
+# guards passed.
+# The proxy variables are unset as well: the CLI's gRPC client would send even
+# its loopback connection to the Apalache server on localhost:8822 through the
+# proxy grpc_proxy, https_proxy or http_proxy names, and no `just quint`
+# command needs a proxy, since Apalache and the evaluator come from their own
+# recipes; the upper-case forms go too, although that client reads none of them.
 quint *args:
     sh scripts/install-apalache.sh --check -- "$@"
-    env -u APALACHE_JAR -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH={{ quote(justfile_directory() / ".pixi" / "envs" / "default" / "lib" / "jvm" / "bin") }}:"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+    sh scripts/install-quint-evaluator.sh --check -- "$@"
+    env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH={{ quote(justfile_directory() / ".pixi" / "envs" / "default" / "lib" / "jvm" / "bin") }}:"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
 
 # The stamped smolvm, run by path in a cleared environment with its machine
-# state outside the worktree (decision 0022): the state directory
+# state outside the worktree (decision 0023): the state directory
 # ~/Library/Caches/pachinko/smolvm/<worktree>-<hash>/, reached through the state
 # link /tmp/pachinko-smolvm-<hash>, which is made again after a restart. One
 # process checks the install under .tools/smolvm.lock, refuses a caller's
@@ -555,7 +623,7 @@ smolvm-purge *args:
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/smolvm.sh purge "$@"
 
 # Quint Studio's `serve` in this worktree's own smolvm machine, on host loopback
-# only (decision 0022): `up` makes, provisions, checks and starts the machine and
+# only (decision 0023): `up` makes, provisions, checks and starts the machine and
 # prints the URL with its token and the port; `status` confirms it and prints the
 # same, changing nothing; `stop` stops it; `down` deletes it, keeps Studio's data
 # directory and prints the command that would delete that; `mcp` is the command of

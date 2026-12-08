@@ -70,18 +70,38 @@ for tests are never a source to use where unpredictability matters.
   ([decision 0012](../decisions/0012-metrics-gate.md)). It also runs with the GitHub
   token unset, so the build scripts it compiles cannot read the token. The Quint CLI is
   the third exception: npm installs it from a lock that holds every package's integrity
-  hash, but on first use it downloads its Rust evaluator from GitHub releases at a version
-  it pins and checks against no checksum
-  ([decision 0021](../decisions/0021-project-managed-quint-cli.md)). Apalache, for
-  `verify` and TLA+ compilation, is checked: `just install-apalache` installs the
-  archive whose SHA-256 `tools/quint/apalache.txt` pins, and the `quint` recipe refuses
-  those commands without that install. The check holds for non-concurrent use, since a
-  run that starts while the installer is replacing the tree can make Quint download
-  Apalache unchecked; its stamp detects a local change, not a rewrite of tree and stamp
-  together; and it cannot see which Apalache a server already on `localhost:8822`, or
-  one `--server-endpoint` names, runs. The Java Apalache runs on comes from conda-forge
-  through `pixi.lock`, like pixi's other tools. No gate runs those commands.
-  smolvm, the microVM that runs that machine, is checked the same way:
+  hash, and the CLI would download its Rust evaluator and Apalache itself on first use,
+  checked against no checksum
+  ([decision 0021](../decisions/0021-project-managed-quint-cli.md)). Both are checked
+  instead. `just install-quint-evaluator` installs the evaluator, for `run`, `test`, the
+  REPL and a `verify` that reports a violation or an observation, from the archive whose SHA-256
+  `tools/quint/evaluator.txt` pins for the machine's platform; upstream publishes no
+  checksum for it, so each hash rests on one download over TLS. `just install-apalache`
+  installs Apalache, for `verify` and TLA+ compilation, from the archive whose SHA-256
+  `tools/quint/apalache.txt` pins. The `quint` recipe refuses those commands without the
+  install each needs, deciding before Quint starts and so failing closed: every
+  `verify` needs both installs, a passing one included, and `run`, `test` and the REPL
+  need the evaluator's whatever `--backend` says. Gate 2 fails a move of the CLI until both pins record a review
+  against it, which shows that the review was recorded, not that it was right. Each
+  check holds for non-concurrent use, since a run that starts while an installer is
+  replacing its directory can make Quint download that tool unchecked; the evaluator's
+  check reads the lines of the CLI's text that say where it looks, so a change to the
+  lookup elsewhere in the CLI is not seen; each stamp
+  detects a local change, not a rewrite of directory and stamp together; and the
+  Apalache check cannot see which Apalache a server already on `localhost:8822`, or one
+  `--server-endpoint` names, runs. The Java Apalache runs on comes from conda-forge
+  through `pixi.lock`, like pixi's other tools. No gate in `just check` runs those
+  commands. `just verify-quint` runs `verify`, by hand and in CI's `quint` job, which
+  the required `check` job needs, and never uses 8822: each run takes a free loopback port the OS assigns, checks
+  it is free before the run, fails immediately if the run's log reports that the launched
+  server could not bind, failed while starting, or exited early, and otherwise checks the
+  port is free afterward and requires the log to show Quint starting its own
+  server there and Apalache's start-up line for that port. Apalache prints that line
+  before it binds, and Quint's connection is not tied to the process it spawned, so the
+  recipe does not show which process answered: a listener that took the port in
+  between could have. [Decision 0021](../decisions/0021-project-managed-quint-cli.md)
+  lists what stays open.
+  smolvm, the microVM that runs the Quint Studio machine, is checked the same way:
   `just install-smolvm` installs the release tarball whose SHA-256
   `tools/smolvm/smolvm.txt` pins, after checking its members, the release's own
   checksums and the binary's signature and Hypervisor entitlement, and `just smolvm`
@@ -90,7 +110,7 @@ for tests are never a source to use where unpredictability matters.
   provenance. The stamp detects drift and damage in a tree the installer wrote, not a
   stamp rewritten by hand, and does not vouch for the two templates smolvm expands
   beside its binary on first use
-  ([decision 0022](../decisions/0022-quint-studio-machine.md)). No gate or CI job runs
+  ([decision 0023](../decisions/0023-quint-studio-machine.md)). No gate or CI job runs
   smolvm.
 - **Dependency updates.** Renovate proposes pin moves through the Mend-hosted Renovate
   app, installed on 2026-10-24 for every repository in the `BiscuitBin` organisation, not
@@ -137,7 +157,7 @@ for tests are never a source to use where unpredictability matters.
 ## The development machine
 
 `just studio` runs Quint Studio in a smolvm machine, a Linux guest on the developer's
-Mac, which [decision 0022](../decisions/0022-quint-studio-machine.md) records in full and
+Mac, which [decision 0023](../decisions/0023-quint-studio-machine.md) records in full and
 [Run Quint Studio](../how-to/run-quint-studio.md#what-the-guest-can-read-write-and-reach)
 lists path by path. Of the host's files, the guest writes only in one subdirectory of
 the worktree, `quint-specs/` (a tracked file there included), and in Studio's data
@@ -172,7 +192,7 @@ graph cache stays on the guest's own disk, and `down` loses it.
 Studio's MCP tools reach an agent through `just studio mcp`, which a Claude Code session
 started with `--mcp-config` runs on standard input and output, and which runs Studio's
 own MCP command in the guest through the launcher, so no port is published for it.
-[Decision 0022](../decisions/0022-quint-studio-machine.md#consequences) records who can
+[Decision 0023](../decisions/0023-quint-studio-machine.md#consequences) records who can
 call the tools, as which account, what the calls reach, and what stays open.
 
 The machine's state, its images, disks, database and the registry tokens smolvm caches,
@@ -195,7 +215,7 @@ covers nothing Studio downloads or sends once it runs. QS01's Open point 7, obse
 0.2.11 and not observed again on the pinned build, lists what that leaves open: Studio
 downloads an executable into its data directory, checks for updates, has an `upgrade`
 command, queues telemetry and carries a crash-report client
-([decision 0022](../decisions/0022-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
+([decision 0023](../decisions/0023-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
 No gate or CI job installs or runs Studio, and `just check` never starts a machine.
 
 ## The network surface
@@ -220,9 +240,12 @@ request's shape, 413 with its own code, decided before any row applies; none is 
 capacity refusal, and a service under load makes a request wait rather than refuse it,
 by the specification's `NeverRefusedForCapacity`. Nothing bounds the memory the queue
 holds across requests: a publisher within every limit can still grow it without end.
-Whether and how to bound it is the specification's third open question, and the
-resident memory of PR 38's prototype, 8,191 MiB after ten seconds of batch publishing
-(decision 0019's evidence), is the reason it needs an answer.
+The specification does not bound it: the maintainer closed its third open question on
+2026-11-24, and `NeverRefusedForCapacity` now says that superseded records and then dead
+letters are removed early when space must be reclaimed, and that no record is removed
+or bounded. The service does not reclaim that space yet. Memory bounds stay with the
+deployment, and the resident memory of PR 38's prototype, 8,191 MiB after ten seconds of
+batch publishing (decision 0019's evidence), shows what an unbounded publisher costs.
 
 Time is bounded less than shape. `--request-timeout-ms` bounds each handler and nothing
 else, so a connection that sends nothing, or a request head that trickles in or never
@@ -250,6 +273,6 @@ See `SECURITY.md` at the repository root.
 - [Quality gates](../reference/quality-gates.md)
 - [Decision 0007](../decisions/0007-dependency-policy.md)
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)
-- [Decision 0022](../decisions/0022-quint-studio-machine.md)
+- [Decision 0023](../decisions/0023-quint-studio-machine.md)
 - [Run Quint Studio](../how-to/run-quint-studio.md)
 - [HTTP API](../reference/http-api.md)

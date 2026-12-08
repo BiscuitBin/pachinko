@@ -12,7 +12,7 @@ requires: []
 `tools/quint-studio/studio.txt` pins, inside this worktree's own smolvm machine,
 publishes its UI on host loopback for your browser, and, as `just studio mcp`, serves
 Studio's MCP tools to a Claude Code session.
-[Decision 0022](../decisions/0022-quint-studio-machine.md) is the record: what the
+[Decision 0023](../decisions/0023-quint-studio-machine.md) is the record: what the
 machine may read, write and reach, and why. It runs on macOS on Apple silicon alone, and
 from a worktree of this repository, never from the primary checkout.
 
@@ -177,13 +177,13 @@ closes the server's input, and the launcher and smolvm then end and free the loc
 the server's first process, `just`, is killed while that input stays open, the launcher
 and smolvm go on and keep all three locks until it closes. Only `kill -9` of the
 launcher itself frees its two early, as [decision
-0022](../decisions/0022-quint-studio-machine.md) says; smolvm keeps
+0023](../decisions/0023-quint-studio-machine.md) says; smolvm keeps
 `.tools/quint-studio.lock` until it ends.
 
 One session per worktree connects; a second is refused. Independent worktrees run side
 by side, each session reaching its own worktree's machine.
 
-[Decision 0022](../decisions/0022-quint-studio-machine.md#consequences) lists what is
+[Decision 0023](../decisions/0023-quint-studio-machine.md#consequences) lists what is
 left open. One case needs a step of yours: when the session lists Studio's tools but
 its calls answer `[unavailable]` or time out, `serve` hung or exited after the checks.
 End the session, run `just studio up`, and start a new one.
@@ -311,7 +311,7 @@ only a link-local address passes this check; whether it can reach the host over
 link-local rests on that denial and on a probe that timed out.
 
 Studio is not hermetic: the pin covers none of what it downloads, updates or sends once
-it runs ([decision 0022](../decisions/0022-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
+it runs ([decision 0023](../decisions/0023-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
 
 ## Git inside the machine
 
@@ -368,7 +368,7 @@ refused meanwhile.
 
 ## Related pages
 
-- [Decision 0022: A project-managed machine for Quint Studio](../decisions/0022-quint-studio-machine.md)
+- [Decision 0023: A project-managed machine for Quint Studio](../decisions/0023-quint-studio-machine.md)
 - [Develop locally](develop-locally.md)
 - [Commands](../reference/commands.md)
 - [Configuration](../reference/configuration.md)

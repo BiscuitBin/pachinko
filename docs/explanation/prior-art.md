@@ -18,9 +18,12 @@ is the one [`pachinko.allium`](../specs/pachinko.allium) specifies and
 
 Nothing found reproduces that model. Every piece of it exists somewhere, and the part no
 other system was found to have is one rule: a record replaced according to a rank its
-publisher supplies, inside a pocket held under a lease. The survey was made on 2026-11-12
-from documentation and, in three cases, source code. No candidate was installed or run,
-and every statement about a product is that product's documentation as read on that day.
+publisher supplies, inside a pocket held under a lease. The main survey below was made on
+2026-11-12 from documentation and, in three cases, source code; [Evidence for the width of
+a rank](#evidence-for-the-width-of-a-rank) was added on 2026-12-05 from a separate reading
+of primary documentation, specifications and two source files. No candidate was installed
+or run, and every statement about a product is that product's documentation or source as
+read on its stated date.
 
 ## How to read the evidence
 
@@ -34,7 +37,9 @@ Each claim carries the grade of the reading behind it.
 - **Source read:** added where the claim rests on source code and not on documentation.
 
 Where no grade is given, the claim is one reader's. "Not found" means the pages read are
-silent; it does not mean the feature is absent. A dash is a cell the survey left blank.
+silent; it does not mean the feature is absent. "Not verified" means a primary source
+could not be reached or did not answer the question. A dash is a cell the survey left
+blank.
 
 This page uses the project's words for this queue: pocket, record, rank, supersede,
 lease, consumer and publisher ([Terminology](../project/terminology.md)). Another
@@ -228,7 +233,7 @@ and against no others.
 ## Evidence for the open questions
 
 This research covers the eight questions the root module carried when it was done.
-The maintainer has since closed two of them, questions 1 and 9. Questions 10 and 11
+The maintainer has since closed six of them, questions 1, 3, 4, 5, 7 and 9. Questions 10 and 11
 came later, from the wave's code review, have no section here, and are closed too. Each section below lists what comparable systems
 do, in the module's order, and ends with what was not found. None of it answers
 a question: the questions stay the maintainer's, as
@@ -320,7 +325,10 @@ Inngest leaves a deduplicated event visible in its event history.
 Every broker read offers a way to reject a publish for capacity, and two drop the oldest
 message by default. The root module's `NeverRefusedForCapacity` guarantee sheds retained
 records and never a record. Not found: anything on the order in which retained records
-are shed, or on spilling to disk; the survey recorded nothing on either.
+are shed, or on spilling to disk; the survey recorded nothing on either. The maintainer
+closed this question, question 3, on 2026-11-24: superseded records are removed first,
+oldest first, then dead letters, oldest first; no record is removed or bounded, and no
+publish is refused.
 
 ### Routing by worker pool or priority
 
@@ -329,7 +337,9 @@ a higher priority before it applies fairness
 ([Task queue priority and fairness](https://docs.temporal.io/develop/task-queue-priority-fairness)).
 RabbitMQ has consumer priority. Trigger.dev sets a machine preset on each task.
 
-Not found: a system that makes the worker pool a property of a group.
+Not found: a system that makes the worker pool a property of a group. The maintainer
+closed this question, question 4, on 2026-11-24: worker pools and priority classes run
+as separate deployments.
 
 ### Adaptive lease TTL
 
@@ -342,7 +352,8 @@ document a fixed timeout with an explicit renewal; Oban, River and Hatchet docum
 fixed timeouts.
 
 Not found: a service, among those read, that derives its own timeout from the durations
-it observes.
+it observes. The maintainer closed this question, question 5, on 2026-11-23: `lease_ttl`
+stays one fixed config value, a liveness timeout that a live consumer renews.
 
 ### A new pocket jumping the queue
 
@@ -369,7 +380,8 @@ Parking a whole group automatically was itself found in two places only: River P
 sequence halt, and pg-boss's `key_strict_fifo` policy, which "holds back successors
 while a job with the same key is active, in retry, or failed".
 
-Not found: a parked group revived by a timer.
+Not found: a parked group revived by a timer. The maintainer closed this question,
+question 7, on 2026-11-23: only a publish revives a parked pocket.
 
 ### A key re-published within the lease
 
@@ -390,14 +402,84 @@ record stays held until its lease ends, so a publish of its key is judged agains
 and a newer version waits behind it rather than becoming new work
 ([decision 0020](../decisions/0020-held-set-until-lease-ends.md)).
 
+## Evidence for the width of a rank
+
+[`pachinko.allium`](../specs/pachinko.allium) declares `rank` (on `Record.rank`,
+`Record.held_rank`, `SupersededRecord.rank`, `DeadLetter.rank` and the `Publish` trigger)
+as an unbounded `Integer`, while `libpachinko` stores a `Rank` in a signed 64-bit integer
+(`i64`), the service carries it as a bare JSON number ([HTTP API](../reference/http-api.md)),
+and the Python double holds it in an unbounded `int`. On 2026-11-24 the maintainer ruled
+that the specification will bound a rank, after researching what comparable systems use
+for a caller-supplied "higher wins" number and why; no bound is chosen until the
+maintainer rules on the options below. Every entry in the table below was read on
+2026-12-05 from primary documentation, specifications or source code (one reader unless
+marked second reader; source reads are marked).
+
+| Source | Number | Type, width and signedness | Caller-supplied | Wire or JSON form | Stated reason | Citation (read 2026-12-05) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Elasticsearch external versioning | Document `version` (`version_type=external` or `external_gte`) | Signed 64-bit integer (`long`), non-negative: "greater than or equal to `0`, and less than around `9.2e+18`" (API reference: "a non-negative long number") | Yes | HTTP query parameter (`?version=2&version_type=external`), not in the JSON body | Reason not stated in the source | [Index API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-index), [Index API 8.19](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-index_.html) |
+| Cassandra write timestamps | Cell mutation timestamp (`USING TIMESTAMP`) | Signed 64-bit integer (`long`, source read), in microseconds; epoch and any narrower bounds not stated in the CQL passage read | Yes (optional via `USING TIMESTAMP`; coordinator defaults to current time in microseconds; driver-level native protocol timestamp passing not verified) | CQL `USING TIMESTAMP` integer literal (native protocol wire framing not verified) | Reason for the 64-bit width not stated in the source | [CQL 4.1](https://cassandra.apache.org/doc/4.1/cassandra/cql/cql_singlefile.html), [`Cell.java`](https://raw.githubusercontent.com/apache/cassandra/cassandra-5.0/src/java/org/apache/cassandra/db/rows/Cell.java) (source read) |
+| etcd | Store `revision`, key `create_revision`, `mod_revision` and `version` | Signed 64-bit integer (`int64`) | No (system-assigned; callers pass revisions in queries, transaction comparisons, watch `start_revision` and compaction requests, never to assign a write's revision) | Binary gRPC `int64`; JSON strings (for example `"revision":"2"`) in the gRPC JSON gateway | Reason for quoting 64-bit integers not stated on the etcd gateway page (follows Protobuf's JSON mapping; the gateway exists for languages without gRPC) | [Learning API v3.7](https://etcd.io/docs/v3.7/learning/api/), [gRPC gateway v3.7](https://etcd.io/docs/v3.7/dev-guide/api_grpc_gateway/) |
+| Kafka | Partition `baseOffset` / `offset`, record-batch `baseTimestamp` / `maxTimestamp`, and Kafka Streams versioned-store `timestamp` | Signed 64-bit integer (`int64` on batches, with per-record `offsetDelta: varint` and `timestampDelta: varlong` in v2; Java `long` in KIP-889) | Offset: no (broker-assigned). Timestamp: yes under `CreateTime`, broker-overwritten under `LogAppendTime`. Versioned state store: yes (`put(key, value, timestamp)` retains history within grace period and `get(key)` returns the highest-timestamp record) | Binary Kafka protocol; Java `long` API in Kafka Streams | Reason not stated in the source | [Message format 3.4](https://kafka.apache.org/34/implementation/message-format/), [KIP-889](https://cwiki.apache.org/confluence/spaces/KAFKA/pages/235834368/KIP-889+Versioned+State+Stores) |
+| NATS JetStream | Stream sequence (`seq` in `PubAck`) | Unsigned 64-bit integer (`uint64`, minimum `0`; the schema page prints `Maximum: 18446744073709552000`, which exceeds `2^64 - 1` by 385) | Stream sequence: no on publish (server-assigned; callers send `Nats-Expected-Last-Sequence` and `Nats-Expected-Last-Subject-Sequence` for optimistic concurrency, and `Nats-Batch-Sequence` to order messages within an atomic batch; stream-creation sequence options not verified on the pages read) | JSON `integer` in `PubAck`; text header values on publish | Reason not stated in the source | [`PubAck` schema](https://docs.nats.io/reference/2.12/jetstream/api/stream/pub-ack), [JetStream headers](https://docs.nats.io/reference/jetstream/api/headers) |
+| MongoDB cluster time | `$clusterTime.clusterTime` (called a "timestamp" in `db.adminCommand()`; BSON Timestamp is type 17) | 64-bit unsigned (`uint64` in BSON spec): top 32 bits are seconds since the Unix epoch (`time_t`), bottom 32 bits are an incrementing ordinal within that second | No (internal logical clock; "For internal use only") | BSON little-endian 8-byte `uint64`; Extended JSON v2 splits BSON Timestamp into `{"$timestamp": {"t": <t>, "i": <i>}}` | Reason not stated in the source | [BSON types](https://www.mongodb.com/docs/manual/reference/bson-types/), [BSON specification](https://bsonspec.org/spec.html), [Extended JSON](https://www.mongodb.com/docs/manual/reference/mongodb-extended-json/), [`db.adminCommand()`](https://www.mongodb.com/docs/manual/reference/method/db.admincommand/) |
+| PostgreSQL LSN | `pg_lsn` (`XLogRecPtr`, byte offset in the WAL) | 64-bit unsigned integer (`0/00000000` to `FFFFFFFF/FFFFFFFF`) | No (internal WAL pointer) | Text as two hexadecimal numbers of up to 8 digits separated by a slash, such as `16/B374D848` | Reason not stated in the source (beyond naming a byte position in the WAL stream) | [`pg_lsn` type](https://www.postgresql.org/docs/current/datatype-pg-lsn.html) (second reader) |
+| PostgreSQL `xid8` | 64-bit full transaction ID (`FullTransactionId`) | Unsigned 64-bit integer (`uint64`, source read; the doc pages state 64-bit without stating signedness) | No (assigned sequentially by PostgreSQL) | SQL `xid8` value (internal `uint64` combining a 32-bit epoch and 32-bit `xid`; wire and text formatting not verified in the pages read) | Avoids the 32-bit `xid` wraparound every 4 billion transactions; does not wrap around or get reused during the life of a cluster | [Transaction IDs](https://www.postgresql.org/docs/current/transaction-id.html), [Object identifier types](https://www.postgresql.org/docs/current/datatype-oid.html), [`transam.h`](https://raw.githubusercontent.com/postgres/postgres/REL_17_STABLE/src/include/access/transam.h) (second reader, source read) |
+| Protobuf JSON mapping (ProtoJSON) | 64-bit integer fields (`int64`, `uint64`, `fixed64`, `sint64`, `sfixed64`) | Signed and unsigned 64-bit integers | Applies to any 64-bit integer schema field | Emitted as JSON decimal strings (for example `"1"`, `"-10"`); parsers accept strings or numbers (advising double-precision coercion on bare numbers) | Many JSON implementations follow JavaScript and parse numbers as binary64, silently losing precision above `2^53`; emitting strings prevents precision loss across implementations (citing RFC 8259 and OpenAPI `int64`) | [ProtoJSON format](https://protobuf.dev/programming-guides/json/) |
+| RFC 8259 section 6 | JSON `number` | Unbounded decimal grammar; implementations may set range and precision limits | Applies to any JSON number | Bare JSON number | Recommends expecting no more than IEEE 754 binary64 for interoperability; states that integers in `[-(2^53)+1, (2^53)-1]` are interoperable in that binary64 implementations agree exactly on their values | [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html) (second reader) |
+| ECMAScript (ECMA-262) | `Number.MAX_SAFE_INTEGER` and `Number.MIN_SAFE_INTEGER` | Exact integer bounds for IEEE 754-2019 binary64: `-(2^53 - 1)` to `2^53 - 1` (`±9007199254740991`) | Applies to JavaScript `Number` values | Standard JavaScript `Number` values (used by JSON parsers that decode numbers into IEEE 754 binary64) | Outside `[-(2^53 - 1), 2^53 - 1]`, rounding means exactness and distinguishability are no longer guaranteed for every integer (for example `2^53` and `2^53 + 1` both evaluate to `9007199254740992`) | [ECMA-262 Numbers and Dates](https://tc39.es/ecma262/2024/multipage/numbers-and-dates.html) |
+
+Three patterns stand out from the eight data-system rows (across seven systems, with
+PostgreSQL supplying both `pg_lsn` and `xid8`) and three specifications above:
+
+- **Every database, log and queue read uses 64-bit integers for its ordering numbers**,
+  whether caller-supplied (Elasticsearch external versions, Cassandra write timestamps,
+  Kafka `CreateTime` and Streams versioned-store timestamps) or system-assigned (etcd
+  revisions, Kafka offsets, NATS stream sequences, MongoDB BSON Timestamps, PostgreSQL
+  `pg_lsn` and `xid8`). Three of the seven systems (three of the eight data-system rows)
+  allow a caller to supply a "higher wins" ordering number directly (Elasticsearch
+  external versions, Cassandra write timestamps, and Kafka Streams versioned-store
+  timestamps). The remaining five rows are system-assigned and are weaker precedent for a
+  caller-supplied rank.
+- **Systems that carry 64-bit integers over JSON use three distinct wire shapes.**
+  ProtoJSON emits 64-bit integers as JSON decimal strings specifically to avoid silent
+  binary64 precision loss above `2^53`, as RFC 8259 section 6 warns; etcd's gRPC JSON
+  gateway follows that Protobuf JSON mapping. MongoDB's Extended JSON splits a BSON
+  Timestamp into two 32-bit integers (`t` and `i`). NATS JetStream emits `seq` as a bare
+  JSON integer; its published `PubAck` schema prints `Maximum: 18446744073709552000`
+  (385 above `2^64 - 1`, with the cause of that published figure and server behaviour at
+  the limit unverified).
+- **Top-bit-set 64-bit values do not fit in a signed 64-bit integer.** MongoDB's BSON
+  Timestamp packs a 32-bit Unix-epoch second count into the top 32 bits of a `uint64` and a
+  32-bit ordinal into the bottom 32 bits. By arithmetic, the 32-bit unsigned second count
+  reaches `2^31` (`2,147,483,648`) on 2038-01-19T03:14:08Z and reaches `2^32 - 1` on
+  2106-02-07T06:28:15Z; any encodable BSON Timestamp in that interval has bit 63 set,
+  exceeding `i64::MAX` (`2^63 - 1`), so it cannot be held as a non-negative signed 64-bit
+  rank (reinterpreting it as signed `i64` wraps it negative).
+
+### Options for the rank width
+
+The four options below are laid out for the maintainer's ruling; none is chosen here.
+
+| Option | What it means for this queue (from repository facts and the sources above) |
+| --- | --- |
+| **A.** 64-bit signed (`-2^63` to `2^63 - 1`), bare JSON number as built | No Rust library or HTTP wire change; `pachinko.allium` gains a bound matching today's `Rank(i64)`, the Python double (currently unbounded `int`) adds enforcement of the signed 64-bit bound, and S019's four extreme values (`-2^63`, `-2^63 + 1`, `2^63 - 2`, `2^63 - 1`) become every implementation's boundary. Negative ranks stay valid. Matches the signed 64-bit width of Elasticsearch (non-negative), Cassandra and Kafka. A binary64 JSON client still silently loses precision on some ranks outside `[-(2^53 - 1), 2^53 - 1]` (for example `2^53 + 1` rounds to `2^53`), and packed unsigned 64-bit values with bit 63 set (such as an encodable MongoDB BSON Timestamp from 2038-01-19T03:14:08Z through 2106-02-07T06:28:15Z) do not fit. |
+| **B.** 53-bit safe integers (`-(2^53 - 1)` to `2^53 - 1`, or `0` to `2^53 - 1`) | Every valid rank survives any IEEE 754 binary64 JSON client unchanged, matching RFC 8259 section 6's interoperable integer range (or its non-negative subset) and ECMA-262's `MIN_SAFE_INTEGER`..`MAX_SAFE_INTEGER`. Ranks the library accepts today become out of range — including S019's four values — so `Rank`, the service, the double, `docs/reference/http-api.md` and S019 all change to refuse out-of-range values (the refusal's name and validation boundary wait on the follow-up with T43). Whether negative ranks stay valid is part of the choice; disallowing them also invalidates S018 and `Rank`'s negative doctests. |
+| **C.** 64-bit signed (`-2^63` to `2^63 - 1`), decimal string on the wire | The library (`Rank(i64)`) and specification bound match option A, and the Python double adds enforcement of the signed 64-bit bound, while the HTTP wire format follows ProtoJSON and etcd's gRPC gateway by carrying `rank` as a JSON decimal string. Avoids binary64 precision loss end to end when clients send and read decimal strings (if bare numbers remain accepted on input, a binary64 publisher intending `2^53 + 1` can still transmit `2^53` before the server sees it). Breaking change to the HTTP API: `PublishBody`, `BatchRow`, `RecordReply`, `LeaseRecordReply`, `docs/reference/http-api.md` and S019's wire driver all change. |
+| **D.** Unsigned 64-bit (`0` to `2^64 - 1`) | Top-bit-set 64-bit values fit (including packed `uint64` timestamps like MongoDB's BSON Timestamp in 2038–2106, NATS stream sequences and PostgreSQL `pg_lsn`/`xid8`). Negative ranks — which `Rank`'s doctests, S018 and S019 use today — become invalid, so `Rank`, the HTTP types, the double, `docs/reference/http-api.md` and S018/S019 change. Leaves the JSON wire precision question of option A open unless paired with string encoding as in option C. |
+
 ## What this page does not establish
 
 - **Most rows had one reader.** Every claim graded one reader is a single reading of
-  official pages. Several long pages reached the reader cut short and partly summarised:
-  Pulsar's Key_Shared description, KIP-932, Confluent's share-group page, the
-  Elasticsearch API reference and Riak's conflict-resolution page. The claims with three
-  readers covered nine candidates. The second reader re-read 13 claims: ten held as
-  written, three needed the qualifications given above and none was refuted.
+  official pages. In the 2026-11-12 survey, several long pages reached the reader cut
+  short and partly summarised: Pulsar's Key_Shared description, KIP-932, Confluent's
+  share-group page, the Elasticsearch API reference and Riak's conflict-resolution page;
+  the claims with three readers covered nine candidates, and the second reader re-read 13
+  claims (ten held as written, three needed the qualifications given above and none was
+  refuted). In the 2026-12-05 rank-width reading, a second reader re-read all 11 rows:
+  three (`PostgreSQL LSN`, `PostgreSQL xid8` and `RFC 8259 section 6`) held as written
+  and carry the second-reader grade, while the other eight were revised with the
+  qualifications above and stay one reader.
 - **Three things need a test and not more reading:** whether Hatchet's combination of
   two keys works; whether BullMQ's `keepLastIfActive` with composed IDs and Pro groups
   behaves as one record for each key in each pocket; and in what order Service Bus
@@ -411,7 +493,16 @@ and a newer version waits behind it rather than becoming new work
   systems and this page carries those that bear on a decision. A system absent from both was
   not assessed.
 - **Nothing was run.** Behaviour under load, at a failure or at the edge of a documented
-  limit is as the documentation states it, on 2026-11-12.
+  limit is as the documentation or source states it, on 2026-11-12 for the main survey and
+  on 2026-12-05 for the rank-width section.
+- **Unverified points in the rank-width reading (2026-12-05).** Whether Cassandra reserves
+  any sentinel values inside its signed 64-bit write timestamp was not verified on the CQL
+  page read. Kafka's KIP-280 wiki page was not fetched directly (only a mailing-list thread
+  was reached), so KIP-280 is not cited as a shipped broker feature. Whether MongoDB's own
+  server currently enforces a 2038 cap on `$clusterTime` was not verified from primary
+  documentation because the Jira and community links returned by search redirected to the
+  community landing page; the 2038 top-bit consequence above rests on the verified BSON
+  Timestamp layout (`uint64` with 32-bit epoch seconds in the high bits) and arithmetic.
 
 ## Related pages
 
@@ -419,7 +510,8 @@ and a newer version waits behind it rather than becoming new work
 - [Purpose and scope](../project/purpose-and-scope.md)
 - [Terminology](../project/terminology.md)
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md), which closed
-  question 8, one of the five questions no longer in the module
+  question 8, one of the nine questions no longer in the module
 - [Decision 0020](../decisions/0020-held-set-until-lease-ends.md), why a record stays
   held until its lease ends, the answer that closed questions 9 and 10
 - [`pachinko.allium`](../specs/pachinko.allium), the root module
+- [HTTP API](../reference/http-api.md), the wire shape that carries `rank` as a JSON number

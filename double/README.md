@@ -448,6 +448,7 @@ flowchart LR
   or a dead letter decays, only when a caller runs `Queue.tick()` (N33 to N35). So an
   action after a lease's `expires_at` but before the tick still succeeds, which is
   branch A of [decision 0019](../docs/decisions/0019-service-runtime-tokio-and-http.md).
+  [Tick order](../docs/explanation/tick-order.md) compares the two implementations.
 - **The inspection seam.** `Queue.snapshot()` returns the whole committed state as one
   immutable `Snapshot`. The checker and the tests read state only through `Snapshot`;
   `_apply` checks a snapshot of its working state before it commits. A pull answers a
@@ -460,10 +461,14 @@ The snapshot keeps ended leases, and lists entities in the order the double stor
 Neither is a claim about the specification. On the investigation in
 `.scratch/python-double/PD07-inspection-contract.md` the maintainer ruled on two of
 these shapes: an implementation may forget an ended lease, and a pocket's records are a
-set, read by key. The order of the other listings is not ruled on. One of them reaches
-behaviour: a tick breaks a tie between two lapses by the order the leases are listed in
-(finding 7 of [`SPEC-NOTES.md`](SPEC-NOTES.md)). The walkthrough below reads a pocket's
-records by key, never by their place in the snapshot.
+set, read by key. On 2026-11-24 the maintainer ruled on a third order, which is not the
+snapshot's: the lease view lists held records smallest position first, and one lease end
+creates its entries in that order (the specification's `HeldRecordsOldestFirst`). The
+order of the other listings is not ruled on. One of them reaches behaviour: a tick breaks
+a tie between two lapses by the order the leases are listed in (finding 7 of
+[`SPEC-NOTES.md`](SPEC-NOTES.md), which `tickets/T41-tick-order-investigation.md`
+investigates). The walkthrough below reads a pocket's records by key, never by their
+place in the snapshot.
 
 ## Walkthrough: Scenarios A to D
 

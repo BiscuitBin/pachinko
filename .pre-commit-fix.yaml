@@ -43,9 +43,11 @@ repos:
       # included, so the fixer leaves tickets/ alone. .editorconfig already
       # leaves Markdown's trailing whitespace alone, and markdownlint's MD009
       # still reports, and `markdownlint --fix` below still repairs, a trailing
-      # space in ticket prose; fenced output is outside MD009.
+      # space in ticket prose; fenced output is outside MD009. A mutant under
+      # quint/mutants/ is a `diff -u` patch whose blank context line is a single
+      # space, so the fixer leaves those patches alone too.
       - id: trailing-whitespace
-        exclude: ^tickets/.*\.md$
+        exclude: ^(tickets/.*\.md|quint/mutants/.*\.patch)$
 
   - repo: https://github.com/DavidAnson/markdownlint-cli2
     rev: 341e2a331ba578029e66c2e01183e7a6b5ca9ab4 # v0.24.0

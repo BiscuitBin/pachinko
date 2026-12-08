@@ -1,0 +1,14 @@
+# mutant: pachinko_walk sets max_pull_batch to 0
+# instance: pachinko_walk
+# property: PullBatchPositive
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -1615,7 +1615,7 @@
+     recordKeys = Set("k0", "k1", "k2"),
+     ranks = Set(0, 1, 2, 3),
+     pullLimits = Set(-1, 0, 1, 2, 3),
+-    max_pull_batch = 2,
++    max_pull_batch = 0,
+     firstPosition = 0
+   ).*
+ }

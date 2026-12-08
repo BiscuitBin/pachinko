@@ -33,13 +33,67 @@ find or define its owner before proceeding.
 4. Implement until the tests pass without weakening them.
 5. Run `just check-specs`, then `just analyse-specs`. Fix diagnostics and findings
    at their root; the narrow waiver terms below apply only to checker errors.
-6. Run `just test`, then `just check`.
+6. If the change touches a rule, an invariant or a guarantee the Quint model has, update
+   `quint/pachinko.qnt` in the same change, then run `just check-quint` and
+   `just verify-quint` ([Verify the Quint model](#verify-the-quint-model)). The model
+   follows the specification and never leads it, and its header lists what it does not
+   model yet; [decision 0022](../decisions/0022-quint-model-of-the-queue.md) holds the
+   rules.
+7. Run `just test`, then `just check`.
 
 Run `just plan-spec <module>` for an initial list of test obligations as raw JSON.
 It plans that module alone and does not read imports; plan each imported module
 separately. Treat the output as suggestions, outside the gate: an obligation for
 excluded storage or unobservable behaviour can be struck with a reason, but a
 clause the planner misses is still owed a test.
+
+## Verify the Quint model
+
+Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
+or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
+`just install-quint-evaluator` first, each of which reaches the network; the recipe
+itself runs offline. It takes a few minutes and ends with a line such as
+`verify-quint: quint: verified in 149 s: 1 instance, 12 properties, 3 witnesses,
+2 mutants, 7 runs`. CI's `quint` job runs it too, and `check` needs that job.
+[Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
+shows and does not, and [Commands](../reference/commands.md) has the recipe.
+
+Each `verify` the recipe makes runs on a free port the OS assigns for that run, never
+8822, so two worktrees can run it at once without sharing a fixed port. Two concurrent
+runs can still be assigned the same port; when they overlap, one can fail its probe,
+its launched server can fail to bind (`did not start: the Apalache server Quint
+launched on localhost:<P> could not bind` — run it again), or, in a narrow race, it
+can be answered by the other's server. A `just quint verify` by hand uses Apalache's port
+8822, and a second one would use the first one's server, so never run two at once, in
+one worktree or across worktrees. [Decision 0021](../decisions/0021-project-managed-quint-cli.md)
+says what stays open.
+
+A mutant is a patch under `quint/mutants/` that breaks one action and names the one
+property that must catch it. Cut it from two copies of the model under `ai_tmp/`, the
+unchanged one and the one with the mutation, with three lines of context and the
+model's own path as both labels:
+
+```console
+diff -u --label a/quint/pachinko.qnt --label b/quint/pachinko.qnt ai_tmp/<dir>/base.qnt ai_tmp/<dir>/mutant.qnt
+```
+
+Save the output as `quint/mutants/<slug>.patch`, the slug in lower case, digits and
+hyphens, with this header above its first `---` line and no other line there:
+
+```text
+# mutant: what the edit breaks, in a sentence
+# instance: pachinko_walk
+# property: OneActiveLeasePerPocket
+```
+
+The property is one the recipe checks on that instance, never `Canary`. The directory
+holds mutants alone: any other entry, a note or a patch under another extension
+included, fails the recipe. Edit module
+`pachinko`, or the values an instance gives its constants, and nothing else, and leave
+the named property's definition alone. Never edit a patch's hunks by hand: the editor
+and the fixer leave its whitespace alone, and the recipe applies it with exact context.
+When the model moves under a patch, the recipe fails with `does not apply`: re-cut it
+the same way against the current model, keeping its mutation and its property.
 
 ## Add a module
 
@@ -61,13 +115,14 @@ a fresh suite with `propagate`.
 ## Handle an open question
 
 An `open question` block records a product decision nobody has made yet. The root
-carries six today, listed at its end; each marks a decision the maintainer has not
-made, and none is permission to invent an answer in code.
+carries two today, listed at its end. The maintainer has ruled on both, and each stays
+until its ticket lands (below); neither is permission to invent an answer in code.
 
 - If your change depends on an unanswered decision, raise it rather than answer in code.
 - If a new gap appears, add an `open question` rather than guess.
 - When a decision is made, state it in the specification and remove its question
-  in the same commit.
+  in the same commit. A decision that adds behaviour lands by ticket, with its code and
+  tests, and its question stays until then.
 
 The module numbers its questions in order, and the numbers do not compact. Question 8,
 a late action before its lapse is processed, was closed by
@@ -79,15 +134,20 @@ nacked it is not a new record, and a supersede does not shed the version a consu
 holds. The maintainer closed question
 11 on 2026-11-16: a stale publish does not touch its pocket, so it leaves a parked
 pocket parked. The same day the maintainer closed question 1: a publish at the stored
-rank is rejected, whatever its payload. The six that remain:
+rank is rejected, whatever its payload. On 2026-11-23 the maintainer closed questions 5
+and 7: `lease_ttl` stays one fixed config value, and only a publish revives a parked
+pocket. On 2026-11-24 they closed questions 3 and 4: for capacity, superseded records
+are removed first and dead letters after them, oldest first, while no record is removed
+or bounded and no publish is refused; and worker pools and priority classes run as
+separate deployments. The two that remain:
 
 - Question 2, who reads the superseded and dead-letter queues, and what an entry must
   carry.
-- Question 3, capacity beyond shedding the decaying queues.
-- Question 4, routing by worker pool or priority.
-- Question 5, an adaptive lease TTL.
 - Question 6, a new pocket jumping the queue.
-- Question 7, reviving a parked pocket other than by a publish.
+
+The maintainer has ruled on both, and `tickets/T39-decide-q2-q6.md` records
+the rulings. Each adds behaviour no implementation has, so its line stays in the module
+until that ticket lands the specification, the code and the tests together.
 
 ## Tooling
 

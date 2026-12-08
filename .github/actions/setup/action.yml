@@ -4,7 +4,7 @@ description: >-
   the tooling package's checkers), the toolchain rust-toolchain.toml pins
   through the runner's rustup, the cargo caches, the binaries in .tools/bin
   that conda-forge lacks, and the lockfile sync. Runs after the checkout. The
-  allium binary is the documents job's own step.
+  allium binary and the Quint CLI are steps of the jobs that need them.
 
 inputs:
   cache-key:
@@ -90,6 +90,7 @@ runs:
         key: ${{ runner.os }}-${{ runner.arch }}-prek-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
     # The prepare and the lychee warm are the point; the shim it writes into
     # the runner's .git is harmless. After this step the action reaches the
-    # network no more; a job's own install-allium or audit step still does.
+    # network no more; a job's own install-allium, install-quint or audit step
+    # still does.
     - run: just install-hooks
       shell: bash

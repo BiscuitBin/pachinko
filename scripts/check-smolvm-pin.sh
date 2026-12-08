@@ -13,7 +13,7 @@ case $? in
         exit 1
         ;;
 esac
-# Gate 2's check of tools/smolvm/smolvm.txt, the smolvm pin (decision 0022).
+# Gate 2's check of tools/smolvm/smolvm.txt, the smolvm pin (decision 0023).
 # Offline and read-only; it reads only the pin file, as it is in the checkout, so
 # it fires in CI, where nothing is installed. It fails, exit 1, unless the file
 # holds exactly the keys version=, asset= and sha256=, once each, beside blank

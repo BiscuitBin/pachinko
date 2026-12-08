@@ -36,10 +36,12 @@ just install-allium
 
 # The Quint CLI from tools/quint/package-lock.json into the gitignored
 # tools/quint/node_modules, through the environment's npm (decision 0021). Its
-# lock holds every package's integrity hash. Apalache comes from the next line;
-# the Rust evaluator Quint downloads on first use (`run`, `test`, the REPL, and
-# `verify` when it reports a violation) is
-# pinned by version only and checked by nothing.
+# lock holds every package's integrity hash. Gate 21, `just check-quint`,
+# typechecks every module under quint/ with it, and `just check` runs that gate,
+# so a worktree without it cannot reach a green gate (decision 0022). Apalache
+# and the Rust evaluator, which the CLI would otherwise download on first use,
+# unchecked, come from the next two recipes, each from an archive pinned by
+# SHA-256.
 just install-quint
 
 # The third download no lockfile accounts for: Apalache, for `just quint verify`
@@ -48,14 +50,20 @@ just install-quint
 # `install-quint` because it refuses a pin the installed CLI disagrees with.
 just install-apalache
 
-# The fourth: smolvm, the microVM that runs Quint Studio, from the release
+# The fourth: the Rust evaluator Quint runs for `run`, `test`, the REPL and a
+# `verify` that reports a violation or an observation, from the archive
+# tools/quint/evaluator.txt pins by SHA-256 for this platform, into .quint/
+# where Quint looks for it. It follows `install-quint` for the same reason.
+just install-quint-evaluator
+
+# The fifth: smolvm, the microVM that runs Quint Studio, from the release
 # tarball tools/smolvm/smolvm.txt pins by SHA-256, into the gitignored
-# .tools/smolvm/ (decision 0022). It runs on macOS on arm64 alone, so any other
+# .tools/smolvm/ (decision 0023). It runs on macOS on arm64 alone, so any other
 # host skips it, and Quint Studio with it, and the first run goes on.
 if [ "$(/usr/bin/uname -s) $(/usr/bin/uname -m)" = 'Darwin arm64' ]; then
     just install-smolvm
 else
-    printf '%s\n' 'Untested host: skipping install-smolvm; smolvm and Quint Studio run on macOS on arm64 only (decision 0022).' >&2
+    printf '%s\n' 'Untested host: skipping install-smolvm; smolvm and Quint Studio run on macOS on arm64 only (decision 0023).' >&2
 fi
 
 # `Cargo.lock` is committed and every gate passes `--locked`; this line exists
