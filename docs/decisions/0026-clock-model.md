@@ -118,16 +118,58 @@ beyond its own variant; that is a way to pick a text to check, not a recommendat
 Rulings 1 and 4 word this differently. Form (a) is the sketch the maintainer selected
 when ruling on finding 10. The sketch fixed no wording, and the maintainer left the final
 choice to the draft and their ruling on it (`tickets/T42-clock-model.md`, "What the
-rulings leave open"). The `requires`, the `ensures` and the invariants of form (a) below
-are that ticket's suggestion and not a ruling. Both forms are drafted and checked under
-[The draft](#the-draft).
+rulings leave open"). The `requires`, the `ensures` and the invariants of the guarded
+form below are that ticket's suggestion and not a ruling.
 
-- **Form (a): the latest time is state of the `Queue`.** `Queue` gains
-  `latest: Timestamp`. Each of the seventeen rules that reads `now` gains
-  `requires: now >= queue.latest` and `ensures: queue.latest = now`. Five invariants say
-  that no stamp of a past event (`granted_at`, `ended_at`, `shed_at`, and `nacked_at` on
-  a held record and on a dead letter) is later than `queue.latest`. An `expires_at` is a
-  `now` plus a TTL and is later by design, so no invariant covers it.
+The Quint series already frames this point, and by another question than which form the
+text is called. `.scratch/quint-model/QM09-clock-timestamps-decay.md`, "How the clock
+moves", says "The row is chosen by what the landed rules do with a reading behind the
+latest time", "not by which of T42's forms the text is called. Keeping the latest time as
+state does not settle it." It has three rows: the Allium keeps the latest time and holds
+such a reading; it keeps the latest time and refuses it; or it only states that `now`
+never decreases. `.scratch/quint-model/QM11-replay-lapses-and-time.md`, "Which `advance`
+steps are replayed", says which backward steps of the clock the model's traces can then
+be replayed over against the Rust. Those are tickets' designs and not rulings. They are
+given here because the answer to this point selects among them. The four forms below are
+therefore set out by what the rules do with a reading behind the latest time.
+
+The two checked base variants are the two the ticket asked for: form (a) guarded and form
+(b). Form (a) held and form (a) without the `requires` are alternates, checked under
+[The draft](#the-draft). The held form was drafted after an outside adviser's read of the
+Quint series. Elsewhere in this record "form (a)" with no other word means the guarded
+form.
+
+- **Form (a), held: the rules hold it.** An alternate. `Queue` gains `latest: Timestamp`.
+  `now` is the clock's reading, and a reading can be earlier than one before it. Each of
+  the fourteen rules that reads the clock takes `let at = max(now, queue.latest)`, stamps
+  from `at` and ensures `queue.latest = at`. The three temporal triggers compare
+  `expires_at` with `max(now, queue.latest)`. `LeaseLapsed` carries `at`, and the three
+  expiry rules read it. No rule has a `requires` on time. The five invariants of the
+  guarded form stay.
+  - What it gives: the hold is in the specification. A reading behind the latest time is
+    held at the latest time, and no action, lapse or decay is refused or held back for
+    its time. "A refusal does not advance it" is a fact about state, and what scenario
+    S085 probes can be said inside the module (see the last paragraph of this point). It
+    is QM09's first row, "with a rule that moves the latest time on to the greater of the
+    two": two values in the model, `clock` and `now`. Of that row QM11 says "That is what
+    the Rust does, so a negative advance can be replayed", provided the model's steps
+    that read the clock, its first `now` and its floor at 0 are the Rust's. The Rust
+    holds today (`fn now` in `crates/libpachinko/src/queue.rs`).
+  - What it costs, the text: fourteen rules gain the `let` and stamp from `at`, and
+    `LeaseLapsed` carries `at`. `max` is a black box, as `min` already is in the module.
+  - What it costs, the rulings' words: the specification's `now` is then a reading that
+    may decrease, and what never decreases is the queue's time. Ruling 1's "`now` never
+    decreases" and ruling 4's "The specification states only that `now` never decreases"
+    would be restated, and the hold would move from an implementation's backstop into the
+    module. That restatement is the maintainer's to make, not the draft's.
+  - What it costs, the first value: `latest` needs one, as under the guarded form (below).
+- **Form (a), guarded: the rules refuse it, read literally.** A base variant, and the
+  ticket's sketch. `Queue` gains `latest: Timestamp`. Each of the seventeen rules that
+  reads `now` gains `requires: now >= queue.latest` and `ensures: queue.latest = now`.
+  Five invariants say that no stamp of a past event (`granted_at`, `ended_at`,
+  `shed_at`, and `nacked_at` on a held record and on a dead letter) is later than
+  `queue.latest`. An `expires_at` is a `now` plus a TTL and is later by design, so no
+  invariant covers it.
   - What it gives: "a refusal does not advance it" becomes a fact about state, since a
     rejected action fires no rule and so leaves `queue.latest` alone. The bound on past
     stamps is an invariant a test can check after every outcome.
@@ -148,27 +190,50 @@ are that ticket's suggestion and not a ruling. Both forms are drafted and checke
     `queue.latest` holds back a due lapse or a due decay, and nothing reports it. An
     example: a lease is granted at 80 with `lease_ttl = 10`; a publish that supersedes at
     100 moves `queue.latest` to 100; the source then reads 90. The lease is due at 90,
-    and `LeaseLapses` fed 90 does not fire; fed the held 100 it does. The lapse may be lost
-    and not only delayed: the reference gives a temporal trigger "fire-once semantics"
-    and says "Temporal triggers fire once when the condition becomes true", so a firing
-    that the guard rejects at a raw 90 has no stated retry when the reading reaches 100,
-    where the condition is still true and does not become true again. A chained expiry rule
-    fed a `now` earlier than the one `LeaseLapses` wrote stops its chain, and that
-    `queue.latest` stands with no lapse applied; the alternate in which `LeaseLapsed`
-    carries the tick's `now` has no such guard. An action fed the raw reading is rejected
-    for its time, which is the "wall clock with refusal" option and is not ruled. The draft therefore says in the Clock comment that the `requires`
-    "is not a refusal", that "no lapse or decay is held back by it", and that "An
+    and `LeaseLapses` fed 90 does not fire; fed the held 100 it does. The lapse may be
+    lost and not only delayed: the reference gives a temporal trigger "fire-once
+    semantics" and says "Temporal triggers fire once when the condition becomes true", so
+    a firing that the guard rejects at a raw 90 has no stated retry when the reading
+    reaches 100, where the condition is still true and does not become true again. A
+    chained expiry rule fed a `now` earlier than the one `LeaseLapses` wrote stops its
+    chain, and that `queue.latest` stands with no lapse applied; the alternate in which
+    `LeaseLapsed` carries the tick's `now` has no such guard. An action fed the raw
+    reading is rejected for its time, which is the "wall clock with refusal" option and
+    is not ruled. The draft therefore says in the Clock comment that the `requires` "is
+    not a refusal", that "no lapse or decay is held back by it", and that "An
     implementation whose source can run back must not hand a rule the earlier reading."
     Those sentences are comments, and the checker reads only the `requires`.
+  - What it costs, the Quint series: read as the rules stand, it is QM09's second row,
+    the Allium "refuses a reading behind it", and QM09 says "This row is not complete, in
+    two respects, and nothing here settles either." Properties the series has written
+    say a step is answered whatever the clock reads, and with the clock behind they fail
+    as written: `PublishAnsweredByOneRule`, `NeverRefusedForCapacity`,
+    `MarksStandHoweverLeaseEnds` and its release variant. `TickIsItsStages` asks that
+    nothing is due after a tick, and for a tick whose read is refused "the property has
+    no case for it". QM09 edits no property to pass; it lists them and stops for a
+    ruling. Under this row QM11 "replays forward advances only" (QM09, "What QM11 needs,
+    either way"). The draft's comment that `now` "as the rules see it" is never behind
+    the latest time does not change what the `requires` says to a tool that transcribes
+    rules.
   - What it costs, the first value: `latest` has none until the module states the start
-    of a deployment, which the start rule of
-    `tickets/T47-start-rule-and-config-bounds.md` will do. That value must be at or
-    before the first `now` a rule reads, since a later one would hold back the first
-    grant. The five invariants say nothing of `latest` while the queue holds no lease and
-    no entry, so they do not fix it. The draft's Queue comment says so.
-- **Form (b): the specification only states it.** A Clock comment says that an outcome's
-  `now` is at or after the `now` of every outcome before it. No state, no guard and no
-  invariant is added.
+    of a deployment (below).
+- **Form (a) without the `requires`: the rules neither hold it nor refuse it.** An
+  alternate the drafting found. The field, the `ensures: queue.latest = now` and the five
+  invariants stay; the seventeen guards go, and "`now` never decreases" is stated in the
+  Clock comment as in form (b).
+  - What it gives: the checkable bound on past stamps, with no guard that can hold back
+    an action, a lapse or a decay.
+  - What it costs: without the guard nothing in the rules stops `queue.latest` from
+    moving back, so the five invariants hold only if no rule is handed a `now` earlier
+    than the last. With a grant stamped 100, a renewal handed 90 sets `queue.latest` to
+    90 and breaks `GrantedNotAfterLatest`. That condition is prose, as in form (b). It
+    is none of QM09's three rows: the latest time is kept, and a reading behind it is
+    neither held nor refused but written. QM09 says that when the Allium's lines decide
+    for none of the rows it stops and asks. The first value is needed as under the
+    guarded form.
+- **Form (b): the specification only states it.** A base variant. A Clock comment says
+  that an outcome's `now` is at or after the `now` of every outcome before it. No state,
+  no guard and no invariant is added.
   - What it gives: the smallest change. Allium's own reference lists monotonicity, "the
     watermark never decreases", among the properties an invariant cannot express and
     sends it to prose (`allium-skill-reference/allium/language-reference.md`,
@@ -181,44 +246,64 @@ are that ticket's suggestion and not a ruling. Both forms are drafted and checke
     specification states the property. It takes the hold out of no implementation:
     ruling 4 keeps the hold as a backstop with anchored monotonic, and open point 7 says
     where "wall clock with refusal" differs.
-- **A middle form the drafting found: form (a) without the `requires`.** The field, the
-  `ensures: queue.latest = now` and the five invariants stay; the seventeen guards go,
-  and "`now` never decreases" is stated in the Clock comment as in form (b). It is
-  checked as an alternate under The draft.
-  - What it gives: the checkable bound on past stamps, with no guard that can hold back
-    an action, a lapse or a decay.
-  - What it costs: without the guard nothing in the rules stops `queue.latest` from
-    moving back, so the five invariants hold only if no rule is handed a `now` earlier
-    than the last. With a grant stamped 100, a renewal handed 90 sets `queue.latest` to
-    90 and breaks `GrantedNotAfterLatest`. That condition is prose, as in form (b). The
-    first value is needed as in form (a).
+  - What it costs, the Quint series: it is QM09's third row, one value, on which a
+    negative advance "is a step no rule answers and changes nothing". QM11 then replays
+    forward advances only, and says of the Rust's hold that it "stays covered by
+    `now_never_goes_back_when_the_clock_does` and by the proptest walk's backward
+    advances".
 
-**Sub-point 1c, found while drafting: which outcomes move the latest time under form
-(a).** The ticket's sketch moves it in each rule that reads `now`, and the base text
-does that. The other fifteen rules read no `now`. Six of them start an outcome of their
-own: the two joins, `PublishIntoNewPocket`, `PublishNewKey`, `DeferBehindHeldVersion` and
-`PullFindsNoPocket`; the rest are reached by a chain. Under the base text a publish into
-a new pocket leaves `queue.latest` alone, as a rejected action does. Non-decrease is then
-stated over the rules that read `now`, in the draft's words "the now of a rule that reads
-it is at or after the now of every such rule before it". An outcome that reads none has
-no place in that order: it stamps nothing, and a rule after it may read a `now` earlier
-than the time it was processed. The other answer is that every outcome moves the latest
-time, and the six rules gain the same `requires` and `ensures`. The difference shows only
+**The first value of `latest`**, under each of the three forms that keep it. `Queue` has
+none until the module states the start of a deployment, which the start rule of
+`tickets/T47-start-rule-and-config-bounds.md` will do. The five invariants say nothing of
+`latest` while the queue holds no lease and no entry, so they do not fix it. The drafts'
+Queue comments say so. Under the guarded form the value must be at or before the first
+`now` a rule reads, since a later one would hold back the first grant. Under the held
+form a later one holds nothing back and is stamped in place of the reading. The Rust's
+`latest` starts at `Timestamp`'s default, 0 (`crates/libpachinko/src/queue.rs`,
+`Queue::new`), below every reading, while the library's walk starts its clock at 1,000
+(`START` in `crates/libpachinko/tests/queue/walk.rs`). QM09 says what a first value at
+the clock's start costs: "from 1,000, an advance by -50 and then the first step that
+reads the clock leave the Rust's latest time at 950 and such a model's at 1,000", and
+such a model "cannot be replayed over a negative advance". So a first value that is not
+below every reading departs from the Rust at the first backward step.
+
+**Sub-point 1c, found while drafting: which outcomes move the latest time under the forms
+that keep it.** The ticket's sketch moves it in each rule that reads `now`, and the base
+text does that. The other fifteen rules read no `now`. Six of them start an outcome of
+their own: the two joins, `PublishIntoNewPocket`, `PublishNewKey`,
+`DeferBehindHeldVersion` and `PullFindsNoPocket`; the rest are reached by a chain.
+`tickets/T45-drop-joining.md` removes the two join rules, which leaves four. Under the
+base text a publish into a new pocket leaves `queue.latest` alone, as a rejected action
+does. Non-decrease is then stated over the rules that read `now`, in the draft's words
+"the now of a rule that reads it is at or after the now of every such rule before it". An
+outcome that reads none has no place in that order: it stamps nothing, and a rule after
+it may read a `now` earlier than the time it was processed. The other answer is that
+every outcome moves the latest time, and those rules gain the same `requires` and
+`ensures`, or under the held form the same `let` and `ensures`. The difference shows only
 when an implementation's clock source runs back, and then as which time the hold stands
 at; [Consequences](#consequences) gives the case in which the Rust's stamps would differ
-from today's. Form (b) words non-decrease over outcomes and holds no state, so the module
-cannot tell the two answers apart there; the answer still says whether an
-implementation's hold moves on such an outcome. Open point 3 is the same question for a
-tick with nothing due.
+from today's. The two answers pull the Rust in opposite directions. Under the base
+answer its three publishes that stamp nothing stop moving the hold. Under the other
+answer it gains clock reads it does not have today: the comment on `Walk::now` in
+`crates/libpachinko/tests/queue/walk.rs` says the queue reads its clock "never in a
+refused lease action, a `NoPocketAvailable` pull, a join or an `Advance`". Form (b)
+words non-decrease over outcomes and holds no state, so the module cannot tell the two
+answers apart there; the answer still says whether an implementation's hold moves on
+such an outcome. Open point 3 is the same question for a tick with nothing due.
 
-**What neither form can say.** The specification sees only the `now` a rule reads. It
-cannot see a clock reading no rule used, so it cannot by itself require that an
+**What the module can say of a reading no rule used.** Under the guarded form, the form
+without the `requires` and form (b), the specification sees only the `now` a rule reads.
+It cannot see a clock reading no rule used, so it cannot by itself require that an
 implementation's hold stay where it was after a refusal. An implementation that keeps a
 reading before it knows whether the action is accepted, as the Rust does today on a
 publish refused for an equal rank, moves its hold on a refusal while no rule fires.
 Scenario S085 shows where the hold stands by stepping outside the model: it sets the fake
-clock back after the refusal and renews. Under either form that probe stays the scenario
-catalog's job.
+clock back after the refusal and renews. Under those three forms that probe stays the
+scenario catalog's job. Under the held form the module can say it. The hold is
+`queue.latest`; a rejected action fires no rule and leaves it alone; and the next rule
+takes the greater of its own reading and that. S085 is then a trace of the module: the
+latest time is 100, an action is rejected while the clock reads 500, the clock reads 100
+again, and a renewal takes `at = max(100, 100)` and extends the lease from 100.
 
 ### Open point 2: is a tick one outcome?
 
@@ -281,7 +366,20 @@ behind.
   `TickMovesTimeOn`, on a `Tick()` trigger, and the checker accepts that trigger only
   when a surface provides it, so it also needs the Timekeeping surface of open point 4.
   Under "the tick as rules" `Tick()` starts a chain whether or not anything is due, so
-  every tick is an outcome.
+  every tick is an outcome. A `TickMovesTimeOn` rule makes an idle tick fire a rule, and
+  the Quint series is written against an idle tick that fires none.
+  `.scratch/quint-model/QM11-replay-lapses-and-time.md` says of a tick that "`fired` is
+  empty exactly when `TickReport::is_empty()`", and `.scratch/quint-model/README.md`
+  gives its `Rule` type "one variant for each Allium rule" and says "from QM09, `advance`
+  and a `tick` with nothing due move only the clock". Under form (b), which holds no
+  state, an idle tick that moves time is a sentence of the Clock comment and no rule.
+  Under the held form the latest time is state, so an idle tick that moves it either
+  fires such a rule or is said in the comment alone, with no rule that writes
+  `queue.latest`.
+
+QM09 leaves this point to the ruling. After a tick that finds nothing due, it says, "the
+clock is what the landed Allium says of T42's open point 3; if it says nothing, that is a
+ruling with no row, and step 2 stops".
 
 The difference shows only when the clock source runs back after an idle tick. With the
 hold at 100, an idle tick reads 200, the source then reads 150, and a pull is granted.
@@ -301,7 +399,11 @@ What it reports. The replacement sentences are under [The draft](#the-draft).
   gives more than that: the entries, from which the counts follow.
 - **The lapsed leases and the decayed entries**, as the double answers today. A test can
   then say which entry decayed. The Rust's `TickReport` would have to carry the entries,
-  which it only counts today.
+  which it only counts today. `TickReport` is public unconditionally, while
+  `SupersededRecord`, `DeadLetter` and `ShedReason` are exported only behind the
+  `testing` feature (`crates/libpachinko/src/queue.rs`) until the ruling on open question
+  2 lands, which is `tickets/T39-decide-q2-q6.md`, deferred. So this answer brings that
+  export forward.
 
 Where the tick is stated:
 
@@ -315,8 +417,12 @@ Where the tick is stated:
   `TickDrains`), a guarantee for the report, and the three temporal rules under
   `timeout:`, so that the decays are listed on a surface for the first time. Tests cite a
   guarantee by name, as they cite `HeldRecordsOldestFirst`. A guarantee is a comment
-  under a name, and it binds the rules no more than the Clock comment does. It is checked
-  as an alternate under The draft.
+  under a name, and it binds the rules no more than the Clock comment does. In the
+  drafted alternate `Consuming` keeps its `timeout: LeaseLapses`, so `LeaseLapses` is
+  listed on two surfaces; moving it is a further choice. Two new named guarantees also
+  oblige the Quint model, which by decision 0022 checks "Every invariant and every
+  guarantee of the Allium the model has reached, as a property under its Allium name,
+  transcribed whole". It is checked as an alternate under The draft.
 - **In rules ("the tick as rules").** `Tick()` becomes a trigger that a
   `surface Timekeeping` provides. One rule answers it and emits `LeaseLapsed` with the
   tick's `now` for each active lease due, then `LapsesApplied` with the same `now`; a
@@ -335,7 +441,9 @@ Where the tick is stated:
   as an alternate under The draft.
 - **On the operator surface** that `tickets/T39-decide-q2-q6.md` will add for the shed
   queues. T39 is deferred until after the MVP, so this waits on it, and no text for it
-  can be checked before that surface exists.
+  can be checked before that surface exists. That surface is read-only by T39's ruling,
+  "nothing the operator does changes state", so it could carry a guarantee about the tick
+  but not a `Tick()` the operator provides.
 
 `tickets/T43-caller-contract.md` owns what pull, renew, ack, nack, publish and release
 answer. What a tick reports is this record's.
@@ -360,6 +468,34 @@ equal `shed_at`, or of two dead letters with equal `nacked_at`, is removed first
 capacity (`NeverRefusedForCapacity`). Tick order says under its third question that "A
 capacity stamp tie still needs a decision if which entry survives matters". Nothing
 reclaims for capacity today, so nothing observes it yet.
+
+The Quint series is written against answers to some of these. They are tickets'
+assumptions, set down before any ruling, and not rulings:
+
+- The lapses. `.scratch/quint-model/QM09-clock-timestamps-decay.md` plans to walk "the
+  due leases, by `expires_at` and then by grant" (its claim B), and gives the Rust's
+  order as earliest `expires_at` first, then lease id.
+  `.scratch/quint-model/QM11-replay-lapses-and-time.md`, "Design proposed", has three
+  cases for what the landed Allium says. "It fixes earliest `expires_at` first and then
+  the Rust's tie-break": the model's tick follows it. "It fixes another order. Then the
+  Rust departs from the Allium", and QM11 stops. "It fixes none": the model takes the due
+  lapses in any order and records the one it took, and the case "goes to the maintainer
+  as an Open point, with the options written there and none chosen".
+- The tie-break "lease id". The Quint model identifies a lease by its place in the order
+  of grants; decision 0022 says its identity is "its index in the list, in the order of
+  granting", and `quint/pachinko.qnt` says the same. So "lease id" in the model is grant
+  order. A UUIDv7 id, which `tickets/T43-caller-contract.md` makes the lease id, is not:
+  Tick order says "Two ids from one millisecond can then sort in either grant order."
+- The shed entries. `.scratch/quint-model/README.md` says "The two shed queues are lists
+  in creation order, not sets".
+- The decays. QM09 says "The decays need no such choice": removing the due entries in any
+  order leaves the same two lists, "so no order among decays shows in the state", and it
+  shows only if a tick reports what it decayed, in order (open point 4). Within one
+  queue, two of the candidate orders are one order under ruling 1. Tick order says "With
+  a fixed TTL in each category and ordinary nondecreasing effective time, the insertion
+  and expiry-then-arrival orders agree within each queue", and QM11 says the same of the
+  model's creation order and the Rust's order, as "an argument, not a run". Those two
+  answers to the order within a category differ only where one of those premises fails.
 
 The base text says nothing on any of the five, as the module does today. Two things from
 this record bear on them. Under open point 2's "several outcomes", a tick that stops
@@ -455,7 +591,9 @@ are open:
 - **In the follow-up ticket that changes the code**, which `tickets/T42-clock-model.md`
   puts forward. Decision 0019 then stays true of the code until the code changes.
 - **With this record**, when the ruling is recorded. The note then stands in decision
-  0019 before the code it describes exists.
+  0019 before the code it describes exists. Decision 0019's file is not among the Files
+  touched of `tickets/T42-clock-model.md`, so this choice needs the maintainer to widen
+  that ticket.
 
 The follow-up of `tickets/T43-caller-contract.md`, for the lease id, and
 `tickets/T45-drop-joining.md`, for the join routes, add notes to decision 0019 too.
@@ -473,6 +611,13 @@ late action succeeds only until that tick. The maintainer has not ruled that the
 behaviour changes. This section works the intent out far enough to rule on, and chooses
 nothing. "Takeover" below means a pull by a consumer with no lease that is given a pocket
 whose lease is overdue.
+
+Two tickets of the Quint series are written against today's behaviour and say what they
+do if the intent has landed. `.scratch/quint-model/QM08-untimed-lapse-and-parking.md`
+says "That is a different behaviour, not a different time", and stops at its step 2 to
+ask. `.scratch/quint-model/QM09-clock-timestamps-decay.md` says "If that has landed, the
+lapse, the fragments and the mutants below no longer fit", and stops to ask whether it is
+rewritten first.
 
 The examples share one setup. `lease_ttl` is 10, `max_consecutive_expiries` is 3, and a
 tick comes every 1. Pocket A is at position 3, B at 7 and C at 9, all queued. At time 0
@@ -966,7 +1111,7 @@ What a lease does is in no clock document. Every lease effect below is arithmeti
 | --- | --- | --- | --- | --- | --- |
 | Wall clock plus the hold (today) | The system time, held at the latest reading | The reading can drop (Q5, Q8, Q15). `now` stands still until the wall clock passes the held value, and a lease not yet due at the held value lives longer by up to the size of the step (decision 0019 says "by the size of the step"; the correction example). A lease already due at the held value still lapses at the first tick | The reading jumps with it, and `now` follows where the reading is past the held value; a step that stays below the hold moves nothing. A lease active at the step loses up to the step of its life (the mirror case below). Not in the ticket's table | Linux and macOS: the wall clock counts the suspended time (Q39, from 2012, joined to Rust by Q29 and to Python by Q31). On resume `now` jumps, and every lease that came due lapses at the first tick (the suspend example). Windows: PEP 418's table gives `GetSystemTimeAsFileTime` Include Suspend "Yes" (Q39, from 2012), and that is one of the two calls Rust's table names (Q29). It has no row for `GetSystemTimePreciseAsFileTime`, which Rust names first and Python calls (Q29, Q31), so what the paths current Rust and Python take do across a suspend is not established | Yes, as right as the system clock is at each reading (Q5, Q8) |
 | Anchored monotonic (the starting position) | One wall reading at start, plus the monotonic time elapsed since. `now` is that sum, still held at the latest by the hold (ruling 4) | None on `now` after start. Python says so directly (Q6). The Rust `Instant` page says it never goes backwards (Q1, Q2) and is silent on steps of the system clock; by chain it reads `CLOCK_MONOTONIC` on Linux, which cannot be set or jump back (Q28, Q20), and `CLOCK_UPTIME_RAW` on macOS, "unaffected by frequency or time adjustments" (Q28, Q33). Windows, by chain: Rust reads `QueryPerformanceCounter` (Q28), which PEP 418 says "cannot be adjusted" (Q22, from 2012). That speaks of adjustment, and no source read establishes what a discontinuous step of the system time does on the path current Rust takes | Python: none on `now` after start (Q6). The Rust `Instant` page allows that an instant "may jump forwards" (Q2) and does not say whether a step of the system clock is such a jump. By chain, Linux: the listed sources speak only of a backward jump (Q20); outside the list, `CLOCK_MONOTONIC` "is not affected by discontinuous jumps in the system time" (Q42, joined to Rust by Q28). By chain, macOS: "unaffected by frequency or time adjustments" (Q28, Q33). Windows: as for a backward step | The Rust page: "it is also not specified whether system suspends count as elapsed time or not. The behavior varies across platforms and Rust versions" (Q2). By chain, Linux: not counted (Q28, Q35, Q36; outside the list, Q42 says it of current Linux). By chain, macOS for Rust: not counted (Q28, Q33; outside the list, Q41). macOS for Python: the listed sources conflict (Q35 against Q37); outside the list, Q41 says the clock Python reads is the one Rust reads. Windows: PEP 418 prints a question mark (Q35). Where it is not counted, `now` falls behind the wall clock by the time suspended and stays there (the suspend example) | Yes, as right as the wall clock was at the anchor reading and as the monotonic clock has run since. They are behind true time by every suspend the monotonic clock did not count, and off by any rate it does not share with true time |
-| Pure monotonic | Monotonic time since start | None, as for anchored | As for anchored | As for anchored, without the anchor | No. `Instant` gives no number at all (Q60), and the reference point of `time.monotonic()` is undefined (Q6), so a stamp means nothing after a restart or on another machine |
+| Pure monotonic | Monotonic time since start | None, as for anchored | As for anchored | As for anchored, without the anchor | No. `Instant` gives no number at all (Q60), and the reference point of `time.monotonic()` is undefined (Q6), so a stamp means nothing after a restart or on another machine. The library documents `Timestamp` as "milliseconds since the Unix epoch" (`crates/libpachinko/src/timestamp.rs`), and the service's clock refuses to start when the system time is before the epoch (`crates/pachinko/src/clock.rs`, `ServeError::ClockBeforeEpoch`); a count from process start would change that documented meaning |
 | Wall clock with refusal (this record's reading: the action or tick that read a time earlier than the latest is refused or skipped) | The system time; a reading earlier than the latest accepted one is not used | The reading can drop (Q5, Q8, Q15) and is detectable (Q15). Every action or tick that reads the clock is refused or skipped until the wall reading is back at the latest accepted one; a join reads no clock. A lease not yet due lives longer by up to the size of the step, as under the hold (the correction example). A lease already due at the latest accepted reading waits as well, because the tick that would lapse it is skipped; under the hold it lapses at the first tick | A reading later than the latest is accepted. A lease active at the step loses up to the step of its life | As the wall clock plus the hold: the resume is a forward reading | Yes, as right as the system clock is at each accepted reading |
 
 `time.get_clock_info()` reports at run time whether a clock is `monotonic` and
@@ -1447,9 +1592,9 @@ The whole patch against the specification.
 
 ### Form (a)
 
-Form (a) is form (b) with the following on top, shown as the difference between the two
-drafted modules with one line of context. The same three lines enter each of the
-seventeen rules that read `now`.
+This is the guarded form of open point 1. It is form (b) with the following on top, shown
+as the difference between the two drafted modules with one line of context. The same
+three lines enter each of the seventeen rules that read `now`.
 
 ```diff
 --- form (b)
@@ -1748,7 +1893,8 @@ placement needs a second timestamp.
 
 ### Alternates
 
-Each was checked as a whole patch, as the two forms were.
+Each was checked as a whole patch, as the two forms were. The base variants above are
+form (a) guarded and form (b) of open point 1.
 
 **Form (a) without the `requires`.** Form (a) with the seventeen
 `requires: now >= queue.latest` and their labels removed. "`now` never decreases" is
@@ -1757,6 +1903,92 @@ comment says any longer that a rule requires anything. The Clock comment says in
 "The queue holds the latest now a rule has read, queue.latest: every rule that reads now
 sets queue.latest to it, and a rule that reads no now leaves it alone. An implementation
 whose source can run back must not hand a rule the earlier reading."
+
+**Form (a), held.** Form (a) with the hold written into the rules, and no `requires` on
+time anywhere. It was drafted after the adviser's read of the Quint series. Its Queue
+comment and field:
+
+```text
+-- latest is the latest time. Every rule that reads the clock takes the
+-- greater of now and latest, stamps from that and sets latest to it,
+-- so latest never decreases (see Clock). Like next_position it has no
+-- first value until the module states the start of a deployment; a
+-- first value at or before every reading holds nothing back.
+entity Queue {
+    next_position: Integer
+    latest: Timestamp
+}
+```
+
+The first paragraph of its Clock comment:
+
+```text
+-- Clock ----------------------------------------------------
+-- now is the deployment's clock, read when a trigger is processed. The
+-- module names no source for it. A reading can be earlier than one
+-- before it; the queue's time never is. The queue holds the latest
+-- time, queue.latest, and every rule that reads the clock takes
+-- at = max(now, queue.latest), stamps from at and sets queue.latest to
+-- it: a reading behind the latest time is held at the latest time, and
+-- no action is rejected for its time. max is a black box, the greater
+-- of two times. Three things follow, decided by the maintainer on
+-- 2026-11-24.
+```
+
+The same `let` and the same `ensures` enter each of the fourteen rules that read the
+clock, as in `Renew`:
+
+```text
+rule Renew {
+    when: Renew(consumer, lease)
+    let at = max(now, queue.latest)
+    requires: lease.status = active
+    requires: lease.consumer = consumer
+    ensures: lease.expires_at = at + config.lease_ttl
+    ensures: queue.latest = at
+}
+```
+
+The three temporal triggers compare with the held time, and `LeaseLapsed` carries it:
+
+```text
+rule LeaseLapses {
+    when: lease: Lease.expires_at <= max(now, queue.latest)
+    let at = max(now, queue.latest)
+    requires: lease.status = active
+    ensures: LeaseLapsed(lease: lease, at: at)
+    ensures: queue.latest = at
+}
+```
+
+The three expiry rules read `at` and no clock of their own, so they carry neither the
+`let` nor the `ensures`:
+
+```text
+rule LeaseExpiryParksPocket {
+    when: LeaseLapsed(lease, at)
+    -- Both restate LeaseLapses: it and this rule are one outcome at one
+    -- time, at, so the lease it found active and due is still both, and
+    -- neither can fail.
+    requires: lease.status = active
+    requires: lease.expires_at <= at
+    let pocket = lease.pocket
+    -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
+    requires: pocket.status = leased
+    requires: pocket.consecutive_expiries + 1 >= config.max_consecutive_expiries
+    ensures: lease.status = expired
+    ensures: lease.ended_at = at
+    ensures:
+        for record in pocket.held_records:
+            Freed(lease: lease, record_key: record.key, ended_at: at)
+    ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
+    ensures: pocket.status = parked
+}
+```
+
+The five invariants are those of form (a). The rest of the Clock comment says of the
+queue's time what the base text says of `now`: it never decreases, it may repeat, an
+outcome has one time, and the tick is stated in prose as in both base variants.
 
 **`LeaseLapsed` carries the tick's `now`**, the stricter text of open point 5's first
 reading, built on form (a). `LeaseLapses` ends with
@@ -1943,6 +2175,12 @@ reversal it printed nothing.
 | Form (a) with `TickMovesTimeOn` and the Timekeeping surface | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
 | Form (b) with the Timekeeping surface | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
 | Form (b), the tick as rules | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
+| Form (a), held | exit 0 | exit 0, the same line | exit 0, the same line | exit 0 |
+
+The ninth row is a fifth run of the driver, of that one patch, at `1b7c51a` with this
+record and its ticket changed and uncommitted. There the unfiltered `git status --short`
+before the patch listed those two files, `git status --short docs/specs` listed the
+module after the `git apply`, and it printed nothing after the reversal. The first eight rows are still the fourth run.
 
 The gates check syntax and structure. They accept a comment whatever it says, so they
 show nothing about the wording of the Clock comment, and they do not show that an
@@ -1955,15 +2193,18 @@ Each consequence follows from the ruling or the open point its line names, and h
 if that point is ruled as the line says. The follow-up tickets land them; this record
 lands none.
 
-- **The specification.** Under either form it gains a Clock comment and the words due,
+- **The specification.** Under every form it gains a Clock comment and the words due,
   tick and outcome, and the Lease expiry comment and `ExpiryRecoversWithinTtl` are
-  reworded around the tick (rulings 1 to 3). Under form (a) it also gains
+  reworded around the tick (rulings 1 to 3). Under the guarded form it also gains
   `Queue.latest`, a guard and an effect in seventeen rules, and five invariants. Under
-  the base text no other guard or effect of a rule changes. Other answers change more:
-  sub-point 1c's other answer adds the `requires` and the `ensures` to six rules,
-  `TickMovesTimeOn` is a new rule, the alternate in which `LeaseLapsed` carries `at`
-  rewrites the expiry rules' guards and effects, and "the tick as rules" replaces the
-  three temporal rules. The lapse intent, if it is ruled in, changes rules as well.
+  the held form it gains `Queue.latest`, a `let` and an effect in fourteen rules, `at` on
+  `LeaseLapsed`, the temporal triggers' comparison with the held time, and the same five
+  invariants. Under either base text no other guard or effect of a rule changes. Other
+  answers change more: sub-point 1c's other answer adds the `requires` and the `ensures`
+  to six rules, `TickMovesTimeOn` is a new rule, the alternate in which `LeaseLapsed`
+  carries `at` rewrites the expiry rules' guards and effects, and "the tick as rules"
+  replaces the three temporal rules. The lapse intent, if it is ruled in, changes rules
+  as well.
 - **What a caller can see.** Under the base text and with today's source, nothing a
   caller can see changes for as long as that source does not run back. After a backward
   step of the source, the Rust's stamps under the base answers to sub-point 1c and open
@@ -1994,25 +2235,36 @@ lands none.
   stays the source, `SystemClock` stands as it is. The queue's hold stays in front of an
   anchored clock (ruling 4) and of today's wall clock.
 - **The double.** It holds no latest time today and lets its fake clock run back. Ruling
-  1 means its queue must not hand a rule a `now` earlier than the last. Under both forms
-  that is a hold in front of its rules, if it gains a real clock or keeps a fake that can
-  run back; if "wall clock with refusal" is ruled, it is whatever that option is ruled to
-  do with an earlier reading (open point 7). Form (a) adds a second reason: the double's tables answer a failed `requires`
-  with a refusal, and the restating guard must never be the thing that fails. Whether the
+  1 means its queue must not hand a rule a `now` earlier than the last. Under the held
+  form the hold is in the rules, and so in the double's rule tables. Under the other
+  forms it is a hold in front of its rules, if the double gains a real clock or keeps a
+  fake that can run back; if "wall clock with refusal" is ruled, it is whatever that
+  option is ruled to do with an earlier reading (open point 7). The guarded form adds a
+  second reason: the double's tables answer a failed `requires` with a refusal, and the
+  restating guard must never be the thing that fails. Whether the
   double gains a real clock is open point 7's question.
 - **The scenario catalog.** S085 stays as the probe that a refusal does not move the
   hold. Each further finding that a refusal moved it gains a row. S066 and S067 keep
   pinning branch A unless the lapse intent is ruled in.
-- **The Quint model.** It has no clock yet; the Quint series' clock ticket adds it after
-  the specification changes. Under form (a) the model's clock variable is `queue.latest`.
-  Under form (b) the model holds a clock the specification names only in a comment. Under
-  either, a model whose traces are replayed against an implementation has to keep three
-  values apart: the source's reading, the `now` a step is handed, and the latest time
-  held. Folded into one, a refused step could move the held time, or a reading that ran
-  back could change the next stamp.
+- **The Quint model.** It has no clock yet. The Quint series' clock ticket, QM09, adds it
+  after the specification changes, and picks its clock by what the landed rules do with a
+  reading behind the latest time (open point 1). Held: two values, `clock` and `now`, and
+  the ticket that replays the model's timed traces against the Rust, QM11, can replay a
+  backward step of the clock if the model's reading steps, its first `now` and its floor
+  are the Rust's. Refused: the same two values, four properties the series has written
+  fail as written with the clock behind, and QM09 stops; QM11 replays forward advances
+  only. Only stated: one value, on which a negative advance changes nothing; QM11 replays
+  forward advances only, and the Rust's hold stays covered by its own unit test and
+  proptest walk. Form (a) without the `requires` is none of the three, and QM09 stops and
+  asks. QM09 takes open point 3's answer from the landed Allium and stops if it gives
+  none; the series is written against an idle tick that fires no rule.
 - **Other tickets.** The start rule of `tickets/T47-start-rule-and-config-bounds.md`
-  creates the `Queue`, so under form (a) or the middle form it gives `latest` its first
-  value, at or before the first `now` a rule reads.
+  creates the `Queue`, so under any form that keeps the latest time it gives `latest` its
+  first value. Under the guarded form that value is at or before the first `now` a rule
+  reads. A value that is not below every reading also departs from the Rust, whose
+  `latest` starts at 0, at the first backward step of the clock, and QM09 says such a
+  model cannot be replayed over a negative advance (open point 1, "The first value of
+  `latest`").
   `tickets/T43-caller-contract.md` makes the lease id a UUIDv7 and leaves the source of
   its timestamp as a point to put. If that source is the specified `now`, then under
   anchored monotonic it is the anchored time and not the wall clock's reading, and under

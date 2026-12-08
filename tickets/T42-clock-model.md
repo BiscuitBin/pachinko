@@ -817,7 +817,7 @@ uncommitted changes:
 ```text
 $ python3 -I ai_tmp/review/T42-1/check_record_quotes.py docs/decisions/0026-clock-model.md
 ...
-27 quote ids, 27 blocks, 156 quoted lines checked; fragments: 12 checked against a quote, 8 against a file, 2 the record's own terms; 0 failures
+27 quote ids, 27 blocks, 156 quoted lines checked; fragments: 12 checked against a quote, 9 against a file, 2 the record's own terms; 0 failures
 exit 0
 ```
 
@@ -880,7 +880,7 @@ decreasing; and no rule that needs a resolution.
 
 ### The draft and its checks (step 4)
 
-The two variants and six alternates are in `docs/decisions/0026-clock-model.md`, "The
+The two variants and seven alternates are in `docs/decisions/0026-clock-model.md`, "The
 draft", as fenced text. The patches themselves stayed under `ai_tmp/t42/`. Each was
 applied to the worktree's `docs/specs/pachinko.allium` with `git apply`, checked, and
 reversed with `git apply -R`, in turn; no scratch copy of the module was used. The run
@@ -941,6 +941,45 @@ The ticket's Verification block is not evidence of scope at this checkpoint. Its
 `git diff ... origin/main...HEAD` lines compare commits, so they see nothing while the
 work is uncommitted; an uncommitted edit under `crates/` would pass them. Step 8 re-runs
 the block at the merge commit, beside `git status --short`, which does see the worktree.
+
+A ninth patch was drafted and checked after the record was committed: "form (a), held",
+in which the rules hold a reading behind the latest time (`ai_tmp/t42/alt-a-held.patch`).
+It came out of an outside adviser's read of the Quint series, which the maintainer asked
+for at the step 6 stop (`ai_tmp/review/T42-neon/advice.md`; what was checked of it is in
+`ai_tmp/review/T42-neon/verified.md`). It is a fifth run of the driver, of that one patch
+(`ai_tmp/t42/check-drafts-5.log`).
+
+`1b7c51a` with this ticket and the record changed and uncommitted (the run quoted is the
+last, made after one comment of the draft was corrected):
+
+```text
+form (a), held                             git apply: 0  just check-specs: 0  just analyse-specs: 0  git apply -R: 0
+```
+
+The controls of that run. The unfiltered status before the patch lists this ticket's two
+changed files and nothing under `docs/specs`; the filtered status lists the module after
+the `git apply` and prints nothing after the reversal:
+
+```text
+positive control, before any patch: git status --short (must list this ticket's files, nothing under docs/specs)
+ M docs/decisions/0026-clock-model.md
+ M tickets/T42-clock-model.md
+exit 0
+===== alt-a-held
+git apply exit 0
+positive control: git status --short docs/specs (must list the module)
+ M docs/specs/pachinko.allium
+exit 0
+...
+git apply -R exit 0
+git status --short docs/specs (must print nothing):
+exit 0
+```
+
+The record's quotations from the Quint series' tickets, decision 0022, T39, Tick order
+and the Rust were checked by a third script over the record,
+`ai_tmp/review/T42-1/check_record_series_quotes.py`: each quoted phrase is in the file
+the record names, read with line breaks as spaces and without code-span or bold marks.
 
 One departure, recorded: the probe's `just test` ran while a `just verify-quint` of
 another ticket was live in its own worktree on this machine. The maintainer had asked
@@ -1046,6 +1085,42 @@ failures) and every fenced draft text with its file (0 failures), and `just chec
 passed as quoted above.
 
 ### The maintainer's ruling (step 6)
+
+**2026-12-07, the first asking.** The record was committed as `1b7c51a` and the points
+were put as question dialogs, in the ticket's order, six dialogs of at most four
+questions, beside a page that listed every question and option. To each of the first
+four questions (open point 1, the sub-point on which outcomes move the latest time, open
+point 3 and open point 2) the maintainer answered, quoted in full:
+
+> /show-me using diagrams and visuals that will effectively impart understanding and
+> drive towards alignment. Also request advice from Neon (`agy`), ensure that we are
+> aligned with encoded intent from the Quint specs, decisions, and other sources.
+
+That names two things outside step 6's list, so nothing was ruled and the asking stopped
+there. What followed:
+
+- **The page.** `/show-me` is a skill only the maintainer can invoke; the harness refused
+  it to the agent. A page with a diagram for each open point was built by ordinary means
+  under `ai_tmp/t42/step6/`, and the maintainer was told they can run `/show-me`
+  themselves.
+- **Neon's advice.** The Antigravity CLI, `agy --model gemini-4-neon-high --mode plan`,
+  headless, file reads only, was given the record, the 24 questions and the sources the
+  maintainer named, and asked which option of each question is aligned with intent
+  already encoded and which contradicts it. Its advice stayed in
+  `ai_tmp/review/T42-neon/`. A separate subagent checked each claim it made about the
+  record against the file it cites: all ten held, two more narrowly than stated, and one
+  quotation was attributed to the wrong ticket.
+- **What the advice changed.** The record had not read the Quint series' clock ticket,
+  `.scratch/quint-model/QM09-clock-timestamps-decay.md`, whose section "How the clock
+  moves" already frames open point 1 by what the rules do with a reading behind the
+  latest time, nor `.scratch/quint-model/QM11-replay-lapses-and-time.md`, which says
+  which clock steps it can then replay. Open point 1 is now written around that question,
+  with a fourth form drafted and checked, "form (a), held", in which the rules themselves
+  hold such a reading. The costs the series' tickets imply for other options (the report
+  that carries entries, a rule for an idle tick, the tie-break by lease id, the first
+  value of the latest time) were added to those options. No option was removed and none
+  is recommended in the record; Neon's own choices are shown to the maintainer as Neon's,
+  apart from the options.
 
 ### The follow-up tickets and review T42-2 (step 7)
 
