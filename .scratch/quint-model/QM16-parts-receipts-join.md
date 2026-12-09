@@ -1871,11 +1871,156 @@ Addressed as new commits on `ticket/qm16-parts-receipts-join` (no force-push):
 9. **`docs/how-to/work-with-the-specs.md` (5-step green line):** updated the quoted `just verify-quint` line to the committed model's counts and T45's recorded five-step run (`verify-quint: quint: verified in 2668 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 30 runs, 1 receipt`).
 10. **Merge `origin/quint-spec` (`cccf280`, PR #80, documents only):** merged cleanly into `ticket/qm16-parts-receipts-join` with merge commit `710cbca` (`Merge origin/quint-spec (cccf280) into ticket/qm16-parts-receipts-join`).
 
-Pre-push targeted verification (full `Verification` at this commit follows in the next commit):
+Pre-push targeted verification (commit `71712fa64b2f3d28d4f0a64f3753130d39e1a4d6`):
 
 - `ai_tmp/qm16/test_review_fixes.py` (Python `cmd_write_receipt` staging-unlink/double-fail/race/signal tests; `dash` and `bash` `on_exit` rollback/chmod-555-error/SIGTERM/`already holds` harness; M3 single-part and whole-receipt canary placement; L3 mutant unknown-instance and wrong-bound slug checks; Item 5 version/duplicate-canary/wrong-canary-count): exit 0 (`ALL REVIEW FIX UNIT TESTS PASSED!`).
 - Live `just verify-quint-join` controls against current scripts (`canary-after-pass`, `receipt-version`, `canary-twice`, `canary-count`, `mutant-unknown-inst`): all exited 1 with their expected `FAILED:` lines; green join exited 0 (`36 runs, 6 receipts`).
 - Live `just verify-quint-part pachinko_walk.mutants-1of1` on `tiny`: green run exited 0 (`1 runs; a receipt, not a verdict`), repeat exited 1 (`already holds`, pre-existing receipt unchanged by `cmp`), and broken-pipe-after-`caught by` (`post-publish`) exited 1 and left an empty receipts directory.
+
+#### Verbatim `Verification` script at `71712fa64b2f3d28d4f0a64f3753130d39e1a4d6` (exit 0)
+
+Ran under `dash` (`/bin/sh -> dash`) with zero edits to the updated `## Verification` block (`just check` middle output elided to its validation and closing lines):
+
+```text
+71712fa64b2f3d28d4f0a64f3753130d39e1a4d6
+pachinko_walk max-steps=5
+pachinko_walk pass-shards=1
+pachinko_walk max-steps=4
+pachinko_walk pass-shards=4
+pachinko_walk max-steps=3
+pachinko_walk pass-shards=4
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+whole: exit 0
+verify-quint: ai_tmp/qm16/verify/low: 1 instance, 36 properties, 10 witnesses, 18 mutants
+verify-quint: pachinko_walk: pass 1 of 4: 9 properties hold for 4 steps (208 s, port 54235)
+verify-quint: pachinko_walk: pass 2 of 4: 9 properties hold for 4 steps (154 s, port 56663)
+verify-quint: pachinko_walk: pass 3 of 4: 9 properties hold for 4 steps (216 s, port 42409)
+verify-quint: pachinko_walk: pass 4 of 4: 9 properties hold for 4 steps (307 s, port 56715)
+verify-quint: pachinko_walk: 36 properties hold for 4 steps, in 4 pass runs
+verify-quint: ai_tmp/qm16/verify/low: verified in 2373 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 33 runs, 1 receipt
+pachinko_walk.pass-1of4: exit 0
+part pachinko_walk.pass-1of4
+verify-quint: ai_tmp/qm16/verify/low: part pachinko_walk.pass-1of4 done in 239 s: 2 runs; a receipt, not a verdict
+pachinko_walk.pass-2of4: exit 0
+part pachinko_walk.pass-2of4
+verify-quint: ai_tmp/qm16/verify/low: part pachinko_walk.pass-2of4 done in 233 s: 2 runs; a receipt, not a verdict
+pachinko_walk.pass-3of4: exit 0
+part pachinko_walk.pass-3of4
+verify-quint: ai_tmp/qm16/verify/low: part pachinko_walk.pass-3of4 done in 274 s: 2 runs; a receipt, not a verdict
+pachinko_walk.pass-4of4: exit 0
+part pachinko_walk.pass-4of4
+verify-quint: ai_tmp/qm16/verify/low: part pachinko_walk.pass-4of4 done in 359 s: 2 runs; a receipt, not a verdict
+pachinko_walk.witnesses: exit 0
+part pachinko_walk.witnesses
+verify-quint: ai_tmp/qm16/verify/low: part pachinko_walk.witnesses done in 407 s: 10 runs; a receipt, not a verdict
+pachinko_walk.mutants-1of1: exit 0
+part pachinko_walk.mutants-1of1
+verify-quint: ai_tmp/qm16/verify/low: part pachinko_walk.mutants-1of1 done in 994 s: 18 runs; a receipt, not a verdict
+canary pachinko_walk 4 37
+canary pachinko_walk 4 37
+canary pachinko_walk 4 37
+canary pachinko_walk 4 37
+join: exit 0
+verify-quint: ai_tmp/qm16/verify/low: 1 instance, 36 properties, 10 witnesses, 18 mutants
+verify-quint: ai_tmp/qm16/verify/low: verified in 2506 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 36 runs, 6 receipts
+verify-quint: pachinko_walk: 36 properties hold for 4 steps, in 4 pass runs
+missing-part: exit 1
+verify-quint: FAILED: no receipt for pachinko_walk.pass-4of4
+dropped: exit 1
+verify-quint: FAILED: OldestFirst for pachinko_walk is in no pass receipt
+twice: exit 1
+verify-quint: FAILED: OldestFirst for pachinko_walk is in two pass receipts: ai_tmp/qm16/verify/controls/twice/pachinko_walk.pass-2of4.receipt and ai_tmp/qm16/verify/controls/twice/pachinko_walk.pass-3of4.receipt
+other-model: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/other-model/pachinko_walk.mutants-1of1.receipt: model digest 0000000000000000000000000000000000000000000000000000000000000000 was made on another model
+other-runner: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/other-runner/pachinko_walk.mutants-1of1.receipt: runner digest 0000000000000000000000000000000000000000000000000000000000000000 was made on another runner
+other-helper: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/other-helper/pachinko_walk.mutants-1of1.receipt: helper digest 0000000000000000000000000000000000000000000000000000000000000000 was made on another helper
+foreign-part: exit 1
+verify-quint: FAILED: pachinko_walk.pass-5of4 (in ai_tmp/qm16/verify/controls/foreign-part/pachinko_walk.pass-4of4.receipt) is not a part of ai_tmp/qm16/verify/low
+part-twice: exit 1
+verify-quint: FAILED: two receipts for pachinko_walk.witnesses: ai_tmp/qm16/verify/controls/part-twice/again.receipt, ai_tmp/qm16/verify/controls/part-twice/pachinko_walk.witnesses.receipt
+swapped: exit 1
+verify-quint: FAILED: under pachinko_walk.pass-2of4 (in ai_tmp/qm16/verify/controls/swapped/pachinko_walk.pass-1of4.receipt), LeasedHasOneActiveLease belongs to another part
+pachinko_walk max-steps=5
+other-bound: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/other-bound/pachinko_walk.mutants-1of1.receipt: bounds digest b2f30ab2b0b302ff8e35fab29a88f746a7dba704b9b5b19b5443eb6b45d39590 was made on another bounds
+receipt-version: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/receipt-version/pachinko_walk.witnesses.receipt line 1 is not 'verify-quint-receipt 1': 'verify-quint-receipt 2'
+canary pachinko_walk 4 37
+no-canary: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/no-canary/pachinko_walk.pass-1of4.receipt holds a pass and no canary for pachinko_walk
+canary-twice: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/canary-twice/pachinko_walk.pass-1of4.receipt holds 2 canaries for pachinko_walk, not 1
+canary-count: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/canary-count/pachinko_walk.pass-1of4.receipt: canary for pachinko_walk checked 36 state invariants, not 37
+canary-after-pass: exit 1
+verify-quint: FAILED: under pachinko_walk.pass-1of4 (in ai_tmp/qm16/verify/controls/canary-after-pass/pachinko_walk.pass-1of4.receipt), canary pachinko_walk follows pass (belongs to another part)
+witness pachinko_walk 4 witness_RequeueUnsettledRecord
+witness-missing: exit 1
+verify-quint: FAILED: no receipt for witness witness_RequeueUnsettledRecord on pachinko_walk
+witness-twice: exit 1
+verify-quint: FAILED: two receipts for witness witness_RequeueUnsettledRecord on pachinko_walk: ai_tmp/qm16/verify/controls/witness-twice/pachinko_walk.pass-1of4.receipt and ai_tmp/qm16/verify/controls/witness-twice/pachinko_walk.witnesses.receipt
+mutant qm05-zero-pull-batch pachinko_walk 4 PullBatchPositive 0cc87c3a34a132021078ba4aef9cd7c6183db625340857872c95c008e1e0ab79
+mutant-missing: exit 1
+verify-quint: FAILED: no receipt for mutant qm05-zero-pull-batch
+mutant-twice: exit 1
+verify-quint: FAILED: two receipts for mutant qm05-zero-pull-batch: ai_tmp/qm16/verify/controls/mutant-twice/pachinko_walk.mutants-1of1.receipt and ai_tmp/qm16/verify/controls/mutant-twice/pachinko_walk.witnesses.receipt
+other-patch: exit 1
+verify-quint: FAILED: qm05-zero-pull-batch (in ai_tmp/qm16/verify/controls/other-patch/pachinko_walk.mutants-1of1.receipt) was made on another patch (got pachinko_walk PullBatchPositive 0000000000000000000000000000000000000000000000000000000000000000, expected pachinko_walk PullBatchPositive 0cc87c3a34a132021078ba4aef9cd7c6183db625340857872c95c008e1e0ab79)
+patch-dropped: exit 1
+verify-quint: FAILED: qm05-zero-pull-batch (in ai_tmp/qm16/verify/controls/patch-dropped/pachinko_walk.mutants-1of1.receipt) is not a patch of ai_tmp/qm16/verify/controls/low-dropped
+unknown-kind: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/controls/unknown-kind/pachinko_walk.witnesses.receipt line 17 is of a kind this recipe does not know, 'extra': 'extra 1'
+part-5of4: exit 1
+verify-quint: FAILED: pachinko_walk.pass-5of4 is not a part of ai_tmp/qm16/verify/low
+part-1of5: exit 1
+verify-quint: FAILED: pachinko_walk.pass-1of5 is not a part of ai_tmp/qm16/verify/low
+part-mutants: exit 1
+verify-quint: FAILED: pachinko_walk.mutants-1of2 is not a part of ai_tmp/qm16/verify/low
+already-there: exit 1
+verify-quint: FAILED: ai_tmp/qm16/verify/receipts already holds pachinko_walk.witnesses.receipt
+module pachinko_scratch {
+no-patch: exit 1
+verify-quint: FAILED: pachinko_scratch.mutants-1of1 is not a part of ai_tmp/qm16/verify/controls/two-instances
+two-instances: exit 0
+verify-quint: ai_tmp/qm16/verify/controls/two-instances: verified in 1410 s: 2 instances, 36 properties, 10 witnesses, 1 mutants, 28 runs, 1 receipt
+  val ScratchSplit = and { state.leases.length() >= 0, state.pockets.keys().size() >= 0 }
+  val ScratchLate = state.leases.length() < 1
+split-whole: exit 1
+verify-quint: FAILED: pachinko_walk: Apalache checked 39 state invariants, not 38
+split-1: exit 1
+verify-quint: FAILED: pachinko_walk: Apalache checked 39 state invariants, not 38
+split-2: exit 1
+verify-quint: FAILED: pachinko_walk: Apalache checked 39 state invariants, not 38
+split-3: exit 1
+verify-quint: FAILED: pachinko_walk: Apalache checked 39 state invariants, not 38
+split-4: exit 1
+verify-quint: FAILED: pachinko_walk: Apalache checked 39 state invariants, not 38
+split-witnesses: exit 0
+verify-quint: ai_tmp/qm16/verify/controls/split-property: part pachinko_walk.witnesses done in 404 s: 10 runs; a receipt, not a verdict
+late-whole: exit 1
+verify-quint: FAILED: pachinko_walk: pass 1 of 4: violated on the unchanged model: ScratchLate
+ScratchLate is in pachinko_walk.pass-1of4
+late-owner: exit 1
+verify-quint: FAILED: pachinko_walk: pass 1 of 4: violated on the unchanged model: ScratchLate
+late, pachinko_walk.pass-2of4: exit 0
+late, pachinko_walk.pass-3of4: exit 0
+late, pachinko_walk.pass-4of4: exit 0
+late, pachinko_walk.witnesses: exit 0
+late, pachinko_walk.mutants-1of1: exit 0
+late-others: exit 1
+verify-quint: FAILED: no receipt for pachinko_walk.pass-1of4
+survivor: exit 1
+verify-quint: FAILED: qm05-control: survives: OneActiveLeasePerPocket held for 3 steps
+post-publish: exit 1
+verify-quint: qm04-new-pocket-counter-short: caught by RecordPositionsBelowNext (36 s, port 42585)
+Validated 57 pages and 58 canonical topics.
+Validated AGENTS.md, 2 adapters, and 14 skills.
+All checks passed and the worktree is unchanged.
+```
+
+In `post-publish`, `ai_tmp/qm16/verify/controls/post-publish.err` recorded `scripts/verify-quint.sh: 142: printf: printf: I/O error` on the closing `say` after `helper write-receipt` published, and `ai_tmp/qm16/verify/controls/post-publish.ls` was empty (0 bytes), confirming `on_exit` removed the published receipt.
 
 ## Open points
 
