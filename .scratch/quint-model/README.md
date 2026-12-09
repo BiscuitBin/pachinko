@@ -265,7 +265,7 @@ snapshot.
 | QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05, QM22 | L | todo |
 | QM07 | Deferral behind the held version | `QM07-deferral.md` | QM06 | L | todo |
 | QM08 | The untimed lapse and parking | `QM08-untimed-lapse-and-parking.md` | QM07 | M | todo |
-| QM09 | The clock, timestamps and decay | `QM09-clock-timestamps-decay.md` | QM08, T41, and the specification ticket T42 creates | L | todo |
+| QM09 | The clock, timestamps and decay | `QM09-clock-timestamps-decay.md` | QM08, T41, T55 | L | todo |
 | QM10 | Conformance: the Rust replays the model's traces | `QM10-rust-replay.md` | QM07 | M | todo |
 | QM11 | Conformance: lapses and time | `QM11-replay-lapses-and-time.md` | QM09, QM10 | S | todo |
 | QM12 | Follow-up: the Python double replays the same traces | `QM12-double-replay.md` | QM10 | M | todo |
