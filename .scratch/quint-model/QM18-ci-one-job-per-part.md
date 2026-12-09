@@ -1324,7 +1324,90 @@ index 18988e4..9fde641 100755
  # All three run offline.
 ```
 
-The final green CI run on the head (this record commit) is recorded in [PR #84](https://github.com/BiscuitBin/pachinko/pull/84)'s description per Step 9.
+#### Final green run on Sol review-fix commit (`d19a694e41aadf291ef2ffe67c23ac7ef4ceffbe`)
+
+- **Run URL:** [48288223557](https://github.com/BiscuitBin/pachinko/actions/runs/48288223557)
+- **Event:** `pull_request`
+- **Branch head:** `d19a694e41aadf291ef2ffe67c23ac7ef4ceffbe` (`Correct the CI wording Sol's PR 84 review found stale (QM18)`)
+- **Commit tested (`refs/pull/84/merge`):** `9127bf129a6b363bca7f154194aa20623da6413a` (`Merge d19a694e41aadf291ef2ffe67c23ac7ef4ceffbe into cccf28028a193290284eab8f81bb12a5d219044d`)
+- **Result:** `completed / success` (`11:07:49Z` .. `11:22:22Z`, total run wall time `14m 33s` (`873 s`))
+- **Whole split wall time** (`quint` completed `11:22:16Z` minus earliest `quint-part` started `11:08:14Z`): `14m 02s` (`842 s`)
+- **20-minute budget check:** every `quint-part` leg and `quint` finished in under 20 minutes; longest job was `quint-pachinko_walk.pass-4of10` at `13m 20s` (`800 s`, `6m 40s` under 20 min); `quint` took `0m 38s` (`38 s`). Zero port 8822 lines and zero bind failures.
+
+| Job | Conclusion | Duration | Part recipe time |
+| --- | --- | --- | --- |
+| `check` | `success` | `0m 04s` (`4 s`) | — |
+| `coverage` | `success` | `1m 59s` (`119 s`) | — |
+| `deny` | `success` | `0m 43s` (`43 s`) | — |
+| `documents` | `success` | `1m 35s` (`95 s`) | — |
+| `image` | `success` | `0m 20s` (`20 s`) | — |
+| `loadgen` | `success` | `0m 41s` (`41 s`) | — |
+| `quint` | `success` | `0m 38s` (`38 s`) | join step `2 s` |
+| `quint-pachinko_walk.pass-1of10` | `success` | `13m 14s` (`794 s`) | `756 s` (2 runs) |
+| `quint-pachinko_walk.pass-2of10` | `success` | `9m 19s` (`559 s`) | `511 s` (2 runs) |
+| `quint-pachinko_walk.pass-3of10` | `success` | `9m 00s` (`540 s`) | `500 s` (2 runs) |
+| `quint-pachinko_walk.pass-4of10` | `success` | `13m 20s` (`800 s`) | `757 s` (2 runs) |
+| `quint-pachinko_walk.pass-5of10` | `success` | `9m 13s` (`553 s`) | `508 s` (2 runs) |
+| `quint-pachinko_walk.pass-6of10` | `success` | `12m 36s` (`756 s`) | `717 s` (2 runs) |
+| `quint-pachinko_walk.pass-7of10` | `success` | `3m 33s` (`213 s`) | `170 s` (2 runs) |
+| `quint-pachinko_walk.pass-8of10` | `success` | `3m 46s` (`226 s`) | `186 s` (2 runs) |
+| `quint-pachinko_walk.pass-9of10` | `success` | `7m 30s` (`450 s`) | `412 s` (2 runs) |
+| `quint-pachinko_walk.pass-10of10` | `success` | `9m 57s` (`597 s`) | `562 s` (2 runs) |
+| `quint-pachinko_walk.witnesses` | `success` | `4m 40s` (`280 s`) | `241 s` (10 runs) |
+| `quint-pachinko_walk.mutants-1of1` | `success` | `10m 44s` (`644 s`) | `598 s` (18 runs) |
+| `rust` | `success` | `2m 16s` (`136 s`) | — |
+| `semver` | `success` | `0m 34s` (`34 s`) | — |
+
+Steps of the slowest leg (`quint-pachinko_walk.pass-4of10`):
+
+| Step | Conclusion | Duration |
+| --- | --- | --- |
+| Set up job | `success` | `1 s` |
+| `actions/checkout@3d3c42e5...` | `success` | `1 s` |
+| `./.github/actions/setup` | `success` | `29 s` |
+| `just install-quint` | `success` | `2 s` |
+| `just install-apalache` | `success` | `3 s` |
+| `just install-quint-evaluator` | `success` | `0 s` |
+| `just verify-quint-part "$PART" "$RUNNER_TEMP"` | `success` | `12m 37s` (`757 s`) |
+| `just check-clean` | `success` | `1 s` |
+| `actions/upload-artifact@cf430e03...` | `success` | `1 s` |
+| Post `./.github/actions/setup` | `success` | `1 s` |
+| Post `actions/checkout` + Complete job | `success` | `0 s` |
+
+Steps of the join (`quint`):
+
+| Step | Conclusion | Duration |
+| --- | --- | --- |
+| Set up job | `success` | `1 s` |
+| `actions/checkout@3d3c42e5...` | `success` | `1 s` |
+| `./.github/actions/setup` | `success` | `26 s` |
+| `just install-quint` | `success` | `1 s` |
+| `actions/download-artifact@9000827c...` | `success` | `1 s` |
+| `just verify-quint-join "$RUNNER_TEMP/quint-receipts"` | `success` | `2 s` |
+| `just check-clean` | `success` | `0 s` |
+| Post `./.github/actions/setup` | `success` | `1 s` |
+| Post `actions/checkout` + Complete job | `success` | `0 s` |
+
+Join's last line from `quint`'s log:
+
+```text
+verify-quint: quint: verified in 5918 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 48 runs, 12 receipts
+```
+
+`Canary violated` lines across the 10 pass legs (count = 10, one per pass leg):
+
+```text
+quint-pachinko_walk.pass-1of10:  verify-quint: pachinko_walk: Canary violated (38 s, port 41031)
+quint-pachinko_walk.pass-2of10:  verify-quint: pachinko_walk: Canary violated (30 s, port 33275)
+quint-pachinko_walk.pass-3of10:  verify-quint: pachinko_walk: Canary violated (37 s, port 55835)
+quint-pachinko_walk.pass-4of10:  verify-quint: pachinko_walk: Canary violated (38 s, port 36627)
+quint-pachinko_walk.pass-5of10:  verify-quint: pachinko_walk: Canary violated (30 s, port 36321)
+quint-pachinko_walk.pass-6of10:  verify-quint: pachinko_walk: Canary violated (36 s, port 43545)
+quint-pachinko_walk.pass-7of10:  verify-quint: pachinko_walk: Canary violated (38 s, port 56061)
+quint-pachinko_walk.pass-8of10:  verify-quint: pachinko_walk: Canary violated (38 s, port 52745)
+quint-pachinko_walk.pass-9of10:  verify-quint: pachinko_walk: Canary violated (22 s, port 45627)
+quint-pachinko_walk.pass-10of10: verify-quint: pachinko_walk: Canary violated (28 s, port 59127)
+```
 
 ### Departures
 
