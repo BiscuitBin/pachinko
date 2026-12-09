@@ -127,8 +127,9 @@ offline, to `just check` and to the recipe list in `pyproject.toml`, and added
 `quint verify` and TLA+ compilation run Apalache, which needs Java. pixi pins
 conda-forge's `openjdk` exactly in `pyproject.toml`, and the `quint` recipe alone puts its
 `java` first on `PATH`, since Apalache's launcher runs the first `java` there and ignores
-`JAVA_HOME`. No `just check` gate runs either command; CI's `quint` job runs `verify`
-through `just verify-quint` (amendment of 2026-12-01, below).
+`JAVA_HOME`. No `just check` gate runs either command; in CI, the legs of `quint-part` run
+`verify` through `just verify-quint-part` and `quint` runs none, joining their receipts
+through `just verify-quint-join` (amendments of 2026-12-01 and 2026-12-08, below).
 
 Quint Studio is not part of this decision.
 [Decision 0024](0024-quint-studio-machine.md) brings it under the repository, run in a
@@ -231,6 +232,13 @@ What stays open:
   probes, so nothing finds it; it is stopped by hand.
 - Runs by hand all use 8822, so two `just quint verify` runs by hand are never run at
   once, in one worktree or across worktrees.
+
+On 2026-12-08 CI split verification across jobs: the `quint-part` matrix runs each part
+on its own runner through `just verify-quint-part` (installing the Quint CLI, Apalache and
+the evaluator, with the same OS-assigned loopback port, server launch checks and open
+limits above) and uploads its receipt, while `quint` installs the Quint CLI alone, runs no
+`verify`, downloads the receipts and runs `just verify-quint-join`. Both `quint-part` and
+`quint` are among the `needs` of the required `check` job.
 
 ## What would reopen this
 

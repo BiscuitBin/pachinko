@@ -221,7 +221,7 @@ about Quint was run for this series. Every other claim about the CLI's behaviour
 | The join verify recipe | `just verify-quint-join <receipts> [dir]`, running `scripts/verify-quint.sh --join` | QM16 |
 | A verification receipt | `<receipts>/<part>.receipt` (and `whole.receipt` in the whole run's temporary directory), format `verify-quint-receipt 1` | QM16 |
 | The bounds | `quint/verify.txt` | QM03 |
-| The verify CI job | `quint`, in `.github/workflows/ci.yml` | QM03 |
+| The verify CI job | `quint-part` (matrix, one part a leg) and `quint` (the join), in `.github/workflows/ci.yml` | QM03; split by QM18 |
 | The evaluator's pin | `tools/quint/evaluator.txt` | QM01 |
 | The evaluator's installer | `just install-quint-evaluator`, running `scripts/install-quint-evaluator.sh` | QM01 |
 | The evaluator's pin check | `scripts/check-quint-evaluator-pin.sh`, in `just lock-check` | QM01 |
@@ -508,7 +508,7 @@ from the one below is a design change: the ticket stops and brings it back to th
 | 9 | A single `--observation` passes when reached and fails when not. `--search-observations` only warns on one it does not reach, and several stopping observations pass when one is reached | `verify.js`, `cliCommands.js` | QM03 |
 | 10 | A syntax error, a type error and a real counterexample all exit 1, and a deadlock, if Apalache reports one under the configuration Quint builds (QM03's claim F), is reported as a violation. The exit status therefore does not say that a mutant was caught | `cliCommands.js`, `apalache.js`, `cliReporting.js` | QM03 |
 | 11 | The output names the violated invariant only when the reporter can evaluate the counterexample | `cliReporting.js` | QM03 |
-| 12 | The whole of `verify-quint` (every instance, witness and mutant, with setup) finishes inside the CI job's timeout. Each run being fast is not enough | not read | QM03, and every ticket that adds a run |
+| 12 | Every job of the split (`quint-part` legs and `quint`, with setup) finishes in under 20 minutes, inside its 30-minute timeout. Each run being fast is not enough | not read | QM03, QM18, and every ticket that adds a run |
 | 13 | An `assume` over a `const` is not among the properties a `verify` selects, and one that is false can leave no start state, which passes vacuously | `parsing/ToIrListener.js`, `cliHelpers.js` | QM05 |
 | 14 | `run --seed` repeats a trace for a fixed seed and CLI, but the ITF output carries wall-clock metadata, so two runs differ byte for byte | `cliHelpers.js`, `cliReporting.js`, `itf.js` | QM10 |
 | 15 | ITF holds states and values, not a log of actions with arguments. `--mbt` adds the action's name and the named `nondet` picks, which depend on how the action is written. The ghost `last` is what a replay reads | `itf.js`, `runtime/impl/builder.js`, `runtime/impl/builtins.js`, `runtime/impl/nondet.js` | QM10 |

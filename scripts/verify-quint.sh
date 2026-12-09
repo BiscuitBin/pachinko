@@ -2,8 +2,9 @@
 # just verify-quint [dir], just verify-quint-part <part> <receipts> [dir], and
 # just verify-quint-join <receipts> [dir]: verify the Quint model in <dir>
 # (default quint/), which holds pachinko.qnt, verify.txt and mutants/
-# (decision 0022). Not a gate in `just check`: CI's quint job runs
-# `just verify-quint`. `verify-quint` and `verify-quint-part` need
+# (decision 0022). Not a gate in `just check`: in CI, each leg of
+# `quint-part` runs `just verify-quint-part` and `quint` runs
+# `just verify-quint-join`. `verify-quint` and `verify-quint-part` need
 # `just install-quint`, `just install-apalache` and `just install-quint-evaluator`;
 # `verify-quint-join` runs no `verify` and needs `just install-quint` alone.
 # All three run offline.

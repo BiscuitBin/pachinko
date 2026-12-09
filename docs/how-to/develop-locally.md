@@ -196,8 +196,9 @@ ends `a receipt, not a verdict`, and `just verify-quint-join <receipts>` checks 
 receipt against the model, bounds and scripts and prints the verdict without running
 `verify` (needing `just install-quint` alone). `just verify-quint` and
 `just verify-quint-part` need `just install-quint`, `just install-apalache` and
-`just install-quint-evaluator`, run offline, and take twenty minutes or more whole, so
-CI's `quint` job runs `just verify-quint` and `just check` does not. Each of their runs
+`just install-quint-evaluator`, run offline, and take forty minutes or more whole, so
+CI runs each part in `quint-part` and the join in `quint` and `just check` runs none of
+them. Each of their runs
 uses a free port of its own, while a `verify` by hand, like the one above, uses 8822, so
 never run two of those at once across worktrees. Decision 0022 says what a green run
 shows, and

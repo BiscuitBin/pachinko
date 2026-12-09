@@ -17,6 +17,7 @@ pachinko_walk max-steps=5
 # The runs an instance's pass is cut into: the module's name, one space,
 # pass-shards=<n>. Optional, and 1 without a line. The recipe cuts the properties by
 # their position in the model, so this changes the time and never what is checked.
-# It stays 1 while one CI job runs the whole recipe: four runs, one after another,
-# took longer than one (ruled on 2026-12-07; QM18 gives each part a job).
-pachinko_walk pass-shards=1
+# Set to 10 on 2026-12-08 (QM18) from times measured on T45's model at 5 steps, so
+# each `quint-part` CI job finishes in under 20 minutes (decision 0022). Moving
+# this count moves the `quint-part` matrix in `.github/workflows/ci.yml` with it.
+pachinko_walk pass-shards=10

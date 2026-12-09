@@ -53,10 +53,12 @@ clause the planner misses is still owed a test.
 Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
 or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
-itself runs offline. On the current five-step bound it takes forty minutes or more whole
-and ends with a line such as `verify-quint: quint: verified in 2668 s: 1 instance,
-36 properties, 10 witnesses, 18 mutants, 30 runs, 1 receipt`. CI's `quint` job runs it
-too, and `check` needs that job.
+itself runs offline. On the current five-step bound with ten pass shards it takes forty
+minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
+<seconds> s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 39 runs, 1 receipt`. In
+CI, the `quint-part` matrix runs each of the 12 parts on its own runner (10 pass shards,
+the witnesses and the mutants) and `quint` joins their receipts (`48 runs, 12 receipts`),
+and `check` needs both.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
 
@@ -67,7 +69,9 @@ and a receipts directory outside the tracked tree (for example under `ai_tmp/`):
 
 ```console
 mkdir -p ai_tmp/receipts
-just verify-quint-part pachinko_walk.pass-1of1 ai_tmp/receipts
+for k in 1 2 3 4 5 6 7 8 9 10; do
+    just verify-quint-part "pachinko_walk.pass-${k}of10" ai_tmp/receipts
+done
 just verify-quint-part pachinko_walk.witnesses ai_tmp/receipts
 just verify-quint-part pachinko_walk.mutants-1of1 ai_tmp/receipts
 just verify-quint-join ai_tmp/receipts
