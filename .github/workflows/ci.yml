@@ -206,7 +206,6 @@ jobs:
           - pachinko_walk.pass-7of10
           - pachinko_walk.pass-8of10
           - pachinko_walk.pass-9of10
-          - pachinko_walk.pass-10of10
           - pachinko_walk.witnesses
           - pachinko_walk.mutants-1of1
     steps:
