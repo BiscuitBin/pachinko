@@ -2,13 +2,75 @@
 id: QM18
 title: "CI: one job per part, and `quint` is the join"
 status: todo
-depends_on: [QM16, QM17]
+depends_on: [QM16]
 parallel_with: []
 branch: ticket/qm18-ci-one-job-per-part
 estimated_size: M
 ---
 
 # QM18: CI: one job per part, and `quint` is the join
+
+## Revised on 2026-12-08
+
+This section wins over anything below that disagrees with it. The Context, the table of
+point 6, the shared rules and the review text keep their history. QM05 and T45 have
+merged, QM17 is deferred and QM19 is closed.
+
+**What the base holds.** QM16's branch, which holds QM15 and T45: 36 properties, 10
+witnesses and 18 mutants, with `pachinko_walk max-steps=5` and
+`pachinko_walk pass-shards=1`. There is no `mutant-shards` line, and the mutants are one
+part, `pachinko_walk.mutants-1of1`.
+
+**Rulings, the maintainer's, of 2026-12-08:**
+
+1. The recommended answer stands on each design point but 6, and on each Open point that
+   recommends one. So step 4 is not a Stop. Stop only if a claim comes out differently, or
+   a point cannot be built as written.
+2. Point 6 becomes: `timeout-minutes: 30` on every leg and on the join, and every one of
+   them finishes in under 20 minutes. If one does not, stop and report each job's time;
+   never lower a bound, drop a run or raise the limit.
+3. This ticket sets the count: `pachinko_walk pass-shards=10`, from the times below. It is
+   the one value it changes under `quint/`, with the comment above it, which says the
+   count stays 1 until this ticket. So the matrix has 12 entries: 10 pass shards, the
+   witnesses and the mutants.
+4. Both checkpoints are replaced by one review by Codex Sol of the finished pull request.
+   The lead runs it, on the maintainer's Mac. The builder runs no Codex, and answers the
+   questions of steps 3 and 7 for itself before it pushes.
+5. The builder pushes `ticket/qm18-ci-one-job-per-part`, the two throwaway commits of
+   point 7 and the one that restores the file included, and opens one pull request into
+   `quint-spec`. It need not ask before each of those pushes. The maintainer merges it.
+   The builder does not merge, force-push, change a setting or touch another branch or
+   repository. If GitHub refuses the push because it changes a workflow file, stop and
+   say so; do not look for another way in.
+
+**Where the bound runs.** CI runs the parts at 5 steps, on the committed `quint/`: that
+run is the evidence. Verification rehearses the same matrix on a scratch copy at 4 steps,
+which every witness and mutant fits.
+
+**The shard count.** Measured on 2026-12-08 on the Mac, on T45's model at 5 steps. Each
+property alone, four at once, took from 61 s to 350 s (`PublishAnsweredByOneRule`), so no property
+is too dear for a job of its own. QM15's cut is by position, so more shards do not always
+make the heaviest lighter. From those times, ten is the best count up to 13. Its three
+heaviest shards, run alone, took 344 s (shard 10), 318 s (shard 4) and 277 s (shard 9).
+The whole pass took 2294 s in T45's run.
+
+CI is slower by a factor not yet known for this model: the `quint` job of run 48188902473
+was cancelled at 90 minutes with the pass still running after 5238 s, more than 2.28 times
+the Mac. At 2.3 to 3.4 times, with about four minutes of setup, installs and canary, the
+heaviest shard's job takes 17 to 23 minutes, and the mutants' job 13 to 18 (estimates). So
+ten may miss the 20-minute line on a slow runner. If it does, stop and report; the next
+count worth trying is 18, whose heaviest shard is estimated at about 70% of ten's.
+
+**Also stale once this lands**, beside the pages in Files touched: the note on the bound in
+decision 0022 ("until the recipe is split across CI jobs"), which gains a dated sentence;
+the comment of the `quint` job on its 90 minutes; and the `quint/verify.txt` row of
+`docs/reference/configuration.md`, which quotes the count.
+
+**In a Linux sandbox**, where the builder works: run anything longer than a few minutes in
+the background, its output and its exit status to files. A run that ends in
+`did not start: ... could not bind` lost a port race; run it again, and record it. In CI
+that fails a leg: use "Re-run failed jobs" once, which also settles claim E, and record
+it.
 
 ## Context
 
@@ -118,8 +180,8 @@ runner, before a pass is trusted; every witness reached; every mutant caught by 
 property it names, which the unchanged model's pass shows to hold at the same bound.
 
 `just verify-quint` is unchanged and still verifies everything in one process. The
-change is built and verified on the base's model: 28 properties, 9 witnesses and 10
-mutants, in the parts the base's `quint/verify.txt` gives.
+change is built and verified on the base's model: 36 properties, 10 witnesses and 18
+mutants, in 10 pass shards, one witnesses part and one mutants part.
 
 What a reader can run at the end to see it: locally, Verification below, which reads the
 matrix out of `ci.yml`, runs each entry as its leg does and then the join; and in CI,
@@ -245,7 +307,8 @@ unless a point says it changes one.
    for a missing receipt, which is closed (claim E).
    - *Alternative: one job that runs every part and the join.* That is today's job, and
      the ruling of 2026-12-03 replaced it.
-6. **Timeouts and head-room.** Recommended: every leg and the join keep
+6. **Timeouts and head-room.** Replaced by ruling 2 above; the rest of this point is
+   history. Recommended: every leg and the join keep
    `timeout-minutes: 20`, and QM03's rule is read per job: a ticket whose additions
    bring any one of these jobs over 15 of its 20 minutes stops and asks, and never
    shrinks a domain, lowers a bound, drops a run or raises a timeout on its own.
@@ -335,7 +398,7 @@ lines cited or run when this ticket was written.
 
 | # | Claim | Check |
 | --- | --- | --- |
-| 12 | Every job of the split finishes inside 15 of its 20 minutes, at the base | step 1, locally, each part's seconds; step 9, in CI, each job's duration with the run's URL |
+| 12 | Every job of the split finishes in under 20 minutes, at the bound of 5 | step 9, in CI, each job's duration with the run's URL |
 | A | A job that needs a matrix job is skipped when any leg failed or was cancelled, and `needs.<id>.result` is then `failure` or `cancelled`; `check`'s test reads a skipped `quint` as red | step 2: GitHub's workflow syntax pages (network, authorised), quoted; step 9: the red run with a leg that fails, if authorised, which shows `quint` skipped. That run has the leg's failure in `check`'s `needs` as well, so the last clause stays read, in line 237 |
 | B | A leg that the matrix does not list has no result anywhere, so nothing in `needs` shows it | step 2: the same pages; step 9: the red run with a leg removed, in which every listed leg is green and only the join is red |
 | C | With `fail-fast: false` the other legs finish after one fails | step 2: the pages; step 9: the red run with a leg that fails |
@@ -354,11 +417,7 @@ lines cited or run when this ticket was written.
   `scripts/verify-quint-model.py` change here only in a comment that names the CI job.
   A fault in any of them that a CI run shows is handed back, not fixed here (shared
   rule 12).
-- No shard count is set or changed, and `quint/verify.txt` is not edited, but for the
-  one case under Open points, "The count at the base". Sizing the
-  shards of QM05's model, bringing QM05's branch onto the sharded recipe, and editing
-  the sentences of QM06 to QM13 that name the pass line, the run count or the job's
-  time are QM19's.
+- No other value under `quint/` changes than the count of ruling 3.
 - No seeded start and no second instance: QM20 to QM22. QM21 adds its instance's parts
   to the matrix, and QM09 its own.
 - No change to what the model says: `quint/pachinko.qnt` and every patch under
@@ -367,7 +426,7 @@ lines cited or run when this ticket was written.
   dropped, and no run is moved off the pull request (shared rule 5). The canary is
   not cut.
 - No `--apalache-config`, `--backend` or `--random-transitions`.
-- No larger `timeout-minutes`, no path filter on the jobs, and no nightly job in place
+- No `timeout-minutes` over 30, no path filter on the jobs, and no nightly job in place
   of the pull request's.
 - No cache for the Quint installs, and no lighter setup for these jobs (Open points).
 - No wider `permissions` in any workflow.
@@ -571,25 +630,15 @@ the same commit and only says where to look.
 
 ## Steps
 
-1. **Worktree and baseline.** Create the worktree on `ticket/qm18-ci-one-job-per-part`
-   from the series base the maintainer names, once QM16 and QM17 have merged there, and
-   record its full commit id as `base`. Show that it holds both:
-   `git merge-base --is-ancestor` of each one's merge, quoted with its exit status;
-   `just --list` naming `verify-quint-part` and `verify-quint-join`; and the two shard
-   lines of `quint/verify.txt`. `git ls-files .scratch/quint-model/` must list the
-   README and this ticket. Read the hand-backs of QM14 to QM17, "Design rulings" and
-   "Departures": where a ruling changed a part's name, a recipe's arguments, a
-   receipt's file name, a message or a count this ticket states, the plan lists the
-   replacement. Run `just initialize` (network, authorised). Run `just check` on the
-   untouched worktree and quote its last line, headed by the commit. Run
-   `just verify-quint` and keep its whole output with its exit status; its first line
-   must name 28 properties, 9 witnesses and 10 mutants. If the counts differ, a ticket
-   landed in between: name it, and have the plan recompute every count this ticket
-   states. Then run each part in a process of its own into a receipts directory under
-   `ai_tmp/qm18/`, then the join, and quote each part's seconds: they are the local
-   half of claim 12. Read the protection of `main` and of the series base, each with
-   one `gh api` read (network, authorised), and quote the required checks: if either
-   names anything other than `check`, **stop**.
+1. **Worktree and baseline.** Start `ticket/qm18-ci-one-job-per-part` from the commit the
+   brief names, QM16's reviewed head, and record its full id as `base`. `just --list` must
+   name `verify-quint-part` and `verify-quint-join`, and `quint/verify.txt` must hold
+   `pachinko_walk max-steps=5` and `pachinko_walk pass-shards=1`. Read QM16's hand-back,
+   "Design rulings" and "Departures": where a part's name, a recipe's arguments, a
+   receipt's file name or a message differs from this ticket, the hand-back's wins. Run
+   `just initialize` (network, authorised), then `just check` on the untouched worktree,
+   and quote its last line, headed by the commit. Protection: `quint-spec` has none, read
+   on 2026-12-08. `main`'s is the lead's to read.
 2. **Read, probe and plan.** No tracked file changes in this step. Work in
    `ai_tmp/qm18/`. Settle claims A to E and G by reading GitHub's pages and quoting
    them, and look up the download action's release and its full SHA, dereferencing an
@@ -613,9 +662,7 @@ the same commit and only says where to look.
    - the edit to each page in Files touched;
    - every claim's outcome so far, and each name read from QM14 to QM17's hand-backs
      that differs from this ticket's text.
-3. **Adversarial review** (checkpoint 1: conformance and breakage, per
-   `tickets/CONVENTIONS.md` §14, over `ai_tmp/qm18/plan.md` with step 2's quotes).
-   Questions:
+3. **Read the plan against these questions** (ruling 4: no checkpoint).
    - Can `check` be green when a part never ran: a leg missing from the matrix,
      failed, cancelled, skipped, or one whose upload did not happen?
    - Can the join in CI read a receipt that this run's legs did not write: one from
@@ -626,12 +673,8 @@ the same commit and only says where to look.
      SHA, or put `${{ }}` inside a shell line?
    - Does anything lower a bound, shrink a domain, drop a run, raise a timeout, edit
      the model or widen `permissions`?
-4. **Stop for the ruling, then red.** **Stop** and put "Design proposed" to the
-   maintainer, with the checkpoint's verdicts, step 1's seconds and any claim whose
-   answer differed. Record the ruling on each of the seven points. Where it changes a
-   recommended answer, edit the sentences it changes here, and quote each under
-   Departures. Then, before `ci.yml` changes, run Verification's block "The matrix is
-   the parts" on the untouched file and quote its failure: the base's workflow has no
+4. **Red.** The rulings are given (above). Before `ci.yml` changes, run Verification's
+   block "The matrix is the parts" on the untouched file and quote its failure: the base's workflow has no
    `quint-part` job, so the list read from it is empty and `cmp` exits 1. That is the
    red this ticket turns green, and the positive control of every later read of the
    list.
@@ -656,9 +699,8 @@ the same commit and only says where to look.
    left as it is. `docs/reference/quality-gates.md` says which jobs run a `verify` and
    which runs none, and that a leg the matrix lacks is caught by the join and not by
    `check`'s `needs`.
-7. **Adversarial review** (checkpoint 2: conformance and breakage, per
-   `tickets/CONVENTIONS.md` §14, over `git diff "$base"...HEAD` plus the uncommitted
-   changes, before the final commit). Questions:
+7. **Read the whole diff against these questions** (ruling 4: the lead's Sol review
+   follows on the pull request).
    - Does `check` fail when any leg fails, is cancelled, is skipped, is missing from
      the matrix, or runs a part the bounds do not give?
    - Can a pull request merge with the model unverified while `check` is green?
@@ -670,61 +712,42 @@ the same commit and only says where to look.
      page still describe one job that runs the whole recipe?
    - Do `just check` and its length stay as they were, and do the two scripts change
      in a comment alone?
-8. **Commit, then stop for the push.** Commit the work. Run `git fetch origin`
-   (network, authorised), merge or rebase onto the series base, rerun `just check`, and
-   rerun Verification and quote it, headed by the full commit id. If the merge or
-   rebase changed a file under Files touched, checkpoint 2 did not see that change:
-   show its diff and ask whether it is reviewed before the push. **Stop**: claim 12
-   needs one green CI run, which needs a push and a draft pull request against the
-   series base. Each is separately authorised (`tickets/CONVENTIONS.md` §11,
-   "Separately authorised actions"); ask for exactly those two and wait.
+8. **Commit and push.** Commit the work. Run `git fetch origin` (network, authorised). If
+   QM16's branch or `quint-spec` moved in a way that touches a file under Files touched,
+   merge it. Run `just check` and Verification, and quote both, headed by the full commit
+   id. Push the branch and open the pull request into `quint-spec` (ruling 5).
 9. **The CI measurement, and the red controls.** Read each run with
-   `gh run view <id> --json jobs` and `gh run view <id> --log` (network, authorised),
-   and only after it has ended.
+   `gh run view <id> --json jobs` and `gh run view <id> --log`, and only after it has
+   ended: a newer push cancels a run in progress, and a cancelled run is evidence of
+   nothing.
    - *Green.* Record the run's URL, its event, the commit it tested, every job's
      conclusion and duration, each step's duration for the slowest leg and for the
      join, the join's last line from the log, the count of `Canary violated` lines
-     across the pass legs, and every job of the split, each leg and `quint`, against
-     15 minutes, the longest named. If any of them took more than 15 minutes, a leg
-     or the join, or a job failed for a reason the local runs did not show,
-     **stop** and bring the figures to the maintainer; do not lower a bound or raise a
-     timeout. A fix is a new commit that checkpoint 2 did not see: show its diff and
-     ask whether it is reviewed, then a new Verification and a new run, whose push is
-     authorised again.
-   - *Red, a leg removed.* Make the first throwaway commit of point 7 and show its
-     diff beside the diff the plan gave for it, which checkpoint 1 read. The commit
-     changes a file under Files touched after checkpoint 2, so ask, as the review
-     deltas' "After the last checkpoint" has it, whether checkpoint 2 runs over that
-     diff first. **Stop** and ask for its push. After the run: its URL, that every
-     listed leg succeeded, the join's `verify-quint: FAILED:` line with `no receipt for`
-     and the part's name, and that `quint` and `check` failed.
-   - *Red, a leg that fails.* Make the second, show its diff and ask the same
-     question the same way. **Stop** and ask for its push. After the run: its URL, the
+     across the pass legs, the wall time of the whole split, and every leg and `quint`
+     against 20 minutes, the longest named. If one took 20 minutes or more, or a job
+     failed for a reason the local runs did not show, **stop** and report the figures.
+   - *Red, a leg removed.* Push the first throwaway commit of point 7. After the run: its
+     URL, that every listed leg succeeded, the join's `verify-quint: FAILED:` line with
+     `no receipt for` and the part's name, and that `quint` and `check` failed.
+   - *Red, a leg that fails.* Push the second. After the run: its URL, the
      failed leg's `verify-quint: FAILED:` line with `is not a part of`, that every other
      leg succeeded after it had failed, that `quint` was skipped, and that `check`
      failed, by the leg's failure and by the skip together.
    - *Restored.* Commit the restoring change, and quote `git diff --stat` between the
      work's commit and the head, which prints nothing, after the same command against
-     the second throwaway commit, which names `ci.yml`. That empty diff is what this
-     Stop shows: the head's tree is the tree checkpoint 2 read. **Stop** and ask for
-     its push. After the run, record it as the green run of the head, as above.
-
-   If a red run is not authorised, its claims stay read and not run, and the hand-back
-   says which. If the maintainer ruled the scratch branch at step 4, the same two
-   commits go there, each diff is shown and the same question asked before its push,
-   and each dispatch and the deletion are asked for one at a time.
+     the second throwaway commit, which names `ci.yml`. Push it together with step 10's
+     record, and record its run as the green run of the head, as above, in the pull
+     request's description.
 10. **Hand back.** Set `status: done` here and in the README's index, write the
-    hand-back notes, and commit the record. Then run `just check` once more, on the
-    record's commit, and show its last line and an empty `git status --short`. If it
-    fails, fix the notes, commit and run it again; never amend the work's commit.
-    **Stop** before any further push, before marking the pull request ready and before
-    a merge: each needs authorisation.
+    hand-back notes, and commit the record. Run `just check` once more, on the
+    record's commit, and show its last line and an empty `git status --short`. Push. The
+    pull request must end green, with both throwaway commits undone.
 
 ## Acceptance criteria
 
 - `.github/workflows/ci.yml` has the matrix job `quint-part` with one entry for each
-  part the base's `quint/verify.txt` gives, seven at four and two shards, in the
-  recipe's order, with `fail-fast: false` and `timeout-minutes: 20`; `quint` as the
+  part the committed `quint/verify.txt` gives, 12 of them, in the
+  recipe's order, with `fail-fast: false` and `timeout-minutes: 30`; `quint` as the
   join, which needs `quint-part`; and both in `check`'s `needs`, in one commit. Neither
   job has an `if:`, an `exclude` or `continue-on-error`, and no shell line holds
   `${{ }}`.
@@ -732,8 +755,7 @@ the same commit and only says where to look.
   and the workflow's `permissions` block is unchanged.
 - Verification's rehearsal is quoted: each entry of the matrix, run as its leg runs it,
   exits 0 and writes one receipt; each pass leg's log holds the canary's line once;
-  and the join over them exits 0 with a last line that has 27 runs and 7 receipts at
-  the base's counts.
+  and the join over them exits 0 with a last line that has 48 runs and 12 receipts.
 - The two local twins are quoted with their exit status: the join without the last pass
   shard's receipt prints `no receipt for` it, and a part one past the count is refused
   with `is not a part of` and writes nothing.
@@ -746,27 +768,23 @@ the same commit and only says where to look.
   the job without any one of the three results, and one without the body, each fail
   the same match, quoted.
 - The green CI run is recorded with its URL and commit, each job's conclusion and
-  duration, the join's last line, and every leg and `quint` against 15 minutes, the
-  longest named. It is the run of the branch's head, whose tree is the work's.
-- Each throwaway commit's diff was shown at its Stop beside the plan's, with the
-  answer on whether checkpoint 2 ran over it.
-- The two red CI runs are recorded as step 9 says, or the hand-back says which was not
-  authorised and which claims stay read. It says in either case that the run with a
+  duration, the join's last line, and every leg and `quint` against 20 minutes, the
+  longest named. The join's last line has 36 properties, 10 witnesses, 18 mutants,
+  48 runs and 12 receipts. The pull request's last run, on its head, is green too.
+- The two red CI runs are recorded as step 9 says. The hand-back says that the run with a
   failed leg does not show `check` red by the skip alone.
 - After the red controls, `git diff --stat` between the work's commit and the head
   prints nothing, quoted after its positive control.
-- `quint/`, both scripts' code, `pyproject.toml` and the recipes of the `Justfile` are
-  unchanged: `git diff "$base"...HEAD --stat` names no file under `quint/` and not
-  `pyproject.toml`, and the diffs of the two scripts and of the `Justfile` change
-  comment lines only. Quoted.
-- `just verify-quint` on the committed tree exits 0 with the baseline's roster,
-  witnesses and mutants, quoted beside step 1's.
+- The model, every patch, both scripts' code, `pyproject.toml` and the recipes of the
+  `Justfile` are unchanged: `git diff "$base"...HEAD --stat` names `quint/verify.txt`
+  alone under `quint/` and not `pyproject.toml`, the diff of `quint/verify.txt` changes
+  the count and comment lines only, and the diffs of the two scripts and of the
+  `Justfile` change comment lines only. Quoted.
 - Decision 0022, decision 0021 and every page in Files touched describe the two jobs,
   and `just check-docs` and `just check-agents` pass.
 - Each claim, 12, A to E, G, J and K, has its outcome recorded with what settled it.
-- The ruling on each of the seven design points is recorded, with every sentence it
-  changed here and in the README.
-- Both checkpoints are recorded as §14's Record asks, with the series' deltas.
+- Any point that could not be built as recommended is recorded, with the maintainer's
+  answer.
 - `just check` ends with `All checks passed and the worktree is unchanged.`, and
   `git status --short` prints nothing after the commit, and both hold again on the
   record's commit.
@@ -774,7 +792,7 @@ the same commit and only says where to look.
 ## Verification
 
 Run from a file as one `sh` script, from the repository's root, with
-`.pixi/envs/default/bin` first on `PATH` and `base` set to the commit step 1 records.
+`.pixi/envs/default/bin` on `PATH`, after `~/.cargo/bin`, and `base` set to the commit step 1 records.
 `set -eu` stops it at the first command that fails. The counts are the base's as this
 ticket was written, and the part names, the recipes' arguments and the two messages are
 the recommended answers of QM15 to QM17; where step 1's reads or step 4's ruling
@@ -793,16 +811,24 @@ rm -rf "${r:?}" "${out:?}/red"
 mkdir "$r" "$out/red"
 ci=.github/workflows/ci.yml
 run='\([0-9]+ s, port [0-9]+\)'
-counts='1 instance, 28 properties, 9 witnesses, 10 mutants'
-witnesses=9
-mutants=10
+counts='1 instance, 36 properties, 10 witnesses, 18 mutants'
+witnesses=10
+mutants=18
 
-# The shard counts, read from quint/verify.txt. Each grep prints its line.
+# The count of pass shards, read from quint/verify.txt. The mutants are one part.
 grep -E '^pachinko_walk pass-shards=[0-9]+$' quint/verify.txt
-grep -E '^pachinko_walk mutant-shards=[0-9]+$' quint/verify.txt
+if grep 'mutant-shards=[0-9]' quint/verify.txt; then exit 1; else test "$?" -eq 1; fi
 n=$(sed -n 's/^pachinko_walk pass-shards=\([0-9][0-9]*\)$/\1/p' quint/verify.txt)
-m=$(sed -n 's/^pachinko_walk mutant-shards=\([0-9][0-9]*\)$/\1/p' quint/verify.txt)
-echo "pass-shards $n, mutant-shards $m"
+m=1
+echo "pass-shards $n"
+test "$n" -eq 10
+
+# The rehearsal's copy: quint/ at 4 steps, with the committed count.
+low=$out/low
+rm -rf "${low:?}"
+cp -R quint "$low"
+sed 's/^pachinko_walk max-steps=5$/pachinko_walk max-steps=4/' quint/verify.txt >| "$low/verify.txt"
+grep -Fx 'pachinko_walk max-steps=4' "$low/verify.txt"
 
 # The matrix is the parts: every part the bounds give, once, in the recipe's order.
 : >| "$out/parts.expected"
@@ -882,7 +908,7 @@ if cmp -s "$out/job.check" "$out/red/gate-body"; then exit 1; else test "$?" -eq
 if gate "$out/red/gate-body"; then exit 1; else test "$?" -eq 1; fi
 grep -E '\$\{\{' "$out/job.part"
 for f in "$out/job.part" "$out/job.join"; do
-    grep -Fx '    timeout-minutes: 20' "$f"
+    grep -Fx '    timeout-minutes: 30' "$f"
     grep -F 'run: just check-clean' "$f"
     if grep -E '^ *(- )?(if|continue-on-error|exclude):' "$f"; then exit 1; else test "$?" -eq 1; fi
     if grep -E 'run: .*\$\{\{' "$f"; then exit 1; else test "$?" -eq 1; fi
@@ -899,13 +925,16 @@ if grep -v -E 'uses: [A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9]' "$out/uses"; then e
 awk '$1 == "needs:"' "$out/job.check" | tr -d '[],' | tr ' ' '\n' >| "$out/check.needs"
 grep -Fx quint "$out/check.needs"
 grep -Fx quint-part "$out/check.needs"
-git diff --exit-code "$base"...HEAD -- quint pyproject.toml
+# Under quint/ only verify.txt changes: its count, and comment lines.
+git diff "$base"...HEAD -- quint/verify.txt | grep -E '^[-+]pachinko_walk ' >| "$out/rows"
+printf '%s\n' '-pachinko_walk pass-shards=1' "+pachinko_walk pass-shards=$n" | cmp - "$out/rows"
+git diff --exit-code "$base"...HEAD -- quint/pachinko.qnt quint/mutants pyproject.toml
 grep -n -A 2 '^permissions:' "$ci"
 
 # The rehearsal: each entry of the matrix as its leg runs it, then the join.
 just check-quint
 for p in $(cat "$out/parts.matrix"); do
-    if just verify-quint-part "$p" "$r" >| "$out/$p.log" 2>&1; then st=0; else st=$?; fi
+    if just verify-quint-part "$p" "$r" "$low" >| "$out/$p.log" 2>&1; then st=0; else st=$?; fi
     echo "$p: exit $st"
     test "$st" -eq 0
     test -s "$r/$p.receipt"
@@ -916,24 +945,24 @@ while test "$k" -le "$n"; do
     k=$((k + 1))
 done
 if grep -F ', port 8822)' "$out"/pachinko_walk.*.log; then exit 1; else test "$?" -eq 1; fi
-if just verify-quint-join "$r" >| "$out/join.log" 2>&1; then st=0; else st=$?; fi
+if just verify-quint-join "$r" "$low" >| "$out/join.log" 2>&1; then st=0; else st=$?; fi
 echo "join: exit $st"
 test "$st" -eq 0
 runs=$((2 * n + witnesses + mutants))
 receipts=$((n + 1 + m))
-tail -n 1 "$out/join.log" | grep -Ex "verify-quint: quint: verified in [0-9]+ s: $counts, $runs runs, $receipts receipts"
+tail -n 1 "$out/join.log" | grep -Ex "verify-quint: $low: verified in [0-9]+ s: $counts, $runs runs, $receipts receipts"
 
 # Red, the local twins of the two CI controls.
 last="pachinko_walk.pass-${n}of${n}"
 cp -R "$r" "$out/red/missing"
 rm "$out/red/missing/$last.receipt"
-if just verify-quint-join "$out/red/missing" >| "$out/red/missing.log" 2>&1; then st=0; else st=$?; fi
+if just verify-quint-join "$out/red/missing" "$low" >| "$out/red/missing.log" 2>&1; then st=0; else st=$?; fi
 echo "missing: exit $st"
 test "$st" -eq 1
 grep '^verify-quint: FAILED:' "$out/red/missing.log" | grep -F "no receipt for $last"
 foreign="pachinko_walk.pass-$((n + 1))of${n}"
 mkdir "$out/red/foreign"
-if just verify-quint-part "$foreign" "$out/red/foreign" >| "$out/red/foreign.log" 2>&1; then st=0; else st=$?; fi
+if just verify-quint-part "$foreign" "$out/red/foreign" "$low" >| "$out/red/foreign.log" 2>&1; then st=0; else st=$?; fi
 echo "foreign: exit $st"
 test "$st" -eq 1
 grep '^verify-quint: FAILED:' "$out/red/foreign.log" | grep -F 'is not a part of'
@@ -964,7 +993,7 @@ job first, the search for `${{` prints the leg's own lines first, the search for
 action off a full SHA follows the count of those on one, and the search for port 8822
 follows the canary lines, which matched `port` in the same logs. The search of the join
 for the two installs and the part recipe follows the loop that found each of them in
-the leg. `git diff --exit-code` prints nothing when `quint/` and `pyproject.toml` are
+the leg. `git diff --exit-code` prints nothing when the model, the patches and `pyproject.toml` are
 as the base has them, and the first line of the output shows there was a tree to read.
 The two red twins look for their text on the recipe's own `verify-quint: FAILED:` line
 and print the exit status, and the listing that shows a refused part wrote nothing is
@@ -1008,12 +1037,6 @@ Departures.
 
 - **The series base.** The maintainer names it at step 1. It must hold QM16 and QM17,
   and so QM14 and QM15.
-- **The count at the base.** QM15 leaves the maintainer the choice of a smaller
-  `pass-shards` at the base until this ticket lands (its Open points, "The count at
-  the base, and CI's one job"). Step 1 reads what the base holds. If it is not the
-  recommended 4, whether this ticket restores it is ruled at the Stop;
-  `quint/verify.txt` then joins Files touched for that one value, and every count in
-  this ticket follows what the file says.
 - **Branch protection.** The pages say protection names `check` alone; the live setting
   was not read for this ticket. Step 1 reads it. QM03's ruling 17 left the protection
   as it is: it does not require a branch to be up to date, so a merge result can differ

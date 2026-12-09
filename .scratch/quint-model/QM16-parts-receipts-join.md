@@ -10,6 +10,62 @@ estimated_size: L
 
 # QM16: Parts, receipts and the join
 
+## Revised on 2026-12-08
+
+This section wins over anything below that disagrees with it. The Context, the shared
+rules and the review text keep their history: figures of 28 or 40 properties, a job of 20
+or 60 minutes and "QM05 does not merge before it" describe the recipe as it was. QM05 has
+merged, and so has T45, which dropped joining.
+
+**What the base holds.** QM15 and T45: 36 properties, 10 witnesses and 18 mutants, with
+`pachinko_walk max-steps=5` and `pachinko_walk pass-shards=1`. QM18 sets the count of
+shards that CI needs. This ticket edits nothing under `quint/`.
+
+**Rulings, the maintainer's, of 2026-12-08:**
+
+1. The recommended answer stands on each of the nine design points, and on the Open points
+   "Shared rule 10 and the new recipes" and "Shared rule 6". None of the three further
+   bindings of point 1 is added. So step 4 is not a Stop. Stop only if a claim comes out
+   differently, or a point cannot be built as written.
+2. Both checkpoints are replaced by one review by Codex Sol of the finished pull request.
+   The lead runs it, on the maintainer's Mac. The builder runs no Codex, writes no plan
+   for review, and answers the questions of steps 3 and 9 for itself before it pushes.
+3. The builder pushes `ticket/qm16-parts-receipts-join` and opens one pull request into
+   `quint-spec`. The maintainer merges it. The builder does not merge, force-push, change
+   a setting or touch another branch or repository.
+4. QM17 is deferred, so the mutants stay one part. QM19 is closed.
+
+**The bound of the controls.** A pass at 5 steps takes about 40 minutes on the Mac, and no
+control here is about the bound. So Verification runs on two scratch copies of `quint/`:
+
+| Copy | `verify.txt` | Mutants | What it is for |
+| --- | --- | --- | --- |
+| `low` | `max-steps=4`, `pass-shards=4` | all 18 | the green runs. No mutant needs more than four steps, and no witness more than three |
+| `tiny` | `max-steps=3`, `pass-shards=4` | `qm04-new-pocket-counter-short` alone | the controls that need a whole run or a whole set of parts to pass |
+
+On the Mac the whole recipe on `low` took 713 s with another run beside it. The committed
+`quint/`, at 5 steps, is the lead's to run on the Mac and QM18's to run in CI.
+
+**The copy with two instances.** Appended to the model as it stands,
+`pachinko_scratch` would take `qm05-zero-pull-batch`'s edit: the patch finds the same
+lines in both modules and takes the place nearer its line number, which is now the new
+module's. That mutant of `pachinko_walk` would then survive. So the copy is built from
+`tiny`, which does not hold that patch.
+
+**In a Linux sandbox**, where the builder works:
+
+- `/bin/sh` is dash there, or bash of a current version. Run Verification under dash. The
+  run under bash 3.2 is the lead's.
+- The offline run of step 7 uses `unshare -n` as root, or `unshare -rn`, with `lo` brought
+  up inside it. If the sandbox refuses a namespace, say so in the hand-back; the lead runs
+  it on the Mac.
+- As root an unreadable directory is readable, so a control that rests on `chmod` proves
+  nothing. The lead reruns QM03's 47 controls on the Mac, as another user.
+- Run anything longer than a few minutes in the background, its output to a file, and
+  read the exit status from a file too.
+- A run that ends in `did not start: ... could not bind` lost a port race. Run it again,
+  and record it.
+
 ## Context
 
 `just verify-quint` (`Justfile` lines 491 to 502) runs `scripts/verify-quint.sh`, which
@@ -134,16 +190,17 @@ of an instance are one part here, unsharded; cutting it is QM17's.
 What a reader can run at the end:
 
 - `just verify-quint`, which ends
-  `verify-quint: quint: verified in <secs> s: 1 instance, 28 properties, 9 witnesses, 10 mutants, 24 runs, 1 receipt`;
-- `just verify-quint-part pachinko_walk.pass-2of4 <receipts>`, which runs the canary
-  and one pass shard and ends `a receipt, not a verdict`;
-- the six parts, one after another, into one receipts directory, and then
-  `just verify-quint-join <receipts>`, which ends `27 runs, 6 receipts`: the whole
-  run's 24 and the canary three times more, once in each pass process. The join
+  `verify-quint: quint: verified in <secs> s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 30 runs, 1 receipt`;
+- on a copy of `quint/` with four shards, `just verify-quint-part
+  pachinko_walk.pass-2of4 <receipts> <copy>`, which runs the canary and one pass shard
+  and ends `a receipt, not a verdict`;
+- the copy's six parts, one after another, into one receipts directory, and then
+  `just verify-quint-join <receipts> <copy>`, which ends `36 runs, 6 receipts`: the
+  whole run's 33 and the canary three times more, once in each pass process. The join
   fails on anything the directory lacks, holds twice or holds from another tree.
 
-The change is built and verified on the base's model: 28 properties, 9 witnesses and 10
-mutants, in four pass shards of seven.
+The change is built and verified on the base's model: 36 properties, 10 witnesses and 18
+mutants, in four pass shards of nine on the copies.
 
 ### Owns
 
@@ -308,7 +365,7 @@ QM15's, stand unless a point says it changes one.
    `k` of the `N` that `pass-shards` gives; `<instance>.witnesses`; and
    `<instance>.mutants-<k>of<M>`, the mutants of the instance, with `M` and `k` both
    1 until QM17 reads a count, so QM17 renames nothing. A name carries its count, so
-   a name written for another count fails by name. At the base the six parts are
+   a name written for another count fails by name. With four shards the six parts are
    `pachinko_walk.pass-1of4` to `pachinko_walk.pass-4of4`, `pachinko_walk.witnesses`
    and `pachinko_walk.mutants-1of1`.
 6. **The recipes.** `just verify-quint [dir]` is unchanged in meaning: the static
@@ -363,8 +420,8 @@ QM15's, stand unless a point says it changes one.
    where `<secs>` is the receipts' seconds summed and `<r>` their runs, and the last
    word is `receipt` when `<q>` is 1, as the first line has `instance`. In the whole
    run the first line and the roster are printed once, before the first run, as
-   today, and the join adds only the closing lines. At the base, with four pass
-   shards: 24 runs and 1 receipt for the whole run. The six parts run alone make 27
+   today, and the join adds only the closing lines. With four pass
+   shards: 33 runs and 1 receipt for the whole run. The six parts run alone make 36
    runs, the canary in each of four pass processes, and write 6 receipts, and the
    join over them is green. The one page that quotes the last line changes with it
    (Files touched).
@@ -398,7 +455,7 @@ it to the maintainer. Neither H nor K was run for this ticket's text.
 
 | # | Claim | Check |
 | --- | --- | --- |
-| 12 | The local half only: each part's seconds at the base, and the whole recipe's total beside the baseline's. The whole run makes the 24 runs it made after QM15, so the one `quint` job's time moves by the join's static checks alone. Whether every CI job of the split finishes inside 15 of its 20 minutes is QM18's | step 7 |
+| 12 | The local half only: each part's seconds at the base, and the whole recipe's total beside the baseline's. The whole run makes the 30 runs it makes at the base, so the one `quint` job's time moves by the join's static checks alone. Whether every CI job of the split finishes in its time is QM18's | step 7 |
 | H | A property whose body is a top-level conjunction makes Apalache check one state invariant more than was named (QM03's ruling 14, run then; QM05 saw the same on a `forall` over an `and`). The canary names every property, so it fails every process that runs a pass before any shard's own count is read | step 6: the control "a property Apalache splits", on each pass part alone |
 | K | The join needs the Quint CLI alone: `just quint parse` passes both guards of the `quint` recipe with neither Apalache nor the evaluator installed (read in the `Justfile`'s comment, lines 524 to 550; not run) | step 2: the comment and the guard's two lines, quoted; step 5: the join's log, which holds no run's line and no port. The first run on a machine without the two installs is QM18's join job |
 
@@ -629,26 +686,22 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
 
 ## Steps
 
-1. **Worktree and baseline.** Create the worktree on `ticket/qm16-parts-receipts-join`
-   from the series base the maintainer names, and record its full commit id as
-   `base`. The base must hold QM15: `git merge-base --is-ancestor` of QM15's merge,
-   quoted with its exit status; the line `pachinko_walk pass-shards=4` in
-   `quint/verify.txt`, matched whole with `grep -Fx`; and `just verify-quint`'s first
-   line naming 28 properties, 9 witnesses and 10 mutants and its last line 24 runs.
-   If a count differs, a ticket landed in between or QM15's ruling changed the count
-   of shards: name it, and have the plan recompute every count this ticket states.
-   `git ls-files .scratch/quint-model/` must list the README and this ticket. Run
-   `just initialize` (network, authorised). Run `just check` on the untouched
-   worktree and quote its last line, headed by the commit. With port 8822 shown
-   free, after the probe's positive control, run `just verify-quint` and keep its
-   whole output with its exit status: it is the baseline every later run is
-   compared with.
+1. **Worktree and baseline.** Start `ticket/qm16-parts-receipts-join` from the commit the
+   brief names and record its full id as `base`. It must hold QM15 and T45:
+   `quint/verify.txt` has the lines `pachinko_walk max-steps=5` and
+   `pachinko_walk pass-shards=1`, matched whole with `grep -Fx`. Run `just initialize`
+   (network, authorised), then `just check` on the untouched worktree, and quote its last
+   line, headed by the commit. Build `low` as Verification does, run
+   `just verify-quint <low>` with the base's scripts, and keep its whole output with its
+   exit status: it is the baseline every later run is compared with. Its last line must
+   say 36 properties, 10 witnesses, 18 mutants and 33 runs. If a count differs, stop and
+   say so.
 2. **Read and probe before writing.** No tracked file changes in this step. Work in
    `ai_tmp/qm16/`. Read QM14's and QM15's hand-backs for every line the recipe prints at
    the base and for the helper's subcommands. Settle claim K by reading and quoting.
    List every sentence in the pages of Files touched that the change makes false, with
    its replacement, and the same for the `todo` tickets, whose list is handed back and
-   not applied. Write `ai_tmp/qm16/plan.md`:
+   not applied. Write `ai_tmp/qm16/plan.md`, for the builder's own use:
    - the receipt's format and the join's seven checks, each beside the line of the
      base's script whose guarantee it carries, and the order the join makes them in;
    - the outline of the runner's change against points 1 to 8: how one script serves
@@ -656,9 +709,7 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
    - every line the recipe prints at the base beside the line it will print;
    - each control of step 6 and how it is built;
    - the edit to each page in Files touched.
-3. **Adversarial review** (checkpoint 1: conformance and breakage, per
-   `tickets/CONVENTIONS.md` §14, over `ai_tmp/qm16/plan.md` with step 2's output).
-   Questions:
+3. **Read the plan against these questions** (ruling 2: no checkpoint).
    - Can the join print the last line when a property was named in no pass, a
      witness or a mutant never ran, or a receipt came from another model or bound?
    - Is any member of a shard, or any expected run, read from a receipt instead of
@@ -670,31 +721,26 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
      no counterpart in the plan?
    - Does anything lower a bound, shrink a domain, drop a run or edit the model?
    - Does the plan build anything that is QM17's, QM18's or QM19's?
-4. **Stop for the ruling.** **Stop** and put "Design proposed" to the maintainer,
-   with the checkpoint's verdicts, step 2's findings and any claim whose answer
-   differed. Record the ruling on each of the nine points. Where it changes a
-   recommended answer, edit the sentences it changes here, and quote each under
-   Departures.
+4. **The ruling.** Given on 2026-12-08 (ruling 1): the recommended answers. Go on.
 5. **Red, then the recipe, green.** First the red this ticket starts from, on the
    untouched base, each quoted with its exit status:
    `just verify-quint-part pachinko_walk.pass-1of4 <receipts>` and
    `just verify-quint-join <receipts>` fail because `just` has no such recipe, and
    the baseline's last line counts no receipt. Then add the helper's subcommands,
-   the runner's parts, receipts and join, and the two `Justfile` recipes. With the
-   port probe green, run `just verify-quint` and quote its whole output and exit
+   the runner's parts, receipts and join, and the two `Justfile` recipes. Run
+   `just verify-quint <low>` and quote its whole output and exit
    status, headed by the commit and "with uncommitted changes". Then run each of
-   the six parts in a process of its own, one after another, into one receipts
+   the six parts of `low` in a process of its own, one after another, into one receipts
    directory under `ai_tmp/qm16/`, then the join over that directory, and quote
    each with its exit status and each receipt whole. Every one exits 0, and the
-   join ends `27 runs, 6 receipts`. Compare with step 1's baseline: the same 28
+   join ends `36 runs, 6 receipts`. Compare with step 1's baseline: the same 36
    names in the same order in the roster of the whole run and of the join, the same
-   nine witnesses reached in the whole run and in the witnesses part, and each of
-   the ten mutants caught by the property the baseline names, in the whole run and
-   in the mutants part. Run `sh -n scripts/verify-quint.sh`, and the recipe once
-   under `/bin/sh` on macOS, which is bash 3.2: no array, no `local`, no `[[`.
-6. **Red: every new branch that fails closed.** Write
-   `ai_tmp/qm16/make-controls.sh`, which builds each control marked "script" from
-   `quint/` as step 5 left it. `quint/` is never edited. A control that trips an
+   ten witnesses reached in the whole run and in the witnesses part, and each of
+   the 18 mutants caught by the property the baseline names, in the whole run and
+   in the mutants part. Run `sh -n scripts/verify-quint.sh`. The script must also run
+   under macOS's `/bin/sh`, which is bash 3.2: no array, no `local`, no `[[`.
+6. **Red: every new branch that fails closed.** Verification builds each control, from
+   the copies `low` and `tiny`. `quint/` is never edited. A control that trips an
    earlier check does not pass: its row's message is missing from the FAILED line,
    and that is a control to rebuild.
 
@@ -708,7 +754,7 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
    | The join: a dropped property | a copy whose one pass line loses its last name. Positive control: `cmp` with the original exits 1 | `is in no pass receipt`, naming it |
    | The join: a property twice | that name added to another receipt's pass line | `is in two pass receipts` |
    | The join: another model | a copy whose every `model` line is 64 zeros | `was made on another` |
-   | The join: other bounds | the join run on a copy of `quint/` whose bound is 7, with step 5's receipts | `was made on another` |
+   | The join: other bounds | the join run on a copy of `low` whose bound is 5, with step 5's receipts | `was made on another` |
    | The join: another runner, and another helper | a copy whose every `runner` line is 64 zeros, and a second whose every `helper` line is | `was made on another`, each |
    | The join: a receipt of a part the bounds do not give | a copy in which one pass receipt's `part` line names `pachinko_walk.pass-5of4` | `is not a part of` |
    | The join: a part in two receipts | a copy that holds the witnesses receipt a second time, under another file name | `two receipts for pachinko_walk.witnesses` |
@@ -719,46 +765,40 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
    | The join: a mutant missing | a copy whose mutants receipt loses one `mutant` line | the slug, and `no receipt` |
    | The join: a mutant twice | that line added to the witnesses part's receipt | the slug, and `two receipts` |
    | The join: a receipt of another patch | a copy whose one `mutant` line ends in 64 zeros | the slug, and `was made on another` |
-   | The join: a patch dropped from the directory after its receipt was written | the join run on a copy of `quint/` without one patch, with step 5's receipts | the slug, and `is not a patch of` |
+   | The join: a patch dropped from the directory after its receipt was written | the join run on a copy of `low` without one patch, with step 5's receipts | the slug, and `is not a patch of` |
    | The join: an unknown kind | a line `extra 1` added to one receipt | `extra` |
-   | A survivor in the mutants part | script: a copy in which the second patch in the sorted order is replaced, under its own name and header, by one that appends a comment, as QM03's survivor does | on the copy, the mutants part: one `caught by` line, then `survives`, and no receipt |
-   | A property that fails late, whole | script: QM03's `ScratchLate`, on a copy | `violated on the unchanged model`, naming it, after `Canary violated`, and no `verified in` line |
+   | A survivor in the mutants part | a copy of `tiny` that gains a second patch, `qm05-control`, which appends a comment, as QM03's survivor does | on the copy, the mutants part: one `caught by` line, then `survives`, and no receipt |
+   | A property that fails late, whole | QM03's `ScratchLate`, on a copy of `tiny` | `violated on the unchanged model`, naming it, after `Canary violated`, and no `verified in` line |
    | A property that fails late, in parts | the same copy: the pass part that holds it, read from the roster, run alone; then every other part; then the join | that part fails naming it and writes no receipt; the others pass; the join prints `no receipt for` that part |
-   | A property Apalache splits | script: `val ScratchSplit`, a top-level `and` of two conditions that hold, added to `pachinko` | whole, and each pass part alone: `Apalache checked 31 state invariants, not 30`, from the canary, which names the copy's 29 properties and `Canary`; no receipt is written. The witnesses part passes |
-   | An instance that no patch names | a copy whose model gains a second instance, `pachinko_scratch`, which is `pachinko_walk`'s module under that name at the file's end, with its own bound of 6 in the copy's `verify.txt`, no shard count and no patch | `just verify-quint-part pachinko_scratch.mutants-1of1` on the copy: `is not a part of`, with no run made and no receipt written. The whole run on the copy exits 0 with a last line of 2 instances, 35 runs and 1 receipt, so its join asked no mutants part of that instance |
+   | A property Apalache splits | `val ScratchSplit`, a top-level `and` of two conditions that hold, added to `pachinko` on a copy of `tiny` | whole, and each pass part alone: `Apalache checked 39 state invariants, not 38`, from the canary, which names the copy's 37 properties and `Canary`; no receipt is written. The witnesses part passes |
+   | An instance that no patch names | a copy of `tiny` whose model gains a second instance, `pachinko_scratch`, which is `pachinko_walk`'s module under that name at the file's end, with its own bound of 3 in the copy's `verify.txt`, no shard count and no patch | `just verify-quint-part pachinko_scratch.mutants-1of1` on the copy: `is not a part of`, with no run made and no receipt written. The whole run on the copy exits 0 with a last line of 2 instances, 28 runs and 1 receipt, so its join asked no mutants part of that instance |
 
    The split property's row shows what fires first. The canary names every property,
    so a split property fails every process that runs a pass before any shard's own
-   count is read (claim H). The last row's 35 runs are the copy's 24, and for the
-   second instance one canary, one pass run, since it has no shard count, and nine
-   witnesses. No patch of the base has a hunk at the file's end, where the copy
-   gains its module; on a base where one has, the plan places the module so that
-   every patch still applies. The branches without a row, each read at checkpoint 2:
+   count is read (claim H). The last row's 28 runs are the copy's 16 (one
+   canary, four pass runs, ten witnesses and one mutant), and for the second instance one
+   canary, one pass run, since it has no shard count, and ten witnesses. The branches without a row, each read in review:
    the join's run count, check 6; a `mutant` line whose instance or property is not
    the patch's, which shares its branch with the digest; a mutants part under
    another mutants part's name, which needs two and is QM17's control; a receipt
    whose digests match and whose line names another bound; and a receipts directory
-   that is missing, is empty or holds an entry that is not a receipt. Then rerun QM03's
-   red controls as QM15's hand-back lists them for this base, since the whole run now
-   ends in the join, and those on a patch through the mutants part as well. Quote each:
-   every one must still fail with its own message.
-7. **Offline, clean and timed.** Run `just verify-quint`, and one part and the join,
+   that is missing, is empty or holds an entry that is not a receipt. QM03's 47
+   red controls, which the whole run must still refuse each with its own message, are the
+   lead's to rerun on the Mac.
+7. **Offline, clean and timed.** Run the whole recipe on `tiny`, one part and the join
    under a denial that blocks the external network and allows loopback, as QM03's
    step 7 does, with the loopback control passing and §11's two `curl` controls
    failing inside the same denial. Show, as that step does, that a run writes
    nothing in the worktree outside `_apalache-out/`, a receipts directory outside
-   the tree included. Run the whole recipe three times and quote each total, each
-   part's seconds from step 5, and the totals beside step 1's baseline: the local
-   half of claim 12.
+   the tree included. Quote the total of the whole run on `low` beside step 1's
+   baseline, and each part's seconds: the local half of claim 12.
 8. **Words.** Edit each page in Files touched, then run `just check-docs` and
    `just check-agents`. Decision 0022 gains what a green run now shows: the same as
    before, read from the receipts by the join; and what it does not: that a receipt
    could not have been written by hand. `docs/how-to/work-with-the-specs.md` says
    that a part ends in a receipt and only the join in a verdict.
-9. **Adversarial review** (checkpoint 2: conformance and breakage, per
-   `tickets/CONVENTIONS.md` §14, over `git diff "$base"...HEAD` plus the uncommitted
-   changes, with `ai_tmp/qm16/make-controls.sh` and the output of steps 5 to 7,
-   before the final commit). Questions:
+9. **Read the whole diff against these questions** (ruling 2: the lead's Sol review
+   follows on the pull request).
    - For each row of step 6, does the recipe fail for the stated reason?
    - Is there a failing branch with no row and no line in the list of those read?
    - Can a receipt be written when a run of its part failed, was skipped or was
@@ -775,28 +815,28 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
     headed by the full commit id. Set `status: done` here and in the README's index,
     write the hand-back notes, and commit the record. Then run `just check` once
     more, on the record's commit, and show its last line and an empty
-    `git status --short`. Before asking to push, run `git fetch origin` (network,
-    authorised), merge or rebase onto the series base, rerun `just check` and
-    Verification, and requote both, headed by the resulting commit. Show the diff of
-    anything the merge changed under Files touched and ask whether checkpoint 2 runs
-    over it. **Stop** before any push, before opening a pull request and before a
-    merge: each is separately authorised.
+    `git status --short`. Run `git fetch origin`; if `quint-spec` moved in a way that
+    touches a file under Files touched, merge it, rerun `just check` and Verification,
+    and requote both. Push the branch and open the pull request into `quint-spec`
+    (ruling 3). Its `quint` check still runs the whole recipe in one job and may time out
+    at 90 minutes; that is known and is not a reason to change anything.
 
 ## Acceptance criteria
 
 - Step 5's red is quoted: at the base neither new recipe exists, and the last line
   counts no receipt.
-- `just verify-quint` exits 0 on the committed `quint/`. Its quoted output shows the
-  bound; the roster, which holds the baseline's 28 names in the baseline's order;
-  `Canary` violated once; four pass runs of seven properties each; the nine
-  witnesses reached; the ten mutants each caught by the property the baseline
-  names; and the last line with 24 runs and 1 receipt.
-- The six parts, each run in a process of its own, exit 0 and write one receipt
+- `just verify-quint <low>` exits 0. Its quoted output shows the
+  bound; the roster, which holds the baseline's 36 names in the baseline's order;
+  `Canary` violated once; four pass runs of nine properties each; the ten
+  witnesses reached; the 18 mutants each caught by the property the baseline
+  names; and the last line with 33 runs and 1 receipt. The run on the committed `quint/`
+  is the lead's.
+- The six parts of `low`, each run in a process of its own, exit 0 and write one receipt
   each, quoted whole. Each pass part made two runs, the canary first, the
-  witnesses part nine and the mutants part ten. None prints `verified in`, and each
+  witnesses part ten and the mutants part 18. None prints `verified in`, and each
   ends `a receipt, not a verdict`.
 - The join over those six receipts exits 0 with the whole run's first line, roster
-  and `not mutation-tested:` line, and a last line with 27 runs and 6 receipts. It
+  and `not mutation-tested:` line, and a last line with 36 runs and 6 receipts. It
   ran no `verify`. The mutants part caught each mutant by the property the whole
   run names.
 - A dropped property and a mutant with no receipt each fail the join, quoted with
@@ -809,7 +849,7 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
   a part in two receipts and a receipt of a part the bounds do not give, with the
   part.
 - On the copy with a second instance that no patch names, a mutants part of that
-  instance is refused by name, and the whole run is green in 35 runs.
+  instance is refused by name, and the whole run is green in 28 runs.
 - A property Apalache splits in two fails the whole run and every pass part at the
   canary's count, quoted, and a part that failed wrote no receipt.
 - A failed shard fails the whole: the late property fails its part after that
@@ -817,8 +857,7 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
   passes, the join over their receipts fails for that part's, and the whole run
   prints no `verified in` line.
 - Each other row of step 6 makes the recipe exit 1 with its message, quoted with its
-  exit status, and each of QM03's controls, as QM15 rebuilt them, still fails with
-  its own.
+  exit status.
 - Every `verify` the recipe ran used a port the OS had just assigned, and no line
   of any log names port 8822. The join's logs hold no run's line.
 - `quint/pachinko.qnt`, every patch, `quint/verify.txt`, `pyproject.toml` and
@@ -830,10 +869,8 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
   and the join, and `just check-docs` and `just check-agents` pass.
 - Each claim, 12 in its local half, H and K, has its outcome recorded with what
   settled it.
-- The ruling on each of the nine design points is recorded, with every sentence it
-  changed here and in the README, and the list of sentences in `todo` tickets is
-  handed back.
-- Both checkpoints are recorded as §14's Record asks, with the series' deltas.
+- Any point that could not be built as recommended is recorded, with the maintainer's
+  answer, and the list of sentences in `todo` tickets is handed back.
 - `just check` ends with `All checks passed and the worktree is unchanged.`, and
   `git status --short` prints nothing after the commit, and both hold again on the
   record's commit.
@@ -841,11 +878,8 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
 ## Verification
 
 Run from a file as one `sh` script, from the repository's root, with
-`.pixi/envs/default/bin` first on `PATH`, and with port 8822 free.
-`ai_tmp/qm16/make-controls.sh` is step 6's. The counts are the base's as this ticket
-was written, and the part names and the receipt's lines are points 5 and 7's; where
-step 1's recount or step 4's ruling changed one, the plan lists the replacement and
-Departures quotes it.
+`.pixi/envs/default/bin` on `PATH`, after `~/.cargo/bin`. It builds its two copies and
+every control itself. The part names and the receipt's lines are points 5 and 7's.
 
 ```sh
 set -eu
@@ -859,7 +893,27 @@ mkdir -p "$out"
 rm -rf "${r:?}" "${controls:?}"
 mkdir "$r" "$controls"
 run='\([0-9]+ s, port [0-9]+\)'
-counts='1 instance, 28 properties, 9 witnesses, 10 mutants'
+counts='1 instance, 36 properties, 10 witnesses, 18 mutants'
+
+# The two copies. low: every mutant, 4 steps, four shards. tiny: one mutant, 3 steps.
+low=$out/low
+tiny=$out/tiny
+rm -rf "${low:?}" "${tiny:?}"
+grep -Fx 'pachinko_walk max-steps=5' quint/verify.txt
+grep -E '^pachinko_walk pass-shards=[0-9]+$' quint/verify.txt
+for copy in low:4 tiny:3; do
+    cp -R quint "$out/${copy%:*}"
+    sed -e "s/^pachinko_walk max-steps=5\$/pachinko_walk max-steps=${copy#*:}/" \
+        -e 's/^pachinko_walk pass-shards=.*/pachinko_walk pass-shards=4/' \
+        quint/verify.txt >| "$out/${copy%:*}/verify.txt"
+    grep -Fx "pachinko_walk max-steps=${copy#*:}" "$out/${copy%:*}/verify.txt"
+    grep -Fx 'pachinko_walk pass-shards=4' "$out/${copy%:*}/verify.txt"
+done
+kept=qm04-new-pocket-counter-short
+test -f "$tiny/mutants/$kept.patch"
+for patch in "$tiny"/mutants/*.patch; do
+    test "$patch" = "$tiny/mutants/$kept.patch" || rm "${patch:?}"
+done
 pass_parts='pachinko_walk.pass-1of4 pachinko_walk.pass-2of4 pachinko_walk.pass-3of4 pachinko_walk.pass-4of4'
 parts="$pass_parts pachinko_walk.witnesses pachinko_walk.mutants-1of1"
 
@@ -872,74 +926,75 @@ caught() {
 
 # Green, whole: one process, every part, then the join over its one receipt.
 just check-quint
-if just verify-quint >| "$out/whole.log" 2>&1; then st=0; else st=$?; fi
+if just verify-quint "$low" >| "$out/whole.log" 2>&1; then st=0; else st=$?; fi
 echo "whole: exit $st"
 test "$st" -eq 0
-head -n 1 "$out/whole.log" | grep -Fx "verify-quint: quint: $counts"
+head -n 1 "$out/whole.log" | grep -Fx "verify-quint: $low: $counts"
 test "$(grep -Ec "^verify-quint: pachinko_walk: Canary violated $run\$" "$out/whole.log")" -eq 1
 for k in 1 2 3 4; do
-    grep -Ex "verify-quint: pachinko_walk: pass $k of 4: 7 properties hold for 6 steps $run" "$out/whole.log"
+    grep -Ex "verify-quint: pachinko_walk: pass $k of 4: 9 properties hold for 4 steps $run" "$out/whole.log"
 done
-grep -Fx 'verify-quint: pachinko_walk: 28 properties hold for 6 steps, in 4 pass runs' "$out/whole.log"
-test "$(grep -Ec " reached $run\$" "$out/whole.log")" -eq 9
-test "$(grep -Ec ": caught by [A-Za-z0-9_]+ $run\$" "$out/whole.log")" -eq 10
-test "$(grep -Ec ", port [0-9]+\)\$" "$out/whole.log")" -eq 24
+grep -Fx 'verify-quint: pachinko_walk: 36 properties hold for 4 steps, in 4 pass runs' "$out/whole.log"
+test "$(grep -Ec " reached $run\$" "$out/whole.log")" -eq 10
+test "$(grep -Ec ": caught by [A-Za-z0-9_]+ $run\$" "$out/whole.log")" -eq 18
+test "$(grep -Ec ", port [0-9]+\)\$" "$out/whole.log")" -eq 33
 if grep -F ', port 8822)' "$out/whole.log"; then exit 1; else test "$?" -eq 1; fi
-tail -n 1 "$out/whole.log" | grep -Ex "verify-quint: quint: verified in [0-9]+ s: $counts, 24 runs, 1 receipt"
-grep '^verify-quint: pachinko_walk: max-steps 6; properties: ' "$out/whole.log" >| "$out/roster.whole"
+tail -n 1 "$out/whole.log" | grep -Ex "verify-quint: $low: verified in [0-9]+ s: $counts, 33 runs, 1 receipt"
+grep '^verify-quint: pachinko_walk: max-steps 4; properties: ' "$out/whole.log" >| "$out/roster.whole"
 test "$(wc -l < "$out/roster.whole")" -eq 1
 grep '^verify-quint: not mutation-tested: ' "$out/whole.log" >| "$out/untested.whole"
 test "$(wc -l < "$out/untested.whole")" -eq 1
 caught "$out/whole.log" "$out/caught.whole"
-test "$(wc -l < "$out/caught.whole")" -eq 10
+test "$(wc -l < "$out/caught.whole")" -eq 18
 
 # Green, in parts: a process a part, each ending in a receipt and none in a verdict,
 # then the join, which gives the whole run's verdict and counts.
 for p in $parts; do
-    if just verify-quint-part "$p" "$r" >| "$out/$p.log" 2>&1; then st=0; else st=$?; fi
+    if just verify-quint-part "$p" "$r" "$low" >| "$out/$p.log" 2>&1; then st=0; else st=$?; fi
     echo "$p: exit $st"
     test "$st" -eq 0
     test -s "$r/$p.receipt"
     grep -Fx "part $p" "$r/$p.receipt"
     test "$(grep -Ec '^(model|bounds|runner|helper) [0-9a-f]{64}$' "$r/$p.receipt")" -eq 4
     case $p in
-        *.witnesses) made=9 ;;
-        *.mutants-*) made=10 ;;
+        *.witnesses) made=10 ;;
+        *.mutants-*) made=18 ;;
         *) made=2 ;;
     esac
-    tail -n 1 "$out/$p.log" | grep -E "^verify-quint: quint: part $p done in [0-9]+ s: $made runs; a receipt, not a verdict\$"
+    tail -n 1 "$out/$p.log" | grep -E "^verify-quint: $low: part $p done in [0-9]+ s: $made runs; a receipt, not a verdict\$"
     test "$(grep -Ec ", port [0-9]+\)\$" "$out/$p.log")" -eq "$made"
     if grep -F ', port 8822)' "$out/$p.log"; then exit 1; else test "$?" -eq 1; fi
     if grep -F 'verified in' "$out/$p.log"; then exit 1; else test "$?" -eq 1; fi
 done
 for p in $pass_parts; do
     test "$(grep -Ec "^verify-quint: pachinko_walk: Canary violated $run\$" "$out/$p.log")" -eq 1
-    grep -Fx 'canary pachinko_walk 6 29' "$r/$p.receipt"
+    grep -Fx 'canary pachinko_walk 4 37' "$r/$p.receipt"
 done
 if grep '^canary ' "$r/pachinko_walk.witnesses.receipt"; then exit 1; else test "$?" -eq 1; fi
-test "$(grep -c '^witness pachinko_walk 6 witness_' "$r/pachinko_walk.witnesses.receipt")" -eq 9
+test "$(grep -c '^witness pachinko_walk 4 witness_' "$r/pachinko_walk.witnesses.receipt")" -eq 10
 
 mutants=pachinko_walk.mutants-1of1
-test "$(grep -c '^mutant ' "$r/$mutants.receipt")" -eq 10
+test "$(grep -c '^mutant ' "$r/$mutants.receipt")" -eq 18
 if grep -E '^(canary|pass|witness) ' "$r/$mutants.receipt"; then exit 1; else test "$?" -eq 1; fi
 caught "$out/$mutants.log" "$out/caught.part"
 cmp "$out/caught.whole" "$out/caught.part"
 
-if just verify-quint-join "$r" >| "$out/join.log" 2>&1; then st=0; else st=$?; fi
+if just verify-quint-join "$r" "$low" >| "$out/join.log" 2>&1; then st=0; else st=$?; fi
 echo "join: exit $st"
 test "$st" -eq 0
-head -n 1 "$out/join.log" | grep -Fx "verify-quint: quint: $counts"
-tail -n 1 "$out/join.log" | grep -Ex "verify-quint: quint: verified in [0-9]+ s: $counts, 27 runs, 6 receipts"
-grep '^verify-quint: pachinko_walk: max-steps 6; properties: ' "$out/join.log" >| "$out/roster.join"
+head -n 1 "$out/join.log" | grep -Fx "verify-quint: $low: $counts"
+tail -n 1 "$out/join.log" | grep -Ex "verify-quint: $low: verified in [0-9]+ s: $counts, 36 runs, 6 receipts"
+grep '^verify-quint: pachinko_walk: max-steps 4; properties: ' "$out/join.log" >| "$out/roster.join"
 cmp "$out/roster.whole" "$out/roster.join"
-grep -Fx 'verify-quint: pachinko_walk: 28 properties hold for 6 steps, in 4 pass runs' "$out/join.log"
+grep -Fx 'verify-quint: pachinko_walk: 36 properties hold for 4 steps, in 4 pass runs' "$out/join.log"
 grep '^verify-quint: not mutation-tested: ' "$out/join.log" >| "$out/untested.join"
 cmp "$out/untested.whole" "$out/untested.join"
 if grep -F ', port ' "$out/join.log"; then exit 1; else test "$?" -eq 1; fi
 
 # Red. refuses_join <name> <text> [dir]: the join fails on the receipts and says <text>.
+# The directory is low unless one is given, here and in refuses_part.
 refuses_join() {
-    if just verify-quint-join "$controls/$1" ${3:+"$3"} >| "$controls/$1.log" 2>&1; then st=0; else st=$?; fi
+    if just verify-quint-join "$controls/$1" "${3:-$low}" >| "$controls/$1.log" 2>&1; then st=0; else st=$?; fi
     printf '%s: exit %s\n' "$1" "$st"
     test "$st" -eq 1
     grep '^verify-quint: FAILED:' "$controls/$1.log" >| "$controls/$1.failed"
@@ -1010,10 +1065,10 @@ refuses_join swapped 'belongs to another part'
 grep -E 'pachinko_walk\.pass-[12]of4' "$controls/swapped.failed"
 
 cp -R "$r" "$controls/other-bound"
-cp -R quint "$controls/quint-7"
-grep -Fx 'pachinko_walk max-steps=6' quint/verify.txt
-sed 's/^pachinko_walk max-steps=6$/pachinko_walk max-steps=7/' quint/verify.txt >| "$controls/quint-7/verify.txt"
-refuses_join other-bound 'was made on another' "$controls/quint-7"
+cp -R "$low" "$controls/low-5"
+sed 's/^pachinko_walk max-steps=4$/pachinko_walk max-steps=5/' "$low/verify.txt" >| "$controls/low-5/verify.txt"
+grep -Fx 'pachinko_walk max-steps=5' "$controls/low-5/verify.txt"
+refuses_join other-bound 'was made on another' "$controls/low-5"
 
 cp -R "$r" "$controls/no-canary"
 grep '^canary ' "$r/pachinko_walk.pass-1of4.receipt"
@@ -1024,14 +1079,14 @@ sed -n '/^witness /s/.* //p' "$r/pachinko_walk.witnesses.receipt" >| "$out/witne
 tail -n 1 "$out/witness.names" >| "$out/witness.name"
 IFS= read -r witness < "$out/witness.name"
 cp -R "$r" "$controls/witness-missing"
-grep -Fx "witness pachinko_walk 6 $witness" "$r/pachinko_walk.witnesses.receipt"
-grep -Fxv "witness pachinko_walk 6 $witness" "$r/pachinko_walk.witnesses.receipt" >| "$controls/witness-missing/pachinko_walk.witnesses.receipt"
+grep -Fx "witness pachinko_walk 4 $witness" "$r/pachinko_walk.witnesses.receipt"
+grep -Fxv "witness pachinko_walk 4 $witness" "$r/pachinko_walk.witnesses.receipt" >| "$controls/witness-missing/pachinko_walk.witnesses.receipt"
 differs witness-missing pachinko_walk.witnesses.receipt
 refuses_join witness-missing 'no receipt'
 grep -F -- "$witness" "$controls/witness-missing.failed"
 
 cp -R "$r" "$controls/witness-twice"
-awk -v line="witness pachinko_walk 6 $witness" '/^seconds / { print line } { print }' \
+awk -v line="witness pachinko_walk 4 $witness" '/^seconds / { print line } { print }' \
     "$r/pachinko_walk.pass-1of4.receipt" >| "$controls/witness-twice/pachinko_walk.pass-1of4.receipt"
 differs witness-twice pachinko_walk.pass-1of4.receipt
 refuses_join witness-twice 'two receipts'
@@ -1064,9 +1119,9 @@ refuses_join other-patch 'was made on another'
 grep -F -- "$slug" "$controls/other-patch.failed"
 
 cp -R "$r" "$controls/patch-dropped"
-cp -R quint "$controls/quint-dropped"
-rm "$controls/quint-dropped/mutants/$slug.patch"
-refuses_join patch-dropped 'is not a patch of' "$controls/quint-dropped"
+cp -R "$low" "$controls/low-dropped"
+rm "$controls/low-dropped/mutants/$slug.patch"
+refuses_join patch-dropped 'is not a patch of' "$controls/low-dropped"
 grep -F -- "$slug" "$controls/patch-dropped.failed"
 
 cp -R "$r" "$controls/unknown-kind"
@@ -1079,7 +1134,7 @@ refuses_join unknown-kind 'extra'
 # <text>, and writes no receipt.
 refuses_part() {
     mkdir "$controls/$1.receipts"
-    if just verify-quint-part "$2" "$controls/$1.receipts" ${4:+"$4"} >| "$controls/$1.log" 2>&1; then st=0; else st=$?; fi
+    if just verify-quint-part "$2" "$controls/$1.receipts" "${4:-$low}" >| "$controls/$1.log" 2>&1; then st=0; else st=$?; fi
     printf '%s: exit %s\n' "$1" "$st"
     test "$st" -eq 1
     grep '^verify-quint: FAILED:' "$controls/$1.log" >| "$controls/$1.failed"
@@ -1095,7 +1150,7 @@ for name in part-5of4 part-1of5 part-mutants; do
 done
 
 cp "$r/pachinko_walk.witnesses.receipt" "$out/witnesses.before"
-if just verify-quint-part pachinko_walk.witnesses "$r" >| "$controls/already-there.log" 2>&1; then st=0; else st=$?; fi
+if just verify-quint-part pachinko_walk.witnesses "$r" "$low" >| "$controls/already-there.log" 2>&1; then st=0; else st=$?; fi
 echo "already-there: exit $st"
 test "$st" -eq 1
 grep '^verify-quint: FAILED:' "$controls/already-there.log" >| "$controls/already-there.failed"
@@ -1105,29 +1160,50 @@ cmp "$out/witnesses.before" "$r/pachinko_walk.witnesses.receipt"
 
 # An instance that no patch names has no mutants part. The copy's second instance is
 # pachinko_walk's module under another name, with a bound of its own and no count.
-cp -R quint "$controls/two-instances"
-grep -c -Fx 'module pachinko_walk {' quint/pachinko.qnt
+cp -R "$tiny" "$controls/two-instances"
+test "$(grep -c -Fx 'module pachinko_walk {' quint/pachinko.qnt)" -eq 1
 sed -n '/^module pachinko_walk {$/,$p' quint/pachinko.qnt |
     sed '1s/pachinko_walk/pachinko_scratch/' >> "$controls/two-instances/pachinko.qnt"
 grep -Fx 'module pachinko_scratch {' "$controls/two-instances/pachinko.qnt"
-printf 'pachinko_scratch max-steps=6\n' >> "$controls/two-instances/verify.txt"
+printf 'pachinko_scratch max-steps=3\n' >> "$controls/two-instances/verify.txt"
 refuses_part no-patch pachinko_scratch.mutants-1of1 'is not a part of' "$controls/two-instances"
 if grep -F ', port ' "$controls/no-patch.log"; then exit 1; else test "$?" -eq 1; fi
 if just verify-quint "$controls/two-instances" >| "$controls/two-instances.log" 2>&1; then st=0; else st=$?; fi
 echo "two-instances: exit $st"
 test "$st" -eq 0
 tail -n 1 "$controls/two-instances.log" |
-    grep -Ex 'verify-quint: [^ ]+: verified in [0-9]+ s: 2 instances, 28 properties, 9 witnesses, 10 mutants, 35 runs, 1 receipt'
+    grep -Ex 'verify-quint: [^ ]+: verified in [0-9]+ s: 2 instances, 36 properties, 10 witnesses, 1 mutants, 28 runs, 1 receipt'
 
-sh ai_tmp/qm16/make-controls.sh "$controls"
+# before_canary <name> <line>: a copy of tiny whose model has <line> just before Canary.
+canary='  val Canary = last == StepInit'
+test "$(grep -c -Fx -- "$canary" quint/pachinko.qnt)" -eq 1
+before_canary() {
+    cp -R "$tiny" "$controls/$1"
+    awk -v add="$2" -v at="$canary" '$0 == at { print add } { print }' quint/pachinko.qnt >| "$controls/$1/pachinko.qnt"
+    grep -Fx -- "$2" "$controls/$1/pachinko.qnt"
+}
+before_canary split-property '  val ScratchSplit = and { state.leases.length() >= 0, state.pockets.keys().size() >= 0 }'
+# The first lease takes two steps, a publish and a pull, and the canary run stops at one.
+before_canary late-property '  val ScratchLate = state.leases.length() < 1'
+# A second patch, after the kept one in the sorted order, that only appends a comment.
+cp -R "$tiny" "$controls/survivor"
+cp quint/pachinko.qnt "$controls/survivor.qnt"
+echo '// a comment changes nothing a property can see' >> "$controls/survivor.qnt"
+if diff -u quint/pachinko.qnt "$controls/survivor.qnt" >| "$controls/survivor.diff"; then exit 1; else test "$?" -eq 1; fi
+{
+    printf '%s\n' '# mutant: a control, not a mutation of the queue' '# instance: pachinko_walk' \
+        '# property: OneActiveLeasePerPocket' '--- a/quint/pachinko.qnt' '+++ b/quint/pachinko.qnt'
+    sed '1,2d' "$controls/survivor.diff"
+} >| "$controls/survivor/mutants/qm05-control.patch"
+
 # A property Apalache splits fails the canary's count in the whole run and in every
 # pass part, and no part writes a receipt.
 if just verify-quint "$controls/split-property" >| "$controls/split-whole.log" 2>&1; then st=0; else st=$?; fi
 echo "split-whole: exit $st"
 test "$st" -eq 1
-grep '^verify-quint: FAILED:' "$controls/split-whole.log" | grep -F 'Apalache checked 31 state invariants, not 30'
+grep '^verify-quint: FAILED:' "$controls/split-whole.log" | grep -F 'Apalache checked 39 state invariants, not 38'
 for k in 1 2 3 4; do
-    refuses_part "split-$k" "pachinko_walk.pass-${k}of4" 'Apalache checked 31 state invariants, not 30' "$controls/split-property"
+    refuses_part "split-$k" "pachinko_walk.pass-${k}of4" 'Apalache checked 39 state invariants, not 38' "$controls/split-property"
 done
 
 # after_canary <log>: the log's one FAILED line comes after its one canary line.
@@ -1180,7 +1256,7 @@ test -z "$status"
 ```
 
 Each `if grep … then exit 1; else test "$?" -eq 1; fi` passes by printing nothing, and
-each follows its positive control: the `verified in` line and the 24 port lines are
+each follows its positive control: the `verified in` line and the 33 port lines are
 matched in the whole run's log first, and a `canary` line in every pass receipt before
 the witnesses' and the mutants' receipts are shown to hold none. `caught` saves each
 stage to a file by a checked command, so a `grep` that failed is not read as an empty
@@ -1192,17 +1268,17 @@ its positive control. `refuses_part` also shows that a part that failed wrote no
 receipt, with the listing saved by a checked command. The swap leaves every `pass`
 line as it was, so checks 2 to 4 pass on it and only check 7 can refuse it; if the
 join names another failure there, the order of the checks is not point 1's. The copy
-with two instances is built here from the tracked model, so it needs no file of the
-control builder. `after_canary` takes the line numbers of the one canary line and the
+with two instances is built from `tiny`, for the reason "Revised on 2026-12-08" gives. `after_canary` takes the line numbers of the one canary line and the
 one FAILED line, so a late property reported before the canary fails. The late
 property's owner is read from the copy's own roster, the five other parts of that
 copy are run into one directory, and the join over them must name the owner's
-receipt as the one it lacks. QM03's red controls, rerun in step 6, are quoted there
-and not rerun here; step 7 holds the denial and the timings.
+receipt as the one it lacks. Step 7 holds the denial and the timings.
 
 The lines this script gained for the swap, the two scripts' digests, the mutants'
 three rows, the second instance and the late property in parts were written without
-being run, as no prototype of the join exists; they passed `sh -n`. If one does not
+being run, as no prototype of the join exists. The copies
+`two-instances`, `split-property`, `late-property` and `survivor` were run whole on the
+Mac on 2026-12-08, with the base's recipe: each ended as its row says, receipts aside. If one does not
 hold on the built recipe, correct it and record the correction under Departures.
 
 ## Hand-back notes

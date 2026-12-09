@@ -12,6 +12,14 @@ estimated_size: M
 
 ## Context
 
+**Note of 2026-12-08.** After QM18 CI no longer runs `just verify-quint` whole. It runs the
+recipe's parts, one job each, and joins their receipts. The
+inductive run and the weakened run, added only to the whole recipe as below, would never
+run in CI.
+So this ticket gives the check a part of its own: a part name, a receipt line, the join's
+demand for it, and an entry in the matrix of `quint-part` in `.github/workflows/ci.yml`.
+The whole recipe runs that part too.
+
 **This ticket may end with "not achievable as modelled, and why", and that is an
 acceptable outcome.** It is the "option 2" the maintainer deferred in ruling 4 and asked
 to try later. The model's state grows without bound: ended leases stay in it, the two

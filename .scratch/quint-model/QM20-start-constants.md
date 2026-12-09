@@ -2,7 +2,7 @@
 id: QM20
 title: "The start is two constants, and `pachinko_walk` still starts empty"
 status: todo
-depends_on: [QM19]
+depends_on: [QM18]
 parallel_with: []
 branch: ticket/qm20-start-constants
 estimated_size: S
