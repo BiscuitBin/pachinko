@@ -300,7 +300,7 @@ environments.
 | `deny` | `deny` |
 | `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
-| `quint-part` | matrix over every part `quint/verify.txt` gives (today 12 legs: 10 pass shards, the witnesses and the mutants), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
+| `quint-part` | matrix listing every part `quint/verify.txt` gives, one leg each (today 12 legs: 10 pass shards, the witnesses and the mutants), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
 | `quint` | needs `quint-part`, thirty-minute timeout: `install-quint` alone (runs no `verify` and installs neither Apalache nor the evaluator), downloads the `quint-receipt-*` artifacts into one directory, then runs `verify-quint-join` and `check-clean` |
 
 An eighth gate job, `image`, runs no recipe and no setup action: it builds the container
@@ -321,8 +321,8 @@ The mapping is not one to one. `rust` runs `test`, where the gate runs `test-doc
 `coverage`, and runs `test-doc-default` as the gate does; `lint` runs in `documents`;
 `loadgen` runs `test-loadgen`, `quint-part` runs `verify-quint-part` (running `verify`)
 and `quint` runs `verify-quint-join` (running no `verify`), none of which the gate
-runs; and each gate job that runs recipes ends with
-`check-clean`, so a recipe that rewrites a tracked file or leaves an untracked one fails
+runs; and each gate job that runs recipes runs `check-clean` after them (a `quint-part`
+leg then uploads its receipt), so a recipe that rewrites a tracked file or leaves an untracked one fails
 in CI as it does in `just check`. Past the composite setup action and `image`'s Docker
 steps, nothing in `ci.yml` runs a command that does not exist in the `Justfile`.
 `fuzz.yml` is described in [Testing](testing.md#fuzzing), and `release.yml`, whose jobs
