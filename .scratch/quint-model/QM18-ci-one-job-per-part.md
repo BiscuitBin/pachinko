@@ -1,7 +1,7 @@
 ---
 id: QM18
 title: "CI: one job per part, and `quint` is the join"
-status: todo
+status: done
 depends_on: [QM16]
 parallel_with: []
 branch: ticket/qm18-ci-one-job-per-part
@@ -1016,25 +1016,443 @@ Departures.
 
 ### Base and branch
 
+- **Branch:** `ticket/qm18-ci-one-job-per-part`, branched from `origin/ticket/qm16-parts-receipts-join` (`7c2fc2bc60a2b5f27188ba1d0fbbfb8044e8003e`) and merged with `origin/mk-quint-split-tickets` (`35e488093c90e1f585a395e8a24bd0cf0673ce6f`) via `--no-ff`.
+- **`base` commit:** `427d97a93214175ee9efc80d3b26c0a590f439ab`.
+- **Work commit:** `ba756373eacab3968a4a1366be9f6228a24a36fd` (`Split CI quint verification into one job per part with join (QM18)`).
+- **Throwaway red control commits (point 7):**
+  - Red control 1 (omit `pachinko_walk.pass-10of10`): `63b2ae400472f499831dfe854de0d496ca950fa5`.
+  - Red control 2 (restore `pass-10of10`, append foreign `pachinko_walk.pass-11of10`): `322b97cfef0c4aa0c55698174041891eef599c1b`.
+- **Restoring commit:** `13d172b9b56073aa0159037c2ee6d58de546070b` (`Restore .github/workflows/ci.yml after QM18 red controls`).
+- **Pull request:** draft [PR #84](https://github.com/BiscuitBin/pachinko/pull/84) (`ticket/qm18-ci-one-job-per-part` into `quint-spec`).
+- **Pre-push fetch check:** `git fetch origin` confirmed neither `origin/quint-spec` (`cccf28028a193290284eab8f81bb12a5d219044d`) nor `origin/ticket/qm16-parts-receipts-join` (`7c2fc2bc60a2b5f27188ba1d0fbbfb8044e8003e`) moved.
+- **Branch protection on `main` (live read via `gh api`):**
+  - `gh api repos/BiscuitBin/pachinko/branches/main/protection` returned `required_status_checks: {"strict": false, "contexts": ["check"], "checks": [{"context": "check", "app_id": 15368}]}` (`enforce_admins: false`, `allow_force_pushes: false`, `allow_deletions: false`).
+  - `gh api repos/BiscuitBin/pachinko/rulesets` returned `[]`.
+  - This confirms `main` requires `check` alone and keeps `strict: false` (QM03 ruling 17).
+- **Sandbox environment:** Ubuntu 24.04 x86_64, non-root user `antigravity`, 2 vCPUs, 7.8 GiB RAM, `/bin/sh -> dash`, no Codex. `pixi` 0.83.0 was bootstrapped into gitignored `ai_tmp/bin/pixi` (verified release SHA-256 `064f371e692aaa3400ac581c89da2843c91437f20c2d9155395a5d0037f33551`).
+
 ### Baseline
+
+All baseline commands ran on untouched `base` (`427d97a93214175ee9efc80d3b26c0a590f439ab`):
+
+- `sh scripts/initialize.sh` (network, authorised): exited `0`. `just --list` confirmed `verify-quint-part` and `verify-quint-join`; `quint/verify.txt` held `pachinko_walk max-steps=5` and `pachinko_walk pass-shards=1` (no `mutant-shards` line).
+- Untouched `just check` at `427d97a93214175ee9efc80d3b26c0a590f439ab`: exited `0`, last line:
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+- **Step 4 red control** on untouched `.github/workflows/ci.yml` at `427d97a93214175ee9efc80d3b26c0a590f439ab` (Verification's `matrix_parts` block):
+  - `parts.expected` held 3 lines (`pachinko_walk.pass-1of1`, `pachinko_walk.witnesses`, `pachinko_walk.mutants-1of1`).
+  - `parts.matrix` was `0 bytes` (no `quint-part` job existed).
+  - `cmp ai_tmp/qm18/step4-red/parts.expected ai_tmp/qm18/step4-red/parts.matrix` printed `cmp: EOF on ai_tmp/qm18/step4-red/parts.matrix which is empty` and exited `1`.
 
 ### Claims
 
+| # | Outcome | Settled by |
+| --- | --- | --- |
+| 12 | **Confirmed** | CI run [48276187135](https://github.com/BiscuitBin/pachinko/actions/runs/48276187135) on `ba756373eacab3968a4a1366be9f6228a24a36fd`: every `quint-part` leg finished in `4m 19s` to `17m 07s` (longest: `quint-pachinko_walk.pass-6of10` at `17m 07s`), `quint` finished in `38 s`, all under 20 minutes inside `timeout-minutes: 30`. Warm-cache red-control runs [48279626754](https://github.com/BiscuitBin/pachinko/actions/runs/48279626754) (max `12m 17s`) and [48282085744](https://github.com/BiscuitBin/pachinko/actions/runs/48282085744) (max `12m 13s`) also finished well under 20 minutes. |
+| A | **Confirmed** | Read in `github/docs` `data/reusables/actions/jobs/section-using-jobs-in-a-workflow-needs.md` (*"If a job fails or is skipped, all jobs that need it are skipped unless the jobs use a conditional expression that causes the job to continue."*) and `contexts.md` (*"`needs.<job_id>.result`: ... Possible values are `success`, `failure`, `cancelled`, or `skipped`."*). Confirmed in CI red control 2 ([48282085744](https://github.com/BiscuitBin/pachinko/actions/runs/48282085744)): `quint-pachinko_walk.pass-11of10` failed, `quint` was `skipped`, and `check` failed (note: `check` failed by both `quint-part` failure and `quint` skipped together; the skip-alone path rests on `ci.yml`'s `check` step text, verified by Verification's `gate` check). |
+| B | **Confirmed** | Read in `github/docs` `run-job-variations.md` (*"A job will run for each possible combination of the variables."*): an omitted entry produces no job run and no failure in `needs.quint-part.result`. Confirmed in CI red control 1 ([48279626754](https://github.com/BiscuitBin/pachinko/actions/runs/48279626754)): all 11 listed legs succeeded, `quint` ran and failed with `verify-quint: FAILED: no receipt for pachinko_walk.pass-10of10`, and `check` failed. |
+| C | **Confirmed** | Read in `github/docs` `section-using-a-build-matrix-for-your-jobs-failfast.md` (*"This property defaults to `true`."*). Confirmed in CI red control 2 ([48282085744](https://github.com/BiscuitBin/pachinko/actions/runs/48282085744)): `pass-11of10` failed at `10:32:47Z`, and all 12 real legs ran to completion afterwards (`10:35:29Z` to `10:44:14Z`) and succeeded. |
+| D | **Confirmed** | Read in pinned `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9` (`v7.0.2`, `action.yml` and `src/shared/search.ts`: single-file upload places `<part>.receipt` at archive root, `if-no-files-found: error` fails on missing file) and `actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333` (`v8.0.2`, `action.yml`, `src/download-artifact.ts`, `@actions/artifact` `list-artifacts.ts`: default uses Actions runtime token scoped to the current run under `permissions: contents: read`, `digest-mismatch: error` is default, `pattern` + `merge-multiple: true` merges matched artifacts into `path`, and 0 matches leaves `path` uncreated/empty so `verify-quint-join` fails closed). Confirmed in CI run [48276187135](https://github.com/BiscuitBin/pachinko/actions/runs/48276187135) under unchanged `permissions: contents: read`. |
+| E | **Read only (not triggered)** | Read in `github/docs` `re-run-workflows-and-jobs.md` (*"When you re-run failed jobs or a specific job, GitHub also re-runs the jobs that depend on them. Jobs that aren't included keep their outputs from the previous attempt, which the newly run jobs can use."*) and `@actions/artifact` `listArtifactsInternal(latest=true)` (lists run artifacts and keeps the highest-ID artifact per name). If an earlier-attempt receipt were ever missing, `verify-quint-join` fails closed with `no receipt for`. No leg failed by chance in CI, so "Re-run failed jobs" was not exercised. |
+| G | **Read** | Read in GitHub's hosted runners reference (`docs.github.com/en/actions/reference/runners/github-hosted-runners`) and confirmed repository visibility `PUBLIC` via `gh repo view BiscuitBin/pachinko`: `ubuntu-latest` provides **4 CPUs and 16 GB RAM** on public repositories (2 CPUs, 8 GB RAM on private). |
+| J | **Confirmed** | `just lint` (`prek run --all-files`) ran `Lint GitHub Actions workflow files` (`actionlint`) and passed on the built workflow in Step 5 and in committed `Verification` on `ba756373eacab3968a4a1366be9f6228a24a36fd`. |
+| K | **Confirmed** | `quint` in `.github/workflows/ci.yml` runs `just install-quint` alone (no `install-apalache`, no `install-quint-evaluator`) and succeeded in CI run [48276187135](https://github.com/BiscuitBin/pachinko/actions/runs/48276187135) (`verify-quint-join` ran in `3 s`). |
+
 ### Design rulings
+
+All rulings came from the maintainer's 2026-12-08 revision ("Revised on 2026-12-08"):
+
+- Recommended answers stood on design points 1–5 and 7 and on every Open point with a recommendation:
+  - QM03's five-minute landing criterion in decision 0022 is retired in favour of the per-job time rule.
+  - `tickets/CONVENTIONS.md` §10 is unchanged (`docs/reference/quality-gates.md` owns the job list).
+  - The stale `documents` job comment in `.github/workflows/ci.yml` (lines 124–127) is left untouched and handed back.
+- Ruling 2 replaced point 6: `timeout-minutes: 30` on every `quint-part` leg and on `quint`, with every job finishing in under 20 minutes.
+- Ruling 3 set `pachinko_walk pass-shards=10` and updated the comment above it in `quint/verify.txt` (12 matrix entries: 10 pass shards, witnesses, mutants).
+- Ruling 4 replaced both builder checkpoints with one Codex Sol review of the finished pull request by the lead on Mac.
+- Ruling 5 authorised all pushes on `ticket/qm18-ci-one-job-per-part` (including both throwaway commits and the restore) and opening draft PR #84 into `quint-spec`.
 
 ### Checkpoint 1
 
+Plan written to `ai_tmp/qm18/plan.md`. Per ruling 4, no Codex review was run; the builder self-reviewed the plan against Step 3's six questions:
+
+1. No missing, failed, cancelled, skipped, or un-uploaded part can leave `check` green (`quint` catches omitted matrix legs via `no receipt for`; `if-no-files-found: error` fails an upload without a file; `quint` has no `if:` so any failed/cancelled leg skips `quint`; `check` has `if: always()` and exits 1 on `failure`, `cancelled`, or `skipped` in `needs.*`).
+2. `download-artifact` without `github-token` uses the run-scoped Actions runtime token (`digest-mismatch: error` default), and `verify-quint-join` checks SHA-256 digests of `pachinko.qnt`, `verify.txt`, both scripts, and every `*.patch` plus bounds.
+3. Every `pass-<k>of10` leg runs the whole `Canary` on its own runner before its shard, and `verify-quint-join` requires a `canary` line on every receipt carrying a `pass` line.
+4. Every GitHub behaviour claim (A, B, C, D, E, G) was quoted from `github/docs` or the pinned action source.
+5. Every `run:` in `quint-part` and `quint` invokes one `Justfile` recipe with no `${{ }}` on any shell line; every remote `uses:` is pinned to a 40-hex commit SHA with its `# vX.Y.Z` version comment.
+6. No bound was lowered, no domain shrunk, no run dropped, no timeout raised (lowered from 90 to 30 min), no model or patch edited, and `permissions: contents: read` was unchanged.
+
 ### Checkpoint 2
+
+Per ruling 4, the builder self-reviewed the full diff of `ba756373eacab3968a4a1366be9f6228a24a36fd` against Step 7's six questions before pushing; Codex Sol review of PR #84 remains for the lead on Mac:
+
+1. `check` fails on any failed, cancelled, skipped, omitted, or foreign leg (verified locally by Verification's `gate`, `matrix_parts`, and red twins, and in CI by runs `48279626754` and `48282085744`).
+2. `check` still gates `main` alone (`strict: false`, QM03 ruling 17 unchanged and documented in decision 0022).
+3. All `run:` steps are single `Justfile` recipes; `actions/download-artifact` is pinned to `9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2`.
+4. `matrix_parts` equals `quint/verify.txt`'s 12 parts in order, and both doctored copies (`commented`, `mistyped`) fail `cmp` with exit `1`.
+5. Every page in `Files touched` plus `docs/reference/configuration.md` agrees on the split jobs, counts (`39 runs` whole, `48 runs, 12 receipts` CI), and `pass-shards=10`; an `rg` sweep found no stale single-job claims; `just check-docs` (`57 pages and 58 canonical topics`) and `just check-agents` (`AGENTS.md, 2 adapters, and 14 skills`) passed.
+6. `pyproject.toml` is unchanged; `Justfile` and `scripts/verify-quint.sh` changed in comments alone (`scripts/verify-quint-model.py` untouched).
 
 ### Time budget
 
+- **Local 4-step rehearsal** (`ba756373eacab3968a4a1366be9f6228a24a36fd`, 2-vCPU Ubuntu sandbox, `ai_tmp/qm18/verify/low`, sequential):
+  - `pass-1of10`..`pass-10of10`: `231 s`, `255 s`, `221 s`, `268 s`, `235 s`, `230 s`, `170 s`, `155 s`, `240 s`, `239 s` (each 2 runs; canaries `66–76 s`).
+  - `witnesses`: `424 s` (10 runs).
+  - `mutants-1of1`: `1036 s` (18 runs).
+  - Join total: `3704 s` (`48 runs, 12 receipts`).
+- **CI 5-step measurements** (`ba756373eacab3968a4a1366be9f6228a24a36fd`, run [48276187135](https://github.com/BiscuitBin/pachinko/actions/runs/48276187135), 4-vCPU `ubuntu-latest`):
+  - Every `quint-part` leg finished in `4m 19s` (`pass-8of10`) to `17m 07s` (`pass-6of10`, the longest, `2m 53s` under the 20-minute ceiling and inside `timeout-minutes: 30`).
+  - `quint` (join) finished in `38 s` (`verify-quint-join` step `3 s`).
+  - Whole split wall time (`quint` completed minus earliest `quint-part` started): `17m 47s` (`1067 s`), down from 71–90+ minutes on the single job.
+  - Warm-cache runs [48279626754](https://github.com/BiscuitBin/pachinko/actions/runs/48279626754) (11 legs, max `12m 17s`) and [48282085744](https://github.com/BiscuitBin/pachinko/actions/runs/48282085744) (12 real legs, max `12m 13s`) had even more headroom.
+
 ### In CI
+
+#### Green run on work commit (`ba756373eacab3968a4a1366be9f6228a24a36fd`)
+
+- **Run URL:** [48276187135](https://github.com/BiscuitBin/pachinko/actions/runs/48276187135)
+- **Event:** `pull_request`
+- **Branch head:** `ba756373eacab3968a4a1366be9f6228a24a36fd`
+- **Commit tested (`refs/pull/84/merge`):** `a3932937d36184d612497be0a7c751fde0b8304e` (`Merge ba756373eacab3968a4a1366be9f6228a24a36fd into cccf28028a193290284eab8f81bb12a5d219044d`)
+- **Result:** `completed / success` (`09:57:58Z` .. `10:15:53Z`, total run wall time `17m 55s`)
+- **Whole split wall time** (`quint` completed `10:15:47Z` minus earliest `quint-part` started `09:58:00Z`): `17m 47s` (`1067 s`)
+- **20-minute budget check:** every `quint-part` leg and `quint` finished in under 20 minutes; longest job was `quint-pachinko_walk.pass-6of10` at `17m 07s` (`1027 s`, `2m 53s` under 20 min); `quint` took `0m 38s` (`38 s`). Zero port 8822 lines and zero bind failures.
+
+| Job | Conclusion | Duration | Part recipe time |
+| --- | --- | --- | --- |
+| `check` | `success` | `0m 03s` (`3 s`) | — |
+| `coverage` | `success` | `2m 18s` (`138 s`) | — |
+| `deny` | `success` | `1m 26s` (`86 s`) | — |
+| `documents` | `success` | `1m 55s` (`115 s`) | — |
+| `image` | `success` | `1m 23s` (`83 s`) | — |
+| `loadgen` | `success` | `1m 20s` (`80 s`) | — |
+| `quint` | `success` | `0m 38s` (`38 s`) | join step `3 s` |
+| `quint-pachinko_walk.pass-1of10` | `success` | `9m 17s` (`557 s`) | `474 s` (2 runs) |
+| `quint-pachinko_walk.pass-2of10` | `success` | `11m 38s` (`698 s`) | `598 s` (2 runs) |
+| `quint-pachinko_walk.pass-3of10` | `success` | `10m 04s` (`604 s`) | `503 s` (2 runs) |
+| `quint-pachinko_walk.pass-4of10` | `success` | `13m 11s` (`791 s`) | `706 s` (2 runs) |
+| `quint-pachinko_walk.pass-5of10` | `success` | `9m 15s` (`555 s`) | `471 s` (2 runs) |
+| `quint-pachinko_walk.pass-6of10` | `success` | `17m 07s` (`1027 s`) | `916 s` (2 runs) |
+| `quint-pachinko_walk.pass-7of10` | `success` | `5m 03s` (`303 s`) | `193 s` (2 runs) |
+| `quint-pachinko_walk.pass-8of10` | `success` | `4m 19s` (`259 s`) | `165 s` (2 runs) |
+| `quint-pachinko_walk.pass-9of10` | `success` | `12m 56s` (`776 s`) | `674 s` (2 runs) |
+| `quint-pachinko_walk.pass-10of10` | `success` | `15m 20s` (`920 s`) | `812 s` (2 runs) |
+| `quint-pachinko_walk.witnesses` | `success` | `4m 25s` (`265 s`) | `181 s` (10 runs) |
+| `quint-pachinko_walk.mutants-1of1` | `success` | `7m 15s` (`435 s`) | `357 s` (18 runs) |
+| `rust` | `success` | `3m 21s` (`201 s`) | — |
+| `semver` | `success` | `1m 23s` (`83 s`) | — |
+
+Steps of the slowest leg (`quint-pachinko_walk.pass-6of10`):
+
+| Step | Conclusion | Duration |
+| --- | --- | --- |
+| Set up job | `success` | `1 s` |
+| `actions/checkout@3d3c42e5...` | `success` | `1 s` |
+| `./.github/actions/setup` | `success` | `1m 35s` (`95 s`) |
+| `just install-quint` | `success` | `2 s` |
+| `just install-apalache` | `success` | `3 s` |
+| `just install-quint-evaluator` | `success` | `0 s` |
+| `just verify-quint-part "$PART" "$RUNNER_TEMP"` | `success` | `15m 16s` (`916 s`) |
+| `just check-clean` | `success` | `0 s` |
+| `actions/upload-artifact@cf430e03...` | `success` | `1 s` |
+| Post `./.github/actions/setup` | `success` | `4 s` |
+| Post `actions/checkout` + Complete job | `success` | `0 s` |
+
+Steps of the join (`quint`):
+
+| Step | Conclusion | Duration |
+| --- | --- | --- |
+| Set up job | `success` | `1 s` |
+| `actions/checkout@3d3c42e5...` | `success` | `1 s` |
+| `./.github/actions/setup` | `success` | `26 s` |
+| `just install-quint` | `success` | `2 s` |
+| `actions/download-artifact@9000827c...` | `success` | `1 s` |
+| `just verify-quint-join "$RUNNER_TEMP/quint-receipts"` | `success` | `3 s` |
+| `just check-clean` | `success` | `0 s` |
+| Post `./.github/actions/setup` | `success` | `1 s` |
+| Post `actions/checkout` + Complete job | `success` | `0 s` |
+
+Join's last line from `quint`'s log:
+
+```text
+verify-quint: quint: verified in 6050 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 48 runs, 12 receipts
+```
+
+`Canary violated` lines across the 10 pass legs (count = 10, one per pass leg):
+
+```text
+quint-pachinko_walk.pass-1of10:  verify-quint: pachinko_walk: Canary violated (24 s, port 55467)
+quint-pachinko_walk.pass-2of10:  verify-quint: pachinko_walk: Canary violated (37 s, port 57365)
+quint-pachinko_walk.pass-3of10:  verify-quint: pachinko_walk: Canary violated (39 s, port 49067)
+quint-pachinko_walk.pass-4of10:  verify-quint: pachinko_walk: Canary violated (29 s, port 51695)
+quint-pachinko_walk.pass-5of10:  verify-quint: pachinko_walk: Canary violated (29 s, port 51181)
+quint-pachinko_walk.pass-6of10:  verify-quint: pachinko_walk: Canary violated (41 s, port 39897)
+quint-pachinko_walk.pass-7of10:  verify-quint: pachinko_walk: Canary violated (38 s, port 44191)
+quint-pachinko_walk.pass-8of10:  verify-quint: pachinko_walk: Canary violated (31 s, port 43379)
+quint-pachinko_walk.pass-9of10:  verify-quint: pachinko_walk: Canary violated (38 s, port 45341)
+quint-pachinko_walk.pass-10of10: verify-quint: pachinko_walk: Canary violated (33 s, port 48351)
+```
+
+#### Red control 1: a leg removed (`63b2ae40`)
+
+- **Run URL:** [48279626754](https://github.com/BiscuitBin/pachinko/actions/runs/48279626754)
+- **Event:** `pull_request`
+- **Branch head:** `63b2ae400472f499831dfe854de0d496ca950fa5` (deleted `- pachinko_walk.pass-10of10` from `.github/workflows/ci.yml` alone)
+- **Commit tested (`refs/pull/84/merge`):** `ed02d2b333fe9dc5eba4cb16c43f1f8c24fa9cbc`
+- **Result:** `completed / failure` (`12m 59s`). All 11 listed `quint-part` legs (`pass-1of10`..`pass-9of10`, `witnesses`, `mutants-1of1`, taking `2m 16s` to `12m 17s`) and all 7 other gate jobs **succeeded**. `quint` ran (`32 s`) and **failed** with:
+
+```text
+verify-quint: FAILED: no receipt for pachinko_walk.pass-10of10
+```
+
+- `check` **failed** (`4 s`).
+
+#### Red control 2: a leg that fails (`322b97cf`)
+
+- **Run URL:** [48282085744](https://github.com/BiscuitBin/pachinko/actions/runs/48282085744)
+- **Event:** `pull_request`
+- **Branch head:** `322b97cfef0c4aa0c55698174041891eef599c1b` (restored `- pachinko_walk.pass-10of10` and appended `- pachinko_walk.pass-11of10` in `.github/workflows/ci.yml` alone)
+- **Commit tested (`refs/pull/84/merge`):** `0704ab48ee5081b1a5c70836c95217eb5fcec878`
+- **Result:** `completed / failure` (`12m 21s`). `quint-pachinko_walk.pass-11of10` **failed** in `46 s` (`10:32:01Z` -> `10:32:47Z`) with:
+
+```text
+verify-quint: FAILED: pachinko_walk.pass-11of10 is not a part of quint
+```
+
+- No `quint-receipt-pachinko_walk.pass-11of10` artifact was uploaded; all 12 real `quint-part` legs finished after `10:32:47Z` (`10:35:29Z` to `10:44:14Z`, taking `3m 29s` to `12m 13s`) and **succeeded**, each uploading its receipt (proving `fail-fast: false`, Claim C).
+- `quint` was **skipped** (for the failed leg, not for a missing receipt, since all 12 real receipts were uploaded).
+- `check` **failed** (`3 s`). Because `check` sees both `quint-part`'s `failure` and `quint`'s `skipped` together in `needs.*`, this run does not show `check` red by the skip alone; that path rests on `ci.yml`'s `check` step text.
+
+#### Restored workflow and non-goals diff proof (`13d172b9`)
+
+At restored commit `13d172b9b56073aa0159037c2ee6d58de546070b`:
+
+```text
+$ git diff --stat 322b97cfef0c4aa0c55698174041891eef599c1b HEAD   # positive control (exit 0)
+ .github/workflows/ci.yml | 1 -
+ 1 file changed, 1 deletion(-)
+
+$ git diff --stat ba756373eacab3968a4a1366be9f6228a24a36fd HEAD   # empty diff against work commit (exit 0)
+(empty)
+
+$ git diff 427d97a93214175ee9efc80d3b26c0a590f439ab...HEAD --stat
+ .github/workflows/ci.yml                         | 82 ++++++++++++++++++++----
+ .scratch/quint-model/README.md                   |  4 +-
+ Justfile                                         |  6 +-
+ docs/decisions/0021-project-managed-quint-cli.md | 12 +++-
+ docs/decisions/0022-quint-model-of-the-queue.md  | 57 ++++++++++------
+ docs/explanation/security-model.md               |  6 +-
+ docs/how-to/develop-locally.md                   |  5 +-
+ docs/how-to/work-with-the-specs.md               | 14 ++--
+ docs/project/repository-map.md                   |  2 +-
+ docs/reference/commands.md                       |  9 +--
+ docs/reference/configuration.md                  |  2 +-
+ docs/reference/quality-gates.md                  | 30 +++++----
+ docs/reference/testing.md                        |  5 +-
+ quint/verify.txt                                 |  7 +-
+ scripts/verify-quint.sh                          |  5 +-
+ 15 files changed, 174 insertions(+), 72 deletions(-)
+```
+
+Under `quint/`, only `quint/verify.txt` changed (count `1` -> `10` and its comment); `pyproject.toml` and `scripts/verify-quint-model.py` had zero diff; `Justfile` and `scripts/verify-quint.sh` changed in comments only:
+
+```diff
+diff --git a/Justfile b/Justfile
+index 3c58e11..2e06254 100644
+--- a/Justfile
++++ b/Justfile
+@@ -533,8 +533,8 @@ check-quint:
+ # starting `verify-quint:`. A <dir> other than quint is a scratch copy, and only
+ # a run on quint is evidence. Offline; in the worktree it writes only Apalache's
+ # ignored _apalache-out/, and its scratch copies go in a temporary directory
+-# under $TMPDIR that it removes. Slow, so not a gate in `just check`: CI's
+-# `quint` job runs it.
++# under $TMPDIR that it removes. Slow, so not a gate in `just check`: in CI,
++# `quint-part` runs each part and `quint` joins their receipts.
+ # Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
+ verify-quint dir="quint":
+     @sh scripts/verify-quint.sh --whole "$1"
+@@ -546,6 +546,7 @@ verify-quint dir="quint":
+ # only if every run passes, never overwriting an existing file, and ends
+ # `a receipt, not a verdict`. Each `verify` runs on a free port the OS assigns,
+ # never 8822. Offline; `<receipts>` is a directory outside the tracked tree.
++# CI's `quint-part` matrix job runs one leg per part and uploads each receipt.
+ # Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
+ verify-quint-part part receipts dir="quint":
+     @sh scripts/verify-quint.sh --part "$1" "$2" "$3"
+@@ -556,6 +557,7 @@ verify-quint-part part receipts dir="quint":
+ # prints `verified in` only if `<receipts>` proves every property, witness and
+ # mutant ran once and each pass receipt ran its instance's whole canary first,
+ # on this tree, bounds and scripts. Runs no `verify`.
++# CI's `quint` job downloads the receipts from `quint-part` and runs this join.
+ # Offline; needs `just install-quint` alone (neither Apalache nor the evaluator).
+ verify-quint-join receipts dir="quint":
+     @sh scripts/verify-quint.sh --join "$1" "$2"
+diff --git a/quint/verify.txt b/quint/verify.txt
+index e1f8a99..5458812 100644
+--- a/quint/verify.txt
++++ b/quint/verify.txt
+@@ -17,6 +17,7 @@ pachinko_walk max-steps=5
+ # The runs an instance's pass is cut into: the module's name, one space,
+ # pass-shards=<n>. Optional, and 1 without a line. The recipe cuts the properties by
+ # their position in the model, so this changes the time and never what is checked.
+-# It stays 1 while one CI job runs the whole recipe: four runs, one after another,
+-# took longer than one (ruled on 2026-12-07; QM18 gives each part a job).
+-pachinko_walk pass-shards=1
++# Set to 10 on 2026-12-08 (QM18) from times measured on T45's model at 5 steps, so
++# each `quint-part` CI job finishes in under 20 minutes (decision 0022). Moving
++# this count moves the `quint-part` matrix in `.github/workflows/ci.yml` with it.
++pachinko_walk pass-shards=10
+diff --git a/scripts/verify-quint.sh b/scripts/verify-quint.sh
+index 18988e4..9fde641 100755
+--- a/scripts/verify-quint.sh
++++ b/scripts/verify-quint.sh
+@@ -2,8 +2,9 @@
+ # just verify-quint [dir], just verify-quint-part <part> <receipts> [dir], and
+ # just verify-quint-join <receipts> [dir]: verify the Quint model in <dir>
+ # (default quint/), which holds pachinko.qnt, verify.txt and mutants/
+-# (decision 0022). Not a gate in `just check`: CI's quint job runs
+-# `just verify-quint`. `verify-quint` and `verify-quint-part` need
++# (decision 0022). Not a gate in `just check`: in CI, each leg of
++# `quint-part` runs `just verify-quint-part` and `quint` runs
++# `just verify-quint-join`. `verify-quint` and `verify-quint-part` need
+ # `just install-quint`, `just install-apalache` and `just install-quint-evaluator`;
+ # `verify-quint-join` runs no `verify` and needs `just install-quint` alone.
+ # All three run offline.
+```
+
+The final green CI run on the head (this record commit) is recorded in [PR #84](https://github.com/BiscuitBin/pachinko/pull/84)'s description per Step 9.
 
 ### Departures
 
+1. **`$RUNNER_TEMP` passed directly in `quint-part`:** QM16's `scripts/verify-quint.sh` requires `<receipts>` to already exist (`[ -d "$receipts" ]`). Because QM18 adds no non-recipe shell step (`quality-gates.md`), edits no script code, and Verification checks `grep -E "run: just verify-quint-part( |\$)"`, `quint-part` invokes `just verify-quint-part "$PART" "$RUNNER_TEMP"` (which already exists outside the tracked tree on `ubuntu-latest`) and uploads only `${{ runner.temp }}/${{ matrix.part }}.receipt`. `quint` downloads into `${{ runner.temp }}/quint-receipts`, which `actions/download-artifact` creates automatically.
+2. **Single 4-step local rehearsal:** In Step 5 (uncommitted), the fast static `Verification` checks, `just lint` (`actionlint`), `just check-docs`, and `just check-agents` were run first; the full ~64-minute 12-part 4-step `Verification` script was then run once verbatim on the work commit `ba756373eacab3968a4a1366be9f6228a24a36fd`.
+3. **Linux sandbox, no macOS `bash 3.2` or Codex:** Built and verified under Ubuntu 24.04 x86_64 (`/bin/sh -> dash`, non-root `antigravity`). The macOS `bash 3.2` run and Codex Sol PR review remain for the lead on Mac.
+
 ### Handed back
 
+- **Stale `documents` job comment in `.github/workflows/ci.yml` (lines 124–127):** still says `documents` is the only job in the workflow that runs a Quint gate; left untouched per Open points.
+- **Setup overhead on `quint-part` and `quint`:** each leg and the join run `./.github/actions/setup` (26 s to 95 s measured, including Rust toolchain setup unused by Quint) with no cache for the Quint installs; outside this ticket per Open points.
+- **Matrix-vs-counts drift check in `just check`:** Verification checks `matrix_parts` against `quint/verify.txt`, while `just check` does not; outside this ticket per Open points.
+- **Branch protection `strict: false` on `main`:** unchanged per QM03 ruling 17 and documented in decision 0022.
+- **Lead tasks on Mac:** macOS `bash 3.2` verification and Codex Sol review on PR #84.
+
 ### Verification
+
+#### Step 5 static checks and `just lint` (`427d97a9` with uncommitted changes)
+
+On `427d97a93214175ee9efc80d3b26c0a590f439ab` with uncommitted Step 5/6 edits:
+
+- `just lint`: exited `0`, including `Lint GitHub Actions workflow files.......................................Passed` (Claim J).
+- `just check-docs`: exited `0` (`Validated 57 pages and 58 canonical topics.`).
+- `just check-agents`: exited `0` (`Validated AGENTS.md, 2 adapters, and 14 skills.`).
+- Static `Verification` block (`matrix_parts`, `commented`/`mistyped` red copies, `job`/`gate` + 4 doctored red copies, `uses` SHA check, `check.needs`, `permissions`, `quint/verify.txt` row check): exited `0`.
+
+#### Full verbatim `Verification` script (`ba756373eacab3968a4a1366be9f6228a24a36fd`)
+
+Ran the verbatim `Verification` script from `ai_tmp/qm18/verify.sh` under `/bin/sh` (`dash`) with `base=427d97a93214175ee9efc80d3b26c0a590f439ab` on work commit `ba756373eacab3968a4a1366be9f6228a24a36fd`: **exited `0`** (zero edits to the script, zero port races):
+
+```text
+ba756373eacab3968a4a1366be9f6228a24a36fd
+pachinko_walk pass-shards=10
+pass-shards 10
+pachinko_walk max-steps=4
+pachinko_walk.pass-1of10
+commented: cmp exit 1
+mistyped: cmp exit 1
+pachinko_walk.pass-1of10-typo
+    name: quint
+    needs: [quint-part]
+      fail-fast: false
+    if: always()
+      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+gate: exit 0
+    name: quint-${{ matrix.part }}
+          PART: ${{ matrix.part }}
+          name: quint-receipt-${{ matrix.part }}
+          path: ${{ runner.temp }}/${{ matrix.part }}.receipt
+    timeout-minutes: 30
+      - run: just check-clean
+    timeout-minutes: 30
+      - run: just check-clean
+      - run: just install-quint
+      - run: just install-apalache
+      - run: just install-quint-evaluator
+      - run: just verify-quint-part "$PART" "$RUNNER_TEMP"
+      - run: just install-quint
+      - run: just verify-quint-join "$RUNNER_TEMP/quint-receipts"
+4
+quint
+quint-part
+14:permissions:
+15-  contents: read
+16-
+...
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+pachinko_walk.pass-1of10: exit 0
+pachinko_walk.pass-2of10: exit 0
+pachinko_walk.pass-3of10: exit 0
+pachinko_walk.pass-4of10: exit 0
+pachinko_walk.pass-5of10: exit 0
+pachinko_walk.pass-6of10: exit 0
+pachinko_walk.pass-7of10: exit 0
+pachinko_walk.pass-8of10: exit 0
+pachinko_walk.pass-9of10: exit 0
+pachinko_walk.pass-10of10: exit 0
+pachinko_walk.witnesses: exit 0
+pachinko_walk.mutants-1of1: exit 0
+join: exit 0
+verify-quint: ai_tmp/qm18/verify/low: verified in 3704 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 48 runs, 12 receipts
+missing: exit 1
+verify-quint: FAILED: no receipt for pachinko_walk.pass-10of10
+foreign: exit 1
+verify-quint: FAILED: pachinko_walk.pass-11of10 is not a part of ai_tmp/qm18/verify/low
+...
+Validated 57 pages and 58 canonical topics.
+bg-validate-agents
+Validated AGENTS.md, 2 adapters, and 14 skills.
+bg-project-check run
+...
+Lint GitHub Actions workflow files.......................................Passed
+...
+==> just check-clean
+bg-project-check clean "$1"
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+```
+
+Per-part rehearsal canary and completion lines from `ai_tmp/qm18/verify/pachinko_walk.*.log` (`ba756373eacab3968a4a1366be9f6228a24a36fd`):
+
+```text
+verify-quint: pachinko_walk: Canary violated (66 s, port 33419)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-1of10 done in 231 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (76 s, port 39963)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-2of10 done in 255 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (72 s, port 58833)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-3of10 done in 221 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (73 s, port 45643)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-4of10 done in 268 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (72 s, port 53073)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-5of10 done in 235 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (72 s, port 35911)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-6of10 done in 230 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (74 s, port 37599)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-7of10 done in 170 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (69 s, port 43255)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-8of10 done in 155 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (71 s, port 47685)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-9of10 done in 240 s: 2 runs; a receipt, not a verdict
+verify-quint: pachinko_walk: Canary violated (72 s, port 39733)
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.pass-10of10 done in 239 s: 2 runs; a receipt, not a verdict
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.witnesses done in 424 s: 10 runs; a receipt, not a verdict
+verify-quint: ai_tmp/qm18/verify/low: part pachinko_walk.mutants-1of1 done in 1036 s: 18 runs; a receipt, not a verdict
+```
+
+`git status --short` after the run printed nothing. Final `just check` on the record commit is reported in PR #84's description.
 
 ## Open points
 
