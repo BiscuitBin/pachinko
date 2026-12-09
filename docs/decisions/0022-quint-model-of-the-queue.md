@@ -136,7 +136,7 @@ the properties in source order. `quint/verify.txt` gives each instance its bound
 line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
 instance, fails, and so does a `verify.txt` that is a symbolic link. A second kind of
 line, `<module> pass-shards=<n>`, is optional and is below, under the pass. Today the
-bound is `pachinko_walk max-steps=6`. QM03 set 8, the
+bound is `pachinko_walk max-steps=5` (the note on the bound, above). QM03 set 8, the
 largest measured bound that fitted the job's time while the model started from a seed
 and had three rules: on one arm64 Mac the pass took 22 s at six steps, 111 s at eight
 and 530 s at ten, which alone breaks the five minutes QM03 set for the recipe's step

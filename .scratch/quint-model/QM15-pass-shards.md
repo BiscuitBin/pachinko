@@ -1228,6 +1228,42 @@ Before QM15, ten successful `quint` jobs since QM05 merged took 1831, 2324, 2351
 <https://github.com/BiscuitBin/pachinko/actions/runs/47745240190>, 2250 s of it the pass. The
 merge commits those runs tested were not recorded. All ten started before T49 merged.
 
+### After the hand-back: the timeout, and T45's model
+
+At `21f0a4e0f5002f3d5689998bc3d059fe45a029f2`, which added the section above, CI's `quint`
+job did not finish. Run 48177370219 was cancelled at its 60-minute limit on 2026-12-08, in
+the mutants: the 40 properties had held for 6 steps in 2638 s, the 12 witnesses were
+reached and 12 of the 19 mutants caught. No run had failed. Every other job `check` needs
+was green. On the same day the maintainer ruled that pull request 78 merges despite it.
+
+T45 had merged into `quint-spec` by then, so the pull request conflicted in
+`quint/verify.txt`. At `fa8a9af`, the merge of `a4c07fe`, the file holds T45's
+`max-steps=5` and its comment, and this ticket's `pass-shards=1`. The lines this ticket
+adds and removes are the same against the new base as against the old one, sorted and
+compared. The merged model has 36 properties, 10 witnesses and 18 mutants, so the recipe
+makes 30 runs, and 33 with four shards. Every other count in this ticket is of the model
+it was built on.
+
+Verification was not run again, and `make-controls.sh` cannot run on this model: it pins
+`max-steps=6`, the joins and 40 names. In its place the whole recipe ran on two scratch
+copies of `quint/` at 4 steps, side by side, one with one shard and one with four. Each
+exited 0, and the two logs name the same catches:
+
+```text
+verify-quint: pachinko_walk: 36 properties hold for 4 steps, in 1 pass run
+verify-quint: ai_tmp/qm15/low/s1: verified in 662 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 30 runs
+verify-quint: pachinko_walk: 36 properties hold for 4 steps, in 4 pass runs
+verify-quint: ai_tmp/qm15/low/s4: verified in 713 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 33 runs
+```
+
+The recipe did not run on `quint/` at 5 steps here. T45's hand-back has that run, with the
+recipe as it was before this ticket.
+
+The commit that adds this section also corrects three lines. Decision 0022's "Today the
+bound is" and the `quint/verify.txt` row of `docs/reference/configuration.md` said 6, and
+the job table of `docs/reference/quality-gates.md` gave the `quint` job twenty minutes,
+where it has 90. All three were false on `quint-spec` before the merge.
+
 ### Departures
 
 1. **PATH.** `just initialize` failed at `check-toolchain` until `~/.cargo/bin` came before

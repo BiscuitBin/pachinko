@@ -297,7 +297,7 @@ environments.
 | `deny` | `deny` |
 | `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
-| `quint` | `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint`, with a twenty-minute timeout; no cache holds the installs, and each checks what it downloads against its pin |
+| `quint` | `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint`, with a ninety-minute timeout; no cache holds the installs, and each checks what it downloads against its pin |
 
 A seventh gate job, `image`, runs no recipe and no setup action: it builds the container
 image with Docker, loads it without pushing it, and runs it once
