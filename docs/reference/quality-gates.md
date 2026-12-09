@@ -156,7 +156,7 @@ choice on 2026-10-24, so a test that needs a real effect belongs under
 ## Outside the gate
 
 `test`, `build`, `audit`, `mutants`, `bench`, `loadgen`, `test-loadgen`, `fuzz`, `semver`,
-`image`, `site`, `plan-spec`, `verify-quint` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
+`image`, `site`, `plan-spec`, `verify-quint`, `verify-quint-part`, `verify-quint-join` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
 and the doctests in one go, which `coverage` and `test-doc` already cover between them;
 `test-loadgen` runs the excluded crate's unit tests in CI's `loadgen` job, which keeps
 the local gate's length;
@@ -173,9 +173,11 @@ workflow of its own ([decision 0017](../decisions/0017-mutation-bench-and-fuzz.m
 `semver` is advisory before 1.0 ([decision 0016](../decisions/0016-release-process.md));
 `image` needs Docker, which the source gate does not, so CI's `image` job builds the
 image instead ([decision 0015](../decisions/0015-container-image.md)); and
-`verify-quint` takes minutes and needs Apalache and the Rust evaluator, whose installs
-reach the network, so CI's `quint` job runs it and the local gate keeps its length and
-needs no further install ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)).
+`verify-quint` and `verify-quint-part` take minutes and need Apalache and the Rust
+evaluator, whose installs reach the network, while `verify-quint-join` needs the Quint
+CLI alone to verify receipts that `verify-quint-part` wrote, so CI's `quint` job runs
+`verify-quint` and the local gate keeps its length and needs no further install
+([decision 0022](../decisions/0022-quint-model-of-the-queue.md)).
 [Commands](commands.md) lists every recipe.
 
 ## When a gate fails

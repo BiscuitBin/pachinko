@@ -189,14 +189,20 @@ only that the modules typecheck.
 `just verify-quint` runs the model's checks in full: for each instance at the bound
 `quint/verify.txt` gives it, the canary run, the pass over every property, cut into as
 many runs as that file says (one if it does not say) and refused unless each property is
-in exactly one, and each rule's witness, then each mutant under `quint/mutants/`. It needs
-`just install-quint`, `just install-apalache` and `just install-quint-evaluator`, runs
-offline, and takes twenty minutes or more, so CI's `quint` job runs it and `just check` does
-not. Each of its runs uses a free port of its own, while a `verify` by hand, like the
-one above, uses 8822, so never run two of those at once across worktrees. Decision 0022
-says what a green run shows, and
+in exactly one, and each rule's witness, then each mutant under `quint/mutants/`, ending
+in the join over its own temporary receipt (`1 receipt`). One part can also run in its
+own process with `just verify-quint-part <part> <receipts>`, which writes a receipt and
+ends `a receipt, not a verdict`, and `just verify-quint-join <receipts>` checks every
+receipt against the model, bounds and scripts and prints the verdict without running
+`verify` (needing `just install-quint` alone). `just verify-quint` and
+`just verify-quint-part` need `just install-quint`, `just install-apalache` and
+`just install-quint-evaluator`, run offline, and take twenty minutes or more whole, so
+CI's `quint` job runs `just verify-quint` and `just check` does not. Each of their runs
+uses a free port of its own, while a `verify` by hand, like the one above, uses 8822, so
+never run two of those at once across worktrees. Decision 0022 says what a green run
+shows, and
 [Work with the specifications](work-with-the-specs.md#verify-the-quint-model)
-when to run it and how to cut a mutant.
+when to run it, how to run parts and the join by hand, and how to cut a mutant.
 
 `typecheck` works offline. `run`, `test`, the REPL and a `verify` that reports a
 violation or an observation run Quint's Rust evaluator, which `just install-quint-evaluator` installs into

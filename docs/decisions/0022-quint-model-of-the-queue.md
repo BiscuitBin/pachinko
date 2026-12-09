@@ -215,13 +215,45 @@ with its seconds and a last line with the counts.
   command line named. `<k>` counts verification conditions, and Apalache splits a
   property whose body is a top-level conjunction into one per conjunct; none does
   today, and the first change that adds one replaces this check.
+- **Parts, receipts and the join.** Every run the recipe makes belongs to a part of an
+  instance: `<instance>.pass-<k>of<N>` (one pass shard, with the whole canary run before
+  the first pass run of that instance in the process), `<instance>.witnesses` (every
+  witness of the instance, with no canary), or `<instance>.mutants-1of1` (every patch
+  whose header names the instance, with no canary and no pass; an instance no patch
+  names has no mutants part). `just verify-quint-part <part> <receipts> [dir]` runs one
+  part in a process of its own and writes `<receipts>/<part>.receipt` atomically only
+  when every run of that part passes, never overwriting an existing receipt; a failed or
+  stopped process leaves none, and a green part ends `a receipt, not a verdict`. Each
+  receipt records the SHA-256 digests of `pachinko.qnt`, `verify.txt`,
+  `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, each part its process
+  ran with its `canary`, `pass`, `witness` and `mutant` lines (each `mutant` carrying its
+  patch's SHA-256), and its elapsed seconds. `just verify-quint-join <receipts> [dir]`
+  runs the static checks of the model, the bounds and each patch's header itself — using
+  the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
+  part and run from them and never from a receipt, and prints the closing lines and the
+  `verified in` line only if the receipts prove in fixed order: no unknown line kind;
+  matching model, bounds, runner, helper and instance-bound records; every expected part
+  present once with no foreign part; the pass lines of each instance partitioning every
+  property; every receipt holding a pass line for an instance holding its whole canary
+  with `p + 1` invariants checked; every witness of every instance once and every patch
+  in `mutants/` once with matching instance, property and SHA-256; every result standing
+  under its own part (pass names in shard order); and the total run count matching.
+  `just verify-quint` runs every part in one process in sequence, writes `whole.receipt`
+  in its temporary directory, and ends in the same join over that one receipt, so the
+  local command and a join over separate part receipts share one check.
 
-A green run shows that no trace of up to the stated steps from `init`, at each
-instance's domains, violates a named property; that each rule's witness is reached;
-and that each mutant is caught by the property it names. It does not show safety
-beyond the bound or at other domains; liveness; that a property no mutant aims at
-would notice a wrong model, which today is twenty-three of the forty; or anything about the
-Rust or the double. Nor does it show that the model never deadlocks. Apalache 0.62.4
+A green run — whether from `just verify-quint` or from `just verify-quint-join` over the
+receipts of separate parts — shows the same thing as before, now through the join: that
+no trace of up to the stated steps from `init`, at each instance's domains, violates a
+named property; that `Canary` was violated through each instance in every process that
+ran a pass for it; that each rule's witness is reached; and that each mutant is caught by
+the property it names, which the unchanged model's pass shows to hold at the same bound.
+It does not show safety beyond the bound or at other domains; liveness; that a property
+no mutant aims at would notice a wrong model, which today is twenty-three of the forty;
+or anything about the Rust or the double. Nor does it show that a receipt could not have
+been written by hand: a receipt is the recipe's own statement, like its green line, and
+its digests keep out a stale receipt from another tree, bound, patch or version of the
+two scripts rather than a forger. Nor does it show that the model never deadlocks. Apalache 0.62.4
 reported a deadlock in a pass where every path was stuck, and printed `[ok]` on a copy
 where a stuck state is reachable while other paths go on; and, by the CLI's source, a
 witness run would report its witness reached on a deadlock's trace that holds it. Freedom from deadlock

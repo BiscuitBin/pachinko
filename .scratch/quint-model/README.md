@@ -217,6 +217,9 @@ about Quint was run for this series. Every other claim about the CLI's behaviour
 | A mutant | `quint/mutants/<ticket>-<slug>.patch`, the ticket id in lower case | the ticket that lists it; QM03 for the first |
 | The typecheck gate | `just check-quint` | QM02 |
 | The verify recipe | `just verify-quint`, running `scripts/verify-quint.sh` | QM03 |
+| The part verify recipe | `just verify-quint-part <part> <receipts> [dir]`, running `scripts/verify-quint.sh --part` | QM16 |
+| The join verify recipe | `just verify-quint-join <receipts> [dir]`, running `scripts/verify-quint.sh --join` | QM16 |
+| A verification receipt | `<receipts>/<part>.receipt` (and `whole.receipt` in the whole run's temporary directory), format `verify-quint-receipt 1` | QM16 |
 | The bounds | `quint/verify.txt` | QM03 |
 | The verify CI job | `quint`, in `.github/workflows/ci.yml` | QM03 |
 | The evaluator's pin | `tools/quint/evaluator.txt` | QM01 |
