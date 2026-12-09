@@ -523,15 +523,17 @@ analyse-specs:
 check-quint:
     sh scripts/check-quint.sh
 
-# The model verified (decision 0022): for each instance in <dir>/verify.txt, at
-# its bound, the canary run, the pass over every property and one run per
-# witness, then each mutant under <dir>/mutants/ caught by the property it
-# names. Each `verify` runs on a free port the OS assigns, never 8822. The `@`
-# keeps every printed line starting `verify-quint:`. A <dir> other than quint
-# is a scratch copy, and only a run on quint is evidence. Offline; in the
-# worktree it writes only Apalache's ignored _apalache-out/, and its scratch
-# copies go in a temporary directory under $TMPDIR that it removes. Slow, so
-# not a gate in `just check`: CI's `quint` job runs it.
+# The model verified (decision 0022): for each instance in <dir>/verify.txt,
+# at its bound, the canary run, the pass over every property, in as many runs
+# as its pass-shards line says (one without a line), refused unless each
+# property is in exactly one, and one run per witness, then each mutant under
+# <dir>/mutants/ caught by the property it names. Each `verify` runs on a free
+# port the OS assigns, never 8822. The `@` keeps every printed line starting
+# `verify-quint:`. A <dir> other than quint is a scratch copy, and only a run
+# on quint is evidence. Offline; in the worktree it writes only Apalache's
+# ignored _apalache-out/, and its scratch copies go in a temporary directory
+# under $TMPDIR that it removes. Slow, so not a gate in `just check`: CI's
+# `quint` job runs it.
 # Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
 verify-quint dir="quint":
     @sh scripts/verify-quint.sh "$1"

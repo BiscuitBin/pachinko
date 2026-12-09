@@ -113,10 +113,11 @@ alone. A pass on an instance therefore means something only after `Canary` was
 violated through that same instance.
 
 **What "verified" means.** Three things together, each at a stated bound. Through
-every instance the file holds, none left out and each at the domains it sets, a
-bounded `quint verify` that passes with every property but `Canary` named on its
-command line, after a run through that same instance that names every property and
-`Canary` and in which `Canary` alone is violated. A witness reached for every rule.
+every instance the file holds, none left out and each at the domains it sets, the
+pass: one or more bounded `quint verify` runs, each of which passes, with every
+property but `Canary` named on the command line of exactly one, after a run through
+that same instance that names every property and `Canary` and in which `Canary` alone
+is violated. A witness reached for every rule.
 And seeded mutants that the checker catches: each mutant typechecks and is caught by
 the one property it names, a property the unchanged model's pass shows to hold
 through the same instance at the same bound. An error or a deadlock is not a catch,
@@ -133,7 +134,9 @@ the script's header states its rules in full. It reads the parsed model through
 and fails on any that breaks it, and lists the instances, the rules, the witnesses and
 the properties in source order. `quint/verify.txt` gives each instance its bound, one
 line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
-instance, fails, and so does a `verify.txt` that is a symbolic link. Today it holds `pachinko_walk max-steps=6`. QM03 set 8, the
+instance, fails, and so does a `verify.txt` that is a symbolic link. A second kind of
+line, `<module> pass-shards=<n>`, is optional and is below, under the pass. Today the
+bound is `pachinko_walk max-steps=5` (the note on the bound, above). QM03 set 8, the
 largest measured bound that fitted the job's time while the model started from a seed
 and had three rules: on one arm64 Mac the pass took 22 s at six steps, 111 s at eight
 and 530 s at ten, which alone breaks the five minutes QM03 set for the recipe's step
@@ -171,10 +174,26 @@ pass by property with nothing left out, and that QM05 does not merge before it. 
 bound was lowered and no domain shrunk. Review holds the rule on
 lowering, not the recipe: a bound lowered further shows in the diff of
 `quint/verify.txt` and in the run's own lines, which print the bound. For each instance, at its bound, the recipe
-makes the canary run, the pass and one run per witness, then runs each mutant, each
-`verify` on a loopback port of its own ([decision 0021](0021-project-managed-quint-cli.md)
-says how), and prints every run with its seconds and a last line with the counts.
+makes the canary run, the pass, in one run per shard, and one run per witness, then
+runs each mutant, each `verify` on a loopback port of its own
+([decision 0021](0021-project-managed-quint-cli.md) says how), and prints every run
+with its seconds and a last line with the counts.
 
+- The pass is cut into shards, one `verify` run each, as many as the instance's
+  `pass-shards` line says, or one without a line. The helper deals the property list it
+  wrote into the shards by position, every `<n>`th name from its own start, so nobody
+  lists a shard by hand, and its partition guard then refuses the shards unless every
+  property is in exactly one. Each run names its shard's properties and must check that
+  many state invariants. After the last shard the guard reads the names the runs were
+  given, so a green run shows that every property was named in exactly one of the
+  instance's pass runs, and that each of them held. The count changes the time and never
+  what is checked: a bounded run that finds no violation of a property says the same of
+  it whatever else the run was asked. The canary run is never cut. It names every
+  property and `Canary`, once per instance, before the first shard. The count is 1 while
+  one CI job runs the whole recipe, as the maintainer ruled on 2026-12-07: on one arm64
+  Mac four shards one after another took 957 s by hand, against 737 s for the pass whole
+  in the recipe, and the slowest of ten green `quint` jobs read that day took 3418 s of
+  the 60 minutes the job then had.
 - A witness's body must be exactly `fired.contains(<Rule>)`, compared on the parsed
   expression, so a witness cannot be reached for any other reason than its rule firing.
 - The mutants are the directory: every `*.patch` in `quint/mutants/` runs, and none

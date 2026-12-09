@@ -14,3 +14,9 @@
 # 2026-12-08 the maintainer ruled 5 for pachinko_walk, the second bound lowered
 # (decision 0022 carries the note).
 pachinko_walk max-steps=5
+# The runs an instance's pass is cut into: the module's name, one space,
+# pass-shards=<n>. Optional, and 1 without a line. The recipe cuts the properties by
+# their position in the model, so this changes the time and never what is checked.
+# It stays 1 while one CI job runs the whole recipe: four runs, one after another,
+# took longer than one (ruled on 2026-12-07; QM18 gives each part a job).
+pachinko_walk pass-shards=1

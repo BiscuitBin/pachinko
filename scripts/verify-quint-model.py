@@ -1,7 +1,7 @@
 """Read the Quint model for `just verify-quint` (scripts/verify-quint.sh).
 
 Run as `python -I -B scripts/verify-quint-model.py <subcommand> ...`, on pixi's
-Python, by the runner alone. Standard library only. Four subcommands:
+Python, by the runner alone. Standard library only. Six subcommands:
 
 - `lists <model.json> <out>`: reads the model `quint parse --out` wrote and
   writes to <out> the lines `instance <module>`, `rule <Rule>`,
@@ -21,11 +21,19 @@ Python, by the runner alone. Standard library only. Four subcommands:
   <dir>, less `.patch`, sorted, one per line; any entry that is not a regular
   file, a subdirectory included, is refused, and so is any that is not a
   `*.patch` file.
+- `cut <list> <n> <dir>`: cuts the names in <list>, one per line, into <n>
+  shards by position, and writes them to <dir>/1 to <dir>/<n>: the name at
+  position j, counting from 1, goes to shard ((j - 1) mod n) + 1. <dir> must be
+  empty, and <n> no more than the names, so no shard is empty. If a write fails
+  it removes the shards it wrote, as far as it can, and refuses.
+- `partition <list> <shard>...`: refuses unless the shard files hold every name
+  of <list> once each between them, and nothing else. It writes nothing. It is
+  apart from `cut`, and reads only the files it is given.
 
-Every subcommand writes its result only on success, to the path given, and
-prints nothing on stdout but a refusal: one `verify-quint: FAILED:` line,
-then detail lines, and exit status 1. Any error, a bad argument or an
-unreadable file included, is such a refusal.
+Every subcommand writes its result only on success, `cut` after a failed write
+apart, to the path given, and prints nothing on stdout but a refusal: one
+`verify-quint: FAILED:` line, then detail lines, and exit status 1. Any error,
+a bad argument or an unreadable file included, is such a refusal.
 """
 
 import json
@@ -39,11 +47,13 @@ NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 INSTANCE = re.compile(r"pachinko_[a-z0-9_]+")
 ENTRY = re.compile(r"[A-Za-z0-9._-]+")
 PATCH = re.compile(r"[a-z0-9][a-z0-9-]*\.patch")
+COUNT = re.compile(r"[1-9][0-9]*")
 RULE_PREFIXES = ("guard_", "effect_", "witness_")
 REQUIRED = ("Canary", "FiredMatchesGuards", "UnansweredStepChangesNothing")
 USAGE = (
     "usage: verify-quint-model.py lists <model.json> <out> | files <dir> | "
-    "same <a.json> <b.json> <name>... | mutants <dir> <out>"
+    "same <a.json> <b.json> <name>... | mutants <dir> <out> | "
+    "cut <list> <n> <dir> | partition <list> <shard>..."
 )
 
 
@@ -366,6 +376,83 @@ def cmd_mutants(directory, out):
     write(out, sorted(slugs))
 
 
+def read_names(path):
+    """The names in a file, one per line, every line a plain name."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except (OSError, ValueError) as error:
+        raise Refused(f"cannot read the names in {path}: {error}") from error
+    if not text:
+        raise Refused(f"{path} holds no name")
+    if not text.endswith("\n"):
+        raise Refused(f"{path} does not end with a newline")
+    names = text[:-1].split("\n")
+    for number, name in enumerate(names, 1):
+        if not NAME.fullmatch(name):
+            raise Refused(f"{path} line {number} is not a plain name: {name!r}")
+    return names
+
+
+def read_list(path):
+    """The list a cut is made from, which names nothing twice."""
+    names = read_names(path)
+    seen = set()
+    for name in names:
+        if name in seen:
+            raise Refused(f"{name} is twice in the list {path}")
+        seen.add(name)
+    return names
+
+
+def cmd_cut(source, count, directory):
+    names = read_list(source)
+    if not COUNT.fullmatch(count):
+        raise Refused(f"the shard count {count!r} is not a whole number from 1 up")
+    # By length first: int() refuses a string of thousands of digits.
+    if len(count) > len(str(len(names))) or int(count) > len(names):
+        raise Refused(f"{count} is more shards than the {len(names)} names in {source}")
+    shards = int(count)
+    written = []
+    try:
+        if os.listdir(directory):
+            raise Refused(f"{directory} is not empty: a cut writes its shards to an empty directory")
+        for shard in range(shards):
+            path = os.path.join(directory, str(shard + 1))
+            with open(path, "x", encoding="utf-8") as handle:
+                # Only once it is this cut's own: a refusal removes these.
+                written.append(path)
+                handle.writelines(name + "\n" for name in names[shard::shards])
+    except OSError as error:
+        for path in written:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        raise Refused(f"cannot write the shards to {directory}: {error}") from error
+
+
+def cmd_partition(source, paths):
+    names = read_list(source)
+    listed = set(names)
+    holder = {}
+    for path in paths:
+        for name in read_names(path):
+            if name not in listed:
+                raise Refused(f"{name}, in the shard {path}, is not in the list {source}")
+            if holder.get(name) == path:
+                raise Refused(f"{name} is twice in the shard {path}")
+            if name in holder:
+                raise Refused(f"{name} is in two shards, {holder[name]} and {path}")
+            holder[name] = path
+    missing = [name for name in names if name not in holder]
+    if missing:
+        raise Refused(
+            f"{missing[0]} is in no shard, of the list {source}",
+            *(f"nor is {name}" for name in missing[1:]),
+        )
+
+
 def main(argv):
     if len(argv) == 3 and argv[0] == "lists":
         cmd_lists(argv[1], argv[2])
@@ -375,6 +462,10 @@ def main(argv):
         cmd_same(argv[1], argv[2], argv[3:])
     elif len(argv) == 3 and argv[0] == "mutants":
         cmd_mutants(argv[1], argv[2])
+    elif len(argv) == 4 and argv[0] == "cut":
+        cmd_cut(argv[1], argv[2], argv[3])
+    elif len(argv) >= 3 and argv[0] == "partition":
+        cmd_partition(argv[1], argv[2:])
     else:
         raise Refused(USAGE)
 
