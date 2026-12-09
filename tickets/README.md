@@ -64,7 +64,7 @@ snapshot.
 | T39 | Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled | `T39-decide-q2-q6.md` | T35, T40, T49 | none | deferred |
 | T40 | Decide where the pocket order lives: a position on the Pocket, or an order the Queue owns | `T40-pocket-order-model.md` | T35 | none | done |
 | T41 | Tick order: what one tick does first in the double and in the Rust, and what each order lets a caller or an operator see | `T41-tick-order-investigation.md` | none | none | done |
-| T42 | Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it | `T42-clock-model.md` | T41 | none | todo |
+| T42 | Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it | `T42-clock-model.md` | T41 | none | done |
 | T43 | Decide the caller contract: what each action answers, the lease's id, and the named refusals and their order | `T43-caller-contract.md` | none | none | done |
 | T44 | Research the width of a rank against primary sources, and put the options to the maintainer | `T44-rank-width-research.md` | none | none | done |
 | T45 | Drop joining for publishers and consumers; a caller-supplied consumer id stays, accepted on first use | `T45-drop-joining.md` | none | none | done |
@@ -77,6 +77,7 @@ snapshot.
 | T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | todo |
 | T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | todo |
 | T54 | Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row | `T54-reject-unknown-fields.md` | T45 | none | todo |
+| T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
@@ -106,10 +107,10 @@ The tickets from the rulings of 2026-11-24 on the Python double's findings. T40 
 from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait on T40
 and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
 0025, T43's ruled record, one after the other, and T53 explores a note of the
-maintainer's that T43 set apart:
+maintainer's that T43 set apart. T55 lands decision 0026, T42's ruled record:
 
 ```text
-T41 ── T42
+T41 ── T42 ── T55
 T43 ─┬─ T46
      ├─ T47
      ├─ T48
@@ -246,7 +247,12 @@ the MVP wave.
   drafted by one subagent each and reviewed once by two Codex `gpt-6-astra` lenses before
   the commit; T48 was drafted under T44; T49 was drafted and reviewed under T40's §14
   checkpoint T40-3 (originally drafted as T48 and renumbered to T49 after PR 71 merged
-  T44's T48 on `origin/quint-spec`).
+  T44's T48 on `origin/quint-spec`). T55 lands the clock model the maintainer ruled on
+  2026-12-07 and 2026-12-08 under T42 (decision 0026), the specification first and then
+  the library, the service and the double, and revises the note T42 added to decision
+  0019; it was drafted at T42's step 7 and reviewed
+  at T42's §14 checkpoint T42-2, with the first of the ids the maintainer allotted
+  to T42's follow-ups, T50 to T54 being held for T43's.
 - **T43's follow-up set, T50 to T53.** On 2026-12-07 the maintainer ruled on every point
   of decision 0025 and cut the work that lands it in three by theme, each through the
   specification, the Quint model, the library, the double, the service and the catalog:

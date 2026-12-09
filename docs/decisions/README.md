@@ -46,6 +46,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0023](0023-pocket-order.md) | Where the pocket order lives |
 | [0024](0024-quint-studio-machine.md) | A project-managed machine for Quint Studio |
 | [0025](0025-caller-contract.md) | The caller contract |
+| [0026](0026-clock-model.md) | The clock model |
 | [0027](0027-no-joining.md) | No joining: a consumer is the id it sends |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
@@ -82,7 +83,11 @@ Decision 0024 records the smolvm machine that runs Quint Studio, whose state liv
 outside the worktree.
 Decision 0025 sets out the caller contract (T43): what each action answers, the lease's id,
 and the named refusals and their order. The maintainer ruled on its points on 2026-12-07.
-0026 is held for T42.
+Decision 0026 records the clock model put to the maintainer (T42). It is accepted, ruled
+on 2026-12-07 and 2026-12-08: the queue keeps its latest time and holds a clock reading
+behind it there, the tick that applies the lapses and the decays is stated on a surface
+with a rule of its own, and anchored monotonic is the service's clock source.
+`tickets/T55-land-clock-model.md` lands it.
 Decision 0027 records that joining is dropped (T45): a consumer is the id it sends,
 accepted on first use, and a publisher sends no id. The maintainer ruled on 2026-11-24 and
 answered its open points on 2026-12-07 and 2026-12-08.

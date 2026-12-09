@@ -2,7 +2,7 @@
 id: QM09
 title: "The clock, timestamps and decay"
 status: todo
-depends_on: [QM08, T41, T42]
+depends_on: [QM08, T41, T55]
 parallel_with: [QM10, QM12, QM13]
 branch: ticket/qm09-clock-timestamps-decay
 estimated_size: L
