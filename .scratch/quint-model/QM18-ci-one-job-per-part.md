@@ -50,16 +50,19 @@ which every witness and mutant fits.
 **The shard count.** Measured on 2026-12-08 on the Mac, on T45's model at 5 steps. Each
 property alone, four at once, took from 61 s to 350 s (`PublishAnsweredByOneRule`), so no property
 is too dear for a job of its own. QM15's cut is by position, so more shards do not always
-make the heaviest lighter. From those times, ten is the best count up to 13. Its three
-heaviest shards, run alone, took 344 s (shard 10), 318 s (shard 4) and 277 s (shard 9).
-The whole pass took 2294 s in T45's run.
+make the heaviest lighter. From those times, ten is the best count up to 13. All ten
+shards held. Run alone, the heaviest took 344 s (shard 10), then 318 s (4), 277 s (9),
+267 s (1) and 222 s (2). The other five, two at a time, took from 76 s to 306 s.
 
-CI is slower by a factor not yet known for this model: the `quint` job of run 48188902473
-was cancelled at 90 minutes with the pass still running after 5238 s, more than 2.28 times
-the Mac. At 2.3 to 3.4 times, with about four minutes of setup, installs and canary, the
-heaviest shard's job takes 17 to 23 minutes, and the mutants' job 13 to 18 (estimates). So
-ten may miss the 20-minute line on a slow runner. If it does, stop and report; the next
-count worth trying is 18, whose heaviest shard is estimated at about 70% of ten's.
+The whole pass took 2294 s on the Mac in T45's run. In CI it took 3732 s in run
+48195270491, 1.6 times as long, whose `quint` job was green in 71 minutes. In run
+48188902473 it was still running after 5238 s, more than 2.28 times, when the job was
+cancelled at 90 minutes. At 1.6 to 2.3 times, with two to four minutes of setup, installs
+and canary, the heaviest shard's job takes 12 to 17 minutes (estimate). The 18 mutants
+took 285 s in the green run and the ten witnesses 151 s. A runner slower than any
+measured on this model could still miss the 20-minute line. If one does, stop and report;
+the next count worth trying is 18, whose heaviest shard is estimated at about 70% of
+ten's.
 
 **Also stale once this lands**, beside the pages in Files touched: the note on the bound in
 decision 0022 ("until the recipe is split across CI jobs"), which gains a dated sentence;
