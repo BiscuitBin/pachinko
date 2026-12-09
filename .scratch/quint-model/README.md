@@ -270,10 +270,10 @@ snapshot.
 | QM14 | A server that could not bind is reported as "did not start" | `QM14-bind-failure-report.md` | QM04 | S | done |
 | QM15 | The pass runs as shards the helper cuts, with the partition guard | `QM15-pass-shards.md` | QM14 | M | done |
 | QM16 | Parts, receipts and the join | `QM16-parts-receipts-join.md` | QM15 | L | todo |
-| QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | todo |
-| QM18 | CI: one job per part, and `quint` is the join | `QM18-ci-one-job-per-part.md` | QM16, QM17 | M | todo |
-| QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | todo |
-| QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM19 | S | todo |
+| QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | deferred |
+| QM18 | CI: one job per part, and `quint` is the join | `QM18-ci-one-job-per-part.md` | QM16 | M | todo |
+| QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | closed |
+| QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM18 | S | todo |
 | QM21 | `pachinko_joined` beside the empty start, with the seed shown reachable | `QM21-joined-instance.md` | QM18, QM20 | L | todo |
 | QM22 | A mutant only two leases catch: a release that frees another lease's records | `QM22-two-lease-mutant.md` | QM21 | M | todo |
 
@@ -287,23 +287,28 @@ QM01 ─> QM02 ─> QM03 ─> QM04 ─> QM05 ─> QM06 ─> QM07 ─┬─> QM08
 T41 ─> T42 ─> (the specification ticket T42 creates) ─> QM09
 T41 ─────────────────────────────────────────────────> QM09
 
-QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM17 ─┬─> QM18 ─┬─> QM19 ─> QM20 ─> QM21 ─> QM22 ─> QM06
-                              └─────────┘         └────────────────────^
-                                          QM05 ─────> QM19
+QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM20 ─> QM21 ─> QM22 ─> QM06
+                              └─> QM17 (deferred)
 ```
 
 - **QM01 goes first** so that no later ticket sees a counterexample, a witness or a
   trace through a download nothing checked.
-- **QM14 to QM19 split the recipe across CI jobs.** QM05's model passes
-  `just verify-quint` in about 1180 s on the builder's machine, which by estimate
-  overruns the `quint` job's twenty minutes. On 2026-12-03 the maintainer ruled that the
-  recipe is split across CI jobs, the pass by property with nothing left out, and that
-  QM05 does not merge before it. QM14 to QM18 are built and verified on the model QM04
-  landed; QM19 sizes the shards for QM05's model and brings QM05 onto them. QM19 depends
-  on QM05 without QM05 having merged: QM05's head on pull request 65 is where its
-  worktree starts, and QM19 lands through that pull request.
+- **QM14 to QM18 split the recipe across CI jobs.** On 2026-12-03 the maintainer ruled
+  that the recipe is split across CI jobs, the pass by property with nothing left out.
+  QM05 was to wait for the split and merged before it. On 2026-12-08, with T45's heavier
+  model on `quint-spec` and the one `quint` job at a 90-minute limit, the maintainer ruled
+  the rest of the order:
+  - QM16, then QM18. QM18 needs QM16 alone, runs the mutants as one part, and sets the
+    count of pass shards from times measured on T45's model.
+  - Every job of the split finishes in under 20 minutes on a typical runner, and its limit
+    is 30. If one property alone takes longer, the maintainer is asked.
+  - The recommended answers of QM16 and QM18 stand. Each is reviewed once, by Codex Sol, on
+    its finished pull request. Each builder pushes its own branch and opens one pull
+    request into `quint-spec`, and the maintainer merges it.
+  - QM17 is deferred until the mutants outgrow one job. QM19 is closed: its sizing is
+    QM18's, and the branch it was to rebase has merged.
 - **QM06 waits for QM22.** On 2026-12-03 the maintainer ruled "QM06 after QM22", and
-  QM06's `depends_on` is `[QM05, QM22]`. QM06 needs a recipe that fits CI, which QM19
+  QM06's `depends_on` is `[QM05, QM22]`. QM06 needs a recipe that fits CI, which QM18
   gives it. Its clause-3 trace, its mutant `qm06-ack-lands-on-successor` and its deepest
   witness need seven steps from the empty start, which `pachinko_walk`'s six do not
   reach, and five from the joined start, which QM21 adds. QM22 counts the model's
@@ -315,6 +320,10 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM17 ─┬─> QM18 ─┬─> QM
   `pachinko_joined`, beside `pachinko_walk`, which keeps its empty start and its bound.
   They wait for the sharded recipe, which carries the second instance as further jobs.
   T45 drops joining; if it lands first, QM21 stops with nothing to do.
+
+  Note of 2026-12-08: T45 landed first. Two active leases now take four steps from the
+  empty start, inside the bound of 5. Whether QM20 to QM22 are closed, and what QM06 then
+  waits for, is the maintainer's to rule.
 - **QM02 to QM08 are a chain because reachability forces it.** An idle pocket needs an
   ack and a release. A parked pocket needs a lapse. A deferred version needs a held
   record.
@@ -353,8 +362,8 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM17 ─┬─> QM18 ─┬─> QM
 | QM15 | The pass as one `verify` run per shard, cut by the helper by position; `<module> pass-shards=<n>` in `quint/verify.txt`; the partition guard; each run's own count of state invariants | A dropped, a repeated and a foreign name are each refused by the guard; a property that yields two state invariants fails the count; a failed shard fails the recipe |
 | QM16 | Parts, each in a process of its own: a pass shard with the whole canary, the witnesses, the mutants of an instance; a receipt per part; the join; `just verify-quint-part` and `just verify-quint-join` | A dropped property and a mutant with no receipt each fail the join; a property Apalache splits in two fails every pass part at the canary's count; a failed shard writes no receipt and fails the whole |
 | QM17 | The mutants of an instance cut into shards, each a part; `<module> mutant-shards=<n>` in `quint/verify.txt`; the patch checks per shard | A patch in two receipts, a patch changed since its receipt and a patch dropped from the directory each fail the join; a broken patch fails only its own part |
-| QM18 | The CI matrix job `quint-part`, one part a runner, each uploading its receipt; `quint` as the join; `check` needs both | A CI run with a leg taken out of the matrix is red; a CI run with a failed leg is red; the matrix read from `ci.yml` and run locally gives the whole run's counts |
-| QM19 | QM05's shard counts, sized from times measured on QM05's model; the matrix list they give; QM05's branch on the sharded recipe; the sentences of QM06 to QM13 the sharding makes stale | Every leg and the join inside 15 of 20 minutes in one recorded CI run on pull request 65; the matrix check fails while `ci.yml` still lists the base's parts |
+| QM18 | The CI matrix job `quint-part`, one part a runner, each uploading its receipt; `quint` as the join; `check` needs both; the count of pass shards, from measured times; each job under 20 minutes, its limit 30 | A CI run with a leg taken out of the matrix is red; a CI run with a failed leg is red; the matrix read from `ci.yml` and run locally gives the whole run's counts |
+| QM19 | Closed on 2026-12-08, not built | none |
 | QM20 | `startPublishers` and `startConsumers`, `init` from `startDeployment`, the join actions writing through the same two definitions; `pachinko_walk` unchanged in start, ghosts and counts | The recipe's lines equal the baseline's once seconds and ports are masked; `[State 0]` of a `Canary` run equals the base's and differs on a copy with a publisher joined |
 | QM21 | The instance `pachinko_joined` and its line in `quint/verify.txt`; the seed shown reachable from the empty start; its parts in the CI matrix; decision 0022's paragraph on two starts | The seed is reached at 3 steps from the empty start and not at 2; `Canary` is violated through each instance |
 | QM22 | `qm22-release-frees-other-leases`, the first mutant that names `pachinko_joined`; the cap within a lease as a control by hand | The mutant is caught at 5 steps from the joined start, not at 4, and holds at 6 from the empty start; the join refuses the base's matrix list for want of the new part |

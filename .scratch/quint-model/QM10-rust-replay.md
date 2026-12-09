@@ -12,6 +12,14 @@ estimated_size: M
 
 ## Context
 
+**Note of 2026-12-08.** After QM18 CI no longer runs `just verify-quint` whole. It runs the
+recipe's parts, one job each, and joins their receipts. A step
+added only at the end of `scripts/verify-quint.sh`, as `just quint-traces diff` is below,
+would never run in CI.
+So this ticket gives the check a part of its own: a part name, a receipt line, the join's
+demand for it, and an entry in the matrix of `quint-part` in `.github/workflows/ci.yml`.
+The whole recipe runs that part too.
+
 After QM07 the model in `quint/pachinko.qnt` holds every rule of
 `docs/specs/pachinko.allium` but the lapse, the clock and the two decays, and
 `just verify-quint` checks it at the walk's domains. Nothing yet ties the model to the

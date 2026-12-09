@@ -1,7 +1,7 @@
 ---
 id: QM17
 title: "Mutants as parts, in shards"
-status: todo
+status: deferred
 depends_on: [QM16]
 parallel_with: []
 branch: ticket/qm17-mutant-shards
@@ -11,6 +11,12 @@ estimated_size: S
 # QM17: Mutants as parts, in shards
 
 ## Context
+
+**Deferred (2026-12-08).** The maintainer deferred this ticket: the 18 mutants fit one CI
+job, so QM18 runs them as one part. Pick it up when that job passes 20 minutes. Its counts
+are of an older model and need a recount. QM18 will have landed by then, so this ticket
+also edits the matrix of `quint-part` in `.github/workflows/ci.yml`, in the same change as
+the `mutant-shards` line: the join is red until the two agree.
 
 `just verify-quint` runs `scripts/verify-quint.sh`, which verifies
 `quint/pachinko.qnt`: the static checks, then for each instance the canary run, the

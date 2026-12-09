@@ -1,7 +1,7 @@
 ---
 id: QM19
 title: "Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe"
-status: todo
+status: closed
 depends_on: [QM18, QM05]
 parallel_with: []
 branch: ticket/qm19-shard-qm05-and-rebase
@@ -11,6 +11,11 @@ estimated_size: M
 # QM19: Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe
 
 ## Context
+
+**Closed (2026-12-08), not built.** QM05 merged without it, so there is no branch to
+rebase, and QM18 sizes the shards itself, from times measured on T45's model. The edits to
+QM06 to QM13 that this ticket planned are not made: each of those tickets reads the recipe
+at its own base, and QM10 and QM13 carry a note on what the split asks of them.
 
 QM05 is landed on its branch and not merged. It is open as pull request 65, head
 `ticket/qm05-pull-and-held-set`, base `ticket/qm04-publish`, stacked on pull request 61
