@@ -28,7 +28,11 @@ requires: []
 > the recipe is split across CI jobs. It did: on that Mac, with other work running for part
 > of it, the five-step pass took 2294 s and the whole recipe 2668 s, and CI took about 1.9
 > times as long as that Mac before T45. That projects to about 85 minutes, so 90 leaves
-> little room.
+> little room. On 2026-12-08 the maintainer ruled the split across CI jobs:
+> `quint/verify.txt` now sets `pachinko_walk pass-shards=10`, CI's `quint-part` matrix
+> runs each part in its own job (12 legs: 10 pass shards, the witnesses and the mutants)
+> and `quint` runs the join over their receipts, each with `timeout-minutes: 30` and
+> finishing under 20 minutes.
 
 ## Context
 
@@ -124,9 +128,10 @@ through the same instance at the same bound. An error or a deadlock is not a cat
 and neither is a violation of another property; a pass through one instance says
 nothing of another. Gate 21, `just check-quint`, proves only that every module under
 `quint/` typechecks with the installed CLI, which it holds to the pin by the version
-the package records. The rest is `just verify-quint`, below, which CI's `quint` job
-runs and no `just check` gate does, so a green `just check` alone still says nothing
-about what the model verifies.
+the package records. The rest is `just verify-quint` (or its split into
+`just verify-quint-part` and `just verify-quint-join`), below, which CI runs in
+`quint-part` and `quint` and no `just check` gate does, so a green `just check` alone
+still says nothing about what the model verifies.
 
 **The recipe.** `just verify-quint` runs `scripts/verify-quint.sh` on `quint/`, and
 the script's header states its rules in full. It reads the parsed model through
@@ -139,8 +144,9 @@ line, `<module> pass-shards=<n>`, is optional and is below, under the pass. Toda
 bound is `pachinko_walk max-steps=5` (the note on the bound, above). QM03 set 8, the
 largest measured bound that fitted the job's time while the model started from a seed
 and had three rules: on one arm64 Mac the pass took 22 s at six steps, 111 s at eight
-and 530 s at ten, which alone breaks the five minutes QM03 set for the recipe's step
-in CI, a landing criterion and not a timeout the job enforces; twelve was not run. A
+and 530 s at ten, which alone broke the five minutes QM03 set for the recipe's step
+in CI (a landing criterion and not a timeout the job enforced, retired on 2026-12-08 in
+favour of the per-job ceiling below); twelve was not run. A
 later change may raise a bound and never lowers one, and one that cannot fit the job
 stops and asks. QM04 asked. From an empty start, with the joins and four publish
 rules, the same machine's pass takes about 80 s at six steps, and the whole recipe
@@ -189,11 +195,15 @@ with its seconds and a last line with the counts.
   instance's pass runs, and that each of them held. The count changes the time and never
   what is checked: a bounded run that finds no violation of a property says the same of
   it whatever else the run was asked. The canary run is never cut. It names every
-  property and `Canary`, once per instance, before the first shard. The count is 1 while
-  one CI job runs the whole recipe, as the maintainer ruled on 2026-12-07: on one arm64
-  Mac four shards one after another took 957 s by hand, against 737 s for the pass whole
-  in the recipe, and the slowest of ten green `quint` jobs read that day took 3418 s of
-  the 60 minutes the job then had.
+  property and `Canary`, once per instance, before the first shard. The count stayed 1
+  while one CI job ran the whole recipe, as the maintainer ruled on 2026-12-07 (on one
+  arm64 Mac four shards one after another took 957 s by hand, against 737 s for the pass
+  whole in the recipe, and the slowest of ten green `quint` jobs read that day took 3418 s
+  of the 60 minutes the job then had). On 2026-12-08 the maintainer split verification
+  across CI jobs and set `pachinko_walk pass-shards=10` from times measured on T45's model
+  at five steps, with `timeout-minutes: 30` on every `quint-part` leg and on `quint` and a
+  ceiling of under 20 minutes per job: a change that brings any job to 20 minutes or more
+  stops and reports rather than lowering a bound, dropping a run or raising the limit.
 - A witness's body must be exactly `fired.contains(<Rule>)`, compared on the parsed
   expression, so a witness cannot be reached for any other reason than its rule firing.
 - The mutants are the directory: every `*.patch` in `quint/mutants/` runs, and none
@@ -215,13 +225,54 @@ with its seconds and a last line with the counts.
   command line named. `<k>` counts verification conditions, and Apalache splits a
   property whose body is a top-level conjunction into one per conjunct; none does
   today, and the first change that adds one replaces this check.
+- **Parts, receipts and the join.** Every run the recipe makes belongs to a part of an
+  instance: `<instance>.pass-<k>of<N>` (one pass shard, with the whole canary run before
+  the first pass run of that instance in the process), `<instance>.witnesses` (every
+  witness of the instance, with no canary), or `<instance>.mutants-1of1` (every patch
+  whose header names the instance, with no canary and no pass; an instance no patch
+  names has no mutants part). `just verify-quint-part <part> <receipts> [dir]` runs one
+  part in a process of its own and writes `<receipts>/<part>.receipt` atomically only
+  when every run of that part passes, never overwriting an existing receipt; a failed or
+  stopped process leaves none, and a green part ends `a receipt, not a verdict`. Each
+  receipt records the SHA-256 digests of `pachinko.qnt`, `verify.txt`,
+  `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, each part its process
+  ran with its `canary`, `pass`, `witness` and `mutant` lines (each `mutant` carrying its
+  patch's SHA-256), and its elapsed seconds. `just verify-quint-join <receipts> [dir]`
+  runs the static checks of the model, the bounds and each patch's header itself — using
+  the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
+  part and run from them and never from a receipt, and prints the closing lines and the
+  `verified in` line only if the receipts prove in fixed order: no unknown line kind;
+  matching model, bounds, runner, helper and instance-bound records; every expected part
+  present once with no foreign part; the pass lines of each instance partitioning every
+  property; every receipt holding a pass line for an instance holding its whole canary
+  with `p + 1` invariants checked; every witness of every instance once and every patch
+  in `mutants/` once with matching instance, property and SHA-256; every result standing
+  under its own part (pass names in shard order, and a receipt's canary for an instance
+  under its first pass part before its pass line); and the total run count matching.
+  `just verify-quint` runs every part in one process in sequence, writes `whole.receipt`
+  in its temporary directory, and ends in the same join over that one receipt, so the
+  local command and a join over separate part receipts share one check.
 
-A green run shows that no trace of up to the stated steps from `init`, at each
-instance's domains, violates a named property; that each rule's witness is reached;
-and that each mutant is caught by the property it names. It does not show safety
-beyond the bound or at other domains; liveness; that a property no mutant aims at
-would notice a wrong model, which today is twenty-three of the forty; or anything about the
-Rust or the double. Nor does it show that the model never deadlocks. Apalache 0.62.4
+A green run — whether from `just verify-quint` or from `just verify-quint-join` over the
+receipts of separate parts — shows the same thing as before, now through the join: that
+no trace of up to the stated steps from `init`, at each instance's domains, violates a
+named property; that `Canary` was violated through each instance in every process that
+ran a pass for it; that each rule's witness is reached; and that each mutant is caught by
+the property it names, which the unchanged model's pass shows to hold at the same bound.
+In CI, `quint-part` runs one part per runner (each pass shard with its own whole canary
+before it, the witnesses, and the mutants) and uploads its receipt; `quint` downloads the
+receipts and runs `just verify-quint-join` with the Quint CLI alone, so a green `quint`
+job shows the same thing across several runners from one tree, joined by the receipts,
+failing closed if any part was left out of the matrix, failed, was cancelled or produced a
+missing, repeated, foreign or stale receipt.
+It does not show safety beyond the bound or at other domains; liveness; that a property
+no mutant aims at would notice a wrong model, which today is twenty-three of the forty;
+or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
+could not have been written by hand — a receipt is the recipe's own statement, like its
+green line, and its digests keep out a stale receipt from another tree, bound, patch or
+version of the two scripts rather than a forger — or that a merge result on `main` is the
+exact tree the jobs ran on, since branch protection does not require a branch to be up to
+date before merge. Nor does it show that the model never deadlocks. Apalache 0.62.4
 reported a deadlock in a pass where every path was stuck, and printed `[ok]` on a copy
 where a stuck state is reachable while other paths go on; and, by the CLI's source, a
 witness run would report its witness reached on a deadlock's trace that holds it. Freedom from deadlock
@@ -439,10 +490,11 @@ twice and a counterexample prints both.
 that has no CLI, or one that is not the pinned version, fails gate 21 until it runs
 `just install-quint`, which reaches the network. The CI job that runs the gate and the release workflow install it
 first. The gate reads the version the installed package records and refuses a linked
-entry point; it does not hash the installed files. `just verify-quint` needs
-`just install-apalache` and `just install-quint-evaluator` as well, which CI's `quint`
-job runs; the job is among the `needs` of the required `check` job, so a branch whose
-model fails it fails `check`.
+entry point; it does not hash the installed files. `just verify-quint` and `just verify-quint-part` need `just install-apalache` and
+`just install-quint-evaluator` as well, which CI's `quint-part` matrix legs install and
+run, while CI's `quint` join job installs the Quint CLI alone and runs
+`just verify-quint-join`; both `quint-part` and `quint` are among the `needs` of the
+required `check` job, so a branch whose model fails, cancels or omits a part fails `check`.
 
 The model starts from an empty deployment. The properties it has and the lines under
 "Not yet modelled" move as the model grows. This record states the rules they move under,

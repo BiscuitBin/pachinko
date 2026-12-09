@@ -53,21 +53,49 @@ clause the planner misses is still owed a test.
 Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
 or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
-itself runs offline. It takes a few minutes and ends with a line such as
-`verify-quint: quint: verified in 149 s: 1 instance, 12 properties, 3 witnesses,
-2 mutants, 7 runs`. CI's `quint` job runs it too, and `check` needs that job.
+itself runs offline. On the current five-step bound with ten pass shards it takes forty
+minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
+<seconds> s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 39 runs, 1 receipt`. In
+CI, the `quint-part` matrix runs each of the 12 parts on its own runner (10 pass shards,
+the witnesses and the mutants) and `quint` joins their receipts (`48 runs, 12 receipts`),
+and `check` needs both.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
 
-Each `verify` the recipe makes runs on a free port the OS assigns for that run, never
-8822, so two worktrees can run it at once without sharing a fixed port. Two concurrent
-runs can still be assigned the same port; when they overlap, one can fail its probe,
-its launched server can fail to bind (`did not start: the Apalache server Quint
-launched on localhost:<P> could not bind` — run it again), or, in a narrow race, it
-can be answered by the other's server. A `just quint verify` by hand uses Apalache's port
-8822, and a second one would use the first one's server, so never run two at once, in
-one worktree or across worktrees. [Decision 0021](../decisions/0021-project-managed-quint-cli.md)
-says what stays open.
+To run one part of the verification in its own process — one pass shard with the whole
+canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
+(`<instance>.witnesses`), or its mutants (`<instance>.mutants-1of1`) — pass the part name
+and a receipts directory outside the tracked tree (for example under `ai_tmp/`):
+
+```console
+mkdir -p ai_tmp/receipts
+for k in 1 2 3 4 5 6 7 8 9 10; do
+    just verify-quint-part "pachinko_walk.pass-${k}of10" ai_tmp/receipts
+done
+just verify-quint-part pachinko_walk.witnesses ai_tmp/receipts
+just verify-quint-part pachinko_walk.mutants-1of1 ai_tmp/receipts
+just verify-quint-join ai_tmp/receipts
+```
+
+A receipt is the plain-text record a part writes atomically at
+`<receipts>/<part>.receipt` only after every run of that part passes, holding the SHA-256
+digests of `pachinko.qnt`, `verify.txt`, `scripts/verify-quint.sh` and
+`scripts/verify-quint-model.py`, the runs the part made (with each patch's SHA-256) and
+its elapsed seconds. A failed or interrupted part writes no receipt, and a green part
+ends `a receipt, not a verdict`: only `just verify-quint-join` — or `just verify-quint`,
+which writes `whole.receipt` in its temporary directory and ends in the same join — gives
+a verdict (`verified in`). `just verify-quint-join` runs no `verify`, so it needs
+`just install-quint` alone.
+
+Each `verify` that `just verify-quint` or `just verify-quint-part` makes runs on a free
+port the OS assigns for that run, never 8822, so two worktrees or parts can run at once
+without sharing a fixed port. Two concurrent runs can still be assigned the same port;
+when they overlap, one can fail its probe, its launched server can fail to bind
+(`did not start: the Apalache server Quint launched on localhost:<P> could not bind` —
+run it again), or, in a narrow race, it can be answered by the other's server. A
+`just quint verify` by hand uses Apalache's port 8822, and a second one would use the
+first one's server, so never run two at once, in one worktree or across worktrees.
+[Decision 0021](../decisions/0021-project-managed-quint-cli.md) says what stays open.
 
 A mutant is a patch under `quint/mutants/` that breaks one action and names the one
 property that must catch it. Cut it from two copies of the model under `ai_tmp/`, the

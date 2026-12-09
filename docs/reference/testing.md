@@ -88,8 +88,9 @@ surface clause would have a test for. It plans that one file and reads no import
 list is a suggestion for a ticket's test list, not a gate: nothing asserts on it and it
 sits outside `just check`. [Work with the specifications](../how-to/work-with-the-specs.md)
 covers the workflow. The design itself, rather than the code, is checked by the Quint
-model through `just verify-quint`, which CI's `quint` job runs and `just check` does
-not; [decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green
+model through `just verify-quint` (and in CI, `just verify-quint-part` across `quint-part`
+and `just verify-quint-join` in `quint`), which `just check` does
+not run; [decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green
 run proves and what it does not.
 
 The tests of `docs/specs/pachinko.allium` follow one layout.

@@ -180,18 +180,35 @@ jobs:
       - run: just test-loadgen
       - run: just check-clean
 
-  # The Quint model verified (decision 0022): `just verify-quint` runs the
-  # canary, the pass over every property, each rule's witness and each mutant
-  # at the bounds quint/verify.txt states. A CI job, not a gate in `just
-  # check`: it is slow and needs Apalache and the Rust evaluator, so the local
-  # gate keeps its length and stays offline. Each install checks what it
-  # downloads against its pin; no cache holds them yet. No `if:`, because
-  # `check` fails on a skipped job. 90 minutes, ruled on 2026-12-08, until the
-  # recipe is split across jobs (decision 0022).
-  quint:
-    name: quint
+  # The Quint model verified across one job per part (decision 0022): each leg
+  # runs `just verify-quint-part` for its entry in the matrix (a pass shard
+  # with the whole canary before it, the witnesses, or the mutants), checks
+  # the tree is clean, and uploads its receipt. A leg left out of the matrix
+  # has no receipt and fails `quint`; an entry quint/verify.txt does not give
+  # fails its own leg. Each install checks what it downloads against its pin;
+  # no cache holds them yet. No `if:`, no `exclude` and no `continue-on-error`.
+  # `fail-fast: false` lets every leg report and a failed leg be re-run alone.
+  # 30 minutes per job, ruled on 2026-12-08, with each finishing under 20.
+  quint-part:
+    name: quint-${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - pachinko_walk.pass-1of10
+          - pachinko_walk.pass-2of10
+          - pachinko_walk.pass-3of10
+          - pachinko_walk.pass-4of10
+          - pachinko_walk.pass-5of10
+          - pachinko_walk.pass-6of10
+          - pachinko_walk.pass-7of10
+          - pachinko_walk.pass-8of10
+          - pachinko_walk.pass-9of10
+          - pachinko_walk.pass-10of10
+          - pachinko_walk.witnesses
+          - pachinko_walk.mutants-1of1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,7 +219,46 @@ jobs:
       - run: just install-quint
       - run: just install-apalache
       - run: just install-quint-evaluator
-      - run: just verify-quint
+      # Receipts land directly in $RUNNER_TEMP, outside the tracked tree,
+      # and the upload below takes only this leg's receipt file.
+      - run: just verify-quint-part "$PART" "$RUNNER_TEMP"
+        env:
+          PART: ${{ matrix.part }}
+      - run: just check-clean
+      # Only after the part and check-clean passed: seven days matches lcov.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quint-receipt-${{ matrix.part }}
+          path: ${{ runner.temp }}/${{ matrix.part }}.receipt
+          if-no-files-found: error
+          retention-days: 7
+
+  # The join over the receipts each `quint-part` leg uploaded (decision 0022).
+  # Runs no `verify` and needs only the Quint CLI (neither Apalache nor the
+  # evaluator): it parses the model again, derives every expected part and run
+  # from the tree and refuses unless every property, witness and mutant is
+  # proved once on this tree, with each pass receipt carrying its canary. No
+  # `if:`, so a failed or cancelled leg skips this job, which `check` reads as
+  # a failure. 30 minutes, ruled on 2026-12-08.
+  quint:
+    name: quint
+    needs: [quint-part]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: quint
+      - run: just install-quint
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: quint-receipt-*
+          path: ${{ runner.temp }}/quint-receipts
+          merge-multiple: true
+      - run: just verify-quint-join "$RUNNER_TEMP/quint-receipts"
       - run: just check-clean
 
   # Advisory before 1.0; independent of the required check aggregate.
@@ -230,7 +286,7 @@ jobs:
   # no setup action, and no `${{ }}` inside a shell line.
   check:
     name: check
-    needs: [rust, coverage, deny, documents, image, loadgen, quint]
+    needs: [rust, coverage, deny, documents, image, loadgen, quint-part, quint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

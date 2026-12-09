@@ -1,18 +1,26 @@
 #!/bin/sh
-# just verify-quint [dir]: verify the Quint model in <dir> (default quint/),
-# which holds pachinko.qnt, verify.txt and mutants/ (decision 0022). Not a
-# gate in `just check`: CI's quint job runs it. It needs `just install-quint`,
-# `just install-apalache` and `just install-quint-evaluator`, and runs offline.
+# just verify-quint [dir], just verify-quint-part <part> <receipts> [dir], and
+# just verify-quint-join <receipts> [dir]: verify the Quint model in <dir>
+# (default quint/), which holds pachinko.qnt, verify.txt and mutants/
+# (decision 0022). Not a gate in `just check`: in CI, each leg of
+# `quint-part` runs `just verify-quint-part` and `quint` runs
+# `just verify-quint-join`. `verify-quint` and `verify-quint-part` need
+# `just install-quint`, `just install-apalache` and `just install-quint-evaluator`;
+# `verify-quint-join` runs no `verify` and needs `just install-quint` alone.
+# All three run offline.
 #
-# The runs (point 7). Static checks first, so a broken list or patch fails in
-# seconds: scripts/verify-quint-model.py reads the parsed model and lists its
-# instances, rules, witnesses and properties; quint/verify.txt gives each
-# instance its bound and its count of pass shards; the properties are cut into
-# that many shards; each mutant's header, files, apply, cmp, typecheck and the
-# property it names are checked. Then, for each instance at its bound: the
-# canary run (every property and Canary, which must be the one violated), the
-# pass (one run per shard, its properties, `[ok]`) and one run per witness
-# (`[observed]`). Then each mutant on its patched copy. Every run is
+# The runs (point 7 of QM03). Static checks first, so a broken list or patch
+# fails in seconds: scripts/verify-quint-model.py reads the parsed model and
+# lists its instances, rules, witnesses and properties; quint/verify.txt gives
+# each instance its bound and its count of pass shards; the properties are cut
+# into that many shards; each mutant's header, files, apply, cmp, typecheck
+# and the property it names are checked (in the whole run and in a mutants
+# part; a pass part and a witnesses part read no patch; the join checks the
+# model, the bounds and each patch's header). Then, for each instance at its
+# bound: the canary run (every property and Canary, which must be the one
+# violated), the pass (one run per shard, its properties, `[ok]`) and one run
+# per witness (`[observed]`). Then each instance's mutants on their patched
+# copies. Every run is
 #   FORCE_COLOR=0 just quint verify <file> --main=<instance> --init=init
 #     --step=step --max-steps=<n> --verbosity=4
 #     --server-endpoint=localhost:<P> <property flags>
@@ -28,32 +36,70 @@
 # else. Apalache must check as many state invariants as each run names: a
 # shard's own count, and every property and Canary for the canary run. The
 # shards as run must add up to the property list. Each pass run that holds
-# leaves the names it was given, from its own arguments, in a file, and
-# `partition` reads those files after the instance's last shard: every property
-# was named in exactly one run that held. The runs made must add up to one
-# canary run, the shards and the witnesses of each instance, and the mutants.
-# The canary run is never cut: it names every property, once per instance,
-# before the instance's first pass run.
+# leaves the names it was given, from its own arguments, in a file, and in the
+# whole run `partition` reads those files after the instance's last shard:
+# every property was named in exactly one run that held. The canary run is
+# never cut: it names every property.
+#
+# Parts, receipts and the join (QM16, points 1, 2, 3 and 7).
+# - Parts: for each instance, `<instance>.pass-<k>of<N>` (whole canary first
+#   if this process has not yet run it for that instance, then pass shard k of
+#   N), `<instance>.witnesses` (every witness of the instance, no canary), and
+#   `<instance>.mutants-1of1` (every patch whose header names the instance, in
+#   sorted slug order, no canary and no pass; an instance no patch names has no
+#   mutants part).
+# - Canary (point 2): runs once per process before the first pass run of each
+#   instance in that process, so no pass is trusted on an install that never
+#   reported a violation through that instance.
+# - Mutant catches across processes (point 3): in the whole run the pass holds
+#   before any mutant runs; across separate processes a mutant's catch rests on
+#   the join, which proves every property held on the unchanged model at the
+#   instance's bound and every mutant ran on its patch. A part prints
+#   `a receipt, not a verdict`, never `verified in`.
+# - Receipts (point 7): a plain text file written last and whole, atomically
+#   without overwriting an existing entry, only after every run of the process
+#   passed. A part writes `<receipts>/<part>.receipt`; the whole run writes
+#   `whole.receipt` in its temporary directory and runs the same join over it.
+#   Lines: `verify-quint-receipt 1`, `model <sha256>`, `bounds <sha256>`,
+#   `runner <sha256>`, `helper <sha256>`, then one or more `part <name>`
+#   sections (`canary`, `pass`, `witness`, `mutant` lines under the part that
+#   ran them; a `pass` line carries the exact names given to its run), and
+#   `seconds <n>` last. Digests are taken in static checks before the first
+#   run. A failed or interrupted process leaves no receipt: if a part fails or
+#   is signaled after publishing, it removes its own receipt and reports if
+#   removal fails, without touching a pre-existing receipt. A receipt is the
+#   recipe's own statement, not proof against hand-forging.
+# - Join (point 1): runs the static checks of the model, the bounds and each
+#   patch's header itself, derives every expected part and run from them (never
+#   from a receipt), and checks in fixed order: (0) directory and receipt
+#   syntax, failing first on any unknown line kind; (1) model, bounds, runner
+#   and helper digests and each run's instance bound; (5) parts: no foreign
+#   part, none missing, none twice; (2) pass lines partition the properties per
+#   instance; (3) every receipt with a pass line for an instance holds its
+#   canary with p + 1 checked; (4) every witness of every instance once, and
+#   every patch of mutants/ once with matching instance, property and SHA-256;
+#   (7) each part holds only its own results (pass names in exact shard order;
+#   a receipt's canary for an instance under its first pass part and before its
+#   pass line); (6) total run count equals one canary per receipt with a pass
+#   line per instance, plus pass shards, witnesses and mutants.
 #
 # The directory is refused if it is itself a symbolic link, and so is
 # verify.txt; a patch is refused if it holds a NUL byte; mutants/ may hold no
 # entry that is not a regular *.patch file.
 #
-# A mutant is caught by its named property (point 2) only if: its header names
-# one instance the model has and one property it checks, never Canary; the
-# patch touches quint/pachinko.qnt alone, applies with exact context under a
-# neutral Git configuration, changes the copy, which typechecks and defines the
-# named property as the model does; and its run exits 1 with
+# A mutant is caught by its named property (point 2 of QM03) only if: its
+# header names one instance the model has and one property it checks, never
+# Canary; the patch touches quint/pachinko.qnt alone, applies with exact
+# context under a neutral Git configuration, changes the copy, which typechecks
+# and defines the named property as the model does; and its run exits 1 with
 # `[violation] Found an issue`, `error: found a counterexample`, no
 # `error: reached a deadlock`, and one cross-mark line, naming that property.
-# The pass, on the unchanged model at the same bound, held for every property,
-# each in its shard, before the first mutant runs.
 # The set of mutants is the directory: every *.patch under mutants/, and zero
 # fails.
 #
-# The server (point 4). Before every run the OS assigns a free loopback port P
-# (a bind to 127.0.0.1 port 0); a P of 8822, the port of runs by hand, is
-# refused, so the recipe never uses 8822. P is probed on 127.0.0.1, ::1 and
+# The server (point 4 of QM03). Before every run the OS assigns a free loopback
+# port P (a bind to 127.0.0.1 port 0); a P of 8822, the port of runs by hand,
+# is refused, so the recipe never uses 8822. P is probed on 127.0.0.1, ::1 and
 # every address localhost resolves to, and must be free; an address off
 # loopback fails before anything connects to it. Straight after every run,
 # before waiting for P or running the launch check, `server_up` fails the run
@@ -92,7 +138,6 @@ unset GRPC_NODE_USE_ALTERNATIVE_RESOLVER
 
 start=$(pwd -P)
 project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
-dir=${1:-quint}
 
 say() {
     printf 'verify-quint: %s\n' "$*"
@@ -120,11 +165,51 @@ show() {
     tail -n 40 -- "$1" | sed 's/^/verify-quint: | /' || true
 }
 
+mode=''
+part=''
+receipts=''
+dir=quint
+case $# in
+    0)
+        mode=whole
+        ;;
+    1)
+        case $1 in
+            --*) fail "usage: verify-quint.sh [--whole [dir] | --part <part> <receipts> [dir] | --join <receipts> [dir]]" ;;
+            *) mode=whole dir=$1 ;;
+        esac
+        ;;
+    2)
+        case $1 in
+            --whole) mode=whole dir=$2 ;;
+            --join) mode=join receipts=$2 ;;
+            *) fail "usage: verify-quint.sh [--whole [dir] | --part <part> <receipts> [dir] | --join <receipts> [dir]]" ;;
+        esac
+        ;;
+    3)
+        case $1 in
+            --join) mode=join receipts=$2 dir=$3 ;;
+            --part) mode=part part=$2 receipts=$3 ;;
+            *) fail "usage: verify-quint.sh [--whole [dir] | --part <part> <receipts> [dir] | --join <receipts> [dir]]" ;;
+        esac
+        ;;
+    4)
+        case $1 in
+            --part) mode=part part=$2 receipts=$3 dir=$4 ;;
+            *) fail "usage: verify-quint.sh [--whole [dir] | --part <part> <receipts> [dir] | --join <receipts> [dir]]" ;;
+        esac
+        ;;
+    *)
+        fail "usage: verify-quint.sh [--whole [dir] | --part <part> <receipts> [dir] | --join <receipts> [dir]]"
+        ;;
+esac
+
 [ "$start" = "$project_root" ] ||
     fail "run from the repository root, $project_root, as the Justfile does, not $start"
 command -v python >/dev/null 2>&1 ||
     fail "python is not on PATH; run the recipe as just verify-quint, in a worktree whose pixi environment is in place"
 
+runner=scripts/verify-quint.sh
 helper=scripts/verify-quint-model.py
 
 # Git with no system, global or environment configuration, so that no setting
@@ -136,18 +221,52 @@ git_neutral() {
 }
 
 # On exit: a stop with no FAILED line (a signal, or a command set -e ended)
-# still prints one, the temporary directory goes, and a failure exits 1. A
-# green run has removed it already, before its last line.
+# still prints one, any receipt published by this process is removed on failure
+# (reporting if removal fails; a pre-existing receipt refused with `already
+# holds` is never touched), the temporary directory goes, and a failure exits 1.
+# A green run has removed the temporary directory already, before its last line.
+published_receipt=''
+publish_sig=''
 on_exit() {
     ex=$1
-    if [ "$ex" -ne 0 ] && [ -z "$reported" ]; then
-        printf 'verify-quint: FAILED: stopped with status %s before saying why\n' "$ex"
-        reported=yes
+    trap '' HUP INT TERM PIPE
+    if [ -n "$publish_sig" ] && [ "$ex" -eq 0 ]; then
+        ex=1
     fi
     if [ -n "$tmp" ] && ! rm -rf -- "${tmp:?}"; then
-        [ -n "$reported" ] ||
-            printf 'verify-quint: FAILED: cannot remove the temporary directory %s\n' "$tmp"
+        if [ -z "$reported" ]; then
+            printf 'verify-quint: FAILED: cannot remove the temporary directory %s\n' "$tmp" || true
+            reported=yes
+        else
+            printf 'verify-quint:   also could not remove the temporary directory %s\n' "$tmp" || true
+        fi
         ex=1
+    fi
+    if [ "$ex" -ne 0 ] && [ -n "$published_receipt" ]; then
+        if ! rm -f -- "$published_receipt"; then
+            if [ -z "$reported" ]; then
+                printf 'verify-quint: FAILED: cannot remove published receipt %s after failure\n' "$published_receipt" || true
+                reported=yes
+            else
+                printf 'verify-quint:   also could not remove published receipt %s\n' "$published_receipt" || true
+            fi
+        elif [ -e "$published_receipt" ] || [ -L "$published_receipt" ]; then
+            if [ -z "$reported" ]; then
+                printf 'verify-quint: FAILED: published receipt %s is still present after removal\n' "$published_receipt" || true
+                reported=yes
+            else
+                printf 'verify-quint:   published receipt %s is still present after removal\n' "$published_receipt" || true
+            fi
+        fi
+        published_receipt=''
+    fi
+    if [ "$ex" -ne 0 ] && [ -z "$reported" ]; then
+        if [ -n "$publish_sig" ]; then
+            printf 'verify-quint: FAILED: stopped by signal before finishing %s\n' "${part:-verify-quint}" || true
+        else
+            printf 'verify-quint: FAILED: stopped with status %s before saying why\n' "$ex" || true
+        fi
+        reported=yes
     fi
     [ "$ex" -eq 0 ] || ex=1
     exit "$ex"
@@ -155,7 +274,7 @@ on_exit() {
 
 tmp=''
 trap 'on_exit "$?"' EXIT
-trap 'exit 1' HUP INT TERM
+trap 'exit 1' HUP INT TERM PIPE
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify-quint.XXXXXX") ||
     fail "cannot make a temporary directory under ${TMPDIR:-/tmp}"
 if git_neutral -C "$tmp" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -583,6 +702,410 @@ deadlock() {
     fi
 }
 
+# shard_count <instance>: sets shards to its count of pass shards. Every instance has
+# a row, so a row not found is a file not read, and fails. Never call it in a subshell.
+shard_count() {
+    shards=''
+    while IFS= read -r sc_line <&5; do
+        [ "${sc_line%% *}" != "$1" ] || shards=${sc_line#* }
+    done 5<"$tmp/shards"
+    [ -n "$shards" ] || fail "found no count of pass shards for $1 in $tmp/shards"
+}
+
+# bound_of <instance>: sets bound to its max-steps bound. Never call it in a subshell.
+bound_of() {
+    bound=''
+    while IFS= read -r bo_line <&5; do
+        [ "${bo_line%% *}" != "$1" ] || bound=${bo_line#* }
+    done 5<"$tmp/bounds"
+    [ -n "$bound" ] || fail "found no bound for $1 in $tmp/bounds"
+}
+
+# read_mutant_headers: checks NUL bytes and parses `# mutant:`, `# instance:`
+# and `# property:` headers of every patch into $tmp/mutants.headers.
+read_mutant_headers() {
+    : >"$tmp/mutants.headers"
+    mkdir -p "$tmp/m" || fail "cannot make $tmp/m"
+    while IFS= read -r slug <&3; do
+        patch=$dir/mutants/$slug.patch
+        # A NUL byte fails first: `read` under dash drops it, so a header line
+        # such as `# prop<NUL>erty:` would read as `# property:`.
+        tr -d '\000' <"$patch" >"$tmp/m/$slug.nonul" || fail "cannot read $patch"
+        if cmp -s "$tmp/m/$slug.nonul" "$patch"; then
+            :
+        else
+            nu_st=$?
+            [ "$nu_st" -eq 1 ] || fail "cmp could not compare $patch with its copy (status $nu_st)"
+            fail "$patch holds a NUL byte, which no header line or hunk may hold"
+        fi
+        # The header: every line before the first `--- ` line.
+        sed -n '/^--- /q; p' "$patch" >"$tmp/m/$slug.header" || fail "cannot read $patch"
+        h_mutant=''
+        h_instance=''
+        h_property=''
+        h_num=0
+        while IFS= read -r hl <&4; do
+            h_num=$((h_num + 1))
+            case $hl in
+                '# mutant: '?*) h_key=mutant h_value=${hl#'# mutant: '} ;;
+                '# instance: '?*) h_key=instance h_value=${hl#'# instance: '} ;;
+                '# property: '?*) h_key=property h_value=${hl#'# property: '} ;;
+                '#'*)
+                    h_kind=${hl#'#'}
+                    h_kind=${h_kind# }
+                    h_kind=${h_kind%%:*}
+                    fail "$patch: header line $h_num is of a kind this recipe does not know, '$h_kind': '$hl'"
+                    ;;
+                *) fail "$patch: header line $h_num is not '# <kind>: <value>': '$hl'" ;;
+            esac
+            # A value of blanks alone names nothing. Under LC_ALL=C that is ASCII
+            # white space; no other character is read as a blank.
+            case $h_value in
+                *[![:space:]]*) ;;
+                *) fail "$patch: header line $h_num gives '# $h_key:' no value" ;;
+            esac
+            case $h_key in
+                mutant) [ -z "$h_mutant" ] || fail "$patch: '# mutant:' is given twice"; h_mutant=$h_value ;;
+                instance) [ -z "$h_instance" ] || fail "$patch: '# instance:' is given twice"; h_instance=$h_value ;;
+                property) [ -z "$h_property" ] || fail "$patch: '# property:' is given twice"; h_property=$h_value ;;
+            esac
+        done 4<"$tmp/m/$slug.header"
+        [ -n "$h_mutant" ] || fail "$patch has no '# mutant:' header line"
+        [ -n "$h_instance" ] || fail "$patch has no '# instance:' header line"
+        [ -n "$h_property" ] || fail "$patch has no '# property:' header line"
+        has_line "$tmp/instances" "$h_instance" ||
+            fail "$patch names the instance $h_instance, which the model does not have"
+        [ "$h_property" != Canary ] || fail "$patch names Canary, which no mutant may name"
+        has_line "$tmp/properties" "$h_property" ||
+            fail "$patch names the property $h_property, which the recipe does not check"
+        printf '%s %s %s\n' "$slug" "$h_instance" "$h_property" >>"$tmp/mutants.headers" ||
+            fail "cannot write $tmp/mutants.headers"
+    done 3<"$tmp/mutants.list"
+}
+
+# build_mutants_expected: hashes every patch and writes `<slug> <inst> <prop> <sha256>`
+# to $tmp/mutants.expected.
+build_mutants_expected() {
+    helper patch-digests "$dir/mutants" "$tmp/mutants.list" "$tmp/mutants.digests"
+    : >"$tmp/mutants.expected"
+    while IFS= read -r mh_line <&3 && IFS= read -r md_line <&4; do
+        mh_slug=${mh_line%% *}
+        md_slug=${md_line%% *}
+        [ "$mh_slug" = "$md_slug" ] ||
+            fail "mutant digest list misaligned: $mh_slug vs $md_slug"
+        printf '%s %s\n' "$mh_line" "${md_line#* }" >>"$tmp/mutants.expected" ||
+            fail "cannot write $tmp/mutants.expected"
+    done 3<"$tmp/mutants.headers" 4<"$tmp/mutants.digests"
+    lines "$tmp/mutants.expected"
+    [ "$n" -eq "$m" ] || fail "built $n mutant expectations for $m patches"
+}
+
+# check_mutant_patches: runs the files, apply, cmp, typecheck, parse and same
+# static checks on every patch in $tmp/mutants.headers.
+check_mutant_patches() {
+    printf 'quint/pachinko.qnt\n' >"$tmp/numstat.expected"
+    while IFS= read -r mp_line <&3; do
+        slug=${mp_line%% *}
+        mp_rest=${mp_line#* }
+        h_property=${mp_rest#* }
+        patch=$dir/mutants/$slug.patch
+        patch_abs=$dir_abs/mutants/$slug.patch
+        # The files: every file header outside a hunk names quint/pachinko.qnt.
+        if awk '
+            function count(spec) { return index(spec, ",") ? substr(spec, index(spec, ",") + 1) + 0 : 1 }
+            old > 0 || new > 0 {
+                c = substr($0, 1, 1)
+                if (c == " " || $0 == "") { old--; new-- }
+                else if (c == "-") { old-- }
+                else if (c == "+") { new-- }
+                else if (c != "\\") { print "is malformed: line " NR " ends a hunk early: " $0; exit 1 }
+                next
+            }
+            /^--- / { if ($0 != "--- a/quint/pachinko.qnt") { print "names another file than quint/pachinko.qnt, on line " NR ": " $0; exit 1 }; next }
+            /^\+\+\+ / { if ($0 != "+++ b/quint/pachinko.qnt") { print "names another file than quint/pachinko.qnt, on line " NR ": " $0; exit 1 }; next }
+            /^@@ / {
+                split($0, f, " ")
+                old = count(substr(f[2], 2)); new = count(substr(f[3], 2))
+                next
+            }
+        ' "$patch" >"$tmp/m/$slug.files" 2>&1; then
+            :
+        else
+            why=''
+            while IFS= read -r why_line <&4 || [ -n "$why_line" ]; do
+                why="$why${why:+; }$why_line"
+            done 4<"$tmp/m/$slug.files"
+            fail "$patch ${why:-is malformed: awk could not read it}"
+        fi
+        mkdir -p "$tmp/m/$slug/quint"
+        copy=$tmp/m/$slug/quint/pachinko.qnt
+        cp -- "$model" "$copy" || fail "cannot copy $model"
+        if git_neutral -C "$tmp/m/$slug" apply --numstat "$patch_abs" >"$tmp/m/$slug.numstat" 2>&1; then
+            :
+        else
+            report "$patch does not apply" "re-cut it against the current model, keeping its mutation and its property (shared rule 11)"
+            sed 's/^/verify-quint:   /' "$tmp/m/$slug.numstat" || true
+            exit 1
+        fi
+        cut -f 3 "$tmp/m/$slug.numstat" >"$tmp/m/$slug.paths" || fail "cannot read $tmp/m/$slug.numstat"
+        if cmp -s "$tmp/m/$slug.paths" "$tmp/numstat.expected"; then
+            :
+        else
+            paths=''
+            while IFS= read -r path_line <&4 || [ -n "$path_line" ]; do
+                paths="$paths${paths:+ }$path_line"
+            done 4<"$tmp/m/$slug.paths"
+            fail "$patch touches other than quint/pachinko.qnt alone, by git apply --numstat: ${paths:-no file}"
+        fi
+        if git_neutral -C "$tmp/m/$slug" apply "$patch_abs" >"$tmp/m/$slug.apply" 2>&1; then
+            :
+        else
+            report "$patch does not apply" "re-cut it against the current model, keeping its mutation and its property (shared rule 11)"
+            sed 's/^/verify-quint:   /' "$tmp/m/$slug.apply" || true
+            exit 1
+        fi
+        if cmp -s "$model" "$copy"; then
+            fail "$patch changes nothing"
+        else
+            cp_st=$?
+            [ "$cp_st" -eq 1 ] || fail "cmp could not compare $model with its patched copy (status $cp_st)"
+        fi
+        quint_step "$tmp/m/$slug.typecheck" "$slug does not typecheck: an error, not a catch" typecheck "$copy"
+        quint_step "$tmp/m/$slug.parse" "$slug: the patched model does not parse" parse "$copy" --out="$tmp/m/$slug.json"
+        if python -I -B "$helper" same "$tmp/model.json" "$tmp/m/$slug.json" "$h_property"; then
+            :
+        else
+            sm_st=$?
+            [ "$sm_st" -eq 1 ] || fail "the model helper exited $sm_st"
+            reported=yes
+            say "  in $patch"
+            exit 1
+        fi
+    done 3<"$tmp/mutants.headers"
+}
+
+# instance_mutant_count <instance>: sets n to the number of patches naming <instance>.
+instance_mutant_count() {
+    n=0
+    while IFS= read -r imc_line <&5; do
+        imc_rest=${imc_line#* }
+        [ "${imc_rest%% *}" != "$1" ] || n=$((n + 1))
+    done 5<"$tmp/mutants.headers"
+}
+
+# print_instance_roster <instance> <bound>: prints the instance's property line.
+print_instance_roster() {
+    pir_names=''
+    while IFS= read -r pir_prop <&5; do
+        pir_names="$pir_names${pir_names:+ }$pir_prop"
+    done 5<"$tmp/properties"
+    say "$1: max-steps $2; properties: $pir_names"
+}
+
+# print_shard_roster <instance> <k> <shards>: prints shard k's property line.
+print_shard_roster() {
+    psr_names=''
+    while IFS= read -r psr_prop <&5; do
+        psr_names="$psr_names${psr_names:+ }$psr_prop"
+    done 5<"$tmp/cut/$1/$2"
+    say "$1: pass $2 of $3: properties: $psr_names"
+}
+
+# run_canary <instance> <bound>: runs the whole canary and appends its receipt line.
+run_canary() {
+    rc_inst=$1
+    rc_bound=$2
+    set --
+    while IFS= read -r rc_prop <&4; do
+        set -- "$@" "$rc_prop"
+    done 4<"$tmp/properties"
+    [ "$#" -eq "$p" ] || fail "$rc_inst: built $# property arguments for $p properties"
+    rc_log=$tmp/$rc_inst.canary.log
+    run_verify "$rc_inst" "$rc_log" "$model" "$rc_inst" "$rc_bound" --invariants "$@" Canary
+    marks "$rc_log"
+    others Canary
+    if [ -n "$others" ]; then
+        report "$rc_inst: violated on the unchanged model: $others"
+        sed "s/^/verify-quint:   $mark /" "$tmp/marks" || true
+        show "$rc_log"
+        exit 1
+    fi
+    if [ "$st" -eq 1 ] && is_cex "$rc_log" Canary; then
+        checked "$rc_log" "$rc_inst" "$((p + 1))"
+        say "$rc_inst: Canary violated ($secs s, port $port)"
+    elif [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$rc_log"; then
+        report "$rc_inst: Canary was not violated"
+        show "$rc_log"
+        exit 1
+    else
+        deadlock "$rc_log"
+        report "$rc_inst: the canary run is not a counterexample to Canary$suffix" "exit $st"
+        show "$rc_log"
+        exit 1
+    fi
+    printf 'canary %s %s %s\n' "$rc_inst" "$rc_bound" "$((p + 1))" >>"$tmp/receipt.body" ||
+        fail "cannot write $tmp/receipt.body"
+}
+
+# run_pass_shard <instance> <bound> <k> <shards>: runs pass shard k, records the
+# names it carried into $tmp/ran/<inst>/<k> and appends its receipt line; sets s.
+run_pass_shard() {
+    rp_inst=$1
+    rp_bound=$2
+    rp_k=$3
+    rp_shards=$4
+    rp_label="$rp_inst: pass $rp_k of $rp_shards"
+    rp_shard=$tmp/cut/$rp_inst/$rp_k
+    lines "$rp_shard"
+    s=$n
+    set --
+    while IFS= read -r rp_prop <&4; do
+        set -- "$@" "$rp_prop"
+    done 4<"$rp_shard"
+    [ "$s" -gt 0 ] && [ "$#" -eq "$s" ] || fail "$rp_label: built $# property arguments for $s properties"
+    rp_log=$tmp/$rp_inst.pass.$rp_k.log
+    run_verify "$rp_label" "$rp_log" "$model" "$rp_inst" "$rp_bound" --invariants "$@"
+    marks "$rp_log"
+    others ''
+    if [ -n "$others" ]; then
+        report "$rp_label: violated on the unchanged model: $others"
+        sed "s/^/verify-quint:   $mark /" "$tmp/marks" || true
+        show "$rp_log"
+        exit 1
+    fi
+    if [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$rp_log"; then
+        checked "$rp_log" "$rp_label" "$s"
+        say "$rp_label: $s properties hold for $rp_bound steps ($secs s, port $port)"
+    else
+        deadlock "$rp_log"
+        if [ -n "$suffix" ]; then
+            report "$rp_label: the pass reached a deadlock" "exit $st"
+        else
+            report "$rp_label: the pass is not '[ok] No violation found'" "exit $st"
+        fi
+        show "$rp_log"
+        exit 1
+    fi
+    mkdir -p "$tmp/ran/$rp_inst" || fail "cannot make $tmp/ran/$rp_inst"
+    printf '%s\n' "$@" >"$tmp/ran/$rp_inst/$rp_k" || fail "cannot write $tmp/ran/$rp_inst/$rp_k"
+    rp_names=''
+    for rp_arg do
+        rp_names="$rp_names${rp_names:+ }$rp_arg"
+    done
+    printf 'pass %s %s %s\n' "$rp_inst" "$rp_bound" "$rp_names" >>"$tmp/receipt.body" ||
+        fail "cannot write $tmp/receipt.body"
+}
+
+# run_witnesses <instance> <bound>: runs every witness of <instance> and appends
+# each receipt line.
+run_witnesses() {
+    rw_inst=$1
+    rw_bound=$2
+    while IFS= read -r witness <&4; do
+        rw_log=$tmp/$rw_inst.$witness.log
+        run_verify "$rw_inst" "$rw_log" "$model" "$rw_inst" "$rw_bound" --no-invariant --observation="$witness"
+        if [ "$st" -eq 0 ] && has_match -E "^\\[observed\\] Observed $witness, which stopped the run \\([0-9]+ms\\)\\.\$" "$rw_log"; then
+            say "$rw_inst: $witness reached ($secs s, port $port)"
+        elif [ "$st" -eq 1 ] && has_match -E '^\[not observed\] ' "$rw_log"; then
+            report "$rw_inst: $witness was not reached within $rw_bound steps"
+            show "$rw_log"
+            exit 1
+        else
+            deadlock "$rw_log"
+            report "$rw_inst: the run of $witness is not an observation$suffix" "exit $st"
+            show "$rw_log"
+            exit 1
+        fi
+        printf 'witness %s %s %s\n' "$rw_inst" "$rw_bound" "$witness" >>"$tmp/receipt.body" ||
+            fail "cannot write $tmp/receipt.body"
+    done 4<"$tmp/witnesses"
+}
+
+# run_mutants_for_instance <instance> <bound>: runs every patch whose header
+# names <instance> in sorted slug order and appends each receipt line.
+run_mutants_for_instance() {
+    rm_inst=$1
+    rm_bound=$2
+    while IFS= read -r rm_line <&6; do
+        slug=${rm_line%% *}
+        rm_rest=${rm_line#* }
+        m_inst=${rm_rest%% *}
+        rm_rest=${rm_rest#* }
+        prop=${rm_rest%% *}
+        m_sha=${rm_rest#* }
+        [ "$m_inst" = "$rm_inst" ] || continue
+        rm_log=$tmp/m/$slug.verify.log
+        run_verify "$slug" "$rm_log" "$tmp/m/$slug/quint/pachinko.qnt" "$rm_inst" "$rm_bound" --invariants "$prop"
+        if [ "$st" -eq 1 ] && is_cex "$rm_log" "$prop"; then
+            say "$slug: caught by $prop ($secs s, port $port)"
+        elif [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$rm_log"; then
+            report "$slug: survives: $prop held for $rm_bound steps" "if another property catches it, the patch names the wrong one"
+            show "$rm_log"
+            exit 1
+        else
+            deadlock "$rm_log"
+            report "$slug: not a counterexample to $prop$suffix" "exit $st"
+            show "$rm_log"
+            exit 1
+        fi
+        printf 'mutant %s %s %s %s %s\n' "$slug" "$rm_inst" "$rm_bound" "$prop" "$m_sha" >>"$tmp/receipt.body" ||
+            fail "cannot write $tmp/receipt.body"
+    done 6<"$tmp/mutants.expected"
+}
+
+# finish_join <receipts-dir>: runs the join check, prints the closing lines,
+# removes $tmp, and prints the final green line.
+finish_join() {
+    fj_receipts=$1
+    helper join "$fj_receipts" "$dir" "$tmp/digests" "$tmp/bounds" "$tmp/shards" \
+        "$tmp/cut" "$tmp/properties" "$tmp/witnesses" "$tmp/mutants.expected" "$tmp/join.out"
+    join_runs=''
+    join_receipts=''
+    join_secs=''
+    while IFS= read -r fj_line <&3; do
+        case ${fj_line%% *} in
+            runs) join_runs=${fj_line#* } ;;
+            receipts) join_receipts=${fj_line#* } ;;
+            seconds) join_secs=${fj_line#* } ;;
+        esac
+    done 3<"$tmp/join.out"
+    [ -n "$join_runs" ] && [ -n "$join_receipts" ] && [ -n "$join_secs" ] ||
+        fail "join output in $tmp/join.out is incomplete"
+
+    while IFS= read -r line <&3; do
+        inst=${line%% *}
+        shard_count "$inst"
+        if [ "$shards" -eq 1 ]; then
+            runs_word=run
+        else
+            runs_word=runs
+        fi
+        say "$inst: $p properties hold for ${line#* } steps, in $shards pass $runs_word"
+    done 3<"$tmp/bounds"
+    untested=''
+    while IFS= read -r prop <&3; do
+        tested=no
+        while IFS= read -r line <&4; do
+            rest=${line#* }
+            rest=${rest#* }
+            [ "${rest%% *}" != "$prop" ] || tested=yes
+        done 4<"$tmp/mutants.expected"
+        [ "$tested" = yes ] || untested="$untested${untested:+ }$prop"
+    done 3<"$tmp/properties"
+    say "not mutation-tested: ${untested:-none}"
+    if [ "$join_receipts" -eq 1 ]; then
+        receipts_word=receipt
+    else
+        receipts_word=receipts
+    fi
+    # The temporary directory goes before the last line, so a green last line is
+    # never followed by a failure.
+    gone=$tmp
+    tmp=''
+    rm -rf -- "${gone:?}" || fail "cannot remove the temporary directory $gone"
+    say "$dir: verified in $join_secs s: $counts, $join_runs runs, $join_receipts $receipts_word"
+}
+
 # --- static checks ------------------------------------------------------------
 
 t_start=$(date +%s) || fail "cannot read the clock"
@@ -683,16 +1206,6 @@ while IFS= read -r inst <&3; do
     fi
 done 3<"$tmp/instances"
 
-# shard_count <instance>: sets shards to its count of pass shards. Every instance has
-# a row, so a row not found is a file not read, and fails. Never call it in a subshell.
-shard_count() {
-    shards=''
-    while IFS= read -r sc_line <&5; do
-        [ "${sc_line%% *}" != "$1" ] || shards=${sc_line#* }
-    done 5<"$tmp/shards"
-    [ -n "$shards" ] || fail "found no count of pass shards for $1 in $tmp/shards"
-}
-
 # The pass shards: the helper cuts the property list for each instance, and its
 # guard reads back the files the pass runs then read.
 pass_runs=0
@@ -719,139 +1232,13 @@ while IFS= read -r inst <&3; do
     pass_runs=$((pass_runs + shards))
 done 3<"$tmp/instances"
 
-# The mutants: the directory is the set, read by the helper.
+# The mutants directory listing (reads no patch file content yet).
 helper mutants "$dir/mutants" "$tmp/mutants.list"
 lines "$tmp/mutants.list"
 m=$n
-printf 'quint/pachinko.qnt\n' >"$tmp/numstat.expected"
-: >"$tmp/mutants.run"
-mkdir "$tmp/m" || fail "cannot make $tmp/m"
-while IFS= read -r slug <&3; do
-    patch=$dir/mutants/$slug.patch
-    patch_abs=$dir_abs/mutants/$slug.patch
-    # A NUL byte fails first: `read` under dash drops it, so a header line such
-    # as `# prop<NUL>erty:` would read as `# property:`.
-    tr -d '\000' <"$patch" >"$tmp/m/$slug.nonul" || fail "cannot read $patch"
-    if cmp -s "$tmp/m/$slug.nonul" "$patch"; then
-        :
-    else
-        nu_st=$?
-        [ "$nu_st" -eq 1 ] || fail "cmp could not compare $patch with its copy (status $nu_st)"
-        fail "$patch holds a NUL byte, which no header line or hunk may hold"
-    fi
-    # The header: every line before the first `--- ` line.
-    sed -n '/^--- /q; p' "$patch" >"$tmp/m/$slug.header" || fail "cannot read $patch"
-    h_mutant=''
-    h_instance=''
-    h_property=''
-    h_num=0
-    while IFS= read -r hl <&4; do
-        h_num=$((h_num + 1))
-        case $hl in
-            '# mutant: '?*) h_key=mutant h_value=${hl#'# mutant: '} ;;
-            '# instance: '?*) h_key=instance h_value=${hl#'# instance: '} ;;
-            '# property: '?*) h_key=property h_value=${hl#'# property: '} ;;
-            '#'*)
-                h_kind=${hl#'#'}
-                h_kind=${h_kind# }
-                h_kind=${h_kind%%:*}
-                fail "$patch: header line $h_num is of a kind this recipe does not know, '$h_kind': '$hl'"
-                ;;
-            *) fail "$patch: header line $h_num is not '# <kind>: <value>': '$hl'" ;;
-        esac
-        # A value of blanks alone names nothing. Under LC_ALL=C that is ASCII
-        # white space; no other character is read as a blank.
-        case $h_value in
-            *[![:space:]]*) ;;
-            *) fail "$patch: header line $h_num gives '# $h_key:' no value" ;;
-        esac
-        case $h_key in
-            mutant) [ -z "$h_mutant" ] || fail "$patch: '# mutant:' is given twice"; h_mutant=$h_value ;;
-            instance) [ -z "$h_instance" ] || fail "$patch: '# instance:' is given twice"; h_instance=$h_value ;;
-            property) [ -z "$h_property" ] || fail "$patch: '# property:' is given twice"; h_property=$h_value ;;
-        esac
-    done 4<"$tmp/m/$slug.header"
-    [ -n "$h_mutant" ] || fail "$patch has no '# mutant:' header line"
-    [ -n "$h_instance" ] || fail "$patch has no '# instance:' header line"
-    [ -n "$h_property" ] || fail "$patch has no '# property:' header line"
-    has_line "$tmp/instances" "$h_instance" ||
-        fail "$patch names the instance $h_instance, which the model does not have"
-    [ "$h_property" != Canary ] || fail "$patch names Canary, which no mutant may name"
-    has_line "$tmp/properties" "$h_property" ||
-        fail "$patch names the property $h_property, which the recipe does not check"
-    # The files: every file header outside a hunk names quint/pachinko.qnt.
-    if awk '
-        function count(spec) { return index(spec, ",") ? substr(spec, index(spec, ",") + 1) + 0 : 1 }
-        old > 0 || new > 0 {
-            c = substr($0, 1, 1)
-            if (c == " " || $0 == "") { old--; new-- }
-            else if (c == "-") { old-- }
-            else if (c == "+") { new-- }
-            else if (c != "\\") { print "is malformed: line " NR " ends a hunk early: " $0; exit 1 }
-            next
-        }
-        /^--- / { if ($0 != "--- a/quint/pachinko.qnt") { print "names another file than quint/pachinko.qnt, on line " NR ": " $0; exit 1 }; next }
-        /^\+\+\+ / { if ($0 != "+++ b/quint/pachinko.qnt") { print "names another file than quint/pachinko.qnt, on line " NR ": " $0; exit 1 }; next }
-        /^@@ / {
-            split($0, f, " ")
-            old = count(substr(f[2], 2)); new = count(substr(f[3], 2))
-            next
-        }
-    ' "$patch" >"$tmp/m/$slug.files" 2>&1; then
-        :
-    else
-        why=''
-        while IFS= read -r why_line <&4 || [ -n "$why_line" ]; do
-            why="$why${why:+; }$why_line"
-        done 4<"$tmp/m/$slug.files"
-        fail "$patch ${why:-is malformed: awk could not read it}"
-    fi
-    mkdir -p "$tmp/m/$slug/quint"
-    copy=$tmp/m/$slug/quint/pachinko.qnt
-    cp -- "$model" "$copy" || fail "cannot copy $model"
-    if git_neutral -C "$tmp/m/$slug" apply --numstat "$patch_abs" >"$tmp/m/$slug.numstat" 2>&1; then
-        :
-    else
-        report "$patch does not apply" "re-cut it against the current model, keeping its mutation and its property (shared rule 11)"
-        sed 's/^/verify-quint:   /' "$tmp/m/$slug.numstat" || true
-        exit 1
-    fi
-    cut -f 3 "$tmp/m/$slug.numstat" >"$tmp/m/$slug.paths" || fail "cannot read $tmp/m/$slug.numstat"
-    if cmp -s "$tmp/m/$slug.paths" "$tmp/numstat.expected"; then
-        :
-    else
-        paths=''
-        while IFS= read -r path_line <&4 || [ -n "$path_line" ]; do
-            paths="$paths${paths:+ }$path_line"
-        done 4<"$tmp/m/$slug.paths"
-        fail "$patch touches other than quint/pachinko.qnt alone, by git apply --numstat: ${paths:-no file}"
-    fi
-    if git_neutral -C "$tmp/m/$slug" apply "$patch_abs" >"$tmp/m/$slug.apply" 2>&1; then
-        :
-    else
-        report "$patch does not apply" "re-cut it against the current model, keeping its mutation and its property (shared rule 11)"
-        sed 's/^/verify-quint:   /' "$tmp/m/$slug.apply" || true
-        exit 1
-    fi
-    if cmp -s "$model" "$copy"; then
-        fail "$patch changes nothing"
-    else
-        cp_st=$?
-        [ "$cp_st" -eq 1 ] || fail "cmp could not compare $model with its patched copy (status $cp_st)"
-    fi
-    quint_step "$tmp/m/$slug.typecheck" "$slug does not typecheck: an error, not a catch" typecheck "$copy"
-    quint_step "$tmp/m/$slug.parse" "$slug: the patched model does not parse" parse "$copy" --out="$tmp/m/$slug.json"
-    if python -I -B "$helper" same "$tmp/model.json" "$tmp/m/$slug.json" "$h_property"; then
-        :
-    else
-        sm_st=$?
-        [ "$sm_st" -eq 1 ] || fail "the model helper exited $sm_st"
-        reported=yes
-        say "  in $patch"
-        exit 1
-    fi
-    printf '%s %s %s\n' "$slug" "$h_instance" "$h_property" >>"$tmp/mutants.run"
-done 3<"$tmp/mutants.list"
+
+# Compute the four fixed digests in the static checks, before any run.
+helper digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
 
 if [ "$i" -eq 1 ]; then
     instances_word=instance
@@ -859,91 +1246,165 @@ else
     instances_word=instances
 fi
 counts="$i $instances_word, $p properties, $w witnesses, $m mutants"
+
+# --- mode dispatch ------------------------------------------------------------
+
+if [ "$mode" = join ]; then
+    read_mutant_headers
+    build_mutants_expected
+    say "$dir: $counts"
+    while IFS= read -r line <&3; do
+        inst=${line%% *}
+        bound=${line#* }
+        print_instance_roster "$inst" "$bound"
+        shard_count "$inst"
+        k=1
+        while [ "$k" -le "$shards" ]; do
+            print_shard_roster "$inst" "$k" "$shards"
+            k=$((k + 1))
+        done
+    done 3<"$tmp/bounds"
+    finish_join "$receipts"
+    exit 0
+fi
+
+if [ "$mode" = part ]; then
+    part_kind=''
+    part_inst=''
+    part_k=''
+    part_n=''
+    case $part in
+        *.witnesses)
+            part_inst=${part%.witnesses}
+            if has_line "$tmp/instances" "$part_inst"; then
+                part_kind=witnesses
+            fi
+            ;;
+        *.pass-*of*)
+            part_inst=${part%%.pass-*}
+            part_rest=${part#"$part_inst".pass-}
+            part_k=${part_rest%%of*}
+            part_n=${part_rest#*of}
+            if [ "$part" = "$part_inst.pass-${part_k}of${part_n}" ] && has_line "$tmp/instances" "$part_inst"; then
+                part_nums=yes
+                case $part_k in '' | 0* | *[!0-9]*) part_nums=no ;; esac
+                case $part_n in '' | 0* | *[!0-9]*) part_nums=no ;; esac
+                if [ "$part_nums" = yes ]; then
+                    shard_count "$part_inst"
+                    if [ "${#part_k}" -le "${#shards}" ] && [ "${#part_n}" -le "${#shards}" ] &&
+                        [ "$part_n" -eq "$shards" ] && [ "$part_k" -ge 1 ] && [ "$part_k" -le "$shards" ]; then
+                        part_kind=pass
+                    fi
+                fi
+            fi
+            ;;
+        *.mutants-1of1)
+            part_inst=${part%.mutants-1of1}
+            if has_line "$tmp/instances" "$part_inst"; then
+                part_kind=mutants
+            fi
+            ;;
+    esac
+    [ -n "$part_kind" ] || fail "$part is not a part of $dir"
+
+    if [ "$part_kind" = mutants ]; then
+        read_mutant_headers
+        instance_mutant_count "$part_inst"
+        inst_m=$n
+        [ "$inst_m" -gt 0 ] || fail "$part is not a part of $dir"
+    fi
+
+    [ -n "$receipts" ] || fail "no receipts directory given"
+    receipts_link=${receipts%"${receipts##*[!/]}"}
+    [ -z "$receipts_link" ] || [ ! -L "$receipts_link" ] ||
+        fail "$receipts is a symbolic link: give the receipts directory itself, not a link to it"
+    [ -d "$receipts" ] || fail "$receipts is not a directory"
+
+    if [ -z "$receipts_link" ]; then
+        receipt_out=/$part.receipt
+    else
+        receipt_out=$receipts_link/$part.receipt
+    fi
+    [ ! -e "$receipt_out" ] && [ ! -L "$receipt_out" ] ||
+        fail "$receipts already holds $part.receipt"
+
+    if [ "$part_kind" = mutants ]; then
+        check_mutant_patches
+        build_mutants_expected
+    fi
+
+    bound_of "$part_inst"
+    say "$dir: $counts"
+    print_instance_roster "$part_inst" "$bound"
+    : >"$tmp/receipt.body"
+    printf 'part %s\n' "$part" >>"$tmp/receipt.body" || fail "cannot write $tmp/receipt.body"
+
+    case $part_kind in
+        pass)
+            print_shard_roster "$part_inst" "$part_k" "$part_n"
+            run_canary "$part_inst" "$bound"
+            run_pass_shard "$part_inst" "$bound" "$part_k" "$part_n"
+            expected_part_runs=2
+            ;;
+        witnesses)
+            run_witnesses "$part_inst" "$bound"
+            expected_part_runs=$w
+            ;;
+        mutants)
+            run_mutants_for_instance "$part_inst" "$bound"
+            expected_part_runs=$inst_m
+            ;;
+    esac
+
+    [ "$runs" -eq "$expected_part_runs" ] ||
+        fail "$part: made $runs runs, not the $expected_part_runs that this part needs"
+    t_end=$(date +%s) || fail "cannot read the clock"
+    part_secs=$((t_end - t_start))
+    publish_sig=''
+    trap 'publish_sig=yes' HUP INT TERM PIPE
+    [ -z "$publish_sig" ] || fail "stopped by signal before writing $part.receipt"
+    helper write-receipt "$receipt_out" "$tmp/digests" "$tmp/receipt.body" "$part_secs"
+    published_receipt=$receipt_out
+    [ -z "$publish_sig" ] || fail "stopped by signal before finishing $part"
+    gone=$tmp
+    tmp=''
+    rm -rf -- "${gone:?}" || fail "cannot remove the temporary directory $gone"
+    [ -z "$publish_sig" ] || fail "stopped by signal before finishing $part"
+    say "$dir: part $part done in $part_secs s: $runs runs; a receipt, not a verdict"
+    [ -z "$publish_sig" ] || fail "stopped by signal before finishing $part"
+    exit 0
+fi
+
+# --- whole mode ---------------------------------------------------------------
+
+read_mutant_headers
+check_mutant_patches
+build_mutants_expected
+
 say "$dir: $counts"
+: >"$tmp/receipt.body"
 
-# --- each instance: canary, pass shards, witnesses -------------------------------
-
+# Each instance: canary, pass shards, witnesses.
 while IFS= read -r line <&3; do
     inst=${line%% *}
     bound=${line#* }
-    set --
-    while IFS= read -r prop <&4; do
-        set -- "$@" "$prop"
-    done 4<"$tmp/properties"
-    say "$inst: max-steps $bound; properties: $*"
+    print_instance_roster "$inst" "$bound"
     shard_count "$inst"
     k=1
     while [ "$k" -le "$shards" ]; do
-        names=''
-        while IFS= read -r prop <&4; do
-            names="$names${names:+ }$prop"
-        done 4<"$tmp/cut/$inst/$k"
-        say "$inst: pass $k of $shards: properties: $names"
+        print_shard_roster "$inst" "$k" "$shards"
         k=$((k + 1))
     done
 
-    [ "$#" -eq "$p" ] || fail "$inst: built $# property arguments for $p properties"
-    log=$tmp/$inst.canary.log
-    run_verify "$inst" "$log" "$model" "$inst" "$bound" --invariants "$@" Canary
-    marks "$log"
-    others Canary
-    if [ -n "$others" ]; then
-        report "$inst: violated on the unchanged model: $others"
-        sed "s/^/verify-quint:   $mark /" "$tmp/marks" || true
-        show "$log"
-        exit 1
-    fi
-    if [ "$st" -eq 1 ] && is_cex "$log" Canary; then
-        checked "$log" "$inst" "$((p + 1))"
-        say "$inst: Canary violated ($secs s, port $port)"
-    elif [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$log"; then
-        report "$inst: Canary was not violated"
-        show "$log"
-        exit 1
-    else
-        deadlock "$log"
-        report "$inst: the canary run is not a counterexample to Canary$suffix" "exit $st"
-        show "$log"
-        exit 1
-    fi
-
     passed=0
-    mkdir "$tmp/ran/$inst" || fail "cannot make $tmp/ran/$inst"
     k=1
     while [ "$k" -le "$shards" ]; do
-        label="$inst: pass $k of $shards"
-        shard=$tmp/cut/$inst/$k
-        lines "$shard"
-        s=$n
-        set --
-        while IFS= read -r prop <&4; do
-            set -- "$@" "$prop"
-        done 4<"$shard"
-        [ "$s" -gt 0 ] && [ "$#" -eq "$s" ] || fail "$label: built $# property arguments for $s properties"
-        log=$tmp/$inst.pass.$k.log
-        run_verify "$label" "$log" "$model" "$inst" "$bound" --invariants "$@"
-        marks "$log"
-        others ''
-        if [ -n "$others" ]; then
-            report "$label: violated on the unchanged model: $others"
-            sed "s/^/verify-quint:   $mark /" "$tmp/marks" || true
-            show "$log"
-            exit 1
+        printf 'part %s.pass-%sof%s\n' "$inst" "$k" "$shards" >>"$tmp/receipt.body" ||
+            fail "cannot write $tmp/receipt.body"
+        if [ "$k" -eq 1 ]; then
+            run_canary "$inst" "$bound"
         fi
-        if [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$log"; then
-            checked "$log" "$label" "$s"
-            say "$label: $s properties hold for $bound steps ($secs s, port $port)"
-        else
-            deadlock "$log"
-            if [ -n "$suffix" ]; then
-                report "$label: the pass reached a deadlock" "exit $st"
-            else
-                report "$label: the pass is not '[ok] No violation found'" "exit $st"
-            fi
-            show "$log"
-            exit 1
-        fi
-        printf '%s\n' "$@" >"$tmp/ran/$inst/$k" || fail "cannot write $tmp/ran/$inst/$k"
+        run_pass_shard "$inst" "$bound" "$k" "$shards"
         passed=$((passed + s))
         k=$((k + 1))
     done
@@ -957,77 +1418,26 @@ while IFS= read -r line <&3; do
     done
     helper partition "$tmp/properties" "$@"
 
-    while IFS= read -r witness <&4; do
-        log=$tmp/$inst.$witness.log
-        run_verify "$inst" "$log" "$model" "$inst" "$bound" --no-invariant --observation="$witness"
-        if [ "$st" -eq 0 ] && has_match -E "^\\[observed\\] Observed $witness, which stopped the run \\([0-9]+ms\\)\\.\$" "$log"; then
-            say "$inst: $witness reached ($secs s, port $port)"
-        elif [ "$st" -eq 1 ] && has_match -E '^\[not observed\] ' "$log"; then
-            report "$inst: $witness was not reached within $bound steps"
-            show "$log"
-            exit 1
-        else
-            deadlock "$log"
-            report "$inst: the run of $witness is not an observation$suffix" "exit $st"
-            show "$log"
-            exit 1
-        fi
-    done 4<"$tmp/witnesses"
+    printf 'part %s.witnesses\n' "$inst" >>"$tmp/receipt.body" ||
+        fail "cannot write $tmp/receipt.body"
+    run_witnesses "$inst" "$bound"
 done 3<"$tmp/bounds"
 
-# --- each mutant ----------------------------------------------------------------
-
+# Each instance that has patches: its mutants part.
 while IFS= read -r line <&3; do
-    slug=${line%% *}
-    rest=${line#* }
-    inst=${rest%% *}
-    prop=${rest#* }
-    sed -n "s/^$inst //p" "$tmp/bounds" >"$tmp/m/$slug.bound" || fail "cannot read $tmp/bounds"
-    IFS= read -r bound <"$tmp/m/$slug.bound" || fail "$slug: no bound for $inst"
-    log=$tmp/m/$slug.verify.log
-    run_verify "$slug" "$log" "$tmp/m/$slug/quint/pachinko.qnt" "$inst" "$bound" --invariants "$prop"
-    if [ "$st" -eq 1 ] && is_cex "$log" "$prop"; then
-        say "$slug: caught by $prop ($secs s, port $port)"
-    elif [ "$st" -eq 0 ] && has_match -E '^\[ok\] No violation found \([0-9]+ms\)\.$' "$log"; then
-        report "$slug: survives: $prop held for $bound steps" "if another property catches it, the patch names the wrong one"
-        show "$log"
-        exit 1
-    else
-        deadlock "$log"
-        report "$slug: not a counterexample to $prop$suffix" "exit $st"
-        show "$log"
-        exit 1
-    fi
-done 3<"$tmp/mutants.run"
-
-# --- the report -------------------------------------------------------------------
+    inst=${line%% *}
+    bound=${line#* }
+    instance_mutant_count "$inst"
+    [ "$n" -gt 0 ] || continue
+    printf 'part %s.mutants-1of1\n' "$inst" >>"$tmp/receipt.body" ||
+        fail "cannot write $tmp/receipt.body"
+    run_mutants_for_instance "$inst" "$bound"
+done 3<"$tmp/bounds"
 
 expected=$((i * (1 + w) + pass_runs + m))
 [ "$runs" -eq "$expected" ] || fail "made $runs runs, not the $expected that $counts and $pass_runs pass shards need"
-while IFS= read -r line <&3; do
-    inst=${line%% *}
-    shard_count "$inst"
-    if [ "$shards" -eq 1 ]; then
-        runs_word=run
-    else
-        runs_word=runs
-    fi
-    say "$inst: $p properties hold for ${line#* } steps, in $shards pass $runs_word"
-done 3<"$tmp/bounds"
-untested=''
-while IFS= read -r prop <&3; do
-    tested=no
-    while IFS= read -r line <&4; do
-        rest=${line#* }
-        [ "${rest#* }" != "$prop" ] || tested=yes
-    done 4<"$tmp/mutants.run"
-    [ "$tested" = yes ] || untested="$untested${untested:+ }$prop"
-done 3<"$tmp/properties"
-say "not mutation-tested: ${untested:-none}"
 t_end=$(date +%s) || fail "cannot read the clock"
-# The temporary directory goes before the last line, so a green last line is
-# never followed by a failure.
-gone=$tmp
-tmp=''
-rm -rf -- "${gone:?}" || fail "cannot remove the temporary directory $gone"
-say "$dir: verified in $((t_end - t_start)) s: $counts, $runs runs"
+whole_secs=$((t_end - t_start))
+mkdir "$tmp/receipts" || fail "cannot make $tmp/receipts"
+helper write-receipt "$tmp/receipts/whole.receipt" "$tmp/digests" "$tmp/receipt.body" "$whole_secs"
+finish_join "$tmp/receipts"

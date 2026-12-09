@@ -91,8 +91,10 @@ for tests are never a source to use where unpredictability matters.
   Apalache check cannot see which Apalache a server already on `localhost:8822`, or one
   `--server-endpoint` names, runs. The Java Apalache runs on comes from conda-forge
   through `pixi.lock`, like pixi's other tools. No gate in `just check` runs those
-  commands. `just verify-quint` runs `verify`, by hand and in CI's `quint` job, which
-  the required `check` job needs, and never uses 8822: each run takes a free loopback port the OS assigns, checks
+  commands. `just verify-quint` (by hand) and `just verify-quint-part` (by hand and in
+  CI's `quint-part` matrix, whose receipts CI's `quint` job joins with
+  `just verify-quint-join` without running `verify`; the required `check` job needs both)
+  run `verify` and never use 8822: each run takes a free loopback port the OS assigns, checks
   it is free before the run, fails immediately if the run's log reports that the launched
   server could not bind, failed while starting, or exited early, and otherwise checks the
   port is free afterward and requires the log to show Quint starting its own
