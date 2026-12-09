@@ -272,7 +272,7 @@ snapshot.
 | QM13 | Follow-up: inductive lease exclusivity | `QM13-inductive-exclusivity.md` | QM08 | M | todo |
 | QM14 | A server that could not bind is reported as "did not start" | `QM14-bind-failure-report.md` | QM04 | S | done |
 | QM15 | The pass runs as shards the helper cuts, with the partition guard | `QM15-pass-shards.md` | QM14 | M | done |
-| QM16 | Parts, receipts and the join | `QM16-parts-receipts-join.md` | QM15 | L | todo |
+| QM16 | Parts, receipts and the join | `QM16-parts-receipts-join.md` | QM15 | L | done |
 | QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | deferred |
 | QM18 | CI: one job per part, and `quint` is the join | `QM18-ci-one-job-per-part.md` | QM16 | M | todo |
 | QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | closed |
