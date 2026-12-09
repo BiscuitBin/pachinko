@@ -759,7 +759,11 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
    | The join: a receipt of a part the bounds do not give | a copy in which one pass receipt's `part` line names `pachinko_walk.pass-5of4` | `is not a part of` |
    | The join: a part in two receipts | a copy that holds the witnesses receipt a second time, under another file name | `two receipts for pachinko_walk.witnesses` |
    | The join: two pass parts under each other's names | a copy in which the `part` lines of two pass receipts are exchanged, every other line as it was | `belongs to another part`, naming one of the two parts |
+   | The join: a receipt of another version | a copy whose one receipt starts `verify-quint-receipt 2` | `is not 'verify-quint-receipt 1'` |
    | The join: a pass without its canary | a copy whose one receipt loses its `canary` line | `holds a pass and no canary` |
+   | The join: a pass receipt with two canaries | a copy whose one pass receipt holds its `canary` line twice | `holds 2 canaries` |
+   | The join: a canary with another count | a copy whose one `canary` line ends in `36` instead of `37` | `checked 36 state invariants, not 37` |
+   | The join: a pass receipt with its canary after its pass | a copy in which one pass receipt's `canary` and `pass` lines are exchanged | `belongs to another part`, naming the part |
    | The join: a witness missing | a copy whose witnesses receipt loses one `witness` line | the witness's name, and `no receipt` |
    | The join: a witness twice | that line added to a pass part's receipt | the witness's name, and `two receipts` |
    | The join: a mutant missing | a copy whose mutants receipt loses one `mutant` line | the slug, and `no receipt` |
@@ -767,6 +771,7 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
    | The join: a receipt of another patch | a copy whose one `mutant` line ends in 64 zeros | the slug, and `was made on another` |
    | The join: a patch dropped from the directory after its receipt was written | the join run on a copy of `low` without one patch, with step 5's receipts | the slug, and `is not a patch of` |
    | The join: an unknown kind | a line `extra 1` added to one receipt | `extra` |
+   | A part stopped after writing its receipt | `pachinko_walk.mutants-1of1` on `tiny` whose stdout closes right after `caught by`, so the closing `say` fails after `write-receipt` publishes | exits 1 and leaves no receipt in the directory |
    | A survivor in the mutants part | a copy of `tiny` that gains a second patch, `qm05-control`, which appends a comment, as QM03's survivor does | on the copy, the mutants part: one `caught by` line, then `survives`, and no receipt |
    | A property that fails late, whole | QM03's `ScratchLate`, on a copy of `tiny` | `violated on the unchanged model`, naming it, after `Canary violated`, and no `verified in` line |
    | A property that fails late, in parts | the same copy: the pass part that holds it, read from the roster, run alone; then every other part; then the join | that part fails naming it and writes no receipt; the others pass; the join prints `no receipt for` that part |
@@ -778,12 +783,18 @@ Find each sentence with `rg` at the base; the line numbers in this ticket are of
    count is read (claim H). The last row's 28 runs are the copy's 16 (one
    canary, four pass runs, ten witnesses and one mutant), and for the second instance one
    canary, one pass run, since it has no shard count, and ten witnesses. The branches without a row, each read in review:
-   the join's run count, check 6; a `mutant` line whose instance or property is not
-   the patch's, which shares its branch with the digest; a mutants part under
+   the join's run count, check 6; a part's own run-count refusal (when the runs a part
+   made do not equal what the part needs); a `mutant` line whose instance or property is not
+   the patch's, which shares its branch with the digest (and Check 1's mutant unknown-instance
+   and wrong-bound messages, each naming the slug and `was made on another`); a canary under a
+   later pass part of its instance in a multi-part receipt; a mutants part under
    another mutants part's name, which needs two and is QM17's control; a receipt
-   whose digests match and whose line names another bound; and a receipts directory
-   that is missing, is empty or holds an entry that is not a receipt. QM03's 47
-   red controls, which the whole run must still refuse each with its own message, are the
+   whose digests match and whose line names another bound; a receipts directory
+   that is missing, is empty or holds an entry that is not a receipt; and the
+   post-publish failure branches that cannot be triggered reliably without fault injection
+   (`HUP`/`INT`/`TERM` during or right after `write-receipt`, rollback `rm -f` failing on an
+   unwritable receipts directory, and staging-file `os.unlink` failure in `cmd_write_receipt`).
+   QM03's 47 red controls, which the whole run must still refuse each with its own message, are the
    lead's to rerun on the Mac.
 7. **Offline, clean and timed.** Run the whole recipe on `tiny`, one part and the join
    under a denial that blocks the external network and allows loopback, as QM03's
@@ -1070,10 +1081,35 @@ sed 's/^pachinko_walk max-steps=4$/pachinko_walk max-steps=5/' "$low/verify.txt"
 grep -Fx 'pachinko_walk max-steps=5' "$controls/low-5/verify.txt"
 refuses_join other-bound 'was made on another' "$controls/low-5"
 
+cp -R "$r" "$controls/receipt-version"
+sed '1s/^verify-quint-receipt 1$/verify-quint-receipt 2/' \
+    "$r/pachinko_walk.witnesses.receipt" >| "$controls/receipt-version/pachinko_walk.witnesses.receipt"
+differs receipt-version pachinko_walk.witnesses.receipt
+refuses_join receipt-version "is not 'verify-quint-receipt 1'"
+
 cp -R "$r" "$controls/no-canary"
 grep '^canary ' "$r/pachinko_walk.pass-1of4.receipt"
 sed '/^canary /d' "$r/pachinko_walk.pass-1of4.receipt" >| "$controls/no-canary/pachinko_walk.pass-1of4.receipt"
 refuses_join no-canary 'holds a pass and no canary'
+
+cp -R "$r" "$controls/canary-twice"
+awk '/^canary / { print; print; next } { print }' \
+    "$r/pachinko_walk.pass-1of4.receipt" >| "$controls/canary-twice/pachinko_walk.pass-1of4.receipt"
+differs canary-twice pachinko_walk.pass-1of4.receipt
+refuses_join canary-twice 'holds 2 canaries'
+
+cp -R "$r" "$controls/canary-count"
+sed 's/^canary pachinko_walk 4 37$/canary pachinko_walk 4 36/' \
+    "$r/pachinko_walk.pass-1of4.receipt" >| "$controls/canary-count/pachinko_walk.pass-1of4.receipt"
+differs canary-count pachinko_walk.pass-1of4.receipt
+refuses_join canary-count 'checked 36 state invariants, not 37'
+
+cp -R "$r" "$controls/canary-after-pass"
+awk '/^canary / { c = $0; next } /^pass / { print; print c; next } { print }' \
+    "$r/pachinko_walk.pass-1of4.receipt" >| "$controls/canary-after-pass/pachinko_walk.pass-1of4.receipt"
+differs canary-after-pass pachinko_walk.pass-1of4.receipt
+refuses_join canary-after-pass 'belongs to another part'
+grep -F 'pachinko_walk.pass-1of4' "$controls/canary-after-pass.failed"
 
 sed -n '/^witness /s/.* //p' "$r/pachinko_walk.witnesses.receipt" >| "$out/witness.names"
 tail -n 1 "$out/witness.names" >| "$out/witness.name"
@@ -1197,7 +1233,7 @@ if diff -u quint/pachinko.qnt "$controls/survivor.qnt" >| "$controls/survivor.di
 } >| "$controls/survivor/mutants/qm05-control.patch"
 
 # A property Apalache splits fails the canary's count in the whole run and in every
-# pass part, and no part writes a receipt.
+# pass part, and no part writes a receipt. The witnesses part passes.
 if just verify-quint "$controls/split-property" >| "$controls/split-whole.log" 2>&1; then st=0; else st=$?; fi
 echo "split-whole: exit $st"
 test "$st" -eq 1
@@ -1205,6 +1241,12 @@ grep '^verify-quint: FAILED:' "$controls/split-whole.log" | grep -F 'Apalache ch
 for k in 1 2 3 4; do
     refuses_part "split-$k" "pachinko_walk.pass-${k}of4" 'Apalache checked 39 state invariants, not 38' "$controls/split-property"
 done
+mkdir "$controls/split-witnesses.receipts"
+if just verify-quint-part pachinko_walk.witnesses "$controls/split-witnesses.receipts" "$controls/split-property" >| "$controls/split-witnesses.log" 2>&1; then st=0; else st=$?; fi
+echo "split-witnesses: exit $st"
+test "$st" -eq 0
+test -s "$controls/split-witnesses.receipts/pachinko_walk.witnesses.receipt"
+tail -n 1 "$controls/split-witnesses.log" | grep -E "^verify-quint: $controls/split-property: part pachinko_walk\.witnesses done in [0-9]+ s: 10 runs; a receipt, not a verdict\$"
 
 # after_canary <log>: the log's one FAILED line comes after its one canary line.
 after_canary() {
@@ -1242,11 +1284,34 @@ for p in $parts; do
     test "$st" -eq 0
     test -s "$controls/late-others/$p.receipt"
 done
-test "$(/bin/ls "$controls/late-others" | wc -l)" -eq 5
+/bin/ls "$controls/late-others" >| "$controls/late-others.ls"
+test "$(wc -l < "$controls/late-others.ls")" -eq 5
 refuses_join late-others "no receipt for $owner" "$controls/late-property"
 
 refuses_part survivor "$mutants" 'survives' "$controls/survivor"
 test "$(grep -Ec ": caught by [A-Za-z0-9_]+ $run\$" "$controls/survivor.log")" -eq 1
+
+# A part stopped after write-receipt publishes (broken stdout pipe on its closing
+# `say`) must fail and remove the receipt it published.
+mkdir "$controls/post-publish.receipts"
+(
+    if just verify-quint-part "$mutants" "$controls/post-publish.receipts" "$tiny" 2>"$controls/post-publish.err"; then
+        echo 0 >| "$controls/post-publish.exit"
+    else
+        echo $? >| "$controls/post-publish.exit"
+    fi
+) | while IFS= read -r line; do
+    printf '%s\n' "$line"
+    case $line in
+        *'caught by'*) break ;;
+    esac
+done >| "$controls/post-publish.out"
+IFS= read -r st < "$controls/post-publish.exit"
+echo "post-publish: exit $st"
+test "$st" -eq 1
+grep -E ": caught by [A-Za-z0-9_]+ $run\$" "$controls/post-publish.out"
+/bin/ls -A "$controls/post-publish.receipts" >| "$controls/post-publish.ls"
+test ! -s "$controls/post-publish.ls"
 
 just check-docs
 just check-agents
@@ -1790,6 +1855,27 @@ cnewer check: exit 0 (0 paths)
 root listing diff: exit 0
 git status diff: exit 0
 ```
+
+### Review fixes (PR #83, Sol review at `c0cb833`)
+
+Addressed as new commits on `ticket/qm16-parts-receipts-join` (no force-push):
+
+1. **M1 (stopped part leaves its receipt):** `scripts/verify-quint.sh` now traps `HUP`, `INT`, `TERM` and `PIPE` from just before `helper write-receipt` until exit (`publish_sig=yes`), records `published_receipt=$receipt_out` only after `helper write-receipt` returns 0 (so `already holds` leaves any pre-existing receipt untouched), and rolls back `$published_receipt` inside `on_exit` on any non-zero exit or caught signal without `|| true`, checking both `rm -f`'s exit status and post-removal existence and reporting if removal fails. `scripts/verify-quint-model.py` (`cmd_write_receipt`) defers `SIGHUP`, `SIGINT` and `SIGTERM` across staging, `os.link` and staging-file removal, keeps those handlers installed once published so interpreter teardown cannot exit non-zero after linking, and unlinks `dest` only when `linked` is `True` (reporting if rollback removal fails). Added Step 6 row and `Verification` control `post-publish` (closing stdout right after `caught by` on `tiny`'s `pachinko_walk.mutants-1of1`, failing the closing `say` after `write-receipt` publishes, verifying exit 1 and an empty receipts directory); listed the remaining fault-injection rollback branches in Step 6 as read and verified them under `dash`, `bash` and Python in `ai_tmp/qm16/test_review_fixes.py`.
+2. **Staging-file cleanup (`cmd_write_receipt`):** removed `except OSError: pass` around `os.unlink(tmp_path)` in `scripts/verify-quint-model.py`; a staging-file unlink failure now raises `Refused("cannot remove staging file ...")`, triggering the `linked` rollback to remove `dest` (and reporting if removing `dest` also fails) so the part fails instead of leaving a stray `.verify-quint-receipt.*` entry behind. Listed in Step 6 as read and tested via monkeypatch in `ai_tmp/qm16/test_review_fixes.py`.
+3. **M3 (canary placement in Check 7):** `check_join_part_ownership` in `scripts/verify-quint-model.py` now records each receipt's first pass part per instance and refuses with `belongs to another part` any `canary` line that is not under that first pass part, appears after that part's `pass` line, or is absent from that first pass part. Updated `scripts/verify-quint.sh` header and `docs/decisions/0022-quint-model-of-the-queue.md`. Added Step 6 row and `Verification` control `canary-after-pass` (a pass receipt with its `canary` and `pass` lines exchanged), plus multi-part receipt tests in `ai_tmp/qm16/test_review_fixes.py`.
+4. **Conformance L3 (`mutant` slug in Check 1):** `check_join_digests_and_bounds` in `scripts/verify-quint-model.py` now labels `mutant` lines as `mutant <slug>` in both its unknown-instance and wrong-bound messages alongside `was made on another`. Tested in `ai_tmp/qm16/test_review_fixes.py` and through live `just verify-quint-join` (`mutant qm05-zero-pull-batch names pachinko_other, which was made on another model`).
+5. **Unrow'd join controls and branches read:** added Step 6 rows and `Verification` controls for `receipt-version` (first line `verify-quint-receipt 2` -> `is not 'verify-quint-receipt 1'`), `canary-twice` (duplicate `canary` line -> `holds 2 canaries`) and `canary-count` (`canary` count `36` instead of `37` -> `checked 36 state invariants, not 37`). Added both Check 6's run count and a part's own run-count refusal (plus M1/staging-cleanup/M3 multi-part branches) to Step 6's list of branches read.
+6. **`split-property` witnesses part in `Verification`:** added the `just verify-quint-part pachinko_walk.witnesses` run on `$controls/split-property` (`split-witnesses`, asserting exit 0, non-empty receipt and `10 runs; a receipt, not a verdict`) to `## Verification`.
+7. **Checked `/bin/ls` in `Verification` (line 1245):** replaced `test "$(/bin/ls "$controls/late-others" | wc -l)" -eq 5` with saving `/bin/ls "$controls/late-others" >| "$controls/late-others.ls"` first and checking `test "$(wc -l < "$controls/late-others.ls")" -eq 5`.
+8. **`docs/reference/commands.md` (`verify-quint-join` row):** reworded to agree with decision 0022 (every property, witness and mutant ran once and each pass receipt ran its instance's whole canary first), and aligned the `Justfile` comment on `verify-quint-join`.
+9. **`docs/how-to/work-with-the-specs.md` (5-step green line):** updated the quoted `just verify-quint` line to the committed model's counts and T45's recorded five-step run (`verify-quint: quint: verified in 2668 s: 1 instance, 36 properties, 10 witnesses, 18 mutants, 30 runs, 1 receipt`).
+10. **Merge `origin/quint-spec` (`cccf280`, PR #80, documents only):** merged cleanly into `ticket/qm16-parts-receipts-join` with merge commit `710cbca` (`Merge origin/quint-spec (cccf280) into ticket/qm16-parts-receipts-join`).
+
+Pre-push targeted verification (full `Verification` at this commit follows in the next commit):
+
+- `ai_tmp/qm16/test_review_fixes.py` (Python `cmd_write_receipt` staging-unlink/double-fail/race/signal tests; `dash` and `bash` `on_exit` rollback/chmod-555-error/SIGTERM/`already holds` harness; M3 single-part and whole-receipt canary placement; L3 mutant unknown-instance and wrong-bound slug checks; Item 5 version/duplicate-canary/wrong-canary-count): exit 0 (`ALL REVIEW FIX UNIT TESTS PASSED!`).
+- Live `just verify-quint-join` controls against current scripts (`canary-after-pass`, `receipt-version`, `canary-twice`, `canary-count`, `mutant-unknown-inst`): all exited 1 with their expected `FAILED:` lines; green join exited 0 (`36 runs, 6 receipts`).
+- Live `just verify-quint-part pachinko_walk.mutants-1of1` on `tiny`: green run exited 0 (`1 runs; a receipt, not a verdict`), repeat exited 1 (`already holds`, pre-existing receipt unchanged by `cmp`), and broken-pipe-after-`caught by` (`post-publish`) exited 1 and left an empty receipts directory.
 
 ## Open points
 

@@ -237,7 +237,8 @@ with its seconds and a last line with the counts.
   property; every receipt holding a pass line for an instance holding its whole canary
   with `p + 1` invariants checked; every witness of every instance once and every patch
   in `mutants/` once with matching instance, property and SHA-256; every result standing
-  under its own part (pass names in shard order); and the total run count matching.
+  under its own part (pass names in shard order, and a receipt's canary for an instance
+  under its first pass part before its pass line); and the total run count matching.
   `just verify-quint` runs every part in one process in sequence, writes `whole.receipt`
   in its temporary directory, and ends in the same join over that one receipt, so the
   local command and a join over separate part receipts share one check.

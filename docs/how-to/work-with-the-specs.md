@@ -53,9 +53,10 @@ clause the planner misses is still owed a test.
 Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
 or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
-itself runs offline. It takes a few minutes and ends with a line such as
-`verify-quint: quint: verified in 149 s: 1 instance, 12 properties, 3 witnesses,
-2 mutants, 7 runs, 1 receipt`. CI's `quint` job runs it too, and `check` needs that job.
+itself runs offline. On the current five-step bound it takes forty minutes or more whole
+and ends with a line such as `verify-quint: quint: verified in 2668 s: 1 instance,
+36 properties, 10 witnesses, 18 mutants, 30 runs, 1 receipt`. CI's `quint` job runs it
+too, and `check` needs that job.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
 

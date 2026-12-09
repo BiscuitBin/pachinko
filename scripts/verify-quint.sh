@@ -64,7 +64,9 @@
 #   sections (`canary`, `pass`, `witness`, `mutant` lines under the part that
 #   ran them; a `pass` line carries the exact names given to its run), and
 #   `seconds <n>` last. Digests are taken in static checks before the first
-#   run. A failed or interrupted process leaves no receipt. A receipt is the
+#   run. A failed or interrupted process leaves no receipt: if a part fails or
+#   is signaled after publishing, it removes its own receipt and reports if
+#   removal fails, without touching a pre-existing receipt. A receipt is the
 #   recipe's own statement, not proof against hand-forging.
 # - Join (point 1): runs the static checks of the model, the bounds and each
 #   patch's header itself, derives every expected part and run from them (never
@@ -75,9 +77,10 @@
 #   instance; (3) every receipt with a pass line for an instance holds its
 #   canary with p + 1 checked; (4) every witness of every instance once, and
 #   every patch of mutants/ once with matching instance, property and SHA-256;
-#   (7) each part holds only its own results (pass names in exact shard order);
-#   (6) total run count equals one canary per receipt with a pass line per
-#   instance, plus pass shards, witnesses and mutants.
+#   (7) each part holds only its own results (pass names in exact shard order;
+#   a receipt's canary for an instance under its first pass part and before its
+#   pass line); (6) total run count equals one canary per receipt with a pass
+#   line per instance, plus pass shards, witnesses and mutants.
 #
 # The directory is refused if it is itself a symbolic link, and so is
 # verify.txt; a patch is refused if it holds a NUL byte; mutants/ may hold no
@@ -217,18 +220,52 @@ git_neutral() {
 }
 
 # On exit: a stop with no FAILED line (a signal, or a command set -e ended)
-# still prints one, the temporary directory goes, and a failure exits 1. A
-# green run has removed it already, before its last line.
+# still prints one, any receipt published by this process is removed on failure
+# (reporting if removal fails; a pre-existing receipt refused with `already
+# holds` is never touched), the temporary directory goes, and a failure exits 1.
+# A green run has removed the temporary directory already, before its last line.
+published_receipt=''
+publish_sig=''
 on_exit() {
     ex=$1
-    if [ "$ex" -ne 0 ] && [ -z "$reported" ]; then
-        printf 'verify-quint: FAILED: stopped with status %s before saying why\n' "$ex"
-        reported=yes
+    trap '' HUP INT TERM PIPE
+    if [ -n "$publish_sig" ] && [ "$ex" -eq 0 ]; then
+        ex=1
     fi
     if [ -n "$tmp" ] && ! rm -rf -- "${tmp:?}"; then
-        [ -n "$reported" ] ||
-            printf 'verify-quint: FAILED: cannot remove the temporary directory %s\n' "$tmp"
+        if [ -z "$reported" ]; then
+            printf 'verify-quint: FAILED: cannot remove the temporary directory %s\n' "$tmp" || true
+            reported=yes
+        else
+            printf 'verify-quint:   also could not remove the temporary directory %s\n' "$tmp" || true
+        fi
         ex=1
+    fi
+    if [ "$ex" -ne 0 ] && [ -n "$published_receipt" ]; then
+        if ! rm -f -- "$published_receipt"; then
+            if [ -z "$reported" ]; then
+                printf 'verify-quint: FAILED: cannot remove published receipt %s after failure\n' "$published_receipt" || true
+                reported=yes
+            else
+                printf 'verify-quint:   also could not remove published receipt %s\n' "$published_receipt" || true
+            fi
+        elif [ -e "$published_receipt" ] || [ -L "$published_receipt" ]; then
+            if [ -z "$reported" ]; then
+                printf 'verify-quint: FAILED: published receipt %s is still present after removal\n' "$published_receipt" || true
+                reported=yes
+            else
+                printf 'verify-quint:   published receipt %s is still present after removal\n' "$published_receipt" || true
+            fi
+        fi
+        published_receipt=''
+    fi
+    if [ "$ex" -ne 0 ] && [ -z "$reported" ]; then
+        if [ -n "$publish_sig" ]; then
+            printf 'verify-quint: FAILED: stopped by signal before finishing %s\n' "${part:-verify-quint}" || true
+        else
+            printf 'verify-quint: FAILED: stopped with status %s before saying why\n' "$ex" || true
+        fi
+        reported=yes
     fi
     [ "$ex" -eq 0 ] || ex=1
     exit "$ex"
@@ -236,7 +273,7 @@ on_exit() {
 
 tmp=''
 trap 'on_exit "$?"' EXIT
-trap 'exit 1' HUP INT TERM
+trap 'exit 1' HUP INT TERM PIPE
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify-quint.XXXXXX") ||
     fail "cannot make a temporary directory under ${TMPDIR:-/tmp}"
 if git_neutral -C "$tmp" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -1322,14 +1359,18 @@ if [ "$mode" = part ]; then
         fail "$part: made $runs runs, not the $expected_part_runs that this part needs"
     t_end=$(date +%s) || fail "cannot read the clock"
     part_secs=$((t_end - t_start))
+    publish_sig=''
+    trap 'publish_sig=yes' HUP INT TERM PIPE
+    [ -z "$publish_sig" ] || fail "stopped by signal before writing $part.receipt"
     helper write-receipt "$receipt_out" "$tmp/digests" "$tmp/receipt.body" "$part_secs"
+    published_receipt=$receipt_out
+    [ -z "$publish_sig" ] || fail "stopped by signal before finishing $part"
     gone=$tmp
     tmp=''
-    if ! rm -rf -- "${gone:?}"; then
-        rm -f -- "$receipt_out" || true
-        fail "cannot remove the temporary directory $gone"
-    fi
+    rm -rf -- "${gone:?}" || fail "cannot remove the temporary directory $gone"
+    [ -z "$publish_sig" ] || fail "stopped by signal before finishing $part"
     say "$dir: part $part done in $part_secs s: $runs runs; a receipt, not a verdict"
+    [ -z "$publish_sig" ] || fail "stopped by signal before finishing $part"
     exit 0
 fi
 

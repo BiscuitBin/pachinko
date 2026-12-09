@@ -553,8 +553,9 @@ verify-quint-part part receipts dir="quint":
 # The join over receipts written by `verify-quint-part` (decision 0022): runs
 # static checks of the model, `<dir>/verify.txt` and each patch's header,
 # derives every expected part and run from them (never from a receipt), and
-# prints `verified in` only if `<receipts>` proves every property, canary,
-# witness and mutant ran once on this tree, bounds and scripts. Runs no `verify`.
+# prints `verified in` only if `<receipts>` proves every property, witness and
+# mutant ran once and each pass receipt ran its instance's whole canary first,
+# on this tree, bounds and scripts. Runs no `verify`.
 # Offline; needs `just install-quint` alone (neither Apalache nor the evaluator).
 verify-quint-join receipts dir="quint":
     @sh scripts/verify-quint.sh --join "$1" "$2"

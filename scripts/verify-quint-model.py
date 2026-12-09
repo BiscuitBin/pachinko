@@ -52,6 +52,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import stat
 import sys
 import tempfile
@@ -594,8 +595,23 @@ def cmd_write_receipt(dest, digests_file, body_file, seconds):
         + [f"seconds {seconds}"]
     )
     payload = ("\n".join(lines) + "\n").encode("utf-8")
+
+    # Defer HUP/INT/TERM while staging, publishing and cleaning up so a stopped
+    # process never leaves a published receipt or a stray staging file behind.
+    signaled = []
+    previous_handlers = {}
+    for sig_name in ("SIGHUP", "SIGINT", "SIGTERM"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            previous_handlers[sig] = signal.getsignal(sig)
+            signal.signal(sig, lambda signum, _frame: signaled.append(signum))
+
     tmp_path = None
+    linked = False
+    published = False
     try:
+        if signaled:
+            raise Refused(f"interrupted by signal {signaled[0]} before writing {dest}")
         fd, tmp_path = tempfile.mkstemp(prefix=".verify-quint-receipt.", dir=parent)
         try:
             handle = os.fdopen(fd, "wb")
@@ -605,20 +621,55 @@ def cmd_write_receipt(dest, digests_file, body_file, seconds):
         with handle:
             handle.write(payload)
         os.chmod(tmp_path, 0o644)
+        if signaled:
+            raise Refused(f"interrupted by signal {signaled[0]} before publishing {dest}")
         try:
             os.link(tmp_path, dest)
         except FileExistsError:
             raise Refused(f"{parent} already holds {name}") from None
-    except Refused:
-        raise
-    except OSError as error:
-        raise Refused(f"cannot write {dest}: {error}") from error
-    finally:
+        linked = True
+        try:
+            os.unlink(tmp_path)
+        except OSError as error:
+            failed_staging = tmp_path
+            tmp_path = None
+            raise Refused(f"cannot remove staging file {failed_staging}: {error}") from error
+        tmp_path = None
+        if signaled:
+            raise Refused(f"interrupted by signal {signaled[0]} while publishing {dest}")
+        published = True
+    except BaseException as exc:
+        cleanup_details = []
+        if linked:
+            try:
+                os.unlink(dest)
+            except OSError as rm_error:
+                cleanup_details.append(
+                    f"also could not remove published receipt {dest}: {rm_error}"
+                )
         if tmp_path is not None:
             try:
                 os.unlink(tmp_path)
-            except OSError:
-                pass
+            except OSError as rm_error:
+                cleanup_details.append(
+                    f"also could not remove staging file {tmp_path}: {rm_error}"
+                )
+        if isinstance(exc, Refused):
+            if cleanup_details:
+                raise Refused(exc.message, *exc.details, *cleanup_details) from exc
+            raise
+        if isinstance(exc, OSError):
+            raise Refused(f"cannot write {dest}: {exc}", *cleanup_details) from exc
+        if cleanup_details:
+            raise Refused(
+                f"interrupted while writing {dest}: {type(exc).__name__}: {exc}",
+                *cleanup_details,
+            ) from exc
+        raise
+    finally:
+        if not published:
+            for sig, handler in previous_handlers.items():
+                signal.signal(sig, handler)
 
 
 def read_instance_ints(path, label):
@@ -816,14 +867,19 @@ def check_join_digests_and_bounds(receipts, expected_digests, bounds_map):
         for _part_name, items in receipt["parts"]:
             for item in items:
                 kind = item[0]
-                inst, bound = (item[2], item[3]) if kind == "mutant" else (item[1], item[2])
+                if kind == "mutant":
+                    label = f"mutant {item[1]}"
+                    inst, bound = item[2], item[3]
+                else:
+                    label = f"{kind} line"
+                    inst, bound = item[1], item[2]
                 if inst not in bounds_map:
                     raise Refused(
-                        f"{path}: {kind} line names {inst}, which was made on another model"
+                        f"{path}: {label} names {inst}, which was made on another model"
                     )
                 if bound != bounds_map[inst]:
                     raise Refused(
-                        f"{path}: {kind} line for {inst} at bound {bound} was made on another bound"
+                        f"{path}: {label} for {inst} at bound {bound} was made on another bound"
                     )
 
 
@@ -963,21 +1019,40 @@ def check_join_part_ownership(
     """Check 7: each part holds what is its own, and nothing else."""
     for receipt in receipts:
         path = receipt["path"]
+        first_pass_part = {}
+        for part_name, _items in receipt["parts"]:
+            info = part_info[part_name]
+            if info[0] == "pass" and info[1] not in first_pass_part:
+                first_pass_part[info[1]] = part_name
         for part_name, items in receipt["parts"]:
             info = part_info[part_name]
             if info[0] == "pass":
                 _tag, inst, k, _n = info
+                is_first = first_pass_part.get(inst) == part_name
                 want_names = expected_shard_names[(inst, k)]
                 want_set = set(want_names)
+                seen_canary = False
+                seen_pass = False
                 pass_items = []
                 for item in items:
                     kind = item[0]
                     if kind == "canary":
-                        if item[1] != inst:
+                        if item[1] != inst or not is_first:
                             raise Refused(
                                 f"under {part_name} (in {path}), canary {item[1]} "
                                 "belongs to another part"
                             )
+                        if seen_pass:
+                            raise Refused(
+                                f"under {part_name} (in {path}), canary {item[1]} "
+                                "follows pass (belongs to another part)"
+                            )
+                        if seen_canary:
+                            raise Refused(
+                                f"under {part_name} (in {path}), extra canary {item[1]} "
+                                "belongs to another part"
+                            )
+                        seen_canary = True
                     elif kind == "pass":
                         if item[1] != inst:
                             raise Refused(
@@ -990,6 +1065,7 @@ def check_join_part_ownership(
                                     f"under {part_name} (in {path}), {prop} "
                                     "belongs to another part"
                                 )
+                        seen_pass = True
                         pass_items.append(item)
                     elif kind == "witness":
                         raise Refused(
@@ -999,6 +1075,11 @@ def check_join_part_ownership(
                         raise Refused(
                             f"under {part_name} (in {path}), {item[1]} belongs to another part"
                         )
+                if is_first and not seen_canary:
+                    raise Refused(
+                        f"under {part_name} (in {path}), missing canary for {inst} "
+                        "(belongs to another part)"
+                    )
                 if len(pass_items) != 1:
                     raise Refused(
                         f"under {part_name} (in {path}), pass lines count is {len(pass_items)}, "
