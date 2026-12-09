@@ -209,7 +209,6 @@ jobs:
           - pachinko_walk.pass-10of10
           - pachinko_walk.witnesses
           - pachinko_walk.mutants-1of1
-          - pachinko_walk.pass-11of10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
