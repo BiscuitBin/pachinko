@@ -1605,15 +1605,107 @@ covers as T42's hand-back reads it. Any other line the first comparison prints i
 
 ## Hand-back notes
 
-None yet.
-
 ### Baseline (step 0)
+
+Headed by commit `1fe682d` (`origin/quint-spec`, run 2026-12-09 by the manager on the untouched worktree):
+
+- `just check`: exited `0`, ending `All checks passed and the worktree is unchanged.`
+- `just plan-spec pachinko`: exited `0`, `231` obligations, saved locally by the manager at `ai_tmp/t55/base-plan.json`.
 
 ### The re-read, what had merged, and the plan (step 1)
 
+#### Re-read of `docs/decisions/0026-clock-model.md`
+
+- Heading `### The ruled text` is present (`docs/decisions/0026-clock-model.md`, lines 1678–2331; diff fence at lines 1684–2330).
+- The `## Decision` section states the rulings quoted in this ticket (rulings of 2026-11-24, 2026-12-07, and 2026-12-08: Form (a) held `Queue.latest` clamped monotonically with `max(now, queue.latest)` on the fourteen clock-reading rules plus `TickMovesTimeOn`; "Only rules that read `now`" and "State only (Recommended)"; "Yes" on an idle tick moving time on via `TickMovesTimeOn`; `Timekeeping` surface providing `Tick()` with four guarantees; `LeaseLapsed(lease, at)`; "Several outcomes"; "Tick drains"; "Earliest `expires_at` first" and "Grant order (Recommended)"; "By lapse order (Recommended)"; "Category, then expiry"; and "Anchored monotonic stands (Recommended)").
+- "Clauses that go a step past the rulings' own words" (seven items), the three overstating sentences, and the three unruled choices (`LeaseLapses` under `timeout:` on two surfaces, `surface Timekeeping` with no `facing` clause, and the temporal trigger shape covered by the 2026-12-08 ruling as T42 read it) match the ticket's summary.
+- `docs/decisions/0019-service-runtime-tokio-and-http.md` carries only T42's dated note (`**Note, 2026-12-08.** [Decision 0026](0026-clock-model.md)...`); neither T43's follow-up nor T45 added a clock note there.
+- Checking point (c) against the ruled text: every write to `queue.latest` in the ruled text is `ensures: queue.latest = at` with `let at = max(now, queue.latest)` inside the fourteen clock-reading rules plus `TickMovesTimeOn`. Part 1 (a stepped lease-id timestamp leaves `queue.latest` alone) is an inference from "Only rules that read `now`" and those writes, not a new ruling. Part 2 (a claim failing on a lease-id defect after reading `now` leaves `queue.latest` alone) is a reading not covered by a ruling ("State only (Recommended)" speaks of refusals, not defects) and is shown with part 1 at checkpoint `T55-1`.
+
+#### Re-read of "What exists today" against `origin/quint-spec` (`1fe682d`)
+
+Everything in "What exists today" was re-read against `1fe682d`. Three sentences no longer match the tree:
+
+1. `docs/reference/testing.md` holds **95** scenarios (`S001`–`S008`, `S011`–`S097`), not 93 (`T45` / decision 0027 added `S094`–`S097` and dropped `S009`–`S010`; `double/tests/test_coverage.py` already holds `SCENARIO_COUNT = 95`).
+2. `quint/mutants/` holds **18** patches (`2` from `qm03`, `7` from `qm04`, `9` from `qm05`), not 19.
+3. In `crates/libpachinko/src/queue/publish.rs`, `publish` calls `self.now()` at the very start of the method before `self.pockets.publish(...)`: there is no unknown-publisher guard ahead of it because `T45` removed joining.
+
+Everything else named under "What exists today" (`docs/specs/pachinko.allium`, `crates/libpachinko/`, `crates/pachinko/`, `double/`, `quint/pachinko.qnt` — with no `quint/traces/`, `scripts/quint-traces.py`, `just quint-traces`, or replay suites yet — and the handbook pages) matches `1fe682d`.
+
+#### Counts, diff lines, and planner baseline
+
+- **`docs/specs/pachinko.allium` at `1fe682d`:** `30` rules, `13` guarantees, `33` invariants (`18` top-level, `15` inline entity invariants).
+- **Ruled text target counts:** `31` rules (`+1` `TickMovesTimeOn`), `17` guarantees (`+4` on `Timekeeping`), `38` invariants (`+5` top-level `...NotAfterLatest`: `23` top-level, `15` inline).
+- **`docs/reference/testing.md` at `1fe682d`:** `95` scenarios (`S001`–`S008`, `S011`–`S097`), `17` `wire` scenarios.
+- **Record's diff (`docs/decisions/0026-clock-model.md`, "The ruled text"):** `357` lines starting with `+` or `-` (`294` `+` lines, `61` `-` lines, and the `2` file headers `--- a/...` and `+++ b/...`).
+- **Base `just plan-spec pachinko` (`1fe682d`):** run by the manager on the untouched worktree (`exit 0`, `231` obligations, saved locally by the manager as `ai_tmp/t55/base-plan.json`; `just` and `allium` are absent in this remote sandbox). Decision `0026-clock-model.md` expects `236` obligations after applying the ruled diff (`+8` added, `-3` removed, `4` reclassified `temporal` to `external`).
+
+#### What had merged ("The other tickets") at `1fe682d`
+
+- **Merged (`done`):** `T40`, `T43`, `T45` (decision 0027), `T49` (and in `.scratch/quint-model/`: `QM01`–`QM05`, `QM14`–`QM16`, `QM18`).
+- **`deferred` / `closed`:** `T38`, `T39`, `QM17` (`deferred`); `QM19` (`closed`).
+- **Not merged (`todo`):** `T46`, `T47`, `T48`, `T50`, `T51`, `T52`, `T53` (and in `.scratch/quint-model/`: `QM06`–`QM13`, `QM20`–`QM22`).
+- **Consequences:**
+  - `T45` already removed the four joining refusals from T42's refusal table (`PublisherExists`, `ConsumerExists`, `UnknownPublisher`, `UnknownConsumer`) and updated `docs/decisions/0019-service-runtime-tokio-and-http.md` for the join routes.
+  - `T49` already scoped `Pocket.position`; the record's patch was cut on top of that text (`git diff 2de1b86..HEAD -- docs/specs/pachinko.allium quint/pachinko.qnt` is empty).
+  - `T47` has not merged: no start rule exists, so no Step 2 stop arises for `latest`'s initial value.
+  - `T50` has not merged: `PullClaimsFrontPocket` has no `new_lease_id(now, queue.last_lease_id)` line, so Step 2's point (b) is unasked (recorded under "What T50, T51 and T52 are owed"), and the plan keeps the tie-break among equal-expiry lapses independent of `LeaseId`.
+  - `T46`, `T48`, `T51`, `T52`, `T53` have not merged: "What T50, T51 and T52 are owed" records what this ticket passes to `T50`, `T51`, and `T52`.
+
+#### Step 1 questions on the Quint model series (`STOP 1`)
+
+Two questions are asked of the maintainer (`ai_tmp/stop-1.md`, posted as `STOP 1`):
+
+1. Which ticket of the Quint model series owns `TickMovesTimeOn`, the five latest-time invariants, and the four `Timekeeping` guarantees? Recommended: `QM09` (`QM09-clock-timestamps-decay.md`).
+2. Whether `T55` also edits the copies of shared rule 4 outside `{README.md, QM09, QM11, QM12}` (all `22` `QM*.md` files currently carry it: `9` `done`, `1` `closed`, `1` `deferred`, `11` `todo`). Recommended: yes for all `todo` tickets (`QM06`–`QM13`, `QM20`–`QM22`) alongside `README.md`, leaving `done` and `closed` tickets untouched (and confirming `QM17` `deferred`).
+
+#### Implementation plan
+
+1. **Grant-order tie-break independent of `LeaseId` (`crates/libpachinko/src/queue/leases.rs`):**
+   Since `T50` has not landed and `LeaseIds` promises only uniqueness (no ordering), keep equal-expiry lapse order independent of `LeaseId` without adding any field to `Lease`. Add an internal monotonic `next_grant_seq: u64` field (initialized to `0`) on `Leases` and `grant_seq: u64` on private `Active`, and key `Leases::by_expiry` by `BTreeSet<(Timestamp, u64, LeaseId)>`:
+   - `Leases::grant`: allocates `grant_seq = self.next_grant_seq`, advances `self.next_grant_seq += 1` (matching `Shed`'s monotonic counter), stores `grant_seq` in `Active`, and inserts `(expires_at, grant_seq, id)` into `by_expiry`.
+   - `Leases::extend`: removes `(old_expires, active.grant_seq, lease)` from `by_expiry`, updates `active.expires_at`, and inserts `(new_expires, active.grant_seq, lease)` — preserving original grant order across renewals, pulls, acks, and nacks.
+   - `Leases::end` and `Leases::due(now)`: remove `(active.expires_at, active.grant_seq, lease)` and iterate due entries in `(expires_at, grant_seq)` order at the existing `O(due + stopper)` cost.
+   - `Leases::snapshot` (`#[cfg(feature = "testing")]`): yield active `Lease` values sorted by `grant_seq` (matching `double`'s `Snapshot.leases` order) so `walk/model.rs::Model::of` recovers grant order directly from `Snapshot`.
+   - Memory cost: `8` bytes (`u64`) per active lease and per `by_expiry` entry plus `8` bytes on `Leases`; zero public API changes outside `testing`.
+
+2. **Latest time in the `testing` seam (`crates/libpachinko/src/queue/inspect.rs`):**
+   - Add `pub latest: Timestamp` to `testing::Snapshot` (already `#[non_exhaustive]` and `Clone + Debug + PartialEq + Eq + Hash + Send + Sync + 'static`), populated from `self.latest` in `Queue::snapshot`. Update `Snapshot`'s rustdoc and doctest.
+   - Add the five new invariant checks by Allium name in `crates/libpachinko/tests/queue/fixture.rs` (`granted_not_after_latest`, `ended_not_after_latest`, `shed_not_after_latest`, `held_nack_not_after_latest`, `dead_letter_nack_not_after_latest`), wire the four state invariants into `invariants::check_invariants` (and `fixture::invariants::all`), and check `ended_not_after_latest` on ended leases in `walk.rs::finish` beside `ended_after_grant`.
+   - Add `latest: Timestamp` to `walk/model.rs::Model`, update `publish` in `walk.rs` so `turn.reads = true` holds only for `Supersede` and `DropStalePublish`, and update whole-snapshot assertions across ticks/marks in `S058`, `S059`, `S065` (`crates/libpachinko/tests/queue/expiry.rs`) and `S084` (`crates/libpachinko/tests/queue/settle.rs`).
+
+3. **Anchored monotonic `SystemClock` (`crates/pachinko/src/clock.rs`):**
+   - Replace unit struct `pub struct SystemClock;` with `pub struct SystemClock { anchor: Timestamp, start: Instant }`.
+   - Because `std::time::Instant` implements `Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`, `Send`, `Sync`, and `'static`, `SystemClock` retains all existing derives (`Clone, Copy, Debug, PartialEq, Eq`), marker traits (`Send + Sync + 'static`), and `#[non_exhaustive]`.
+   - `SystemClock::new()` samples `SystemTime::now()` once alongside `Instant::now()`, computing `anchor` via `since_epoch` (`ServeError::ClockBeforeEpoch` if before Unix epoch).
+   - `impl Clock for SystemClock` computes `at_elapsed(self.anchor, self.start.elapsed())` via a pure helper using `Timestamp`'s whole-millisecond saturating addition, and unit tests in `crates/pachinko/src/clock.rs` cover `new()`, `before_epoch`, sub-millisecond truncation, saturation, and independence from post-construction wall-clock steps. Update docs on `SystemClock`, `crates/pachinko/src/{lib.rs, serve.rs}`, and the handbook.
+
+4. **Clock reads on `publish` and `release` (`crates/libpachinko/src/queue/`):**
+   - Factor `advance_latest(clock: &impl Clock, latest: &mut Timestamp) -> Timestamp` in `crates/libpachinko/src/queue.rs` (shared with `Queue::now(&mut self)`).
+   - In `Queue::publish` (`crates/libpachinko/src/queue/publish.rs`), split-borrow `self.clock` and `&mut self.latest` into a lazy closure `mut stamp = || Stamp { shed_at: now, expires_at: now + ttl }` passed into `Pockets::publish` and `pockets::raise` (`crates/libpachinko/src/queue/pockets.rs`). Invoke `stamp()` solely in `DropStalePublish` and `Supersede` inside `raise`; never invoke it in `PublishIntoNewPocket`, `PublishNewKey`, `DeferBehindHeldVersion`, or `EqualRank`, never inspect `PublishOutcome` or `shed.is_some()` to guess whether the clock was read, and leave zero dead branches.
+   - In `release` (`crates/libpachinko/src/queue/renew.rs`) and `Leases` (`crates/libpachinko/src/queue/leases.rs`), use `BTreeMap::entry(lease)` to validate `Occupied` (`LeaseNotActive`) and consumer ownership (`LeaseNotYours`) before reading the clock, then remove infallibly with `entry.remove()` — eliminating the post-`self.now()` `LeaseNotActive` fallback without `expect`/`unwrap` or an unreachable branch.
+   - Verify all remaining `self.now()` call sites (`pull_within_lease`, `claim_front_pocket` after `lease_ids.next()`, `extend_lease`, `mark_held` after all error checks, `tick_counting`) so no refusal path advances `self.latest`.
+
+5. **New scenario catalog rows (`docs/reference/testing.md`):**
+   Add six scenarios (`S098`–`S103`), advancing the catalog from `95` to `101` scenarios:
+   - `S098`: Equal-rank publish leaves the latest time alone (`edge, decision:0026`)
+   - `S099`: `PublishIntoNewPocket`, `PublishNewKey` and `DeferBehindHeldVersion` leave the latest time alone; `Supersede` and `DropStalePublish` move it (`edge, decision:0026`)
+   - `S100`: Every remaining lease-action refusal leaves the latest time alone (`edge, decision:0026`; beside `S085`, whose description changes from "reads no clock" to "leaves the latest time alone")
+   - `S101`: A tick with nothing due moves the latest time on (`TickMovesTimeOn`), and every clock-reading rule holds a backward clock at `queue.latest` (`TimeNeverDecreases`) (`core, decision:0026`)
+   - `S102`: A tick judges due lapses and decays at `max(now, queue.latest)` rather than a backward raw reading (`edge, decision:0026`)
+   - `S103`: Equal-expiry lapses run in grant order, independent of lease id and renewal order, and add shed entries lapse by lapse (`edge, decision:0026`)
+
 ### The specification, the Quint model and review T55-1 (steps 2 and 3)
 
+- **Step 2 patch applied (`docs/specs/pachinko.allium`):** extracted `### The ruled text` from `docs/decisions/0026-clock-model.md` (`357` lines starting with `+` or `-`: `294` added, `61` removed, `2` headers) and applied it cleanly to `docs/specs/pachinko.allium` (`git apply` exit `0`, forward `git apply --check` exit `1`, reverse `git apply --check -R` exit `0`). No merged ticket conflicted.
+- **Landed spec counts and positive controls:** `31` rules, `17` guarantees, `38` invariants (`23` top-level, `15` inline). Verified: `latest: Timestamp` (`1` match at line 132), `surface Timekeeping` / `rule TickMovesTimeOn` (`2`), four `Timekeeping` `@guarantee` annotations (`4`), five new top-level `...NotAfterLatest` invariants (`5`), `when: LeaseLapsed(lease, at)` (`3`), `let at = max(now, queue.latest)` (`15`), `ensures: queue.latest = at` (`15`), `expires_at <= max(now, queue.latest)` (`3`), `expires_at <= now$` (exit `1`, none), and bare `now` outside comments after stripping `max(now, queue.latest)` (exit `1`, none found).
+- **Allium gates and planner comparison:** `just` and `allium` are absent in this remote sandbox, left for the manager to run on this commit.
+
+<<MANAGER: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` (total obligations + three comm lists comparing against `ai_tmp/t55/base-plan.json` at `1fe682d`), and Step 3 `just check-quint`, `just verify-quint`, and `REVIEW-READY T55-1` findings + STOP 1 ruling>>
+
 ### What T50, T51 and T52 are owed
+
+- Since `T50` has not merged at `1fe682d`, Step 2's point (b) (`new_lease_id(now, queue.last_lease_id)` beside `at`) is unasked. T50's own Step 6 stop applies when `T50` adds that line beside `at`.
 
 ### Red-first tests, the library and the service (steps 4 to 6)
 
