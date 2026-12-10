@@ -34,6 +34,8 @@
 
 use std::time::Duration;
 
+use libpachinko::clock::Clock;
+use libpachinko::lease_ids::LeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
     ConsumerId, Lease, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication, PublishError,
@@ -41,11 +43,10 @@ use libpachinko::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::{EpochSerialLeaseIds, ServeError, SystemClock};
+use crate::{ServeError, SystemClock, UuidV7LeaseIds};
 
-/// The service's queue: records in memory, the system clock and the epoch-serial
-/// lease ids.
-pub(crate) type ServiceQueue = Queue<MemoryRecords, SystemClock, EpochSerialLeaseIds>;
+/// The service's queue: records in memory, the system clock and `UUIDv7` lease ids.
+pub(crate) type ServiceQueue = Queue<MemoryRecords, SystemClock, UuidV7LeaseIds>;
 
 /// How many commands may wait for the owner before a sender waits too.
 pub(crate) const COMMAND_CAPACITY: usize = 1024;
@@ -328,11 +329,10 @@ impl QueueHandle {
 /// The owner sets `readiness` from [`Readiness::Starting`] to
 /// [`Readiness::Serving`] as its first act, and ends with `Ok` once every handle is
 /// dropped or `stop` turns true (or its sender is dropped), and with
-/// [`ServeError::LeaseIdsExhausted`] at the first `Pull` that needs a lease id and
-/// gets none the queue can grant, rather than reissue an id: the source is
-/// exhausted, or it broke its contract and returned an id still active. A pull
-/// within a lease, or one that finds no pocket, needs no new id, so an exhausted
-/// source still answers it.
+/// [`ServeError::LeaseId`] at the first `Pull` that needs a lease id and gets none
+/// the queue can grant, rather than reissue or accept an invalid id. A pull within
+/// a lease, or one that finds no pocket, needs no new id, so an exhausted source
+/// still answers it.
 pub(crate) fn start(
     queue: ServiceQueue,
     readiness: watch::Sender<Readiness>,
@@ -369,8 +369,8 @@ pub(crate) fn start(
 /// time proportional to its size: the shutdown's bound is two grace periods plus the
 /// one command or tick the owner was applying, and releasing the queue's state when
 /// the owner ends.
-async fn own(
-    mut queue: ServiceQueue,
+async fn own<C: Clock, L: LeaseIds>(
+    mut queue: Queue<MemoryRecords, C, L>,
     mut inbox: mpsc::Receiver<Command>,
     mut ticks: mpsc::Receiver<Tick>,
     mut stop: watch::Receiver<bool>,
@@ -395,7 +395,7 @@ async fn own(
 
 /// Applies one tick and answers it. A tick that lapsed or decayed anything logs
 /// one `info` line with the three counts, never one line per lease.
-fn sweep(queue: &mut ServiceQueue, Tick { done }: Tick) {
+fn sweep<C: Clock, L: LeaseIds>(queue: &mut Queue<MemoryRecords, C, L>, Tick { done }: Tick) {
     let report = queue.tick();
     if !report.is_empty() {
         tracing::info!(
@@ -409,7 +409,10 @@ fn sweep(queue: &mut ServiceQueue, Tick { done }: Tick) {
 }
 
 /// Runs one command against the queue and sends its answer.
-fn apply(queue: &mut ServiceQueue, command: Command) -> Result<(), ServeError> {
+fn apply<C: Clock, L: LeaseIds>(
+    queue: &mut Queue<MemoryRecords, C, L>,
+    command: Command,
+) -> Result<(), ServeError> {
     match command {
         Command::Publish { publication, reply } => answer(reply, queue.publish(publication)),
         Command::PublishBatch { rows, reply } => answer(reply, publish_each(queue, rows)),
@@ -452,13 +455,12 @@ fn apply(queue: &mut ServiceQueue, command: Command) -> Result<(), ServeError> {
 ///
 /// # Errors
 ///
-/// [`ServeError::LeaseIdsExhausted`] when the pull needed a new lease id and the
-/// source could not give a fresh one ([`PullError::LeaseId`]): the queue refused
-/// the claim and changed nothing, and the owner stops rather than grant a lease
-/// under an id it already issued. That pull is never answered, so its requester
-/// sees the owner stop.
-fn pull(
-    queue: &mut ServiceQueue,
+/// [`ServeError::LeaseId`] when the pull needed a new lease id and could not obtain
+/// a valid rising version 7 UUID ([`PullError::LeaseId`]): the queue failed the
+/// claim and changed nothing, and the owner stops rather than grant a lease under a
+/// defective id. That pull is never answered, so its requester sees the owner stop.
+fn pull<C: Clock, L: LeaseIds>(
+    queue: &mut Queue<MemoryRecords, C, L>,
     consumer_id: &ConsumerId,
     limit: i64,
     reply: Reply<Result<PullOutcome, PullError>>,
@@ -468,7 +470,7 @@ fn pull(
         return Ok(());
     }
     match queue.pull(consumer_id, limit) {
-        Err(PullError::LeaseId(_)) => Err(ServeError::LeaseIdsExhausted),
+        Err(PullError::LeaseId(error)) => Err(ServeError::LeaseId(error)),
         pulled => {
             answer(reply, pulled);
             Ok(())
@@ -480,8 +482,8 @@ fn pull(
 /// refusal ends the batch, leaving the rows before it applied, as PR 38's
 /// `publish_each` did. The library has no other publish refusal today, so the arm
 /// is the one `#[non_exhaustive]` forces.
-fn publish_each(
-    queue: &mut ServiceQueue,
+fn publish_each<C: Clock, L: LeaseIds>(
+    queue: &mut Queue<MemoryRecords, C, L>,
     rows: Vec<Publication>,
 ) -> Result<Vec<RowOutcome>, PublishError> {
     rows.into_iter()
@@ -503,13 +505,16 @@ fn answer<T>(reply: Reply<T>, value: T) {
 mod tests {
     use std::future::{Future, poll_fn};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::task::Poll;
     use std::time::Duration;
 
+    use libpachinko::clock::{Clock, FakeClock};
+    use libpachinko::lease_ids::{CountingLeaseIds, LeaseIds, next_uuid_v7};
+    use libpachinko::records::MemoryRecords;
     use libpachinko::{
-        Config, ConsumerId, Payload, PocketKey, Publication, PublishError, PublishOutcome,
-        PullError, PullOutcome, Queue, Rank, RecordKey,
+        Config, ConsumerId, LeaseId, LeaseIdError, Payload, PocketKey, Publication, PublishError,
+        PublishOutcome, PullError, PullOutcome, Queue, Rank, RecordKey, Timestamp,
     };
     use tokio::sync::mpsc::error::TrySendError;
     use tokio::sync::{mpsc, oneshot, watch};
@@ -518,12 +523,12 @@ mod tests {
         Command, QueueHandle, Readiness, RowOutcome, ServiceQueue, Stopped, Tick, own,
         publish_each, start, tick_lane, ticker,
     };
-    use crate::{EpochSerialLeaseIds, ServeError, SystemClock};
+    use crate::{ServeError, SystemClock, UuidV7LeaseIds};
 
     /// How long a test waits for the owner before it fails.
     const BOUND: Duration = Duration::from_secs(5);
 
-    fn queue(lease_ids: EpochSerialLeaseIds) -> ServiceQueue {
+    fn queue(lease_ids: UuidV7LeaseIds) -> ServiceQueue {
         Queue::new(Config::default(), SystemClock::new().unwrap(), lease_ids).unwrap()
     }
 
@@ -543,18 +548,52 @@ mod tests {
 
     /// Queues `commands` on a channel, closes it, and runs the owner over them to its
     /// end, so the order the owner sees them in is the order given.
-    async fn run_owner(
-        lease_ids: EpochSerialLeaseIds,
+    async fn run_owner_over<C: Clock, L: LeaseIds>(
+        clock: C,
+        lease_ids: L,
         commands: Vec<Command>,
     ) -> Result<(), ServeError> {
+        let queue: Queue<MemoryRecords, C, L> =
+            Queue::new(Config::default(), clock, lease_ids).unwrap();
         let (sender, inbox) = mpsc::channel(commands.len().max(1));
         for command in commands {
             sender.try_send(command).unwrap();
         }
         drop(sender);
         let (_stop, never) = watch::channel(false);
-        let owner = own(queue(lease_ids), inbox, no_ticks(), never);
+        let owner = own(queue, inbox, no_ticks(), never);
         tokio::time::timeout(BOUND, owner).await.unwrap()
+    }
+
+    async fn run_owner(
+        lease_ids: UuidV7LeaseIds,
+        commands: Vec<Command>,
+    ) -> Result<(), ServeError> {
+        run_owner_over(SystemClock::new().unwrap(), lease_ids, commands).await
+    }
+
+    /// A source that grants one valid `UUIDv7` and then returns `Err(LeaseIdError::Exhausted)`.
+    #[derive(Clone, Debug, Default)]
+    struct OneThenExhausted(Arc<AtomicBool>);
+
+    impl LeaseIds for OneThenExhausted {
+        fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+            if self.0.swap(true, Ordering::SeqCst) {
+                Err(LeaseIdError::Exhausted)
+            } else {
+                next_uuid_v7(now, last, 0)
+            }
+        }
+    }
+
+    /// A faulty source that returns a fixed id on every call.
+    #[derive(Clone, Copy, Debug)]
+    struct FixedId(LeaseId);
+
+    impl LeaseIds for FixedId {
+        fn next(&self, _now: Timestamp, _last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+            Ok(self.0)
+        }
     }
 
     /// The setup commands: one record published into each of `pockets`.
@@ -592,7 +631,7 @@ mod tests {
         drop(answer);
         let (second, second_answer) = pull("c2");
         commands.extend([gone, second]);
-        run_owner(EpochSerialLeaseIds::starting_at(1), commands)
+        run_owner(UuidV7LeaseIds::seeded(1), commands)
             .await
             .unwrap();
         assert_eq!(pocket_of(second_answer.await.unwrap()), "pk");
@@ -619,7 +658,7 @@ mod tests {
                 reply: again,
             },
         ];
-        run_owner(EpochSerialLeaseIds::starting_at(1), commands)
+        run_owner(UuidV7LeaseIds::seeded(1), commands)
             .await
             .unwrap();
         assert_eq!(
@@ -643,8 +682,13 @@ mod tests {
         let (first, first_answer) = pull("c1");
         let (second, second_answer) = pull("c2");
         commands.extend([first, second]);
-        let ended = run_owner(EpochSerialLeaseIds::starting_at(u64::MAX), commands).await;
-        assert_eq!(ended, Err(ServeError::LeaseIdsExhausted));
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            OneThenExhausted::default(),
+            commands,
+        )
+        .await;
+        assert_eq!(ended, Err(ServeError::LeaseId(LeaseIdError::Exhausted)));
         assert_eq!(pocket_of(first_answer.await.unwrap()), "a");
         assert!(
             second_answer.await.is_err(),
@@ -653,12 +697,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn broken_or_out_of_range_sources_stop_the_owner_and_leave_pull_unanswered() {
+        // NotAboveLast (repeating the first valid UUIDv7)
+        let first_id =
+            next_uuid_v7(Timestamp::from_millis(1_000), LeaseId::from_u128(0), 0).unwrap();
+        let mut commands = setup(&["a", "b"]);
+        let (first, first_answer) = pull("c1");
+        let (second, second_answer) = pull("c2");
+        commands.extend([first, second]);
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            FixedId(first_id),
+            commands,
+        )
+        .await;
+        assert_eq!(
+            ended,
+            Err(ServeError::LeaseId(LeaseIdError::NotAboveLast {
+                given: first_id,
+                last: first_id,
+            }))
+        );
+        assert_eq!(pocket_of(first_answer.await.unwrap()), "a");
+        assert!(second_answer.await.is_err());
+
+        // NotUuidV7 (rising non-v7 id: ver = 4)
+        let non_v7 = LeaseId::from_u128(0x0123_4567_89ab_4def_8123_4567_89ab_cdef);
+        let mut commands = setup(&["a"]);
+        let (claim, claim_answer) = pull("c1");
+        commands.push(claim);
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            FixedId(non_v7),
+            commands,
+        )
+        .await;
+        assert_eq!(
+            ended,
+            Err(ServeError::LeaseId(LeaseIdError::NotUuidV7(non_v7)))
+        );
+        assert!(claim_answer.await.is_err());
+
+        // TimestampOutOfRange (now >= 2^48)
+        let over = Timestamp::from_millis(1u64 << 48);
+        let mut commands = setup(&["a"]);
+        let (claim, claim_answer) = pull("c1");
+        commands.push(claim);
+        let ended =
+            run_owner_over(FakeClock::new(over), CountingLeaseIds::default(), commands).await;
+        assert_eq!(
+            ended,
+            Err(ServeError::LeaseId(LeaseIdError::TimestampOutOfRange(over)))
+        );
+        assert!(claim_answer.await.is_err());
+    }
+
+    #[tokio::test]
     async fn an_exhausted_source_still_answers_a_pull_within_a_lease() {
         let mut commands = setup(&["a"]);
         let (first, first_answer) = pull("c1");
         let (again, again_answer) = pull("c1");
         commands.extend([first, again]);
-        let ended = run_owner(EpochSerialLeaseIds::starting_at(u64::MAX), commands).await;
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            OneThenExhausted::default(),
+            commands,
+        )
+        .await;
         let first = first_answer.await.unwrap();
         let again = again_answer
             .await
@@ -679,7 +784,12 @@ mod tests {
         let (first, first_answer) = pull("c1");
         let (second, second_answer) = pull("c2");
         commands.extend([first, second]);
-        let ended = run_owner(EpochSerialLeaseIds::starting_at(u64::MAX), commands).await;
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            OneThenExhausted::default(),
+            commands,
+        )
+        .await;
         assert_eq!(pocket_of(first_answer.await.unwrap()), "a");
         assert_eq!(
             second_answer
@@ -730,7 +840,7 @@ mod tests {
             assert!(waiting.await, "a sender finished with no owner running");
         }
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let owner = tokio::spawn(own(queue, inbox, no_ticks(), never));
         let answers = tokio::time::timeout(BOUND, both).await.unwrap();
         assert_eq!(answers, (Ok(None), Ok(None)));
@@ -749,7 +859,7 @@ mod tests {
 
     #[test]
     fn each_row_applies_in_order_and_an_equal_rank_refuses_its_row_alone() {
-        let mut queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let mut queue = queue(UuidV7LeaseIds::seeded(1));
         let rows = vec![
             row("a", "k1", 1),
             row("a", "k2", 1),
@@ -800,7 +910,7 @@ mod tests {
         let waited = tokio::time::timeout(Duration::from_millis(50), batch.as_mut()).await;
         assert!(waited.is_err(), "the batch finished with no owner running");
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let owner = tokio::spawn(own(queue, inbox, no_ticks(), never));
         let outcomes = tokio::time::timeout(BOUND, batch).await.unwrap();
         assert_eq!(
@@ -835,7 +945,7 @@ mod tests {
     async fn the_owner_ends_once_every_handle_is_dropped() {
         let (readiness, _) = watch::channel(Readiness::Starting);
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let (handle, owner) = start(queue, readiness, never, no_ticks());
         let owner = tokio::spawn(owner);
         let copy = handle.clone();
@@ -857,7 +967,7 @@ mod tests {
     async fn the_owner_reports_serving_then_stops_when_told_and_drops_its_inbox() {
         let (readiness, mut watching) = watch::channel(Readiness::Starting);
         let (stop, stopping) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let (handle, owner) = start(queue, readiness, stopping, no_ticks());
         assert_eq!(*watching.borrow_and_update(), Readiness::Starting);
         let owner = tokio::spawn(owner);
@@ -886,7 +996,7 @@ mod tests {
     async fn the_owner_never_turns_stopping_back_to_serving() {
         let (readiness, watching) = watch::channel(Readiness::Stopping);
         let (stop, stopping) = watch::channel(true);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let (_handle, owner) = start(queue, readiness, stopping, no_ticks());
         assert_eq!(tokio::time::timeout(BOUND, owner).await.unwrap(), Ok(()));
         assert_eq!(*watching.borrow(), Readiness::Stopping);
@@ -928,7 +1038,7 @@ mod tests {
         let (handle, inbox) = QueueHandle::unowned(CAPACITY);
         let (lane, ticks) = tick_lane();
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let owner = tokio::spawn(own(queue, inbox, ticks, never));
         let answered = Arc::new(AtomicUsize::new(0));
         let ticker = tokio::spawn(counting_ticker(lane, Arc::clone(&answered)));
@@ -1062,7 +1172,7 @@ mod tests {
     // tick after the pull, and the record is pulled again.
     #[tokio::test]
     async fn the_owner_applies_the_tickers_ticks_and_a_lease_lapses() {
-        let lease_ids = EpochSerialLeaseIds::starting_at(1);
+        let lease_ids = UuidV7LeaseIds::seeded(1);
         let mut config = Config::default();
         config.lease_ttl = Duration::ZERO;
         let queue = Queue::new(config, SystemClock::new().unwrap(), lease_ids).unwrap();

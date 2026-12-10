@@ -51,10 +51,9 @@ pub use types::{
 /// which `testing::check_contract` proves, and the queue's other stores are plain values.
 /// What they do share is whatever the clock
 /// and the lease-id source share between clones: a shared [`FakeClock`] keeps
-/// ticking for both, and a shared [`CountingLeaseIds`] keeps counting for both.
+/// ticking for both, while `last_lease_id` belongs to each queue independently.
 ///
 /// [`FakeClock`]: crate::clock::FakeClock
-/// [`CountingLeaseIds`]: crate::lease_ids::CountingLeaseIds
 ///
 /// ```
 /// use libpachinko::clock::FakeClock;
@@ -119,6 +118,9 @@ pub struct Queue<R: PocketRecords, C: Clock, L: LeaseIds> {
     /// The latest instant the queue has read: its `now` never goes back, even when
     /// the clock does.
     latest: Timestamp,
+    /// The specification's `Queue.last_lease_id`: `0` before the first grant, and
+    /// moved forward strictly with each claim.
+    last_lease_id: LeaseId,
 }
 
 impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
@@ -151,6 +153,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
             leases: Leases::default(),
             shed: Shed::default(),
             latest: Timestamp::default(),
+            last_lease_id: LeaseId::from_u128(0),
         })
     }
 
@@ -169,14 +172,14 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     }
 
     /// The `Consuming` surface's `exposes` for `consumer_id`: its active lease's
-    /// pocket key, `expires_at` and held records, each with its mark, smallest
+    /// id, pocket key, `expires_at` and held records, each with its mark, smallest
     /// position first, or `None` for an id with no active lease. Nothing registers
     /// a consumer id, so the read cannot be refused: an id never sent before reads
     /// `None`, as one whose lease has ended does
     /// (`ConsumerIdAcceptedOnFirstUse`).
     ///
     /// ```
-    /// use libpachinko::{ConsumerId, Mark, PocketKey};
+    /// use libpachinko::{ConsumerId, Mark, PocketKey, PullOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{Config, Payload, Publication, Queue, Rank, RecordKey};
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
@@ -185,8 +188,9 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// # queue.publish(publication).unwrap();
     /// let consumer = ConsumerId::new("c");
     /// assert_eq!(queue.lease_view(&consumer), None);
-    /// queue.pull(&consumer, 10).unwrap();
+    /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&consumer, 10) else { panic!() };
     /// let view = queue.lease_view(&consumer).unwrap();
+    /// assert_eq!(view.lease_id, lease);
     /// assert_eq!(view.pocket_key, PocketKey::new("pk"));
     /// assert_eq!(view.records[0].key.as_str(), "rk");
     /// assert_eq!(view.records[0].mark, Mark::Unsettled);
@@ -194,8 +198,10 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// ```
     #[must_use]
     pub fn lease_view(&self, consumer_id: &ConsumerId) -> Option<LeaseView> {
-        let lease = self.leases.get(self.active_lease(consumer_id)?)?;
+        let lease_id = self.active_lease(consumer_id)?;
+        let lease = self.leases.get(lease_id)?;
         Some(LeaseView::new(
+            lease_id,
             lease.pocket_key.clone(),
             lease.expires_at,
             self.pockets.held(&lease.pocket_key),
@@ -207,11 +213,18 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         self.active_by_consumer.get(consumer_id).copied()
     }
 
+    /// Reads the clock once and clamps it against the held time without advancing
+    /// `self.latest`, so a claim that fails after reading the clock leaves the
+    /// held time unchanged.
+    fn peek_now(&self) -> Timestamp {
+        self.latest.max(self.clock.now())
+    }
+
     /// The specification's `now`: the clock's reading, held at the latest instant
     /// the queue has read, so a clock that steps back cannot stamp anything before
     /// an earlier stamp.
     fn now(&mut self) -> Timestamp {
-        self.latest = self.latest.max(self.clock.now());
+        self.latest = self.peek_now();
         self.latest
     }
 }

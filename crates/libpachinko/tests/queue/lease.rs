@@ -358,7 +358,7 @@ fn the_consumer_view_exposes_only_the_active_lease_and_its_held_versions() {
     fixture.publish("pk", "queued", 1, "q").unwrap();
     fixture.publish("other", "x", 1, "x").unwrap();
     let lease = fixture.pull("c1", 1).lease;
-    fixture.pull("c2", 10);
+    let other_lease = fixture.pull("c2", 10).lease;
     fixture.publish("pk", "k", 3, "v3").unwrap();
     assert_eq!(
         fixture.snapshot().superseded.len(),
@@ -366,6 +366,7 @@ fn the_consumer_view_exposes_only_the_active_lease_and_its_held_versions() {
         "v1 is held, not shed"
     );
     let view = fixture.lease_view("c1").unwrap();
+    assert_eq!(view.lease_id, lease);
     assert_eq!(view.pocket_key.as_str(), "pk");
     assert_eq!(view.expires_at, T0 + LEASE_TTL);
     assert_eq!(marked_keys(&view.records), ["k"], "only the held records");
@@ -377,10 +378,9 @@ fn the_consumer_view_exposes_only_the_active_lease_and_its_held_versions() {
     assert_eq!(view.records[0].mark, Mark::Unsettled);
     fixture.release("c1", lease).unwrap();
     assert_eq!(fixture.lease_view("c1"), None);
-    assert_eq!(
-        marked_keys(&fixture.lease_view("c2").unwrap().records),
-        ["x"]
-    );
+    let other_view = fixture.lease_view("c2").unwrap();
+    assert_eq!(other_view.lease_id, other_lease);
+    assert_eq!(marked_keys(&other_view.records), ["x"]);
 }
 
 /// How a test ends `c1`'s lease: released at 50 ms, or lapsed by a tick at

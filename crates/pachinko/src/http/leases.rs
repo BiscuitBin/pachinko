@@ -60,8 +60,8 @@ fn pocket_fate(fate: PocketFate) -> Result<&'static str, Refusal> {
     }
 }
 
-/// The path's lease id: exactly 32 lower-case hexadecimal digits, or 400
-/// `bad_request` before anything reaches the owner.
+/// The path's lease id: a 36-character hyphenated lower-case UUID (`8-4-4-4-12`),
+/// or 400 `bad_request` before anything reaches the owner.
 fn lease_id(path: Result<Path<String>, PathRejection>) -> Result<LeaseId, Refusal> {
     let Path(text) = path?;
     text.parse()

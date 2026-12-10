@@ -38,11 +38,6 @@ pub(super) struct Leases {
 }
 
 impl Leases {
-    /// Whether `id` names an active lease.
-    pub(super) fn is_active(&self, id: LeaseId) -> bool {
-        self.active.contains_key(&id)
-    }
-
     /// Registers a new active lease under `id`.
     pub(super) fn grant(&mut self, id: LeaseId, lease: Active) {
         self.by_expiry.insert((lease.expires_at, id));
@@ -200,7 +195,7 @@ mod tests {
         let ended = leases.end(one, released).unwrap();
         assert_eq!(ended.status, released);
         assert_eq!(ended.expires_at, Timestamp::from_millis(10));
-        assert!(!leases.is_active(one));
+        assert!(leases.get(one).is_none());
         assert_eq!(leases.by_expiry(), [(Timestamp::from_millis(10), two)]);
         assert_eq!(leases.end(one, released), None);
         assert_eq!(

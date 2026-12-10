@@ -87,12 +87,12 @@ pub(crate) fn lease_reads_agree<R: PocketRecords, C: Clock, L: LeaseIds>(
     let holders = s.leases.iter().map(|lease| lease.consumer_id.clone());
     let ids: BTreeSet<ConsumerId> = ids.into_iter().chain(holders).collect();
     for id in ids {
-        let active: Vec<(PocketKey, Timestamp)> = (s.leases.iter())
+        let active: Vec<(LeaseId, PocketKey, Timestamp)> = (s.leases.iter())
             .filter(|lease| lease.consumer_id == id && lease.status == LeaseStatus::Active)
-            .map(|lease| (lease.pocket_key.clone(), lease.expires_at))
+            .map(|lease| (lease.id, lease.pocket_key.clone(), lease.expires_at))
             .collect();
-        let read: Vec<(PocketKey, Timestamp)> = (queue.lease_view(&id).into_iter())
-            .map(|view| (view.pocket_key, view.expires_at))
+        let read: Vec<(LeaseId, PocketKey, Timestamp)> = (queue.lease_view(&id).into_iter())
+            .map(|view| (view.lease_id, view.pocket_key, view.expires_at))
             .collect();
         assert_eq!(
             read, active,
@@ -813,6 +813,24 @@ pub(crate) mod invariants {
         order_is_the_queued_pockets(s);
     }
 
+    pub(crate) fn unique_lease_id(s: &Snapshot) {
+        assert!(
+            distinct(s.leases.iter().map(|lease| lease.id)),
+            "UniqueLeaseId"
+        );
+    }
+
+    pub(crate) fn lease_ids_below_last(s: &Snapshot) {
+        for lease in &s.leases {
+            assert!(
+                lease.id <= s.last_lease_id,
+                "LeaseIdsBelowLast: {} exceeds last_lease_id {}",
+                lease.id,
+                s.last_lease_id
+            );
+        }
+    }
+
     /// Every state invariant, for a test that wants them all after its steps.
     pub(crate) fn all(s: &Snapshot) {
         one_pocket_per_key(s);
@@ -821,6 +839,8 @@ pub(crate) mod invariants {
         unique_record_position(s);
         pocket_positions_below_next(s);
         record_positions_below_next(s);
+        unique_lease_id(s);
+        lease_ids_below_last(s);
         leased_has_one_active_lease(s);
         unleased_has_no_active_lease(s);
         one_active_lease_per_pocket(s);

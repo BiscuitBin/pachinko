@@ -31,11 +31,13 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     ///
     /// # Errors
     ///
-    /// [`PullError::LeaseId`] when a claim needs a lease id and the source
-    /// cannot give one ([`LeaseIdError::Exhausted`]), or gives one that is still
-    /// active ([`LeaseIdError::StillActive`]); the source is not drawn again, and
-    /// the refused pull changes nothing. Finding no pocket is an outcome, never an
-    /// error.
+    /// [`PullError::LeaseId`] when a claim needs a lease id and the source cannot
+    /// supply a valid rising version 7 UUID ([`LeaseIdError::Exhausted`],
+    /// [`LeaseIdError::TimestampOutOfRange`], [`LeaseIdError::NotAboveLast`], or
+    /// [`LeaseIdError::NotUuidV7`]); the source is not asked again, and the failed
+    /// claim changes nothing, the queue's held time included. This reports a
+    /// deployment or source defect, never a contract refusal. Finding no pocket is
+    /// an outcome, never an error.
     ///
     /// ```
     /// use libpachinko::PullOutcome;
@@ -80,9 +82,10 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 
     /// `PullClaimsFrontPocket`, or `PullFindsNoPocket` when nothing is queued.
     ///
-    /// It peeks at the front pocket, draws one lease id and checks it is not active
-    /// before it claims the pocket, so a refused claim changes nothing and the
-    /// source is drawn at most once.
+    /// Peeks at the front pocket, reads the clock once without advancing
+    /// `self.latest`, asks the lease-id source with `(granted_at, last_lease_id)`,
+    /// checks `lease > self.last_lease_id` and `lease.is_uuid_v7()`, and only then
+    /// claims the pocket and commits `self.latest` and `self.last_lease_id`.
     fn claim_front_pocket(
         &mut self,
         consumer_id: &ConsumerId,
@@ -91,16 +94,25 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         if self.pockets.front().is_none() {
             return Ok(PullOutcome::NoPocketAvailable);
         }
-        let lease = self.lease_ids.next()?;
-        if self.leases.is_active(lease) {
-            return Err(LeaseIdError::StillActive(lease).into());
+        let granted_at = self.peek_now();
+        let lease = self.lease_ids.next(granted_at, self.last_lease_id)?;
+        if lease <= self.last_lease_id {
+            return Err(LeaseIdError::NotAboveLast {
+                given: lease,
+                last: self.last_lease_id,
+            }
+            .into());
+        }
+        if !lease.is_uuid_v7() {
+            return Err(LeaseIdError::NotUuidV7(lease).into());
         }
         // The front pocket was just seen, so the claim takes it; the `else` mirrors
         // `pull_within_lease` rather than panic on a state that cannot occur.
         let Some(pocket_key) = self.pockets.claim_front() else {
             return Ok(PullOutcome::NoPocketAvailable);
         };
-        let granted_at = self.now();
+        self.latest = granted_at;
+        self.last_lease_id = lease;
         let expires_at = granted_at + self.config.lease_ttl;
         self.leases.grant(
             lease,
@@ -132,9 +144,10 @@ mod tests {
     use crate::config::Config;
     use crate::error::{LeaseIdError, PullError};
     use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
-    use crate::lease_ids::LeaseIds;
+    use crate::lease_ids::{LeaseIds, next_uuid_v7};
     use crate::queue::{Publication, PullOutcome, Queue};
     use crate::records::MemoryRecords;
+    use crate::timestamp::Timestamp;
 
     #[test]
     fn the_batch_size_is_the_limit_capped_and_floored_at_zero() {
@@ -146,21 +159,29 @@ mod tests {
         assert_eq!(batch_size(i64::MAX, u32::MAX), u32::MAX as usize);
     }
 
-    /// A faulty source that hands out 1, 1, 2: it repeats an id.
+    fn v7_at(ms: u64, counter: u128) -> LeaseId {
+        let mut id = next_uuid_v7(Timestamp::from_millis(ms), LeaseId::from_u128(0), 0).unwrap();
+        for _ in 0..counter {
+            id = next_uuid_v7(Timestamp::from_millis(ms), id, 0).unwrap();
+        }
+        id
+    }
+
+    /// A faulty source that hands out the same valid `UUIDv7` twice, then a higher one.
     #[derive(Clone, Debug, Default)]
     struct Repeating(Arc<AtomicUsize>);
 
     impl LeaseIds for Repeating {
-        fn next(&self) -> Result<LeaseId, LeaseIdError> {
-            let ids = [1, 1, 2];
-            Ok(LeaseId::from_u128(
-                ids[self.0.fetch_add(1, Ordering::SeqCst).min(2)],
-            ))
+        fn next(&self, _now: Timestamp, _last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+            let first = v7_at(0, 0);
+            let second = v7_at(0, 1);
+            let ids = [first, first, second];
+            Ok(ids[self.0.fetch_add(1, Ordering::SeqCst).min(2)])
         }
     }
 
     #[test]
-    fn a_repeated_lease_id_that_is_still_active_refuses_the_claim_and_changes_nothing() {
+    fn a_repeated_lease_id_refuses_the_claim_and_changes_nothing() {
         let mut queue: Queue<MemoryRecords, _, _> = Queue::new(
             Config::default(),
             FakeClock::default(),
@@ -180,12 +201,14 @@ mod tests {
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c1, 1) else {
             panic!("expected a batch");
         };
-        assert_eq!(lease, LeaseId::from_u128(1));
+        let first = v7_at(0, 0);
+        assert_eq!(lease, first);
         assert_eq!(
             queue.pull(&c2, 1),
-            Err(PullError::LeaseId(LeaseIdError::StillActive(
-                LeaseId::from_u128(1)
-            )))
+            Err(PullError::LeaseId(LeaseIdError::NotAboveLast {
+                given: first,
+                last: first,
+            }))
         );
         let leased: Vec<LeaseId> = queue
             .leases
@@ -193,30 +216,31 @@ mod tests {
             .into_iter()
             .map(|(_, id)| id)
             .collect();
-        assert_eq!(leased, [LeaseId::from_u128(1)], "one lease is active");
-        let only = queue.leases.get(LeaseId::from_u128(1)).unwrap();
+        assert_eq!(leased, [first], "one lease is active");
+        let only = queue.leases.get(first).unwrap();
         assert_eq!(only.pocket_key.as_str(), "a", "a is the only pocket leased");
         assert_eq!(queue.pockets.front().map(PocketKey::as_str), Some("b"));
         assert_eq!(queue.active_by_consumer.get(&c2), None);
+        assert_eq!(queue.last_lease_id, first);
     }
 
-    /// A faulty source that returns id 1 on every draw and counts its draws. It
-    /// panics past the second, so a queue that draws again while the id is active
-    /// fails here rather than spin.
+    /// A faulty source that returns the same valid `UUIDv7` on every draw and counts
+    /// its draws. It panics past the second, so a queue that draws again fails here
+    /// rather than spin.
     #[derive(Clone, Debug, Default)]
-    struct AlwaysOne(Arc<AtomicUsize>);
+    struct AlwaysSame(Arc<AtomicUsize>);
 
-    impl LeaseIds for AlwaysOne {
-        fn next(&self) -> Result<LeaseId, LeaseIdError> {
+    impl LeaseIds for AlwaysSame {
+        fn next(&self, _now: Timestamp, _last: LeaseId) -> Result<LeaseId, LeaseIdError> {
             let drawn = self.0.fetch_add(1, Ordering::SeqCst) + 1;
             assert!(drawn <= 2, "the source was drawn {drawn} times");
-            Ok(LeaseId::from_u128(1))
+            Ok(v7_at(0, 0))
         }
     }
 
     #[test]
-    fn a_source_that_repeats_an_active_id_is_drawn_twice_and_refused() {
-        let source = AlwaysOne::default();
+    fn a_source_that_repeats_the_last_id_is_drawn_twice_and_refused() {
+        let source = AlwaysSame::default();
         let mut queue: Queue<MemoryRecords, _, _> =
             Queue::new(Config::default(), FakeClock::default(), source.clone()).unwrap();
         for pocket in ["a", "b"] {
@@ -232,13 +256,15 @@ mod tests {
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c1, 1) else {
             panic!("expected a batch");
         };
-        assert_eq!(lease, LeaseId::from_u128(1));
+        let first = v7_at(0, 0);
+        assert_eq!(lease, first);
         let refused = queue.pull(&c2, 1);
         assert_eq!(
             refused,
-            Err(PullError::LeaseId(LeaseIdError::StillActive(
-                LeaseId::from_u128(1)
-            )))
+            Err(PullError::LeaseId(LeaseIdError::NotAboveLast {
+                given: first,
+                last: first,
+            }))
         );
         assert_eq!(source.0.load(Ordering::SeqCst), 2);
     }

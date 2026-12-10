@@ -104,19 +104,23 @@ pub enum PullOutcome {
     NoPocketAvailable,
 }
 
-/// The `Consuming` surface's `exposes` for one consumer's active lease: the pocket
-/// key, `expires_at` and the held records at their held rank and payload, each
-/// with its mark.
+/// The `Consuming` surface's `exposes` for one consumer's active lease: the lease
+/// id, pocket key, `expires_at` and the held records at their held rank and
+/// payload, each with its mark.
 ///
 /// ```
-/// use libpachinko::{LeaseView, PocketKey, Timestamp};
+/// use libpachinko::{LeaseId, LeaseView, PocketKey, Timestamp};
 ///
-/// let view = LeaseView::new(PocketKey::new("pk"), Timestamp::from_millis(5), Vec::new());
+/// let id = LeaseId::from_u128(0x017f_22e2_79b0_7cc3_98c4_dc0c_0c07_398f);
+/// let view = LeaseView::new(id, PocketKey::new("pk"), Timestamp::from_millis(5), Vec::new());
+/// assert_eq!(view.lease_id, id);
 /// assert_eq!(view.expires_at, Timestamp::from_millis(5));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct LeaseView {
+    /// The active lease's id.
+    pub lease_id: LeaseId,
     /// The leased pocket.
     pub pocket_key: PocketKey,
     /// When the lease lapses.
@@ -129,17 +133,22 @@ impl LeaseView {
     /// A lease view with these parts.
     ///
     /// ```
-    /// use libpachinko::{LeaseView, PocketKey, Timestamp};
+    /// use libpachinko::{LeaseId, LeaseView, PocketKey, Timestamp};
     ///
-    /// assert!(LeaseView::new(PocketKey::new("pk"), Timestamp::default(), Vec::new()).records.is_empty());
+    /// let id = LeaseId::from_u128(0x017f_22e2_79b0_7cc3_98c4_dc0c_0c07_398f);
+    /// let view = LeaseView::new(id, PocketKey::new("pk"), Timestamp::default(), Vec::new());
+    /// assert_eq!(view.lease_id, id);
+    /// assert!(view.records.is_empty());
     /// ```
     #[must_use]
     pub const fn new(
+        lease_id: LeaseId,
         pocket_key: PocketKey,
         expires_at: Timestamp,
         records: Vec<MarkedRecord>,
     ) -> Self {
         Self {
+            lease_id,
             pocket_key,
             expires_at,
             records,

@@ -45,9 +45,10 @@ impl TryFrom<MarkedRecord> for LeaseRecordReply {
     }
 }
 
-/// The lease read's reply: the lease's pocket, `expires_at` and held records.
+/// The lease read's reply: the lease's id, pocket, `expires_at` and held records.
 #[derive(Debug, Serialize)]
 struct LeaseReply {
+    lease_id: String,
     pocket_key: String,
     expires_at: u64,
     records: Vec<LeaseRecordReply>,
@@ -58,6 +59,7 @@ impl TryFrom<LeaseView> for LeaseReply {
 
     fn try_from(view: LeaseView) -> Result<Self, Refusal> {
         Ok(Self {
+            lease_id: view.lease_id.to_string(),
             pocket_key: view.pocket_key.as_str().to_owned(),
             expires_at: view.expires_at.as_millis(),
             records: view

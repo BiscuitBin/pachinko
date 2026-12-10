@@ -70,12 +70,13 @@ pub(super) type Lapse = (Ended, PocketStatus, Rows);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Model {
     next_position: Position,
+    last_lease_id: LeaseId,
     pockets: BTreeMap<PocketKey, ModelPocket>,
     pocket_order: Vec<(Position, PocketKey)>,
     pub(super) leases: BTreeMap<LeaseId, ModelLease>,
     /// The lease a claim creates, held apart from `leases` until the queue's answer
     /// names it: the id is the lease-id source's to choose, so the walk checks the
-    /// queue's is fresh and then adopts it. The walk reserves no lease id.
+    /// queue's is a rising `UUIDv7` above `last_lease_id` and then adopts it.
     pub(super) pending: Option<ModelLease>,
     superseded: Vec<ModelShed>,
     dead_letters: Vec<ModelLetter>,
@@ -111,6 +112,7 @@ impl Model {
     pub(crate) fn of(s: &Snapshot) -> Self {
         Self {
             next_position: s.next_position,
+            last_lease_id: s.last_lease_id,
             pockets: s
                 .pockets
                 .iter()
@@ -413,6 +415,7 @@ impl Model {
     /// Adopts the id the queue gave a claimed lease.
     pub(super) fn adopt(&mut self, id: LeaseId) {
         if let Some(lease) = self.pending.take() {
+            self.last_lease_id = id;
             self.leases.insert(id, lease);
         }
     }
@@ -756,6 +759,7 @@ fn six_rows() -> Model {
     };
     Model {
         next_position: Position::new(13),
+        last_lease_id: LeaseId::from_u128(0),
         pockets: BTreeMap::from([(PocketKey::new("a"), pocket)]),
         pocket_order: Vec::new(),
         leases: BTreeMap::new(),

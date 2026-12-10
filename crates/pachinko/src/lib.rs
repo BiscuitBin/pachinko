@@ -13,7 +13,7 @@
 //! aborted (see [`serve`]).
 //!
 //! The service supplies the real implementations of the library's effect traits,
-//! [`SystemClock`] and [`EpochSerialLeaseIds`], and owns the runtime, the wire format
+//! [`SystemClock`] and [`UuidV7LeaseIds`], and owns the runtime, the wire format
 //! and the logging. The binary's `main` calls [`run`] and [`exit_code`] and nothing
 //! else. See `docs/explanation/architecture.md`.
 
@@ -31,7 +31,7 @@ use std::process::ExitCode;
 pub use clock::SystemClock;
 pub use config::ServeConfig;
 pub use error::ServeError;
-pub use lease_ids::EpochSerialLeaseIds;
+pub use lease_ids::UuidV7LeaseIds;
 pub use serve::serve;
 
 /// Runs the command line `args`, without the program name: none writes

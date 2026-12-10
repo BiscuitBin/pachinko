@@ -474,8 +474,10 @@ fn the_lease_read_shows_every_held_record_with_its_mark_smallest_position_first(
     let lease = fixture.pull("c1", 10).lease;
     fixture.ack("c1", lease, "a").unwrap();
     fixture.nack("c1", lease, "m").unwrap();
+    let view = fixture.lease_view("c1").unwrap();
+    assert_eq!(view.lease_id, lease);
     assert_eq!(
-        fixture.lease_view("c1").unwrap().records,
+        view.records,
         [
             marked("z", "z", Mark::Unsettled),
             marked("a", "a", Mark::Acked),

@@ -20,8 +20,8 @@
 //! | --- | --- | --- | --- | --- |
 //! | build | [`Queue::new`] | a [`Config`], a clock, a lease-id source | the queue | [`ConfigError`]: `MaxConsecutiveExpiriesZero`, `MaxPullBatchZero` |
 //! | `Publishing` | [`Queue::publish`] | a [`Publication`] | [`PublishOutcome`]: `Created`, `NewKey`, `Superseded`, `Stale` | [`PublishError`]: `EqualRank` |
-//! | `Consuming` | [`Queue::pull`] | the consumer id and a limit | [`PullOutcome`]: `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable` | [`PullError`]: `LeaseId` ([`LeaseIdError`]: `Exhausted`, `StillActive`) |
-//! | `Consuming` | [`Queue::lease_view`] | the consumer id | `Some` [`LeaseView`] or `None` | none |
+//! | `Consuming` | [`Queue::pull`] | the consumer id and a limit | [`PullOutcome`]: `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable` | none in the contract; [`PullError::LeaseId`] ([`LeaseIdError`]: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) reports a deployment or source defect |
+//! | `Consuming` | [`Queue::lease_view`] | the consumer id | `Some` [`LeaseView`] (`lease_id`, `pocket_key`, `expires_at`, `records`) or `None` | none |
 //! | `Consuming` | [`Queue::ack`] | the consumer id, its [`LeaseId`] and a [`RecordKey`] | [`SettleOutcome`]: `Acked` | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
 //! | `Consuming` | [`Queue::nack`] | the consumer id, its [`LeaseId`] and a [`RecordKey`] | [`SettleOutcome`]: `Nacked` | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
 //! | `Consuming` | [`Queue::renew`] | the consumer id and its [`LeaseId`] | the new `expires_at`, a [`Timestamp`] | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours` |
@@ -30,10 +30,13 @@
 //!
 //! A refusal changes nothing, and each is one variant of a `thiserror` enum, one
 //! enum per operation (invariant 10). `NoPocketAvailable` is an outcome, not an
-//! error. `EqualRank` answers a publish at the stored rank, which no rule covers:
-//! the specification rejects it. An ack or a nack marks a held record and removes
-//! nothing; the lease's end, by release or lapse, acts on the mark. A repeat of the
-//! first mark answers as the first did, and the other mark is `MarkConflict`.
+//! error, and `Pull` has no named refusal in the contract (decision 0025):
+//! [`PullError::LeaseId`] reports a defect of the deployment or lease-id source and
+//! leaves the queue and its held time unchanged. `EqualRank` answers a publish at
+//! the stored rank, which no rule covers: the specification rejects it. An ack or a
+//! nack marks a held record and removes nothing; the lease's end, by release or
+//! lapse, acts on the mark. A repeat of the first mark answers as the first did,
+//! and the other mark is `MarkConflict`.
 //!
 //! A publish names no publisher. A consumer id is the caller's: it is sent with
 //! each pull, ack, nack, renew and release, nothing registers it, and a pull is
@@ -80,6 +83,7 @@
 //! assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
 //! let Ok(PullOutcome::Batch { lease, records, .. }) = queue.pull(&consumer, 10) else { panic!() };
 //! assert_eq!(queue.ack(&consumer, lease, &records[0].key), Ok(SettleOutcome::Acked));
+//! assert_eq!(queue.lease_view(&consumer).unwrap().lease_id, lease);
 //! assert_eq!(queue.lease_view(&consumer).unwrap().records.len(), 1);
 //! assert_eq!(queue.release(&consumer, lease).map(|(fate, _)| fate), Ok(PocketFate::Idle));
 //! assert!(queue.tick().is_empty());
@@ -88,16 +92,21 @@
 //! # The seam author
 //!
 //! The library performs no effect itself (decision 0008). A queue reads the time
-//! only through its [`clock::Clock`] and draws lease ids, which need randomness,
-//! only from its [`lease_ids::LeaseIds`]; [`clock::FakeClock`] and
+//! only through its [`clock::Clock`] and obtains lease ids, which are version 7
+//! UUIDs seeded at start from randomness in the service, only from its
+//! [`lease_ids::LeaseIds`]; [`clock::FakeClock`] and
 //! [`lease_ids::CountingLeaseIds`] are the fakes beside them, and the `pachinko`
-//! service supplies the real implementations. A lease-id source is fallible: once
-//! it has no id it has not given before it answers [`LeaseIdError::Exhausted`],
-//! and a pull that claims a pocket draws once and is refused with
-//! [`PullError::LeaseId`] rather than draw again; a pull within a lease and a pull
-//! that finds no pocket never draw. [`records::PocketRecords`] is the
-//! store seam, the record-level steps the specification's rules take, with
-//! [`records::MemoryRecords`] its one implementation (decision 0019).
+//! service supplies the real implementations. A claim reads the clock once and
+//! passes `(now, last_lease_id)` to [`lease_ids::LeaseIds::next`]; if the source
+//! returns an error ([`LeaseIdError::Exhausted`] or
+//! [`LeaseIdError::TimestampOutOfRange`]), or returns an id not above
+//! `last_lease_id` ([`LeaseIdError::NotAboveLast`]) or not a version 7 UUID
+//! ([`LeaseIdError::NotUuidV7`]), the claim fails with [`PullError::LeaseId`]
+//! (a defect, not a contract refusal) and changes nothing, the held time included;
+//! a pull within a lease and a pull that finds no pocket never draw.
+//! [`records::PocketRecords`] is the store seam, the record-level steps the
+//! specification's rules take, with [`records::MemoryRecords`] its one
+//! implementation (decision 0019).
 //!
 //! # The test author
 //!
