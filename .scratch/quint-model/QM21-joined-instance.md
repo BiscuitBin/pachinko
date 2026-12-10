@@ -1,7 +1,7 @@
 ---
 id: QM21
 title: "`pachinko_joined` beside the empty start, with the seed shown reachable"
-status: todo
+status: closed
 depends_on: [QM18, QM20]
 parallel_with: []
 branch: ticket/qm21-joined-instance
@@ -11,6 +11,14 @@ estimated_size: L
 # QM21: `pachinko_joined` beside the empty start, with the seed shown reachable
 
 ## Context
+
+**Closed (2026-12-09), not built.** T45 removed joining (decision 0027) and landed
+first, as its answer X1 ruled, and step 2 would stop here. With no join, two active
+leases are four steps from the empty start, inside `pachinko_walk`'s bound of 5, so
+`pachinko_joined` has nothing to add. Two things here outlive it. QM22's mutant is
+carried by QM23, against `pachinko_walk`. Design point 7's counts for QM06 to QM09 are
+replaced by a note at the head of each of QM06 to QM12: each plan recounts its traces
+without the joins.
 
 After QM05 the Quint model, `quint/pachinko.qnt`, has twelve rules and one instance,
 `pachinko_walk`, whose `init` is the empty deployment: nobody has joined, and there is

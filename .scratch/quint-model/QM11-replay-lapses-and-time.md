@@ -12,6 +12,13 @@ estimated_size: S
 
 ## Context
 
+**Note of 2026-12-09.** T45 removed joining (decision 0027) and landed before this
+ticket. A count below of steps from the empty start that includes `publisherJoins` or
+`consumerJoins` is one step too many for each join it names, and a sentence that names a
+join, a joined set or a publisher id speaks of a model that no longer has one. The plan
+recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
+(`quint/verify.txt`).
+
 Two tickets come before this one. QM09 gave the model in `quint/pachinko.qnt` the clock:
 `now`, every timestamp, the three TTLs, both decay rules, and the actions
 `advance(millis)` and `tick` in `step`. It also added two model-only actions to `step`,
@@ -355,8 +362,8 @@ nobody has run.
    `fired` empty, because a `tick` with nothing due fires `TickMovesTimeOn`. No guard
    and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
-   configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
-   pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
+   configuration: 2 payload tags, 3 consumers, 3 pockets, 3 record keys, ranks 0 to
+   3, pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
    `max_consecutive_expiries` 2. A ticket
    that cannot verify at these inside the CI job's timeout stops and asks. It does not
    shrink a domain or drop an instance. QM03 sets each instance's `--max-steps`; a

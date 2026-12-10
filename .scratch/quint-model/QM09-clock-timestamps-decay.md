@@ -12,6 +12,13 @@ estimated_size: L
 
 ## Context
 
+**Note of 2026-12-09.** T45 removed joining (decision 0027) and landed before this
+ticket. A count below of steps from the empty start that includes `publisherJoins` or
+`consumerJoins` is one step too many for each join it names, and a sentence that names a
+join, a joined set or a publisher id speaks of a model that no longer has one. The plan
+recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
+(`quint/verify.txt`).
+
 **`T55` has replaced `T42` in `depends_on` (`[QM08, T41, T55]`).** `T55` landed the ruled
 clock model and tick order (`docs/decisions/0026-clock-model.md`) across
 `docs/specs/pachinko.allium`, the Rust crates, and the Python double, and updated
@@ -557,8 +564,8 @@ Notes on the table.
    `fired` empty, because a `tick` with nothing due fires `TickMovesTimeOn`. No guard
    and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
-   configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
-   pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
+   configuration: 2 payload tags, 3 consumers, 3 pockets, 3 record keys, ranks 0 to
+   3, pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
    `max_consecutive_expiries` 2. A ticket
    that cannot verify at these inside the CI job's timeout stops and asks. It does not
    shrink a domain or drop an instance. QM03 sets each instance's `--max-steps`; a
@@ -765,7 +772,7 @@ apply, and every ticket of the series carries them word for word.
      `TickReportsLeasesAndCounts`, and `TickIsItsStages` stating the Allium's order;
    - the five `...NotAfterLatest` invariants, `TimeNeverDecreases`, `TickDrains`,
      `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, and the nine timing invariants
-     + `ExpiryRecoversWithinTtl`, each with the ghosts it reads;
+     with `ExpiryRecoversWithinTtl`, each with the ghosts it reads;
    - each mutant as a diff against the base's model, with its property, its instance
      and its trace;
    - each earlier patch and whether it must be re-cut;

@@ -1312,7 +1312,7 @@ spelling, so a new sentence or test name that counts a UUID's 32 digits fails it
 it otherwise, or narrow the pattern and say so in the hand-back. The second matches
 `EpochSerial`, so the real source takes a name that is true of it.
 
-```sh
+```bash
 set -o pipefail
 base=origin/main
 just check-specs; echo "exit $?"
@@ -1335,7 +1335,7 @@ rg -c 'ensures: Batch\(' docs/specs/pachinko.allium; echo "exit $?"
 # nothing of T51 or T52 landed: rg must exit 1, so this prints "exit 0"
 rg -n 'Renewed\(|Marked\(|Released\(|Published\(|when: (Ack|Nack|Renew|Release)\(consumer, lease_id' \
   docs/specs/pachinko.allium
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 # positive control: the trees are read and a lease id is spoken of (exit 0)
 rg -c -i 'lease id' crates docs/reference docs/explanation README.md double/pachinko_double \
   | head -3; echo "exit $?"
@@ -1343,12 +1343,12 @@ rg -c -i 'lease id' crates docs/reference docs/explanation README.md double/pach
 rg -n -U -i '32(\s|_|//[/!]?|#)+(lower-case(\s|//[/!]?|#)+)?hex|NotThirtyTwoHexDigits|carries no `lease_id`' \
   crates docs/reference docs/explanation docs/project docs/how-to README.md \
   double/pachinko_double double/tests double/README.md
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 # stale text 2: no text calls the id the double's, or an epoch and a serial: rg must exit 1
 rg -n -U -i "the double's, not the specification's|exposes no lease identity|EpochSerial|source's epoch|epoch drawn once|64-bit epoch" \
   crates docs/reference docs/explanation README.md \
   double/pachinko_double double/tests double/README.md
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 # decision 0019 carries its revision: both must match (exit 0)
 rg -c 'Lease ids' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
 rg -c '0025' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
@@ -1363,7 +1363,7 @@ rg -o --no-filename -r '$1' '^\s*// scenario: (S0(?:27|76|90))$' crates/libpachi
   >| ai_tmp/t50-scenarios.txt
 rc=$?; echo "rg exit $rc (must be 0)"
 n=$(sort -u ai_tmp/t50-scenarios.txt | wc -l)
-[ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; echo "exit $? ($((n)) of 3)"
+if [ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; then echo "exit 0 ($((n)) of 3)"; else echo "exit 1 ($((n)) of 3)"; fi
 rg -n '^\s*// scenario: S028$' crates/pachinko/tests/http.rs; echo "exit $?"
 # each of the three new obligations is tagged, on a line that is a tag and nothing
 # else, with the search's status tested as above (rg exit 0, then exit 0, "3 of 3")
@@ -1372,7 +1372,7 @@ rg -o --no-filename -r '$1' \
   crates >| ai_tmp/t50-obligations.txt
 rc=$?; echo "rg exit $rc (must be 0)"
 n=$(sort -u ai_tmp/t50-obligations.txt | wc -l)
-[ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; echo "exit $? ($((n)) of 3)"
+if [ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; then echo "exit 0 ($((n)) of 3)"; else echo "exit 1 ($((n)) of 3)"; fi
 # the claim rule's rule-failure ids that are tagged are exactly the ids the planner
 # prints for it, the new one among them (.4, or .5 where T46's requires has merged):
 # each list is written with its status shown (exit 0 each), neither is empty, and
@@ -1383,7 +1383,7 @@ rg -o 'rule-failure\.PullClaimsFrontPocket\.[0-9]+' ai_tmp/t50-plan.json | sort 
 rg -o --no-filename -r '$1' \
   '^\s*// obligation: (rule-failure\.PullClaimsFrontPocket\.[0-9]+)$' crates | sort -u \
   >| ai_tmp/t50-tagged.txt; echo "exit $?"
-[ -s ai_tmp/t50-planned.txt ] && [ -s ai_tmp/t50-tagged.txt ]; echo "exit $?"
+if [ -s ai_tmp/t50-planned.txt ] && [ -s ai_tmp/t50-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 diff ai_tmp/t50-planned.txt ai_tmp/t50-tagged.txt; echo "exit $?"
 # the two tags step 5 may have moved still have a home (exit 0 each)
 rg -c 'obligation: rule-success\.PullWithinLease$' crates; echo "exit $?"

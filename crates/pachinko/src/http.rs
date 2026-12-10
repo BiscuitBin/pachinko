@@ -355,9 +355,10 @@ impl IntoResponse for Refusal {
 }
 
 /// The body of `PUT /pockets/{pocket_key}/records/{record_key}`. It names no
-/// publisher; a field it does not declare, such as the `publisher_id` it once
-/// required, is ignored.
+/// publisher; any unknown field, including the `publisher_id` it once required,
+/// is refused with 400 `bad_request`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PublishBody {
     rank: i64,
     /// The payload bytes, base64 with the standard alphabet and padding.
@@ -366,6 +367,7 @@ struct PublishBody {
 
 /// The body of `POST /consumers/{consumer_id}/pull`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PullBody {
     limit: i64,
 }

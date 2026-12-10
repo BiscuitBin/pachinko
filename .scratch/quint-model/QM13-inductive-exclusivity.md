@@ -455,8 +455,8 @@ nobody has run. Every probe runs through `just quint`, on a scratch module under
    `fired` empty, because a `tick` with nothing due fires `TickMovesTimeOn`. No guard
    and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
-   configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
-   pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
+   configuration: 2 payload tags, 3 consumers, 3 pockets, 3 record keys, ranks 0 to
+   3, pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
    `max_consecutive_expiries` 2. A ticket
    that cannot verify at these inside the CI job's timeout stops and asks. It does not
    shrink a domain or drop an instance. QM03 sets each instance's `--max-steps`; a

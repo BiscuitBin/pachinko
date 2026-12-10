@@ -1,7 +1,7 @@
 ---
 id: QM22
 title: "A mutant only two leases catch: a release that frees another lease's records"
-status: todo
+status: closed
 depends_on: [QM21]
 parallel_with: []
 branch: ticket/qm22-two-lease-mutant
@@ -11,6 +11,13 @@ estimated_size: M
 # QM22: A mutant only two leases catch: a release that frees another lease's records
 
 ## Context
+
+**Closed (2026-12-09), not built.** T45 removed joining (decision 0027) and landed
+first, as its answer X1 ruled, so there is no `pachinko_joined` for the mutant to name.
+On 2026-12-09 the maintainer ruled that what is still of value here moves to a new
+ticket: QM23 carries the mutant and the cap within a lease against `pachinko_walk`, from
+the empty start, with the runs that this ticket counted measured. "The fault, and why a
+narrower one changes nothing" below is the reading QM23 rests on.
 
 After QM21 the Quint model, `quint/pachinko.qnt`, has two instances. `pachinko_walk`
 starts from the empty deployment and is checked for 6 steps. `pachinko_joined` starts

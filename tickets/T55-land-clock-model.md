@@ -1441,14 +1441,15 @@ line that must print nothing follows its positive control. Set `base` to the bas
 step 0 named, and `base_plan` to the file step 1 saved. `stop` prints its reason and
 ends the run with status 1: run the block as a script, or in a shell that may be lost.
 
-```sh
+```bash
 set -o pipefail
 stop() { echo "STOP: $*" >&2; exit 1; }
 base=origin/quint-spec
 # the file step 1 saved: what the planner printed for the module as the base has it
 base_plan=
 [ -s "$base_plan" ] || stop "set base_plan to the file step 1 saved"
-mkdir -p ai_tmp/t55 && tmp=$(mktemp -d ai_tmp/t55/verify.XXXXXX) || stop "no temporary directory"
+mkdir -p ai_tmp/t55 || stop "no temporary directory"
+tmp=$(mktemp -d ai_tmp/t55/verify.XXXXXX) || stop "no temporary directory"
 mb=$(git merge-base HEAD "${base}") || stop "no merge base with ${base}"
 [ -n "$mb" ] || stop "empty merge base"
 # a model or a double the base held and the tree lost is a stop, not a skip
@@ -1826,6 +1827,7 @@ Two questions are asked of the maintainer (`ai_tmp/stop-1.md`, posted as `STOP 1
   - Only `crates/pachinko/src/clock.rs` implements `Clock` / builds `SystemClock` (`serve.rs`, `actor.rs`, and `http.rs` needed no changes; `http.rs:516,524` and `serve.rs:518,530,532,696,784` use `Instant::now()`/`.elapsed()` solely for request timing, shutdown grace, and test deadlines; only `clock.rs:61` calls `SystemTime::now()`).
   - `SystemClock` holds `{ anchor: Timestamp, start: Instant }` and retains `#[derive(Clone, Copy, Debug, PartialEq, Eq)]` and `#[non_exhaustive]`.
   - `Clock::now` (`crates/pachinko/src/clock.rs:71-75`) verbatim:
+
     ```rust
     impl Clock for SystemClock {
         fn now(&self) -> Timestamp {
@@ -1833,6 +1835,7 @@ Two questions are asked of the maintainer (`ai_tmp/stop-1.md`, posted as `STOP 1
         }
     }
     ```
+
   - Doc comment (`crates/pachinko/src/clock.rs:23-30`) quotes decision 0026 Consequences (`"where the monotonic clock does not count a suspend a lease lasts its awake time and the stamps fall behind true time by the time suspended"`) and decision 0019 branch A (`"lease_ttl, plus up to one sweep interval, plus the application of the tick in progress and of the command the owner is applying"`).
   - Unit tests in `crates/pachinko/src/clock.rs:103-154`: `now_is_after_the_epoch_and_does_not_go_back`, `at_elapsed_adds_whole_milliseconds_to_anchor_and_saturates` (`1_000 + 250 ms = 1_250` and saturation), and `a_time_before_the_epoch_has_no_timestamp_and_an_anchor_stands_apart_from_wall_time`.
 
