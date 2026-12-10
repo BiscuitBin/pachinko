@@ -8,8 +8,8 @@
 //! active whatever the clock says, so a late action processed before the lapse
 //! succeeds (decision 0019, the specification's Lease expiry comment).
 
-use super::Queue;
-use super::types::{DeadLetter, Lease, LeaseStatus, PocketFate, ShedReason, SupersededRecord};
+use super::types::{DeadLetter, Lease, PocketFate, ShedReason, SupersededRecord};
+use super::{Queue, advance_latest};
 use crate::clock::Clock;
 use crate::error::LeaseActionError;
 use crate::ids::{ConsumerId, LeaseId, PocketKey};
@@ -92,17 +92,15 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         consumer_id: &ConsumerId,
         lease: LeaseId,
     ) -> Result<(PocketFate, Lease), LeaseActionError> {
-        let pocket_key = self.authorise(consumer_id, lease)?;
-        let now = self.now();
-        let ended = self
+        let (clock, latest) = (&self.clock, &mut self.latest);
+        let (ended, now) = self
             .leases
-            .end(lease, LeaseStatus::Released { ended_at: now })
-            .ok_or(LeaseActionError::LeaseNotActive(lease))?;
+            .release_with(lease, consumer_id, || advance_latest(clock, latest))?;
         self.active_by_consumer.remove(consumer_id);
         // A lease's pocket always exists: no rule removes a pocket.
         let (fate, versions) = self
             .pockets
-            .release(&pocket_key)
+            .release(&ended.pocket_key)
             .unwrap_or((PocketFate::Idle, Vec::new()));
         self.keep_ended(&ended, now, versions);
         Ok((fate, ended))

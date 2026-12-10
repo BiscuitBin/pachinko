@@ -77,7 +77,7 @@ snapshot.
 | T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | todo |
 | T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | todo |
 | T54 | Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row | `T54-reject-unknown-fields.md` | T45 | none | done |
-| T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | todo |
+| T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | done |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" width="760" height="210" role="img" aria-labelledby="title desc">
 <title id="title">Two lapses add to both shed queues</title>
-<desc id="desc">At 0 prepare two records per pocket, defer a newer s and nack d. Tick at 10 in ordinary order A then B to give both lists A then B. Reversing the due set gives both lists B then A. The four entries are due at 30. The ordinary later report has identities in Python and two counts of two in Rust.</desc>
+<desc id="desc">At 0 prepare two records per pocket, defer a newer s and nack d. Tick at 10 in grant order A then B to give both lists A then B. Reversing the due set gives both lists B then A. The four entries are due at 30. Both implementations report no lapsed leases and two counts of two.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -33,7 +33,7 @@ text.muted { fill: var(--muted); }
 <rect x="434" y="66" width="149" height="60" rx="6" class="box info"/>
 <text x="508.5" y="96" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">A, then B</tspan></text>
 <rect x="591" y="66" width="149" height="60" rx="6" class="box info"/>
-<text x="665.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="665.5" dy="0">Python lists identities</tspan><tspan x="665.5" dy="15.6">Rust counts 2 and 2</tspan></text>
+<text x="665.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="665.5" dy="0">Both count</tspan><tspan x="665.5" dy="15.6">2 and 2</tspan></text>
 <text x="16" y="168" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Reversed control</tspan></text>
 <rect x="120" y="138" width="149" height="60" rx="6" class="box ok"/>
 <text x="194.5" y="168" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">Same setup</tspan></text>

@@ -12,11 +12,12 @@ S068, S070).
 import unittest
 from collections.abc import Callable
 
+from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
 from pachinko_double.model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import LeaseFenced
+from pachinko_double.refusals import LeaseFenced, RecordNotHeld
 from pachinko_double.rules import Registry, Table, dispatch
 from pachinko_double.settle import ACK, NACK, RELEASE, RENEW, Ack, Nack, Release, Renew
 
@@ -38,7 +39,7 @@ from .test_publish import pocket_order
 from .test_pull import RecordingOutcome
 
 
-def short_lease() -> tuple[Queue, object, str]:
+def short_lease() -> tuple[Queue, FakeClock, str]:
     """A 10 ms lease_ttl and one record held under c1's lease, pulled at T0."""
     queue, clock, _ = scenario_setting(lease_ttl=10)
     queue.publish("pk", "k", 1, b"v")
@@ -205,6 +206,7 @@ class FencingTest(unittest.TestCase):
     # scenario: S097
     def test_each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusal(self) -> None:
         queue, clock, theirs = short_lease()
+        clock.set(T0 + 500)
         reads = clock.reads
         actions: dict[str, Callable[[str], None]] = {
             "Ack": lambda lease_id: queue.ack("stranger", lease_id, "k"),
@@ -220,6 +222,52 @@ class FencingTest(unittest.TestCase):
                         (fenced.action, fenced.consumer_id, fenced.lease_id), (action, "stranger", lease_id)
                     )
         self.assertEqual(clock.reads, reads, "no refusal read the clock")
+        self.assertEqual(queue.snapshot().latest, T0, "no refusal moved latest")
+
+    # scenario: S100
+    def test_every_remaining_lease_action_refusal_leaves_the_latest_time_alone(self) -> None:
+        queue, clock, lease_id = short_lease()
+        queue.publish("pk", "queued", 1, b"q")
+        clock.set(T0 + 100)
+        queue.renew("c1", lease_id)
+        self.assertEqual(queue.snapshot().latest, T0 + 100)
+        clock.set(T0 + 500)
+        reads = clock.reads
+
+        for action, key in ((queue.ack, "missing"), (queue.nack, "missing"), (queue.ack, "queued"), (queue.nack, "queued")):
+            with self.subTest(key=key):
+                err = refused(self, queue, RecordNotHeld, lambda: action("c1", lease_id, key))
+                self.assertEqual((err.lease_id, err.record_key), (lease_id, key))
+                self.assertEqual(queue.snapshot().latest, T0 + 100)
+
+        for action, target_lease in (
+            (lambda: queue.ack("c2", lease_id, "k"), lease_id),
+            (lambda: queue.nack("c2", lease_id, "k"), lease_id),
+            (lambda: queue.renew("c2", lease_id), lease_id),
+            (lambda: queue.release("c2", lease_id), lease_id),
+            (lambda: queue.renew("c1", "never-issued"), "never-issued"),
+        ):
+            err = refused(self, queue, LeaseFenced, action)
+            self.assertEqual(err.lease_id, target_lease)
+            self.assertEqual(queue.snapshot().latest, T0 + 100)
+
+        self.assertIsInstance(queue.pull("c3", 10), NoPocketAvailable)
+        self.assertEqual(queue.snapshot().latest, T0 + 100)
+        self.assertEqual(clock.reads, reads)
+
+        queue.release("c1", lease_id)
+        self.assertEqual(queue.snapshot().latest, T0 + 500)
+        clock.set(T0 + 900)
+        ended_reads = clock.reads
+        for action in (
+            lambda: queue.ack("c1", lease_id, "k"),
+            lambda: queue.nack("c1", lease_id, "k"),
+            lambda: queue.renew("c1", lease_id),
+            lambda: queue.release("c1", lease_id),
+        ):
+            refused(self, queue, LeaseFenced, action)
+            self.assertEqual(queue.snapshot().latest, T0 + 500)
+        self.assertEqual((reads, ended_reads), (clock.reads - 1, clock.reads))
 
     # scenario: S051
     def test_renewals_do_not_stack(self) -> None:

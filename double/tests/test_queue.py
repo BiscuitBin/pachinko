@@ -79,7 +79,8 @@ REFUSE = Table("Open", (), NoGuardHolds.REFUSAL, lambda view, trigger: ScratchRe
 class NewQueueTest(unittest.TestCase):
     def test_a_new_queue_is_empty_and_holds_its_config(self) -> None:
         queue, clock, lease_ids = new_queue()
-        self.assertEqual(queue.snapshot(), Snapshot(config=DEFAULT_CONFIG, next_position=0))
+        self.assertEqual(queue.snapshot(), Snapshot(config=DEFAULT_CONFIG, next_position=0, latest=None))
+        self.assertIsNone(queue.snapshot().latest)
         self.assertEqual(clock.reads, 0)
         self.assertEqual(lease_ids.drawn, 0)
 

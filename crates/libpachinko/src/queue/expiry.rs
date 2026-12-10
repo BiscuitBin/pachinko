@@ -42,16 +42,18 @@ use crate::timestamp::Timestamp;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct TickReport {
-    /// The leases that lapsed, earliest `expires_at` first, each as it ended.
+    /// The leases that lapsed, earliest `expires_at` first and ties in grant
+    /// order (`TickAppliesInOrder`), each as it ended.
     pub lapsed: Vec<Lease>,
-    /// How many superseded records decayed.
+    /// How many superseded records decayed (`TickReportsLeasesAndCounts`).
     pub decayed_superseded: usize,
-    /// How many dead letters decayed.
+    /// How many dead letters decayed (`TickReportsLeasesAndCounts`).
     pub decayed_dead_letters: usize,
 }
 
 impl TickReport {
-    /// Whether the tick lapsed or decayed anything.
+    /// Whether the tick lapsed or decayed anything. A tick with no lapses and
+    /// zero decays still updates the queue's `latest` instant (`TickMovesTimeOn`).
     ///
     /// ```
     /// use libpachinko::TickReport;
@@ -70,11 +72,14 @@ impl TickReport {
 }
 
 impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
-    /// Processes everything the clock has made due, reading `now` once: every
-    /// active lease whose `expires_at` is at or before `now` lapses, earliest
-    /// first (`LeaseLapses`), and then every superseded record and dead letter
-    /// whose `expires_at` is at or before `now` decays. The cost is what is due,
-    /// never what is active or kept.
+    /// Moves `latest` on (`TickMovesTimeOn`) and drains everything due at that
+    /// one held `now = max(clock.now(), latest)` (`TickDrains`): every active
+    /// lease whose `expires_at <= now` lapses, earliest `expires_at` first and
+    /// ties in grant order (`TickAppliesInOrder`), and then every superseded
+    /// record and dead letter with `expires_at <= now` decays (including entries
+    /// shed at this tick with a zero TTL). Reports the lapsed leases in lapse
+    /// order and the two decay counts (`TickReportsLeasesAndCounts`). The cost
+    /// is what is due, never what is active or kept.
     ///
     /// A lapsed lease ends as [`LeaseStatus::Expired`] with `ended_at = now` and
     /// leaves the registry, so a second tick finds nothing, and its consumer holds

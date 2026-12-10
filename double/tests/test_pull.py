@@ -18,6 +18,7 @@ import inspect
 import unittest
 
 from pachinko_double.config import Config
+from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import ConfigValues, Snapshot, View
 from pachinko_double.invariants import check
 from pachinko_double.model import MINUTE, Lease, LeaseStatus, Mark, PocketStatus, Record, RecordStatus
@@ -528,3 +529,32 @@ class PullSignatureTest(unittest.TestCase):
     # class, where `pull` is the method, so evaluating it raised.
     def test_queue_pulls_annotations_name_its_two_answers(self) -> None:
         self.assertEqual(inspect.get_annotations(Queue.pull)["return"], Batch | NoPocketAvailable)
+
+
+class DuplicateLeaseIdTest(unittest.TestCase):
+    def test_a_claim_with_an_existing_lease_id_raises_defect_and_leaves_latest_alone(self) -> None:
+        class DuplicateLeaseIds:
+            def __init__(self) -> None:
+                self.drawn = 0
+
+            def next_id(self) -> str:
+                self.drawn += 1
+                return "dup-lease"
+
+        clock = FakeClock(100)
+        lease_ids = DuplicateLeaseIds()
+        queue = Queue(clock=clock, lease_ids=lease_ids)
+        publish(queue, "p1", "k1")
+        publish(queue, "p2", "k2")
+
+        first = batch(queue, "c1", 10)
+        self.assertEqual((first.lease, first.pocket), ("dup-lease", "p1"))
+        self.assertEqual(queue.snapshot().latest, 100)
+
+        clock.set(500)
+        before = queue.snapshot()
+        with self.assertRaises(Defect):
+            queue.pull("c2", 10)
+        self.assertEqual(lease_ids.drawn, 2)
+        self.assertEqual(queue.snapshot(), before)
+        self.assertEqual(queue.snapshot().latest, 100)

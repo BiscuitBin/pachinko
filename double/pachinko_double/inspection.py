@@ -1,7 +1,7 @@
 """The inspection seam: one complete, immutable snapshot of the queue's state.
 
 Tests, the checker and the rules' guards all read state through a `Snapshot`.
-It holds the config, `queue.next_position`, and every pocket, record, lease,
+It holds the config, `queue.next_position`, `queue.latest`, and every pocket, record, lease,
 superseded record and dead letter, each a frozen entity from model.py, in
 tuples. The specification's derived sets, such as a pocket's `held_records`,
 are computed once, when the snapshot is made, into read-only maps keyed by
@@ -72,6 +72,7 @@ def _is_ending(record: Record) -> bool:
 class Snapshot:
     config: ConfigValues
     next_position: int
+    latest: Timestamp | None = None
     pockets: tuple[Pocket, ...] = ()
     records: tuple[Record, ...] = ()
     leases: tuple[Lease, ...] = ()
