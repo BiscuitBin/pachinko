@@ -176,8 +176,11 @@ These rules hold for every module the specifications add.
   every store to it, and S090 and S091 pin it through the queue); and on 2026-12-08 in
   [decision 0026](../decisions/0026-clock-model.md) the maintainer ruled a tick's order
   as `Timekeeping`'s guarantee `TickAppliesInOrder` — lapses first ordered by `expires_at`
-  then grant order, then superseded records and dead letters ordered by `expires_at` then
-  creation order — which S102 and S103 pin through the queue.
+  then grant order (`S103` pins equal-expiry ties through the queue, alongside shed
+  entries added in lapse order), then superseded records and then dead letters ordered by
+  `expires_at` then creation order (`S102` and `S103` assert the counts; decay category and
+  within-category removal order are read from the code because `TickReport` exposes only
+  decay counts).
 - **A test that passed when first run is shown to bite.** The code is broken on purpose
   and the named test is seen to fail; the ticket that built the module lists the breaks.
 - **A path no input reaches is called directly.** A conversion that only a refusal

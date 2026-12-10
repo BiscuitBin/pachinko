@@ -21,9 +21,10 @@ recounts every trace against the model at its base, where `pachinko_walk`'s boun
 
 Two tickets come before this one. QM09 gave the model in `quint/pachinko.qnt` the clock:
 `now`, every timestamp, the three TTLs, both decay rules, and the actions
-`advance(millis)` and `tick` in `step`. It also added two model-only actions to `step`,
-`decaySuperseded(entry)` and `decayDeadLetter(entry)`, which decay one entry as
-`lapse(lease)` lapses one lease, and a second instance, `pachinko_zero_ttl`. It added
+`advance(millis)` and `tick` in `step`. Depending on QM09's Open point (`T55-1` finding B3)
+and step 3 ruling, `step` may also hold standalone `lapse(lease)`, `decaySuperseded(entry)`,
+and `decayDeadLetter(entry)` actions (or fold lapses and decays into tick-only stages),
+and the model may also hold a second instance, `pachinko_zero_ttl`. QM09 added
 nothing to `replayStep`. QM10 tied the model to the Rust: it added `replayStep`, the step
 relation the
 trace fixtures are generated from, committed the fixtures under `quint/traces/`, and wrote
@@ -106,13 +107,14 @@ grant sequence, refusal `latest` fixes), and the double. Step 2 reads the landed
 
 The two mismatches this ticket bridges:
 
-1. **One lease or one entry per step against the whole due set.** QM08's `lapse(lease)`
-   lapses one lease, at any moment, and QM09's `decaySuperseded(entry)` and
-   `decayDeadLetter(entry)` (if present after QM09's Open point) each decay one entry.
-   All three stay in `step` alone. The Rust has no such call: `Tick` moves `latest` and
-   lapses every due lease and then decays everything due (`TickDrains`). So none of the
-   three can be replayed, and only a model step that does a whole tick can map to
-   `WalkStep::Tick`.
+1. **One lease or one entry per step against the whole due set (if standalone actions
+   remain under QM09's Open point).** If QM09 keeps top-level `lapse(lease)`,
+   `decaySuperseded(entry)`, and `decayDeadLetter(entry)` actions in `step`, they apply
+   to one lease or entry at a time and stay in `step` alone (and if QM09 moves lapses
+   and decays into tick-only stages per `T55-1` finding B3, no standalone action remains in
+   `step`). Either way, the Rust has no single-item call (`Tick` moves `latest`, lapses
+   every due lease, and decays everything due per `TickDrains`), so only a whole `tick`
+   maps to `WalkStep::Tick` in `replayStep`.
 2. **A clock that can step back against a `latest` (`now`) that cannot.** Under `Form (a),
    held`, a negative `Advance` moves `Walk::clock` back while `Queue::latest` stays where
    it was from the last step that moved `latest`.
@@ -207,17 +209,23 @@ the ruling. QM09 keeps `tick` and `advance` in `step`; this ticket adds them to
     claim defects leave `latest` alone per `T55-1`, `2026-12-09`). A reading the Rust
     takes on the way to a refusal and discards is not one the Allium sees, so comparison
     is of `latest` (`Snapshot.latest`) and never of clock call counts.
-  - *The same first `latest`.* In Rust, `Snapshot.latest` starts at `Timestamp::default()`
-    (`0` ms), and `Walk` sets `clock` to `START` (`1,000`). If step 2 shows QM09's initial
-    `latest` matches `0` (or below every reading), forward and negative advances agree; if
-    QM09 started `latest` at `1,000`, step 3 reconciles it before replaying negative advances.
+  - *The same first `latest` and pre-read comparison.* In Rust, `Snapshot.latest` starts
+    at `Timestamp::default()` (`0` ms), while `T47` owns the specification's first value
+    (`QM09` recommends starting `latest` at `0` ms to match Rust). From `Init` through any
+    step before the first clock-reading rule fires (`fired` holds neither
+    `TickMovesTimeOn` nor any of the fourteen rules taking `at`): if `QM09` starts
+    `latest` at `0`, `snapshot.latest == model.latest` holds directly (`0 == 0`); if
+    `T47`/`QM09` uses a sentinel (`none`/`unset`), `replay.rs` tracks whether any
+    clock-reading rule has fired yet, asserts `snapshot.latest == Timestamp::default()`
+    before the first read, and asserts `snapshot.latest == model.latest` on and after it
+    instead of requiring raw `Init` equality.
   - *The same floor.* The walk's `advance` saturates at `0` (`saturating_add_signed`),
     so negative advances agree when QM09's `advance` floors `clock` at `0`.
 
   Under `advance`, `advance(millis)` maps to `WalkStep::Advance(millis)`, starting
   `clock` at `1,000` (`START`). After every step, state 0 included, the replay compares
-  the model's `clock` with `Walk::clock` and the model's `latest` (`now`) with
-  `Snapshot.latest` (`Walk::now`).
+  the model's `clock` with `Walk::clock` and checks `Snapshot.latest` (`Walk::now`) per
+  the pre-read / post-read rule above.
 - **Every timestamp is read from the fixture.** This ticket maps every row of the list
   in `replay.rs` that names QM11, and removes it: a lease's `granted_at` and
   `expires_at`, an ended lease's `ended_at`, a batch's and a renew's `expires_at`, a
@@ -261,7 +269,7 @@ the ruling. QM09 keeps `tick` and `advance` in `step`; this ticket adds them to
   length. The fixture stays one file under the hook's 768 KB (`.pre-commit-config.yaml`
   lines 92 and 93); a set that does not fit is a **Stop**.
 - **One more trace, for a tick that lapses two leases.** A witness per rule does not
-  give one: each of the seven can be reached by a tick that lapses a single lease, and
+  give one: each of the eight can be reached by a tick that lapses a single lease, and
   no plain walk has to hold the case. Recommended: one more run of the same shape as a
   witness run, whose `--observation` is an expression in place of a definition's name
   (`cli.js`: "a definition name or an expression"; read, not run, claim I). The
@@ -291,13 +299,13 @@ the ruling. QM09 keeps `tick` and `advance` in `step`; this ticket adds them to
 ## Claims this ticket checks
 
 No row of the README's "Claims the tickets check" names QM11 alone. Row 12 names every
-ticket that adds a run, and this one adds eight: seven witness runs and the run for a
+ticket that adds a run, and this one adds nine: eight witness runs and the run for a
 tick that lapses two leases. The lettered rows are claims this ticket rests on that
 nobody has run.
 
 | # | Claim | Check |
 | --- | --- | --- |
-| 12 | The whole of `verify-quint`, with eight more runs and longer states, finishes inside the CI job's timeout | step 5: time `just quint-traces diff` and the whole recipe against the `timeout-minutes` QM03 set. Not read |
+| 12 | The whole of `verify-quint`, with nine more runs and longer states, finishes inside the CI job's timeout | step 5: time `just quint-traces diff` and the whole recipe against the `timeout-minutes` QM03 set. Not read |
 | A | The `tick` that landed drains (`TickDrains`): `TickMovesTimeOn`, then every due lapse, then every due decay at one `latest` | step 2: read the model at the base and QM09's hand-back; one `just quint run` over a scratch copy, quoting a state before and after a `tick` with two leases due |
 | B | `docs/specs/pachinko.allium` fixes tick order via `TickAppliesInOrder` (`2026-12-08`, landed `T55`): earliest `expires_at` then grant order; shed entries across lease ends in lapse order; decays by category then `(expires_at, creation_order)` | step 2: confirm QM09's `tick` (and `last` if used) records/computes this order |
 | C | The Rust lapses earliest `expires_at` first and breaks equal-expiry ties by grant order (`u128` grant sequence in `crates/libpachinko/src/queue/leases.rs`), in one pass, then decays superseded records and then dead letters | step 2: cite `walk.rs` and `S103` (`equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts`) under `just test` |
@@ -305,7 +313,7 @@ nobody has run.
 | E | Each shed queue's order by expiry and arrival equals the model's creation order | the replay's state comparison, step 6. An argument, not read in any run |
 | F | A witness search reaches each of the eight clock/lapse/decay rules (`TickMovesTimeOn` included), and the tick that lapses two leases, within the steps and samples ruled | step 2, on a scratch copy of the model; `write` fails, and writes nothing, if one is not reached |
 | G | The fixture with timestamps and 31 witness traces is under 768 KB | step 2 measures the scratch set; step 5 measures the committed file |
-| H | QM09's ruled held two-value clock: the model's `clock` starts at `1,000`, its steps that read the clock match the Rust (`15` rules), its initial `latest` (`0` ms) matches `Timestamp::default()`, and `clock` has the Rust's floor at `0` | step 2: quote the model's `init`, each action's write to `latest` and `advance`'s arithmetic, beside `walk.rs` lines |
+| H | QM09's ruled held two-value clock: the model's `clock` starts at `1,000`, its steps that read the clock match the Rust (`15` rules), its initial `latest` (recommended `0` ms) matches `Timestamp::default()` or uses the pre-read rule above, and `clock` has the Rust's floor at `0` | step 2: quote the model's `init`, each action's write to `latest` and `advance`'s arithmetic, beside `walk.rs` lines |
 | I | `run --observation` takes an expression that reads `last`, `prev` and the state, and such a run writes one trace that ends where the expression first holds | step 2, on the scratch copy, for the tick that lapses two leases. Read in `cli.js` (the option's description), not run |
 
 ## Non-goals
@@ -544,7 +552,8 @@ apply, and every ticket of the series carries them word for word.
    Write `ai_tmp/qm11/plan.md`: `replayStep` before and after; confirm `TickAppliesInOrder`
    and whether QM09's `last` records the tick's lapse order or computes it directly from
    state; confirm QM09's ruled held two-value clock, the model's `advance` over negative
-   values and at a clock of 0, and its first `clock` and `latest` (`0` ms), quoted
+   values and at a clock of 0, and its first `clock` and `latest` (recommended `0` ms, or
+   pre-read sentinel paired with the pre-read / post-read comparison rule), quoted
    (claim H); the
    conversion of an instant; the expression for the tick that lapses two leases, with
    the run that reached it (claim I); the
@@ -571,9 +580,10 @@ apply, and every ticket of the series carries them word for word.
    **Stop** for the maintainer's ruling on "Design proposed in this ticket", with the
    findings in hand, and record it. The stop is mandatory before step 4 if any check
    below fails: the model's `tick` does not drain (`TickDrains`) or match `TickAppliesInOrder`
-   (or lacks order in `last` if needed); QM09's `advance` reading steps, initial
-   `latest` (`0` ms), or floor at `0` do not match the Rust; or the set does not fit
-   under 768 KB, or does not reach a rule or the tick that lapses two leases.
+   (or lacks order in `last` if needed); QM09's `advance` reading steps or clock floor
+   at `0` do not match the Rust (or initial `latest` differs without using the pre-read /
+   post-read comparison rule); or the set does not fit under 768 KB, or does not reach a
+   rule or the tick that lapses two leases.
 4. **The model.** Add `advance` and `tick` to `replayStep` in `quint/pachinko.qnt`. Run
    `just check-quint` and show it fail on the hash check, naming `just quint-traces`:
    the model changed and the fixtures did not. That failure is the red test for step 5.
@@ -598,8 +608,8 @@ apply, and every ticket of the series carries them word for word.
    - the fixture holds the trace `tick_lapses_two`, whose last step is a `tick` that
      lapsed two leases, one `tick` that
      decayed an entry and one `advance`; no `lapse` and no single-entry decay; a negative
-     advance when step 2 confirms QM09's initial `latest` and clock floor at `0` match
-     the Rust; and no trace
+     advance when step 2 confirms QM09's clock floor at `0` (and initial `latest` follows
+     step 2's pre-read / post-read comparison rule); and no trace
      of any instance but `pachinko_walk`. Say how each was counted, and show the
      counting command find a `pull` first;
    - `just test` **fails**, in the replay, on the first `advance` or `tick` it meets:
@@ -698,7 +708,8 @@ apply, and every ticket of the series carries them word for word.
 - `quint/pachinko.qnt` differs from `base` in `replayStep` only, by `advance` and `tick`,
   shown by `git diff "$base"...HEAD -- quint/pachinko.qnt`. `replayStep` offers no
   `lapse`, no `decaySuperseded` and no `decayDeadLetter`, and a negative advance when
-  step 2 shows QM09's initial `latest` and clock floor at `0` match the Rust.
+  step 2 confirms QM09's clock floor at `0` (and initial `latest` follows the step 2
+  pre-read / post-read rule against Rust `Timestamp::default()`).
 - Every trace in the fixture comes from `pachinko_walk`; the manifest's `main` says so,
   and no trace comes from `pachinko_zero_ttl`.
 - `just verify-quint` passes as shared rule 6 asks, with `Canary` violated on every
@@ -880,16 +891,17 @@ hash check; their output is quoted there.
 - **A model `now` (`latest`) that is not the Rust's latest read.** Under the ruled held
   clock (`"Form (a), held"`), `T55` aligned the Rust's reads with the Allium (`"State
   only (Recommended)"`, 2026-12-08; and `T55-1`, 2026-12-09: stepped id timestamps and
-  claims failing on id-source defects leave `latest` alone): `latest` starts at
+  claims failing on id-source defects leave `latest` alone): `Snapshot.latest` starts at
   `Timestamp::default()` (`0` ms) and advances only on `TickMovesTimeOn` and the
-  fourteen rules taking `at`. Only a difference in QM09's initial `latest` (if QM09 starts
-  it at `START = 1,000` or below `0` instead of `0`) could fail state-0 comparison; if
-  step 2 finds that, the maintainer rules at step 3 between amending QM09 or handling it
-  at step 0.
+  fourteen rules taking `at`. If QM09 adopts initial `latest = 0`, `model.latest ==
+  snapshot.latest` holds directly from `Init`; if `T47`/QM09 uses a distinct pre-read
+  sentinel (`none`/`unset`), `replay.rs` uses the pre-read / post-read rule under "Design
+  proposed" (`Timestamp::default()` before the first clock-reading step, `model.latest` on
+  and after it) rather than raw equality at `Init`.
 - **A negative advance.** Replayed under the ruled held clock whenever step 2 shows
-  QM09's initial `latest` (`0` ms) and `clock` floor at `0` (`saturating_add_signed`)
-  match the Rust (`T55` already unified the reading steps). Neither one-`now` nor a
-  refusing clock applies.
+  QM09's initial `latest` (`0` ms or pre-read sentinel) and `clock` floor at `0`
+  (`saturating_add_signed`) match the Rust (`T55` already unified the reading steps).
+  Neither one-`now` nor a refusing clock applies.
 - **`pachinko_zero_ttl`.** Ruled (`TickDrains`, decision 0026): one tick drains every due
   lapse then every due decay at its held `at` in a single pass, so QM09's `tick` and
   the Rust's `tick` agree on zero TTLs. No fixture comes from `pachinko_zero_ttl` unless
@@ -903,9 +915,9 @@ hash check; their output is quoted there.
   change comes second: it maps `advance`, `tick` and the timestamps there. Listing a
   step in place of mapping it needs a ticket to name and the maintainer's answer
   (step 7). Settled at the second merge.
-- **The numbers.** Whether QM10's `witness_steps` and `witness_samples` reach the seven
-  rules, and whether the set fits under 768 KB with timestamps, is measured at step 2
-  and ruled at step 3.
+- **The numbers.** Whether QM10's `witness_steps` and `witness_samples` reach the eight
+  rules (`TickMovesTimeOn` included) and `tick_lapses_two`, and whether the set fits under
+  768 KB with timestamps, is measured at step 2 and ruled at step 3.
 - **T43 and T45.** `tickets/T43-caller-contract.md` rules on what each action answers,
   the lease's id and the named refusals, and `tickets/T45-drop-joining.md` drops
   joining. The tickets they create change the mapping and the start of every fixture,

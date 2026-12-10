@@ -19,13 +19,14 @@ same deterministic setup twice: two queues with the same history.
 import unittest
 from collections.abc import Callable
 from dataclasses import replace
+from unittest.mock import patch
 
-from pachinko_double import decay
+from pachinko_double import decay, expiry
 from pachinko_double.config import Config
 from pachinko_double.effects import FakeClock
 from pachinko_double.expiry import LEASE_EXPIRES_AT, LEASE_LAPSED, TICK, LeaseExpiresAt, LeaseLapsed, Tick
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.invariants import check
+from pachinko_double.invariants import InvariantsBroken, check
 from pachinko_double.lease_end import Freed
 from pachinko_double.model import (
     DeadLetter,
@@ -807,10 +808,29 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         self.assertEqual(batch(queue, "c1", 0).lease, lease_id)
 
         queue.ack("c1", lease_id, "k")
+        k_view = record(queue, "pk", "k")
+        self.assertEqual(
+            (k_view.mark, k_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.ACKED, None, at(60), at(50)),
+        )
         queue.ack("c1", lease_id, "k")
+        k_repeat = record(queue, "pk", "k")
+        self.assertEqual(
+            (k_repeat.mark, k_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.ACKED, None, at(60), at(50)),
+        )
         queue.nack("c1", lease_id, "q")
+        q_view = record(queue, "pk", "q")
+        self.assertEqual(
+            (q_view.mark, q_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.NACKED, at(50), at(60), at(50)),
+        )
         queue.nack("c1", lease_id, "q")
-        self.assertEqual(record(queue, "pk", "q").nacked_at, at(50))
+        q_repeat = record(queue, "pk", "q")
+        self.assertEqual(
+            (q_repeat.mark, q_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.NACKED, at(50), at(60), at(50)),
+        )
         queue.renew("c1", lease_id)
         (renewed,) = queue.snapshot().leases
         self.assertEqual(renewed.expires_at, at(60))
@@ -937,3 +957,44 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         self.assertEqual(decay_report, TickReport(lapsed=(), decayed_superseded=2, decayed_dead_letters=2))
         after = queue.snapshot()
         self.assertEqual((after.superseded, after.dead_letters), ((), ()))
+
+
+class PartialTickTest(unittest.TestCase):
+    def _corrupted_queue(self) -> tuple[Queue, FakeClock]:
+        cfg = Config(lease_ttl=10, superseded_ttl=10, dead_letter_ttl=10, max_consecutive_expiries=2)
+        clock = FakeClock(0)
+        queue = Queue(cfg, clock=clock, lease_ids=NonMonotonicLeaseIds("lease-a", "lease-b"))
+        queue.publish("a", "k", 1, b"a")
+        queue.publish("b", "k", 1, b"b")
+        queue.publish("stale", "s", 2, b"s2")
+        queue.publish("stale", "s", 1, b"s1")
+        batch(queue, "c1", 10)  # due at 10
+        clock.set(1)
+        batch(queue, "c2", 10)  # due at 11
+        # Corrupt b's pocket to sit at max_consecutive_expiries while leased; pre-tick state satisfies every invariant.
+        queue._state.pockets["b"] = replace(queue._state.pockets["b"], consecutive_expiries=2)
+        self.assertEqual(check(queue.snapshot()), ())
+        return queue, clock
+
+    def test_a_tick_commits_valid_outcomes_before_an_invariant_failure_stops_it(self) -> None:
+        natural, c_natural = self._corrupted_queue()
+        c_natural.set(15)
+        with self.assertRaisesRegex(InvariantsBroken, "ExpiriesWithinLimit"):
+            natural.tick()
+        after_natural = natural.snapshot()
+        self.assertEqual(after_natural.latest, 15)
+        self.assertEqual(after_natural.pockets_keyed("a")[0].status, PocketStatus.QUEUED)
+        self.assertEqual(after_natural.pockets_keyed("b")[0].status, PocketStatus.LEASED)
+        self.assertEqual(len(after_natural.superseded), 1)
+
+        reversed_q, c_reversed = self._corrupted_queue()
+        c_reversed.set(15)
+        original = expiry.due_lapses
+        with patch.object(expiry, "due_lapses", lambda state, at: original(state, at)[::-1]):
+            with self.assertRaisesRegex(InvariantsBroken, "ExpiriesWithinLimit"):
+                reversed_q.tick()
+        after_reversed = reversed_q.snapshot()
+        self.assertEqual(after_reversed.latest, 15)
+        self.assertEqual(after_reversed.pockets_keyed("a")[0].status, PocketStatus.LEASED)
+        self.assertEqual(after_reversed.pockets_keyed("b")[0].status, PocketStatus.LEASED)
+        self.assertEqual(len(after_reversed.superseded), 1)

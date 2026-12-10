@@ -152,4 +152,17 @@ mod tests {
         assert_eq!(anchored.anchor, Timestamp::from_millis(5_000));
         assert!(anchored.now() >= Timestamp::from_millis(5_000));
     }
+
+    #[test]
+    fn now_adds_elapsed_monotonic_time_to_anchor() {
+        let past = Instant::now()
+            .checked_sub(Duration::from_secs(5))
+            .expect("host uptime should exceed 5 seconds");
+        let clock = SystemClock::reading(UNIX_EPOCH + Duration::from_millis(10_000), past).unwrap();
+        let reading = clock.now();
+        assert!(
+            reading >= Timestamp::from_millis(15_000) && reading <= Timestamp::from_millis(20_000),
+            "expected Clock::now to add ~5000 ms to 10000 ms anchor, got {reading:?}"
+        );
+    }
 }

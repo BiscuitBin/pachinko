@@ -443,11 +443,14 @@ Extended, not owned:
 - QM08 calls the six lease-end rules from a lapse. QM05 to QM07 own them. It adds
   `consecutive_expiries` to the state, and so to `PublishIntoNewPocket`, the two mark
   rules that reset it, both release rules and `ReviveIdlePocket`.
-- QM09 adds `latest` and the timestamps to every rule that stamps or reads one
-  (`Supersede`, `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket`,
-  `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`,
-  `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`, `LeaseLapses` and its expiry
-  rules), `at` on `LeaseLapsed`, completes `FiredMatchesGuards` and
+- QM09 adds `latest` and the timestamps to `LeaseLapses` and the eleven action rules
+  that take `at = max(now, queue.latest)` (`Supersede`, `DropStalePublish`,
+  `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`, `AckRepeats`,
+  `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`,
+  `ReleaseIdlesEmptyPocket`) beside its owned `TickMovesTimeOn`, `SupersededRecordDecays`,
+  and `DeadLetterDecays`, passes `at` on `LeaseLapsed(lease, at)` to the three expiry
+  rules that consume it (`LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront`,
+  `LeaseExpiryIdlesEmptyPocket`), completes `FiredMatchesGuards` and
   `UnansweredStepChangesNothing` for the clock and the tick (`advance` alone moves the
   clock with `fired` empty), and reads every effect stage by stage on a tick.
 

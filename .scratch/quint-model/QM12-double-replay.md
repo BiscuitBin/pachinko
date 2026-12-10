@@ -177,11 +177,17 @@ point for QM12, so every item below is this ticket's own.
   `new_queue` does, and compares it with the fixture's first state, whose `last` is
   `Init`. If that state already holds publishers or consumers (QM10 recommends a start,
   `replayInit`, that has taken the walk's three joins), the test first joins exactly
-  those, publishers then consumers, each in name order, and then compares. A first
-  state that holds anything else the double cannot reach by joining (a pocket, a
-  record, a lease, a shed entry or a `next_position` other than the new queue's own,
-  which is 0 today and which `tickets/T47-start-rule-and-config-bounds.md` may change
-  in the model and the double together) fails the test and
+  those, publishers then consumers, each in name order, and then compares. Before either
+  side has kept a clock reading (`Init` and any prefix of steps before the first
+  clock-reading rule fires), the double's `Snapshot.latest` is `None` while the model's
+  `latest` holds its initial value (`0` recommended in QM09, or unset per T47): the
+  replay asserts `snapshot.latest is None` (and `model.latest` equals its initial value)
+  rather than raw equality (`0 != None`) at `Init`, and asserts `snapshot.latest ==
+  model.latest` from the first step whose `fired` holds a clock-reading rule onward ("Time"
+  below). A first state that holds anything else the double cannot reach by joining (a
+  pocket, a record, a lease, a shed entry or a `next_position` other than the new
+  queue's own, which is 0 today and which `tickets/T47-start-rule-and-config-bounds.md`
+  may change in the model and the double together) fails the test and
   names the field. Alternative: assume the start QM10 ruled and compare from the first
   step. Not recommended: T45 changes the start, and an assumed start fails late and
   unclearly.
@@ -278,9 +284,16 @@ point for QM12, so every item below is this ticket's own.
   `T55` landed the ruled held clock and `Queue.latest` in
   `double/pachinko_double/queue.py` (`_State.latest`, starting at `None` — below any
   integer reading — and advancing via `_Now` and `Tick` to `max(reading, latest)`,
-  exposed as `Snapshot.latest`). So the model's `now` (`latest`) is compared with
-  `snapshot.latest` after every step, nothing about the clock is listed as uncompared,
-  and the Open point `"The double has no latest instant"` is closed.
+  exposed as `Snapshot.latest`). Because `double`'s `Snapshot.latest` starts at `None`
+  while the model's `latest` starts at its initial value (`0` recommended in QM09, or unset
+  per T47), the replay tracks whether any step in the trace has fired a clock-reading
+  rule (`TickMovesTimeOn` or any of the fourteen rules taking `at`): before the first
+  clock-reading rule fires (at `Init` and through any prefix of clockless publishes,
+  `NoPocketAvailable`, `advance`, or refusals), `Snapshot.latest` must stay `None` and the
+  model's `latest` must stay at its initial value; from the first step whose `fired` holds a
+  clock-reading rule onward, `Snapshot.latest == model.latest` is asserted after every
+  step. Nothing about the clock is listed as uncompared, and the Open point `"The double
+  has no latest instant"` is closed.
 
   What a tick answers. `Queue.tick()` returns a `TickReport(lapsed, decayed_superseded,
   decayed_dead_letters)`, matching the ruled `TickReportsLeasesAndCounts` (`answer` after
@@ -586,8 +599,9 @@ the hand-back names the file as it is.
    - how `answer` and `fired` are spelt in the fixture and what each is compared with;
    - the lease map's rule, with the model's lease identity as QM02 ruled it;
    - which of the three time cases the base is in, with the evidence, and, if a state
-     holds `latest`/`now`, confirm the ruled held two-value clock in QM09 and confirm
-     `_State.latest` and `Snapshot.latest` in the double;
+     holds `latest`/`now`, confirm the ruled held two-value clock in QM09, confirm
+     `_State.latest` (starting at `None`) and `Snapshot.latest` in the double, and state
+     the pre-read (`None`) vs post-read comparison rule for `Init` and prefix steps;
    - whether the base's model has `consecutive_expiries`, and so whether the
      not-compared list holds it;
    - each test's name and what makes it fail;

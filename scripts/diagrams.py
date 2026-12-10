@@ -472,7 +472,8 @@ TICK_TIMELINES = {
         "Backward clock holds at 20; partial stops only on corrupted state",
         "With the clock backward at renewal and tick 15, both Python and Rust hold time at 20: "
         "both lapse A at 20, decay the stale entry, renew B to 30, and lapse and decay B at 30. "
-        "On a hand-built corrupted state, Python commits A before rejecting B.",
+        "On a hand-built corrupted state where B is leased at max_consecutive_expiries, Python "
+        "commits TickMovesTimeOn and A before rejecting B on ExpiriesWithinLimit.",
         ("Before tick", "Tick at raw 15", "State after tick", "At tick 30"),
         [
             (
@@ -487,8 +488,8 @@ TICK_TIMELINES = {
             (
                 "Python on\ncorrupted state", "warn",
                 (
-                    "A valid, B broken\nStale entry due",
-                    "Lapse A, reject B\nstop before decay",
+                    "A due, B at cap\nStale entry due",
+                    "TickMovesTimeOn, A\nreject B before decay",
                     "A queued, B leased\nStale entry remains",
                     "—",
                 ),

@@ -249,3 +249,70 @@ fn a_lease_ends_entries_are_stamped_from_its_one_ended_at() {
     assert_eq!(report.lapsed.len(), 1, "the lease lapsed");
     stamped_from_the_end(&lapsed, &report.lapsed[0]);
 }
+
+// With a clock that steps by 1 ms on every read, a tick held at 100 removes only
+// entries due at or before 100 and leaves entries due at 101 in both shed queues.
+// obligation: guarantee.TickDrains
+// obligation: guarantee.TimeNeverDecreases
+#[test]
+fn a_tick_with_a_stepping_clock_uses_one_held_time_for_all_decays() {
+    let mut settings = config();
+    settings.lease_ttl = Duration::from_millis(100);
+    settings.superseded_ttl = Duration::from_millis(3);
+    settings.dead_letter_ttl = Duration::from_millis(5);
+    let clock = SteppingClock(Arc::new(AtomicU64::new(91)));
+    let mut queue = Queue::new(settings, clock, CountingLeaseIds::default()).unwrap();
+    let publish = |pocket: &str, key: &str, rank| {
+        Publication::new(
+            PocketKey::new(pocket),
+            RecordKey::new(key),
+            Rank::new(rank),
+            Payload::from(key.as_bytes()),
+        )
+    };
+    let pull = |queue: &mut SteppingQueue, who: &str| {
+        let PullOutcome::Batch { lease, .. } = queue.pull(&consumer(who), 10).unwrap() else {
+            panic!("expected a batch")
+        };
+        lease
+    };
+    queue.publish(publish("d1", "k", 1)).unwrap();
+    let l1 = pull(&mut queue, "c1"); // read 91
+    queue
+        .nack(&consumer("c1"), l1, &RecordKey::new("k"))
+        .unwrap(); // read 92
+    queue.publish(publish("d2", "k", 1)).unwrap();
+    let l2 = pull(&mut queue, "c2"); // read 93
+    queue
+        .nack(&consumer("c2"), l2, &RecordKey::new("k"))
+        .unwrap(); // read 94
+    queue.release(&consumer("c1"), l1).unwrap(); // read 95 -> dead letter d1 expires at 100
+    queue.release(&consumer("c2"), l2).unwrap(); // read 96 -> dead letter d2 expires at 101
+    queue.publish(publish("s", "k1", 2)).unwrap();
+    queue.publish(publish("s", "k1", 1)).unwrap(); // read 97 -> superseded k1 expires at 100
+    queue.publish(publish("s", "k2", 2)).unwrap();
+    queue.publish(publish("s", "k2", 1)).unwrap(); // read 98 -> superseded k2 expires at 101
+
+    assert!(queue.tick().is_empty()); // read 99 -> latest = 99
+    let report = queue.tick(); // read 100 -> latest = 100 (a second read would read 101)
+    assert_eq!(report.lapsed.len(), 0);
+    assert_eq!(
+        (report.decayed_superseded, report.decayed_dead_letters),
+        (1, 1),
+        "only the entries due at 100 decay"
+    );
+    let snapshot = queue.snapshot();
+    assert_eq!(snapshot.latest, Timestamp::from_millis(100));
+    assert_eq!(snapshot.superseded.len(), 1);
+    assert_eq!(snapshot.superseded[0].key.as_str(), "k2");
+    assert_eq!(
+        snapshot.superseded[0].expires_at,
+        Timestamp::from_millis(101)
+    );
+    assert_eq!(snapshot.dead_letters.len(), 1);
+    assert_eq!(snapshot.dead_letters[0].pocket_key.as_str(), "d2");
+    assert_eq!(
+        snapshot.dead_letters[0].expires_at,
+        Timestamp::from_millis(101)
+    );
+}

@@ -40,8 +40,10 @@ Allium's time condition on lapses in place of QM08's untimed one.
   tick (`docs/explanation/tick-order.md`).
 - `tickets/T42-clock-model.md` (`docs/decisions/0026-clock-model.md`, ruled on
   2026-12-07 and 2026-12-08) and `tickets/T55-land-clock-model.md` settled every point:
-  `"Form (a), held"` (`Queue.latest` clamped with `max(now, queue.latest)` on fourteen
-  action rules and `TickMovesTimeOn`), `"State only (Recommended)"` on refusals (plus
+  `"Form (a), held"` (`Queue.latest` clamped with `at = max(now, queue.latest)` on
+  `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`, and the eleven action
+  rules, plus `TickMovesTimeOn`, with the three expiry rules consuming
+  `LeaseLapsed(lease, at)`), `"State only (Recommended)"` on refusals (plus
   `T55-1` rulings on id-source claim defects and stepped id timestamps), `"Yes"` with
   `TickMovesTimeOn` on an empty tick, `"Several outcomes"`, `TickDrains`,
   `TickAppliesInOrder` (earliest `expires_at`, grant order for ties, shed entries in
@@ -146,7 +148,7 @@ processed, and how long after `lease_ttl`, is liveness and stays excluded (decis
 | Rules | `TickMovesTimeOn`, `SupersededRecordDecays`, `DeadLetterDecays` |
 | Invariants | `NackedHasItsTime`, `OnlyNackedHasNackTime`, `ShedBeforeExpiry`, `NackedBeforeExpiry`, `GrantedBeforeExpiry`, `EndedAfterGrant`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`, `GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest` |
 | Guarantees | `ExpiryRecoversWithinTtl` (as safety fragments), `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts` |
-| Partial or extended, not counted | `latest` and `at = max(now, queue.latest)` in every rule that reads or stamps a time (`Supersede`, `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`, `LeaseLapses` and its expiry rules), `at` on `LeaseLapsed`. `MarksStandHoweverLeaseEnds` (QM08's) and `EveryDropIsVisible` (QM07's), each completed by one clause. `FiredMatchesGuards` (QM02's), for a tick. `UnansweredStepChangesNothing` (QM02's), for `advance`. Every `effect_`, read stage by stage on a tick |
+| Partial or extended, not counted | `latest` and `at = max(now, queue.latest)` in `LeaseLapses` and the eleven action rules (`Supersede`, `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`) beside owned `TickMovesTimeOn`, `SupersededRecordDecays`, and `DeadLetterDecays`; `at` on `LeaseLapsed(lease, at)` consumed by the three expiry rules (`LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront`, `LeaseExpiryIdlesEmptyPocket`). `MarksStandHoweverLeaseEnds` (QM08's) and `EveryDropIsVisible` (QM07's), each completed by one clause. `FiredMatchesGuards` (QM02's), for a tick. `UnansweredStepChangesNothing` (QM02's), for `advance`. Every `effect_`, read stage by stage on a tick |
 
 ## Design proposed in this ticket
 
@@ -170,13 +172,15 @@ the one-value clock applies.
 - **Two values: `clock` and `latest` (`Form (a), held`).** `clock` is what
   `advance(millis)` moves by any amount in the walk's range (`-120`..`120`), back as
   well as forwards. `latest` (`queue.latest`) is the queue's monotonic held time:
-  `TickMovesTimeOn` and the fourteen clock-reading rules of the Allium (`Supersede`,
+  `TickMovesTimeOn` and the fourteen rules taking `at = max(clock, latest)` (`LeaseLapses`,
+  `SupersededRecordDecays`, `DeadLetterDecays`, and the eleven action rules `Supersede`,
   `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`,
   `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`,
-  `ReleaseIdlesEmptyPocket`, and the three `LeaseLapses` expiry rules) compute `at =
-  max(clock, latest)` and write `queue.latest = at`, and every stamp uses `at`. Refused
-  actions (including equal-rank `publish` and claim-id refusals/defects) and the three
-  non-clock publish rules leave `latest` untouched (`"State only (Recommended)"`,
+  `ReleaseIdlesEmptyPocket`) write `queue.latest = at` and stamp from `at`, while the
+  three expiry rules (`LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront`,
+  `LeaseExpiryIdlesEmptyPocket`) consume `LeaseLapsed(lease, at)` without reading the
+  clock. Refused actions (including equal-rank `publish` and claim-id refusals/defects) and
+  the three non-clock publish rules leave `latest` untouched (`"State only (Recommended)"`,
   `2026-12-08`; `T55-1`, `2026-12-09`).
 - **What `latest` is before any step reads the clock.** Decision 0026 left the first value
   of `latest` to start rules such as `T47` (the Rust initializes `latest` to
@@ -358,10 +362,13 @@ QM11 can:
   LeaseId)` using a monotonic `u128` grant sequence, so both the Rust and the model break
   equal-`expires_at` ties in grant order regardless of `LeaseId`.
 - **A held two-value clock (`"Form (a), held"`, landed in `T55`).** Decision 0026
-  ruled the held clock (`clock` moved by `advance`, and `latest` starting at `0` ms to
-  match `Timestamp::default()` with `clock` saturated at `0`). Neither one-`now` nor a
-  refusing clock landed, so `QM11` can replay negative advances once step 2 confirms the
-  initial `latest` (`0` ms) and floor at `0` match the Rust.
+  ruled the held clock (`clock` and `latest` held via `max(clock, latest)`); `T47` owns
+  the first value of `latest` (`docs/decisions/0026-clock-model.md` leaves it unspecified).
+  `QM09` recommends starting `latest` at `0` ms to match Rust's `Timestamp::default()`
+  (while the double uses `None`), with `clock` starting at `1,000` and `advance`
+  saturating `clock` at `0`. Neither one-`now` nor a refusing clock landed, so `QM11` can
+  replay negative advances once step 2 confirms initial `latest` and floor at `0` match
+  the Rust.
 - **Which steps move `latest`.** `T55` aligned the Rust with the Allium (`"State only
   (Recommended)"`, `2026-12-08`, and `T55-1` rulings, `2026-12-09`): `latest` moves only
   on `TickMovesTimeOn` and the fourteen rules taking `at` — never on equal-rank
@@ -741,8 +748,10 @@ apply, and every ticket of the series carries them word for word.
    Run `just check` on the untouched worktree and quote its last line, headed by the commit.
 2. **Read what landed, before writing.** Write `ai_tmp/qm09/landed.md`: confirm the ruled
    entries from `docs/decisions/0026-clock-model.md`, `T55`, and `docs/specs/pachinko.allium`
-   (`Form (a), held` with `Queue.latest`, fourteen action rules + `TickMovesTimeOn`,
-   `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, five `...NotAfterLatest`
+   (`Form (a), held` with `Queue.latest`, `LeaseLapses`, `SupersededRecordDecays`,
+   `DeadLetterDecays`, and the eleven action rules taking `at` + `TickMovesTimeOn`, with the
+   three expiry rules consuming `LeaseLapsed(lease, at)`, `TickDrains`,
+   `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, five `...NotAfterLatest`
    invariants, repeated `requires` as restatements, and no change to lapse intent). Then
    read the model and the hand-backs of QM03 and QM05 to QM08; record the bound, the
    lease-end definition, the "Not yet modelled" lines naming QM09 (including line 39
@@ -756,7 +765,8 @@ apply, and every ticket of the series carries them word for word.
    a port of its own for each run (QM03, ruling 6). Run claims A and B on a scratch module
    through `just quint`. Then write `ai_tmp/qm09/plan.md`:
    - the clock: `clock` and `latest` (`now`), `advance`, `TickMovesTimeOn`, and the
-     fourteen action rules taking `at = max(now, queue.latest)` and writing
+     fourteen rules taking `at = max(now, queue.latest)` (`LeaseLapses`,
+     `SupersededRecordDecays`, `DeadLetterDecays`, and the eleven action rules) and writing
      `queue.latest = at`, each beside the Allium's line; what `latest` is before any
      step reads the clock (`0` ms matching Rust `Timestamp::default()`), and `advance`'s
      saturation at `0`; and `UnansweredStepChangesNothing` as the README words it (`advance`
@@ -1166,8 +1176,9 @@ are not rerun here.
   and in `.scratch/quint-model/README.md`.
 - **Everything T41 and T42 leave open (closed by `docs/decisions/0026-clock-model.md`, landed in `T55`).**
   Ruled on 2026-12-07 and 2026-12-08: `"Form (a), held"` (`Queue.latest` clamped with
-  `max(now, queue.latest)` on fourteen action rules and `TickMovesTimeOn`), `"Several
-  outcomes"`, `"Yes"` with `TickMovesTimeOn` on an empty tick, `TickReportsLeasesAndCounts`
+  `max(now, queue.latest)` on `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`,
+  the eleven action rules taking `at`, and `TickMovesTimeOn`, with the three expiry rules
+  consuming `LeaseLapsed(lease, at)`), `"Several outcomes"`, `"Yes"` with `TickMovesTimeOn` on an empty tick, `TickReportsLeasesAndCounts`
   (lapsed leases in order and two decay counts), `TickDrains`, `TickAppliesInOrder`
   (earliest `expires_at`, grant order for ties, shed entries in lapse order, then decays by
   category and expiry then creation order), repeated `requires` as restatements, and no

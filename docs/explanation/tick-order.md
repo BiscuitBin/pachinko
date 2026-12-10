@@ -195,14 +195,17 @@ superseded entry (zero dead-letter decays), then at 30 both lapse B and decay on
 letter. Rust library callers see the two reports; the service's HTTP reads reflect the
 state after each completed sweep, and the operator sees separate count events.
 
-On a hand-built corrupted snapshot (outside `Queue`'s own hold) where B has
-`nacked_at = 20` behind a lease due at 15, Python's `Tick` step still checks and commits
-each due item in order: A lapses successfully first, then B's proposed dead letter fails
-`DeadLetter.NackedBeforeExpiry` (`nacked_at = 20 > expires_at = 15`), leaving A queued, B
-leased, and the stale entry due; a control reversing the due order fails B first and
-keeps A leased too.
+On a hand-built corrupted snapshot (outside `Queue`'s own transitions, with
+`max_consecutive_expiries = 2`, a due at `10`, b due at `11`, an unrelated stale
+superseded entry due at `10`, and b's pocket still `leased` with `consecutive_expiries =
+2` so every invariant holds before the tick), Python's `Tick` step still checks and
+commits each outcome in order: at tick 15, `TickMovesTimeOn` commits `latest = 15`, a
+lapses successfully first (`a` becomes `queued` with `consecutive_expiries = 1`), and
+then b's lapse fails `ExpiriesWithinLimit` (`consecutive_expiries = 3 > 2`), leaving
+`latest = 15`, a queued, b leased, and the stale entry due; a control reversing the due
+order fails b first and keeps a leased too.
 
-![With the clock backward at renewal and tick 15, both Python and Rust hold time at 20, lapse A at 20 with one superseded decay, renew B to 30, and lapse and decay B at 30. On a hand-built corrupted state, Python commits A before rejecting B, or keeps A leased if due order is reversed.](tick-order/partial-tick.svg)
+![With the clock backward at renewal and tick 15, both Python and Rust hold time at 20, lapse A at 20 with one superseded decay, renew B to 30, and lapse and decay B at 30. On a hand-built corrupted state, Python commits TickMovesTimeOn and A before rejecting B on ExpiriesWithinLimit, or keeps A leased if due order is reversed.](tick-order/partial-tick.svg)
 
 ## Candidate orders and implementation costs
 
@@ -240,8 +243,11 @@ library boundary. Each point T41 gathered evidence for was ruled in
 - **Clock source, latest time, and idle ticks:** Ruled as the queue's `latest` time, the
   `TickMovesTimeOn` rule on `Timekeeping`, and anchored monotonic in `SystemClock` for
   the service (N33, atomicity, latest time on idle ticks).
-- **Expiry guards (N37) and Lease expiry comment:** Kept `<= now` (standing against the
-  held time in rule bodies) as named restatements in the `Clock` comment.
+- **Expiry guards (N37) and Clock expiry rules:** Updated the three temporal triggers
+  (`LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`) to compare `expires_at <=
+  max(now, queue.latest)` and the N37 expiry-rule restatements (`requires:
+  lease.expires_at <= at`) to judge against the held time `at`, documented in the
+  `Clock` comment.
 - **Lapse intent and overdue leases:** No behavioural change; an overdue lease ends at
   the next tick.
 - **Order and tick report:** Ruled as `TickAppliesInOrder` and `TickReportsLeasesAndCounts`

@@ -269,7 +269,8 @@ The matrix shows which notes each finding rests on.
      read from the state the lapses left as its own checked outcome (so zero-TTL entries
      created by a lapse decay in the same tick, as before). `Timekeeping` states
      `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` and `TickReportsLeasesAndCounts`.
-10. **Does a rejected action have a `now`?** S085 says a changed mark "reads no clock".
+10. **Does a rejected action have a `now`?** When raised, S085 described a changed mark
+    as reading no clock (revised to "leaves the latest time alone" under decision 0026).
     The double reads the clock at most once per outcome and only when a rule reads `now`,
     so a refusal reads none. Is that behaviour the specification should state, or a
     property of the Rust's clock (N28)?
