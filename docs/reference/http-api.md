@@ -199,7 +199,7 @@ fails:
 | Check | Refusal |
 | --- | --- |
 | The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
-| The body is not the JSON the route takes (including any unknown field on the body or on a row), or `records` is empty | 400 `bad_request`, naming any unknown field and, on a row, its 0-based `records[n]` path |
+| The body is not the JSON the route takes (including any unknown field on the body or on a row), or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path) |
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row (`row N`) |

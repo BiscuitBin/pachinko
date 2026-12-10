@@ -432,7 +432,7 @@ fn batch_row_unknown_field(client: &Client) {
         &client.batch_raw(&body.to_string()),
         400,
         "bad_request",
-        "records[1].publisher_id: unknown field `publisher_id`",
+        "the target type: records[1].publisher_id: unknown field `publisher_id`",
     );
     assert_nothing_landed(client);
 }
