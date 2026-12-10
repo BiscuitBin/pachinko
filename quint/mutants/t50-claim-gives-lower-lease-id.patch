@@ -1,14 +1,17 @@
-# mutant: a claim hands out descending distinct lease ids below the high-water mark
+# mutant: once an ended lease exists, a claim hands out a lower lease id below the high-water mark
 # instance: pachinko_walk
 # property: LeaseIdsNeverReused
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -514,10 +514,10 @@
+@@ -514,10 +514,13 @@
      if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
        val pocket = frontPocket(state)
        val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
 -      val lease_id = new_lease_id(state.last_lease_id)
-+      val lease_id = 10 - state.leases.length()
++      val lease_id = if (state.leases.indices().exists(l => state.leases[l].status != LeaseActive))
++        state.last_lease_id - 1
++      else
++        new_lease_id(state.last_lease_id)
        val claimed = {
          ...state,
 -        last_lease_id: lease_id,

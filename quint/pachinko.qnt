@@ -415,10 +415,10 @@ module pachinko {
   }
 
   // new_lease_id(now, last), without `now` (see "Not yet modelled"): the next
-  // integer above `last`. Every property reads only order, so taking the next
-  // integer keeps every property's truth unchanged without adding
-  // nondeterminism to `step`. No property reads this definition;
-  // `effect_PullClaimsFrontPocket` checks `state.last_lease_id >
+  // integer above `last`, keeping every order-only property unchanged without
+  // extra nondeterminism. Properties read this only via `guard_PullClaimsFrontPocket`
+  // (`FiredMatchesGuards`, `ConsumerIdAcceptedOnFirstUse`), where it always
+  // holds; `effect_PullClaimsFrontPocket` checks `state.last_lease_id >
   // prev.last_lease_id` apart from it.
   pure def new_lease_id(last_id: int): int =
     last_id + 1
