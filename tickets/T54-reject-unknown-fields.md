@@ -357,11 +357,11 @@ pull request quotes that run.
 
 ### Adversarial review
 
-T54-1, over the whole diff `1fe682d...5ef5f16`. Reviewer: Codex with `gpt-6.2-sol` (Sol)
+T54-1, over the whole diff as it stood at `0dedec9` (`1fe682d...0dedec9`, the change, its tests and pages). Reviewer: Codex with `gpt-6.2-sol` (Sol)
 in place of §14's `gpt-6-astra`, as the maintainer asked for this ticket, `codex exec -s
 read-only`, two lenses in parallel (conformance, breakage). Triage: a fresh-context Claude
 Opus 5.5 subagent that neither wrote nor reviewed the change; it checked each finding by
-reading the code and by probing the built binary. No high-severity finding, so one round.
+reading the code and by probing the built binary. No high-severity finding was valid, so §14 asks for no second round, and the fixes (`5ef5f16`) and the hand-back edits (`d62436a`) were not re-reviewed by Sol.
 
 | Finding | Severity | Verdict | Reason | Outcome |
 | --- | --- | --- | --- | --- |
@@ -378,6 +378,14 @@ reading the code and by probing the built binary. No high-severity finding, so o
 
 The re-run after the fixes is the Verification output above, at `d62436a`. The raw
 findings and verdicts stay in `ai_tmp/review/T54-1/`.
+
+A closing `/code-review` (Claude Opus 5.5, medium, read-only, over `1fe682d...6aec59d`)
+found one nit, the doubled echo of breakage-4, which Open points already holds. A wider
+search than the Verification block's, `rg -n -i 'unknown field|is ignored|field
+ignored|fields? (are|is) ignored' docs README.md crates loadgen double -g
+'!docs/decisions/**' -g '!CHANGELOG.md'` at `6aec59d`, found no page that says an
+unknown field is ignored: its two "is ignored" lines are about `RUST_LOG` and the gate's
+recipe order.
 
 ### Who did what
 
