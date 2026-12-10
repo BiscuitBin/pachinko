@@ -1630,10 +1630,10 @@ new ids match "The obligations" on a module without T46.
 
 ### The Quint model (step 4)
 
-Commit `a2cd2c9` updated `quint/pachinko.qnt`, `quint/mutants/*.patch` and
-`docs/decisions/0022-quint-model-of-the-queue.md`.
+Commit `a2cd2c9` (revised in `660a775`) updated `quint/pachinko.qnt`,
+`quint/mutants/*.patch` and `docs/decisions/0022-quint-model-of-the-queue.md`.
 
-Model changes at `a2cd2c9`:
+Model changes at `a2cd2c9` and `660a775`:
 
 - Added one line under "Not yet modelled" beside the clock line, naming `QM09`, for
   the lease id's UUIDv7 timestamp, its relation to `now`, and its stepping where no id
@@ -1646,6 +1646,8 @@ Model changes at `a2cd2c9`:
   gaps change no property's truth while extra nondeterminism in `step` or `pull` would
   grow the 5-step symbolic search space (`pachinko_walk` already uses `pass-shards=10`
   to stay under CI's 20-minute ceiling) and complicate `everyIdAnsweredByOneRule`.
+  Properties read `new_lease_id` only via `guard_PullClaimsFrontPocket`
+  (`FiredMatchesGuards`, `ConsumerIdAcceptedOnFirstUse`), where it always holds;
   `effect_PullClaimsFrontPocket` checks `state.last_lease_id > prev.last_lease_id` and
   `state.leases == prev.leases.append({ id: state.last_lease_id, ... })` apart from
   `new_lease_id`.
@@ -1667,10 +1669,11 @@ Model changes at `a2cd2c9`:
     lease, a claim reuses `state.last_lease_id` (violated at 4 steps).
   - `t50-claim-skips-last-lease-id.patch` (property `LeaseIdsBelowLast`): a claim
     omits `last_lease_id: lease_id` (violated at 2 steps).
-  - `t50-claim-gives-lower-lease-id.patch` (property `LeaseIdsNeverReused`): a claim
-    assigns `10 - state.leases.length()` and keeps `last_lease_id` at the high-water
-    mark so `UniqueLeaseId` and `LeaseIdsBelowLast` still hold while ids descend
-    (violated at 4 steps).
+  - `t50-claim-gives-lower-lease-id.patch` (property `LeaseIdsNeverReused`): once a
+    non-active (ended) lease exists, a claim assigns `state.last_lease_id - 1` and
+    keeps `last_lease_id` at the high-water mark so `UniqueLeaseId` and
+    `LeaseIdsBelowLast` still hold while a claim after an ended lease drops below it
+    (violated at 4 steps: publish, claim, release, claim).
 - Re-cut four existing patches whose context lines moved, keeping each patch's exact
   mutation and target property:
   - `qm03-claim-ignores-held-lease.patch` (`OneActiveLeasePerConsumer`)
@@ -1678,14 +1681,14 @@ Model changes at `a2cd2c9`:
   - `qm05-batch-exceeds-cap.patch` (`OldestFirst`)
   - `qm05-second-consumer-handed-leased-pocket.patch` (`ExclusivePocket`)
 - Updated `docs/decisions/0022-quint-model-of-the-queue.md` with dated notes
-  (`2026-12-10`) correcting "A lease has no such key in the Allium" and recording the
-  new counts: 10 rules, 39 properties, 10 witnesses and 21 mutants.
+  (`2026-12-09`) revising "A lease has no such key in the Allium" to past tense and
+  recording the new counts: 10 rules, 39 properties, 10 witnesses and 21 mutants.
 - Fixtures and gates on `1fe682d`: `quint/traces/` and `just quint-traces` are absent
   (`just --summary` lists no `quint-traces`). `just check-quint` typechecks
   `quint/pachinko.qnt` and `just verify-quint` verifies properties, witnesses and
   mutants; neither reads a fixture.
 
-Checks at `a2cd2c9`:
+Checks at `660a775`:
 
 ```text
 just check-quint
@@ -1693,15 +1696,338 @@ check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
 exit 0
 ```
 
-Static checks of `scripts/verify-quint-model.py` (`files`, `lists`, `mutants`, `cut`,
-`partition`) passed on `a2cd2c9` (1 instance, 10 rules, 10 witnesses, 39 properties,
-21 mutants); all 21 patches applied cleanly under neutral `git apply`, and all 7 new
-and re-cut patches typechecked, parsed and passed `verify-quint-model.py same`.
-`just verify-quint` is pending the manager's local run on this push.
+At `660a775`, `git apply --check` passed on all 21 patches under `quint/mutants/`,
+static checks of `scripts/verify-quint-model.py` (`files`, `lists`, `mutants`) passed
+(1 instance, 10 rules, 10 witnesses, 39 properties, 21 mutants), and the re-cut
+`t50-claim-gives-lower-lease-id.patch` applied, typechecked, parsed and passed
+`verify-quint-model.py same`. `just verify-quint` is pending the manager's local run.
 
 ### The shape of `LeaseIds::next` (step 5)
 
+Fixed by decision 0025 (`docs/decisions/0025-caller-contract.md`, open point 9 and
+consequences 1, 3 and 6): the id stays behind `libpachinko::lease_ids::LeaseIds`;
+`next` is handed the claim rule's `now`; the claim reads `now` once before asking the
+source; `Queue` keeps `last_lease_id` starting at 0; `libpachinko` gains no randomness
+trait; and a source that hands back an id not above the last is a defect (never a
+refusal), leaving the queue unchanged and stopping the service's owner as today.
+
+#### 1. Is `next` also handed the last id granted?
+
+Options weighed against the tree at `660a775`:
+
+- **Option A — Handed `now` alone (`fn next(&self, now: Timestamp) -> Result<LeaseId, LeaseIdError>`).**
+  The source keeps its own record of the last id it issued behind an `Arc`. Clones of
+  one source shared by two queues never issue the same id twice, preserving the clause
+  in `crates/libpachinko/src/queue.rs` ("a shared `CountingLeaseIds` keeps counting for
+  both").
+  *Costs in this tree:* the last id lives in two places (`Queue` and the source) and
+  can diverge when a queue is cloned or when a failed claim consumes an id from the
+  source while `Queue.last_lease_id` stays unchanged; a future write-ahead log would
+  have to restore both; storing a 128-bit last id inside `&self` needs a `Mutex` (or
+  multi-word atomic protocol) because stable Rust has no `AtomicU128`; and in
+  `double/pachinko_double/queue.py`, `Outcome.draw_lease_id` stays outside the working
+  copy (`_State`), leaving PD01's open point on a draw surviving an uncommitted outcome.
+- **Option B — Handed `now` and the last id (`fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`).**
+  The source is a pure function of `(now, last)` (plus any immutable startup seed in
+  the service), mirroring `new_lease_id(now, queue.last_lease_id)` in
+  `docs/specs/pachinko.allium`. `Queue.last_lease_id` is the single source of truth; a
+  failed claim consumes no id; no `Mutex` or `Arc<AtomicU64>` is needed in either Rust
+  source; and `double/pachinko_double/queue.py` draws against `_State.last_lease_id`
+  inside the working copy, closing PD01's open point.
+  *Costs in this tree:* two queues built over clones of one source start at the same
+  `last_lease_id` and produce the same ids at the same timestamps, so the sentence in
+  `Queue`'s doc comment changes. Step 2's search over `crates/` and `double/` found
+  zero tests that share one `CountingLeaseIds`, `EpochSerialLeaseIds` or
+  `SequentialLeaseIds` across two queues: only the `CountingLeaseIds` doctest
+  (`crates/libpachinko/src/lease_ids.rs`), the `EpochSerialLeaseIds` unit test
+  `two_ids_differ_and_share_the_epoch` (`crates/pachinko/src/lease_ids.rs`), and the
+  `Queue` doc comment mention cloning a source to share its counter (the remaining
+  `source.clone()` calls in `queue/pull.rs` and `tests/queue/pull.rs` clone custom test
+  fakes solely to read back an `AtomicUsize` draw count for one queue).
+
+**Choice:** Option B — `fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`.
+
+*Spelling of "the last id" before any grant:* `LeaseId` starting at
+`LeaseId::from_u128(0)` (RFC 9562 section 5.9's Nil UUID,
+`00000000-0000-0000-0000-000000000000`) rather than `Option<LeaseId>`:
+
+- Matches `Queue.last_lease_id: Integer` starting at `0` (consequence 3) and
+  `new_lease_id(now, queue.last_lease_id)` in `docs/specs/pachinko.allium`.
+- Every valid UUIDv7 has `ver = 0b0111` and `var = 0b10`, so its 128-bit value is at
+  least `0x0000_0000_0000_7000_8000_0000_0000_0000 > 0`; `0` is strictly below every
+  valid UUIDv7 even at `now = 0`.
+- `lease <= self.last_lease_id` uniformly rejects a broken source returning `0` on the
+  very first claim, whereas `Option<LeaseId>::None` would need a separate branch to
+  reject `0` on the first grant.
+- *Cost of `LeaseId` over `Option<LeaseId>`:* a source implementation must not assume
+  `last == 0` is a previously issued id at millisecond `0`; checking `fresh > last`
+  first (step 6) handles `last == 0` at `now == 0` without a special case.
+
+#### 2. Where the check lives, and what becomes of `StillActive` and `Exhausted`
+
+- **Where the check lives.** `Queue::claim_front_pocket` (`crates/libpachinko/src/queue/pull.rs`)
+  reads the clock once (`let granted_at = self.latest.max(self.clock.now());`, without
+  writing `self.latest` yet), calls `self.lease_ids.next(granted_at, self.last_lease_id)?`,
+  and checks `if lease <= self.last_lease_id` before claiming the pocket or writing
+  `self.latest`, `self.last_lease_id` or the lease registry. Because `libpachinko`
+  accepts any `LeaseIds` implementation, a check in the source alone cannot catch a
+  broken source. Inside the built-in sources (`CountingLeaseIds` and `UuidV7LeaseIds`),
+  RFC 9562 section 6.2's "Monotonic Error Checking" is satisfied constructively by
+  checking `fresh > last` and stepping when `fresh <= last`; adding a second runtime
+  error branch inside a sound source would be dead code under `just coverage`.
+- **`LeaseIdError::StillActive` and `Leases::is_active`.**
+  - *Drop `StillActive` and replace with `LeaseIdError::NotAboveLast { given: LeaseId, last: LeaseId }`; remove `Leases::is_active` from `claim_front_pocket` (chosen).*
+    By `LeaseIdsBelowLast`, every kept active lease satisfies `l.id <= self.last_lease_id`,
+    so `lease <= self.last_lease_id` catches 100% of active lease ids (`StillActive`)
+    and also catches every lower id, every repeat of a forgotten lease's id, and `0` on
+    the first grant. `Leases::is_active` is used only in `claim_front_pocket` (and one
+    unit test assertion in `queue/leases.rs`), so removing it leaves no unreachable
+    branch and no dead code.
+  - *Alternatives rejected:* keeping `StillActive` after `lease <= self.last_lease_id`
+    creates an unreachable branch (hurting coverage); keeping `StillActive` before
+    `lease <= self.last_lease_id` splits one contract violation into two variants based
+    on whether an ended lease was kept or forgotten; renaming the check while keeping
+    the variant name `StillActive` is factually wrong for a forgotten lease's id.
+- **`LeaseIdError::Exhausted` and fallibility of `LeaseIds::next`.**
+  - *Keep `LeaseIds::next` fallible (`Result<LeaseId, LeaseIdError>`) and keep `LeaseIdError::Exhausted` (chosen).*
+    A sound source never fails in ordinary use, yet the UUIDv7 space is finite (no
+    version 7 value exists above `0xffff_ffff_ffff_7fff_bfff_ffff_ffff_ffff`, and
+    `Timestamp` wraps `u64` while `unix_ts_ms` is 48 bits). Both boundary cases are
+    unruled and go to the maintainer at step 6's stop. Keeping `Result<LeaseId, LeaseIdError>`
+    fits the existing trait shape, lets `next` return `Err(LeaseIdError::Exhausted)`
+    (or another variant if step 6's answer distinguishes `now >= 2^48`) without
+    panicking or forcing a source to return a bogus id to trip `NotAboveLast`, and
+    accommodates either answer at step 6's stop (any variant for `now >= 2^48` or
+    `ver`/`var` is finalized after that answer; if the maintainer's answers made every
+    boundary infallible, `Exhausted` could still be kept for custom sources or
+    revisited before step 7).
+  - *Alternative rejected:* making `next` infallible (`-> LeaseId`) cannot report a
+    boundary error cleanly through `PullError::LeaseId` without panicking or emitting
+    a dummy id `<= last`.
+- **Not a refusal of the contract.** Every `LeaseIdError` variant represents a defect
+  of the deployment or source, never a named refusal of `Pull`; `crates/libpachinko/src/lib.rs`,
+  `docs/reference/api.md` and `crates/libpachinko/README.md` will state this where they
+  list pull outcomes and refusals.
+
+#### 3. The service's owner stop (`ServeError::LeaseIdsExhausted`)
+
+- **Option A — Keep `ServeError::LeaseIdsExhausted` and rewrite its display string.**
+  Avoids a breaking rename on `ServeError`, but leaves a variant named `Exhausted`
+  carrying broken-source defects (`NotAboveLast`, and any `TimestampOutOfRange` /
+  `NotUuidV7` from step 6) while discarding the underlying `LeaseIdError`.
+- **Option B — Rename `ServeError::LeaseIdsExhausted` to `ServeError::LeaseId(#[from] LeaseIdError)` (chosen).**
+  Removes the stale "serial is exhausted" name and text, mirrors
+  `ServeError::Config(#[from] ConfigError)` in `crates/pachinko/src/error.rs` and
+  `PullError::LeaseId(#[from] LeaseIdError)` in `crates/libpachinko/src/error.rs`, and
+  preserves the exact `LeaseIdError` that stopped the owner. Cost: public breaking
+  change on `pachinko` (already breaking from replacing `EpochSerialLeaseIds`),
+  reported by `just semver` and recorded in `CHANGELOG.md`.
+
+#### 4. Keeping every failing branch under test (invariant 7, >= 90% coverage)
+
+- **Library (`crates/libpachinko/src/queue/pull.rs`).** `Queue<R, C, L>` is already
+  generic over `L: LeaseIds`. Unit and integration tests plug in purpose-built faulty
+  sources (repeating `last`, returning a lower id, repeating a forgotten lease's id,
+  returning `0`, returning `Err(Exhausted)`, plus non-v7 / out-of-range sources per
+  step 6's answer).
+- **Service (`crates/pachinko/src/actor.rs`).** Today `own`, `apply`, `pull`, `sweep`
+  and `publish_each` take concrete `ServiceQueue`, and tests reached the stop via
+  `EpochSerialLeaseIds::starting_at(u64::MAX)`. All five functions are private to
+  `actor.rs` (`start` is `pub(crate)` over `ServiceQueue`). Parameterizing those five
+  private functions over `<C: Clock, L: LeaseIds>` keeps `ServiceQueue` and `start`
+  concrete with zero public API change while letting `actor.rs` tests run `own` over
+  faulty and exhausted `LeaseIds` fakes directly, covering `Err(PullError::LeaseId(_))`
+  without adding any `#[cfg(test)]` or `testing`-feature setter for `last_lease_id` on
+  `Queue`.
+
+#### 5. What the library checks of an id beyond `lease > last_lease_id` (not chosen here; put to step 6's stop)
+
+- **Version (`ver = 0b0111`, bits 48..51) and variant (`var = 0b10`, bits 64..65):**
+  - *Check both `ver` and `var`.* Checking `ver` alone would pass version 7 under
+    another RFC 9562 section 4.1 variant. Checking both treats a non-v7 id returned by
+    a source as a contract defect (e.g. `LeaseIdError::NotUuidV7(LeaseId)`), leaving
+    snapshot, `last_lease_id` and `Queue.latest` unchanged and stopping the owner (and
+    raising `Defect` in the double). Enforces ruling 2 for every `LeaseIds` plugged
+    into `Queue`, making wire row 8 unconditionally true. Cost: adds a check and error
+    variant beyond `pachinko.allium`'s formal `requires: lease_id > queue.last_lease_id`,
+    and requires custom/test `LeaseIds` fakes to emit valid v7 bits for accepted grants.
+  - *Check neither.* `Queue` checks only `lease > self.last_lease_id`, matching
+    `pachinko.allium`'s formal `requires` and RFC 9562 section 6.12's opacity guidance.
+    Cost: a faulty `LeaseIds` emitting rising non-v7 values is not caught by `Queue`;
+    a lease can then hold a non-v7 id, so wire row 8 holds of a sound source alone
+    (which `docs/reference/http-api.md` and the hand-back then state).
+- **Comparing the id's 48-bit timestamp with `now`:**
+  - *Do not check the timestamp in `Queue`.* Keeps `Queue` independent of stepping and
+    clamping rules (RFC 9562 section 6.1 allows altering timestamps; section 6.12
+    advises opacity), relying on `LeaseIds` contract tests for the timestamp relation.
+    Cost: a faulty `LeaseIds` that returns rising UUIDv7s ignoring `now` is not caught
+    by `Queue`.
+  - *Check the timestamp against `now` and `last_lease_id` in `Queue`.* Catches a
+    source ignoring `now`, at the cost of coupling `Queue` to one stepping predicate
+    (and interacting with step 6's answer on `now >= 2^48`) plus an extra error
+    variant not in `pachinko.allium`.
+
+Neither question is chosen here; both are put to the maintainer at step 6's stop.
+
+#### 6. Names coined
+
+- Parse error: `ParseLeaseIdError::Malformed` (replaces `NotThirtyTwoHexDigits`).
+- `LeaseIdError` variants: `Exhausted` (kept), `NotAboveLast { given: LeaseId, last: LeaseId }`
+  (replaces `StillActive`), plus `TimestampOutOfRange(Timestamp)` and/or
+  `NotUuidV7(LeaseId)` / `TimestampMismatch` as step 6's answers direct.
+- Real service source: `UuidV7LeaseIds` (replaces `EpochSerialLeaseIds`, satisfying
+  Verification stale-text 2). Fake stays `CountingLeaseIds` (Rust) and
+  `SequentialLeaseIds` (Python double).
+- Service owner stop error: `ServeError::LeaseId(#[from] LeaseIdError)` (replaces
+  `ServeError::LeaseIdsExhausted`).
+
 ### The counter layout (step 6)
+
+Read directly from `https://www.rfc-editor.org/rfc/rfc9562.txt` (fetched to
+`ai_tmp/rfc9562.txt`, sections 4, 4.1, 4.2, 5.7, 5.9, 6.1, 6.2, 6.3, 6.9, 6.12 and 8).
+Fixed by decision 0025: a version 7 UUID (48-bit big-endian Unix-epoch millisecond
+timestamp `unix_ts_ms`, `ver = 0b0111` in bits 48..51, `var = 0b10` in bits 64..65,
+74 variable bits in `rand_a` bits 52..63 and `rand_b` bits 66..127); timestamp is the
+claim's `now` and never a second clock read, or `last`'s timestamp or the next where
+no id stamped `now` would be above `last`; `granted_at` stays `now`; ids strictly rise.
+
+#### Options weighed
+
+- **Method 1 — Fixed Bit-Length Dedicated Counter (RFC 9562 section 6.2), with per-id
+  random trailing bits (RFC narrative).** A 12-to-42-bit counter in `rand_a` (optionally
+  extending into leftmost `rand_b`), randomly initialized per tick (optionally with
+  leftmost 0 rollover guard), with fresh random trailing bits per id in `rand_b`.
+  *Costs:* per-id or per-tick `getrandom` calls can fail in ordinary use (against
+  consequence 1, "a sound source never fails", triggering stop case 1); seeding an
+  in-process CSPRNG requires either adding a dependency (invariant 9) or rolling a
+  PRNG by hand plus mutable state (`Mutex`) inside `&self`; stepping the timestamp
+  when the 12-to-42-bit counter overflows while trailing bits are below all-1s steps
+  while higher UUIDv7 values remain at `last_ts` (triggering stop case 3); a 12-bit
+  counter overflows after at most 4096 claims/ms (2048 with 1-bit guard); and a 42-bit
+  counter leaves only 32 trailing random bits.
+- **Method 1 variant — Dedicated 12-bit counter in `rand_a` (starting at 0) with a
+  fixed 62-bit startup-drawn value in `rand_b` (0 for fakes).**
+  *Costs:* departs from RFC Method 1 (no per-tick random counter seed, no per-id random
+  trailing bits); stepping `ts` at counter `0xfff` leaves higher UUIDv7 values at
+  `last_ts` whenever `rand_b < 2^62 - 1` (triggering stop case 3), while carrying into
+  `rand_b` collapses this layout into Method 2; only 4096 claims/ms before stepping
+  ahead of `now`; 62 random bits (2 fewer than today's 64-bit epoch).
+- **Method 2 — Monotonic Random (RFC 9562 section 6.2), zero-seeded 74-bit counter
+  (no random bits, `getrandom` removed).** All 74 bits (`rand_a || rand_b`) start at 0
+  on each new tick and increment by 1.
+  *Costs:* departs from RFC Method 2 (seed is 0, not random; spans `rand_a` + `rand_b`);
+  gives up all three properties of today's service (first id becomes completely
+  predictable; two runs across a restart with no log repeat ids whenever post-restart
+  `now` is at or before the prior run's last id's timestamp; service no longer refuses
+  to start on OS RNG failure), triggering stop case 2 and requiring maintainer
+  authorisation for `just lock` (network recipe that also runs `pixi lock` and `npm
+  install`).
+- **Method 2 — Monotonic Random (RFC 9562 section 6.2), 74-bit counter across
+  `rand_a || rand_b`, incremented by 1, startup-seeded with 73 random bits and a 1-bit
+  zero rollover guard in the service (`UuidV7LeaseIds`) and zero-seeded in the fakes
+  (`CountingLeaseIds`, `SequentialLeaseIds`) [chosen].**
+  *(Sub-variants also weighed: `rand_b`-only 62 random bits with 12-bit zero guard in
+  `rand_a` uses 2 fewer random bits than today's 64-bit epoch; 64-bit startup seed with
+  10-bit zero guard matches 64 bits today but has 512 times higher same-ms restart
+  overlap than 73 bits.)*
+- **Method 3 — Increased Clock Precision (RFC 9562 section 6.2).** Set aside:
+  `Timestamp` (`crates/libpachinko/src/timestamp.rs`) holds whole milliseconds, step 1
+  confirmed no merged T42 follow-up changed `Timestamp`, and consequence 1 forbids a
+  second clock read.
+
+#### Chosen bit layout and stepping rule
+
+Big-endian 128-bit UUIDv7 layout (RFC 9562 section 5.7):
+
+- Bits 0..47 (48 bits, octets 0..5): `unix_ts_ms` (unsigned milliseconds since Unix
+  epoch).
+- Bits 48..51 (4 bits, high nibble of octet 6): `ver = 0b0111` (7).
+- Bits 52..63 (12 bits, octets 6..7): `rand_a` = upper 12 bits of the 74-bit counter
+  (`counter >> 62`). On a new timestamp tick, initialized to `0` (bit 52, rollover
+  guard) followed by 11 startup random bits (bits 53..63) in `UuidV7LeaseIds`, or `0`
+  in `CountingLeaseIds` and `SequentialLeaseIds`.
+- Bits 64..65 (2 bits, MSBs of octet 8): `var = 0b10`.
+- Bits 66..127 (62 bits, octets 8..15): `rand_b` = lower 62 bits of the 74-bit counter
+  (`counter & ((1 << 62) - 1)`). On a new timestamp tick, initialized to 62 startup
+  random bits in `UuidV7LeaseIds`, or `0` in `CountingLeaseIds` and `SequentialLeaseIds`.
+
+Let `seed` be the 73-bit startup value (`0 <= seed < 2^73`) drawn once via
+`getrandom::fill(&mut [0u8; 10])` (masked to 73 bits) in `UuidV7LeaseIds::new()` (which
+returns `Err(ServeError::RandomSource(...))` if the OS RNG fails), or `0` in the fakes.
+Let `compose_v7(ts, counter)` pack `(ts << 80) | (7 << 76) | ((counter >> 62) << 64) | (2 << 62) | (counter & ((1 << 62) - 1))`,
+and `MAX_COUNTER_74 = (1 << 74) - 1`, `MAX_TS_48 = (1 << 48) - 1`.
+
+Given `(now, last)` (with `now` handled per the maintainer's answer when
+`now.as_millis() > MAX_TS_48`):
+
+1. Compute `fresh = compose_v7(now_ms, seed)`. If `fresh > last`, return `fresh`
+   (stamped `now`; covers the first claim where `last == 0` even at `now == 0`, and
+   every claim where `now_ms > last_ts`).
+2. Otherwise (`fresh <= last`, i.e., `now_ms == last_ts` with `last >= fresh`, or
+   `now_ms < last_ts` when the clock stepped back): let `last_ts = last >> 80`. If any
+   version 7 UUID stamped `last_ts` is strictly above `last` (for any UUIDv7 `last`,
+   whenever its 74-bit counter is `< MAX_COUNTER_74`), return the smallest such UUIDv7
+   at `last_ts` (for any UUIDv7 `last`, `compose_v7(last_ts, last_counter + 1)` —
+   stamped `now` when `now_ms == last_ts`, or stamped `last_ts` when `now_ms < last_ts`).
+   This leaves at least `2^73` (`≈ 9.44 × 10^21`) increments per millisecond before
+   rollover in `UuidV7LeaseIds` (`2^74` in the fakes).
+3. Otherwise (no version 7 UUID stamped `last_ts` is above `last`; for a UUIDv7 `last`,
+   all 74 counter bits equal `1`, `last_counter == MAX_COUNTER_74`): if
+   `last_ts < MAX_TS_48`, return `compose_v7(last_ts + 1, seed)` (stamped `last_ts + 1`,
+   leaving `granted_at` at `now`). If `last_ts == MAX_TS_48`, no UUIDv7 exists above
+   `last` (handled per the maintainer's answer at step 6's stop).
+
+#### Departures from RFC 9562 section 6.2's narrative of Method 2
+
+1. RFC section 6.2 says "`rand_b` section SHOULD be utilized" for Method 2; this layout
+   spans `rand_a` (12 bits) and `rand_b` (62 bits) jointly as one 74-bit counter (using
+   section 5.7's "fill the 74 bits, jointly" and section 6.2's leftmost 1-bit zero
+   rollover guard).
+2. RFC section 6.2 step 3 says on a new timestamp tick to "re-initialize the desired
+   counter method to the new timestamp and generate new random bytes". `UuidV7LeaseIds`
+   draws its 73-bit seed once at start and re-initializes to that startup seed on each
+   new tick rather than calling `getrandom` per tick, so `next` never performs a
+   fallible OS draw in ordinary use (consequence 1: "a sound source never fails") and
+   remains stateless over `(now, last)`.
+3. RFC section 6.2 allows incrementing by 1 ("The increment value MAY be 1 when the
+   number of UUIDs generated in a particular period of time is important and
+   guessability is not an issue") while advising against it where unguessability of
+   subsequent ids matters. We increment by 1 (matching RFC section 8's note that UUIDs
+   are not security capabilities and matching today's `+1` serial).
+4. The deterministic fakes (`CountingLeaseIds` and `SequentialLeaseIds`) initialize the
+   74-bit counter to `0` rather than a random seed; this zero-seeded form is this
+   ticket's variant for effect-free tests and not RFC section 6.2's text.
+
+#### Where the arithmetic lives, `getrandom`, and the three conditional stop cases
+
+- **Where the arithmetic lives:** Pure UUIDv7 composition and monotonic stepping live in
+  `crates/libpachinko/src/lease_ids.rs` (zero effects; `just effects` passes), shared
+  by `CountingLeaseIds` (`seed = 0`) and `crates/pachinko/src/lease_ids.rs`'s
+  `UuidV7LeaseIds` (`seed` from `getrandom::fill`). `double/pachinko_double/effects.py`
+  implements the identical zero-seeded 74-bit arithmetic in Python.
+- **`getrandom`:** Stays in `crates/pachinko/Cargo.toml`; `Cargo.lock` is untouched and
+  `just lock` is not needed.
+- **Check of step 6's three conditional stop cases:** None of the three holds:
+  1. *Changes anything in decision 0025?* No: timestamp is `now` or stepped `last_ts` /
+     `last_ts + 1`, no second clock read, sound source never fails during `next`, ids
+     strictly rise, no randomness trait added to `libpachinko`.
+  2. *Gives up any of today's service's three properties?* No: (a) a run's first id
+     carries 73 random bits from the OS CSPRNG (9 more bits than today's 64-bit epoch;
+     subsequent ids are predictable once one is seen, as today); (b) two runs with no
+     log differ with collision probability `0` on distinct milliseconds and
+     `(k + m - 1) / 2^73` on the exact same millisecond (`2^-73` for one id per run,
+     512 times lower than today's `2^-64`, and `<= 2^-64` up to `k + m = 513`; stated
+     explicitly beside today's `2^-64` in the stop question's restart section); (c) the
+     service still refuses to start with `ServeError::RandomSource` if the OS RNG fails.
+  3. *Steps early while a higher UUIDv7 exists at the stepped-from timestamp?* No: step
+     2 confirmed decision 0025 implies reading 1, and this 74-bit counter steps to
+     `last_ts + 1` only when all 74 variable bits are `1` (`last >= max_v7_at(last_ts)`),
+     leaving zero unused UUIDv7 values at `last_ts`.
+
+Therefore steps 5 and 6 stand on T50's authority and are reported in the step 6 stop
+message without asking, while the mandatory unruled questions (end of ids, `now` past
+48 bits, version/variant and timestamp checks in `Queue`, and the restart-without-log
+boundary) go to the maintainer after checkpoint T50-2 review.
 
 ### The two cases the record does not rule, and what the library checks of an id
 
