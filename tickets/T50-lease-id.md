@@ -2334,7 +2334,7 @@ Failed in:
 
 --- failure method_parameter_count_changed: pub method parameter count changed ---
 Failed in:
-  libpachinko::LeaseView::new takes 3 parameters, but now takes 4 parameters
+  libpachinko::LeaseView::new takes 3 parameters [...], but now takes 4 parameters [...]
 
 --- failure trait_method_parameter_count_changed: pub trait method parameter count changed ---
 Failed in:
@@ -2479,7 +2479,7 @@ unchanged in text and test name:
 | `S100` | `S106` | `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` |
 | `S101` | `S107` | `every_lease_has_a_unique_id_at_or_below_the_last_granted` |
 
-At `1b61a3b` and at `8f46a43` the tags `// scenario: S104` to `S107` sit on those four
+At `1b61a3b` and at `ffa0a2f` the tags `// scenario: S104` to `S107` sit on those four
 tests, and on the lease-id class of `double/tests/test_pull.py`. Several sections were
 written before the merge and name the old ids: steps 7 to 10, "What T42 and T47 are
 owed", and the rows of round 1 of T50-3. Read them through this table. Under steps 1
@@ -2829,13 +2829,12 @@ With the id in the key, the lease the snapshot lists second (pocket `b`, the low
 lapses before the one it lists first, where the test expects the listed order, which
 stands for grant order. The builder then put the key back to
 `lease.expires_at` and reported `just python-double` green (307 tests). That green run
-is requoted at `8f46a43` under "Verification output".
+is requoted at `ffa0a2f` under "Verification output".
 
 The manager carries A01 (the dated note), A02 and A03 (under "Handed back"). `8f46a43`
 touched only `docs/decisions/0022-quint-model-of-the-queue.md` and
-`double/tests/test_expiry.py`, so the closing rerun is `just check` and
-`just python-double` at `8f46a43`. `just verify-quint` at `1b61a3b` stands, since no
-model, specification or mutant file changed.
+`double/tests/test_expiry.py`. The closing rerun is the whole Verification block at
+`ffa0a2f`, under "Verification output".
 
 ### Verification output
 
@@ -3202,7 +3201,7 @@ Failed in:
 --- failure method_parameter_count_changed: pub method parameter count changed ---
 [... the lint's description elided ...]
 Failed in:
-  libpachinko::LeaseView::new takes 3 parameters, but now takes 4 parameters
+  libpachinko::LeaseView::new takes 3 parameters [...], but now takes 4 parameters [...]
 
 --- failure trait_method_parameter_count_changed: pub trait method parameter count changed ---
 [... the lint's description elided ...]
@@ -3225,29 +3224,52 @@ items. Each is a break this ticket intends, under decision 0025, and each is rec
 - `LeaseView::new` takes the lease's `lease_id`.
 - `LeaseIds::next` is handed the time and the last id granted.
 
-#### At `8f46a43` (2026-12-10)
+#### At `ffa0a2f` (2026-12-10)
 
-`8f46a43` applies the closing review's fixes. It touches no model, specification or
-mutant file, so `just verify-quint` at `1b61a3b` stands. `git diff --stat 1b61a3b
-8f46a43`:
-
-```text
- docs/decisions/0022-quint-model-of-the-queue.md |  6 ++++--
- double/tests/test_expiry.py                     | 15 +++++++++++++++
- 2 files changed, 19 insertions(+), 2 deletions(-)
-```
-
-Of the block's searches, only the two stale-text searches read a path the fix commit
-touched (`double/tests`). They were rerun read-only at `8f46a43`, with the worktree
-clean, in the block's exact form after its positive control. This is a delta: the rest
-of the block was not rerun at `8f46a43`. It stands at `1b61a3b`, plus the gate below.
+The whole block and the extra probes were run again at `ffa0a2f`, the commit that first
+carried these notes, after the closing review's fixes (`8f46a43`) and with the worktree
+clean. It started at 14:59 and ended at 15:40 (`America/Los_Angeles`). Against
+`1b61a3b`, `ffa0a2f` adds the closing review's fixes (`docs/decisions/0022-quint-model-of-the-queue.md`,
+`double/tests/test_expiry.py`), these notes, `tickets/README.md`'s status and one line
+of `CHANGELOG.md` (the manager's: `LeaseIds::next`'s parameter named `now`, as in the
+code). The lines below are every command line of the block, as `bash -v` echoed it, and
+every status and result line it printed; the build, test and plan output between them
+is left out. Nothing printed `exit 1`.
 
 ```text
+set -o pipefail
+base=origin/quint-spec
+just check-specs; echo "exit $?"
+exit 0
+just analyse-specs; echo "exit $?"
+exit 0
+just plan-spec pachinko; echo "exit $?"
+exit 0
+rg -c '^    id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c '^    last_lease_id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'let lease_id = new_lease_id\(at, queue\.last_lease_id\)' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'requires: lease_id > queue\.last_lease_id' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'ensures: queue\.last_lease_id = lease_id' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'lease: Lease\{id: lease_id\}' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c '^            lease\.id$' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'invariant UniqueLeaseId|invariant LeaseIdsBelowLast|@guarantee LeaseIdsNeverReused' \
+  docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'ensures: Batch\(' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -n 'Renewed\(|Marked\(|Released\(|Published\(|when: (Ack|Nack|Renew|Release)\(consumer, lease_id' \
+  docs/specs/pachinko.allium
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
 rg -c -i 'lease id' crates docs/reference docs/explanation README.md double/pachinko_double \
   | head -3; echo "exit $?"
-double/pachinko_double/invariants.py:1
-docs/reference/testing.md:6
-crates/libpachinko/src/queue/leases.rs:1
 exit 0
 rg -n -U -i '32(\s|_|//[/!]?|#)+(lower-case(\s|//[/!]?|#)+)?hex|NotThirtyTwoHexDigits|carries no `lease_id`' \
   crates docs/reference docs/explanation docs/project docs/how-to README.md \
@@ -3259,27 +3281,155 @@ rg -n -U -i "the double's, not the specification's|exposes no lease identity|Epo
   double/pachinko_double double/tests double/README.md
 if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 exit 0
-```
-
-```text
-$ just check; echo "exit $?"
-...
-All checks passed and the worktree is unchanged.
+rg -c 'Lease ids' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
 exit 0
-$ just python-double; echo "exit $?"
-...
-Ran 307 tests in 0.138s
-
+rg -c '0025' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
+exit 0
+mkdir -p ai_tmp
+rg -o --no-filename -r '$1' '^\s*// scenario: (S0(?:27|76|90))$' crates/libpachinko/tests/queue \
+  >| ai_tmp/t50-scenarios.txt
+rc=$?; echo "rg exit $rc (must be 0)"
+rg exit 0 (must be 0)
+sort -u ai_tmp/t50-scenarios.txt >| ai_tmp/t50-scenarios-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-scenarios-uniq.txt)
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
+exit 0 (3 of 3)
+rg -n '^\s*// scenario: S028$' crates/pachinko/tests/http.rs; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' \
+  '^\s*// obligation: (invariant\.UniqueLeaseId|invariant\.LeaseIdsBelowLast|guarantee\.LeaseIdsNeverReused)$' \
+  crates >| ai_tmp/t50-obligations.txt
+rc=$?; echo "rg exit $rc (must be 0)"
+rg exit 0 (must be 0)
+sort -u ai_tmp/t50-obligations.txt >| ai_tmp/t50-obligations-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-obligations-uniq.txt)
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
+exit 0 (3 of 3)
+just plan-spec pachinko >| ai_tmp/t50-plan.json; echo "exit $?"
+exit 0
+rg -o 'rule-failure\.PullClaimsFrontPocket\.[0-9]+' ai_tmp/t50-plan.json | sort -u \
+  >| ai_tmp/t50-planned.txt; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' \
+  '^\s*// obligation: (rule-failure\.PullClaimsFrontPocket\.[0-9]+)$' crates | sort -u \
+  >| ai_tmp/t50-tagged.txt; echo "exit $?"
+exit 0
+if [ -s ai_tmp/t50-planned.txt ] && [ -s ai_tmp/t50-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+diff ai_tmp/t50-planned.txt ai_tmp/t50-tagged.txt; echo "exit $?"
+exit 0
+rg -c 'obligation: rule-success\.PullWithinLease$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:2
+exit 0
+rg -c 'obligation: rule-success\.PullFindsNoPocket$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:2
+exit 0
+git diff --stat "${base}...HEAD" | tail -1; echo "exit $?"
+exit 0
+git diff --stat "${base}...HEAD" -- loadgen; echo "exit $?"
+exit 0
+just test-loadgen; echo "exit $?"
+exit 0
+if [ -f quint/pachinko.qnt ]; then
+  just check-quint; echo "exit $?"
+  recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
+  if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
+    echo "verify-quint discovery failed; stop" >&2; exit 1
+  fi
+  case " $recipes " in
+    *" check-quint "*) ;;
+    *) echo "verify-quint discovery control failed (check-quint missing); stop" >&2; exit 1 ;;
+  esac
+  case " $recipes " in
+    *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+    *) echo "verify-quint: absent from the validated recipe list" ;;
+  esac
+fi
+exit 0
+just --summary exit 0 (must be 0)
+verify-quint: quint: verified in 2412 s: 1 instance, 39 properties, 10 witnesses, 21 mutants, 42 runs, 1 receipt
+exit 0
+if [ -d double ]; then
+  just python-double; echo "exit $?"
+fi
+Ran 307 tests in 0.141s
 OK
 exit 0
-$ git status --short; echo "exit $? (must print nothing)"
+just test; echo "exit $?"
+     Summary [   2.288s] 311 tests run: 311 passed, 0 skipped
+exit 0
+just coverage; echo "exit $?"
+     Summary [   2.310s] 311 tests run: 311 passed, 0 skipped
+TOTAL                                      8336               139    98.33%         636                 5    99.21%        4982                50    99.00%           0                 0         -
+exit 0
+just effects; echo "exit $?"
+effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;
+effects: the fixture trips every ban exactly once, and pachinko trips none.
+exit 0
+just deps-unused; echo "exit $?"
+exit 0
+just semver; echo "exit $?"
+semver: libpachinko baseline 611a86e1bf72cd5db20a68d61ed6dab6efa42fcc
+     Summary no semver update required
+exit 0
+just check-docs; echo "exit $?"
+exit 0
+just check; echo "exit $?"
+effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;
+effects: the fixture trips every ban exactly once, and pachinko trips none.
+     Summary [   2.308s] 311 tests run: 311 passed, 0 skipped
+TOTAL                                      8336               139    98.33%         636                 5    99.21%        4982                50    99.00%           0                 0         -
+     Summary [   2.289s] 311 tests run: 311 passed, 0 skipped
+All checks passed and the worktree is unchanged.
+exit 0
+git status --short; echo "exit $? (must print nothing)"
 exit 0 (must print nothing)
 ```
 
+The extra probes at `ffa0a2f`, with the same filter:
+
+```text
+set -o pipefail
+base=origin/quint-spec
+rg -c '^\s*// obligation: rule-failure\.PullClaimsFrontPocket\.4$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:1
+exit 0
+rg -o 'when-set\.PullClaimsFrontPocket\.[A-Za-z_.]+' ai_tmp/t50-plan.json | sort -u >| ai_tmp/t50-ws-planned.txt; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' '^\s*// obligation: (when-set\.PullClaimsFrontPocket\.[A-Za-z_.]+)$' crates | sort -u >| ai_tmp/t50-ws-tagged.txt; echo "exit $?"
+exit 0
+if [ -s ai_tmp/t50-ws-planned.txt ] && [ -s ai_tmp/t50-ws-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+diff ai_tmp/t50-ws-planned.txt ai_tmp/t50-ws-tagged.txt; echo "exit $?"
+exit 0
+git diff "${base}...HEAD" -- docs/specs/pachinko.allium | rg -c '^\+'; echo "exit $?"
+50
+exit 0
+git diff "${base}...HEAD" -- docs/specs/pachinko.allium | rg -n '^\+.*expires_at'
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+git diff "${base}...HEAD" -- crates/pachinko/src/http/leases.rs crates/pachinko/src/http.rs | rg -n '^\+.*(struct .*Reply|Released|Renewed|Marked)'
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+just semver "$base"; echo "exit $?"
+     Summary semver requires new major version: 3 major and 0 minor checks failed
+error: recipe `semver` failed with exit code 100
+exit 100
+```
+
+`just semver origin/quint-spec` names the same three failed major checks as at
+`1b61a3b`, the intended breaks listed there.
+
 ### Handed back
 
-The branch is `ticket/t50-lease-id`. These notes are committed on top of `8f46a43`,
-which `origin/ticket/t50-lease-id` held when they were written. The pull request is not opened. Step 11 asks for it separately.
+The branch is `ticket/t50-lease-id`. These notes were first committed on top of
+`8f46a43` as `ffa0a2f`, where Verification ran again. The pull request is not opened. Step 11 asks for it separately.
 
 Handed back under §11. Each is a defect T50 made or found outside Files touched, so it
 is not applied here:
@@ -3342,9 +3492,11 @@ Deltas from the ticket's text:
   `new_lease_id\(now, ...`, after Stop 2 (`1b61a3b`).
 - **Extra probes.** Probes for round-1 findings B05, B08 and B12, including
   `just semver origin/quint-spec`, ran beside the block.
-- **The rerun at `8f46a43`.** The full block was not rerun there. After the closing
-  review's fixes, only the two stale-text searches and the gate under "At `8f46a43`"
-  were.
+- **The closing rerun.** Verification ran in full twice: at `1b61a3b`, on the merged
+  tree, and at `ffa0a2f`, after the closing review's fixes and with these notes.
+- **`CHANGELOG.md` by the manager.** At `ffa0a2f` the manager renamed the parameter in
+  the library entry's `fn next(&self, at: Timestamp, ...)` to `now`, as the trait
+  names it, with the held time `at` named in the words beside it.
 
 ## Open points
 
