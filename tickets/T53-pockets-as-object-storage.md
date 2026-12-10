@@ -1268,6 +1268,20 @@ Validated 57 pages and 58 canonical topics.
 
 ### The outward links (step 6)
 
+- **Authorisation (`2026-12-10`):** Asked the maintainer whether the manager may run `just check-links-online` once, locally, after the Round 2 fixes, and quote its result. Maintainer answered on `2026-12-10` (`ai_tmp/stop-1-ruling.md`): `"Yes, run it (Recommended)"`.
+- **Execution (`2026-12-10`):** Run by the manager at `b9c9dc3` with no uncommitted changes (`just check-links-online`, `exit 0`; `ai_tmp/links-online-b9c9dc3.log`):
+
+```text
+prek run --all-files --hook-stage manual lychee-online
+Lychee online (manual)...................................................Passed
+```
+
+Full offline gate run by the manager at `b9c9dc3` with no uncommitted changes (`just check`, `2026-12-10`, `exit 0`; `ai_tmp/check-b9c9dc3.log`):
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
 ### The ruling (step 7)
 
 ### What a follow-up would change (step 8)
