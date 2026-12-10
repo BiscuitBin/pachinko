@@ -246,10 +246,10 @@ untracked file, so the second run never happens there.
 | `check-specs`, `analyse-specs` | The specifications, through `allium`. Needs the pinned binary; see above. |
 | `editorconfig-checker` | Whitespace, line endings, final newlines. |
 | `markdownlint-cli2` | Markdown structure. |
-| `typos` | Spelling, excluding the lockfiles and commit ids. |
+| `typos` | Spelling, excluding the lockfiles and commit ids (lowercase hex tokens containing a digit). |
 | `lychee` | Link targets, offline. |
 | `shellcheck` | The shell scripts under `scripts/`. |
-| `shell-fences` | The `sh` and `bash` fences in `tickets/CONVENTIONS.md`, `tickets/README.md` and every ticket whose frontmatter `status:` is not `done`, through `scripts/shell_fences.py` using the `shellcheck` hook's pinned binary with `-o check-extra-masked-returns`. |
+| `shell-fences` | The `sh` and `bash` fences (taking the first word of the info string as the language, failing closed on unknown or untagged fences) in `tickets/CONVENTIONS.md`, `tickets/README.md` and every ticket whose frontmatter `status:` is not `done`, through `scripts/shell_fences.py` using the `shellcheck` hook's pinned binary with `-o check-extra-masked-returns`. |
 | `actionlint` | Every GitHub Actions workflow, its structure only — see below. |
 | `ripsecrets` | Credential material, with its output suppressed so a match is never logged. |
 | Builtin `check-*` | Large files, case conflicts, merge markers, JSON, TOML, YAML, private keys, shebangs. |

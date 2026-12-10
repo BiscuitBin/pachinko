@@ -862,10 +862,11 @@ them only by running the gate.
 
 A ticket marks each point where a mistake is expensive to undo with a bold
 **Adversarial review** paragraph at the end of a step. There the agent gets a second
-opinion from reviewers who did not write the change, and other subagents check each
-finding and fix the valid ones before the work goes on. This is a procedure for the
-agent running a ticket; it is unrelated to T05's `review-change` skill, which this
-repository ships to its own contributors.
+opinion from reviewers who did not write the change, and each finding is triaged and
+each valid fix applied before the work goes on (by separate subagents, or inline by the
+executing agent at size S with any rejection sent to a separate subagent). This is a
+procedure for the agent running a ticket; it is unrelated to T05's `review-change` skill,
+which this repository ships to its own contributors.
 
 - **When.** At each checkpoint a ticket marks: before a file freezes, before each
   "Authorisation required" stop, after a design choice later steps build on, and before
@@ -880,16 +881,31 @@ repository ships to its own contributors.
   the worktree (`claude` takes no directory flag):
 
   ```sh
+  set -eu
   worktree=.
   id=T05
   n=1
   lens=conformance
-  brief='Review the diff against T05.'
+  brief='Review the diff against T05. You cannot write files; put your complete findings in your final message.'
+  mkdir -p ai_tmp/review/"$id"-"$n"
+  rm -f ai_tmp/review/"$id"-"$n"/last-"$lens".md
   codex exec -m gpt-6.2-sol -s read-only -C "$worktree" \
     -o ai_tmp/review/"$id"-"$n"/last-"$lens".md "$brief" \
     < /dev/null >| ai_tmp/review/"$id"-"$n"/log-"$lens".txt 2>&1
+  test -s ai_tmp/review/"$id"-"$n"/last-"$lens".md
   { printf 'Source: last-message\n'; cat ai_tmp/review/"$id"-"$n"/last-"$lens".md; } \
     >| ai_tmp/review/"$id"-"$n"/findings-"$lens".md
+  ```
+
+  Or, with Claude Code as the alternative harness:
+
+  ```sh
+  set -eu
+  id=T05
+  n=1
+  lens=conformance
+  brief='Review the diff against T05.'
+  mkdir -p ai_tmp/review/"$id"-"$n"
   claude -p --model claude-opus-5-5 --permission-mode plan "$brief" \
     > ai_tmp/review/"$id"-"$n"/findings-"$lens".md
   ```
@@ -900,10 +916,13 @@ repository ships to its own contributors.
   `-2` suffix. `< /dev/null` closes stdin so `codex exec` does not block waiting for piped
   input in the background. Under `-s read-only`, Codex cannot write any file, so the brief
   tells the reviewer it cannot write files and must put its complete findings in its final
-  message; `-o` holds only that last message in `last-"$lens".md`, and the runner copies
-  it to `findings-"$lens".md` with a first line `Source: last-message`. `log-"$lens".txt`
-  is what recovers a lost message, and `>|` is for shells with `noclobber`. `claude -p`
-  prints its findings to stdout, so its redirection writes `findings-"$lens".md` directly.
+  message; `-o` holds only that last message in `last-"$lens".md`. Removing any prior
+  `last-"$lens".md` before the run and checking `test -s` under `set -eu` ensures a failed
+  or empty run never publishes stale or empty findings; the runner then copies
+  `last-"$lens".md` to `findings-"$lens".md` with a first line `Source: last-message`.
+  `log-"$lens".txt` is what recovers a lost message, and `>|` is for shells with
+  `noclobber`. `claude -p` prints its findings to stdout, so its redirection writes
+  `findings-"$lens".md` directly.
 - **Phase 1, review.** Two reviewer subagents run in parallel, each with a fresh context
   and one lens:
   - **(a) Conformance.** The diff against the ticket's Goal, Files touched, acceptance

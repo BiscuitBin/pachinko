@@ -248,9 +248,12 @@ passes `shellcheck -s sh -o check-extra-masked-returns` as written.
 set -eu
 old=a482609c14d0a98887d2a74eb54dc2cd6a5a747c
 before=$(git show "$old":tickets/CONVENTIONS.md)
-printf '%s\n' "$before" | rg -q -- '-o ai_tmp/review/[^ ]*findings'   # positive control
-if rg -q -- '-o ai_tmp/review/[^ ]*findings' tickets/CONVENTIONS.md; then exit 1; else test "$?" -eq 1; fi
-rg -n 'dev/null' tickets/CONVENTIONS.md                               # §14 closes stdin
+printf '%s\n' "$before" | rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*findings'   # positive control
+if rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*findings' tickets/CONVENTIONS.md; then exit 1; else test "$?" -eq 1; fi
+if printf '%s\n' "$before" | rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*last-'; then exit 1; else test "$?" -eq 1; fi
+rg -nU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*last-' tickets/CONVENTIONS.md
+if printf '%s\n' "$before" | rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*< /dev/null'; then exit 1; else test "$?" -eq 1; fi
+rg -nU -- 'codex exec([^\n]*\\\n)*[^\n]*< /dev/null' tickets/CONVENTIONS.md
 prek run --all-files shell-fences                                      # prints the count
 prek run --all-files typos
 just check
@@ -372,18 +375,19 @@ rg -n 'gpt-6\.2-sol' tickets/CONVENTIONS.md -> exit 0 (lines 873, 888)
 rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
 ```
 
-### Step 6: `_typos.toml` (at `8d40cc6`)
+### Step 6: `_typos.toml` (at `8d40cc6`, updated for B10)
 
-- Appended `'\b[0-9a-f]{7,40}\b'` to the existing `[default] extend-ignore-re` array in
-  `_typos.toml` (keeping the heading-slug pattern already there).
-- Delta from step 6's text: kept `ede = "ede"` under `[default.extend-words]` with a
-  historical comment (matching `als = "als"` directly above it), because
-  `tickets/T10-metrics-and-effects.md:817`, `tickets/T11-integration.md:221`,
-  `tickets/CONVENTIONS.md:408`, `tickets/CONVENTIONS.md:726` and
-  `docs/reference/configuration.md:126` still cite the bare 3-letter word `ede` and are
-  either `done` tickets or outside Files touched. Commit ids now pass through
-  `extend-ignore-re` without adding words.
-- Verified `_typos.toml` parses with Python `tomllib` at `8d40cc6`.
+- Appended `'\b[0-9a-f]*[0-9][0-9a-f]*\b'` (requiring at least one digit, per review
+  round 1 finding B10) to the existing `[default] extend-ignore-re` array in `_typos.toml`
+  (keeping the heading-slug pattern already there).
+- Delta from step 6's text (confirmed justified in review round 1, C7): kept `ede = "ede"`
+  under `[default.extend-words]` with a historical comment (matching `als = "als"` directly
+  above it), because `tickets/T10-metrics-and-effects.md:817`,
+  `tickets/T11-integration.md:221`, `tickets/CONVENTIONS.md:408`,
+  `tickets/CONVENTIONS.md:726` and `docs/reference/configuration.md:126` still cite the bare
+  3-letter word `ede` and are either `done` tickets or outside Files touched. Commit ids now
+  pass through `extend-ignore-re` without adding words.
+- Verified `_typos.toml` parses with Python `tomllib`.
 - `MANAGER TO RUN` (sandbox lacks `prek` and `typos`):
   1. Scratch break from step 3 (`Scratch break: commit be7caf3.` appended to this ticket):
      `prek run typos --files tickets/T37-review-command-and-ticket-shell.md` (must exit 0),
@@ -392,7 +396,7 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
      `prek run typos --files tickets/T37-review-command-and-ticket-shell.md` (must exit 1
      on the misspelling only), then revert.
 
-### Step 7: `scripts/shell_fences.py`, `.pre-commit-config.yaml`, and in-scope fences (at `8d40cc6`)
+### Step 7: `scripts/shell_fences.py`, `.pre-commit-config.yaml`, and in-scope fences (at `8d40cc6`, updated for `5b2e3d2` and review round 1)
 
 - Created `scripts/shell_fences.py` (standard-library Python, non-executable, no shebang)
   and added the `shell-fences` hook under `shellcheck-py` in `.pre-commit-config.yaml`
@@ -405,9 +409,11 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
 - Retagged and rewrote `T50:1315` (SC2319 lines to `if`/`else`), `T53:728` (`<base>` to
   `base=origin/quint-spec` and `"${base}...HEAD"` with updated prose, SC2319 lines to
   `if`/`else`), and `T55:1444` (SC2015 split into two `|| stop` lines).
-- Sandbox check at `8d40cc6`: `scripts/shell_fences.py` extracted 17 fences across 15
-  in-scope files (37 `done` tickets skipped), zero parse errors, and all 17 fences passed
-  syntax check under their respective dialect (`sh -n` or `bash -n`, exit 0 each).
+- Review round 1 fixes (F1–F10): split §14 into separate Codex and Claude Code fences
+  (bringing in-scope fences from 17 to 18), closed container fences implicitly per
+  CommonMark and failed closed on unsupported container prefixes (F7/B1), counted all YAML
+  spellings of `status` in `is_done_ticket` (F8/B2), and took the first word of the info
+  string as the fence language (F9/B9).
 - `MANAGER TO RUN` (sandbox lacks `prek` and `shellcheck`):
   1. Step 3 SC2312 break appended to this ticket:
      `prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md` (must
@@ -423,14 +429,15 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
      `prek run shell-fences --files tickets/scratch-empty.md` (must exit 0 and state 0
      shell fences / nothing checked), then remove the scratch file.
   5. Clean tree:
-     `prek run --all-files shell-fences` (must exit 0 and print 17 fences checked across 15
+     `prek run --all-files shell-fences` (must exit 0 and print 18 fences checked across 15
      in-scope files, 37 done skipped).
 
-### Step 8: `docs/reference/quality-gates.md` (at `8d40cc6`)
+### Step 8: `docs/reference/quality-gates.md` (at `8d40cc6`, updated for F9–F10)
 
-- Updated the `typos` row ("and commit ids"), added the `shell-fences` row under
-  `shellcheck`, and updated "the `shellcheck` hook one row up" to "the `shellcheck` hook
-  above".
+- Updated the `typos` row ("and commit ids (lowercase hex tokens containing a digit)"),
+  added the `shell-fences` row under `shellcheck` (naming first-word language parsing and
+  fail-closed behaviour), and updated "the `shellcheck` hook one row up" to "the
+  `shellcheck` hook above".
 - `MANAGER TO RUN` (sandbox lacks `just` and `pixi`):
   - `just check-docs`
   - Full Verification (`prek run --all-files shell-fences`, `prek run --all-files typos`,
@@ -438,6 +445,6 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
 
 ## Open points
 
-- The typos pattern exempts all-hex words of seven letters or more. If one hides a real
-  misspelling, a pattern that needs a digit,
-  `\\b[0-9a-f]*[0-9][0-9a-f]*\\b`, behaved the same on the scratch probe in Context.
+- Resolved in review round 1 (B10): `_typos.toml` now uses
+  `\\b[0-9a-f]*[0-9][0-9a-f]*\\b`, requiring at least one digit so all-letter hex words
+  such as "defaced" are not exempted.
