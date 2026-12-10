@@ -116,8 +116,8 @@ pub struct Queue<R: PocketRecords, C: Clock, L: LeaseIds> {
     pockets: Pockets<R>,
     leases: Leases,
     shed: Shed,
-    /// The latest instant the queue has read: its `now` never goes back, even when
-    /// the clock does.
+    /// The latest instant any clock-reading rule has kept (`Queue.latest`):
+    /// moved only where a rule reads `now`, held against backward clock steps.
     latest: Timestamp,
 }
 
@@ -207,13 +207,18 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         self.active_by_consumer.get(consumer_id).copied()
     }
 
-    /// The specification's `now`: the clock's reading, held at the latest instant
-    /// the queue has read, so a clock that steps back cannot stamp anything before
-    /// an earlier stamp.
+    /// The specification's `now`: the clock's reading held at the latest instant
+    /// any clock-reading rule has kept, so a clock that steps back cannot stamp
+    /// anything before an earlier kept reading (`TimeNeverDecreases`).
     fn now(&mut self) -> Timestamp {
-        self.latest = self.latest.max(self.clock.now());
-        self.latest
+        advance_latest(&self.clock, &mut self.latest)
     }
+}
+
+/// Reads `clock` and moves `latest` forward to `max(clock.now(), *latest)`.
+pub(super) fn advance_latest(clock: &impl Clock, latest: &mut Timestamp) -> Timestamp {
+    *latest = (*latest).max(clock.now());
+    *latest
 }
 
 #[cfg(test)]

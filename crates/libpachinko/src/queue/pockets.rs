@@ -86,16 +86,17 @@ impl<R: PocketRecords> Pockets<R> {
     /// `DeferBehindHeldVersion` or `DropStalePublish`, by their disjoint guards,
     /// each of the three that add or raise a record in an existing pocket ending in
     /// the `PocketTouched` dispatch; a stale publish leaves the pocket as it is.
+    /// Evaluates `stamp` only when `Supersede` or `DropStalePublish` answers.
     /// Returns the rule taken and what it shed.
     ///
     /// # Errors
     ///
     /// [`PublishError::EqualRank`] when the rank equals the stored one, which no
-    /// rule covers; nothing changes.
+    /// rule covers; nothing changes and `stamp` is not called.
     pub(super) fn publish(
         &mut self,
         publication: Publication,
-        stamp: Stamp,
+        stamp: impl FnMut() -> Stamp,
     ) -> Result<(PublishOutcome, Option<SupersededRecord>), PublishError> {
         let Publication {
             pocket_key,
@@ -292,18 +293,19 @@ impl<R: PocketRecords> Pockets<R> {
 /// sheds it (`Supersede`), or, over a held record with nothing deferred, is
 /// deferred behind the held version at a fresh position from `next_position`,
 /// shedding nothing (`DeferBehindHeldVersion`); a lower rank is shed as stale
-/// (`DropStalePublish`). The pocket's touch is the caller's.
+/// (`DropStalePublish`). Only `Supersede` and `DropStalePublish` call `stamp`.
+/// The pocket's touch is the caller's.
 ///
 /// # Errors
 ///
 /// [`PublishError::EqualRank`] when the rank equals the stored one; nothing
-/// changes.
+/// changes and `stamp` is not called.
 fn raise<R: PocketRecords>(
     pocket: &mut Pocket<R>,
     next_position: &mut Position,
     pocket_key: &PocketKey,
     (record_key, rank, payload): (RecordKey, Rank, Payload),
-    stamp: Stamp,
+    mut stamp: impl FnMut() -> Stamp,
 ) -> Result<(PublishOutcome, Option<SupersededRecord>), PublishError> {
     let Some(stored) = pocket.records.lookup(&record_key) else {
         let position = take_position(next_position);
@@ -320,7 +322,7 @@ fn raise<R: PocketRecords>(
     }
     if rank < stored.rank {
         let stale = (record_key, rank, payload);
-        let shed = shed(pocket_key, stale, ShedReason::Stale, stamp);
+        let shed = shed(pocket_key, stale, ShedReason::Stale, stamp());
         return Ok((PublishOutcome::Stale, Some(shed)));
     }
     if let RecordStatus::Held {
@@ -334,13 +336,14 @@ fn raise<R: PocketRecords>(
             .defer_behind_held(&record_key, rank, payload, position);
         return Ok((PublishOutcome::Superseded, None));
     }
+    let current = stamp();
     let loser = pocket.records.supersede(&record_key, rank, payload);
     let shed = loser.map(|(rank, payload)| {
         shed(
             pocket_key,
             (record_key, rank, payload),
             ShedReason::Superseded,
-            stamp,
+            current,
         )
     });
     Ok((PublishOutcome::Superseded, shed))
