@@ -199,8 +199,10 @@ log, nothing restores `last_lease_id`: the restarted service starts at `0`, and
 cross-restart separation rests on `UuidV7LeaseIds`'s L4 draw (zero collisions across
 distinct encoded timestamps, and strictly disjoint up to 512 grants per shared encoded
 millisecond unless the 64-bit draws collide); a future write-ahead log inherits the
-requirement to restore `last_lease_id`, or otherwise prevent reuse of any previously
-granted id, on recovery ([decision 0025](../decisions/0025-caller-contract.md)). Both
+requirement that a deployment that restarts gives no lease an id that an earlier lease
+of the deployment had, over every id granted whether or not its batch reached a caller;
+how recovery meets it is for the ticket that adds the log
+([decision 0025](../decisions/0025-caller-contract.md)). Both
 traits are `Clone + Debug + Send + Sync + 'static`, so a queue over them meets
 invariant 3.
 

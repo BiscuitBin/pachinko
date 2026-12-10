@@ -604,6 +604,9 @@ class LeaseIdsTest(unittest.TestCase):
         fourth = batch(queue, "c4", 1).lease
         self.assertGreater(fourth, third)
         self.assertEqual(fourth >> 80, T0 + 100)
+        fourth_lease = active_lease(queue.snapshot(), "c4")
+        assert fourth_lease is not None
+        self.assertEqual((fourth_lease.granted_at, fourth_lease.expires_at), (T0 + 50, T0 + 50 + LEASE_TTL))
 
         # Rollover at max_v7_at(T0) steps id to T0 + 1 while granted_at stays T0.
         rollover = _ScriptedLeaseIds([compose_v7(T0, MAX_COUNTER_74)])
@@ -643,7 +646,7 @@ class LeaseIdsTest(unittest.TestCase):
         publish(q_zero, "a", "r0")
         before = q_zero.snapshot()
         rb = clock.reads
-        with self.assertRaises(Defect):
+        with self.assertRaisesRegex(Defect, "is not above last_lease_id"):
             q_zero.pull("c1", 1)
         self.assertEqual((clock.reads - rb, q_zero.snapshot()), (1, before))
 
@@ -657,13 +660,13 @@ class LeaseIdsTest(unittest.TestCase):
         for label in ("active repeat", "lower id"):
             before = q.snapshot()
             rb = clock.reads
-            with self.subTest(case=label), self.assertRaises(Defect):
+            with self.subTest(case=label), self.assertRaisesRegex(Defect, "is not above last_lease_id"):
                 q.pull("c2", 1)
             self.assertEqual((clock.reads - rb, q.snapshot()), (1, before))
         q.release("c1", first)
         before = q.snapshot()
         rb = clock.reads
-        with self.assertRaises(Defect):
+        with self.assertRaisesRegex(Defect, "is not above last_lease_id"):
             q.pull("c2", 1)
         self.assertEqual((clock.reads - rb, q.snapshot()), (1, before))
 

@@ -63,15 +63,15 @@ waiting version. The publisher need not know which.
 A batch is:
 
 ```json
-{"outcome": "batch", "lease_id": "019a5d3b-6c40-7cc3-98c4-dc0c0c07398f", "pocket_key": "tenant-a",
- "expires_at": 1762500000000, "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}
+{"outcome": "batch", "lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800", "pocket_key": "tenant-a",
+ "expires_at": 1762501066784, "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}
 ```
 
 Its records are the ones this pull handed out, oldest first. A lease is:
 
 ```json
-{"lease_id": "019a5d3b-6c40-7cc3-98c4-dc0c0c07398f", "pocket_key": "tenant-a",
- "expires_at": 1762500000000,
+{"lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800", "pocket_key": "tenant-a",
+ "expires_at": 1762501066784,
  "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8=", "mark": "acked"}]}
 ```
 

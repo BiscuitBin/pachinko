@@ -915,6 +915,16 @@ fn malformed_lease_ids(client: &Client) {
             "bad_request",
             "{lease}"
         );
+        assert_eq!(
+            refused(client.nack("nobody", lease, "k"), 400),
+            "bad_request",
+            "{lease}"
+        );
+        assert_eq!(
+            refused(client.release("nobody", lease), 400),
+            "bad_request",
+            "{lease}"
+        );
     }
     // Wire row 8: a well-formed lease id whose version is not 7 is looked up and
     // answered 409 `lease_not_active` on every lease route.

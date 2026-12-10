@@ -20,7 +20,7 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `LeaseIds::next` becomes `fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`.
   `lease_ids::next_uuid_v7` implements the shared pure 74-bit `+1` counter and stepping
   rule; `CountingLeaseIds` becomes a stateless zero-seeded UUIDv7 source over it.
-  `LeaseIdError` replaces `StillActive` with `NotAboveLast(LeaseId)`,
+  `LeaseIdError` replaces `StillActive` with `NotAboveLast { given: LeaseId, last: LeaseId }`,
   `NotUuidV7(LeaseId)` and `TimestampOutOfRange(Timestamp)` beside `Exhausted`.
   `Queue` records `last_lease_id` (from `0`), reads the clock once on a claiming pull
   without moving its held time on failure, and checks `id > last_lease_id` and

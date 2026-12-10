@@ -546,16 +546,38 @@ fn assert_rollover_keeps_queue_now() {
     // queue's `now` stays `T0` (rests on reading 2; T42's follow-up T55 has not
     // merged). The next claim then runs with `now_ms < last_ts`.
     let rollover = ScriptedIds::of(&[max_v7_at(T0.as_millis())]);
+    let clock = CountingClock::fixed(T0);
     let mut queue: Queue<MemoryRecords, _, _> =
-        Queue::new(config(), FakeClock::new(T0), rollover.clone()).unwrap();
+        Queue::new(config(), clock.clone(), rollover.clone()).unwrap();
     for pocket in ["p1", "p2", "p3"] {
         publish_into(&mut queue, pocket, "r0");
     }
     let (full, _) = claim_batch(&mut queue, "c1");
+    let reads_before = clock.reads();
     let (stepped, stepped_exp) = claim_batch(&mut queue, "c2");
+    assert_eq!(
+        clock.reads() - reads_before,
+        1,
+        "the stepped claim reads the clock once"
+    );
     assert!(stepped > full);
     assert_eq!(id_ts(stepped), T0.as_millis() + 1);
-    assert_eq!(stepped_exp, T0 + LEASE_TTL, "granted_at stays now (T0)");
+    assert_eq!(
+        stepped_exp,
+        T0 + LEASE_TTL,
+        "expires_at comes from now (T0)"
+    );
+    let snapshot = queue.snapshot();
+    let stored = snapshot
+        .leases
+        .iter()
+        .find(|lease| lease.id == stepped)
+        .expect("the stepped lease is kept");
+    assert_eq!(
+        (stored.granted_at, stored.expires_at),
+        (T0, T0 + LEASE_TTL),
+        "granted_at stays now (T0)"
+    );
 
     let (after_step, after_exp) = claim_batch(&mut queue, "c3");
     assert!(after_step > stepped);

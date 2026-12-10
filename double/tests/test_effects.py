@@ -101,6 +101,7 @@ class SequentialLeaseIdsTest(unittest.TestCase):
         for bad_now in (-1, MAX_TS_48 + 1):
             with self.subTest(now=bad_now), self.assertRaises(Defect):
                 next_uuid_v7(bad_now, 0)
+        self.assertEqual(next_uuid_v7(MAX_TS_48, 0), compose_v7(MAX_TS_48, 0))
         with self.assertRaises(Defect):
             next_uuid_v7(MAX_TS_48, compose_v7(MAX_TS_48, MAX_COUNTER_74))
         with self.assertRaises(Defect):
