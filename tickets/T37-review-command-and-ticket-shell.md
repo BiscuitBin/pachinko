@@ -545,6 +545,11 @@ exit 0
 - `git fetch origin` at `0f1424f`: `origin/quint-spec` was still `1fe682d`, already an
   ancestor of the branch, so nothing was merged. The ticket says `origin/main` too; this
   branch's base is `quint-spec` by the maintainer's setup, so `origin/main` was not merged.
+- A second `git fetch origin` on 2026-12-09, after the hand-back and before the pull
+  request, found `origin/quint-spec` at `ddb3de0` (T54 and the QM work merged). It merged
+  cleanly as `f13c0ba`, which brings no change under `quint/` or `docs/specs/`. `just check`
+  at `f13c0ba` ended with `All checks passed and the worktree is unchanged.`, its hook
+  printing `shell-fences: checked 16 fences across 13 in-scope files (39 done skipped)`.
 - Verification, run by the manager at `5f93f0b` as one script
   (`sh -x`, with `.pixi/envs/default/bin` and `~/.cargo/bin` first on `PATH`), exit 0.
   The `-x` trace is trimmed to the checks; `before` (the old `tickets/CONVENTIONS.md`) is elided.
@@ -604,8 +609,8 @@ exit 0
   T37): B5 and B6 in `tickets/T55-land-clock-model.md`, B7 in `tickets/T50-lease-id.md`, B8
   in `tickets/T53-pockets-as-object-storage.md`, each described under step 9. On
   2026-12-09, on the maintainer's ruling, each was sent to that lane's manager session.
-- T50, T53, T54 and T55 run on live branches. T37 changed only their failing fence lines
-  (Stop 1, Q2). On 2026-12-09, after the last fix, `git merge-tree --write-tree HEAD
+- T50, T53, T54 and T55 ran on live branches; T54 has since merged into the base (step 10).
+  T37 changed only their failing fence lines (Stop 1, Q2). On 2026-12-09, after the last fix, `git merge-tree --write-tree HEAD
   origin/ticket/<branch>` exited 0 for all four (T50 at `7a60b22`, T53 at `1fe682d`, T54 at
   `df8e6b4`, T55 at `2a6313a`), T54 is `done` there, and the merged T50, T53 and T55
   ticket files passed `scripts/shell_fences.py` (4 fences, exit 0). Once T37 lands, a `sh`
