@@ -583,26 +583,27 @@ exit 0
 
 ## Open points
 
-- The `_typos.toml` commit-id pattern `\\b[0-9a-f]*[0-9][0-9a-f]*\\b` (adopted in review
+- The `_typos.toml` commit-id pattern `\b[0-9a-f]*[0-9][0-9a-f]*\b` (adopted in review
   round 1 for B10 so all-letter hex words such as "defaced" are not exempted) drops the
   7-to-40 character length bound, so any shorter lowercase hex token containing a digit is
   also ignored (review round 2, C2-6/B2-5). Rust's regex has no lookahead, so "7 to 40 hex
   digits, one a digit" needs a long alternation; the breakage review's scan found no
   diagnostic the change suppresses today. The pattern is the ticket's own Open-point
-  variant, adopted on review B10 without a maintainer ruling; the step 2 probe's
-  `\\b[0-9a-f]{7,40}\\b` is the alternative if the maintainer prefers it (it exempts
-  letter-only misspellings, review B10's examples, and passes letter-only short ids).
+  variant, adopted on review B10; on 2026-12-09, after the hand-back, the maintainer ruled
+  to keep it over the step 2 probe's `\b[0-9a-f]{7,40}\b`, which exempts letter-only
+  misspellings (review B10's examples) and passes letter-only short ids.
 - The round 2 fixes to `scripts/shell_fences.py` (R1, R2, R6 rewrote the parser) had no
   third review (§14 allows two rounds). They were checked by the probes under step 7, and
   over every ticket file, done ones included, the extractor found 62 shell fences, the
   number of `sh` and `bash` openers `rg` counts, with no parse error.
-- Outside Files touched, not changed: `docs/reference/configuration.md` line 126 still
-  describes `_typos.toml` as the lockfile exclusions and the words `mis`, `als` and `ede`,
-  without its `extend-ignore-re` patterns; `tickets/CONVENTIONS.md` §5, which records the
-  hooks' deltas, does not name `shell-fences`.
+- Outside Files touched, changed on the maintainer's ruling of 2026-12-09:
+  `docs/reference/configuration.md` line 126, which described `_typos.toml` without its
+  `extend-ignore-re` patterns, now names them; `tickets/CONVENTIONS.md` §5, which records
+  the hooks' and dotfiles' deltas, now names `shell-fences` and the `_typos.toml` change.
 - Handed back from step 9 to the lanes that own the lines (pre-existing, not changed by
   T37): B5 and B6 in `tickets/T55-land-clock-model.md`, B7 in `tickets/T50-lease-id.md`, B8
-  in `tickets/T53-pockets-as-object-storage.md`, each described under step 9.
+  in `tickets/T53-pockets-as-object-storage.md`, each described under step 9. On
+  2026-12-09, on the maintainer's ruling, each was sent to that lane's manager session.
 - T50, T53, T54 and T55 run on live branches. T37 changed only their failing fence lines
   (Stop 1, Q2). On 2026-12-09, after the last fix, `git merge-tree --write-tree HEAD
   origin/ticket/<branch>` exited 0 for all four (T50 at `7a60b22`, T53 at `1fe682d`, T54 at

@@ -395,6 +395,8 @@ default adds `--write-changes`). Both were frozen at T00. Two deltas came later:
 `fmt-check` hook also matches `fuzz/`, and on 2026-10-24 the fix config's markdownlint
 hook gained `pass_filenames: false`, because its config globs were appended to every
 parallel batch prek passed it, and the batches raced `--fix` over the same files.
+T37 added a second hook under the shellcheck-py `repo:` and `rev:`, `shell-fences`, which
+runs `scripts/shell_fences.py` over the shell fences of every ticket not `done`.
 
 `.editorconfig`, `.gitattributes`, `.gitignore`, `.markdownlint-cli2.jsonc`,
 `lychee.toml`, `_typos.toml` and `taplo.toml` are L's at `ccdd001`. T00 copies them, then
@@ -408,7 +410,8 @@ Code's runtime state under `.claude/` (T00 step 4).
 `taplo.toml` is T02's; the other six were final at T00. Two moved later: T10 added `ede`
 to `_typos.toml`'s words, and `.gitignore` gained `.allium-loop/` (T11) and the fuzz
 crate's outputs (T16), and T15 rewrote the comment on T00's `mutants.out*/` entry; the
-`.dockerignore` mirrors all of it by hand.
+`.dockerignore` mirrors all of it by hand. T37 replaced the comment on `ede` and added
+`[default] extend-ignore-re`, so commit ids pass without new words.
 
 `just initialize` never formats. T00 drops L `scripts/initialize.sh`'s `just format`
 line and its comment, because a first-run script that rewrites files hides drift that the
