@@ -290,9 +290,10 @@ it builds a multi-thread tokio runtime and serves until SIGTERM or SIGINT.
   get at least a full sweep between two ticks however long one takes. A tick that
   lapsed or decayed anything logs one `info` line with its three counts. The ticker
   ends when the shutdown begins.
-- **The real effects.** `SystemClock` reads `SystemTime` in milliseconds since the Unix
-  epoch, behind the queue's clamp, which never lets the queue's time step back;
-  `EpochSerialLeaseIds` draws a 64-bit epoch from the operating system's random source
+- **The real effects.** `SystemClock` reads `SystemTime` once when constructed and answers
+  each `now` as that anchor plus monotonic `Instant::elapsed()` in milliseconds since
+  the Unix epoch, behind the queue's latest-time clamp (`queue.latest`), which never lets
+  the queue's time step back (decision 0026); `EpochSerialLeaseIds` draws a 64-bit epoch from the operating system's random source
   once and pairs it with a serial from 1. `serve` refuses to start when the clock reads
   before the epoch or the random source fails. Once the serial is exhausted, the owner
   stops with `LeaseIdsExhausted` at the first pull that needs a new lease id, rather

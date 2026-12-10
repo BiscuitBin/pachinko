@@ -13,6 +13,20 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- The specification (`docs/specs/pachinko.allium`) lands decision 0026's clock model
+  and tick order (`T55`): `Queue.latest` (`Timestamp`), `Timekeeping` (`Tick()` and
+  `TickMovesTimeOn`), the four `Timekeeping` guarantees (`TimeNeverDecreases`,
+  `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), the five
+  `...NotAfterLatest` invariants, `at` on `LeaseLapsed`, and externalized temporal
+  rules (`31` rules, `17` guarantees, `38` invariants).
+- Refusals and clock-free outcomes leave `Queue::latest` unchanged (`EqualRank` on
+  `publish`, `LeaseId` refusals on `pull`, `LeaseNotActive`/`LeaseNotYours`/`RecordNotHeld`/
+  `MarkConflict`, and non-superseding `PublishIntoNewPocket`/`PublishNewKey`/
+  `DeferBehindHeldVersion`). Only `Supersede`, `DropStalePublish`, `pull`, `ack`,
+  `nack`, `renew`, `release`, and `tick` advance `latest` to `max(now, latest)`.
+- `Queue::tick` orders equal-`expires_at` lapses in monotonic grant order (keyed by
+  checked `u128` grant sequence before `LeaseId`), independent of the `LeaseIds` source.
+- Under feature `testing`, `Snapshot` adds `latest: Timestamp`.
 - BREAKING: `Queue::publish` takes a `Publication` and no publisher, as
   `publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>`.
   Nothing registers a publisher, and `PublishError` is left with `EqualRank`.
@@ -213,6 +227,9 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- `SystemClock` anchors `SystemTime::now()` once at startup and adds monotonic
+  `Instant::elapsed()`, leaving `Queue::latest` to hold any clock reading behind it and
+  removing wall-clock jumps after startup (decision 0026, T55).
 - BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.

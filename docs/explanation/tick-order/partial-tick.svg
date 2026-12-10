@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 282" width="760" height="282" role="img" aria-labelledby="title desc">
-<title id="title">A checked lapse can stop the Python tick</title>
-<desc id="desc">At raw tick 15 Python lapses A and then rejects B. A stays queued, B stays leased and the stale entry remains due. A second run tries B first and both stay leased. Rust reports A lapsed at 20 and one superseded decay, then B lapsed at 30 and one dead-letter decay.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" width="760" height="210" role="img" aria-labelledby="title desc">
+<title id="title">Backward clock holds at 20; partial stops only on corrupted state</title>
+<desc id="desc">With the clock backward at renewal and tick 15, both Python and Rust hold time at 20: both lapse A at 20, decay the stale entry, renew B to 30, and lapse and decay B at 30. On a hand-built corrupted state, Python commits A before rejecting B.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -19,37 +19,28 @@ text.muted { fill: var(--muted); }
 .box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
 .box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
 </style>
-<rect width="760" height="282" rx="8" class="bg"/>
-<text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">A checked lapse can stop the Python tick</tspan></text>
+<rect width="760" height="210" rx="8" class="bg"/>
+<text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Backward clock holds at 20; partial stops only on corrupted state</tspan></text>
 <text x="194.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="194.5" dy="0">Before tick</tspan></text>
-<text x="351.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="351.5" dy="0">Raw tick at 15</tspan></text>
-<text x="508.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="508.5" dy="0">State after raw tick</tspan></text>
+<text x="351.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="351.5" dy="0">Tick at raw 15</tspan></text>
+<text x="508.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="508.5" dy="0">State after tick</tspan></text>
 <text x="665.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="665.5" dy="0">At tick 30</tspan></text>
-<text x="16" y="96" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Python</tspan></text>
-<rect x="120" y="66" width="149" height="60" rx="6" class="box info"/>
-<text x="194.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">A and B due</tspan><tspan x="194.5" dy="15.6">Stale entry due</tspan></text>
-<rect x="277" y="66" width="149" height="60" rx="6" class="box info"/>
-<text x="351.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">Lapse A</tspan><tspan x="351.5" dy="15.6">Reject B</tspan></text>
-<rect x="434" y="66" width="149" height="60" rx="6" class="box info"/>
-<text x="508.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">A queued, B leased</tspan><tspan x="508.5" dy="15.6">Stale entry remains</tspan></text>
-<rect x="591" y="66" width="149" height="60" rx="6" class="box info"/>
-<text x="665.5" y="96" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="665.5" dy="0">—</tspan></text>
-<text x="16" y="160.2" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Python, B first</tspan><tspan x="16" dy="15.6">in second run</tspan></text>
+<text x="16" y="88.2" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Both</tspan><tspan x="16" dy="15.6">(backward clock)</tspan></text>
+<rect x="120" y="66" width="149" height="60" rx="6" class="box ok"/>
+<text x="194.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">A and stale due</tspan><tspan x="194.5" dy="15.6">B due at 30</tspan></text>
+<rect x="277" y="66" width="149" height="60" rx="6" class="box ok"/>
+<text x="351.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">A lapsed at 20</tspan><tspan x="351.5" dy="15.6">One superseded decay</tspan></text>
+<rect x="434" y="66" width="149" height="60" rx="6" class="box ok"/>
+<text x="508.5" y="96" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">A queued, B leased</tspan></text>
+<rect x="591" y="66" width="149" height="60" rx="6" class="box ok"/>
+<text x="665.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="665.5" dy="0">B lapsed at 30</tspan><tspan x="665.5" dy="15.6">One dead-letter decay</tspan></text>
+<text x="16" y="160.2" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Python on</tspan><tspan x="16" dy="15.6">corrupted state</tspan></text>
 <rect x="120" y="138" width="149" height="60" rx="6" class="box warn"/>
-<text x="194.5" y="168" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">Same due set</tspan></text>
+<text x="194.5" y="160.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">A valid, B broken</tspan><tspan x="194.5" dy="15.6">Stale entry due</tspan></text>
 <rect x="277" y="138" width="149" height="60" rx="6" class="box warn"/>
-<text x="351.5" y="168" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">Reject B first</tspan></text>
+<text x="351.5" y="160.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">Lapse A, reject B</tspan><tspan x="351.5" dy="15.6">stop before decay</tspan></text>
 <rect x="434" y="138" width="149" height="60" rx="6" class="box warn"/>
-<text x="508.5" y="160.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">A and B leased</tspan><tspan x="508.5" dy="15.6">Stale entry remains</tspan></text>
+<text x="508.5" y="160.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">A queued, B leased</tspan><tspan x="508.5" dy="15.6">Stale entry remains</tspan></text>
 <rect x="591" y="138" width="149" height="60" rx="6" class="box warn"/>
 <text x="665.5" y="168" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="665.5" dy="0">—</tspan></text>
-<text x="16" y="240" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Rust</tspan></text>
-<rect x="120" y="210" width="149" height="60" rx="6" class="box ok"/>
-<text x="194.5" y="232.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">A and stale entry due</tspan><tspan x="194.5" dy="15.6">B due at 30</tspan></text>
-<rect x="277" y="210" width="149" height="60" rx="6" class="box ok"/>
-<text x="351.5" y="232.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">A lapsed at 20</tspan><tspan x="351.5" dy="15.6">One superseded decay</tspan></text>
-<rect x="434" y="210" width="149" height="60" rx="6" class="box ok"/>
-<text x="508.5" y="240" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">A queued, B leased</tspan></text>
-<rect x="591" y="210" width="149" height="60" rx="6" class="box ok"/>
-<text x="665.5" y="232.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="665.5" dy="0">B lapsed at 30</tspan><tspan x="665.5" dy="15.6">One dead-letter decay</tspan></text>
 </svg>
