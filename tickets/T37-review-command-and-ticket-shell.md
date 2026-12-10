@@ -260,6 +260,182 @@ test -z "$status"
 
 ## Hand-back notes
 
+### Step 1: Base and baseline (manager-run, at `1fe682d`)
+
+- Base: `origin/quint-spec` at `1fe682d`.
+- Baseline `just check`, run by the manager at `1fe682d`: ended with
+  `All checks passed and the worktree is unchanged.` (exit 0).
+
+### Step 2 and Stop 1: Context recheck at `1fe682d`
+
+Moved facts at `1fe682d` (vs `a482609c` when the ticket was written):
+
+- `rg -c '^\s*```sh' tickets/*.md` summed: **61** fences across 52 files (was 40), and 0
+  `bash` fences.
+- `rg -n '\b[0-9a-f]{7}\b' tickets/` matched **1077** lines (was 801).
+- Line numbers moved: `Justfile` `lint:` is lines 402 to 404 (was 294 to 296, and now also
+  runs `just _prek-untracked .pre-commit-config.yaml`); `tickets/README.md` "How to pick up
+  a ticket" fences moved to lines 285 to 293 (was 208 to 216); `_typos.toml` had `ede = "ede"`
+  at lines 27 to 28 (was 24 to 25) and already carried `[default]` with
+  `extend-ignore-re = ['\]\(#[a-z0-9_-]+\)']` at lines 30 to 33;
+  `docs/reference/quality-gates.md` hook table moved to lines 242 to 255 (was 212 to 225).
+  `tickets/CONVENTIONS.md` §14 and `.pre-commit-config.yaml` did not move.
+- In-scope files and failing fences: 15 in-scope files (`CONVENTIONS.md`, `README.md`, 2
+  `deferred` tickets `T38` and `T39`, and 11 `todo` tickets `T36`, `T37`, `T46`–`T48`,
+  `T50`–`T55`) holding 17 fences, of which **14** failed (the 3 template fences plus 11
+  non-done ticket fences, vs 3 failing template fences and 0 failing open tickets at
+  `a482609c`).
+
+Manager-run probes at `1fe682d` (with uncommitted scratch changes, each reverted; worktree
+clean after):
+
+- Fence baseline (`shellcheck 0.11.0 -s <tag> -o check-extra-masked-returns` over all 61
+  fences): in-scope results — `CONVENTIONS.md:882` SC2261; `README.md:285` SC1009 SC1072
+  SC1073; `README.md:291` SC2261; `T36:231` ok; `T37:247` ok; `T50:770` ok; SC3040 only in
+  `T38:419`, `T39:363`, `T46:522`, `T47:544`, `T48:150`, `T51:1168`, `T52:970`, `T54:120`;
+  `T50:1315` SC2319 SC3040; `T53:728` SC2260 SC2261 SC2319 SC3040; `T55:1444` SC2015 SC3040.
+  Rechecked as `-s bash`: only the 3 templates, `T50:1315` (SC2319), `T53:728` (SC2260,
+  SC2261, SC2319) and `T55:1444` (SC2015) still failed.
+- `typos 1.51.1` probe: with a bare configuration, `"commit be7caf3 and 097ede1 landed"`
+  failed on the 3-letter letter runs in both short ids (`calf` and `edge`, exit 2). With
+  scratch configuration `[default] extend-ignore-re = ["\\b[0-9a-f]{7,40}\\b"]`,
+  `"commit be7caf3 and 097ede1 landed"` exited 0, and a line holding `be7caf3` alongside a
+  real misspelling of "the" failed on the misspelling only (exit 2).
+
+#### Stop 1 rulings (maintainer, 2026-12-09)
+
+- Q1: `deferred` tickets stay in scope (`status != done` is linted, decision B literally);
+  retag `T38` and `T39` fences to `bash`.
+- Q2: T37 edits all 9 failing open tickets (`T46`, `T47`, `T48`, `T50`, `T51`, `T52`, `T53`,
+  `T54`, `T55`), only the failing fence lines, own lines, leaving everything else in those
+  files untouched.
+- Q3: Rewrite every failing command, with no shellcheck directives and no hook-level
+  exclude: retag SC3040 fences to `bash`; rewrite `T50:1315` and `T53:728` SC2319 lines to
+  `if`/`else` keeping the printed exit line; replace `T53`'s `<base>` placeholders with
+  `"${base}...HEAD"` and an example `base=origin/quint-spec` assignment at the fence top
+  with prose stating what `base` holds; split `T55:1444`'s SC2015 line into two lines, each
+  with `|| stop ...`.
+
+### Step 3: Red-first probes and decision-C confirmation (manager-run, at `1fe682d`)
+
+All run by the manager at `1fe682d` with uncommitted scratch breaks, each reverted after:
+
+- Short commit id failing typos: appending `Scratch break: commit be7caf3.` to
+  `tickets/T37-review-command-and-ticket-shell.md` and running
+  `prek run typos --files tickets/T37-review-command-and-ticket-shell.md` failed (exit 1),
+  flagging the 3-letter substring of `be7caf3` at line 269 column 26 as `calf`.
+- Masked return passing `just lint` (the gap): appending a `sh` fence holding `set -eu` and
+  `test -z "$(false)"` to this ticket and running `just lint` exited 0 (`typos` Passed,
+  `shellcheck` Passed). With both breaks kept together, `just lint` failed on `typos` only.
+- Decision C (α) condition, with prek 0.5.7: a hook under the `shellcheck-py` repo (rev
+  `745eface02aef23e168a8afb6b5737818efbea95 # v0.11.0.1`) with an `alias` and an overridden
+  `entry` ran the overridden entry, and `shutil.which('shellcheck')` inside it found
+  shellcheck 0.11.0 in that hook's prek environment. Decision C (α) holds; no Stop needed.
+
+### Step 4 and Step 5: `tickets/CONVENTIONS.md` §14 (at `8d40cc6`)
+
+Deltas from step 4's text per maintainer rulings of 2026-12-09:
+
+- Codex model: §14 prints Codex Sol, `-m gpt-6.2-sol`, in both "Who reviews" and the
+  command block (instead of `gpt-6-astra`).
+- Findings file under `-s read-only`: because Codex cannot write any file under
+  `-s read-only`, §14 keeps `-s read-only`, states in the prose and Phase 1 that the Codex
+  brief tells the reviewer it cannot write files and must put its complete findings in its
+  final message, points `-o` at `ai_tmp/review/"$id"-"$n"/last-"$lens".md`, copies
+  `last-"$lens".md` to `findings-"$lens".md` prefixed with `Source: last-message` in the
+  template fence, and records that `log-"$lens".txt` recovers a lost message.
+
+Manager-run `codex exec --help` confirmation at `1fe682d` (`codex-cli 0.175.0`): confirmed
+`-m, --model <MODEL>`, `-C, --cd <DIR>`,
+`-s, --sandbox read-only|workspace-write|danger-full-access`,
+`-o, --output-last-message <FILE>` ("Specifies file where the last message from the agent
+should be written"), and `PROMPT` ("If not provided as an argument (or if - is used),
+instructions are read from stdin. If stdin is piped and a prompt is also provided, stdin is
+appended as a `<stdin>` block").
+
+Phase 2, Phase 3 and Record updated for decision A (c): size-S tickets may be triaged and
+applied inline by the executing agent, any finding it would mark invalid goes to a separate
+triage subagent, `ai_tmp/review/<id>-<n>/verdicts.md` is written at every size, and the
+Record bullet cites it and records whether triage was inline or by separate subagent.
+
+Sandbox verification at `8d40cc6`:
+
+```text
+old=a482609c14d0a98887d2a74eb54dc2cd6a5a747c
+before=$(git show "$old":tickets/CONVENTIONS.md)
+printf '%s\n' "$before" | rg -q -- '-o ai_tmp/review/[^ ]*findings' -> exit 0
+if rg -q -- '-o ai_tmp/review/[^ ]*findings' tickets/CONVENTIONS.md; then exit 1; else test "$?" -eq 1; fi -> exit 0
+rg -n 'dev/null' tickets/CONVENTIONS.md -> exit 0:
+  890:    < /dev/null >| ai_tmp/review/"$id"-"$n"/log-"$lens".txt 2>&1
+  900:  `-2` suffix. `< /dev/null` closes stdin so `codex exec` does not block waiting for piped
+rg -n 'gpt-6\.2-sol' tickets/CONVENTIONS.md -> exit 0 (lines 873, 888)
+rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
+```
+
+### Step 6: `_typos.toml` (at `8d40cc6`)
+
+- Appended `'\b[0-9a-f]{7,40}\b'` to the existing `[default] extend-ignore-re` array in
+  `_typos.toml` (keeping the heading-slug pattern already there).
+- Delta from step 6's text: kept `ede = "ede"` under `[default.extend-words]` with a
+  historical comment (matching `als = "als"` directly above it), because
+  `tickets/T10-metrics-and-effects.md:817`, `tickets/T11-integration.md:221`,
+  `tickets/CONVENTIONS.md:408`, `tickets/CONVENTIONS.md:726` and
+  `docs/reference/configuration.md:126` still cite the bare 3-letter word `ede` and are
+  either `done` tickets or outside Files touched. Commit ids now pass through
+  `extend-ignore-re` without adding words.
+- Verified `_typos.toml` parses with Python `tomllib` at `8d40cc6`.
+- `MANAGER TO RUN` (sandbox lacks `prek` and `typos`):
+  1. Scratch break from step 3 (`Scratch break: commit be7caf3.` appended to this ticket):
+     `prek run typos --files tickets/T37-review-command-and-ticket-shell.md` (must exit 0),
+     then revert.
+  2. Scratch line with `be7caf3` and a real misspelling on the same line:
+     `prek run typos --files tickets/T37-review-command-and-ticket-shell.md` (must exit 1
+     on the misspelling only), then revert.
+
+### Step 7: `scripts/shell_fences.py`, `.pre-commit-config.yaml`, and in-scope fences (at `8d40cc6`)
+
+- Created `scripts/shell_fences.py` (standard-library Python, non-executable, no shebang)
+  and added the `shell-fences` hook under `shellcheck-py` in `.pre-commit-config.yaml`
+  (`alias: shell-fences`, `entry: python3 scripts/shell_fences.py`, `types: [markdown]`,
+  `files: ^tickets/.*\.md$`, `require_serial: true`, `verbose: true`).
+- Rewrote the two template fences in `tickets/README.md` with example assignments
+  (`branch=ticket/t05-agent-contract`, `id=T05`) and prose underneath.
+- Retagged the eight SC3040-only fences (`T38`, `T39`, `T46`, `T47`, `T48`, `T51`, `T52`,
+  `T54`) from `sh` to `bash`.
+- Retagged and rewrote `T50:1315` (SC2319 lines to `if`/`else`), `T53:728` (`<base>` to
+  `base=origin/quint-spec` and `"${base}...HEAD"` with updated prose, SC2319 lines to
+  `if`/`else`), and `T55:1444` (SC2015 split into two `|| stop` lines).
+- Sandbox check at `8d40cc6`: `scripts/shell_fences.py` extracted 17 fences across 15
+  in-scope files (37 `done` tickets skipped), zero parse errors, and all 17 fences passed
+  syntax check under their respective dialect (`sh -n` or `bash -n`, exit 0 each).
+- `MANAGER TO RUN` (sandbox lacks `prek` and `shellcheck`):
+  1. Step 3 SC2312 break appended to this ticket:
+     `prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md` (must
+     exit 1 with SC2312 naming file and line), then revert.
+  2. Dialect probe (`set -o pipefail` in a scratch `sh` fence in this ticket, then retagged
+     `bash`):
+     `prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md` (must
+     fail under `sh` with SC3040 and pass under `bash`), then revert.
+  3. Exclusion probe (same SC2312 fence added to a `done` ticket, e.g. `tickets/T00-foundation.md`):
+     `prek run shell-fences --files tickets/T00-foundation.md` (must exit 0, skipped as
+     done), then revert.
+  4. Empty-file probe (scratch file under `tickets/` with no shell fence):
+     `prek run shell-fences --files tickets/scratch-empty.md` (must exit 0 and state 0
+     shell fences / nothing checked), then remove the scratch file.
+  5. Clean tree:
+     `prek run --all-files shell-fences` (must exit 0 and print 17 fences checked across 15
+     in-scope files, 37 done skipped).
+
+### Step 8: `docs/reference/quality-gates.md` (at `8d40cc6`)
+
+- Updated the `typos` row ("and commit ids"), added the `shell-fences` row under
+  `shellcheck`, and updated "the `shellcheck` hook one row up" to "the `shellcheck` hook
+  above".
+- `MANAGER TO RUN` (sandbox lacks `just` and `pixi`):
+  - `just check-docs`
+  - Full Verification (`prek run --all-files shell-fences`, `prek run --all-files typos`,
+    `just check`)
+
 ## Open points
 
 - The typos pattern exempts all-hex words of seven letters or more. If one hides a real
