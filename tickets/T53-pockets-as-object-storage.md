@@ -738,8 +738,8 @@ git diff --no-renames --name-only "${base}...HEAD" | rg -c -F 'docs/explanation/
 # no behaviour file changed: the specification, the crates, the double and the Quint
 # model are untouched. The diff is read into a file first, so a failed git read cannot
 # pass as "no match": both lines must print "exit 0"
-mkdir -p ai_tmp && git diff --no-renames --name-only "${base}...HEAD" -- docs/specs crates double quint >| ai_tmp/t53-protected.txt; echo "git diff: exit $?"
-if [ ! -s ai_tmp/t53-protected.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+mkdir -p ai_tmp && git diff --no-renames --name-only "${base}...HEAD" -- docs/specs crates double quint >| ai_tmp/t53-protected.txt; rc=$?; echo "git diff: exit $rc"
+if [ "$rc" -eq 0 ] && [ ! -s ai_tmp/t53-protected.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 # every changed path is one the branch taken allows. The index and this ticket are
 # always allowed. The page is allowed only if step 5 ran: set section=yes then, and
 # leave it "no" after a withdrawal or an answer that left no store to read, so that
@@ -754,8 +754,8 @@ followups=''
 allowed='tickets/README\.md|tickets/T53-pockets-as-object-storage\.md'
 if [ "$section" = yes ]; then allowed="${allowed}|docs/explanation/prior-art\.md"; fi
 if [ -n "$followups" ]; then allowed="${allowed}|${followups}"; fi
-git diff --no-renames --name-only "${base}...HEAD" >| ai_tmp/t53-names.txt; echo "git diff: exit $?"
-if [ -s ai_tmp/t53-names.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+git diff --no-renames --name-only "${base}...HEAD" >| ai_tmp/t53-names.txt; rc=$?; echo "git diff: exit $rc"
+if [ "$rc" -eq 0 ] && [ -s ai_tmp/t53-names.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 rg -n -v "^(${allowed})\$" ai_tmp/t53-names.txt
 if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 just check; echo "exit $?"
