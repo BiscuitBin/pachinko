@@ -59,7 +59,6 @@ fn zero_superseded_and_dead_letter_ttls_decay_at_once() {
 
 // scenario: S073
 // obligation: rule-success.SupersededRecordDecays
-// obligation: temporal.SupersededRecordDecays
 #[test]
 fn superseded_entries_decay_at_shed_at_plus_superseded_ttl() {
     let mut fixture = Fixture::new();
@@ -88,7 +87,6 @@ fn superseded_entries_decay_at_shed_at_plus_superseded_ttl() {
 
 // scenario: S074
 // obligation: rule-success.DeadLetterDecays
-// obligation: temporal.DeadLetterDecays
 // obligation: rule-success.DeadLetterNackedRecord
 // obligation: invariant.DeadLetter.NackedBeforeExpiry
 #[test]
