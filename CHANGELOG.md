@@ -17,8 +17,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
   hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
   `ParseLeaseIdError::NotThirtyTwoHexDigits` with `ParseLeaseIdError::Malformed`.
-  `LeaseIds::next` becomes `fn next(&self, at: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`
-  (receiving the claim's held time `at = max(clock.now(), queue.latest)`, its `granted_at`).
+  `LeaseIds::next` becomes `fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`
+  (its `now` being the claim's held time `at = max(clock.now(), queue.latest)`, its `granted_at`).
   `lease_ids::next_uuid_v7` implements the shared pure 74-bit `+1` counter and stepping
   rule; `CountingLeaseIds` becomes a stateless zero-seeded UUIDv7 source over it.
   `LeaseIdError` replaces `StillActive` with `NotAboveLast { given: LeaseId, last: LeaseId }`,
