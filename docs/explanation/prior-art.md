@@ -21,9 +21,11 @@ other system was found to have is one rule: a record replaced according to a ran
 publisher supplies, inside a pocket held under a lease. The main survey below was made on
 2026-11-12 from documentation and, in three cases, source code; [Evidence for the width of
 a rank](#evidence-for-the-width-of-a-rank) was added on 2026-12-05 from a separate reading
-of primary documentation, specifications and two source files. No candidate was installed
-or run, and every statement about a product is that product's documentation or source as
-read on its stated date.
+of primary documentation, specifications and two source files; and [Evidence for how a
+pocket is referenced](#evidence-for-how-a-pocket-is-referenced) was added on 2026-12-09
+from primary documentation, an OpenAPI specification and source code across five object
+stores. No candidate was installed or run, and every statement about a product is that
+product's documentation or source as read on its stated date.
 
 ## How to read the evidence
 
@@ -468,6 +470,191 @@ The four options below are laid out for the maintainer's ruling; none is chosen 
 | **C.** 64-bit signed (`-2^63` to `2^63 - 1`), decimal string on the wire | The library (`Rank(i64)`) and specification bound match option A, and the Python double adds enforcement of the signed 64-bit bound, while the HTTP wire format follows ProtoJSON and etcd's gRPC gateway by carrying `rank` as a JSON decimal string. Avoids binary64 precision loss end to end when clients send and read decimal strings (if bare numbers remain accepted on input, a binary64 publisher intending `2^53 + 1` can still transmit `2^53` before the server sees it). Breaking change to the HTTP API: `PublishBody`, `BatchRow`, `RecordReply`, `LeaseRecordReply`, `docs/reference/http-api.md` and S019's wire driver all change. |
 | **D.** Unsigned 64-bit (`0` to `2^64 - 1`) | Top-bit-set 64-bit values fit (including packed `uint64` timestamps like MongoDB's BSON Timestamp in 2038–2106, NATS stream sequences and PostgreSQL `pg_lsn`/`xid8`). Negative ranks — which `Rank`'s doctests, S018 and S019 use today — become invalid, so `Rank`, the HTTP types, the double, `docs/reference/http-api.md` and S018/S019 change. Leaves the JSON wire precision question of option A open unless paired with string encoding as in option C. |
 
+## Evidence for how a pocket is referenced
+
+While the caller contract ([decision 0025](../decisions/0025-caller-contract.md)) was being
+settled, the maintainer left this note: "Maybe model pockets kind of like object storage?
+At least in the way the are referenced. Let's consider the upsides and downsides." On
+2026-12-09 the maintainer confirmed two readings to evaluate across Amazon S3, Google Cloud
+Storage, MinIO, SeaweedFS and Garage, without moving any existing ruling: **reading 1a**,
+in which the pocket is the container and the record is the object (today's two-level
+shape), and **a pocket key as a folder path**, in which the pocket key carries a
+`/`-delimited folder path (such as `my-bucket/2026/invoices`) and the record key is the
+leaf (`receipt.pdf`) across publish, pull's batch and lease view, and ack or nack, with a
+pull that names a folder noted only as a future possibility for topics or access control.
+This queue is in memory, hands its records out under exclusive leases, removes an acked
+record when its lease ends, and excludes persistence and authentication
+([Purpose and scope](../project/purpose-and-scope.md)); the comparison is with how an
+object store refers to what it holds and with nothing else about one. Every store entry
+below was read on 2026-12-09 from primary documentation, an OpenAPI specification or source
+code, with nothing from an object store installed or run (one reader; source reads are
+marked).
+
+### How this queue refers to a pocket, a record and a lease today
+
+[`pachinko.allium`](../specs/pachinko.allium) and [HTTP API](../reference/http-api.md)
+define the triggers, surfaces and wire routes; the table below summarises only how each
+caller refers to a pocket, a record and a lease today, together with the edge cases
+verified against the pinned routing and HTTP crates (`axum` 0.8.9, `matchit` 0.8.4, `http`
+1.5.0, `hyper` 1.12.0) and `pachinko`.
+
+| Reference | Specification ([`pachinko.allium`](../specs/pachinko.allium)) | Wire ([HTTP API](../reference/http-api.md)) and in-memory representations | Verified key bounds and `/` behaviour today |
+| --- | --- | --- | --- |
+| Publisher to a pocket and a record | `Publish(pocket_key, record_key, rank, payload)` ([decision 0027](../decisions/0027-no-joining.md)). `Pocket.key: String` is unique in the deployment (`OnePocketPerKey`); `Record.key: String` is unique in its pocket (`OneRecordPerKeyPerPocket`). `PublishIntoNewPocket` creates a pocket on its first publish; no rule removes a pocket (`IdleHasNoRecords`, `ReviveIdlePocket`). No key length, alphabet or opacity rule is stated. | Single publish: `PUT /pockets/{pocket_key}/records/{record_key}` (percent-encoded path segments). Batch publish: `POST /records` with raw JSON strings `pocket_key` and `record_key` in each row. `libpachinko` stores `PocketKey(String)` in `BTreeMap<PocketKey, Pocket<R>>` and `RecordKey(String)` in `BTreeMap<RecordKey, Entry>`; the Python double stores `dict[str, Pocket]` and `dict[tuple[str, str], Record]`; the Quint model maps `pockets: str -> Pocket` and `records: (str, str) -> Record`. | `/` carries no structure (scenario S020 in [Testing](../reference/testing.md)). On `PUT`, `{pocket_key}` and `{record_key}` are single `matchit` path parameters: unencoded `/` inside either key answers an empty `404 Not Found`; `%2F` decodes to `/`; invalid UTF-8 percent-encoding answers `400 bad_request`; an empty `pocket_key` (`/pockets//records/k1`) matches `""` and answers `200`, whereas an empty `record_key` (`/pockets/p1/records/`) fails static prefix matching on `/records/` with an empty `404 Not Found`; and `hyper` caps the HTTP/1.1 request target at 65,534 bytes (`414 URI Too Long` above 65,516 combined encoded key bytes). On `POST /records`, `""`, raw `/` and keys above 65,516 bytes succeed up to `--max-body-bytes` (16 MiB default; `413 body_too_large` above it). |
+| Consumer to a pocket (batch and lease view) | A consumer never names a pocket: `Pull(consumer, limit)` claims `min_by(free, p => p.position)` ([decision 0023](../decisions/0023-pocket-order.md)) and answers a `Batch` carrying `pocket_key`; `Consuming` exposes `lease.pocket.key`. Nothing lists pockets or records (`Publishing` exposes nothing). | `POST /consumers/{consumer_id}/pull` and `GET /consumers/{consumer_id}/lease` return `"pocket_key"` and each held record's `"record_key"` as JSON strings. Neither `BTreeMap` key order in `libpachinko` is exposed outside `#[cfg(feature = "testing")]`. | Whatever string was published (including `""` or `"my-bucket/2026/invoices"`) round-trips unchanged in `"pocket_key"` and `"record_key"`. |
+| Consumer to its lease and a held record | `Ack(consumer, lease, record_key)` and `Nack(consumer, lease, record_key)`; `Renew` and `Release` take `(consumer, lease)`. `ActionsNameTheirLease`, `HeldSetStableUntilLeaseEnds` and `NothingLostWhileHeld` fence the reference to the version handed out without naming `rank`. | `POST /leases/{lease_id}/ack`, `/nack`, `/renew` and `/release` carry `lease_id` in the path (32 lower-case hex digits in code today; hyphenated lower-case UUIDv7 ruled in [decision 0025](../decisions/0025-caller-contract.md)), and `/ack` and `/nack` carry `"record_key"` as a JSON string in the body. | Because `"record_key"` travels in the JSON body on `/ack` and `/nack`, both `""` and keys containing `/` or exceeding `PUT`'s 65,516-byte URI budget can be acked and nacked up to `--max-body-bytes`. |
+
+### Reading 1a across the five object stores: container and key addressing
+
+Each store below addresses an object by a container (`bucket`) and a key within it; none
+creates a bucket implicitly on an object write by default (SeaweedFS's S3 server has an
+optional `AutoCreateBucket` flag), and each requires a bucket to be empty under standard S3
+or JSON `DeleteBucket` / `buckets.delete` calls. Where a store has a versioning feature of
+its own, its documentation uses "version ID" or "generation number" for a store-assigned
+identifier on a stored object, which is unrelated to this queue's caller-supplied `rank`.
+
+| Store | Address parts and uniqueness scope | How a bucket comes to exist and whether it can be removed | How the address travels in an HTTP request | Citation (read 2026-12-09) |
+| --- | --- | --- | --- | --- |
+| Amazon S3 | Bucket name + object key (plus optional version ID when S3 Versioning is enabled). General-purpose bucket names (3–63 chars of `a-z`, `0-9`, `.`, `-`) are unique across all AWS accounts in the partition's shared global namespace, or unique to one account and Region in an account-regional namespace (`<prefix>-<accountId>-<region>-an`); directory bucket names (`<base>--<zone-id>--x-s3`) are unique in their Availability Zone or Local Zone. Object keys are unique within a bucket. | Created explicitly via `CreateBucket` with an immutable name and Region. Removed via `DeleteBucket` only after all objects, object versions and delete markers (and in-progress multipart uploads in directory buckets) are deleted. | General-purpose buckets accept virtual-hosted-style (`https://bucket-name.s3.region-code.amazonaws.com/key-name`) and path-style (`https://s3.region-code.amazonaws.com/bucket-name/key-name`). Directory buckets require virtual-hosted-style on zonal data endpoints (`PutObject`) and path-style on regional control endpoints (`DeleteBucket`). | [What is Amazon S3?](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html), [General purpose bucket naming rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html), [Creating a bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/create-bucket-overview.html), [Directory bucket naming rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/directory-bucket-naming-rules.html), [Virtual hosting](https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html), [`CreateBucket`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateBucket.html), [`DeleteBucket`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteBucket.html), [`PutObject`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) |
+| Google Cloud Storage | Bucket name + object name (plus a store-assigned generation number identifying each immutable object replacement). Bucket names (3–63 chars of `a-z`, `0-9`, `-`, `_`, `.`; up to 222 chars with domain-verified dots; cannot nest) share one global namespace across all Cloud Storage users. Object names are unique per live object within a bucket. | Created explicitly (`POST /b?project=...` under `/storage/v1`) with an immutable name. Removed via `DELETE /storage/v1/b/bucket` only when the bucket has no live or noncurrent objects (soft-deleted objects and incomplete uploads do not block deletion; under a soft-delete policy the bucket is soft-deleted first). Recreating a deleted bucket name is eventually consistent and can return `404` for minutes. | JSON API carries bucket and percent-encoded object name in the path (`GET /storage/v1/b/BUCKET/o/OBJECT`, `POST /upload/storage/v1/b/BUCKET/o`), advising percent-encoding for `! # $ & ' ( ) * + , / : ; = ? @ [ ]` and space. XML API accepts virtual-hosted-style (`https://BUCKET_NAME.storage.googleapis.com/OBJECT_NAME`) and path-style (`https://storage.googleapis.com/BUCKET_NAME/OBJECT_NAME`); gRPC is also supported. | [About buckets](https://docs.cloud.google.com/storage/docs/buckets), [About objects](https://docs.cloud.google.com/storage/docs/objects), [JSON API overview](https://docs.cloud.google.com/storage/docs/json_api/v1), [`Buckets: delete`](https://docs.cloud.google.com/storage/docs/json_api/v1/buckets/delete), [Request endpoints](https://docs.cloud.google.com/storage/docs/request-endpoints), [Consistency](https://docs.cloud.google.com/storage/docs/consistency), [Hierarchical namespace](https://docs.cloud.google.com/storage/docs/hns-overview) |
+| MinIO | Bucket name + object name (plus version ID when bucket versioning is enabled). `IsValidBucketName` requires 3–63 chars of DNS labels (`a-z`, `0-9`, `-` not leading or trailing, `.` without empty labels or IPv4 form); `minio`, `aistor` and `.minio.sys` are reserved. Bucket names are unique in the deployment (`MakeVol` returns `errVolumeExists`), and object names are unique within a bucket. | Created explicitly via `PutBucket` (`MakeVol` creates the bucket directory across drives). Removed via `DeleteBucket` (`DeleteVol` calls `Remove(volumeDir)`, failing with `errVolumeNotEmpty` unless empty, or unless MinIO's non-S3 `x-minio-force-delete` header is authorised and object lock and active replication are off). | Supports path-style by default (`aistor.example.net/mybucket/<object>`, `/{bucket}/{object:.+}`) and virtual-host-style (`mybucket.aistor.example.net/<object>`, `{bucket:.+}.<domain>/{object:.+}`) when `MINIO_DOMAIN` is configured. | [Objects and Versioning](https://docs.min.io/aistor/administration/objects-and-versioning/), [Thresholds and Limits](https://docs.min.io/aistor/reference/aistor-server/thresholds/), [`api-router.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/api-router.go) (source read), [`bucket-handlers.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/bucket-handlers.go) (source read), [`object-api-utils.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/object-api-utils.go) (source read), [`xl-storage.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/xl-storage.go) (source read) |
+| SeaweedFS | Bucket name + object key, bridged by `weed s3` onto `/buckets/<bucket_name>/<object>` in SeaweedFS Filer (`DefaultBucketsPath = "/buckets"`). `VerifyS3BucketName` requires 3–63 chars of `a-z`, `0-9`, `.`, `-` (no adjacent dots, IP form, leading `xn--`, trailing `-s3alias`, or reserved `filemeta`), unique under `/buckets`. Object keys are unique within a bucket. | Created explicitly via `CreateBucket` (`PutBucketHandler` creates `/buckets/<bucket>` exclusively, unless the optional `AutoCreateBucket` server option creates it on upload; each bucket maps to its own volume collection, pre-creating 7 x 30 GB volumes by default unless tuned). Removed via `DeleteBucket`, which checks `bucketHasUserObjects` and returns `ErrBucketNotEmpty` when non-empty (unless `AllowDeleteBucketNotEmpty` is set), then deletes `/buckets/<bucket>` and drops its collection. | Always registers a path-style router (`/{bucket}` with `/{object:(?s).+}`), and when `-domainName` is set also registers virtual-host-style (`{bucket:.+}.<domain>/{object:(?s).+}`) or domain-specific path-style routers. | [Amazon S3 API](https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API), [Optimization for Many Small Buckets](https://github.com/seaweedfs/seaweedfs/wiki/Optimization-for-Many-Small-Buckets), [`buckets.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3_constants/buckets.go) (source read), [`s3api_bucket.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3bucket/s3api_bucket.go) (source read), [`s3api_bucket_handlers.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3api_bucket_handlers.go) (source read), [`s3api_server.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3api_server.go) (source read) |
+| Garage | Bucket (identified internally by a bucket ID and exposed on S3 through one or more aliases) + object key; S3 bucket versioning is not implemented. Global aliases are cluster-wide (with a documented `CreateBucket` race because Garage uses CRDTs rather than consensus), while local aliases are scoped to one access key so distinct users can hold separate buckets with the same name. `allow_punycode` defaults to `false`; exact S3 bucket-name character rules were not verified (source host gated). | Created explicitly via S3 `CreateBucket`, the `garage` CLI, Admin API `/v2/CreateBucket`, or `--default-bucket` at startup; aliases can be added and removed without copying objects. Removed via S3 `DeleteBucket` or Admin API `/v2/DeleteBucket` ("A bucket cannot be deleted if it is not empty", HTTP `400`). | Path-style (`host.tld/bucket/key`) is always enabled; vhost-style (`bucket.host.tld/key`) is enabled alongside it when `root_domain` is set under `[s3_api]`. | [Features](https://garagehq.deuxfleurs.fr/documentation/reference-manual/features/), [S3 compatibility](https://garagehq.deuxfleurs.fr/documentation/reference-manual/s3-compatibility/), [Configuration](https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/), [Known issues](https://garagehq.deuxfleurs.fr/documentation/reference-manual/known-issues/), [Quick Start](https://garagehq.deuxfleurs.fr/documentation/quick-start/), [Admin API v2 OpenAPI](https://garagehq.deuxfleurs.fr/api/garage-admin-v2.json) |
+
+### A pocket key as a folder path across the five object stores: key rules, prefixes and multi-part `/` performance
+
+All five stores place the `/` folder path inside the object key under a top-level bucket,
+rather than in the bucket name, and split on whether `/` is only a character in a flat
+sorted key index or creates real directory entries per `/` level.
+
+| Store | Key type, length bound, empty key and character rules | Prefix and delimiter listing, order, paging and post-write visibility | How `/` is stored and what the source states about multi-part `/` key performance | Citation (read 2026-12-09) |
+| --- | --- | --- | --- | --- |
+| Amazon S3 | Unicode string, 1–1,024 UTF-8 bytes including prefixes and `/` (`PutObject` requires `Key` minimum length `1`, so an empty key is disallowed). Safe characters: `0-9`, `a-z`, `A-Z`, `! - _ . * ' ( )`; advises avoiding ASCII `0x00–0x1F`, `0x7F`, `\ { ^ } % ] " > [ ~ < #`, backtick, vertical bar (`\|`), "non-printable ASCII characters (128–255 decimal characters)", and `.` or `..` segments (rejects `../` keys whose cumulative `..` count exceeds prior segments; `"soap"` is unsupported on virtual-hosted requests). | `ListObjectsV2` filters by `prefix`, rolls keys up to the next `delimiter` into `CommonPrefixes` (each counted toward `MaxKeys`), pages at up to 1,000 entries via `continuation-token` / `NextContinuationToken`, and sorts by UTF-8 byte order in general-purpose buckets. Directory buckets allow only `/` as `delimiter` (with `prefix` ending in `/`) and return unsorted results. Strong read-after-write and list consistency: a newly written or deleted key is immediately reflected in `LIST`. | General-purpose buckets use a flat data model with no subfolders (console folders are zero-byte keys ending in `/`): "Amazon S3 does not treat the forward slash (/) as a special character, and a prefix does not need to end in /, so organizing keys into folder-like paths does not by itself increase your request rate" (scaling to at least 3,500 write and 11,000 read requests/s per partitioned prefix). Directory buckets maintain an actual `/` directory hierarchy (`dir1/dir2/file1.txt` creates `dir1/` and `dir1/dir2/`) whose directories scale horizontally. | [Naming Amazon S3 objects](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-keys.html), [Organizing objects using prefixes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-prefixes.html), [Optimizing performance](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html), [Directory buckets overview](https://docs.aws.amazon.com/AmazonS3/latest/userguide/directory-buckets-overview.html), [What is Amazon S3?](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html), [Amazon S3 Strong Consistency](https://aws.amazon.com/s3/consistency/), [`ListObjectsV2`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html), [`PutObject`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) |
+| Google Cloud Storage | Valid Unicode string without CR or LF, not `.` or `..`, and not starting with `.well-known/acme-challenge/`. Flat-namespace buckets bound names to 1–1,024 UTF-8 bytes (empty key disallowed). Hierarchical-namespace (HNS) buckets bound the folder-name segment to 512 UTF-8 bytes (at most 50 nested folders, or 15 with an associated managed folder) and the base-name segment to 512 UTF-8 bytes. Advises against XML 1.0 control chars (`#x7F–#x84`, `#x86–#x9F`), `#`, `[ ] * ?`, `: " < >`, vertical bar (`\|`), and `./` or `../`. | `Objects: list` filters by `prefix` (plus optional `matchGlob`, `startOffset`, `endOffset`), rolls names after `delimiter` into `prefixes[]`, orders `items[]` lexicographically by UTF-8 name, and pages via `maxResults` (recommended upper value 1,000 combined entries) and `pageToken` / `nextPageToken` (HNS also has `Folders: list`, up to 1,000 folders/page). Object and folder listings are strongly consistent globally right after a write or delete. | Flat buckets store `/` as part of the object name in a per-bucket lexicographical key index: "deeply nested, directory-like structures don't have the performance that a native filesystem has when listing deeply nested sub-directories", renaming a simulated folder copies and deletes every object non-atomically, and sequential or timestamp prefixes cause index-range contention or reset prefix autoscaling each time traffic shifts to a new time prefix. HNS buckets create real folder resources (up to 8x higher initial QPS and atomic metadata-only folder rename) and speed up single-folder `delimiter=/` listing, whereas recursive listing across a bucket or prefix "must traverse each folder and subfolder, similar to the `ls -r` command", slowing as folder count and empty folders grow. | [About objects](https://docs.cloud.google.com/storage/docs/objects), [Folder types](https://docs.cloud.google.com/storage/docs/folder-types), [Folders in HNS buckets](https://docs.cloud.google.com/storage/docs/folders-overview), [Hierarchical namespace](https://docs.cloud.google.com/storage/docs/hns-overview), [Optimize HNS performance](https://docs.cloud.google.com/storage/docs/hns-buckets-best-practices), [Request rate guidelines](https://docs.cloud.google.com/storage/docs/request-rate), [Consistency](https://docs.cloud.google.com/storage/docs/consistency), [`Objects: list`](https://docs.cloud.google.com/storage/docs/json_api/v1/objects/list) |
+| MinIO | Valid UTF-8 up to 1,024 bytes in default safe mode or 4,096 bytes in `--object-naming=extended` mode, with each `/`-separated segment capped at 255 bytes. Empty keys are rejected (`IsValidObjectName` rejects `len == 0`; routes match `/{object:.+}`). `object-api-utils.go` rejects NUL, `//`, leading `/` (`ObjectNamePrefixAsSlash`), trailing `/` in `IsValidObjectName`, and `.` or `..` components; AIStor docs state `\` and `:` are unsupported and OS/filesystem character rules apply in default mode. | `ListObjectsV2` supports `prefix`, `delimiter`, `max-keys` (practical limit 1,000), `start-after` and `continuation-token`. `xlStorage.WalkDir` sorts entries with Go's `sort.Strings` (UTF-8 byte order). `PUT` returns success only after write quorum `K` (or `K+1` when parity `M = N/2`) acknowledges across all `N` erasure-set drives; an explicit prose statement on post-`PUT` `ListObjectsV2` visibility was not found on the pages read (`WalkDir` notes a concurrent `xl.meta` overwrite can hit `EOF` and be skipped). | Maps every `/` segment directly onto POSIX directories on each erasure-set drive (`<drive>/<bucket>/<object>/xl.meta`, recommending Linux XFS). In default safe mode an object key cannot collide with a parent or child prefix (`PUT a/b/1.txt` + `PUT a/b` causes `LIST` at that path to return an empty set; extended mode encodes `/`, `//` and appends `◊` on disk). Docs warn that slower drives or networks "tend to exhibit poor performance in buckets or prefixes with a flat hierarchy of objects", recommending 10,000 objects per prefix on modest hardware (millions on enterprise hardware), while `WalkDir` traverses each `/` directory via `ListDir` (`readDir`) and reads `<entry>/xl.meta` across drives. Any max `/` depth narrower than 1,024/4,096 bytes was not found. | [MinIO limits](https://raw.githubusercontent.com/minio/minio/master/docs/minio-limits.md), [Thresholds and Limits](https://docs.min.io/aistor/reference/aistor-server/thresholds/), [Objects and Versioning](https://docs.min.io/aistor/administration/objects-and-versioning/), [Extended Object Names](https://docs.min.io/aistor/reference/aistor-server/extended-name-mode/), [Erasure Coding](https://docs.min.io/aistor/operations/core-concepts/erasure-coding/), [`object-api-utils.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/object-api-utils.go) (source read), [`bucket-listobjects-handlers.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/bucket-listobjects-handlers.go) (source read), [`metacache-walk.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/metacache-walk.go) (source read), [`xl-storage.go`](https://raw.githubusercontent.com/minio/minio/master/cmd/xl-storage.go) (source read) |
+| SeaweedFS | Capped at `MaxS3ObjectKeyLength = 1024` bytes, plus per-segment `MaxFilenameLength` in `Filer.CreateEntry` (`ErrEntryNameTooLong` -> `ErrKeyTooLongError`). Empty keys do not match `/{object:(?s).+}`. By default `NormalizeObjectKey` rewrites `\` to `/` unless `allowBackslashInObjectKey` is set; `IsValidObjectKey` and `CreateEntry` reject NUL and `.` or `..` segments; and a file and a folder cannot share the same path (`ErrExistingObjectIsFile` / `ErrExistingObjectIsDirectory`). | Implements `ListObjectsV2` with `prefix`, `delimiter`, `max-keys`, `start-after` and `continuation-token`, streaming entries in UTF-8 path/name order (the `Amazon-S3-API` wiki table states "Allows more than `/` as a delimiter: No", though `s3api_object_handlers_list.go` contains non-`/` delimiter handling; runtime behaviour was not tested). `CreateEntry` writes synchronously to `FilerStore`; a prose multi-filer post-`PUT` `ListObjectsV2` consistency statement was not found on the wiki pages read. | Stores each `/` level as a Filer directory under `/buckets/<bucket>/`. Four performance properties are documented or in source: (1) on a new write, `ensureParentDirectoryEntry` splits on `/` and looks up and inserts every missing parent directory row (empty folders are cleaned up asynchronously after deletes); (2) in `leveldb2`, `genKey` hashes `dirPath` to 16-byte MD5 + `fileName`, giving `O(log N)` point lookup (or `O(1)` in Redis) at any depth and contiguous single-directory scans, while delimiter-less recursive listing requires `RecursiveLister` or falls back to a directory walk; (3) in Cassandra and Redis stores, normal directories partition by directory (`<directory, name>` or one sorted set), overloading a node/key at extreme child counts unless `superLargeDirectories` hashes `<full_path>` and disables listing that folder; and (4) directory rename is `O(N)` metadata updates without moving volume blobs, and key prefixes (`tenant1/`) avoid per-bucket 7-volume collection overhead. | [Amazon S3 API](https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API), [Directories and Files](https://github.com/seaweedfs/seaweedfs/wiki/Directories-and-Files), [Filer Stores](https://github.com/seaweedfs/seaweedfs/wiki/Filer-Stores), [Super Large Directories](https://github.com/seaweedfs/seaweedfs/wiki/Super-Large-Directories), [Optimization for Many Small Buckets](https://github.com/seaweedfs/seaweedfs/wiki/Optimization-for-Many-Small-Buckets), [`header.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3_constants/header.go) (source read), [`s3api_object_handlers_put.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3api_object_handlers_put.go) (source read), [`s3api_object_handlers_list.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3api_object_handlers_list.go) (source read), [`s3api_object_handlers_list_recursive.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/s3api/s3api_object_handlers_list_recursive.go) (source read), [`filer.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/filer/filer.go) (source read), [`filer_list_recursive.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/filer/filer_list_recursive.go) (source read), [`leveldb2_store.go`](https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/weed/filer/leveldb2/leveldb2_store.go) (source read) |
+| Garage | Under the default `db_engine = "lmdb"`, LMDB's 511-byte key cap limits S3 object keys to **479 bytes** (`db_engine = "sqlite"` and experimental `"fjall"` do not share LMDB's 511-byte limit; their exact S3 key bounds are not stated). Whether an empty object key is rejected and whether any character is restricted beyond HTTP path encoding were not verified (not stated in the docs read; `git.deuxfleurs.fr` is behind an anti-bot proof-of-work gate). | `ListObjectsV2` and `ListObjects` are implemented. In default `consistency_mode = "consistent"`, read and write quorums guarantee read-after-write consistency; whether that guarantee covers `ListObjectsV2` immediately after `PutObject`, as well as `ListObjectsV2`'s result ordering, `max-keys` cap, `delimiter` handling and `continuation-token` format, were not verified for the same reason. | Explicitly lists "POSIX/Filesystem compatibility: we do not aim at being POSIX compatible or to emulate any kind of filesystem" as a non-goal. Rather than mapping `/` levels to directories, Garage keeps one unsharded object metadata index per bucket across `$replication_factor` nodes ("For each bucket, the first metadata layer that contains an index of all objects is not sharded"), noting metadata performance degradation around 10 million objects in a bucket and advising client-side sharding across multiple buckets rather than `/` prefixes within one bucket. | [Goals and use cases](https://garagehq.deuxfleurs.fr/documentation/design/goals/), [Configuration](https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/), [S3 compatibility](https://garagehq.deuxfleurs.fr/documentation/reference-manual/s3-compatibility/), [Internals](https://garagehq.deuxfleurs.fr/documentation/design/internals/), [Known issues](https://garagehq.deuxfleurs.fr/documentation/reference-manual/known-issues/) |
+
+### Upsides and downsides of the confirmed readings
+
+Neither reading below is adopted here, and no bounding ruling has moved; the trade-offs
+rest on the repository facts and the 2026-12-09 sources above and are recorded for the
+maintainer's ruling.
+
+**Reading 1a: the pocket as the container and the record as the object (today's two-level shape).**
+
+- **Upsides:**
+  - *Already matches the two-part address of all five stores without a level above the
+    pocket.* `PUT /pockets/{pocket_key}/records/{record_key}` ([HTTP API](../reference/http-api.md)),
+    `OnePocketPerKey` + `OneRecordPerKeyPerPocket` ([`pachinko.allium`](../specs/pachinko.allium))
+    and the Quint model's `pockets: str -> Pocket` and `records: (str, str) -> Record`
+    already split addressing into `(pocket_key, record_key)`, matching the `(bucket, key)`
+    pair in Amazon S3, Google Cloud Storage, MinIO, SeaweedFS and Garage while keeping the
+    module's `"Topics: a deployment is one queue"` exclusion and
+    [decision 0023](../decisions/0023-pocket-order.md)'s single `Pocket.position` order
+    intact.
+  - *Implicit pocket creation and idle retention avoid bucket lifecycle states and races.*
+    Every store read requires an explicit `CreateBucket` / `buckets.insert` call by default
+    and refuses `DeleteBucket` / `buckets.delete` while objects remain, bringing
+    `NoSuchBucket` and `BucketNotEmpty` states, Garage's consensus-free `CreateBucket` race,
+    Google Cloud Storage's multi-minute bucket-recreation propagation window, and SeaweedFS's
+    per-bucket volume-collection allocation. `PublishIntoNewPocket`, `IdleHasNoRecords` and
+    `ReviveIdlePocket` ([`pachinko.allium`](../specs/pachinko.allium)) avoid a separate
+    container-lifecycle API altogether.
+  - *Stating key opacity and bounds in the specification would close today's wire
+    inconsistencies.* [`pachinko.allium`](../specs/pachinko.allium) currently leaves
+    `key: String` unbounded while `PUT` rejects an empty `record_key` with an empty `404`
+    and keys over 65,516 combined encoded bytes with `414 URI Too Long`, even though
+    `POST /records`, `double/` and `libpachinko` accept both. Specifying non-empty UTF-8
+    keys and an explicit byte bound (as Amazon S3, Google Cloud Storage flat buckets, MinIO
+    safe mode and SeaweedFS all do at 1–1,024 UTF-8 bytes) would give the specification,
+    `crates/` and `double/` one boundary.
+- **Downsides:**
+  - *Bucket-style naming rules on `pocket_key` would break opaque caller keys and S020.*
+    Amazon S3 general-purpose buckets, MinIO (`IsValidBucketName`) and SeaweedFS
+    (`VerifyS3BucketName`) restrict bucket names to 3–63 lower-case ASCII letters, digits,
+    dots and hyphens, and Google Cloud Storage restricts bucket names to 3–63 (or 222
+    dotted) lower-case ASCII characters with underscores and no spaces or `/`. Adopting
+    bucket character rules for `pocket_key` would reject keys with spaces, `/` and
+    non-ASCII UTF-8 that scenario S020 ([Testing](../reference/testing.md)) and
+    `PocketKey::new` guarantee today.
+  - *Any new key bound refuses keys accepted today and adds a named refusal.* Rejecting
+    empty keys or keys over a byte cap (whether 1,024 bytes as in S3, GCS flat buckets,
+    MinIO safe mode and SeaweedFS, 4,096 bytes as in MinIO extended mode, or 479 bytes as
+    in Garage on LMDB) narrows `PocketKey::new` and `RecordKey::new` ("from any string")
+    and adds a refusal alongside the six named in
+    [decision 0025](../decisions/0025-caller-contract.md).
+  - *Store words collide with the domain vocabulary.* "Bucket" and "object" are not in
+    [Terminology](../project/terminology.md), and every versioned store read uses
+    "version" or "generation" for a store-assigned object identifier where
+    [`pachinko.allium`](../specs/pachinko.allium) defines a version as one publish of a
+    key ordered by a caller-supplied `rank`.
+
+**A pocket key as a folder path: `pocket_key` carries `my-bucket/2026/invoices` and `record_key` carries `receipt.pdf` (publish, pull's batch and lease view, and ack/nack now; folder-named pull noted only as future).**
+
+- **Upsides:**
+  - *Works across publish, pull and ack/nack today with no change to triggers, lease
+    fencing or the pocket order.* Because `PocketKey` and `RecordKey` treat `/` as an
+    ordinary character (scenario S020 in [Testing](../reference/testing.md)), publishing
+    `pocket_key = "my-bucket/2026/invoices"` and `record_key = "receipt.pdf"` via `PUT`
+    (with `%2F`) or `POST /records` (raw `/`), receiving `"pocket_key":
+    "my-bucket/2026/invoices"` on `POST /consumers/{consumer_id}/pull` and
+    `GET /consumers/{consumer_id}/lease`, and settling `"record_key": "receipt.pdf"` on
+    `POST /leases/{lease_id}/ack` and `/nack` all work today while keeping one lease per
+    folder-path pocket, [decision 0023](../decisions/0023-pocket-order.md)'s single pocket
+    order, and [decision 0025](../decisions/0025-caller-contract.md)'s answers.
+  - *Flat in-memory map avoids the directory-tree and filesystem penalties documented in
+    MinIO, SeaweedFS and GCS HNS.* `libpachinko` indexes pockets in one flat
+    `BTreeMap<PocketKey, Pocket<R>>` and the double in `dict[str, Pocket]`, treating `/`
+    as uninterpreted bytes the way Amazon S3 general-purpose buckets and Google Cloud
+    Storage flat buckets do. Unlike MinIO in default safe mode and SeaweedFS — where `/`
+    creates real POSIX or Filer directories, forbids a file key `a/b` from coexisting with
+    `a/b/c`, caps each `/` segment at 255 bytes in MinIO (or `MaxFilenameLength` in
+    SeaweedFS), and in SeaweedFS looks up and inserts every missing parent directory row on
+    write (`Filer.ensureParentDirectoryEntry`) — pockets named `my-bucket/2026` and
+    `my-bucket/2026/invoices` coexist in `libpachinko` with `O(log P)` string-key lookup
+    and zero parent-directory writes or empty-folder cleanups. It also avoids SeaweedFS's
+    per-bucket volume-collection cost, where SeaweedFS recommends `/` key prefixes over
+    many separate buckets.
+  - *Contiguous UTF-8 key order in `BTreeMap` if a future ticket ever adds prefix-scoped
+    features (future only).* `queue/pockets.rs` already holds `by_key:
+    BTreeMap<PocketKey, Pocket<R>>` in UTF-8 byte order — the same order Amazon S3
+    general-purpose buckets, Google Cloud Storage and MinIO `WalkDir` use for prefix scans
+    — so pockets sharing a normalized folder prefix ending in `/` sit in one contiguous map
+    range if a later design ever builds prefix-scoped topics, access control (where Google
+    Cloud Storage, for example, attaches IAM policies to managed folder prefixes) or a
+    folder-scoped pull.
+- **Downsides:**
+  - *HTTP `PUT` requires `%2F` where S3-style object paths take raw `/`.* In path-style
+    Amazon S3, Google Cloud Storage's XML API, MinIO (`/{object:.+}`), SeaweedFS
+    (`/{object:(?s).+}`) and Garage, `/` in the object key travels unencoded in a trailing
+    catch-all path. In `PUT /pockets/{pocket_key}/records/{record_key}`, `{pocket_key}` sits
+    ahead of `/records/{record_key}` (`matchit` splits single-segment parameters on raw `/`
+    and forbids non-trailing catch-all parameters), so an unencoded
+    `PUT /pockets/my-bucket/2026/invoices/records/receipt.pdf` fails with an empty
+    `404 Not Found` (matching Google Cloud Storage's JSON API `GET /b/BUCKET/o/OBJECT`,
+    which also requires `%2F`), while `POST /records` takes raw `"/"` in JSON. Every `%2F`
+    also spends 3 bytes of `hyper`'s 65,534-byte `PUT` URI cap.
+  - *Shifts the folder path from the item key onto the container key, multiplying permanent
+    idle pockets if paths are fine-grained.* In all five stores read, the container is only
+    the top-level bucket (`my-bucket`) and the folder path lives in the object key
+    (`2026/invoices/receipt.pdf`); putting `my-bucket/2026/invoices` in `pocket_key` moves
+    the folder hierarchy onto the unit of exclusive lease and fairness. Callers must agree
+    on the split (`("a/b", "c")` and `("a", "b/c")` are distinct pockets and leases),
+    unnormalized slashes (`/a`, `a/`, `a//b`, `./`, `../`) create distinct keys unless
+    rules like those in S3, GCS, MinIO or SeaweedFS are added, and because no rule removes
+    an `idle` pocket ([`pachinko.allium`](../specs/pachinko.allium)), time-partitioned
+    folder-path pockets (such as per-day or per-hour paths) accumulate in memory for the
+    life of the deployment.
+  - *A future folder-named pull or prefix listing would collide with existing rulings and
+    the position index (future only).* Letting `Pull` name a folder prefix would meet the
+    module's `"Topics: a deployment is one queue; separate concerns run separate
+    deployments"` exclusion and would require either a per-prefix index or scanning
+    `order: BTreeSet<(Position, PocketKey)>`, which orders by `Position` first under
+    [decision 0023](../decisions/0023-pocket-order.md); and any prefix listing or
+    prefix-scoped access control meets [Purpose and scope](../project/purpose-and-scope.md)'s
+    exclusion of authentication, where listing exposes keys across callers.
+
 ## What this page does not establish
 
 - **Most rows had one reader.** Every claim graded one reader is a single reading of
@@ -479,7 +666,8 @@ The four options below are laid out for the maintainer's ruling; none is chosen 
   refuted). In the 2026-12-05 rank-width reading, a second reader re-read all 11 rows:
   three (`PostgreSQL LSN`, `PostgreSQL xid8` and `RFC 8259 section 6`) held as written
   and carry the second-reader grade, while the other eight were revised with the
-  qualifications above and stay one reader.
+  qualifications above and stay one reader. In the 2026-12-09 pocket-reference reading,
+  all five object-store rows are one reader (with source reads on MinIO and SeaweedFS).
 - **Three things need a test and not more reading:** whether Hatchet's combination of
   two keys works; whether BullMQ's `keepLastIfActive` with composed IDs and Pro groups
   behaves as one record for each key in each pocket; and in what order Service Bus
@@ -493,8 +681,9 @@ The four options below are laid out for the maintainer's ruling; none is chosen 
   systems and this page carries those that bear on a decision. A system absent from both was
   not assessed.
 - **Nothing was run.** Behaviour under load, at a failure or at the edge of a documented
-  limit is as the documentation or source states it, on 2026-11-12 for the main survey and
-  on 2026-12-05 for the rank-width section.
+  limit is as the documentation or source states it, on 2026-11-12 for the main survey,
+  on 2026-12-05 for the rank-width section, and on 2026-12-09 for the pocket-reference
+  section.
 - **Unverified points in the rank-width reading (2026-12-05).** Whether Cassandra reserves
   any sentinel values inside its signed 64-bit write timestamp was not verified on the CQL
   page read. Kafka's KIP-280 wiki page was not fetched directly (only a mailing-list thread
@@ -503,6 +692,24 @@ The four options below are laid out for the maintainer's ruling; none is chosen 
   documentation because the Jira and community links returned by search redirected to the
   community landing page; the 2038 top-bit consequence above rests on the verified BSON
   Timestamp layout (`uint64` with 32-bit epoch seconds in the high bits) and arithmetic.
+- **Unverified points in the pocket-reference reading (2026-12-09).** On the MinIO
+  documentation and source files read, an explicit prose statement about `ListObjectsV2`
+  visibility immediately after a `PUT` (beyond write-quorum acknowledgement in erasure
+  coding) and any maximum `/` directory depth narrower than the 1,024-byte (or 4,096-byte
+  extended) key limit and 255-byte segment limit were not found. On the SeaweedFS wiki
+  pages read, an explicit prose statement on `ListObjectsV2` visibility immediately after
+  `PutObject` across multi-filer deployments was not found (single-filer `CreateEntry`
+  writes synchronously to `FilerStore`), and while the `Amazon-S3-API` wiki table states
+  that delimiters other than `/` are not allowed, `s3api_object_handlers_list.go` contains
+  non-`/` delimiter handling whose runtime behaviour was not tested. Garage's source host
+  (`git.deuxfleurs.fr`) presents an anti-bot proof-of-work gate and was not accessed; from
+  `garagehq.deuxfleurs.fr` documentation and its Admin API v2 OpenAPI specification alone,
+  Garage's exact S3 bucket-name character rules, whether an empty S3 object key is
+  rejected, character restrictions beyond LMDB's 479-byte S3 object-key limit, object-key
+  length bounds under `db_engine = "sqlite"` or `"fjall"`, `ListObjectsV2` ordering, page
+  size and `delimiter` / `continuation-token` behaviour, and whether `consistency_mode =
+  "consistent"`'s read-after-write quorum guarantee extends to `ListObjectsV2` right after
+  `PutObject` were not verified.
 
 ## Related pages
 
@@ -513,5 +720,13 @@ The four options below are laid out for the maintainer's ruling; none is chosen 
   question 8, one of the nine questions no longer in the module
 - [Decision 0020](../decisions/0020-held-set-until-lease-ends.md), why a record stays
   held until its lease ends, the answer that closed questions 9 and 10
+- [Decision 0023](../decisions/0023-pocket-order.md), why the queue has one pocket order
+  carried on active pockets (`Pocket.position`)
+- [Decision 0025](../decisions/0025-caller-contract.md), the caller contract for lease
+  identifiers, publish answers and named refusals
+- [Decision 0027](../decisions/0027-no-joining.md), dropping joining and fixing the single
+  and batch publish routes
 - [`pachinko.allium`](../specs/pachinko.allium), the root module
 - [HTTP API](../reference/http-api.md), the wire shape that carries `rank` as a JSON number
+  and keys in the `PUT` path or `POST /records` body
+- [Testing](../reference/testing.md), the scenario catalog including S020's key round-trip
