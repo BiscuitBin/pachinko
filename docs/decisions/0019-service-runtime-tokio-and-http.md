@@ -11,13 +11,17 @@ requires: []
 This record supersedes [decision 0014](0014-service-runtime-deferred.md), which deferred
 the runtime until a specification named a surface the service exposes.
 
-**Note, 2026-12-08.** [Decision 0026](0026-clock-model.md) has ruled the clock model. The
-hold, which this record calls the clamp, moves into the specification as the queue's
-latest time. Anchored monotonic replaces the wall clock as the service's clock source.
-The tick is stated on a surface, with a rule of its own. The code has not moved yet, and
-this record still describes the code as it is: "Clock" and the last line of "What would
-reopen this" below are the code today, not the ruled model.
-`tickets/T55-land-clock-model.md` lands the change and revises this record then.
+**Note, 2026-12-08.** [Decision 0026](0026-clock-model.md) ruled the clock model: the
+hold, which this record calls the clamp, moved into the specification as the queue's
+`latest` time, anchored monotonic replaced the wall clock as the service's clock source,
+and the tick is stated on `Timekeeping` with `TickMovesTimeOn`. The code landed in
+`tickets/T55-land-clock-model.md` on 2026-12-09: `"Clock"` and the bullet of
+`"What would reopen this"` that opens `"A machine that sleeps, or a wall clock that steps"`
+below are thereby overtaken, while `"Open question 8, closed with branch A"` stands. Where
+the monotonic clock does not count a suspend a lease lasts its awake time and the stamps
+fall behind true time by the time suspended (`decision 0026`, `"Consequences"`), and branch
+A's recovery bound (`lease_ttl`, plus up to one sweep interval) is counted on the service's
+clock and not on true time.
 
 ## Context
 

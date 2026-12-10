@@ -108,8 +108,9 @@ pub enum LeaseIdError {
     /// No version 7 UUID exists strictly above the last lease id granted.
     #[error("the lease-id source is exhausted: no version 7 UUID exists above the last lease id")]
     Exhausted,
-    /// The claim's `now` is `2^48` milliseconds or more and does not fit a version 7
-    /// UUID's 48-bit Unix-epoch millisecond timestamp.
+    /// The claim's held time `at` (`max(clock.now(), queue.latest)`) is `2^48`
+    /// milliseconds or more and does not fit a version 7 UUID's 48-bit
+    /// Unix-epoch millisecond timestamp.
     #[error(
         "claim timestamp {} ms does not fit a version 7 UUID's 48-bit millisecond field",
         .0.as_millis()

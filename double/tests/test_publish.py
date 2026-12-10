@@ -20,7 +20,9 @@ from .fixtures import (
     T0,
     batch,
     keys,
+    new_queue,
     publish_answers_nothing,
+    refused,
     scenario_queue,
     two_pockets,
 )
@@ -287,3 +289,94 @@ class PublishGuardsTest(unittest.TestCase):
         self.assertEqual(self.holding(stored, 6), ["Supersede"])
         self.assertEqual(self.holding(stored, 4), ["DropStalePublish"])
         self.assertEqual(self.holding(stored, 5), [])
+
+
+class LatestTimeTest(unittest.TestCase):
+    # scenario: S098
+    def test_an_equal_rank_publish_leaves_the_latest_time_alone(self) -> None:
+        queue, clock = scenario_queue()
+        publish(queue, "pk", "q", 2, b"q1")
+        clock.set(T0 + 10)
+        publish(queue, "pk", "mark", 2, b"m")
+        publish(queue, "pk", "mark", 1, b"stale")
+        self.assertEqual(queue.snapshot().latest, T0 + 10)
+
+        clock.set(T0 + 500)
+        before = queue.snapshot()
+        reads = clock.reads
+        err = refused(self, queue, EqualRankRefused, lambda: queue.publish("pk", "q", 2, b"q2"))
+        self.assertEqual((err.pocket_key, err.record_key, err.rank), ("pk", "q", 2))
+        self.assertEqual(clock.reads, reads)
+        self.assertEqual(queue.snapshot().latest, T0 + 10)
+        self.assertEqual(queue.snapshot(), before)
+
+        clock.set(T0 + 20)
+        lease_id = batch(queue, "c1", 10).lease
+        self.assertEqual(queue.snapshot().latest, T0 + 20)
+        clock.set(T0 + 500)
+        before = queue.snapshot()
+        reads = clock.reads
+        refused(self, queue, EqualRankRefused, lambda: queue.publish("pk", "q", 2, b"other-bytes"))
+        self.assertEqual(clock.reads, reads)
+        self.assertEqual(queue.snapshot().latest, T0 + 20)
+        self.assertEqual(queue.snapshot(), before)
+
+        clock.set(T0 + 30)
+        publish(queue, "pk", "q", 5, b"v5")
+        self.assertEqual(queue.snapshot().latest, T0 + 20)
+        clock.set(T0 + 500)
+        before = queue.snapshot()
+        reads = clock.reads
+        refused(self, queue, EqualRankRefused, lambda: queue.publish("pk", "q", 5, b"v5-other"))
+        self.assertEqual(clock.reads, reads)
+        self.assertEqual(queue.snapshot().latest, T0 + 20)
+        self.assertEqual(queue.snapshot(), before)
+        queue.release("c1", lease_id)
+
+    # scenario: S099
+    def test_only_supersede_and_drop_stale_publish_advance_the_latest_time(self) -> None:
+        # Initial latest is None (below any integer clock reading), so a fresh
+        # queue neither reads the clock at construction nor holds back a
+        # negative first reading.
+        queue, clock, _ = new_queue(now=-50)
+        self.assertIsNone(queue.snapshot().latest)
+        self.assertEqual(clock.reads, 0)
+
+        publish_answers_nothing(self, queue, "pk", "a", 2, b"a1")
+        self.assertIsNone(queue.snapshot().latest)
+        self.assertEqual(clock.reads, 0, "PublishIntoNewPocket reads no clock")
+
+        clock.set(10)
+        publish_answers_nothing(self, queue, "pk", "b", 2, b"b1")
+        self.assertIsNone(queue.snapshot().latest)
+        self.assertEqual(clock.reads, 0, "PublishNewKey reads no clock")
+
+        clock.set(-50)
+        publish_answers_nothing(self, queue, "pk", "a", 1, b"a-stale")
+        self.assertEqual(clock.reads, 1)
+        self.assertEqual(queue.snapshot().latest, -50, "DropStalePublish stamps the negative reading")
+        self.assertEqual(queue.snapshot().superseded[0].shed_at, -50)
+
+        clock.set(-100)
+        publish_answers_nothing(self, queue, "pk", "b", 1, b"b-stale")
+        self.assertEqual(queue.snapshot().latest, -50, "a reading behind latest holds at latest")
+        self.assertEqual(queue.snapshot().superseded[-1].shed_at, -50)
+
+        # A claim needs a timestamp in the 48-bit UUIDv7 range (at >= 0).
+        clock.set(20)
+        lease_id = batch(queue, "c1", 10).lease
+        self.assertEqual(queue.snapshot().latest, 20)
+        (active,) = queue.snapshot().leases
+        self.assertEqual(active.granted_at, 20)
+
+        clock.set(40)
+        reads = clock.reads
+        publish_answers_nothing(self, queue, "pk", "a", 4, b"a4")
+        self.assertEqual(clock.reads, reads, "DeferBehindHeldVersion reads no clock")
+        self.assertEqual(queue.snapshot().latest, 20)
+
+        clock.set(60)
+        publish_answers_nothing(self, queue, "pk", "a", 5, b"a5")
+        self.assertEqual(queue.snapshot().latest, 60, "Supersede advances latest")
+        self.assertEqual(queue.snapshot().superseded[-1].shed_at, 60)
+        queue.release("c1", lease_id)

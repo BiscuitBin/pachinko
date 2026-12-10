@@ -16,8 +16,9 @@ use crate::ServeError;
 /// started with no log between them keep disjoint id sets up to 512 grants per
 /// shared encoded millisecond unless their 64-bit startup draws collide, and
 /// collide with probability 0 across disjoint encoded timestamps. No random draw
-/// occurs after start, and `Queue` owns `last_lease_id`, so `UuidV7LeaseIds` is
-/// stateless across calls to [`LeaseIds::next`].
+/// occurs after start, and `Queue` hands [`LeaseIds::next`] the claim's held
+/// time `at` (`max(clock.now(), queue.latest)`, which is `granted_at`) and
+/// `last_lease_id`, so `UuidV7LeaseIds` is stateless across calls.
 ///
 /// ```
 /// use libpachinko::lease_ids::LeaseIds;

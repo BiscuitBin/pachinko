@@ -75,7 +75,7 @@ invariants of [the agent contract](agent-contract.md). Every refusal is a varian
 claims a pocket can fail with `PullError::LeaseId`, which carries a `LeaseIdError`
 (a source defect or claim-time boundary rather than a contract refusal): `Exhausted`
 when no version 7 UUID exists above the last granted id, `TimestampOutOfRange` when the
-claim's `now` is at or past `2^48` milliseconds, `NotAboveLast` when the source returns
+claim's held time `at` is at or past `2^48` milliseconds, `NotAboveLast` when the source returns
 an id at or below the last granted id, and `NotUuidV7` when the source returns an id
 whose version is not 7 or whose variant is not `0b10`.
 
@@ -100,9 +100,13 @@ other mark is refused with `MarkConflict`. The record stays held, and
 `lease_view` exposes the active lease's `lease_id` beside its pocket key, expiry and
 each held record's `Mark` in a `MarkedRecord`, until the lease ends.
 `renew` returns the lease's new `expires_at`, a `Timestamp`. `release` returns a
-`PocketFate`, `Queued` or `Idle`, with the ended `Lease`. `tick` takes nothing, refuses
-nothing and returns a `TickReport`: the leases that lapsed and how many superseded
-records and dead letters decayed.
+`PocketFate`, `Queued` or `Idle`, with the ended `Lease`. `tick` advances the queue's
+latest time to `max(now, latest)`, lapses due leases earliest `expires_at` first with
+ties in grant order, decays due superseded records then dead letters earliest
+`expires_at` first then creation order, refuses nothing, and returns a `TickReport`: the
+leases that lapsed in lapse order and how many superseded records and dead letters
+decayed. `pachinko`'s `SystemClock` anchors `SystemTime::now()` once at startup and adds
+monotonic `Instant::elapsed()`.
 
 `libpachinko` has one feature, `testing`, which no normal build turns on. It adds the
 `testing` module and two `Queue` methods, `snapshot` and `tick_with_cost`, for tests, and

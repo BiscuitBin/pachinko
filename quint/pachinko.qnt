@@ -35,8 +35,9 @@
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveParkedPocket: no pocket is parked, so no publish revives one (QM08)
 // - The order of a lease's held records, smallest position first: `held_records` is a set, so nothing lists them in order and a lease end's `Freed` is sent in no stated order; no rule that answers `Freed` creates an entry yet, so the order shows nowhere (QM06)
-// - The clock, every timestamp, the TTLs and decay; beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at`, which the model does not write, so a pull within a lease extends nothing yet and no mutant can catch a broken extension (QM09)
-// - The lease id's UUIDv7 timestamp, its relation to `now`, and its stepping where no id stamped `now` would be above `last_lease_id`: without a clock the model takes the next integer above `last_lease_id` and checks uniqueness and monotonicity only (QM09)
+// - The clock, `Queue.latest`, every timestamp, the TTLs and decay (`SupersededRecordDecays` and `DeadLetterDecays`); beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at` and `queue.latest`, which the model does not write, so a pull within a lease extends nothing and moves no clock yet and no mutant can catch a broken extension (QM09)
+// - `TickMovesTimeOn`, `ensures: queue.latest = at` on the modelled rules that read the clock (`Supersede`, `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket` and `ReleaseRequeuesPocket`), the time `at` carried by `LeaseLapsed`, the five latest-time invariants (`GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest`), the four `Timekeeping` guarantees (`TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), and `ExpiryRecoversWithinTtl` (QM09; untimed `LeaseLapses` and parking wait for QM08)
+// - The lease id's UUIDv7 timestamp, its relation to `at` (`max(now, queue.latest)`), and its stepping where no id stamped `at` would be above `last_lease_id`: without a clock the model takes the next integer above `last_lease_id` and checks uniqueness and monotonicity only (QM09)
 module pachinko {
   // ---------------------------------------------------------------------------
   // Domains
@@ -414,7 +415,7 @@ module pachinko {
     s.pockets.get(s.leases[activeLease(s, consumer)].pocket).status == PocketLeased,
   }
 
-  // new_lease_id(now, last), without `now` (see "Not yet modelled"): the next
+  // new_lease_id(at, last), without `at` (see "Not yet modelled"): the next
   // integer above `last`, keeping every order-only property unchanged without
   // extra nondeterminism. Properties read this only via `guard_PullClaimsFrontPocket`
   // (`FiredMatchesGuards`, `ConsumerIdAcceptedOnFirstUse`), where it always
@@ -433,7 +434,7 @@ module pachinko {
     // let pocket = min_by(free, p => p.position)
     // requires: pocket.status = queued
     s.pockets.get(frontPocket(s)).status == PocketQueued,
-    // let lease_id = new_lease_id(now, queue.last_lease_id)
+    // let lease_id = new_lease_id(at, queue.last_lease_id)
     // requires: lease_id > queue.last_lease_id
     new_lease_id(s.last_lease_id) > s.last_lease_id,
   }
@@ -540,8 +541,8 @@ module pachinko {
       val lease = activeLease(state, consumer)
       val pocket = state.leases[lease].pocket
       val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
-      // `lease.expires_at = now + config.lease_ttl` is not written yet: the
-      // model has no clock.
+      // `lease.expires_at = at + config.lease_ttl` and `queue.latest = at` are
+      // not written yet: the model has no clock.
       val chain = handed(state, pocket, batch)
       all {
         state' = chain.reached,
@@ -840,7 +841,9 @@ module pachinko {
           // let old_payload = record.payload
           // ensures: SupersededRecord.created(pocket: pocket, key: record_key, rank: old_rank,
           //   payload: old_payload, reason: superseded)
-          // `shed_at` and `expires_at` are not written yet: the model has no clock.
+          // `shed_at: at`, `expires_at: at + config.superseded_ttl` and
+          // `ensures: queue.latest = at` are not written yet: the model has no
+          // clock.
           state.superseded == prev.superseded.append({
             pocket: taken.pocket,
             key: taken.key,
@@ -875,7 +878,9 @@ module pachinko {
       | StepPublish(taken) => and {
           // ensures: SupersededRecord.created(pocket: pocket, key: record_key, rank: rank,
           //   payload: payload, reason: stale)
-          // `shed_at` and `expires_at` are not written yet: the model has no clock.
+          // `shed_at: at`, `expires_at: at + config.superseded_ttl` and
+          // `ensures: queue.latest = at` are not written yet: the model has no
+          // clock.
           state.superseded == prev.superseded.append({
             pocket: taken.pocket,
             key: taken.key,
@@ -977,7 +982,8 @@ module pachinko {
                 // Said from the ghosts, through no `guard_` definition.
                 (batch.records.length() > 0) implies fired.contains(HoldRecord),
                 onlyBatchRecordsChange(batch.pocket, batch.records),
-                // ensures: lease.expires_at = now + config.lease_ttl
+                // ensures: lease.expires_at = at + config.lease_ttl
+                // ensures: queue.latest = at
                 // Not written yet: the model has no clock.
                 // Frame.
                 state.next_position == prev.next_position,
@@ -1011,9 +1017,12 @@ module pachinko {
                         })
                     | NoPosition => false
                   },
-                  // let lease_id = new_lease_id(now, queue.last_lease_id)
+                  // let lease_id = new_lease_id(at, queue.last_lease_id)
                   // requires: lease_id > queue.last_lease_id
                   // ensures: Lease.created(id: lease_id, pocket: pocket, consumer: consumer, status: active)
+                  // `granted_at: at`, `expires_at: at + config.lease_ttl` and
+                  // `ensures: queue.latest = at` are not written yet: the model
+                  // has no clock.
                   // ensures: queue.last_lease_id = lease_id
                   state.last_lease_id > prev.last_lease_id,
                   state.leases == prev.leases.append({ id: state.last_lease_id, pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive }),
@@ -1097,7 +1106,8 @@ module pachinko {
           0 <= taken.lease,
           taken.lease < prev.leases.length(),
           // ensures: lease.status = released
-          // `lease.ended_at = now` is not written yet: the model has no clock.
+          // `lease.ended_at = at` and `ensures: queue.latest = at` are not
+          // written yet: the model has no clock.
           state.leases == prev.leases.replaceAt(taken.lease, { ...prev.leases[taken.lease], status: LeaseReleased }),
           // let pocket = lease.pocket
           // let position = queue.next_position
@@ -1107,7 +1117,7 @@ module pachinko {
           state.pockets == prev.pockets.set(prev.leases[taken.lease].pocket, { status: PocketQueued, position: PositionAt(prev.next_position) }),
           // ensures: queue.next_position = position + 1
           state.next_position == prev.next_position + 1,
-          // ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: now)
+          // ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: at)
           // The rules that answer Freed say what becomes of a held record.
           // Frame: no record comes or goes, and a record that was not held
           // in the pocket is as it was.

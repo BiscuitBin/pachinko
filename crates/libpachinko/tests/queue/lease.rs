@@ -5,13 +5,18 @@
 //! reconciliation table, with the pocket's fate and the order of the entries one
 //! end creates.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use libpachinko::records::{Position, RecordStatus};
+use libpachinko::clock::FakeClock;
+use libpachinko::lease_ids::{LeaseIds, next_uuid_v7};
+use libpachinko::records::{MemoryRecords, Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
-    LeaseActionError, LeaseId, LeaseStatus, Mark, Payload, PocketFate, PublishOutcome, PullOutcome,
-    Rank, SettleOutcome, Timestamp,
+    LeaseActionError, LeaseId, LeaseIdError, LeaseStatus, Mark, Payload, PocketFate, PocketKey,
+    Publication, PublishOutcome, PullError, PullOutcome, Queue, Rank, RecordKey, SettleOutcome,
+    Timestamp,
 };
 
 use crate::fixture::{
@@ -831,4 +836,143 @@ fn the_entries_one_lease_end_creates_come_out_smallest_held_position_first() {
         .map(|record| (record.key.as_str(), record.position.get()))
         .collect();
     assert_eq!(positions, [("b", 3), ("z", 1)], "held positions kept");
+}
+
+#[derive(Clone, Debug, Default)]
+struct OneOrExhausted(Arc<AtomicBool>);
+
+impl LeaseIds for OneOrExhausted {
+    fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+        if self.0.swap(true, Ordering::SeqCst) {
+            Err(LeaseIdError::Exhausted)
+        } else {
+            next_uuid_v7(now, last, 0)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct FixedOne;
+
+impl LeaseIds for FixedOne {
+    fn next(&self, _now: Timestamp, _last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+        next_uuid_v7(Timestamp::from_millis(100), LeaseId::from_u128(0), 0)
+    }
+}
+
+fn publish_two_pockets<L: LeaseIds>(queue: &mut Queue<MemoryRecords, FakeClock, L>) {
+    for pk in ["a", "b"] {
+        queue
+            .publish(Publication::new(
+                PocketKey::new(pk),
+                RecordKey::new("k"),
+                Rank::new(1),
+                Payload::default(),
+            ))
+            .unwrap();
+    }
+}
+
+fn check_active_lease_refusals(fixture: &mut Fixture, lease: LeaseId, theirs: LeaseId) {
+    fixture.at(500);
+    let before = fixture.snapshot();
+    let unknown = LeaseId::from_u128(99);
+    for (who, target, expected) in [
+        ("c1", unknown, LeaseActionError::LeaseNotActive(unknown)),
+        ("c1", theirs, LeaseActionError::LeaseNotYours(theirs)),
+        ("nobody", lease, LeaseActionError::LeaseNotYours(lease)),
+    ] {
+        assert_eq!(fixture.ack(who, target, "held"), Err(expected.clone()));
+        assert_eq!(fixture.snapshot(), before);
+        assert_eq!(fixture.nack(who, target, "held"), Err(expected.clone()));
+        assert_eq!(fixture.snapshot(), before);
+        assert_eq!(fixture.renew(who, target), Err(expected.clone()));
+        assert_eq!(fixture.snapshot(), before);
+        assert_eq!(fixture.release(who, target), Err(expected));
+        assert_eq!(fixture.snapshot(), before);
+    }
+    check_record_not_held_refusals(fixture, lease, &before);
+}
+
+fn check_record_not_held_refusals(
+    fixture: &mut Fixture,
+    lease: LeaseId,
+    before: &libpachinko::testing::Snapshot,
+) {
+    for key in ["absent", "queued", "x"] {
+        let not_held = LeaseActionError::RecordNotHeld(RecordKey::new(key));
+        assert_eq!(fixture.ack("c1", lease, key), Err(not_held.clone()));
+        assert_eq!(fixture.snapshot(), *before);
+        assert_eq!(fixture.nack("c1", lease, key), Err(not_held));
+        assert_eq!(fixture.snapshot(), *before);
+    }
+}
+
+fn check_ended_lease_refusals(fixture: &mut Fixture, lease: LeaseId) {
+    fixture.at(150);
+    fixture.release("c1", lease).unwrap();
+    fixture.at(500);
+    let after_release = fixture.snapshot();
+    assert_eq!(after_release.latest, at(150));
+    let ended = LeaseActionError::LeaseNotActive(lease);
+    assert_eq!(fixture.ack("c1", lease, "held"), Err(ended.clone()));
+    assert_eq!(fixture.nack("c1", lease, "held"), Err(ended.clone()));
+    assert_eq!(fixture.renew("c1", lease), Err(ended.clone()));
+    assert_eq!(fixture.release("c1", lease), Err(ended));
+    assert_eq!(fixture.snapshot(), after_release);
+}
+
+fn check_claim_id_refusals() {
+    let (t100, t500) = (Timestamp::from_millis(100), Timestamp::from_millis(500));
+
+    let clock = FakeClock::new(t100);
+    let mut exhausted = Queue::new(config(), clock.clone(), OneOrExhausted::default()).unwrap();
+    publish_two_pockets(&mut exhausted);
+    assert!(matches!(
+        exhausted.pull(&consumer("c1"), 1),
+        Ok(PullOutcome::Batch { .. })
+    ));
+    clock.set(t500);
+    let before = exhausted.snapshot();
+    assert_eq!(before.latest, t100);
+    assert_eq!(
+        exhausted.pull(&consumer("c2"), 1),
+        Err(PullError::LeaseId(LeaseIdError::Exhausted))
+    );
+    assert_eq!(exhausted.snapshot(), before);
+
+    let clock = FakeClock::new(t100);
+    let mut repeated = Queue::new(config(), clock.clone(), FixedOne).unwrap();
+    publish_two_pockets(&mut repeated);
+    let Ok(PullOutcome::Batch { lease: active, .. }) = repeated.pull(&consumer("c1"), 1) else {
+        panic!("c1 claims pocket a");
+    };
+    clock.set(t500);
+    let before = repeated.snapshot();
+    assert_eq!(before.latest, t100);
+    assert_eq!(
+        repeated.pull(&consumer("c2"), 1),
+        Err(PullError::LeaseId(LeaseIdError::NotAboveLast {
+            given: active,
+            last: active,
+        }))
+    );
+    assert_eq!(repeated.snapshot(), before);
+}
+
+// scenario: S100
+#[test]
+fn every_remaining_lease_action_and_claim_id_refusal_leaves_the_latest_time_alone() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "held", 1, "h").unwrap();
+    fixture.publish("pk", "queued", 1, "q").unwrap();
+    fixture.publish("other", "x", 1, "x").unwrap();
+    fixture.at(100);
+    let lease = fixture.pull("c1", 1).lease;
+    let theirs = fixture.pull("c2", 1).lease;
+    assert_eq!(fixture.snapshot().latest, at(100));
+
+    check_active_lease_refusals(&mut fixture, lease, theirs);
+    check_ended_lease_refusals(&mut fixture, lease);
+    check_claim_id_refusals();
 }

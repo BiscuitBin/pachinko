@@ -783,6 +783,59 @@ pub(crate) mod invariants {
         }
     }
 
+    /// `GrantedNotAfterLatest` over `s.leases`.
+    pub(crate) fn granted_not_after_latest(s: &Snapshot) {
+        for lease in &s.leases {
+            assert!(
+                lease.granted_at <= s.latest,
+                "GrantedNotAfterLatest: {}",
+                lease.id
+            );
+        }
+    }
+
+    /// `EndedNotAfterLatest` over a lease as it ended against the queue's
+    /// latest time.
+    pub(crate) fn ended_not_after_latest(lease: &Lease, latest: Timestamp) {
+        match lease.status {
+            LeaseStatus::Released { ended_at } | LeaseStatus::Expired { ended_at } => {
+                assert!(ended_at <= latest, "EndedNotAfterLatest: {}", lease.id);
+            }
+            _ => panic!("EndedNotAfterLatest: {} has not ended", lease.id),
+        }
+    }
+
+    /// `ShedNotAfterLatest` over `s.superseded`.
+    pub(crate) fn shed_not_after_latest(s: &Snapshot) {
+        for shed in &s.superseded {
+            assert!(shed.shed_at <= s.latest, "ShedNotAfterLatest: {}", shed.key);
+        }
+    }
+
+    /// `HeldNackNotAfterLatest` over held records.
+    pub(crate) fn held_nack_not_after_latest(s: &Snapshot) {
+        for (_, record, held) in held(s) {
+            if let Some(nacked_at) = held.nacked_at {
+                assert!(
+                    nacked_at <= s.latest,
+                    "HeldNackNotAfterLatest: {}",
+                    record.key
+                );
+            }
+        }
+    }
+
+    /// `DeadLetterNackNotAfterLatest` over `s.dead_letters`.
+    pub(crate) fn dead_letter_nack_not_after_latest(s: &Snapshot) {
+        for letter in &s.dead_letters {
+            assert!(
+                letter.nacked_at <= s.latest,
+                "DeadLetterNackNotAfterLatest: {}",
+                letter.key
+            );
+        }
+    }
+
     /// `ExpiriesWithinLimit`, at the queue's `max_consecutive_expiries`, which the
     /// snapshot does not carry.
     pub(crate) fn expiries_within_limit(s: &Snapshot, limit: u32) {
@@ -846,13 +899,17 @@ pub(crate) mod invariants {
         one_active_lease_per_pocket(s);
         one_active_lease_per_consumer(s);
         granted_before_expiry(s);
+        granted_not_after_latest(s);
         held_version_not_newer(s);
         outstanding_only_while_leased(s);
         shed_before_expiry(s);
+        shed_not_after_latest(s);
         order_is_the_queued_pockets(s);
         idle_has_no_records(s);
         nacked_before_expiry(s);
+        dead_letter_nack_not_after_latest(s);
         held_records(s);
+        held_nack_not_after_latest(s);
     }
 
     /// The eight invariants over a held record's mark, nack time and arrival

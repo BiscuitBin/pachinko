@@ -87,7 +87,11 @@ its position; an acked version is consumed and a nacked one becomes a dead lette
 a version deferred behind either is queued at its arrival position.
 
 A lease is `Active`, then `Released` or `Expired`. Only `tick` expires a lease, so an
-action the queue processes before that tick still succeeds, even past `expires_at`.
+action the queue processes before that tick still succeeds, even past `expires_at`. The
+queue keeps its `latest` time, holds each clock reading behind it (`max(now, latest)`),
+moves `latest` on every `tick` and clock-reading transition (refusals leave `latest`
+unchanged), and on `tick` runs due lapses by earliest `expires_at` then grant order
+before due superseded records and then dead letters.
 
 ## Example
 

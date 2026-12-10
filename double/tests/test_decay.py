@@ -11,6 +11,7 @@ due lapse, then each due decay, as its own outcome (spec notes N33 to N35).
 import unittest
 from unittest import mock
 
+from pachinko_double import decay
 from pachinko_double.config import Config
 from pachinko_double.effects import FakeClock
 from pachinko_double.invariants import check
@@ -23,8 +24,12 @@ from .fixtures import (
     SUPERSEDED_TTL,
     T0,
     batch,
+    letter,
     new_queue,
+    pocket,
     scenario_queue,
+    shed,
+    snapshot,
 )
 
 
@@ -49,8 +54,8 @@ class DefaultsTest(unittest.TestCase):
         queue.nack("c1", lease_id, "d1")
         publish(queue, "d", "d1", 0, b"stale")
         queue.release("c1", lease_id)
-        (letter,), (shed,) = queue.snapshot().dead_letters, queue.snapshot().superseded
-        self.assertEqual((letter.expires_at, shed.expires_at), (T0 + 12 * HOUR, T0 + 12 * HOUR))
+        (dl,), (sr,) = queue.snapshot().dead_letters, queue.snapshot().superseded
+        self.assertEqual((dl.expires_at, sr.expires_at), (T0 + 12 * HOUR, T0 + 12 * HOUR))
         publish(queue, "a", "a1", 1, b"a1")
         for count in (1, 2, 3):
             self.assertEqual(batch(queue, "c1", 10).pocket, "a")
@@ -61,10 +66,10 @@ class DefaultsTest(unittest.TestCase):
         self.assertEqual(pocket.status, PocketStatus.PARKED, "parked on the third consecutive lapse")
         clock.set(T0 + 12 * HOUR - 1)
         report = queue.tick()
-        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), ((), ()))
+        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (0, 0))
         clock.set(T0 + 12 * HOUR)
         report = queue.tick()
-        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), ((shed,), (letter,)))
+        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (1, 1))
 
 
 class DecayTest(unittest.TestCase):
@@ -81,9 +86,7 @@ class DecayTest(unittest.TestCase):
         state = queue.snapshot()
         self.assertEqual((state.superseded[0].expires_at, state.dead_letters[0].expires_at), (T0, T0))
         report = queue.tick()
-        self.assertEqual((len(report.decayed_superseded), len(report.decayed_dead_letters)), (1, 1))
-        decayed = (report.decayed_superseded, report.decayed_dead_letters)
-        self.assertEqual(decayed, (state.superseded, state.dead_letters))
+        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (1, 1))
         state = queue.snapshot()
         self.assertEqual((state.superseded, state.dead_letters), ((), ()))
 
@@ -95,18 +98,18 @@ class DecayTest(unittest.TestCase):
         publish(queue, "a", "a1", 1, b"stale")
         clock.advance(1)
         publish(queue, "a", "a1", 3, b"newer")
-        shed = queue.snapshot().superseded
-        self.assertEqual((shed[0].reason, shed[0].shed_at), (ShedReason.STALE, T0 + 3))
+        shed_entries = queue.snapshot().superseded
+        self.assertEqual((shed_entries[0].reason, shed_entries[0].shed_at), (ShedReason.STALE, T0 + 3))
         clock.set(T0 + 3 + SUPERSEDED_TTL - 1)
-        self.assertEqual(queue.tick().decayed_superseded, ())
+        self.assertEqual(queue.tick().decayed_superseded, 0)
         self.assertEqual(len(queue.snapshot().superseded), 2)
         clock.set(T0 + 3 + SUPERSEDED_TTL)
-        self.assertEqual(queue.tick().decayed_superseded, (shed[0],))
+        self.assertEqual(queue.tick().decayed_superseded, 1)
         (left,) = queue.snapshot().superseded
-        self.assertEqual(left.reason, ShedReason.SUPERSEDED)
+        self.assertEqual((left.reason, left.shed_at), (ShedReason.SUPERSEDED, T0 + 4))
         clock.set(T0 + 4 + SUPERSEDED_TTL)
-        self.assertEqual(queue.tick().decayed_superseded, (left,))
-        self.assertEqual(queue.tick().decayed_superseded, (), "a decay fires once")
+        self.assertEqual(queue.tick().decayed_superseded, 1)
+        self.assertEqual(queue.tick().decayed_superseded, 0, "a decay fires once")
         self.assertEqual(queue.snapshot().superseded, ())
 
     # scenario: S074
@@ -131,13 +134,13 @@ class DecayTest(unittest.TestCase):
             queue.snapshot().dead_letters, letters, "each keeps its nack's time and expires from the lease's end"
         )
         clock.set(T0 + 3 + DEAD_LETTER_TTL)
-        self.assertEqual(queue.tick().decayed_dead_letters, (), "not at nacked_at plus the TTL")
+        self.assertEqual(queue.tick().decayed_dead_letters, 0, "not at nacked_at plus the TTL")
         clock.set(T0 + 10 + DEAD_LETTER_TTL - 1)
-        self.assertEqual(queue.tick().decayed_dead_letters, ())
+        self.assertEqual(queue.tick().decayed_dead_letters, 0)
         clock.set(T0 + 10 + DEAD_LETTER_TTL)
         report = queue.tick()
-        self.assertEqual((report.decayed_dead_letters, report.decayed_superseded), (letters, ()))
-        self.assertEqual(queue.tick().decayed_dead_letters, (), "a decay fires once")
+        self.assertEqual((report.decayed_dead_letters, report.decayed_superseded), (2, 0))
+        self.assertEqual(queue.tick().decayed_dead_letters, 0, "a decay fires once")
         self.assertEqual(queue.snapshot().dead_letters, ())
 
     def test_equal_entries_each_decay(self) -> None:
@@ -150,7 +153,7 @@ class DecayTest(unittest.TestCase):
         first, second = queue.snapshot().superseded
         self.assertEqual(first, second)
         clock.set(T0 + SUPERSEDED_TTL)
-        self.assertEqual(queue.tick().decayed_superseded, (first, second))
+        self.assertEqual(queue.tick().decayed_superseded, 2)
         self.assertEqual(queue.snapshot().superseded, ())
 
 
@@ -178,7 +181,7 @@ class TickTest(unittest.TestCase):
         self.assertEqual(clock.reads, reads + 1)
         now = T0 + LEASE_TTL + SUPERSEDED_TTL
         self.assertEqual([(lease.status, lease.ended_at) for lease in report.lapsed], [(LeaseStatus.EXPIRED, now)] * 2)
-        self.assertEqual(len(report.decayed_superseded), 1)
+        self.assertEqual(report.decayed_superseded, 1)
         reads = clock.reads
         self.assertEqual(queue.tick(), type(report)(), "a tick with nothing due reports nothing")
         self.assertEqual(clock.reads, reads + 1)
@@ -196,16 +199,30 @@ class TickTest(unittest.TestCase):
         clock.set(T0 + 10 * LEASE_TTL)
         self.assertEqual([lease.id for lease in queue.tick().lapsed], [second, third, first])
 
-    def test_the_checker_runs_after_each_lapse_and_each_decay(self) -> None:
+    def test_the_checker_runs_after_tick_and_each_lapse_and_each_decay(self) -> None:
         queue, _ = two_due_leases_and_a_due_entry()
         with mock.patch("pachinko_double.queue.check", wraps=check) as checker:
             report = queue.tick()
-        self.assertEqual((len(report.lapsed), len(report.decayed_superseded)), (2, 1))
-        self.assertEqual(checker.call_count, 3, "once per lapse's outcome and once per decay")
+        self.assertEqual((len(report.lapsed), report.decayed_superseded), (2, 1))
+        self.assertEqual(checker.call_count, 4, "once for TickMovesTimeOn, once per lapse's outcome and once per decay")
+
+    def test_due_selectors_order_by_expires_at_then_creation_order(self) -> None:
+        # Within a reachable Queue run under a fixed TTL and non-decreasing at,
+        # creation order already matches expires_at order; this test pins the
+        # explicit key on a hand-built Snapshot.
+        s1 = shed("p", "k1", rank=1, shed_at=0, expires_at=10)
+        s2 = shed("p", "k2", rank=1, shed_at=0, expires_at=5)
+        s3 = shed("p", "k3", rank=1, shed_at=0, expires_at=10)
+        d1 = letter("p", "k1", rank=1, nacked_at=0, expires_at=10)
+        d2 = letter("p", "k2", rank=1, nacked_at=0, expires_at=5)
+        d3 = letter("p", "k3", rank=1, nacked_at=0, expires_at=10)
+        state = snapshot(pockets=(pocket("p"),), superseded=(s1, s2, s3), dead_letters=(d1, d2, d3))
+        self.assertEqual(decay.due_superseded(state, 10), (s2, s1, s3))
+        self.assertEqual(decay.due_dead_letters(state, 10), (d2, d1, d3))
 
     def test_with_zero_ttls_a_lapses_entries_decay_in_the_tick_that_made_them(self) -> None:
         # The lapses come first, and the decays due are read from the state
-        # they left, at the same `now`: after a tick nothing is due (N35).
+        # they left, at the same `at`: after a tick nothing is due (N35).
         queue, clock = scenario_queue(superseded_ttl=0, dead_letter_ttl=0)
         publish(queue, "a", "a1", 1, b"a1")
         publish(queue, "a", "a2", 1, b"a2")
@@ -216,13 +233,9 @@ class TickTest(unittest.TestCase):
         clock.advance(LEASE_TTL)
         report = queue.tick()
         self.assertEqual([lease.id for lease in report.lapsed], [lease_id], "the lease lapsed")
-        now = T0 + LEASE_TTL
         self.assertEqual(
             (report.decayed_superseded, report.decayed_dead_letters),
-            (
-                (SupersededRecord("a", "a1", 1, b"a1", ShedReason.SUPERSEDED, now, now),),
-                (DeadLetter("a", "a2", 1, b"a2", "c1", T0, now),),
-            ),
+            (1, 1),
             "the shed held version and the dead letter decay in the lapse's tick",
         )
         state = queue.snapshot()
@@ -230,4 +243,4 @@ class TickTest(unittest.TestCase):
         record = state.record("a", "a1")
         assert record is not None
         self.assertEqual(record.rank, 2)
-        self.assertEqual(queue.tick().decayed_superseded, (), "a decay fires once")
+        self.assertEqual(queue.tick().decayed_superseded, 0, "a decay fires once")

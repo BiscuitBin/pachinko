@@ -127,9 +127,11 @@ def _pull_within_lease(view: View, outcome: "Outcome", trigger: Pull) -> None:
     found = _lease_and_pocket(view, trigger.consumer)
     assert found is not None
     lease, pocket = found
+    # let at = max(now, queue.latest)
     # let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
     records = _batch(view, pocket, trigger.limit)
-    # ensures: lease.expires_at = now + config.lease_ttl
+    # ensures: lease.expires_at = at + config.lease_ttl
+    # ensures: queue.latest = at
     outcome.replace(replace(lease, expires_at=view.now + view.config.lease_ttl))
     _hand(outcome, pocket, records)
     # ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
@@ -165,23 +167,25 @@ def _pull_claims_front_pocket_guard(view: View, trigger: Pull) -> bool:
 def _pull_claims_front_pocket(view: View, outcome: "Outcome", trigger: Pull) -> None:
     pocket = _front_pocket(view)
     assert pocket is not None
+    # let at = max(now, queue.latest)
     # let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
     records = _batch(view, pocket, trigger.limit)
-    # let lease_id = new_lease_id(now, queue.last_lease_id)
+    # let lease_id = new_lease_id(at, queue.last_lease_id)
     # requires: lease_id > queue.last_lease_id
     # ensures: queue.last_lease_id = lease_id
+    # ensures: queue.latest = at
     # ensures: Lease.created(id: lease_id, pocket: pocket, consumer: consumer,
-    #     status: active, granted_at: now, expires_at: now + config.lease_ttl)
+    #     status: active, granted_at: at, expires_at: at + config.lease_ttl)
     # Only PullClaimsFrontPocket draws a lease id (spec note N15).
-    now = view.now
-    lease_id = outcome.draw_lease_id(now)
+    at = view.now
+    lease_id = outcome.draw_lease_id(at)
     lease = Lease(
         id=lease_id,
         pocket=pocket.key,
         consumer=trigger.consumer,
         status=LeaseStatus.ACTIVE,
-        granted_at=now,
-        expires_at=now + view.config.lease_ttl,
+        granted_at=at,
+        expires_at=at + view.config.lease_ttl,
     )
     outcome.create(lease)
     # ensures: pocket.status = leased

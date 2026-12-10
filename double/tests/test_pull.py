@@ -559,11 +559,11 @@ class _ScriptedLeaseIds:
         self._script = list(script)
         self.seen: list[tuple[Timestamp, int]] = []
 
-    def next_id(self, now: Timestamp, last: int) -> int:
-        self.seen.append((now, last))
+    def next_id(self, at: Timestamp, last: int) -> int:
+        self.seen.append((at, last))
         if self._script:
             return self._script.pop(0)
-        return next_uuid_v7(now, last, 0)
+        return next_uuid_v7(at, last, 0)
 
 
 class _SteppingClock:
@@ -581,9 +581,9 @@ class _SteppingClock:
 
 
 class LeaseIdsTest(unittest.TestCase):
-    """Lease-id scenarios S098 to S101 (decision 0025)."""
+    """Lease-id scenarios S104 to S107 (decision 0025)."""
 
-    # scenario: S098
+    # scenario: S104
     def test_lease_ids_only_rise_and_a_stepped_id_does_not_move_the_queues_time(self) -> None:
         clock = FakeClock(T0)
         source = _ScriptedLeaseIds([])
@@ -599,16 +599,18 @@ class LeaseIdsTest(unittest.TestCase):
         third = batch(queue, "c3", 1).lease
         self.assertEqual(third >> 80, T0 + 100)
 
-        # Clock set back below last_ts: id keeps last_ts and rises.
+        # Clock set back below queue.latest: Queue hands held time at = T0 + 100,
+        # so both the id's timestamp and granted_at stay T0 + 100 while the id rises.
         clock.set(T0 + 50)
         fourth = batch(queue, "c4", 1).lease
         self.assertGreater(fourth, third)
         self.assertEqual(fourth >> 80, T0 + 100)
+        self.assertEqual(source.seen[3][0], T0 + 100, "Queue hands source the held time at")
         fourth_lease = active_lease(queue.snapshot(), "c4")
         assert fourth_lease is not None
-        self.assertEqual((fourth_lease.granted_at, fourth_lease.expires_at), (T0 + 50, T0 + 50 + LEASE_TTL))
+        self.assertEqual((fourth_lease.granted_at, fourth_lease.expires_at), (T0 + 100, T0 + 100 + LEASE_TTL))
 
-        # Rollover at max_v7_at(T0) steps id to T0 + 1 while granted_at stays T0.
+        # Rollover at max_v7_at(T0) steps id to T0 + 1 while granted_at and latest stay T0.
         rollover = _ScriptedLeaseIds([compose_v7(T0, MAX_COUNTER_74)])
         q2 = Queue(Config(lease_ttl=LEASE_TTL), clock=FakeClock(T0), lease_ids=rollover)
         for p in ("p1", "p2", "p3"):
@@ -617,6 +619,7 @@ class LeaseIdsTest(unittest.TestCase):
         stepped = batch(q2, "c2", 1).lease
         self.assertGreater(stepped, full)
         self.assertEqual(stepped >> 80, T0 + 1)
+        self.assertEqual(q2.snapshot().latest, T0, "a stepped id leaves queue.latest alone")
         stepped_lease = active_lease(q2.snapshot(), "c2")
         assert stepped_lease is not None
         self.assertEqual((stepped_lease.granted_at, stepped_lease.expires_at), (T0, T0 + LEASE_TTL))
@@ -624,11 +627,12 @@ class LeaseIdsTest(unittest.TestCase):
         after_step = batch(q2, "c3", 1).lease
         self.assertGreater(after_step, stepped)
         self.assertEqual(after_step >> 80, T0 + 1)
+        self.assertEqual(q2.snapshot().latest, T0)
         after_lease = active_lease(q2.snapshot(), "c3")
         assert after_lease is not None
         self.assertEqual((after_lease.granted_at, after_lease.expires_at), (T0, T0 + LEASE_TTL))
 
-    # scenario: S099
+    # scenario: S105
     def test_a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state(self) -> None:
         stepping = _SteppingClock(T0)
         q_step = Queue(Config(lease_ttl=LEASE_TTL), clock=stepping, lease_ids=_ScriptedLeaseIds([]))
@@ -670,7 +674,7 @@ class LeaseIdsTest(unittest.TestCase):
             q.pull("c2", 1)
         self.assertEqual((clock.reads - rb, q.snapshot()), (1, before))
 
-    # scenario: S100
+    # scenario: S106
     def test_a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state(self) -> None:
         wrong_ver = ((T0 + 200) << 80) | (4 << 76) | (2 << 62) | 1
         wrong_var = ((T0 + 200) << 80) | (7 << 76) | (3 << 62) | 1
@@ -685,7 +689,7 @@ class LeaseIdsTest(unittest.TestCase):
                 q.pull("c2", 1)
             self.assertEqual((clock.reads - rb, q.snapshot()), (1, before))
 
-        # now >= 2^48 raises Defect and changes nothing.
+        # at >= 2^48 raises Defect and changes nothing.
         clock = FakeClock(MAX_TS_48 + 1)
         q_over = Queue(Config(lease_ttl=LEASE_TTL), clock=clock, lease_ids=_ScriptedLeaseIds([]))
         publish(q_over, "a", "r0")
@@ -707,7 +711,7 @@ class LeaseIdsTest(unittest.TestCase):
             q_max.pull("c2", 1)
         self.assertEqual((clock.reads - rb, q_max.snapshot()), (1, before))
 
-    # scenario: S101
+    # scenario: S107
     def test_every_lease_has_a_unique_id_at_or_below_the_last_granted(self) -> None:
         queue, _ = two_pockets()
         first = batch(queue, "c1", 1).lease
@@ -717,3 +721,34 @@ class LeaseIdsTest(unittest.TestCase):
         self.assertLess(first, second)
         self.assertEqual(state.last_lease_id, second)
         self.assertEqual(check(state), ())
+
+
+class DuplicateLeaseIdTest(unittest.TestCase):
+    def test_a_claim_with_an_existing_lease_id_raises_defect_and_leaves_latest_alone(self) -> None:
+        dup = v7(100, 0)
+
+        class DuplicateLeaseIds:
+            def __init__(self) -> None:
+                self.drawn = 0
+
+            def next_id(self, at: Timestamp, last: int) -> int:
+                self.drawn += 1
+                return dup
+
+        clock = FakeClock(100)
+        lease_ids = DuplicateLeaseIds()
+        queue = Queue(clock=clock, lease_ids=lease_ids)
+        publish(queue, "p1", "k1")
+        publish(queue, "p2", "k2")
+
+        first = batch(queue, "c1", 10)
+        self.assertEqual((first.lease, first.pocket), (dup, "p1"))
+        self.assertEqual(queue.snapshot().latest, 100)
+
+        clock.set(500)
+        before = queue.snapshot()
+        with self.assertRaisesRegex(Defect, "is not above last_lease_id"):
+            queue.pull("c2", 10)
+        self.assertEqual(lease_ids.drawn, 2)
+        self.assertEqual(queue.snapshot(), before)
+        self.assertEqual(queue.snapshot().latest, 100)

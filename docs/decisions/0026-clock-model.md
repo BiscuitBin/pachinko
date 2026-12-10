@@ -16,6 +16,10 @@ requires: []
 > `tickets/T55-land-clock-model.md`; this record still changes no rule of the
 > specification, no crate and no line of the double.
 
+**Landed, 2026-12-09.** `tickets/T55-land-clock-model.md` landed the ruled specification,
+the library and service clock and tick changes, the Python double changes, and the
+planned adjustments to the Quint series.
+
 ## Context
 
 [`pachinko.allium`](../specs/pachinko.allium) reads `now` in seventeen of its rules and

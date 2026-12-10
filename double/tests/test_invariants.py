@@ -1,4 +1,4 @@
-"""The invariant checker: a positive control for each of the 35 invariants.
+"""The invariant checker: a positive control for each of the 40 invariants.
 
 Each control takes BASE, a hand-built snapshot that breaks no invariant, makes
 one change, and asserts the exact set of invariants `check` names. Asserting
@@ -36,6 +36,7 @@ RELEASED = lease(v7(0, 1), "q", "d", LeaseStatus.RELEASED, granted_at=0, expires
 
 BASE = snapshot(
     next_position=100,
+    latest=10,
     pockets=(LEASED, QUEUED, IDLE, PARKED),
     records=(UNSETTLED, ACKED, NACKED, DEFERRED, WAITING, IN_QUEUED, IN_PARKED),
     leases=(RELEASED, ACTIVE),
@@ -61,13 +62,14 @@ class CleanStatesTest(CheckerTestCase):
 
     def test_an_empty_queue_breaks_nothing(self) -> None:
         self.assertEqual(check(snapshot(next_position=0)), ())
+        self.assertEqual(check(snapshot(next_position=0, latest=-1)), ())
 
     def test_zero_ttls_and_a_limit_of_one_are_admitted(self) -> None:
         edge = config(lease_ttl=0, superseded_ttl=0, dead_letter_ttl=0, max_consecutive_expiries=1, max_pull_batch=1)
         self.assertEqual(check(snapshot(config=edge)), ())
 
-    def test_the_registry_holds_35_invariants(self) -> None:
-        self.assertEqual(len(REGISTRY), 35)
+    def test_the_registry_holds_40_invariants(self) -> None:
+        self.assertEqual(len(REGISTRY), 40)
 
     def test_check_names_every_violation_with_a_witness_each(self) -> None:
         state = replace(BASE, records=swap(swap(BASE.records, UNSETTLED, replace(UNSETTLED, nacked_at=1)), ACKED, replace(ACKED, nacked_at=2)))
@@ -156,6 +158,36 @@ class TimestampControlsTest(CheckerTestCase):
         early = replace(RELEASED, granted_at=10, ended_at=5)
         self.assert_names(replace(BASE, leases=swap(BASE.leases, RELEASED, early)), {"EndedAfterGrant"})
 
+    # invariant-control: GrantedNotAfterLatest
+    def test_a_lease_granted_after_latest(self) -> None:
+        late = replace(ACTIVE, granted_at=11)
+        self.assert_names(replace(BASE, leases=swap(BASE.leases, ACTIVE, late)), {"GrantedNotAfterLatest"})
+
+    # invariant-control: EndedNotAfterLatest
+    def test_a_lease_ended_after_latest(self) -> None:
+        late = replace(RELEASED, ended_at=11)
+        self.assert_names(replace(BASE, leases=swap(BASE.leases, RELEASED, late)), {"EndedNotAfterLatest"})
+
+    # invariant-control: ShedNotAfterLatest
+    def test_a_superseded_record_shed_after_latest(self) -> None:
+        self.assert_names(
+            replace(BASE, superseded=(shed("p", "u", shed_at=11, expires_at=20),)),
+            {"ShedNotAfterLatest"},
+        )
+
+    # invariant-control: HeldNackNotAfterLatest
+    def test_a_held_record_nacked_after_latest(self) -> None:
+        late = replace(NACKED, nacked_at=11)
+        self.assert_names(replace(BASE, records=swap(BASE.records, NACKED, late)), {"HeldNackNotAfterLatest"})
+
+    # invariant-control: DeadLetterNackNotAfterLatest
+    def test_a_dead_letter_nacked_after_latest(self) -> None:
+        late = letter("q", "z", nacked_by="d", nacked_at=11, expires_at=20)
+        self.assert_names(replace(BASE, dead_letters=(late,)), {"DeadLetterNackNotAfterLatest"})
+
+    def test_a_stamped_entity_without_latest_breaks_its_not_after_latest_invariant(self) -> None:
+        self.assert_names(snapshot(pockets=(LEASED,), leases=(ACTIVE,)), {"GrantedNotAfterLatest"})
+
 
 class ConfigControlsTest(CheckerTestCase):
     # invariant-control: ExpiryLimitPositive
@@ -182,7 +214,7 @@ class ConfigControlsTest(CheckerTestCase):
 class UniquenessControlsTest(CheckerTestCase):
     # invariant-control: UniqueLeaseId
     def test_two_leases_with_one_id(self) -> None:
-        twin = lease(RELEASED.id, "q", "e", LeaseStatus.RELEASED, granted_at=0, expires_at=300, ended_at=12)
+        twin = lease(RELEASED.id, "q", "e", LeaseStatus.RELEASED, granted_at=0, expires_at=300, ended_at=9)
         self.assert_names(replace(BASE, leases=(*BASE.leases, twin)), {"UniqueLeaseId"})
 
     def test_two_value_equal_leases_count_as_two(self) -> None:

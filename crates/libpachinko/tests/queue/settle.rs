@@ -398,6 +398,7 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
     let (mut fixture, lease) = marked_both_ways();
     fixture.at(30);
     let mut expected = fixture.snapshot();
+    expected.latest = at(30);
     expected.leases[0].expires_at = at(30) + LEASE_TTL;
     assert_eq!(fixture.ack("c1", lease, "k2"), Ok(SettleOutcome::Acked));
     assert_eq!(fixture.nack("c1", lease, "k1"), Ok(SettleOutcome::Nacked));
@@ -422,10 +423,12 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
 #[test]
 fn a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing() {
     let (mut fixture, lease) = marked_both_ways();
+    assert_eq!(fixture.snapshot().latest, at(10));
     fixture.at(500);
     let conflict = |key: &str| LeaseActionError::MarkConflict(RecordKey::new(key));
     fixture.refused(&conflict("k1"), |f| f.ack("c1", lease, "k1"));
     fixture.refused(&conflict("k2"), |f| f.nack("c1", lease, "k2"));
+    assert_eq!(fixture.snapshot().latest, at(10));
     assert_eq!(
         fixture.lease_view("c1").unwrap().records,
         [
@@ -434,14 +437,15 @@ fn a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing() {
         ],
         "the first marks stand"
     );
-    // The queue's clock never runs back: had a refusal read the clock at 500, a
-    // renew at 100 would extend from 500.
+    // The queue's clock never runs back: had a refusal moved the latest time to
+    // 500, a renew at 100 would extend from 500.
     fixture.at(100);
     assert_eq!(
         fixture.renew("c1", lease),
         Ok(at(100) + LEASE_TTL),
-        "a refused mark reads no clock"
+        "a refused mark leaves the latest time alone"
     );
+    assert_eq!(fixture.snapshot().latest, at(100));
 }
 
 // scenario: S086

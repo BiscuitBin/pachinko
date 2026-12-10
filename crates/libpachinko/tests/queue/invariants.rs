@@ -1,6 +1,6 @@
 //! The invariant walk: every trigger in any order, refused ones included, with
 //! each step's outcome and post-state predicted from the snapshot before it (in
-//! `walk`), and after every step all 35 invariants, every declared transition and
+//! `walk`), and after every step all 40 invariants, every declared transition and
 //! the `Consuming` guarantees checked by name.
 //!
 //! Six guards no direct test can make fail, because an invariant the walk checks
@@ -61,12 +61,12 @@ use libpachinko::{
     Queue, RecordKey, Timestamp,
 };
 
-use super::fixture::invariants;
+use super::fixture::{Fixture, T0, invariants};
 use proptest::strategy::{Strategy, ValueTree};
 
 use super::walk::{self, Walk, WalkStep};
 
-pub(crate) use invariants::ended_after_grant;
+pub(crate) use invariants::{ended_after_grant, ended_not_after_latest};
 
 /// The five invariants over config, read from the queue under test. The three
 /// TTLs are `Duration`s, non-negative by type, so each is witnessed by what it
@@ -102,9 +102,10 @@ fn check_config(s: &Snapshot, config: &Config) {
     }
 }
 
-/// Every invariant but `EndedAfterGrant`, which reads the leases a step ended
-/// ([`ended_after_grant`]), over one snapshot, each assertion named after its
-/// invariant; the uniqueness checks count over the snapshot's `Vec`s.
+/// Every invariant but `EndedAfterGrant` and `EndedNotAfterLatest`, which
+/// read the leases a step ended ([`ended_after_grant`], [`ended_not_after_latest`]),
+/// over one snapshot, each assertion named after its invariant; the uniqueness
+/// checks count over the snapshot's `Vec`s.
 pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     check_config(s, config);
     invariants::leased_has_one_active_lease(s);
@@ -114,13 +115,17 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::held_version_not_newer(s);
     invariants::nacked_has_its_time(s);
     invariants::only_nacked_has_nack_time(s);
+    invariants::held_nack_not_after_latest(s);
     invariants::deferred_has_arrival_position(s);
     invariants::only_deferred_has_arrival_position(s);
     invariants::deferred_arrived_after_held(s);
     invariants::held_copies_agree(s);
     invariants::shed_before_expiry(s);
+    invariants::shed_not_after_latest(s);
     invariants::nacked_before_expiry(s);
+    invariants::dead_letter_nack_not_after_latest(s);
     invariants::granted_before_expiry(s);
+    invariants::granted_not_after_latest(s);
     invariants::one_pocket_per_key(s);
     invariants::one_record_per_key_per_pocket(s);
     invariants::unique_lease_id(s);
@@ -414,6 +419,12 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: invariant.DeadLetter.NackedBeforeExpiry
 // obligation: invariant.Lease.GrantedBeforeExpiry
 // obligation: invariant.Lease.EndedAfterGrant
+// obligation: invariant.GrantedNotAfterLatest
+// obligation: invariant.EndedNotAfterLatest
+// obligation: invariant.ShedNotAfterLatest
+// obligation: invariant.HeldNackNotAfterLatest
+// obligation: invariant.DeadLetterNackNotAfterLatest
+// obligation: guarantee.TimeNeverDecreases
 // obligation: invariant.OnePocketPerKey
 // obligation: invariant.OneRecordPerKeyPerPocket
 // obligation: invariant.UniqueLeaseId
@@ -561,6 +572,8 @@ const WANTED: &[&str] = &[
     "branch A release",
     "renew with the clock behind",
     "release with the clock behind",
+    "tick idle",
+    "tick with the clock behind",
     "batch of one",
 ];
 
@@ -589,4 +602,66 @@ fn the_walk_reaches_every_state_and_every_outcome() {
         .filter(|label| !reached.contains(*label))
         .collect();
     assert_eq!(missing, Vec::<&str>::new(), "never reached");
+}
+
+#[test]
+#[should_panic(expected = "GrantedNotAfterLatest")]
+fn granted_not_after_latest_rejects_a_lease_granted_in_the_future() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    fixture.at(10);
+    fixture.pull("c1", 10);
+    let mut snapshot = fixture.snapshot();
+    snapshot.latest = T0;
+    invariants::granted_not_after_latest(&snapshot);
+}
+
+#[test]
+#[should_panic(expected = "EndedNotAfterLatest")]
+fn ended_not_after_latest_rejects_a_lease_ended_in_the_future() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.at(10);
+    let (_, ended) = fixture.release("c1", lease).unwrap();
+    ended_not_after_latest(&ended, T0);
+}
+
+#[test]
+#[should_panic(expected = "ShedNotAfterLatest")]
+fn shed_not_after_latest_rejects_a_shed_entry_in_the_future() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 2, "v").unwrap();
+    fixture.at(10);
+    fixture.publish("pk", "k", 1, "s").unwrap();
+    let mut snapshot = fixture.snapshot();
+    snapshot.latest = T0;
+    invariants::shed_not_after_latest(&snapshot);
+}
+
+#[test]
+#[should_panic(expected = "HeldNackNotAfterLatest")]
+fn held_nack_not_after_latest_rejects_a_held_nack_in_the_future() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.at(10);
+    fixture.nack("c1", lease, "k").unwrap();
+    let mut snapshot = fixture.snapshot();
+    snapshot.latest = T0;
+    invariants::held_nack_not_after_latest(&snapshot);
+}
+
+#[test]
+#[should_panic(expected = "DeadLetterNackNotAfterLatest")]
+fn dead_letter_nack_not_after_latest_rejects_a_dead_letter_nack_in_the_future() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.at(10);
+    fixture.nack("c1", lease, "k").unwrap();
+    fixture.release("c1", lease).unwrap();
+    let mut snapshot = fixture.snapshot();
+    snapshot.latest = T0;
+    invariants::dead_letter_nack_not_after_latest(&snapshot);
 }

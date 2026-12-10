@@ -33,9 +33,12 @@ on 2026-11-24. Four of those rulings change no behaviour and are in the specific
 findings 15 and 8, and the parts of findings 6 and 7 that a tick does not decide.
 Finding 12 went to a ticket, was ruled on 2026-12-05 and 2026-12-06, and is in the
 specification too. So is finding 4, with the second join of finding 5: its ticket, T45,
-landed the ruling, and decision 0027 records it. Every other
-ruling adds or changes behaviour, or asks for an investigation first, and is written up
-as a ticket, T41 to T44, T46 or T47 under `tickets/`; until its ticket lands, the
+landed the ruling, and decision 0027 records it. Findings 9, 10 and 13's time part, and
+the clock parts of findings 2, 6 and 7, are answered too: T41 investigated the tick's
+order, T42 designed the clock model (ruled on 2026-12-07 and 2026-12-08 in decision 0026),
+and `tickets/T55-land-clock-model.md` landed them. Every other
+ruling adds or changes behaviour, and is written up
+as a ticket, T43, T44, T46 or T47 under `tickets/`; until its ticket lands, the
 specification and the double stand as the notes describe them. None of the findings answers one of the
 specification's open questions. A note whose question is "none" is not a finding; it
 records a reading, and is listed at the end of this section.
@@ -78,7 +81,8 @@ flowchart LR
     r6 --> tix
     tix -- "T40, then T49" --> r7["2026-12-06, decision 0023<br/>finding 12 answered:<br/>an idle or parked pocket<br/>has no position"]
     tix -- "T45" --> r8["2026-12-08, decision 0027<br/>finding 4 answered:<br/>nothing joins, and a consumer id<br/>is accepted on first use"]
-    tix -- "T43, then T50" --> r9["2026-12-09, decision 0025<br/>finding 3 answered:<br/>a lease has a rising UUIDv7 id,<br/>exposed in Batch and lease view"]
+    tix -- "T41, T42, then T55" --> r9["2026-12-08, decision 0026<br/>findings 9, 10, 13 (time), and the<br/>clock parts of 2, 6, 7 answered:<br/>held clock, Tick, order, report"]
+    tix -- "T43, then T50" --> r10["2026-12-09 and 2026-12-10, decision 0025<br/>finding 3 answered:<br/>a lease has a rising UUIDv7 id,<br/>exposed in Batch and lease view"]
 ```
 
 | Date | Ruling | Rows | Note |
@@ -90,17 +94,18 @@ flowchart LR
 | 2026-11-20 | The three inspection shapes are the implementation's, not the specification's. An implementation may keep an ended lease or forget it. A pocket's records are a set, read by key. The pocket order is only derived from positions. The ports stand. | S053, S066's release half, S075, S091, S093 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing), [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) |
 | 2026-11-24 | Finding 15, applied. `ArrivalPositionUnoccupied` gains `a != b`, so a record paired with itself is `DeferredArrivedAfterHeld`'s alone. | none | N07 |
 | 2026-11-24 | Finding 8, applied. A comment on `SupersededRecord` says `shed_at` does not order a key's versions and `rank` does. | S045, S082, S091 | N30 |
-| 2026-11-24 | Finding 6, applied in part. The `requires` that restate a selection or `UnleasedHasNoActiveLease` stay, each labelled as a restatement that cannot fail in a valid state. The expiry rules' guards wait on the clock ticket, T42. | none | N14, N26, N37 |
-| 2026-11-24 | Finding 7, applied in part. The lease view lists held records smallest position first, and one lease end creates its entries smallest held position first: the `HeldRecordsOldestFirst` guarantee. S090 and S091 lose `impl-choice` for those orders. The order of work within one tick is investigated by T41. | S090, S091 | N23, N25, N29, N34 |
+| 2026-11-24 | Finding 6, applied in part. The `requires` that restate a selection or `UnleasedHasNoActiveLease` stay, each labelled as a restatement that cannot fail in a valid state. The expiry rules' guards waited on T42 and are applied below. | none | N14, N26, N37 |
+| 2026-11-24 | Finding 7, applied in part. The lease view lists held records smallest position first, and one lease end creates its entries smallest held position first: the `HeldRecordsOldestFirst` guarantee. S090 and S091 lose `impl-choice` for those orders. One tick's order waited on T41 and T42 and is applied below. | S090, S091 | N23, N25, N29, N34 |
 | 2026-11-24 | Finding 12, not ruled as asked. The maintainer asks instead whether the pocket order belongs on the Pocket or on the Queue; T40 explores it. If position stays on the Pocket, the leaning is to clear it on idling. | S055 | N27 |
-| 2026-11-24 | Findings 9 and 10, and finding 13's time question. The specification is to model the clock: `now` never decreases, a refusal does not advance it, and a tick drains everything due at its `now`. T42 explores the model. | S007, S085 | N01, N28, N33, N35 |
+| 2026-11-24 | Findings 9 and 10, and finding 13's time question. The specification is to model the clock: `now` never decreases, a refusal does not advance it, and a tick drains everything due at its `now`. T42 designs the model, applied below. | S007, S085 | N01, N28, N33, N35 |
 | 2026-11-24 | Findings 2 and 5 (ruled; finding 3 applied below). Pull, renew, ack and nack answer the lease's `expires_at`, and the specification names its refusals and fixes their order; T43 worked out the caller contract in decision 0025, and T51 and T52 land those two parts. | S053, S070 and the rows that read an answer | N11, N13, N20, N21, N24, N32 |
 | 2026-11-24 | Finding 4, and finding 5's second join, applied. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 landed it, with what the ruling left open answered on 2026-12-07 and 2026-12-08, and decision 0027 records it. | S009 and S010, which went; S042, S049; S094 to S097, which are new | N10, N12, N18, N22 |
 | 2026-11-24 | Finding 11. No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 lands it. | S031, S032 | N19 |
 | 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
 | 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
 | 2026-12-06 | Finding 12, applied, by decision 0023 (ruled 2026-12-05 and 2026-12-06). `Pocket.position` is `Integer when status = queued \| leased`: an idle or parked pocket has none. The claim order and `Queue.next_position` do not change. | S055, S061, S062, S092 | N27 |
-| 2026-12-09 | Finding 3, applied, by decision 0025 (ruled 2026-12-07, T50 stop answered 2026-12-09). `Lease.id: Integer` and `Queue.last_lease_id: Integer` are in the specification, with `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` exposed on the `Consuming` surface, and ended leases explicitly allowed to be forgotten. T50 landed it in the specification, the Quint model, the Rust crates and the double. | S027, S028, S076, S090; S098 to S101, which are new | N05, N15, N23, N24 |
+| 2026-12-08 | Findings 9, 10, 13 (time), and the clock parts of findings 2, 6 and 7, applied, by decision 0026 (ruled 2026-12-07 and 2026-12-08) in `tickets/T55-land-clock-model.md`. `Queue.latest` holds readings behind it (`at = max(now, queue.latest)`); refusals leave `latest` alone ("State only (Recommended)", 2026-12-08); `TickMovesTimeOn` advances `latest` even with nothing due; `LeaseLapses` emits `LeaseLapsed(lease, at)`; `Timekeeping` names `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` (grant order ties; decay order) and `TickReportsLeasesAndCounts` (lapsed leases and two counts). | S007, S058, S059, S065, S085; S098 to S103, which are new | N01, N28, N33, N34, N35, N37 |
+| 2026-12-09 | Finding 3, applied, by decision 0025 (ruled 2026-12-07; T50 stops answered 2026-12-09 and 2026-12-10). `Lease.id: Integer` and `Queue.last_lease_id: Integer` are in the specification, with `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)`), `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` exposed on the `Consuming` surface, and ended leases explicitly allowed to be forgotten. T50 landed it in the specification, the Quint model, the Rust crates and the double. | S027, S028, S076, S090; S104 to S107, which are new | N05, N15, N23, N24 |
 
 ### Questions for the maintainer
 
@@ -110,7 +115,7 @@ marks a ruling that is in the specification; "Ruled" marks one that a ticket lan
 
 The matrix shows which notes each finding rests on.
 
-![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (ruled): N13, N24, N32, N33. Finding 3 (answered): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered in part): N14, N26, N37. Finding 7 (answered in part): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (ruled): N33, N35. Finding 10 (ruled): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (ruled): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
+![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (answered in part): N13, N24, N32, N33. Finding 3 (answered): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered): N14, N26, N37. Finding 7 (answered): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (answered): N33, N35. Finding 10 (answered): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (answered in part): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
 
 1. **Is the inspection shape part of the contract?** Five Rust tests assert facts about
    the Rust's snapshot that the specification does not state. S053's and S066's empty
@@ -140,9 +145,12 @@ The matrix shows which notes each finding rests on.
      answers the lease's `expires_at`: pull, renew, ack and nack. The maintainer's reason
      for ack and nack: they operate under the lease and implicitly renew it.
    - **Not yet ruled:** what a publish and a release answer, and whether an ack or a nack
-     tells a first mark from a repeat. T43 puts each to the maintainer with examples. What
-     a tick reports stays with the clock ticket, T42.
-   - **Lands in:** `tickets/T51-answers.md` (decision 0025).
+     tells a first mark from a repeat. T43 puts each to the maintainer with examples.
+   - **Answered (2026-12-08), for a tick's report, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+     `TickReportsLeasesAndCounts` specifies that a tick reports the leases it lapsed, in
+     the order it lapsed them, the number of `SupersededRecord`s it removed and the number
+     of `DeadLetter`s it removed, and nothing else (matching the Rust).
+   - **Lands in:** `tickets/T51-answers.md` (decision 0025; the rest of finding 2).
 3. **Should a lease have an identity in the specification, and should the `Consuming`
    surface expose it?** Every action names its lease, and fencing has to tell an ended
    lease from its successor over the same pocket and consumer. The double adds `Lease.id`,
@@ -151,10 +159,11 @@ The matrix shows which notes each finding rests on.
      deployment's life, never reused, and exposed in the `Batch` and the lease view. The
      id is a UUIDv7. An implementation may forget an ended lease, since an id that matches
      no active lease is refused either way; this is what finding 1 left.
-   - **Answered (2026-12-07 and 2026-12-09), by decision 0025:** applied in
+   - **Answered (2026-12-07, 2026-12-09 and 2026-12-10), by decision 0025:** applied in
      `tickets/T50-lease-id.md`. `Lease.id: Integer` and `Queue.last_lease_id: Integer`
      are declared in the specification, `PullClaimsFrontPocket` calls
-     `new_lease_id(now, queue.last_lease_id)`, requires `lease_id > queue.last_lease_id`
+     `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)` is the
+     claim's held time, ruled 2026-12-10), requires `lease_id > queue.last_lease_id`
      and records `queue.last_lease_id = lease_id`, `Consuming` exposes `lease.id` and
      guarantees `LeaseIdsNeverReused`, `UniqueLeaseId` and `LeaseIdsBelowLast` hold, and
      the comment on `entity Lease` states that an ended lease may be forgotten. On
@@ -162,7 +171,7 @@ The matrix shows which notes each finding rests on.
      `TimestampOutOfRange`, `Defect` in the double), that `Queue` checks `ver = 7` and
      `var = 0b10` (and not the timestamp), and layout L4 (`r = 64, z = 9`, zero-seeded in
      the fakes). T50 applied this to the specification, the Quint model, the Rust crates
-     and the double, and S098 to S101 assert it.
+     and the double, and S104 to S107 assert it.
 4. **Should a publish, a pull, a renew, an ack, a nack and a release require a joined
    publisher or consumer?** Each trigger took a `Publisher` or a `Consumer` entity, which
    only a join created, and nothing said what an id that never joined did. No Publish
@@ -226,10 +235,11 @@ The matrix shows which notes each finding rests on.
      `UnleasedHasNoActiveLease`. Each now carries a comment that says what it restates and
      that it cannot fail in a valid state. Only comments changed; the double's
      `PullRefused` and `ReleaseRefused` and their hand-built tests stay.
-   - **Ruled (2026-11-24), for N37:** the expiry rules' two guards wait on the clock
-     ticket. Its definition of a tick decides whether noticing a lapse and applying it are
-     one step, so that the guards are restatements, or two, so that they are guards. Lands
-     in `tickets/T42-clock-model.md`.
+   - **Answered (2026-12-07 and 2026-12-08), for N37, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+     `LeaseLapses` emits `LeaseLapsed(lease, at)` at one time `at = max(now, queue.latest)`
+     and each expiry rule answers it in the same outcome at that time `at`, so
+     `lease.status = active` and `lease.expires_at <= at` restate `LeaseLapses` and carry
+     comments saying so.
 7. **Should the specification order the entries one lease end, or one tick, creates, or
    say that their order is not observable?** The double sends one lease end's `Freed`
    smallest held position first, and S091 pins that order as `impl-choice`; decision 0020
@@ -244,10 +254,13 @@ The matrix shows which notes each finding rests on.
      and in the Lease end comment. Both implementations already did this, so S090 and S091
      lose `impl-choice` for these orders and nothing else moves. The positions S091's kept
      records hold are still read by key, under finding 1.
-   - **Ruled (2026-11-24), for N34:** the order of work within one tick is investigated
-     before the maintainer rules on it. Lands in
-     `tickets/T41-tick-order-investigation.md`, which feeds the clock ticket.
-     [Tick order](../docs/explanation/tick-order.md) gives the worked examples.
+   - **Answered (2026-12-07 and 2026-12-08), for N34, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+     investigated in `tickets/T41-tick-order-investigation.md`, ruled on 2026-12-08, and
+     stated by `TickAppliesInOrder`: a tick lapses due leases earliest `expires_at` first
+     with ties in grant order (creating their shed entries and dead letters lapse by lapse),
+     then decays `SupersededRecord`s then `DeadLetter`s, each earliest `expires_at` first
+     with ties in creation order. [Tick order](../docs/explanation/tick-order.md) gives the
+     worked examples.
 8. **Should a reader of the superseded queue be told that `shed_at` does not order a
    key's versions?** A deferred version shed by a publish takes the publish's `now`, and a
    held version shed at the lease's end takes `ended_at`, so a key's lowest rank can be
@@ -261,22 +274,26 @@ The matrix shows which notes each finding rests on.
    an entry a lapse creates with a zero TTL decays in the same tick (N35)? PD05's
    hand-back also asks whether a tick should be atomic as a whole; the double commits each
    lapse and each decay as it goes.
-   - **Ruled (2026-11-24):** a tick drains: one `now`, every due lapse, then every due
-     decay, until nothing is due at that `now`. So an entry a lapse creates with a zero
-     TTL decays in the same tick, as both implementations already do.
-   - **Not yet ruled:** whether a tick is atomic as a whole, and whether a tick with
-     nothing due advances the latest time.
-   - **Lands in:** `tickets/T42-clock-model.md`.
-10. **Does a rejected action have a `now`?** S085 says a changed mark "reads no clock".
+   - **Answered (2026-12-07 and 2026-12-08), by decision 0026 (`tickets/T55-land-clock-model.md`):**
+     a tick drains (`TickDrains`): `Tick()` holds one `at = max(now, queue.latest)`, fires
+     `TickMovesTimeOn` (so a tick with nothing due still moves `queue.latest` to `at`),
+     applies every due lapse as its own checked outcome, and then applies every due decay
+     read from the state the lapses left as its own checked outcome (so zero-TTL entries
+     created by a lapse decay in the same tick, as before). `Timekeeping` states
+     `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` and `TickReportsLeasesAndCounts`.
+10. **Does a rejected action have a `now`?** When raised, S085 described a changed mark
+    as reading no clock (revised to "leaves the latest time alone" under decision 0026).
     The double reads the clock at most once per outcome and only when a rule reads `now`,
     so a refusal reads none. Is that behaviour the specification should state, or a
     property of the Rust's clock (N28)?
-    - **Ruled (2026-11-24):** the specification is to model the clock. The maintainer's
-      reason: the clock is central to correct behaviour, so the specification should model
-      it and so account for ordering anomalies. Time never runs back, and a refusal does
-      not advance it. The starting position for the source is a wall-clock reading taken
-      once at start plus monotonic time elapsed since.
-    - **Lands in:** `tickets/T42-clock-model.md`, designed together with finding 9.
+    - **Answered (2026-12-07 and 2026-12-08), by decision 0026 (`tickets/T55-land-clock-model.md`):**
+      `Queue.latest` models the latest time; rules that read the clock hold readings behind it
+      at `at = max(now, queue.latest)` and write `queue.latest = at` back ("Form (a), held").
+      Ruled "State only (Recommended)" on 2026-12-08: a refused action (and a rule that reads
+      no clock) leaves `queue.latest` alone (`TimeNeverDecreases`), while an implementation is
+      free to read its clock and discard the reading. Five `...NotAfterLatest` invariants pin
+      every stamp below `queue.latest`. The service's clock stays `SystemTime::now()` anchored
+      once at start plus `Instant::elapsed()`.
 11. **Is a claim that hands nothing intended?** A pull with a limit that is not positive
     claims the front pocket and hands an empty batch, so a consumer probing with
     `limit = 0` takes the pocket from every other consumer until its lease ends (N19).
@@ -311,10 +328,11 @@ The matrix shows which notes each finding rests on.
     - **Ruled (2026-11-24), a rank:** a rank is to be bounded, and the width is researched
       first, against primary sources. No bound is stated until the maintainer rules on the
       options. Lands in `tickets/T44-rank-width-research.md`.
-    - **Ruled (2026-11-24), time:** `now` never decreases and may repeat, so two events
-      can share a timestamp; no rule depends on a resolution, and milliseconds is each
-      implementation's choice. The clock ticket checks each rule for the equal-timestamp
-      case. Lands in `tickets/T42-clock-model.md`.
+    - **Answered (2026-12-07 and 2026-12-08), time, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+      `queue.latest` never decreases and timestamps may repeat (`<=` on every guard and
+      invariant, including equal `expires_at` tie-break in `TickAppliesInOrder`); no rule
+      depends on a sub-millisecond resolution, and milliseconds stays each implementation's
+      choice (N01).
 14. **Is "refused at configuration" the intended reading of "the model is defined
     for"?** The double refuses a config that breaks a config invariant when it is made,
     and S005's compile-time refusal becomes a run-time one (N09).
@@ -333,7 +351,7 @@ The matrix shows which notes each finding rests on.
 
 What each trigger answers, the subject of finding 2, as the notes record it. The table
 is the state before T43 lands; the ruling of 2026-11-24 gives pull, renew, ack and nack
-the lease's `expires_at` as their answer:
+the lease's `expires_at` as their answer, and decision 0026 answered the clock row:
 
 | Trigger | The specification | The double | The Rust | Note |
 | --- | --- | --- | --- | --- |
@@ -342,7 +360,7 @@ the lease's `expires_at` as their answer:
 | renew | nothing; it ensures the new `expires_at` | nothing | the lease's `expires_at` | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) |
 | ack, nack | nothing | nothing | `SettleOutcome` | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) |
 | release | nothing | nothing | `(PocketFate, Lease)` | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) |
-| the clock | no process named, no surface reports | `tick()` answers a `TickReport`: the lapsed leases and the decayed entries | the lapsed leases and two counts | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did) |
+| the clock | `Tick()`: `lapsed` leases in lapse order and two decay counts (`TickReportsLeasesAndCounts`) | `tick()` answers `TickReport`: the lapsed leases and two counts | the lapsed leases and two counts | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did) |
 
 ### Open questions left untouched
 
@@ -726,7 +744,7 @@ and N26 each also label one hand-built test `impl-choice`.
     on a queued pocket, and shows that no guard holds there and the dispatch refuses
     without writing anything.
 
-![Three answers no state reached through Queue meets: PullRefused, ReleaseRefused past fencing, and the LeaseLapsed table's nothing happens. Pull (N14): PullWithinLease needs its pocket leased, which UnleasedHasNoActiveLease gives an active lease; PullClaimsFrontPocket needs its pocket queued, and chooses it from the queued pockets; so a Pull row always holds and PullRefused is met only on a hand-built state. Release (N26): an ended, missing or foreign lease is LeaseFenced; past that, UnleasedHasNoActiveLease makes the pocket leased and the two rows' record counts cover every pocket, so ReleaseRefused is met only on a hand-built state. LeaseLapsed (N37): tick() offers only active leases whose expires_at has passed and LeaseLapses and its expiry rule are one outcome, so the status and expires_at guards hold by tick()'s filter, and the pocket-leased guard by UnleasedHasNoActiveLease; nothing happens is met only by a hand-built dispatch.](diagrams/unreachable-answers.svg)
+![Three answers no state reached through Queue meets: PullRefused, ReleaseRefused past fencing, and the LeaseLapsed table's nothing happens. Pull (N14): PullWithinLease needs its pocket leased, which UnleasedHasNoActiveLease gives an active lease; PullClaimsFrontPocket needs its pocket queued, and chooses it from the queued pockets; so a Pull row always holds and PullRefused is met only on a hand-built state. Release (N26): an ended, missing or foreign lease is LeaseFenced; past that, UnleasedHasNoActiveLease makes the pocket leased and the two rows' record counts cover every pocket, so ReleaseRefused is met only on a hand-built state. LeaseLapsed (N37): tick() holds at = max(now, queue.latest) and offers only active leases whose expires_at <= at, and LeaseLapses emits LeaseLapsed(lease, at) so it and its expiry rule are one outcome at one time, at; the status and expires_at guards hold by tick()'s filter and that held at, and the pocket-leased guard by UnleasedHasNoActiveLease; nothing happens is met only by a hand-built dispatch.](diagrams/unreachable-answers.svg)
 
 - **Question:** are the two `requires` meant as guards, or as restatements of what the
   invariants already give? If restatements, the specification could say so, or drop
@@ -810,93 +828,95 @@ The figure under [N14](#n14-the-pull-tables-refusal-is-unreachable) sets this ta
 ### N28: a refused action reads no clock (S085)
 
 - **Ticket:** PD03.
-- **Concerns:** `now` in every rule, the four mark rules, and scenario S085.
-- **The specification says:** a rule's `now` is the time its trigger is processed. It says
-  nothing of whether a rejected action has a `now`. S085 says a changed mark "reads no
-  clock"; the Rust shows it by setting its clock back after the refusal and renewing.
+- **Concerns:** `Queue.latest`, `at = max(now, queue.latest)`, the rules that read the
+  clock, the four mark rules, and scenarios S085, S098, S099, S100 and S101.
+- **The specification says:** `Queue.latest` holds the latest time. Every rule that
+  takes `at` evaluates `let at = max(now, queue.latest)` and ensures `queue.latest = at`.
+  Under `TimeNeverDecreases` (ruled "State only (Recommended)" on 2026-12-08), a rejected
+  action (or a rule that reads no clock) leaves `queue.latest` alone; an implementation may
+  read its clock and discard the reading. S085 asserts that a changed mark leaves
+  `queue.latest` and the lease's expiry alone.
 - **The double does:**
-  - The apply step reads the clock at most once per outcome, the first time a guard, a
-    refusal or an effect reads `now`, and every reader in that outcome sees that one
-    value. Until PD03 it read the clock once before dispatch.
-  - No guard or refusal of the Ack, Nack, Renew or Release tables reads `now`, so a
-    refused action reads no clock. S085 asserts it through `FakeClock`'s read count, and
-    keeps the Rust's renew at an earlier time.
-  - A committed outcome whose rules never read `now`, such as a publish into a new
-    pocket, now reads no clock either. The example was a join until decision 0027
-    dropped joining.
-- **Question:** is "reads no clock" behaviour the specification should state, for
-  instance that a rejected action has no effect at all, time included? Or is it a property
-  of the Rust's monotonic clock only?
-- **Ruling (2026-11-24):** under finding 10, the specification is to model the clock: time
-  never runs back, and a refusal does not advance it. `tickets/T42-clock-model.md`
-  explores the model.
+  - `Snapshot.latest` starts at `None`, strictly before every integer reading; `_Now` reads
+    the injected clock at most once per outcome, the first time an effect or guard reads
+    `view.now`, holds the reading at `max(now, latest)`, and writes `latest` back when the
+    outcome commits.
+  - No guard or refusal table reads `view.now`, so a refused action neither moves
+    `queue.latest` nor reads `FakeClock`. S085 (and S097, S098, S100) assert
+    `Snapshot.latest` unchanged (the specification's contract) alongside
+    `FakeClock.reads` unchanged (the double's own check, not an obligation of the
+    specification), and keep S085's renew at `T0 + 100` (ahead of `latest = T0 + 10`).
+  - A committed outcome whose rules read no clock, such as `PublishIntoNewPocket`,
+    `PublishNewKey` or `DeferBehindHeldVersion`, leaves `latest` alone and reads no clock
+    (S099).
+- **Answered (2026-12-07 and 2026-12-08), under finding 10, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+  ruled "Form (a), held" (`queue.latest` and `at = max(now, queue.latest)`) and, for
+  refusals, "State only (Recommended)" on 2026-12-08. Closed.
 
 ### N35: an entry a lapse creates with a zero TTL decays in the same tick
 
 - **Ticket:** PD05.
 - **Concerns:** `SupersedeUnsettledHeldVersion`, `DeadLetterNackedRecord`,
   `DeadLetterNackedVersionQueueDeferred`, the two decays, `SupersededTtlNonNegative`,
-  `DeadLetterTtlNonNegative`, and scenario S007.
+  `DeadLetterTtlNonNegative`, `TickDrains`, and scenarios S007 and S102.
 - **The specification says:** a zero TTL is admitted, and then `expires_at` equals the
-  timestamp it is measured from. An entry a lapse creates at `now` therefore has
-  `expires_at = now`, and `expires_at <= now` holds at once.
+  timestamp `at` it is measured from. An entry a lapse creates at `at` therefore has
+  `expires_at = at <= at`, and `TickDrains` requires that once a tick ends nothing is due
+  at `at`.
 - **The double does:**
-  - `tick()` reads the decays due from the state its lapses left, at the same `now`. So
-    the entry decays in the tick whose lapse made it, and once a tick returns nothing is
-    due at its `now`. An untagged test shows it; the Rust has the same test.
-  - S007 itself makes its entries by a release, and they decay at the next tick at the
-    same instant.
+  - `tick()` holds `at = max(now, latest)` once, runs `TickMovesTimeOn` and every due
+    lapse at `at`, and reads the decays due from the state the lapses left at the same
+    `at`. So any zero-TTL entry created during a lapse decays in that tick, even when a
+    backward clock reading is held at `latest` (S102), and `TickReport` reports the count.
+  - S007 itself makes its entries by a release, and they decay at the next tick at `at`.
 
 ```mermaid
 sequenceDiagram
     participant T as Queue.tick()
     participant S as state
-    T->>T: read the clock once: now
-    T->>S: lapse each due lease (one outcome each)
-    Note over S: an entry created at now,<br/>expires_at = now + 0 = now
+    T->>T: read clock once, hold at = max(now, latest)
+    T->>S: dispatch Tick() -> TickMovesTimeOn (latest = at)
+    T->>S: lapse each due lease at at (one outcome each)
+    Note over S: an entry created at at,<br/>expires_at = at + 0 = at
     T->>S: a fresh snapshot of the state the lapses left
-    T->>S: each due decay, expires_at <= now
+    T->>S: each due decay at at, expires_at <= at
     Note over S: the new entry is due, and decays
-    S-->>T: TickReport lists the lapse and the decay
-    Note over T: once a tick returns, nothing is due at its now
+    S-->>T: TickReport lists lapsed leases and decay counts
+    Note over T: once a tick returns, nothing is due at at
 ```
 
-- **Question:** is "nothing is due once a tick returns" intended? The other reading,
-  that an entry made in a tick waits for the next one, also satisfies every rule.
-- **Ruling (2026-11-24):** under finding 9, yes: a tick drains until nothing is due at its
-  `now`. `tickets/T42-clock-model.md` lands the wording.
+- **Answered (2026-12-07 and 2026-12-08), under finding 9, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+  `TickDrains` specifies this draining pass directly. Closed.
 
 ### N37: the expiry rules' answer when no guard holds is unreachable through `tick()`
 
 - **Ticket:** PD05.
-- **Concerns:** `LeaseLapses`, the three expiry rules' `requires: lease.status = active`,
-  `requires: lease.expires_at <= now` and `requires: pocket.status = leased`, the two
-  decays, the Lease expiry comment, and N14 and N26.
-- **The specification says:** the lapse "stops at its guards" when an action processed
-  first released the lease or moved `expires_at` on.
+- **Concerns:** `LeaseLapses`, `TickMovesTimeOn`, the three expiry rules'
+  `requires: lease.status = active`, `requires: lease.expires_at <= at` and
+  `requires: pocket.status = leased`, the two decays, the Lease expiry comments, and N14
+  and N26.
+- **The specification says:** `LeaseLapses` matches `lease: Lease.expires_at <= max(now, queue.latest)`,
+  binds `let at = max(now, queue.latest)`, writes `queue.latest = at`, and emits
+  `LeaseLapsed(lease, at)`. Each expiry rule states in its comments that
+  `lease.status = active` and `lease.expires_at <= at` restate `LeaseLapses` because
+  they run in the same outcome at one time `at`, and that `pocket.status = leased`
+  restates `UnleasedHasNoActiveLease`.
 - **The double does:**
-  - A clock trigger's `<= now` is `tick()`'s filter: it offers only active leases whose
-    `expires_at` has passed, and only entries whose `expires_at` has passed.
-  - `LeaseLapses`'s guard is its `requires: lease.status = active`. The decays have no
-    `requires`, so each guard holds while the entry the trigger binds is still in its
-    queue. Each table answers nothing when no guard holds.
-  - `LeaseLapses` and its expiry rule are one outcome, so the expiry rules read the
-    state `tick()` filtered. Their restated guards always hold, and under branch A the
-    late action's effect shows at the filter, never at those guards. The `LeaseLapsed`
-    table's answer when none holds, nothing happens, is reached only by hand-built
-    dispatch. The tests do it for a renewed, a released, an expired lease and a pocket
-    that is not leased. They also show that exactly one expiry rule answers each due
-    lapse.
+  - `tick()` holds `at = max(now, latest)` once, runs `Tick()`, and passes `at` to
+    `due_lapses`, `due_superseded` and `due_dead_letters`, offering only active leases
+    with `expires_at <= at` and due entries to their trigger tables.
+  - `LeaseLapses` reads `view.now` (= `at`) and emits `LeaseLapsed(lease, at)`. Each
+    expiry rule checks `lease.expires_at <= event.at` and stamps `ended_at` and `Freed`
+    from `event.at`. Because `LeaseLapses` and its expiry rule are one outcome at `at`, the
+    `LeaseLapsed` table's answer when none holds (`Nothing`) is reached only by hand-built
+    dispatch.
 
 The figure under [N14](#n14-the-pull-tables-refusal-is-unreachable) sets this table beside the Pull and the Release tables.
 
-- **Question:** as N14 and N26: are the expiry rules' `lease.status = active` and
-  `lease.expires_at <= now` guards in their own right, or restatements of what
-  `LeaseLapses` already established in the same chain?
-- **Ruling (2026-11-24):** under finding 6, these two guards wait on the clock ticket.
-  `tickets/T42-clock-model.md`'s definition of a tick decides whether noticing and
-  applying a lapse are one step, which makes them restatements and rewrites the Lease
-  expiry comment, or two, which makes them guards.
+- **Answered (2026-12-07 and 2026-12-08), under finding 6, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+  noticing and applying a lapse are one outcome at one `at` in `LeaseLapses` ->
+  `LeaseLapsed(lease, at)`, so `lease.status = active` and `lease.expires_at <= at` are
+  restatements and carry comments saying so. Closed.
 
 ## Where the specification is silent
 
@@ -907,20 +927,22 @@ scenarios that rest on it.
 ### N01: timestamps and durations are whole milliseconds
 
 - **Ticket:** PD01.
-- **Concerns:** the `Timestamp` and `Duration` types; `config.lease_ttl`,
-  `config.superseded_ttl` and `config.dead_letter_ttl`; every `now + config.…` sum.
+- **Concerns:** `Queue.latest`, the `Timestamp` and `Duration` types; `config.lease_ttl`,
+  `config.superseded_ttl` and `config.dead_letter_ttl`; every `at + config.…` sum.
 - **The specification says:** fields are typed `Timestamp` and `Duration`, defaults
   are written `5.minutes` and `12.hours`, and the TTL invariants compare with
-  `0.seconds`. It names no resolution.
+  `0.seconds`. It names no resolution or first `queue.latest` value, noting only that a
+  first value at or before every reading holds nothing back.
 - **The double does:** both are Python `int` counts of milliseconds, with the named
   constants `MILLISECOND`, `SECOND`, `MINUTE` and `HOUR` in `model.py`. Arithmetic is
-  exact, so `expires_at = now + ttl` never rounds. The fake clock starts at 0.
-- **Question:** does any rule depend on a resolution finer than a millisecond, or on two
-  events sharing a timestamp being impossible? The double lets them share one.
-- **Ruling (2026-11-24):** under finding 13, `now` never decreases and may repeat, so two
-  events can share a timestamp; no rule depends on a resolution, and milliseconds is each
-  implementation's choice. `tickets/T42-clock-model.md` checks each rule for the
-  equal-timestamp case.
+  exact, so `expires_at = at + ttl` never rounds. The fake clock starts at 0 by default,
+  while `Snapshot.latest` starts at `None` (strictly before any integer clock reading, so
+  even negative test readings are not held back, whereas Rust uses `Timestamp::default()` = `0`
+  since `SystemTime` is non-negative from the Unix epoch). The constructor reads no clock.
+- **Answered (2026-12-07 and 2026-12-08), under finding 13, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+  `queue.latest` never decreases and timestamps may repeat (`<=` everywhere, and
+  `TickAppliesInOrder` orders ties on `expires_at`); milliseconds stays each
+  implementation's choice. Closed.
 
 ### N03: a rank is an unbounded integer
 
@@ -950,14 +972,15 @@ scenarios that rest on it.
   in the specification) holding a rising 128-bit RFC 9562 version 7 UUID drawn from the
   injected `LeaseIds` source (`SequentialLeaseIds` in tests, zero-seeded layout L4 with
   no random draw). `Queue` keeps `last_lease_id` from `0` (on `Snapshot.last_lease_id`),
-  hands `(now, last_lease_id)` to `LeaseIds.next_id`, and rejects any id that is not
-  strictly above `last_lease_id` or not version 7 / variant `0b10` as a `Defect`.
+  hands `(at, last_lease_id)` (where `at = max(now, queue.latest)`) to `LeaseIds.next_id`,
+  and rejects any id that is not strictly above `last_lease_id` or not version 7 / variant
+  `0b10` as a `Defect`.
 - **Question (answered):** should the specification declare a lease's identity, since a
   caller has to be able to name one lease apart from a successor with the same pocket and
   consumer?
-- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07 and 2026-12-09), applied (2026-12-10):** under finding 3 and decision 0025, yes.
+- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07, 2026-12-09 and 2026-12-10), applied (2026-12-10):** under finding 3 and decision 0025, yes.
   `tickets/T50-lease-id.md` added `Lease.id: Integer`, `Queue.last_lease_id: Integer`,
-  `new_lease_id(now, queue.last_lease_id)`, `UniqueLeaseId`, `LeaseIdsBelowLast`,
+  `new_lease_id(at, queue.last_lease_id)`, `UniqueLeaseId`, `LeaseIdsBelowLast`,
   `LeaseIdsNeverReused`, and `lease.id` on `Consuming` to the specification, the Quint
   model, the Rust crates and the double. The `impl-choice` and "the double's" labels on
   comments citing N05 for the id are gone.
@@ -1007,23 +1030,24 @@ flowchart TD
 ### N15: a pull draws a lease id only when it creates a lease
 
 - **Ticket:** PD02.
-- **Concerns:** `PullClaimsFrontPocket`'s `new_lease_id(now, queue.last_lease_id)` and
+- **Concerns:** `PullClaimsFrontPocket`'s `new_lease_id(at, queue.last_lease_id)` and
   `Lease.created`, and N05's lease id.
 - **The specification says:** `Lease.id` is the specification's (N05). Only
-  `PullClaimsFrontPocket` calls `new_lease_id(now, queue.last_lease_id)` and creates a
-  lease.
+  `PullClaimsFrontPocket` calls `new_lease_id(at, queue.last_lease_id)` (where
+  `at = max(now, queue.latest)`) and creates a lease.
 - **The double does:**
   - The lease-id source is called only in `PullClaimsFrontPocket`'s effect, which runs
     only once dispatch has chosen that row, so only a pull that creates a lease draws an
     id.
-  - `Outcome.draw_lease_id(now)` hands `(now, last_lease_id)` to `LeaseIds.next_id`,
-    checks `lease_id > last_lease_id` and `is_uuid_v7(lease_id)` (raising `Defect` on a
-    broken source or out-of-range/exhausted boundary), and records `last_lease_id` on the
-    working copy, so an uncommitted outcome leaves `last_lease_id` unchanged (closing
+  - `Outcome.draw_lease_id(at)` hands `(at, last_lease_id)` (where `at` is the claim's
+    held time `max(now, queue.latest)`, its `granted_at`) to `LeaseIds.next_id`, checks
+    `lease_id > last_lease_id` and `is_uuid_v7(lease_id)` (raising `Defect` on a broken
+    source or out-of-range/exhausted boundary), and records `last_lease_id` on the working
+    copy, so an uncommitted outcome leaves `last_lease_id` and `latest` unchanged (closing
     PD01's open point).
   - Every other path draws none, as the flowchart below shows.
   - The tests count draws (S027, S033, S036, and S094's first pull by an id never sent
-    before) and assert the UUIDv7 properties (S027, S028, S098 to S101).
+    before) and assert the UUIDv7 properties (S027, S028, S104 to S107).
 
 ```mermaid
 flowchart LR
@@ -1032,7 +1056,7 @@ flowchart LR
     t --> c["PullClaimsFrontPocket"]
     t --> n["PullFindsNoPocket:<br/>NoPocketAvailable"]
     t -- "none: hand-built<br/>state only (N14)" --> r(["PullRefused"])
-    c ==> draw[["draws a lease id:<br/>outcome.draw_lease_id(now)"]]
+    c ==> draw[["draws a lease id:<br/>outcome.draw_lease_id(at)"]]
     w & n & r -.- nodraw["draws none"]
 ```
 
@@ -1040,10 +1064,10 @@ Until decision 0027 the figure began with a gate, "consumer joined?", whose "no"
 `UnknownConsumer` and drew none either.
 
 - **Question (answered):** as N05.
-- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07 and 2026-12-09), applied (2026-12-10):** under finding 3 and decision 0025,
-  `tickets/T50-lease-id.md` specified `new_lease_id(now, queue.last_lease_id)` and
-  updated both the Rust crates (`LeaseIds::next(now, last)`) and the double
-  (`LeaseIds.next_id(now, last)`).
+- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07, 2026-12-09 and 2026-12-10), applied (2026-12-10):** under finding 3 and decision 0025,
+  `tickets/T50-lease-id.md` specified `new_lease_id(at, queue.last_lease_id)` and
+  updated both the Rust crates (`LeaseIds::next(at, last)`) and the double
+  (`LeaseIds.next_id(at, last)`).
 
 ### N17: S019's large ranks are a 64-bit integer's extremes, not the double's
 
@@ -1242,60 +1266,65 @@ flowchart TD
 ### N33: `tick()` is the double's only clock, and it reports what it did
 
 - **Ticket:** PD05.
-- **Concerns:** the three clock triggers (`LeaseLapses`, `SupersededRecordDecays`,
-  `DeadLetterDecays`), the Lease expiry comment ("The clock emits LeaseLapsed once per
-  active lease whose expires_at has passed"), N28, and scenarios S006, S059, S065, S073
-  and S074.
-- **The specification says:** each rule fires when its entity's `expires_at <= now`. It
-  names no process that notices this, and no surface reports a lapse or a decay.
+- **Concerns:** `Tick()`, `TickMovesTimeOn`, `Timekeeping`, the three clock triggers
+  (`LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`), `TimeNeverDecreases`,
+  `TickDrains`, `TickReportsLeasesAndCounts`, N28, and scenarios S006, S058, S059, S065,
+  S073, S074, S101, S102 and S103.
+- **The specification says:** `Timekeeping` provides `Tick()`. Each tick holds
+  `at = max(now, queue.latest)` once, advances `queue.latest` to `at` even when nothing
+  is due (`TickMovesTimeOn`), drains all due lapses then all due decays at `at`
+  (`TickDrains`), and reports the lapsed leases in lapse order and the counts of
+  removed superseded records and dead letters (`TickReportsLeasesAndCounts`).
 - **The double does:**
-  - It has no background time. A lease lapses and an entry decays only in
-    `Queue.tick()`. Tests move the fake clock and call it.
-  - `tick()` reads the injected clock once, even when nothing is due, and hands that
-    one `now` to every outcome it makes. N28's lazy read stays as it was for every
-    other trigger.
+  - It has no background time. A lease lapses and an entry decays only in `Queue.tick()`.
+    Tests move the fake clock and call it.
+  - `tick()` reads the injected clock once (`FakeClock.reads` rising by 1), computes
+    `at = max(reading, latest)`, dispatches `Tick()` -> `TickMovesTimeOn`, and passes
+    that one `at` to `due_lapses`, `due_superseded`, `due_dead_letters`, and every
+    outcome of the tick.
   - Each due lapse is its own outcome: `LeaseLapses`, the expiry rule that answers its
-    `LeaseLapsed`, and every `Freed`, checked once. Each due decay is its own outcome,
-    checked once. A test counts the checker's calls.
+    `LeaseLapsed(lease, at)`, and every `Freed`, checked once. Each due decay is its own
+    outcome, checked once. A test counts the checker's calls (`4` for `TickMovesTimeOn`,
+    two lapses and one decay).
   - An action never lapses a lease, so an action after `expires_at` but before the tick
     succeeds (branch A, decision 0019, S066 and S067).
-  - `tick()` answers a `TickReport`: the leases it lapsed, as the state keeps them
-    once ended, and the superseded records and dead letters that decayed, as they
-    stood. The Rust's report gives the lapsed leases and two counts. The double gives
-    the entries, so a test can say which entry decayed.
-- **Question:** should the specification, or a surface, name how the temporal triggers
-  are processed and what that processing reports? Today the report is the
-  implementation's to choose.
-- **Ruling (2026-11-24):** under findings 9 and 10, the specification is to say how the
-  temporal triggers are processed: a tick that drains at one `now`. What a tick reports is
-  an open point of `tickets/T42-clock-model.md`.
+  - `tick()` answers a `TickReport`: `lapsed` (the leases it lapsed in lapse order, as
+    the state keeps them once ended) and `decayed_superseded` and `decayed_dead_letters`
+    as counts, matching `TickReportsLeasesAndCounts` and the Rust.
+- **Answered (2026-12-07 and 2026-12-08), under findings 2, 9 and 10, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+  `Tick()`, `TickMovesTimeOn`, `TimeNeverDecreases`, `TickDrains` and
+  `TickReportsLeasesAndCounts` specify this contract in the specification. Closed.
 
 ### N34: one tick lapses in `expires_at` order, then decays in queue order
 
 - **Ticket:** PD05.
-- **Concerns:** `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`, N25 and N29.
-- **The specification says:** every trigger due at `now` fires. It gives no order among
-  several due at once.
+- **Concerns:** `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`,
+  `TickAppliesInOrder`, N25 and N29.
+- **The specification says:** `TickAppliesInOrder` orders one tick: due lapses first,
+  smallest `expires_at` first and ties in grant order (creating their entries lapse by
+  lapse, each lapse smallest held position first per `HeldRecordsOldestFirst`); then due
+  superseded records, then due dead letters, each smallest `expires_at` first and ties in
+  creation order.
 - **The double does:**
-  - It applies the lapses first, then the superseded records, then the dead letters, in
-    the orders the figure below shows. The README's
+  - It applies `TickMovesTimeOn`, then the lapses (`expiry.due_lapses`, sorting by
+    `expires_at` with Python's stable sort so ties follow grant order), then the
+    superseded records (`decay.due_superseded`), then the dead letters
+    (`decay.due_dead_letters`), each sorted by `expires_at` with stable tie-breaking to
+    creation order (pinned on hand-built snapshots because fixed TTLs and non-decreasing
+    `at` keep creation order aligned in reachable `Queue` runs). The README's
     [`tick()` flowchart](README.md#what-stands-in-for-time-and-for-the-implementation)
     draws the whole tick.
   - No expiry rule allots a position, and each active lease has its own pocket.
-    When both lapses succeed, their order changes the report and shed entry order
-    while the pockets and live records end in the same state. If an outcome fails,
-    the double keeps the earlier committed outcomes. Changing the lapse order can
-    then change which pocket is still leased.
+    When both lapses succeed, their order fixes `TickReport.lapsed` and the shed entry
+    order while the pockets and live records end in the same state. If an outcome fails,
+    the double keeps the earlier committed outcomes.
 
-![Two orders: one the specification states, one the double picks. One lease end (N25, N29), the specification's since 2026-11-24: end_lease sends Freed smallest held position first, so any entries one end creates are added in that order; in S091 the superseded queue gains z then b and the dead letters y then a, the reverse of key order. One tick (N34), the double's choice: the due lapses, smallest expires_at first and equal ones in the order the leases were granted; then the due superseded records, in the queue's order; then the due dead letters, in the queue's order.](diagrams/ordering.svg)
+![Two orders, both stated by the specification. One lease end (N25, N29), stated by HeldRecordsOldestFirst since 2026-11-24: end_lease sends Freed for the held records smallest position first, so any entries that one end creates are added to the shed queues in that order; in S091 the superseded queue gains z then b, and the dead letters y then a, the reverse of key order. One tick (N34), stated by TickAppliesInOrder since 2026-12-08: the due lapses run smallest expires_at first, equal ones in the order the leases were granted; then each due superseded record, smallest expires_at first and ties in creation order; then each due dead letter, smallest expires_at first and ties in creation order; TickMovesTimeOn and each lapse and each decay is its own checked outcome.](diagrams/ordering.svg)
 
-- **Question:** as N29: should the specification order what several lapses in one tick
-  create, or say that the order is not observable?
-- **Ruling (2026-11-24):** under finding 7, not ruled yet.
-  `tickets/T41-tick-order-investigation.md` documents what the double does, verifies what
-  the Rust does and explains, with worked examples, what each order makes visible, so that
-  the maintainer can rule. It feeds `tickets/T42-clock-model.md`.
-  [Tick order](../docs/explanation/tick-order.md) shows the failed tick and both orders.
+- **Answered (2026-12-07 and 2026-12-08), under finding 7, by decision 0026 (`tickets/T55-land-clock-model.md`):**
+  investigated in `tickets/T41-tick-order-investigation.md`, ruled on 2026-12-08 and landed
+  as `TickAppliesInOrder` (`expiry.py`, `decay.py`, S103). [Tick order](../docs/explanation/tick-order.md)
+  gives the worked examples. Closed.
 
 ### N36: only a publish revives a parked pocket (open question 7, closed)
 

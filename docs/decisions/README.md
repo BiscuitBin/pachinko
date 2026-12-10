@@ -88,7 +88,7 @@ Decision 0026 records the clock model put to the maintainer (T42). It is accepte
 on 2026-12-07 and 2026-12-08: the queue keeps its latest time and holds a clock reading
 behind it there, the tick that applies the lapses and the decays is stated on a surface
 with a rule of its own, and anchored monotonic is the service's clock source.
-`tickets/T55-land-clock-model.md` lands it.
+`tickets/T55-land-clock-model.md` lands it (landed on 2026-12-09).
 Decision 0027 records that joining is dropped (T45): a consumer is the id it sends,
 accepted on first use, and a publisher sends no id. The maintainer ruled on 2026-11-24 and
 answered its open points on 2026-12-07 and 2026-12-08.

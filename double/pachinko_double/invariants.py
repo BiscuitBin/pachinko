@@ -1,6 +1,6 @@
 """The invariant checker: `check(snapshot) -> violations`.
 
-Each of the specification's 35 invariants is one function here, registered
+Each of the specification's 40 invariants is one function here, registered
 under its name in `REGISTRY`, in the specification's order. Each is a direct
 reading of the invariant, and yields one witness for each entity, or pair of
 entities, that breaks it:
@@ -347,3 +347,44 @@ def _arrival_positions_below_next(s: Snapshot) -> Iterator[str]:
     for r in s.records:
         if r.status is RecordStatus.HELD and r.deferred_position is not None and not r.deferred_position < s.next_position:
             yield f"record {r.pocket!r}/{r.key!r} defers to {r.deferred_position}, not below {s.next_position}"
+
+
+# Latest time -------------------------------------------------------------
+
+
+@invariant("GrantedNotAfterLatest")
+def _granted_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for x in s.leases:
+        if s.latest is None or not x.granted_at <= s.latest:
+            yield f"lease {x.id!r} granted at {x.granted_at}, after latest {s.latest}"
+
+
+@invariant("EndedNotAfterLatest")
+def _ended_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for x in s.leases:
+        if x.status in {LeaseStatus.RELEASED, LeaseStatus.EXPIRED}:
+            assert x.ended_at is not None
+            if s.latest is None or not x.ended_at <= s.latest:
+                yield f"lease {x.id!r} ended at {x.ended_at}, after latest {s.latest}"
+
+
+@invariant("ShedNotAfterLatest")
+def _shed_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for x in s.superseded:
+        if s.latest is None or not x.shed_at <= s.latest:
+            yield f"superseded {x.pocket!r}/{x.key!r} shed at {x.shed_at}, after latest {s.latest}"
+
+
+@invariant("HeldNackNotAfterLatest")
+def _held_nack_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if r.status is RecordStatus.HELD and r.mark is Mark.NACKED and r.nacked_at is not None:
+            if s.latest is None or not r.nacked_at <= s.latest:
+                yield f"record {r.pocket!r}/{r.key!r} nacked at {r.nacked_at}, after latest {s.latest}"
+
+
+@invariant("DeadLetterNackNotAfterLatest")
+def _dead_letter_nack_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for d in s.dead_letters:
+        if s.latest is None or not d.nacked_at <= s.latest:
+            yield f"dead letter {d.pocket!r}/{d.key!r} nacked at {d.nacked_at}, after latest {s.latest}"

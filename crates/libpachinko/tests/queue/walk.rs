@@ -168,11 +168,12 @@ pub(crate) fn runner(cases: u32) -> TestRunner {
 pub(crate) struct Walk {
     /// The instant the walk last set the clock to.
     clock: Timestamp,
-    /// The queue's `now`: the latest clock reading it has taken (decision 0019's
-    /// monotonic clamp). The queue reads its clock in an accepted step and in
-    /// every publish, a refused one included, never in a refused lease action, a
-    /// `NoPocketAvailable` pull or an `Advance`; the walk moves this only at those
-    /// steps, so a later backward clock is measured against it.
+    /// The queue's `latest`: the latest clock reading kept (decision 0026). The
+    /// queue reads its clock in `Supersede`, `DropStalePublish`, accepted pulls
+    /// and claims, accepted lease actions and ticks, never in
+    /// `PublishIntoNewPocket`, `PublishNewKey`, `DeferBehindHeldVersion`,
+    /// `PullFindsNoPocket`, any refusal or an `Advance`; the walk moves this
+    /// only at those steps, so a later backward clock is measured against it.
     now: Timestamp,
     /// Every lease id a pull has handed out, in order.
     issued: Vec<LeaseId>,
@@ -202,6 +203,7 @@ struct Turn<'w> {
 
 impl<'w> Turn<'w> {
     fn new(pre: Snapshot, config: Config, walk: &'w mut Walk) -> Self {
+        assert_eq!(pre.latest, walk.now, "queue.latest agrees with walk.now");
         Self {
             expected: Model::of(&pre),
             pre,
@@ -294,7 +296,10 @@ fn publish<R: PocketRecords, C: Clock, L: LeaseIds>(
     let (expected, revived) = turn.expected.publish(&publication, now, ttl);
     let got = queue.publish(publication);
     assert_eq!(got, expected, "publish");
-    turn.reads = true;
+    turn.reads = matches!(
+        (&got, deferred),
+        (Ok(PublishOutcome::Stale), _) | (Ok(PublishOutcome::Superseded), None | Some(true))
+    );
     turn.reach(format!("publish {}", publish_label(&got)));
     if other_bytes && matches!(got, Err(PublishError::EqualRank { .. })) {
         turn.reach("publish EqualRank with other bytes");
@@ -512,17 +517,26 @@ fn late_or_behind(turn: &mut Turn<'_>, name: &str, late: bool) {
 
 fn tick<R: PocketRecords, C: Clock, L: LeaseIds>(queue: &mut Queue<R, C, L>, turn: &mut Turn<'_>) {
     let config = turn.config.clone();
-    let (lapses, shed, letters) = turn.expected.tick(turn.now, &config);
+    let (lapses, shed, letters) = turn.expected.tick(turn.now, &turn.walk.issued, &config);
     let report = queue.tick();
     let got: Vec<Ended> = report.lapsed.iter().map(ended).collect();
     let expected: Vec<Ended> = lapses.iter().map(|(lease, _, _)| lease.clone()).collect();
-    assert_eq!(got, expected, "the lapses, in (expires_at, lease id) order");
+    assert_eq!(
+        got, expected,
+        "the lapses, in (expires_at, grant order) order"
+    );
     assert_eq!(
         (report.decayed_superseded, report.decayed_dead_letters),
         (shed, letters),
         "the decays"
     );
     turn.reads = true;
+    if lapses.is_empty() && shed == 0 && letters == 0 {
+        turn.reach("tick idle");
+    }
+    if turn.behind {
+        turn.reach("tick with the clock behind");
+    }
     for (_, fate, rows) in &lapses {
         turn.reach(format!("lapse {fate:?}"));
         for row in rows {
@@ -609,10 +623,13 @@ fn finish(turn: Turn<'_>, post: &Snapshot, config: &Config) {
     if reads {
         walk.now = now;
     }
+    assert!(post.latest >= pre.latest, "TimeNeverDecreases");
+    assert_eq!(walk.now, post.latest, "walk.now agrees with queue.latest");
     invariants::check_invariants(post, config);
     invariants::check_transitions(&pre, post, &lapsed, &walk.ended);
     for lease in lapsed {
         invariants::ended_after_grant(&lease);
+        invariants::ended_not_after_latest(&lease, post.latest);
         walk.ended.insert(lease.id, lease);
     }
     note_states(post, walk);

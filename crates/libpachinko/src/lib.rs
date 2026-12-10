@@ -96,13 +96,14 @@
 //! UUIDs seeded at start from randomness in the service, only from its
 //! [`lease_ids::LeaseIds`]; [`clock::FakeClock`] and
 //! [`lease_ids::CountingLeaseIds`] are the fakes beside them, and the `pachinko`
-//! service supplies the real implementations. A claim reads the clock once and
-//! passes `(now, last_lease_id)` to [`lease_ids::LeaseIds::next`]; if the source
+//! service supplies the real implementations. A claim reads the clock once, takes
+//! the held time `at = max(clock.now(), queue.latest)` (`granted_at`), and passes
+//! `(at, last_lease_id)` to [`lease_ids::LeaseIds::next`]; if the source
 //! returns an error ([`LeaseIdError::Exhausted`] or
 //! [`LeaseIdError::TimestampOutOfRange`]), or returns an id not above
 //! `last_lease_id` ([`LeaseIdError::NotAboveLast`]) or not a version 7 UUID
 //! ([`LeaseIdError::NotUuidV7`]), the claim fails with [`PullError::LeaseId`]
-//! (a defect, not a contract refusal) and changes nothing, the held time included;
+//! (a defect, not a contract refusal) and changes nothing, `Queue.latest` included;
 //! a pull within a lease and a pull that finds no pocket never draw.
 //! [`records::PocketRecords`] is the store seam, the record-level steps the
 //! specification's rules take, with [`records::MemoryRecords`] its one

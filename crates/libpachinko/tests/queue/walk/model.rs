@@ -71,6 +71,7 @@ pub(super) type Lapse = (Ended, PocketStatus, Rows);
 pub(crate) struct Model {
     next_position: Position,
     last_lease_id: LeaseId,
+    latest: Timestamp,
     pockets: BTreeMap<PocketKey, ModelPocket>,
     pocket_order: Vec<(Position, PocketKey)>,
     pub(super) leases: BTreeMap<LeaseId, ModelLease>,
@@ -113,6 +114,7 @@ impl Model {
         Self {
             next_position: s.next_position,
             last_lease_id: s.last_lease_id,
+            latest: s.latest,
             pockets: s
                 .pockets
                 .iter()
@@ -217,12 +219,14 @@ impl Model {
                 ..
             }) if publication.rank > rank => self.defer_behind_held_version(publication),
             Some(record) if publication.rank > record.rank => {
+                self.latest = now;
                 self.superseded
                     .push(shed(record.rank, record.payload, ShedReason::Superseded));
                 self.supersede(publication)
             }
             Some(record) if publication.rank < record.rank => {
                 let (rank, payload) = (publication.rank, publication.payload.clone());
+                self.latest = now;
                 self.superseded.push(shed(rank, payload, ShedReason::Stale));
                 return (Ok(PublishOutcome::Stale), None);
             }
@@ -336,6 +340,7 @@ impl Model {
     ) -> PullOutcome {
         let expires_at = now + config.lease_ttl;
         let (lease, pocket_key) = if let Some(lease) = self.active_lease(consumer) {
+            self.latest = now;
             let held = self.leases.get_mut(&lease).expect("an active lease");
             held.expires_at = expires_at;
             (lease, held.pocket_key.clone())
@@ -343,6 +348,7 @@ impl Model {
             let Some(pocket_key) = self.front() else {
                 return PullOutcome::NoPocketAvailable;
             };
+            self.latest = now;
             self.claim(consumer, &pocket_key, now, expires_at);
             (LeaseId::from_u128(0), pocket_key)
         };
@@ -466,6 +472,7 @@ impl Model {
         if current != Mark::Unsettled && current != mark {
             return Err(LeaseActionError::MarkConflict(key.clone()));
         }
+        self.latest = now;
         self.extend(lease, now + config.lease_ttl);
         if current == Mark::Unsettled {
             let pocket = self.pocket(&pocket_key);
@@ -497,6 +504,7 @@ impl Model {
         lease_ttl: Duration,
     ) -> Result<Timestamp, LeaseActionError> {
         self.authorise(consumer, lease)?;
+        self.latest = now;
         self.extend(lease, now + lease_ttl);
         Ok(now + lease_ttl)
     }
@@ -522,6 +530,7 @@ impl Model {
             Ok(key) => key,
             Err(refused) => return (Err(refused), Rows::new()),
         };
+        self.latest = now;
         let ended = self.end(lease, LeaseStatus::Released { ended_at: now });
         let rows = self.freed(&pocket_key, &ended.1.consumer_id, now, config);
         let pocket = self.pocket(&pocket_key);
@@ -540,20 +549,33 @@ impl Model {
     }
 
     /// `LeaseLapses` for every active lease with `expires_at <= now`, in
-    /// `(expires_at, lease id)` order, then `SupersededRecordDecays` and
-    /// `DeadLetterDecays` at the same `now`, so an entry a lapse makes with a zero
-    /// TTL decays in that tick; the counts are the decayed entries.
-    pub(super) fn tick(&mut self, now: Timestamp, config: &Config) -> (Vec<Lapse>, usize, usize) {
-        let mut due: Vec<(Timestamp, LeaseId)> = self
+    /// `(expires_at, grant order)` order (using `issued`), then
+    /// `SupersededRecordDecays` and `DeadLetterDecays` at the same `now`, so an
+    /// entry a lapse makes with a zero TTL decays in that tick; the counts are
+    /// the decayed entries.
+    pub(super) fn tick(
+        &mut self,
+        now: Timestamp,
+        issued: &[LeaseId],
+        config: &Config,
+    ) -> (Vec<Lapse>, usize, usize) {
+        self.latest = now;
+        let mut due: Vec<(Timestamp, usize, LeaseId)> = self
             .leases
             .iter()
             .filter(|(_, lease)| lease.expires_at <= now)
-            .map(|(id, lease)| (lease.expires_at, *id))
+            .map(|(id, lease)| {
+                let order = issued
+                    .iter()
+                    .position(|issued_id| issued_id == id)
+                    .expect("every active lease was issued");
+                (lease.expires_at, order, *id)
+            })
             .collect();
-        due.sort();
+        due.sort_by_key(|(expires_at, order, _)| (*expires_at, *order));
         let lapsed = due
             .into_iter()
-            .map(|(_, id)| self.lapse(id, now, config))
+            .map(|(_, _, id)| self.lapse(id, now, config))
             .collect();
         let (shed, letters) = (self.superseded.len(), self.dead_letters.len());
         self.superseded.retain(|entry| entry.expires_at > now);
@@ -760,6 +782,7 @@ fn six_rows() -> Model {
     Model {
         next_position: Position::new(13),
         last_lease_id: LeaseId::from_u128(0),
+        latest: Timestamp::from_millis(400),
         pockets: BTreeMap::from([(PocketKey::new("a"), pocket)]),
         pocket_order: Vec::new(),
         leases: BTreeMap::new(),

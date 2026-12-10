@@ -458,6 +458,17 @@ fn queue_over<L: LeaseIds>(ids: L) -> Queue<MemoryRecords, FakeClock, L> {
     Queue::new(config(), FakeClock::new(T0), ids).unwrap()
 }
 
+/// A queue over `ids` with `start` as its initial clock reading, returning the
+/// clock handle so tests can move it before a call.
+fn clocked_queue_over<L: LeaseIds>(
+    start: Timestamp,
+    ids: L,
+) -> (Queue<MemoryRecords, FakeClock, L>, FakeClock) {
+    let clock = FakeClock::new(start);
+    let queue = Queue::new(config(), clock.clone(), ids).unwrap();
+    (queue, clock)
+}
+
 fn publish_into<C: Clock, L: LeaseIds>(
     queue: &mut Queue<MemoryRecords, C, L>,
     pocket_key: &str,
@@ -475,18 +486,21 @@ fn publish_into<C: Clock, L: LeaseIds>(
 // obligation: rule-success.PullWithinLease
 #[test]
 fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
+    let (t100, t500) = (Timestamp::from_millis(100), Timestamp::from_millis(500));
     let source = OneId::default();
-    let mut queue = queue_over(source.clone());
+    let (mut queue, clock) = clocked_queue_over(t100, source.clone());
     for (pocket_key, key) in [("a", "r0"), ("a", "r1"), ("b", "r0")] {
         publish_into(&mut queue, pocket_key, key);
     }
+    assert_eq!(queue.snapshot().latest, Timestamp::default());
     let Ok(PullOutcome::Batch {
         lease, pocket_key, ..
     }) = queue.pull(&consumer("c1"), 1)
     else {
         panic!("c1 claims a under the source's one id");
     };
-    assert_eq!((lease, pocket_key.as_str()), (v7(T0.as_millis(), 0), "a"));
+    assert_eq!((lease, pocket_key.as_str()), (v7(t100.as_millis(), 0), "a"));
+    assert_eq!(queue.snapshot().latest, t100);
     let Ok(PullOutcome::Batch {
         lease: within,
         records,
@@ -497,12 +511,18 @@ fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
     };
     assert_eq!((within, keys(&records)), (lease, vec!["r1"]));
     assert_eq!(source.draws(), 1, "the pull within the lease drew no id");
+    clock.set(t500);
     let before = queue.snapshot();
+    assert_eq!(before.latest, t100);
     assert_eq!(
         queue.pull(&consumer("c2"), 1),
         Err(PullError::LeaseId(LeaseIdError::Exhausted))
     );
     assert_eq!(queue.snapshot(), before, "a refused claim changes nothing");
+    assert_eq!(queue.snapshot().latest, t100);
+    // The snapshot does not show the index from consumer id to active lease. The
+    // refused id reads no lease, and its next pull, once the source has an id to
+    // give, claims the pocket still queued: the refusal left nothing behind for it.
     assert_eq!(queue.lease_view(&consumer("c2")), None);
     source.refill();
     let Ok(PullOutcome::Batch {
@@ -513,7 +533,8 @@ fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
     else {
         panic!("c2 claims b once the source has an id to give");
     };
-    assert_eq!((later, pocket_key.as_str()), (v7(T0.as_millis(), 1), "b"));
+    assert_eq!((later, pocket_key.as_str()), (v7(t500.as_millis(), 0), "b"));
+    assert_eq!(queue.snapshot().latest, t500);
 }
 
 // obligation: rule-success.PullFindsNoPocket
@@ -526,6 +547,35 @@ fn a_pull_that_finds_no_pocket_draws_no_lease_id() {
         Ok(PullOutcome::NoPocketAvailable)
     );
     assert_eq!(source.draws(), 0, "a pull that finds no pocket draws no id");
+}
+
+#[test]
+fn a_claim_refused_for_a_still_active_id_changes_nothing() {
+    let (t100, t500) = (Timestamp::from_millis(100), Timestamp::from_millis(500));
+    let id = v7(t100.as_millis(), 0);
+    let (mut queue, clock) = clocked_queue_over(t100, ScriptedIds::of(&[id, id]));
+    for pocket_key in ["a", "b"] {
+        publish_into(&mut queue, pocket_key, "r0");
+    }
+    let Ok(PullOutcome::Batch {
+        lease, pocket_key, ..
+    }) = queue.pull(&consumer("c1"), 1)
+    else {
+        panic!("c1 claims a under id");
+    };
+    assert_eq!((lease, pocket_key.as_str()), (id, "a"));
+    clock.set(t500);
+    let before = queue.snapshot();
+    assert_eq!(before.latest, t100);
+    assert_eq!(
+        queue.pull(&consumer("c2"), 1),
+        Err(PullError::LeaseId(LeaseIdError::NotAboveLast {
+            given: lease,
+            last: lease,
+        }))
+    );
+    assert_eq!(queue.snapshot(), before, "a refused claim changes nothing");
+    assert_eq!(queue.snapshot().latest, t100);
 }
 
 fn claim_batch<C: Clock, L: LeaseIds>(
@@ -543,8 +593,8 @@ fn claim_batch<C: Clock, L: LeaseIds>(
 
 fn assert_rollover_keeps_queue_now() {
     // Counter rollover at `max_v7_at(T0)` steps the id to `T0 + 1` while the
-    // queue's `now` stays `T0` (rests on reading 2; T42's follow-up T55 has not
-    // merged). The next claim then runs with `now_ms < last_ts`.
+    // queue's `latest` stays `T0` (decision 0026). The next claim then runs
+    // with `at_ms < last_ts`.
     let rollover = ScriptedIds::of(&[max_v7_at(T0.as_millis())]);
     let clock = CountingClock::fixed(T0);
     let mut queue: Queue<MemoryRecords, _, _> =
@@ -562,12 +612,12 @@ fn assert_rollover_keeps_queue_now() {
     );
     assert!(stepped > full);
     assert_eq!(id_ts(stepped), T0.as_millis() + 1);
-    assert_eq!(
-        stepped_exp,
-        T0 + LEASE_TTL,
-        "expires_at comes from now (T0)"
-    );
+    assert_eq!(stepped_exp, T0 + LEASE_TTL, "expires_at comes from at (T0)");
     let snapshot = queue.snapshot();
+    assert_eq!(
+        snapshot.latest, T0,
+        "a stepped id leaves queue.latest alone"
+    );
     let stored = snapshot
         .leases
         .iter()
@@ -576,22 +626,23 @@ fn assert_rollover_keeps_queue_now() {
     assert_eq!(
         (stored.granted_at, stored.expires_at),
         (T0, T0 + LEASE_TTL),
-        "granted_at stays now (T0)"
+        "granted_at stays at (T0)"
     );
 
     let (after_step, after_exp) = claim_batch(&mut queue, "c3");
     assert!(after_step > stepped);
     assert_eq!(id_ts(after_step), T0.as_millis() + 1);
-    assert_eq!(after_exp, T0 + LEASE_TTL, "Queue::now stayed T0");
+    assert_eq!(after_exp, T0 + LEASE_TTL, "queue.latest stayed T0");
+    assert_eq!(queue.snapshot().latest, T0);
     assert_eq!(rollover.seen_now(), [T0, T0, T0]);
 }
 
-// scenario: S098
+// scenario: S104
 // obligation: guarantee.LeaseIdsNeverReused
 #[test]
 fn lease_ids_only_rise_and_a_stepped_id_does_not_move_the_queues_time() {
-    // Two claims at one `now`, then a set-back clock through `Queue` hands the
-    // source the held time `T` rather than the lower reading.
+    // Two claims at one `at`, then a set-back clock through `Queue` hands the
+    // source the held time `at = max(now, latest)` rather than the lower reading.
     let clock = FakeClock::new(T0);
     let source = ScriptedIds::of(&[]);
     let mut queue: Queue<MemoryRecords, _, _> =
@@ -630,10 +681,10 @@ struct HeldTimeProbes {
     low: Timestamp,
 }
 
-/// Checks the 3-reading held-time invariant on a failed claim (keeps today's
-/// behaviour; handed to T42/T55): holding `held`, failing at `high`, then
-/// setting the clock to `mid` (between them) stamps the next claim `mid`, and
-/// setting the clock to `low < mid` after another failure stamps `mid`.
+/// Checks the 3-reading held-time invariant on a failed claim (decision 0026:
+/// a failed claim leaves `queue.latest` alone): holding `held`, failing at
+/// `high`, then setting the clock to `mid` (between them) stamps the next claim
+/// `mid`, and setting the clock to `low < mid` after another failure stamps `mid`.
 fn assert_failed_claim_keeps_held_time<L: LeaseIds>(
     queue: &mut Queue<MemoryRecords, CountingClock, L>,
     clock: &CountingClock,
@@ -710,7 +761,7 @@ fn assert_zero_id_rejected() {
     assert_eq!(queue.snapshot(), before);
 }
 
-// scenario: S099
+// scenario: S105
 // obligation: rule-failure.PullClaimsFrontPocket.4
 // obligation: guarantee.LeaseIdsNeverReused
 #[test]
@@ -865,7 +916,7 @@ fn assert_exhausted_rejected() {
     );
 }
 
-// scenario: S100
+// scenario: S106
 // obligation: guarantee.LeaseIdsNeverReused
 #[test]
 fn a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state() {
@@ -874,7 +925,7 @@ fn a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state()
     assert_exhausted_rejected();
 }
 
-// scenario: S101
+// scenario: S107
 // obligation: invariant.UniqueLeaseId
 // obligation: invariant.LeaseIdsBelowLast
 #[test]

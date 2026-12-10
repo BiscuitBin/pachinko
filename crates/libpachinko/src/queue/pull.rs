@@ -2,7 +2,7 @@
 //! `HoldRecord` for each record handed out.
 
 use super::Queue;
-use super::leases::Active;
+use super::leases::Grant;
 use super::types::PullOutcome;
 use crate::clock::Clock;
 use crate::error::{LeaseIdError, PullError};
@@ -35,9 +35,9 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// supply a valid rising version 7 UUID ([`LeaseIdError::Exhausted`],
     /// [`LeaseIdError::TimestampOutOfRange`], [`LeaseIdError::NotAboveLast`], or
     /// [`LeaseIdError::NotUuidV7`]); the source is not asked again, and the failed
-    /// claim changes nothing, the queue's held time included. This reports a
-    /// deployment or source defect, never a contract refusal. Finding no pocket is
-    /// an outcome, never an error.
+    /// claim changes nothing, `Queue.latest` included. This reports a deployment or
+    /// source defect, never a contract refusal. Finding no pocket is an outcome,
+    /// never an error.
     ///
     /// ```
     /// use libpachinko::PullOutcome;
@@ -83,9 +83,12 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// `PullClaimsFrontPocket`, or `PullFindsNoPocket` when nothing is queued.
     ///
     /// Peeks at the front pocket, reads the clock once without advancing
-    /// `self.latest`, asks the lease-id source with `(granted_at, last_lease_id)`,
-    /// checks `lease > self.last_lease_id` and `lease.is_uuid_v7()`, and only then
-    /// claims the pocket and commits `self.latest` and `self.last_lease_id`.
+    /// `self.latest`, takes `granted_at = max(reading, latest)`, asks the lease-id
+    /// source with `(granted_at, last_lease_id)`, checks
+    /// `lease > self.last_lease_id` and `lease.is_uuid_v7()`, reserves the grant
+    /// sequence, and only then claims the pocket and commits `self.latest`,
+    /// `self.last_lease_id` and the lease. A failed claim leaves pockets,
+    /// `self.latest` and `self.last_lease_id` untouched.
     fn claim_front_pocket(
         &mut self,
         consumer_id: &ConsumerId,
@@ -106,6 +109,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         if !lease.is_uuid_v7() {
             return Err(LeaseIdError::NotUuidV7(lease).into());
         }
+        let grant_seq = self.leases.reserve_grant_seq();
         // The front pocket was just seen, so the claim takes it; the `else` mirrors
         // `pull_within_lease` rather than panic on a state that cannot occur.
         let Some(pocket_key) = self.pockets.claim_front() else {
@@ -114,9 +118,10 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         self.latest = granted_at;
         self.last_lease_id = lease;
         let expires_at = granted_at + self.config.lease_ttl;
-        self.leases.grant(
+        self.leases.insert_granted(
             lease,
-            Active {
+            grant_seq,
+            Grant {
                 pocket_key: pocket_key.clone(),
                 consumer_id: consumer_id.clone(),
                 granted_at,

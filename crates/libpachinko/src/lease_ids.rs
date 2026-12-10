@@ -70,9 +70,11 @@ const fn smallest_v7_above_at(ts_ms: u128, last: u128) -> Option<LeaseId> {
 /// encoded timestamp to `0 || seed (64 bits) || 0^9` (T50 layout L4, `r = 64,
 /// z = 9`).
 ///
-/// The id's 48-bit timestamp is `now` whenever `compose_v7(now, seed << 9) > last`.
-/// Otherwise it keeps `last`'s timestamp with the smallest `UUIDv7` strictly above
-/// `last`, or steps to `last_ts + 1` reset to `seed << 9` when no `UUIDv7` stamped
+/// [`Queue`](crate::Queue) hands this function the claim's held time `at`
+/// (`max(clock.now(), queue.latest)`, which is `granted_at`). The id's 48-bit
+/// timestamp is `now` whenever `compose_v7(now, seed << 9) > last`. Otherwise it
+/// keeps `last`'s timestamp with the smallest `UUIDv7` strictly above `last`, or
+/// steps to `last_ts + 1` reset to `seed << 9` when no `UUIDv7` stamped
 /// `last_ts` is above `last`.
 ///
 /// # Errors
@@ -118,11 +120,13 @@ pub fn next_uuid_v7(now: Timestamp, last: LeaseId, seed: u64) -> Result<LeaseId,
 
 /// The source of lease ids. Every claim of a pocket asks for one.
 ///
-/// A sound source returns a version 7 UUID (`ver = 0b0111`, `var = 0b10`) strictly
-/// above `last`, stamped with `now` (or `last`'s timestamp or the next where no
-/// version 7 UUID stamped `now` is above `last`), and performs no second clock
-/// read (decision 0025). [`Queue`](crate::Queue) keeps `last` starting at `0` and
-/// checks both `id > last` and `id.is_uuid_v7()`.
+/// [`Queue`](crate::Queue) hands [`LeaseIds::next`] the claim's held time `at`
+/// (`max(clock.now(), queue.latest)`, which is `granted_at`) and its
+/// `last_lease_id` (starting at `0`). A sound source returns a version 7 UUID
+/// (`ver = 0b0111`, `var = 0b10`) strictly above `last`, stamped with that held
+/// time (or `last`'s timestamp or the next where no version 7 UUID stamped with
+/// it is above `last`), and performs no second clock read (decisions 0025 and
+/// 0026). [`Queue`](crate::Queue) checks both `id > last` and `id.is_uuid_v7()`.
 ///
 /// ```
 /// use libpachinko::lease_ids::{CountingLeaseIds, LeaseIds};
@@ -136,8 +140,9 @@ pub fn next_uuid_v7(now: Timestamp, last: LeaseId, seed: u64) -> Result<LeaseId,
 /// # Ok::<(), libpachinko::LeaseIdError>(())
 /// ```
 pub trait LeaseIds: Clone + Debug + Send + Sync + 'static {
-    /// The next version 7 UUID lease id for claim instant `now`, strictly above
-    /// `last` (`LeaseId::from_u128(0)` before any grant).
+    /// The next version 7 UUID lease id for the claim's held time `now`
+    /// (`at = max(clock.now(), queue.latest)`, which is `granted_at`), strictly
+    /// above `last` (`LeaseId::from_u128(0)` before any grant).
     ///
     /// # Errors
     ///
@@ -162,10 +167,11 @@ pub trait LeaseIds: Clone + Debug + Send + Sync + 'static {
 /// random draw.
 ///
 /// At each new encoded millisecond `ts`, the 74-bit counter starts at `0` and
-/// counts up by 1 within that millisecond; when `now` is behind `last`'s
-/// timestamp, it keeps `last`'s timestamp and increments the counter, stepping to
-/// `last_ts + 1` only when all 74 counter bits are `1`. Because `Queue` owns
-/// `last_lease_id`, `CountingLeaseIds` holds no mutable state.
+/// counts up by 1 within that millisecond; when the held time `now` handed in is
+/// behind `last`'s timestamp (after a stepped id), it keeps `last`'s timestamp
+/// and increments the counter, stepping to `last_ts + 1` only when all 74
+/// counter bits are `1`. Because `Queue` owns `last_lease_id`,
+/// `CountingLeaseIds` holds no mutable state.
 ///
 /// ```
 /// use libpachinko::lease_ids::{CountingLeaseIds, LeaseIds};

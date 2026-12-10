@@ -46,18 +46,20 @@ def _smallest_v7_above_at(ts_ms: int, last: int) -> int | None:
     return compose_v7(ts_ms, (rand_a + 1) << 62) if rand_a < _RAND_A_MASK else None
 
 
-def next_uuid_v7(now: Timestamp, last: int, seed: int = 0) -> int:
-    """Next strictly rising version 7 UUID for claim time `now` after `last`.
+def next_uuid_v7(at: Timestamp, last: int, seed: int = 0) -> int:
+    """Next strictly rising version 7 UUID for claim time `at` after `last`.
 
-    Follows T50's layout L4 (`r = 64, z = 9`): one 74-bit `+1` counter over
-    `rand_a || rand_b` reset at each new encoded timestamp to `seed << 9`
-    (`0` in the fake). Raises `Defect` when `now` is outside the 48-bit
-    millisecond range or no version 7 UUID exists strictly above `last`.
+    `Queue` hands the claim's held time `at = max(now, queue.latest)`, which
+    is the lease's `granted_at`. Follows T50's layout L4 (`r = 64, z = 9`):
+    one 74-bit `+1` counter over `rand_a || rand_b` reset at each new encoded
+    timestamp to `seed << 9` (`0` in the fake). Raises `Defect` when `at` is
+    outside the 48-bit millisecond range or no version 7 UUID exists strictly
+    above `last`.
     """
-    if now < 0 or now > MAX_TS_48:
-        raise Defect(f"claim timestamp {now} is outside the 48-bit UUIDv7 range")
+    if at < 0 or at > MAX_TS_48:
+        raise Defect(f"claim timestamp {at} is outside the 48-bit UUIDv7 range")
     seed_74 = (seed & ((1 << 64) - 1)) << 9
-    fresh = compose_v7(now, seed_74)
+    fresh = compose_v7(at, seed_74)
     if fresh > last:
         return fresh
     last_ts = last >> 80
@@ -76,7 +78,13 @@ class Clock(Protocol):
 
 
 class LeaseIds(Protocol):
-    def next_id(self, now: Timestamp, last: int) -> int: ...
+    """Source of strictly rising version 7 UUID lease ids.
+
+    `Queue` hands `next_id` the claim's held time `at = max(now, queue.latest)`
+    (which is the lease's `granted_at`) and `queue.last_lease_id`.
+    """
+
+    def next_id(self, at: Timestamp, last: int) -> int: ...
 
 
 class FakeClock:
@@ -93,10 +101,10 @@ class FakeClock:
     def set(self, now: Timestamp) -> None:
         """Set the time, earlier than the current one included, unlike `advance`.
 
-        It accepts an earlier time on purpose: S085's port sets the clock back
-        to keep the Rust's proof that a renew extends the lease from its own
-        time. A state reached by setting the clock back may break an
-        invariant, such as GrantedBeforeExpiry, that a forward clock keeps.
+        It accepts an earlier time on purpose: a rule that reads the clock
+        holds a reading below `queue.latest` at `queue.latest`, and S085 sets
+        the clock forward before a refused mark and back before a renew,
+        showing that the refusal left `latest` below that renew.
         """
         self._now = now
 
@@ -107,11 +115,15 @@ class FakeClock:
 
 
 class SequentialLeaseIds:
-    """Zero-seeded version 7 UUID lease ids, counting every draw."""
+    """Zero-seeded version 7 UUID lease ids, counting every draw.
+
+    `Queue` hands `next_id` the claim's held time `at = max(now, queue.latest)`,
+    which is the lease's `granted_at`.
+    """
 
     def __init__(self) -> None:
         self.drawn = 0
 
-    def next_id(self, now: Timestamp, last: int) -> int:
+    def next_id(self, at: Timestamp, last: int) -> int:
         self.drawn += 1
-        return next_uuid_v7(now, last, 0)
+        return next_uuid_v7(at, last, 0)

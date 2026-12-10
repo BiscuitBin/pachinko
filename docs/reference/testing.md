@@ -135,9 +135,9 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   rules to it, so it predicts both the outcome and the whole post-state, branch A of
   decision 0019, the `EqualRank` refusal and every row of the reconciliation at a
   lease's end included; a step that should change nothing must leave the snapshot
-  equal. After each step it checks all 35 invariants by name, every declared
+  equal. After each step it checks all 40 invariants by name, `TimeNeverDecreases`, every declared
   transition, `OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
-  `HeldSetStableUntilLeaseEnds` and `MarksStandHoweverLeaseEnds`, reading every limit
+  `HeldSetStableUntilLeaseEnds`, `MarksStandHoweverLeaseEnds` and `LeaseIdsNeverReused`, reading every limit
   and TTL from the queue's own `config()`, and it holds each consumer id's lease read
   against the snapshot's active leases. Its functions are generic over the
   store, the clock and the lease-id source. `the_walk_reaches_every_state_and_every_outcome`
@@ -166,14 +166,21 @@ These rules hold for every module the specifications add.
 - **What the specification leaves open is pinned as the implementation's choice.** Where
   a specification leaves an order or a tie-break to the implementation, the module
   documents its rule, and a test that pins what that rule gives is a test of the rule. A
-  change to the pinned value is a change to the rule and is read as one. One order
-  that was pinned this way is now the specification's: on 2026-11-24 the maintainer
+  change to the pinned value is a change to the rule and is read as one. Two orders
+  that were pinned this way are now the specification's: on 2026-11-24 the maintainer
   ruled that one lease end takes its held records smallest position first, and that
   the lease read lists them so, and `docs/specs/pachinko.allium` states both as the
-  `Consuming` guarantee `HeldRecordsOldestFirst`. `PocketRecords::end_lease` and
+  `Consuming` guarantee `HeldRecordsOldestFirst` (`PocketRecords::end_lease` and
   `PocketRecords::held` document the order, the contract case
   `end_lease_takes_the_smallest_held_position_first` in `records/contract.rs` holds
-  every store to it, and S090 and S091 pin it through the queue.
+  every store to it, and S090 and S091 pin it through the queue); and on 2026-12-08 in
+  [decision 0026](../decisions/0026-clock-model.md) the maintainer ruled a tick's order
+  as `Timekeeping`'s guarantee `TickAppliesInOrder` — lapses first ordered by `expires_at`
+  then grant order (`S103` pins equal-expiry ties through the queue, alongside shed
+  entries added in lapse order), then superseded records and then dead letters ordered by
+  `expires_at` then creation order (`S102` and `S103` assert the counts; decay category and
+  within-category removal order are read from the code because `TickReport` exposes only
+  decay counts).
 - **A test that passed when first run is shown to bite.** The code is broken on purpose
   and the named test is seen to fail; the ticket that built the module lists the breaks.
 - **A path no input reaches is called directly.** A conversion that only a refusal
@@ -187,7 +194,7 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 99 scenarios, each with the one library test whose `// scenario:` tag pins it,
+The 105 scenarios, each with the one library test whose `// scenario:` tag pins it,
 found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
@@ -222,7 +229,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S024 | A supersede revives a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_supersede_revives_a_parked_pocket` | |
 | S025 | An equal-rank publish does not revive a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `an_equal_rank_publish_does_not_revive_a_parked_pocket` | |
 | S026 | Only a publish revives a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `only_a_publish_revives_a_parked_pocket` | |
-| S027 | A pull claims the front pocket under a UUIDv7 lease id stamped `now`, records `last_lease_id` and holds the batch | core | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_claims_the_front_pocket_leases_it_and_holds_the_batch` | |
+| S027 | A pull claims the front pocket under a UUIDv7 lease id stamped at the claim's held time, records `last_lease_id` and holds the batch | core | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_claims_the_front_pocket_leases_it_and_holds_the_batch` | |
 | S028 | A positive limit returns at most that many, oldest first, under a 36-character hyphenated lower-case UUIDv7 lease id on the wire, and later pulls continue | core, wire | `crates/libpachinko/tests/queue/pull.rs`, `a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue` | `crates/pachinko/tests/http.rs`, `a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue` (driver `limit_pages`) |
 | S029 | A limit above `max_pull_batch` is capped | edge | `crates/libpachinko/tests/queue/pull.rs`, `a_limit_above_max_pull_batch_is_capped` | |
 | S030 | A limit above the queued count returns every queued record | edge | `crates/libpachinko/tests/queue/pull.rs`, `a_limit_above_the_queued_count_returns_every_queued_record` | |
@@ -280,7 +287,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S082 | A publish onto a held record is judged alike whether it is unsettled, acked or nacked: higher defers, a second higher sheds the deferred version, equal is rejected, lower is stale | edge, decision:0020 | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_onto_a_held_record_is_judged_alike_whether_it_is_unsettled_acked_or_nacked` | |
 | S083 | Publishing again at the held rank is rejected while nothing is deferred and stale once a newer version is | edge | `crates/libpachinko/tests/queue/publish.rs`, `publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferred_then_stale` | |
 | S084 | A repeat ack or nack answers like the first, extends the lease and changes nothing else | edge, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else` | |
-| S085 | A changed mark is refused as a mark conflict and changes nothing, not even the lease's expiry, and reads no clock | edge, wire, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing` | `crates/pachinko/tests/http.rs`, `a_changed_mark_is_refused_as_mark_conflict_and_changes_nothing_over_http` (driver `changed_mark_refused`) |
+| S085 | A changed mark is refused as a mark conflict and changes nothing, not even the lease's expiry, and leaves the latest time alone | edge, wire, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing` | `crates/pachinko/tests/http.rs`, `a_changed_mark_is_refused_as_mark_conflict_and_changes_nothing_over_http` (driver `changed_mark_refused`) |
 | S086 | A repeat nack keeps the first nack's time | edge | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_nack_keeps_the_first_nacks_time` | |
 | S087 | A pocket whose records were all acked or nacked idles on release and on lapse | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse` | |
 | S088 | A pocket whose records were all acked, one with a deferred version, is queued on release and on lapse | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_pocket_whose_records_were_all_acked_with_one_deferred_version_is_queued` | |
@@ -293,10 +300,16 @@ went with joining (decision 0027), and the two ids are not reused.
 | S095 | Two callers that send one consumer id share one lease: a pull by either extends it and is handed its batch under it, either can ack, and a release by one ends it for both | edge, wire, decision:0027 | `crates/libpachinko/tests/queue/identity.rs`, `two_callers_with_one_id_share_one_lease` | `crates/pachinko/tests/http.rs`, `two_callers_with_one_consumer_id_share_one_lease_over_http` (driver `shared_id`) |
 | S096 | The lease read by a consumer id never seen before answers no lease | edge, wire, decision:0027 | `crates/libpachinko/tests/queue/identity.rs`, `the_lease_read_by_an_id_never_seen_before_answers_no_lease` | `crates/pachinko/tests/http.rs`, `the_lease_read_by_a_consumer_id_never_seen_before_answers_204` (driver `first_use_lease_read`) |
 | S097 | An ack, nack, renew or release by a consumer id never seen before is answered by the lease refusals: not active for a lease that is not active, not yours for another id's active lease | edge, wire, decision:0027 | `crates/libpachinko/tests/queue/identity.rs`, `each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusals` | `crates/pachinko/tests/http.rs`, `each_lease_action_by_a_consumer_id_never_seen_before_is_answered_by_the_lease_refusals` (driver `first_use_lease_actions`) |
-| S098 | Lease ids strictly rise, a set-back clock hands the source the held time, and a counter rollover steps the id's timestamp without moving the queue's time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `lease_ids_only_rise_and_a_stepped_id_does_not_move_the_queues_time` | |
-| S099 | A claim reads the clock once, and a non-rising lease id (zero, active repeat, lower id, or forgotten lease id) fails without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state` | |
-| S100 | A claim fails on a non-UUIDv7 id (wrong version or variant), a timestamp at or past `2^48` ms, or an exhausted source without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` | |
-| S101 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
+| S098 | An equal-rank publish leaves the latest time alone | edge, decision:0026 | `crates/libpachinko/tests/queue/publish.rs`, `an_equal_rank_publish_leaves_the_latest_time_alone` | |
+| S099 | Only supersede and drop-stale publish advance the latest time | edge, decision:0026 | `crates/libpachinko/tests/queue/publish.rs`, `only_supersede_and_drop_stale_publish_advance_the_latest_time` | |
+| S100 | Every remaining lease action and claim id refusal leaves the latest time alone | edge, decision:0026 | `crates/libpachinko/tests/queue/lease.rs`, `every_remaining_lease_action_and_claim_id_refusal_leaves_the_latest_time_alone` | |
+| S101 | A tick with nothing due advances latest and holds every clock rule against a backward clock reading | core, decision:0026 | `crates/libpachinko/tests/queue/expiry.rs`, `a_tick_with_nothing_due_moves_latest_and_every_clock_rule_holds_a_backward_clock` | |
+| S102 | A tick judges due lapses and decays at latest, not a backward clock reading, and zero TTLs drain in the lapse's tick | edge, decision:0026 | `crates/libpachinko/tests/queue/expiry.rs`, `a_tick_judges_due_lapses_and_decays_at_latest_not_a_backward_clock_reading` | |
+| S103 | Equal-expiry lapses run in grant order and a tick reports lapsed leases and decay counts | core, decision:0026 | `crates/libpachinko/tests/queue/expiry.rs`, `equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts` | |
+| S104 | Lease ids strictly rise, a set-back clock hands the source the held time, and a counter rollover steps the id's timestamp without moving the queue's time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `lease_ids_only_rise_and_a_stepped_id_does_not_move_the_queues_time` | |
+| S105 | A claim reads the clock once, and a non-rising lease id (zero, active repeat, lower id, or forgotten lease id) fails without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state` | |
+| S106 | A claim fails on a non-UUIDv7 id (wrong version or variant), a timestamp at or past `2^48` ms, or an exhausted source without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` | |
+| S107 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
 
 ## Coverage
 
@@ -478,7 +491,7 @@ be promoted to regression tests when domain targets arrive. See
 | In-module tests, `crates/libpachinko/src/lib.rs` | `the_version_is_the_manifests`: `version` returns the version the manifest states. |
 | Doctests | The example on `libpachinko::version`, which asserts the same value from outside the crate. |
 | In-module tests, `crates/pachinko/src/lib.rs` | `run_writes_the_name_and_the_library_version`: `run` writes `pachinko`, the library's version and a newline into a buffer. |
-| `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 35 invariants, the declared transitions and the `Consuming` guarantees on batches, the held set and marks hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, and a renew and a release with the clock behind the queue's `now`. |
+| `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 40 invariants, `TimeNeverDecreases`, the declared transitions and the `Consuming` guarantees on batches, the held set, marks and lease ids (`LeaseIdsNeverReused`) hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, an idle tick, and a renew, a release and a tick with the clock behind the queue's `latest` time. |
 | `crates/pachinko/tests/binary.rs` | `the_binary_prints_its_line_and_exits_zero`: the built binary exits zero, prints that line on standard output and writes nothing to standard error. |
 
 ## Related pages

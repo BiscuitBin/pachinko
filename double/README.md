@@ -21,9 +21,9 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 99 scenarios in the
+of tests run. The suite holds a tagged test for each of the 105 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
-the 35 invariants, and the walkthrough at the end of this page, which
+the 40 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
 the run if a scenario has no tagged test, a rule has no row or never fired, or an
 invariant has no checker entry or control.
@@ -51,7 +51,7 @@ it; the outcome only writes. The rule modules follow the specification's section
 | Publish, and the `PocketTouched` revivals | `publish.py` |
 | Pull, and `HoldRecord` | `pull.py` |
 | Ack and nack; Renew and release | `settle.py` |
-| Lease expiry | `expiry.py` |
+| Lease expiry and timekeeping (`Tick`) | `expiry.py` |
 | Lease end | `lease_end.py` |
 | Decay | `decay.py` |
 | The `Consuming` surface's exposure | `consuming.py` |
@@ -66,7 +66,7 @@ own answer" list every table by its answer. On `Handed` and `Freed` some guard a
 holds, so reaching none is a `Defect`. No method refuses anything before `_apply`
 starts: nothing joins, a consumer id is whatever its caller sends, and a pull or a lease
 action by an id never sent before goes through its table like any other. "No commit"
-leaves the queue as it was, `last_lease_id` included.
+leaves the queue as it was, `last_lease_id` and `latest` included.
 
 ```mermaid
 flowchart TD
@@ -77,7 +77,7 @@ flowchart TD
     dispatch -- "two or more" --> overlap["GuardOverlap<br/>no commit"]
     dispatch -- "none" --> answer{"The table's own answer"}
     answer -- "Publish, Pull,<br/>Ack, Nack, Renew, Release" --> refusal["A refusal from refusals.py<br/>no commit"]
-    answer -- "PocketTouched, LeaseLapsed, Lease.expires_at,<br/>SupersededRecord.expires_at, DeadLetter.expires_at" --> nothing["Nothing happens"]
+    answer -- "PocketTouched, LeaseLapsed, Tick, Lease.expires_at,<br/>SupersededRecord.expires_at, DeadLetter.expires_at" --> nothing["Nothing happens"]
     answer -- "Handed, Freed" --> defect["Defect<br/>no commit"]
     effect --> fifo{"An event waiting<br/>in the FIFO?"}
     nothing --> fifo
@@ -109,9 +109,8 @@ each is imported as `pachinko_double.<module>`.
 ### Entities
 
 Every entity is a frozen dataclass in `model.py`, with its enums beside it. The entity
-`Queue` is the facade class `Queue` in `queue.py`; its two fields, `next_position` and
-`last_lease_id`, are `Snapshot.next_position` and `Snapshot.last_lease_id` in
-`inspection.py`.
+`Queue` is the facade class `Queue` in `queue.py`; its three fields, `next_position`,
+`last_lease_id` and `latest`, sit on `Snapshot` in `inspection.py`.
 
 ```mermaid
 classDiagram
@@ -119,8 +118,9 @@ classDiagram
     class Snapshot {
         next_position: int
         last_lease_id: int
+        latest: Timestamp | None
     }
-    note for Snapshot "Queue's two fields, next_position and last_lease_id,<br/>live on Snapshot"
+    note for Snapshot "Queue's fields, next_position, last_lease_id<br/>and latest, sit on Snapshot"
     class Pocket {
         key: str
         status: PocketStatus
@@ -286,9 +286,9 @@ stateDiagram-v2
     active --> released: ReleaseRequeuesPocket<br/>ReleaseIdlesEmptyPocket
     active --> expired: LeaseExpiryParksPocket<br/>LeaseExpiryKeepsPocketAtFront<br/>LeaseExpiryIdlesEmptyPocket
     note right of expired
-        Once now >= expires_at, the next tick()
-        fires LeaseLapses, which emits LeaseLapsed;
-        ended_at is that tick's now.
+        Once max(now, queue.latest) >= expires_at,
+        the next tick() fires LeaseLapses, which emits
+        LeaseLapsed(lease, at); ended_at is at.
         Every end writes ended_at and sends
         one Freed per held record.
         The double keeps an ended lease;
@@ -299,7 +299,7 @@ stateDiagram-v2
 ### Rules
 
 The trigger is what the rule's `when:` names: an event, or for a clock trigger the
-`Entity.field` it waits on.
+`Entity.field` it waits on (`Tick` for `Tick()`).
 
 Each module is a box. A stadium is a trigger, blue for an action or a clock trigger and
 amber for an event a rule emits; under its name is its table, the trigger in
@@ -307,8 +307,8 @@ UPPER_SNAKE, so `Lease.expires_at` is `LEASE_EXPIRES_AT`. A solid edge from a tr
 leads to each rule of its table, and a dotted edge from a rule to the event it emits.
 `Handed` goes out once per record of the batch, so zero or more times.
 The five rules that end a lease call `end_lease`, drawn as a subroutine, and it emits
-`Freed`. Any other rule with no dotted edge out emits nothing, `PublishIntoNewPocket` and
-`DropStalePublish` among them.
+`Freed`. Any other rule with no dotted edge out emits nothing, `PublishIntoNewPocket`,
+`DropStalePublish` and `TickMovesTimeOn` among them.
 
 ```mermaid
 flowchart LR
@@ -328,6 +328,7 @@ flowchart LR
         t_release(["Release<br/>RELEASE"]) --> ReleaseRequeuesPocket & ReleaseIdlesEmptyPocket
     end
     subgraph expiry["expiry.py"]
+        t_tick(["Tick<br/>TICK"]) --> TickMovesTimeOn
         t_lexp(["Lease.expires_at<br/>LEASE_EXPIRES_AT"]) --> LeaseLapses
         t_lapsed(["LeaseLapsed<br/>LEASE_LAPSED"]) --> LeaseExpiryParksPocket & LeaseExpiryKeepsPocketAtFront & LeaseExpiryIdlesEmptyPocket
     end
@@ -346,7 +347,7 @@ flowchart LR
     ReleaseRequeuesPocket & ReleaseIdlesEmptyPocket & LeaseExpiryParksPocket & LeaseExpiryKeepsPocketAtFront & LeaseExpiryIdlesEmptyPocket --> end_lease
     classDef trigger fill:#e8f0fe,stroke:#1a56db,color:#000
     classDef event fill:#fef3c7,stroke:#b45309,color:#000
-    class t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_lexp,t_sexp,t_dexp trigger
+    class t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_tick,t_lexp,t_sexp,t_dexp trigger
     class t_touch,t_handed,t_lapsed,t_freed event
 ```
 
@@ -384,6 +385,8 @@ entity in the specification; the rest are top level.
 | `LeaseTtlNonNegative` | top level | `_lease_ttl_non_negative` |
 | `SupersededTtlNonNegative` | top level | `_superseded_ttl_non_negative` |
 | `DeadLetterTtlNonNegative` | top level | `_dead_letter_ttl_non_negative` |
+| `UniqueLeaseId` | top level | `_unique_lease_id` |
+| `LeaseIdsBelowLast` | top level | `_lease_ids_below_last` |
 | `OnePocketPerKey` | top level | `_one_pocket_per_key` |
 | `OneRecordPerKeyPerPocket` | top level | `_one_record_per_key_per_pocket` |
 | `OneActiveLeasePerPocket` | top level | `_one_active_lease_per_pocket` |
@@ -397,6 +400,11 @@ entity in the specification; the rest are top level.
 | `ArrivalPositionUnoccupied` | top level | `_arrival_position_unoccupied` |
 | `UniqueArrivalPosition` | top level | `_unique_arrival_position` |
 | `ArrivalPositionsBelowNext` | top level | `_arrival_positions_below_next` |
+| `GrantedNotAfterLatest` | top level | `_granted_not_after_latest` |
+| `EndedNotAfterLatest` | top level | `_ended_not_after_latest` |
+| `ShedNotAfterLatest` | top level | `_shed_not_after_latest` |
+| `HeldNackNotAfterLatest` | top level | `_held_nack_not_after_latest` |
+| `DeadLetterNackNotAfterLatest` | top level | `_dead_letter_nack_not_after_latest` |
 
 The five config invariants are also enforced when a `Config` is made: one that breaks
 them raises `ConfigRefused` (N09). Each invariant's positive control, a hand-built state
@@ -413,16 +421,16 @@ flowchart LR
         clock["Clock<br/>FakeClock: set, advance,<br/>counts its reads"]
         ids["LeaseIds<br/>SequentialLeaseIds:<br/>zero-seeded UUIDv7s"]
     end
-    clock -- "now: at most one read per outcome,<br/>none for a refusal" --> queue["Queue"]
+    clock -- "at = max(now, latest) when read;<br/>none for a refusal or clockless rule" --> queue["Queue"]
     ids -- "drawn only by<br/>PullClaimsFrontPocket" --> queue
     queue -- "tick()" --> t1
     subgraph tick["Queue.tick()"]
         direction TB
-        t1["Read the clock once"] --> t2["Each due lapse, smallest expires_at first:<br/>LeaseLapses, its expiry rule and each Freed,<br/>one checked outcome per lease"]
+        t1["Read the clock once, hold at = max(now, latest);<br/>dispatch Tick() -> TickMovesTimeOn"] --> t2["Each due lapse, smallest expires_at first,<br/>ties in grant order: LeaseLapses, its expiry rule<br/>and each Freed, one checked outcome per lease"]
         t2 --> t3["A fresh snapshot of the state the lapses left"]
-        t3 --> t4["Each due SupersededRecord decay,<br/>one checked outcome each"]
-        t4 --> t5["Each due DeadLetter decay,<br/>one checked outcome each"]
-        t5 --> t6(["TickReport: lapsed,<br/>decayed_superseded, decayed_dead_letters"])
+        t3 --> t4["Each due SupersededRecord decay,<br/>smallest expires_at first then creation order,<br/>one checked outcome each"]
+        t4 --> t5["Each due DeadLetter decay,<br/>smallest expires_at first then creation order,<br/>one checked outcome each"]
+        t5 --> t6(["TickReport: lapsed,<br/>decayed_superseded count, decayed_dead_letters count"])
     end
     queue -- "snapshot()" --> snap["Snapshot<br/>immutable, complete"]
     snap --> checker["check()"]
@@ -430,15 +438,23 @@ flowchart LR
 ```
 
 - **The clock.** `Queue` reads time only through the `Clock` it is given (`effects.py`).
-  Times are whole milliseconds (N01). One outcome reads the clock at most once, and a
-  refused action reads none (N28).
+  Times are whole milliseconds (N01). `Snapshot.latest` starts at `None`, strictly below
+  any integer reading, and the constructor reads no clock. One outcome reads the clock at
+  most once, holding the reading at `queue.latest` (`at = max(now, latest)`) and writing
+  `latest` back when committed; a refused action or a rule that reads no clock leaves
+  `latest` alone, and `FakeClock.reads` counts the double's own clock reads (N28).
 - **Lease ids.** `Lease.id` is the specification's rising 128-bit version 7 UUID, held
   as an `int` (`Integer` in the specification). `SequentialLeaseIds` computes zero-seeded
-  version 7 UUIDs from `(now, last_lease_id)` with no random draw, and `Queue` rejects any
-  id that is not strictly above `last_lease_id` or not version 7 / variant `0b10` as a
-  `Defect` before committing (N05, N15).
+  version 7 UUIDs from `(at, last_lease_id)` (where `at = max(now, latest)` is the claim's
+  held time, its `granted_at`) with no random draw, and `Queue` rejects any id that is not
+  strictly above `last_lease_id` or not version 7 / variant `0b10` as a `Defect` before
+  committing, leaving `last_lease_id` and `latest` unchanged (N05, N15).
 - **`tick()`.** The double has no background time. A lease lapses, and a superseded record
-  or a dead letter decays, only when a caller runs `Queue.tick()` (N33 to N35). So an
+  or a dead letter decays, only when a caller runs `Queue.tick()` (N33 to N35). Each tick
+  reads the clock once, holds `at = max(now, latest)`, commits `TickMovesTimeOn`, lapses
+  every lease with `expires_at <= at`, then decays every entry with `expires_at <= at` in
+  `TickAppliesInOrder` order, returning a `TickReport` with the lapsed leases in lapse
+  order and counts of decayed superseded records and dead letters. An
   action after a lease's `expires_at` but before the tick still succeeds, which is
   branch A of [decision 0019](../docs/decisions/0019-service-runtime-tokio-and-http.md).
   [Tick order](../docs/explanation/tick-order.md) compares the two implementations.
@@ -456,12 +472,12 @@ Neither is a claim about the specification. On the investigation in
 these shapes: an implementation may forget an ended lease, and a pocket's records are a
 set, read by key. On 2026-11-24 the maintainer ruled on a third order, which is not the
 snapshot's: the lease view lists held records smallest position first, and one lease end
-creates its entries in that order (the specification's `HeldRecordsOldestFirst`). The
-order of the other listings is not ruled on. One of them reaches behaviour: a tick breaks
-a tie between two lapses by the order the leases are listed in (finding 7 of
-[`SPEC-NOTES.md`](SPEC-NOTES.md), which `tickets/T41-tick-order-investigation.md`
-investigates). The walkthrough below reads a pocket's records by key, never by their
-place in the snapshot.
+creates its entries in that order (the specification's `HeldRecordsOldestFirst`). On
+2026-12-08 (`decision 0026`, landed in `tickets/T55-land-clock-model.md`) the maintainer
+also ruled the tick's order (`TickAppliesInOrder`), breaking equal-expiry lapse ties in
+grant order (the order the snapshot lists active leases in) and ordering decays by
+`(expires_at, creation order)`. The walkthrough below reads a pocket's records by key,
+never by their place in the snapshot.
 
 ## Walkthrough: Scenarios A to D
 

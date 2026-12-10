@@ -12,11 +12,11 @@
  
    // ---------------------------------------------------------------------------
    // Pocket order
-@@ -432,7 +432,6 @@
+@@ -433,7 +433,6 @@
      queued_pockets(s).size() > 0,
      // let pocket = min_by(free, p => p.position)
      // requires: pocket.status = queued
 -    s.pockets.get(frontPocket(s)).status == PocketQueued,
-     // let lease_id = new_lease_id(now, queue.last_lease_id)
+     // let lease_id = new_lease_id(at, queue.last_lease_id)
      // requires: lease_id > queue.last_lease_id
      new_lease_id(s.last_lease_id) > s.last_lease_id,

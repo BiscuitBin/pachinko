@@ -17,23 +17,37 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
   hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
   `ParseLeaseIdError::NotThirtyTwoHexDigits` with `ParseLeaseIdError::Malformed`.
-  `LeaseIds::next` becomes `fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`.
+  `LeaseIds::next` becomes `fn next(&self, at: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`
+  (receiving the claim's held time `at = max(clock.now(), queue.latest)`, its `granted_at`).
   `lease_ids::next_uuid_v7` implements the shared pure 74-bit `+1` counter and stepping
   rule; `CountingLeaseIds` becomes a stateless zero-seeded UUIDv7 source over it.
   `LeaseIdError` replaces `StillActive` with `NotAboveLast { given: LeaseId, last: LeaseId }`,
   `NotUuidV7(LeaseId)` and `TimestampOutOfRange(Timestamp)` beside `Exhausted`.
   `Queue` records `last_lease_id` (from `0`), reads the clock once on a claiming pull
-  without moving its held time on failure, and checks `id > last_lease_id` and
-  `ver = 7, var = 0b10` before claiming; a stepped id does not move the queue's held
-  time.
+  without advancing `latest` on failure, and checks `id > last_lease_id` and
+  `ver = 7, var = 0b10` before claiming; a stepped id leaves `queue.latest` alone.
 - BREAKING: `LeaseView` exposes `lease_id: LeaseId` (and `LeaseView::new` takes it as
   its first argument), matching the `Consuming` surface's `exposes` clause.
-- BREAKING, behind the `testing` feature: `testing::Snapshot` gains `last_lease_id: LeaseId`.
-- The specification adds `Lease.id`, `Queue.last_lease_id`, `new_lease_id(now, last)`,
+- BREAKING, behind the `testing` feature: `testing::Snapshot` gains `last_lease_id: LeaseId`
+  and `latest: Timestamp`.
+- The specification adds `Lease.id`, `Queue.last_lease_id`, `new_lease_id(at, last)`,
   `requires: lease_id > queue.last_lease_id`, `ensures: queue.last_lease_id = lease_id`,
   `lease.id` on `Consuming`'s `exposes`, invariants `UniqueLeaseId` and
-  `LeaseIdsBelowLast` (35 invariants total), and `@guarantee LeaseIdsNeverReused`, with
-  four new catalog scenarios (`S098` to `S101`; 99 scenarios total).
+  `LeaseIdsBelowLast` (40 invariants total), and `@guarantee LeaseIdsNeverReused`, with
+  four new catalog scenarios (`S104` to `S107`; 105 scenarios total).
+- The specification (`docs/specs/pachinko.allium`) lands decision 0026's clock model
+  and tick order (`T55`): `Queue.latest` (`Timestamp`), `Timekeeping` (`Tick()` and
+  `TickMovesTimeOn`), the four `Timekeeping` guarantees (`TimeNeverDecreases`,
+  `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), the five
+  `...NotAfterLatest` invariants, `at` on `LeaseLapsed`, and externalized temporal
+  rules (`31` rules, `17` guarantees, `38` invariants before T50).
+- Refusals and clock-free outcomes leave `Queue::latest` unchanged (`EqualRank` on
+  `publish`, `LeaseId` refusals on `pull`, `LeaseNotActive`/`LeaseNotYours`/`RecordNotHeld`/
+  `MarkConflict`, and non-superseding `PublishIntoNewPocket`/`PublishNewKey`/
+  `DeferBehindHeldVersion`). Only `Supersede`, `DropStalePublish`, `pull`, `ack`,
+  `nack`, `renew`, `release`, and `tick` advance `latest` to `max(now, latest)`.
+- `Queue::tick` orders equal-`expires_at` lapses in monotonic grant order (keyed by
+  checked `u128` grant sequence before `LeaseId`), independent of the `LeaseIds` source.
 - BREAKING: `Queue::publish` takes a `Publication` and no publisher, as
   `publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>`.
   Nothing registers a publisher, and `PublishError` is left with `EqualRank`.
@@ -250,6 +264,9 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   400 `bad_request`, naming the unknown field and, on a batch row, serde's 0-based
   `records[n]` path, and applying nothing. A publish or batch that still sends
   `publisher_id` is therefore refused rather than accepted with the field ignored.
+- `SystemClock` anchors `SystemTime::now()` once at startup and adds monotonic
+  `Instant::elapsed()`, leaving `Queue::latest` to hold any clock reading behind it and
+  removing wall-clock jumps after startup (decision 0026, T55).
 - BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.

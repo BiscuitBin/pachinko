@@ -174,37 +174,38 @@ the tests do with it.
 **Two effect traits, each with a fake.** `Clock` gives the queue its `now`; the service's
 implementation reads the system time, and `FakeClock`, shared through an `Arc` so a test
 keeps a handle, moves only when a test moves it. The queue clamps the clock: it keeps the
-latest reading it has seen, so a clock that steps back stamps nothing before an earlier
-stamp. `LeaseIds` hands out the RFC 9562 version 7 UUID lease ids that fence an ack,
-nack, renew or release to its lease; `next(now, last)` takes the claim's timestamp and
-the last granted id (starting from `0`) and is stateless across calls for the built-in
-sources. Both the service's `UuidV7LeaseIds` and the library's `CountingLeaseIds` share
-`lease_ids::next_uuid_v7`, a pure 74-bit `+1` counter over `rand_a || rand_b` around
-`var = 0b10` that stamps `now` when a higher UUIDv7 exists there, otherwise increments at
-`last`'s timestamp or steps to `last_ts + 1` only when no higher UUIDv7 exists at
-`last_ts` (leaving `Queue`'s held time untouched). `CountingLeaseIds` uses seed `0` with
-no randomness, and `UuidV7LeaseIds` draws 64 random bits once at start from the operating
-system's RNG for layout L4 (`r = 64, z = 9`: one zero guard bit, 64 random bits, and 9
-zero low bits). Only a pull that claims a pocket draws, once, after finding a queued
-pocket and reading the clock once (without updating the queue's held time until the
-claim commits). `Queue` checks that the returned id is strictly above `last_lease_id`
+latest time any clock-reading rule has committed (`queue.latest`), holding readings behind
+it at it while leaving it unchanged on refusals and clockless rules, so a clock that steps
+back stamps nothing before an earlier committed time. `LeaseIds` hands out the RFC 9562
+version 7 UUID lease ids that fence an ack, nack, renew or release to its lease;
+`next(at, last)` takes the claim's held time `at = max(clock.now(), queue.latest)` (its
+`granted_at`) and the last granted id (starting from `0`), and is stateless across calls
+for the built-in sources. Both the service's `UuidV7LeaseIds` and the library's
+`CountingLeaseIds` share `lease_ids::next_uuid_v7`, a pure 74-bit `+1` counter over
+`rand_a || rand_b` around `var = 0b10` that stamps `at` when a higher UUIDv7 exists there,
+otherwise increments at `last`'s timestamp or steps to `last_ts + 1` only when no higher
+UUIDv7 exists at `last_ts` (leaving `queue.latest` untouched). `CountingLeaseIds` uses
+seed `0` with no randomness, and `UuidV7LeaseIds` draws 64 random bits once at start from
+the operating system's RNG for layout L4 (`r = 64, z = 9`: one zero guard bit, 64 random
+bits, and 9 zero low bits). Only a pull that claims a pocket draws, once, after finding a
+queued pocket and reading the clock once (without advancing `queue.latest` until the claim
+commits). `Queue` checks that the returned id is strictly above `last_lease_id`
 (`LeaseIdError::NotAboveLast`) and has `ver = 7` and `var = 0b10`
 (`LeaseIdError::NotUuidV7`), while `next_uuid_v7` fails with
-`LeaseIdError::TimestampOutOfRange` at `now >= 2^48` ms and `LeaseIdError::Exhausted`
-once no version 7 UUID exists above `last`. Any failure leaves the queue's state,
-`last_lease_id` and held time unchanged and reaches the caller as `PullError::LeaseId`
+`LeaseIdError::TimestampOutOfRange` at `at >= 2^48` ms and `LeaseIdError::Exhausted` once
+no version 7 UUID exists above `last`. Any failure leaves the queue's state,
+`last_lease_id` and `queue.latest` unchanged and reaches the caller as `PullError::LeaseId`
 (a source defect or claim-time boundary rather than a contract refusal). A pull within a
 lease and a pull that finds no pocket never draw. Across a restart without a write-ahead
 log, nothing restores `last_lease_id`: the restarted service starts at `0`, and
 cross-restart separation rests on `UuidV7LeaseIds`'s L4 draw (zero collisions across
 distinct encoded timestamps, and strictly disjoint up to 512 grants per shared encoded
 millisecond unless the 64-bit draws collide); a future write-ahead log inherits the
-requirement that a deployment that restarts gives no lease an id that an earlier lease
-of the deployment had, over every id granted whether or not its batch reached a caller;
-how recovery meets it is for the ticket that adds the log
-([decision 0025](../decisions/0025-caller-contract.md)). Both
-traits are `Clone + Debug + Send + Sync + 'static`, so a queue over them meets
-invariant 3.
+requirement that a deployment that restarts gives no lease an id that an earlier lease of
+the deployment had, over every id granted whether or not its batch reached a caller; how
+recovery meets it is for the ticket that adds the log
+([decision 0025](../decisions/0025-caller-contract.md)). Both traits are
+`Clone + Debug + Send + Sync + 'static`, so a queue over them meets invariant 3.
 
 **The store seam.** A pocket's records live behind `PocketRecords`, the record-level
 steps the rules take: look a key up, insert it queued, supersede a version no consumer
@@ -259,8 +260,9 @@ release or a lapse reconciles the held set and stamps every entry it creates fro
 one `now` that ended the lease, and the dead letter sits in its shed queue beside the
 superseded records, keyed by expiry and arrival for the decay.
 
-**The tick.** `Queue::tick` is the clock's trigger. It reads `now` once, walks the
-expiry index from its earliest entry and stops at the first one later than `now`, so a
+**The tick.** `Queue::tick` is the clock's trigger. It holds effective time `at = max(now,
+latest)` once and moves `latest` to `at` (`TickMovesTimeOn`), walks the expiry index from
+its earliest entry and stops at the first one later than that held time (`latest`), so a
 tick costs the leases due, never the leases active. Each due lease ends as expired and
 leaves the registry, so it lapses once; its pocket's expiry count rises (an ack, a
 nack, a release or a revive resets it to 0), its held records are reconciled as a
@@ -311,16 +313,17 @@ it builds a multi-thread tokio runtime and serves until SIGTERM or SIGINT.
   get at least a full sweep between two ticks however long one takes. A tick that
   lapsed or decayed anything logs one `info` line with its three counts. The ticker
   ends when the shutdown begins.
-- **The real effects.** `SystemClock` reads `SystemTime` in milliseconds since the Unix
-  epoch, behind the queue's clamp, which never lets the queue's time step back;
-  `UuidV7LeaseIds` draws 64 random bits once from the operating system's random source
-  at start for layout L4 (`r = 64, z = 9`) and delegates each claim to
-  `libpachinko::lease_ids::next_uuid_v7`. `serve` refuses to start when the clock reads
-  before the epoch or the random source fails. On any `LeaseIdError` (exhaustion, a
-  timestamp at or past `2^48` ms, or a defective source), the owner stops with
-  `ServeError::LeaseId` at the first pull that needs a new lease id, rather than reissue
-  one, and leaves that pull unanswered; a pull within a lease and a pull that finds no
-  pocket need no new id, so they are still answered.
+- **The real effects.** `SystemClock` reads `SystemTime` once when constructed and answers
+  each `now` as that anchor plus monotonic `Instant::elapsed()` in milliseconds since
+  the Unix epoch, behind the queue's latest-time clamp (`queue.latest`), which never lets
+  the queue's time step back (decision 0026); `UuidV7LeaseIds` draws 64 random bits once
+  from the operating system's random source at start for layout L4 (`r = 64, z = 9`) and
+  delegates each claim to `libpachinko::lease_ids::next_uuid_v7`. `serve` refuses to start
+  when the clock reads before the epoch or the random source fails. On any `LeaseIdError`
+  (exhaustion, a timestamp at or past `2^48` ms, or a defective source), the owner stops
+  with `ServeError::LeaseId` at the first pull that needs a new lease id, rather than
+  reissue one, and leaves that pull unanswered; a pull within a lease and a pull that
+  finds no pocket need no new id, so they are still answered.
 - **The task scope.** `serve` holds the owner, the ticker, the listener and the signal task in one
   `JoinSet`. The first to end starts the shutdown: `GET /readyz` answers 503 at once, the
   listener stops accepting, lets in-flight requests finish and drops the router, whose
