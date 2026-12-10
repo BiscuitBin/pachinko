@@ -75,10 +75,10 @@ snapshot.
 | T50 | Land the lease's id through every layer: a UUIDv7 whose ids only rise, behind LeaseIds handed now, hyphenated lower case on the wire (decision 0025, ruled) | `T50-lease-id.md` | T43 | none | todo |
 | T51 | Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled) | `T51-answers.md` | T43, T50 | none | todo |
 | T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | todo |
-| T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | todo |
+| T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | done |
 | T54 | Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row | `T54-reject-unknown-fields.md` | T45 | none | done |
 | T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | done |
-| T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52 | none | todo |
+| T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
@@ -109,15 +109,15 @@ from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait 
 and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
 0025, T43's ruled record, one after the other; T53 explores a note of the
 maintainer's that T43 set apart, and T60 lands T53's ruling of 2026-12-10 (decision
-0030) after T48 and T52. T55 lands decision 0026, T42's ruled record:
+0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record:
 
 ```text
 T41 ── T42 ── T55
 T43 ─┬─ T46
      ├─ T47
      ├─ T48 ──────────────┐
-     ├─ T50 ── T51 ── T52 ┴─ T60
-     └─ T53
+     ├─ T50 ── T51 ── T52 ┼─ T60
+     └─ T53 ──────────────┘
 T44 ── T48
 T45 ── T54
 ```
@@ -263,9 +263,7 @@ the MVP wave.
   a piece of the same contract and read the record for the answer they waited on. T53
   explores the maintainer's note on referring to pockets as an object store refers to
   objects, and rules nothing; T60 lands the ruling the maintainer gave on 2026-12-10 at
-  T53's step 7 (decision 0030: `PUT /records/{*name}` split at the last `/`, the stated
-  record-name rules, and `InvalidRecordName` between T48's `RankOutOfRange` and T52's
-  `EqualRank`), after T48 and T52. T54 was held for this set, which
+  T53's step 7 (decision 0030), after T48, T52 and T53. T54 was held for this set, which
   left it unused; T45 took it. The four (T50 to T53) were
   drafted by one subagent each under T43's step 6 and reviewed at its closing checkpoint.
 - **Review of the follow-up set.** The four tickets were reviewed on 2026-11-07 before
