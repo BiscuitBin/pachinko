@@ -1454,7 +1454,10 @@ mb=$(git merge-base HEAD "${base}") || stop "no merge base with ${base}"
 [ -n "$mb" ] || stop "empty merge base"
 # a model or a double the base held and the tree lost is a stop, not a skip
 for p in quint/pachinko.qnt double/pachinko_double/queue.py; do
-  if git cat-file -e "${mb}:${p}" 2>/dev/null; then
+  # ls-tree exits 0 and prints nothing for a path the base lacks, and fails on a
+  # lookup error, which stops the run rather than reading as absence
+  on_base=$(git ls-tree --name-only "$mb" -- "$p") || stop "cannot read $p on the base"
+  if [ -n "$on_base" ]; then
     [ -f "$p" ] || stop "$p was on the base and is gone"
   fi
 done
@@ -1516,7 +1519,9 @@ rg -n 'expires_at <= now$' docs/specs/pachinko.allium; echo "exit $?"
 rg -n '\bnow\b' docs/specs/pachinko.allium > "$tmp/now.txt"; echo "exit $? (must be 0)"
 # then no line outside a comment reads it but in the held form: the held form is cut
 # out of each line first, so that a second now on such a line is still found
-rg -v '^[0-9]+:\s*--' "$tmp/now.txt" | sed 's/max(now, queue\.latest)//g' | rg '\bnow\b'; echo "exit $? (must be 1, nothing printed)"
+rg -v '^[0-9]+:\s*--' "$tmp/now.txt" > "$tmp/now-code.txt" || stop "no line of the module reads now outside a comment"
+sed 's/max(now, queue\.latest)//g' "$tmp/now-code.txt" > "$tmp/now-bare.txt" || stop "sed failed"
+rg '\bnow\b' "$tmp/now-bare.txt"; echo "exit $? (must be 1, nothing printed)"
 # the service's clock is anchored, and the library reads no clock itself
 rg -n 'SystemTime::now\(\)' crates/pachinko/src/clock.rs; echo "exit $? (must print one line outside the test module, where the clock is made; two before the change)"
 rg -n 'Instant::now\(\)|\.elapsed\(\)' crates/pachinko/src/clock.rs; echo "exit $? (must match; exit 1 before the change)"
@@ -1574,9 +1579,13 @@ git diff --name-only "${base}...HEAD"; echo "exit $?"
 # positive control: the pattern finds the tracked manifests and lockfiles (must print a count, not 0)
 git ls-files | rg -c '(^|/)(Cargo\.(toml|lock)|pixi\.lock|pyproject\.toml|package(-lock)?\.json)$'; echo "exit $?"
 # then the branch changed none of them (must print nothing)
-git diff --name-only "${base}...HEAD" | rg '(^|/)(Cargo\.(toml|lock)|pixi\.lock|pyproject\.toml|package(-lock)?\.json)$'; echo "exit $? (must be 1, nothing printed)"
+git diff --name-only "${base}...HEAD" > "$tmp/changed.txt" || stop "git diff failed"
+[ -s "$tmp/changed.txt" ] || stop "the branch changed no file"
+rg '(^|/)(Cargo\.(toml|lock)|pixi\.lock|pyproject\.toml|package(-lock)?\.json)$' "$tmp/changed.txt"; echo "exit $? (must be 1, nothing printed)"
 just check; echo "exit $?"
-git status --short; echo "exit $? (must print nothing)"
+st=$(git status --short) || stop "git status failed"
+[ -z "$st" ] || stop "the worktree is not clean: $st"
+echo "git status --short printed nothing"
 ```
 
 The count of 15, both times, is the fourteen rules that take `at` and
@@ -1796,7 +1805,7 @@ Two questions are asked of the maintainer (`ai_tmp/stop-1.md`, posted as `STOP 1
 - **`T51` (`tickets/T51-answers.md`):**
   - The landed rules compute `at + config.lease_ttl`. Every `now + config.lease_ttl` value `T51` emits (only `Batch`, `Renewed`, and `Marked` carry `expires_at`; `Published` and `Released` do not carry `expires_at`) is the lease's `expires_at`, written `at + config.lease_ttl` in every rule that takes `at`; `T51`'s own `now + config.lease_ttl` prose is to be read as `at + config.lease_ttl`.
   - A bare `now` left there breaks `"an outcome has one time"` (`latest = 100`, clock reading `90`, TTL `10` would emit `100` for a lease expiring at `110`); `T51` can find any bare `now` outside comments using T55 Verification's command:
-    `rg -n '\bnow\b' docs/specs/pachinko.allium | rg -v '^[0-9]+:\s*--' | sed 's/max(now, queue\.latest)//g' | rg '\bnow\b'` (must exit `1` and print nothing).
+    the three lines under "then no line outside a comment reads it but in the held form" in T55's Verification block, after its positive control (the last must exit `1` and print nothing; each earlier line stops the run on its own failure).
   - `TickReport` keeps `lapsed` as `Vec<Lease>` (`TickReportsLeasesAndCounts`).
 - **`T52` (`tickets/T52-refusals.md`) and `docs/decisions/0025-caller-contract.md`:**
   - The point left to `T42` ("Whether a refusal may read the clock is T42's to state") is answered in `docs/decisions/0026-clock-model.md` by the ruling of `2026-12-08`, `"State only (Recommended)"`, shown with this description:
@@ -1885,7 +1894,7 @@ Two questions are asked of the maintainer (`ai_tmp/stop-1.md`, posted as `STOP 1
   - `docs/decisions/0019-service-runtime-tokio-and-http.md`: records anchored monotonic `SystemClock` overtaking `"Clock"` and the sleep/wall-jump reopen bullet while keeping `"Open question 8, closed with branch A"` counted on the service clock (`decision 0026`, `"Consequences"`). `docs/decisions/0020-pull-claim-and-expiry-tie-breaks.md` untouched (already specifies grant order).
   - `docs/decisions/0026-clock-model.md` and `docs/decisions/README.md`: record `"Landed, 2026-12-09."`.
   - `docs/explanation/architecture.md`, `docs/explanation/tick-order.md`, `docs/project/repository-map.md`, `docs/project/terminology.md` (`Latest time`, `Due`, `Tick`, `Outcome`), `docs/reference/api.md`, and `docs/reference/testing.md` (`101` scenarios, `38` invariants, `S085` updated, `S098`–`S103` added, walk description updated, `TickAppliesInOrder` scope clarified for `S102`/`S103` vs code-read decay order per `T55-2` fix `H`, and stale `Kept <= now` / `"latest reading it has seen"` / `"later than now"` phrasings fixed per `T55-2` fix `I`).
-- **Local doc grep check:** `rg -n 'no order among|does not state an order|impl-choice' docs/explanation/tick-order.md docs/decisions/0019-service-runtime-tokio-and-http.md` and `rg -n 'Kept <= now|latest reading it has seen|later than \`now\`|S085 says a changed mark' docs/explanation/ docs/reference/ double/` both exit `1`; `just check-docs` runs on the manager (`<<MANAGER: ...>>` below).
+- **Local doc grep check:** `rg -n 'no order among|does not state an order|impl-choice' docs/explanation/tick-order.md docs/decisions/0019-service-runtime-tokio-and-http.md` and `` rg -n 'Kept <= now|latest reading it has seen|later than `now`|S085 says a changed mark' docs/explanation/ docs/reference/ double/ `` both exit `1`; `just check-docs` runs on the manager (`<<MANAGER: ...>>` below).
 
 ### The Quint model series' text (step 9)
 
@@ -1913,7 +1922,7 @@ Two questions are asked of the maintainer (`ai_tmp/stop-1.md`, posted as `STOP 1
   - `bash scripts/check-effects.sh`: exit `0` (`effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs; effects: the fixture trips every ban exactly once, and pachinko trips none.`).
   - `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: exit `0` (`Ran 296 tests in 0.865s`, `OK`).
   - `python3 scripts/diagrams.py`: exit `0` (`docs/explanation/tick-order/partial-tick.svg` only diagram modified).
-  - Local grep and lint controls: bare `now` in `docs/specs/pachinko.allium` exit `1`; positive `allium` clock/rule/invariant/surface/guarantee grep matches all landed items; zero `SystemTime`/`Instant` in `crates/libpachinko/src/`; only `crates/pachinko/src/clock.rs` constructs `SystemClock` / calls `SystemTime::now()`; zero `<= now$` in `double/tests/test_coverage.py`; zero stale `no order among|does not state an order|impl-choice` in `docs/explanation/tick-order.md` or `docs/decisions/0019-service-runtime-tokio-and-http.md`; zero stale `Kept <= now|latest reading it has seen|later than \`now\`|S085 says a changed mark` under `docs/explanation/`, `docs/reference/`, or `double/`; zero changes to `Cargo.toml`, `Cargo.lock`, or `crates/*/Cargo.toml` since `1fe682d`.
+  - Local grep and lint controls: bare `now` in `docs/specs/pachinko.allium` exit `1`; positive `allium` clock/rule/invariant/surface/guarantee grep matches all landed items; zero `SystemTime`/`Instant` in `crates/libpachinko/src/`; only `crates/pachinko/src/clock.rs` constructs `SystemClock` / calls `SystemTime::now()`; zero `<= now$` in `double/tests/test_coverage.py`; zero stale `no order among|does not state an order|impl-choice` in `docs/explanation/tick-order.md` or `docs/decisions/0019-service-runtime-tokio-and-http.md`; zero stale `` Kept <= now|latest reading it has seen|later than `now`|S085 says a changed mark `` under `docs/explanation/`, `docs/reference/`, or `double/`; zero changes to `Cargo.toml`, `Cargo.lock`, or `crates/*/Cargo.toml` since `1fe682d`.
 
 <<MANAGER: Step 10 closing merge (`origin/quint-spec`), `just verify-quint` (if needed), `just coverage`, `just semver <merge-base>`, `just check-docs`, review `T55-2` findings/verdict, closing `just check` output, and permission to set `status: done` and update `tickets/README.md`>>
 
