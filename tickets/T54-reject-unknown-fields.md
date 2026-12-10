@@ -1,7 +1,7 @@
 ---
 id: T54
 title: "Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row"
-status: todo
+status: done
 depends_on: [T45]
 parallel_with: []
 branch: ticket/t54-reject-unknown-fields
@@ -134,9 +134,14 @@ git status --short; echo "exit $?"
 
 ## Open points
 
-- How a batch's message names the row. serde's path counts from 0 (`records[0]`); the
-  route's other refusals count from 1 ("row 2: ..."). Suggested: the route's form, so one
-  reply never means two rows. Step 1 asks.
+- Settled at step 1: how a batch's message names the row. The maintainer ruled serde's
+  0-based path (`records[1].publisher_id`), the form a missing or wrongly typed row field
+  already had; the route's own checks keep "row 2: ...". The hand-back notes quote the
+  answer.
+- Left open: the refusal echoes the unknown field's name twice (in serde's path and in
+  its message), so a reply to a body made of one long field name approaches twice
+  `--max-body-bytes`. The ticket's Risks accept the echo; bounding it would change every
+  `bad_request` message and is a change of its own (review T54-1, breakage-4).
 
 ## Hand-back notes
 

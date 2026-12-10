@@ -221,9 +221,7 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.
 - BREAKING: a publish names no publisher. The body of
-  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`. A
-  body that still sends `publisher_id` is accepted and the field ignored, as every field
-  a route does not read is.
+  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`.
 - A consumer id is accepted on first use, by decision 0027.
   `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket.
   `GET /consumers/{consumer_id}/lease` answers 204 for every id that holds no lease,
