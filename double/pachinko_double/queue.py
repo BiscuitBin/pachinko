@@ -4,10 +4,11 @@ Every method hands its trigger to the one apply step, `Queue._apply`, which
 makes the whole outcome of that trigger, in this order:
 
 - It reads the clock at most once, the first time a guard, a refusal or an
-  effect reads `now` from its view; that one value is `now` for the whole
-  outcome, since every view of the outcome shares one reader. An outcome
-  whose rules never read `now`, such as a refused mark, reads no clock at
-  all (S085).
+  effect reads `now` from its view; that one value is held at `queue.latest`
+  (`max(reading, latest)`) for the whole outcome, since every view of the
+  outcome shares one reader, and writes `queue.latest` back when committed. An
+  outcome whose rules never read `now`, such as a refused mark or a publish
+  into a new pocket, neither reads a clock nor advances `latest`.
 - It dispatches the trigger through its table (rules.py), on a working copy
   of the state.
 - It dispatches each event an effect emitted, first in first out, through
@@ -65,10 +66,13 @@ class _State:
     """The queue's mutable state, which only the apply step changes.
 
     It holds nothing for a consumer id: an id is found only in the leases
-    and the dead letters that carry it.
+    and the dead letters that carry it. `latest` starts at None, strictly
+    before any integer clock reading, so the first timestamped step stamps
+    its reading without holding it back.
     """
 
     next_position: int = 0
+    latest: Timestamp | None = None
     pockets: dict[str, Pocket] = field(default_factory=dict)
     records: dict[tuple[str, str], Record] = field(default_factory=dict)
     leases: dict[str, Lease] = field(default_factory=dict)
@@ -78,6 +82,7 @@ class _State:
     def copy(self) -> "_State":
         return _State(
             next_position=self.next_position,
+            latest=self.latest,
             pockets=dict(self.pockets),
             records=dict(self.records),
             leases=dict(self.leases),
@@ -89,6 +94,7 @@ class _State:
         return Snapshot(
             config=config,
             next_position=self.next_position,
+            latest=self.latest,
             pockets=tuple(self.pockets.values()),
             records=tuple(self.records.values()),
             leases=tuple(self.leases.values()),
@@ -99,20 +105,21 @@ class _State:
 
 @dataclass(frozen=True)
 class TickReport:
-    """What one `Queue.tick()` did, in the order it did it (spec note N33).
+    """What one `Queue.tick()` did, in the order it did it (`TickReportsLeasesAndCounts`).
 
-    `lapsed` holds each lease the tick lapsed, as the state keeps it once
-    ended: status expired, `ended_at` the tick's `now`. `decayed_superseded`
-    and `decayed_dead_letters` hold each entry that decayed, as it stood.
+    `lapsed` holds each lease the tick lapsed, in lapse order, as the state
+    keeps it once ended: status expired, `ended_at` the tick's `at`.
+    `decayed_superseded` and `decayed_dead_letters` are the counts of entries
+    that decayed.
     """
 
     lapsed: tuple[Lease, ...] = ()
-    decayed_superseded: tuple[SupersededRecord, ...] = ()
-    decayed_dead_letters: tuple[DeadLetter, ...] = ()
+    decayed_superseded: int = 0
+    decayed_dead_letters: int = 0
 
 
 class _Instant:
-    """A clock that answers one timestamp: the `now` one tick read."""
+    """A clock that answers one timestamp: the held `at` one tick uses."""
 
     def __init__(self, now: Timestamp) -> None:
         self._now = now
@@ -122,15 +129,21 @@ class _Instant:
 
 
 class _Now:
-    """`now` for one outcome: the clock, read at most once, when first asked."""
+    """`at` for one outcome: `max(clock.now(), latest)` evaluated once, when first asked."""
 
-    def __init__(self, clock: Clock) -> None:
+    def __init__(self, clock: Clock, latest: Timestamp | None) -> None:
         self._clock = clock
+        self._latest = latest
         self._value: Timestamp | None = None
+
+    @property
+    def held(self) -> Timestamp | None:
+        return self._value
 
     def __call__(self) -> Timestamp:
         if self._value is None:
-            self._value = self._clock.now()
+            reading = self._clock.now()
+            self._value = reading if self._latest is None else max(reading, self._latest)
         return self._value
 
 
@@ -272,40 +285,50 @@ class Queue:
     # The clock -----------------------------------------------------------
 
     def tick(self) -> TickReport:
-        """Apply every temporal trigger due at the clock's `now`, and report it.
+        """Apply `TickMovesTimeOn` and every temporal trigger due at `at = max(now, latest)`.
 
         The double has no background time: a lease lapses and an entry decays
-        only here. The clock is read once, and every outcome of the tick sees
-        that one `now`. Each due lapse is its own outcome, `LeaseLapses` and
-        the expiry rule and every `Freed` it sends, checked once; then each
-        due decay is its own outcome, checked once (spec notes N33 to N35).
+        only here. The clock is read once, held at `queue.latest`, and that
+        one `at` goes to `due_lapses`, `due_superseded`, `due_dead_letters` and
+        every outcome of the tick. `Tick()` runs first, so even a tick with
+        nothing due commits `TickMovesTimeOn` (`TickMovesTimeOn`); then each
+        due lapse is its own outcome, `LeaseLapses` and its expiry rule and
+        every `Freed`, checked once; then each due decay is its own outcome,
+        checked once (spec notes N33 to N35).
 
         The lapses come first, in `expiry.due_lapses` order. The decays due
         are read from the state the lapses left, so an entry a lapse creates
         with a zero TTL decays in the same tick: once a tick returns, nothing
-        is due at its `now`.
+        is due at `at`.
         """
-        now = self._clock.now()
-        instant = _Instant(now)
+        reading = self._clock.now()
+        latest = self._state.latest
+        at = reading if latest is None else max(reading, latest)
+        instant = _Instant(at)
+        self._apply(expiry.TICK, expiry.Tick(), clock=instant)
         lapsed: list[Lease] = []
-        for lease in expiry.due_lapses(self.snapshot(), now):
+        for lease in expiry.due_lapses(self.snapshot(), at):
             self._apply(expiry.LEASE_EXPIRES_AT, expiry.LeaseExpiresAt(lease.id), clock=instant)
             ended = self._state.leases[lease.id]
             if lease.status is LeaseStatus.ACTIVE and ended.status is LeaseStatus.EXPIRED:
                 lapsed.append(ended)
         state = self.snapshot()
-        decayed_superseded = tuple(
-            self._apply(decay.SUPERSEDED_RECORD_EXPIRES_AT, decay.SupersededRecordExpiresAt(shed), clock=instant)
-            for shed in decay.due_superseded(state, now)
+        decayed_superseded = sum(
+            1
+            for shed in decay.due_superseded(state, at)
+            if self._apply(decay.SUPERSEDED_RECORD_EXPIRES_AT, decay.SupersededRecordExpiresAt(shed), clock=instant)
+            is not None
         )
-        decayed_dead_letters = tuple(
-            self._apply(decay.DEAD_LETTER_EXPIRES_AT, decay.DeadLetterExpiresAt(letter), clock=instant)
-            for letter in decay.due_dead_letters(state, now)
+        decayed_dead_letters = sum(
+            1
+            for letter in decay.due_dead_letters(state, at)
+            if self._apply(decay.DEAD_LETTER_EXPIRES_AT, decay.DeadLetterExpiresAt(letter), clock=instant)
+            is not None
         )
         return TickReport(
             lapsed=tuple(lapsed),
-            decayed_superseded=tuple(entry for entry in decayed_superseded if entry is not None),
-            decayed_dead_letters=tuple(entry for entry in decayed_dead_letters if entry is not None),
+            decayed_superseded=decayed_superseded,
+            decayed_dead_letters=decayed_dead_letters,
         )
 
     # The Consuming surface's exposure ------------------------------------
@@ -336,10 +359,10 @@ class Queue:
 
         `event_tables` replaces `EVENT_TABLES` for a test that drives the apply
         step with scratch tables. `clock` replaces the queue's clock for this
-        outcome: `tick()` passes the one instant it read.
+        outcome: `tick()` passes the one held instant it read.
         """
         routes = EVENT_TABLES if event_tables is None else event_tables
-        now = _Now(self._clock if clock is None else clock)
+        now = _Now(self._clock if clock is None else clock, self._state.latest)
         outcome = Outcome(self._state.copy(), self._lease_ids)
         self._dispatch(table, trigger, outcome, now)
         while outcome.events:
@@ -347,6 +370,8 @@ class Queue:
             if type(event) not in routes:
                 raise Defect(f"no table answers the event {event!r}")
             self._dispatch(routes[type(event)], event, outcome, now)
+        if now.held is not None:
+            outcome._state.latest = now.held
         after = outcome._state.snapshot(self._config_values)
         violations = check(after)
         if violations:

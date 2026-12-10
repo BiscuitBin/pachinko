@@ -24,6 +24,7 @@ class SnapshotShapeTest(unittest.TestCase):
             [
                 "config",
                 "next_position",
+                "latest",
                 "pockets",
                 "records",
                 "leases",

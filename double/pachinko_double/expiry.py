@@ -1,15 +1,16 @@
-"""The specification's Lease expiry section: the lapse and the three expiry rules.
+"""The specification's Lease expiry and Timekeeping sections: the tick, the lapse and the three expiry rules.
 
-`LeaseLapses` waits on a clock trigger, `lease: Lease.expires_at <= now`, so
-its table is keyed by that trigger, `Lease.expires_at`. The double has no
-background time: `Queue.tick()` reads `now` once, asks `due_lapses` for every
-active lease whose `expires_at` has passed, and offers each one to this table
-as `LeaseExpiresAt`, one outcome per lease. The trigger's `<= now` is that
-filter; the row's guard is the rule's `requires: lease.status = active`, and
-when it fails nothing happens.
+`TickMovesTimeOn` answers `Tick()`. `LeaseLapses` waits on a clock trigger,
+`lease: Lease.expires_at <= max(now, queue.latest)`, so its table is keyed by
+that trigger, `Lease.expires_at`. The double has no background time:
+`Queue.tick()` reads `now` once, holds `at = max(now, queue.latest)`, dispatches
+`Tick()`, asks `due_lapses` for every active lease whose `expires_at <= at`,
+and offers each one to `LEASE_EXPIRES_AT` as `LeaseExpiresAt`, one outcome per
+lease. The trigger's `<= at` is that filter; the row's guard is the rule's
+`requires: lease.status = active`, and when it fails nothing happens.
 
-The row emits `LeaseLapsed`, which the three expiry rules answer in the same
-outcome, with disjoint guards:
+The row emits `LeaseLapsed(lease, at)`, which the three expiry rules answer in
+the same outcome, with disjoint guards:
 
 - `LeaseExpiryParksPocket`: `consecutive_expiries + 1 >= max_consecutive_expiries`,
   whether or not records remain;
@@ -18,17 +19,14 @@ outcome, with disjoint guards:
 - `LeaseExpiryIdlesEmptyPocket`: below the threshold, with none.
 
 Each one ends the lease through the lease-end module, `lease_end.end_lease`,
-which writes `expired` and `ended_at = now` and sends every held record
-`Freed`; the `Freed` table answers each one. Then the row writes the pocket's
-own fields: the count raised by one, and its status. No expiry row allots a
-position.
+which writes `expired` and `ended_at = at` and sends every held record `Freed`;
+the `Freed` table answers each one. Then the row writes the pocket's own
+fields: the count raised by one, and its status. No expiry row allots a position.
 
-Each expiry rule restates `lease.status = active` and `lease.expires_at <= now`.
-Under branch A (decision 0019) an action processed after `expires_at` but
-before the lapse may have released the lease or moved `expires_at` on, so the
-`LeaseLapsed` table answers nothing when no guard holds. Through `tick()` the
-lapse and its expiry rule are one outcome, so that answer is reached only by
-a hand-built dispatch (spec note N37).
+Each expiry rule restates `lease.status = active` and `lease.expires_at <= at`.
+Both restate `LeaseLapses` (spec note N37): because `LeaseLapses` and its expiry
+rule are one outcome at one time `at`, the `LeaseLapsed` table's answer when no
+guard holds is reached only by a hand-built dispatch.
 """
 
 from dataclasses import dataclass, replace
@@ -44,26 +42,32 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class Tick:
+    """The `Tick()` trigger."""
+
+
+@dataclass(frozen=True)
 class LeaseExpiresAt:
-    """The clock trigger `lease: Lease.expires_at <= now`, for the lease with this id (N05)."""
+    """The clock trigger `lease: Lease.expires_at <= max(now, queue.latest)`, for the lease with this id (N05)."""
 
     lease: str
 
 
 @dataclass(frozen=True)
 class LeaseLapsed:
-    """The event `LeaseLapsed(lease)`; `lease` is the lease's id (N05)."""
+    """The event `LeaseLapsed(lease, at)`; `lease` is the lease's id (N05)."""
 
     lease: str
+    at: Timestamp
 
 
-def due_lapses(state: Snapshot, now: Timestamp) -> tuple[Lease, ...]:
-    """Every active lease whose `expires_at <= now`, the order one tick lapses them in.
+def due_lapses(state: Snapshot, at: Timestamp) -> tuple[Lease, ...]:
+    """Every active lease whose `expires_at <= at`, the order one tick lapses them in.
 
     Smallest `expires_at` first, and among equals in the order the leases
-    were granted, the snapshot's order (spec note N34).
+    were granted, the snapshot's order (`TickAppliesInOrder`).
     """
-    due = (lease for lease in state.leases if lease.status is LeaseStatus.ACTIVE and lease.expires_at <= now)
+    due = (lease for lease in state.leases if lease.status is LeaseStatus.ACTIVE and lease.expires_at <= at)
     return tuple(sorted(due, key=lambda lease: lease.expires_at))
 
 
@@ -72,6 +76,19 @@ def _lease(view: View, lease_id: str) -> Lease | None:
         if lease.id == lease_id:
             return lease
     return None
+
+
+# rule TickMovesTimeOn -----------------------------------------------------
+
+
+def _tick_moves_time_on_guard(view: View, trigger: Tick) -> bool:
+    return True
+
+
+def _tick_moves_time_on(view: View, outcome: "Outcome", trigger: Tick) -> None:
+    # let at = max(now, queue.latest)
+    # ensures: queue.latest = at
+    _ = view.now
 
 
 # rule LeaseLapses ---------------------------------------------------------
@@ -84,8 +101,10 @@ def _lease_lapses_guard(view: View, trigger: LeaseExpiresAt) -> bool:
 
 
 def _lease_lapses(view: View, outcome: "Outcome", trigger: LeaseExpiresAt) -> None:
-    # ensures: LeaseLapsed(lease: lease)
-    outcome.emit(LeaseLapsed(trigger.lease))
+    # let at = max(now, queue.latest)
+    # ensures: LeaseLapsed(lease: lease, at: at)
+    # ensures: queue.latest = at
+    outcome.emit(LeaseLapsed(trigger.lease, view.now))
 
 
 # The three expiry rules ---------------------------------------------------
@@ -95,8 +114,8 @@ def _lapsing(view: View, event: LeaseLapsed) -> tuple[Lease, Pocket] | None:
     """The shared head of the three expiry rules: the lease, due, and its leased pocket."""
     lease = _lease(view, event.lease)
     # requires: lease.status = active
-    # requires: lease.expires_at <= now
-    if lease is None or lease.status is not LeaseStatus.ACTIVE or not lease.expires_at <= view.now:
+    # requires: lease.expires_at <= at
+    if lease is None or lease.status is not LeaseStatus.ACTIVE or not lease.expires_at <= event.at:
         return None
     # let pocket = lease.pocket
     (pocket,) = view.state.pockets_keyed(lease.pocket)
@@ -110,13 +129,20 @@ def _at_threshold(view: View, pocket: Pocket) -> bool:
 
 
 def _expire(
-    view: View, outcome: "Outcome", lease: Lease, pocket: Pocket, status: PocketStatus, position: int | None
+    view: View,
+    outcome: "Outcome",
+    lease: Lease,
+    pocket: Pocket,
+    status: PocketStatus,
+    position: int | None,
+    *,
+    at: Timestamp,
 ) -> None:
     """The writes every expiry rule shares, then the pocket's status and position."""
     # ensures: lease.status = expired
-    # ensures: lease.ended_at = now
-    # ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: now)
-    lease_end.end_lease(view, outcome, lease, LeaseStatus.EXPIRED, view.now)
+    # ensures: lease.ended_at = at
+    # ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: at)
+    lease_end.end_lease(view, outcome, lease, LeaseStatus.EXPIRED, at)
     # ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
     # ensures: pocket.status = <status>
     # pocket.position is the calling rule's.
@@ -137,7 +163,7 @@ def _lease_expiry_parks_pocket(view: View, outcome: "Outcome", event: LeaseLapse
     found = _lapsing(view, event)
     assert found is not None
     # ensures: pocket.position = null
-    _expire(view, outcome, *found, PocketStatus.PARKED, position=None)
+    _expire(view, outcome, *found, PocketStatus.PARKED, position=None, at=event.at)
 
 
 # rule LeaseExpiryKeepsPocketAtFront ---------------------------------------
@@ -158,7 +184,7 @@ def _lease_expiry_keeps_pocket_at_front(view: View, outcome: "Outcome", event: L
     found = _lapsing(view, event)
     assert found is not None
     # The pocket's position is untouched, so it keeps its place at the front.
-    _expire(view, outcome, *found, PocketStatus.QUEUED, position=found[1].position)
+    _expire(view, outcome, *found, PocketStatus.QUEUED, position=found[1].position, at=event.at)
 
 
 # rule LeaseExpiryIdlesEmptyPocket -----------------------------------------
@@ -179,8 +205,16 @@ def _lease_expiry_idles_empty_pocket(view: View, outcome: "Outcome", event: Leas
     found = _lapsing(view, event)
     assert found is not None
     # ensures: pocket.position = null
-    _expire(view, outcome, *found, PocketStatus.IDLE, position=None)
+    _expire(view, outcome, *found, PocketStatus.IDLE, position=None, at=event.at)
 
+
+TICK = SPECIFICATION.register(
+    Table(
+        "Tick",
+        (Rule("TickMovesTimeOn", _tick_moves_time_on_guard, _tick_moves_time_on),),
+        NoGuardHolds.NOTHING,
+    )
+)
 
 LEASE_EXPIRES_AT = SPECIFICATION.register(
     Table(

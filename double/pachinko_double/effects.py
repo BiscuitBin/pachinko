@@ -32,10 +32,10 @@ class FakeClock:
     def set(self, now: Timestamp) -> None:
         """Set the time, earlier than the current one included, unlike `advance`.
 
-        It accepts an earlier time on purpose: S085's port sets the clock back
-        to keep the Rust's proof that a renew extends the lease from its own
-        time. A state reached by setting the clock back may break an
-        invariant, such as GrantedBeforeExpiry, that a forward clock keeps.
+        It accepts an earlier time on purpose: a rule that reads the clock
+        holds a reading below `queue.latest` at `queue.latest`, and S085 sets
+        the clock forward before a refused mark and back before a renew,
+        showing that the refusal left `latest` below that renew.
         """
         self._now = now
 
