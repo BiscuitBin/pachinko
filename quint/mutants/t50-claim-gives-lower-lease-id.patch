@@ -1,0 +1,18 @@
+# mutant: a claim hands out descending distinct lease ids below the high-water mark
+# instance: pachinko_walk
+# property: LeaseIdsNeverReused
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -514,10 +514,10 @@
+     if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
+       val pocket = frontPocket(state)
+       val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
+-      val lease_id = new_lease_id(state.last_lease_id)
++      val lease_id = 10 - state.leases.length()
+       val claimed = {
+         ...state,
+-        last_lease_id: lease_id,
++        last_lease_id: if (lease_id > state.last_lease_id) lease_id else state.last_lease_id,
+         leases: state.leases.append({ id: lease_id, pocket: pocket, consumer: consumer, status: LeaseActive }),
+         pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
+       }

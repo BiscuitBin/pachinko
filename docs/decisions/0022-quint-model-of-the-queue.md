@@ -33,6 +33,11 @@ requires: []
 > runs each part in its own job (12 legs: 10 pass shards, the witnesses and the mutants)
 > and `quint` runs the join over their receipts, each with `timeout-minutes: 30` and
 > finishing under 20 minutes.
+>
+> **Note of 2026-12-10.** T50 added `Lease.id` and `Queue.last_lease_id`
+> ([decision 0025](0025-caller-contract.md)), bringing the model to 10 rules, 39
+> properties, 10 witnesses and 21 mutants; see the dated note under "What is true by
+> representation".
 
 ## Context
 
@@ -327,6 +332,13 @@ reach: `UniqueRecordPosition` and `RecordPositionsBelowNext` each have a mutant.
 
 A lease has no such key in the Allium, so its identity is the model's own: its index in
 the list, in the order of granting.
+
+Note of 2026-12-10: T50 added `Lease.id` and `Queue.last_lease_id` to the Allium
+([decision 0025](0025-caller-contract.md)), and the model carries both. Neither
+`UniqueLeaseId`, `LeaseIdsBelowLast` nor `LeaseIdsNeverReused` is true by representation,
+and each has a mutant. A `Batch` and a release still name a lease by its index in
+`leases` until T52 moves lease actions to `id`. Counted from the parsed model, it now
+has 10 rules, 39 properties, 10 witnesses and 21 mutants.
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under

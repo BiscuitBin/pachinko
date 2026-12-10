@@ -3,7 +3,7 @@
 # property: OneActiveLeasePerConsumer
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -491,7 +491,7 @@
+@@ -511,7 +511,7 @@
    // The three pull rules have disjoint guards, so the order they are tried in
    // says nothing.
    action pull(consumer: str, limit: int): bool =
@@ -11,4 +11,4 @@
 +    if (and { queued_pockets(state).size() > 0, state.pockets.get(frontPocket(state)).status == PocketQueued }) {
        val pocket = frontPocket(state)
        val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
-       val claimed = {
+       val lease_id = new_lease_id(state.last_lease_id)

@@ -36,6 +36,7 @@
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveParkedPocket: no pocket is parked, so no publish revives one (QM08)
 // - The order of a lease's held records, smallest position first: `held_records` is a set, so nothing lists them in order and a lease end's `Freed` is sent in no stated order; no rule that answers `Freed` creates an entry yet, so the order shows nowhere (QM06)
 // - The clock, every timestamp, the TTLs and decay; beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at`, which the model does not write, so a pull within a lease extends nothing yet and no mutant can catch a broken extension (QM09)
+// - The lease id's UUIDv7 timestamp, its relation to `now`, and its stepping where no id stamped `now` would be above `last_lease_id`: without a clock the model takes the next integer above `last_lease_id` and checks uniqueness and monotonicity only (QM09)
 module pachinko {
   // ---------------------------------------------------------------------------
   // Domains
@@ -91,17 +92,22 @@ module pachinko {
   type ShedReason = ReasonSuperseded | ReasonStale
   type SupersededRecord = { pocket: str, key: str, rank: int, payload: Payload, reason: ShedReason }
 
-  // Lease. Its identity is its index in `leases`, the order of granting. An
-  // ended lease stays in the list, so an action can name one. Its consumer is
-  // the consumer id the pull sent: the Allium's `Lease.consumer` is a String,
-  // and nothing registers an id, so the state holds no consumer.
+  // Lease. `id` is the Allium's `Lease.id`, an integer above `last_lease_id`
+  // when granted; without a clock the model does not form a UUIDv7 timestamp
+  // (see "Not yet modelled"). A batch and a release still name a lease by its
+  // index in `leases`, the order of granting, until T52 moves lease actions
+  // to `id`. An ended lease stays in the list, so an action can name one and
+  // properties over every granted lease can read it. Its consumer is the
+  // consumer id the pull sent: the Allium's `Lease.consumer` is a String, and
+  // nothing registers an id, so the state holds no consumer.
   type LeaseStatus = LeaseActive | LeaseReleased | LeaseExpired
-  type Lease = { pocket: str, consumer: str, status: LeaseStatus }
+  type Lease = { id: int, pocket: str, consumer: str, status: LeaseStatus }
 
-  // The queue's state. `next_position` is the Queue's; `superseded` holds the
-  // superseded records in the order they were shed.
+  // The queue's state. `next_position` and `last_lease_id` are the Queue's;
+  // `superseded` holds the superseded records in the order they were shed.
   type State = {
     next_position: int,
+    last_lease_id: int,
     pockets: str -> Pocket,
     records: (str, str) -> Record,
     superseded: List[SupersededRecord],
@@ -238,8 +244,10 @@ module pachinko {
   // ---------------------------------------------------------------------------
 
   // An empty deployment: nothing has been published, and no lease was granted.
+  // Consequence 3 of decision 0025: `last_lease_id` starts at 0.
   pure val emptyDeployment: State = {
     next_position: firstPosition,
+    last_lease_id: 0,
     pockets: Map(),
     records: Map(),
     superseded: List(),
@@ -406,6 +414,15 @@ module pachinko {
     s.pockets.get(s.leases[activeLease(s, consumer)].pocket).status == PocketLeased,
   }
 
+  // new_lease_id(now, last), without `now` (see "Not yet modelled"): the next
+  // integer above `last`. Every property reads only order, so taking the next
+  // integer keeps every property's truth unchanged without adding
+  // nondeterminism to `step`. No property reads this definition;
+  // `effect_PullClaimsFrontPocket` checks `state.last_lease_id >
+  // prev.last_lease_id` apart from it.
+  pure def new_lease_id(last_id: int): int =
+    last_id + 1
+
   pure def guard_PullClaimsFrontPocket(s: State, consumer: str, limit: int): bool = and {
     // when: Pull(consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
@@ -416,6 +433,9 @@ module pachinko {
     // let pocket = min_by(free, p => p.position)
     // requires: pocket.status = queued
     s.pockets.get(frontPocket(s)).status == PocketQueued,
+    // let lease_id = new_lease_id(now, queue.last_lease_id)
+    // requires: lease_id > queue.last_lease_id
+    new_lease_id(s.last_lease_id) > s.last_lease_id,
   }
 
   pure def guard_HoldRecord(s: State, pocket: str, record_key: str): bool = and {
@@ -494,9 +514,11 @@ module pachinko {
     if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
       val pocket = frontPocket(state)
       val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
+      val lease_id = new_lease_id(state.last_lease_id)
       val claimed = {
         ...state,
-        leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
+        last_lease_id: lease_id,
+        leases: state.leases.append({ id: lease_id, pocket: pocket, consumer: consumer, status: LeaseActive }),
         pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
       }
       val chain = handed(claimed, pocket, batch)
@@ -667,6 +689,15 @@ module pachinko {
   val PullBatchPositive =
     max_pull_batch >= 1
 
+  // for a in Leases: for b in Leases: a != b implies a.id != b.id
+  val UniqueLeaseId =
+    state.leases.indices().forall(a => state.leases.indices().forall(b =>
+      a != b implies state.leases[a].id != state.leases[b].id))
+
+  // for l in Leases: l.id <= queue.last_lease_id
+  val LeaseIdsBelowLast =
+    state.leases.indices().forall(l => state.leases[l].id <= state.last_lease_id)
+
   // for a in Pockets: for b in Pockets: a != b implies a.key != b.key
   // True by representation: a pocket is named by its key (decision 0022).
   val OnePocketPerKey =
@@ -762,6 +793,7 @@ module pachinko {
           // ensures: queue.next_position = record_position + 1
           state.next_position == prev.next_position + 1 + 1,
           // Frame.
+          state.last_lease_id == prev.last_lease_id,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
           answer == NoAnswer,
@@ -790,6 +822,7 @@ module pachinko {
           // ensures: PocketTouched(pocket_key: pocket_key)
           // No rule answers it yet: no pocket is idle or parked.
           // Frame.
+          state.last_lease_id == prev.last_lease_id,
           state.pockets == prev.pockets,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
@@ -829,6 +862,7 @@ module pachinko {
           // No rule answers it yet: no pocket is idle or parked.
           // Frame.
           state.next_position == prev.next_position,
+          state.last_lease_id == prev.last_lease_id,
           state.pockets == prev.pockets,
           state.leases == prev.leases,
           answer == NoAnswer,
@@ -854,6 +888,7 @@ module pachinko {
           state.pockets == prev.pockets,
           state.next_position == prev.next_position,
           // Frame.
+          state.last_lease_id == prev.last_lease_id,
           state.leases == prev.leases,
           answer == NoAnswer,
         }
@@ -946,6 +981,7 @@ module pachinko {
                 // Not written yet: the model has no clock.
                 // Frame.
                 state.next_position == prev.next_position,
+                state.last_lease_id == prev.last_lease_id,
                 state.pockets == prev.pockets,
                 state.superseded == prev.superseded,
                 state.leases == prev.leases,
@@ -959,7 +995,7 @@ module pachinko {
     match last {
       | StepPull(taken) =>
           match answer {
-            // ensures: Batch(consumer, lease: Lease{pocket, consumer, status: active}, pocket, records: batch)
+            // ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, records: batch)
             // Whatever the batch holds, an empty one included.
             | Batch(batch) => {
                 // let free = Pockets where status = queued
@@ -975,15 +1011,19 @@ module pachinko {
                         })
                     | NoPosition => false
                   },
-                  // ensures: Lease.created(pocket: pocket, consumer: consumer, status: active)
-                  state.leases == prev.leases.append({ pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive }),
+                  // let lease_id = new_lease_id(now, queue.last_lease_id)
+                  // requires: lease_id > queue.last_lease_id
+                  // ensures: Lease.created(id: lease_id, pocket: pocket, consumer: consumer, status: active)
+                  // ensures: queue.last_lease_id = lease_id
+                  state.last_lease_id > prev.last_lease_id,
+                  state.leases == prev.leases.append({ id: state.last_lease_id, pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive }),
                   // ensures: pocket.status = leased
                   state.pockets == prev.pockets.set(batch.pocket, { ...prev.pockets.get(batch.pocket), status: PocketLeased }),
                   batch.consumer == taken.consumer,
                   // The lease is looked up in the resulting state.
                   0 <= batch.lease,
                   batch.lease < state.leases.length(),
-                  state.leases[batch.lease] == { pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive },
+                  state.leases[batch.lease] == { id: state.last_lease_id, pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive },
                   // let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
                   isOldestBatch(prev, batch.pocket, taken.limit, batch.records),
                   // ensures: for record in batch: Handed(pocket: pocket, record_key: record.key)
@@ -1088,6 +1128,7 @@ module pachinko {
             },
           }) implies fired.contains(RequeueUnsettledRecord),
           // Frame.
+          state.last_lease_id == prev.last_lease_id,
           state.superseded == prev.superseded,
           answer == NoAnswer,
         }
@@ -1342,11 +1383,12 @@ module pachinko {
   // The consuming guarantees
   // ---------------------------------------------------------------------------
 
-  // Five guarantees of the Consuming surface. The first has a part that counts
-  // the pull guards in the state. The other four are each read from the ghosts
-  // and from no definition the pull's or the release's action reads; each is
-  // said of one step, and a later ticket adds steps and never edits one of
-  // the four.
+  // Six guarantees of the Consuming surface. The first has a part that counts
+  // the pull guards in the state; LeaseIdsNeverReused is read from
+  // `state.leases`, which keeps ended leases in granting order. The other four
+  // are each read from the ghosts and from no definition the pull's or the
+  // release's action reads; each is said of one step, and a later ticket adds
+  // steps and never edits one of the four.
 
   // The first part of ConsumerIdAcceptedOnFirstUse, below: where the step is a
   // pull, exactly one of the three rules that answer the trigger is in
@@ -1428,6 +1470,16 @@ module pachinko {
           }
       | _ => true
     }
+
+  // LeaseIdsNeverReused: "A lease's id is given to no other lease for the
+  // deployment's life, whether the first lease is active, ended or forgotten.
+  // Ids only rise: each lease's id is above the id of the lease granted
+  // before it." `leases` keeps every lease granted so far, active and ended,
+  // in granting order, so strictly rising ids along `leases` state both
+  // sentences without a top-level conjunction.
+  val LeaseIdsNeverReused =
+    state.leases.indices().forall(a => state.leases.indices().forall(b =>
+      a < b implies state.leases[a].id < state.leases[b].id))
 
   // OldestFirst: "A batch holds the queued records with the smallest
   // position, in that order, never more than max_pull_batch and never more
