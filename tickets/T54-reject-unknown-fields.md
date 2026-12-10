@@ -117,7 +117,7 @@ applied.
 Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed"). The
 last search is run at step 1 too, before any edit, and must match then.
 
-```sh
+```bash
 set -o pipefail
 # every request type, to compare with the next count
 rg -n -A 3 'derive\(.*Deserialize' crates/pachinko/src/http.rs crates/pachinko/src/http; echo "exit $?"
