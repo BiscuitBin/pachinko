@@ -1427,13 +1427,277 @@ git status --short; echo "exit $? (must print nothing)"
 
 ### Baseline (step 0)
 
+Base branch: `origin/quint-spec` at `1fe682d` (holds `double/` and `quint/pachinko.qnt`;
+step 0's base question was answered by the maintainer/manager before step 1).
+
+At `1fe682d` (run locally by the manager with `PATH="$HOME/.cargo/bin:$PATH" just check`
+after `just initialize`):
+
+```text
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+`git status --short` at `1fe682d`: empty (exit 0).
+
 ### What merged, and the record as read (step 1)
+
+Read at `1fe682d`:
+
+- `docs/decisions/0025-caller-contract.md` (last commit `94efe8e`): present; status
+  `accepted (ruled 2026-12-07 under tickets/T43-caller-contract.md)`.
+- `tickets/T43-caller-contract.md` (last commit `a76d1c1`): `status: done`.
+- Every quotation under "The rulings and the answers this ticket lands" matches
+  `docs/decisions/0025-caller-contract.md` and `tickets/T43-caller-contract.md`
+  ("The maintainer's answers (step 5)") verbatim. No stop triggered.
+
+Status of related tickets on base `1fe682d`:
+
+- `tickets/T45-drop-joining.md`: `status: done` (merged, decision
+  `docs/decisions/0027-no-joining.md`). Dropped joining: removed `entity Publisher`,
+  internal `Consumer`, `PublisherJoins`, `ConsumerJoins`, `UniquePublisherId`,
+  `UniqueConsumerId`, `UnknownPublisher`, `UnknownConsumer`, and join routes; declared
+  `external entity Consumer { id: String }` with waiver and
+  `ConsumerIdAcceptedOnFirstUse`; typed `Lease.consumer` as `String`; updated
+  `docs/reference/testing.md` to 33 invariants and 95 scenarios (`S001` to `S097` minus
+  retired `S009` and `S010`; next free id `S098`); updated
+  `double/tests/test_coverage.py` (`SCENARIO_COUNT = 95`, `RULE_COUNT = 30`,
+  `INVARIANT_COUNT = 33`); added an inline revision sentence to
+  `docs/decisions/0019-service-runtime-tokio-and-http.md`'s `**Wire.**` paragraph and
+  a sentence in `docs/decisions/README.md`.
+- `tickets/T49-pocket-position-when-active.md`: `status: done` (merged). Scoped
+  `Pocket.position` to `Integer when status = queued | leased` and added
+  `when-set.PullClaimsFrontPocket.Pocket.position`.
+- `tickets/T42-clock-model.md`: `status: done` (merged at `dbee12e`, decision
+  `docs/decisions/0026-clock-model.md`). Added a top `**Note, 2026-12-08.**` to
+  decision 0019. `crates/libpachinko/src/timestamp.rs` (last commit `091f0e5`) still
+  wraps a `u64` counting milliseconds since the Unix epoch. Follow-up
+  `tickets/T55-land-clock-model.md` is `status: todo` (not merged). No stop triggered
+  on `now`.
+- `tickets/T46-no-claim-without-records.md`, `tickets/T47-start-rule-and-config-bounds.md`,
+  `tickets/T48-bound-rank-to-signed-64-bit.md`: `status: todo` (not merged).
+- `tickets/T39-decide-q2-q6.md`: `status: deferred` (not merged).
+
+State of shared sections at `1fe682d`:
+
+- `docs/specs/pachinko.allium`: `entity Queue` holds `next_position: Integer` only and
+  `given` binds `queue: Queue` (no start rule yet, so T47 owes `last_lease_id: 0`);
+  `PullClaimsFrontPocket` has 3 `requires` (no `limit >= 1` from T46), `consumer: String`
+  (T45), and `Batch` naming `Lease{pocket: pocket, consumer: consumer, status: active}`;
+  `Consuming` exposes `lease.pocket.key`, `lease.expires_at` and held records, and
+  carries `ConsumerIdAcceptedOnFirstUse`.
+- `crates/libpachinko/src/queue/pull.rs`: takes `&ConsumerId` directly with no consumer
+  registry; still calls `self.lease_ids.next()?` and `self.leases.is_active(lease)`
+  before `self.now()`.
+- `docs/reference/testing.md`: 33 invariants, 95 scenarios, next free id `S098`.
+- `docs/decisions/0019-service-runtime-tokio-and-http.md`: carries T42's top note and
+  T45's inline sentence on `**Wire.**`; `**Lease ids.**` is untouched.
+- Quint and replays: `quint/pachinko.qnt`, `quint/verify.txt` (`pachinko_walk max-steps=5`,
+  `pachinko_walk pass-shards=10`) and 18 patches in `quint/mutants/` are present.
+  `quint/traces/`, `scripts/quint-traces.py`,
+  `crates/libpachinko/tests/queue/walk/replay.rs`,
+  `crates/libpachinko/tests/queue/walk/model/trace.rs`,
+  `double/tests/test_replay.py` and `quint-traces` in `just --summary` are all absent.
 
 ### The plan, and the three readings (step 2)
 
+Read at `1fe682d`.
+
+Corrected line numbers from "What exists today" after T45 merged:
+
+- `docs/specs/pachinko.allium`: `entity Queue` lines 110–112; `entity Lease` lines
+  260–281 (`consumer: String`); Pull comment lines 475–487; `PullClaimsFrontPocket`
+  lines 516–543; `Consuming` lines 1130–1237.
+- `crates/libpachinko/src/`: `ids.rs` (`LeaseId` line 303, `Display` lines 329–333,
+  `ParseLeaseIdError` lines 343–347); `error.rs` (`LeaseIdError` lines 96–104);
+  `queue.rs` (`now()` lines 213–216); `queue/pull.rs` (`next()?` line 94, `is_active`
+  line 95, `granted_at = self.now()` line 103); `queue/types.rs` (`LeaseView` lines
+  119–126); `queue/inspect.rs` (`Snapshot` lines 69–83).
+- `crates/pachinko/src/`: `actor.rs` (`ServiceQueue` line 48, `PullError::LeaseId(_)`
+  line 471, tests lines 646, 661, 682); `http.rs` (`lease.to_string()` line 432, test
+  path line 685); `http/leases.rs` (`fn lease_id` line 65); `http/lease_read.rs`
+  (`LeaseReply` lines 50–54).
+- `crates/pachinko/tests/`: `http.rs` (`limit_pages` lines 263–269, `UNKNOWN_LEASE`
+  line 371, `malformed_lease_ids` lines 792–805); `batch_publish.rs` (lease path
+  line 535).
+- `docs/reference/http-api.md`: batch example lines 63–66, lease example lines 70–73,
+  prose lines 78–81, route check order lines 143–145, lost-batch paragraph lines
+  153–162, `bad_request` row line 278.
+- Other pages: `README.md` line 129; `crates/libpachinko/README.md` lines 43 and 145;
+  `crates/pachinko/README.md` line 7; `docs/reference/api.md` lines 74–78;
+  `docs/explanation/architecture.md` lines 147, 149, 178–186, 278–300;
+  `docs/explanation/tick-order.md` line 28; `docs/project/terminology.md` line 32.
+
+How the walk compares its model's lease id with the queue's:
+
+- `crates/libpachinko/tests/queue/walk/model.rs` (line 345) emits placeholder
+  `LeaseId::from_u128(0)` on `PullClaimsFrontPocket` and stores a pending `ModelLease`.
+- `crates/libpachinko/tests/queue/walk.rs` (lines 351–362) checks
+  `!turn.walk.issued.contains(lease)` when the model emitted `LeaseId::from_u128(0)`,
+  overwrites `*fresh = *lease`, calls `turn.expected.adopt(*lease)` to re-key the
+  pending lease, and pushes `*lease` into `turn.walk.issued`.
+
+Searches and baseline planner run at `1fe682d`:
+
+- `rg -n 'LeaseIds|LeaseIdError|ParseLeaseIdError|from_u128|next_id|lease-[0-9]' crates double loadgen fuzz`:
+  exit 0 (394 matches, saved to `ai_tmp/t50-search1.txt`). In `double/`, lease ids are
+  typed `str` across `effects.py`, `model.py`, `queue.py`, `pull.py`, `consuming.py`,
+  `settle.py`, `expiry.py`, `lease_end.py`, `refusals.py`, `harness.py` and test helpers
+  (including never-issued lease ids in tests).
+- Both Verification stale-text searches matched before any edit (exit 0 each).
+- `just plan-spec pachinko` at `1fe682d`: exit 0, 231 obligations (saved to
+  `ai_tmp/t50-plan-step2.json`).
+
+The three readings against `docs/decisions/0025-caller-contract.md` (`94efe8e`):
+
+1. *Reading 1* ("the clock is behind the last id's timestamp, or the counter for that
+   millisecond is full"): the clock-behind case is **implied** by decision 0025, because
+   a UUIDv7's 48-bit millisecond timestamp occupies the most significant bits, so no
+   UUIDv7 stamped `now < last_ts` can exceed the last id. The counter-full case is
+   **implied only where** a full counter leaves no higher version 7 value at that
+   timestamp (for instance when all 74 trailing bits form the counter, or bits after
+   the counter are fixed at their maximum). Where bits after the counter remain below
+   their maximum, decision 0025's confirmed words ("where no id stamped `now` would be
+   above the last id") are **silent** on stepping early, which triggers step 6's third
+   stop case if such a layout is chosen.
+2. *Reading 2* ("Stepping an id's timestamp does not advance the queue's time"):
+   **implied / consistent with** decision 0025's confirmed "`granted_at` stays `now`"
+   (0025 does not name `Queue.latest`). `docs/decisions/0026-clock-model.md` makes the
+   same inference and leaves confirmation to `tickets/T55-land-clock-model.md` (not
+   merged). T50 leaves `Queue.latest` untouched by a stepped id, pins that with a test
+   marked as resting on reading 2, and records it for T42/T55.
+3. *Reading 3* ("the library's check catches" a source that hands back an id not above
+   the last): **silent / explicitly left to T50** by decision 0025 (open point 9 and
+   consequence 6 leave where the check lives to T50, while the drafted claim rule
+   restates `requires: lease_id > queue.last_lease_id`). Step 5 keeps the queue's own
+   check in `claim_front_pocket` and sets out whether the source checks too.
+
+Plan written before any test:
+
+- Step 3: apply "The specification text" to `docs/specs/pachinko.allium` (no T47 start
+  rule line, no T46/T51/T52 lines); verify `just check-specs`, `just analyse-specs`,
+  and `just plan-spec pachinko`.
+- Step 4: add `Lease.id`, `State.last_lease_id` (0 at start), `new_lease_id`, claim
+  guard/action/effect, frame clauses on all non-claim effects, `UniqueLeaseId`,
+  `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, header "Not yet modelled" line naming
+  `QM09`, 3 new mutants and re-cut any broken existing patches; update
+  `docs/decisions/0022-quint-model-of-the-queue.md`.
+- Steps 5–6: fetch RFC 9562 sections 5.7, 6.1, 6.2, 6.3, 8; set out `LeaseIds::next`,
+  error shape, counter layout, random-bit trade-offs and the mandatory stop questions
+  (end of ids, `now >= 2^48`, restart boundary, library `ver`/`var` check, plus any of
+  step 6's three cases that hold) for T50-2 review and maintainer ruling.
+- Steps 7–10: red tests first, then `libpachinko` and `pachinko` implementation (and
+  confirm `loadgen/` untouched), then `double/` and `double/SPEC-NOTES.md`, then
+  handbook, catalog, decision 0019 and `CHANGELOG.md`.
+
 ### The specification and the obligations (step 3)
 
+Commit `a2cd2c9` applied every hunk under "The specification text" to
+`docs/specs/pachinko.allium` on base `1fe682d` (keeping T45's `consumer: String` and
+`ConsumerIdAcceptedOnFirstUse`, omitting T47's start-rule line since T47 has not
+merged, and omitting all T46, T51 and T52 lines). All four draft names
+(`UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `new_lease_id`) were
+kept unchanged. Two clauses of the comment on `entity Lease` ("every ack, nack, renew
+and release presents it" and "an id that names no active lease is refused whether or
+not its lease is still kept") land whole per point 7 and wait on
+`tickets/T52-refusals.md` to become true of the module's letter when lease actions move
+to lookup by id.
+
+Checks at `a2cd2c9`:
+
+```text
+just check-specs
+allium check: 1 specifications, no diagnostics and no findings.
+exit 0
+
+just analyse-specs
+allium analyse: 1 specifications, no diagnostics and no findings.
+exit 0
+
+just plan-spec pachinko
+exit 0
+base count (1fe682d): 231, new count (a2cd2c9): 234
+added:
+  - invariant.LeaseIdsBelowLast
+  - invariant.UniqueLeaseId
+  - rule-failure.PullClaimsFrontPocket.4
+removed: (none)
+when-set.PullClaimsFrontPocket.Pocket.position present: true
+```
+
+No id from step 2's output (`1fe682d`, 231 ids) was lost or renumbered, and the three
+new ids match "The obligations" on a module without T46.
+
 ### The Quint model (step 4)
+
+Commit `a2cd2c9` updated `quint/pachinko.qnt`, `quint/mutants/*.patch` and
+`docs/decisions/0022-quint-model-of-the-queue.md`.
+
+Model changes at `a2cd2c9`:
+
+- Added one line under "Not yet modelled" beside the clock line, naming `QM09`, for
+  the lease id's UUIDv7 timestamp, its relation to `now`, and its stepping where no id
+  stamped `now` would be above `last_lease_id`.
+- Added `id: int` to `type Lease` and `last_lease_id: int` to `type State`, starting
+  at `0` in `emptyDeployment` (consequence 3 of decision 0025).
+- Chose the next integer (`pure def new_lease_id(last_id: int): int = last_id + 1`)
+  rather than nondeterministically choosing any integer above `last_lease_id`: every
+  model property depends only on order (`!=`, `<=`, `<`, `>`), so order-preserving
+  gaps change no property's truth while extra nondeterminism in `step` or `pull` would
+  grow the 5-step symbolic search space (`pachinko_walk` already uses `pass-shards=10`
+  to stay under CI's 20-minute ceiling) and complicate `everyIdAnsweredByOneRule`.
+  `effect_PullClaimsFrontPocket` checks `state.last_lease_id > prev.last_lease_id` and
+  `state.leases == prev.leases.append({ id: state.last_lease_id, ... })` apart from
+  `new_lease_id`.
+- Added `new_lease_id(s.last_lease_id) > s.last_lease_id` to
+  `guard_PullClaimsFrontPocket`, matching how `s.pockets.get(frontPocket(s)).status ==
+  PocketQueued` transcribes the selection's restating `requires`.
+- Added `state.last_lease_id == prev.last_lease_id` to every non-claim rule's frame
+  (`effect_PublishIntoNewPocket`, `effect_PublishNewKey`, `effect_Supersede`,
+  `effect_DropStalePublish`, `effect_PullWithinLease`, `effect_ReleaseRequeuesPocket`;
+  `effect_PullFindsNoPocket` and `UnansweredStepChangesNothing` already assert
+  `state == prev`).
+- Kept `Batch.lease` and `StepRelease.lease` as list indices in `leases` (leaving the
+  move to `id` to `tickets/T52-refusals.md`).
+- Added three properties, each written without a top-level conjunction:
+  `UniqueLeaseId`, `LeaseIdsBelowLast`, and `LeaseIdsNeverReused` (over `state.leases`,
+  which retains ended leases in granting order).
+- Cut three new mutants under `quint/mutants/`:
+  - `t50-claim-reuses-last-lease-id.patch` (property `UniqueLeaseId`): after the first
+    lease, a claim reuses `state.last_lease_id` (violated at 4 steps).
+  - `t50-claim-skips-last-lease-id.patch` (property `LeaseIdsBelowLast`): a claim
+    omits `last_lease_id: lease_id` (violated at 2 steps).
+  - `t50-claim-gives-lower-lease-id.patch` (property `LeaseIdsNeverReused`): a claim
+    assigns `10 - state.leases.length()` and keeps `last_lease_id` at the high-water
+    mark so `UniqueLeaseId` and `LeaseIdsBelowLast` still hold while ids descend
+    (violated at 4 steps).
+- Re-cut four existing patches whose context lines moved, keeping each patch's exact
+  mutation and target property:
+  - `qm03-claim-ignores-held-lease.patch` (`OneActiveLeasePerConsumer`)
+  - `qm03-claim-leaves-pocket-queued.patch` (`OneActiveLeasePerPocket`)
+  - `qm05-batch-exceeds-cap.patch` (`OldestFirst`)
+  - `qm05-second-consumer-handed-leased-pocket.patch` (`ExclusivePocket`)
+- Updated `docs/decisions/0022-quint-model-of-the-queue.md` with dated notes
+  (`2026-12-10`) correcting "A lease has no such key in the Allium" and recording the
+  new counts: 10 rules, 39 properties, 10 witnesses and 21 mutants.
+- Fixtures and gates on `1fe682d`: `quint/traces/` and `just quint-traces` are absent
+  (`just --summary` lists no `quint-traces`). `just check-quint` typechecks
+  `quint/pachinko.qnt` and `just verify-quint` verifies properties, witnesses and
+  mutants; neither reads a fixture.
+
+Checks at `a2cd2c9`:
+
+```text
+just check-quint
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+exit 0
+```
+
+Static checks of `scripts/verify-quint-model.py` (`files`, `lists`, `mutants`, `cut`,
+`partition`) passed on `a2cd2c9` (1 instance, 10 rules, 10 witnesses, 39 properties,
+21 mutants); all 21 patches applied cleanly under neutral `git apply`, and all 7 new
+and re-cut patches typechecked, parsed and passed `verify-quint-model.py same`.
+`just verify-quint` is pending the manager's local run on this push.
 
 ### The shape of `LeaseIds::next` (step 5)
 
@@ -1446,6 +1710,20 @@ git status --short; echo "exit $? (must print nothing)"
 ### The code, the double, the handbook (steps 8 to 10)
 
 ### What T42 and T47 are owed
+
+- **T47 (`tickets/T47-start-rule-and-config-bounds.md`):** T47 had not merged at
+  `1fe682d`, so `docs/specs/pachinko.allium` still declares `queue: Queue` in a `given`
+  block with no start rule. By consequence 3 of decision 0025, T47 owes `last_lease_id: 0`
+  in its start rule's creation of `Queue`.
+- **T52 (`tickets/T52-refusals.md`):** two clauses of the comment on `entity Lease`
+  (presenting the id on ack, nack, renew and release, and refusing an id that names no
+  active lease whether or not its lease is kept) land whole here per point 7 and become
+  true of the module's letter when T52 lands lookup by id; in `quint/pachinko.qnt`,
+  `Batch.lease` and `StepRelease.lease` stay list indices until T52 moves them to `id`.
+- **T42 / T55 (`tickets/T55-land-clock-model.md`):** T42's follow-up had not merged at
+  `1fe682d`. Reading 2 (a stepped id's timestamp does not advance `Queue.latest`) and
+  keeping `Queue.latest` unchanged on a failed claim will be pinned in step 7 and noted
+  for T55.
 
 ### Adversarial reviews
 
