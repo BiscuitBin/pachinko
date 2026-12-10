@@ -498,8 +498,9 @@ and bring it to the maintainer.
 4. **One action per cascade, and every step is total.** A pull with its `HoldRecord`
    steps is one action. A lease's end with its `Freed` rules is one action. A publish
    with the revival it causes is one action. A step that no rule answers changes
-   nothing and leaves `fired` empty; from QM09, `advance` and a `tick` with nothing due
-   move only the clock. No guard and no effect on the state reads a ghost.
+   nothing and leaves `fired` empty; from QM09, only `advance` moves the clock with
+   `fired` empty, because a `tick` with nothing due fires `TickMovesTimeOn`. No guard
+   and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
    configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
    pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and

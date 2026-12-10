@@ -217,16 +217,16 @@ point for QM12, so every item below is this ticket's own.
      (`double/README.md`, lines 459 to 470). The two shed queues are compared as lists,
      in order: the model keeps them in creation order and so does the double
      (`queue.py`, lines 62 to 63 and 192 to 195). The entries that two lapses of one
-     tick add to one shed queue stand in the order of those lapses, so they are
-     compared in order only where the tick's `lapsed` is ("Time", "What a tick
-     answers"), and otherwise as that same ruling says. Leases are compared in full, ended
+     tick add to one shed queue stand in the order of those lapses (ruled `"By lapse
+     order (Recommended)"` on 2026-12-08, `docs/decisions/0026-clock-model.md`), so
+     they are compared in order ("Time", "What a tick answers"). Leases are compared in full, ended
      ones included, through the lease map. What is not compared is named in one list
      in the test, the not-compared list, as shared rule 11 asks: each entry is a field
      or a step, with the ticket that will map it. With QM10 alone in the base the list
      is the snapshot's timestamps, which the model has none of before QM09:
      `granted_at`, `expires_at` and `ended_at` of a lease, `nacked_at` of a record,
-     `shed_at` and `expires_at` of a superseded record, and `nacked_at` and
-     `expires_at` of a dead letter, each naming QM09. If the base's model has no
+     `shed_at` and `expires_at` of a superseded record, `nacked_at` and `expires_at` of
+     a dead letter, and `latest` on the snapshot, each naming QM09. If the base's model has no
      `consecutive_expiries`, which is so until QM08 lands, the list also holds a
      pocket's `consecutive_expiries`, naming QM08, and the replay expects 0 of the
      double there, as QM10's Rust replay expects of the Rust: no fixture holds a
@@ -250,72 +250,44 @@ point for QM12, so every item below is this ticket's own.
   whatever the fixtures hold, and QM09 can merge without QM11.
   - *No `now` in any state* (neither QM09 nor QM11 is in the base). The clock is
     `FakeClock(0)` and is never moved, and `tick()` is never called, so no lease lapses
-    and nothing decays. The timestamps are in the not-compared list, naming QM09.
+    and nothing decays. The timestamps and `latest` are in the not-compared list,
+    naming QM09.
   - *`now` and timestamps in the state, and no `advance` or `tick` step* (QM09 is in the
     base and QM11 is not). The clock starts at the first state's clock value and is
-    never moved. The timestamps leave the not-compared list and are compared.
+    never moved. The timestamps and `latest` leave the not-compared list and are compared.
   - *`advance` or `tick` among the steps* (QM11 is in the base). As the case before,
     and `advance(millis)` moves the `FakeClock` by `millis`: `FakeClock.advance` for a
-    value that is not negative, and for a negative one whatever QM09's ruling says the
-    model's clock does, through `FakeClock.set`, since `advance` refuses a negative
+    value that is not negative, and for a negative one moving `FakeClock` back as the
+    model's `clock` moves, through `FakeClock.set`, since `advance` refuses a negative
     duration. `tick` is `Queue.tick()`, and the rows compared are the union over every
     outcome of that one call.
 
-  Which value of the model is the clock's depends on which of QM09's three clocks
-  landed (QM09, "How the clock moves"), and step 2 reads it. With one `now`, the clock
-  starts at the first state's `now`, and after
-  every step the model's `now` is compared with the clock's time; the snapshot has no
-  `now`, so a difference there is a `state` mismatch. With two values, `clock`, which
-  an advance moves, and `now`, the latest instant a step read, the `FakeClock` is the
-  model's `clock`: it starts at the first state's `clock` and is compared with it
-  after every step. The model's `now` then has no counterpart. The two values come in
-  two clocks. One holds a reading behind the latest time, and the rest of this
-  paragraph is about it. The other refuses one: a rule that reads the clock answers
-  only when `clock` is at or after `now`. Under that clock QM11 puts no negative
-  `advance` in `replayStep`, so no fixture steps the clock back, the refusal never
-  applies in a trace, and the replay needs nothing more for it. The double would
-  accept a step that model refuses, since it reads its clock raw; that is a finding
-  for the ticket of `tickets/T42-clock-model.md`'s follow-ups that lands the ruled
-  clock in the double, written under Open points, and no fixture shows it.
+  With the held clock ruled (`"Form (a), held"`, `docs/decisions/0026-clock-model.md`,
+  landed in `T55`), the model has two values: `clock`, which `advance` moves, and
+  `now`/`latest`, the latest time a step read and held (`Queue.latest`). The `FakeClock`
+  follows the model's `clock`: it starts at the first state's `clock` and moves by
+  `advance`. Neither the one-value clock nor the refusing clock was ruled.
 
-  What the double does with its clock is read at the base, in step 2, and not assumed
-  from this text: `tickets/T42-clock-model.md` lets its follow-up land the ruled clock
-  in the double before this ticket runs. Read at `cf1f3f3`, not run: the
-  double reads its clock raw, once for an outcome (`_Now` in
-  `double/pachinko_double/queue.py`, and `tick`), and keeps no latest instant between
-  steps, so after an advance back it stamps an earlier time than a model that holds
-  the latest read. If the double at the base keeps the latest instant, where its
-  snapshot or its queue shows it, the model's `now` is compared with that value after
-  every step, nothing about the clock is listed, and the rest of this paragraph and
-  the Open point "The double has no latest instant" do not apply. If it still keeps
-  none, recommended: the test does not hide that. It compares every
-  timestamp the state holds, lists the model's `now` in the not-compared list as a
-  value the double does not keep, naming the ticket of
-  `tickets/T42-clock-model.md`'s follow-ups that lands the ruled clock in the double,
-  which step 2 has shown is not in the base,
-  and lets a stamp that differs fail as a `state` mismatch. That mismatch is step 5's
-  second cause, the double differs from the Allium: quote it and **stop**. Alternative:
-  the test keeps the latest read itself and sets the `FakeClock` to it before each
-  step. The replay would pass, by feeding the model's clock into the double, and it
-  would hide that the double has no such clamp. Not recommended. The maintainer rules
-  at the **Stop** in step 4.
+  `T55` landed the ruled held clock and `Queue.latest` in
+  `double/pachinko_double/queue.py` (`_State.latest`, starting at `None` — below any
+  integer reading — and advancing via `_Now` and `Tick` to `max(reading, latest)`,
+  exposed as `Snapshot.latest`). So the model's `now` (`latest`) is compared with
+  `snapshot.latest` after every step, nothing about the clock is listed as uncompared,
+  and the Open point `"The double has no latest instant"` is closed.
 
-  What a tick answers. `Queue.tick()` returns a `TickReport` whatever the model's
-  `answer` holds after a tick, which may be nothing (QM09, "What `answer` holds after a
-  tick"). The report is compared with the two states, and a difference is an `answer`
-  mismatch: `lapsed` against the leases whose status went from active to expired
-  between the state before and the state after, each in full through the lease map,
-  and in order only where QM11's rule compares it in order (QM11, "What is compared
-  for a tick"): where the Allium at the base fixes the order and `last` records it,
-  or, where the Allium fixes none, as the maintainer ruled at QM11's step 3, read
-  under "Design rulings" in the hand-back of
-  `.scratch/quint-model/QM11-replay-lapses-and-time.md`. An order
-  in `last` is not enough by itself: where the Allium fixes none, `last` holds the
-  order the model chose, the double holds its own, and both may be legal.
-  `decayed_superseded` and `decayed_dead_letters` are compared with the entries that
-  left each shed queue between the two states, entry by entry in the queue's order. If
-  the model's `answer` after a tick holds something, the report is compared with that
-  as well.
+  What a tick answers. `Queue.tick()` returns a `TickReport(lapsed, decayed_superseded,
+  decayed_dead_letters)`, matching the ruled `TickReportsLeasesAndCounts` (`answer` after
+  a tick in the model is the leases lapsed in order and those two counts; decision 0026,
+  2026-12-08). The report is compared with the two states and with the model's `answer`,
+  and a difference is an `answer` mismatch: `lapsed` against the leases whose status went
+  from active to expired between the state before and the state after, each in full
+  through the lease map and in order (`TickAppliesInOrder` orders equal-expiry ties by
+  grant order, `"Grant order (Recommended)"`), and `decayed_superseded` and
+  `decayed_dead_letters` as numbers against the counts of entries that left each shed
+  queue between the two states (the double's `TickReport` narrowed its decay fields to
+  counts in `T55`). Within each shed queue, due decays follow `(expires_at,
+  creation_order)` and shed entries across lease ends stand in lapse order (`"By lapse
+  order (Recommended)"`), so both shed queues are compared as ordered lists.
 
   The ticket needs only QM10. Steps 5 and 6 do the part of this that the base's
   fixtures exercise. The rest lands with the ticket that makes the fixtures exercise
@@ -420,8 +392,9 @@ are the ones this ticket rests on and nobody has run.
 4. **One action per cascade, and every step is total.** A pull with its `HoldRecord`
    steps is one action. A lease's end with its `Freed` rules is one action. A publish
    with the revival it causes is one action. A step that no rule answers changes
-   nothing and leaves `fired` empty; from QM09, `advance` and a `tick` with nothing due
-   move only the clock. No guard and no effect on the state reads a ghost.
+   nothing and leaves `fired` empty; from QM09, only `advance` moves the clock with
+   `fired` empty, because a `tick` with nothing due fires `TickMovesTimeOn`. No guard
+   and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
    configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
    pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
@@ -592,9 +565,9 @@ the hand-back names the file as it is.
    many traces there are, the keys of the first and the last state of each, the set of
    `last` variants across all of them, the union of every `fired`, and whether any
    state holds `now` (claims A, C and D). Read the other side of the mapping too, at
-   the base: how the double reads its clock in `double/pachinko_double/queue.py`,
-   whether it keeps a latest instant between steps, and which of T42's follow-up
-   tickets have merged. "Design proposed" describes the double as it was at
+   the base: confirm `double/pachinko_double/queue.py` holds `_State.latest` and
+   `Snapshot.latest` as landed in `T55` (the follow-up ticket `T42` created). "Design
+   proposed" describes the double as it was at
    `cf1f3f3`. **Stop** and ask if a state lacks `last`,
    `answer` or `fired`, or if `quint/traces/` holds no trace: QM10's ruling is then not
    what this ticket was written against. Write `ai_tmp/qm12/plan.md` with:
@@ -606,8 +579,8 @@ the hand-back names the file as it is.
    - how `answer` and `fired` are spelt in the fixture and what each is compared with;
    - the lease map's rule, with the model's lease identity as QM02 ruled it;
    - which of the three time cases the base is in, with the evidence, and, if a state
-     holds `now`, which of QM09's three clocks the model has, and whether the double
-     at the base keeps a latest instant, with the lines that show it;
+     holds `latest`/`now`, confirm the ruled held two-value clock in QM09 and confirm
+     `_State.latest` and `Snapshot.latest` in the double;
    - whether the base's model has `consecutive_expiries`, and so whether the
      not-compared list holds it;
    - each test's name and what makes it fail;
@@ -678,10 +651,9 @@ the hand-back names the file as it is.
    report it returns leaves out one lapsed lease, and in a second case one decayed
    entry, with the state untouched; each raises `ReplayMismatch` with comparison
    `answer`. The control fails by name if no fixture holds a tick that lapsed a lease.
-   A mismatch, met in step 5 or here, that turns on which of two
-   lapses due at one `now` runs first is not this ticket's to settle: quote it under
-   Open points with what `tickets/T41-tick-order-investigation.md` had ruled by then,
-   and **Stop** and ask. Write under Departures which parts of this step did not run
+   Because equal-expiry lapses run in grant order (`TickAppliesInOrder`, ruled
+   2026-12-08, landed in `T55`), any mismatch in lapse or shed order is a bug in the
+   model, the double, or the test, handled as in step 5 above. Write under Departures which parts of this step did not run
    because the fixtures did not exercise them; the ticket that makes the fixtures
    exercise them does those parts in its own change.
 7. **Words.** In `double/README.md`, line 14 becomes two sentences, in these words
@@ -871,23 +843,20 @@ ran, add its `expires_at` red test in the same form and say so under Departures.
   merged may not list `double/tests/test_replay.py`. Its agent hands that back and the
   maintainer adds the row. T41, T45, T46 and T47 each run `just python-double` in their
   verification, so a red suite blocks them meanwhile.
-- **Which lapse runs first in a tick.** The double breaks a tie between two lapses due
-  at one `now` by the order the leases are listed in (`double/README.md`, lines 466 to
-  469), and `tickets/T41-tick-order-investigation.md` investigates it. The fired set
-  does not depend on the order; the order of the shed queues' entries can. The
-  maintainer settles it through T41 and QM09, before step 5 maps a tick.
-- **The double has no latest instant.** This holds only if step 2 finds the double at
-  the base as it was at `cf1f3f3`; if T42's follow-up has given it the ruled clock,
-  the point is closed and the hand-back says so. If QM09 landed either two-value clock, the
-  double differs from it once the clock steps back: under the one that holds, the model
-  stamps from the latest instant a step read, and the double stamps from its clock as
-  it stands (`_Now` and `tick` in `double/pachinko_double/queue.py`); under the one
-  that refuses, the model answers no rule and the double accepts the step. Fixtures
-  show the first only, since QM11 replays no advance back under the second. This
-  ticket's test shows it and does not repair it: the
-  double's fix belongs to the tickets `tickets/T42-clock-model.md` creates. The
-  maintainer rules at step 4 whether this ticket waits for that fix, hands back with
-  the replay red, or runs before QM11 gives the fixtures a backward advance.
+- **Which lapse runs first in a tick.** Settled by the 2026-12-08 rulings
+  (`docs/decisions/0026-clock-model.md`, landed in `T55`): equal-expiry ties lapse in
+  grant order (`"Grant order (Recommended)"`), which is the order the double lists its
+  active leases in (`Snapshot.leases`) and which `test_equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts`
+  in `double/tests/test_expiry.py` (`S103`) pins; shed entries stand lapse by lapse
+  (`"By lapse order (Recommended)"`), and due decays run superseded records before dead
+  letters ordered by `(expires_at, creation_order)` (`TickAppliesInOrder`). See
+  `double/README.md`'s rule tables and snapshot guide for `latest` and `Tick`.
+- **The double has no latest instant (closed in T55).** `T55` landed `latest` in
+  `double/pachinko_double/queue.py` (`_State.latest`, starting at `None` and advancing
+  on each rule taking `at` and on every tick) and exposes it on `Snapshot.latest`.
+  Both the model and the double hold readings behind `latest`, so this point is closed
+  and `test_replay.py` compares the model's `now` (`latest`) with `snapshot.latest`
+  after every step.
 - **Whether anything gates the double's replay.** Shared rule 11 has a model change
   keep `just python-double` green, and no gate and no CI job runs the recipe. The
   maintainer decides at the ruling in step 4 whether the `quint` CI job runs it.
