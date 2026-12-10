@@ -14,6 +14,7 @@ use crate::ids::PocketKey;
 use crate::lease_ids::LeaseIds;
 use crate::records::contract::InspectRecords;
 use crate::records::{PocketRecords, Position, RecordView};
+use crate::timestamp::Timestamp;
 
 /// One pocket and its records.
 ///
@@ -56,11 +57,12 @@ pub struct PocketView {
 /// ```
 /// use libpachinko::records::Position;
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-/// # use libpachinko::{Config, Queue};
+/// # use libpachinko::{Config, Queue, Timestamp};
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
 /// # let queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
 /// let snapshot = queue.snapshot();
 /// assert_eq!(snapshot.next_position, Position::new(0));
+/// assert_eq!(snapshot.latest, Timestamp::default());
 /// assert!(snapshot.leases.is_empty());
 /// assert!(snapshot.pocket_order.is_empty());
 /// ```
@@ -69,6 +71,8 @@ pub struct PocketView {
 pub struct Snapshot {
     /// The specification's `Queue.next_position`.
     pub next_position: Position,
+    /// The specification's `Queue.latest`: the latest clock reading a rule has taken.
+    pub latest: Timestamp,
     /// The pockets, by key.
     pub pockets: Vec<PocketView>,
     /// The pocket order as the queue holds it, front first: the index a claim
@@ -161,6 +165,7 @@ impl<R: InspectRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             next_position: self.pockets.next_position(),
+            latest: self.latest,
             pockets: self
                 .pockets
                 .all()
