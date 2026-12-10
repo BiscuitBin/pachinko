@@ -1322,7 +1322,7 @@ just plan-spec pachinko; echo "exit $?"
 # ensures are in the module: each prints 1 or more, exit 0
 rg -c '^    id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
 rg -c '^    last_lease_id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'let lease_id = new_lease_id\(now, queue\.last_lease_id\)' docs/specs/pachinko.allium; echo "exit $?"
+rg -c 'let lease_id = new_lease_id\(at, queue\.last_lease_id\)' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'requires: lease_id > queue\.last_lease_id' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: queue\.last_lease_id = lease_id' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'lease: Lease\{id: lease_id\}' docs/specs/pachinko.allium; echo "exit $?"
