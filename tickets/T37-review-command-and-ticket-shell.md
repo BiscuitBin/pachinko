@@ -514,7 +514,41 @@ exit 0
 - `git fetch origin` at `0f1424f`: `origin/quint-spec` was still `1fe682d`, already an
   ancestor of the branch, so nothing was merged. The ticket says `origin/main` too; this
   branch's base is `quint-spec` by the maintainer's setup, so `origin/main` was not merged.
-- Verification, run as one script at the hand-back commit: see below.
+- Verification, run by the manager at `5f93f0b` as one script
+  (`sh -x`, with `.pixi/envs/default/bin` and `~/.cargo/bin` first on `PATH`), exit 0.
+  The `-x` trace is trimmed to the checks; `before` (the old `tickets/CONVENTIONS.md`) is elided.
+  Each `test … -eq 1` is the status of the `rg` above it. This ticket is now `done`, so the
+  hook counts one fewer in-scope file than at `0f1424f`.
+
+```text
++ old=a482609c14d0a98887d2a74eb54dc2cd6a5a747c
++ before=…
++ printf '%s\n' … | rg -q -- '-o ai_tmp/review/[^ ]*findings'      (positive control; set -eu continued)
++ rg -q -- '-o ai_tmp/review/[^ ]*findings' tickets/CONVENTIONS.md
++ test 1 -eq 1
++ rg -q -- --output-last-message tickets/CONVENTIONS.md
++ test 1 -eq 1
++ printf '%s\n' … | rg -qU -- "$cmd"                                 (the old command does not match)
++ test 1 -eq 1
++ rg -nU -- "$cmd" tickets/CONVENTIONS.md
+892:  codex exec -m gpt-6.2-sol -s read-only -C "$worktree" \
+893:    -o ai_tmp/review/"$id"-"$n"/last-"$lens".md "$brief" \
+894:    < /dev/null >| ai_tmp/review/"$id"-"$n"/log-"$lens".txt 2>&1
++ prek run --all-files shell-fences
+Shell fences in tickets..................................................Passed
+  shell-fences: checked 17 fences across 14 in-scope files (38 done skipped)
++ prek run --all-files typos
+typos....................................................................Passed
++ just check
+…
+All checks passed and the worktree is unchanged.
++ status=
++ test -z ''
+exit 0
+```
+
+- This commit adds only the quote above; `just check` at it is in the final report, not
+  here, since quoting it would need another commit.
 
 ## Open points
 
