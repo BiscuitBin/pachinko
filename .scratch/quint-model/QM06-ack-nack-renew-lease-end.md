@@ -2,7 +2,7 @@
 id: QM06
 title: "Ack, nack, renew and the lease's end"
 status: todo
-depends_on: [QM05, QM22]
+depends_on: [QM05, QM23]
 parallel_with: []
 branch: ticket/qm06-ack-nack-renew-lease-end
 estimated_size: L
@@ -11,6 +11,19 @@ estimated_size: L
 # QM06: Ack, nack, renew and the lease's end
 
 ## Context
+
+**Note of 2026-12-09.** T45 removed joining (decision 0027) and landed before this
+ticket, so QM20 to QM22 were closed and QM23 carries QM22's mutant against
+`pachinko_walk`; this ticket now waits for QM23. A count below of steps from the empty
+start that includes `publisherJoins` or `consumerJoins` is one step too many for each
+join it names, and a sentence that names a join, a joined set or a publisher id speaks
+of a model that no longer has one. The plan recounts every trace against the model at
+its base, where `pachinko_walk`'s bound is 5 (`quint/verify.txt`), not the 8 asked
+below. By subtraction, counted and not run, the deepest witness and the mutant
+`ack-lands-on-successor` need 5 steps and `dead-letters-newest-first` needs 6, one more
+than the bound. A step more costs about six times the pass's time, so if the recount
+confirms a trace deeper than 5, the plan says what the bound becomes and what each CI
+job is then estimated to take beside QM18's line of 20 minutes, and the **Stop** asks.
 
 After QM05 the model in `quint/pachinko.qnt` (created by QM02) has the two joins, the
 publish rules for a key nobody holds, the full pull with its `HoldRecord` steps, and a
@@ -397,8 +410,8 @@ and QM07 and QM08 read the landed names from the model.
    nothing and leaves `fired` empty; from QM09, `advance` and a `tick` with nothing due
    move only the clock. No guard and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
-   configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
-   pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
+   configuration: 2 payload tags, 3 consumers, 3 pockets, 3 record keys, ranks 0 to
+   3, pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
    `max_consecutive_expiries` 2. A ticket
    that cannot verify at these inside the CI job's timeout stops and asks. It does not
    shrink a domain or drop an instance. QM03 sets each instance's `--max-steps`; a
