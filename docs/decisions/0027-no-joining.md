@@ -109,7 +109,11 @@ with a 400. In a body that still sends `publisher_id`, on a single publish, on a
 on a batch's row, the field is ignored, as every unknown field is on every body today,
 and the publish is applied as it would be without it. Rejecting unknown fields on
 every body, with a 400 that names the field, is a ticket of its own, drafted at T45's
-close: "Draft a ticket (Recommended)".
+close: "Draft a ticket (Recommended)". Note of 2026-12-09:
+`tickets/T54-reject-unknown-fields.md` landed that change — every JSON request body now
+refuses any unknown field (`publisher_id` included) with 400 `bad_request` naming the
+field and, on a batch row, serde's 0-based `records[n]` path
+([HTTP API](../reference/http-api.md#routes)).
 
 **A never-seen id (point 4, 2026-12-07): "204, no new check (Recommended)".** A consumer id
 is sent in the path of the pull and of the lease read and in the body of ack, nack, renew
@@ -184,7 +188,8 @@ and QM22 is rewritten against `pachinko_walk`.
 - A second module, or a change to the checker, that gives such a party a governing
   specification to import or stops `missingSourceHint` firing; the waiver is dropped then.
 - The ticket that rejects unknown request fields, which turns a stale `publisher_id` from
-  ignored into a 400.
+  ignored into a 400. Note of 2026-12-09: done in `tickets/T54-reject-unknown-fields.md`
+  ([HTTP API](../reference/http-api.md#routes)).
 
 ## Related pages
 

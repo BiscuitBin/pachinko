@@ -213,6 +213,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: every JSON request body now refuses any field its route does not read with
+  400 `bad_request`, naming the unknown field and, on a batch row, serde's 0-based
+  `records[n]` path, and applying nothing. A publish or batch that still sends
+  `publisher_id` is therefore refused rather than accepted with the field ignored.
 - BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.
