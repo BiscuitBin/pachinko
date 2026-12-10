@@ -2184,7 +2184,207 @@ variants (the selected `2a` text rejects any `now >= 2^48` before `last` is insp
 
 ### Red tests (step 7)
 
+Dated `2026-12-10` (`America/Los_Angeles`). New scenario ids read from
+`docs/reference/testing.md` at step 7: `S098`, `S099`, `S100`, `S101` (raising the
+catalog from 95 to 99 scenarios and the invariants from 33 to 35). New obligations
+tagged in `crates/libpachinko/tests/queue/`: `invariant.UniqueLeaseId`,
+`invariant.LeaseIdsBelowLast`, `guarantee.LeaseIdsNeverReused`, and
+`rule-failure.PullClaimsFrontPocket.4` (matching `just plan-spec pachinko` with zero
+invalid or missing ids).
+
+#### Failures against unchanged code (run on top of `d524c21`)
+
+Before editing any production code, ten tests exercising the changed behaviour under the
+existing signatures were run against untouched code at `d524c21` via
+`cargo nextest run --workspace --all-features --locked` (12 run: 2 passed, 10 failed):
+
+```text
+At d524c21 (red-first run, 2026-12-10):
+  FAIL libpachinko ids::tests::parsing_refuses_every_other_form
+    "017f22e279b07cc398c4dc0c0c07398f" must be refused
+  FAIL libpachinko ids::tests::display_and_parse_round_trip_the_edges
+    assertion `left == right` failed: 00000000000000000000000000000000
+      left: 32
+     right: 36
+  FAIL libpachinko::queue pull::a_pull_claims_the_front_pocket_leases_it_and_holds_the_batch
+    assertion `left == right` failed: version 7 UUID: 00000000000000000000000000000001
+      left: 0
+     right: 7
+  FAIL libpachinko::queue pull::red_7a_failed_claim_reads_clock_once_before_asking_source
+    assertion `left == right` failed: a claim reads the clock once before asking the source
+      left: 0
+     right: 1
+  FAIL libpachinko::queue pull::red_7a_forgotten_lease_id_repeat_is_refused
+    repeating a forgotten lease id must fail, got Ok(Batch { lease: LeaseId(1208926348528898628143294709760), ... })
+  FAIL libpachinko::queue pull::red_7a_lower_lease_id_is_refused
+    lower id must fail, got Ok(Batch { lease: LeaseId(1208926348528898628143294709764), ... })
+  FAIL libpachinko::queue pull::red_7a_non_v7_version_and_variant_are_refused
+    non-v7 id 0xf424040008000000000000001 must fail, got Ok(Batch { lease: LeaseId(1208926121855307450400324452353), ... })
+  FAIL pachinko::http a_malformed_lease_id_is_bad_request
+    assertion `left == right` failed: {"error":"lease_not_active","message":"lease 017f22e279b07cc398c4dc0c0c07398f is not active"}
+      left: 409
+     right: 400
+  FAIL pachinko::http a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue
+    assertion `left == right` failed: fc0b31a29573a9010000000000000001
+      left: 32
+     right: 36
+  FAIL pachinko::http a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch
+    assertion `left == right` failed
+      left: Null
+     right: String("80a237ca5d9abc040000000000000001")
+```
+
+#### Tests that could not be red against unchanged code (and why)
+
+- **Compile-time API additions and signature changes:** `LeaseIds::next(now, last)` (2
+  parameters instead of 0), `lease_ids::next_uuid_v7`, `LeaseId::is_uuid_v7`,
+  `LeaseView.lease_id` in Rust S076/S090 (the HTTP lease-read wire test *was* red above),
+  `Snapshot.last_lease_id`, `LeaseIdError::{NotAboveLast, NotUuidV7, TimestampOutOfRange}`,
+  `ParseLeaseIdError::Malformed`, `UuidV7LeaseIds`, and `ServeError::LeaseId` could not
+  compile against unchanged code; their unit, integration and wire tests landed alongside
+  step 8 in `3bf3dd5` (with `red_7a_*` folded into tagged scenarios `S098` to `S101`).
+- **Behaviours already holding on unchanged code:**
+  - Rejecting an already-active repeated lease id: unchanged code already rejected it via
+    `LeaseIdError::StillActive` (now unified into `LeaseIdError::NotAboveLast` beside
+    lower, zero, and forgotten-lease repeats, all three of which were red above).
+  - Leaving `Queue.latest` unchanged on a failed claim: unchanged code read no clock
+    before `next()`, so `Queue.latest` stayed unchanged on failure; `red_7a_failed_claim_reads_clock_once_before_asking_source`
+    showed the unchanged code failed to read the clock once before asking the source, and
+    `S099`/`S100`'s 3-reading probe pins that the new read-first order keeps today's
+    held-time behaviour.
+  - Rejecting a well-formed non-v7 UUID over HTTP (`409 lease_not_active` on wire row 8)
+    once the 36-character parser is in place: tested directly in
+    `crates/pachinko/tests/http.rs::a_malformed_lease_id_is_bad_request` over all four
+    lease routes, and unconditional across all `LeaseIds` implementations because `Queue`
+    rejects non-v7 ids on claim (red above).
+  - `UniqueLeaseId` and `LeaseIdsBelowLast` positive controls (`should_panic`) and walk
+    assertions: added once `Snapshot.last_lease_id` existed.
+
 ### The code, the double, the handbook (steps 8 to 10)
+
+Dated `2026-12-10` (`America/Los_Angeles`).
+
+- **Step 8 (`3bf3dd5`, Rust library and service):**
+  - `crates/libpachinko/src/`: `LeaseId` prints/parses strictly as 36-character hyphenated
+    lower-case UUID (`8-4-4-4-12`), adds `LeaseId::is_uuid_v7`, replaces
+    `ParseLeaseIdError::NotThirtyTwoHexDigits` with `ParseLeaseIdError::Malformed`;
+    `LeaseIds::next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`
+    with shared pure `lease_ids::next_uuid_v7(now, last, seed)` (layout L4 `r = 64, z = 9`,
+    full raw-128-bit `smallest_v7_above_at`) and stateless zero-seeded `CountingLeaseIds`;
+    `LeaseIdError` has `Exhausted`, `TimestampOutOfRange(Timestamp)`,
+    `NotAboveLast { given, last }` and `NotUuidV7(LeaseId)`; `Queue` holds `last_lease_id`
+    (from `0`), exposes it on `testing::Snapshot`, exposes `lease_id` on `LeaseView`, and
+    in `claim_front_pocket` reads `now` once without mutating `self.latest`, calls
+    `lease_ids.next(now, self.last_lease_id)`, enforces `lease > self.last_lease_id` and
+    `lease.is_uuid_v7()`, and commits `self.latest`, `self.last_lease_id` and the lease
+    only after all checks pass (a stepped id never moves `self.latest`).
+  - `crates/pachinko/src/`: replaces `EpochSerialLeaseIds` with `UuidV7LeaseIds` (draws
+    64 random bits once at start via `getrandom::u64()`, refuses to start on RNG failure,
+    delegates to `next_uuid_v7`); replaces `ServeError::LeaseIdsExhausted` with
+    `ServeError::LeaseId(#[from] LeaseIdError)` stopping the owner on any `LeaseIdError`
+    while leaving that pull unanswered; adds `lease_id` to `GET /consumers/{consumer_id}/lease`.
+  - `getrandom` stays in `crates/pachinko/Cargo.toml` (L6 was not chosen), `Cargo.lock`
+    is untouched, and `just lock` did not run.
+  - `loadgen/`: re-read `loadgen/src/client.rs` (`batch` treats `lease_id` as an opaque
+    `String` and `lease_expires_at` reads only `expires_at` from the lease read).
+    `loadgen/` is unchanged against `origin/quint-spec`, and `just test-loadgen` passes
+    (14/14).
+- **Step 9 (`801b6b0`, Python double):**
+  - `Lease.id` is typed `int`, matching `docs/specs/pachinko.allium`'s `id: Integer` (step
+    2 found no reason against).
+  - `double/pachinko_double/`: `LeaseIds.next_id(now, last)` and `SequentialLeaseIds`
+    over zero-seeded `next_uuid_v7`, `_State.last_lease_id` / `Snapshot.last_lease_id`
+    from `0`, `Outcome.draw_lease_id(now)` enforcing `lease_id > last` and `is_uuid_v7`
+    with `Defect` before commit, `LeaseView.lease_id`, `UniqueLeaseId` and
+    `LeaseIdsBelowLast` in `REGISTRY` (35 invariants total).
+  - `double/tests/`: `SCENARIO_COUNT = 99`, `INVARIANT_COUNT = 35`; ported S027, S028,
+    S076, S090, new S098 to S101, positive controls for both new invariants, and unit
+    tests of `next_uuid_v7` including non-canonical `last`; replaced all literal
+    `lease-N` strings.
+  - `double/README.md` (with `pycon` transcripts verified by `test_guide.py`),
+    `double/SPEC-NOTES.md` (finding 3 marked applied; N05, N15, N23, N24, flowchart,
+    rulings table and matrix alt text updated; N05 `impl-choice` and "the double's"
+    labels removed), and `double/diagrams/findings-notes.svg` updated.
+- **Step 10 (`801b6b0`, handbook, decision 0019, catalog, `CHANGELOG.md`):**
+  - Updated `docs/reference/http-api.md`, `docs/reference/testing.md` (99 scenarios, 35
+    invariants, S027/S028/S076/S090 and new S098–S101), `docs/reference/api.md`,
+    `docs/decisions/0019-service-runtime-tokio-and-http.md` (original `**Lease ids.**`
+    paragraph kept verbatim with dated revision note) and `docs/decisions/README.md`,
+    `docs/explanation/architecture.md` (with the one canonical statement of the
+    restart/WAL requirement), `docs/explanation/tick-order.md`,
+    `docs/how-to/test-and-debug.md`, `docs/how-to/work-with-the-specs.md` (39 properties,
+    21 mutants, 42/51 runs), `docs/project/repository-map.md`,
+    `docs/project/terminology.md`, `README.md`, `crates/libpachinko/README.md`,
+    `crates/pachinko/README.md`, and both Unreleased sections of `CHANGELOG.md`.
+
+#### Gate and check outputs at `801b6b0`
+
+`just semver origin/quint-spec` at `801b6b0` (exit 100 — 3 intentional major breaks, all
+recorded in `CHANGELOG.md`):
+
+```text
+semver: libpachinko baseline origin/quint-spec
+    Checking libpachinko v0.1.0 -> v0.1.0 (no change; assume minor)
+     Checked [   0.061s] 202 checks: 199 pass, 3 fail, 0 warn, 58 skip
+
+--- failure enum_variant_missing: pub enum variant removed or renamed ---
+Failed in:
+  variant ParseLeaseIdError::NotThirtyTwoHexDigits
+  variant LeaseIdError::StillActive
+
+--- failure method_parameter_count_changed: pub method parameter count changed ---
+Failed in:
+  libpachinko::LeaseView::new takes 3 parameters, but now takes 4 parameters
+
+--- failure trait_method_parameter_count_changed: pub trait method parameter count changed ---
+Failed in:
+  LeaseIds::next now takes 2 instead of 0 parameters
+
+     Summary semver requires new major version: 3 major and 0 minor checks failed
+exit 100
+```
+
+`just coverage`, `just effects`, `just deps-unused`, `just python-double`,
+`just test-loadgen`, `just check-docs` and `just check` at `801b6b0`:
+
+```text
+just coverage (via just check):
+  288 tests run: 288 passed, 0 skipped
+  TOTAL  8054 regions (98.35%), 619 functions (99.52%), 4807 lines (42 missed, 99.13%)
+  exit 0
+
+just effects:
+  effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;
+  effects: the fixture trips every ban exactly once, and pachinko trips none.
+  exit 0
+
+just deps-unused:
+  ✓ no issues found
+  exit 0
+
+just python-double:
+  python-double: Python 3.14.10
+  Ran 291 tests in 0.521s
+  OK
+  exit 0
+
+just test-loadgen:
+  test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  exit 0
+
+just check-docs:
+  markdownlint.............................................................Passed
+  typos....................................................................Passed
+  lychee...................................................................Passed
+  Validated 57 pages and 58 canonical topics.
+  exit 0
+
+just check (note: just verify-quint is run locally by the manager):
+  check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+  The worktree matches the check baseline.
+  All checks passed and the worktree is unchanged.
+  exit 0
+```
 
 ### What T42 and T47 are owed
 
@@ -2198,9 +2398,11 @@ variants (the selected `2a` text rejects any `now >= 2^48` before `last` is insp
   true of the module's letter when T52 lands lookup by id; in `quint/pachinko.qnt`,
   `Batch.lease` and `StepRelease.lease` stay list indices until T52 moves them to `id`.
 - **T42 / T55 (`tickets/T55-land-clock-model.md`):** T42's follow-up had not merged at
-  `1fe682d`. Reading 2 (a stepped id's timestamp does not advance `Queue.latest`) and
-  keeping `Queue.latest` unchanged on a failed claim will be pinned in step 7 and noted
-  for T55.
+  `1fe682d`. Both behaviours are pinned in `crates/libpachinko/tests/queue/pull.rs` with
+  comments noting them for T42/T55: reading 2 (a stepped id's timestamp does not advance
+  `Queue.latest`, pinned in `S098` / `assert_rollover_keeps_queue_now`) and keeping
+  `Queue.latest` unchanged on a failed claim (keeping today's behaviour, pinned by the
+  3-reading probe in `S099` and `S100` / `assert_failed_claim_keeps_held_time`).
 
 ### Adversarial reviews
 
