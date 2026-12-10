@@ -279,18 +279,24 @@ the MVP wave.
 ## How to pick up a ticket
 
 1. Create a worktree on the branch the ticket's `branch:` field names, from `main`,
-   after every ticket it depends on has merged. `<branch>` is that field
-   (`ticket/t05-agent-contract`) and `<id>` the ticket id (`T05`):
+   after every ticket it depends on has merged:
 
    ```sh
-   supacode repo worktree-new --branch <branch> --base main --name <id>
+   branch=ticket/t05-agent-contract
+   id=T05
+   supacode repo worktree-new --branch "$branch" --base main --name "$id"
    ```
 
    Outside a Supacode terminal:
 
    ```sh
-   git worktree add ../<id> -b <branch> main
+   branch=ticket/t05-agent-contract
+   id=T05
+   git worktree add ../"$id" -b "$branch" main
    ```
+
+   `branch` is the ticket's `branch:` field (`ticket/t05-agent-contract`) and `id` is
+   the ticket id (`T05`).
 
    Then run `just initialize` in the new worktree (network, authorised), except in T00,
    which creates the `Justfile`. The `Justfile` puts the worktree's own gitignored

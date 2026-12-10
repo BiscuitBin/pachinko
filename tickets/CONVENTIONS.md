@@ -870,7 +870,7 @@ repository ships to its own contributors.
 - **When.** At each checkpoint a ticket marks: before a file freezes, before each
   "Authorisation required" stop, after a design choice later steps build on, and before
   the ticket's final commit.
-- **Who reviews.** Codex with `-m gpt-6-astra`, or Claude Code with
+- **Who reviews.** Codex with `-m gpt-6.2-sol`, or Claude Code with
   `--model claude-opus-5-5`. Use the harness the executing agent is not, if it is on
   `PATH`, so that the review does not share the author's blind spots; otherwise use the
   same harness's preferred model. A weaker model is used only if neither is available,
@@ -880,15 +880,30 @@ repository ships to its own contributors.
   the worktree (`claude` takes no directory flag):
 
   ```sh
-  codex exec -m gpt-6-astra -s read-only -C <worktree> \
-    -o ai_tmp/review/<id>-<n>/findings-<lens>.md "<brief>"
-  claude -p --model claude-opus-5-5 --permission-mode plan "<brief>" \
-    > ai_tmp/review/<id>-<n>/findings-<lens>.md
+  worktree=.
+  id=T05
+  n=1
+  lens=conformance
+  brief='Review the diff against T05.'
+  codex exec -m gpt-6.2-sol -s read-only -C "$worktree" \
+    -o ai_tmp/review/"$id"-"$n"/last-"$lens".md "$brief" \
+    < /dev/null >| ai_tmp/review/"$id"-"$n"/log-"$lens".txt 2>&1
+  { printf 'Source: last-message\n'; cat ai_tmp/review/"$id"-"$n"/last-"$lens".md; } \
+    >| ai_tmp/review/"$id"-"$n"/findings-"$lens".md
+  claude -p --model claude-opus-5-5 --permission-mode plan "$brief" \
+    > ai_tmp/review/"$id"-"$n"/findings-"$lens".md
   ```
 
-  `<id>` is the ticket id, `<n>` the checkpoint's place among the ticket's checkpoints,
-  counting from 1, and `<lens>` is `conformance` or `breakage`. A second round (below)
-  writes beside the first with a `-2` suffix.
+  `worktree` is the worktree path, `id` is the ticket id, `n` is the checkpoint's place
+  among the ticket's checkpoints, counting from 1, `lens` is `conformance` or `breakage`,
+  and `brief` is the review prompt. A second round (below) writes beside the first with a
+  `-2` suffix. `< /dev/null` closes stdin so `codex exec` does not block waiting for piped
+  input in the background. Under `-s read-only`, Codex cannot write any file, so the brief
+  tells the reviewer it cannot write files and must put its complete findings in its final
+  message; `-o` holds only that last message in `last-"$lens".md`, and the runner copies
+  it to `findings-"$lens".md` with a first line `Source: last-message`. `log-"$lens".txt`
+  is what recovers a lost message, and `>|` is for shells with `noclobber`. `claude -p`
+  prints its findings to stdout, so its redirection writes `findings-"$lens".md` directly.
 - **Phase 1, review.** Two reviewer subagents run in parallel, each with a fresh context
   and one lens:
   - **(a) Conformance.** The diff against the ticket's Goal, Files touched, acceptance
@@ -905,17 +920,22 @@ repository ships to its own contributors.
   The brief gives the ticket's path, this document's path, `git diff main...HEAD` plus
   the uncommitted changes (or the artefact under review, such as a dry run or a list),
   and the checkpoint's questions. It does not give the author's reasoning or the
-  hand-back notes' conclusions. Reviewers are read-only. Each finding has an id, a
-  `file:line`, the claim, a concrete failure scenario, a severity (high, medium or low)
-  and its evidence.
+  hand-back notes' conclusions. Reviewers are read-only; under `-s read-only`, the Codex
+  brief tells the reviewer it cannot write files and must put its complete findings in its
+  final message. Each finding has an id, a `file:line`, the claim, a concrete failure
+  scenario, a severity (high, medium or low) and its evidence.
 - **Phase 2, triage.** Separate subagents, neither the reviewers nor the executing agent,
   check every finding against the code, by running a command or reading the pinned
   source. Each finding is marked valid, with a fix written, or invalid, with the reason.
-  The verdicts go to `ai_tmp/review/<id>-<n>/verdicts.md`. Subagents pass file paths to
-  each other, not pasted text.
+  On a ticket with `estimated_size: S`, the executing agent may triage findings inline
+  instead, except that any finding it would mark invalid still goes to a separate triage
+  subagent (neither the reviewer nor the executing agent), so an author never rejects a
+  finding against its own work. The verdicts go to `ai_tmp/review/<id>-<n>/verdicts.md` at
+  every size. Subagents pass file paths to each other, not pasted text.
 - **Phase 3, apply.** The triage subagents apply the valid fixes one at a time, never two
-  writers at once. Then the executing agent re-runs the checkpoint's verification
-  commands, and `just check` at the final checkpoint.
+  writers at once — or, on a size-S ticket triaged inline, the executing agent applies
+  them itself. Then the executing agent re-runs the checkpoint's verification commands,
+  and `just check` at the final checkpoint.
 - **Scope guard.** A fix edits only files in the ticket's Files touched. A valid finding
   whose fix lies outside that list, in a frozen file or in another lane's file, is handed
   back under §11 and never applied. At an authorisation checkpoint the fixes change what
@@ -927,6 +947,7 @@ repository ships to its own contributors.
   brief carries only this repository's content and the L, B and T files the ticket
   cites, never a credential.
 - **Record.** The hand-back notes record, for each checkpoint: the harness and model, the
-  findings, each verdict with a one-line reason, what was applied, what was handed back,
-  and the re-run output, headed by the commit it ran at (§11). The raw files stay in
-  `ai_tmp/` and are never committed.
+  path to `ai_tmp/review/<id>-<n>/verdicts.md` (written at every size) and whether triage
+  was inline or by separate subagent, the findings, each verdict with a one-line reason,
+  what was applied, what was handed back, and the re-run output, headed by the commit it
+  ran at (§11). The raw files stay in `ai_tmp/` and are never committed.

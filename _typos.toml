@@ -24,10 +24,16 @@ mis = "mis"
 # The tickets name "als" as the word this file once listed and now does not
 # need; the checker's dictionary rewrites it to "also".
 als = "als"
-# T10 cites commit 097ede1, whose letters the checker reads as a misspelt "edge".
+# T10, T11, CONVENTIONS.md and docs/reference/configuration.md still name "ede"
+# as the word T10 once added for 097ede1; commit ids now pass via extend-ignore-re.
 ede = "ede"
 
 [default]
-# A Markdown link to a heading in the same file uses GitHub's slug of that
-# heading, which drops apostrophes: "the entity's key" becomes "entitys-key".
-extend-ignore-re = ['\]\(#[a-z0-9_-]+\)']
+extend-ignore-re = [
+  # A Markdown link to a heading in the same file uses GitHub's slug of that
+  # heading, which drops apostrophes: "the entity's key" becomes "entitys-key".
+  '\]\(#[a-z0-9_-]+\)',
+  # Short and full Git commit ids (7 to 40 lowercase hex digits), whose letter
+  # runs otherwise look like misspellings (for example, 097ede1 -> edge, be7caf3 -> calf).
+  '\b[0-9a-f]{7,40}\b',
+]

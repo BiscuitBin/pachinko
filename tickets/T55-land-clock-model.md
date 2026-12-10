@@ -1441,14 +1441,15 @@ line that must print nothing follows its positive control. Set `base` to the bas
 step 0 named, and `base_plan` to the file step 1 saved. `stop` prints its reason and
 ends the run with status 1: run the block as a script, or in a shell that may be lost.
 
-```sh
+```bash
 set -o pipefail
 stop() { echo "STOP: $*" >&2; exit 1; }
 base=origin/quint-spec
 # the file step 1 saved: what the planner printed for the module as the base has it
 base_plan=
 [ -s "$base_plan" ] || stop "set base_plan to the file step 1 saved"
-mkdir -p ai_tmp/t55 && tmp=$(mktemp -d ai_tmp/t55/verify.XXXXXX) || stop "no temporary directory"
+mkdir -p ai_tmp/t55 || stop "no temporary directory"
+tmp=$(mktemp -d ai_tmp/t55/verify.XXXXXX) || stop "no temporary directory"
 mb=$(git merge-base HEAD "${base}") || stop "no merge base with ${base}"
 [ -n "$mb" ] || stop "empty merge base"
 # a model or a double the base held and the tree lost is a stop, not a skip

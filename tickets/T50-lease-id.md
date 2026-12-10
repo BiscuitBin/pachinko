@@ -1312,7 +1312,7 @@ spelling, so a new sentence or test name that counts a UUID's 32 digits fails it
 it otherwise, or narrow the pattern and say so in the hand-back. The second matches
 `EpochSerial`, so the real source takes a name that is true of it.
 
-```sh
+```bash
 set -o pipefail
 base=origin/main
 just check-specs; echo "exit $?"
@@ -1363,7 +1363,7 @@ rg -o --no-filename -r '$1' '^\s*// scenario: (S0(?:27|76|90))$' crates/libpachi
   >| ai_tmp/t50-scenarios.txt
 rc=$?; echo "rg exit $rc (must be 0)"
 n=$(sort -u ai_tmp/t50-scenarios.txt | wc -l)
-[ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; echo "exit $? ($((n)) of 3)"
+if [ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; then echo "exit 0 ($((n)) of 3)"; else echo "exit 1 ($((n)) of 3)"; fi
 rg -n '^\s*// scenario: S028$' crates/pachinko/tests/http.rs; echo "exit $?"
 # each of the three new obligations is tagged, on a line that is a tag and nothing
 # else, with the search's status tested as above (rg exit 0, then exit 0, "3 of 3")
@@ -1372,7 +1372,7 @@ rg -o --no-filename -r '$1' \
   crates >| ai_tmp/t50-obligations.txt
 rc=$?; echo "rg exit $rc (must be 0)"
 n=$(sort -u ai_tmp/t50-obligations.txt | wc -l)
-[ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; echo "exit $? ($((n)) of 3)"
+if [ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; then echo "exit 0 ($((n)) of 3)"; else echo "exit 1 ($((n)) of 3)"; fi
 # the claim rule's rule-failure ids that are tagged are exactly the ids the planner
 # prints for it, the new one among them (.4, or .5 where T46's requires has merged):
 # each list is written with its status shown (exit 0 each), neither is empty, and
@@ -1383,7 +1383,7 @@ rg -o 'rule-failure\.PullClaimsFrontPocket\.[0-9]+' ai_tmp/t50-plan.json | sort 
 rg -o --no-filename -r '$1' \
   '^\s*// obligation: (rule-failure\.PullClaimsFrontPocket\.[0-9]+)$' crates | sort -u \
   >| ai_tmp/t50-tagged.txt; echo "exit $?"
-[ -s ai_tmp/t50-planned.txt ] && [ -s ai_tmp/t50-tagged.txt ]; echo "exit $?"
+if [ -s ai_tmp/t50-planned.txt ] && [ -s ai_tmp/t50-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 diff ai_tmp/t50-planned.txt ai_tmp/t50-tagged.txt; echo "exit $?"
 # the two tags step 5 may have moved still have a home (exit 0 each)
 rg -c 'obligation: rule-success\.PullWithinLease$' crates; echo "exit $?"

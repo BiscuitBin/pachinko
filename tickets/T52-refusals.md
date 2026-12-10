@@ -967,7 +967,7 @@ step 0 named. `double/SPEC-NOTES.md` is not searched for the old names: it keeps
 where a note records the past. Finished tickets under `tickets/` are not searched. If
 step 4 gave a guarantee another name, use that name below and say so.
 
-```sh
+```bash
 set -o pipefail
 base=origin/main
 rules='AckMarksRecord|AckRepeats|NackMarksRecord|NackRepeats|Renew|ReleaseRequeuesPocket|ReleaseIdlesEmptyPocket'

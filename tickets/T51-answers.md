@@ -1165,7 +1165,7 @@ old names: each may name what went. A new sentence in the double's tests or guid
 says a join or a tick "answers nothing" fails the last search: word it otherwise, or
 narrow the pattern and say so in the hand-back.
 
-```sh
+```bash
 set -o pipefail
 base=origin/main
 just check-specs; echo "exit $?"

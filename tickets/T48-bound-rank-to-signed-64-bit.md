@@ -147,7 +147,7 @@ of a rank just outside the bound (`2^63` and `-2^63 - 1`).
 
 ## Verification
 
-```sh
+```bash
 set -o pipefail
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"

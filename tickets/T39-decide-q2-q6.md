@@ -360,7 +360,7 @@ follows a positive control over the same files. The searches span lines (`-U`) a
 since the prose wraps. At step 2, before any edit, the stale-question search is run once and
 must match, in `crates/libpachinko/src/testing.rs` among others: that shows it can.
 
-```sh
+```bash
 set -o pipefail
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
