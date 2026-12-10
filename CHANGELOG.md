@@ -246,13 +246,15 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   the service still refuses to start if the RNG fails. `ServeError::LeaseId` replaces
   `ServeError::LeaseIdsExhausted`, stopping the owner on any `LeaseIdError` while
   leaving that pull unanswered.
+- BREAKING: every JSON request body now refuses any field its route does not read with
+  400 `bad_request`, naming the unknown field and, on a batch row, serde's 0-based
+  `records[n]` path, and applying nothing. A publish or batch that still sends
+  `publisher_id` is therefore refused rather than accepted with the field ignored.
 - BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.
 - BREAKING: a publish names no publisher. The body of
-  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`. A
-  body that still sends `publisher_id` is accepted and the field ignored, as every field
-  a route does not read is.
+  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`.
 - A consumer id is accepted on first use, by decision 0027.
   `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket.
   `GET /consumers/{consumer_id}/lease` answers 204 for every id that holds no lease,

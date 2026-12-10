@@ -12,12 +12,14 @@ use crate::actor::RowOutcome;
 
 /// The body of `POST /records`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct BatchBody {
     records: Vec<BatchRow>,
 }
 
 /// One row of a batch publish.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BatchRow {
     pocket_key: String,
     record_key: String,

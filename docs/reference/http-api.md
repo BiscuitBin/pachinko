@@ -48,9 +48,11 @@ pull within the first's lease, either can ack, nack, renew or release under it, 
 release by one ends it for both, and nothing detects or refuses the sharing. Workers
 that are each to hold a pocket of their own each send an id of their own.
 
-A field a JSON body carries that its route does not read is ignored, on every route. A
-client that still sends the `publisher_id` a publish once required is therefore
-accepted, and the field changes nothing.
+Every JSON request body refuses any field its route does not read with 400 `bad_request`,
+naming the unknown field, and nothing is applied. A client that still sends the
+`publisher_id` a publish once required is therefore refused. On `POST /records`, an
+unknown field inside a row is named by serde's 0-based path (for example
+`records[1].publisher_id`), and no row in the batch is applied.
 
 A publish above the stored rank answers `superseded` whether or not a consumer holds the
 key. When the record is waiting, the version it replaces is shed at once. When the
@@ -204,15 +206,17 @@ fails:
 | Check | Refusal |
 | --- | --- |
 | The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
-| The body is not the JSON the route takes, or `records` is empty | 400 `bad_request` |
+| The body is not the JSON the route takes (including any unknown field on the body or on a row), or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path) |
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
-| A row's payload is not base64, the first such row | 400 `bad_request`, naming the row |
-| A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row |
+| A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
+| A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row (`row N`) |
 
-Rows are counted from 1. Every row is checked for base64 before any row's size is
-checked. An empty `records` is refused because a batch carries at least one row: a
-request that publishes nothing is answered as malformed, not with 200 and no outcomes.
-No other check depends on a first row.
+JSON deserialization errors (such as an unknown, missing or wrongly typed field in a row)
+name the row using serde's 0-based path (`records[n]`), while the route's own checks
+(base64 decoding and payload size) count rows from 1 (`row 1`, `row 2`). Every row is
+checked for base64 before any row's size is checked. An empty `records` is refused because
+a batch carries at least one row: a request that publishes nothing is answered as
+malformed, not with 200 and no outcomes. No other check depends on a first row.
 
 The three caps are not chosen to fit together, and the body cap is the outer bound. A
 1,000-row batch, the `--max-batch-rows` default, fits under the 16 MiB `--max-body-bytes`
@@ -282,7 +286,7 @@ exhaustive map in `crates/pachinko/src/http.rs` gives each code its status:
 | `lease_not_yours` | 403 | A lease action names another consumer id's active lease. |
 | `record_not_held` | 404 | An ack or nack names a record the lease's pocket does not hold. |
 | `mark_conflict` | 409 | An ack names a record already nacked under the lease, or a nack one already acked; the first mark stands. |
-| `bad_request` | 400 | The body is not the JSON the route takes, a field is missing, a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
+| `bad_request` | 400 | The body is not the JSON the route takes, a field is missing or unknown, a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
 | `too_many_rows` | 413 | A batch carries more rows than `--max-batch-rows`. |
 | `payload_too_large` | 413 | A payload decodes to more bytes than `--max-payload-bytes`; the message names the row. |
 | `body_too_large` | 413 | The request body is longer than `--max-body-bytes`. |

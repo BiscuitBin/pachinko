@@ -753,33 +753,123 @@ async fn each_lease_action_by_a_consumer_id_never_seen_before_is_answered_by_the
     serve_while(first_use_lease_actions).await;
 }
 
-// A publish names no publisher. A body that still sends `publisher_id` is accepted
-// and the field ignored, as every unknown field on every body is, so the publish
-// answers and lands as one without it (T45, the maintainer's answer 3b).
-fn stale_publisher_id(client: &Client) {
-    let put = |pocket: &str, body: &Value| {
-        let path = format!("/pockets/{pocket}/records/k");
-        client.json("PUT", &path, body)
-    };
-    let replies = [
-        put(
-            "with",
-            &json!({"publisher_id": "nobody", "rank": 1, "payload": "dg=="}),
-        ),
-        put("without", &json!({"rank": 1, "payload": "dg=="})),
-    ];
-    let created = (200, json!({"outcome": "created"}));
-    assert_eq!(replies, [created.clone(), created]);
-    for (consumer, pocket) in [("c1", "with"), ("c2", "without")] {
-        let (status, batch) = client.pull(consumer, 10);
-        assert_eq!((status, &batch["pocket_key"]), (200, &json!(pocket)));
-        assert_eq!(records(&batch), [record("k", 1, b"v")]);
-    }
+/// Asserts `reply` is the refusal `status` with code `code`, its message
+/// containing `says`.
+fn assert_refused(reply: &(u16, Value), status: u16, code: &str, says: &str) {
+    assert_eq!(
+        (reply.0, &reply.1["error"]),
+        (status, &json!(code)),
+        "{reply:?}"
+    );
+    let message = reply.1["message"].as_str().unwrap();
+    assert!(message.contains(says), "{message:?} lacks {says:?}");
+}
+
+// A publish names no publisher, and every request body refuses any field its route
+// does not read (T54): a publish that still sends `publisher_id` answers 400
+// `bad_request` naming the field, and nothing lands.
+fn publish_unknown_field(client: &Client) {
+    let reply = client.json(
+        "PUT",
+        "/pockets/pk/records/k",
+        &json!({"publisher_id": "nobody", "rank": 1, "payload": "dg=="}),
+    );
+    assert_refused(&reply, 400, "bad_request", "unknown field `publisher_id`");
+    assert_eq!(
+        client.pull("c1", 10),
+        (200, json!({"outcome": "no_pocket"})),
+        "nothing landed"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_publish_that_still_sends_publisher_id_is_accepted_and_the_field_ignored() {
-    serve_while(stale_publisher_id).await;
+async fn a_publish_with_an_unknown_field_is_bad_request_and_lands_nothing() {
+    serve_while(publish_unknown_field).await;
+}
+
+// A pull body with a field the route does not read answers 400 `bad_request`
+// naming the field and claims nothing (T54).
+fn pull_unknown_field(client: &Client) {
+    assert_eq!(client.publish("pk", "k", 1, b"v").0, 200);
+    let reply = client.json(
+        "POST",
+        "/consumers/c1/pull",
+        &json!({"limit": 10, "extra": true}),
+    );
+    assert_refused(&reply, 400, "bad_request", "unknown field `extra`");
+    assert_eq!(client.lease("c1"), (204, Value::Null), "nothing claimed");
+    let (status, batch) = client.pull("c2", 10);
+    assert_eq!((status, &batch["pocket_key"]), (200, &json!("pk")));
+    assert_eq!(records(&batch), [record("k", 1, b"v")]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pull_with_an_unknown_field_is_bad_request_and_claims_nothing() {
+    serve_while(pull_unknown_field).await;
+}
+
+/// Publishes one record, claims it under `c1`, steps past the pull's millisecond,
+/// sends `body` to `POST /leases/{lease}/{action}`, and checks that it answers 400
+/// `bad_request` naming `extra` without changing the lease or its held record.
+fn lease_action_unknown_field(client: &Client, action: &str, body: &Value) {
+    assert_eq!(client.publish("pk", "k", 1, b"v").0, 200);
+    let lease = lease_of(&client.pull("c1", 10).1);
+    let before = client.lease("c1");
+    assert_eq!(before.0, 200, "{before:?}");
+    // The server reads a real millisecond clock: step past the pull's millisecond,
+    // so a request that extended the lease would show.
+    std::thread::sleep(Duration::from_millis(5));
+    assert_refused(
+        &client.act(&lease, action, body),
+        400,
+        "bad_request",
+        "unknown field `extra`",
+    );
+    assert_eq!(client.lease("c1"), before, "the refusal changes nothing");
+}
+
+fn ack_unknown_field(client: &Client) {
+    lease_action_unknown_field(
+        client,
+        "ack",
+        &json!({"consumer_id": "c1", "record_key": "k", "extra": 1}),
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ack_with_an_unknown_field_is_bad_request_and_changes_nothing() {
+    serve_while(ack_unknown_field).await;
+}
+
+fn nack_unknown_field(client: &Client) {
+    lease_action_unknown_field(
+        client,
+        "nack",
+        &json!({"consumer_id": "c1", "record_key": "k", "extra": 1}),
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_nack_with_an_unknown_field_is_bad_request_and_changes_nothing() {
+    serve_while(nack_unknown_field).await;
+}
+
+fn renew_unknown_field(client: &Client) {
+    lease_action_unknown_field(client, "renew", &json!({"consumer_id": "c1", "extra": 1}));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renew_with_an_unknown_field_is_bad_request_and_changes_nothing() {
+    serve_while(renew_unknown_field).await;
+}
+
+fn release_unknown_field(client: &Client) {
+    lease_action_unknown_field(client, "release", &json!({"consumer_id": "c1", "extra": 1}));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_release_with_an_unknown_field_is_bad_request_and_changes_nothing() {
+    serve_while(release_unknown_field).await;
 }
 
 // The join routes are gone (T45): a client that still joins is answered as for any

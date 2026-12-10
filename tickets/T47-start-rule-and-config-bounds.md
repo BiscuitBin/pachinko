@@ -541,7 +541,7 @@ follows a positive control over the same files. `<StartRule>` is the rule's name
 landed; replace it before running. At step 0, before any edit, the `impl-choice` search
 is run once over `double` if the base holds it and must match: that shows it can.
 
-```sh
+```bash
 set -o pipefail
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"

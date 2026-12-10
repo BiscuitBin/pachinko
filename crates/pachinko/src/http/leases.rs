@@ -12,6 +12,7 @@ use super::{AppState, BoundedJson, Refusal, unmapped};
 
 /// The body of `POST /leases/{lease_id}/ack` and `.../nack`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SettleBody {
     consumer_id: String,
     record_key: String,
@@ -19,6 +20,7 @@ pub(super) struct SettleBody {
 
 /// The body of `POST /leases/{lease_id}/renew` and `.../release`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct LeaseBody {
     consumer_id: String,
 }
