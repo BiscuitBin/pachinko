@@ -1,7 +1,7 @@
 ---
 id: QM20
 title: "The start is two constants, and `pachinko_walk` still starts empty"
-status: todo
+status: closed
 depends_on: [QM18]
 parallel_with: []
 branch: ticket/qm20-start-constants
@@ -11,6 +11,11 @@ estimated_size: S
 # QM20: The start is two constants, and `pachinko_walk` still starts empty
 
 ## Context
+
+**Closed (2026-12-09), not built.** T45 removed joining (decision 0027) and landed
+first, as its answer X1 ruled. The empty start spends no step on a join, so there is no
+second start for an instance to set, and the two constants this ticket adds would hold
+nothing. QM21 and QM22 are closed with it.
 
 After QM05 the Quint model, `quint/pachinko.qnt`, has twelve rules and one instance,
 `pachinko_walk`, whose `init` is the empty deployment: nobody has joined, and there is
