@@ -1428,9 +1428,34 @@ Changed files on this branch:
     - `B23` (`INVALID`): skipped (step 9's post-merge Verification quote was not yet due at `eb871af`; marked step 6's `b9c9dc3` `just check` quote as superseded by the closing Verification quote below).
   - **Applied vs handed back:** 31 valid or partly valid findings applied across `docs/explanation/prior-art.md`, `tickets/README.md`, `tickets/T60-record-names-and-put-route.md` and `tickets/T53-pockets-as-object-storage.md`; 2 partly valid findings (`C12`, `B7`) handed back under Open points; 4 invalid findings (`C5`, `B3`, `B21`, `B23`) skipped.
 
-#### Verification at `<sha>`
+#### How this ticket was run
 
-Run and quoted by the manager at the closing commit after setting `status: done`.
+A manager (Claude Code, `claude-opus-5-5`) ran the gates, the reviews and the maintainer's Stops; a builder (Antigravity `agy`, `gemini-4-carbon-high`) read, probed and drafted. The first builder ran as a remote agent (`agy --remote-agent`, conversation `1cbe73b6-9272-42d4-8f0b-4b9c037545b5`). It did step 2 and wrote Stop 1 on `2026-12-09`, but its push failed with HTTP `403` (the repository was not attached to its Antigravity project), and then its remote environment allowance ran out. So its commit `7899e2e` never reached `origin` and its text was lost. On the maintainer's choice ("Option 2 but you need to do your best to capture the work of the remote agent."), a local builder ran in this worktree from then on. It redid step 2 from the tree, using the remote builder's summary, which the manager captured from its terminal, only as a check. The maintainer answered Stop 1 before the switch, so nothing was asked twice.
+
+#### Verification at `c94ba47`
+
+Run by the manager on `2026-12-10` at `c94ba47` with no uncommitted changes, after `git fetch origin` showed `origin/quint-spec` still at `947fa52` (merged at `504de39`). The block ran under `bash` with `base=origin/quint-spec`, and with the values for the branch taken: `section=yes` (step 5 wrote the section) and `followups='tickets/T60-record-names-and-put-route\.md'` (the maintainer asked for `T60` at step 7). The script's own exit status was `0`. The printed lines, in order; `just check-docs` and `just check` are cut to their last lines:
+
+```text
+Validated 57 pages and 58 canonical topics.
+exit 0
+1
+exit 0
+1
+exit 0
+1
+exit 0
+git diff: exit 0
+exit 0
+git diff: exit 0
+exit 0
+exit 0
+All checks passed and the worktree is unchanged.
+exit 0
+exit 0
+```
+
+Line by line: `just check-docs` exit `0`; the positive control finds this ticket in the diff (`1`, exit `0`); the section heading is found (`1`, exit `0`); the diff names the page (`1`, exit `0`); the protected-path read succeeds and lists nothing under `docs/specs`, `crates`, `double` or `quint` (exit `0` twice); the changed-names read succeeds and is not empty (exit `0` twice); no changed path falls outside the allowed set (exit `0`); `just check` ends `All checks passed and the worktree is unchanged.` (exit `0`); `git status --short` prints nothing (exit `0`).
 
 ## Open points
 
