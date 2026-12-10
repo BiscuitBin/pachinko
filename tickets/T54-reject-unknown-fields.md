@@ -146,6 +146,59 @@ git status --short; echo "exit $?"
 
 ### Red tests
 
+Ran at `d79281b` (`cargo test --package pachinko --test http --locked -- --test-threads=1`,
+exit 101: 23 passed, 6 failed; and
+`cargo test --package pachinko --test batch_publish --locked -- --test-threads=1`, exit 101:
+13 passed, 2 failed). Every new wire test failed red; every existing wire test passed.
+
+`crates/pachinko/tests/http.rs`:
+
+```text
+a_publish_with_an_unknown_field_is_bad_request_and_lands_nothing
+  assertion `left == right` failed: (200, Object {"outcome": String("created")})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+
+a_pull_with_an_unknown_field_is_bad_request_and_claims_nothing
+  assertion `left == right` failed: (200, Object {"expires_at": Number(1796869856113), "lease_id": String("10c16d2d5705526e0000000000000001"), "outcome": String("batch"), "pocket_key": String("pk"), "records": Array [Object {"payload": String("dg=="), "rank": Number(1), "record_key": String("k")}]})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+
+an_ack_with_an_unknown_field_is_bad_request_and_changes_nothing
+  assertion `left == right` failed: (200, Object {"outcome": String("acked")})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+
+a_nack_with_an_unknown_field_is_bad_request_and_changes_nothing
+  assertion `left == right` failed: (200, Object {"outcome": String("nacked")})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+
+a_renew_with_an_unknown_field_is_bad_request_and_changes_nothing
+  assertion `left == right` failed: (200, Object {"expires_at": Number(1796869856143)})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+
+a_release_with_an_unknown_field_is_bad_request_and_changes_nothing
+  assertion `left == right` failed: (200, Object {"pocket": String("queued")})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+```
+
+`crates/pachinko/tests/batch_publish.rs`:
+
+```text
+a_batch_body_with_an_unknown_field_is_bad_request_and_applies_no_row
+  assertion `left == right` failed: (200, Object {"outcomes": Array [String("created")]})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+
+a_batch_row_with_an_unknown_field_is_bad_request_naming_the_row_and_applies_no_row
+  assertion `left == right` failed: (200, Object {"outcomes": Array [String("created"), String("created")]})
+    left: (200, Null)
+   right: (400, String("bad_request"))
+```
+
 ### Verification output
 
 ### Adversarial review
