@@ -248,12 +248,12 @@ passes `shellcheck -s sh -o check-extra-masked-returns` as written.
 set -eu
 old=a482609c14d0a98887d2a74eb54dc2cd6a5a747c
 before=$(git show "$old":tickets/CONVENTIONS.md)
-printf '%s\n' "$before" | rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*findings'   # positive control
-if rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*findings' tickets/CONVENTIONS.md; then exit 1; else test "$?" -eq 1; fi
-if printf '%s\n' "$before" | rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*last-'; then exit 1; else test "$?" -eq 1; fi
-rg -nU -- 'codex exec([^\n]*\\\n)*[^\n]*-o ai_tmp/review/[^ ]*last-' tickets/CONVENTIONS.md
-if printf '%s\n' "$before" | rg -qU -- 'codex exec([^\n]*\\\n)*[^\n]*< /dev/null'; then exit 1; else test "$?" -eq 1; fi
-rg -nU -- 'codex exec([^\n]*\\\n)*[^\n]*< /dev/null' tickets/CONVENTIONS.md
+printf '%s\n' "$before" | rg -q -- '-o ai_tmp/review/[^ ]*findings'   # positive control
+if rg -q -- '-o ai_tmp/review/[^ ]*findings' tickets/CONVENTIONS.md; then exit 1; else test "$?" -eq 1; fi
+if rg -q -- '--output-last-message' tickets/CONVENTIONS.md; then exit 1; else test "$?" -eq 1; fi
+cmd='^\s*codex exec -m gpt-6\.2-sol -s read-only -C "[$]worktree" \\\n\s*-o ai_tmp/review/"[$]id"-"[$]n"/last-"[$]lens"\.md "[$]brief" \\\n\s*< /dev/null >\| ai_tmp/review/"[$]id"-"[$]n"/log-"[$]lens"\.txt 2>&1$'
+if printf '%s\n' "$before" | rg -qU -- "$cmd"; then exit 1; else test "$?" -eq 1; fi
+rg -nU -- "$cmd" tickets/CONVENTIONS.md
 prek run --all-files shell-fences                                      # prints the count
 prek run --all-files typos
 just check
@@ -445,6 +445,7 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
 
 ## Open points
 
-- Resolved in review round 1 (B10): `_typos.toml` now uses
-  `\\b[0-9a-f]*[0-9][0-9a-f]*\\b`, requiring at least one digit so all-letter hex words
-  such as "defaced" are not exempted.
+- The `_typos.toml` commit-id pattern `\\b[0-9a-f]*[0-9][0-9a-f]*\\b` (adopted in review
+  round 1 for B10 so all-letter hex words such as "defaced" are not exempted) drops the
+  7-to-40 character length bound, so any shorter lowercase hex token containing a digit is
+  also ignored (review round 2, C2-6/B2-5).

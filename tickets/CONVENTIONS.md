@@ -888,7 +888,7 @@ which this repository ships to its own contributors.
   lens=conformance
   brief='Review the diff against T05. You cannot write files; put your complete findings in your final message.'
   mkdir -p ai_tmp/review/"$id"-"$n"
-  rm -f ai_tmp/review/"$id"-"$n"/last-"$lens".md
+  rm -f ai_tmp/review/"$id"-"$n"/last-"$lens".md ai_tmp/review/"$id"-"$n"/findings-"$lens".md
   codex exec -m gpt-6.2-sol -s read-only -C "$worktree" \
     -o ai_tmp/review/"$id"-"$n"/last-"$lens".md "$brief" \
     < /dev/null >| ai_tmp/review/"$id"-"$n"/log-"$lens".txt 2>&1
@@ -917,12 +917,12 @@ which this repository ships to its own contributors.
   input in the background. Under `-s read-only`, Codex cannot write any file, so the brief
   tells the reviewer it cannot write files and must put its complete findings in its final
   message; `-o` holds only that last message in `last-"$lens".md`. Removing any prior
-  `last-"$lens".md` before the run and checking `test -s` under `set -eu` ensures a failed
-  or empty run never publishes stale or empty findings; the runner then copies
-  `last-"$lens".md` to `findings-"$lens".md` with a first line `Source: last-message`.
-  `log-"$lens".txt` is what recovers a lost message, and `>|` is for shells with
-  `noclobber`. `claude -p` prints its findings to stdout, so its redirection writes
-  `findings-"$lens".md` directly.
+  `last-"$lens".md` and `findings-"$lens".md` before the run and checking `test -s` under
+  `set -eu` ensures a failed or empty run never leaves or publishes stale or empty
+  findings; the runner then copies `last-"$lens".md` to `findings-"$lens".md` with a first
+  line `Source: last-message`. `log-"$lens".txt` is what recovers a lost message, and `>|`
+  is for shells with `noclobber`. `claude -p` prints its findings to stdout, so its
+  redirection writes `findings-"$lens".md` directly.
 - **Phase 1, review.** Two reviewer subagents run in parallel, each with a fresh context
   and one lens:
   - **(a) Conformance.** The diff against the ticket's Goal, Files touched, acceptance

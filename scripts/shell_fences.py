@@ -8,10 +8,13 @@ every ticket whose frontmatter `status:` is not `done`. Every fence in an
 in-scope file must carry a recognised language as the first word of its info
 string: `sh` is linted with `-s sh`, `bash` with `-s bash`, both with
 `-o check-extra-masked-returns`. Untagged fences, unknown languages, fences
-behind unsupported container prefixes, and unclosed top-level fences fail
-closed. Fences inside a blockquote or list item close implicitly when the
-container ends (per CommonMark), and the terminating line is reprocessed.
+behind unsupported or indented blockquote container prefixes, and unclosed
+top-level fences fail closed. Fences inside an unindented blockquote or list
+item close implicitly when the container ends (per CommonMark), and the
+terminating line is reprocessed.
 """
+
+from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,29 +43,23 @@ NON_SHELL_TAGS = frozenset({
 })
 ALWAYS_IN_SCOPE_NAMES = frozenset({"CONVENTIONS.md", "README.md"})
 
-# Supported openers:
-# 1. Plain or space-indented fence (including continuation lines inside a list item).
+# Fence opener at column 0 of an already-stripped line.
+FENCE_START_RE = re.compile(r"^(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
+# Plain or space-indented fence (including continuation lines inside a list item).
 PLAIN_OPEN_RE = re.compile(r"^(?P<ws>[ ]*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
-# 2. Blockquote container (one or more `>` markers, no list marker).
-QUOTE_OPEN_RE = re.compile(
-    r"^(?P<quotes>(?:[ ]{0,3}>[ ]?)+)(?P<ws>[ ]*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$"
-)
-# 3. Single list item marker on the opening line.
+# Single list item marker on the opening line.
 LIST_OPEN_RE = re.compile(
     r"^(?P<ws>[ ]*)(?P<list>(?:[-+*]|\d+[.)])[ ]+)(?P<extra_ws>[ ]*)"
     r"(?P<marker>`{3,}|~{3,})(?P<info>.*)$"
 )
-# Any fence marker behind a container prefix (or tab indent) not supported above:
-# fail closed so nested containers such as `- > ```sh` or `> - ```sh` cannot slip past.
-UNSUPPORTED_OPEN_RE = re.compile(
-    r"^(?:[ \t]*(?:>|(?:[-+*]|\d+[.)])[ \t]+)(?:[ \t]*|[ \t]*(?:>|(?:[-+*]|\d+[.)])[ \t]+))*"
-    r"|[ \t]*\t[ \t]*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$"
-)
 # List item opener for tracking active list-item content indentation.
 LIST_ITEM_RE = re.compile(r"^(?P<ws>[ ]*)(?P<marker>[-+*]|\d+[.)])(?P<after>[ ]+|$)")
-# Match any spelling of a `status` key in YAML frontmatter (bare or quoted,
-# top-level or indented) so duplicates or indented keys fail closed.
-ANY_STATUS_KEY_RE = re.compile(r"^[ \t]*(?:status|\"status\"|'status')[ \t]*:(.*)$")
+# Strict frontmatter line patterns (R2): bare identifier key at column 0 or
+# two-space list continuation.
+FM_KEY_VAL_RE = re.compile(
+    r"^(?P<key>[A-Za-z_][A-Za-z0-9_]*):(?:[ \t]+(?P<val>.*)|[ \t]*)$"
+)
+FM_LIST_CONT_RE = re.compile(r"^  - .+$")
 
 
 @dataclass(frozen=True)
@@ -97,13 +94,13 @@ def leading_columns(line: str) -> int:
 
 
 def is_done_ticket(path: Path, lines: list[str]) -> bool:
-    """Return True only for a ticket with valid frontmatter whose status is done.
+    """Return True only for a ticket with strict frontmatter whose status is done.
 
-    Counts every spelling of the `status` key in frontmatter (bare, single- or
-    double-quoted, with or without leading whitespace). Returns True only when
-    there is exactly one such key, it is at top level (no leading whitespace),
-    and its value is literally `done` (bare or matching-quoted). Everything else
-    stays in scope.
+    Exempts a ticket only when every line inside its YAML frontmatter is blank,
+    a plain `key: value` with a bare identifier key `[A-Za-z_][A-Za-z0-9_]*` at
+    column 0 (no flow mappings or multi-line scalars), or a `  - item`
+    continuation, and exactly one key is `status` with value literally `done`.
+    Anything else stays in scope.
     """
     if path.name in ALWAYS_IN_SCOPE_NAMES:
         return False
@@ -116,49 +113,141 @@ def is_done_ticket(path: Path, lines: list[str]) -> bool:
             break
     if end_idx is None:
         return False
-    matches = []
+
+    status_values: list[str] = []
+    saw_key = False
     for line in lines[1:end_idx]:
-        match = ANY_STATUS_KEY_RE.match(line)
+        if line.strip() == "":
+            continue
+        match = FM_KEY_VAL_RE.match(line)
         if match is not None:
-            matches.append((line, match.group(1).strip()))
-    if len(matches) != 1:
+            saw_key = True
+            key = match.group("key")
+            val = (match.group("val") or "").strip()
+            # Reject flow mappings, block/multi-line scalar indicators, and
+            # unclosed single-line quotes (multi-line quoted scalars).
+            if val.startswith(("{", "|", ">")):
+                return False
+            if val.startswith(('"', "'")) and (len(val) < 2 or val[-1] != val[0]):
+                return False
+            if key == "status":
+                status_values.append(val)
+            continue
+        if saw_key and FM_LIST_CONT_RE.match(line) is not None:
+            item_val = line[4:].strip()
+            if item_val.startswith(("{", "|", ">")):
+                return False
+            continue
         return False
-    matched_line, raw = matches[0]
-    if matched_line[0] in (" ", "\t"):
-        return False
-    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
-        raw = raw[1:-1]
-    return raw == "done"
+
+    return len(status_values) == 1 and status_values[0] == "done"
 
 
-def strip_blockquote_prefix_strict(line: str, depth: int) -> str | None:
-    """Strip exactly `depth` leading Markdown blockquote markers, or return None."""
-    rest = line
-    for _ in range(depth):
-        match = re.match(r"^[ ]{0,3}>[ ]?", rest)
-        if match is None:
-            return None
-        rest = rest[match.end() :]
+def parse_quote_prefix(
+    line: str, max_depth: int | None = None
+) -> tuple[int, str, str]:
+    """Consume leading `>` blockquote markers in linear time.
+
+    Returns `(depth, first_ws, rest)` where `first_ws` is the spaces (0 to 3)
+    before the first `>` (empty if `depth == 0`) and `rest` is the text after
+    the consumed `>` markers (and at most one optional space after each `>`).
+    """
+    n = len(line)
+    pos = 0
+    depth = 0
+    first_ws = ""
+    while max_depth is None or depth < max_depth:
+        ws_start = pos
+        while pos < n and line[pos] == " " and (pos - ws_start) < 3:
+            pos += 1
+        if pos < n and line[pos] == ">":
+            if depth == 0:
+                first_ws = line[ws_start:pos]
+            pos += 1
+            if pos < n and line[pos] == " ":
+                pos += 1
+            depth += 1
+        else:
+            pos = ws_start
+            break
+    return depth, first_ws, line[pos:]
+
+
+def strip_blockquote_prefix_strict(
+    line: str, depth: int, expected_first_ws: str
+) -> str | None:
+    """Strip exactly `depth` leading blockquote markers with matching `first_ws`."""
+    got_depth, first_ws, rest = parse_quote_prefix(line, max_depth=depth)
+    if got_depth != depth or first_ws != expected_first_ws:
+        return None
     return rest
 
 
-def split_leading_quotes(line: str) -> tuple[int, str]:
-    """Strip all leading blockquote markers (0-3 spaces + `>` + optional space)."""
-    depth = 0
-    rest = line
-    while True:
-        match = re.match(r"^[ ]{0,3}>[ ]?", rest)
-        if match is None:
-            break
-        depth += 1
-        rest = rest[match.end() :]
-    return depth, rest
+def is_inline_code_span(marker: str, info_raw: str) -> bool:
+    """Per CommonMark, a backtick fence info string cannot contain backticks."""
+    return marker[0] == "`" and "`" in info_raw
 
 
-def dedent_fence_line(line: str, quote_depth: int, indent_len: int) -> str:
+def has_unsupported_container_fence(line: str) -> bool:
+    """Return True if `line` opens a fence behind an unsupported container prefix.
+
+    Runs in linear time with no nested-quantifier regexes. Call only after the
+    supported plain, unindented-blockquote, and single-list-item openers have
+    been checked.
+    """
+    n = len(line)
+    pos = 0
+    saw_container_or_tab = False
+    while pos < n:
+        if line[pos] == " ":
+            pos += 1
+            continue
+        if line[pos] == "\t":
+            saw_container_or_tab = True
+            pos += 1
+            continue
+        if line[pos] == ">":
+            saw_container_or_tab = True
+            pos += 1
+            continue
+        if (
+            line[pos] in ("-", "+", "*")
+            and pos + 1 < n
+            and line[pos + 1] in (" ", "\t")
+        ):
+            saw_container_or_tab = True
+            pos += 2
+            continue
+        if line[pos].isdigit():
+            end = pos
+            while end < n and line[end].isdigit():
+                end += 1
+            if (
+                end < n
+                and line[end] in (".", ")")
+                and end + 1 < n
+                and line[end + 1] in (" ", "\t")
+            ):
+                saw_container_or_tab = True
+                pos = end + 2
+                continue
+        break
+    if not saw_container_or_tab:
+        return False
+    match = FENCE_START_RE.match(line[pos:])
+    if match is None:
+        return False
+    return not is_inline_code_span(match.group("marker"), match.group("info"))
+
+
+def dedent_fence_line(
+    line: str, quote_depth: int, quote_first_ws: str, indent_len: int
+) -> str:
     """Remove blockquote prefix and up to `indent_len` leading spaces."""
     if quote_depth:
-        stripped_quote = strip_blockquote_prefix_strict(line, quote_depth)
+        stripped_quote = strip_blockquote_prefix_strict(
+            line, quote_depth, quote_first_ws
+        )
         rest = "" if stripped_quote is None else stripped_quote
     else:
         rest = line
@@ -176,6 +265,7 @@ def finish_fence(
     info: str,
     body_lines: list[str],
     quote_depth: int,
+    quote_first_ws: str,
     indent_len: int,
     fences: list[Fence],
     errors: list[str],
@@ -190,7 +280,7 @@ def finish_fence(
     lang = info.split()[0]
     if lang in SHELL_TAGS:
         dedented = [
-            dedent_fence_line(body_line, quote_depth, indent_len)
+            dedent_fence_line(body_line, quote_depth, quote_first_ws, indent_len)
             for body_line in body_lines
         ]
         body = "\n".join(dedented) + ("\n" if dedented else "")
@@ -209,11 +299,6 @@ def finish_fence(
         )
 
 
-def is_inline_code_span(marker: str, info_raw: str) -> bool:
-    """Per CommonMark, a backtick fence info string cannot contain backticks."""
-    return marker[0] == "`" and "`" in info_raw
-
-
 def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[str]]:
     """Extract shell fences from Markdown lines, failing closed on parse defects."""
     fences: list[Fence] = []
@@ -223,6 +308,7 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
     marker_char = ""
     marker_len = 0
     quote_depth = 0
+    quote_first_ws = ""
     container_list_indent: int | None = None
     indent_len = 0
     info = ""
@@ -242,7 +328,7 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
             # per CommonMark, a fence inside a blockquote or list item closes
             # implicitly when its container ends, and that line is reprocessed.
             if quote_depth > 0:
-                rest = strip_blockquote_prefix_strict(line, quote_depth)
+                rest = strip_blockquote_prefix_strict(line, quote_depth, quote_first_ws)
                 if rest is None:
                     finish_fence(
                         raw_path,
@@ -250,6 +336,7 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
                         info,
                         body_lines,
                         quote_depth,
+                        quote_first_ws,
                         indent_len,
                         fences,
                         errors,
@@ -268,6 +355,7 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
                         info,
                         body_lines,
                         quote_depth,
+                        quote_first_ws,
                         indent_len,
                         fences,
                         errors,
@@ -287,6 +375,7 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
                     info,
                     body_lines,
                     quote_depth,
+                    quote_first_ws,
                     indent_len,
                     fences,
                     errors,
@@ -297,11 +386,20 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
             idx += 1
             continue
 
-        # Not inside a fence: update active list-item stack for current line.
-        cur_q_depth, after_quotes = split_leading_quotes(line)
+        # Not inside a fence: parse leading blockquote markers linearly and
+        # update active list-item stack.
+        cur_q_depth, cur_q_first_ws, after_quotes = parse_quote_prefix(line)
         while list_stack and list_stack[-1][0] > cur_q_depth:
             list_stack.pop()
-        if after_quotes.strip():
+        if cur_q_depth == 0 and after_quotes.strip():
+            col = leading_columns(after_quotes)
+            while (
+                list_stack
+                and list_stack[-1][0] == 0
+                and col < list_stack[-1][1]
+            ):
+                list_stack.pop()
+        elif cur_q_depth > 0 and cur_q_first_ws == "" and after_quotes.strip():
             col = leading_columns(after_quotes)
             while (
                 list_stack
@@ -310,78 +408,92 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
             ):
                 list_stack.pop()
 
-        # Check supported openers first.
-        match_quote = QUOTE_OPEN_RE.match(line)
-        if match_quote is not None and not is_inline_code_span(
-            match_quote.group("marker"), match_quote.group("info")
-        ):
-            marker = match_quote.group("marker")
-            quote_depth = match_quote.group("quotes").count(">")
-            container_list_indent = (
-                list_stack[-1][1]
-                if list_stack and list_stack[-1][0] == quote_depth
-                else None
-            )
-            indent_len = len(match_quote.group("ws"))
-            marker_char = marker[0]
-            marker_len = len(marker)
-            info = match_quote.group("info").strip()
-            start_line = line_no
-            body_lines = []
-            in_fence = True
-            idx += 1
-            continue
+        # 1. Blockquote fence opener.
+        if cur_q_depth > 0:
+            match_q_fence = PLAIN_OPEN_RE.match(after_quotes)
+            if match_q_fence is not None and not is_inline_code_span(
+                match_q_fence.group("marker"), match_q_fence.group("info")
+            ):
+                # R1: fail closed on a fence in a blockquote with leading
+                # indentation before its first `>` (e.g. a quote nested in a list).
+                if cur_q_first_ws != "":
+                    errors.append(
+                        f"{raw_path}:{line_no}: unsupported indented blockquote "
+                        "prefix before code fence"
+                    )
+                    idx += 1
+                    continue
+                marker = match_q_fence.group("marker")
+                quote_depth = cur_q_depth
+                quote_first_ws = cur_q_first_ws
+                container_list_indent = (
+                    list_stack[-1][1]
+                    if list_stack and list_stack[-1][0] == quote_depth
+                    else None
+                )
+                indent_len = len(match_q_fence.group("ws"))
+                marker_char = marker[0]
+                marker_len = len(marker)
+                info = match_q_fence.group("info").strip()
+                start_line = line_no
+                body_lines = []
+                in_fence = True
+                idx += 1
+                continue
 
-        match_list = LIST_OPEN_RE.match(line)
-        if match_list is not None and not is_inline_code_span(
-            match_list.group("marker"), match_list.group("info")
-        ):
-            marker = match_list.group("marker")
-            ws_len = len(match_list.group("ws"))
-            list_len = len(match_list.group("list"))
-            extra_len = len(match_list.group("extra_ws"))
-            item_indent = ws_len + list_len
-            list_stack.append((0, item_indent))
-            quote_depth = 0
-            container_list_indent = item_indent
-            indent_len = item_indent + extra_len
-            marker_char = marker[0]
-            marker_len = len(marker)
-            info = match_list.group("info").strip()
-            start_line = line_no
-            body_lines = []
-            in_fence = True
-            idx += 1
-            continue
+        # 2. Single list-item fence opener (top-level only; list inside quote
+        # falls through to unsupported-container fail-closed below).
+        if cur_q_depth == 0:
+            match_list = LIST_OPEN_RE.match(line)
+            if match_list is not None and not is_inline_code_span(
+                match_list.group("marker"), match_list.group("info")
+            ):
+                marker = match_list.group("marker")
+                ws_len = len(match_list.group("ws"))
+                list_len = len(match_list.group("list"))
+                extra_len = len(match_list.group("extra_ws"))
+                item_indent = ws_len + list_len
+                list_stack.append((0, item_indent))
+                quote_depth = 0
+                quote_first_ws = ""
+                container_list_indent = item_indent
+                indent_len = item_indent + extra_len
+                marker_char = marker[0]
+                marker_len = len(marker)
+                info = match_list.group("info").strip()
+                start_line = line_no
+                body_lines = []
+                in_fence = True
+                idx += 1
+                continue
 
-        match_plain = PLAIN_OPEN_RE.match(line)
-        if match_plain is not None and not is_inline_code_span(
-            match_plain.group("marker"), match_plain.group("info")
-        ):
-            marker = match_plain.group("marker")
-            ws_len = len(match_plain.group("ws"))
-            quote_depth = 0
-            container_list_indent = (
-                list_stack[-1][1]
-                if list_stack and list_stack[-1][0] == 0
-                else None
-            )
-            indent_len = ws_len
-            marker_char = marker[0]
-            marker_len = len(marker)
-            info = match_plain.group("info").strip()
-            start_line = line_no
-            body_lines = []
-            in_fence = True
-            idx += 1
-            continue
+            # 3. Plain or space-indented fence opener.
+            match_plain = PLAIN_OPEN_RE.match(line)
+            if match_plain is not None and not is_inline_code_span(
+                match_plain.group("marker"), match_plain.group("info")
+            ):
+                marker = match_plain.group("marker")
+                ws_len = len(match_plain.group("ws"))
+                quote_depth = 0
+                quote_first_ws = ""
+                container_list_indent = (
+                    list_stack[-1][1]
+                    if list_stack and list_stack[-1][0] == 0
+                    else None
+                )
+                indent_len = ws_len
+                marker_char = marker[0]
+                marker_len = len(marker)
+                info = match_plain.group("info").strip()
+                start_line = line_no
+                body_lines = []
+                in_fence = True
+                idx += 1
+                continue
 
         # Fail closed on fence markers behind unsupported container prefixes
-        # (such as `- > ```sh`, `> - ```sh`, or tab-indented fences).
-        match_unsupported = UNSUPPORTED_OPEN_RE.match(line)
-        if match_unsupported is not None and not is_inline_code_span(
-            match_unsupported.group("marker"), match_unsupported.group("info")
-        ):
+        # (such as `- > ```sh`, `> - ```sh`, `    > ```sh`, or tab-indented).
+        if has_unsupported_container_fence(line):
             errors.append(
                 f"{raw_path}:{line_no}: unsupported container prefix before code fence"
             )
@@ -389,16 +501,15 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
             continue
 
         # Track non-fence list items so indented continuation fences know their
-        # enclosing list-item content column (both top-level and inside quotes).
-        match_item = LIST_ITEM_RE.match(after_quotes)
-        if match_item is not None:
-            ws_len = len(match_item.group("ws"))
-            marker_text = match_item.group("marker")
-            after = match_item.group("after")
-            # Per CommonMark §5.2, 1 to 4 spaces set the content column; empty
-            # or 5+ spaces default to marker width + 1.
-            after_len = len(after) if 1 <= len(after) <= 4 else 1
-            list_stack.append((cur_q_depth, ws_len + len(marker_text) + after_len))
+        # enclosing list-item content column (top-level or unindented quotes).
+        if cur_q_depth == 0 or cur_q_first_ws == "":
+            match_item = LIST_ITEM_RE.match(after_quotes)
+            if match_item is not None:
+                ws_len = len(match_item.group("ws"))
+                marker_text = match_item.group("marker")
+                after = match_item.group("after")
+                after_len = len(after) if 1 <= len(after) <= 4 else 1
+                list_stack.append((cur_q_depth, ws_len + len(marker_text) + after_len))
 
         idx += 1
 
@@ -412,6 +523,7 @@ def extract_fences(raw_path: str, lines: list[str]) -> tuple[list[Fence], list[s
                 info,
                 body_lines,
                 quote_depth,
+                quote_first_ws,
                 indent_len,
                 fences,
                 errors,
