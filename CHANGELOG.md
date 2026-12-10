@@ -13,6 +13,27 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: lease ids move to strictly rising RFC 9562 version 7 UUIDs (decision 0025
+  and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
+  hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
+  `ParseLeaseIdError::NotThirtyTwoHexDigits` with `ParseLeaseIdError::Malformed`.
+  `LeaseIds::next` becomes `fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`.
+  `lease_ids::next_uuid_v7` implements the shared pure 74-bit `+1` counter and stepping
+  rule; `CountingLeaseIds` becomes a stateless zero-seeded UUIDv7 source over it.
+  `LeaseIdError` replaces `StillActive` with `NotAboveLast(LeaseId)`,
+  `NotUuidV7(LeaseId)` and `TimestampOutOfRange(Timestamp)` beside `Exhausted`.
+  `Queue` records `last_lease_id` (from `0`), reads the clock once on a claiming pull
+  without moving its held time on failure, and checks `id > last_lease_id` and
+  `ver = 7, var = 0b10` before claiming; a stepped id does not move the queue's held
+  time.
+- BREAKING: `LeaseView` exposes `lease_id: LeaseId` (and `LeaseView::new` takes it as
+  its first argument), matching the `Consuming` surface's `exposes` clause.
+- BREAKING, behind the `testing` feature: `testing::Snapshot` gains `last_lease_id: LeaseId`.
+- The specification adds `Lease.id`, `Queue.last_lease_id`, `new_lease_id(now, last)`,
+  `requires: lease_id > queue.last_lease_id`, `ensures: queue.last_lease_id = lease_id`,
+  `lease.id` on `Consuming`'s `exposes`, invariants `UniqueLeaseId` and
+  `LeaseIdsBelowLast` (35 invariants total), and `@guarantee LeaseIdsNeverReused`, with
+  four new catalog scenarios (`S098` to `S101`; 99 scenarios total).
 - BREAKING: `Queue::publish` takes a `Publication` and no publisher, as
   `publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>`.
   Nothing registers a publisher, and `PublishError` is left with `EqualRank`.
@@ -213,6 +234,18 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: `lease_id` on HTTP batches and the four lease paths is a 36-character
+  hyphenated lower-case RFC 9562 version 7 UUID (`8-4-4-4-12`), replacing the 32-digit
+  hex form (decision 0025). Upper case, mixed case, unhyphenated or any other shape
+  answers 400 `bad_request`; a well-formed non-v7 UUID passes parsing and answers 409
+  `lease_not_active` unconditionally.
+- BREAKING: `GET /consumers/{consumer_id}/lease` includes `lease_id` in its JSON body.
+- `UuidV7LeaseIds` replaces `EpochSerialLeaseIds`, drawing 64 random bits once at start
+  from the operating system's RNG for layout L4 (`r = 64, z = 9`: one zero guard bit,
+  64 random bits, 9 zero low bits) and delegating to `libpachinko::lease_ids::next_uuid_v7`;
+  the service still refuses to start if the RNG fails. `ServeError::LeaseId` replaces
+  `ServeError::LeaseIdsExhausted`, stopping the owner on any `LeaseIdError` while
+  leaving that pull unanswered.
 - BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.

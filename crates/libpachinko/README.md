@@ -40,8 +40,8 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 | --- | --- | --- |
 | `new` | the queue | `MaxConsecutiveExpiriesZero`, `MaxPullBatchZero` |
 | `publish` | `Created`, `NewKey`, `Superseded`, `Stale` | `EqualRank` |
-| `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable` | `LeaseId` (`Exhausted`, `StillActive`) |
-| `lease_view` | `Some(view)`, its held records each with its `Mark`, or `None` | none |
+| `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable` | `LeaseId` (`Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) |
+| `lease_view` | `Some(view)`, its `lease_id` and held records each with its `Mark`, or `None` | none |
 | `ack`, `nack` | `Acked`, `Nacked` | `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
 | `renew` | the new `expires_at` | `LeaseNotActive`, `LeaseNotYours` |
 | `release` | `(Queued or Idle, the ended lease)` | `LeaseNotActive`, `LeaseNotYours` |
@@ -132,6 +132,7 @@ assert_eq!(records[0].rank, Rank::new(2));
 assert_eq!(queue.publish(o1(3)), Ok(PublishOutcome::Superseded));
 assert_eq!(queue.ack(&c, lease, &RecordKey::new("o-1")), Ok(SettleOutcome::Acked));
 let view = queue.lease_view(&c).unwrap();
+assert_eq!(view.lease_id, lease);
 assert_eq!((view.records[0].rank, view.records[0].mark), (Rank::new(2), Mark::Acked));
 let (fate, _ended) = queue.release(&c, lease).unwrap();
 assert_eq!(fate, PocketFate::Queued);
@@ -142,7 +143,7 @@ assert_eq!(fate, PocketFate::Queued);
 ```text
 trait (libpachinko)       fake (libpachinko)    real (pachinko)
 clock::Clock              FakeClock             SystemClock
-lease_ids::LeaseIds       CountingLeaseIds      EpochSerialLeaseIds
+lease_ids::LeaseIds       CountingLeaseIds      UuidV7LeaseIds
 
 store seam (libpachinko)  implementation
 records::PocketRecords    MemoryRecords, the only one

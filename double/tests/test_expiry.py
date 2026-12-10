@@ -692,7 +692,7 @@ class LapseTablesTest(unittest.TestCase):
             config=fixtures.config(max_consecutive_expiries=3),
             pockets=(fixtures.pocket("p", pocket_status, position=0, consecutive_expiries=count),),
             records=(fixtures.held("p", "k", position=1, mark=mark, nacked_at=T0 if mark is Mark.NACKED else None),),
-            leases=(fixtures.lease("lease-1", "p", "c1", lease_status, T0, expires_at, ended_at),),
+            leases=(fixtures.lease(fixtures.v7(0, 1), "p", "c1", lease_status, T0, expires_at, ended_at),),
         )
 
     def run_table(self, table: Table, state: Snapshot, trigger: object) -> tuple[str | None, RecordingOutcome]:
@@ -711,11 +711,11 @@ class LapseTablesTest(unittest.TestCase):
         }
         for (count, mark), expected in cases.items():
             with self.subTest(count=count, mark=mark.value):
-                name, outcome = self.run_table(LEASE_LAPSED, self.state(count, mark=mark), LeaseLapsed("lease-1"))
+                name, outcome = self.run_table(LEASE_LAPSED, self.state(count, mark=mark), LeaseLapsed(fixtures.v7(0, 1)))
                 self.assertEqual(name, expected)
                 (ended,) = (e for kind, e in outcome.writes if kind == "replace" and isinstance(e, Lease))
                 self.assertEqual((ended.status, ended.ended_at), (LeaseStatus.EXPIRED, self.NOW))
-                self.assertIn(("emit", Freed("lease-1", "k", self.NOW)), outcome.writes)
+                self.assertIn(("emit", Freed(fixtures.v7(0, 1), "k", self.NOW)), outcome.writes)
                 self.assertEqual(outcome.allotted, 0, "no expiry rule allots a position")
 
     def test_the_lapse_answers_nothing_when_its_guards_fail(self) -> None:
@@ -727,16 +727,16 @@ class LapseTablesTest(unittest.TestCase):
         }
         for case, state in cases.items():
             with self.subTest(case=case):
-                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed("lease-1"))
+                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed(fixtures.v7(0, 1)))
                 self.assertEqual((name, outcome.writes, outcome.answers), (None, [], []))
 
     def test_lease_lapses_emits_the_lapse_only_for_an_active_lease(self) -> None:
-        name, outcome = self.run_table(LEASE_EXPIRES_AT, self.state(), LeaseExpiresAt("lease-1"))
-        self.assertEqual((name, outcome.writes), ("LeaseLapses", [("emit", LeaseLapsed("lease-1"))]))
+        name, outcome = self.run_table(LEASE_EXPIRES_AT, self.state(), LeaseExpiresAt(fixtures.v7(0, 1)))
+        self.assertEqual((name, outcome.writes), ("LeaseLapses", [("emit", LeaseLapsed(fixtures.v7(0, 1)))]))
         for status in (LeaseStatus.RELEASED, LeaseStatus.EXPIRED):
             with self.subTest(status=status.value):
                 state = self.state(lease_status=status, pocket_status=PocketStatus.QUEUED)
-                name, outcome = self.run_table(LEASE_EXPIRES_AT, state, LeaseExpiresAt("lease-1"))
+                name, outcome = self.run_table(LEASE_EXPIRES_AT, state, LeaseExpiresAt(fixtures.v7(0, 1)))
                 self.assertEqual((name, outcome.writes), (None, []))
 
     def test_a_decay_answers_nothing_for_an_entry_no_longer_in_its_queue(self) -> None:

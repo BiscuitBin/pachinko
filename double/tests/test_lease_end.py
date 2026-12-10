@@ -34,7 +34,7 @@ from pachinko_double.refusals import ReleaseRefused
 from pachinko_double.rules import Defect, Registry, dispatch
 from pachinko_double.settle import RELEASE, Release
 
-from .fixtures import T0, config, held, lease, pocket, queued, snapshot
+from .fixtures import T0, config, held, lease, pocket, queued, snapshot, v7
 from .test_pull import RecordingOutcome
 
 DEAD_LETTER_TTL = 7_000
@@ -47,8 +47,8 @@ NOTHING_DEFERRED = ("RequeueUnsettledRecord", "ConsumeAckedRecord", "DeadLetterN
 UNSETTLED = held("p", "k1", position=5, payload=b"one")
 ACKED = held("p", "k2", position=2, payload=b"two", mark=Mark.ACKED)
 NACKED = held("p", "k3", position=3, payload=b"three", mark=Mark.NACKED, nacked_at=T0 + 1)
-ACTIVE = lease("lease-1", "p", "c", granted_at=T0, expires_at=T0 + 1_000)
-ENDED = lease("lease-1", "p", "c", LeaseStatus.RELEASED, granted_at=T0, expires_at=T0 + 1_000, ended_at=ENDED_AT)
+ACTIVE = lease(v7(0, 1), "p", "c", granted_at=T0, expires_at=T0 + 1_000)
+ENDED = lease(v7(0, 1), "p", "c", LeaseStatus.RELEASED, granted_at=T0, expires_at=T0 + 1_000, ended_at=ENDED_AT)
 
 
 def state(*records: Record, the_lease: Lease = ACTIVE, status: PocketStatus = PocketStatus.LEASED) -> Snapshot:
@@ -65,7 +65,7 @@ def freed(record_key: str, *records: Record) -> RecordingOutcome:
     """Dispatch one Freed, after the lease ended at ENDED_AT, on a view whose now is LATER."""
     outcome = RecordingOutcome()
     view = View(state(*records, the_lease=ENDED), LATER)
-    dispatch(FREED, view, outcome, Freed("lease-1", record_key, ENDED_AT), registry=Registry())
+    dispatch(FREED, view, outcome, Freed(v7(0, 1), record_key, ENDED_AT), registry=Registry())
     return outcome
 
 
@@ -78,9 +78,9 @@ class EndLeaseTest(unittest.TestCase):
             outcome.writes,
             [
                 ("replace", ENDED),
-                ("emit", Freed("lease-1", "k2", ENDED_AT)),
-                ("emit", Freed("lease-1", "k3", ENDED_AT)),
-                ("emit", Freed("lease-1", "k1", ENDED_AT)),
+                ("emit", Freed(v7(0, 1), "k2", ENDED_AT)),
+                ("emit", Freed(v7(0, 1), "k3", ENDED_AT)),
+                ("emit", Freed(v7(0, 1), "k1", ENDED_AT)),
             ],
         )
 
@@ -89,7 +89,7 @@ class EndLeaseTest(unittest.TestCase):
         end_lease(View(state(ACKED), LATER), outcome, ACTIVE, LeaseStatus.EXPIRED, ENDED_AT)
         (write, ended), emitted = outcome.writes[0], outcome.writes[1:]
         self.assertEqual((write, ended.status, ended.ended_at), ("replace", LeaseStatus.EXPIRED, ENDED_AT))
-        self.assertEqual(emitted, [("emit", Freed("lease-1", "k2", ENDED_AT))])
+        self.assertEqual(emitted, [("emit", Freed(v7(0, 1), "k2", ENDED_AT))])
 
     def test_a_lease_does_not_end_active(self) -> None:
         with self.assertRaises(ValueError):
@@ -123,7 +123,7 @@ class FreedTableTest(unittest.TestCase):
 
     def test_a_freed_naming_a_lease_the_state_lacks_is_a_defect_no_row_answers(self) -> None:
         view = View(state(ACKED, the_lease=ENDED), LATER)
-        event = Freed("lease-9", "k2", ENDED_AT)
+        event = Freed(v7(0, 9), "k2", ENDED_AT)
         self.assertEqual([row.name for row in FREED.rows if row.guard(view, event)], [])
         with self.assertRaises(Defect):
             dispatch(FREED, view, RecordingOutcome(), event, registry=Registry())
@@ -138,7 +138,7 @@ class FreedTableTest(unittest.TestCase):
             deferred = held(
                 "p", "k", rank=2, held_rank=1, held_payload=b"old", mark=mark, nacked_at=nacked_at, deferred_position=9
             )
-            view, event = View(state(deferred, the_lease=ENDED), LATER), Freed("lease-1", "k", ENDED_AT)
+            view, event = View(state(deferred, the_lease=ENDED), LATER), Freed(v7(0, 1), "k", ENDED_AT)
             with self.subTest(mark=mark):
                 self.assertEqual([row.name for row in rows if row.guard(view, event)], [])
 
@@ -157,7 +157,7 @@ class FreedTableTest(unittest.TestCase):
             nacked_at = T0 if mark is Mark.NACKED else None
             deferral = dict(rank=2, held_rank=1, held_payload=b"old", deferred_position=9) if deferred else {}
             found = held("p", "k", mark=mark, nacked_at=nacked_at, **deferral)
-            view, event = View(state(found, the_lease=ENDED), LATER), Freed("lease-1", "k", ENDED_AT)
+            view, event = View(state(found, the_lease=ENDED), LATER), Freed(v7(0, 1), "k", ENDED_AT)
             with self.subTest(mark=mark, deferred=deferred):
                 self.assertEqual([row.name for row in FREED.rows if row.guard(view, event)], [name])
 
@@ -249,10 +249,10 @@ class ReleaseRefusedTest(unittest.TestCase):
     # impl-choice (spec note N26): this state breaks UnleasedHasNoActiveLease, so
     # Queue never reaches it; it shows the Release table's refusal past fencing.
     def test_no_release_rule_answers_an_active_lease_on_a_pocket_that_is_not_leased(self) -> None:
-        view, trigger = View(state(status=PocketStatus.QUEUED), LATER), Release("c", "lease-1")
+        view, trigger = View(state(status=PocketStatus.QUEUED), LATER), Release("c", v7(0, 1))
         self.assertEqual([row.name for row in RELEASE.rows if row.guard(view, trigger)], [])
         outcome = RecordingOutcome()
         with self.assertRaises(ReleaseRefused) as raised:
             dispatch(RELEASE, view, outcome, trigger, registry=Registry())
-        self.assertEqual((raised.exception.consumer_id, raised.exception.lease_id), ("c", "lease-1"))
+        self.assertEqual((raised.exception.consumer_id, raised.exception.lease_id), ("c", v7(0, 1)))
         self.assertEqual(outcome.writes, [])

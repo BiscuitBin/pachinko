@@ -62,7 +62,7 @@ class Batch:
     """
 
     consumer: str
-    lease: str
+    lease: int
     pocket: str
     records: tuple[Record, ...]
 
@@ -167,24 +167,27 @@ def _pull_claims_front_pocket(view: View, outcome: "Outcome", trigger: Pull) -> 
     assert pocket is not None
     # let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
     records = _batch(view, pocket, trigger.limit)
-    # ensures: Lease.created(pocket, consumer, status: active, granted_at: now,
-    #     expires_at: now + config.lease_ttl)
-    # The lease's id is the double's (N05), drawn here and only here (N15).
+    # let lease_id = new_lease_id(now, queue.last_lease_id)
+    # requires: lease_id > queue.last_lease_id
+    # ensures: queue.last_lease_id = lease_id
+    # ensures: Lease.created(id: lease_id, pocket: pocket, consumer: consumer,
+    #     status: active, granted_at: now, expires_at: now + config.lease_ttl)
+    # Only PullClaimsFrontPocket draws a lease id (spec note N15).
+    now = view.now
+    lease_id = outcome.draw_lease_id(now)
     lease = Lease(
-        id=outcome.draw_lease_id(),
+        id=lease_id,
         pocket=pocket.key,
         consumer=trigger.consumer,
         status=LeaseStatus.ACTIVE,
-        granted_at=view.now,
-        expires_at=view.now + view.config.lease_ttl,
+        granted_at=now,
+        expires_at=now + view.config.lease_ttl,
     )
     outcome.create(lease)
     # ensures: pocket.status = leased
     outcome.replace(replace(pocket, status=PocketStatus.LEASED))
     _hand(outcome, pocket, records)
-    # ensures: Batch(consumer, lease: Lease{pocket: pocket, consumer: consumer, status: active},
-    #     pocket, records: batch)
-    # The lease that lookup finds is the one just created.
+    # ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, records: batch)
     outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, records))
 
 

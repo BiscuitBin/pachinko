@@ -1,6 +1,6 @@
 """The invariant checker: `check(snapshot) -> violations`.
 
-Each of the specification's 33 invariants is one function here, registered
+Each of the specification's 35 invariants is one function here, registered
 under its name in `REGISTRY`, in the specification's order. Each is a direct
 reading of the invariant, and yields one witness for each entity, or pair of
 entities, that breaks it:
@@ -225,7 +225,21 @@ def _dead_letter_ttl_non_negative(s: Snapshot) -> Iterator[str]:
         yield f"dead_letter_ttl is {s.config.dead_letter_ttl}"
 
 
-# Uniqueness --------------------------------------------------------------
+# Lease ids and uniqueness ------------------------------------------------
+
+
+@invariant("UniqueLeaseId")
+def _unique_lease_id(s: Snapshot) -> Iterator[str]:
+    for a, b in _distinct_pairs(s.leases):
+        if not a.id != b.id:
+            yield f"two leases share id {a.id!r}"
+
+
+@invariant("LeaseIdsBelowLast")
+def _lease_ids_below_last(s: Snapshot) -> Iterator[str]:
+    for lease in s.leases:
+        if not lease.id <= s.last_lease_id:
+            yield f"lease {lease.id!r} exceeds last_lease_id {s.last_lease_id!r}"
 
 
 @invariant("OnePocketPerKey")

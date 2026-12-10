@@ -90,6 +90,18 @@ beside it. The real source draws an epoch once at start from the operating syste
 and advances a serial with `checked_add`; the id is sent as an opaque string of 32
 hexadecimal digits. The service refuses to start if the RNG fails. An ended lease leaves
 the active registry, as in PR 38.
+[Decision 0025](0025-caller-contract.md) supersedes the epoch-and-serial source and the
+32-digit form in part, on rulings of 2026-12-07 and 2026-12-09 (recorded 2026-12-10 in
+`tickets/T50-lease-id.md`): `LeaseIds::next` takes the claim's `now` and the queue's
+`last_lease_id` and returns a strictly rising RFC 9562 version 7 UUID; `UuidV7LeaseIds`
+replaces the epoch-and-serial source using layout L4 (`r = 64, z = 9`: one 74-bit `+1`
+counter over `rand_a || rand_b` reset at each new encoded millisecond to a zero guard
+bit, 64 random bits drawn once at start from the operating system's RNG, and 9 zero low
+bits), `CountingLeaseIds` shares the same pure arithmetic with seed `0`, `Queue` checks
+that each granted id is above `last_lease_id` and has `ver = 7` and `var = 0b10`, and
+`LeaseId` prints and parses as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`),
+carried on both batches and the lease read. The service still refuses to start if the RNG
+fails, and an ended lease still leaves the active registry.
 
 **Clock.** A `Clock` trait supplies `now`, with `FakeClock` beside it. The real clock is
 `SystemTime` behind the queue's monotonic clamp, which both prototypes carry (PR 38

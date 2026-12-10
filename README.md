@@ -126,7 +126,7 @@ $ curl -s -X PUT http://127.0.0.1:8080/pockets/tenant-a/records/k1 \
 {"outcome":"created"}
 $ curl -s -X POST http://127.0.0.1:8080/consumers/c1/pull \
     -H 'content-type: application/json' -d '{"limit": 10}'
-{"outcome":"batch","lease_id":"d8fb1ffb1bd779af0000000000000001","pocket_key":"tenant-a","expires_at":1794468160610,"records":[{"record_key":"k1","rank":1,"payload":"aGVsbG8="}]}
+{"outcome":"batch","lease_id":"019a5d3b-6c40-7cc3-98c4-dc0c0c07398f","pocket_key":"tenant-a","expires_at":1794468160610,"records":[{"record_key":"k1","rank":1,"payload":"aGVsbG8="}]}
 ```
 
 Run the curl calls from a second terminal; if port 8080 is taken, `--listen 127.0.0.1:0`

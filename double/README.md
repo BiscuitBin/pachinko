@@ -21,9 +21,9 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 95 scenarios in the
+of tests run. The suite holds a tagged test for each of the 99 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
-the 33 invariants, and the walkthrough at the end of this page, which
+the 35 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
 the run if a scenario has no tagged test, a rule has no row or never fired, or an
 invariant has no checker entry or control.
@@ -66,7 +66,7 @@ own answer" list every table by its answer. On `Handed` and `Freed` some guard a
 holds, so reaching none is a `Defect`. No method refuses anything before `_apply`
 starts: nothing joins, a consumer id is whatever its caller sends, and a pull or a lease
 action by an id never sent before goes through its table like any other. "No commit"
-leaves the queue as it was, except that a lease id drawn in the outcome stays drawn.
+leaves the queue as it was, `last_lease_id` included.
 
 ```mermaid
 flowchart TD
@@ -109,16 +109,18 @@ each is imported as `pachinko_double.<module>`.
 ### Entities
 
 Every entity is a frozen dataclass in `model.py`, with its enums beside it. The entity
-`Queue` is the facade class `Queue` in `queue.py`; its one field, `next_position`, is
-`Snapshot.next_position` in `inspection.py`.
+`Queue` is the facade class `Queue` in `queue.py`; its two fields, `next_position` and
+`last_lease_id`, are `Snapshot.next_position` and `Snapshot.last_lease_id` in
+`inspection.py`.
 
 ```mermaid
 classDiagram
     direction LR
     class Snapshot {
         next_position: int
+        last_lease_id: int
     }
-    note for Snapshot "Queue's one field, next_position,<br/>is Snapshot.next_position"
+    note for Snapshot "Queue's two fields, next_position and last_lease_id,<br/>live on Snapshot"
     class Pocket {
         key: str
         status: PocketStatus
@@ -141,7 +143,7 @@ classDiagram
     }
     note for Record "held_rank, held_payload and mark: exactly while held.<br/>nacked_at and deferred_position: only while held."
     class Lease {
-        id: str
+        id: int
         pocket: str
         consumer: str
         status: LeaseStatus
@@ -149,7 +151,7 @@ classDiagram
         expires_at: Timestamp
         ended_at: Timestamp
     }
-    note for Lease "id is the double's own, not the specification's (N05).<br/>ended_at: exactly once ended."
+    note for Lease "id: rising 128-bit version 7 UUID (N05).<br/>ended_at: exactly once ended."
     class SupersededRecord {
         pocket: str
         key: str
@@ -211,11 +213,11 @@ classDiagram
 A reference to another entity is held as that entity's key: `Record.pocket` is a pocket
 key (spec note N06). `Lease.consumer` and `DeadLetter.nacked_by` hold a consumer id,
 which is a string in the specification too: a consumer is the id a caller sends, no
-entity, and nothing registers it. `Lease` has one field the specification does not
-declare, `id`, which is how an action names its lease (N05). The derived sets, such as a
-pocket's `held_records`, and each consumer id's active lease are computed once, in the
-snapshot. A pocket has at most one active lease, and so has a consumer id, but the
-double keeps ended leases too, so the `*` end of `Lease` counts them.
+entity, and nothing registers it. `Lease.id` is the specification's lease id, an `int`
+carrying a 128-bit version 7 UUID (`Integer` in the specification, N05). The derived
+sets, such as a pocket's `held_records`, and each consumer id's active lease are computed
+once, in the snapshot. A pocket has at most one active lease, and so has a consumer id,
+but the double keeps ended leases too, so the `*` end of `Lease` counts them.
 
 ### Lifecycles
 
@@ -409,7 +411,7 @@ makes each of them explicit, so that every run is the same run:
 flowchart LR
     subgraph given["Given to Queue(config, clock=..., lease_ids=...)"]
         clock["Clock<br/>FakeClock: set, advance,<br/>counts its reads"]
-        ids["LeaseIds<br/>SequentialLeaseIds:<br/>lease-1, lease-2, ..."]
+        ids["LeaseIds<br/>SequentialLeaseIds:<br/>zero-seeded UUIDv7s"]
     end
     clock -- "now: at most one read per outcome,<br/>none for a refusal" --> queue["Queue"]
     ids -- "drawn only by<br/>PullClaimsFrontPocket" --> queue
@@ -430,8 +432,11 @@ flowchart LR
 - **The clock.** `Queue` reads time only through the `Clock` it is given (`effects.py`).
   Times are whole milliseconds (N01). One outcome reads the clock at most once, and a
   refused action reads none (N28).
-- **Lease ids.** The specification gives a lease no identity, but every action names one.
-  `SequentialLeaseIds` answers `lease-1`, `lease-2`, and so on (N05, N15).
+- **Lease ids.** `Lease.id` is the specification's rising 128-bit version 7 UUID, held
+  as an `int` (`Integer` in the specification). `SequentialLeaseIds` computes zero-seeded
+  version 7 UUIDs from `(now, last_lease_id)` with no random draw, and `Queue` rejects any
+  id that is not strictly above `last_lease_id` or not version 7 / variant `0b10` as a
+  `Defect` before committing (N05, N15).
 - **`tick()`.** The double has no background time. A lease lapses, and a superseded record
   or a dead letter decays, only when a caller runs `Queue.tick()` (N33 to N35). So an
   action after a lease's `expires_at` but before the tick still succeeds, which is
@@ -443,7 +448,7 @@ flowchart LR
   `Batch` or `NoPocketAvailable`; the other actions answer nothing, and their effect is
   read from the snapshot (N13, N24, N32).
   `Queue.lease_view(consumer_id)` is the `Consuming` surface's exposure of the consumer's
-  active lease.
+  active lease, carrying `lease_id` beside `pocket`, `expires_at` and `records`.
 
 The snapshot keeps ended leases, and lists entities in the order the double stored them.
 Neither is a claim about the specification. On the investigation in
@@ -466,9 +471,10 @@ newer rank arrives and is deferred behind it; what happens when the lease ends d
 `c1`'s mark. The tagged tests in `tests/test_endings.py` run each scenario both ways, by
 release and by lapse. Here A and C end by release and B and D by lapse.
 
-The positions and lease ids printed below are the double's: its first position is 0 and
-its lease ids are sequential (N04, N05). Only their order and their distinctness are the
-specification's.
+The positions printed below rest on the double's first position, 0 (N04); the lease id
+`528914269453437118709760` is the zero-seeded version 7 UUID `SequentialLeaseIds`
+produces at `now = 0` (`ver = 7`, `var = 2`, N05). Only the positions' order and the
+lease id's strict rise and UUIDv7 shape are the specification's.
 
 ### The setting
 
@@ -538,12 +544,12 @@ its rank and payload into `held_rank` and `held_payload`:
 ```pycon
 >>> batch = queue.pull("c1", 1)
 >>> batch.lease, [record.key for record in batch.records]
-('lease-1', ['k'])
+(528914269453437118709760, ['k'])
 >>> show(queue, "k")
 next_position: 3
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
 record k: rank=1, payload=b'v1', position=1, status=held, held_rank=1, held_payload=b'v1', mark=unsettled
-lease: id=lease-1, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1000
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1000
 
 ```
 
@@ -558,7 +564,7 @@ not change, and `deferred_position` takes the next position, where `v3` arrived:
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
 record k: rank=3, payload=b'v3', position=1, status=held, held_rank=1, held_payload=b'v1', mark=unsettled, deferred_position=3
-lease: id=lease-1, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1000
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1000
 
 ```
 
@@ -569,10 +575,10 @@ The scenarios repeat that start through this function:
 ...     queue, clock = setting()
 ...     queue.publish("pk", "k", 1, b"v1")
 ...     queue.publish("pk", "early", 1, b"e")
-...     queue.pull("c1", 1)
+...     lease_id = queue.pull("c1", 1).lease
 ...     clock.set(10)
 ...     queue.publish("pk", "k", 3, b"v3")
-...     return queue, clock
+...     return queue, clock, lease_id
 
 ```
 
@@ -603,10 +609,10 @@ sequenceDiagram
     participant Q as Queue
     participant c1
     participant c2
-    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under lease-1, v3 deferred at 3
-    c1->>Q: 20 ms ack(lease-1, k)
+    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under L1, v3 deferred at 3
+    c1->>Q: 20 ms ack(L1, k)
     Note over Q: AckMarksRecord: mark acked, expires_at 1020
-    c1->>Q: 50 ms release(lease-1)
+    c1->>Q: 50 ms release(L1)
     Note over Q: ReleaseRequeuesPocket: lease released, pocket queued at 4
     Note over Q: Freed k meets ConsumeAckedVersionQueueDeferred: v1 consumed, v3 queued at 3
     c2->>Q: pull(10)
@@ -632,14 +638,14 @@ At 20 ms `c1` acks `k`. `AckMarksRecord` marks it and extends the lease; nothing
 removed yet:
 
 ```pycon
->>> queue, clock = v3_deferred_behind_v1()
+>>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
->>> queue.ack("c1", "lease-1", "k")
+>>> queue.ack("c1", lease_id, "k")
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
 record k: rank=3, payload=b'v3', position=1, status=held, held_rank=1, held_payload=b'v1', mark=acked, deferred_position=3
-lease: id=lease-1, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1020
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1020
 
 ```
 
@@ -650,12 +656,12 @@ is consumed and recorded nowhere, and `v3` is queued at its arrival position, 3,
 
 ```pycon
 >>> clock.set(50)
->>> queue.release("c1", "lease-1")
+>>> queue.release("c1", lease_id)
 >>> show(queue, "k")
 next_position: 5
 pocket: key=pk, status=queued, position=4, consecutive_expiries=0
 record k: rank=3, payload=b'v3', position=3, status=queued
-lease: id=lease-1, pocket=pk, consumer=c1, status=released, granted_at=0, expires_at=1020, ended_at=50
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=released, granted_at=0, expires_at=1020, ended_at=50
 >>> [record.key for record in queue.pull("c2", 10).records]
 ['early', 'k']
 
@@ -670,8 +676,8 @@ sequenceDiagram
     participant c1
     participant c2
     participant T as caller
-    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under lease-1, v3 deferred at 3
-    c1->>Q: 20 ms nack(lease-1, k)
+    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under L1, v3 deferred at 3
+    c1->>Q: 20 ms nack(L1, k)
     Note over Q: NackMarksRecord: mark nacked, nacked_at 20, expires_at 1020
     Note over c1: c1 goes silent
     T->>Q: 1020 ms tick()
@@ -700,14 +706,14 @@ At 20 ms `c1` nacks `k`. `NackMarksRecord` marks it with the nack's time and ext
 lease. No dead letter appears yet:
 
 ```pycon
->>> queue, clock = v3_deferred_behind_v1()
+>>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
->>> queue.nack("c1", "lease-1", "k")
+>>> queue.nack("c1", lease_id, "k")
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
 record k: rank=3, payload=b'v3', position=1, status=held, held_rank=1, held_payload=b'v1', mark=nacked, nacked_at=20, deferred_position=3
-lease: id=lease-1, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1020
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1020
 
 ```
 
@@ -720,13 +726,13 @@ and `v3` is queued at its arrival position:
 
 ```pycon
 >>> clock.set(1_020)
->>> [lease.id for lease in queue.tick().lapsed]
-['lease-1']
+>>> [lease.id for lease in queue.tick().lapsed] == [lease_id]
+True
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=queued, position=0, consecutive_expiries=1
 record k: rank=3, payload=b'v3', position=3, status=queued
-lease: id=lease-1, pocket=pk, consumer=c1, status=expired, granted_at=0, expires_at=1020, ended_at=1020
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=expired, granted_at=0, expires_at=1020, ended_at=1020
 dead letter: pocket=pk, key=k, rank=1, payload=b'v1', nacked_by=c1, nacked_at=20, expires_at=8020
 >>> [record.key for record in queue.pull("c2", 10).records]
 ['early', 'k']
@@ -741,14 +747,14 @@ sequenceDiagram
     participant Q as Queue
     participant c1
     participant c2
-    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under lease-1, v3 deferred at 3
+    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under L1, v3 deferred at 3
     p->>Q: 15 ms publish(between, rank 1)
     Note over Q: PublishNewKey: between at 4
     p->>Q: 18 ms publish(k, rank 5)
     Note over Q: Supersede: v3 shed, expires_at 5018, v5 takes deferred_position 3
-    c1->>Q: 20 ms nack(lease-1, k)
+    c1->>Q: 20 ms nack(L1, k)
     Note over Q: NackMarksRecord: mark nacked, nacked_at 20, expires_at 1020
-    c1->>Q: 50 ms release(lease-1)
+    c1->>Q: 50 ms release(L1)
     Note over Q: ReleaseRequeuesPocket: lease released, pocket queued at 5
     Note over Q: Freed k meets DeadLetterNackedVersionQueueDeferred: v1 dead letter, expires_at 7050, v5 queued at 3
     c2->>Q: pull(10)
@@ -776,7 +782,7 @@ superseded queue at once, and `v5` takes its place and its arrival position. The
 `v1` does not change:
 
 ```pycon
->>> queue, clock = v3_deferred_behind_v1()
+>>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(15)
 >>> queue.publish("pk", "between", 1, b"b")
 >>> clock.set(18)
@@ -785,7 +791,7 @@ superseded queue at once, and `v5` takes its place and its arrival position. The
 next_position: 5
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
 record k: rank=5, payload=b'v5', position=1, status=held, held_rank=1, held_payload=b'v1', mark=unsettled, deferred_position=3
-lease: id=lease-1, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1000
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=active, granted_at=0, expires_at=1000
 superseded: pocket=pk, key=k, rank=3, payload=b'v3', reason=superseded, shed_at=18, expires_at=5018
 
 ```
@@ -795,15 +801,15 @@ measured from the lease's end, and `v5` is queued at 3, ahead of `between` at 4:
 
 ```pycon
 >>> clock.set(20)
->>> queue.nack("c1", "lease-1", "k")
+>>> queue.nack("c1", lease_id, "k")
 >>> clock.set(50)
->>> queue.release("c1", "lease-1")
+>>> queue.release("c1", lease_id)
 >>> show(queue, "k", "between")
 next_position: 6
 pocket: key=pk, status=queued, position=5, consecutive_expiries=0
 record k: rank=5, payload=b'v5', position=3, status=queued
 record between: rank=1, payload=b'b', position=4, status=queued
-lease: id=lease-1, pocket=pk, consumer=c1, status=released, granted_at=0, expires_at=1020, ended_at=50
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=released, granted_at=0, expires_at=1020, ended_at=50
 superseded: pocket=pk, key=k, rank=3, payload=b'v3', reason=superseded, shed_at=18, expires_at=5018
 dead letter: pocket=pk, key=k, rank=1, payload=b'v1', nacked_by=c1, nacked_at=20, expires_at=7050
 >>> [record.key for record in queue.pull("c2", 10).records]
@@ -820,7 +826,7 @@ sequenceDiagram
     participant c1
     participant c2
     participant T as caller
-    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under lease-1, v3 deferred at 3
+    Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under L1, v3 deferred at 3
     Note over c1: c1 never marks k
     T->>Q: 1000 ms tick()
     Note over Q: LeaseLapses emits LeaseLapsed, and LeaseExpiryKeepsPocketAtFront: lease expired, count 1, pocket queued at 0
@@ -850,15 +856,15 @@ end as `shed_at`, and `v3` is queued at `v1`'s position, 1, ahead of `early`. No
 acked or nacked `k`, so it keeps its place:
 
 ```pycon
->>> queue, clock = v3_deferred_behind_v1()
+>>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(1_000)
->>> [lease.id for lease in queue.tick().lapsed]
-['lease-1']
+>>> [lease.id for lease in queue.tick().lapsed] == [lease_id]
+True
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=queued, position=0, consecutive_expiries=1
 record k: rank=3, payload=b'v3', position=1, status=queued
-lease: id=lease-1, pocket=pk, consumer=c1, status=expired, granted_at=0, expires_at=1000, ended_at=1000
+lease: id=528914269453437118709760, pocket=pk, consumer=c1, status=expired, granted_at=0, expires_at=1000, ended_at=1000
 superseded: pocket=pk, key=k, rank=1, payload=b'v1', reason=superseded, shed_at=1000, expires_at=6000
 >>> [record.key for record in queue.pull("c2", 10).records]
 ['k', 'early']

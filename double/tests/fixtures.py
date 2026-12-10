@@ -9,7 +9,7 @@ from collections.abc import Callable
 from unittest import TestCase
 
 from pachinko_double.config import Config
-from pachinko_double.effects import FakeClock, SequentialLeaseIds
+from pachinko_double.effects import FakeClock, SequentialLeaseIds, compose_v7
 from pachinko_double.inspection import ConfigValues, Snapshot
 from pachinko_double.model import (
     MINUTE,
@@ -31,6 +31,11 @@ from pachinko_double.queue import Queue
 DEFAULT_CONFIG = ConfigValues.of(Config())
 
 
+def v7(ts_ms: int = 0, counter: int = 0) -> int:
+    """A canonical version 7 UUID integer stamped `ts_ms` with 74-bit `counter`."""
+    return compose_v7(ts_ms, counter)
+
+
 def config(**fields: int) -> ConfigValues:
     values = {name: getattr(DEFAULT_CONFIG, name) for name in DEFAULT_CONFIG.__dataclass_fields__}
     return ConfigValues(**(values | fields))
@@ -40,6 +45,7 @@ def snapshot(
     *,
     config: ConfigValues = DEFAULT_CONFIG,
     next_position: int = 100,
+    last_lease_id: int | None = None,
     pockets: tuple[Pocket, ...] = (),
     records: tuple[Record, ...] = (),
     leases: tuple[Lease, ...] = (),
@@ -49,6 +55,7 @@ def snapshot(
     return Snapshot(
         config=config,
         next_position=next_position,
+        last_lease_id=max((item.id for item in leases), default=0) if last_lease_id is None else last_lease_id,
         pockets=pockets,
         records=records,
         leases=leases,
@@ -100,7 +107,7 @@ def held(
 
 
 def lease(
-    id: str = "lease-1",
+    id: int = compose_v7(0, 1),
     pocket: str = "p",
     consumer: str = "c",
     status: LeaseStatus = LeaseStatus.ACTIVE,

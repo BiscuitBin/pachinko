@@ -4,7 +4,7 @@
 `libpachinko`'s queue, on tokio and axum, as
 [decision 0019](../../docs/decisions/0019-service-runtime-tokio-and-http.md) decided. One
 owner task holds the queue in memory and applies every command in arrival order; the
-service supplies the library's real effects, `SystemClock` and `EpochSerialLeaseIds`.
+service supplies the library's real effects, `SystemClock` and `UuidV7LeaseIds`.
 
 From the repository root, `just build` builds both crates. Then:
 

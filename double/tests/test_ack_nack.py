@@ -16,10 +16,10 @@ from pachinko_double.model import DeadLetter, Lease, LeaseStatus, Mark, RecordSt
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import LeaseFenced, MarkConflict, RecordNotHeld
 
-from .fixtures import DEAD_LETTER_TTL, LEASE_TTL, T0, batch, refused, scenario_queue
+from .fixtures import DEAD_LETTER_TTL, LEASE_TTL, T0, batch, refused, scenario_queue, v7
 
 
-def held_k() -> tuple[Queue, FakeClock, str]:
+def held_k() -> tuple[Queue, FakeClock, int]:
     """Pocket pk holds k at rank 1, payload v1, pulled by c1 at T0.
 
     pk stands at 0 and k at 1, so the next position is 2.
@@ -92,7 +92,7 @@ class AckTest(unittest.TestCase):
         # is c1's (`ConsumerIdAcceptedOnFirstUse`, spec note N22).
         strangers = refused(self, queue, LeaseFenced, lambda: queue.ack("nobody", mine, "k"))
         self.assertEqual((strangers.action, strangers.consumer_id, strangers.lease_id), ("Ack", "nobody", mine))
-        for lease_id, key in (("never-issued", "k"), (theirs, "x")):
+        for lease_id, key in ((v7(0, 999), "k"), (theirs, "x")):
             with self.subTest(lease=lease_id):
                 fenced = refused(self, queue, LeaseFenced, lambda: queue.ack("c1", lease_id, key))
                 self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), ("Ack", "c1", lease_id))
@@ -120,7 +120,7 @@ class NackTest(unittest.TestCase):
         # is c1's (`ConsumerIdAcceptedOnFirstUse`, spec note N22).
         strangers = refused(self, queue, LeaseFenced, lambda: queue.nack("nobody", mine, "k"))
         self.assertEqual((strangers.action, strangers.consumer_id, strangers.lease_id), ("Nack", "nobody", mine))
-        for lease_id, key in (("never-issued", "k"), (theirs, "x")):
+        for lease_id, key in ((v7(0, 999), "k"), (theirs, "x")):
             with self.subTest(lease=lease_id):
                 fenced = refused(self, queue, LeaseFenced, lambda: queue.nack("c1", lease_id, key))
                 self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), ("Nack", "c1", lease_id))
@@ -271,7 +271,7 @@ class LeaseViewTest(unittest.TestCase):
                 HeldRecordView("m", 1, b"m", Mark.NACKED),
             ),
         )
-        self.assertEqual((view.pocket, view.expires_at), ("pk", T0 + LEASE_TTL))
+        self.assertEqual((view.lease_id, view.pocket, view.expires_at), (lease_id, "pk", T0 + LEASE_TTL))
 
     def test_a_consumer_with_no_active_lease_sees_none(self) -> None:
         queue, _ = scenario_queue()

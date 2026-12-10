@@ -54,7 +54,7 @@ class LeaseFenced(Refusal):
     no lease, no rule answers, and the action is refused.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: str) -> None:
+    def __init__(self, action: str, consumer_id: str, lease_id: int) -> None:
         super().__init__(f"{action} by {consumer_id!r}: lease {lease_id!r} is not active and theirs")
         self.action = action
         self.consumer_id = consumer_id
@@ -69,7 +69,7 @@ class RecordNotHeld(Refusal):
     answers. A key held in another pocket meets the same refusal.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: str, record_key: str) -> None:
+    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str) -> None:
         super().__init__(f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is not held")
         self.action = action
         self.consumer_id = consumer_id
@@ -84,7 +84,7 @@ class MarkConflict(Refusal):
     action is refused. `mark` is the mark that stands.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: str, record_key: str, mark: str) -> None:
+    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str, mark: str) -> None:
         super().__init__(f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is already {mark}")
         self.action = action
         self.consumer_id = consumer_id
@@ -102,7 +102,7 @@ class ReleaseRefused(Refusal):
     not fenced, as `PullRefused` is the Pull table's.
     """
 
-    def __init__(self, consumer_id: str, lease_id: str) -> None:
+    def __init__(self, consumer_id: str, lease_id: int) -> None:
         super().__init__(f"no Release rule answers a release of {lease_id!r} by {consumer_id!r}")
         self.consumer_id = consumer_id
         self.lease_id = lease_id
