@@ -330,7 +330,7 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
   Ruled on 2026-12-09: QM20 to QM22 are closed, not built, and what is still of value in
   them moves to QM23. QM23 commits QM22's mutant naming `pachinko_walk`, and runs QM22's
   control for the cap within a lease by hand, both from the empty start. QM21's counts
-  for QM06 to QM09 are replaced by a note at the head of each of QM06 to QM10.
+  for QM06 to QM09 are replaced by a note at the head of each of QM06 to QM12.
 - **QM02 to QM08 are a chain because reachability forces it.** An idle pocket needs an
   ack and a release. A parked pocket needs a lapse. A deferred version needs a held
   record.

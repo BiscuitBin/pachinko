@@ -12,6 +12,13 @@ estimated_size: M
 
 ## Context
 
+**Note of 2026-12-09.** T45 removed joining (decision 0027) and landed before this
+ticket. A count below of steps from the empty start that includes `publisherJoins` or
+`consumerJoins` is one step too many for each join it names, and a sentence that names a
+join, a joined set or a publisher id speaks of a model that no longer has one. The plan
+recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
+(`quint/verify.txt`).
+
 After QM10, `quint/traces/` holds trace fixtures generated from the model's `replayStep`,
 and a Rust test replays them against the real queue. Each state of a fixture carries the
 model's state and three ghosts: `last`, the step taken with its arguments; `answer`, what

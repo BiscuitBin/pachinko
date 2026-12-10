@@ -501,8 +501,8 @@ apply, and every ticket of the series carries them word for word.
    for it, and step 1's baseline is taken again on the new base.
 
    Then the red, by hand, port 8822 shown free: cut the narrower patch, the fold widened
-   as in design point 1 with the guard and the write still given `lease`, under the
-   header of design point 1, into a scratch copy of `quint/` whose `mutants/` holds it
+   as in design point 1 with the guard and the write still given `lease`, under a
+   header of its own naming `pachinko_walk` and `HeldSetStableUntilLeaseEnds`, into a scratch copy of `quint/` whose `mutants/` holds it
    alone, and run that copy's mutants part. The part must fail and name the patch as
    surviving: the widened fold alone is no fault, and the recipe says so (claim N).
    Quote the failing line and the exit status.
