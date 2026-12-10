@@ -335,6 +335,37 @@ All run by the manager at `1fe682d` with uncommitted scratch breaks, each revert
   `entry` ran the overridden entry, and `shutil.which('shellcheck')` inside it found
   shellcheck 0.11.0 in that hook's prek environment. Decision C (α) holds; no Stop needed.
 
+The outputs, headed `1fe682d` with uncommitted changes (the letters typos flags are elided
+so this file passes typos; the decision C probe ran in a scratch repository outside the
+worktree, whose entry printed `shutil.which('shellcheck')` and its version, then exited 3):
+
+```text
+$ prek run typos --files tickets/T37-review-command-and-ticket-shell.md   # + "Scratch break: commit be7caf3."
+typos....................................................................Failed
+- hook id: typos
+- exit code: 2
+  error: `[the letters after "be7", elided]` should be `calf`
+      ╭▸ tickets/T37-review-command-and-ticket-shell.md:269:26
+exit 1
+$ just lint   # + ```sh / set -eu / test -z "$(false)" / ```
+...
+typos....................................................................Passed
+lychee...................................................................Passed
+shellcheck...............................................................Passed
+Lint GitHub Actions workflow files.......................................Passed
+ripsecrets...............................................................Passed
+exit 0
+$ prek run --all-files probe-entry   # scratch repo: shellcheck-py rev 745eface…, alias probe-entry, entry overridden
+probe entry override.....................................................Failed
+- hook id: shellcheck
+- hook alias: probe-entry
+- exit code: 3
+  PROBE shellcheck at /Users/scutting/.cache/prek/hooks/python-tEyY1hFF5MAVnVkl5ZEE/bin/shellcheck
+  ShellCheck - shell script analysis tool
+  version: 0.11.0
+exit 1
+```
+
 ### Step 4 and Step 5: `tickets/CONVENTIONS.md` §14 (at `8d40cc6`)
 
 Deltas from step 4's text per maintainer rulings of 2026-12-09:
@@ -396,7 +427,7 @@ typos....................................................................Failed
 exit 1
 ```
 
-### Step 7: `scripts/shell_fences.py`, `.pre-commit-config.yaml`, and in-scope fences (at `8d40cc6`, updated for `5b2e3d2` and review round 1)
+### Step 7: `scripts/shell_fences.py`, `.pre-commit-config.yaml`, and in-scope fences (`8d40cc6` to `0f1424f`)
 
 - Created `scripts/shell_fences.py` (standard-library Python, non-executable, no shebang)
   and added the `shell-fences` hook under `shellcheck-py` in `.pre-commit-config.yaml`
@@ -557,10 +588,24 @@ exit 0
   7-to-40 character length bound, so any shorter lowercase hex token containing a digit is
   also ignored (review round 2, C2-6/B2-5). Rust's regex has no lookahead, so "7 to 40 hex
   digits, one a digit" needs a long alternation; the breakage review's scan found no
-  diagnostic the change suppresses today.
+  diagnostic the change suppresses today. The pattern is the ticket's own Open-point
+  variant, adopted on review B10 without a maintainer ruling; the step 2 probe's
+  `\\b[0-9a-f]{7,40}\\b` is the alternative if the maintainer prefers it (it exempts
+  letter-only misspellings, review B10's examples, and passes letter-only short ids).
+- The round 2 fixes to `scripts/shell_fences.py` (R1, R2, R6 rewrote the parser) had no
+  third review (§14 allows two rounds). They were checked by the probes under step 7, and
+  over every ticket file, done ones included, the extractor found 62 shell fences, the
+  number of `sh` and `bash` openers `rg` counts, with no parse error.
+- Outside Files touched, not changed: `docs/reference/configuration.md` line 126 still
+  describes `_typos.toml` as the lockfile exclusions and the words `mis`, `als` and `ede`,
+  without its `extend-ignore-re` patterns; `tickets/CONVENTIONS.md` §5, which records the
+  hooks' deltas, does not name `shell-fences`.
 - Handed back from step 9 to the lanes that own the lines (pre-existing, not changed by
   T37): B5 and B6 in `tickets/T55-land-clock-model.md`, B7 in `tickets/T50-lease-id.md`, B8
   in `tickets/T53-pockets-as-object-storage.md`, each described under step 9.
 - T50, T53, T54 and T55 run on live branches. T37 changed only their failing fence lines
-  (Stop 1, Q2), outside every hunk those branches held on 2026-12-09. Once T37 lands, a `sh`
+  (Stop 1, Q2). On 2026-12-09, after the last fix, `git merge-tree --write-tree HEAD
+  origin/ticket/<branch>` exited 0 for all four (T50 at `7a60b22`, T53 at `1fe682d`, T54 at
+  `df8e6b4`, T55 at `2a6313a`), T54 is `done` there, and the merged T50, T53 and T55
+  ticket files passed `scripts/shell_fences.py` (4 fences, exit 0). Once T37 lands, a `sh`
   or `bash` fence any open ticket adds must pass `shell-fences` before `just check` passes.
