@@ -1697,15 +1697,38 @@ Two questions are asked of the maintainer (`ai_tmp/stop-1.md`, posted as `STOP 1
 
 ### The specification, the Quint model and review T55-1 (steps 2 and 3)
 
+- **STOP 1 rulings (maintainer, 2026-12-09):**
+  - Q1: `"QM09 (Recommended)"` — `QM09` owns `TickMovesTimeOn`, the five latest-time invariants (`GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest`), and the four `Timekeeping` guarantees (`TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`).
+  - Q2: `"Also QM07, QM08, QM10, QM13 (Recommended)"` — update shared rule 4 in `.scratch/quint-model/README.md`, `QM09`, `QM11`, `QM12` and also `QM07`, `QM08`, `QM10`, `QM13`; leave `QM06`, `QM17` (`deferred`), `QM20`, `QM21`, `QM22` and all `done`/`closed` tickets untouched, naming `QM06`, `QM17`, `QM20`, `QM21`, `QM22` in Step 9's hand-back as copies that differ from `README.md`.
 - **Step 2 patch applied (`docs/specs/pachinko.allium`):** extracted `### The ruled text` from `docs/decisions/0026-clock-model.md` (`357` lines starting with `+` or `-`: `294` added, `61` removed, `2` headers) and applied it cleanly to `docs/specs/pachinko.allium` (`git apply` exit `0`, forward `git apply --check` exit `1`, reverse `git apply --check -R` exit `0`). No merged ticket conflicted.
 - **Landed spec counts and positive controls:** `31` rules, `17` guarantees, `38` invariants (`23` top-level, `15` inline). Verified: `latest: Timestamp` (`1` match at line 132), `surface Timekeeping` / `rule TickMovesTimeOn` (`2`), four `Timekeeping` `@guarantee` annotations (`4`), five new top-level `...NotAfterLatest` invariants (`5`), `when: LeaseLapsed(lease, at)` (`3`), `let at = max(now, queue.latest)` (`15`), `ensures: queue.latest = at` (`15`), `expires_at <= max(now, queue.latest)` (`3`), `expires_at <= now$` (exit `1`, none), and bare `now` outside comments after stripping `max(now, queue.latest)` (exit `1`, none found).
-- **Allium gates and planner comparison:** `just` and `allium` are absent in this remote sandbox, left for the manager to run on this commit.
+- **Step 3 (`quint/pachinko.qnt`):** the module models no clock yet (zero `now` outside English prose at line 1248, and no `quint/traces/` or replay suites on the tree). Updated the `// Not yet modelled` header line 38 and added line 39 naming `(QM09)` per STOP 1 Q1, and brought all Allium-quoting comments in `action pull`, `effect_Supersede`, `effect_DropStalePublish`, `effect_PullWithinLease`, `effect_PullClaimsFrontPocket` and `effect_ReleaseRequeuesPocket` to `at` and `ensures: queue.latest = at`. Status of every named item and every variant of `Rule`:
+  - `LeaseLapses`: covered by `Not yet modelled` line 35 (`"The lapse, parking and its revival, and consecutive_expiries: no lease expires, and no pocket is parked (QM08)"`) and line 39 (`QM09`).
+  - Lease extensions (`PullWithinLease`, `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`): `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats` and `Renew` are covered by `Not yet modelled` line 28 (`QM06`) and line 38 (`QM09`); `PullWithinLease` is covered by line 38 (`"The clock, Queue.latest, every timestamp, the TTLs and decay (SupersededRecordDecays and DeadLetterDecays); beside its batch and the batch's Handed, PullWithinLease writes only lease.expires_at and queue.latest, which the model does not write, so a pull within a lease extends nothing and moves no clock yet and no mutant can catch a broken extension (QM09)"`).
+  - `SupersededRecordDecays` and `DeadLetterDecays`: covered by `Not yet modelled` lines 38–39 (`QM09`).
+  - `ExpiryRecoversWithinTtl`: covered by `Not yet modelled` lines 35 (`QM08`) and 39 (`QM09`).
+  - `Queue.latest`, `TickMovesTimeOn`, the time `at` carried by `LeaseLapsed`, the five latest-time invariants (`GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest`) and the four `Timekeeping` guarantees (`TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`): covered by `Not yet modelled` lines 38–39 (`"TickMovesTimeOn, ensures: queue.latest = at on the modelled rules that read the clock (Supersede, DropStalePublish, PullWithinLease, PullClaimsFrontPocket and ReleaseRequeuesPocket), the time at carried by LeaseLapsed, the five latest-time invariants (...), the four Timekeeping guarantees (...), and ExpiryRecoversWithinTtl (QM09; untimed LeaseLapses and parking wait for QM08)"`).
+  - Every variant of `Rule` in `quint/pachinko.qnt`:
+    - `PublishIntoNewPocket`: does not read the clock or write `queue.latest` (untouched).
+    - `PublishNewKey`: does not read the clock or write `queue.latest` (untouched).
+    - `Supersede`: gains `ensures: queue.latest = at`; not modelled yet (`Not yet modelled` lines 38–39, `QM09`), comment in `effect_Supersede` updated.
+    - `DropStalePublish`: gains `ensures: queue.latest = at`; not modelled yet (`Not yet modelled` lines 38–39, `QM09`), comment in `effect_DropStalePublish` updated.
+    - `PullWithinLease`: gains `ensures: queue.latest = at`; not modelled yet (`Not yet modelled` lines 38–39, `QM09`), comments in `action pull` and `effect_PullWithinLease` updated.
+    - `PullClaimsFrontPocket`: gains `ensures: queue.latest = at`; not modelled yet (`Not yet modelled` lines 38–39, `QM09`), comment in `effect_PullClaimsFrontPocket` added.
+    - `HoldRecord`: does not read the clock or write `queue.latest` (untouched).
+    - `PullFindsNoPocket`: does not read the clock or write `queue.latest` (untouched).
+    - `ReleaseRequeuesPocket`: gains `ensures: queue.latest = at`; not modelled yet (`Not yet modelled` lines 38–39, `QM09`), comments in `effect_ReleaseRequeuesPocket` updated.
+    - `RequeueUnsettledRecord`: does not read the clock or write `queue.latest` (receives `Freed(lease, record_key, ended_at)`; untouched).
+- **Mutant patches under `quint/mutants/`:** two patches broke on the updated `PullWithinLease` comment context in `action pull` and were re-cut keeping their exact `# mutant:`, `# instance:` and `# property:` headers, mutation and property: `quint/mutants/qm05-batch-exceeds-cap.patch` and `quint/mutants/qm05-held-key-handed-again.patch`. All 18 patches under `quint/mutants/` pass `git apply --check` and `git apply --numstat` (`0` failures), and both re-cut patches pass the hunk structure check.
+- **Gates and review `T55-1`:** `just`, `allium` and `quint` are absent in this remote sandbox (`verify-quint` is the manager's gate), left for the manager to run on the Step 3 commit:
 
-<<MANAGER: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` (total obligations + three comm lists comparing against `ai_tmp/t55/base-plan.json` at `1fe682d`), and Step 3 `just check-quint`, `just verify-quint`, and `REVIEW-READY T55-1` findings + STOP 1 ruling>>
+<<MANAGER: Step 2 `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` (total obligations + three comm lists comparing against `ai_tmp/t55/base-plan.json` at `1fe682d`); Step 3 `just check-quint` and `just verify-quint`; and `REVIEW-READY T55-1` findings + maintainer's word on point (c), the record's past-rulings clauses/wordings, and the 2026-12-08 trigger-shape reading>>
 
 ### What T50, T51 and T52 are owed
 
 - Since `T50` has not merged at `1fe682d`, Step 2's point (b) (`new_lease_id(now, queue.last_lease_id)` beside `at`) is unasked. T50's own Step 6 stop applies when `T50` adds that line beside `at`.
+
+<<MANAGER: Maintainer's dated word at `T55-1` on the two parts of point (c) for `T50`, plus the clock/refusal notes for `T51` and `T52`>>
 
 ### Red-first tests, the library and the service (steps 4 to 6)
 
