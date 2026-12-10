@@ -1,6 +1,6 @@
 # Tickets for a Quint model of the Pachinko queue
 
-`docs/specs/pachinko.allium` decides what the queue does: 32 rules, 35 invariants and 12
+`docs/specs/pachinko.allium` decides what the queue does: 31 rules, 38 invariants and 17
 surface guarantees. Two implementations follow it, the Rust crates and the Python double
 under `double/`. Nothing checks the design itself exhaustively. The proptest walk in
 `crates/libpachinko/tests/queue/walk.rs` samples 512 random walks, and the double is a
@@ -39,7 +39,8 @@ them as fixed. A ticket that finds one cannot hold stops and asks.
    domains are a ruling: a ticket that cannot fit them inside the CI timeout stops and
    asks, and never shrinks them. Inductive invariants are a follow-up, QM13.
 5. **Lapse.** An untimed lapse lands first: any active lease may lapse at any moment.
-   The clock, the timestamps, the TTLs and decay wait for the tickets T42 creates.
+   The clock, the timestamps, the TTLs and decay wait for `T55` (the specification ticket
+   `T42` created, now landed).
 6. **Conformance.** The Rust replays the model's traces first. The Python double's replay
    is a follow-up, QM12.
 7. **Location.** The model lives under `quint/` at the repository root.
@@ -136,11 +137,12 @@ block to the maintainer.
   domains whatever the state holds. No property can show that, since a step that is
   not offered is in no trace, so each model ticket's diff checkpoint reads `step` for
   it. A property, `UnansweredStepChangesNothing`, checks the rest: when `fired` is
-  empty the state equals `prev` and `answer` is nothing. From QM09 the clock is the one
-  exception, and the property states it by the step `last` names: after `advance`, and
-  after a `tick` that finds nothing due, the clock may differ from `prev` as the action
-  says and everything else is equal; after any other step with `fired` empty the clock
-  is equal too.
+  empty the state equals `prev` and `answer` is nothing. From QM09 `advance` is the one
+  exception, and the property states it by the step `last` names: after `advance`,
+  the clock may differ from `prev` as the action says and everything else is equal;
+  after any tick `fired` holds at least `TickMovesTimeOn`, so `UnansweredStepChangesNothing`
+  has no case for a tick; after any other step with `fired` empty the clock and
+  `latest` are equal too.
 - **Three more ghosts.** `last` is the step taken, with its arguments: a sum type `Step`
   with one variant per top-level action, plus `Init`. `answer` is what the step handed
   back: a batch, with its lease, its pocket and its records in order, or
@@ -180,9 +182,10 @@ block to the maintainer.
   `deferred_position = null` before deferral exists), so that a later ticket changes
   no earlier property.
 - **`pachinko_walk` carries the walk's configuration as well as its domains.** The
-  names are the walk's: publishers `p0` and `p1`, consumers `c0` to `c2`, pockets `a`,
-  `b` and `c`, record keys `k0` to `k2`. Pull limits are -1 to 3. A payload is the
-  publish's own tuple, as the walk builds it, so it is not a free domain.
+  names are the walk's: consumers `c0` to `c2`, pockets `a`, `b` and `c`, record keys
+  `k0` to `k2`. Pull limits are -1 to 3. A payload carries a tag of its own, `v0` or
+  `v1`, from the constant `payloadTags`, since `payload` is its own argument of the
+  Allium's `Publish` (decision 0027, answer X3).
   `max_pull_batch` is 2 and `max_consecutive_expiries` is 2. From QM09, `lease_ttl` is
   100 ms, `superseded_ttl` 150 ms and `dead_letter_ttl` 250 ms. Each constant enters
   with the ticket that first reads it.
@@ -246,7 +249,7 @@ this ticket", the maintainer rules, and later tickets take the ruling as fixed.
 | What `verify-quint` shows about the Apalache server that answers, and what it cannot | QM03 |
 | What a step by a publisher or a consumer that has not joined does, the counter's first value, and which invariants are true by representation | QM04 |
 | Whether a config bound is an `assume` or an invariant over the constants | QM05 |
-| How the clock moves, against whatever T42's ruling lands | QM09 |
+| How the clock moves (model form for T42's ruled clock, landed in T55) | QM09 |
 | The fixture format, the seed, how the model's hash is recorded, how a trace starts where the walk starts, and how the replay lists what it does not compare | QM10 |
 | Which `tick` steps and which `advance` steps can be replayed | QM11 |
 
@@ -262,7 +265,7 @@ snapshot.
 | QM03 | The verify recipe and its required CI job | `QM03-verify-recipe-and-ci.md` | QM02 | M | done |
 | QM04 | Publish with nothing held | `QM04-publish.md` | QM03 | M | done |
 | QM05 | Pull and the held set | `QM05-pull-and-held-set.md` | QM04 | L | done |
-| QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05, QM22 | L | todo |
+| QM06 | Ack, nack, renew and the lease's end | `QM06-ack-nack-renew-lease-end.md` | QM05, QM23 | L | todo |
 | QM07 | Deferral behind the held version | `QM07-deferral.md` | QM06 | L | todo |
 | QM08 | The untimed lapse and parking | `QM08-untimed-lapse-and-parking.md` | QM07 | M | todo |
 | QM09 | The clock, timestamps and decay | `QM09-clock-timestamps-decay.md` | QM08, T41, T55 | L | todo |
@@ -276,9 +279,10 @@ snapshot.
 | QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | deferred |
 | QM18 | CI: one job per part, and `quint` is the join | `QM18-ci-one-job-per-part.md` | QM16 | M | done |
 | QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | closed |
-| QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM18 | S | todo |
-| QM21 | `pachinko_joined` beside the empty start, with the seed shown reachable | `QM21-joined-instance.md` | QM18, QM20 | L | todo |
-| QM22 | A mutant only two leases catch: a release that frees another lease's records | `QM22-two-lease-mutant.md` | QM21 | M | todo |
+| QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM18 | S | closed |
+| QM21 | `pachinko_joined` beside the empty start, with the seed shown reachable | `QM21-joined-instance.md` | QM18, QM20 | L | closed |
+| QM22 | A mutant only two leases catch: a release that frees another lease's records | `QM22-two-lease-mutant.md` | QM21 | M | closed |
+| QM23 | A mutant only two leases catch, from the empty start | `QM23-two-lease-mutant-on-walk.md` | QM18 | S | todo |
 
 ## Dependencies
 
@@ -287,10 +291,10 @@ QM01 ─> QM02 ─> QM03 ─> QM04 ─> QM05 ─> QM06 ─> QM07 ─┬─> QM08
                                                       │         └─> QM13  │
                                                       └─> QM10 ───────────┘
                                                             └─> QM12
-T41 ─> T42 ─> (the specification ticket T42 creates) ─> QM09
-T41 ─────────────────────────────────────────────────> QM09
+T41 ─> T42 ─> T55 ─> QM09
+T41 ─────────────> QM09
 
-QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM20 ─> QM21 ─> QM22 ─> QM06
+QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
                               └─> QM17 (deferred)
 ```
 
@@ -310,14 +314,12 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM20 ─> QM21 ─> QM22
     request into `quint-spec`, and the maintainer merges it.
   - QM17 is deferred until the mutants outgrow one job. QM19 is closed: its sizing is
     QM18's, and the branch it was to rebase has merged.
-- **QM06 waits for QM22.** On 2026-12-03 the maintainer ruled "QM06 after QM22", and
-  QM06's `depends_on` is `[QM05, QM22]`. QM06 needs a recipe that fits CI, which QM18
-  gives it. Its clause-3 trace, its mutant `qm06-ack-lands-on-successor` and its deepest
-  witness need seven steps from the empty start, which `pachinko_walk`'s six do not
-  reach, and five from the joined start, which QM21 adds. QM22 counts the model's
-  properties, witnesses and mutants at its base, which QM06 changes, so QM22 lands
-  first. If QM21's Stop gives the line for a witness an instance does not reach (its
-  design point 4) to a follow-up ticket, QM06 waits for that ticket too.
+- **QM06 waits for QM23.** On 2026-12-03 the maintainer ruled "QM06 after QM22", and
+  on 2026-12-09 QM23 took QM22's place, so QM06's `depends_on` is `[QM05, QM23]`. QM23
+  counts the model's properties, witnesses and mutants at its base, which QM06 changes,
+  so QM23 lands first. QM06's own traces were counted with the joins T45 removed; the
+  note at the head of QM06 says what its plan recounts, and that one of its mutants may
+  need a bound above 5.
 - **QM20 to QM22 add a second start.** From the empty start, six steps reach no state
   with two active leases. On 2026-12-03 the maintainer ruled a second instance,
   `pachinko_joined`, beside `pachinko_walk`, which keeps its empty start and its bound.
@@ -325,18 +327,22 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM20 ─> QM21 ─> QM22
   T45 drops joining; if it lands first, QM21 stops with nothing to do.
 
   Note of 2026-12-08: T45 landed first. Two active leases now take four steps from the
-  empty start, inside the bound of 5. Whether QM20 to QM22 are closed, and what QM06 then
-  waits for, is the maintainer's to rule.
+  empty start, inside the bound of 5.
+
+  Ruled on 2026-12-09: QM20 to QM22 are closed, not built, and what is still of value in
+  them moves to QM23. QM23 commits QM22's mutant naming `pachinko_walk`, and runs QM22's
+  control for the cap within a lease by hand, both from the empty start. QM21's counts
+  for QM06 to QM09 are replaced by a note at the head of each of QM06 to QM12.
 - **QM02 to QM08 are a chain because reachability forces it.** An idle pocket needs an
   ack and a release. A parked pocket needs a lapse. A deferred version needs a held
   record.
-- **QM09's last blocker has no id yet.** T42 explores the clock model, has it ruled, and
-  creates the tickets that land it. QM09 waits for the one that changes
-  `docs/specs/pachinko.allium`. QM09's `depends_on` is `[QM08, T41, T42]`, where `T42`
-  stands for that ticket. Whoever creates it replaces `T42` with its id, in QM09's
-  frontmatter and in the index above.
-- **QM11 also needs the Rust to hold the ruled clock.** If the ticket that lands the
-  clock in the Rust is not the specification ticket, QM11 waits for it as well.
+- **QM09's last blocker is `T55`.** T42 explored the clock model and had it ruled in
+  decision 0026; `T55` landed the ruled clock across `docs/specs/pachinko.allium`, the
+  crates, and the double, and `T55` sits in QM09's `depends_on` (`[QM08, T41, T55]`)
+  and in the index above.
+- **QM11 reaches `T55` through QM09.** `T55` landed the ruled clock in both
+  `docs/specs/pachinko.allium` and the Rust crates, so QM11 needs no separate ticket id
+  beyond `[QM09, QM10]`.
 - **Parallel pairs.** QM08 and QM10 may run in parallel. QM12 may run in parallel with
   any ticket that is neither its ancestor nor its descendant in the graph, and so may
   QM13. Each pair shares `quint/pachinko.qnt` or `quint/traces/` and merges one at a
@@ -356,7 +362,7 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM20 ─> QM21 ─> QM22
 | QM06 | Marks, the dead-letter queue, the idle pocket and its revival | A nack after an ack is accepted; an acked record is requeued; an ack naming an ended lease lands on its successor; a pocket idles with a record left |
 | QM07 | Deferral, and all six rows of the lease's end | A deferred version is lost; an arrival position is reused; a publish onto a held key changes the held version; a deferred version is handed out under the same lease |
 | QM08 | `lapse(lease)` for any active lease, the three expiry rules, parking and its revival, and why an untimed lapse covers every timed behaviour | The count is not reset by an ack; parking is skipped; a lapse requeues an acked record; an expiry moves the pocket to the back |
-| QM09 | `now`, every timestamp, the TTLs, both decay rules, the stamps on earlier rules, `advance` and `tick` in `step`, and a second instance for zero TTLs | An expiry stamped before its grant; a lease extension that does not extend; a dead letter's expiry measured from `nacked_at` instead of its lease's end; a decay before `expires_at` |
+| QM09 | `latest`, every timestamp, the TTLs, `TickMovesTimeOn`, both decay rules, `at` on `LeaseLapsed`, the stamps on earlier rules, `advance` and `tick` in `step`, five `...NotAfterLatest` invariants, four `Timekeeping` guarantees, and a second instance for zero TTLs | An expiry stamped before its grant; a lease extension that does not extend; a dead letter's expiry measured from `nacked_at` instead of its lease's end; a decay before `expires_at` |
 | QM10 | `replayStep`, the fixtures under `quint/traces/`, a Rust test beside the walk that replays them and compares state and answers, `serde_json` as a dev-dependency with its decision-0007 note, the offline hash check in `check-quint`, and regeneration with a diff in `verify-quint` | A hand-edited fixture fails the test; a one-character model edit fails the hash check; zero traces fail both |
 | QM11 | `replayStep`, the fixtures and the mapping extended to the `advance` and `tick` steps that can be replayed | A fixture with a wrong expiry fails |
 | QM12 | A test under `double/tests/` that replays the fixtures and compares the double's snapshot and fired rules; the double README's "not a test oracle" line amended | A hand-edited trace fails; an edited `fired` set fails on the rule comparison alone |
@@ -367,9 +373,10 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM20 ─> QM21 ─> QM22
 | QM17 | The mutants of an instance cut into shards, each a part; `<module> mutant-shards=<n>` in `quint/verify.txt`; the patch checks per shard | A patch in two receipts, a patch changed since its receipt and a patch dropped from the directory each fail the join; a broken patch fails only its own part |
 | QM18 | The CI matrix job `quint-part`, one part a runner, each uploading its receipt; `quint` as the join; `check` needs both; the count of pass shards, from measured times; each job under 20 minutes, its limit 30 | A CI run with a leg taken out of the matrix is red; a CI run with a failed leg is red; the matrix read from `ci.yml` and run locally gives the whole run's counts |
 | QM19 | Closed on 2026-12-08, not built | none |
-| QM20 | `startPublishers` and `startConsumers`, `init` from `startDeployment`, the join actions writing through the same two definitions; `pachinko_walk` unchanged in start, ghosts and counts | The recipe's lines equal the baseline's once seconds and ports are masked; `[State 0]` of a `Canary` run equals the base's and differs on a copy with a publisher joined |
-| QM21 | The instance `pachinko_joined` and its line in `quint/verify.txt`; the seed shown reachable from the empty start; its parts in the CI matrix; decision 0022's paragraph on two starts | The seed is reached at 3 steps from the empty start and not at 2; `Canary` is violated through each instance |
-| QM22 | `qm22-release-frees-other-leases`, the first mutant that names `pachinko_joined`; the cap within a lease as a control by hand | The mutant is caught at 5 steps from the joined start, not at 4, and holds at 6 from the empty start; the join refuses the base's matrix list for want of the new part |
+| QM20 | Closed on 2026-12-09, not built | none |
+| QM21 | Closed on 2026-12-09, not built | none |
+| QM22 | Closed on 2026-12-09, not built; QM23 carries its mutant | none |
+| QM23 | `qm23-release-frees-other-leases`, a mutant that names `pachinko_walk` and that a legal trace reaches only with two leases active; the cap within a lease as a control by hand | The mutant is caught by `HeldSetStableUntilLeaseEnds` at 5 steps from the empty start and not at 4, where every property holds on the patched copy; the cap within a lease is reported by `OldestFirst` at its depth and not one step short |
 
 Until QM05 lands, a pull's limit ranges over -1 and 0 only, so a claim hands out
 nothing, which is what the Allium says of a limit that is not positive. QM02's seed
@@ -380,8 +387,10 @@ one queued.
 
 ## What each ticket owns
 
-Each of the 32 rules, 35 invariants and 12 guarantees is owned by exactly one ticket. A
-ticket repeats its part of this section as an "Owns" table under its Goal.
+Each of the 31 rules, 38 invariants and 17 guarantees of the landed module is listed
+below (QM04 historically owned 6 rules and 6 invariants before `T45` dropped joining and
+added `ConsumerIdAcceptedOnFirstUse`). A ticket repeats its part of this section as an
+"Owns" table under its Goal.
 
 - **A rule** is owned by the ticket that adds it to the model with its guard, its effect
   and its witness. A later ticket may extend it, and that is not ownership.
@@ -404,9 +413,10 @@ because `verify-quint` runs them all.
 | QM06 | 9 | 1 | 1 |
 | QM07 | 4 | 6 | 5 |
 | QM08 | 5 | 3 | 1 |
-| QM09 | 2 | 9 | 1 |
+| QM09 | 3 | 14 | 5 |
 | QM10 to QM13 | 0 | 0 | 0 |
-| Total | 32 | 35 | 12 |
+| T45 (already landed) | -2 | -2 | 1 |
+| Total | 31 | 38 | 17 |
 
 ### Rules
 
@@ -418,7 +428,9 @@ because `verify-quint` runs them all.
 | QM06 | `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseIdlesEmptyPocket`, `ConsumeAckedRecord`, `DeadLetterNackedRecord`, `ReviveIdlePocket` |
 | QM07 | `DeferBehindHeldVersion`, `SupersedeUnsettledHeldVersion`, `ConsumeAckedVersionQueueDeferred`, `DeadLetterNackedVersionQueueDeferred` |
 | QM08 | `LeaseLapses`, `LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront`, `LeaseExpiryIdlesEmptyPocket`, `ReviveParkedPocket` |
-| QM09 | `SupersededRecordDecays`, `DeadLetterDecays` |
+| QM09 | `TickMovesTimeOn`, `SupersededRecordDecays`, `DeadLetterDecays` |
+
+Note: `T45` (already landed on the base) removed `PublisherJoins` and `ConsumerJoins` (historically listed under QM04), leaving 31 rules.
 
 Extended, not owned:
 
@@ -431,9 +443,16 @@ Extended, not owned:
 - QM08 calls the six lease-end rules from a lapse. QM05 to QM07 own them. It adds
   `consecutive_expiries` to the state, and so to `PublishIntoNewPocket`, the two mark
   rules that reset it, both release rules and `ReviveIdlePocket`.
-- QM09 adds the timestamps to every rule that stamps one, and their effects. It
-  completes `FiredMatchesGuards` and `UnansweredStepChangesNothing` for the clock and
-  the tick, and reads every effect stage by stage on a tick.
+- QM09 adds `latest` and the timestamps to `LeaseLapses` and the eleven action rules
+  that take `at = max(now, queue.latest)` (`Supersede`, `DropStalePublish`,
+  `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`, `AckRepeats`,
+  `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`,
+  `ReleaseIdlesEmptyPocket`) beside its owned `TickMovesTimeOn`, `SupersededRecordDecays`,
+  and `DeadLetterDecays`, passes `at` on `LeaseLapsed(lease, at)` to the three expiry
+  rules that consume it (`LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront`,
+  `LeaseExpiryIdlesEmptyPocket`), completes `FiredMatchesGuards` and
+  `UnansweredStepChangesNothing` for the clock and the tick (`advance` alone moves the
+  clock with `fired` empty), and reads every effect stage by stage on a tick.
 
 ### Invariants
 
@@ -445,7 +464,9 @@ Extended, not owned:
 | QM06 | `IdleHasNoRecords` |
 | QM07 | `DeferredHasArrivalPosition`, `OnlyDeferredHasArrivalPosition`, `DeferredArrivedAfterHeld`, `ArrivalPositionUnoccupied`, `UniqueArrivalPosition`, `ArrivalPositionsBelowNext` |
 | QM08 | `ExpiriesWithinLimit`, `MarkedPocketHasNoExpiries`, `ExpiryLimitPositive` |
-| QM09 | `NackedHasItsTime`, `OnlyNackedHasNackTime`, `ShedBeforeExpiry`, `NackedBeforeExpiry`, `GrantedBeforeExpiry`, `EndedAfterGrant`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative` |
+| QM09 | `NackedHasItsTime`, `OnlyNackedHasNackTime`, `ShedBeforeExpiry`, `NackedBeforeExpiry`, `GrantedBeforeExpiry`, `EndedAfterGrant`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`, `GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest` |
+
+Note: `T45` (already landed on the base) removed `UniquePublisherId` and `UniqueConsumerId` (historically listed under QM04), leaving 38 invariants.
 
 ### Guarantees
 
@@ -455,7 +476,8 @@ Extended, not owned:
 | QM06 | `ActionsNameTheirLease` | for `release` in QM02 |
 | QM07 | `NeverRefusedForCapacity`, `EveryDropIsVisible`, `OldestSlotNewestPayload`, `HeldRecordsOldestFirst`, `NothingLostWhileHeld` | the three publish guarantees with nothing held in QM04; `EveryDropIsVisible` and `HeldRecordsOldestFirst` for acked and nacked records in QM06 |
 | QM08 | `MarksStandHoweverLeaseEnds` | its release half in QM06 |
-| QM09 | `ExpiryRecoversWithinTtl`, as safety fragments | its untimed fragment in QM08 |
+| QM09 | `ExpiryRecoversWithinTtl` (as safety fragments), `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts` | `ExpiryRecoversWithinTtl`'s untimed fragment in QM08 |
+| T45 (already landed) | `ConsumerIdAcceptedOnFirstUse` | |
 
 `NeverRefusedForCapacity` is checked as one fragment: the publish rules read no size,
 and a publish by a joined publisher is answered by exactly one rule unless its rank
@@ -473,7 +495,7 @@ path runs a definition a listed mutant already breaks, and names that definition
 | `ExclusivePocket` | QM05 | QM08: a lapse frees the pocket for another consumer |
 | `OldestFirst` | QM05 | QM07: a version queued at its arrival position is pulled in position order |
 | `OneVisitPerKeyPerLease` | QM05 | QM06: an acked or nacked key is not handed out again. QM07: a deferred version is not handed out under the same lease |
-| `HeldSetStableUntilLeaseEnds` | QM05 | QM06: only the consumer's own ack or nack sets a mark. QM07: a publish onto a held key leaves the held version alone. QM08: a lapse is a lease's end |
+| `HeldSetStableUntilLeaseEnds` | QM05 | QM06: only the consumer's own ack or nack sets a mark. QM07: a publish onto a held key leaves the held version alone. QM08: a lapse is a lease's end. QM23: a release requeues only its own lease's records while another lease is active |
 | `HeldVersionNotNewer`, `HeldCopiesAgree` | QM05 | QM07: with deferral, neither is trivially true any more |
 | `UniqueRecordPosition`, `RecordPositionsBelowNext` | QM04 | QM07: a record takes its arrival position when its lease ends |
 | `IdleHasNoRecords` | QM06 | QM07: a pocket whose acked record has a version deferred requeues and does not idle |
@@ -545,11 +567,12 @@ Every ticket carries this section word for word, under the same heading.
 4. **One action per cascade, and every step is total.** A pull with its `HoldRecord`
    steps is one action. A lease's end with its `Freed` rules is one action. A publish
    with the revival it causes is one action. A step that no rule answers changes
-   nothing and leaves `fired` empty; from QM09, `advance` and a `tick` with nothing due
-   move only the clock. No guard and no effect on the state reads a ghost.
+   nothing and leaves `fired` empty; from QM09, only `advance` moves the clock with
+   `fired` empty, because a `tick` with nothing due fires `TickMovesTimeOn`. No guard
+   and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
-   configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
-   pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
+   configuration: 2 payload tags, 3 consumers, 3 pockets, 3 record keys, ranks 0 to
+   3, pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
    `max_consecutive_expiries` 2. A ticket
    that cannot verify at these inside the CI job's timeout stops and asks. It does not
    shrink a domain or drop an instance. QM03 sets each instance's `--max-steps`; a
@@ -695,7 +718,7 @@ have the design lens.
 | QM09 | 1, the plan, with a design lens, before any earlier rule is changed; 2, the diff, with a design lens |
 | QM10 | 1, the plan and the fixture format, with a design lens; 2, the diff |
 | QM11 to QM13 | 1, the plan; 2, the diff |
-| QM14 to QM22 | 1, the plan; 2, the diff. Each ticket's "Adversarial review" says which of the two carries a design lens |
+| QM14 to QM23 | 1, the plan; 2, the diff. Each ticket's "Adversarial review" says which of the two carries a design lens |
 
 ## The T tickets that touch the model
 
@@ -711,16 +734,15 @@ shared rule 11 says.
 | T39 | Lands the operator listing and `new_pocket_first` in the Allium | `PublishIntoNewPocket`, the claim's choice of pocket, the rules that clear a new pocket's standing (a release, idling and a revival), the properties for the reworded Lease expiry comment and `ExpiryRecoversWithinTtl`, and, where the model has `PublishIntoNewPocket`, an instance with `new_pocket_first` on (QM04, QM08, QM09) |
 | T40 | Rules on where the pocket order lives, then creates tickets | The pocket's position in claim, release and revive, and two position invariants. The model keeps the pocket order in one section, so that this is that section, the two position invariants and the effects that state a position. T40 carries the obligation into the tickets it creates |
 | T41 | Investigates the order of work in a tick | Nothing. It blocks QM09 |
-| T42 | Explores the clock model, has it ruled, then creates tickets | Nothing itself. The specification ticket it creates blocks QM09, and T42 carries the obligation into it. While the model has no clock, that ticket changes nothing in the model where it only says when something is due and the untimed lapse still covers it (shared rule 7); a change to a lapse rule the model already has moves the model in the same change. QM09 adds the clock |
+| T42 | Explores the clock model, has it ruled, then creates tickets | `T55` (the specification ticket `T42` created) landed the ruled clock across `docs/specs/pachinko.allium`, the crates, and the double. In `quint/pachinko.qnt`, `T55` updated the Allium-quoting comments in `action pull`, `effect_Supersede`, `effect_DropStalePublish`, `effect_PullWithinLease`, `effect_PullClaimsFrontPocket`, and `effect_ReleaseRequeuesPocket`, updated line 38 of `// Not yet modelled`, and added line 39 naming `(QM09)` to cover `TickMovesTimeOn`, `ensures: queue.latest = at`, `at` on `LeaseLapsed`, the five `...NotAfterLatest` invariants, the four `Timekeeping` guarantees, and `ExpiryRecoversWithinTtl`. QM09 adds the clock, `latest`, every timestamp, and those properties to the model |
 | T43 | Rules on the caller contract, then creates tickets | Every consumer action, `answer`, and QM10's mapping: the lease's id and the named refusals. T43 carries the obligation into the tickets it creates |
 | T44 | Researches the width of a rank | Nothing. A bound on ranks lies outside the small domains |
 | T45 | Drops joining | `PublisherJoins`, `ConsumerJoins`, `UniquePublisherId` and `UniqueConsumerId` (QM04), the start of every fixture, the generator's witness list, and the joins in both replays |
 | T46 | Adds `limit >= 1` to the claim | `guard_PullClaimsFrontPocket`, the rule or refusal T43 decided for the gap, and `OldestFirst`. It lands after QM05. Before QM05 the model's only claim is one at a limit that is not positive, which T46 removes, so a T46 that is ready first stops and asks, whether or not the model exists yet |
 | T47 | States the start as a rule that requires the config bounds | `init`, the Queue's first position (in every fixture's first state and in both replays), and the five config-bound invariants. A mutant that breaks a config bound is expected to lose its start state once the bounds are the start rule's requirements (claim 17, not run), so T47 probes it and the maintainer rules on those mutants |
 
-Only QM09 and QM11 are blocked by a T ticket: QM09 by T41 and by the specification
-ticket T42 creates, and QM11 by the ticket that lands the ruled clock in the Rust, where
-that is another ticket ("Dependencies"). The rest of the series models today's
+QM09's blockers T41 and T55 (the specification and Rust clock ticket T42 created) have
+both landed; QM11 reaches T55 through QM09. The rest of the series models today's
 specification, and each T ticket above that lands later changes the model with it.
 
 On 2026-11-25 the maintainer ruled on three points the tickets above had left open, and

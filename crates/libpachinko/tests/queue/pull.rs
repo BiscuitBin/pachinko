@@ -10,7 +10,7 @@ use libpachinko::records::{MemoryRecords, RecordStatus};
 use libpachinko::testing::PocketStatus;
 use libpachinko::{
     LeaseId, LeaseIdError, LeaseStatus, Mark, Payload, PocketKey, Publication, PullError,
-    PullOutcome, Queue, Rank, RecordKey,
+    PullOutcome, Queue, Rank, RecordKey, Timestamp,
 };
 
 use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys, marked_keys};
@@ -358,6 +358,17 @@ fn queue_over<L: LeaseIds>(ids: L) -> Queue<MemoryRecords, FakeClock, L> {
     Queue::new(config(), FakeClock::new(T0), ids).unwrap()
 }
 
+/// A queue over `ids` with `start` as its initial clock reading, returning the
+/// clock handle so tests can move it before a call.
+fn clocked_queue_over<L: LeaseIds>(
+    start: Timestamp,
+    ids: L,
+) -> (Queue<MemoryRecords, FakeClock, L>, FakeClock) {
+    let clock = FakeClock::new(start);
+    let queue = Queue::new(config(), clock.clone(), ids).unwrap();
+    (queue, clock)
+}
+
 fn publish_into<L: LeaseIds>(
     queue: &mut Queue<MemoryRecords, FakeClock, L>,
     pocket_key: &str,
@@ -375,11 +386,13 @@ fn publish_into<L: LeaseIds>(
 // obligation: rule-success.PullWithinLease
 #[test]
 fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
+    let (t100, t500) = (Timestamp::from_millis(100), Timestamp::from_millis(500));
     let source = OneId::default();
-    let mut queue = queue_over(source.clone());
+    let (mut queue, clock) = clocked_queue_over(t100, source.clone());
     for (pocket_key, key) in [("a", "r0"), ("a", "r1"), ("b", "r0")] {
         publish_into(&mut queue, pocket_key, key);
     }
+    assert_eq!(queue.snapshot().latest, Timestamp::default());
     let Ok(PullOutcome::Batch {
         lease, pocket_key, ..
     }) = queue.pull(&consumer("c1"), 1)
@@ -387,6 +400,7 @@ fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
         panic!("c1 claims a under the source's one id");
     };
     assert_eq!((lease, pocket_key.as_str()), (LeaseId::from_u128(1), "a"));
+    assert_eq!(queue.snapshot().latest, t100);
     let Ok(PullOutcome::Batch {
         lease: within,
         records,
@@ -397,12 +411,15 @@ fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
     };
     assert_eq!((within, keys(&records)), (lease, vec!["r1"]));
     assert_eq!(source.draws(), 1, "the pull within the lease drew no id");
+    clock.set(t500);
     let before = queue.snapshot();
+    assert_eq!(before.latest, t100);
     assert_eq!(
         queue.pull(&consumer("c2"), 1),
         Err(PullError::LeaseId(LeaseIdError::Exhausted))
     );
     assert_eq!(queue.snapshot(), before, "a refused claim changes nothing");
+    assert_eq!(queue.snapshot().latest, t100);
     // The snapshot does not show the index from consumer id to active lease. The
     // refused id reads no lease, and its next pull, once the source has an id to
     // give, claims the pocket still queued: the refusal left nothing behind for it.
@@ -417,6 +434,7 @@ fn an_exhausted_source_refuses_only_a_claim_and_the_refusal_changes_nothing() {
         panic!("c2 claims b once the source has an id to give");
     };
     assert_eq!((later, pocket_key.as_str()), (LeaseId::from_u128(3), "b"));
+    assert_eq!(queue.snapshot().latest, t500);
 }
 
 // obligation: rule-success.PullFindsNoPocket
@@ -433,7 +451,8 @@ fn a_pull_that_finds_no_pocket_draws_no_lease_id() {
 
 #[test]
 fn a_claim_refused_for_a_still_active_id_changes_nothing() {
-    let mut queue = queue_over(RepeatsOne);
+    let (t100, t500) = (Timestamp::from_millis(100), Timestamp::from_millis(500));
+    let (mut queue, clock) = clocked_queue_over(t100, RepeatsOne);
     for pocket_key in ["a", "b"] {
         publish_into(&mut queue, pocket_key, "r0");
     }
@@ -444,10 +463,13 @@ fn a_claim_refused_for_a_still_active_id_changes_nothing() {
         panic!("c1 claims a under id 1");
     };
     assert_eq!((lease, pocket_key.as_str()), (LeaseId::from_u128(1), "a"));
+    clock.set(t500);
     let before = queue.snapshot();
+    assert_eq!(before.latest, t100);
     assert_eq!(
         queue.pull(&consumer("c2"), 1),
         Err(PullError::LeaseId(LeaseIdError::StillActive(lease)))
     );
     assert_eq!(queue.snapshot(), before, "a refused claim changes nothing");
+    assert_eq!(queue.snapshot().latest, t100);
 }

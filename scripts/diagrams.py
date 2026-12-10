@@ -351,24 +351,24 @@ def tick_timeline(title, description, columns, rows):
 TICK_FLOWS = {
     "python-tick.svg": (
         "One Python tick",
-        "Read the clock once. Check and commit each due lapse by expiry then grant order, "
-        "then each due superseded record in insertion order, then each due dead letter "
-        "in insertion order.",
+        "Read one effective time max(now, latest) and commit TickMovesTimeOn. Check and commit "
+        "each due lapse by expiry then grant order, then each due superseded record by expiry "
+        "then creation order, then each due dead letter by expiry then creation order.",
         [
-            ("Read the clock\nonce", "info"),
+            ("Read effective time\nmax(now, latest);\nTickMovesTimeOn", "info"),
             ("Check and commit\ndue lapses\nExpiry, then grant", "ok"),
-            ("Check and commit\ndue superseded records\nInsertion order", "warn"),
-            ("Check and commit\ndue dead letters\nInsertion order", "bad"),
+            ("Check and commit\ndue superseded records\nExpiry, then creation", "warn"),
+            ("Check and commit\ndue dead letters\nExpiry, then creation", "bad"),
         ],
     ),
     "rust-tick.svg": (
         "One Rust tick",
-        "Read one effective time. Lapse the due prefix by expiry then numeric lease id. "
-        "Remove the due superseded prefix and then the due dead-letter prefix, each "
-        "by expiry then arrival.",
+        "Read one effective time max(now, latest) and advance latest (TickMovesTimeOn). Lapse "
+        "the due prefix by expiry then grant order. Remove due superseded prefix then due "
+        "dead-letter prefix, each by expiry then arrival.",
         [
-            ("Read one\neffective time", "info"),
-            ("Lapse the due prefix\nExpiry, then numeric id", "ok"),
+            ("Read effective time\nmax(now, latest);\nTickMovesTimeOn", "info"),
+            ("Lapse the due prefix\nExpiry, then grant", "ok"),
             ("Remove due\nsuperseded prefix\nExpiry, then arrival", "warn"),
             ("Remove due\ndead-letter prefix\nExpiry, then arrival", "bad"),
         ],
@@ -389,12 +389,12 @@ TICK_TIMELINES = {
     "tied-expiries.svg": (
         "Equal deadlines after reclaim and renewal",
         "Pull A at 0 and B at 1. At 10 lapse and reclaim A, then renew A before B. "
-        "At 20 Python and Rust with ascending ids lapse B then A. Rust with ids "
-        "20 for B and 10 for A lapses A then B.",
+        "At 20 both Python and Rust lapse B then A in grant order, even when Rust "
+        "is given scripted ids 20 for B and 10 for A.",
         ("Times 0 and 1", "Tick and pull at 10", "Renewals at 10", "Tick at 20"),
         [
             (
-                "Python or Rust\nwith ascending ids", "info",
+                "Both\n(ascending ids)", "info",
                 (
                     "Pull A, then B", "Lapse original A\nand reclaim it",
                     "Renew A, then B\nBoth due at 20", "Lapse B, then A",
@@ -404,7 +404,7 @@ TICK_TIMELINES = {
                 "Rust with\nscripted ids", "ok",
                 (
                     "Pull A, then B (20)", "Reclaim A (10)",
-                    "Renew A, then B\nBoth due at 20", "Lapse A, then B",
+                    "Renew A, then B\nBoth due at 20", "Lapse B, then A",
                 ),
             ),
         ],
@@ -412,16 +412,16 @@ TICK_TIMELINES = {
     "paired-shed.svg": (
         "Two lapses add to both shed queues",
         "At 0 prepare two records per pocket, defer a newer s and nack d. Tick at 10 in "
-        "ordinary order A then B to give both lists A then B. Reversing the due set "
-        "gives both lists B then A. The four entries are due at 30. The ordinary "
-        "later report has identities in Python and two counts of two in Rust.",
+        "grant order A then B to give both lists A then B. Reversing the due set gives both "
+        "lists B then A. The four entries are due at 30. Both implementations report no lapsed "
+        "leases and two counts of two.",
         ("Prepare at 0", "Lapse at 10", "Both lists after 10", "All due at 30"),
         [
             (
                 "Ordinary order", "info",
                 (
                     "Defer a newer s\nand nack d", "A, then B", "A, then B",
-                    "Python lists identities\nRust counts 2 and 2",
+                    "Both count\n2 and 2",
                 ),
             ),
             ("Reversed control", "ok", ("Same setup", "B, then A", "B, then A", "Same deadlines")),
@@ -446,23 +446,15 @@ TICK_TIMELINES = {
     ),
     "backward-clock.svg": (
         "Shed entries after a backward clock step",
-        "Release A at 30, then release B with the clock set to 20. Python appends B "
-        "due at 40 behind A due at 50. One Python run decays B at 40 and A at 50. "
-        "A fresh Python run first ticks at 50 and decays A before B. In the Rust "
-        "run effective time stays at 30 for both releases and both entries of "
-        "each queue decay at 50.",
+        "Release A at 30, then release B with the clock set to 20. Both implementations hold "
+        "effective time at 30, so both entries in each queue are stamped 30 and due at 50; "
+        "tick at 40 is empty and tick at 50 removes two per category.",
         ("Release A at 30", "Release B at raw 20", "Tick at 40", "Tick at 50"),
         [
             (
-                "Python\nfirst tick at 40", "info",
-                ("A due at 50", "A50 then B40\nin both lists", "B only", "A only"),
+                "Both", "info",
+                ("A due at 50", "A50 then B50\nin both lists", "Empty\n(due at 50)", "Two per category"),
             ),
-            (
-                "Python\nfirst tick at 50", "info",
-                ("A due at 50", "A50 then B40\nin both lists", "Skipped", "A, then B"),
-            ),
-            ("Rust", "ok", ("A due at 50", "A50 then B50\nin both lists", "Empty",
-                              "Two per category")),
         ],
     ),
     "cross-queue.svg": (
@@ -477,20 +469,31 @@ TICK_TIMELINES = {
         ],
     ),
     "partial-tick.svg": (
-        "A checked lapse can stop the Python tick",
-        "At raw tick 15 Python lapses A and then rejects B. A stays queued, B stays "
-        "leased and the stale entry remains due. A second run tries B first and "
-        "both stay leased. Rust reports A lapsed at 20 and one superseded decay, "
-        "then B lapsed at 30 and one dead-letter decay.",
-        ("Before tick", "Raw tick at 15", "State after raw tick", "At tick 30"),
+        "Backward clock holds at 20; partial stops only on corrupted state",
+        "With the clock backward at renewal and tick 15, both Python and Rust hold time at 20: "
+        "both lapse A at 20, decay the stale entry, renew B to 30, and lapse and decay B at 30. "
+        "On a hand-built corrupted state where B is leased at max_consecutive_expiries, Python "
+        "commits TickMovesTimeOn and A before rejecting B on ExpiriesWithinLimit.",
+        ("Before tick", "Tick at raw 15", "State after tick", "At tick 30"),
         [
-            ("Python", "info", ("A and B due\nStale entry due", "Lapse A\nReject B",
-                                "A queued, B leased\nStale entry remains", "—")),
-            ("Python, B first\nin second run", "warn", ("Same due set", "Reject B first",
-                                          "A and B leased\nStale entry remains", "—")),
-            ("Rust", "ok", ("A and stale entry due\nB due at 30",
-                              "A lapsed at 20\nOne superseded decay",
-                              "A queued, B leased", "B lapsed at 30\nOne dead-letter decay")),
+            (
+                "Both\n(backward clock)", "ok",
+                (
+                    "A and stale due\nB due at 30",
+                    "A lapsed at 20\nOne superseded decay",
+                    "A queued, B leased",
+                    "B lapsed at 30\nOne dead-letter decay",
+                ),
+            ),
+            (
+                "Python on\ncorrupted state", "warn",
+                (
+                    "A due, B at cap\nStale entry due",
+                    "TickMovesTimeOn, A\nreject B before decay",
+                    "A queued, B leased\nStale entry remains",
+                    "—",
+                ),
+            ),
         ],
     ),
 }

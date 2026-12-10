@@ -12,52 +12,46 @@ estimated_size: L
 
 ## Context
 
-**`T42` in `depends_on` is a placeholder.** It stands for the ticket T42 creates that
-changes `docs/specs/pachinko.allium`, which has no id yet. **Whoever creates that ticket
-replaces `T42` with its id, in this frontmatter and in the index of
-`.scratch/quint-model/README.md`.** Until then this ticket cannot start: step 1 stops if
-the placeholder is still there.
+**Note of 2026-12-09.** T45 removed joining (decision 0027) and landed before this
+ticket. A count below of steps from the empty start that includes `publisherJoins` or
+`consumerJoins` is one step too many for each join it names, and a sentence that names a
+join, a joined set or a publisher id speaks of a model that no longer has one. The plan
+recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
+(`quint/verify.txt`).
 
-After QM08 the model in `quint/pachinko.qnt` (created by QM02) holds 30 of the Allium's
-32 rules and no time. A lease lapses at any moment (ruling 5 of
-`.scratch/quint-model/README.md`). `Renew`, `AckRepeats` and `NackRepeats` change nothing
-but `fired`. The two shed queues only grow. The header comment lists what is missing
-under "Not yet modelled", each line naming QM09.
+**`T55` has replaced `T42` in `depends_on` (`[QM08, T41, T55]`).** `T55` landed the ruled
+clock model and tick order (`docs/decisions/0026-clock-model.md`) across
+`docs/specs/pachinko.allium`, the Rust crates, and the Python double, and updated
+`quint/pachinko.qnt`'s comments and `// Not yet modelled` header.
 
-**The counts in this ticket are today's.** 32 rules, and traces that open with two
-joins, are the Allium's at `cf1f3f3`. A T ticket that lands before this one changes the
-model with it (README, "The T tickets that touch the model"), and no ticket edits this
-text when it does. `tickets/T45-drop-joining.md` removes `PublisherJoins` and
-`ConsumerJoins`: the Allium then has 30 rules, and no trace opens with a join. Step 2
-counts the variants of `Rule` in the base's model, 30 today with this ticket's two
-decay rules still to come, and names the T ticket behind any difference. Read every
-"32" here as that count plus two; drop the joins from each trace in the tables below
-if they are gone; and let the plan recompute each depth and the bound. A bound already
-in `quint/verify.txt` is still never lowered.
+After QM08 (and `T45`, which removed `PublisherJoins` and `ConsumerJoins`), the Allium
+has 31 rules (`TickMovesTimeOn`, `SupersededRecordDecays`, and `DeadLetterDecays` are
+owned here, `QM09`: 3 rules, 14 invariants, and 5 guarantees per `STOP 1 Q1`,
+2026-12-09). This ticket adds the clock (`clock` and `latest`), every timestamp field,
+the three TTLs, `TickMovesTimeOn`, both decay rules, the five `...NotAfterLatest`
+invariants, the four `Timekeeping` guarantees, `ExpiryRecoversWithinTtl`, and the
+Allium's time condition on lapses in place of QM08's untimed one.
 
-This ticket adds the clock: `now`, every timestamp field, the three TTLs, both decay
-rules, the stamps on every earlier rule that writes one, and the Allium's own condition
-on a lapse in place of QM08's untimed one. It owns the last two rules, nine invariants
-and the last guarantee.
+**Settled by `T41`, decision 0026, and `T55`.** At commit `cf1f3f3` the Allium read
+`now` without stating what `now` was or what one tick did. Both blocking `T` tickets
+(`T41` and `T42`) and the implementation ticket `T55` have now landed:
 
-**The ticket cannot say today how the clock moves.** At commit `cf1f3f3` the Allium
-reads `now` in most rules and never says what `now` is, whether it can run back, or what
-one tick does. Two tickets settle that first, and both are `todo`:
-
-- `tickets/T41-tick-order-investigation.md` investigates the order of work inside one
-  tick and rules nothing. It writes `docs/explanation/tick-order.md` (created by T41),
-  which ends with the questions for the maintainer. It leaves open the order among
-  several lapses due at one `now`, among several decays, and between the two shed
-  queues.
-- `tickets/T42-clock-model.md` explores the clock model, has it ruled, and creates the
-  tickets that land it. Its "The rulings" (2026-11-24) fix four things about the clock:
-  the specification models it, `now` never decreases and a refusal does not advance
-  it; `now` may repeat; a tick drains, one `now`, every due lapse, then every due
-  decay, until nothing is due at that `now`; and the specification names no source for
-  the clock. Its "What the rulings leave open" lists seven points: where "`now` never
-  decreases" lives; whether a tick is atomic as a whole; whether a tick with nothing
-  due advances the latest time; what a tick reports; whether the expiry rules' two
-  repeated `requires` are guards or restatements; the lapse intent; and the source.
+- `tickets/T41-tick-order-investigation.md` investigated the order of work inside one
+  tick (`docs/explanation/tick-order.md`).
+- `tickets/T42-clock-model.md` (`docs/decisions/0026-clock-model.md`, ruled on
+  2026-12-07 and 2026-12-08) and `tickets/T55-land-clock-model.md` settled every point:
+  `"Form (a), held"` (`Queue.latest` clamped with `at = max(now, queue.latest)` on
+  `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`, and the eleven action
+  rules, plus `TickMovesTimeOn`, with the three expiry rules consuming
+  `LeaseLapsed(lease, at)`), `"State only (Recommended)"` on refusals (plus
+  `T55-1` rulings on id-source claim defects and stepped id timestamps), `"Yes"` with
+  `TickMovesTimeOn` on an empty tick, `"Several outcomes"`, `TickDrains`,
+  `TickAppliesInOrder` (earliest `expires_at`, grant order for ties, shed entries in
+  lapse order, decays superseded then dead letters by `expires_at` then creation order),
+  `TickReportsLeasesAndCounts`, repeated `requires` as restatements, no change to lapse
+  intent, and anchored monotonic `SystemClock`. (`T55-1` finding B3 on standalone
+  `lapse`/`decaySuperseded`/`decayDeadLetter` actions vs tick-only stages sits under
+  `Open points` below.)
 
 QM10, QM12 and QM13 may run in parallel with this ticket. Each shares
 `quint/pachinko.qnt` or what is generated from it, and whichever merges second rebases
@@ -72,13 +66,9 @@ and applies shared rule 11 to what the rebase changed.
   and says that whichever of QM13 and this ticket merges second extends it. If it is in
   the base, this ticket adds the clauses for the clock and the timestamps.
 
-So step 2 reads the specification as it landed and the decision record T42 wrote, and
-the plan at checkpoint 1, with a design lens, is where the transcription is fixed.
-"Design proposed" below gives a recommended answer under each ruling T42 could land.
-One of T42's points would change more than the clock. Under "The lapse intent" an
-overdue lease would end only when another consumer takes its pocket. If that has landed,
-the lapse, the fragments and the mutants below no longer fit: **stop** at step 2 and
-ask whether this ticket is rewritten first.
+Step 2 reads the specification and `docs/decisions/0026-clock-model.md` at the base.
+The standalone lapse/decay question (`Open points`, `T55-1` finding B3) and any
+model-specific constants/properties go to step 3 without redesigning them here.
 
 What the Allium says today, at `cf1f3f3`. Read each at the ticket's base (shared rule
 1):
@@ -136,13 +126,16 @@ Read these:
 
 ## Goal
 
-The model has a clock that moves as the landed Allium says. Every rule that stamps a
-time stamps it, a lease lapses only when its `expires_at` has passed, shed entries decay
-and nothing else removes one, and `advance` and `tick` are steps of `step`. The nine
-invariants and the guarantee below are checked properties on `pachinko_walk` with the
-walk's TTLs and on a second instance with every TTL at zero. Each of the 32 rules has
-its witness reached under the clock, the eleven mutants are caught, and no line under "Not
-yet modelled" names QM09 any more.
+The model has a clock that moves as the landed Allium says (`Form (a), held`: `clock`
+and `Queue.latest`). Every rule that reads or writes a timestamp uses `at = max(now,
+queue.latest)` and commits `queue.latest = at`, `TickMovesTimeOn` advances `latest` on
+every tick, a lease lapses only when its `expires_at` has passed (`expires_at <= at`),
+shed entries decay and nothing else removes one, and `advance` and `tick` are steps of
+`step`. The nine timing invariants, the five `...NotAfterLatest` invariants,
+`ExpiryRecoversWithinTtl`, and the four `Timekeeping` guarantees are checked properties on
+`pachinko_walk` with the walk's TTLs and on a second instance with every TTL at zero. Each
+of the 31 rules has its witness reached under the clock, the eleven mutants are caught,
+and no line under "Not yet modelled" names QM09 any more.
 
 `ExpiryRecoversWithinTtl` is checked as safety fragments only. That a lapse is ever
 processed, and how long after `lease_ttl`, is liveness and stays excluded (decision
@@ -152,129 +145,67 @@ processed, and how long after `lease_ttl`, is liveness and stays excluded (decis
 
 | Kind | Names |
 | --- | --- |
-| Rules | `SupersededRecordDecays`, `DeadLetterDecays` |
-| Invariants | `NackedHasItsTime`, `OnlyNackedHasNackTime`, `ShedBeforeExpiry`, `NackedBeforeExpiry`, `GrantedBeforeExpiry`, `EndedAfterGrant`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative` |
-| Guarantees | `ExpiryRecoversWithinTtl`, as safety fragments |
-| Partial or extended, not counted | Every rule that writes a timestamp, with its effect: each one named under Context, which QM02 and QM04 to QM08 own. The lapse's time condition in `LeaseLapses` and the three expiry rules. `MarksStandHoweverLeaseEnds` (QM08's) and `EveryDropIsVisible` (QM07's), each completed by one clause. `FiredMatchesGuards` (QM02's), for a tick. `UnansweredStepChangesNothing` (QM02's), for a step that moves the clock. Every `effect_`, read stage by stage on a tick |
+| Rules | `TickMovesTimeOn`, `SupersededRecordDecays`, `DeadLetterDecays` |
+| Invariants | `NackedHasItsTime`, `OnlyNackedHasNackTime`, `ShedBeforeExpiry`, `NackedBeforeExpiry`, `GrantedBeforeExpiry`, `EndedAfterGrant`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`, `GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest` |
+| Guarantees | `ExpiryRecoversWithinTtl` (as safety fragments), `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts` |
+| Partial or extended, not counted | `latest` and `at = max(now, queue.latest)` in `LeaseLapses` and the eleven action rules (`Supersede`, `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`) beside owned `TickMovesTimeOn`, `SupersededRecordDecays`, and `DeadLetterDecays`; `at` on `LeaseLapsed(lease, at)` consumed by the three expiry rules (`LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront`, `LeaseExpiryIdlesEmptyPocket`). `MarksStandHoweverLeaseEnds` (QM08's) and `EveryDropIsVisible` (QM07's), each completed by one clause. `FiredMatchesGuards` (QM02's), for a tick. `UnansweredStepChangesNothing` (QM02's), for `advance`. Every `effect_`, read stage by stage on a tick |
 
 ## Design proposed in this ticket
 
-These are proposals. Step 2 reads what landed, the plan picks the row each ruling
-selects, and the maintainer confirms or changes the whole at the **Stop** in step 3,
-with checkpoint 1's findings in hand. After that the builder does not reopen them. They
-are written against the recommended answers of QM02, QM03, QM05, QM06 and QM08.
-
-The acceptance criteria, Verification, the README's row for QM09 under "What each ticket
-delivers" and QM11's ticket are written against the recommended answers here. A ruling
-at step 3 for an alternative changes some of them: with no second instance, for
-example, nothing can be run on `pachinko_zero_ttl`. The README gives that work to the
-ruling ticket ("Later tickets are written against recommended answers"). So before step
-4 this ticket edits its own Goal, claims table, steps, acceptance lines and
-Verification, the
-README's sentences and the later tickets' sentences that the ruling changes, and lists
-each edit under Departures. It never drops a step or a criterion the ruling leaves
-standing. Ruled without the second instance, for example: the Goal names one instance;
-step 6 becomes the line in decision 0022; claims C and D have no instance, so step
-8's observation of C and step 6's witnesses for D are each recorded as not run; and
-Verification loses `pachinko_zero_ttl` from
-its three lists.
+Decision 0026 (ruled 2026-12-07 and 2026-12-08) and `T55` settled the clock model,
+tick order, and report contract in `docs/specs/pachinko.allium`; `STOP 1 Q1` (`2026-12-09`)
+settled ownership of `TickMovesTimeOn`, the five `...NotAfterLatest` invariants, and
+the four `Timekeeping` guarantees; and `T55-1` (`2026-12-09`, finding B3) added the
+Open point on standalone `lapse`/`decaySuperseded`/`decayDeadLetter` actions vs tick-only
+stages for step 3. The proposals below remain for the maintainer at step 3 where they
+go beyond what the Allium fixes (such as `pachinko_zero_ttl`, stage vs tick-only
+structure, initial `latest`, and `clock` floor). They are written against the recommended
+answers of QM02, QM03, QM05, QM06 and QM08.
 
 ### How the clock moves
 
-This is the README's design point for QM09. The model follows the Allium, so the answer
-depends on T42's open point 1, where "`now` never decreases" lives.
+Decision 0026 ruled `"Form (a), held"`, landed in `T55`. Neither the refusing clock nor
+the one-value clock applies.
 
 - **Time is an integer count of milliseconds.** `pachinko_walk` starts the clock at
   1,000, the walk's `START`, so an instant in a fixture is the instant the Rust stamps.
-- **The row is chosen by what the landed rules do with a reading behind the latest
-  time**, not by which of T42's forms the text is called. Keeping the latest time as
-  state does not settle it. T42's own sketch of form 1(a) has each rule require `now`
-  to be at or after the latest time, which refuses such a reading; the Rust holds it
-  instead. The two differ: with a lease active, step the clock back 50 ms and renew.
-  Held, the renew is accepted and stamps the latest time. Refused, it changes nothing.
-  Step 2 quotes the Allium's lines that decide between the three rows below. If they
-  decide for none, **stop** and ask.
-- **If the Allium keeps the latest time and holds a reading behind it** (form 1(a), with
-  a rule that moves the latest time on to the greater of the two). Recommended: two
-  values. `clock` is what `advance(millis)` moves, by any amount
-  in the walk's range, back as well as forwards. `now` is the latest time: a step that
-  reads the clock sets it to the greater of itself and `clock`, and every stamp reads
-  that. Which steps read is the Allium's to say; T42's ruling 1 says a refusal does not.
-- **If the Allium keeps the latest time and refuses a reading behind it** (form 1(a),
-  with a `requires` that the reading is at or after the latest time). Recommended: the
-  same two values. A rule that reads the clock answers a step only when `clock` is at
-  or after `now`, and the step then sets `now` to `clock`. When `clock` is behind, no
-  rule answers: the state is unchanged and `fired` is empty. Each guard gains that
-  conjunct in the Allium's words. It is the Allium's `requires`, not a guard the model
-  adds. **This row is not complete, in two respects, and nothing here settles either.**
-  Earlier properties say a step is answered whatever the clock reads. QM04's
-  `PublishAnsweredByOneRule` and QM07's `NeverRefusedForCapacity` count exactly one
-  publish guard for a publish not at the stored rank, and clause 2 of
-  `MarksStandHoweverLeaseEnds` and QM06's `MarksStandHoweverLeaseEnds_release` have a
-  repeated ack or nack fire its rule. With `clock` behind `now`, each fails as written
-  wherever the rule that would answer carries the conjunct. And `TickIsItsStages`
-  below asks that nothing is due after a tick: a tick whose read is refused while a
-  lease is due at `now` changes nothing and leaves it due, and the property has no
-  case for it. If step 2 selects this row, the plan lists every such property with the
-  trace on which it fails, and quotes what the landed Allium says of a tick taken at
-  such a reading. No property is edited and no conjunct is left out to make the run
-  pass: both go to the **Stop** in step 3 (Open points).
-- **If the Allium only states that `now` never decreases** and keeps no latest time
-  (form 1(b)). Recommended: one
-  value, `now`, and `advance(millis)` adds a non-negative amount. An `advance` by a
-  negative amount is a step no rule answers and changes nothing.
-- **Never** one `now` on which a negative `advance` changes nothing while a later
-  positive one counts in full, when the Allium has either two-value form. The Rust keeps
-  both values (`fn now` in `crates/libpachinko/src/queue.rs`): from 1,000, an advance by
-  -50 and one by 60 leave the Rust's next stamp at 1,010 and such a model's at 1,060,
-  and QM11 could not replay it.
-- **What `now` is before any step reads the clock**, under either two-value row. If the
-  landed Allium gives the latest time a first value, in a start rule or beside the
-  state, the model has that value. If it gives none, recommended: `init` reads `now`
-  from a constant of its own that `pachinko_walk` sets to 0, below every reading, with
-  `clock` at 1,000. The first step that reads the clock then takes `now` to the clock,
-  and nothing is stamped before a read, so the constant shows in no timestamp. Decision
-  0022 says the Allium gives no first value, as it does for the counter (QM04).
-  Alternative: `now` starts at 1,000 with the clock. It reads more simply, and it holds
-  a reading the Rust never took: from 1,000, an advance by -50 and then the first step
-  that reads the clock leave the Rust's latest time at 950 and such a model's at 1,000.
-  Read, not run: the walk starts its clock
-  at `START` and leaves the queue's latest read at `Timestamp`'s default, which is 0
-  (`crates/libpachinko/tests/queue/walk.rs`, lines 647 to 651 in `walk`, with the
-  field at lines 168 to 173). Under the one-value row `now` is the clock and starts
-  at 1,000.
+- **Two values: `clock` and `latest` (`Form (a), held`).** `clock` is what
+  `advance(millis)` moves by any amount in the walk's range (`-120`..`120`), back as
+  well as forwards. `latest` (`queue.latest`) is the queue's monotonic held time:
+  `TickMovesTimeOn` and the fourteen rules taking `at = max(clock, latest)` (`LeaseLapses`,
+  `SupersededRecordDecays`, `DeadLetterDecays`, and the eleven action rules `Supersede`,
+  `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`,
+  `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`,
+  `ReleaseIdlesEmptyPocket`) write `queue.latest = at` and stamp from `at`, while the
+  three expiry rules (`LeaseExpiryParksPocket`, `LeaseExpiryKeepsPocketAtFront`,
+  `LeaseExpiryIdlesEmptyPocket`) consume `LeaseLapsed(lease, at)` without reading the
+  clock. Refused actions (including equal-rank `publish` and claim-id refusals/defects) and
+  the three non-clock publish rules leave `latest` untouched (`"State only (Recommended)"`,
+  `2026-12-08`; `T55-1`, `2026-12-09`).
+- **What `latest` is before any step reads the clock.** Decision 0026 left the first value
+  of `latest` to start rules such as `T47` (the Rust initializes `latest` to
+  `Timestamp::default()` = `0` ms; the double uses `None`, below every integer reading).
+  Recommended: `init` sets `latest` from a constant `pachinko_walk` sets to `0` (matching
+  Rust's `Timestamp::default()`), with `clock` at `1,000`. The first step that reads the
+  clock moves `latest` to `clock`, and nothing stamps before a read.
 - **A clock that would go below 0.** `advance` has a `WalkStep` and no Allium rule, so
   what it does to the clock is the walk's, as its range is. Recommended: an instant is
-  never negative, and `advance(millis)` moves the clock to the greater of 0 and the
-  clock plus `millis`. Read, not run: the walk's clock is an unsigned count that
-  saturates (`walk.rs`, lines 542 to 546, the `advance` function, which calls
-  `saturating_add_signed`). The case is inside the bound: nine advances by -120 take
-  1,000 below 0. Alternative: an integer that goes negative. It needs no clamp, and a
-  trace that takes it there stamps what the Rust cannot.
-- **What the two alternatives cost.** A model that starts `now` at 1,000, or lets the
-  clock go below 0, cannot be replayed over a negative advance, and QM11 then replays
-  forward advances only, whichever clock landed. The plan says which was ruled, for
-  QM11.
+  never negative, and `advance(millis)` moves `clock` to `max(0, clock + millis)`,
+  matching `walk.rs`'s `saturating_add_signed`. Alternative: an unbounded signed `clock`,
+  under which negative advances cannot replay in QM11 once a trace goes below `0`.
+- **What the start/floor alternatives cost.** A model that starts `latest` at `1,000`,
+  or lets `clock` go below `0`, cannot be replayed over a negative advance in QM11.
 - **`advance` fires no rule.** It has a `WalkStep` and no Allium rule, so `fired` is
   empty after it and `last` records it with its amount.
-- **So a step can change the state with `fired` empty.** The README's second design
-  block says how QM02's `UnansweredStepChangesNothing` reads from this ticket on, and
-  this ticket edits the property in the model to say it. When `fired` is empty the
-  state equals `prev` and `answer` is nothing. The clock is the one exception, and the
-  property states it by the step `last` names: after `advance`, and after a `tick`
-  that finds nothing due, the clock may differ from `prev` as the action says and
-  everything else is equal; after any other step with `fired` empty the clock is equal
-  too. "As the action says" is exact, not a licence. After `advance`, the value it
-  moves is the greater of 0 and `prev`'s plus the amount `last` records, or the plain
-  sum if the clock is ruled to go below 0: `clock` under
-  either two-value row, with `now` equal to `prev`'s; `now` under the one-value row
-  when the amount is not negative, and `prev`'s `now` when it is. After a `tick` that
-  finds nothing due, the clock is what the landed Allium says of T42's open point 3;
-  if it says nothing, that is a ruling with no row, and step 2 stops. "Any other step"
-  takes in every refused ack, nack, renew, release, pull and publish: that is T42's
-  ruling 1, a refusal does not advance `now`. The mutant
-  `qm09-refused-action-moves-clock` is the control. The README's sentence stands as
-  it is; this ticket edits it only if the ruling at step 3 differs from it.
+- **So a step can change the state with `fired` empty (`advance` alone).** On 2026-12-08
+  the maintainer ruled `"Yes"` with `TickMovesTimeOn` (`open point 3`): an empty tick
+  fires `TickMovesTimeOn`, so `fired` is never empty after a tick. As the README's
+  second design block states, when `fired` is empty the state equals `prev` and `answer`
+  is nothing, with `advance` as the single exception: after `advance`, `clock` moves to
+  `max(0, prev.clock + millis)` (with `latest == prev.latest` and everything else equal);
+  after any other step with `fired` empty (including every refused action and a clockless
+  noop), `clock`, `latest`, and every other state field equal `prev`. The mutant
+  `qm09-refused-action-moves-clock` is the control.
 - **The walk's range is kept whole**: `millis` from -120 to 120. It is the walk's value,
   as the TTLs are. If the range costs more than the timeout allows, **stop** and ask
   (ruling 4); the alternative to offer is a set of amounts that still crosses each TTL.
@@ -307,10 +238,10 @@ depends on T42's open point 1, where "`now` never decreases" lives.
   without its replacement.
 - **A second instance, `pachinko_zero_ttl`.** Recommended: equal to `pachinko_walk` but
   with all three TTLs at 0, which the Allium admits. At 0 a lease is due the moment it is
-  granted and an entry the moment it is made, so this is where "a tick drains" and the
+  granted and an entry the moment it is made, so this is where `TickDrains` and the
   equalities of `GrantedBeforeExpiry`, `ShedBeforeExpiry` and `NackedBeforeExpiry` are
-  exercised. **The cost** is a second canary, pass and 32 witnesses, since QM03's recipe
-  runs every witness on every instance; step 6 measures it. So every one of the 32 rules
+  exercised. **The cost** is a second canary, pass and 31 witnesses, since QM03's recipe
+  runs every witness on every instance; step 6 measures it. So every one of the 31 rules
   must be reachable on `pachinko_zero_ttl` too. Each should be (claim D). If one is not,
   **stop** and ask: the instance is not dropped, the rule's witness is not removed, and
   the recipe is not edited to excuse it. **Alternative:** no second instance, and a line
@@ -322,47 +253,39 @@ depends on T42's open point 1, where "`now` never decreases" lives.
 
 ### The lapse, the decays and `tick`
 
-- **`lapse(lease)` keeps its place** in `step` alone. `guard_LeaseLapses` and the three
-  expiry guards gain `lease.expires_at <= now`, as the landed Allium words it, and
-  QM08's "Not yet modelled" line for it goes. Every lease end writes `ended_at`.
+*(See `Open points` for the `T55-1` finding B3 question on keeping standalone `lapse`,
+`decaySuperseded`, and `decayDeadLetter` actions in `step` vs tick-only stages; the bullets
+below record the pre-B3 design before step 3 rules on that Open point.)*
+
+- **`lapse(lease)` keeps its place** in `step` alone (subject to the Open point above).
+  `guard_LeaseLapses` and the three expiry guards gain `lease.expires_at <= at` (with
+  `at = max(now, queue.latest)` in the tick), and QM08's "Not yet modelled" line for it
+  goes. Every lease end writes `ended_at`.
 - **Two more model-only actions, `decaySuperseded(entry)` and `decayDeadLetter(entry)`**,
-  in `step` alone, each removing one entry of its queue, named by its place in the
-  list. A decay of an entry that is not due, or of no entry, changes nothing.
-  `guard_SupersededRecordDecays` and `guard_DeadLetterDecays` are the Allium's `when`:
-  `expires_at <= now`. Each effect says the entry is gone and every other entry of both
-  queues is there, in its order.
-- **`tick` is one action, in `step`,** that does at one `now` what T42's ruling 3 says:
-  every due lapse, then every due decay, until nothing is due at that `now`. It applies
-  the same definitions `lapse` and the two decays apply, one stage after another, and
-  transcribes no rule again.
-- **How it is shown that a tick is a composition of steps `step` already allows.** One
-  property, `TickIsItsStages`, over `prev`: when `last` is a tick, walking the stages
-  in the tick's order, each stage's guard holds in the state the stage
-  starts from, the state after the last stage is the state, and nothing is due in it at
-  that `now`. The walk does not start from `prev` as it stands. A tick reads the clock
-  before its first stage, where the selected row of "How the clock moves" has a step
-  read it, so the walk starts from `prev` with `now` as that read leaves it and
-  everything else equal, and the first due guard reads that `now`. A tick that finds
-  nothing due has no stages, and the state is then that starting state: `prev` whole
-  if the landed Allium has such a tick leave the clock alone, and `prev` with the
-  clock read if it has it move (T42's open point 3), which is the one change
-  `UnansweredStepChangesNothing` lets such a tick make. Every lapse stage comes before
-  every decay stage, and the lapse stages
-  are the leases of `prev` that are due at that `now`, each once. The order `last`
-  records is written by `step`, as the README has it for every step, and by no
-  action. By itself that order shows neither that it is the Allium's nor that the
-  action took its stages in it, so the property takes neither on trust. Where the
-  landed
-  Allium fixes an order, among the lapses, among the decays or between the two queues,
-  the property states that order over the stages from the Allium's text and from the
-  states of the walk: each stage takes the one the Allium puts first among those still
-  due in the state it starts from. It never reads the definition the action sorts with.
-  That the action followed the order is shown only by the walk's last state being the
-  state. Two orders that end in the same state, `fired` and `answer`, as two decays do
-  when no report names them, are told apart by no property; checkpoint 2 reads `tick`
-  for it (Open points).
-  The plan shows the walk is written with the same definitions the three
-  actions use, and checkpoint 2 asks it again of the diff.
+  in `step` alone (subject to the Open point above), each removing one entry of its
+  queue, named by its place in the list. A decay of an entry that is not due, or of no
+  entry, changes nothing. `guard_SupersededRecordDecays` and `guard_DeadLetterDecays`
+  carry `expires_at <= at`. Each effect says the entry is gone and every other entry of
+  both queues is there, in its order.
+- **`tick` is one action, in `step`,** that commits `TickMovesTimeOn` (`latest' =
+  max(clock, latest)`) and then does at that `at` what `TickDrains` and
+  `TickAppliesInOrder` say: every due lapse in earliest `expires_at` then grant order,
+  then every due decay (superseded then dead letters, each by `expires_at` then creation
+  order), until nothing is due at that `latest`. It applies the lapse and decay
+  definitions, one stage after another, and transcribes no rule again.
+- **How it is shown that a tick is a composition of steps.** One
+  property, `TickIsItsStages`, over `prev`: when `last` is a tick, `TickMovesTimeOn`
+  first sets `latest = max(clock, prev.latest)`; then walking the due stages in
+  `TickAppliesInOrder` order, each stage's guard holds in the state the stage starts from,
+  the state after the last stage is the state, and nothing is due in it at that `latest`.
+  A tick that finds nothing due has zero lapse/decay stages after `TickMovesTimeOn`, so
+  the state equals `prev` with `latest` advanced via `TickMovesTimeOn` (`fired =
+  {TickMovesTimeOn}`). Every lapse stage comes before every decay stage, and the lapse
+  stages are the leases of `prev` that are due at that `latest`, each once. The landed
+  Allium fixes the order (`TickAppliesInOrder`), so `TickIsItsStages` states that order
+  over the walk's stages from the Allium's text rather than taking order from `last`.
+  The plan shows the walk is written with the same definitions the tick/stage actions use,
+  and checkpoint 2 asks it again of the diff.
 - **A tick against every property that compares `prev` with the state.** After a tick
   `fired` is the union of what its stages fired. A tick's stages do not share one
   `prev` and one state: at a zero TTL a lapse inside a tick creates a dead letter that
@@ -407,33 +330,24 @@ depends on T42's open point 1, where "`now` never decreases" lives.
   last step ends where single steps arrive only k - 1 steps past the bound, and no
   effect is checked there. And it departs from the README's second design block, which
   this ticket would then edit. If it is ruled, decision 0022 says all three.
-- **The order inside a tick** follows what T41's page led the maintainer to rule. If
-  the Allium fixes an order, `tick` uses it. If it fixes none, `tick` takes the due
-  lapses in any order, chosen at the step, so the model fixes nothing the Allium leaves
-  open; with three consumers that is at most six orders. In every case, fixed by the
-  Allium or not, `last` records the order of the lapses the tick took, so that
-  `TickIsItsStages` can walk it and a fixture shows it to a replay. The decays need no
-  such choice. Deleting
-  the due entries of the two lists in any order, from either queue first, leaves the
-  same two lists, so no order among decays shows in the state. It shows only if the
-  landed Allium has a tick report what it decayed, in order (T42's open point 4). Then
-  the decays' order is chosen at the step and recorded in `last`, as the lapses' is.
-  And if the landed Allium fixes an order among the decays or between the two queues,
-  with a report or without, `last` records the order of the decay stages as well. The
-  state cannot show which order the action took, and `TickIsItsStages` can hold the
-  Allium's order only against stages it is given.
-- **If the Allium makes a tick atomic as a whole** (T42's open point 2), a single lapse
-  or decay is no longer an outcome of the specification. Recommended: `lapse` and the
-  two decays stay as model-only steps, with QM08's argument restated in decision 0022:
-  the states between a tick's stages are states the specification never shows, and an
-  invariant that holds in them holds after the tick. **Alternative:** remove the three
-  and keep `tick` alone; then the effects can only be read stage by stage, as
-  recommended above, and the exemption is no longer on offer, because no single stage
-  is a step any more.
-- **What `answer` holds after a tick** follows T42's open point 4. If the Allium says
-  nothing a tick reports, `answer` is nothing. If it says a tick reports what it lapsed
-  or decayed, `TickIsItsStages` states the report over the stages of the walk, order
-  included, as it states the order of the stages.
+- **The order inside a tick (ruled: `TickAppliesInOrder`, 2026-12-08, landed in `T55`).**
+  `docs/specs/pachinko.allium` fixes both orders (`TickAppliesInOrder`): due lapses run
+  earliest `expires_at` first with equal-expiry ties broken by grant order (`"Grant
+  order (Recommended)"`), shed entries across several lease ends stand in lapse order
+  (`"By lapse order (Recommended)"`), and due decays run superseded records before dead
+  letters, each category ordered by `expires_at` then creation order (`"Category, then
+  expiry"`). Both orders are computed directly from the state, and `last` records the
+  decay stages as well. `TickIsItsStages` checks `TickAppliesInOrder` over the stages
+  from the Allium's text rather than reading order from `last`.
+- **Several outcomes per tick (`"Several outcomes"`, 2026-12-08).** The tick is not
+  atomic as a whole: `TickMovesTimeOn` advances `latest`, and each due lapse and decay
+  has its own outcome. Whether standalone `lapse`/`decaySuperseded`/`decayDeadLetter`
+  actions remain in `step` or move to tick-only stages is carried under `Open points`
+  (`T55-1` finding B3 ruling, 2026-12-09).
+- **What `answer` holds after a tick (ruled: `TickReportsLeasesAndCounts`, 2026-12-08).**
+  `answer` after a tick holds the lapsed leases, in `TickAppliesInOrder` order, and two
+  decay counts (`decayed_superseded`, `decayed_dead_letters`), and `TickIsItsStages`
+  states that report over the walk's stages.
 
 ### What QM11 needs, either way
 
@@ -441,28 +355,25 @@ The README gives `advance` and `tick` in `step` to this ticket and their place i
 `replayStep` to QM11. This ticket adds neither to `replayStep`. It lands them so that
 QM11 can:
 
-- **A whole tick.** QM11 maps `WalkStep::Tick` only to one action that, at one `now`,
-  lapses every due lease and then removes every due entry, with no step between. That
-  is `tick` above. Under an unordered tick, QM11 cannot compare the order of two
-  lapses' entries in a shed queue; the plan says so and names it for QM11.
-- **The Rust's order**, for the record: earliest `expires_at` first, then lease id
-  (`tick_counting` in `crates/libpachinko/src/queue/expiry.rs`, read, not run). Under
-  QM02's recommended answer a lease's identity is its place in the order of grants, so
-  "then lease id" is "then earlier grant" in the model.
-- **A clock QM11 can drive.** QM11's ticket has a case for each of the three clocks.
-  Under the two-value clock that holds, it replays a negative advance only if its step
-  2 shows three things: `now` starts below every reading and the clock stops at 0,
-  which "How the clock moves" recommends, and the model's steps that read the clock
-  are the Rust's. This ticket follows the Allium on which steps read, so the third is
-  not this ticket's to promise; the bullet below says where the two may differ. If any
-  of the three fails, QM11 replays forward advances only. Under the one-value clock,
-  and under the two-value clock that refuses, it replays forward advances only: there
-  the model refuses a step the Rust accepts once the clock has stepped back.
-- **Which steps move `now`.** The walk's comment on `Walk::now` says the Rust reads its
-  clock in an accepted step and in a publish by a joined publisher, and the walk counts
-  such a publish as a read whatever its outcome (`walk.rs` line 317 at `cf1f3f3`).
-  T42's ruling 1 says a refusal does not advance `now`. The model follows the Allium; a
-  difference from the Rust is QM11's to find.
+- **A whole tick.** QM11 maps `WalkStep::Tick` only to `tick` above: `TickMovesTimeOn`
+  followed by every due lapse then every due decay (`TickDrains`) at one held `latest`.
+- **The Rust's order (`T55` aligned with `TickAppliesInOrder`).** `T55` updated
+  `crates/libpachinko/src/queue/leases.rs` to index active leases by `(Timestamp, u128,
+  LeaseId)` using a monotonic `u128` grant sequence, so both the Rust and the model break
+  equal-`expires_at` ties in grant order regardless of `LeaseId`.
+- **A held two-value clock (`"Form (a), held"`, landed in `T55`).** Decision 0026
+  ruled the held clock (`clock` and `latest` held via `max(clock, latest)`); `T47` owns
+  the first value of `latest` (`docs/decisions/0026-clock-model.md` leaves it unspecified).
+  `QM09` recommends starting `latest` at `0` ms to match Rust's `Timestamp::default()`
+  (while the double uses `None`), with `clock` starting at `1,000` and `advance`
+  saturating `clock` at `0`. Neither one-`now` nor a refusing clock landed, so `QM11` can
+  replay negative advances once step 2 confirms initial `latest` and floor at `0` match
+  the Rust.
+- **Which steps move `latest`.** `T55` aligned the Rust with the Allium (`"State only
+  (Recommended)"`, `2026-12-08`, and `T55-1` rulings, `2026-12-09`): `latest` moves only
+  on `TickMovesTimeOn` and the fourteen rules taking `at` — never on equal-rank
+  publish refusals (`S098`), other refusals, stepped id timestamps, or id-source claim
+  defects.
 
 ### `ExpiryRecoversWithinTtl`, as safety fragments
 
@@ -470,23 +381,24 @@ One property under the Allium's name, the conjunction of these. It reads `prev`,
 `last`, `fired` and the state.
 
 1. **No lapse before `expires_at`.** For every lease active in `prev` and `expired` in
-   the state: its `expires_at` in `prev` is at or before the step's `now`, and its
-   `ended_at` is that `now`.
+   the state: its `expires_at` in `prev` is at or before the step's held `at` (`latest`),
+   and its `ended_at` is that `at`.
 2. **An extension is exact.** After a step whose `fired` holds `PullClaimsFrontPocket`,
    `PullWithinLease`, `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats` or
-   `Renew`, the lease concerned has `expires_at` equal to `now + lease_ttl`. Not "later
-   than before": two steps at one `now` write the same value, and a zero TTL is allowed.
+   `Renew`, the lease concerned has `expires_at` equal to `at + lease_ttl`. Not "later
+   than before": two steps at one `latest` write the same value, and a zero TTL is
+   allowed.
 3. **Nothing else moves it.** An active lease's `expires_at` differs between `prev` and
    the state only in a step whose `fired` holds one of those seven for it, and its
    `granted_at` never changes.
 4. **What a lapse leaves.** QM08's part, `ExpiryRecoversWithinTtl_untimed`, unchanged.
 
-| Sentence of the guarantee | Fragment |
+| Sentence of the guarantee (landed Allium) | Fragment |
 | --- | --- |
-| "A consumer whose pulls, acks, nacks and renewals all stop loses its lease when the lapse is processed: lease_ttl after the last of them, plus the delay before the lapse is processed" | 1, 2 and 3 give the safety half: not before `lease_ttl` after the last of them. That the lapse is processed at all, and the delay, are not checked |
-| "A late pull, ack, nack or renew processed before the lapse extends the lease instead, unless the extended expires_at has also passed when the lapse is processed" | 2, and 1 read against the extended value. That a late action is answered at all is `FiredMatchesGuards` with no guard reading `expires_at`, plus the observation below |
-| "Once a lapse is processed, its unsettled records and the versions deferred behind its held ones are queued and, unless that lapse parks the pocket, are pullable again at once" | 4 |
-| "A pocket left with no records has nothing to recover; it parks at the threshold like any other, and below it LeaseExpiryIdlesEmptyPocket says where it goes" | 4 |
+| "A consumer id whose pulls, acks, nacks and renewals all stop loses its lease at the first tick whose time is at or after the lease's expires_at: lease_ttl after the last of them, plus the wait for that tick." | 1, 2 and 3 give the safety half: not before `lease_ttl` after the last of them. That a tick occurs and the wait for it are liveness and not checked |
+| "A late pull, ack, nack or renew processed before that tick extends the lease instead, and the lease then lapses at the first tick at or after the extended expires_at." | 2, and 1 read against the extended value. That a late action is answered at all is `FiredMatchesGuards` with no guard reading `expires_at`, plus the observation below |
+| "When that tick ends, the lease's unsettled records and the versions deferred behind its held ones are queued and, unless the lapse parks the pocket, are pullable again at once." | 4 |
+| "A pocket left with no records has nothing to recover; it parks at the threshold like any other, and below it LeaseExpiryIdlesEmptyPocket says where it goes." | 4 |
 
 **The late action, observed once by hand.** A definition `lateRenew`, true when `fired`
 holds `Renew` and the lease's `expires_at` in `prev` was at or before `now`, is observed
@@ -534,26 +446,20 @@ does not run it.
 ### Mutants
 
 Each is a patch with the header QM03's format asks. Steps are counted after `init`, on
-`pachinko_walk`, with the clock at 1,000 and written for the two-value clock that holds.
-Under the other two rows the seventh keeps its name, its property and its trace, and
-cuts elsewhere, so that Verification stands as written. Under the two-value clock that
-refuses, it drops the `requires` that refuses a reading behind the latest time. Under
-the one-value clock, it drops the test that makes a negative `advance` change nothing.
-Either way `now` runs back by 100 before the release. The eighth keeps its name, its
-property and its trace too: under either two-value clock the refused action still sets
-`now` from `clock`, and under the one-value clock, which has no second value to read,
-it adds 1 to `now`.
+`pachinko_walk`, with the clock at 1,000 and for the ruled held two-value clock (`"Form (a), held"`).
+Note that under the Sol finding B3 Open point, any patch cutting `lapse` or `decaySuperseded`
+moves to the tick stage if step 3 selects tick-only stages.
 
 | Patch | Where it cuts | Property | Shortest trace | Steps |
 | --- | --- | --- | --- | --- |
-| `quint/mutants/qm09-expiry-before-grant.patch` | the grant in `PullClaimsFrontPocket` writes `expires_at` as `now - lease_ttl` | `GrantedBeforeExpiry` | two joins, a publish, a pull | 4 |
-| `quint/mutants/qm09-extension-does-not-extend.patch` | the definition every extension calls hands the lease back with `expires_at` as it was | `effect_Renew` | two joins, a publish, a pull, advance 50, renew | 6 |
-| `quint/mutants/qm09-ack-repeat-does-not-extend.patch` | `ack`, the `AckRepeats` outcome: the extension is not called | `MarksStandHoweverLeaseEnds` | two joins, a publish, a pull of limit 1, ack, advance 50, ack | 7 |
-| `quint/mutants/qm09-dead-letter-expiry-from-nack.patch` | `DeadLetterNackedRecord`: `expires_at` is `nacked_at + dead_letter_ttl` | `effect_DeadLetterNackedRecord` | two joins, a publish, a pull of limit 1, nack, advance 50, release | 7 |
-| `quint/mutants/qm09-decay-before-expiry.patch` | `decaySuperseded` and the tick's decay stage: the due test is dropped | `EveryDropIsVisible` | `p0` joins, publish `k0` at rank 1 and at rank 2, decay the entry | 4 |
-| `quint/mutants/qm09-lapse-before-expiry.patch` | `guard_LeaseLapses` and the three expiry guards: the time condition is dropped | `ExpiryRecoversWithinTtl` | two joins, a publish, a pull, lapse | 5 |
-| `quint/mutants/qm09-now-runs-back.patch` | where a step takes `now`: it reads `clock` and not the greater of the two | `EndedAfterGrant` | two joins, a publish, advance 100, a pull, advance -100, release | 7 |
-| `quint/mutants/qm09-refused-action-moves-clock.patch` | `renew`, the outcome no rule answers: the step still takes `now` from the clock | `UnansweredStepChangesNothing` | advance 50, a renew that names a lease never granted | 2 |
+| `quint/mutants/qm09-expiry-before-grant.patch` | the grant in `PullClaimsFrontPocket` writes `expires_at` as `now - lease_ttl` | `GrantedBeforeExpiry` | a publish, a pull | 2 |
+| `quint/mutants/qm09-extension-does-not-extend.patch` | the definition every extension calls hands the lease back with `expires_at` as it was | `effect_Renew` | a publish, a pull, advance 50, renew | 4 |
+| `quint/mutants/qm09-ack-repeat-does-not-extend.patch` | `ack`, the `AckRepeats` outcome: the extension is not called | `MarksStandHoweverLeaseEnds` | a publish, a pull of limit 1, ack, advance 50, ack | 5 |
+| `quint/mutants/qm09-dead-letter-expiry-from-nack.patch` | `DeadLetterNackedRecord`: `expires_at` is `nacked_at + dead_letter_ttl` | `effect_DeadLetterNackedRecord` | a publish, a pull of limit 1, nack, advance 50, release | 5 |
+| `quint/mutants/qm09-decay-before-expiry.patch` | `tick` decay stage (and `decaySuperseded` if present): the due test is dropped | `EveryDropIsVisible` | publish `k0` at rank 1 and at rank 2, tick / decay | 3 |
+| `quint/mutants/qm09-lapse-before-expiry.patch` | `tick` lapse stage (and `guard_LeaseLapses` / expiry guards): the time condition is dropped | `ExpiryRecoversWithinTtl` | a publish, a pull, lapse / tick | 3 |
+| `quint/mutants/qm09-now-runs-back.patch` | where a step takes `at`: it reads `clock` and not `max(clock, latest)` | `EndedAfterGrant` | a publish, advance 100, a pull, advance -100, release | 5 |
+| `quint/mutants/qm09-refused-action-moves-clock.patch` | `renew`, the outcome no rule answers: the step still updates `latest` from `clock` | `UnansweredStepChangesNothing` | advance 50, a renew that names a lease never granted | 2 |
 | `quint/mutants/qm09-negative-lease-ttl.patch` | `pachinko_walk` sets `lease_ttl` to -1 | `LeaseTtlNonNegative` | none: the first state | 0 |
 | `quint/mutants/qm09-negative-superseded-ttl.patch` | `pachinko_walk` sets `superseded_ttl` to -1 | `SupersededTtlNonNegative` | none: the first state | 0 |
 | `quint/mutants/qm09-negative-dead-letter-ttl.patch` | `pachinko_walk` sets `dead_letter_ttl` to -1 | `DeadLetterTtlNonNegative` | none: the first state | 0 |
@@ -572,10 +478,10 @@ Notes on the table.
   not stamp; an ack that does; a shed entry or a dead letter whose expiry subtracts the
   TTL) if the maintainer asks for them at step 3; each costs one more run.
 - **The eighth row is the control for the clock's exception.** The property lets the
-  clock move after `advance` and after a tick that finds nothing due, and after no
-  other step with `fired` empty. A refused lease action that moves the clock is the
-  step it must still catch. With `now` starting at 0 the renew alone shows it, in one
-  step; the advance keeps the trace good if `now` starts at 1,000.
+  clock move only after `advance` (since an empty tick fires `TickMovesTimeOn`), and
+  after no other step with `fired` empty. A refused lease action that moves `latest`
+  is the step it must still catch; `advance 50` puts `clock` ahead of `latest` (`0` ms)
+  before the refused `renew`.
 - **One more cut is offered at step 3 on the same terms as the four**, for the reading
   of effects on a tick. It cuts in the walk of the stages that `tick` and
   `TickIsItsStages` both read, after a lapse stage: the pocket's count is put back to
@@ -611,18 +517,20 @@ Notes on the table.
 | 12 | The whole of `verify-quint` (every instance, witness and mutant, with setup) finishes inside the CI job's timeout. Each run being fast is not enough | steps 2, 5, 6 and 7: the wall time of `just verify-quint`, with the setup and install durations from QM03's hand-back added, quoted beside the `quint` job's `timeout-minutes` and the head-room QM03's ruling set |
 | A | A `verify` accepts a step that chooses an integer from a range of 241 values and compares sums of it with other integers. Not read, not run | step 2, on a scratch module under `ai_tmp/qm09/`; step 5 for the cost |
 | B | A `verify` accepts a walk over a list whose order is computed from the state (the due leases, by `expires_at` and then by grant). Not read, not run | step 2, on the same scratch module |
-| C | On `pachinko_zero_ttl` one tick can create a dead letter and decay it, so the entry is in neither `prev` nor the state. Reasoned from T42's ruling 3, not run | step 2: the plan writes the trace; step 8: observed by hand on the instance, if step 3 kept it. If step 3 ruled against the instance, the outcome recorded is "not run" |
-| D | Each of the 32 rules is reachable with all three TTLs at 0. Reasoned, not run | step 6: 32 witnesses observed on `pachinko_zero_ttl`, if step 3 kept the instance. If it did not, the outcome recorded is "not run" |
+| C | On `pachinko_zero_ttl` one tick can create a dead letter and decay it, so the entry is in neither `prev` nor the state. Reasoned from `TickDrains` (decision 0026, 2026-12-08, landed in `T55`), not run | step 2: the plan writes the trace; step 8: observed by hand on the instance, if step 3 kept it. If step 3 ruled against the instance, the outcome recorded is "not run" |
+| D | Each of the 31 rules (`TickMovesTimeOn` included) is reachable with all three TTLs at 0. Reasoned, not run | step 6: 31 witnesses observed on `pachinko_zero_ttl`, if step 3 kept the instance. If it did not, the outcome recorded is "not run" |
 | E | The step counts in the mutants table and under `--max-steps` are the shortest. Counted by hand, not run | steps 5 and 7: each witness and counterexample has its length. A shorter one is recorded; one outside the bound is a finding |
-| F | Every witness QM02 to QM08 reached is still reached on `pachinko_walk` once a lapse must wait for its `expires_at` | step 5: all 32 observed |
+| F | Every witness QM02 to QM08 reached is still reached on `pachinko_walk` once a lapse must wait for its `expires_at`, plus `witness_TickMovesTimeOn` | step 5: all 31 observed |
 
 ## Non-goals
 
 - No liveness: nothing here shows that a lapse or a decay ever happens (decision 0022).
 - No removal for capacity. `NeverRefusedForCapacity`'s eviction order stays excluded,
   so in the model only a decay removes a shed entry.
-- No choice the Allium has not made: how the clock moves, the order inside a tick, what
-  a tick reports and whether it is atomic are read at step 2, not decided here.
+- No redesign of standalone `lapse`/`decaySuperseded`/`decayDeadLetter` actions vs
+  tick-only stages (`Open points` carries the `T55-1` finding B3 question to step 3).
+  The clock model, tick order, report shape and non-atomicity are read from
+  `docs/specs/pachinko.allium` as landed in `T55`.
 - No `advance` or `tick` in `replayStep`. QM11 extends it and maps the two steps.
   Under `crates/` and `double/` only the conditional rows of Files touched change, and
   only to keep each replay green on the regenerated fixtures.
@@ -659,11 +567,12 @@ Notes on the table.
 4. **One action per cascade, and every step is total.** A pull with its `HoldRecord`
    steps is one action. A lease's end with its `Freed` rules is one action. A publish
    with the revival it causes is one action. A step that no rule answers changes
-   nothing and leaves `fired` empty; from QM09, `advance` and a `tick` with nothing due
-   move only the clock. No guard and no effect on the state reads a ghost.
+   nothing and leaves `fired` empty; from QM09, only `advance` moves the clock with
+   `fired` empty, because a `tick` with nothing due fires `TickMovesTimeOn`. No guard
+   and no effect on the state reads a ghost.
 5. **The domains are a ruling.** `pachinko_walk` has the walk's domains and
-   configuration: 2 publishers, 3 consumers, 3 pockets, 3 record keys, ranks 0 to 3,
-   pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
+   configuration: 2 payload tags, 3 consumers, 3 pockets, 3 record keys, ranks 0 to
+   3, pull limits -1 to 3 (-1 and 0 until QM05), `max_pull_batch` 2 and
    `max_consecutive_expiries` 2. A ticket
    that cannot verify at these inside the CI job's timeout stops and asks. It does not
    shrink a domain or drop an instance. QM03 sets each instance's `--max-steps`; a
@@ -806,7 +715,7 @@ apply, and every ticket of the series carries them word for word.
 
 | Path | Class | Content |
 | --- | --- | --- |
-| `quint/pachinko.qnt` | shared, own lines | if the tree this ticket lands on holds QM13's `StateInRange`, at the base or after the closing merge or rebase, its clauses for the new state; QM02's `FiredMatchesGuards`, which gains the tick's case; QM06's two definitions of the entries a step added, which gain the tick's reading; QM02's `UnansweredStepChangesNothing`, completed for a step that moves the clock; the body of every `effect_` as a definition over a pair of states, applied stage by stage on a tick; the clock, the timestamp fields and the three constants; the stamps in every rule that writes one, and their effects; the lapse's time condition; two variants of `Rule` and four of `Step`; `decaySuperseded`, `decayDeadLetter`, `advance` and `tick`; `guard_`, `effect_` and `witness_` for the two decay rules; the nine invariants, `ExpiryRecoversWithinTtl` and `TickIsItsStages`; the clauses added to earlier properties; `pachinko_zero_ttl`; every "Not yet modelled" line that names QM09 removed |
+| `quint/pachinko.qnt` | shared, own lines | if the tree this ticket lands on holds QM13's `StateInRange`, at the base or after the closing merge or rebase, its clauses for the new state; QM02's `FiredMatchesGuards`, which gains the tick's case; QM06's two definitions of the entries a step added, which gain the tick's reading; QM02's `UnansweredStepChangesNothing`, completed for `advance` alone; the body of every `effect_` as a definition over a pair of states, applied stage by stage on a tick; the clock (`clock` and `latest`), the timestamp fields and the three constants; the stamps and `at = max(now, queue.latest)` in every rule that reads or writes time, and their effects; `at` on `LeaseLapsed` and the lapse's time condition; three variants of `Rule` (`TickMovesTimeOn`, `SupersededRecordDecays`, `DeadLetterDecays`) and four of `Step`; `tick` (and any stage helpers resolved via Open points); `guard_`, `effect_` and `witness_` for the three owned rules; the nine timing invariants, the five `...NotAfterLatest` invariants, `ExpiryRecoversWithinTtl`, the four `Timekeeping` guarantees (`TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), and `TickIsItsStages`; the clauses added to earlier properties; `pachinko_zero_ttl`; every "Not yet modelled" line that names QM09 removed |
 | `quint/mutants/qm09-expiry-before-grant.patch` | new | the mutant of that name |
 | `quint/mutants/qm09-extension-does-not-extend.patch` | new | the mutant of that name |
 | `quint/mutants/qm09-ack-repeat-does-not-extend.patch` | new | the mutant of that name |
@@ -821,56 +730,59 @@ apply, and every ticket of the series carries them word for word.
 | `quint/mutants/` | shared, own lines | every earlier patch, re-cut with its mutation and its property kept, since every earlier rule changes (shared rule 11) |
 | `quint/verify.txt` | shared, own lines | `pachinko_walk`'s bound, and a line for `pachinko_zero_ttl` |
 | `quint/traces/` | shared, own lines | only if the tree this ticket lands on holds `quint/traces/`, at the base or after the closing merge or rebase: the fixtures regenerated by `just quint-traces`, never by hand, before any gate runs (shared rule 11) |
-| `scripts/quint-traces.py` | shared, own lines | the fixtures' generator, created by QM10; on the same condition, and only if a rule this ticket adds is one `replayStep` reaches, which neither decay rule is: its witness list. No edit is expected; one that is made is recorded under Departures |
-| `crates/libpachinko/tests/queue/walk/replay.rs` | shared, own lines | on the same condition: the model's `now`, and `clock` if it has one, added to the list of what is not read from the fixture, naming QM11; the timestamp rows stay, as QM10 wrote them. Created by QM10 |
+| `scripts/quint-traces.py` | shared, own lines | the fixtures' generator, created by QM10; on the same condition, and only if a rule this ticket adds is one `replayStep` reaches, which neither decay rule nor `TickMovesTimeOn` is before QM11 adds `tick` to `replayStep`: no edit is expected; any edit made is recorded under Departures |
+| `crates/libpachinko/tests/queue/walk/replay.rs` | shared, own lines | on the same condition: the model's `clock` and `latest` (`now`), added to the list of what is not read from the fixture, naming QM11; the timestamp rows stay, as QM10 wrote them. Created by QM10 |
 | `crates/libpachinko/tests/queue/walk/model/trace.rs` | shared, own lines | on the same condition, and only if the decoder refuses a state with the new fields: the fields accepted and not read. Created by QM10 |
-| `double/tests/test_replay.py` | shared, own lines | only if the tree this ticket lands on holds `double/tests/test_replay.py`, at the base or after the closing merge or rebase: the timestamps leave its exclusion list and are compared, and the double's clock starts where QM12's ticket says for the clock that landed: at the first state's `clock` under either two-value clock, and at its `now` under one value. Created by QM12 |
-| `docs/decisions/` | shared, own lines | in the record QM02 wrote as decision 0022 only: how the model's clock follows the landed Allium; `ExpiryRecoversWithinTtl`'s fragments and the sentences not checked; the zero-TTL instance and the mixed settings checked nowhere; how each kind of property is read on a tick, and for any exemption a ruling grants, what it leaves unchecked; how `UnansweredStepChangesNothing` reads a step that moves the clock |
+| `double/tests/test_replay.py` | shared, own lines | only if the tree this ticket lands on holds `double/tests/test_replay.py`, at the base or after the closing merge or rebase: the timestamps and `latest` leave its exclusion list and are compared (`Snapshot.latest`), and the double's `FakeClock` starts at the first state's `clock`. Created by QM12 |
+| `docs/decisions/` | shared, own lines | in the record QM02 wrote as decision 0022 only: how the model's clock follows the landed Allium; `ExpiryRecoversWithinTtl`'s fragments and the sentences not checked; the zero-TTL instance and the mixed settings checked nowhere; how each kind of property is read on a tick, and for any exemption a ruling grants, what it leaves unchecked; how `UnansweredStepChangesNothing` reads `advance` |
 | `.scratch/quint-model/QM09-clock-timestamps-decay.md` | ticket | `status:` and the hand-back notes; and, only if a ruling at step 3 differs from a recommended answer or T47's ruling replaced the config-bound control, the sentences of the Goal, "Design proposed", "Claims this ticket checks", Files touched, the steps, acceptance and Verification it changes, each recorded under Departures |
-| `.scratch/quint-model/README.md` | shared, own lines | QM09's Status cell; and, only if a ruling at step 3 differs from a recommended answer or from the README's own sentence on the clock's exception, the sentences it changes, the row for QM09 under "What each ticket delivers" among them |
-| `.scratch/quint-model/QM*.md` | shared, own lines | Only if a ruling at step 3 differs from a recommended answer: the sentences it changes in the later tickets the README's index names. QM11 is written against all three clocks and the recommended `tick` |
+| `.scratch/quint-model/README.md` | shared, own lines | QM09's Status cell; and, only if a ruling at step 3 differs from a recommended answer, the sentences it changes |
+| `.scratch/quint-model/QM*.md` | shared, own lines | Only if a ruling at step 3 differs from a recommended answer: the sentences it changes in the later tickets the README's index names |
 
 ## Steps
 
-1. **Worktree and baseline.** If `depends_on` still holds `T42`, **stop**: the
-   specification ticket has no id, so it cannot have merged. Otherwise create the
-   worktree on `ticket/qm09-clock-timestamps-decay` from the series base the maintainer
-   names, once QM08, T41 and that ticket have merged there, and record the base's full
-   commit id as `base`. `git ls-files .scratch/quint-model/` must list the README and
-   this ticket. Run `just initialize` (network, authorised). Run `just check` on the
-   untouched worktree and quote its last line, headed by the commit.
-2. **Read what landed, before writing.** Write `ai_tmp/qm09/landed.md`: for each of T42's
-   seven open points and each question on T41's page, the ruling, the line of the Allium
-   or of the decision record that states it, and the row of "Design proposed" it selects.
-   A point the Allium still leaves open is written as open, never filled in. If the lapse
-   intent landed, or a ruling selects no row, **stop** and ask. Then read the model and
-   the hand-backs of QM03 and QM05 to QM08; record the bound, the lease-end definition,
-   the "Not yet modelled" lines, and whether `replayStep`, `quint/traces/`,
-   `double/tests/test_replay.py` and `StateInRange` exist. Count the variants of `Rule`
-   and, if the count is not 30, name the T ticket that changed it (Context, "The counts
-   in this ticket are today's"). Show nothing listens on
-   `localhost:8822`, run `just verify-quint` and quote its wall time. Here and in every
-   later step, each `verify` run by hand follows a port probe of its own, the one
-   Verification writes out (shared rule 10); `just verify-quint` picks and probes a
-   port of its own for each run (QM03, ruling 6). Run claims A and B
-   on a scratch module through `just quint`. Then write `ai_tmp/qm09/plan.md`:
-   - the clock: its state, `advance`, which steps move `now`, and what a reading behind
-     the latest time does, each beside the Allium's line; what `now` is before any
-     step reads the clock, and what `advance` does at 0; and
-     `UnansweredStepChangesNothing` as the README words it, by the step `last` names;
-   - if the selected row has two values: the property that fails when an answered step
-     that reads the clock leaves `now` as `prev` had it although `clock` was ahead of
-     it, with its trace (a forward `advance`, then the step); if no planned property
-     fails on it, the plan says so, for the **Stop** in step 3 (Open points). Under
-     the one-value row nothing is owed here: `now` is the clock;
-   - if the selected row refuses a reading behind the latest time: every property that
-     says a step is answered, and `TickIsItsStages`, each with the trace on which it
-     fails as written, and the Allium's line on a tick taken at such a reading;
-   - each of the two owned rules and each rule that gains a stamp, the Allium's text
+1. **Worktree and baseline.** Create the worktree on `ticket/qm09-clock-timestamps-decay`
+   from the series base the maintainer names, once `QM08`, `T41` and `T55` have merged
+   there, and record the base's full commit id as `base`. `git ls-files .scratch/quint-model/`
+   must list the README and this ticket. Run `just initialize` (network, authorised).
+   Run `just check` on the untouched worktree and quote its last line, headed by the commit.
+2. **Read what landed, before writing.** Write `ai_tmp/qm09/landed.md`: confirm the ruled
+   entries from `docs/decisions/0026-clock-model.md`, `T55`, and `docs/specs/pachinko.allium`
+   (`Form (a), held` with `Queue.latest`, `LeaseLapses`, `SupersededRecordDecays`,
+   `DeadLetterDecays`, and the eleven action rules taking `at` + `TickMovesTimeOn`, with the
+   three expiry rules consuming `LeaseLapsed(lease, at)`, `TickDrains`,
+   `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, five `...NotAfterLatest`
+   invariants, repeated `requires` as restatements, and no change to lapse intent). Then
+   read the model and the hand-backs of QM03 and QM05 to QM08; record the bound, the
+   lease-end definition, the "Not yet modelled" lines naming QM09 (including line 39
+   added by `T55`), and whether `replayStep`, `quint/traces/`, `double/tests/test_replay.py`
+   and `StateInRange` exist. Count the variants of `Rule` (expect 28 before adding QM09's
+   3 rules `TickMovesTimeOn`, `SupersededRecordDecays`, and `DeadLetterDecays`, giving
+   the landed module's 31 rules) and name any T ticket behind a difference. Show nothing
+   listens on `localhost:8822`, run `just verify-quint` and quote its wall time. Here
+   and in every later step, each `verify` run by hand follows a port probe of its own,
+   the one Verification writes out (shared rule 10); `just verify-quint` picks and probes
+   a port of its own for each run (QM03, ruling 6). Run claims A and B on a scratch module
+   through `just quint`. Then write `ai_tmp/qm09/plan.md`:
+   - the clock: `clock` and `latest` (`now`), `advance`, `TickMovesTimeOn`, and the
+     fourteen rules taking `at = max(now, queue.latest)` (`LeaseLapses`,
+     `SupersededRecordDecays`, `DeadLetterDecays`, and the eleven action rules) and writing
+     `queue.latest = at`, each beside the Allium's line; what `latest` is before any
+     step reads the clock (`0` ms matching Rust `Timestamp::default()`), and `advance`'s
+     saturation at `0`; and `UnansweredStepChangesNothing` as the README words it (`advance`
+     alone moves only `clock` with `fired` empty);
+   - the property (or step 3 ruling) that fails when an answered step that reads the
+     clock leaves `latest` as `prev` had it although `clock` was ahead of it, with its
+     trace (a forward `advance`, then the step);
+   - each of the three owned rules (`TickMovesTimeOn`, `SupersededRecordDecays`,
+     `DeadLetterDecays`) and each rule that gains `at` or a stamp, the Allium's text
      beside the planned action, `guard_` and `effect_`;
-   - `tick`, its stages, their order, and `TickIsItsStages`, with the clause that states
-     the order from the Allium's text where the Allium fixes one;
-   - each property and each added clause with the ghosts it reads;
+   - `tick` (and how the Open point on standalone `lapse`/`decaySuperseded`/
+     `decayDeadLetter` vs tick-only stages is proposed), its stages, `TickAppliesInOrder`,
+     `TickReportsLeasesAndCounts`, and `TickIsItsStages` stating the Allium's order;
+   - the five `...NotAfterLatest` invariants, `TimeNeverDecreases`, `TickDrains`,
+     `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, and the nine timing invariants
+     with `ExpiryRecoversWithinTtl`, each with the ghosts it reads;
    - each mutant as a diff against the base's model, with its property, its instance
      and its trace;
    - each earlier patch and whether it must be re-cut;
@@ -883,47 +795,49 @@ apply, and every ticket of the series carries them word for word.
    breakage and design, over `ai_tmp/qm09/plan.md` with `ai_tmp/qm09/landed.md`, before
    any earlier rule is changed). Questions:
    - Does `ai_tmp/qm09/landed.md` or the plan state anything about the clock that the
-     Allium at the base does not say? Can `now` decrease on any planned step, or a
-     refused step move it?
-   - Under either two-value row, with `clock` ahead of `now` after a forward `advance`,
-     would a pull, an ack, a nack or a renew that is answered and leaves `now` at
-     `prev`'s value fail a planned property, and which one? If the selected row
-     refuses a reading behind the latest time, which planned properties fail on a
-     publish, a repeated ack or a tick that the clock alone refuses?
+     Allium at the base does not say? Can `latest` decrease on any planned step, or a
+     refused step (or claim failing on an id-source defect) move it?
+   - With `clock` ahead of `latest` after a forward `advance`, would a pull, an ack, a
+     nack or a renew that is answered and leaves `latest` at `prev`'s value fail a planned
+     property, and which one?
    - Take a tick on `pachinko_zero_ttl` that lapses a lease with a nacked record. Which
      properties of the model read `prev`, the state, `last` or the entries a step
      added in a way that fails on it, and does the plan list every one?
    - Is every stamp in the plan the Allium's expression, and is every entry a lease's
      end makes stamped from `ended_at`?
-   - Can `tick` do anything a sequence of `lapse` and decay steps at one `now` cannot,
-     or leave something due? Where the Allium fixes an order, would a tick that takes
-     the due leases in another order pass `TickIsItsStages` as planned?
-   - With `fired` empty, what does the planned `UnansweredStepChangesNothing` let
-     change? Anything but the clock's own move on an `advance`, and on a tick with
-     nothing due if the Allium has one move it? Is the exception keyed on the step
-     `last` names, so that a refused lease action cannot use it?
+   - Does `tick` commit `TickMovesTimeOn`, drain every due lapse and decay (`TickDrains`)
+     at one `latest`, follow `TickAppliesInOrder` (earliest `expires_at`, grant order,
+     shed entries in lapse order, decays by category and `(expires_at, creation_order)`),
+     and set `answer` per `TickReportsLeasesAndCounts`? Would taking due leases in another
+     order fail `TickIsItsStages`?
+   - With `fired` empty, does `UnansweredStepChangesNothing` let only `advance` change
+     `clock` (since an empty tick fires `TickMovesTimeOn` and no refused step moves
+     `clock` or `latest`)?
    - Is any `effect_` planned to skip a tick, and if the ruling may allow it, does the
      plan say what is then left unchecked?
    - Could a fragment of `ExpiryRecoversWithinTtl` hold because no trace inside the
      bound moves the clock past a TTL?
    - Does each mutant have a trace on which it differs from the model?
 
-   Then **stop** for the maintainer's ruling on "Design proposed", with the findings in
-   hand, and record it. No tracked file changes before the ruling. If it differs from a
-   recommended answer, make the edits the head of "Design proposed" lists, to this
-   ticket, the README and the later tickets, before step 4, and list each in the
-   hand-back.
-4. **Red.** Add the clock, the fields, the constants in `pachinko_walk`, every stamp,
-   `advance`, the nine invariants, `ExpiryRecoversWithinTtl`, and the two decay rules'
-   variants, guards, effects and witnesses, leaving the lapse untimed and adding no
-   decay action and no `tick`. Complete `UnansweredStepChangesNothing` for `advance`
-   here, as ruled: left as it was, it fails on the first `advance` and the red run shows
-   that instead of the lapse. Before either gate, bring what reads the model up to it
-   (shared rule 11), here and after every later edit of the model. QM03's ticket
-   proposes a recipe that applies every patch before it verifies anything, and every
-   earlier rule changes: re-cut every earlier patch now, or the run stops at "does not
-   apply". And if the tree holds `quint/traces/`, run `just quint-traces`, before any
-   gate (shared rule 11): QM10 makes
+   Then **stop** for the maintainer's ruling on "Design proposed" and on the Open point for
+   standalone `lapse`/`decaySuperseded`/`decayDeadLetter` actions vs tick-only stages,
+   with the findings in hand, and record it. No tracked file changes before the ruling.
+   If it differs from a recommended answer, make the edits the head of "Design proposed"
+   lists, to this ticket, the README and the later tickets, before step 4, and list each
+   in the hand-back.
+4. **Red.** Add the clock (`clock` and `latest`), the fields, the constants in
+   `pachinko_walk`, every stamp, `advance`, `TickMovesTimeOn`, the five
+   `...NotAfterLatest` invariants, `TimeNeverDecreases`, the nine timing invariants,
+   `ExpiryRecoversWithinTtl`, and the decay rules' variants, guards, effects and
+   witnesses, leaving the lapse untimed (pending step 3's Open point on standalone
+   lapse/decay vs tick-only stages) and adding no decay action and no `tick`. Complete
+   `UnansweredStepChangesNothing` for `advance` here, as ruled: left as it was, it fails
+   on the first `advance` and the red run shows that instead of the lapse. Before either
+   gate, bring what reads the model up to it (shared rule 11), here and after every later
+   edit of the model. QM03's ticket proposes a recipe that applies every patch before it
+   verifies anything, and every earlier rule changes: re-cut every earlier patch now, or
+   the run stops at "does not apply". And if the tree holds `quint/traces/`, run
+   `just quint-traces`, before any gate (shared rule 11): QM10 makes
    `just check-quint` refuse a model whose hash is not the manifest's, and ends
    `just verify-quint` on a diff of the regenerated fixtures. Bring each replay that
    exists up here too, before the next gate: `just test`, and `just python-double`
@@ -934,14 +848,16 @@ apply, and every ticket of the series carries them word for word.
    run by hand uses 8822), each after the port probe, quote: `ExpiryRecoversWithinTtl`
    violated on a trace that lapses a lease before its `expires_at`, and both decay
    witnesses unreached. A recipe that passes here is a finding against it: stop.
-5. **Green.** Give the lapse its time condition. Add the two decay actions and `tick`,
-   `TickIsItsStages`, the tick's case in `FiredMatchesGuards`, in
+5. **Green.** Give the lapse its time condition (`expires_at <= max(now, queue.latest)`).
+   Add `tick` (and the decay actions/stages as step 3 rules the Open point),
+   `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, `TickIsItsStages`,
+   the tick's case in `FiredMatchesGuards`, in
    `UnansweredStepChangesNothing` and in every `effect_`, and
    the tick's reading of "the entries a step added". Complete the two earlier
    properties. If the tree holds QM13's `StateInRange`, extend it. Re-cut every earlier
    patch this step breaks, and regenerate the fixtures if they exist, as at step 4.
    Set the bound. Show the port free, run `just verify-quint` and quote it:
-   `Canary` violated, every property passing, all 32 witnesses observed (claim F),
+   `Canary` violated, every property passing, all 31 witnesses observed (claim F),
    every earlier mutant caught. Quote the wall time beside the `quint` job's
    `timeout-minutes`, counted as "`--max-steps`, and what it costs" says. If it does
    not fit, **stop** and ask.
@@ -951,7 +867,7 @@ apply, and every ticket of the series carries them word for word.
    and regenerate the fixtures if they exist: the model's file changed.
    Show the port free, run `just verify-quint` and quote, for that instance: `Canary`
    violated, every
-   property passing, 32 witnesses observed (claim D). Quote the wall time. If a rule is
+   property passing, 31 witnesses observed (claim D). Quote the wall time. If a rule is
    unreachable or the recipe no longer fits, **stop** and ask.
 7. **Mutants.** Add the eleven patches. Show the port free. For each, quote from
    `just verify-quint`: the
@@ -968,7 +884,7 @@ apply, and every ticket of the series carries them word for word.
      which QM10's ticket proposes as the read-only comparison of a fresh generation
      with the fixtures in the tree: it must exit 0. The control names no earlier run,
      so it holds when the fixtures first arrive in the closing merge and after the
-     header's edit at step 9. The fixtures now carry `now` and
+     header's edit at step 9. The fixtures now carry `latest`/`now` and
      the timestamps, every stamp at the start instant or a TTL after it, since no step
      of `replayStep` moves the clock; no fixture holds an `advance`, a `tick`, a lapse
      or a decay. Keep the Rust replay green: add the new state to its list of what is
@@ -988,16 +904,15 @@ apply, and every ticket of the series carries them word for word.
     - Is there a rule in the Allium that stamps a time and has no stamp, or no clause
       in its effect, in the diff?
     - Is any `effect_`, or any other property, not checked on a stage of a tick, so
-      that a broken `lapse` or decay could hide inside one? Does `TickIsItsStages` take
-      the order from `last` alone where the Allium fixes one? Are
-      the tick's stages the definitions the single actions call? Does `tick` apply
-      its stages in the order `last` records, and work out no other order of its own?
-    - Does `step` offer `advance` for every amount from -120 to 120, `tick`, and
-      `lapse` and the two decays for every lease and every place they may name,
-      whatever the state holds?
-    - Under either two-value row, with `clock` ahead of `now` in `prev`, does a
-      property fail on an answered pull, ack, nack or renew that leaves `now` as `prev`
-      had it?
+      that a broken `lapse` or decay could hide inside one? Does `TickIsItsStages` state
+      `TickAppliesInOrder` directly without taking order from `last` alone? Are
+      the tick's stages the definitions the single actions/stages call? Does `tick` apply
+      its stages in `TickAppliesInOrder` order?
+    - Does `step` offer `advance` for every amount from -120 to 120 and `tick` whatever
+      the state holds?
+    - Under the held two-value clock (`"Form (a), held"`), with `clock` ahead of `latest`
+      in `prev`, does a property fail on an answered pull, ack, nack or renew that leaves
+      `latest` as `prev` had it?
     - With `fired` empty, does `UnansweredStepChangesNothing` let anything change but
       the clock, and the clock by anything but the amount an `advance` names?
     - Does each re-cut patch still make the mutation its name says, against the
@@ -1049,7 +964,9 @@ apply, and every ticket of the series carries them word for word.
   states it, and every point still open marked open.
 - `just check-quint` passes, quoted.
 - `just verify-quint` passes, quoted: on `pachinko_walk` and on `pachinko_zero_ttl`,
-  `Canary` violated, every property named and passing, and all 32 witnesses observed,
+  `Canary` violated, every property named and passing (the nine invariants below, the five
+  `...NotAfterLatest` invariants, `ExpiryRecoversWithinTtl`, and the four `Timekeeping`
+  guarantees), and all 31 witnesses observed, `witness_TickMovesTimeOn`,
   `witness_SupersededRecordDecays` and `witness_DeadLetterDecays` among them.
 - Each of the eleven mutants typechecks and is caught by the property the mutants table
   names, quoted, and every earlier mutant is still caught. The hand-back lists every
@@ -1065,25 +982,20 @@ apply, and every ticket of the series carries them word for word.
 - The header's "Not yet modelled" list has no line naming QM09.
 - Every lease extension's effect states `expires_at = now + lease_ttl`, and the
   hand-back names the one definition they call.
-- `TickIsItsStages` passes on both instances, and the hand-back says which order a tick
-  uses and where the Allium fixes it, or that it fixes none. Where it fixes one, the
-  hand-back quotes the clause of the property that states it, which does not read the
-  order from `last`.
+- `TickIsItsStages` passes on both instances, and quotes the clause stating
+  `TickAppliesInOrder` (earliest `expires_at`, grant order for ties, shed entries in
+  lapse order, decays superseded then dead letters by `expires_at` then creation order).
 - The hand-back lists every property of the model as safe under a tick, read stage by
   stage on one, or reading the tick's own entries, as the plan did. A property exempt
   from a tick is there only by the ruling at step 3, with what that leaves unchecked.
 - `UnansweredStepChangesNothing` is quoted as the README words it: with `fired` empty,
-  nothing but the clock differs from `prev`, and the clock only after `advance` or a
-  tick that finds nothing due, read from `last`, and only as "How the clock moves"
-  says. `qm09-refused-action-moves-clock` is caught by it.
-- The hand-back says what `now` is before any step reads the clock and what `advance`
+  nothing but the clock differs from `prev`, and only after `advance` (since an empty tick
+  fires `TickMovesTimeOn`). `qm09-refused-action-moves-clock` is caught by it.
+- The hand-back says what `latest` is before any step reads the clock and what `advance`
   does at 0, as ruled, and what that leaves QM11 able to replay.
-- Under either two-value row, the hand-back names, as ruled at step 3, the property
-  that fails when an answered step leaves `now` as `prev` had it although `clock` was
-  ahead of it, or records the ruling that none is required. Under the one-value row
-  nothing is owed here. If the selected row refuses a reading behind the latest time,
-  the hand-back lists each property that says a step is answered, and
-  `TickIsItsStages`, with the ruling on each.
+- Under the held two-value clock (`"Form (a), held"`), the hand-back records the step 3
+  ruling on the property that fails when an answered step leaves `latest` as `prev` had
+  it although `clock` was ahead of it (or notes why none is required).
 - `EveryDropIsVisible` no longer holds QM07's "no step removes one", and its clause on
   removal counts places, shown by quoting it.
 - If the tree this ticket lands on holds QM13's `StateInRange`, at the base or after
@@ -1117,15 +1029,17 @@ git rev-parse HEAD
 model=quint/pachinko.qnt
 mkdir -p ai_tmp/qm09
 
-for rule in SupersededRecordDecays DeadLetterDecays; do
+for rule in TickMovesTimeOn SupersededRecordDecays DeadLetterDecays; do
   grep -qw "guard_${rule}" "$model"
   grep -qw "effect_${rule}" "$model"
   grep -qw "witness_${rule}" "$model"
 done
 for name in NackedHasItsTime OnlyNackedHasNackTime ShedBeforeExpiry NackedBeforeExpiry \
   GrantedBeforeExpiry EndedAfterGrant LeaseTtlNonNegative SupersededTtlNonNegative \
-  DeadLetterTtlNonNegative ExpiryRecoversWithinTtl ExpiryRecoversWithinTtl_untimed \
-  TickIsItsStages pachinko_zero_ttl; do
+  DeadLetterTtlNonNegative GrantedNotAfterLatest EndedNotAfterLatest ShedNotAfterLatest \
+  HeldNackNotAfterLatest DeadLetterNackNotAfterLatest TimeNeverDecreases TickDrains \
+  TickAppliesInOrder TickReportsLeasesAndCounts ExpiryRecoversWithinTtl \
+  ExpiryRecoversWithinTtl_untimed TickIsItsStages pachinko_zero_ttl; do
   grep -qw "$name" "$model"
 done
 
@@ -1177,11 +1091,14 @@ started=$(date +%s)
 just verify-quint >| ai_tmp/qm09/verify.log 2>&1
 echo "verify-quint: $(( $(date +%s) - started )) seconds"
 grep -n 'timeout-minutes' .github/workflows/ci.yml
-for name in witness_SupersededRecordDecays witness_DeadLetterDecays \
-  witness_ReviveParkedPocket NackedHasItsTime OnlyNackedHasNackTime ShedBeforeExpiry \
-  NackedBeforeExpiry GrantedBeforeExpiry EndedAfterGrant LeaseTtlNonNegative \
-  SupersededTtlNonNegative DeadLetterTtlNonNegative ExpiryRecoversWithinTtl \
-  TickIsItsStages pachinko_walk pachinko_zero_ttl Canary; do
+for name in witness_TickMovesTimeOn witness_SupersededRecordDecays \
+  witness_DeadLetterDecays witness_ReviveParkedPocket NackedHasItsTime \
+  OnlyNackedHasNackTime ShedBeforeExpiry NackedBeforeExpiry GrantedBeforeExpiry \
+  EndedAfterGrant LeaseTtlNonNegative SupersededTtlNonNegative DeadLetterTtlNonNegative \
+  GrantedNotAfterLatest EndedNotAfterLatest ShedNotAfterLatest HeldNackNotAfterLatest \
+  DeadLetterNackNotAfterLatest TimeNeverDecreases TickDrains TickAppliesInOrder \
+  TickReportsLeasesAndCounts ExpiryRecoversWithinTtl TickIsItsStages pachinko_walk \
+  pachinko_zero_ttl Canary; do
   grep -qw "$name" ai_tmp/qm09/verify.log
 done
 for patch in "$@"; do grep -qF "$(basename "$patch" .patch)" ai_tmp/qm09/verify.log; done
@@ -1243,62 +1160,69 @@ are not rerun here.
 
 ## Open points
 
-- **The specification ticket's id.** Whoever creates the ticket T42 names replaces
-  `T42` in this frontmatter and in the README's index. Until then the ticket is blocked.
-- **Everything T41 and T42 leave open.** The order inside a tick, whether a tick is
-  atomic, whether an empty tick moves `now`, what a tick reports, the two repeated
-  `requires`, and the lapse intent are the maintainer's, ruled through T42. This ticket
-  reads the rulings at step 2 and stops where one selects no row of "Design proposed".
+- **Standalone `lapse`, `decaySuperseded`, and `decayDeadLetter` actions against `"Time acts on the queue only in a tick"` and `TickDrains` (added 2026-12-09 per `T55-1` ruling on Sol finding B3).**
+  `QM09`'s proposal below keeps top-level `lapse(lease)`, `decaySuperseded(entry)`, and
+  `decayDeadLetter(entry)` actions in `step`, which conflicts with the landed Allium's
+  `"Time acts on the queue only in a tick"` (`Clock` comment) and `TickDrains` (due
+  lapses and decays run only inside a tick at one `latest` time, draining everything due).
+  Affected sections in this ticket: **The lapse, the decays and `tick`** (the `lapse`,
+  `decaySuperseded`, `decayDeadLetter`, and `tick` actions), **`TickIsItsStages`**, the
+  **Mutants** table (cuts referencing `decaySuperseded` and standalone `lapse`), and
+  **Steps 4–5**. Per `docs/decisions/0022-quint-model-of-the-queue.md`, the default
+  direction points to tick-only stages rather than standalone lapse/decay steps in `step`;
+  resolve at `QM09` step 3 without redesigning it here.
+- **The specification ticket's id (closed: `T55`).** `T55` is the specification ticket
+  `T42` created, and its id sits in this frontmatter's `depends_on` (`[QM08, T41, T55]`)
+  and in `.scratch/quint-model/README.md`.
+- **Everything T41 and T42 leave open (closed by `docs/decisions/0026-clock-model.md`, landed in `T55`).**
+  Ruled on 2026-12-07 and 2026-12-08: `"Form (a), held"` (`Queue.latest` clamped with
+  `max(now, queue.latest)` on `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`,
+  the eleven action rules taking `at`, and `TickMovesTimeOn`, with the three expiry rules
+  consuming `LeaseLapsed(lease, at)`), `"Several outcomes"`, `"Yes"` with `TickMovesTimeOn` on an empty tick, `TickReportsLeasesAndCounts`
+  (lapsed leases in order and two decay counts), `TickDrains`, `TickAppliesInOrder`
+  (earliest `expires_at`, grant order for ties, shed entries in lapse order, then decays by
+  category and expiry then creation order), repeated `requires` as restatements, and no
+  change to lapse intent.
 - **The tick and the two-state properties.** A tick that creates and decays an entry in
   one step touches `FiredMatchesGuards`, the effects and every property that counts
   what a step added. The recommended answer edits a property QM02 owns, two
   definitions QM06 owns and the body of every `effect_`. The maintainer rules on it at
   step 3. The alternative, an exemption for a tick, is less to write and checks less;
   "Design proposed" says what it leaves out.
-- **A step that moves the clock and fires no rule.** `advance` changes the state with
-  `fired` empty, and so may a tick with nothing due. The README's second design block
-  and shared rule 4 now state the exception, keyed on the step `last` names, and this
-  ticket writes the property to that wording. What stays open is what a tick that
-  finds nothing due does to the clock (T42's open point 3), and the README's sentence
-  changes only if the ruling at step 3 differs from it.
-- **The clock's first values and its floor.** What `now` is before any step reads the
-  clock, and whether the clock stops at 0, are the Allium's to say and, where it is
-  silent, the maintainer's at step 3. The recommended answers are the ones a replay
-  over a negative advance needs; under the alternatives QM11 replays forwards only.
-- **The clock that refuses, and the properties that say a step is answered.** Under
-  the row that refuses a reading behind the latest time, a publish, a repeated ack or
-  nack and a tick can each go unanswered because of the clock alone.
-  `PublishAnsweredByOneRule`, `NeverRefusedForCapacity`, clause 2 of
-  `MarksStandHoweverLeaseEnds` with QM06's part, and `TickIsItsStages` are written as
-  if none could, so a faithful model fails them, and a builder who must reach green
-  could leave the conjunct out or weaken a property. Whether each gains the clock's
-  condition in the Allium's words, or the landed Allium answers such a step another
-  way, is the maintainer's at the **Stop** in step 3. The first four are properties of
-  QM04, QM07, QM08 and QM06, and "Design proposed" names no edit to them.
+- **A step that moves the clock and fires no rule (closed).** `advance` changes only the
+  clock with `fired` empty. On 2026-12-08 the maintainer ruled `"Yes"` with
+  `TickMovesTimeOn`: a tick with nothing due fires `TickMovesTimeOn`, so `fired` is
+  never empty after a tick. Shared rule 4 and the README's exception carry this wording.
+- **The clock's first values and its floor.** What `now` (`latest`) is before any step
+  reads the clock (`Timestamp::default()` = `0` ms in Rust; `None` in the Python double),
+  and whether the clock stops at 0 (`saturating_add_signed` in Rust `walk.rs`), are for
+  step 2 to reconcile against the landed crates/Allium (the Allium leaves initial `latest`
+  to start rules such as `T47`).
+- **The clock that refuses, and the properties that say a step is answered (closed).**
+  Decision 0026 ruled `"Form (a), held"`, landed in `T55`: a clock reading behind
+  `latest` is held at `latest`, never refused. The refusing-clock row does not apply.
 - **An answered step that does not read the clock.** Fragment 2 and each extension's
-  effect compare `expires_at` with the state's `now`, and the exact clock checks cover
-  `advance`, an empty tick and a refused step. Apart from a tick, whose walk starts
-  from the read, nothing written here fails when, under either two-value row, an
-  answered step skips its read and stamps from a stale `now`: after a forward
-  `advance`, such a renew passes fragment 2 and `effect_Renew`, and none of the eleven
-  mutants is that fault. What states the read, a clause in each
-  effect in the form the selected row gives it or something else, is the maintainer's
-  at the **Stop** in step 3, with the plan's answer to step 2's bullet in hand.
-- **The order a tick records and the order it takes.** `step` writes the order into
-  `last`, and `TickIsItsStages` checks that order against the Allium and replays it.
-  Where two orders end in the same state, `fired` and `answer`, as two decays do when
-  no report names them, a `tick` that took the other order passes every property, and
-  the order `last` shows a reader or a fixture is then not the one taken. Checkpoint 2
-  reads `tick` for it. Whether that reading is enough is the maintainer's at the
-  **Stop** in step 3.
-- **A T ticket that lands first.** The counts and traces here are the Allium's at
-  `cf1f3f3`. T45 changes both. Step 2 reconciles them; nothing in T45 or in the README
-  edits this ticket when T45 lands.
+  effect compare `expires_at` with `latest`, and `UnansweredStepChangesNothing` covers
+  `advance` and refused steps. Nothing written here automatically fails if one of the
+  fourteen clock-reading rules or `TickMovesTimeOn` skips reading the clock and stamps from
+  a stale `latest` after a forward `advance` (`effect_Renew` and none of the eleven
+  mutants is that fault). What states the read (`latest' = max(clock, latest)` in each
+  effect or a dedicated check) is confirmed at the **Stop** in step 3.
+- **The order a tick records and the order it takes.** Ruled (`TickAppliesInOrder` and
+  `TickReportsLeasesAndCounts`, `2026-12-08`): `Tick` orders due lapses by earliest
+  `expires_at` then grant order, adds shed entries in lapse order, decays due superseded
+  records before dead letters by `expires_at` then creation order, and returns `lapsed` in
+  order plus two decay counts. Only intra-category decay order is unprinted in the two
+  counts of `TickReport` (while `Decay` lists still reflect order in state).
+- **A T ticket that lands first.** `T45` (dropping joining: `30` rules, `33` invariants,
+  `13` guarantees) and `T55` (the clock model: `31` rules, `38` invariants, `17`
+  guarantees) have both landed on the base (`T55` updated `.scratch/quint-model/README.md`
+  and shared rule 4). Step 2 reconciles any further merged `T` ticket against the base.
 - **Mixed TTL settings.** One zero TTL beside two that are not is checked on no
   instance. A third instance is the maintainer's to ask for, at step 3.
 - **Cost.** If the walk's domains with a clock do not fit the timeout, the maintainer
   chooses among the options under `--max-steps` at the stop in step 5, 6 or 7.
-- **The Rust and a refused publish.** `tickets/T42-clock-model.md` reads the Rust as
-  advancing its latest time on a publish refused for an equal rank. If that still
-  holds when QM11 runs, QM11 finds it; the ticket that lands the clock in the Rust
-  settles it.
+- **The Rust and a refused publish (closed: `T55`).** `T55` landed the ruled clock in
+  the Rust crates: a publish refused for `EqualRank` no longer moves `latest` (`S098`,
+  `an_equal_rank_publish_leaves_the_latest_time_alone`), and `LeaseId` refusals
+  (`Exhausted`, `StillActive`) also leave `latest` alone.

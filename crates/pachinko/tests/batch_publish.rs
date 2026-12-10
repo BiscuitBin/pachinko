@@ -386,36 +386,60 @@ async fn a_batch_is_published_at_post_records() {
     serve_while(&[], records_route).await;
 }
 
-// A batch names no publisher. One that still sends `publisher_id`, on the body and
-// on a row, is accepted and the field ignored at both levels, as every unknown
-// field on every body is: it answers and lands as the same batch without the field
-// does (T45, the maintainer's answer 3b).
+// A batch names no publisher, and every request body refuses any field its route
+// does not read (T54): a batch body with an unknown field answers 400 `bad_request`
+// naming the field, and applies no row.
 // obligation: surface-provides.Publishing
-fn stale_publisher_id(client: &Client) {
-    let batch = |pocket: &str, stale: bool| {
-        let row = json!({"pocket_key": pocket, "record_key": "k", "rank": 1, "payload": "dg=="});
-        let mut body = json!({"records": [row.clone(), row]});
-        if stale {
-            body["publisher_id"] = json!("nobody");
-            body["records"][0]["publisher_id"] = json!("nobody");
-        }
-        client.batch_raw(&body.to_string())
-    };
-    let applied = (200, json!({"outcomes": ["created", "equal_rank"]}));
-    assert_eq!(
-        [batch("with", true), batch("without", false)],
-        [applied.clone(), applied]
+fn batch_body_unknown_field(client: &Client) {
+    let body = json!({
+        "publisher_id": "nobody",
+        "records": [
+            {"pocket_key": "a", "record_key": "k", "rank": 1, "payload": "dg=="},
+        ],
+    });
+    assert_refused(
+        &client.batch_raw(&body.to_string()),
+        400,
+        "bad_request",
+        "unknown field `publisher_id`",
     );
-    for (consumer, pocket) in [("c1", "with"), ("c2", "without")] {
-        let (status, pulled) = client.pull(consumer);
-        assert_eq!((status, &pulled["pocket_key"]), (200, &json!(pocket)));
-        assert_eq!(records(&pulled), [(String::from("k"), 1, b"v".to_vec())]);
-    }
+    assert_nothing_landed(client);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_batch_that_still_sends_publisher_id_is_accepted_and_the_field_ignored() {
-    serve_while(&[], stale_publisher_id).await;
+async fn a_batch_body_with_an_unknown_field_is_bad_request_and_applies_no_row() {
+    serve_while(&[], batch_body_unknown_field).await;
+}
+
+// A batch row with an unknown field answers 400 `bad_request` naming the row by
+// serde's 0-based path and the field, and leaves an earlier valid row unapplied
+// (T54).
+// obligation: surface-provides.Publishing
+fn batch_row_unknown_field(client: &Client) {
+    let body = json!({
+        "records": [
+            {"pocket_key": "a", "record_key": "k1", "rank": 1, "payload": "dg=="},
+            {
+                "pocket_key": "b",
+                "record_key": "k2",
+                "rank": 1,
+                "payload": "dg==",
+                "publisher_id": "nobody",
+            },
+        ],
+    });
+    assert_refused(
+        &client.batch_raw(&body.to_string()),
+        400,
+        "bad_request",
+        "the target type: records[1].publisher_id: unknown field `publisher_id`",
+    );
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_row_with_an_unknown_field_is_bad_request_naming_the_row_and_applies_no_row() {
+    serve_while(&[], batch_row_unknown_field).await;
 }
 
 // The batch route's old path is gone with the publisher it named (T45): a client

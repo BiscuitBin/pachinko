@@ -519,7 +519,7 @@ spelling, so a new title or test name that keeps those three words in a row, suc
 one ending "claims no pocket", fails it: word the new names otherwise, or narrow the
 pattern and say so in the hand-back.
 
-```sh
+```bash
 set -o pipefail
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"

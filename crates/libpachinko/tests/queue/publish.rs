@@ -33,6 +33,7 @@ fn rank_and_payload(fixture: &Fixture, pocket: &str, key: &str) -> (i64, Vec<u8>
 #[test]
 fn a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record() {
     let mut fixture = Fixture::new();
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
     assert_eq!(fixture.snapshot().next_position, Position::new(0));
     assert_eq!(
         fixture.publish("pk", "a", 3, "x"),
@@ -47,6 +48,7 @@ fn a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record() {
     assert_eq!(record.status, RecordStatus::Queued);
     assert_eq!(rank_and_payload(&fixture, "pk", "a"), (3, b"x".to_vec()));
     assert_eq!(fixture.snapshot().next_position, Position::new(2));
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
     assert_eq!(fixture.order(), ["pk"]);
 }
 
@@ -579,4 +581,189 @@ fn publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferr
     );
     assert_eq!(shed_rows(&fixture.snapshot()), [stale]);
     assert_eq!(fixture.record("pk", "k").status, deferred);
+}
+
+// scenario: S098
+// obligation: rule-failure.Supersede.3
+// obligation: rule-failure.DropStalePublish.3
+#[test]
+fn an_equal_rank_publish_leaves_the_latest_time_alone() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "q", 2, "q1").unwrap();
+    fixture.at(10);
+    // Advance `latest` to at(10) via a stale publish on another key.
+    fixture.publish("pk", "mark", 2, "m").unwrap();
+    fixture.publish("pk", "mark", 1, "stale").unwrap();
+    assert_eq!(fixture.snapshot().latest, at(10));
+
+    // Equal rank against a queued record leaves `latest` at 10 when clock is 500.
+    fixture.at(500);
+    let before = fixture.snapshot();
+    assert_eq!(
+        fixture.publish("pk", "q", 2, "q2"),
+        Err(PublishError::EqualRank {
+            key: RecordKey::new("q"),
+            rank: Rank::new(2),
+        })
+    );
+    assert_eq!(fixture.snapshot().latest, at(10));
+    assert_eq!(fixture.snapshot(), before);
+
+    // Equal rank against a held record (with other bytes) leaves `latest` at 20.
+    fixture.at(20);
+    let lease = fixture.pull("c1", 10).lease;
+    assert_eq!(fixture.snapshot().latest, at(20));
+    fixture.at(500);
+    let before = fixture.snapshot();
+    assert_eq!(
+        fixture.publish("pk", "q", 2, "other-bytes"),
+        Err(PublishError::EqualRank {
+            key: RecordKey::new("q"),
+            rank: Rank::new(2),
+        })
+    );
+    assert_eq!(fixture.snapshot().latest, at(20));
+    assert_eq!(fixture.snapshot(), before);
+
+    // Equal rank against a deferred rank leaves `latest` alone as well.
+    fixture.at(30);
+    fixture.publish("pk", "q", 5, "v5").unwrap();
+    assert_eq!(fixture.snapshot().latest, at(20));
+    fixture.at(500);
+    let before = fixture.snapshot();
+    assert_eq!(
+        fixture.publish("pk", "q", 5, "v5-other"),
+        Err(PublishError::EqualRank {
+            key: RecordKey::new("q"),
+            rank: Rank::new(5),
+        })
+    );
+    assert_eq!(fixture.snapshot().latest, at(20));
+    assert_eq!(fixture.snapshot(), before);
+    fixture.at(600);
+    fixture.release("c1", lease).unwrap();
+}
+
+// scenario: S099
+// obligation: rule-success.PublishIntoNewPocket
+// obligation: rule-success.PublishNewKey
+// obligation: rule-success.DeferBehindHeldVersion
+// obligation: rule-success.Supersede
+// obligation: rule-success.DropStalePublish
+#[test]
+fn only_supersede_and_drop_stale_publish_advance_the_latest_time() {
+    let mut fixture = Fixture::new();
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
+
+    assert_eq!(
+        fixture.publish("pk", "a", 2, "a1"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
+
+    fixture.at(10);
+    assert_eq!(
+        fixture.publish("pk", "b", 2, "b1"),
+        Ok(PublishOutcome::NewKey)
+    );
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
+
+    fixture.at(20);
+    assert_eq!(
+        fixture.publish("pk", "a", 1, "a-stale"),
+        Ok(PublishOutcome::Stale)
+    );
+    assert_eq!(fixture.snapshot().latest, at(20));
+
+    fixture.at(30);
+    fixture.pull("c1", 10);
+    assert_eq!(fixture.snapshot().latest, at(30));
+
+    fixture.at(40);
+    assert_eq!(
+        fixture.publish("pk", "a", 4, "a4"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(
+        fixture.snapshot().latest,
+        at(30),
+        "DeferBehindHeldVersion reads no clock"
+    );
+
+    fixture.at(50);
+    assert_eq!(
+        fixture.publish("pk", "a", 6, "a6"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(
+        fixture.snapshot().latest,
+        at(50),
+        "Supersede over a deferred version advances latest"
+    );
+    assert_latest_shed(
+        &fixture,
+        ("pk", "a", 4, "a4", ShedReason::Superseded, at(50)),
+    );
+
+    check_backward_clock_publishes(&mut fixture);
+    invariants::all(&fixture.snapshot());
+}
+
+fn assert_latest_shed(
+    fixture: &Fixture,
+    (pocket, key, rank, payload, reason, stamped): (&str, &str, i64, &str, ShedReason, Timestamp),
+) {
+    assert_eq!(
+        shed_rows(&fixture.snapshot()).last().copied(),
+        Some((
+            pocket,
+            key,
+            rank,
+            payload,
+            reason,
+            stamped,
+            stamped + SUPERSEDED_TTL
+        ))
+    );
+}
+
+fn check_backward_clock_publishes(fixture: &mut Fixture) {
+    fixture.at(60);
+    assert_eq!(
+        fixture.publish("other", "x", 2, "x1"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(fixture.snapshot().latest, at(50));
+
+    fixture.at(25);
+    assert_eq!(
+        fixture.publish("other", "x", 3, "x3"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(fixture.snapshot().latest, at(50));
+    assert_latest_shed(
+        fixture,
+        ("other", "x", 2, "x1", ShedReason::Superseded, at(50)),
+    );
+
+    assert_eq!(
+        fixture.publish("other", "x", 1, "x-stale"),
+        Ok(PublishOutcome::Stale)
+    );
+    assert_eq!(fixture.snapshot().latest, at(50));
+    assert_latest_shed(
+        fixture,
+        ("other", "x", 1, "x-stale", ShedReason::Stale, at(50)),
+    );
+
+    fixture.at(70);
+    assert_eq!(
+        fixture.publish("other", "x", 4, "x4"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(fixture.snapshot().latest, at(70));
+    assert_latest_shed(
+        fixture,
+        ("other", "x", 3, "x3", ShedReason::Superseded, at(70)),
+    );
 }

@@ -174,8 +174,9 @@ the tests do with it.
 **Two effect traits, each with a fake.** `Clock` gives the queue its `now`; the service's
 implementation reads the system time, and `FakeClock`, shared through an `Arc` so a test
 keeps a handle, moves only when a test moves it. The queue clamps the clock: it keeps the
-latest reading it has seen, so a clock that steps back stamps nothing before an earlier
-stamp. `LeaseIds` hands out the lease ids that fence an ack, nack, renew or release to
+latest time any clock-reading rule has committed (`queue.latest`), holding readings behind
+it at it while leaving it unchanged on refusals and clockless rules, so a clock that steps
+back stamps nothing before an earlier committed time. `LeaseIds` hands out the lease ids that fence an ack, nack, renew or release to
 its lease; the service's source draws an epoch once from the operating system's random
 source and counts a serial beside it, and `CountingLeaseIds` counts 1, 2, 3. The source
 is fallible: `next` returns `Result<LeaseId, LeaseIdError>`, and once a source cannot
@@ -238,8 +239,9 @@ release or a lapse reconciles the held set and stamps every entry it creates fro
 one `now` that ended the lease, and the dead letter sits in its shed queue beside the
 superseded records, keyed by expiry and arrival for the decay.
 
-**The tick.** `Queue::tick` is the clock's trigger. It reads `now` once, walks the
-expiry index from its earliest entry and stops at the first one later than `now`, so a
+**The tick.** `Queue::tick` is the clock's trigger. It holds effective time `at = max(now,
+latest)` once and moves `latest` to `at` (`TickMovesTimeOn`), walks the expiry index from
+its earliest entry and stops at the first one later than that held time (`latest`), so a
 tick costs the leases due, never the leases active. Each due lease ends as expired and
 leaves the registry, so it lapses once; its pocket's expiry count rises (an ack, a
 nack, a release or a revive resets it to 0), its held records are reconciled as a
@@ -290,9 +292,10 @@ it builds a multi-thread tokio runtime and serves until SIGTERM or SIGINT.
   get at least a full sweep between two ticks however long one takes. A tick that
   lapsed or decayed anything logs one `info` line with its three counts. The ticker
   ends when the shutdown begins.
-- **The real effects.** `SystemClock` reads `SystemTime` in milliseconds since the Unix
-  epoch, behind the queue's clamp, which never lets the queue's time step back;
-  `EpochSerialLeaseIds` draws a 64-bit epoch from the operating system's random source
+- **The real effects.** `SystemClock` reads `SystemTime` once when constructed and answers
+  each `now` as that anchor plus monotonic `Instant::elapsed()` in milliseconds since
+  the Unix epoch, behind the queue's latest-time clamp (`queue.latest`), which never lets
+  the queue's time step back (decision 0026); `EpochSerialLeaseIds` draws a 64-bit epoch from the operating system's random source
   once and pairs it with a serial from 1. `serve` refuses to start when the clock reads
   before the epoch or the random source fails. Once the serial is exhausted, the owner
   stops with `LeaseIdsExhausted` at the first pull that needs a new lease id, rather

@@ -41,6 +41,10 @@ naming the module it comes from.
 | Queue | The deployment's one queue: it owns the pocket order and hands out positions. One deployment is one queue; never topic. |
 | Position | Where a pocket stands in the pocket order and a record in its pocket: the queue's counter when it entered or re-entered, smallest first. A pocket carries one only while queued or leased; an idle or parked pocket has none. A supersede and an expiry requeue keep it. A deferred version takes a fresh one when it arrives, its arrival position, which the record takes at the lease's end when the held version was acked or nacked; behind an unsettled held version it takes the held version's position instead. A release with records left or a revival gives the pocket a fresh one. Never timestamp. |
 | Pocket order, the pocket's records | Say the pocket order for the queue of pockets and the pocket's records for what one pocket holds. Never primary queue or secondary queue. |
+| Latest time | `queue.latest`: the latest effective timestamp committed by any clock-reading rule (`at = max(now, queue.latest)`). Rules hold readings behind it at it; rejected actions and rules that read no clock leave it alone. |
+| Due | An active lease or shed entry whose `expires_at <= at`, where `at` is the tick's one effective timestamp (`max(now, queue.latest)`). Never overdue alone: an exact equality `expires_at = at` is due. |
+| Tick | The `Timekeeping` trigger `Tick()` and the pass it drives: hold one `at = max(now, queue.latest)`, commit `TickMovesTimeOn`, apply all due lapses earliest `expires_at` first then grant order, then decay due superseded records then dead letters earliest `expires_at` first then creation order, and report the lapsed leases and two decay counts. |
+| Outcome | One trigger firing together with every event rule its chain emits (`Handed`, `PocketTouched`, `LeaseLapsed`, `Freed`), seen through one `at` and committed or rejected as one checked unit. |
 
 ## The repository
 

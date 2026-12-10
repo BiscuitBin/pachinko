@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 136" width="760" height="136" role="img" aria-labelledby="title desc">
 <title id="title">One Python tick</title>
-<desc id="desc">Read the clock once. Check and commit each due lapse by expiry then grant order, then each due superseded record in insertion order, then each due dead letter in insertion order.</desc>
+<desc id="desc">Read one effective time max(now, latest) and commit TickMovesTimeOn. Check and commit each due lapse by expiry then grant order, then each due superseded record by expiry then creation order, then each due dead letter by expiry then creation order.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -22,7 +22,7 @@ text.muted { fill: var(--muted); }
 <rect width="760" height="136" rx="8" class="bg"/>
 <text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">One Python tick</tspan></text>
 <rect x="16" y="45" width="164" height="72" rx="6" class="box info"/>
-<text x="98" y="73.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="98" dy="0">Read the clock</tspan><tspan x="98" dy="15.6">once</tspan></text>
+<text x="98" y="65.4" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="98" dy="0">Read effective time</tspan><tspan x="98" dy="15.6">max(now, latest);</tspan><tspan x="98" dy="15.6">TickMovesTimeOn</tspan></text>
 <path d="M188 81 L204 81" class="edge"/>
 <polygon points="204,81 196.0,76.5 196.0,85.5" class="head"/>
 <rect x="204" y="45" width="164" height="72" rx="6" class="box ok"/>
@@ -30,9 +30,9 @@ text.muted { fill: var(--muted); }
 <path d="M376 81 L392 81" class="edge"/>
 <polygon points="392,81 384.0,76.5 384.0,85.5" class="head"/>
 <rect x="392" y="45" width="164" height="72" rx="6" class="box warn"/>
-<text x="474" y="65.4" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="474" dy="0">Check and commit</tspan><tspan x="474" dy="15.6">due superseded records</tspan><tspan x="474" dy="15.6">Insertion order</tspan></text>
+<text x="474" y="65.4" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="474" dy="0">Check and commit</tspan><tspan x="474" dy="15.6">due superseded records</tspan><tspan x="474" dy="15.6">Expiry, then creation</tspan></text>
 <path d="M564 81 L580 81" class="edge"/>
 <polygon points="580,81 572.0,76.5 572.0,85.5" class="head"/>
 <rect x="580" y="45" width="164" height="72" rx="6" class="box bad"/>
-<text x="662" y="65.4" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="662" dy="0">Check and commit</tspan><tspan x="662" dy="15.6">due dead letters</tspan><tspan x="662" dy="15.6">Insertion order</tspan></text>
+<text x="662" y="65.4" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="662" dy="0">Check and commit</tspan><tspan x="662" dy="15.6">due dead letters</tspan><tspan x="662" dy="15.6">Expiry, then creation</tspan></text>
 </svg>

@@ -719,26 +719,27 @@ instruction and names the model used.
 ## Verification
 
 Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed").
-Replace `<base>` with the remote-tracking branch of the base step 1 settled,
+Set `base` to the remote-tracking branch of the base step 1 settled,
 `origin/main` unless the maintainer named another, as step 9's fetch left it. The
 heading in the commands is the suggested one; use the heading step 5 chose. The two lines about the section apply only
 if step 5 ran; the hand-back says so when it did not. Set `section` and `followups` as
 the comment above them says, for the branch taken, and quote the values used.
 
-```sh
+```bash
 set -o pipefail
+base=origin/quint-spec
 just check-docs; echo "exit $?"
 # positive control: the diff against the base is read and names this ticket (exit 0)
-git diff --no-renames --name-only <base>...HEAD | rg -c -F 'tickets/T53-pockets-as-object-storage.md'; echo "exit $?"
+git diff --no-renames --name-only "${base}...HEAD" | rg -c -F 'tickets/T53-pockets-as-object-storage.md'; echo "exit $?"
 # if step 5 ran: the new section's heading is found, and the diff names the page
 # (each exit 0)
 rg -c '^## Evidence for how a pocket is referenced' docs/explanation/prior-art.md; echo "exit $?"
-git diff --no-renames --name-only <base>...HEAD | rg -c -F 'docs/explanation/prior-art.md'; echo "exit $?"
+git diff --no-renames --name-only "${base}...HEAD" | rg -c -F 'docs/explanation/prior-art.md'; echo "exit $?"
 # no behaviour file changed: the specification, the crates, the double and the Quint
 # model are untouched. The diff is read into a file first, so a failed git read cannot
 # pass as "no match": both lines must print "exit 0"
-mkdir -p ai_tmp && git diff --no-renames --name-only <base>...HEAD -- docs/specs crates double quint >| ai_tmp/t53-protected.txt; echo "git diff: exit $?"
-[ ! -s ai_tmp/t53-protected.txt ]; echo "exit $?"
+mkdir -p ai_tmp && git diff --no-renames --name-only "${base}...HEAD" -- docs/specs crates double quint >| ai_tmp/t53-protected.txt; echo "git diff: exit $?"
+if [ ! -s ai_tmp/t53-protected.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 # every changed path is one the branch taken allows. The index and this ticket are
 # always allowed. The page is allowed only if step 5 ran: set section=yes then, and
 # leave it "no" after a withdrawal or an answer that left no store to read, so that
@@ -753,10 +754,10 @@ followups=''
 allowed='tickets/README\.md|tickets/T53-pockets-as-object-storage\.md'
 if [ "$section" = yes ]; then allowed="${allowed}|docs/explanation/prior-art\.md"; fi
 if [ -n "$followups" ]; then allowed="${allowed}|${followups}"; fi
-git diff --no-renames --name-only <base>...HEAD >| ai_tmp/t53-names.txt; echo "git diff: exit $?"
-[ -s ai_tmp/t53-names.txt ]; echo "exit $?"
+git diff --no-renames --name-only "${base}...HEAD" >| ai_tmp/t53-names.txt; echo "git diff: exit $?"
+if [ -s ai_tmp/t53-names.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 rg -n -v "^(${allowed})\$" ai_tmp/t53-names.txt
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 just check; echo "exit $?"
 status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 ```

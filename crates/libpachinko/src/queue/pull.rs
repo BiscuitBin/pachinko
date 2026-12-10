@@ -2,7 +2,7 @@
 //! `HoldRecord` for each record handed out.
 
 use super::Queue;
-use super::leases::Active;
+use super::leases::Grant;
 use super::types::PullOutcome;
 use crate::clock::Clock;
 use crate::error::{LeaseIdError, PullError};
@@ -34,8 +34,8 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// [`PullError::LeaseId`] when a claim needs a lease id and the source
     /// cannot give one ([`LeaseIdError::Exhausted`]), or gives one that is still
     /// active ([`LeaseIdError::StillActive`]); the source is not drawn again, and
-    /// the refused pull changes nothing. Finding no pocket is an outcome, never an
-    /// error.
+    /// the refused pull reads no clock and changes nothing. Finding no pocket is an
+    /// outcome, never an error.
     ///
     /// ```
     /// use libpachinko::PullOutcome;
@@ -80,9 +80,10 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 
     /// `PullClaimsFrontPocket`, or `PullFindsNoPocket` when nothing is queued.
     ///
-    /// It peeks at the front pocket, draws one lease id and checks it is not active
-    /// before it claims the pocket, so a refused claim changes nothing and the
-    /// source is drawn at most once.
+    /// Peeks at the front pocket, draws one lease id, checks it is not active,
+    /// and reserves the grant sequence before claiming the pocket and reading
+    /// the clock, so a refused claim leaves both the pockets and `latest`
+    /// untouched.
     fn claim_front_pocket(
         &mut self,
         consumer_id: &ConsumerId,
@@ -95,6 +96,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         if self.leases.is_active(lease) {
             return Err(LeaseIdError::StillActive(lease).into());
         }
+        let grant_seq = self.leases.reserve_grant_seq();
         // The front pocket was just seen, so the claim takes it; the `else` mirrors
         // `pull_within_lease` rather than panic on a state that cannot occur.
         let Some(pocket_key) = self.pockets.claim_front() else {
@@ -102,9 +104,10 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         };
         let granted_at = self.now();
         let expires_at = granted_at + self.config.lease_ttl;
-        self.leases.grant(
+        self.leases.insert_granted(
             lease,
-            Active {
+            grant_seq,
+            Grant {
                 pocket_key: pocket_key.clone(),
                 consumer_id: consumer_id.clone(),
                 granted_at,

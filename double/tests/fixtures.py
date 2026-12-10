@@ -40,6 +40,7 @@ def snapshot(
     *,
     config: ConfigValues = DEFAULT_CONFIG,
     next_position: int = 100,
+    latest: Timestamp | None = None,
     pockets: tuple[Pocket, ...] = (),
     records: tuple[Record, ...] = (),
     leases: tuple[Lease, ...] = (),
@@ -49,6 +50,7 @@ def snapshot(
     return Snapshot(
         config=config,
         next_position=next_position,
+        latest=latest,
         pockets=pockets,
         records=records,
         leases=leases,

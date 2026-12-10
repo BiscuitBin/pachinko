@@ -204,10 +204,10 @@ class RepeatAndConflictTest(unittest.TestCase):
         clock.set(T0 + 30)
         before = queue.snapshot()
         (lease,) = before.leases
-        expected = replace(before, leases=(replace(lease, expires_at=T0 + 30 + LEASE_TTL),))
+        expected = replace(before, latest=T0 + 30, leases=(replace(lease, expires_at=T0 + 30 + LEASE_TTL),))
         self.assertIsNone(queue.ack("c1", lease_id, "k2"))
         self.assertIsNone(queue.nack("c1", lease_id, "k1"))
-        self.assertEqual(queue.snapshot(), expected, "a repeat moves the lease's expiry and nothing else")
+        self.assertEqual(queue.snapshot(), expected, "a repeat moves the lease's expiry and latest, and nothing else")
         k1 = queue.snapshot().record("pk", "k1")
         assert k1 is not None
         self.assertEqual((k1.mark, k1.nacked_at), (Mark.NACKED, T0 + 10), "the first nack's time stands")
@@ -222,9 +222,9 @@ class RepeatAndConflictTest(unittest.TestCase):
                 clock.set(at)
                 before = queue.snapshot()
                 (lease,) = before.leases
-                expected = replace(before, leases=(replace(lease, expires_at=at + LEASE_TTL),))
+                expected = replace(before, latest=at, leases=(replace(lease, expires_at=at + LEASE_TTL),))
                 self.assertIsNone(action("c1", lease_id, key))
-                self.assertEqual(queue.snapshot(), expected, "this repeat alone moves the expiry, and nothing else")
+                self.assertEqual(queue.snapshot(), expected, "this repeat alone moves the expiry and latest, and nothing else")
 
     # scenario: S085
     def test_a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing(self) -> None:
@@ -235,7 +235,8 @@ class RepeatAndConflictTest(unittest.TestCase):
             with self.subTest(key=key):
                 conflict = refused(self, queue, MarkConflict, lambda: action("c1", lease_id, key))
                 self.assertEqual((conflict.lease_id, conflict.record_key, conflict.mark), (lease_id, key, mark))
-        self.assertEqual(clock.reads, reads, "a refused mark reads no clock (spec note N28)")
+        self.assertEqual(clock.reads, reads, "a refused mark reads no clock (double's own check, spec note N28)")
+        self.assertEqual(queue.snapshot().latest, T0 + 10, "a refused mark leaves latest alone")
         view = queue.lease_view("c1")
         assert view is not None
         self.assertEqual(
@@ -244,7 +245,8 @@ class RepeatAndConflictTest(unittest.TestCase):
             "the first marks stand",
         )
         self.assertEqual(view.expires_at, T0 + 10 + LEASE_TTL, "not even the lease's expiry moved")
-        # The Rust's own proof, kept: a renew at an earlier time extends from it.
+        # The Rust's own proof, kept: T0 + 100 is still after latest (T0 + 10), so
+        # setting back from T0 + 500 lets the renew extend from T0 + 100.
         clock.set(T0 + 100)
         queue.renew("c1", lease_id)
         self.assertEqual(only_lease(queue).expires_at, T0 + 100 + LEASE_TTL)

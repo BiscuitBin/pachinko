@@ -13,6 +13,20 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- The specification (`docs/specs/pachinko.allium`) lands decision 0026's clock model
+  and tick order (`T55`): `Queue.latest` (`Timestamp`), `Timekeeping` (`Tick()` and
+  `TickMovesTimeOn`), the four `Timekeeping` guarantees (`TimeNeverDecreases`,
+  `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), the five
+  `...NotAfterLatest` invariants, `at` on `LeaseLapsed`, and externalized temporal
+  rules (`31` rules, `17` guarantees, `38` invariants).
+- Refusals and clock-free outcomes leave `Queue::latest` unchanged (`EqualRank` on
+  `publish`, `LeaseId` refusals on `pull`, `LeaseNotActive`/`LeaseNotYours`/`RecordNotHeld`/
+  `MarkConflict`, and non-superseding `PublishIntoNewPocket`/`PublishNewKey`/
+  `DeferBehindHeldVersion`). Only `Supersede`, `DropStalePublish`, `pull`, `ack`,
+  `nack`, `renew`, `release`, and `tick` advance `latest` to `max(now, latest)`.
+- `Queue::tick` orders equal-`expires_at` lapses in monotonic grant order (keyed by
+  checked `u128` grant sequence before `LeaseId`), independent of the `LeaseIds` source.
+- Under feature `testing`, `Snapshot` adds `latest: Timestamp`.
 - BREAKING: `Queue::publish` takes a `Publication` and no publisher, as
   `publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>`.
   Nothing registers a publisher, and `PublishError` is left with `EqualRank`.
@@ -213,13 +227,18 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: every JSON request body now refuses any field its route does not read with
+  400 `bad_request`, naming the unknown field and, on a batch row, serde's 0-based
+  `records[n]` path, and applying nothing. A publish or batch that still sends
+  `publisher_id` is therefore refused rather than accepted with the field ignored.
+- `SystemClock` anchors `SystemTime::now()` once at startup and adds monotonic
+  `Instant::elapsed()`, leaving `Queue::latest` to hold any clock reading behind it and
+  removing wall-clock jumps after startup (decision 0026, T55).
 - BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.
 - BREAKING: a publish names no publisher. The body of
-  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`. A
-  body that still sends `publisher_id` is accepted and the field ignored, as every field
-  a route does not read is.
+  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`.
 - A consumer id is accepted on first use, by decision 0027.
   `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket.
   `GET /consumers/{consumer_id}/lease` answers 204 for every id that holds no lease,
