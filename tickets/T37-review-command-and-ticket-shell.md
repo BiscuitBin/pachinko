@@ -1,7 +1,7 @@
 ---
 id: T37
 title: "Review and ticket hygiene: §14's Codex command, triage at size S, a shell lint over ticket fences, and short shas in typos"
-status: todo
+status: done
 depends_on: [T35]
 parallel_with: [T33, T36]
 branch: ticket/t37-review-and-ticket-shell
@@ -361,19 +361,12 @@ applied inline by the executing agent, any finding it would mark invalid goes to
 triage subagent, `ai_tmp/review/<id>-<n>/verdicts.md` is written at every size, and the
 Record bullet cites it and records whether triage was inline or by separate subagent.
 
-Sandbox verification at `8d40cc6`:
-
-```text
-old=a482609c14d0a98887d2a74eb54dc2cd6a5a747c
-before=$(git show "$old":tickets/CONVENTIONS.md)
-printf '%s\n' "$before" | rg -q -- '-o ai_tmp/review/[^ ]*findings' -> exit 0
-if rg -q -- '-o ai_tmp/review/[^ ]*findings' tickets/CONVENTIONS.md; then exit 1; else test "$?" -eq 1; fi -> exit 0
-rg -n 'dev/null' tickets/CONVENTIONS.md -> exit 0:
-  890:    < /dev/null >| ai_tmp/review/"$id"-"$n"/log-"$lens".txt 2>&1
-  900:  `-2` suffix. `< /dev/null` closes stdin so `codex exec` does not block waiting for piped
-rg -n 'gpt-6\.2-sol' tickets/CONVENTIONS.md -> exit 0 (lines 873, 888)
-rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
-```
+Review rounds 1 and 2 changed the fence further: it opens with `set -eu`, makes the review
+directory, removes the previous `last-` and `findings-` files before the run, and copies
+only a non-empty last message; the Claude Code command sits in a fence of its own (C1 to
+C4, C2-4). The sandbox verification first quoted here at `8d40cc6` matched the prose
+(`rg -n 'dev/null'`), which review round 1 found (C6, B4); it is superseded by the
+Verification quoted under step 10.
 
 ### Step 6: `_typos.toml` (at `8d40cc6`, updated for B10)
 
@@ -388,13 +381,20 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
   3-letter word `ede` and are either `done` tickets or outside Files touched. Commit ids now
   pass through `extend-ignore-re` without adding words.
 - Verified `_typos.toml` parses with Python `tomllib`.
-- `MANAGER TO RUN` (sandbox lacks `prek` and `typos`):
-  1. Scratch break from step 3 (`Scratch break: commit be7caf3.` appended to this ticket):
-     `prek run typos --files tickets/T37-review-command-and-ticket-shell.md` (must exit 0),
-     then revert.
-  2. Scratch line with `be7caf3` and a real misspelling on the same line:
-     `prek run typos --files tickets/T37-review-command-and-ticket-shell.md` (must exit 1
-     on the misspelling only), then revert.
+- Probes, run by the manager at `0f1424f` with uncommitted scratch lines appended to this
+  ticket (then `status: todo`), each reverted; `git status --short` printed nothing after:
+
+```text
+$ prek run typos --files tickets/T37-review-command-and-ticket-shell.md   # + "Scratch break: commit be7caf3."
+typos....................................................................Passed
+exit 0
+$ prek run typos --files tickets/T37-review-command-and-ticket-shell.md   # + "Scratch break: commit be7caf3 has a [misspelling of the] misspelling."
+typos....................................................................Failed
+- hook id: typos
+- exit code: 2
+  error: `[the misspelling, elided so this file passes typos]` should be `the`
+exit 1
+```
 
 ### Step 7: `scripts/shell_fences.py`, `.pre-commit-config.yaml`, and in-scope fences (at `8d40cc6`, updated for `5b2e3d2` and review round 1)
 
@@ -414,23 +414,58 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
   CommonMark and failed closed on unsupported container prefixes (F7/B1), counted all YAML
   spellings of `status` in `is_done_ticket` (F8/B2), and took the first word of the info
   string as the fence language (F9/B9).
-- `MANAGER TO RUN` (sandbox lacks `prek` and `shellcheck`):
-  1. Step 3 SC2312 break appended to this ticket:
-     `prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md` (must
-     exit 1 with SC2312 naming file and line), then revert.
-  2. Dialect probe (`set -o pipefail` in a scratch `sh` fence in this ticket, then retagged
-     `bash`):
-     `prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md` (must
-     fail under `sh` with SC3040 and pass under `bash`), then revert.
-  3. Exclusion probe (same SC2312 fence added to a `done` ticket, e.g. `tickets/T00-foundation.md`):
-     `prek run shell-fences --files tickets/T00-foundation.md` (must exit 0, skipped as
-     done), then revert.
-  4. Empty-file probe (scratch file under `tickets/` with no shell fence):
-     `prek run shell-fences --files tickets/scratch-empty.md` (must exit 0 and state 0
-     shell fences / nothing checked), then remove the scratch file.
-  5. Clean tree:
-     `prek run --all-files shell-fences` (must exit 0 and print 18 fences checked across 15
-     in-scope files, 37 done skipped).
+- Review round 2 fixes (R1–R6): a fence opened in a blockquote nested in a list item fails
+  closed, and a quoted fence closes when the quote's leading whitespace changes (R1); a
+  ticket is exempt as done only when every frontmatter line is a plain `key: value` with a
+  bare key and exactly one `status: done` (R2); `from __future__ import annotations` (R3);
+  quote markers are consumed in a linear loop (R6).
+- Probes, run by the manager at `0f1424f` with uncommitted scratch changes (this ticket was
+  then `status: todo`), each reverted; `git status --short` printed nothing after. Hook
+  output lines are trimmed to the findings and the count.
+
+```text
+$ prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md   # + the step 3 fence: set -eu / test -z "$(false)"
+Shell fences in tickets..................................................Failed
+  tickets/T37-review-command-and-ticket-shell.md:455:12: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312] (fence at line 453, dialect sh)
+  shell-fences: 1 finding(s) in 2 fences across 1 in-scope file (0 done skipped)
+exit 1
+$ just lint   # same scratch fence; before the hook, at 1fe682d, this exited 0 (step 3)
+Shell fences in tickets..................................................Failed
+  tickets/T37-review-command-and-ticket-shell.md:455:12: note: ... [SC2312] (fence at line 453, dialect sh)
+  shell-fences: 1 finding(s) in 19 fences across 15 in-scope files (37 done skipped)
+error: recipe `lint` failed on line 403 with exit code 1
+exit 1
+$ prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md   # + ```sh / set -o pipefail
+Shell fences in tickets..................................................Failed
+  tickets/T37-review-command-and-ticket-shell.md:454:8: warning: In POSIX sh, set option pipefail is undefined. [SC3040] (fence at line 453, dialect sh)
+  shell-fences: 1 finding(s) in 2 fences across 1 in-scope file (0 done skipped)
+exit 1
+$ prek run shell-fences --files tickets/T37-review-command-and-ticket-shell.md   # same line, fence retagged ```bash
+Shell fences in tickets..................................................Passed
+  shell-fences: checked 2 fences across 1 in-scope file (0 done skipped)
+exit 0
+$ prek run shell-fences --files tickets/T35-decide-q1-q2.md   # status: done, + the step 3 fence
+Shell fences in tickets..................................................Passed
+  shell-fences: checked 0 fences across 0 in-scope files (1 done skipped)
+exit 0
+$ prek run shell-fences --files tickets/T99-scratch-no-fence.md   # untracked, status: todo, no fence
+Shell fences in tickets..................................................Passed
+  shell-fences: tickets/T99-scratch-no-fence.md: 0 shell fences (nothing checked)
+  shell-fences: checked 0 fences across 1 in-scope file (0 done skipped)
+exit 0
+$ prek run --all-files shell-fences   # clean tree
+Shell fences in tickets..................................................Passed
+  shell-fences: checked 18 fences across 15 in-scope files (37 done skipped)
+exit 0
+```
+
+- The review findings replayed at `0f1424f` (scratch changes to this ticket, each reverted),
+  every one failing closed: a `text` fence in a blockquote followed by a `sh` fence, the
+  same in a list item, a quote nested in a list followed by a column-0 quote (`unsupported
+  indented blockquote prefix before code fence`, then the SC2312), ```` ```sh title ````,
+  an escaped `"sta\x74us": todo` beside `status: done`, and a flow mapping spanning the
+  frontmatter: each exit 1 with SC2312. `"> " * 23 + "quoted text"` took 0.09 s, and
+  `/usr/bin/python3` 3.9.6 imports the script.
 
 ### Step 8: `docs/reference/quality-gates.md` (at `8d40cc6`, updated for F9–F10)
 
@@ -438,14 +473,60 @@ rg -n 'verdicts\.md' tickets/CONVENTIONS.md -> exit 0 (lines 933, 950)
   added the `shell-fences` row under `shellcheck` (naming first-word language parsing and
   fail-closed behaviour), and updated "the `shellcheck` hook one row up" to "the
   `shellcheck` hook above".
-- `MANAGER TO RUN` (sandbox lacks `just` and `pixi`):
-  - `just check-docs`
-  - Full Verification (`prek run --all-files shell-fences`, `prek run --all-files typos`,
-    `just check`)
+- `just check-docs`, run by the manager at `0f1424f`: `Validated 57 pages and 58 canonical
+  topics.`, exit 0.
+
+### Step 9: Adversarial review (manager-run)
+
+- Harness: Codex, `codex exec -m gpt-6.2-sol -s read-only` (codex-cli 0.175.0), in the
+  form §14 now prints, lenses conformance and breakage in parallel. This is Codex Sol in
+  place of the `gpt-6-astra` that step 4's text and §14 printed when the ticket was
+  written, by the maintainer's choice. Triage was inline (size S, decision A (c)); no
+  finding was marked invalid, so no separate triage subagent ran. The verdicts are in
+  `ai_tmp/review/T37-1/verdicts.md` and `ai_tmp/review/T37-2/verdicts.md` (not committed).
+- Round 1, at `5b2e3d2` (`just check` green there): 7 conformance and 10 breakage findings,
+  all valid.
+  - Applied at `fae2a74`: C1 (the fence made no review directory), C2/B3 (a failed run
+    republished stale findings), C3 (one fence ran both harnesses into one file), C4 (the
+    sample brief lacked the final-message instruction), C5 (§14's intro contradicted
+    inline triage), C6/B4 (Verification matched the prose), B1 high (a fence in a
+    blockquote or list item swallowed a later `sh` fence), B2 (a quoted `status` key
+    exempted an open ticket), B9 (```` ```sh title ```` failed as unknown), B10 (letter-only
+    misspellings hid behind the hex pattern; the pattern now needs a digit).
+  - C7: keeping `ede` is a justified delta (step 6); no change.
+  - Handed back, not applied (§14 scope guard: pre-existing, on lines T37 did not change,
+    in lanes running elsewhere): B5, T55 line 1457 (`if git cat-file -e …` reads a lookup
+    error as absence); B6, T55 lines 1519 and 1577 (the rightmost `rg` status hides a
+    failed `git` under `pipefail`); B7, T50 lines 1365 and 1374 (the status of
+    `n=$(sort -u … | wc -l)` is discarded); B8, T53 line 741 (`[ ! -s file ]` passes when
+    the file was never written, and the block exits 0 after a failed `just check`).
+- Round 2, over `5b2e3d2..fae2a74` (B1 was high; `just check` green at `fae2a74`): 7
+  conformance and 5 breakage findings, all valid. Applied at `0f1424f` without a third
+  round (§14, "Rounds"): C2-1/B2-1 high (a quote nested in a list item), C2-2/B2-2
+  (escaped keys and flow mappings in the frontmatter), C2-3 (Python 3.9 import), C2-4 (a
+  failed retry left the old findings), C2-5/B2-3 (Verification accepted a comment or
+  `--output-last-message`), B2-4 (exponential backtracking on quote prefixes). C2-7 (the
+  stale step 4 quote) is fixed by this hand-back. C2-6/B2-5 is in Open points.
+- Re-run: the probes under steps 6 and 7 at `0f1424f`, and Verification under step 10.
+
+### Step 10: Fetch, merge and verification
+
+- `git fetch origin` at `0f1424f`: `origin/quint-spec` was still `1fe682d`, already an
+  ancestor of the branch, so nothing was merged. The ticket says `origin/main` too; this
+  branch's base is `quint-spec` by the maintainer's setup, so `origin/main` was not merged.
+- Verification, run as one script at the hand-back commit: see below.
 
 ## Open points
 
 - The `_typos.toml` commit-id pattern `\\b[0-9a-f]*[0-9][0-9a-f]*\\b` (adopted in review
   round 1 for B10 so all-letter hex words such as "defaced" are not exempted) drops the
   7-to-40 character length bound, so any shorter lowercase hex token containing a digit is
-  also ignored (review round 2, C2-6/B2-5).
+  also ignored (review round 2, C2-6/B2-5). Rust's regex has no lookahead, so "7 to 40 hex
+  digits, one a digit" needs a long alternation; the breakage review's scan found no
+  diagnostic the change suppresses today.
+- Handed back from step 9 to the lanes that own the lines (pre-existing, not changed by
+  T37): B5 and B6 in `tickets/T55-land-clock-model.md`, B7 in `tickets/T50-lease-id.md`, B8
+  in `tickets/T53-pockets-as-object-storage.md`, each described under step 9.
+- T50, T53, T54 and T55 run on live branches. T37 changed only their failing fence lines
+  (Stop 1, Q2), outside every hunk those branches held on 2026-12-09. Once T37 lands, a `sh`
+  or `bash` fence any open ticket adds must pass `shell-fences` before `just check` passes.
