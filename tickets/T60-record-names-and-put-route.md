@@ -94,37 +94,40 @@ the option suggested in the question dialog):
 
 ### What exists today
 
-Read on `ticket/t53-pockets-as-object-storage` at `40dedf1` (branched from
-`origin/quint-spec` at `1fe682d`, with every specification, crate, double and Quint file
-identical to `1fe682d`), before `T48`, `T50`, `T51` and `T52` have merged. Step 1 re-reads
-every file below after `T48` and `T52` (and therefore `T50` and `T51`) have merged.
+Read on `ticket/t53-pockets-as-object-storage` at `504de39` (`origin/quint-spec`
+merged in, holding `T37`, `T54` and `T55`), before `T48`, `T50`, `T51` and `T52` have
+merged. Step 1 re-reads every file below after `T48` and `T52` (and therefore `T50` and
+`T51`) have merged.
 
 - **The specification (`docs/specs/pachinko.allium`):**
-  - `Vocabulary` (lines 36–88) defines `Pocket` ("named by a pocket key") and `Record`
+  - `Vocabulary` (lines 41–102) defines `Pocket` ("named by a pocket key") and `Record`
     ("the one slot a record key has in a pocket") without key syntax or bounds.
-  - `entity Pocket` (`key: String`, line 128), `entity Record` (`key: String`, line 181),
-    `entity SupersededRecord` (`key: String`, line 234) and `entity DeadLetter` (`key:
-    String`, line 248) carry `OnePocketPerKey` and `OneRecordPerKeyPerPocket` (lines
-    997–1009) and no key invariant.
+  - `entity Pocket` (`key: String`, line 149), `entity Record` (`key: String`, line 202),
+    `entity SupersededRecord` (`key: String`, line 255) and `entity DeadLetter` (`key:
+    String`, line 269) carry `OnePocketPerKey` and `OneRecordPerKeyPerPocket` (lines
+    1158–1168) and no key invariant.
   - Five rules share `when: Publish(pocket_key, record_key, rank, payload)` (lines
-    326–443): `PublishIntoNewPocket`, `PublishNewKey`, `Supersede`,
-    `DeferBehindHeldVersion` and `DropStalePublish`.
-  - `surface Publishing` (line 1092) provides `Publish(pocket_key, record_key, rank,
+    429–550): `PublishIntoNewPocket`, `PublishNewKey`, `Supersede`,
+    `DeferBehindHeldVersion` and `DropStalePublish`. Each of the five rules binds
+    `let at = max(now, queue.latest)` only where it stamps (`Supersede`,
+    `DropStalePublish`), and `surface Timekeeping` (line 1432) states
+    `TimeNeverDecreases`: a rejected action does not move `queue.latest`.
+  - `surface Publishing` (line 1282) provides `Publish(pocket_key, record_key, rank,
     payload)`. `T52` and `T48` add `@guarantee PublishRefusals` there naming
     `RankOutOfRange`, then `EqualRank`.
-  - `surface Consuming` (line 1130) exposes `lease.pocket.key` and `record.key` and, once
+  - `surface Consuming` (line 1320) exposes `lease.pocket.key` and `record.key` and, once
     `T52` lands, provides `Ack(party.id, lease_id, record_key)` and `Nack(party.id,
     lease_id, record_key)` under `@guarantee LeaseActionRefusals` (`LeaseNotActive`,
     `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`).
 - **The Quint model (`quint/pachinko.qnt`):**
-  - `State` maps `pockets: str -> Pocket` (line 105) and `records: (str, str) -> Record`
-    (line 106); `guard_PublishIntoNewPocket`, `guard_PublishNewKey`, `guard_Supersede` and
-    `guard_DropStalePublish` (lines 273–313) place no constraint on `pocket_key` or
+  - `State` maps `pockets: str -> Pocket` (line 106) and `records: (str, str) -> Record`
+    (line 107); `guard_PublishIntoNewPocket`, `guard_PublishNewKey`, `guard_Supersede` and
+    `guard_DropStalePublish` (lines 274–314) place no constraint on `pocket_key` or
     `record_key`.
-  - `module pachinko_walk` (lines 1580–1591) sets `pocketKeys = Set("a", "b", "c")` and
+  - `module pachinko_walk` (lines 1590–1601) sets `pocketKeys = Set("a", "b", "c")` and
     `recordKeys = Set("k0", "k1", "k2")` (all valid under the new rules), verified under
-    `quint/verify.txt` (`pachinko_walk max-steps=6`). How the model represents refusal
-    names is settled by `T52` step 2.
+    `quint/verify.txt` (`pachinko_walk max-steps=5`, `pass-shards=10`). How the model
+    represents refusal names is settled by `T52` step 2.
 - **The Rust library (`crates/libpachinko/`):**
   - `src/ids.rs` declares `PocketKey(String)` and `RecordKey(String)` via `macro_rules!
     name!` (lines 10–90) with infallible `new(impl Into<String>)` ("The name, from any
@@ -147,33 +150,39 @@ every file below after `T48` and `T52` (and therefore `T50` and `T51`) have merg
     splitting on `/`. Notice also that `axum` matches the path before dispatching the
     HTTP method, so no static subroute may be added under `/records/...` without shadowing
     valid record names.
-  - `crates/pachinko/src/http/batch.rs` (`BatchRow`, `batch_rows`, lines 20–80) validates
-    non-empty `records`, `--max-batch-rows`, base64 `payload` and `--max-payload-bytes`
-    across all rows before sending `Vec<Publication>` to the owner (`src/actor.rs`).
+  - `crates/pachinko/src/http/batch.rs` (`BatchRow`, `batch_rows`, lines 20–82) refuses
+    an unknown field on the body or a row while deserializing
+    (`#[serde(deny_unknown_fields)]`, `T54`; 400 `bad_request` naming serde's 0-based
+    `records[n]`), then validates non-empty `records`, `--max-batch-rows`, base64
+    `payload` and `--max-payload-bytes` across all rows (naming 1-based `row N`) before
+    sending `Vec<Publication>` to the owner (`src/actor.rs`).
   - `crates/pachinko/src/config.rs` (lines 23–27) sets `BATCH_ENVELOPE_BYTES: usize = 88`
     from `{"records":[{"pocket_key":"","record_key":"","rank":-9223372036854775808,"payload":""}]}`,
     mirrored in `docs/reference/configuration.md` (lines 28–33). With non-empty keys (at
     least 1 byte each, `"a"` and `"k"`), the shortest valid 1-row batch envelope around a
     maximum payload is 90 bytes (`1,398,194` bytes with default `--max-payload-bytes`).
   - Callers and examples still using `/pockets/.../records/...`:
+    `crates/pachinko/src/http.rs` (lines 95, 357, 477, 700),
     `crates/pachinko/src/serve.rs` (line 437), `crates/pachinko/tests/binary.rs` (line
     213), `crates/pachinko/tests/batch_publish.rs` (lines 100, 340),
-    `crates/pachinko/tests/http.rs` (lines 92, 344, 753), `loadgen/src/client.rs` (lines
-    22, 125, 292), `README.md` (line 123), `docs/how-to/test-and-debug.md` (line 88) and
-    `docs/reference/http-api.md` (line 24).
+    `crates/pachinko/tests/http.rs` (lines 92, 344, 766), `loadgen/src/client.rs` (lines
+    22, 125, 292), `README.md` (line 123), `docs/how-to/test-and-debug.md` (line 88),
+    `docs/reference/http-api.md` (line 24) and `CHANGELOG.md` (line 241, under
+    `## pachinko [Unreleased]` at line 193).
 - **The Python double (`double/`):**
   - `double/pachinko_double/model.py` (`Pocket.key: str`, `Record.pocket: str`,
     `Record.key: str`) and `queue.py` (`dict[str, Pocket]`,
     `dict[tuple[str, str], Record]`) store flat strings.
-  - `double/pachinko_double/publish.py`, `refusals.py` and `exceptions.py` enforce `T48`'s
-    `RankOutOfRange` and `T52`'s `EqualRank` once those two tickets merge, and have no
-    record-name check yet.
+  - `double/pachinko_double/publish.py`, `refusals.py` and `exceptions.py` raise
+    `EqualRankRefused` on an equal rank today (`refusals.py`, S017); `T48` adds
+    `RankOutOfRange` and `T52` lands the named refusals. None has a record-name check yet.
 - **Scenario S020 and the catalog (`docs/reference/testing.md`):**
-  - A repository-wide scan at `40dedf1` confirmed that **S020**
-    (`payload_bytes_and_keys_round_trip_unchanged`) is the only existing test using keys
-    that violate the new rules: `crates/libpachinko/tests/queue/publish.rs` (line 284) and
-    `double/tests/test_publish.py` (line 215) embed `\0` (NUL) in `record_key`, and
-    `crates/pachinko/tests/http.rs` (line 232) puts `/` in `record_key`
+  - A literal scan across `crates/libpachinko/tests`, `crates/pachinko/tests` and
+    `double/tests` at `504de39` found that **S020**
+    (`payload_bytes_and_keys_round_trip_unchanged`) is the only existing test with literal
+    keys that violate the new rules: `crates/libpachinko/tests/queue/publish.rs` (line
+    286) and `double/tests/test_publish.py` (line 217) embed `\0` (NUL) in `record_key`,
+    and `crates/pachinko/tests/http.rs` (line 232) puts `/` in `record_key`
     (`"key with spaces/and slashes é"`) and percent-encodes `/` as `%2F` in `pocket_key`.
 
 ### Open details to put to the maintainer at step 2
@@ -209,17 +218,18 @@ and Quint forms and step 2 puts any open choice below (alongside any conflict un
      answers `405 Method Not Allowed`; `PUT /records/` (empty catch-all tail) answers
      `matchit`'s empty `404 Not Found` unless routed explicitly to `400 bad_request`.
    - On `POST /records`, confirm the exact row-check order in `docs/reference/http-api.md`
-     between `--max-body-bytes`, JSON / non-empty `records`, `--max-batch-rows`,
-     `RankOutOfRange`, `InvalidRecordName` (naming the 1-based offending row), base64
-     `payload` and `--max-payload-bytes`, all checked across every row before any row
-     reaches the owner.
+     between `--max-body-bytes`, JSON deserialization (including `T54`'s unknown-field
+     refusal, naming serde's 0-based `records[n]` path) and non-empty `records`,
+     `--max-batch-rows`, `RankOutOfRange`, `InvalidRecordName` (a route check naming the
+     1-based offending `row N`, like base64 and payload size), base64 `payload` and
+     `--max-payload-bytes`, all checked across every row before any row reaches the owner.
    - Confirm updating `BATCH_ENVELOPE_BYTES` from `88` to `90` in
      `crates/pachinko/src/config.rs` and `docs/reference/configuration.md` so the floor
      reflects the shortest valid non-empty keys (`"a"` and `"k"`).
 4. **Quint model scope for `InvalidRecordName`:** confirm against `T52` and `T48`'s merged
    `quint/pachinko.qnt` whether `pachinko_walk` keeps valid keys only, or adds a
    multi-segment valid pocket key and/or one invalid key domain value with a property and
-   mutant (measured first so `quint/verify.txt`'s `max-steps=6` budget is preserved).
+   mutant (measured first so `quint/verify.txt`'s `max-steps=5` budget is preserved).
 
 ### The other tickets
 
@@ -230,16 +240,20 @@ and Quint forms and step 2 puts any open choice below (alongside any conflict un
   named refusals (`@guarantee PublishRefusals` and `@guarantee LeaseActionRefusals`). Must
   be merged first. Step 1 reads `T51` and `T52`'s hand-backs for what a refusal carries in
   the module and in `double/`, and how `quint/pachinko.qnt` carries refusal names.
-- **T54** (`tickets/T54-reject-unknown-fields.md`) rejects unknown JSON fields on request
-  bodies (`PublishBody`, `BatchBody`, `BatchRow`). Whichever of `T54` and `T60` lands
-  second reconciles `crates/pachinko/src/http.rs`, `http/batch.rs` and
-  `docs/reference/http-api.md`.
-- **T55** (`tickets/T55-land-clock-model.md`) lands decision 0026's clock model, including
-  moving `Queue::publish`'s clock read after refusal checks. If `T55` has merged,
-  `InvalidRecordName` sits before any clock read in `crates/libpachinko` as well as in
-  `double/`; if `T55` has not merged yet, `Queue::publish` still checks
-  `InvalidRecordName` at the very start of `Queue::publish` before `self.now()`, so an
-  invalid name never reads or advances the clock in either implementation.
+- **T54** (`tickets/T54-reject-unknown-fields.md`, `done`, merged before `T60`) refuses an
+  unknown field on every JSON request body (`#[serde(deny_unknown_fields)]` on
+  `PublishBody`, `PullBody`, `BatchBody`, `BatchRow`, `SettleBody` and `LeaseBody`) with
+  400 `bad_request`, naming a row's field by serde's 0-based `records[n]` path. `T60`
+  keeps that attribute on the body of `PUT /records/{*name}`, and places
+  `InvalidRecordName` in `docs/reference/http-api.md`'s batch check table after the
+  deserialization row, naming the 1-based `row N` as the route's other row checks do.
+- **T55** (`tickets/T55-land-clock-model.md`, `done`, merged before `T60`) landed decision
+  0026's clock model: `Queue::publish` reads the clock only inside the stamp that
+  `Supersede` and `DropStalePublish` call, and a refused publish leaves `queue.latest`
+  alone (`TimeNeverDecreases`; S098, S099). `InvalidRecordName` is checked before
+  `self.pockets.publish(...)` in `crates/libpachinko` and before the five `Publish` rules
+  in `double/`, so an invalid name reads no clock and moves no `latest` in either; a test
+  in the pattern of S098 pins it.
 - **T39** (`tickets/T39-decide-q2-q6.md`, `deferred`) lists `SupersededRecord` and
   `DeadLetter` entries read-only; both entities keep `pocket` and `key` strings.
 
@@ -332,10 +346,8 @@ multi-segment Unicode keys and all 256 payload bytes, and new catalog scenarios 
 ## Steps
 
 **A delta from `CONVENTIONS.md` §14, for every adversarial review below.**
-Use Codex with `-m gpt-6.2-sol` at high reasoning effort in place of the model
-`CONVENTIONS.md` §14 prints, by the maintainer's instruction (as recorded in
-`tickets/T43-caller-contract.md` and `tickets/T53-pockets-as-object-storage.md`), unless
-the maintainer names another on the day.
+Run §14's Codex command (`-m gpt-6.2-sol`) at high reasoning effort, by the maintainer's
+instruction, unless the maintainer names another model on the day.
 
 0. **Worktree and baseline.** Create `ticket/t60-record-names-and-put-route` and its
    worktree from `main` (or the confirmed integration base if `T48` and `T52` merged onto
@@ -347,7 +359,8 @@ the maintainer names another on the day.
    Read `docs/decisions/0025-caller-contract.md`, `docs/decisions/0027-no-joining.md`, and
    what `T48`, `T50`, `T51` and `T52` merged (including `T51` and `T52`'s hand-back
    answers on what arguments a refusal carries and how `quint/pachinko.qnt` represents
-   refusal names, plus whether `T54` or `T55` has merged). Run `just plan-spec pachinko`
+   refusal names, plus `T54`'s and `T55`'s merged text, both on this branch since
+   `504de39`). Run `just plan-spec pachinko`
    and save the "before" obligation list. Trial the candidate Allium 3.6.1 representation
    of the record-name rules in `docs/specs/pachinko.allium` through `just check-specs`,
    `just analyse-specs` and `just plan-spec pachinko`, restoring the file with
@@ -410,11 +423,12 @@ the maintainer names another on the day.
      settled at step 2;
    - refusal precedence and state/clock preservation: `RankOutOfRange` beating
      `InvalidRecordName` when both fail, `InvalidRecordName` beating `EqualRank` and
-     leaving state and `now` untouched, `POST /records` rejecting the whole batch with
-     `400 bad_request` naming the 1-based row when row 2 has an invalid name after a valid
-     row 1 (with row 1 not applied), and `ack` / `nack` with an invalid `record_key` still
-     answering `LeaseNotActive` (`409`), `LeaseNotYours` (`403`) and `RecordNotHeld`
-     (`404`) in that order.
+     leaving state and `queue.latest` untouched (`Snapshot.latest` in both
+     implementations, as S098 checks for an equal rank), `POST /records` rejecting the
+     whole batch with `400 bad_request` naming the 1-based row when row 2 has an invalid
+     name after a valid row 1 (with row 1 not applied), and `ack` / `nack` with an invalid
+     `record_key` still answering `LeaseNotActive` (`409`), `LeaseNotYours` (`403`) and
+     `RecordNotHeld` (`404`) in that order.
 6. **Library, service, `loadgen` and double implementation (`rust-change` skill).**
    Implement the record-name validator and `PublishError::InvalidRecordName` in
    `crates/libpachinko`; switch `crates/pachinko` to `PUT /records/{*name}` with raw-URI
@@ -434,7 +448,7 @@ the maintainer names another on the day.
 8. **Close (`project-check` skill).** Run `git fetch origin` (network, authorised by this
    step) and merge or rebase onto the remote-tracking base branch step 0 settled
    (`CONVENTIONS.md` §11). Re-check `quint/pachinko.qnt` and any newly merged tickets
-   (`T54`, `T55`, `T46`, `T47`), rerun and requote Verification at the resulting commit,
+   (`T46`, `T47`), rerun and requote Verification at the resulting commit,
    set `status: done` here and in `tickets/README.md`, and write the hand-back notes.
 
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T60-3: the whole diff, both
@@ -479,7 +493,7 @@ the maintainer names another on the day.
 
 ## Verification
 
-```sh
+```bash
 set -o pipefail
 just check-docs; echo "exit $?"
 just check-specs; echo "exit $?"
@@ -487,14 +501,14 @@ just analyse-specs; echo "exit $?"
 just check-quint; echo "exit $?"
 just verify-quint; echo "exit $?"
 # decision 0030 exists and is registered (each exit 0)
-test -f docs/decisions/0030-record-names-and-put-route.md; echo "exit $?"
+if test -f docs/decisions/0030-record-names-and-put-route.md; then echo "exit 0"; else echo "exit 1"; fi
 rg -c -F '0030-record-names-and-put-route.md' docs/decisions/README.md docs/manifest.yml; echo "exit $?"
 # positive control: historical/prior-art mentions of /pockets/ still exist in tickets/ or prior-art.md (exit 0)
 rg -l -F '/pockets/' docs/explanation/prior-art.md tickets/T53-pockets-as-object-storage.md; echo "exit $?"
 # no live code, loadgen, README or reference/how-to page still routes single publish through /pockets/
 # (must match only negative-test assertions in crates/pachinko/tests/ if any; zero matches in src/, loadgen/, README.md, http-api.md, test-and-debug.md)
-mkdir -p ai_tmp && rg -n -F '/pockets/' crates/libpachinko crates/pachinko/src loadgen README.md docs/reference/http-api.md docs/how-to/test-and-debug.md >| ai_tmp/t60-old-route.txt; rc=$?; [ "$rc" -eq 1 ]; echo "exit $?"
-[ ! -s ai_tmp/t60-old-route.txt ]; echo "exit $?"
+mkdir -p ai_tmp && rg -n -F '/pockets/' crates/libpachinko crates/pachinko/src loadgen README.md docs/reference/http-api.md docs/how-to/test-and-debug.md >| ai_tmp/t60-old-route.txt; rc=$?; if [ "$rc" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+if [ ! -s ai_tmp/t60-old-route.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 just test; echo "exit $?"
 just python-double; echo "exit $?"
 just check; echo "exit $?"
@@ -513,4 +527,4 @@ status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 - **Exact HTTP batch precheck ordering, `PUT /records/` (`404` vs `400`), and
   `BATCH_ENVELOPE_BYTES` (`88` -> `90`)** are confirmed at step 2.
 - **Quint domain and mutant coverage for `InvalidRecordName`** under `quint/verify.txt`'s
-  `max-steps=6` budget is confirmed at step 2 against `T52` and `T48`'s merged model.
+  `max-steps=5` budget is confirmed at step 2 against `T52` and `T48`'s merged model.
