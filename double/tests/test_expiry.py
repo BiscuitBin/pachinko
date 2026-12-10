@@ -953,6 +953,21 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         after = queue.snapshot()
         self.assertEqual((after.superseded, after.dead_letters), ((), ()))
 
+    def test_due_lapses_break_equal_expiries_by_grant_order_not_lease_id(self) -> None:
+        # Through a Queue each id is above the last (T50), so S103 cannot tell grant
+        # order from id order. This pins the key on a hand-built Snapshot, as the
+        # Rust's `Leases` unit test does on its due index: the snapshot lists leases
+        # in grant order, and here their ids descend.
+        pockets = tuple(
+            fixtures.pocket(key, PocketStatus.LEASED, position=position)
+            for position, key in enumerate(("a", "b", "c"))
+        )
+        first = fixtures.lease(fixtures.v7(0, 20), "a", "c1", expires_at=10)
+        second = fixtures.lease(fixtures.v7(0, 10), "b", "c2", expires_at=10)
+        earlier = fixtures.lease(fixtures.v7(0, 30), "c", "c3", expires_at=5)
+        state = fixtures.snapshot(pockets=pockets, leases=(first, second, earlier))
+        self.assertEqual(expiry.due_lapses(state, 10), (earlier, first, second))
+
 
 class PartialTickTest(unittest.TestCase):
     def _corrupted_queue(self) -> tuple[Queue, FakeClock]:
