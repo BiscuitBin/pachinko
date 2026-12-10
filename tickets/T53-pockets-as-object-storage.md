@@ -757,7 +757,7 @@ if [ -n "$followups" ]; then allowed="${allowed}|${followups}"; fi
 git diff --no-renames --name-only "${base}...HEAD" >| ai_tmp/t53-names.txt; echo "git diff: exit $?"
 if [ -s ai_tmp/t53-names.txt ]; then echo "exit 0"; else echo "exit 1"; fi
 rg -n -v "^(${allowed})\$" ai_tmp/t53-names.txt
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 just check; echo "exit $?"
 status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 ```

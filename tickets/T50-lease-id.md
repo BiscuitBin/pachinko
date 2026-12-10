@@ -1335,7 +1335,7 @@ rg -c 'ensures: Batch\(' docs/specs/pachinko.allium; echo "exit $?"
 # nothing of T51 or T52 landed: rg must exit 1, so this prints "exit 0"
 rg -n 'Renewed\(|Marked\(|Released\(|Published\(|when: (Ack|Nack|Renew|Release)\(consumer, lease_id' \
   docs/specs/pachinko.allium
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 # positive control: the trees are read and a lease id is spoken of (exit 0)
 rg -c -i 'lease id' crates docs/reference docs/explanation README.md double/pachinko_double \
   | head -3; echo "exit $?"
@@ -1343,12 +1343,12 @@ rg -c -i 'lease id' crates docs/reference docs/explanation README.md double/pach
 rg -n -U -i '32(\s|_|//[/!]?|#)+(lower-case(\s|//[/!]?|#)+)?hex|NotThirtyTwoHexDigits|carries no `lease_id`' \
   crates docs/reference docs/explanation docs/project docs/how-to README.md \
   double/pachinko_double double/tests double/README.md
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 # stale text 2: no text calls the id the double's, or an epoch and a serial: rg must exit 1
 rg -n -U -i "the double's, not the specification's|exposes no lease identity|EpochSerial|source's epoch|epoch drawn once|64-bit epoch" \
   crates docs/reference docs/explanation README.md \
   double/pachinko_double double/tests double/README.md
-[ "$?" -eq 1 ]; echo "exit $?"
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
 # decision 0019 carries its revision: both must match (exit 0)
 rg -c 'Lease ids' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
 rg -c '0025' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
