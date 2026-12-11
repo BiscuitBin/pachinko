@@ -1495,16 +1495,77 @@ offline against the tree at `c69f7d1` (base `origin/quint-spec` `6778e9b`):
 - **The tickets a change would touch (`tickets/README.md` at `c69f7d1`) — confirmed,
   none moved since draft:** `T51` (`todo`), `T52` (`todo`), `T60` (`todo`, holding
   decision `0030`), `T54` (`done`, merged), `T48` (`todo`) and `T39` (`deferred`).
-- **Unverified HTTP header-handling item (`axum 0.8.9`, `hyper 1.12.0`, `http 1.5.0`,
-  `httparse 1.10.1` pinned in `Cargo.lock`) — MANAGER TO RUN.** The cloud clone holds no
-  local cargo registry cache (`CARGO_HOME/registry/src` is absent) and no `just` binary,
-  so neither the offline pinned crate source read nor the `just build` +
-  `target/debug/pachinko` scratch probe (`ai_tmp/t69_header_probe.py`) could run here.
-  Both commands are provided in the Stop 1 chat hand-off as `MANAGER TO RUN`; their
-  quoted output will be recorded here once the manager runs them locally.
+- **HTTP header-handling item (`axum 0.8.9`, `hyper 1.12.0`, `http 1.5.0`,
+  `httparse 1.10.1` pinned in `Cargo.lock`) — established locally by the manager at
+  `6badb66` (see below).** The cloud clone holds no local cargo registry cache
+  (`CARGO_HOME/registry/src` is absent) and no `just` binary, so the manager ran the
+  offline registry read and the uncommitted `ai_tmp/t69_header_probe.py` probe locally.
 - **Incidental sandbox note (step 2):** while checking `rust-toolchain.toml`
   (`channel = "1.99.1"`), an accidental `rustc --version` invocation inside the worktree
   triggered `rustup` to start syncing `1.99.1-x86_64-unknown-linux-gnu` into
   `/opt/rustup/toolchains/` (outside the worktree) before the command was cancelled. No
   crate, web page or external documentation source was fetched, and no file inside the
   worktree changed.
+
+### Step 2 manager results (at `6badb66`, 2026-12-11)
+
+#### Gate at `6badb66`, 2026-12-11
+
+- `just check-docs` exited `0`: `Validated 57 pages and 58 canonical topics.`
+- `just check` exited `0`, ending `All checks passed and the worktree is unchanged.`
+- `git status --short --untracked-files=all` was empty.
+
+#### Offline registry read at `6badb66`, 2026-12-11, local `~/.cargo/registry`
+
+- `hyper-1.12.0` `src/proto/h1/io.rs:23`:
+  `pub(crate) const DEFAULT_MAX_BUFFER_SIZE: usize = 8192 + 4096 * 100;` (`417,792` bytes)
+- `hyper-1.12.0` `src/proto/h1/io.rs:213`: `max_buf_size ({}) reached, closing`
+- `hyper-1.12.0` `src/proto/h1/role.rs:31`:
+  `pub(crate) const DEFAULT_MAX_HEADERS: usize = 100;`
+- `hyper-1.12.0` `src/proto/h1/role.rs:500`:
+  `Kind::Parse(Parse::TooLarge) => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE`
+- The service never calls `set_max_buf_size` or a max-headers setter
+  (`crates/pachinko/src/serve.rs:350` is plain `axum::serve`).
+
+#### Probe `ai_tmp/t69_header_probe.py` (uncommitted) after `just build` exit `0`, at `6badb66`, 2026-12-11
+
+Run with `python3` (exit `0`), `SERVER listening on 127.0.0.1:<port>`:
+
+- `CASE 1_valid_traceparent`: `200 OK` `content-type: application/json`
+  `content-length: 21` `connection: close` `{"outcome":"created"}`
+- `CASE 2_http_valid_w3c_invalid`: `200 OK` `content-type: application/json`
+  `content-length: 24` `connection: close` `{"outcome":"superseded"}`
+- `CASE 3_duplicate_traceparent`: `200 OK` `content-type: application/json`
+  `content-length: 24` `connection: close` `{"outcome":"superseded"}`
+- `CASE 4_http_invalid_ctrl_byte`: `400 Bad Request` `connection: close`
+  `content-length: 0` (empty body, not pachinko's JSON error envelope)
+- `CASE 5_http_invalid_header_name`: `400 Bad Request` `connection: close`
+  `content-length: 0` (empty body, not pachinko's JSON error envelope)
+- `CASE 6a_oversized_tracestate_16k`: `200 OK` `content-type: application/json`
+  `content-length: 24` `connection: close` `{"outcome":"superseded"}`
+- `CASE 6b_oversized_tracestate_64k`: `200 OK` `content-type: application/json`
+  `content-length: 24` `connection: close` `{"outcome":"superseded"}`
+- `CASE 6c_oversized_tracestate_450k`: `200 OK` `content-type: application/json`
+  `content-length: 24` `connection: close` `{"outcome":"superseded"}`
+- `CASE 6d_too_many_headers_110`: `431 Request Header Fields Too Large`
+  `connection: close` `content-length: 0` (empty body)
+
+Observations from the probe:
+
+- Cases 2 and 3 prove the service neither validates nor deduplicates a `traceparent`
+  header today: it does not read the header at all.
+- Cases 4 and 5 prove that HTTP-syntactically invalid headers (a control byte in a header
+  value or a space in a header name) are rejected directly by `hyper`'s HTTP/1.1 parser
+  with an empty-body `400 Bad Request` before any `axum` handler runs — distinct from
+  pachinko's JSON `400 bad_request` refusal for an HTTP-valid header carrying a
+  W3C-invalid value.
+- Case 6d proves that exceeding `DEFAULT_MAX_HEADERS` (`100`) is rejected directly by
+  `hyper` with an empty-body `431 Request Header Fields Too Large`.
+- **Observed and unexplained (`CASE 6c_oversized_tracestate_450k`):** a `450,000`-byte
+  `tracestate` header value was accepted with `200 OK {"outcome":"superseded"}` even
+  though `hyper-1.12.0` `src/proto/h1/io.rs:23` defines
+  `DEFAULT_MAX_BUFFER_SIZE = 8192 + 4096 * 100` (`417,792` bytes). Because this cloud
+  clone has no local cargo registry cache, the read-buffer check around
+  `hyper-1.12.0` `src/proto/h1/io.rs:213` and `axum`/`hyper-util`'s server builder could
+  not be inspected offline here; this behaviour is recorded as observed and unexplained
+  rather than guessed.
