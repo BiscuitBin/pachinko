@@ -26,12 +26,15 @@ from . import exceptions, harness
 from .config import Config
 from .consuming import HeldRecordView, LeaseView
 from .inspection import Snapshot
+from .model import PocketFate, PublishOutcome
 from .pull import Batch, NoPocketAvailable
 from .queue import Queue, TickReport
 
 __all__ = [
     "Queue",
     "Config",
+    "PublishOutcome",
+    "PocketFate",
     "Batch",
     "NoPocketAvailable",
     "TickReport",

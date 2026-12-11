@@ -1830,15 +1830,59 @@ Fixes applied after `3a57b52`:
   `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` in
   `crates/libpachinko/tests/queue/lease.rs`.
 
-Manager runs after this fix commit:
+At `01542fb`, run by the manager:
 
-- `MANAGER TO RUN: just clippy`
-- `MANAGER TO RUN: just test`
-- `MANAGER TO RUN: just coverage`
-- `MANAGER TO RUN: Break 4 rerun` on standalone corner 1
+- `just check`: exit `0`, `"All checks passed and the worktree is unchanged."`.
+- `coverage`: `TOTAL lines 98.99% (5046 lines, 51 missed)`.
+- `Break 4 rerun` (missing key answers `Created`, applied alone in the manager's worktree
+  and restored): `10` failed, `S101` no longer among them; corner 1
   (`lease::a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
+  panicked at `crates/libpachinko/tests/queue/lease.rs:107` `left Ok(Created)`, its own
+  assertion.
 
 ### The double and `double/SPEC-NOTES.md` (step 8)
+
+- **`double/pachinko_double/`:**
+  - Added `PublishOutcome` (`CREATED = "created"`, `NEW_KEY = "new_key"`,
+    `SUPERSEDED = "superseded"`, `STALE = "stale"`) and `PocketFate`
+    (`QUEUED = "queued"`, `IDLE = "idle"`) as `StrEnum`s in
+    `double/pachinko_double/model.py`, exported both in
+    `double/pachinko_double/__init__.py`'s `__all__`, and updated
+    `double/tests/test_interface.py` (`test_the_lists_hold_10_7_and_11_names`).
+  - Updated `double/pachinko_double/publish.py` so every `Publish` rule answers its
+    `PublishOutcome` (`DeferBehindHeldVersion` included, `SUPERSEDED`), while
+    `ReviveIdlePocket` and `ReviveParkedPocket` answer nothing.
+  - Added `expires_at: Timestamp` to `Batch` in `double/pachinko_double/pull.py` and
+    passed `at + config.lease_ttl` from `_pull_within_lease` and
+    `_pull_claims_front_pocket`.
+  - Updated `double/pachinko_double/settle.py` so `_extend` returns `expires_at`, the
+    four mark effects and `_renew` answer `expires_at`, `_release_requeues_pocket`
+    answers `(PocketFate.QUEUED, lease.id)`, and `_release_idles_empty_pocket` answers
+    `(PocketFate.IDLE, lease.id)`.
+  - Updated `Queue.{publish, ack, nack, renew, release}` and `_apply` docstring in
+    `double/pachinko_double/queue.py` to return the answered values.
+- **Double tests and guide (`double/tests/`, `double/README.md`):**
+  - Updated `S101` (`test_a_tick_with_nothing_due_moves_latest_and_every_clock_rule_holds_a_backward_clock`)
+    in `double/tests/test_expiry.py` to assert `("idle", lease_id)` (matching the Rust
+    fix).
+  - Updated `double/README.md`'s interface table, inspection seam description, and
+    Scenarios A to D `pycon` walkthrough blocks (including `batch.expires_at` and
+    printed `PublishOutcome`, `expires_at`, and `(PocketFate, lease_id)` outputs).
+- **`double/SPEC-NOTES.md` and `double/diagrams/findings-notes.svg`:**
+  - Marked finding `2` as answered and applied by decision `0025`
+    (`tickets/T51-answers.md`, rulings `2026-12-07` and `2026-12-10`), added the
+    `2026-12-07` ruling row, marked the `2026-11-19` ruling row as replaced history,
+    updated the flowchart and matrix alt text, updated `What each trigger answers`
+    across all three columns, and updated `N13`, `N24`, `N32`, and `N38` (leaving `T50`
+    and `T52` text intact). Updated `<desc>` and footer text in
+    `double/diagrams/findings-notes.svg`.
+- **Verification:** `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`
+  passed `309` tests (`OK`) locally under Python `3.12.16` (covering `GuideTest`
+  doctests, `NamespaceTest`, and `ScenarioCoverageTest`); pixi's Python `>= 3.14`
+  check and Python lints/typecheck require the manager:
+  - `MANAGER TO RUN: just python-double`
+  - `MANAGER TO RUN: just py-lint`
+  - `MANAGER TO RUN: just py-typecheck`
 
 ### The handbook and the catalog (step 9)
 

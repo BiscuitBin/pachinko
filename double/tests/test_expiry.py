@@ -829,7 +829,7 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         self.assertEqual(queue.renew("c1", lease_id), at(60))
         (renewed,) = queue.snapshot().leases
         self.assertEqual(renewed.expires_at, at(60))
-        self.assertEqual(queue.release("c1", lease_id), ("queued", lease_id))
+        self.assertEqual(queue.release("c1", lease_id), ("idle", lease_id))
         self.assertEqual(queue.snapshot().leases[-1].ended_at, at(50))
         self.assertEqual(queue.snapshot().superseded[0].shed_at, at(50))
         self.assertEqual(queue.snapshot().dead_letters[0].nacked_at, at(50))
