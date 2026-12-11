@@ -32,9 +32,11 @@ dependency.
 Four facts about today's specification and service bound every option below:
 
 - **Records carry no headers or metadata.** In
-  [`pachinko.allium`](../specs/pachinko.allium), a `Record` holds a key, a rank and an
-  opaque `payload` whose bytes pachinko never reads. A `Pocket` holds no headers or
-  metadata either.
+  [`pachinko.allium`](../specs/pachinko.allium), a `Record` has no header or metadata field:
+  beside its key, its rank and an opaque `payload` whose bytes pachinko never reads, it
+  holds only queue state (`position`, `status`, the held version's `held_rank` and
+  `held_payload`, `mark`, `nacked_at` and `deferred_position`). A `Pocket` holds no
+  headers or metadata either.
 - **No trace header is extracted.** On the HTTP surface
   ([HTTP API](../reference/http-api.md)), `BoundedJson` inspects `Content-Length` against
   `--max-body-bytes` and `axum`'s `Json` extractor checks `Content-Type`; no route reads
@@ -71,19 +73,24 @@ sharply and decide which guidance applies to pachinko.
 ### Applicability by specification maturity
 
 - **W3C Trace Context (Level 1 Recommendation; Level 2 Candidate Recommendation Draft).**
-  This is the sole stable, interoperable format for trace propagation: a fixed
-  55-character lowercase hexadecimal `traceparent` (`version-trace_id-parent_id-trace_flags`,
-  version `00`, forbidding `ff` and all-zero `trace-id` or `parent-id`) paired with an
-  optional `tracestate` list (up to 32 vendor entries, minimum 512 characters propagated,
-  whole-entry truncation). Its validation, pass-through forwarding and Denial-of-Service
+  This is the sole stable, interoperable format for trace propagation: a 55-character
+  lowercase hexadecimal `traceparent` for version `00`
+  (`version-trace_id-parent_id-trace_flags`, forbidding version `ff` and all-zero
+  `trace-id` or `parent-id`; later versions may append fields, Section 3.2.4) paired with
+  an optional `tracestate` list (up to 32 vendor entries, minimum 512 characters
+  propagated, truncated only by whole entries, oversized entries first and then from the
+  right as recommended). Its validation, pass-through forwarding and Denial-of-Service
   rules apply directly to pachinko.
 - **W3C Baggage (Candidate Recommendation Snapshot).** Independent of Trace Context,
   carrying arbitrary application key-value pairs up to at least 64 entries and 8,192 bytes.
-  Its own security and privacy sections restrict baggage to a single trust boundary and
-  warn against storing user-identifiable or confidential data. Because pachinko exposes an
-  unauthenticated HTTP surface with no tenant isolation
+  Its security and privacy sections describe baggage as meant for systems within the same
+  trust boundary, note that it can carry user-identifiable data, and tell application
+  owners either to keep proprietary or confidential information out of it or to keep it
+  off requests that cross trust boundaries. Because pachinko exposes an unauthenticated
+  HTTP surface with no tenant isolation
   ([Security model](security-model.md#the-network-surface)), W3C Baggage is a poor fit for
-  storage inside the queue.
+  storage inside the queue (pachinko's own policy, stricter than the standard; see point 8
+  below).
 - **W3C Trace Context AMQP and MQTT protocol drafts (Abandoned).** Both documents carry
   the explicit notice `"This document was abandoned. DO NOT USE."` as of 4 November 2025
   and hold zero normative standing. Only two historical observations remain useful:
@@ -95,16 +102,19 @@ sharply and decide which guidance applies to pachinko.
   may still change), whereas the Trace SDK specification (`LinkCountLimit` default 128,
   `AttributePerLinkCountLimit` default 128, default sampler `ParentBased(root=AlwaysOn)`)
   is `Stable`. The architectural model — a per-item *creation context* separated from
-  transport-layer tracing, with **span links as the default** across `send`, `receive`,
-  `process` and `settle`, and varying per-item batch attributes placed on the links —
-  applies cleanly to pachinko's batched, leased queue. Its `Development` status argues
-  against baking volatile semantic-convention attribute names into `libpachinko`'s core
-  domain contract.
+  transport-layer tracing, with span links to the creation context as the default for
+  `send` (when the creation context comes from a `create` span or a custom context),
+  `receive` and `process`, a `settle` span that MAY link, and varying per-item batch
+  attributes placed on the links — applies cleanly to pachinko's batched, leased queue.
+  Its `Development` status argues against baking volatile semantic-convention attribute
+  names into `libpachinko`'s core domain contract. The required and recommended messaging
+  attributes were not recorded in this survey
+  ([Prior art](prior-art.md#what-this-page-does-not-establish)).
 - **CloudEvents distributed-tracing extension (Unversioned, non-normative).** Reinforces
-  the same architectural boundary: the carried `traceparent` and `tracestate` attributes
-  must record the starting trace of the transmission and must not replace or be replaced
-  by per-hop transport headers (as illustrated by HTTP binary mode sending
-  `ce-traceparent` alongside the HTTP hop's `traceparent`).
+  the same architectural boundary: in a multi-hop transmission the carried `traceparent`
+  and `tracestate` attributes must carry the starting trace of the transmission and must
+  not replace or be replaced by per-hop transport headers (as illustrated by HTTP binary
+  mode sending `ce-traceparent` alongside the HTTP hop's `traceparent`).
 
 ### Who emits each span
 
@@ -145,16 +155,18 @@ pocket-level attachment.
 | --- | --- | --- |
 | `PublishIntoNewPocket`, `PublishNewKey` | Stores the publish's origin context on the queued version | Same: stores the publish's origin context on the record |
 | `Supersede` (unheld queued version) | Queued version takes the new publish's context; superseded version keeps the old context if shed retention keeps it | Record slot takes the new publish's context; old context is lost unless copied to `SupersededRecord` before overwrite |
+| `Supersede` (held version A with deferred version B, new publish C) | Deferred B is shed at once to `SupersededRecord`, keeping `O_B` if shed retention keeps it; the deferred version becomes C with `O_C`; held A keeps `O_A` | Follows the `DeferBehindHeldVersion` choice: if the slot kept `O_A`, `O_B` is already lost and `O_C` must either overwrite `O_A` while A is held or be dropped; if the slot holds `O_B`, it can be copied to B's shed entry before `O_C` overwrites the slot |
 | `DeferBehindHeldVersion` | Held version A keeps `O_A`; deferred version B stores `O_B` separately. Two versions coexist cleanly while the lease lasts | **Structural conflict.** Either B overwrites `O_A` (corrupting A's lease view, settle attribution and dead-letter attribution while A is still held) or A keeps `O_A` and drops `O_B` (losing B's origin when B is later delivered) |
-| `DropStalePublish`, equal-rank rejection | No state changes; incoming context is discarded | Same: no state changes; incoming context is discarded |
+| `DropStalePublish` | The incoming lower-ranked version is shed at once to `SupersededRecord` (reason `stale`); that shed entry keeps the incoming context if shed retention keeps it, and the stored version keeps its own | Same for the shed entry; the record slot keeps the stored version's context |
+| Equal-rank rejection | No state changes; incoming context is discarded | Same: no state changes; incoming context is discarded |
 | `RequeueUnsettledRecord` | Unsettled version A returns to queued with `O_A` intact | Same when no deferred version exists |
 | `SupersedeUnsettledHeldVersion`, `ConsumeAckedVersionQueueDeferred`, `DeadLetterNackedVersionQueueDeferred` | Held version A retires with `O_A` (to `SupersededRecord`, consumed or `DeadLetter`), and deferred version B becomes queued with `O_B` | Fails whenever Case 1 above occurred: either A retired under B's context or B is now queued under A's context |
 
 Because `pachinko.allium` explicitly models a held version and a deferred higher-ranked
 version on the same `Record` simultaneously (`held_rank` / `held_payload` alongside
-`rank` / `deferred_payload`), **one version of a record** is the only attachment point
-that matches the domain model without corrupting attribution during
-`DeferBehindHeldVersion`.
+`rank` / `payload`, with `deferred_position` set while a version is deferred), **one
+version of a record** is the only attachment point that matches the domain model without
+corrupting attribution during `DeferBehindHeldVersion`.
 
 ### Shed retention
 
@@ -165,7 +177,7 @@ ticket; the shed reader itself remains an open question in
 
 - **Retain trace context on `SupersededRecord` and `DeadLetter` (primary candidate).**
   Each shed entry keeps the bounded trace context of the version that was superseded or
-  dead-lettered, and clears it when `SupersededDecay` / `DeadLetterDecay` expires the
+  dead-lettered, and clears it when `SupersededRecordDecays` / `DeadLetterDecays` expires the
   entry or when `NeverRefusedForCapacity` reclaims shed entries early. Because an operator
   inspects shed queues read-only to diagnose why work was dead-lettered or overtaken,
   retaining the version's `traceparent` (55 bytes) lets the operator jump directly into
@@ -188,10 +200,13 @@ ticket; the shed reader itself remains an open question in
 
 Every option below is evaluated against the prior-art evidence in
 [Prior art](prior-art.md#is-opentelemetry-first-class-across-queues-and-brokers) — where
-`0 / 15` surveyed queues enable OpenTelemetry client tracing by default, `1 / 15`
-(Temporal, off by default) emits server-side OpenTelemetry spans, and every traceable
-queue separates per-item context from opaque payload bytes — and against pachinko's
-invariants ([Architecture](architecture.md)).
+none of the 15 surveyed queues and brokers was found to turn OpenTelemetry client tracing
+on by default in the clients read; Temporal (`1 / 15`, off by default) is the only server
+found emitting OpenTelemetry spans (Google Cloud Pub/Sub's managed service was not
+verified, Azure Service Bus's was not found, and none was found on the other twelve
+rows); and every system with official or contrib end-to-end propagation carries
+the context in a slot kept apart from the application's body or arguments — and against
+pachinko's invariants ([Architecture](architecture.md)).
 
 ### Option A — None (callers put context inside `payload`)
 
@@ -199,11 +214,15 @@ Callers wrap their application bytes in their own envelope (for example a CloudE
 JSON object) carrying `traceparent` and `tracestate` inside the base64 `payload`.
 
 - **Upsides:** zero changes to `pachinko.allium`, `libpachinko`, `crates/pachinko`,
-  `double/` or the HTTP wire format; zero extra memory in pachinko; zero new dependencies.
-- **Downsides:** violates payload opacity for every caller; forces every publisher and
-  consumer across languages to share a custom envelope codec instead of standard
-  propagator middleware; impossible for read-only shed inspection or any future service
-  diagnostics to see trace IDs without decoding private payloads; T54's
+  `double/` or the HTTP wire format; zero new queue fields or validation; zero new
+  dependencies; pachinko still treats the whole envelope as opaque bytes, so payload
+  opacity is kept.
+- **Downsides:** the envelope's bytes are stored payload bytes, so they count toward
+  `--max-payload-bytes` (a payload already near the 1 MiB default can cross it and be
+  refused `413 payload_too_large`) and toward retained memory for every live record and
+  shed entry; every publisher and consumer across languages must share a custom envelope
+  codec instead of standard propagator middleware; read-only shed inspection or any future
+  service diagnostics cannot see trace IDs without decoding payloads; T54's
   `#[serde(deny_unknown_fields)]` already prevents smuggling trace fields outside
   `payload`.
 - **Repository impact:** none beyond documentation.
@@ -239,13 +258,16 @@ the record slot), accepted on publish and returned on pull and
   dependencies and zero new effect traits; keeps `crates/pachinko` free of OpenTelemetry
   crate dependencies and avoids decision 0019's hot-path allocation and export overhead;
   tightly caps stored bytes per version (`55` bytes for `traceparent`, up to `512` bytes
-  for `tracestate`); matches the prior-art majority (`14 / 15` surveyed queues and
-  brokers emit no server-side OpenTelemetry spans, with one unknown).
+  for `tracestate`); matches what the survey found: Temporal is the only one of the 15
+  rows found emitting server-side OpenTelemetry spans (Google Cloud Pub/Sub's managed
+  service not verified, Azure Service Bus's not found on the pages read).
 - **Downsides:** trace waterfalls show publisher `send` and consumer `receive`/`process`
   linked across the queue, without pachinko-internal server spans showing owner-task wait
   time, deferral or lapse ticks; tied to W3C Trace Context rather than arbitrary key-value
-  propagation (though W3C Trace Context is the universal standard across all surveyed
-  systems).
+  propagation; W3C Trace Context is what most surveyed OpenTelemetry integrations inject,
+  but it is not universal: AWS SQS carries X-Ray's `AWSTraceHeader`, AWS SNS passes X-Ray
+  trace context through, Azure Service Bus falls back to `Diagnostic-Id`, and no official
+  Redis Streams entry propagation was found.
 - **Repository impact:** same data-model and HTTP wire touch points as Option B (smaller
   validation surface, no reserved-key namespace), zero new crates in `Cargo.toml` /
   `Cargo.lock`, zero new effect traits.
@@ -254,10 +276,12 @@ the record slot), accepted on publish and returned on pull and
 
 Combines Option C's stored per-version `trace_context` with opt-in OpenTelemetry spans
 emitted by pachinko for HTTP routes and queue operations (publish, pull, ack, nack,
-release and tick/lapse), with messaging attributes and span links. [Service-side spans
-and the effects boundary](#service-side-spans-and-the-effects-boundary-question-6)
-compares its two sub-architectures: **D1** (service-only spans in `crates/pachinko`
-driven by pure `libpachinko` outcomes) and **D2** (a new `libpachinko` effect trait).
+release and tick/lapse), with OpenTelemetry messaging attributes (the required and
+recommended set was not recorded in this survey and must be read before any Option D work)
+and span links. [Service-side spans and the effects
+boundary](#service-side-spans-and-the-effects-boundary-question-6) compares its two
+sub-architectures: **D1** (service-only spans in `crates/pachinko` driven by pure
+`libpachinko` outcomes) and **D2** (a new `libpachinko` effect trait).
 
 - **Upsides:** gives full end-to-end broker visibility in trace waterfalls, including
   queue dwell time, owner-task channel wait, deferrals and lease lapses; mirrors Temporal
@@ -277,13 +301,18 @@ driven by pure `libpachinko` outcomes) and **D2** (a new `libpachinko` effect tr
 ### Option E *(found by research)* — Option C carrier plus an opt-in pluggable telemetry hook
 
 Directly observed across three surveyed systems: BullMQ (`v5.22.0` core `Telemetry`
-interface with separate companion `bullmq-otel`), River ("River core has no OpenTelemetry
-dependency", with official Go companion `rivercontrib/otelriver`), and RabbitMQ's Java
-clients (`ObservationCollector` defaulting to `NO_OP`). In pachinko's two-crate layout,
+interface with separate companion `bullmq-otel`), River (whose Metrics page says, in its
+TypeScript section, "River core has no OpenTelemetry dependency", and whose official Go
+companion is `rivercontrib/otelriver`), and RabbitMQ's Java clients
+(`ObservationCollector` defaulting to `NO_OP`). In pachinko's two-crate layout,
 `libpachinko` stays pure with Option C's structured `trace_context` data (and richer pure
 outcomes if needed), while `crates/pachinko` puts OpenTelemetry span emission behind an
 opt-in Cargo feature (off by default at compile time) and an opt-in runtime flag (off by
-default at run time), or exposes a service-side observer hook.
+default at run time), or exposes a service-side observer hook. These are two variants:
+**E1** compiles D1's OpenTelemetry instrumentation behind the feature and the flag
+(another backend still needs a service change, as under D1), while **E2** defines a
+replaceable service-side observer interface in `crates/pachinko`, with OpenTelemetry as
+one implementation. Choosing E means choosing E1 or E2.
 
 - **Upsides:** delivers Option C immediately with zero OTel dependency cost for default
   builds, while preserving a clean, zero-overhead opt-in path to D1 service-side spans
@@ -308,10 +337,12 @@ spans.
 
 Why Option C first:
 
-1. **Matches the empirical baseline:** `0 / 15` surveyed queues turn OpenTelemetry client
-   tracing on by default, and `14 / 15` (`1` unknown) emit no server-side OpenTelemetry
-   spans; what every traceable queue shares is a per-item trace carrier beside the opaque
-   payload.
+1. **Matches the empirical baseline:** none of the 15 surveyed queues and brokers was
+   found to turn OpenTelemetry client tracing on by default in the clients read, and
+   Temporal is the only server found emitting OpenTelemetry spans (Google Cloud Pub/Sub
+   not verified, Azure Service Bus not found, none found on the other twelve rows); what
+   every system with end-to-end propagation shares is a per-item trace carrier kept apart
+   from the application's body.
 2. **Matches `pachinko.allium` cleanly:** per-version attachment is the only model that
    preserves accurate attribution across `DeferBehindHeldVersion`, and a structured W3C
    field avoids Option B's open-ended key-value metadata and baggage-smuggling surface on
@@ -328,7 +359,8 @@ becomes a `DeadLetter` at lease end (`DeadLetterNacked*`) and is **never redeliv
 Redelivery of the same version occurs only when an unsettled held version returns to
 queued on release or lapse (`RequeueUnsettledRecord`), whereas a newer version deferred
 behind an acked, nacked or unsettled held version becomes new queued work at lease end
-(`*VersionQueueDeferred`).
+(`ConsumeAckedVersionQueueDeferred` or `DeadLetterNackedVersionQueueDeferred` after an
+acked or nacked held version, `SupersedeUnsettledHeldVersion` after an unsettled one).
 
 Every worked case below names three things separately — **(i) the publisher's origin
 context**, **(ii) the consumer's processing attempt**, and **(iii) the HTTP or settle
@@ -347,9 +379,11 @@ active, Publisher 2 publishes `(p1, k1, rank = 2)` with origin `O_B`, triggering
   `O_A` and never sees `O_B`.
 - **HTTP and settle spans:** Publisher 2's publish HTTP `CLIENT` span (and pachinko's
   `SERVER` span under Option D) uses Publisher 2's per-hop HTTP context and answers
-  `{"outcome": "superseded"}`. Consumer 1's `ack`, `nack`, `renew` or `release` HTTP
-  `CLIENT` / `settle` spans carry Consumer 1's per-hop HTTP context and refer only to A
-  (`O_A`), never to `O_B`.
+  `{"outcome": "superseded"}`. Consumer 1's `ack` or `nack` (`settle`) spans carry
+  Consumer 1's per-hop HTTP context, name A and may link only `O_A`, never `O_B`. A
+  `renew` extends Lease 1 and settles no record. A `release` ends Lease 1 for its whole
+  held set (every record held under it, not A alone) and is what later promotes B
+  (Case 2).
 - **Record-slot limitation:** a single slot on `Record` must either overwrite `O_A` with
   `O_B` (corrupting any lease-view read, settle link or dead-letter record for A) or
   discard `O_B` (losing B's origin permanently).
@@ -369,8 +403,9 @@ retention is chosen), and deferred version B becomes queued. Consumer 2 later pu
   reconcile span may optionally link both `O_A` and `O_B`.
 - **HTTP and settle spans:** Consumer 2's `pull` (`receive`) and subsequent `ack`
   (`settle`) spans use Consumer 2's per-hop HTTP context; `receive` links to `O_B`.
-- **Record-slot limitation:** if Case 1 kept `O_A` to protect held A, Consumer 2 now
-  receives B misattributed to `O_A`.
+- **Record-slot limitation:** if Case 1 kept `O_A` to protect held A, Consumer 2 receives
+  B either misattributed to `O_A` (false attribution) or, if the slot is cleared when B is
+  promoted, with no context (loss without false attribution); neither recovers `O_B`.
 
 ### Case 3 — Stale arrival (`DropStalePublish`) and equal-rank arrival (rejected)
 
@@ -379,8 +414,12 @@ Stored version B has `rank = 2` and origin `O_B`. Publisher 3 sends `rank = 1` w
 origin `O_eq` (rejected: `409 equal_rank` on single `PUT`, or `"equal_rank"` for that row
 on `POST /records`).
 
-- **Publisher's origin context:** stored origin remains `O_B` under both attachments;
-  `O_stale` and `O_eq` are discarded and never overwrite `O_B`.
+- **Publisher's origin context:** the stored version keeps `O_B` under both attachments,
+  and neither `O_stale` nor `O_eq` overwrites it. The two arrivals differ:
+  `DropStalePublish` sheds the incoming `rank = 1` version at once as a `SupersededRecord`
+  (reason `stale`) and advances `queue.latest`, so under shed retention that shed entry
+  carries `O_stale`; the equal-rank publish is rejected, creates no shed entry and changes
+  nothing, so `O_eq` is discarded.
 - **Consumer's processing attempt:** unchanged; any consumer pulling B still links to
   `O_B`.
 - **HTTP and settle spans:** Publisher 3's HTTP `CLIENT` span (and pachinko's HTTP
@@ -399,7 +438,8 @@ Stored version A has `rank = 1` and origin `O_A`. Publisher 2 publishes `rank = 
   Lease 1 ends; under record-slot attachment, clearing the slot immediately strips `O_A`
   from held A.
 - **Consumer's processing attempt:** when Consumer 2 pulls B, `trace_context` is absent,
-  so Consumer 2 starts a fresh root `process` span `P_B1` with no origin span link.
+  so Consumer 2's `process` span `P_B1` carries no origin link (it is a root span, or a
+  child of Consumer 2's own context such as its `receive` span).
 - **HTTP and settle spans:** Consumer 2's `receive` and `settle` spans carry only
   Consumer 2's own per-hop HTTP trace with zero origin links for B.
 
@@ -416,9 +456,13 @@ Version A (`rank = 1`, origin `O_A`) is pulled by Consumer 1 (attempt 1: `P_A1` 
   in the trace backend, making retries visible without distorting parent-child trees or
   spanning hours of backoff in a single parent chain (the same link-over-parent rationale
   verified in River's `otelriver` and OpenTelemetry's messaging conventions).
-- **HTTP and settle spans:** Consumer 1's release (or pachinko's lapse tick under Option
-  D) and Consumer 2's pull and settle calls each carry their own per-hop HTTP context,
-  with `receive` (and optionally `settle`) linking to `O_A`.
+- **HTTP and settle spans:** Consumer 1's release call carries its own per-hop HTTP
+  context. A lapse has no HTTP request: it is the owner task's tick
+  (`crates/pachinko/src/actor.rs`), so under Option D it would be an internal lapse span
+  with no HTTP parent, linking `O_A`. Consumer 2's pull and settle calls carry their own
+  per-hop HTTP context, with `receive` (and optionally `settle`) linking to `O_A`. If the
+  lapse reaches `--max-consecutive-expiries` (default `3`), the pocket parks, and A is not
+  pulled again until a publish revives the pocket.
 
 ### Case 6 — Consumer recovery via `GET /consumers/{consumer_id}/lease` after a lost pull reply
 
@@ -428,10 +472,14 @@ holding version A (`O_A`), but the HTTP response is lost (network drop or
 `GET /consumers/{consumer_id}/lease`.
 
 - **Active-lease caveat (`crates/pachinko/src/actor.rs`):** recovery applies **only** to a
-  pull that took effect while Lease 1 is still active. If Consumer 1 disconnected before
-  the owner task handled the pull command, the owner skipped the pull, no lease was
-  granted, and `GET /consumers/{consumer_id}/lease` answers `204 No Content` with no
-  records and no trace context.
+  pull that took effect while its lease is still active. If Consumer 1 disconnected before
+  the owner task handled the pull, the owner skipped it. When that pull would have claimed
+  Lease 1 (Consumer 1 held no lease), no lease was granted, and
+  `GET /consumers/{consumer_id}/lease` answers `204 No Content`. When Consumer 1 already
+  held an active lease, the skipped pull changed nothing, but the lease read still answers
+  `200` with the lease's current held set and marks, records from earlier pulls included.
+  A `200` therefore does not show that the lost pull took effect, and the consumer must not
+  treat those records as the lost pull's batch.
 - **Publisher's origin context:** when Lease 1 is active, `GET /consumers/{consumer_id}/lease`
   returns every held record **with its stored held origin context (`O_A`)**, so recovery
   preserves trace continuity identically to a normal pull reply.
@@ -493,17 +541,23 @@ Recommended link-truncation policy:
 1. **Never drop stored wire or queue context due to span limits.** Every row in a
    1,000-row publish and every record in a pull or lease reply keeps its full stored
    `trace_context`.
-2. **Deduplicate before capping on batch spans.** On a batch `send`, `receive` or
-   service-side `publish` span, deduplicate identical `(trace_id, span_id)` origins first
-   (when one upstream workflow publishes 1,000 rows under one creation span, deduplication
-   collapses 1,000 links to 1).
-3. **Cap deterministically at the SDK limit (default 128) and record the drop count.** If
-   more than 128 distinct origins remain in one batch, attach the first 128 in row/return
-   order rather than silently raising `OTEL_SPAN_LINK_COUNT_LIMIT` to 1,000 (which bloats
-   exported spans and collector payloads), and expose total vs dropped link counts via the
-   SDK's `DroppedLinksCount` (or a span attribute such as `pachinko.batch.links_total`).
-4. **Per-record `process` spans never truncate.** Because each `process` span handles one
-   record, it attaches at most one origin link regardless of batch size.
+2. **Deduplicate before capping on batch spans, without losing attribution.** On a batch
+   `send`, `receive` or service-side `publish` span, merge links only when their origin
+   `(trace_id, span_id)` and their per-row link attributes are identical. When rows share
+   an origin but differ in key or rank, either keep one link per distinct attribute set or
+   collapse them to one link and record how many were collapsed (for example
+   `pachinko.batch.links_collapsed`), because one link cannot carry several keys or ranks.
+3. **Cap deterministically and count drops in the application.** If more distinct links
+   remain than the configured `LinkCountLimit` (default 128), attach the first ones in
+   row or return order rather than silently raising `OTEL_SPAN_LINK_COUNT_LIMIT` to 1,000
+   (which bloats exported spans and collector payloads), and set span attributes for the
+   total and for the number the application dropped (for example
+   `pachinko.batch.links_total` and `pachinko.batch.links_dropped`). The SDK's
+   `DroppedLinksCount` counts only links dropped after they reach the SDK, so it reports
+   zero for links the application left out.
+4. **Per-record `process` spans carry at most one origin link** whatever the batch size,
+   so batch size never truncates them; an operator who sets `OTEL_SPAN_LINK_COUNT_LIMIT=0`
+   still drops that link.
 
 ## Service-side spans and the effects boundary (Question 6)
 
@@ -513,10 +567,10 @@ architectures exist for emitting spans from pachinko:
 | Dimension | Architecture D1: service-only in `crates/pachinko` driven by pure outcomes | Architecture D2: a new `libpachinko` effect trait |
 | --- | --- | --- |
 | `libpachinko` purity and gates | Zero new crates, zero new effect traits, zero changes to `scripts/check-effects.sh` or `crates/libpachinko/clippy.toml` | Requires a new decision record first ([Decision 0003](../decisions/0003-effects-behind-traits.md)), a spec-named trait in `pachinko.allium`, a deterministic fake, a service adapter, and a mechanical ban in `libpachinko` (either a `clippy.toml` `disallowed-*` entry or a crate ban in `scripts/check-effects.sh`) **plus** a proving fixture line in `tests/fixtures/effects-violation/` ([Decision 0008](../decisions/0008-std-library.md)) |
-| Coupling and specification impact | Keeps tracing out of `pachinko.allium` and `quint/pachinko.qnt`, and keeps `libpachinko`'s module graph inside gate 7's coupling limits ([Architecture](architecture.md#the-library)) | Pulls observability concerns into `pachinko.allium` and adds another seam module / generic parameter to `Queue<R, C, L, ...>` |
-| Outcome granularity today | `crates/pachinko/src/actor.rs` already logs from `TickReport`; however, `PublishOutcome::Superseded` currently folds `Supersede` and `DeferBehindHeldVersion` into one variant, and `Queue::release` / `TickReport` return aggregate counts rather than per-record `Freed` transitions. Rule-level spans or per-record lapse links need richer pure outcome data returned by `libpachinko` (still plain values, no effect) | Can emit callbacks inline during `Queue` rules without widening return types, at the cost of mixing side-effect hooks into every state transition |
+| Coupling and specification impact | Keeps tracing out of `pachinko.allium` and `quint/pachinko.qnt`, and keeps `libpachinko`'s module graph inside gate 7's coupling limits ([Architecture](architecture.md#the-library)); but richer pure outcomes that change a settled result are a specification change: `TickReport` is fixed by `@guarantee TickReportsLeasesAndCounts` (the lapsed leases and two decay counts, "and nothing else"), so per-record lapse links need either a separate pure observation value or a ruling to change that guarantee | Pulls observability concerns into `pachinko.allium` and adds another seam module / generic parameter to `Queue<R, C, L, ...>` |
+| Outcome granularity today | `crates/pachinko/src/actor.rs` already logs from `TickReport`; however, `PublishOutcome::Superseded` currently folds `Supersede` and `DeferBehindHeldVersion` into one variant; `Queue::release` returns `(PocketFate, Lease)` and `TickReport` returns the lapsed leases plus counts of decayed superseded records and dead letters; neither names the records each lease end freed (the per-record `Freed` transitions). Rule-level spans or per-record lapse links need richer pure outcome data returned by `libpachinko` (still plain values, no effect) | Can emit callbacks inline during `Queue` rules without widening return types, at the cost of mixing side-effect hooks into every state transition |
 | Owner-task channel crossing | HTTP handlers send a `Command` + `oneshot` across `actor.rs`'s bounded 1,024-slot tokio `mpsc` channel. Carrying the handler's span/context on `Command` lets the owner task link HTTP receive time to queue application without holding a lock | Still requires threading the caller's span/context into every `Queue` method call across the same `mpsc` channel |
-| Throughput sensitivity ([Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)) | Decision 0019 measured that one per-request `INFO` log line cut publish throughput by roughly a third. Under D1, span emission can stay completely disabled by default (zero allocation on the owner task) and run exporter I/O asynchronously off the owner task | Passing a trait object or generic observer into every `Queue` operation still touches the serialized owner task on every rule, and any non-noop implementation pays allocation cost inside the critical section |
+| Throughput sensitivity ([Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)) | Decision 0019 measured that one per-request `INFO` log line cut publish throughput by roughly a third. That measured a log line; it does not measure span allocation or export cost under either architecture. Under D1, span emission can stay completely disabled by default (zero allocation on the owner task) and run exporter I/O asynchronously off the owner task | Passing a trait object or generic observer into every `Queue` operation still touches the serialized owner task on every rule, and whatever the observer does runs inside the serialized owner task; whether it allocates (a counter or a preallocated buffer need not) and what it costs are benchmark questions for the chosen implementation |
 
 **Comparison conclusion:** if pachinko ever emits service-side spans, **D1 (service-only
 instrumentation driven by richer pure `libpachinko` outcomes)** is strictly better aligned
@@ -553,8 +607,10 @@ the **per-hop transport context**.
 Option C avoids a general key-value namespace altogether. If the maintainer instead picks
 Option B (`metadata: map<string, string>`), reserve:
 
-- the lowercase W3C names `traceparent` and `tracestate` (validated if present, or left
-  opaque with `baggage` explicitly discouraged);
+- the lowercase W3C names `traceparent` and `tracestate` (validated if present);
+- `baggage`, refused with `400 bad_request` if a caller writes it, consistent with point 8
+  (merely discouraging it would still let a caller store baggage and get it back within
+  the map's caps);
 - a service-owned prefix (`pachinko.` or `x-pachinko-`) rejected from caller writes so
   future service metadata can never collide with caller keys;
 - strict shape caps: at most 16 entries per version, key length at most 64 printable ASCII
@@ -566,13 +622,15 @@ Option B (`metadata: map<string, string>`), reserve:
   no origin context (Case 4). If `trace_context` is an object, `traceparent` is required;
   an object carrying `tracestate` without `traceparent` is invalid and refused with
   `400 bad_request` (matching W3C Trace Context's rule that a lone `tracestate` is invalid
-  and must be discarded). Duplicate keys in one JSON object should be refused (or
-  documented explicitly, noting `serde_json`'s default last-value behaviour unless a
-  duplicate-key deserializer is used).
+  and must be discarded). A duplicate key in one JSON object is refused if `trace_context`
+  is a derived struct, as every existing request body is (`#[derive(Deserialize)]` with
+  `deny_unknown_fields`): serde's derived `duplicate_field` error answers `400 bad_request`
+  at deserialization. Only a map or `serde_json::Value` would keep the last value, so a
+  derived struct is recommended.
 - **HTTP request headers:** per W3C Trace Context Section 3.3.1.1, multiple `tracestate`
-  headers are combined in order with `,` before parsing; multiple `traceparent` headers
-  have no list grammar and must be treated as invalid and ignored for HTTP transport
-  tracing.
+  headers are combined in order with `,` before parsing; W3C Trace Context says nothing
+  about multiple `traceparent` headers; pachinko's proposed local policy is to treat them
+  as invalid and ignore them for HTTP transport tracing.
 
 ### 4. HTTP-valid header with W3C-invalid value vs HTTP parser rejection
 
@@ -584,9 +642,10 @@ Step 2's live probe separated two distinct failure layers:
   Pachinko's JSON error envelope never runs for these.
 - **HTTP-valid, W3C-invalid value:** reaches `axum` intact.
   - On an **HTTP transport header** (used for Option D's HTTP `SERVER` span), W3C Trace
-    Context Sections 3.2.2.3, 3.2.2.4 and 4.3 mandate **ignoring** an invalid
-    `traceparent` (and not parsing `tracestate`) and starting a fresh local span — never
-    failing the business HTTP request because an upstream proxy mangled a trace header.
+    Context Sections 3.2.2.3 and 3.2.2.4 require **ignoring** an invalid `traceparent`
+    (and not parsing `tracestate`), and Section 4.3 describes the vendor creating a new
+    `traceparent` — never failing the business HTTP request because an upstream proxy
+    mangled a trace header.
   - On a **JSON `trace_context` field** (stored data in Option C), strict
     **`400 bad_request` refusal** is recommended (consistent with T54's strict JSON input
     contract and base64 validation), rejecting malformed hex, uppercase letters, version
@@ -604,49 +663,72 @@ checks run in order: `413 body_too_large` -> JSON deserialization
 base64 decode (`400 bad_request`, `row N:`) -> `413 payload_too_large` (`row N`)
 ([HTTP API](../reference/http-api.md#batch-publish)).
 
-Validating `trace_context` syntax and byte caps as a **transport wire-shape check** (right
-beside JSON deserialization and base64 decoding, answering `400 bad_request` before
-anything reaches the owner task) keeps domain refusals clean and matches decision 0025.
+The executor's recommended placement, for Stop 4: the shape of `trace_context` (absent,
+`null`, or an object with a string `traceparent` and an optional string `tracestate`) is
+checked by deserialization (`400 bad_request` with its `records[n]` path). W3C syntax and
+byte caps are a new route check after `413 payload_too_large`, refusing the first failing
+row with `400 bad_request` naming the row (`row N:`), so every existing refusal keeps its
+precedence. The alternative, checking syntax inside deserialization with a custom
+deserializer, would make a W3C-invalid value outrank `413 too_many_rows` and the base64
+checks. Either way the check runs before anything reaches the owner task, which keeps
+domain refusals clean and matches decision 0025.
 If the maintainer instead wants a specification-level refusal (mirroring `RankOutOfRange`
 from T48), it becomes a named domain refusal ordered alongside T52's refusals.
 
 ### 6. Byte limits per version, per reply and aggregate memory under `NeverRefusedForCapacity`
 
-- **Per stored version (Option C):** `traceparent` is fixed at **55 ASCII bytes** for
-  version `00` (if future-version forward-parsing per W3C Section 3.2.4 is allowed, cap
-  raw length at 128 bytes and store normalized version `00` or the bounded string);
-  `tracestate` capped at **512 bytes** (W3C's minimum recommended propagation length,
-  either refusing longer JSON values with `400 bad_request` or truncating whole entries
-  over 128 characters first, then right-most). Maximum stored trace payload per version:
-  **567 bytes** (or `0` when omitted).
-- **Per reply:** at default `--max-pull-batch` (100), worst-case trace JSON adds ~60 KiB
-  to a pull or lease reply; at `--max-batch-rows` (1,000), worst-case publish input adds
-  ~600 KiB inside the 16 MiB `--max-body-bytes` default.
+- **Per stored version (Option C):** a version `00` `traceparent` is **55 ASCII bytes**.
+  If later versions are accepted per W3C Section 3.2.4, either normalise them to the
+  55-byte version `00` form (giving up byte-for-byte preservation, see point 7) or store
+  the raw string capped at 128 bytes. `tracestate` is capped at **512 bytes** (W3C's
+  minimum recommended propagation length), either refusing longer JSON values with
+  `400 bad_request` or truncating whole entries, those over 128 characters first and then
+  from the right. Maximum stored trace bytes per version: **567** with a 55-byte
+  `traceparent`, **640** with a raw 128-byte one (or `0` when omitted).
+- **Per reply, encoded:** `tracestate` values may contain `"` and `\`, which JSON escapes
+  to two bytes each, so a 512-byte `tracestate` can encode to about 1 KiB; with field
+  names and `traceparent`, allow about 1.1 KiB per record. A pull reply holds at most
+  `min(limit, --max-pull-batch)` records (default 100): about 110 KiB of trace JSON in the
+  worst case. **A lease read is not bounded by `--max-pull-batch`:**
+  `GET /consumers/{consumer_id}/lease` returns the lease's whole held set. That set grows
+  with every pull under the lease, because acked and nacked records stay held until the
+  lease ends, so its trace JSON grows with it (four pulls of 100 give 400 records, about
+  440 KiB in the worst case) and has no cap today. Recovery needs the complete held set,
+  so capping the lease read like a pull would drop records Case 6 promises to return.
+  Stop 4 needs a separate policy for each. On publish, `--max-batch-rows` (1,000) rows of
+  worst-case trace JSON add about 1.1 MiB inside the 16 MiB `--max-body-bytes` default.
 - **Aggregate retained memory under `NeverRefusedForCapacity`:** per-version caps and shed
   TTL decay do **not** bound total memory, because `NeverRefusedForCapacity` forbids
   refusing publishes or bounding live records
   ([Security model](security-model.md#request-shape-limits)). At 1,000,000 live records
-  carrying full 567-byte trace contexts, stored trace fields add ~567 MiB of RAM (versus
-  ~55 MiB for 55-byte `traceparent` alone, or 0 bytes when callers omit it). Keeping
-  `tracestate` tightly capped at 512 bytes (and considering `traceparent`-only or drop on
-  shed) limits the multiplier per record, while aggregate RAM remains bounded only by
-  deployment limits.
+  carrying full 567-byte trace contexts, stored trace strings add about 541 MiB of raw
+  data (about 52 MiB for a 55-byte `traceparent` alone, or 0 bytes when callers omit it),
+  before allocation overhead. Keeping `tracestate` tightly capped at 512 bytes (and
+  considering `traceparent`-only or drop on shed) limits the multiplier per record, while
+  aggregate RAM remains bounded only by deployment limits.
 
 ### 7. Sampling and whether a remote `sampled` flag drives local export
 
 - **Under Option C:** pachinko emits no spans and preserves `traceparent` (including its
-  `trace-flags` byte) verbatim, so the publishing and consuming services coordinate
-  sampling end-to-end without pachinko mutating `trace-flags`.
+  `trace-flags` byte) as stored, so the publisher's sampled flag reaches the consumer.
+  Preserving the flag does not coordinate sampling across a span link: a consumer's
+  `process` span is a root, or a child of the consumer's own context, so the consumer's
+  sampler decides. With the default `ParentBased(root=AlwaysOn)`, it records the consumer
+  side even when the linked publisher span was not sampled. A consumer that wants to
+  follow the publisher's decision must read the stored flag itself (for example in a
+  custom sampler), so sampling stays the publishing and consuming services'
+  responsibility.
 - **Under Option D (service-side spans):** pachinko is an unauthenticated service
   ([Security model](security-model.md#the-network-surface)). W3C Trace Context Section 7.2
   warns explicitly that naively continuing any incoming `sampled=1` trace on a public API
   (which OpenTelemetry's default `ParentBased(root=AlwaysOn)` sampler does) lets an
   unauthenticated caller force 100% span recording, exhaust CPU/memory, forge trace-id
   collisions or run up tracing-backend bills. Any future Option D implementation must
-  therefore keep tracing **off by default**, and when enabled apply a local rate-capped or
-  ratio-bounded sampler that treats the remote `sampled` flag as a hint rather than an
-  unconditional command, while still preserving each stored version's `traceparent`
-  unchanged.
+  therefore keep tracing **off by default**, and when enabled apply a local rate-capped
+  sampler (a fixed ratio bounds the share recorded, not the absolute export volume, which
+  still grows with request rate) that treats the remote `sampled` flag as a hint rather
+  than an unconditional command, while still preserving each stored version's
+  `traceparent` unchanged.
 
 ### 8. W3C Baggage policy
 
@@ -658,8 +740,11 @@ Four primary-source facts back this choice:
 1. W3C Baggage requires propagating up to **8,192 bytes** and 64 entries per request —
    over 14 times the 567-byte budget of `traceparent` + `tracestate` — amplifying
    unbounded memory growth under `NeverRefusedForCapacity`.
-2. W3C Baggage Sections 4.1 and 5.1 restrict baggage to a single trust boundary and warn
-   that it may carry user-identifiable or confidential properties.
+2. W3C Baggage Sections 4.1 and 5.1 describe baggage as meant for systems within the same
+   trust boundary, note that it can carry user-identifiable data, and tell application
+   owners either to keep confidential information out of it or to keep it off requests
+   that cross trust boundaries. Refusing to store it is pachinko's own, stricter policy,
+   not a W3C restriction.
 3. Temporal's OpenTelemetry v2 documentation explicitly warns operators not to put
    credentials, tokens or personal data into baggage because persisted queue headers live
    far longer than a single RPC.
