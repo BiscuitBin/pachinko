@@ -3,7 +3,7 @@
 # property: HeldSetStableUntilLeaseEnds
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -407,7 +407,11 @@
+@@ -396,7 +396,11 @@
          reason: ReasonStale,
        }
        all {
@@ -14,5 +14,5 @@
 +          records: state.records.setBy((pocket, key), r => { ...r, status: RecordQueued }),
 +        },
          fired' = Set(DropStalePublish),
-         answer' = NoAnswer,
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
        }

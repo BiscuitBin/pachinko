@@ -9,7 +9,7 @@ use libpachinko::records::{Position, RecordStatus};
 use libpachinko::testing::ShedReason;
 use libpachinko::{
     LeaseActionError, LeaseId, Mark, MarkedRecord, Payload, PublishError, PublishOutcome, Rank,
-    RecordKey, SettleOutcome, Timestamp,
+    RecordKey, Timestamp,
 };
 
 use crate::fixture::{
@@ -50,15 +50,15 @@ fn marked(key: &str, payload: &str, mark: Mark) -> MarkedRecord {
 fn an_ack_marks_a_held_record_and_removes_nothing() {
     let (mut fixture, lease) = held();
     fixture.publish("pk", "other", 1, "o").unwrap();
-    assert_eq!(fixture.ack("c1", lease, "k"), Ok(SettleOutcome::Acked));
+    let expires_at = fixture.ack("c1", lease, "k");
+    assert_eq!(expires_at, Ok(T0 + LEASE_TTL));
+    let view = fixture.lease_view("c1").unwrap();
+    assert_eq!(expires_at, Ok(view.expires_at));
     let record = fixture.record("pk", "k");
     assert_eq!(record.status, held_as(1, "v1", Mark::Acked, None, None));
     assert_eq!(record.position, Position::new(1));
     assert_eq!(keys_of(&fixture), ["k", "other"], "nothing is removed");
-    assert_eq!(
-        fixture.lease_view("c1").unwrap().records,
-        [marked("k", "v1", Mark::Acked)]
-    );
+    assert_eq!(view.records, [marked("k", "v1", Mark::Acked)]);
     assert_eq!(fixture.snapshot().superseded.len(), 0);
     assert_eq!(fixture.snapshot().dead_letters.len(), 0);
     invariants::all(&fixture.snapshot());
@@ -132,10 +132,12 @@ fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
         T0 + LEASE_TTL,
         "no refusal moved the expiry"
     );
-    fixture.ack("c1", lease, "k").unwrap();
+    let first = fixture.ack("c1", lease, "k");
+    assert_eq!(first, Ok(at(500) + LEASE_TTL));
+    assert_eq!(first, Ok(fixture.lease_view("c1").unwrap().expires_at));
     assert_eq!(
         fixture.ack("c1", lease, "k"),
-        Ok(SettleOutcome::Acked),
+        first,
         "a repeat is not a refusal"
     );
 }
@@ -307,12 +309,14 @@ fn a_stale_check_while_held_compares_with_the_latest_rank_not_the_held_one() {
 fn a_nack_marks_the_held_version_without_redelivery_and_dead_letters_it_at_the_lease_end() {
     let (mut fixture, lease) = held();
     fixture.at(20);
-    assert_eq!(fixture.nack("c1", lease, "k"), Ok(SettleOutcome::Nacked));
+    let expires_at = fixture.nack("c1", lease, "k");
+    assert_eq!(expires_at, Ok(at(20) + LEASE_TTL));
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         at(20) + LEASE_TTL,
         "the nack extended it"
     );
+    assert_eq!(expires_at, Ok(fixture.lease_view("c1").unwrap().expires_at));
     assert_eq!(
         fixture.record("pk", "k").status,
         held_as(1, "v1", Mark::Nacked, Some(at(20)), None)
@@ -395,17 +399,43 @@ fn marked_both_ways() -> (Fixture, LeaseId) {
 // obligation: guarantee.MarksStandHoweverLeaseEnds
 #[test]
 fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else() {
-    let (mut fixture, lease) = marked_both_ways();
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k1", 1, "k1").unwrap();
+    fixture.publish("pk", "k2", 1, "k2").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.at(10);
+    assert_eq!(fixture.nack("c1", lease, "k1"), Ok(at(10) + LEASE_TTL));
+    assert_eq!(fixture.ack("c1", lease, "k2"), Ok(at(10) + LEASE_TTL));
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().expires_at,
+        at(10) + LEASE_TTL
+    );
     fixture.at(30);
     let mut expected = fixture.snapshot();
     expected.latest = at(30);
     expected.leases[0].expires_at = at(30) + LEASE_TTL;
-    assert_eq!(fixture.ack("c1", lease, "k2"), Ok(SettleOutcome::Acked));
-    assert_eq!(fixture.nack("c1", lease, "k1"), Ok(SettleOutcome::Nacked));
+    assert_eq!(fixture.ack("c1", lease, "k2"), Ok(at(30) + LEASE_TTL));
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().expires_at,
+        at(30) + LEASE_TTL
+    );
     assert_eq!(
         fixture.snapshot(),
         expected,
-        "a repeat moves the lease's expiry and nothing else"
+        "a repeat ack moves the lease's expiry and nothing else"
+    );
+    fixture.at(40);
+    expected.latest = at(40);
+    expected.leases[0].expires_at = at(40) + LEASE_TTL;
+    assert_eq!(fixture.nack("c1", lease, "k1"), Ok(at(40) + LEASE_TTL));
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().expires_at,
+        at(40) + LEASE_TTL
+    );
+    assert_eq!(
+        fixture.snapshot(),
+        expected,
+        "a repeat nack moves the lease's expiry and nothing else"
     );
     assert_eq!(
         fixture.record("pk", "k1").status,
@@ -455,9 +485,13 @@ fn a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing() {
 fn a_repeat_nack_keeps_the_first_nacks_time() {
     let (mut fixture, lease) = held();
     fixture.at(10);
-    fixture.nack("c1", lease, "k").unwrap();
+    assert_eq!(fixture.nack("c1", lease, "k"), Ok(at(10) + LEASE_TTL));
     fixture.at(30);
-    assert_eq!(fixture.nack("c1", lease, "k"), Ok(SettleOutcome::Nacked));
+    assert_eq!(fixture.nack("c1", lease, "k"), Ok(at(30) + LEASE_TTL));
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().expires_at,
+        at(30) + LEASE_TTL
+    );
     fixture.at(40);
     fixture.release("c1", lease).unwrap();
     let letter = ("pk", "k", 1, "v1", "c1", at(10), at(40) + DEAD_LETTER_TTL);

@@ -156,3 +156,19 @@ class Lease:
         ended = self.status is not LeaseStatus.ACTIVE
         if ended != (self.ended_at is not None):
             raise ValueError(f"a lease has ended_at exactly when it has ended: {self!r}")
+
+
+class PublishOutcome(StrEnum):
+    """The rule that answered a `Publish`: `created`, `new_key`, `superseded`, or `stale`."""
+
+    CREATED = "created"
+    NEW_KEY = "new_key"
+    SUPERSEDED = "superseded"
+    STALE = "stale"
+
+
+class PocketFate(StrEnum):
+    """Where a release left the pocket: `queued` or `idle`."""
+
+    QUEUED = "queued"
+    IDLE = "idle"

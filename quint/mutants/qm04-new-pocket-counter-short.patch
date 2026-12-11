@@ -3,7 +3,7 @@
 # property: RecordPositionsBelowNext
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -330,7 +330,7 @@
+@@ -348,7 +348,7 @@
              position: entered.next_position,
              status: RecordQueued,
            }),
@@ -11,4 +11,4 @@
 +          next_position: entered.next_position,
          },
          fired' = Set(PublishIntoNewPocket),
-         answer' = NoAnswer,
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeCreated }),

@@ -62,8 +62,8 @@
 --   Payload: the opaque bytes a record carries; pachinko never reads them.
 --     Typed String below because Allium 3 has no byte type; the
 --     implementation stores bytes.
---   Batch: what a pull hands back, the lease, the pocket key and zero or
---     more records.
+--   Batch: what a pull hands back, the lease, the pocket key, the lease's
+--     expires_at and zero or more records.
 --   Queue: the deployment's one queue, which owns the pocket order and
 --     hands out positions.
 --   Position: where a pocket stands in the pocket order and a record in its
@@ -109,6 +109,17 @@
 given {
     queue: Queue
 }
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+-- What a publish answers: the outcome that Published carries.
+enum PublishOutcome { created | new_key | superseded | stale }
+
+-- What becomes of a released lease's pocket: the pocket that Released
+-- carries.
+enum PocketFate { queued | idle }
 
 ------------------------------------------------------------
 -- Entities
@@ -461,6 +472,11 @@ rule PublishIntoNewPocket {
         status: queued
     )
     ensures: queue.next_position = record_position + 1
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.created
+    )
 }
 
 -- A publish into an existing pocket that adds or raises a record emits
@@ -488,6 +504,11 @@ rule PublishNewKey {
     )
     ensures: queue.next_position = position + 1
     ensures: PocketTouched(pocket_key: pocket_key)
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.new_key
+    )
 }
 
 -- The loser is a version no consumer holds: the record is queued, or it
@@ -518,6 +539,11 @@ rule Supersede {
     ensures: record.rank = rank
     ensures: record.payload = payload
     ensures: PocketTouched(pocket_key: pocket_key)
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.superseded
+    )
     ensures: queue.latest = at
 }
 
@@ -542,6 +568,11 @@ rule DeferBehindHeldVersion {
     ensures: record.deferred_position = position
     ensures: queue.next_position = position + 1
     ensures: PocketTouched(pocket_key: pocket_key)
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.superseded
+    )
 }
 
 rule DropStalePublish {
@@ -560,6 +591,11 @@ rule DropStalePublish {
         reason: stale,
         shed_at: at,
         expires_at: at + config.superseded_ttl
+    )
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.stale
     )
     ensures: queue.latest = at
 }
@@ -639,7 +675,13 @@ rule PullWithinLease {
     ensures:
         for record in batch:
             Handed(pocket: pocket, record_key: record.key)
-    ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
+    ensures: Batch(
+        consumer: consumer,
+        lease: lease,
+        pocket: pocket,
+        expires_at: at + config.lease_ttl,
+        records: batch
+    )
     ensures: queue.latest = at
 }
 
@@ -675,6 +717,7 @@ rule PullClaimsFrontPocket {
         consumer: consumer,
         lease: Lease{id: lease_id},
         pocket: pocket,
+        expires_at: at + config.lease_ttl,
         records: batch
     )
     ensures: queue.latest = at
@@ -738,6 +781,12 @@ rule AckMarksRecord {
     ensures: lease.expires_at = at + config.lease_ttl
     ensures: pocket.consecutive_expiries = 0
     ensures: record.mark = acked
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
+    )
     ensures: queue.latest = at
 }
 
@@ -752,6 +801,12 @@ rule AckRepeats {
     requires: record.status = held
     requires: record.mark = acked
     ensures: lease.expires_at = at + config.lease_ttl
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
+    )
     ensures: queue.latest = at
 }
 
@@ -769,6 +824,12 @@ rule NackMarksRecord {
     ensures: pocket.consecutive_expiries = 0
     ensures: record.mark = nacked
     ensures: record.nacked_at = at
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
+    )
     ensures: queue.latest = at
 }
 
@@ -783,6 +844,12 @@ rule NackRepeats {
     requires: record.status = held
     requires: record.mark = nacked
     ensures: lease.expires_at = at + config.lease_ttl
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
+    )
     ensures: queue.latest = at
 }
 
@@ -799,6 +866,11 @@ rule Renew {
     requires: lease.status = active
     requires: lease.consumer = consumer
     ensures: lease.expires_at = at + config.lease_ttl
+    ensures: Renewed(
+        consumer: consumer,
+        lease: lease,
+        expires_at: at + config.lease_ttl
+    )
     ensures: queue.latest = at
 }
 
@@ -822,6 +894,7 @@ rule ReleaseRequeuesPocket {
     ensures: pocket.position = position
     ensures: pocket.consecutive_expiries = 0
     ensures: queue.next_position = position + 1
+    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
     ensures: queue.latest = at
 }
 
@@ -845,6 +918,7 @@ rule ReleaseIdlesEmptyPocket {
     ensures: pocket.status = idle
     ensures: pocket.position = null
     ensures: pocket.consecutive_expiries = 0
+    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.idle)
     ensures: queue.latest = at
 }
 

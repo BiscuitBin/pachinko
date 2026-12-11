@@ -177,9 +177,8 @@ pub(crate) struct Walk {
     now: Timestamp,
     /// Every lease id a pull has handed out, in order.
     issued: Vec<LeaseId>,
-    /// Every lease that has ended, as the release or the tick that ended it
-    /// returned it.
-    pub(crate) ended: BTreeMap<LeaseId, Lease>,
+    /// Every lease id that has ended, by release or lapse.
+    pub(crate) ended: BTreeSet<LeaseId>,
     /// The `(pocket, record)` keys each lease has handed out. A key stays until the
     /// lease ends, acked, nacked or neither, so it is never handed out twice under
     /// one lease.
@@ -198,6 +197,7 @@ struct Turn<'w> {
     config: Config,
     reads: bool,
     lapsed: Vec<Lease>,
+    released: Option<LeaseId>,
     walk: &'w mut Walk,
 }
 
@@ -212,6 +212,7 @@ impl<'w> Turn<'w> {
             config,
             reads: false,
             lapsed: Vec::new(),
+            released: None,
             walk,
         }
     }
@@ -487,21 +488,18 @@ fn release<R: PocketRecords, C: Clock, L: LeaseIds>(
     let config = turn.config.clone();
     let (expected, rows) = turn.expected.release(&consumer, lease, turn.now, &config);
     let got = queue.release(&consumer, lease);
-    let fields = got
-        .as_ref()
-        .map(|(fate, lease)| (*fate, ended(lease)))
-        .map_err(Clone::clone);
-    assert_eq!(fields, expected, "release");
+    assert_eq!(got, expected, "release");
     turn.reads = got.is_ok();
     turn.reach(format!(
         "release {}",
-        action_label(&fields.map(|(fate, _)| fate))
+        action_label(&got.as_ref().map(|(fate, _)| *fate).map_err(Clone::clone))
     ));
     for row in rows {
         turn.reach(format!("release {row}"));
     }
-    if let Ok((_, lease)) = got {
-        turn.lapsed.push(lease);
+    if let Ok((_, id)) = got {
+        assert_eq!(id, lease);
+        turn.released = Some(id);
     }
     late_or_behind(turn, "release", late);
 }
@@ -610,6 +608,7 @@ fn finish(turn: Turn<'_>, post: &Snapshot, config: &Config) {
         now,
         reads,
         lapsed,
+        released,
         walk,
         ..
     } = turn;
@@ -626,11 +625,14 @@ fn finish(turn: Turn<'_>, post: &Snapshot, config: &Config) {
     assert!(post.latest >= pre.latest, "TimeNeverDecreases");
     assert_eq!(walk.now, post.latest, "walk.now agrees with queue.latest");
     invariants::check_invariants(post, config);
-    invariants::check_transitions(&pre, post, &lapsed, &walk.ended);
+    invariants::check_transitions(&pre, post, &lapsed, released, &walk.ended);
     for lease in lapsed {
         invariants::ended_after_grant(&lease);
         invariants::ended_not_after_latest(&lease, post.latest);
-        walk.ended.insert(lease.id, lease);
+        walk.ended.insert(lease.id);
+    }
+    if let Some(id) = released {
+        walk.ended.insert(id);
     }
     note_states(post, walk);
 }
