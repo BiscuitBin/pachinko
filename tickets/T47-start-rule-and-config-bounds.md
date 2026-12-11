@@ -2870,7 +2870,2679 @@ Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), t
   - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
   - Removed: none.
 
+##### Draft `form-1g-given-kept-five-guards`
+
+Same as `form-1a-given-kept-count`, omitting `requires: Queues.count = 0` so `StartDeployment` has only the five config-bound `requires:` (the deployment boundary supplies `Start()` once). Added after review `8c4db3b` (S1, S6).
+
+```diff
+diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -11,12 +11,13 @@
+ --   and its reconciliation when the lease ends were decided on 2026-11-13.
+ --
+ -- Includes
+---   Consumer, Pocket, Record, Lease, SupersededRecord,
+---   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
+---   release and lease expiry; parking after consecutive expiries;
+---   decay of superseded records and dead letters; the clock, the queue's
+---   time, which never decreases, and the tick that applies the lapses
+---   and the decays in a stated order and reports them.
++--   Queue, Consumer, Pocket, Record, Lease, SupersededRecord,
++--   DeadLetter; deployment start and configuration bounds; publish and
++--   supersede; claim, pull, ack, nack, renew, release and lease expiry;
++--   parking after consecutive expiries; decay of superseded records and
++--   dead letters; the clock, the queue's time, which never decreases,
++--   and the tick that applies the lapses and the decays in a stated
++--   order and reports them.
+ --
+ -- Excludes
+ --   - Storage, snapshots, replication and recovery: implementation.
+@@ -97,9 +98,10 @@
+ --     every lapse due, then every decay due.
+ --   Outcome: one trigger that is processed, with every rule its chain
+ --     reaches. A rejected action is no outcome.
+---   Latest time: the queue's time, the latest clock reading a rule has
+---     used. A rule that reads the clock stamps from it, never from an
+---     earlier reading.
++--   Latest time: the queue's time, starting at a floor at or before
++--     every clock reading and thereafter the latest clock reading a
++--     rule has used. A rule that reads the clock stamps from it, never
++--     from an earlier reading.
+ 
+ ------------------------------------------------------------
+ -- Given
+@@ -124,9 +126,9 @@ given {
+ --
+ -- latest is the latest time. Every rule that reads the clock takes the
+ -- greater of now and latest, stamps from that and sets latest to it,
+--- so latest never decreases (see Clock). Like next_position it has no
+--- first value until the module states the start of a deployment; a
+--- first value at or before every reading holds nothing back.
++-- so latest never decreases (see Clock). StartDeployment sets latest
++-- to earliest_timestamp(), a floor at or before every clock reading,
++-- next_position to 0 and last_lease_id to 0.
+ entity Queue {
+     next_position: Integer
+     latest: Timestamp
+@@ -340,6 +342,38 @@ config {
+ -- Rules
+ ------------------------------------------------------------
+ 
++-- Start ----------------------------------------------------
++-- A deployment starts once, creating the one Queue, only when all five
++-- configuration bounds hold: ExpiryLimitPositive
++-- (max_consecutive_expiries >= 1), PullBatchPositive
++-- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
++-- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
++-- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
++-- whose config breaks any bound is refused as ConfigRefused and creates
++-- no Queue (see StartRefusals).
++--
++-- earliest_timestamp() is a black box: a Timestamp at or before every
++-- clock reading. Starting a deployment reads no clock, so the first
++-- rule that reads the clock stamps its own reading and holds nothing
++-- back. Decided by the maintainer on 2026-12-10.
++--
++-- StartDeployment has only the five config bounds as requires;
++-- the deployment boundary supplies Start() once.
++
++rule StartDeployment {
++    when: Start()
++    requires: config.max_consecutive_expiries >= 1
++    requires: config.max_pull_batch >= 1
++    requires: config.lease_ttl >= 0.seconds
++    requires: config.superseded_ttl >= 0.seconds
++    requires: config.dead_letter_ttl >= 0.seconds
++    ensures: Queue.created(
++        next_position: 0,
++        latest: earliest_timestamp(),
++        last_lease_id: 0
++    )
++}
++
+ -- Clock ----------------------------------------------------
+ -- now is the deployment's clock, read when a trigger is processed. The
+ -- module names no source for it. A reading can be earlier than one
+@@ -1144,32 +1178,33 @@ rule DeadLetterDecays {
+ -- Invariants
+ ------------------------------------------------------------
+ 
+--- The model is defined for max_consecutive_expiries >= 1: a pocket parks on
+--- its max_consecutive_expiries-th consecutive lapse, and at 0 the parking
+--- rule would raise consecutive_expiries above the limit.
++-- StartDeployment requires max_consecutive_expiries >= 1, and no rule
++-- changes config: a pocket parks on its max_consecutive_expiries-th
++-- consecutive lapse, and at 0 the parking rule would raise
++-- consecutive_expiries above the limit.
+ invariant ExpiryLimitPositive {
+     config.max_consecutive_expiries >= 1
+ }
+ 
+--- The model is defined for max_pull_batch >= 1: below that no pull can
+--- hand out a record, so no record ever leaves queued. The figure itself
+--- is a deployment's to choose.
++-- StartDeployment requires max_pull_batch >= 1, and no rule changes
++-- config: below that no pull can hand out a record, so no record ever
++-- leaves queued. The figure itself is a deployment's to choose.
+ invariant PullBatchPositive {
+     config.max_pull_batch >= 1
+ }
+ 
+--- The model is defined for non-negative TTLs: each stamps an expires_at at
+--- or after the timestamp it is measured from, which GrantedBeforeExpiry,
+--- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
+--- expires_at then equals that timestamp. A dead letter's expires_at is
+--- measured from its lease's end, which is at or after its nacked_at
+--- because the queue's time never decreases (see Clock), so
+--- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
+--- and the nack and the lease's end share a timestamp. A lease's
+--- expires_at moves with each renewal, ack, nack and pull while
+--- granted_at stays, so GrantedBeforeExpiry holds with equality at a zero
+--- lease_ttl only until the first of them at a later timestamp. A
+--- positive floor is the maintainer's to set.
++-- StartDeployment requires non-negative TTLs, and no rule changes config:
++-- each stamps an expires_at at or after the timestamp it is measured
++-- from, which GrantedBeforeExpiry, ShedBeforeExpiry and
++-- NackedBeforeExpiry assert. A zero TTL is admitted; expires_at then
++-- equals that timestamp. A dead letter's expires_at is measured from its
++-- lease's end, which is at or after its nacked_at because the queue's
++-- time never decreases (see Clock), so NackedBeforeExpiry holds with
++-- equality only when dead_letter_ttl is 0 and the nack and the lease's
++-- end share a timestamp. A lease's expires_at moves with each renewal,
++-- ack, nack and pull while granted_at stays, so GrantedBeforeExpiry
++-- holds with equality at a zero lease_ttl only until the first of them
++-- at a later timestamp. A positive floor is the maintainer's to set.
+ invariant LeaseTtlNonNegative {
+     config.lease_ttl >= 0.seconds
+ }
+@@ -1320,6 +1355,20 @@ invariant DeadLetterNackNotAfterLatest {
+ -- Surfaces
+ ------------------------------------------------------------
+ 
++-- The boundary with whatever starts a deployment.
++surface Deployment {
++    provides:
++        Start()
++
++    @guarantee StartRefusals
++        -- A start whose config breaks one or more of its five bounds
++        -- is refused as ConfigRefused and creates no Queue. The
++        -- refusal lists every bound the config breaks, in the order
++        -- the module declares them: ExpiryLimitPositive,
++        -- PullBatchPositive, LeaseTtlNonNegative,
++        -- SupersededTtlNonNegative and DeadLetterTtlNonNegative.
++}
++
+ surface Publishing {
+     provides:
+         Publish(pocket_key, record_key, rank, payload)
+```
+
+MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-1g-given-kept-five-guards`.
+
+##### Draft `form-2c-given-removed-unspecified-pos`
+
+Same as `form-2b-given-removed-pocket-queue`, setting `next_position: initial_position()` (zero-argument black box) to test the unspecified first-position spelling on the `given`-removed shape. Added after review `8c4db3b` (S5).
+
+```diff
+diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -11,12 +11,13 @@
+ --   and its reconciliation when the lease ends were decided on 2026-11-13.
+ --
+ -- Includes
+---   Consumer, Pocket, Record, Lease, SupersededRecord,
+---   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
+---   release and lease expiry; parking after consecutive expiries;
+---   decay of superseded records and dead letters; the clock, the queue's
+---   time, which never decreases, and the tick that applies the lapses
+---   and the decays in a stated order and reports them.
++--   Queue, Consumer, Pocket, Record, Lease, SupersededRecord,
++--   DeadLetter; deployment start and configuration bounds; publish and
++--   supersede; claim, pull, ack, nack, renew, release and lease expiry;
++--   parking after consecutive expiries; decay of superseded records and
++--   dead letters; the clock, the queue's time, which never decreases,
++--   and the tick that applies the lapses and the decays in a stated
++--   order and reports them.
+ --
+ -- Excludes
+ --   - Storage, snapshots, replication and recovery: implementation.
+@@ -97,18 +98,10 @@
+ --     every lapse due, then every decay due.
+ --   Outcome: one trigger that is processed, with every rule its chain
+ --     reaches. A rejected action is no outcome.
+---   Latest time: the queue's time, the latest clock reading a rule has
+---     used. A rule that reads the clock stamps from it, never from an
+---     earlier reading.
+-
+-------------------------------------------------------------
+--- Given
+-------------------------------------------------------------
+-
+--- The deployment's one queue, the Scope's "one queue of pockets".
+-given {
+-    queue: Queue
+-}
++--   Latest time: the queue's time, starting at a floor at or before
++--     every clock reading and thereafter the latest clock reading a
++--     rule has used. A rule that reads the clock stamps from it, never
++--     from an earlier reading.
+ 
+ ------------------------------------------------------------
+ -- Entities
+@@ -124,10 +117,12 @@ given {
+ --
+ -- latest is the latest time. Every rule that reads the clock takes the
+ -- greater of now and latest, stamps from that and sets latest to it,
+--- so latest never decreases (see Clock). Like next_position it has no
+--- first value until the module states the start of a deployment; a
+--- first value at or before every reading holds nothing back.
++-- so latest never decreases (see Clock). StartDeployment sets latest
++-- to earliest_timestamp(), a floor at or before every clock reading,
++-- next_position to initial_position() (unspecified by this module)
++-- and last_lease_id to 0.
+ entity Queue {
++    key: String
+     next_position: Integer
+     latest: Timestamp
+     -- The id of the lease granted last, as a number. Every lease granted
+@@ -151,6 +146,7 @@ external entity Consumer {
+ -- an idle or parked pocket has no position.
+ entity Pocket {
+     key: String
++    queue: Queue
+     status: queued | leased | idle | parked
+     position: Integer when status = queued | leased
+     consecutive_expiries: Integer
+@@ -340,6 +336,40 @@ config {
+ -- Rules
+ ------------------------------------------------------------
+ 
++-- Start ----------------------------------------------------
++-- A deployment starts once, creating the one Queue, only when all five
++-- configuration bounds hold: ExpiryLimitPositive
++-- (max_consecutive_expiries >= 1), PullBatchPositive
++-- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
++-- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
++-- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
++-- whose config breaks any bound is refused as ConfigRefused and creates
++-- no Queue (see StartRefusals).
++--
++-- earliest_timestamp() is a black box: a Timestamp at or before every
++-- clock reading. Starting a deployment reads no clock, so the first
++-- rule that reads the clock stamps its own reading and holds nothing
++-- back. Decided by the maintainer on 2026-12-10.
++--
++-- initial_position() is a black box: the starting integer an
++-- implementation chooses for Queue.next_position.
++
++rule StartDeployment {
++    when: Start()
++    requires: not exists Queue{key: "default"}
++    requires: config.max_consecutive_expiries >= 1
++    requires: config.max_pull_batch >= 1
++    requires: config.lease_ttl >= 0.seconds
++    requires: config.superseded_ttl >= 0.seconds
++    requires: config.dead_letter_ttl >= 0.seconds
++    ensures: Queue.created(
++        key: "default",
++        next_position: initial_position(),
++        latest: earliest_timestamp(),
++        last_lease_id: 0
++    )
++}
++
+ -- Clock ----------------------------------------------------
+ -- now is the deployment's clock, read when a trigger is processed. The
+ -- module names no source for it. A reading can be earlier than one
+@@ -443,11 +473,14 @@ config {
+ 
+ rule PublishIntoNewPocket {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     requires: not exists Pocket{key: pocket_key}
+     let pocket_position = queue.next_position
+     let record_position = queue.next_position + 1
+     ensures: Pocket.created(
+         key: pocket_key,
++        queue: queue,
+         status: queued,
+         position: pocket_position,
+         consecutive_expiries: 0
+@@ -474,6 +507,8 @@ rule PublishIntoNewPocket {
+ 
+ rule PublishNewKey {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: not exists Record{pocket: pocket, key: record_key}
+@@ -497,6 +532,8 @@ rule PublishNewKey {
+ -- position does.
+ rule Supersede {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -529,6 +566,8 @@ rule Supersede {
+ -- the maintainer on 2026-11-13, closing open question 10.
+ rule DeferBehindHeldVersion {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     let record = Record{pocket: pocket, key: record_key}
+@@ -546,6 +585,8 @@ rule DeferBehindHeldVersion {
+ 
+ rule DropStalePublish {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -572,6 +613,8 @@ rule DropStalePublish {
+ 
+ rule ReviveIdlePocket {
+     when: PocketTouched(pocket_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: pocket.status = idle
+@@ -584,6 +627,8 @@ rule ReviveIdlePocket {
+ 
+ rule ReviveParkedPocket {
+     when: PocketTouched(pocket_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: pocket.status = parked
+@@ -627,6 +672,8 @@ rule ReviveParkedPocket {
+ -- only when a lease ends, in the rules under "Lease end".
+ rule PullWithinLease {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let lease = Lease{consumer: consumer, status: active}
+     requires: exists lease
+@@ -645,6 +692,8 @@ rule PullWithinLease {
+ 
+ rule PullClaimsFrontPocket {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: not exists Lease{consumer: consumer, status: active}
+     let free = Pockets where status = queued
+@@ -695,6 +744,8 @@ rule HoldRecord {
+ 
+ rule PullFindsNoPocket {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     requires: not exists Lease{consumer: consumer, status: active}
+     let free = Pockets where status = queued
+     requires: free.count = 0
+@@ -727,6 +778,8 @@ rule PullFindsNoPocket {
+ 
+ rule AckMarksRecord {
+     when: Ack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -743,6 +796,8 @@ rule AckMarksRecord {
+ 
+ rule AckRepeats {
+     when: Ack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -757,6 +812,8 @@ rule AckRepeats {
+ 
+ rule NackMarksRecord {
+     when: Nack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -774,6 +831,8 @@ rule NackMarksRecord {
+ 
+ rule NackRepeats {
+     when: Nack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -795,6 +854,8 @@ rule NackRepeats {
+ 
+ rule Renew {
+     when: Renew(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -804,6 +865,8 @@ rule Renew {
+ 
+ rule ReleaseRequeuesPocket {
+     when: Release(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -830,6 +893,8 @@ rule ReleaseRequeuesPocket {
+ -- Freed each one is sent removes it.
+ rule ReleaseIdlesEmptyPocket {
+     when: Release(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -871,7 +936,8 @@ rule ReleaseIdlesEmptyPocket {
+ -- front.
+ 
+ rule LeaseLapses {
+-    when: lease: Lease.expires_at <= max(now, queue.latest)
++    when: lease: Lease.expires_at <= max(now, lease.pocket.queue.latest)
++    let queue = lease.pocket.queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     ensures: LeaseLapsed(lease: lease, at: at)
+@@ -1122,19 +1188,23 @@ rule DeadLetterNackedVersionQueueDeferred {
+ -- Every tick moves the latest time on, with or without something due.
+ rule TickMovesTimeOn {
+     when: Tick()
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     ensures: queue.latest = at
+ }
+ 
+ rule SupersededRecordDecays {
+-    when: shed: SupersededRecord.expires_at <= max(now, queue.latest)
++    when: shed: SupersededRecord.expires_at <= max(now, shed.pocket.queue.latest)
++    let queue = shed.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists shed
+     ensures: queue.latest = at
+ }
+ 
+ rule DeadLetterDecays {
+-    when: letter: DeadLetter.expires_at <= max(now, queue.latest)
++    when: letter: DeadLetter.expires_at <= max(now, letter.pocket.queue.latest)
++    let queue = letter.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists letter
+     ensures: queue.latest = at
+@@ -1144,32 +1214,33 @@ rule DeadLetterDecays {
+ -- Invariants
+ ------------------------------------------------------------
+ 
+--- The model is defined for max_consecutive_expiries >= 1: a pocket parks on
+--- its max_consecutive_expiries-th consecutive lapse, and at 0 the parking
+--- rule would raise consecutive_expiries above the limit.
++-- StartDeployment requires max_consecutive_expiries >= 1, and no rule
++-- changes config: a pocket parks on its max_consecutive_expiries-th
++-- consecutive lapse, and at 0 the parking rule would raise
++-- consecutive_expiries above the limit.
+ invariant ExpiryLimitPositive {
+     config.max_consecutive_expiries >= 1
+ }
+ 
+--- The model is defined for max_pull_batch >= 1: below that no pull can
+--- hand out a record, so no record ever leaves queued. The figure itself
+--- is a deployment's to choose.
++-- StartDeployment requires max_pull_batch >= 1, and no rule changes
++-- config: below that no pull can hand out a record, so no record ever
++-- leaves queued. The figure itself is a deployment's to choose.
+ invariant PullBatchPositive {
+     config.max_pull_batch >= 1
+ }
+ 
+--- The model is defined for non-negative TTLs: each stamps an expires_at at
+--- or after the timestamp it is measured from, which GrantedBeforeExpiry,
+--- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
+--- expires_at then equals that timestamp. A dead letter's expires_at is
+--- measured from its lease's end, which is at or after its nacked_at
+--- because the queue's time never decreases (see Clock), so
+--- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
+--- and the nack and the lease's end share a timestamp. A lease's
+--- expires_at moves with each renewal, ack, nack and pull while
+--- granted_at stays, so GrantedBeforeExpiry holds with equality at a zero
+--- lease_ttl only until the first of them at a later timestamp. A
+--- positive floor is the maintainer's to set.
++-- StartDeployment requires non-negative TTLs, and no rule changes config:
++-- each stamps an expires_at at or after the timestamp it is measured
++-- from, which GrantedBeforeExpiry, ShedBeforeExpiry and
++-- NackedBeforeExpiry assert. A zero TTL is admitted; expires_at then
++-- equals that timestamp. A dead letter's expires_at is measured from its
++-- lease's end, which is at or after its nacked_at because the queue's
++-- time never decreases (see Clock), so NackedBeforeExpiry holds with
++-- equality only when dead_letter_ttl is 0 and the nack and the lease's
++-- end share a timestamp. A lease's expires_at moves with each renewal,
++-- ack, nack and pull while granted_at stays, so GrantedBeforeExpiry
++-- holds with equality at a zero lease_ttl only until the first of them
++-- at a later timestamp. A positive floor is the maintainer's to set.
+ invariant LeaseTtlNonNegative {
+     config.lease_ttl >= 0.seconds
+ }
+@@ -1192,8 +1263,9 @@ invariant UniqueLeaseId {
+ 
+ -- Over the leases that are kept: none has an id above the last granted.
+ invariant LeaseIdsBelowLast {
+-    for l in Leases:
+-        l.id <= queue.last_lease_id
++    for q in Queues:
++        for l in Leases:
++            l.id <= q.last_lease_id
+ }
+ 
+ invariant OnePocketPerKey {
+@@ -1250,13 +1322,15 @@ invariant UniqueRecordPosition {
+ }
+ 
+ invariant PocketPositionsBelowNext {
+-    for p in Pockets:
+-        p.status in {queued, leased} implies p.position < queue.next_position
++    for q in Queues:
++        for p in Pockets:
++            p.status in {queued, leased} implies p.position < q.next_position
+ }
+ 
+ invariant RecordPositionsBelowNext {
+-    for r in Records:
+-        r.position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.position < q.next_position
+ }
+ 
+ -- A deferred version's arrival position came from the same counter as
+@@ -1281,9 +1355,10 @@ invariant UniqueArrivalPosition {
+ }
+ 
+ invariant ArrivalPositionsBelowNext {
+-    for r in Records:
+-        r.status = held and r.deferred_position != null
+-            implies r.deferred_position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.deferred_position != null
++                implies r.deferred_position < q.next_position
+ }
+ 
+ -- Latest time. No stamp of a past event is later than queue.latest:
+@@ -1292,34 +1367,53 @@ invariant ArrivalPositionsBelowNext {
+ -- expires_at is a time plus a TTL and is later by design, so none of
+ -- these covers it.
+ invariant GrantedNotAfterLatest {
+-    for l in Leases:
+-        l.granted_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.granted_at <= q.latest
+ }
+ 
+ invariant EndedNotAfterLatest {
+-    for l in Leases:
+-        l.status in {released, expired} implies l.ended_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.status in {released, expired} implies l.ended_at <= q.latest
+ }
+ 
+ invariant ShedNotAfterLatest {
+-    for s in SupersededRecords:
+-        s.shed_at <= queue.latest
++    for q in Queues:
++        for s in SupersededRecords:
++            s.shed_at <= q.latest
+ }
+ 
+ invariant HeldNackNotAfterLatest {
+-    for r in Records:
+-        r.status = held and r.mark = nacked implies r.nacked_at <= queue.latest
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.mark = nacked implies r.nacked_at <= q.latest
+ }
+ 
+ invariant DeadLetterNackNotAfterLatest {
+-    for d in DeadLetters:
+-        d.nacked_at <= queue.latest
++    for q in Queues:
++        for d in DeadLetters:
++            d.nacked_at <= q.latest
+ }
+ 
+ ------------------------------------------------------------
+ -- Surfaces
+ ------------------------------------------------------------
+ 
++-- The boundary with whatever starts a deployment.
++surface Deployment {
++    provides:
++        Start()
++
++    @guarantee StartRefusals
++        -- A start whose config breaks one or more of its five bounds
++        -- is refused as ConfigRefused and creates no Queue. The
++        -- refusal lists every bound the config breaks, in the order
++        -- the module declares them: ExpiryLimitPositive,
++        -- PullBatchPositive, LeaseTtlNonNegative,
++        -- SupersededTtlNonNegative and DeadLetterTtlNonNegative.
++}
++
+ surface Publishing {
+     provides:
+         Publish(pocket_key, record_key, rank, payload)
+```
+
+MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-2c-given-removed-unspecified-pos`.
+
+##### Draft `form-2d-given-removed-prestart-surface`
+
+Same as `form-2b-given-removed-pocket-queue`, omitting the sixth `requires:` on `StartDeployment` and gating `surface Deployment` with `provides: Start() when Queues.count = 0` (pre-start availability). Added after review `8c4db3b` (S1).
+
+```diff
+diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -11,12 +11,13 @@
+ --   and its reconciliation when the lease ends were decided on 2026-11-13.
+ --
+ -- Includes
+---   Consumer, Pocket, Record, Lease, SupersededRecord,
+---   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
+---   release and lease expiry; parking after consecutive expiries;
+---   decay of superseded records and dead letters; the clock, the queue's
+---   time, which never decreases, and the tick that applies the lapses
+---   and the decays in a stated order and reports them.
++--   Queue, Consumer, Pocket, Record, Lease, SupersededRecord,
++--   DeadLetter; deployment start and configuration bounds; publish and
++--   supersede; claim, pull, ack, nack, renew, release and lease expiry;
++--   parking after consecutive expiries; decay of superseded records and
++--   dead letters; the clock, the queue's time, which never decreases,
++--   and the tick that applies the lapses and the decays in a stated
++--   order and reports them.
+ --
+ -- Excludes
+ --   - Storage, snapshots, replication and recovery: implementation.
+@@ -97,18 +98,10 @@
+ --     every lapse due, then every decay due.
+ --   Outcome: one trigger that is processed, with every rule its chain
+ --     reaches. A rejected action is no outcome.
+---   Latest time: the queue's time, the latest clock reading a rule has
+---     used. A rule that reads the clock stamps from it, never from an
+---     earlier reading.
+-
+-------------------------------------------------------------
+--- Given
+-------------------------------------------------------------
+-
+--- The deployment's one queue, the Scope's "one queue of pockets".
+-given {
+-    queue: Queue
+-}
++--   Latest time: the queue's time, starting at a floor at or before
++--     every clock reading and thereafter the latest clock reading a
++--     rule has used. A rule that reads the clock stamps from it, never
++--     from an earlier reading.
+ 
+ ------------------------------------------------------------
+ -- Entities
+@@ -124,10 +117,11 @@ given {
+ --
+ -- latest is the latest time. Every rule that reads the clock takes the
+ -- greater of now and latest, stamps from that and sets latest to it,
+--- so latest never decreases (see Clock). Like next_position it has no
+--- first value until the module states the start of a deployment; a
+--- first value at or before every reading holds nothing back.
++-- so latest never decreases (see Clock). StartDeployment sets latest
++-- to earliest_timestamp(), a floor at or before every clock reading,
++-- next_position to 0 and last_lease_id to 0.
+ entity Queue {
++    key: String
+     next_position: Integer
+     latest: Timestamp
+     -- The id of the lease granted last, as a number. Every lease granted
+@@ -151,6 +145,7 @@ external entity Consumer {
+ -- an idle or parked pocket has no position.
+ entity Pocket {
+     key: String
++    queue: Queue
+     status: queued | leased | idle | parked
+     position: Integer when status = queued | leased
+     consecutive_expiries: Integer
+@@ -340,6 +335,36 @@ config {
+ -- Rules
+ ------------------------------------------------------------
+ 
++-- Start ----------------------------------------------------
++-- A deployment starts once, creating the one Queue, only when all five
++-- configuration bounds hold: ExpiryLimitPositive
++-- (max_consecutive_expiries >= 1), PullBatchPositive
++-- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
++-- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
++-- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
++-- whose config breaks any bound is refused as ConfigRefused and creates
++-- no Queue (see StartRefusals).
++--
++-- earliest_timestamp() is a black box: a Timestamp at or before every
++-- clock reading. Starting a deployment reads no clock, so the first
++-- rule that reads the clock stamps its own reading and holds nothing
++-- back. Decided by the maintainer on 2026-12-10.
++
++rule StartDeployment {
++    when: Start()
++    requires: config.max_consecutive_expiries >= 1
++    requires: config.max_pull_batch >= 1
++    requires: config.lease_ttl >= 0.seconds
++    requires: config.superseded_ttl >= 0.seconds
++    requires: config.dead_letter_ttl >= 0.seconds
++    ensures: Queue.created(
++        key: "default",
++        next_position: 0,
++        latest: earliest_timestamp(),
++        last_lease_id: 0
++    )
++}
++
+ -- Clock ----------------------------------------------------
+ -- now is the deployment's clock, read when a trigger is processed. The
+ -- module names no source for it. A reading can be earlier than one
+@@ -443,11 +468,14 @@ config {
+ 
+ rule PublishIntoNewPocket {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     requires: not exists Pocket{key: pocket_key}
+     let pocket_position = queue.next_position
+     let record_position = queue.next_position + 1
+     ensures: Pocket.created(
+         key: pocket_key,
++        queue: queue,
+         status: queued,
+         position: pocket_position,
+         consecutive_expiries: 0
+@@ -474,6 +502,8 @@ rule PublishIntoNewPocket {
+ 
+ rule PublishNewKey {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: not exists Record{pocket: pocket, key: record_key}
+@@ -497,6 +527,8 @@ rule PublishNewKey {
+ -- position does.
+ rule Supersede {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -529,6 +561,8 @@ rule Supersede {
+ -- the maintainer on 2026-11-13, closing open question 10.
+ rule DeferBehindHeldVersion {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     let record = Record{pocket: pocket, key: record_key}
+@@ -546,6 +580,8 @@ rule DeferBehindHeldVersion {
+ 
+ rule DropStalePublish {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -572,6 +608,8 @@ rule DropStalePublish {
+ 
+ rule ReviveIdlePocket {
+     when: PocketTouched(pocket_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: pocket.status = idle
+@@ -584,6 +622,8 @@ rule ReviveIdlePocket {
+ 
+ rule ReviveParkedPocket {
+     when: PocketTouched(pocket_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: pocket.status = parked
+@@ -627,6 +667,8 @@ rule ReviveParkedPocket {
+ -- only when a lease ends, in the rules under "Lease end".
+ rule PullWithinLease {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let lease = Lease{consumer: consumer, status: active}
+     requires: exists lease
+@@ -645,6 +687,8 @@ rule PullWithinLease {
+ 
+ rule PullClaimsFrontPocket {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: not exists Lease{consumer: consumer, status: active}
+     let free = Pockets where status = queued
+@@ -695,6 +739,8 @@ rule HoldRecord {
+ 
+ rule PullFindsNoPocket {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     requires: not exists Lease{consumer: consumer, status: active}
+     let free = Pockets where status = queued
+     requires: free.count = 0
+@@ -727,6 +773,8 @@ rule PullFindsNoPocket {
+ 
+ rule AckMarksRecord {
+     when: Ack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -743,6 +791,8 @@ rule AckMarksRecord {
+ 
+ rule AckRepeats {
+     when: Ack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -757,6 +807,8 @@ rule AckRepeats {
+ 
+ rule NackMarksRecord {
+     when: Nack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -774,6 +826,8 @@ rule NackMarksRecord {
+ 
+ rule NackRepeats {
+     when: Nack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -795,6 +849,8 @@ rule NackRepeats {
+ 
+ rule Renew {
+     when: Renew(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -804,6 +860,8 @@ rule Renew {
+ 
+ rule ReleaseRequeuesPocket {
+     when: Release(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -830,6 +888,8 @@ rule ReleaseRequeuesPocket {
+ -- Freed each one is sent removes it.
+ rule ReleaseIdlesEmptyPocket {
+     when: Release(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -871,7 +931,8 @@ rule ReleaseIdlesEmptyPocket {
+ -- front.
+ 
+ rule LeaseLapses {
+-    when: lease: Lease.expires_at <= max(now, queue.latest)
++    when: lease: Lease.expires_at <= max(now, lease.pocket.queue.latest)
++    let queue = lease.pocket.queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     ensures: LeaseLapsed(lease: lease, at: at)
+@@ -1122,19 +1183,23 @@ rule DeadLetterNackedVersionQueueDeferred {
+ -- Every tick moves the latest time on, with or without something due.
+ rule TickMovesTimeOn {
+     when: Tick()
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     ensures: queue.latest = at
+ }
+ 
+ rule SupersededRecordDecays {
+-    when: shed: SupersededRecord.expires_at <= max(now, queue.latest)
++    when: shed: SupersededRecord.expires_at <= max(now, shed.pocket.queue.latest)
++    let queue = shed.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists shed
+     ensures: queue.latest = at
+ }
+ 
+ rule DeadLetterDecays {
+-    when: letter: DeadLetter.expires_at <= max(now, queue.latest)
++    when: letter: DeadLetter.expires_at <= max(now, letter.pocket.queue.latest)
++    let queue = letter.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists letter
+     ensures: queue.latest = at
+@@ -1144,32 +1209,33 @@ rule DeadLetterDecays {
+ -- Invariants
+ ------------------------------------------------------------
+ 
+--- The model is defined for max_consecutive_expiries >= 1: a pocket parks on
+--- its max_consecutive_expiries-th consecutive lapse, and at 0 the parking
+--- rule would raise consecutive_expiries above the limit.
++-- StartDeployment requires max_consecutive_expiries >= 1, and no rule
++-- changes config: a pocket parks on its max_consecutive_expiries-th
++-- consecutive lapse, and at 0 the parking rule would raise
++-- consecutive_expiries above the limit.
+ invariant ExpiryLimitPositive {
+     config.max_consecutive_expiries >= 1
+ }
+ 
+--- The model is defined for max_pull_batch >= 1: below that no pull can
+--- hand out a record, so no record ever leaves queued. The figure itself
+--- is a deployment's to choose.
++-- StartDeployment requires max_pull_batch >= 1, and no rule changes
++-- config: below that no pull can hand out a record, so no record ever
++-- leaves queued. The figure itself is a deployment's to choose.
+ invariant PullBatchPositive {
+     config.max_pull_batch >= 1
+ }
+ 
+--- The model is defined for non-negative TTLs: each stamps an expires_at at
+--- or after the timestamp it is measured from, which GrantedBeforeExpiry,
+--- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
+--- expires_at then equals that timestamp. A dead letter's expires_at is
+--- measured from its lease's end, which is at or after its nacked_at
+--- because the queue's time never decreases (see Clock), so
+--- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
+--- and the nack and the lease's end share a timestamp. A lease's
+--- expires_at moves with each renewal, ack, nack and pull while
+--- granted_at stays, so GrantedBeforeExpiry holds with equality at a zero
+--- lease_ttl only until the first of them at a later timestamp. A
+--- positive floor is the maintainer's to set.
++-- StartDeployment requires non-negative TTLs, and no rule changes config:
++-- each stamps an expires_at at or after the timestamp it is measured
++-- from, which GrantedBeforeExpiry, ShedBeforeExpiry and
++-- NackedBeforeExpiry assert. A zero TTL is admitted; expires_at then
++-- equals that timestamp. A dead letter's expires_at is measured from its
++-- lease's end, which is at or after its nacked_at because the queue's
++-- time never decreases (see Clock), so NackedBeforeExpiry holds with
++-- equality only when dead_letter_ttl is 0 and the nack and the lease's
++-- end share a timestamp. A lease's expires_at moves with each renewal,
++-- ack, nack and pull while granted_at stays, so GrantedBeforeExpiry
++-- holds with equality at a zero lease_ttl only until the first of them
++-- at a later timestamp. A positive floor is the maintainer's to set.
+ invariant LeaseTtlNonNegative {
+     config.lease_ttl >= 0.seconds
+ }
+@@ -1192,8 +1258,9 @@ invariant UniqueLeaseId {
+ 
+ -- Over the leases that are kept: none has an id above the last granted.
+ invariant LeaseIdsBelowLast {
+-    for l in Leases:
+-        l.id <= queue.last_lease_id
++    for q in Queues:
++        for l in Leases:
++            l.id <= q.last_lease_id
+ }
+ 
+ invariant OnePocketPerKey {
+@@ -1250,13 +1317,15 @@ invariant UniqueRecordPosition {
+ }
+ 
+ invariant PocketPositionsBelowNext {
+-    for p in Pockets:
+-        p.status in {queued, leased} implies p.position < queue.next_position
++    for q in Queues:
++        for p in Pockets:
++            p.status in {queued, leased} implies p.position < q.next_position
+ }
+ 
+ invariant RecordPositionsBelowNext {
+-    for r in Records:
+-        r.position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.position < q.next_position
+ }
+ 
+ -- A deferred version's arrival position came from the same counter as
+@@ -1281,9 +1350,10 @@ invariant UniqueArrivalPosition {
+ }
+ 
+ invariant ArrivalPositionsBelowNext {
+-    for r in Records:
+-        r.status = held and r.deferred_position != null
+-            implies r.deferred_position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.deferred_position != null
++                implies r.deferred_position < q.next_position
+ }
+ 
+ -- Latest time. No stamp of a past event is later than queue.latest:
+@@ -1292,34 +1362,53 @@ invariant ArrivalPositionsBelowNext {
+ -- expires_at is a time plus a TTL and is later by design, so none of
+ -- these covers it.
+ invariant GrantedNotAfterLatest {
+-    for l in Leases:
+-        l.granted_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.granted_at <= q.latest
+ }
+ 
+ invariant EndedNotAfterLatest {
+-    for l in Leases:
+-        l.status in {released, expired} implies l.ended_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.status in {released, expired} implies l.ended_at <= q.latest
+ }
+ 
+ invariant ShedNotAfterLatest {
+-    for s in SupersededRecords:
+-        s.shed_at <= queue.latest
++    for q in Queues:
++        for s in SupersededRecords:
++            s.shed_at <= q.latest
+ }
+ 
+ invariant HeldNackNotAfterLatest {
+-    for r in Records:
+-        r.status = held and r.mark = nacked implies r.nacked_at <= queue.latest
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.mark = nacked implies r.nacked_at <= q.latest
+ }
+ 
+ invariant DeadLetterNackNotAfterLatest {
+-    for d in DeadLetters:
+-        d.nacked_at <= queue.latest
++    for q in Queues:
++        for d in DeadLetters:
++            d.nacked_at <= q.latest
+ }
+ 
+ ------------------------------------------------------------
+ -- Surfaces
+ ------------------------------------------------------------
+ 
++-- The boundary with whatever starts a deployment.
++surface Deployment {
++    provides:
++        Start() when Queues.count = 0
++
++    @guarantee StartRefusals
++        -- A start whose config breaks one or more of its five bounds
++        -- is refused as ConfigRefused and creates no Queue. The
++        -- refusal lists every bound the config breaks, in the order
++        -- the module declares them: ExpiryLimitPositive,
++        -- PullBatchPositive, LeaseTtlNonNegative,
++        -- SupersededTtlNonNegative and DeadLetterTtlNonNegative.
++}
++
+ surface Publishing {
+     provides:
+         Publish(pocket_key, record_key, rank, payload)
+```
+
+MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-2d-given-removed-prestart-surface`.
+
+##### Draft `form-2e-given-removed-for-queues`
+
+Removes `given { queue: Queue }` with no `Queue.key`; `StartDeployment` requires `Queues.count = 0`; the 18 non-temporal rules that read `queue` (plus `PullFindsNoPocket`) wrap their body in rule-level `for queue in Queues:`; `Pocket.queue` binds the three temporal `when:` triggers; the nine top-level invariants wrap in `for q in Queues:`. Added after review `8c4db3b` (S5).
+
+```diff
+diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -11,12 +11,13 @@
+ --   and its reconciliation when the lease ends were decided on 2026-11-13.
+ --
+ -- Includes
+---   Consumer, Pocket, Record, Lease, SupersededRecord,
+---   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
+---   release and lease expiry; parking after consecutive expiries;
+---   decay of superseded records and dead letters; the clock, the queue's
+---   time, which never decreases, and the tick that applies the lapses
+---   and the decays in a stated order and reports them.
++--   Queue, Consumer, Pocket, Record, Lease, SupersededRecord,
++--   DeadLetter; deployment start and configuration bounds; publish and
++--   supersede; claim, pull, ack, nack, renew, release and lease expiry;
++--   parking after consecutive expiries; decay of superseded records and
++--   dead letters; the clock, the queue's time, which never decreases,
++--   and the tick that applies the lapses and the decays in a stated
++--   order and reports them.
+ --
+ -- Excludes
+ --   - Storage, snapshots, replication and recovery: implementation.
+@@ -97,18 +98,10 @@
+ --     every lapse due, then every decay due.
+ --   Outcome: one trigger that is processed, with every rule its chain
+ --     reaches. A rejected action is no outcome.
+---   Latest time: the queue's time, the latest clock reading a rule has
+---     used. A rule that reads the clock stamps from it, never from an
+---     earlier reading.
+-
+-------------------------------------------------------------
+--- Given
+-------------------------------------------------------------
+-
+--- The deployment's one queue, the Scope's "one queue of pockets".
+-given {
+-    queue: Queue
+-}
++--   Latest time: the queue's time, starting at a floor at or before
++--     every clock reading and thereafter the latest clock reading a
++--     rule has used. A rule that reads the clock stamps from it, never
++--     from an earlier reading.
+ 
+ ------------------------------------------------------------
+ -- Entities
+@@ -124,9 +117,9 @@ given {
+ --
+ -- latest is the latest time. Every rule that reads the clock takes the
+ -- greater of now and latest, stamps from that and sets latest to it,
+--- so latest never decreases (see Clock). Like next_position it has no
+--- first value until the module states the start of a deployment; a
+--- first value at or before every reading holds nothing back.
++-- so latest never decreases (see Clock). StartDeployment sets latest
++-- to earliest_timestamp(), a floor at or before every clock reading,
++-- next_position to 0 and last_lease_id to 0.
+ entity Queue {
+     next_position: Integer
+     latest: Timestamp
+@@ -151,6 +144,7 @@ external entity Consumer {
+ -- an idle or parked pocket has no position.
+ entity Pocket {
+     key: String
++    queue: Queue
+     status: queued | leased | idle | parked
+     position: Integer when status = queued | leased
+     consecutive_expiries: Integer
+@@ -340,6 +334,36 @@ config {
+ -- Rules
+ ------------------------------------------------------------
+ 
++-- Start ----------------------------------------------------
++-- A deployment starts once, creating the one Queue, only when all five
++-- configuration bounds hold: ExpiryLimitPositive
++-- (max_consecutive_expiries >= 1), PullBatchPositive
++-- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
++-- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
++-- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
++-- whose config breaks any bound is refused as ConfigRefused and creates
++-- no Queue (see StartRefusals).
++--
++-- earliest_timestamp() is a black box: a Timestamp at or before every
++-- clock reading. Starting a deployment reads no clock, so the first
++-- rule that reads the clock stamps its own reading and holds nothing
++-- back. Decided by the maintainer on 2026-12-10.
++
++rule StartDeployment {
++    when: Start()
++    requires: Queues.count = 0
++    requires: config.max_consecutive_expiries >= 1
++    requires: config.max_pull_batch >= 1
++    requires: config.lease_ttl >= 0.seconds
++    requires: config.superseded_ttl >= 0.seconds
++    requires: config.dead_letter_ttl >= 0.seconds
++    ensures: Queue.created(
++        next_position: 0,
++        latest: earliest_timestamp(),
++        last_lease_id: 0
++    )
++}
++
+ -- Clock ----------------------------------------------------
+ -- now is the deployment's clock, read when a trigger is processed. The
+ -- module names no source for it. A reading can be earlier than one
+@@ -443,24 +467,26 @@ config {
+ 
+ rule PublishIntoNewPocket {
+     when: Publish(pocket_key, record_key, rank, payload)
+-    requires: not exists Pocket{key: pocket_key}
+-    let pocket_position = queue.next_position
+-    let record_position = queue.next_position + 1
+-    ensures: Pocket.created(
+-        key: pocket_key,
+-        status: queued,
+-        position: pocket_position,
+-        consecutive_expiries: 0
+-    )
+-    ensures: Record.created(
+-        pocket: Pocket{key: pocket_key},
+-        key: record_key,
+-        rank: rank,
+-        payload: payload,
+-        position: record_position,
+-        status: queued
+-    )
+-    ensures: queue.next_position = record_position + 1
++    for queue in Queues:
++        requires: not exists Pocket{key: pocket_key}
++        let pocket_position = queue.next_position
++        let record_position = queue.next_position + 1
++        ensures: Pocket.created(
++            key: pocket_key,
++            queue: queue,
++            status: queued,
++            position: pocket_position,
++            consecutive_expiries: 0
++        )
++        ensures: Record.created(
++            pocket: Pocket{key: pocket_key},
++            key: record_key,
++            rank: rank,
++            payload: payload,
++            position: record_position,
++            status: queued
++        )
++        ensures: queue.next_position = record_position + 1
+ }
+ 
+ -- A publish into an existing pocket that adds or raises a record emits
+@@ -474,20 +500,21 @@ rule PublishIntoNewPocket {
+ 
+ rule PublishNewKey {
+     when: Publish(pocket_key, record_key, rank, payload)
+-    let pocket = Pocket{key: pocket_key}
+-    requires: exists pocket
+-    requires: not exists Record{pocket: pocket, key: record_key}
+-    let position = queue.next_position
+-    ensures: Record.created(
+-        pocket: pocket,
+-        key: record_key,
+-        rank: rank,
+-        payload: payload,
+-        position: position,
+-        status: queued
+-    )
+-    ensures: queue.next_position = position + 1
+-    ensures: PocketTouched(pocket_key: pocket_key)
++    for queue in Queues:
++        let pocket = Pocket{key: pocket_key}
++        requires: exists pocket
++        requires: not exists Record{pocket: pocket, key: record_key}
++        let position = queue.next_position
++        ensures: Record.created(
++            pocket: pocket,
++            key: record_key,
++            rank: rank,
++            payload: payload,
++            position: position,
++            status: queued
++        )
++        ensures: queue.next_position = position + 1
++        ensures: PocketTouched(pocket_key: pocket_key)
+ }
+ 
+ -- The loser is a version no consumer holds: the record is queued, or it
+@@ -497,28 +524,29 @@ rule PublishNewKey {
+ -- position does.
+ rule Supersede {
+     when: Publish(pocket_key, record_key, rank, payload)
+-    let at = max(now, queue.latest)
+-    let pocket = Pocket{key: pocket_key}
+-    requires: exists pocket
+-    let record = Record{pocket: pocket, key: record_key}
+-    requires: exists record
+-    requires: rank > record.rank
+-    requires: record.status = queued or (record.status = held and record.deferred_position != null)
+-    let old_rank = record.rank
+-    let old_payload = record.payload
+-    ensures: SupersededRecord.created(
+-        pocket: pocket,
+-        key: record_key,
+-        rank: old_rank,
+-        payload: old_payload,
+-        reason: superseded,
+-        shed_at: at,
+-        expires_at: at + config.superseded_ttl
+-    )
+-    ensures: record.rank = rank
+-    ensures: record.payload = payload
+-    ensures: PocketTouched(pocket_key: pocket_key)
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        let pocket = Pocket{key: pocket_key}
++        requires: exists pocket
++        let record = Record{pocket: pocket, key: record_key}
++        requires: exists record
++        requires: rank > record.rank
++        requires: record.status = queued or (record.status = held and record.deferred_position != null)
++        let old_rank = record.rank
++        let old_payload = record.payload
++        ensures: SupersededRecord.created(
++            pocket: pocket,
++            key: record_key,
++            rank: old_rank,
++            payload: old_payload,
++            reason: superseded,
++            shed_at: at,
++            expires_at: at + config.superseded_ttl
++        )
++        ensures: record.rank = rank
++        ensures: record.payload = payload
++        ensures: PocketTouched(pocket_key: pocket_key)
++        ensures: queue.latest = at
+ }
+ 
+ -- The loser is the held version. It is not shed and nothing about it
+@@ -529,39 +557,41 @@ rule Supersede {
+ -- the maintainer on 2026-11-13, closing open question 10.
+ rule DeferBehindHeldVersion {
+     when: Publish(pocket_key, record_key, rank, payload)
+-    let pocket = Pocket{key: pocket_key}
+-    requires: exists pocket
+-    let record = Record{pocket: pocket, key: record_key}
+-    requires: exists record
+-    requires: rank > record.rank
+-    requires: record.status = held
+-    requires: record.deferred_position = null
+-    let position = queue.next_position
+-    ensures: record.rank = rank
+-    ensures: record.payload = payload
+-    ensures: record.deferred_position = position
+-    ensures: queue.next_position = position + 1
+-    ensures: PocketTouched(pocket_key: pocket_key)
++    for queue in Queues:
++        let pocket = Pocket{key: pocket_key}
++        requires: exists pocket
++        let record = Record{pocket: pocket, key: record_key}
++        requires: exists record
++        requires: rank > record.rank
++        requires: record.status = held
++        requires: record.deferred_position = null
++        let position = queue.next_position
++        ensures: record.rank = rank
++        ensures: record.payload = payload
++        ensures: record.deferred_position = position
++        ensures: queue.next_position = position + 1
++        ensures: PocketTouched(pocket_key: pocket_key)
+ }
+ 
+ rule DropStalePublish {
+     when: Publish(pocket_key, record_key, rank, payload)
+-    let at = max(now, queue.latest)
+-    let pocket = Pocket{key: pocket_key}
+-    requires: exists pocket
+-    let record = Record{pocket: pocket, key: record_key}
+-    requires: exists record
+-    requires: rank < record.rank
+-    ensures: SupersededRecord.created(
+-        pocket: pocket,
+-        key: record_key,
+-        rank: rank,
+-        payload: payload,
+-        reason: stale,
+-        shed_at: at,
+-        expires_at: at + config.superseded_ttl
+-    )
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        let pocket = Pocket{key: pocket_key}
++        requires: exists pocket
++        let record = Record{pocket: pocket, key: record_key}
++        requires: exists record
++        requires: rank < record.rank
++        ensures: SupersededRecord.created(
++            pocket: pocket,
++            key: record_key,
++            rank: rank,
++            payload: payload,
++            reason: stale,
++            shed_at: at,
++            expires_at: at + config.superseded_ttl
++        )
++        ensures: queue.latest = at
+ }
+ 
+ -- Only a publish revives a parked pocket: ReviveParkedPocket answers
+@@ -572,26 +602,28 @@ rule DropStalePublish {
+ 
+ rule ReviveIdlePocket {
+     when: PocketTouched(pocket_key)
+-    let pocket = Pocket{key: pocket_key}
+-    requires: exists pocket
+-    requires: pocket.status = idle
+-    let position = queue.next_position
+-    ensures: pocket.status = queued
+-    ensures: pocket.position = position
+-    ensures: pocket.consecutive_expiries = 0
+-    ensures: queue.next_position = position + 1
++    for queue in Queues:
++        let pocket = Pocket{key: pocket_key}
++        requires: exists pocket
++        requires: pocket.status = idle
++        let position = queue.next_position
++        ensures: pocket.status = queued
++        ensures: pocket.position = position
++        ensures: pocket.consecutive_expiries = 0
++        ensures: queue.next_position = position + 1
+ }
+ 
+ rule ReviveParkedPocket {
+     when: PocketTouched(pocket_key)
+-    let pocket = Pocket{key: pocket_key}
+-    requires: exists pocket
+-    requires: pocket.status = parked
+-    let position = queue.next_position
+-    ensures: pocket.status = queued
+-    ensures: pocket.position = position
+-    ensures: pocket.consecutive_expiries = 0
+-    ensures: queue.next_position = position + 1
++    for queue in Queues:
++        let pocket = Pocket{key: pocket_key}
++        requires: exists pocket
++        requires: pocket.status = parked
++        let position = queue.next_position
++        ensures: pocket.status = queued
++        ensures: pocket.position = position
++        ensures: pocket.consecutive_expiries = 0
++        ensures: queue.next_position = position + 1
+ }
+ 
+ -- Pull -----------------------------------------------------
+@@ -627,57 +659,59 @@ rule ReviveParkedPocket {
+ -- only when a lease ends, in the rules under "Lease end".
+ rule PullWithinLease {
+     when: Pull(consumer, limit)
+-    let at = max(now, queue.latest)
+-    let lease = Lease{consumer: consumer, status: active}
+-    requires: exists lease
+-    let pocket = lease.pocket
+-    -- Restates UnleasedHasNoActiveLease: an active lease's pocket is
+-    -- leased, so this cannot fail in a state the invariants hold in.
+-    requires: pocket.status = leased
+-    let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
+-    ensures: lease.expires_at = at + config.lease_ttl
+-    ensures:
+-        for record in batch:
+-            Handed(pocket: pocket, record_key: record.key)
+-    ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        let lease = Lease{consumer: consumer, status: active}
++        requires: exists lease
++        let pocket = lease.pocket
++        -- Restates UnleasedHasNoActiveLease: an active lease's pocket is
++        -- leased, so this cannot fail in a state the invariants hold in.
++        requires: pocket.status = leased
++        let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
++        ensures: lease.expires_at = at + config.lease_ttl
++        ensures:
++            for record in batch:
++                Handed(pocket: pocket, record_key: record.key)
++        ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
++        ensures: queue.latest = at
+ }
+ 
+ rule PullClaimsFrontPocket {
+     when: Pull(consumer, limit)
+-    let at = max(now, queue.latest)
+-    requires: not exists Lease{consumer: consumer, status: active}
+-    let free = Pockets where status = queued
+-    requires: free.count > 0
+-    let pocket = min_by(free, p => p.position)
+-    -- Restates the selection: pocket is one of the queued pockets, so
+-    -- this cannot fail.
+-    requires: pocket.status = queued
+-    let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
+-    let lease_id = new_lease_id(at, queue.last_lease_id)
+-    -- Restates new_lease_id: the id it gives is above the last id
+-    -- granted, so this cannot fail.
+-    requires: lease_id > queue.last_lease_id
+-    ensures: Lease.created(
+-        id: lease_id,
+-        pocket: pocket,
+-        consumer: consumer,
+-        status: active,
+-        granted_at: at,
+-        expires_at: at + config.lease_ttl
+-    )
+-    ensures: pocket.status = leased
+-    ensures: queue.last_lease_id = lease_id
+-    ensures:
+-        for record in batch:
+-            Handed(pocket: pocket, record_key: record.key)
+-    ensures: Batch(
+-        consumer: consumer,
+-        lease: Lease{id: lease_id},
+-        pocket: pocket,
+-        records: batch
+-    )
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: not exists Lease{consumer: consumer, status: active}
++        let free = Pockets where status = queued
++        requires: free.count > 0
++        let pocket = min_by(free, p => p.position)
++        -- Restates the selection: pocket is one of the queued pockets, so
++        -- this cannot fail.
++        requires: pocket.status = queued
++        let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
++        let lease_id = new_lease_id(at, queue.last_lease_id)
++        -- Restates new_lease_id: the id it gives is above the last id
++        -- granted, so this cannot fail.
++        requires: lease_id > queue.last_lease_id
++        ensures: Lease.created(
++            id: lease_id,
++            pocket: pocket,
++            consumer: consumer,
++            status: active,
++            granted_at: at,
++            expires_at: at + config.lease_ttl
++        )
++        ensures: pocket.status = leased
++        ensures: queue.last_lease_id = lease_id
++        ensures:
++            for record in batch:
++                Handed(pocket: pocket, record_key: record.key)
++        ensures: Batch(
++            consumer: consumer,
++            lease: Lease{id: lease_id},
++            pocket: pocket,
++            records: batch
++        )
++        ensures: queue.latest = at
+ }
+ 
+ rule HoldRecord {
+@@ -695,10 +729,11 @@ rule HoldRecord {
+ 
+ rule PullFindsNoPocket {
+     when: Pull(consumer, limit)
+-    requires: not exists Lease{consumer: consumer, status: active}
+-    let free = Pockets where status = queued
+-    requires: free.count = 0
+-    ensures: NoPocketAvailable(consumer: consumer)
++    for queue in Queues:
++        requires: not exists Lease{consumer: consumer, status: active}
++        let free = Pockets where status = queued
++        requires: free.count = 0
++        ensures: NoPocketAvailable(consumer: consumer)
+ }
+ 
+ -- Ack and nack ---------------------------------------------
+@@ -727,63 +762,67 @@ rule PullFindsNoPocket {
+ 
+ rule AckMarksRecord {
+     when: Ack(consumer, lease, record_key)
+-    let at = max(now, queue.latest)
+-    requires: lease.status = active
+-    requires: lease.consumer = consumer
+-    let pocket = lease.pocket
+-    let record = Record{pocket: pocket, key: record_key}
+-    requires: exists record
+-    requires: record.status = held
+-    requires: record.mark = unsettled
+-    ensures: lease.expires_at = at + config.lease_ttl
+-    ensures: pocket.consecutive_expiries = 0
+-    ensures: record.mark = acked
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: lease.status = active
++        requires: lease.consumer = consumer
++        let pocket = lease.pocket
++        let record = Record{pocket: pocket, key: record_key}
++        requires: exists record
++        requires: record.status = held
++        requires: record.mark = unsettled
++        ensures: lease.expires_at = at + config.lease_ttl
++        ensures: pocket.consecutive_expiries = 0
++        ensures: record.mark = acked
++        ensures: queue.latest = at
+ }
+ 
+ rule AckRepeats {
+     when: Ack(consumer, lease, record_key)
+-    let at = max(now, queue.latest)
+-    requires: lease.status = active
+-    requires: lease.consumer = consumer
+-    let pocket = lease.pocket
+-    let record = Record{pocket: pocket, key: record_key}
+-    requires: exists record
+-    requires: record.status = held
+-    requires: record.mark = acked
+-    ensures: lease.expires_at = at + config.lease_ttl
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: lease.status = active
++        requires: lease.consumer = consumer
++        let pocket = lease.pocket
++        let record = Record{pocket: pocket, key: record_key}
++        requires: exists record
++        requires: record.status = held
++        requires: record.mark = acked
++        ensures: lease.expires_at = at + config.lease_ttl
++        ensures: queue.latest = at
+ }
+ 
+ rule NackMarksRecord {
+     when: Nack(consumer, lease, record_key)
+-    let at = max(now, queue.latest)
+-    requires: lease.status = active
+-    requires: lease.consumer = consumer
+-    let pocket = lease.pocket
+-    let record = Record{pocket: pocket, key: record_key}
+-    requires: exists record
+-    requires: record.status = held
+-    requires: record.mark = unsettled
+-    ensures: lease.expires_at = at + config.lease_ttl
+-    ensures: pocket.consecutive_expiries = 0
+-    ensures: record.mark = nacked
+-    ensures: record.nacked_at = at
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: lease.status = active
++        requires: lease.consumer = consumer
++        let pocket = lease.pocket
++        let record = Record{pocket: pocket, key: record_key}
++        requires: exists record
++        requires: record.status = held
++        requires: record.mark = unsettled
++        ensures: lease.expires_at = at + config.lease_ttl
++        ensures: pocket.consecutive_expiries = 0
++        ensures: record.mark = nacked
++        ensures: record.nacked_at = at
++        ensures: queue.latest = at
+ }
+ 
+ rule NackRepeats {
+     when: Nack(consumer, lease, record_key)
+-    let at = max(now, queue.latest)
+-    requires: lease.status = active
+-    requires: lease.consumer = consumer
+-    let pocket = lease.pocket
+-    let record = Record{pocket: pocket, key: record_key}
+-    requires: exists record
+-    requires: record.status = held
+-    requires: record.mark = nacked
+-    ensures: lease.expires_at = at + config.lease_ttl
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: lease.status = active
++        requires: lease.consumer = consumer
++        let pocket = lease.pocket
++        let record = Record{pocket: pocket, key: record_key}
++        requires: exists record
++        requires: record.status = held
++        requires: record.mark = nacked
++        ensures: lease.expires_at = at + config.lease_ttl
++        ensures: queue.latest = at
+ }
+ 
+ -- Renew and release ----------------------------------------
+@@ -795,34 +834,36 @@ rule NackRepeats {
+ 
+ rule Renew {
+     when: Renew(consumer, lease)
+-    let at = max(now, queue.latest)
+-    requires: lease.status = active
+-    requires: lease.consumer = consumer
+-    ensures: lease.expires_at = at + config.lease_ttl
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: lease.status = active
++        requires: lease.consumer = consumer
++        ensures: lease.expires_at = at + config.lease_ttl
++        ensures: queue.latest = at
+ }
+ 
+ rule ReleaseRequeuesPocket {
+     when: Release(consumer, lease)
+-    let at = max(now, queue.latest)
+-    requires: lease.status = active
+-    requires: lease.consumer = consumer
+-    let pocket = lease.pocket
+-    -- Restates UnleasedHasNoActiveLease: an active lease's pocket is
+-    -- leased, so this cannot fail in a state the invariants hold in.
+-    requires: pocket.status = leased
+-    requires: pocket.records.count > pocket.ending_records.count
+-    let position = queue.next_position
+-    ensures: lease.status = released
+-    ensures: lease.ended_at = at
+-    ensures:
+-        for record in pocket.held_records:
+-            Freed(lease: lease, record_key: record.key, ended_at: at)
+-    ensures: pocket.status = queued
+-    ensures: pocket.position = position
+-    ensures: pocket.consecutive_expiries = 0
+-    ensures: queue.next_position = position + 1
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: lease.status = active
++        requires: lease.consumer = consumer
++        let pocket = lease.pocket
++        -- Restates UnleasedHasNoActiveLease: an active lease's pocket is
++        -- leased, so this cannot fail in a state the invariants hold in.
++        requires: pocket.status = leased
++        requires: pocket.records.count > pocket.ending_records.count
++        let position = queue.next_position
++        ensures: lease.status = released
++        ensures: lease.ended_at = at
++        ensures:
++            for record in pocket.held_records:
++                Freed(lease: lease, record_key: record.key, ended_at: at)
++        ensures: pocket.status = queued
++        ensures: pocket.position = position
++        ensures: pocket.consecutive_expiries = 0
++        ensures: queue.next_position = position + 1
++        ensures: queue.latest = at
+ }
+ 
+ -- Empty once the lease has ended: every record the pocket has is held,
+@@ -830,22 +871,23 @@ rule ReleaseRequeuesPocket {
+ -- Freed each one is sent removes it.
+ rule ReleaseIdlesEmptyPocket {
+     when: Release(consumer, lease)
+-    let at = max(now, queue.latest)
+-    requires: lease.status = active
+-    requires: lease.consumer = consumer
+-    let pocket = lease.pocket
+-    -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
+-    requires: pocket.status = leased
+-    requires: pocket.records.count = pocket.ending_records.count
+-    ensures: lease.status = released
+-    ensures: lease.ended_at = at
+-    ensures:
+-        for record in pocket.held_records:
+-            Freed(lease: lease, record_key: record.key, ended_at: at)
+-    ensures: pocket.status = idle
+-    ensures: pocket.position = null
+-    ensures: pocket.consecutive_expiries = 0
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        requires: lease.status = active
++        requires: lease.consumer = consumer
++        let pocket = lease.pocket
++        -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
++        requires: pocket.status = leased
++        requires: pocket.records.count = pocket.ending_records.count
++        ensures: lease.status = released
++        ensures: lease.ended_at = at
++        ensures:
++            for record in pocket.held_records:
++                Freed(lease: lease, record_key: record.key, ended_at: at)
++        ensures: pocket.status = idle
++        ensures: pocket.position = null
++        ensures: pocket.consecutive_expiries = 0
++        ensures: queue.latest = at
+ }
+ 
+ -- Lease expiry ---------------------------------------------
+@@ -871,7 +913,8 @@ rule ReleaseIdlesEmptyPocket {
+ -- front.
+ 
+ rule LeaseLapses {
+-    when: lease: Lease.expires_at <= max(now, queue.latest)
++    when: lease: Lease.expires_at <= max(now, lease.pocket.queue.latest)
++    let queue = lease.pocket.queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     ensures: LeaseLapsed(lease: lease, at: at)
+@@ -1122,19 +1165,22 @@ rule DeadLetterNackedVersionQueueDeferred {
+ -- Every tick moves the latest time on, with or without something due.
+ rule TickMovesTimeOn {
+     when: Tick()
+-    let at = max(now, queue.latest)
+-    ensures: queue.latest = at
++    for queue in Queues:
++        let at = max(now, queue.latest)
++        ensures: queue.latest = at
+ }
+ 
+ rule SupersededRecordDecays {
+-    when: shed: SupersededRecord.expires_at <= max(now, queue.latest)
++    when: shed: SupersededRecord.expires_at <= max(now, shed.pocket.queue.latest)
++    let queue = shed.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists shed
+     ensures: queue.latest = at
+ }
+ 
+ rule DeadLetterDecays {
+-    when: letter: DeadLetter.expires_at <= max(now, queue.latest)
++    when: letter: DeadLetter.expires_at <= max(now, letter.pocket.queue.latest)
++    let queue = letter.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists letter
+     ensures: queue.latest = at
+@@ -1144,32 +1190,33 @@ rule DeadLetterDecays {
+ -- Invariants
+ ------------------------------------------------------------
+ 
+--- The model is defined for max_consecutive_expiries >= 1: a pocket parks on
+--- its max_consecutive_expiries-th consecutive lapse, and at 0 the parking
+--- rule would raise consecutive_expiries above the limit.
++-- StartDeployment requires max_consecutive_expiries >= 1, and no rule
++-- changes config: a pocket parks on its max_consecutive_expiries-th
++-- consecutive lapse, and at 0 the parking rule would raise
++-- consecutive_expiries above the limit.
+ invariant ExpiryLimitPositive {
+     config.max_consecutive_expiries >= 1
+ }
+ 
+--- The model is defined for max_pull_batch >= 1: below that no pull can
+--- hand out a record, so no record ever leaves queued. The figure itself
+--- is a deployment's to choose.
++-- StartDeployment requires max_pull_batch >= 1, and no rule changes
++-- config: below that no pull can hand out a record, so no record ever
++-- leaves queued. The figure itself is a deployment's to choose.
+ invariant PullBatchPositive {
+     config.max_pull_batch >= 1
+ }
+ 
+--- The model is defined for non-negative TTLs: each stamps an expires_at at
+--- or after the timestamp it is measured from, which GrantedBeforeExpiry,
+--- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
+--- expires_at then equals that timestamp. A dead letter's expires_at is
+--- measured from its lease's end, which is at or after its nacked_at
+--- because the queue's time never decreases (see Clock), so
+--- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
+--- and the nack and the lease's end share a timestamp. A lease's
+--- expires_at moves with each renewal, ack, nack and pull while
+--- granted_at stays, so GrantedBeforeExpiry holds with equality at a zero
+--- lease_ttl only until the first of them at a later timestamp. A
+--- positive floor is the maintainer's to set.
++-- StartDeployment requires non-negative TTLs, and no rule changes config:
++-- each stamps an expires_at at or after the timestamp it is measured
++-- from, which GrantedBeforeExpiry, ShedBeforeExpiry and
++-- NackedBeforeExpiry assert. A zero TTL is admitted; expires_at then
++-- equals that timestamp. A dead letter's expires_at is measured from its
++-- lease's end, which is at or after its nacked_at because the queue's
++-- time never decreases (see Clock), so NackedBeforeExpiry holds with
++-- equality only when dead_letter_ttl is 0 and the nack and the lease's
++-- end share a timestamp. A lease's expires_at moves with each renewal,
++-- ack, nack and pull while granted_at stays, so GrantedBeforeExpiry
++-- holds with equality at a zero lease_ttl only until the first of them
++-- at a later timestamp. A positive floor is the maintainer's to set.
+ invariant LeaseTtlNonNegative {
+     config.lease_ttl >= 0.seconds
+ }
+@@ -1192,8 +1239,9 @@ invariant UniqueLeaseId {
+ 
+ -- Over the leases that are kept: none has an id above the last granted.
+ invariant LeaseIdsBelowLast {
+-    for l in Leases:
+-        l.id <= queue.last_lease_id
++    for q in Queues:
++        for l in Leases:
++            l.id <= q.last_lease_id
+ }
+ 
+ invariant OnePocketPerKey {
+@@ -1250,13 +1298,15 @@ invariant UniqueRecordPosition {
+ }
+ 
+ invariant PocketPositionsBelowNext {
+-    for p in Pockets:
+-        p.status in {queued, leased} implies p.position < queue.next_position
++    for q in Queues:
++        for p in Pockets:
++            p.status in {queued, leased} implies p.position < q.next_position
+ }
+ 
+ invariant RecordPositionsBelowNext {
+-    for r in Records:
+-        r.position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.position < q.next_position
+ }
+ 
+ -- A deferred version's arrival position came from the same counter as
+@@ -1281,9 +1331,10 @@ invariant UniqueArrivalPosition {
+ }
+ 
+ invariant ArrivalPositionsBelowNext {
+-    for r in Records:
+-        r.status = held and r.deferred_position != null
+-            implies r.deferred_position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.deferred_position != null
++                implies r.deferred_position < q.next_position
+ }
+ 
+ -- Latest time. No stamp of a past event is later than queue.latest:
+@@ -1292,34 +1343,53 @@ invariant ArrivalPositionsBelowNext {
+ -- expires_at is a time plus a TTL and is later by design, so none of
+ -- these covers it.
+ invariant GrantedNotAfterLatest {
+-    for l in Leases:
+-        l.granted_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.granted_at <= q.latest
+ }
+ 
+ invariant EndedNotAfterLatest {
+-    for l in Leases:
+-        l.status in {released, expired} implies l.ended_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.status in {released, expired} implies l.ended_at <= q.latest
+ }
+ 
+ invariant ShedNotAfterLatest {
+-    for s in SupersededRecords:
+-        s.shed_at <= queue.latest
++    for q in Queues:
++        for s in SupersededRecords:
++            s.shed_at <= q.latest
+ }
+ 
+ invariant HeldNackNotAfterLatest {
+-    for r in Records:
+-        r.status = held and r.mark = nacked implies r.nacked_at <= queue.latest
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.mark = nacked implies r.nacked_at <= q.latest
+ }
+ 
+ invariant DeadLetterNackNotAfterLatest {
+-    for d in DeadLetters:
+-        d.nacked_at <= queue.latest
++    for q in Queues:
++        for d in DeadLetters:
++            d.nacked_at <= q.latest
+ }
+ 
+ ------------------------------------------------------------
+ -- Surfaces
+ ------------------------------------------------------------
+ 
++-- The boundary with whatever starts a deployment.
++surface Deployment {
++    provides:
++        Start()
++
++    @guarantee StartRefusals
++        -- A start whose config breaks one or more of its five bounds
++        -- is refused as ConfigRefused and creates no Queue. The
++        -- refusal lists every bound the config breaks, in the order
++        -- the module declares them: ExpiryLimitPositive,
++        -- PullBatchPositive, LeaseTtlNonNegative,
++        -- SupersededTtlNonNegative and DeadLetterTtlNonNegative.
++}
++
+ surface Publishing {
+     provides:
+         Publish(pocket_key, record_key, rank, payload)
+```
+
+MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-2e-given-removed-for-queues`.
+
+##### Draft `form-4-start-candidate-config`
+
+Removes `given { queue: Queue }`, declares `value DeploymentConfig`, stores `settings: DeploymentConfig` on `Queue`, gives `Pocket` `queue: Queue`, changes `Start()` to `Start(candidate)` validating `candidate`'s five fields and storing `settings: candidate`, updates every rule and `Pocket.ExpiriesWithinLimit` to read `queue.settings.*`, and quantifies the five config invariants over `for q in Queues:`. Retains `config { ... }` as the five defaults. Added after review `8c4db3b` (S2).
+
+```diff
+diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -11,12 +11,13 @@
+ --   and its reconciliation when the lease ends were decided on 2026-11-13.
+ --
+ -- Includes
+---   Consumer, Pocket, Record, Lease, SupersededRecord,
+---   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
+---   release and lease expiry; parking after consecutive expiries;
+---   decay of superseded records and dead letters; the clock, the queue's
+---   time, which never decreases, and the tick that applies the lapses
+---   and the decays in a stated order and reports them.
++--   Queue, Consumer, Pocket, Record, Lease, SupersededRecord,
++--   DeadLetter; deployment start and configuration bounds; publish and
++--   supersede; claim, pull, ack, nack, renew, release and lease expiry;
++--   parking after consecutive expiries; decay of superseded records and
++--   dead letters; the clock, the queue's time, which never decreases,
++--   and the tick that applies the lapses and the decays in a stated
++--   order and reports them.
+ --
+ -- Excludes
+ --   - Storage, snapshots, replication and recovery: implementation.
+@@ -97,17 +98,23 @@
+ --     every lapse due, then every decay due.
+ --   Outcome: one trigger that is processed, with every rule its chain
+ --     reaches. A rejected action is no outcome.
+---   Latest time: the queue's time, the latest clock reading a rule has
+---     used. A rule that reads the clock stamps from it, never from an
+---     earlier reading.
++--   Latest time: the queue's time, starting at a floor at or before
++--     every clock reading and thereafter the latest clock reading a
++--     rule has used. A rule that reads the clock stamps from it, never
++--     from an earlier reading.
+ 
+ ------------------------------------------------------------
+--- Given
++-- Value Types
+ ------------------------------------------------------------
+ 
+--- The deployment's one queue, the Scope's "one queue of pockets".
+-given {
+-    queue: Queue
++-- Candidate deployment configuration supplied to Start(candidate) and
++-- stored on the created Queue; config below holds the five defaults.
++value DeploymentConfig {
++    lease_ttl: Duration
++    max_consecutive_expiries: Integer
++    max_pull_batch: Integer
++    superseded_ttl: Duration
++    dead_letter_ttl: Duration
+ }
+ 
+ ------------------------------------------------------------
+@@ -124,10 +131,12 @@ given {
+ --
+ -- latest is the latest time. Every rule that reads the clock takes the
+ -- greater of now and latest, stamps from that and sets latest to it,
+--- so latest never decreases (see Clock). Like next_position it has no
+--- first value until the module states the start of a deployment; a
+--- first value at or before every reading holds nothing back.
++-- so latest never decreases (see Clock). StartDeployment sets latest
++-- to earliest_timestamp(), a floor at or before every clock reading,
++-- next_position to 0 and last_lease_id to 0.
+ entity Queue {
++    key: String
++    settings: DeploymentConfig
+     next_position: Integer
+     latest: Timestamp
+     -- The id of the lease granted last, as a number. Every lease granted
+@@ -151,6 +160,7 @@ external entity Consumer {
+ -- an idle or parked pocket has no position.
+ entity Pocket {
+     key: String
++    queue: Queue
+     status: queued | leased | idle | parked
+     position: Integer when status = queued | leased
+     consecutive_expiries: Integer
+@@ -187,7 +197,7 @@ entity Pocket {
+     }
+ 
+     invariant ExpiriesWithinLimit {
+-        consecutive_expiries <= config.max_consecutive_expiries
++        consecutive_expiries <= queue.settings.max_consecutive_expiries
+     }
+ }
+ 
+@@ -340,6 +350,38 @@ config {
+ -- Rules
+ ------------------------------------------------------------
+ 
++-- Start ----------------------------------------------------
++-- A deployment starts once, creating the one Queue, only when all five
++-- configuration bounds hold: ExpiryLimitPositive
++-- (max_consecutive_expiries >= 1), PullBatchPositive
++-- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
++-- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
++-- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
++-- whose config breaks any bound is refused as ConfigRefused and creates
++-- no Queue (see StartRefusals).
++--
++-- earliest_timestamp() is a black box: a Timestamp at or before every
++-- clock reading. Starting a deployment reads no clock, so the first
++-- rule that reads the clock stamps its own reading and holds nothing
++-- back. Decided by the maintainer on 2026-12-10.
++
++rule StartDeployment {
++    when: Start(candidate)
++    requires: not exists Queue{key: "default"}
++    requires: candidate.max_consecutive_expiries >= 1
++    requires: candidate.max_pull_batch >= 1
++    requires: candidate.lease_ttl >= 0.seconds
++    requires: candidate.superseded_ttl >= 0.seconds
++    requires: candidate.dead_letter_ttl >= 0.seconds
++    ensures: Queue.created(
++        key: "default",
++        settings: candidate,
++        next_position: 0,
++        latest: earliest_timestamp(),
++        last_lease_id: 0
++    )
++}
++
+ -- Clock ----------------------------------------------------
+ -- now is the deployment's clock, read when a trigger is processed. The
+ -- module names no source for it. A reading can be earlier than one
+@@ -443,11 +485,14 @@ config {
+ 
+ rule PublishIntoNewPocket {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     requires: not exists Pocket{key: pocket_key}
+     let pocket_position = queue.next_position
+     let record_position = queue.next_position + 1
+     ensures: Pocket.created(
+         key: pocket_key,
++        queue: queue,
+         status: queued,
+         position: pocket_position,
+         consecutive_expiries: 0
+@@ -474,6 +519,8 @@ rule PublishIntoNewPocket {
+ 
+ rule PublishNewKey {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: not exists Record{pocket: pocket, key: record_key}
+@@ -497,6 +544,8 @@ rule PublishNewKey {
+ -- position does.
+ rule Supersede {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -513,7 +562,7 @@ rule Supersede {
+         payload: old_payload,
+         reason: superseded,
+         shed_at: at,
+-        expires_at: at + config.superseded_ttl
++        expires_at: at + queue.settings.superseded_ttl
+     )
+     ensures: record.rank = rank
+     ensures: record.payload = payload
+@@ -529,6 +578,8 @@ rule Supersede {
+ -- the maintainer on 2026-11-13, closing open question 10.
+ rule DeferBehindHeldVersion {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     let record = Record{pocket: pocket, key: record_key}
+@@ -546,6 +597,8 @@ rule DeferBehindHeldVersion {
+ 
+ rule DropStalePublish {
+     when: Publish(pocket_key, record_key, rank, payload)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -559,7 +612,7 @@ rule DropStalePublish {
+         payload: payload,
+         reason: stale,
+         shed_at: at,
+-        expires_at: at + config.superseded_ttl
++        expires_at: at + queue.settings.superseded_ttl
+     )
+     ensures: queue.latest = at
+ }
+@@ -572,6 +625,8 @@ rule DropStalePublish {
+ 
+ rule ReviveIdlePocket {
+     when: PocketTouched(pocket_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: pocket.status = idle
+@@ -584,6 +639,8 @@ rule ReviveIdlePocket {
+ 
+ rule ReviveParkedPocket {
+     when: PocketTouched(pocket_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: pocket.status = parked
+@@ -627,6 +684,8 @@ rule ReviveParkedPocket {
+ -- only when a lease ends, in the rules under "Lease end".
+ rule PullWithinLease {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     let lease = Lease{consumer: consumer, status: active}
+     requires: exists lease
+@@ -634,8 +693,8 @@ rule PullWithinLease {
+     -- Restates UnleasedHasNoActiveLease: an active lease's pocket is
+     -- leased, so this cannot fail in a state the invariants hold in.
+     requires: pocket.status = leased
+-    let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
+-    ensures: lease.expires_at = at + config.lease_ttl
++    let batch = oldest(pocket.queued_records, r => r.position, min(limit, queue.settings.max_pull_batch))
++    ensures: lease.expires_at = at + queue.settings.lease_ttl
+     ensures:
+         for record in batch:
+             Handed(pocket: pocket, record_key: record.key)
+@@ -645,6 +704,8 @@ rule PullWithinLease {
+ 
+ rule PullClaimsFrontPocket {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: not exists Lease{consumer: consumer, status: active}
+     let free = Pockets where status = queued
+@@ -653,7 +714,7 @@ rule PullClaimsFrontPocket {
+     -- Restates the selection: pocket is one of the queued pockets, so
+     -- this cannot fail.
+     requires: pocket.status = queued
+-    let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
++    let batch = oldest(pocket.queued_records, r => r.position, min(limit, queue.settings.max_pull_batch))
+     let lease_id = new_lease_id(at, queue.last_lease_id)
+     -- Restates new_lease_id: the id it gives is above the last id
+     -- granted, so this cannot fail.
+@@ -664,7 +725,7 @@ rule PullClaimsFrontPocket {
+         consumer: consumer,
+         status: active,
+         granted_at: at,
+-        expires_at: at + config.lease_ttl
++        expires_at: at + queue.settings.lease_ttl
+     )
+     ensures: pocket.status = leased
+     ensures: queue.last_lease_id = lease_id
+@@ -695,6 +756,8 @@ rule HoldRecord {
+ 
+ rule PullFindsNoPocket {
+     when: Pull(consumer, limit)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     requires: not exists Lease{consumer: consumer, status: active}
+     let free = Pockets where status = queued
+     requires: free.count = 0
+@@ -727,6 +790,8 @@ rule PullFindsNoPocket {
+ 
+ rule AckMarksRecord {
+     when: Ack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -735,7 +800,7 @@ rule AckMarksRecord {
+     requires: exists record
+     requires: record.status = held
+     requires: record.mark = unsettled
+-    ensures: lease.expires_at = at + config.lease_ttl
++    ensures: lease.expires_at = at + queue.settings.lease_ttl
+     ensures: pocket.consecutive_expiries = 0
+     ensures: record.mark = acked
+     ensures: queue.latest = at
+@@ -743,6 +808,8 @@ rule AckMarksRecord {
+ 
+ rule AckRepeats {
+     when: Ack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -751,12 +818,14 @@ rule AckRepeats {
+     requires: exists record
+     requires: record.status = held
+     requires: record.mark = acked
+-    ensures: lease.expires_at = at + config.lease_ttl
++    ensures: lease.expires_at = at + queue.settings.lease_ttl
+     ensures: queue.latest = at
+ }
+ 
+ rule NackMarksRecord {
+     when: Nack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -765,7 +834,7 @@ rule NackMarksRecord {
+     requires: exists record
+     requires: record.status = held
+     requires: record.mark = unsettled
+-    ensures: lease.expires_at = at + config.lease_ttl
++    ensures: lease.expires_at = at + queue.settings.lease_ttl
+     ensures: pocket.consecutive_expiries = 0
+     ensures: record.mark = nacked
+     ensures: record.nacked_at = at
+@@ -774,6 +843,8 @@ rule NackMarksRecord {
+ 
+ rule NackRepeats {
+     when: Nack(consumer, lease, record_key)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -782,7 +853,7 @@ rule NackRepeats {
+     requires: exists record
+     requires: record.status = held
+     requires: record.mark = nacked
+-    ensures: lease.expires_at = at + config.lease_ttl
++    ensures: lease.expires_at = at + queue.settings.lease_ttl
+     ensures: queue.latest = at
+ }
+ 
+@@ -795,15 +866,19 @@ rule NackRepeats {
+ 
+ rule Renew {
+     when: Renew(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+-    ensures: lease.expires_at = at + config.lease_ttl
++    ensures: lease.expires_at = at + queue.settings.lease_ttl
+     ensures: queue.latest = at
+ }
+ 
+ rule ReleaseRequeuesPocket {
+     when: Release(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -830,6 +905,8 @@ rule ReleaseRequeuesPocket {
+ -- Freed each one is sent removes it.
+ rule ReleaseIdlesEmptyPocket {
+     when: Release(consumer, lease)
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+@@ -871,7 +948,8 @@ rule ReleaseIdlesEmptyPocket {
+ -- front.
+ 
+ rule LeaseLapses {
+-    when: lease: Lease.expires_at <= max(now, queue.latest)
++    when: lease: Lease.expires_at <= max(now, lease.pocket.queue.latest)
++    let queue = lease.pocket.queue
+     let at = max(now, queue.latest)
+     requires: lease.status = active
+     ensures: LeaseLapsed(lease: lease, at: at)
+@@ -888,7 +966,7 @@ rule LeaseExpiryParksPocket {
+     let pocket = lease.pocket
+     -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
+     requires: pocket.status = leased
+-    requires: pocket.consecutive_expiries + 1 >= config.max_consecutive_expiries
++    requires: pocket.consecutive_expiries + 1 >= pocket.queue.settings.max_consecutive_expiries
+     ensures: lease.status = expired
+     ensures: lease.ended_at = at
+     ensures:
+@@ -907,7 +985,7 @@ rule LeaseExpiryKeepsPocketAtFront {
+     let pocket = lease.pocket
+     -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
+     requires: pocket.status = leased
+-    requires: pocket.consecutive_expiries + 1 < config.max_consecutive_expiries
++    requires: pocket.consecutive_expiries + 1 < pocket.queue.settings.max_consecutive_expiries
+     requires: pocket.records.count > pocket.ending_records.count
+     ensures: lease.status = expired
+     ensures: lease.ended_at = at
+@@ -938,7 +1016,7 @@ rule LeaseExpiryIdlesEmptyPocket {
+     let pocket = lease.pocket
+     -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
+     requires: pocket.status = leased
+-    requires: pocket.consecutive_expiries + 1 < config.max_consecutive_expiries
++    requires: pocket.consecutive_expiries + 1 < pocket.queue.settings.max_consecutive_expiries
+     requires: pocket.records.count = pocket.ending_records.count
+     ensures: lease.status = expired
+     ensures: lease.ended_at = at
+@@ -1022,7 +1100,7 @@ rule SupersedeUnsettledHeldVersion {
+         payload: held_payload,
+         reason: superseded,
+         shed_at: ended_at,
+-        expires_at: ended_at + config.superseded_ttl
++        expires_at: ended_at + pocket.queue.settings.superseded_ttl
+     )
+     ensures: record.status = queued
+     ensures: record.held_rank = null
+@@ -1077,7 +1155,7 @@ rule DeadLetterNackedRecord {
+         payload: held_payload,
+         nacked_by: lease.consumer,
+         nacked_at: nacked_at,
+-        expires_at: ended_at + config.dead_letter_ttl
++        expires_at: ended_at + pocket.queue.settings.dead_letter_ttl
+     )
+     ensures: not exists record
+ }
+@@ -1101,7 +1179,7 @@ rule DeadLetterNackedVersionQueueDeferred {
+         payload: held_payload,
+         nacked_by: lease.consumer,
+         nacked_at: nacked_at,
+-        expires_at: ended_at + config.dead_letter_ttl
++        expires_at: ended_at + pocket.queue.settings.dead_letter_ttl
+     )
+     ensures: record.status = queued
+     ensures: record.position = arrival_position
+@@ -1122,19 +1200,23 @@ rule DeadLetterNackedVersionQueueDeferred {
+ -- Every tick moves the latest time on, with or without something due.
+ rule TickMovesTimeOn {
+     when: Tick()
++    let queue = Queue{key: "default"}
++    requires: exists queue
+     let at = max(now, queue.latest)
+     ensures: queue.latest = at
+ }
+ 
+ rule SupersededRecordDecays {
+-    when: shed: SupersededRecord.expires_at <= max(now, queue.latest)
++    when: shed: SupersededRecord.expires_at <= max(now, shed.pocket.queue.latest)
++    let queue = shed.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists shed
+     ensures: queue.latest = at
+ }
+ 
+ rule DeadLetterDecays {
+-    when: letter: DeadLetter.expires_at <= max(now, queue.latest)
++    when: letter: DeadLetter.expires_at <= max(now, letter.pocket.queue.latest)
++    let queue = letter.pocket.queue
+     let at = max(now, queue.latest)
+     ensures: not exists letter
+     ensures: queue.latest = at
+@@ -1144,42 +1226,48 @@ rule DeadLetterDecays {
+ -- Invariants
+ ------------------------------------------------------------
+ 
+--- The model is defined for max_consecutive_expiries >= 1: a pocket parks on
+--- its max_consecutive_expiries-th consecutive lapse, and at 0 the parking
+--- rule would raise consecutive_expiries above the limit.
++-- StartDeployment requires max_consecutive_expiries >= 1, and no rule
++-- changes config: a pocket parks on its max_consecutive_expiries-th
++-- consecutive lapse, and at 0 the parking rule would raise
++-- consecutive_expiries above the limit.
+ invariant ExpiryLimitPositive {
+-    config.max_consecutive_expiries >= 1
++    for q in Queues:
++        q.settings.max_consecutive_expiries >= 1
+ }
+ 
+--- The model is defined for max_pull_batch >= 1: below that no pull can
+--- hand out a record, so no record ever leaves queued. The figure itself
+--- is a deployment's to choose.
++-- StartDeployment requires max_pull_batch >= 1, and no rule changes
++-- config: below that no pull can hand out a record, so no record ever
++-- leaves queued. The figure itself is a deployment's to choose.
+ invariant PullBatchPositive {
+-    config.max_pull_batch >= 1
+-}
+-
+--- The model is defined for non-negative TTLs: each stamps an expires_at at
+--- or after the timestamp it is measured from, which GrantedBeforeExpiry,
+--- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
+--- expires_at then equals that timestamp. A dead letter's expires_at is
+--- measured from its lease's end, which is at or after its nacked_at
+--- because the queue's time never decreases (see Clock), so
+--- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
+--- and the nack and the lease's end share a timestamp. A lease's
+--- expires_at moves with each renewal, ack, nack and pull while
+--- granted_at stays, so GrantedBeforeExpiry holds with equality at a zero
+--- lease_ttl only until the first of them at a later timestamp. A
+--- positive floor is the maintainer's to set.
++    for q in Queues:
++        q.settings.max_pull_batch >= 1
++}
++
++-- StartDeployment requires non-negative TTLs, and no rule changes config:
++-- each stamps an expires_at at or after the timestamp it is measured
++-- from, which GrantedBeforeExpiry, ShedBeforeExpiry and
++-- NackedBeforeExpiry assert. A zero TTL is admitted; expires_at then
++-- equals that timestamp. A dead letter's expires_at is measured from its
++-- lease's end, which is at or after its nacked_at because the queue's
++-- time never decreases (see Clock), so NackedBeforeExpiry holds with
++-- equality only when dead_letter_ttl is 0 and the nack and the lease's
++-- end share a timestamp. A lease's expires_at moves with each renewal,
++-- ack, nack and pull while granted_at stays, so GrantedBeforeExpiry
++-- holds with equality at a zero lease_ttl only until the first of them
++-- at a later timestamp. A positive floor is the maintainer's to set.
+ invariant LeaseTtlNonNegative {
+-    config.lease_ttl >= 0.seconds
++    for q in Queues:
++        q.settings.lease_ttl >= 0.seconds
+ }
+ 
+ invariant SupersededTtlNonNegative {
+-    config.superseded_ttl >= 0.seconds
++    for q in Queues:
++        q.settings.superseded_ttl >= 0.seconds
+ }
+ 
+ invariant DeadLetterTtlNonNegative {
+-    config.dead_letter_ttl >= 0.seconds
++    for q in Queues:
++        q.settings.dead_letter_ttl >= 0.seconds
+ }
+ 
+ -- Over the leases that are kept. That an id is never given to a second
+@@ -1192,8 +1280,9 @@ invariant UniqueLeaseId {
+ 
+ -- Over the leases that are kept: none has an id above the last granted.
+ invariant LeaseIdsBelowLast {
+-    for l in Leases:
+-        l.id <= queue.last_lease_id
++    for q in Queues:
++        for l in Leases:
++            l.id <= q.last_lease_id
+ }
+ 
+ invariant OnePocketPerKey {
+@@ -1250,13 +1339,15 @@ invariant UniqueRecordPosition {
+ }
+ 
+ invariant PocketPositionsBelowNext {
+-    for p in Pockets:
+-        p.status in {queued, leased} implies p.position < queue.next_position
++    for q in Queues:
++        for p in Pockets:
++            p.status in {queued, leased} implies p.position < q.next_position
+ }
+ 
+ invariant RecordPositionsBelowNext {
+-    for r in Records:
+-        r.position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.position < q.next_position
+ }
+ 
+ -- A deferred version's arrival position came from the same counter as
+@@ -1281,9 +1372,10 @@ invariant UniqueArrivalPosition {
+ }
+ 
+ invariant ArrivalPositionsBelowNext {
+-    for r in Records:
+-        r.status = held and r.deferred_position != null
+-            implies r.deferred_position < queue.next_position
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.deferred_position != null
++                implies r.deferred_position < q.next_position
+ }
+ 
+ -- Latest time. No stamp of a past event is later than queue.latest:
+@@ -1292,34 +1384,53 @@ invariant ArrivalPositionsBelowNext {
+ -- expires_at is a time plus a TTL and is later by design, so none of
+ -- these covers it.
+ invariant GrantedNotAfterLatest {
+-    for l in Leases:
+-        l.granted_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.granted_at <= q.latest
+ }
+ 
+ invariant EndedNotAfterLatest {
+-    for l in Leases:
+-        l.status in {released, expired} implies l.ended_at <= queue.latest
++    for q in Queues:
++        for l in Leases:
++            l.status in {released, expired} implies l.ended_at <= q.latest
+ }
+ 
+ invariant ShedNotAfterLatest {
+-    for s in SupersededRecords:
+-        s.shed_at <= queue.latest
++    for q in Queues:
++        for s in SupersededRecords:
++            s.shed_at <= q.latest
+ }
+ 
+ invariant HeldNackNotAfterLatest {
+-    for r in Records:
+-        r.status = held and r.mark = nacked implies r.nacked_at <= queue.latest
++    for q in Queues:
++        for r in Records:
++            r.status = held and r.mark = nacked implies r.nacked_at <= q.latest
+ }
+ 
+ invariant DeadLetterNackNotAfterLatest {
+-    for d in DeadLetters:
+-        d.nacked_at <= queue.latest
++    for q in Queues:
++        for d in DeadLetters:
++            d.nacked_at <= q.latest
+ }
+ 
+ ------------------------------------------------------------
+ -- Surfaces
+ ------------------------------------------------------------
+ 
++-- The boundary with whatever starts a deployment.
++surface Deployment {
++    provides:
++        Start(candidate)
++
++    @guarantee StartRefusals
++        -- A start whose config breaks one or more of its five bounds
++        -- is refused as ConfigRefused and creates no Queue. The
++        -- refusal lists every bound the config breaks, in the order
++        -- the module declares them: ExpiryLimitPositive,
++        -- PullBatchPositive, LeaseTtlNonNegative,
++        -- SupersededTtlNonNegative and DeadLetterTtlNonNegative.
++}
++
+ surface Publishing {
+     provides:
+         Publish(pocket_key, record_key, rank, payload)
+```
+
+MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-4-start-candidate-config`.
+
 #### Comparison
+
+Pending `MANAGER TO RUN` outputs for the five additional drafts (`1g`, `2c`, `2d`, `2e`, `4`) added after review `8c4db3b`; the full revised comparison addressing findings B1–B3, S1–S7 and N1 replaces this section once those runs return.
 
 Every empirical result below is from the manager's runs at `563f88e` (quoted above in commit `3ee1186`), against base `6778e9b` (`239` obligations, `31` rules, `40` invariants, `3` surfaces). Allium 3.6.1's `just check-specs` and `just analyse-specs` fail on any diagnostic (including `info`) or finding, while `just plan-spec pachinko` does not run the checker (`form-1c` and `form-1f` exited `0` in `plan-spec` while failing both gate recipes).
 
