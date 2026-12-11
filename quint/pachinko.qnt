@@ -26,10 +26,11 @@
 // ticket that adds it. That ticket deletes the line.
 //
 // - Ack, nack and renew, the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
+// - `DeadLetterRankInRange` (DeadLetter: `valid_rank(rank)`): the model has no dead-letter queue, so no property checks a dead letter's rank (QM06)
 // - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, and no pocket is idle (QM06)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveIdlePocket: no pocket is idle, so no publish revives one (QM06)
 // - What `ending_records` holds: it is empty, so every release that a rule answers requeues its pocket (QM06 and QM07)
-// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing; the model drops that version where the Allium defers it (QM07)
+// - DeferBehindHeldVersion: a publish in range above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing; the model drops that version where the Allium defers it (QM07)
 // - The held case of Supersede, a held record with a version already deferred: nothing is deferred, so Supersede has its queued case only (QM07)
 // - Deferral behind a held version, with SupersedeUnsettledHeldVersion, ConsumeAckedVersionQueueDeferred and DeadLetterNackedVersionQueueDeferred, which answer `Freed` where a newer version is deferred (QM07)
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)
@@ -1371,7 +1372,11 @@ module pachinko {
         state.records.keys().contains((pocket_key, record_key)),
         state.records.get((pocket_key, record_key)).rank == rank,
       }
-      answering == (if (not(valid_rank(rank)) or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
+      // Stated directly by the signed 64-bit decimal bounds, through no
+      // `valid_rank`, `minRank` or `maxRank`, so a mutant on `valid_rank`
+      // (such as refusing an endpoint) is caught here.
+      val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
+      answering == (if (outOfRange or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
     })))
 
   // Part of OldestSlotNewestPayload. A record that is queued before a step and

@@ -41,14 +41,16 @@ requires: []
 >
 > **Note of 2026-12-10.** T48 bounded ranks to signed 64-bit integers (`-2^63` to
 > `2^63 - 1`, via `minRank`, `maxRank` and `valid_rank`), gated all four modelled publish
-> guards plus `awaitsDeferBehindHeldVersion`, `PublishAnsweredByOneRule` and
-> `ShedVersionIsQueued`, and set `pachinko_walk`'s `ranks` to four valid values (both
-> endpoints `-9223372036854775808` and `9223372036854775807`, plus `0` and `1`) and both
-> out-of-range neighbours (`-9223372036854775809` and `9223372036854775808`). Adding
-> `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and
-> `PublishRefusals_RankOutOfRange` with one mutant each brings the model to 10 rules, 43
-> properties, 10 witnesses and 25 mutants (25 mutants aiming at 23 distinct properties, so
-> 20 of the 43 have none). `DeadLetterRankInRange` waits for the dead-letter queue.
+> guards plus `awaitsDeferBehindHeldVersion` and `ShedVersionIsQueued`, stated the bound
+> by its literals in `PublishAnsweredByOneRule` (through no `valid_rank`, `minRank` or
+> `maxRank`, with one mutant on `valid_rank` aimed at it), and set `pachinko_walk`'s
+> `ranks` to four valid values (both endpoints `-9223372036854775808` and
+> `9223372036854775807`, plus `0` and `1`) and both out-of-range neighbours
+> (`-9223372036854775809` and `9223372036854775808`). Adding `RecordRankInRange`,
+> `HeldRankInRange`, `SupersededRankInRange` and `PublishRefusals_RankOutOfRange` with
+> one mutant each brings the model to 10 rules, 43 properties, 10 witnesses and 26
+> mutants (26 mutants aiming at 24 distinct properties, so 19 of the 43 have none).
+> `DeadLetterRankInRange` waits for the dead-letter queue.
 
 ## Context
 
@@ -282,7 +284,7 @@ job shows the same thing across several runners from one tree, joined by the rec
 failing closed if any part was left out of the matrix, failed, was cancelled or produced a
 missing, repeated, foreign or stale receipt.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is twenty of the forty-three;
+no mutant aims at would notice a wrong model, which today is nineteen of the forty-three;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or

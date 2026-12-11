@@ -1377,11 +1377,12 @@ surface Publishing {
         -- A version leaves its pocket in one of three ways, and nothing
         -- leaves silently. Acked, it is consumed and recorded nowhere.
         -- Nacked, it becomes a DeadLetter when its lease ends. Neither,
-        -- and it loses a supersede or arrives with a lower rank than
-        -- stored, it becomes a SupersededRecord: at once when no consumer
-        -- holds it, and when the lease ends when a consumer does. So a
-        -- SupersededRecord is a version no consumer acked or nacked, and
-        -- one publish of a key ends in at most one of the two shed queues.
+        -- and it loses a supersede or arrives with a rank in range
+        -- (valid_rank) lower than stored, it becomes a SupersededRecord:
+        -- at once when no consumer holds it, and when the lease ends when
+        -- a consumer does. So a SupersededRecord is a version no consumer
+        -- acked or nacked, and one publish of a key ends in at most one
+        -- of the two shed queues.
 
     @guarantee OldestSlotNewestPayload
         -- A key no consumer has acked or nacked keeps the position of its
@@ -1489,12 +1490,12 @@ surface Consuming {
         -- way the lease ends.
 
     @guarantee NothingLostWhileHeld
-        -- A newer version published while a key is held is never lost,
-        -- whatever the held record's mark. The highest rank to arrive is
-        -- deferred behind the held version and queued when the lease
-        -- ends; a deferred version it supersedes on the way becomes a
-        -- SupersededRecord at once. An ack or a nack marks only the
-        -- version handed out.
+        -- A newer version published while a key is held, its rank in
+        -- range (valid_rank), is never lost, whatever the held record's
+        -- mark. The highest rank to arrive is deferred behind the held
+        -- version and queued when the lease ends; a deferred version it
+        -- supersedes on the way becomes a SupersededRecord at once. An
+        -- ack or a nack marks only the version handed out.
 
     @guarantee ExpiryRecoversWithinTtl
         -- A consumer id whose pulls, acks, nacks and renewals all stop
