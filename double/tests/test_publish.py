@@ -1,5 +1,5 @@
-"""The Publish section: the four Publish rules PD01 lands, the equal-rank
-refusal.
+"""The Publish section: the five Publish rules and the publish refusals
+(`RankOutOfRange` and `EqualRankRefused`).
 
 Each test drives `Queue.publish` and reads the outcome through the snapshot,
 and where the Rust asserts a `PublishOutcome` it asserts that the publish
@@ -9,11 +9,12 @@ directly whether the specification's disjoint-guards claim holds.
 
 import unittest
 
+from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.model import PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
+from pachinko_double.model import MAX_RANK, MIN_RANK, PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRankRefused
+from pachinko_double.refusals import EqualRankRefused, RankOutOfRange
 
 from .fixtures import (
     SUPERSEDED_TTL,
@@ -184,11 +185,9 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(keys(answer), ["a", "b"])
         self.assertEqual((answer.records[0].rank, answer.records[0].payload), (4, b"v4"))
 
-    # The ranks are the Rust test's, a 64-bit integer's extremes; the double's
-    # ranks are unbounded, so they are not its extremes (spec notes N03, N17).
     # scenario: S019
     def test_large_ranks_keep_full_precision_across_supersede_and_stale(self) -> None:
-        low, high = -(2**63), 2**63 - 1
+        low, high = MIN_RANK, MAX_RANK
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", low, b"min")
         for rank, payload in ((low + 1, b"min+1"), (high - 1, b"max-1"), (high, b"max")):
@@ -209,6 +208,56 @@ class PublishThenPullTest(unittest.TestCase):
         answer = batch(queue, "c1", 1)
         self.assertEqual(answer.records[0].rank, high)
         self.assertEqual(record(queue.snapshot(), "pk", "a").held_rank, high)
+
+    # scenario: S108
+    def test_a_rank_outside_signed_64_bit_range_is_refused_and_changes_nothing(self) -> None:
+        out_of_range = (MIN_RANK - 1, MAX_RANK + 1)
+
+        def assert_refused(queue: Queue, clock: FakeClock, pocket_key: str, record_key: str) -> None:
+            before = queue.snapshot()
+            latest_before = before.latest
+            clock.set(T0 + 500)
+            reads = clock.reads
+            for bad in out_of_range:
+                with self.subTest(pocket=pocket_key, key=record_key, rank=bad):
+                    err = refused(
+                        self,
+                        queue,
+                        RankOutOfRange,
+                        lambda bad=bad: queue.publish(pocket_key, record_key, bad, b"ignored"),
+                    )
+                    self.assertEqual((err.pocket_key, err.record_key, err.rank), (pocket_key, record_key, bad))
+                    self.assertEqual(clock.reads, reads)
+                    self.assertEqual(queue.snapshot().latest, latest_before)
+                    self.assertEqual(queue.snapshot(), before)
+
+        # Fresh pocket.
+        fresh, fresh_clock = scenario_queue()
+        assert_refused(fresh, fresh_clock, "pk", "a")
+
+        # Existing pocket: fresh key, queued key, held unsettled key, held deferred key.
+        queue, clock = scenario_queue()
+        publish(queue, "pk", "a", 5, b"a5")
+        assert_refused(queue, clock, "pk", "b")
+        assert_refused(queue, clock, "pk", "a")
+
+        clock.set(T0 + 10)
+        lease_id = batch(queue, "c1", 10).lease
+        assert_refused(queue, clock, "pk", "a")
+        publish(queue, "pk", "a", 6, b"a6")
+        assert_refused(queue, clock, "pk", "a")
+        queue.release("c1", lease_id)
+
+        # Parked pocket stays parked with its expiry count intact.
+        parked, parked_clock = scenario_queue(max_consecutive_expiries=1, lease_ttl=10)
+        publish(parked, "pk", "a", 1, b"v1")
+        batch(parked, "c1", 1)
+        parked_clock.set(T0 + 10)
+        parked.tick()
+        (pk,) = parked.snapshot().pockets_keyed("pk")
+        self.assertEqual((pk.status, pk.consecutive_expiries), (PocketStatus.PARKED, 1))
+        assert_refused(parked, parked_clock, "pk", "a")
+        assert_refused(parked, parked_clock, "pk", "b")
 
     # Payloads are bytes (spec note N02) and keys are str, compared exactly.
     # scenario: S020
@@ -269,9 +318,10 @@ class RevivalTest(unittest.TestCase):
 
 
 class PublishGuardsTest(unittest.TestCase):
-    """The specification's claim that the Publish guards are disjoint, over the
-    states PD01 can reach: no pocket, a pocket without the key, and a queued
-    record below, at and above the published rank."""
+    """The specification's claim that the Publish guards are disjoint, over
+    every state Publish can meet: no pocket, a pocket without the key, a queued
+    record, a held record with nothing deferred and one with a deferred version,
+    for both in-range and out-of-range ranks."""
 
     def holding(self, queue: Queue, rank: int) -> list[str]:
         view = View(queue.snapshot(), T0)
@@ -281,14 +331,40 @@ class PublishGuardsTest(unittest.TestCase):
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
         empty, _ = scenario_queue()
         self.assertEqual(self.holding(empty, 1), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, MIN_RANK), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, MAX_RANK), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, MIN_RANK - 1), [])
+        self.assertEqual(self.holding(empty, MAX_RANK + 1), [])
+
         other_key, _ = scenario_queue()
         publish(other_key, "pk", "b", 1, b"v")
         self.assertEqual(self.holding(other_key, 1), ["PublishNewKey"])
+        self.assertEqual(self.holding(other_key, MIN_RANK - 1), [])
+        self.assertEqual(self.holding(other_key, MAX_RANK + 1), [])
+
         stored, _ = scenario_queue()
         publish(stored, "pk", "a", 5, b"v")
         self.assertEqual(self.holding(stored, 6), ["Supersede"])
         self.assertEqual(self.holding(stored, 4), ["DropStalePublish"])
         self.assertEqual(self.holding(stored, 5), [])
+        self.assertEqual(self.holding(stored, MIN_RANK - 1), [])
+        self.assertEqual(self.holding(stored, MAX_RANK + 1), [])
+
+        held_only, _ = scenario_queue()
+        publish(held_only, "pk", "a", 5, b"v")
+        batch(held_only, "c1", 1)
+        self.assertEqual(self.holding(held_only, 6), ["DeferBehindHeldVersion"])
+        self.assertEqual(self.holding(held_only, 4), ["DropStalePublish"])
+        self.assertEqual(self.holding(held_only, 5), [])
+        self.assertEqual(self.holding(held_only, MIN_RANK - 1), [])
+        self.assertEqual(self.holding(held_only, MAX_RANK + 1), [])
+
+        publish(held_only, "pk", "a", 6, b"v2")
+        self.assertEqual(self.holding(held_only, 7), ["Supersede"])
+        self.assertEqual(self.holding(held_only, 5), ["DropStalePublish"])
+        self.assertEqual(self.holding(held_only, 6), [])
+        self.assertEqual(self.holding(held_only, MIN_RANK - 1), [])
+        self.assertEqual(self.holding(held_only, MAX_RANK + 1), [])
 
 
 class LatestTimeTest(unittest.TestCase):

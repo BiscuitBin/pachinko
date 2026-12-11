@@ -36,9 +36,12 @@ specification too. So is finding 4, with the second join of finding 5: its ticke
 landed the ruling, and decision 0027 records it. Findings 9, 10 and 13's time part, and
 the clock parts of findings 2, 6 and 7, are answered too: T41 investigated the tick's
 order, T42 designed the clock model (ruled on 2026-12-07 and 2026-12-08 in decision 0026),
-and `tickets/T55-land-clock-model.md` landed them. Every other
+and `tickets/T55-land-clock-model.md` landed them. Finding 13's rank part is answered too:
+T44 researched the width, the maintainer ruled on 2026-12-05 to bound a rank to signed
+64-bit integers (with `RankOutOfRange` in decision 0025), and
+`tickets/T48-bound-rank-to-signed-64-bit.md` landed it. Every other
 ruling adds or changes behaviour, and is written up
-as a ticket, T43, T44, T46 or T47 under `tickets/`; until its ticket lands, the
+as a ticket, T43, T46 or T47 under `tickets/`; until its ticket lands, the
 specification and the double stand as the notes describe them. None of the findings answers one of the
 specification's open questions. A note whose question is "none" is not a finding; it
 records a reading, and is listed at the end of this section.
@@ -83,6 +86,7 @@ flowchart LR
     tix -- "T45" --> r8["2026-12-08, decision 0027<br/>finding 4 answered:<br/>nothing joins, and a consumer id<br/>is accepted on first use"]
     tix -- "T41, T42, then T55" --> r9["2026-12-08, decision 0026<br/>findings 9, 10, 13 (time), and the<br/>clock parts of 2, 6, 7 answered:<br/>held clock, Tick, order, report"]
     tix -- "T43, then T50" --> r10["2026-12-09 and 2026-12-10, decision 0025<br/>finding 3 answered:<br/>a lease has a rising UUIDv7 id,<br/>exposed in Batch and lease view"]
+    tix -- "T44, then T48" --> r11["2026-12-05 and 2026-12-10, decision 0025<br/>finding 13 (rank) answered:<br/>rank bounded to signed 64-bit,<br/>refused as RankOutOfRange"]
 ```
 
 | Date | Ruling | Rows | Note |
@@ -102,10 +106,11 @@ flowchart LR
 | 2026-11-24 | Finding 4, and finding 5's second join, applied. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 landed it, with what the ruling left open answered on 2026-12-07 and 2026-12-08, and decision 0027 records it. | S009 and S010, which went; S042, S049; S094 to S097, which are new | N10, N12, N18, N22 |
 | 2026-11-24 | Finding 11. No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 lands it. | S031, S032 | N19 |
 | 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
-| 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
+| 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. Applied below. | S019 | N03, N17 |
 | 2026-12-06 | Finding 12, applied, by decision 0023 (ruled 2026-12-05 and 2026-12-06). `Pocket.position` is `Integer when status = queued \| leased`: an idle or parked pocket has none. The claim order and `Queue.next_position` do not change. | S055, S061, S062, S092 | N27 |
 | 2026-12-08 | Findings 9, 10, 13 (time), and the clock parts of findings 2, 6 and 7, applied, by decision 0026 (ruled 2026-12-07 and 2026-12-08) in `tickets/T55-land-clock-model.md`. `Queue.latest` holds readings behind it (`at = max(now, queue.latest)`); refusals leave `latest` alone ("State only (Recommended)", 2026-12-08); `TickMovesTimeOn` advances `latest` even with nothing due; `LeaseLapses` emits `LeaseLapsed(lease, at)`; `Timekeeping` names `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` (grant order ties; decay order) and `TickReportsLeasesAndCounts` (lapsed leases and two counts). | S007, S058, S059, S065, S085; S098 to S103, which are new | N01, N28, N33, N34, N35, N37 |
 | 2026-12-09 | Finding 3, applied, by decision 0025 (ruled 2026-12-07; T50 stops answered 2026-12-09 and 2026-12-10). `Lease.id: Integer` and `Queue.last_lease_id: Integer` are in the specification, with `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)`), `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` exposed on the `Consuming` surface, and ended leases explicitly allowed to be forgotten. T50 landed it in the specification, the Quint model, the Rust crates and the double. | S027, S028, S076, S090; S104 to S107, which are new | N05, N15, N23, N24 |
+| 2026-12-10 | Finding 13's rank, applied, by T44's 2026-12-05 ruling and decision 0025 (T48 stop answered 2026-12-10). `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish` rules, held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and `DeadLetterRankInRange`, and refused first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded. T48 landed it in the specification, the Quint model, the Rust crates and the double. | S019; S108, which is new | N03 (rank half), N17 |
 
 ### Questions for the maintainer
 
@@ -325,9 +330,13 @@ The matrix shows which notes each finding rests on.
     - **Ruled (2026-11-24), the first position:** it is settled by the start-rule ticket,
       after the pocket-order decision. The six rows stay `impl-choice` until then. Lands
       in `tickets/T47-start-rule-and-config-bounds.md`.
-    - **Ruled (2026-11-24), a rank:** a rank is to be bounded, and the width is researched
-      first, against primary sources. No bound is stated until the maintainer rules on the
-      options. Lands in `tickets/T44-rank-width-research.md`.
+    - **Answered (2026-12-05 and 2026-12-10), a rank, by T44's ruling and decision 0025 (`tickets/T48-bound-rank-to-signed-64-bit.md`):**
+      researched in `tickets/T44-rank-width-research.md` and ruled on 2026-12-05.
+      `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`,
+      `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish`
+      rules and held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and
+      `DeadLetterRankInRange`; an out-of-range publish is refused first as `RankOutOfRange`
+      (`PublishRefusals`) and changes nothing (S019, S108). Positions stay unbounded.
     - **Answered (2026-12-07 and 2026-12-08), time, by decision 0026 (`tickets/T55-land-clock-model.md`):**
       `queue.latest` never decreases and timestamps may repeat (`<=` on every guard and
       invariant, including equal `expires_at` tie-break in `TickAppliesInOrder`); no rule
@@ -950,14 +959,24 @@ scenarios that rest on it.
 - **Concerns:** `Record.rank`, `Record.held_rank`, the ranks of `SupersededRecord` and
   `DeadLetter`, and the Publish rules' comparisons `rank > record.rank` and
   `rank < record.rank`.
-- **The specification says:** a rank is an `Integer`, with no bound stated.
-- **The double does:** a rank is a Python `int`, which has no bound, so negative, zero
-  and very large ranks all order as integers. Positions are unbounded `int` too.
-- **Question:** should the specification bound a rank? An implementation with a
-  fixed-width integer refuses or wraps a rank the double accepts.
-- **Ruling (2026-11-24):** under finding 13, a rank is to be bounded, once
-  `tickets/T44-rank-width-research.md` has researched the width against primary sources
-  and the maintainer has ruled on the options. No bound is stated until then.
+- **The specification said, until the ruling below:** a rank was an `Integer`, with no
+  bound stated. It now defines `valid_rank(rank)` as a signed 64-bit integer (`-2^63` to
+  `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), requires `valid_rank(rank)`
+  first on all five `Publish` rules, holds `RecordRankInRange`, `HeldRankInRange`,
+  `SupersededRankInRange` and `DeadLetterRankInRange`, and refuses an out-of-range publish
+  first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded.
+- **The double does:** `model.valid_rank` enforces `-2**63 <= rank <= 2**63 - 1` on every
+  Publish guard and on the four rank-in-range invariants; out-of-range publishes raise
+  `RankOutOfRange` and leave the state and clock alone (S108). Positions stay unbounded
+  `int`.
+- **Question (answered, for ranks):** should the specification bound a rank? An
+  implementation with a fixed-width integer refuses or wraps a rank the double accepts.
+- **Ruling (2026-11-24; T44 ruled 2026-12-05; decision 0025), applied (2026-12-10):**
+  under finding 13, `tickets/T44-rank-width-research.md` researched the width, the
+  maintainer ruled on 2026-12-05 to bound ranks to signed 64-bit integers, and
+  `tickets/T48-bound-rank-to-signed-64-bit.md` landed it in the specification, the Quint
+  model, the Rust crates and the double. N03's position note is outside that ruling and
+  stays open.
 
 ### N05: a lease has an id, which the specification declares
 
@@ -1072,20 +1091,20 @@ Until decision 0027 the figure began with a gate, "consumer joined?", whose "no"
 ### N17: S019's large ranks are a 64-bit integer's extremes, not the double's
 
 - **Ticket:** PD02.
-- **Concerns:** `Record.rank`, N03, and scenario S019.
-- **The specification says:** a rank is an `Integer`, unbounded.
+- **Concerns:** `Record.rank`, N03, and scenarios S019 and S108.
+- **The specification said, until the ruling below:** a rank was an unbounded `Integer`.
+  It now bounds ranks via `valid_rank(rank)` to signed 64-bit integers (`-2^63` to
+  `2^63 - 1`), so S019's values are the specification's own extremes.
 - **The double does:**
-  - It ports S019 with the Rust test's ranks, `-(2**63)`, `-(2**63) + 1`,
-    `2**63 - 2` and `2**63 - 1`, and asserts what the Rust asserts: every supersede and
-    the stale publish order exactly, and the pull hands out `2**63 - 1`.
-  - A Python `int` is unbounded (N03), so these values are not a boundary for the
-    double: it would accept `2**63` as a rank and order it above them, where the Rust's
-    64-bit rank cannot hold it.
-  - The row is not `impl-choice`, since everything it asserts follows from the
-    specification's `Integer`.
-- **Question:** as N03: should the specification bound a rank, so that S019's values
-  become the boundary for every implementation?
-- **Ruling (2026-11-24):** as N03.
+  - It ports S019 with the signed 64-bit extremes, `MIN_RANK` (`-(2**63)`),
+    `MIN_RANK + 1`, `MAX_RANK - 1` and `MAX_RANK` (`2**63 - 1`), and asserts every
+    supersede, the stale publish, and the pull handing out `MAX_RANK`.
+  - It refuses `MIN_RANK - 1` and `MAX_RANK + 1` with `RankOutOfRange` on fresh pockets,
+    existing pockets, queued records, held records and parked pockets, leaving the state
+    and clock unchanged (S108).
+- **Question (answered):** as N03: should the specification bound a rank, so that S019's
+  values become the boundary for every implementation?
+- **Ruling (2026-11-24; T44 ruled 2026-12-05; decision 0025), applied (2026-12-10):** as N03. Closed.
 
 ### N19: a pull whose limit is not positive still claims a pocket
 

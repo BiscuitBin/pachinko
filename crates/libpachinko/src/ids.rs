@@ -88,14 +88,46 @@ name!(
     "k1"
 );
 
-/// The publisher-supplied order between the versions of one key; higher wins. It
+/// The publisher-supplied order between the versions of one key; higher wins.
+///
+/// The specification bounds a rank to signed 64-bit integers (`valid_rank`:
+/// `-2^63` to `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`). It
 /// orders like the `i64` it holds, negatives and zero included.
+/// `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange`,
+/// `DeadLetterRankInRange` and the five `Publish` rules' `valid_rank(rank)`
+/// guard (`PublishRefusals`, `RankOutOfRange`, decision 0025) hold by type: no
+/// out-of-range rank can be constructed in Rust.
 ///
 /// ```
 /// use libpachinko::Rank;
 /// assert!(Rank::new(2) > Rank::new(1));
 /// assert!(Rank::new(-1) < Rank::new(0));
 /// assert_eq!(Rank::new(-3).get(), -3);
+/// assert_eq!(Rank::new(i64::MIN).get(), -9_223_372_036_854_775_808);
+/// assert_eq!(Rank::new(i64::MAX).get(), 9_223_372_036_854_775_807);
+/// ```
+///
+/// A rank outside signed 64-bit range does not compile:
+///
+/// ```compile_fail,E0308
+/// // scenario: S108
+/// // obligation: guarantee.PublishRefusals
+/// // obligation: rule-failure.PublishIntoNewPocket.1
+/// // obligation: rule-failure.PublishNewKey.1
+/// // obligation: rule-failure.Supersede.1
+/// // obligation: rule-failure.DeferBehindHeldVersion.1
+/// // obligation: rule-failure.DropStalePublish.1
+/// // obligation: invariant.Record.RecordRankInRange
+/// // obligation: invariant.Record.HeldRankInRange
+/// // obligation: invariant.SupersededRecord.SupersededRankInRange
+/// // obligation: invariant.DeadLetter.DeadLetterRankInRange
+/// let above_max: i128 = 9_223_372_036_854_775_808;
+/// let _ = libpachinko::Rank::new(above_max);
+/// ```
+///
+/// ```compile_fail,E0308
+/// let below_min: i128 = -9_223_372_036_854_775_809;
+/// let _ = libpachinko::Rank::new(below_min);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
@@ -106,6 +138,7 @@ impl Rank {
     ///
     /// ```
     /// use libpachinko::Rank;
+    /// assert_eq!(Rank::new(i64::MIN).get(), i64::MIN);
     /// assert_eq!(Rank::new(i64::MAX).get(), i64::MAX);
     /// ```
     #[must_use]

@@ -1,6 +1,6 @@
 //! The invariant walk: every trigger in any order, refused ones included, with
 //! each step's outcome and post-state predicted from the snapshot before it (in
-//! `walk`), and after every step all 40 invariants, every declared transition and
+//! `walk`), and after every step all 44 invariants, every declared transition and
 //! the `Consuming` guarantees checked by name.
 //!
 //! Six guards no direct test can make fail, because an invariant the walk checks
@@ -112,6 +112,8 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::unleased_has_no_active_lease(s);
     invariants::idle_has_no_records(s);
     invariants::expiries_within_limit(s, config.max_consecutive_expiries);
+    invariants::record_rank_in_range(s);
+    invariants::held_rank_in_range(s);
     invariants::held_version_not_newer(s);
     invariants::nacked_has_its_time(s);
     invariants::only_nacked_has_nack_time(s);
@@ -120,8 +122,10 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::only_deferred_has_arrival_position(s);
     invariants::deferred_arrived_after_held(s);
     invariants::held_copies_agree(s);
+    invariants::superseded_rank_in_range(s);
     invariants::shed_before_expiry(s);
     invariants::shed_not_after_latest(s);
+    invariants::dead_letter_rank_in_range(s);
     invariants::nacked_before_expiry(s);
     invariants::dead_letter_nack_not_after_latest(s);
     invariants::granted_before_expiry(s);
@@ -408,6 +412,8 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: invariant.Pocket.UnleasedHasNoActiveLease
 // obligation: invariant.Pocket.IdleHasNoRecords
 // obligation: invariant.Pocket.ExpiriesWithinLimit
+// obligation: invariant.Record.RecordRankInRange
+// obligation: invariant.Record.HeldRankInRange
 // obligation: invariant.Record.HeldVersionNotNewer
 // obligation: invariant.Record.NackedHasItsTime
 // obligation: invariant.Record.OnlyNackedHasNackTime
@@ -415,7 +421,9 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: invariant.Record.OnlyDeferredHasArrivalPosition
 // obligation: invariant.Record.DeferredArrivedAfterHeld
 // obligation: invariant.Record.HeldCopiesAgree
+// obligation: invariant.SupersededRecord.SupersededRankInRange
 // obligation: invariant.SupersededRecord.ShedBeforeExpiry
+// obligation: invariant.DeadLetter.DeadLetterRankInRange
 // obligation: invariant.DeadLetter.NackedBeforeExpiry
 // obligation: invariant.Lease.GrantedBeforeExpiry
 // obligation: invariant.Lease.EndedAfterGrant

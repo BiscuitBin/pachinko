@@ -135,7 +135,7 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   rules to it, so it predicts both the outcome and the whole post-state, branch A of
   decision 0019, the `EqualRank` refusal and every row of the reconciliation at a
   lease's end included; a step that should change nothing must leave the snapshot
-  equal. After each step it checks all 40 invariants by name, `TimeNeverDecreases`, every declared
+  equal. After each step it checks all 44 invariants by name, `TimeNeverDecreases`, every declared
   transition, `OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
   `HeldSetStableUntilLeaseEnds`, `MarksStandHoweverLeaseEnds` and `LeaseIdsNeverReused`, reading every limit
   and TTL from the queue's own `config()`, and it holds each consumer id's lease read
@@ -152,7 +152,8 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   once per scenario across the crate; `// obligation:` and an id `just plan-spec`
   prints; and `// obligation: guarantee.<Name>` for a surface guarantee, which has no
   checker id. A `compile_fail` doctest may carry the tags when the type system is the
-  test, as the negative-TTL scenario does in `config.rs`.
+  test, as the negative-TTL scenario does in `config.rs` and the out-of-range rank
+  scenario does in `ids.rs`.
 
 These rules hold for every module the specifications add.
 
@@ -194,8 +195,8 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 105 scenarios, each with the one library test whose `// scenario:` tag pins it,
-found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
+The 106 scenarios, each with the one library test whose `// scenario:` tag pins it,
+found by `rg -n 'scenario: S0NN'`, and for the eighteen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
 placeholder for open question N, which no row carries today; `decision:NNNN`, a scenario decision NNNN settled. S066
@@ -310,6 +311,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S105 | A claim reads the clock once, and a non-rising lease id (zero, active repeat, lower id, or forgotten lease id) fails without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state` | |
 | S106 | A claim fails on a non-UUIDv7 id (wrong version or variant), a timestamp at or past `2^48` ms, or an exhausted source without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` | |
 | S107 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
+| S108 | A publish with a rank outside signed 64-bit range (`-2^63` to `2^63 - 1`, `RankOutOfRange`) is refused first and changes nothing, on fresh and existing keys and across a whole batch | edge, wire, decision:0025 | `crates/libpachinko/src/ids.rs`, the `compile_fail` doctests on `Rank` | `crates/pachinko/tests/http.rs`, `out_of_range_and_non_integer_ranks_are_refused_with_bad_request` (driver `out_of_range_ranks`) |
 
 ## Coverage
 

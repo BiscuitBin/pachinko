@@ -1,6 +1,6 @@
 """The invariant checker: `check(snapshot) -> violations`.
 
-Each of the specification's 40 invariants is one function here, registered
+Each of the specification's 44 invariants is one function here, registered
 under its name in `REGISTRY`, in the specification's order. Each is a direct
 reading of the invariant, and yields one witness for each entity, or pair of
 entities, that breaks it:
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from itertools import permutations
 
 from .inspection import Snapshot
-from .model import LeaseStatus, Mark, PocketStatus, RecordStatus
+from .model import LeaseStatus, Mark, PocketStatus, RecordStatus, valid_rank
 
 type Check = Callable[[Snapshot], Iterator[str]]
 
@@ -106,6 +106,22 @@ def _expiries_within_limit(s: Snapshot) -> Iterator[str]:
 # Record ------------------------------------------------------------------
 
 
+@invariant("RecordRankInRange")
+def _record_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if not valid_rank(r.rank):
+            yield f"record {r.pocket!r}/{r.key!r} has out-of-range rank {r.rank}"
+
+
+@invariant("HeldRankInRange")
+def _held_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if r.status is RecordStatus.HELD:
+            assert r.held_rank is not None
+            if not valid_rank(r.held_rank):
+                yield f"record {r.pocket!r}/{r.key!r} has out-of-range held_rank {r.held_rank}"
+
+
 @invariant("HeldVersionNotNewer")
 def _held_version_not_newer(s: Snapshot) -> Iterator[str]:
     for r in s.records:
@@ -162,11 +178,25 @@ def _held_copies_agree(s: Snapshot) -> Iterator[str]:
 # SupersededRecord, DeadLetter and Lease ----------------------------------
 
 
+@invariant("SupersededRankInRange")
+def _superseded_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for x in s.superseded:
+        if not valid_rank(x.rank):
+            yield f"superseded {x.pocket!r}/{x.key!r} has out-of-range rank {x.rank}"
+
+
 @invariant("ShedBeforeExpiry")
 def _shed_before_expiry(s: Snapshot) -> Iterator[str]:
     for x in s.superseded:
         if not x.shed_at <= x.expires_at:
             yield f"superseded {x.pocket!r}/{x.key!r} shed at {x.shed_at}, after it expires at {x.expires_at}"
+
+
+@invariant("DeadLetterRankInRange")
+def _dead_letter_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for x in s.dead_letters:
+        if not valid_rank(x.rank):
+            yield f"dead letter {x.pocket!r}/{x.key!r} has out-of-range rank {x.rank}"
 
 
 @invariant("NackedBeforeExpiry")

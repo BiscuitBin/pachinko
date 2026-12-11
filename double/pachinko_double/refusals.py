@@ -22,6 +22,16 @@ class ConfigRefused(Refusal):
         self.invariants = invariants
 
 
+class RankOutOfRange(Refusal):
+    """A publish whose rank is outside the signed 64-bit range (`PublishRefusals`)."""
+
+    def __init__(self, pocket_key: str, record_key: str, rank: int) -> None:
+        super().__init__(f"{pocket_key!r}/{record_key!r}: rank {rank} is outside signed 64-bit range")
+        self.pocket_key = pocket_key
+        self.record_key = record_key
+        self.rank = rank
+
+
 class EqualRankRefused(Refusal):
     """A publish at the stored rank of its key: no Publish rule covers it (N11)."""
 

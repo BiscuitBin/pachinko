@@ -161,6 +161,106 @@ status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 
 ## Hand-back notes
 
+### STOP 1 rulings (maintainer, 2026-12-10)
+
+- **Q1 (1A):** State `valid_rank` once (both decimal bounds in its defining comment),
+  require `valid_rank(rank)` on all five `Publish` rules, and add entity invariants
+  `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange`, and
+  `DeadLetterRankInRange`; land them through `double/pachinko_double/invariants.py`,
+  `double/tests/test_invariants.py`, the Rust invariant walk/fixture, and Quint, updating
+  every invariant count.
+- **Q2 (2B):** Place `requires: valid_rank(rank)` first in each `Publish` rule (right
+  after `when:`), shifting every existing `rule-failure.<PublishRule>.<N>` tag in
+  `crates/libpachinko/tests/queue/{publish,settle,expiry}.rs` to `<N+1>`.
+- **Q3 (real bounds, 4 valid + 2 out):** Use `-2^63` / `2^63 - 1` (`-9223372036854775808`
+  / `9223372036854775807`) in `quint/pachinko.qnt`; set `pachinko_walk`'s `ranks` to the
+  two endpoints, two interior valid values (`0`, `1`), and `-2^63 - 1` / `2^63`; no
+  deviation note. Guard `PublishAnsweredByOneRule` and `ShedVersionIsQueued` for
+  out-of-range ranks.
+- **Q4:** Add a dated note (2026-12-10) at the top of
+  `docs/decisions/0022-quint-model-of-the-queue.md`, and adopt **4A** for catalog
+  ownership: `compile_fail` doctests on `Rank` in `crates/libpachinko/src/ids.rs` with a
+  pinned error code (`compile_fail,E0308`) own scenario `S108`, paired with the wire test
+  in `crates/pachinko/tests/http.rs` and the double test in `double/tests/test_publish.py`.
+- **`@guarantee PublishRefusals`:** Contains only the `RankOutOfRange` line; `EqualRank`
+  stays T52's.
+
+### Authorised files outside `Files touched`
+
+Required by the STOP 1 rulings above:
+
+- `docs/decisions/0022-quint-model-of-the-queue.md` (dated note and counts)
+- `double/pachinko_double/invariants.py` and `double/tests/test_invariants.py` (four
+  rank-in-range invariants and positive controls)
+- `crates/libpachinko/tests/queue/fixture.rs` and
+  `crates/libpachinko/tests/queue/invariants.rs` (four rank-in-range invariant checks and
+  obligation tags in the walk)
+- `crates/libpachinko/tests/queue/publish.rs`, `crates/libpachinko/tests/queue/settle.rs`,
+  and `crates/libpachinko/tests/queue/expiry.rs` (24 shifted `rule-failure.<PublishRule>`
+  obligation tags)
+
+### Step 2 (commit `bcede6fbdc53bf0bdf369d49f4ff406ab050a98d`)
+
+- `docs/specs/pachinko.allium`: defined `valid_rank(rank)` once in the Vocabulary `Rank`
+  entry, added `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and
+  `DeadLetterRankInRange`, added `requires: valid_rank(rank)` first on all five `Publish`
+  rules, and added `@guarantee PublishRefusals` (`RankOutOfRange` only) on `Publishing`.
+- `quint/pachinko.qnt`, `quint/mutants/`: added `minRank`, `maxRank`, `valid_rank`,
+  four new properties (`RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange`,
+  `PublishRefusals_RankOutOfRange`), updated `pachinko_walk` `ranks` (4 valid + 2 out),
+  re-cut `qm05-zero-pull-batch.patch`, and added four T48 mutants covering all four
+  modelled publish guards.
+- `docs/decisions/0022-quint-model-of-the-queue.md`: recorded the 2026-12-10 counts and
+  rank domain.
+- Manager verified at `bcede6f`: `just check-specs`, `just analyse-specs`,
+  `just check-quint`, and `just plan-spec pachinko` all passed (no diagnostics, no
+  findings; Quint typechecks). `just verify-quint` and Review 1 (Codex Sol, both lenses)
+  running on manager's machine.
+
+### Step 3 (builder sandbox; Step 4 close and Review 1/2 follow)
+
+- `double/`: added `MIN_RANK`, `MAX_RANK`, `valid_rank` (`model.py`), `RankOutOfRange`
+  (`refusals.py`, exported first before `EqualRankRefused` in `exceptions.py` and pinned
+  in `test_interface.py` and `double/README.md`), enforced `valid_rank(rank)` first on all
+  five `Publish` guards and `_publish_refusal` (`publish.py`), registered the four new
+  entity invariants (`invariants.py`, 44 total) with positive controls
+  (`test_invariants.py`), removed the N03/N17 caveat on S019 and added S108 and
+  out-of-range guard checks (`test_publish.py`), updated `test_coverage.py` (106
+  scenarios, 44 invariants), `double/README.md`, and `double/SPEC-NOTES.md` (N03 rank
+  half and N17 closed). Joining is already gone (decision 0027), so
+  `double/pachinko_double/queue.py` needed no change.
+- `crates/libpachinko/`: updated `Rank` docs and added `compile_fail,E0308` doctests for
+  `2^63` and `-2^63 - 1` owning `S108` and the `.1` `Publish` rule-failure obligations
+  (`src/ids.rs`); added the four rank-in-range invariant checks and obligation tags to
+  `tests/queue/fixture.rs` and `tests/queue/invariants.rs` (44 invariants); shifted all 24
+  existing `rule-failure.<PublishRule>.<N>` tags to `<N+1>` in
+  `tests/queue/{publish,settle,expiry}.rs`.
+- `crates/pachinko/`: `src/http.rs` and `src/http/batch.rs` already deserialise `rank: i64`
+  with `#[serde(deny_unknown_fields)]` and answer `400 bad_request` (refusing the whole
+  batch before any row applies), matching decision 0025; no source change needed. Extended
+  `large_ranks` (S019) in `tests/http.rs` with `i64::MIN + 1` and both endpoint JSON
+  round-trip checks, and added `out_of_range_and_non_integer_ranks_are_refused_with_bad_request`
+  (S108) testing `2^63`, `-2^63 - 1`, quoted `"9223372036854775807"`, `1.5`, and `1e3` on
+  both single `PUT` and batch `POST`, including precedence before base64 validation,
+  unchanged existing records, and no partial batch prefix applied.
+- `docs/reference/`: updated `http-api.md` (signed 64-bit rank bound, `RankOutOfRange`
+  mapped to `400 bad_request`, whole-batch refusal, decision 0025 link) and `testing.md`
+  (44 invariants, 106 scenarios, eighteen `wire` scenarios, `S108` registered).
+- Sandbox checks run before pushing Step 3 (all passed with exit 0):
+  - `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double`:
+    312 tests, `OK` (note: sandbox has Python 3.12; `just python-double` checks 3.14+).
+  - `cargo fmt --all -- --check`: clean.
+  - `cargo clippy --workspace --all-features --all-targets --locked -- -D warnings`: clean.
+  - `cargo test --workspace --all-features --locked`: all unit and integration tests pass.
+  - `cargo test --doc --workspace --all-features --locked` and
+    `cargo test --doc --workspace --locked`: 100 + 6 (`compile_fail`) + 26 doctests pass.
+  - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked`:
+    clean.
+- **MANAGER TO RUN** (tools absent in builder sandbox): `just check` (including `metrics`,
+  `coverage`, `check-docs`, `check-specs`, `analyse-specs`, `check-quint`, pre-commit
+  hooks/markdownlint/typos), `just python-double`, `just plan-spec pachinko`, and
+  `just verify-quint`.
+
 ## Open points
 
 - **T43 prerequisite gap:** `tickets/T43-caller-contract.md`'s current inventory omits an

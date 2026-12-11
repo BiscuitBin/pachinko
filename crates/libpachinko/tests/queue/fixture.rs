@@ -547,6 +547,44 @@ pub(crate) mod invariants {
         }
     }
 
+    /// `valid_rank`: signed 64-bit integer range (`-2^63` to `2^63 - 1`),
+    /// enforced by type on `Rank(i64)`.
+    fn valid_rank(rank: Rank) -> bool {
+        let min = i128::from(i64::MIN);
+        let max = i128::from(i64::MAX);
+        (min..=max).contains(&i128::from(rank.get()))
+    }
+
+    pub(crate) fn record_rank_in_range(s: &Snapshot) {
+        for record in s.pockets.iter().flat_map(|p| &p.records) {
+            assert!(valid_rank(record.rank), "RecordRankInRange: {}", record.key);
+        }
+    }
+
+    pub(crate) fn held_rank_in_range(s: &Snapshot) {
+        for record in s.pockets.iter().flat_map(|p| &p.records) {
+            if let RecordStatus::Held { rank, .. } = &record.status {
+                assert!(valid_rank(*rank), "HeldRankInRange: {}", record.key);
+            }
+        }
+    }
+
+    pub(crate) fn superseded_rank_in_range(s: &Snapshot) {
+        for shed in &s.superseded {
+            assert!(valid_rank(shed.rank), "SupersededRankInRange: {}", shed.key);
+        }
+    }
+
+    pub(crate) fn dead_letter_rank_in_range(s: &Snapshot) {
+        for letter in &s.dead_letters {
+            assert!(
+                valid_rank(letter.rank),
+                "DeadLetterRankInRange: {}",
+                letter.key
+            );
+        }
+    }
+
     pub(crate) fn held_version_not_newer(s: &Snapshot) {
         for record in s.pockets.iter().flat_map(|p| &p.records) {
             if let RecordStatus::Held { rank, .. } = &record.status {
@@ -900,12 +938,16 @@ pub(crate) mod invariants {
         one_active_lease_per_consumer(s);
         granted_before_expiry(s);
         granted_not_after_latest(s);
+        record_rank_in_range(s);
+        held_rank_in_range(s);
         held_version_not_newer(s);
         outstanding_only_while_leased(s);
+        superseded_rank_in_range(s);
         shed_before_expiry(s);
         shed_not_after_latest(s);
         order_is_the_queued_pockets(s);
         idle_has_no_records(s);
+        dead_letter_rank_in_range(s);
         nacked_before_expiry(s);
         dead_letter_nack_not_after_latest(s);
         held_records(s);
