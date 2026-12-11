@@ -586,11 +586,58 @@ git status --short; echo "exit $?"
 
 ## Hand-back notes
 
-None yet.
-
 ### Step 0: the baseline
 
+Base branch: `quint-spec` at `6778e9b` (branch `ticket/t47-start-rule-and-config-bounds` created from `6778e9b`).
+
+Manager baseline results at `6778e9b` (before any edit):
+
+- `PATH="$HOME/.cargo/bin:$PATH" just initialize` exit `0` (plain run failed at `check-toolchain`: `cargo resolves to /Users/scutting/.pixi/bin/cargo, not rustup's proxy`).
+- `just check` exit `0`; last line: `All checks passed and the worktree is unchanged.`
+- Positive control `rg -c 'impl-choice' double/tests double/pachinko_double`: exit `0`; matches in `double/tests/test_publish.py` (`6`), `double/tests/test_lease_end.py` (`1`), `double/tests/test_config.py` (`1`), `double/tests/test_pull.py` (`1`).
+
+Builder sandbox environment note: this sandbox has `cargo` and `rustup` (with Rust `1.99.1` active via `rust-toolchain.toml`) and Python `3.12.16`, and has no `just`, `pixi`, pinned `allium` (`.tools/bin/allium`), pinned `quint`, or Python `3.14+`. `just initialize` therefore could not run in the builder sandbox, and every `just` check is marked `MANAGER TO RUN`.
+
 ### Step 1: what T43, T40 and the other tickets decided
+
+Verified on `ticket/t47-start-rule-and-config-bounds` at `6778e9b`:
+
+- **T43 (`tickets/T43-caller-contract.md`, `status: done`; `docs/decisions/0025-caller-contract.md`, accepted 2026-12-07):**
+  - **Refusal name (open point 8, lines 644–678; contract table, lines 980 and 1002; "The answer `tickets/T47-start-rule-and-config-bounds.md` waits on", lines 1690–1704):** `ConfigRefused` — `"8a. One name, every broken bound (Recommended)"`, confirmed in the second pass among the six names. A start with a config outside its bounds is refused under one name, `ConfigRefused`, listing every bound the config breaks in the order the module declares them. That settles the one-versus-all half of step 3's point 6; decision 0025 lines 660–663 leave the Rust public-API shape open (`"its two variants become one that carries the broken bounds, or stay as the names it lists"`), which stays a step 3 question. Because decision 0025 exists and names `ConfigRefused`, T47's step-1 stop for an absent or unnamed refusal does not trigger.
+  - **How Allium states a named refusal (open point 6, lines 558–603; consequence 5, lines 961–962; lines 1026–1031, 1522–1528):** `"6b. A guarantee per surface (Recommended)"` — a `@guarantee` in prose on the surface that provides the trigger; no rule fires on a refusal, so a refusal changes nothing. Consequence 5: `"The guarantee naming ConfigRefused waits for the surface T47 gives the start trigger; the bounds it lists take the names T47's rule gives them."` Lines 1527–1528 note that `"T47 puts to the maintainer whether a surface provides the start trigger at all; where the refusal is stated if none does is not ruled here."`
+  - **Order refusals are checked in (open point 5, lines 515–556; contract table, lines 978–987):**
+    - Start rule: `ConfigRefused`, listing every broken bound in the module's declared order (`ExpiryLimitPositive`, `PullBatchPositive`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`, taking the names T47's rule gives them).
+    - Publish: `RankOutOfRange`, then `EqualRank`.
+    - Pull (inside a lease or with no lease): none.
+    - Renew, release: `LeaseNotActive`, then `LeaseNotYours`.
+    - Ack, nack: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`.
+    - Lease view: none.
+  - **Consequence 3 (lines 712–713, 957–958, 1695–1700):** "`last_lease_id` starts at 0; whichever of T47 and the lease-id ticket lands second writes that line."
+  - **Start-rule answer (line 980):** `"not ruled: whether a start answers anything is T47's"`.
+- **T40 (`tickets/T40-pocket-order-model.md`, `status: done`; `docs/decisions/0023-pocket-order.md`, accepted 2026-12-05 and 2026-12-06) and follow-up T49 (`tickets/T49-pocket-position-when-active.md`, `status: done`):**
+  - Adopted Model B1 (`docs/decisions/0023-pocket-order.md` lines 11–14, 199–216, 435–443): `Pocket.position: Integer when status = queued | leased` (cleared to `null` on idle and park), keeping `Queue.next_position` shared between pockets and records with zero record-position shifts.
+  - Follow-ups created by T40: one ticket, `tickets/T49-pocket-position-when-active.md`, which has `status: done` and is merged on the base (`docs/specs/pachinko.allium` lines 155, 846, 899, 950, 1239–1255). No T40 follow-up is unmerged.
+- **T50 (`tickets/T50-lease-id.md`, `status: done`, merged):**
+  - `entity Queue` (`docs/specs/pachinko.allium` lines 133–136) gained `last_lease_id: Integer`; `entity Lease` gained `id: Integer`; `Consuming` exposes `lease.id` and adds `@guarantee LeaseIdsNeverReused`; top-level invariants gained `UniqueLeaseId` and `LeaseIdsBelowLast`. Because T50 landed before T47, T47 owes `last_lease_id: 0` in the start rule per decision 0025 consequence 3.
+  - T43's other follow-ups (`T51`, `T52`) and `T46`, `T48` remain `status: todo`.
+- **T42 (`tickets/T42-clock-model.md`, `status: done`) and its follow-up T55 (`tickets/T55-land-clock-model.md`, `status: done`; `docs/decisions/0026-clock-model.md`, accepted 2026-12-07 and 2026-12-08, landed 2026-12-09):**
+  - `entity Queue` (`docs/specs/pachinko.allium` lines 125–137) gained `latest: Timestamp` (line 132).
+  - Surfaces gained `surface Timekeeping` (lines 1480–1518), with no `facing` clause, providing `Tick()`, four guarantees (`TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), and `timeout:` listing `LeaseLapses`, `SupersededRecordDecays` and `DeadLetterDecays`.
+  - Top-level invariants gained five latest-time invariants (`GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest`, lines 1294–1317).
+  - **Stop 1 triggered:** Neither decision 0026 (lines 291–304, 3474–3478) nor `tickets/T55-land-clock-model.md` (lines 551–555) rules a first value for `Queue.latest`; both leave it to T47 to put to the maintainer.
+- **T45 (`tickets/T45-drop-joining.md`, `status: done`; `docs/decisions/0027-no-joining.md`, accepted 2026-11-24 and 2026-12-07/08, merged):**
+  - Joining dropped: `PublisherJoins`, `ConsumerJoins`, `entity Publisher`, `UniquePublisherId` and `UniqueConsumerId` removed.
+  - Surfaces: `Publishing` (`docs/specs/pachinko.allium` lines 1323–1359) has no `facing` clause and provides only `Publish(pocket_key, record_key, rank, payload)`. `Consuming` (lines 1361–1476) faces `party: Consumer`, where `Consumer` is `external entity Consumer { id: String }` under waiver `-- allium-ignore allium.externalEntity.missingSourceHint` (lines 143–146), and provides `Pull(party.id, limit)` and `Ack`/`Nack`/`Renew`/`Release` inside `for lease in leases:`.
+  - Catalog note (`docs/decisions/0027-no-joining.md` lines 125–126, 176–178; `docs/reference/testing.md` lines 197–204): `S009` and `S010` were removed with joining and intentionally left as a gap (105 scenarios today), superseding this ticket's earlier acceptance-line assumption of contiguous scenario ids.
+- **T39 (`tickets/T39-decide-q2-q6.md`, `status: deferred`, not merged):**
+  - `config` (`docs/specs/pachinko.allium` lines 331–337) still has five values (`lease_ttl`, `max_consecutive_expiries`, `max_pull_batch`, `superseded_ttl`, `dead_letter_ttl`) and five bounds.
+- **T54 (`tickets/T54-reject-unknown-fields.md`, `status: done`, merged) and T37 (`tickets/T37-review-command-and-ticket-shell.md`, `status: done`, merged):**
+  - Any JSON request body added or changed carries `#[serde(deny_unknown_fields)]` with a test; ticket shell fences are linted by the `shell-fences` hook.
+- **Base contents (`double/` and `quint/`):**
+  - `double/` is present on the base (`quint-spec` at `6778e9b`), so step 3 point 7 ("The double's base") is moot and `double/` updates in this ticket.
+  - `quint/pachinko.qnt` (with `const firstPosition: int` at line 64) and `quint/mutants/` (including `quint/mutants/qm05-zero-pull-batch.patch`) are present on the base, so step 7's Quint update and stop on config-bound mutant patches apply. `quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs` and `double/tests/test_replay.py` are absent on the base.
+- **Current module counts on base `6778e9b`:** 31 rules, 40 invariants (25 top-level, 15 inside entities), 3 surfaces (`Publishing`, `Consuming`, `Timekeeping`), 5 config values.
+- **Pending for Step 2:** `MANAGER TO RUN just plan-spec pachinko` (needed at the start of step 2 to record the base obligation list).
 
 ### Step 2: the drafts and the comparison
 
