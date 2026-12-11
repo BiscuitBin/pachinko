@@ -313,7 +313,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S107 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
 | S108 | A publish into a parked pocket with no records revives it | edge | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_into_a_parked_pocket_with_no_records_revives_it` | |
 | S109 | Publishing a key an idle pocket once held and lost answers `NewKey` and revives it at the back | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` | |
-| S110 | A publish with a rank outside signed 64-bit range (`-2^63` to `2^63 - 1`, `RankOutOfRange`) is refused first and changes nothing, on fresh and existing keys and across a whole batch | edge, wire, decision:0025 | `crates/libpachinko/src/ids.rs`, the `compile_fail` doctests on `Rank` | `crates/pachinko/tests/http.rs`, `out_of_range_and_non_integer_ranks_are_refused_with_bad_request` (driver `out_of_range_ranks`) |
+| S110 | A publish with a rank outside signed 64-bit range (`-2^63` to `2^63 - 1`, `RankOutOfRange`) is refused first and changes nothing, on fresh and existing keys and across a whole batch | edge, wire, decision:0025 | `crates/libpachinko/src/ids.rs`, the `compile_fail` doctests on `Rank` | `crates/pachinko/tests/batch_publish.rs`, `out_of_range_and_non_integer_ranks_are_refused_with_bad_request` (driver `out_of_range_ranks`) |
 
 ## Coverage
 

@@ -213,6 +213,10 @@ Required by the maintainer's Stop 2 rulings (2026-12-11):
 - `tickets/T67-quint-leg-ceiling.md` and its row in `tickets/README.md` (the drafted
   follow-up, T48's reserved id)
 
+Required by the merge of T51 (see "Merge of `origin/quint-spec`" below):
+
+- `crates/pachinko/tests/batch_publish.rs` (the S110 wire test, moved from `http.rs`)
+
 ### Step 2 (commit `bcede6fbdc53bf0bdf369d49f4ff406ab050a98d`)
 
 - `docs/specs/pachinko.allium`: defined `valid_rank(rank)` once in the Vocabulary `Rank`
@@ -427,10 +431,34 @@ finished under 17 minutes. This stops and reports, as decision 0022 requires.
 - **Q2: draft T67** (`tickets/T67-quint-leg-ceiling.md`). It enforces the ceiling in CI,
   depends on T56, and leaves the shard count and the cut to T56's Stop 1.
 
+### Merge of `origin/quint-spec` (T51), commit `d864e81`
+
+T51 merged into `quint-spec` first (`2df967e`), so T48 merged it and moved its own lines:
+
+- **Scenario id.** T51 took S108 and S109, so T48's out-of-range rank scenario is
+  **S110**. Its tags in `ids.rs`, the double's `test_publish.py`, the wire test,
+  `SPEC-NOTES.md` and `testing.md` say S110. The notes above that say S108 predate the
+  merge.
+- **Counts.** There are 108 scenarios, eighteen of them `wire`. The double's exception
+  list holds 10, 7 and 12 names, and its README counts 108.
+- **Conflicts resolved.**
+  - The Quint header keeps T51's wording, plus T48's `DeadLetterRankInRange` line and
+    its "in range" qualifier on DeferBehindHeldVersion.
+  - The double's Publish docstrings and imports carry both changes.
+  - The findings diagram has T51's node `r11` and T48's node, renumbered `r12`.
+- **The model is unchanged in shape.** T51 added no Quint property, so the 43
+  properties keep their order and the Stop 2 table still holds. Every mutant patch
+  applies to the merged model (`git apply --check`).
+- **`metrics` after the merge.** `crates/pachinko/tests/http.rs` counted 1012 lines,
+  over the 1000 rustqual allows a test file. The S110 wire test moved, unchanged in
+  substance, to `crates/pachinko/tests/batch_publish.rs`, whose raw-JSON client it fits.
+  The existing record there is rank 1 in pocket `a`. `testing.md`'s S110 row points
+  there.
+
 ### Close
 
 `git fetch origin` before the closing review: `origin/quint-spec` was still `6778e9b`, so
-nothing was merged.
+nothing was merged then. T51 merged afterwards, and T48 merged it at `d864e81` (above).
 
 ## Open points
 
@@ -438,7 +466,8 @@ nothing was merged.
   among a publish's refusals, 400 `bad_request`, one bad row refusing the whole batch);
   Allium 3's bounded integer as the `valid_rank` black box defined once under Vocabulary
   with both decimal bounds; catalog ownership as a value-sensitive `compile_fail`
-  doctest on `Rank` (S108), with the wire and double tests beside it.
+  doctest on `Rank` (S110, numbered S108 until T51's merge), with the wire and double
+  tests beside it.
 - **For whichever of T46, T47, T51 and T52 merges after T48:** T47's five
   `when: Publish(...)` lines sit next to T48's `requires: valid_rank(rank)`, which ruling
   Q2 put first; T46 and T48 each add a findings-diagram node `r11` to
