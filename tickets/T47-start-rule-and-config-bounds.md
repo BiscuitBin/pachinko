@@ -7078,7 +7078,13 @@ Landed `form-5a` with every Step 3 answer in `docs/specs/pachinko.allium`:
 - Rebound the three temporal rules (`LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`) through `Pocket.queue` (preserving clock arithmetic and lapse/decay order) and quantified the nine queue-reading top-level invariants over `for q in Queues:` (Q3).
 - Kept the five config invariants (40 invariants total), reworded their comments to name `StartDeployment`, and scoped each as `Queues.count > 0 implies config.<bound>` (Q7).
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on the landed `docs/specs/pachinko.allium`, then Step 4 adversarial review.
+Manager's run, at `822e651`:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`. No analyser warning to quote.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0), the same set as `form-5a-context-queue-config`.
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1` to `.6` (`.1` is `Queues.count = 0`, `.2` to `.6` the five bounds in module order), `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ### Adversarial reviews
 
@@ -7188,5 +7194,63 @@ All five saved checker and analyser runs exited `0` with no diagnostics or findi
 - Context and Open points still call the no-surface checker result unverified. Context sends the trial to Step 4 even though the recorded `1c` trial happened in Step 2. Context (`tickets/T47-start-rule-and-config-bounds.md:150`) · Open points (`tickets/T47-start-rule-and-config-bounds.md:582`)
 
 Triage (manager): every finding above is accepted as valid. Each is a defect in how the comparison states the forms, not a reason to drop a form: the comparison states each form's open semantics and costs and recommends nothing on churn.
+
+#### Step 4, at `822e651`: Codex Sol
+
+Reviewer and command as the step-2 rounds; the brief asked the ticket's step-4 questions (every bound in a `requires` with 1 and 0 admitted, any rule before the Queue exists, rule bodies changed beyond the answers, recovery said beyond the ruling) and whether the landed text differs from `form-5a-context-queue-config`; exit 0. Its findings as written, with link targets turned into code spans:
+
+##### Findings
+
+**Blocking:** None. The start rule, pre-start boundary, and changes to existing behavior conform to the rulings at `822e651`.
+
+**Should-fix — T47-4-01. Scope the Clock comments to clocked outcomes.** The Clock section says a rule that reads no clock leaves `queue.latest` alone and that every outcome has a time. A successful `Start()` is an outcome that initializes `latest` to `earliest_timestamp()` without a clock read or an `at` timestamp. Qualify the first statement for an existing Queue and the second for outcomes that carry a timestamp. The executable rule is sound. Clock comments, `pachinko.allium:398` (`docs/specs/pachinko.allium:398`) · Start, `pachinko.allium:347` (`docs/specs/pachinko.allium:347`)
+
+**Nit — T47-4-02. Document the initial `last_lease_id` sentinel at the field.** The field comment describes the most recently granted lease’s ID. Immediately after a fresh start, the value is `0` and no lease has been granted. Add that initial case to the field comment. Field, `pachinko.allium:126` (`docs/specs/pachinko.allium:126`) · Initializer, `pachinko.allium:369` (`docs/specs/pachinko.allium:369`)
+
+##### 1. Start guards and refusal
+
+**Yes.** `Queues.count = 0` is first. The next five `requires` clauses are `max_consecutive_expiries >= 1`, `max_pull_batch >= 1`, `lease_ttl >= 0.seconds`, `superseded_ttl >= 0.seconds`, and `dead_letter_ttl >= 0.seconds`. All five endpoints are admitted together. This is the declared order of the **named bounds** used by Decision 0025. `StartRefusals` lists **every** broken bound in that order and creates no Queue on refusal. A repeat start fails the structural guard with no named refusal. Success creates the Queue with `next_position: 0`, `latest: earliest_timestamp()`, and `last_lease_id: 0`. The rule emits no answer. Guards and initializer, `pachinko.allium:359` (`docs/specs/pachinko.allium:359`) · Guarantee, `pachinko.allium:1377` (`docs/specs/pachinko.allium:1377`) · Decision 0025:649 (`docs/decisions/0025-caller-contract.md:649`) · Decision 0025:957 (`docs/decisions/0025-caller-contract.md:957`)
+
+##### 2. Pre-start reachability
+
+**Only `StartDeployment` can fire with no Queue.** I accounted for all 32 rules and four surfaces.
+
+- **Surfaces and 16 directly triggered operational rules.** `Deployment` has no `facing` or Queue context and provides only `Start()`. `Publishing`, `Consuming`, and `Timekeeping` each require `context queue: Queue` and pass that instance to every provided trigger. This also gates `PullFindsNoPocket`, whose own guards could otherwise match an empty state. An Allium surface with a context is absent when no entity matches. Deployment and Publishing, `pachinko.allium:1373` (`docs/specs/pachinko.allium:1373`) · Consuming, `pachinko.allium:1430` (`docs/specs/pachinko.allium:1430`) · Timekeeping, `pachinko.allium:1554` (`docs/specs/pachinko.allium:1554`) · Allium language reference:1782 (`allium-skill-reference/allium/language-reference.md:1782`)
+- **All 12 chained rules.** The two revivals receive `PocketTouched` only from `PublishNewKey`, `Supersede`, and `DeferBehindHeldVersion`. `HoldRecord` receives `Handed` only from the two pulls that can hand out records. The three expiry branches receive `LeaseLapsed` only from `LeaseLapses`. The six lease-end rules receive `Freed` only from the two release branches or the three expiry branches. No surface provides any of these four internal triggers. Publish chain, `pachinko.allium:500` (`docs/specs/pachinko.allium:500`) · Pull chain, `pachinko.allium:662` (`docs/specs/pachinko.allium:662`) · Release, `pachinko.allium:839` (`docs/specs/pachinko.allium:839`) · Expiry and lease-end chains, `pachinko.allium:907` (`docs/specs/pachinko.allium:907`)
+- **All three temporal rules.** `LeaseLapses`, `SupersededRecordDecays`, and `DeadLetterDecays` each bind an existing entity and follow its mandatory pocket reference to `Pocket.queue`. The only pocket creator takes that Queue from `Publish`. With no Queue, no temporal entity can be reached, and the `Consuming` and `Timekeeping` timeout references are also unavailable. Pocket, `pachinko.allium:145` (`docs/specs/pachinko.allium:145`) · Pocket creation, `pachinko.allium:477` (`docs/specs/pachinko.allium:477`) · Lapse, `pachinko.allium:907` (`docs/specs/pachinko.allium:907`) · Decays, `pachinko.allium:1164` (`docs/specs/pachinko.allium:1164`)
+
+##### 3. Existing rules, invariants, and guarantees
+
+All 21 changed existing rules are accounted for below. No existing `requires` was dropped, modified, or reordered. The only changed existing `ensures` are the added `Pocket.created.queue` field and the three `PocketTouched` emissions that now carry the Queue.
+
+| Existing rules | Complete change | Base → landed rule lines |
+| --- | --- | --- |
+| `PublishIntoNewPocket` | `Publish` takes `queue`. `Pocket.created` sets `queue: queue`. | 444 → 477 (`docs/specs/pachinko.allium:477`) |
+| `PublishNewKey`, `Supersede`, `DeferBehindHeldVersion` | `Publish` takes `queue`. Each `PocketTouched` passes it through. | 475, 498, 530 → 509, 532, 564 (`docs/specs/pachinko.allium:509`) |
+| `DropStalePublish` | Only the `Publish` binding changes. | 547 → 581 (`docs/specs/pachinko.allium:581`) |
+| `ReviveIdlePocket`, `ReviveParkedPocket` | Only the `PocketTouched` binding changes. | 573, 585 → 607, 619 (`docs/specs/pachinko.allium:607`) |
+| `PullWithinLease`, `PullClaimsFrontPocket`, `PullFindsNoPocket` | Only the `Pull` binding changes. | 628, 646, 696 → 662, 680, 730 (`docs/specs/pachinko.allium:662`) |
+| `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats` | Only the `Ack` and `Nack` bindings change. | 728, 744, 758, 775 → 762, 778, 792, 809 (`docs/specs/pachinko.allium:762`) |
+| `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket` | Only the `Renew` and `Release` bindings change. | 796, 805, 831 → 830, 839, 865 (`docs/specs/pachinko.allium:830`) |
+| `TickMovesTimeOn` | Only the `Tick` binding changes. | 1123 → 1158 (`docs/specs/pachinko.allium:1158`) |
+| `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays` | The temporal condition and body obtain the same Queue through `Pocket.queue`. Each keeps its `<=`, `max(now, queue.latest)`, and outcomes. | 873, 1129, 1136 → 907 (`docs/specs/pachinko.allium:907`), 1164, 1172 (`docs/specs/pachinko.allium:1164`) |
+
+The other ten existing rules are textually identical. Lapse order, decay order, and tick reporting are preserved. The five config invariants gain exactly `Queues.count > 0 implies`. The other nine changes wrap the old lease-ID, position, and latest-time predicates in `for q in Queues:` and use that `q` for the former `given` reference. Each checks the same predicate once the singleton exists. Among existing guarantee texts, only `ConsumerIdAcceptedOnFirstUse` changes. It gains the authorized startup scope and leaves readiness with the transport. Config invariants, `pachinko.allium:1188` (`docs/specs/pachinko.allium:1188`) · Queue invariants, `pachinko.allium:1234` (`docs/specs/pachinko.allium:1234`) · First-use guarantee, `pachinko.allium:1456` (`docs/specs/pachinko.allium:1456`) · Tick guarantees, `pachinko.allium:1565` (`docs/specs/pachinko.allium:1565`)
+
+##### 4. WAL, recovery, and restart
+
+The sole new recovery text is the comment above `StartDeployment`. It specifies the fresh-start zero values, records the future durability intent for leases and other state, and leaves restoration to the recovery ticket. The `Excludes` section is identical to the base. No rule, invariant, or guarantee adds WAL, recovery, or restart behavior. Start comment, `pachinko.allium:352` (`docs/specs/pachinko.allium:352`) · Excludes, `pachinko.allium:22` (`docs/specs/pachinko.allium:22`) · Q1b and addendum, T47:7046 (`tickets/T47-start-rule-and-config-bounds.md:7046`)
+
+##### 5. Form 5a comparison
+
+I applied the trial patch to `6778e9b` in memory and compared the result with the committed blob. The two differing regions are the prose around `StartDeployment` and the prose in `StartRefusals`. The additions document Q4’s singleton and repeat-start policy, Q10’s lack of a success answer, and Q1b’s fresh-start and future-durability note. Each is authorized. The guards, initializers, trigger bindings, surfaces, and invariant expressions match the draft. Trial patch:72 (`ai_tmp/t47/form-5a-context-queue-config.patch:72`) · Trial guarantee:479 (`ai_tmp/t47/form-5a-context-queue-config.patch:479`) · Maintainer answers, T47:7034 (`tickets/T47-start-rule-and-config-bounds.md:7034`)
+
+##### 6. Vocabulary, Includes, and counts
+
+`Includes` correctly adds Queue, deployment start, and configuration bounds. `Latest time` correctly begins at the floor before the first clock reading. The counts hold, including five defaults and bounds, five publish rules, two revivals, three temporal rules, three expiry branches, six `Freed` branches, and two open questions. The module moves from 31 to 32 rules and from three to four surfaces. It retains 40 invariants, 25 top-level and 15 entity-scoped. Includes, `pachinko.allium:13` (`docs/specs/pachinko.allium:13`) · Vocabulary, `pachinko.allium:101` (`docs/specs/pachinko.allium:101`) · Base counts, T47:642 (`tickets/T47-start-rule-and-config-bounds.md:642`)
+
+The manager’s saved check and analyse runs both exited 0 with empty diagnostics and findings. I independently compared the saved plan IDs and verified **239 → 249, +10 and −0**. The landed plan and form 5a plan match apart from source spans. Manager checks (`ai_tmp/step4/checks.txt:1`) · Landed plan (`ai_tmp/step4/plan.txt:1`)
+
+Triage (manager): T47-4-01 and T47-4-02 accepted; the builder fixes both.
 
 ### Verification
