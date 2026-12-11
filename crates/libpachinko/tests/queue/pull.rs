@@ -142,8 +142,10 @@ fn a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_po
         Queue::new(config(), clock.clone(), source.clone()).unwrap();
     publish_into(&mut queue, "pk", "r0");
     publish_into(&mut queue, "pk", "r1");
+    let _ = queue.tick();
     clock.set(T0.saturating_add_millis(50));
     let before = queue.snapshot();
+    assert_eq!(before.latest, T0);
     assert!(before.latest < clock.now());
     let reads_before = clock.reads();
     assert_eq!(
@@ -181,9 +183,11 @@ fn a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed() {
         Queue::new(config(), clock.clone(), source.clone()).unwrap();
     publish_into(&mut queue, "pk", "r0");
     publish_into(&mut queue, "pk", "r1");
+    let _ = queue.tick();
     clock.set(T0.saturating_add_millis(50));
     for limit in [-1, i64::MIN] {
         let before = queue.snapshot();
+        assert_eq!(before.latest, T0, "limit {limit}");
         assert!(before.latest < clock.now(), "limit {limit}");
         let reads_before = clock.reads();
         assert_eq!(
@@ -220,9 +224,11 @@ fn a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_po
     let source = OneId::default();
     let mut queue: Queue<MemoryRecords, _, _> =
         Queue::new(config(), clock.clone(), source.clone()).unwrap();
+    let _ = queue.tick();
     clock.set(T0.saturating_add_millis(50));
     for limit in [0, -1, i64::MIN] {
         let before = queue.snapshot();
+        assert_eq!(before.latest, T0, "empty queue, limit {limit}");
         assert!(before.latest < clock.now(), "empty queue, limit {limit}");
         let reads_before = clock.reads();
         assert_eq!(
@@ -239,6 +245,11 @@ fn a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_po
     clock.set(T0.saturating_add_millis(100));
     for limit in [0, -1, i64::MIN] {
         let before = queue.snapshot();
+        assert_eq!(
+            before.latest,
+            T0.saturating_add_millis(50),
+            "all pockets leased, limit {limit}"
+        );
         assert!(
             before.latest < clock.now(),
             "all pockets leased, limit {limit}"
