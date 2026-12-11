@@ -7086,11 +7086,102 @@ Manager's run, at `822e651`:
   - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1` to `.6` (`.1` is `Queues.count = 0`, `.2` to `.6` the five bounds in module order), `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
   - Removed: none.
 
-Step-4 review fixes applied (comment-only edits to `docs/specs/pachinko.allium`):
+Step-4 review fixes applied at `a9b6789` (comment-only edits to `docs/specs/pachinko.allium`):
 
 - `T47-4-01`: qualified the Clock section comments (`docs/specs/pachinko.allium:399-408`) to distinguish an existing `Queue` (where a rule reading no clock leaves `queue.latest` alone) from `StartDeployment` (which initializes `latest` to `earliest_timestamp()` with no clock read and no `at` timestamp), and scoped "An outcome has one time" to "Every clocked outcome has one time".
 - `T47-4-02`: added the initial `0` case ("or 0 immediately after a fresh start before any lease has been granted") to `Queue.last_lease_id`'s field comment (`docs/specs/pachinko.allium:126-129`).
 - Re-check after comment fixes (`just check-specs`, `just analyse-specs`, `just plan-spec pachinko`): MANAGER TO RUN.
+
+#### Step 5: the tests, red first
+
+Read the scenario catalog in `docs/reference/testing.md`: `S107` is the last scenario (105 scenarios total, with `S009` and `S010` retired). Next free ids: `S108` and `S109`. Every added obligation from `just plan-spec pachinko` at `822e651` (10 added ids plus `@guarantee StartRefusals`) maps as follows:
+
+- `S003` (`crates/libpachinko/tests/queue/identity.rs`, `a_zero_expiry_limit_is_refused`): `invariant.ExpiryLimitPositive`, `rule-failure.StartDeployment.2`, `guarantee.StartRefusals`. Updated to assert a one-element `ConfigError::ConfigRefused` report (`[ConfigBound::ExpiryLimitPositive]`) and boundary `1`. Red before Step 6 (compile failure below).
+- `S004` (`crates/libpachinko/tests/queue/identity.rs`, `a_zero_pull_batch_is_refused`): `invariant.PullBatchPositive`, `rule-failure.StartDeployment.3`, `guarantee.StartRefusals`. Updated to assert a one-element `ConfigError::ConfigRefused` report (`[ConfigBound::PullBatchPositive]`) and boundary `1`. Red before Step 6 (compile failure below).
+- `S005` (per Q2 ruling, by type in library and `ConfigRefused` in CLI):
+  - Library half (`crates/libpachinko/src/config.rs`, three `compile_fail,E0600` doctests on `Config`, carrying `// scenario: S005`, `invariant.*TtlNonNegative`, and `rule-failure.StartDeployment.4` to `.6`): cannot be red against `a9b6789` because `Duration` and `u32` already exclude negatives by type.
+  - Service half (`crates/pachinko/tests/binary.rs`, `negative_ttls_and_bad_limits_are_refused_as_invalid_configuration`, plus `crates/pachinko/src/config.rs` unit tests): `rule-failure.StartDeployment.2` to `.6`, `guarantee.StartRefusals`. Red at runtime against `a9b6789` (quoted below).
+- `S108` (`crates/libpachinko/tests/queue/identity.rs`, `a_start_at_the_bounds_creates_the_queue_without_reading_the_clock`): `rule-success.StartDeployment`, `rule-entity-creation.StartDeployment.1`, `surface-actor.Deployment`, `surface-provides.Deployment`. Tests all five boundary values (`1`, `1`, `0`, `0`, `0`), initial `next_position = 0`, `latest = Timestamp::from_millis(0)` with `0` clock reads on a clock starting at `T0 > 0`, and `last_lease_id = 0`. Cannot be red against `a9b6789` because `Queue::new` already initializes those fields without calling `clock.now()` and already admits the five boundary values (confirmed green against `a9b6789`, exit `0`).
+- `S109` (`crates/libpachinko/tests/queue/identity.rs`, `a_config_breaking_several_bounds_lists_every_broken_bound_in_order`, plus `crates/pachinko/tests/binary.rs`, `several_broken_config_flags_list_every_broken_bound_in_declared_order`, and `crates/pachinko/src/config.rs` unit tests): `guarantee.StartRefusals`, `rule-failure.StartDeployment.2` to `.6`. Red against `a9b6789` in both library (compile failure) and service binary (runtime failure, quoted below).
+- `rule-failure.StartDeployment.1` (`Queues.count = 0`): structural singleton guard enforced by Rust's constructor boundary (`Queue::new` creates a fresh `Queue` once and `Queue` exposes no restart or second-start method); cannot be red. Documented and tagged in `crates/libpachinko/tests/queue/invariants.rs`.
+- Regression guard `malformed_or_overflowing_spec_flags_stay_usage_errors` in `crates/pachinko/tests/binary.rs`: already green against `a9b6789` (exit `0`), because malformed and overflowing flag values already returned `pachinko: usage:`.
+
+Red-first runs against untouched production code at `a9b6789` (with only Step 5 tests modified in the working tree):
+
+- `cargo test --package libpachinko --test queue --all-features --locked --offline a_start_at_the_bounds_creates_the_queue_without_reading_the_clock` (S108, before S003/S004/S109 edits): exit `0` (`1 passed; 0 failed`), confirming S108 cannot be red.
+- `cargo test --package libpachinko --test queue --all-features --locked --offline -- identity::` (with S003, S004, S109 added): exit `101`:
+
+```text
+error[E0432]: unresolved imports `libpachinko::ConfigBound`, `libpachinko::ConfigBuilder`
+  --> crates/libpachinko/tests/queue/identity.rs:12:13
+   |
+12 |     Config, ConfigBound, ConfigBuilder, ConfigError, HeldRecord, LeaseActionError, LeaseId,
+   |             ^^^^^^^^^^^  ^^^^^^^^^^^^^ no `ConfigBuilder` in the root
+   |             |
+   |             no `ConfigBound` in the root
+
+error[E0599]: no variant, associated function, or constant named `ConfigRefused` found for enum `ConfigError` in the current scope
+  --> crates/libpachinko/tests/queue/identity.rs:54:22
+...
+error: could not compile `libpachinko` (test "queue") due to 6 previous errors
+```
+
+- `cargo test --package pachinko --test binary --all-features --locked --offline -- negative_ttls_and_bad_limits_are_refused_as_invalid_configuration several_broken_config_flags_list_every_broken_bound_in_declared_order`: exit `101`:
+
+```text
+running 2 tests
+test several_broken_config_flags_list_every_broken_bound_in_declared_order ... FAILED
+test negative_ttls_and_bad_limits_are_refused_as_invalid_configuration ... FAILED
+
+failures:
+
+---- several_broken_config_flags_list_every_broken_bound_in_declared_order stdout ----
+
+thread 'several_broken_config_flags_list_every_broken_bound_in_declared_order' (36097) panicked at crates/pachinko/tests/binary.rs:148:9:
+assertion `left == right` failed: ["--max-pull-batch", "0", "--lease-ttl-ms", "-1", "--max-consecutive-expiries", "-2"]
+  left: "pachinko: usage: --lease-ttl-ms takes milliseconds, not \"-1\"\n"
+ right: "pachinko: invalid configuration: the config breaks ExpiryLimitPositive, PullBatchPositive, LeaseTtlNonNegative\n"
+
+---- negative_ttls_and_bad_limits_are_refused_as_invalid_configuration stdout ----
+
+thread 'negative_ttls_and_bad_limits_are_refused_as_invalid_configuration' (36096) panicked at crates/pachinko/tests/binary.rs:99:9:
+assertion `left == right` failed: ["--lease-ttl-ms", "-1"]
+  left: "pachinko: usage: --lease-ttl-ms takes milliseconds, not \"-1\"\n"
+ right: "pachinko: invalid configuration: the config breaks LeaseTtlNonNegative\n"
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.01s
+```
+
+#### Step 6: the code
+
+Implemented library first, then service, in one green workspace commit at `adfb663` (because removing `ConfigError::MaxConsecutiveExpiriesZero` and `ConfigError::MaxPullBatchZero` in `libpachinko` requires updating `pachinko` together to keep every commit building cleanly). `Queue` methods already bind `queue` as `&mut self` or `&self`, so no `Queue` method signature changed. `double/`, `quint/`, and Step 8 documentation/catalog files remain untouched.
+
+Changes by `file:line` (following `.agents/skills/rust-change/SKILL.md`):
+
+- `crates/libpachinko/src/error.rs:218-340`: added `#[non_exhaustive] pub enum ConfigBound` (all five bounds in declared module order with `Display`), `#[non_exhaustive] pub struct ConfigViolations` (private fixed five-slot storage `[ConfigBound; 5]` + `len: usize`, `Copy`, `const fn bounds(&self) -> &[ConfigBound]`, opaque `Debug` and comma-separated `Display`, `pub(crate)` constructor only), and single-variant `#[non_exhaustive] pub enum ConfigError::ConfigRefused(ConfigViolations)` (`"the config breaks {0}"`); added unit test `config_refused_formats_bounds_and_debug` asserting invariant 3 (`Clone + Copy + Debug + Send + Sync + 'static`), `Display`, and `Debug`. Implements `StartDeployment` and `@guarantee StartRefusals` (Q8).
+- `crates/libpachinko/src/config.rs:1-378`: added `#[non_exhaustive] pub struct ConfigBuilder` (starting from `Config::DEFAULT`, private `u8` negative-bound bitmask, `const fn` field setters that clear negative markers for last-value-wins, `const fn negative(ConfigBound)`, and `const fn build(self) -> Result<Config, ConfigError>` calling `check_bounds`), updated `pub const fn Config::check(&self)` to route through `ConfigBuilder::from_config(self).build()` so library and CLI share one checked construction path and one declared bound-order table; updated `Config` docs and tagged `rule-failure.StartDeployment.4` to `.6` on the S005 `compile_fail,E0600` doctests; added unit tests covering `const` check, invariant 3, zero limits, and all-five negative markers cleared by boundary values. Implements `StartDeployment` and Q2/Q8.
+- `crates/libpachinko/src/lib.rs:21,58-59,138-142`: updated crate-root table and prose; re-exported `ConfigBuilder`, `ConfigBound`, and `ConfigViolations` via `crate::` paths.
+- `crates/libpachinko/src/queue.rs:118-153` and `crates/libpachinko/src/queue/inspect.rs:76-78`: updated doc comments for `StartDeployment`'s initial `next_position = 0`, `latest = 0` (`earliest_timestamp()`, no clock read), and `last_lease_id = 0`, and updated `Queue::new`'s doctest for `ConfigError::ConfigRefused`.
+- `crates/libpachinko/tests/queue/identity.rs:21-224` and `crates/libpachinko/tests/queue/invariants.rs:17-23,459`: landed Step 5 tests `S003`, `S004`, `S108`, `S109`, and structural guard note/tag `rule-failure.StartDeployment.1`.
+- `crates/pachinko/src/config.rs:108-457,470-792`: updated `ServeConfig::parse` to parse the five specification flags (`--lease-ttl-ms`, `--max-consecutive-expiries`, `--max-pull-batch`, `--superseded-ttl-ms`, `--dead-letter-ttl-ms`) as signed integers (`i128` plus `IntErrorKind::NegOverflow` via `signed_millis` / `signed_count`) into `libpachinko::ConfigBuilder` and finish with `queue.build()?`, so well-formed negatives (and zero limits) return `ServeError::Config(ConfigError::ConfigRefused(...))` listing every broken bound in declared order while malformed inputs and positive overflows past `u64::MAX` / `u32::MAX` stay `ServeError::Usage`; kept service-own flags unchanged; added unit tests for single/multi-bound refusals, `-0`, negative overflow, `u64::MAX`/`u32::MAX`, boundary values, and last-flag-wins. Implements Q2/Q8.
+- `crates/pachinko/src/error.rs:29-36,114-131`: updated `ServeError::Config` doctest and unit test `a_config_refusal_names_every_broken_bound`.
+- `crates/pachinko/tests/binary.rs:50-193,315-331`: added binary integration tests `negative_ttls_and_bad_limits_are_refused_as_invalid_configuration`, `several_broken_config_flags_list_every_broken_bound_in_declared_order`, `malformed_or_overflowing_spec_flags_stay_usage_errors`, and `serve::serve_starts_at_all_five_boundary_values`.
+
+Local checks run at `adfb663` (sandbox has `cargo`/`rustc 1.99.1` and `sh`, no `just`, `pixi`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-semver-checks`, `rustqual`, `cargo-hack`, or pinned `allium`):
+
+- `cargo fmt --all --check`, `cargo fmt --manifest-path fuzz/Cargo.toml --check`, `cargo fmt --manifest-path loadgen/Cargo.toml --check`: exit `0`.
+- `cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings`: exit `0`.
+- `cargo test --workspace --all-features --locked --offline --quiet`: exit `0` (`libpachinko`: 44 unit, 138 `queue`, 1 `records_contract`, 120 doctests + 4 `compile_fail` doctests; `pachinko`: 84 unit, 15 `batch_publish`, 12 `binary`, 29 `http`, 26 doctests; 0 failed).
+- `cargo test --doc -p libpachinko --locked --offline --quiet`: exit `0` (112 doctests + 4 `compile_fail` doctests; 0 failed).
+- `cargo test --doc -p pachinko --locked --offline --quiet`: exit `0` (26 doctests; 0 failed).
+- `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked --offline`: exit `0`.
+- `sh scripts/check-effects.sh`: exit `0` (`effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs; the fixture trips every ban exactly once, and pachinko trips none.`).
+- `git status --short`: empty, exit `0`.
+
+Recipes not runnable in this sandbox (at `adfb663` + this hand-back commit):
+
+- `just check-specs`, `just analyse-specs`, `just plan-spec pachinko`: MANAGER TO RUN.
+- `just fmt-check`, `just clippy`, `just test`, `just test-doc`, `just test-doc-default`, `just coverage`, `just doc`, `just effects`, `just metrics`, `just features`, `just semver`, `just check`: MANAGER TO RUN.
 
 ### Adversarial reviews
 
