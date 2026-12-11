@@ -3,12 +3,12 @@
 # property: ShedVersionIsQueued
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -378,7 +378,7 @@
+@@ -396,7 +396,7 @@
          reason: ReasonStale,
        }
        all {
 -        state' = { ...state, superseded: state.superseded.append(stale) },
 +        state' = state,
          fired' = Set(DropStalePublish),
-         answer' = NoAnswer,
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
        }

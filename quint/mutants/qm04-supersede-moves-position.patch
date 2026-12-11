@@ -3,7 +3,7 @@
 # property: QueuedRecordKeepsPosition
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -363,7 +363,9 @@
+@@ -382,7 +382,9 @@
              ...record,
              rank: rank,
              payload: payloadOf(tag, pocket, key, rank),
@@ -12,4 +12,4 @@
 +          next_position: state.next_position + 1,
          },
          fired' = Set(Supersede),
-         answer' = NoAnswer,
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeSuperseded }),

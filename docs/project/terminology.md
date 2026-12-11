@@ -29,10 +29,10 @@ naming the module it comes from.
 | Supersede | A higher rank replaces a record's rank and payload in place; the record keeps its slot. Never duel, dedupe or upsert. |
 | Superseded record | A version that lost a supersede while no consumer held it; a held version no consumer acked or nacked, replaced at its lease's end by the newer version deferred behind it; or an arrival with a lower rank than stored, marked stale. Kept visible until it decays. Never dropped: nothing is dropped silently. |
 | Dead letter | A nacked version, made when the lease it was nacked under ends, never at the nack, and kept visible until it decays. Never poison message. |
-| Lease | A consumer's exclusive, renewable claim on one pocket: one per consumer and one per pocket at a time. Each lease has a unique id, never reused, which batches and the lease read carry; ack, nack, renew and release carry that lease and are rejected once it has ended. Pull, ack, nack and renew extend it; release ends it. Never lock. |
+| Lease | A consumer's exclusive, renewable claim on one pocket: one per consumer and one per pocket at a time. Each lease has a unique id, never reused, which batches, the lease read and release's answer carry; ack, nack, renew and release carry that lease and are rejected once it has ended. Pull, ack, nack and renew extend it; release ends it. Never lock. |
 | Consumer | The party that pulls, acks, nacks, renews and releases, named by the consumer id it sends with each of them. Nothing registers an id. Never holder, subscriber or worker, and never the library's caller, which is the row below. |
 | Publisher | The party that publishes records into pockets. It sends no id. Never producer. |
-| Batch | What a pull hands back: the lease, the pocket key and zero or more records, smallest position first. An empty batch is not an error. |
+| Batch | What a pull hands back: the lease, the pocket key, `expires_at` and zero or more records, smallest position first. An empty batch is not an error. |
 | Queued, leased, idle, parked | A pocket's states. Queued waits in the pocket order; leased is held by one consumer; idle has no records; parked was set aside after `max_consecutive_expiries` lease expiries with no ack, nack, release or revive between them, until a publish that adds or raises a record revives it. |
 | Queued, held | A record's states. Queued waits in its pocket; held has been handed to the pocket's consumer and stays in the lease's held set until the lease ends. |
 | Held set | The records a lease holds: each one handed out under it, at the rank and payload it was handed out with, with its mark, until the lease ends, whether acked, nacked or neither. The lease read shows it, and the lease's end, by release or lapse, reconciles it. Never transaction. |
@@ -45,6 +45,8 @@ naming the module it comes from.
 | Due | An active lease or shed entry whose `expires_at <= at`, where `at` is the tick's one effective timestamp (`max(now, queue.latest)`). Never overdue alone: an exact equality `expires_at = at` is due. |
 | Tick | The `Timekeeping` trigger `Tick(queue)` and the pass it drives: hold one `at = max(now, queue.latest)`, commit `TickMovesTimeOn`, apply all due lapses earliest `expires_at` first then grant order, then decay due superseded records then dead letters earliest `expires_at` first then creation order, and report the lapsed leases and two decay counts. |
 | Outcome | One trigger firing together with every event rule its chain emits (`Handed`, `PocketTouched`, `LeaseLapsed`, `Freed`), committed or rejected as one checked unit; every clocked outcome carries one `at`, while `StartDeployment` runs with no clock read and no `at`. |
+| Publish outcome | What a publish answers (`PublishOutcome` in module `pachinko`): `created` (new pocket), `new_key` (new key in an existing pocket), `superseded` (replaced an unheld version or deferred behind a held one), or `stale` (older rank than stored or deferred). |
+| Pocket fate | Whether a released pocket still has queued or deferred records (`queued`) or goes idle (`idle`) (`PocketFate` in module `pachinko`). |
 
 ## The repository
 

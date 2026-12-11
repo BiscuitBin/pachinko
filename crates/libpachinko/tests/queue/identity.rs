@@ -12,8 +12,7 @@ use libpachinko::records::{MemoryRecords, Position};
 use libpachinko::testing::PocketStatus;
 use libpachinko::{
     Config, ConfigBound, ConfigBuilder, ConfigError, HeldRecord, LeaseActionError, LeaseId,
-    LeaseStatus, Payload, PocketFate, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
-    Rank, RecordKey, SettleOutcome, Timestamp,
+    LeaseStatus, Payload, PocketFate, PocketKey, PullOutcome, Queue, Rank, RecordKey, Timestamp,
 };
 
 use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys};
@@ -110,7 +109,7 @@ fn a_zero_pull_batch_is_refused() {
     assert!(build(config).is_ok());
 }
 
-// scenario: S109
+// scenario: S111
 // obligation: guarantee.StartRefusals
 // obligation: rule-failure.StartDeployment.2
 // obligation: rule-failure.StartDeployment.3
@@ -165,7 +164,7 @@ fn a_config_breaking_several_bounds_lists_every_broken_bound_in_order() {
     );
 }
 
-// scenario: S108
+// scenario: S110
 // obligation: rule-success.StartDeployment
 // obligation: rule-entity-creation.StartDeployment.1
 // obligation: surface-actor.Deployment
@@ -305,11 +304,11 @@ fn two_callers_with_one_id_share_one_lease() {
     invariants::one_active_lease_per_consumer(&snapshot);
     assert_eq!(
         fixture.ack("shared", lease, "a1"),
-        Ok(SettleOutcome::Acked),
+        Ok(extended),
         "either caller acks what the other was handed"
     );
-    let (fate, _) = fixture.release("shared", lease).unwrap();
-    assert_eq!(fate, PocketFate::Queued);
+    let (fate, ended_id) = fixture.release("shared", lease).unwrap();
+    assert_eq!((fate, ended_id), (PocketFate::Queued, lease));
     assert_eq!(fixture.lease_view("shared"), None);
     let ended = LeaseActionError::LeaseNotActive(lease);
     fixture.refused(&ended, |f| f.renew("shared", lease));

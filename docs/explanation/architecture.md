@@ -143,7 +143,7 @@ the queue from outside.
 
 | Surface | Holds |
 | --- | --- |
-| The crate root | `Queue`, its operations and the values they take and return: `Publication`, `PublishOutcome`, `PullOutcome`, `LeaseView`, `SettleOutcome`, `PocketFate`, `Lease`, `LeaseStatus`, `TickReport` |
+| The crate root | `Queue`, its operations and the values they take and return: `Publication`, `PublishOutcome`, `PullOutcome`, `LeaseView`, `PocketFate`, `Lease`, `LeaseStatus`, `TickReport` |
 | The crate root | The names and values: `ConsumerId`, `PocketKey`, `RecordKey`, `Rank`, `Payload`, `HeldRecord`, `Mark`, `MarkedRecord`; `Timestamp`, milliseconds since the Unix epoch; `LeaseId`, a 128-bit UUIDv7 written as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`), and `ParseLeaseIdError` |
 | The crate root | `Config`, the specification's five values with its defaults, `Config::check`, and `ConfigBuilder` |
 | The crate root | One `thiserror` enum per operation: `PublishError`, `PullError`, `LeaseActionError`, `ConfigError` (`ConfigRefused(ConfigViolations)` reporting `ConfigBound`s in declared order); and `LeaseIdError`, which `PullError::LeaseId` carries: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7` |
@@ -247,8 +247,9 @@ effect, that the lease is in the active registry, that it is the consumer's, and
 ack and nack, that its pocket holds the record and that the
 record is not already marked the other way. A refused action changes nothing, its
 lease's `expires_at` included. The registry holds only
-active leases: an ended lease leaves both its id index and its expiry index and is
-returned to the caller as it ended, never kept. So an ended lease is unknown rather than
+active leases: an ended lease leaves both its id index and its expiry index (`release`
+returns `(PocketFate, LeaseId)` without returning the ended `Lease`, while `tick` returns
+lapsed `Lease`s in `TickReport`), never kept. So an ended lease is unknown rather than
 remembered, one refusal covers a lease that ended and one that never existed, the
 registry and a tick's lapse walk stay the size of the live leases, and an action
 for an old lease cannot land on a new lease over the same pocket, because the new lease

@@ -14,7 +14,7 @@ use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
     Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, LeaseView, Mark,
     MarkedRecord, Payload, PocketFate, PocketKey, Publication, PublishError, PublishOutcome,
-    PullError, PullOutcome, Queue, Rank, RecordKey, SettleOutcome, TickReport, Timestamp,
+    PullError, PullOutcome, Queue, Rank, RecordKey, TickReport, Timestamp,
 };
 
 /// The instant every fixture starts at.
@@ -199,7 +199,7 @@ impl Fixture {
         consumer_id: &str,
         lease: LeaseId,
         record_key: &str,
-    ) -> Result<SettleOutcome, LeaseActionError> {
+    ) -> Result<Timestamp, LeaseActionError> {
         let consumer = self.sends(consumer_id);
         self.queue
             .ack(&consumer, lease, &RecordKey::new(record_key))
@@ -210,7 +210,7 @@ impl Fixture {
         consumer_id: &str,
         lease: LeaseId,
         record_key: &str,
-    ) -> Result<SettleOutcome, LeaseActionError> {
+    ) -> Result<Timestamp, LeaseActionError> {
         let consumer = self.sends(consumer_id);
         self.queue
             .nack(&consumer, lease, &RecordKey::new(record_key))
@@ -229,7 +229,7 @@ impl Fixture {
         &mut self,
         consumer_id: &str,
         lease: LeaseId,
-    ) -> Result<(PocketFate, Lease), LeaseActionError> {
+    ) -> Result<(PocketFate, LeaseId), LeaseActionError> {
         let consumer = self.sends(consumer_id);
         self.queue.release(&consumer, lease)
     }
