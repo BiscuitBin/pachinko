@@ -123,9 +123,10 @@
 entity Queue {
     next_position: Integer
     latest: Timestamp
-    -- The id of the lease granted last, as a number. Every lease granted
-    -- after it takes an id above it, so no id is given twice, whether or
-    -- not the lease that had it is still kept.
+    -- The id of the lease granted last, as a number, or 0 immediately
+    -- after a fresh start before any lease has been granted. Every lease
+    -- granted after it takes an id above it, so no id is given twice,
+    -- whether or not the lease that had it is still kept.
     last_lease_id: Integer
 }
 
@@ -398,11 +399,13 @@ rule StartDeployment {
 -- A rejected action is no outcome. It stamps nothing and changes
 -- nothing, queue.latest included, so it does not move time on: a rule
 -- after it takes the greater of its own reading and queue.latest,
--- whatever the clock read when the rejected action arrived. A rule
--- that reads no clock leaves queue.latest alone too.
+-- whatever the clock read when the rejected action arrived. On an
+-- existing Queue, a rule that reads no clock leaves queue.latest alone
+-- too; StartDeployment sets latest to earliest_timestamp() with no
+-- clock read and no at timestamp.
 --
--- An outcome has one time: a chained rule takes the at of the rule
--- that emitted its trigger, which carries it.
+-- Every clocked outcome has one time: a chained rule takes the at of
+-- the rule that emitted its trigger, which carries it.
 --
 -- Time acts on the queue only in a tick: no action lapses a lease or
 -- decays an entry. A tick has one time, the greater of its reading

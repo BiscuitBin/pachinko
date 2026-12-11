@@ -7086,6 +7086,12 @@ Manager's run, at `822e651`:
   - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1` to `.6` (`.1` is `Queues.count = 0`, `.2` to `.6` the five bounds in module order), `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
   - Removed: none.
 
+Step-4 review fixes applied (comment-only edits to `docs/specs/pachinko.allium`):
+
+- `T47-4-01`: qualified the Clock section comments (`docs/specs/pachinko.allium:399-408`) to distinguish an existing `Queue` (where a rule reading no clock leaves `queue.latest` alone) from `StartDeployment` (which initializes `latest` to `earliest_timestamp()` with no clock read and no `at` timestamp), and scoped "An outcome has one time" to "Every clocked outcome has one time".
+- `T47-4-02`: added the initial `0` case ("or 0 immediately after a fresh start before any lease has been granted") to `Queue.last_lease_id`'s field comment (`docs/specs/pachinko.allium:126-129`).
+- Re-check after comment fixes (`just check-specs`, `just analyse-specs`, `just plan-spec pachinko`): MANAGER TO RUN.
+
 ### Adversarial reviews
 
 #### Step 2, at `8c4db3b`: Codex Sol
