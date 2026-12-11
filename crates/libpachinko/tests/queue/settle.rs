@@ -415,7 +415,6 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
     expected.latest = at(30);
     expected.leases[0].expires_at = at(30) + LEASE_TTL;
     assert_eq!(fixture.ack("c1", lease, "k2"), Ok(at(30) + LEASE_TTL));
-    assert_eq!(fixture.nack("c1", lease, "k1"), Ok(at(30) + LEASE_TTL));
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         at(30) + LEASE_TTL
@@ -423,7 +422,20 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
     assert_eq!(
         fixture.snapshot(),
         expected,
-        "a repeat moves the lease's expiry and nothing else"
+        "a repeat ack moves the lease's expiry and nothing else"
+    );
+    fixture.at(40);
+    expected.latest = at(40);
+    expected.leases[0].expires_at = at(40) + LEASE_TTL;
+    assert_eq!(fixture.nack("c1", lease, "k1"), Ok(at(40) + LEASE_TTL));
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().expires_at,
+        at(40) + LEASE_TTL
+    );
+    assert_eq!(
+        fixture.snapshot(),
+        expected,
+        "a repeat nack moves the lease's expiry and nothing else"
     );
     assert_eq!(
         fixture.record("pk", "k1").status,

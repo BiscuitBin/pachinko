@@ -27,6 +27,7 @@ from pachinko_double.model import (
     DeadLetter,
     Mark,
     PocketStatus,
+    PublishOutcome,
     Record,
     RecordStatus,
     ShedReason,
@@ -96,7 +97,7 @@ class DeferralTest(unittest.TestCase):
     def test_a_supersede_while_the_key_is_held_is_deferred_behind_the_held_version(self) -> None:
         queue, _, lease_id = held_k()
         position, arrival = record(queue, "pk", "k").position, queue.snapshot().next_position
-        self.assertEqual(queue.publish("pk", "k", 3, b"v3"), "superseded")
+        self.assertIs(queue.publish("pk", "k", 3, b"v3"), PublishOutcome.SUPERSEDED)
         deferred = record(queue, "pk", "k")
         self.assertEqual(
             held_as(deferred),
@@ -121,9 +122,9 @@ class DeferralTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         (pocket_before,) = queue.snapshot().pockets_keyed("pk")
         leases_before = queue.snapshot().leases
-        self.assertEqual(queue.publish("pk", "b", 1, b"b"), "new_key")
-        self.assertEqual(queue.publish("pk", "a", 2, b"a2"), "superseded")
-        self.assertEqual(queue.publish("pk", "a", 0, b"a0"), "stale")
+        self.assertIs(queue.publish("pk", "b", 1, b"b"), PublishOutcome.NEW_KEY)
+        self.assertIs(queue.publish("pk", "a", 2, b"a2"), PublishOutcome.SUPERSEDED)
+        self.assertIs(queue.publish("pk", "a", 0, b"a0"), PublishOutcome.STALE)
         state = queue.snapshot()
         self.assertEqual(
             state.superseded,
@@ -164,7 +165,7 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
         queue, _, _ = held_k()
         arrival = queue.snapshot().next_position
         publish(queue, "pk", "k", 3, b"v3")
-        self.assertEqual(queue.publish("pk", "k", 2, b"v2"), "stale")
+        self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.STALE)
         self.assertEqual(queue.snapshot().superseded, (shed_at(T0, 2, b"v2", ShedReason.STALE),))
         refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 3, b"again"))
         named = (refusal.pocket_key, refusal.record_key, refusal.rank)
@@ -182,7 +183,7 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
         publish(queue, "pk", "k", 3, b"v3")
         deferred = (RecordStatus.HELD, 1, b"v1", Mark.UNSETTLED, None, arrival)
         self.assertEqual(held_as(record(queue, "pk", "k")), deferred)
-        self.assertEqual(queue.publish("pk", "k", 1, b"again"), "stale")
+        self.assertIs(queue.publish("pk", "k", 1, b"again"), PublishOutcome.STALE)
         self.assertEqual(
             queue.snapshot().superseded,
             (shed_at(T0 + 10, 1, b"again", ShedReason.STALE),),
@@ -201,17 +202,17 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
         position, arrival = record(queue, "pk", "k").position, queue.snapshot().next_position
         deferred = (RecordStatus.HELD, 1, b"v1", mark, nacked_at, arrival)
         clock.set(T0 + 20)
-        self.assertEqual(queue.publish("pk", "k", 3, b"v3"), "superseded")
+        self.assertIs(queue.publish("pk", "k", 3, b"v3"), PublishOutcome.SUPERSEDED)
         self.assertEqual((held_as(record(queue, "pk", "k")), record(queue, "pk", "k").rank), (deferred, 3), "higher")
         self.assertEqual(queue.snapshot().superseded, (), "nothing is shed")
         self.assertEqual(queue.snapshot().next_position, arrival + 1)
         clock.set(T0 + 30)
-        self.assertEqual(queue.publish("pk", "k", 5, b"v5"), "superseded")
+        self.assertIs(queue.publish("pk", "k", 5, b"v5"), PublishOutcome.SUPERSEDED)
         v3 = shed_at(T0 + 30, 3, b"v3", ShedReason.SUPERSEDED)
         self.assertEqual(queue.snapshot().superseded, (v3,), "a second higher sheds v3 at once")
         refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 5, b"again"))
         self.assertEqual(refusal.rank, 5, "equal")
-        self.assertEqual(queue.publish("pk", "k", 4, b"v4"), "stale")
+        self.assertIs(queue.publish("pk", "k", 4, b"v4"), PublishOutcome.STALE)
         state = queue.snapshot()
         self.assertEqual(state.superseded, (v3, shed_at(T0 + 30, 4, b"v4", ShedReason.STALE)), "lower")
         self.assertEqual(state.dead_letters, (), "no dead letter while held")
@@ -238,7 +239,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         publish(queue, "pk", "k", 3, b"v3")
         self.assertEqual(queue.snapshot().superseded, (), "v1 is held")
         clock.set(T0 + 20)
-        self.assertEqual(queue.publish("pk", "k", 5, b"v5"), "superseded")
+        self.assertIs(queue.publish("pk", "k", 5, b"v5"), PublishOutcome.SUPERSEDED)
         v3 = shed_at(T0 + 20, 3, b"v3", ShedReason.SUPERSEDED)
         self.assertEqual(queue.snapshot().superseded, (v3,), "v3 is shed at once")
         kept = record(queue, "pk", "k")
@@ -308,7 +309,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         queue, _, lease_id = held_k()
         queue.ack("c1", lease_id, "k")
         arrival = queue.snapshot().next_position
-        self.assertEqual(queue.publish("pk", "k", 2, b"v2"), "superseded")
+        self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.SUPERSEDED)
         kept = record(queue, "pk", "k")
         self.assertEqual(
             (held_as(kept), kept.rank),
@@ -331,7 +332,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         queue, clock, lease_id = held_k()
         queue.nack("c1", lease_id, "k")
         arrival = queue.snapshot().next_position
-        self.assertEqual(queue.publish("pk", "k", 2, b"v2"), "superseded")
+        self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.SUPERSEDED)
         kept = record(queue, "pk", "k")
         self.assertEqual((held_as(kept), kept.rank), ((RecordStatus.HELD, 1, b"v1", Mark.NACKED, T0, arrival), 2))
         self.assertEqual(batch(queue, "c1", 10).records, (), "not pullable again in this lease")

@@ -458,14 +458,17 @@ fn nack_marks(client: &Client) {
     let (status, again) = client.pull("c1", 10);
     assert_eq!((status, lease_of(&again)), (200, lease.clone()));
     assert_eq!(again["records"], json!([]), "no redelivery");
+    let after_pull_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
+    assert_eq!(again["expires_at"].as_u64().unwrap(), after_pull_expiry);
+    assert!(after_pull_expiry >= first_expiry);
     assert_eq!(marks(client, "c1"), [marked("k", "nacked")]);
     std::thread::sleep(Duration::from_millis(5));
     let repeat = client.nack("c1", &lease, "k");
     assert_eq!(repeat.0, 200, "{}", repeat.1);
     let repeat_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
     assert!(
-        repeat_expiry > first_expiry,
-        "the repeat advances expires_at: {first_expiry} -> {repeat_expiry}"
+        repeat_expiry > after_pull_expiry,
+        "the repeat advances expires_at: {after_pull_expiry} -> {repeat_expiry}"
     );
     assert_eq!(
         repeat,

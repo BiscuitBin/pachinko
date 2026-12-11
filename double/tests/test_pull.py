@@ -26,7 +26,17 @@ from pachinko_double.effects import (
 )
 from pachinko_double.inspection import ConfigValues, Snapshot, View
 from pachinko_double.invariants import check
-from pachinko_double.model import MINUTE, Lease, LeaseStatus, Mark, PocketStatus, Record, RecordStatus, Timestamp
+from pachinko_double.model import (
+    MINUTE,
+    Lease,
+    LeaseStatus,
+    Mark,
+    PocketFate,
+    PocketStatus,
+    Record,
+    RecordStatus,
+    Timestamp,
+)
 from pachinko_double.pull import HANDED, PULL, Batch, Handed, NoPocketAvailable, Pull, oldest
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import LeaseFenced, PullRefused
@@ -128,7 +138,9 @@ class FirstUseTest(unittest.TestCase):
             "either caller acks what the other was handed",
         )
         self.assertEqual(record(queue.snapshot(), "a", "a1").mark, Mark.ACKED)
-        self.assertEqual(queue.release("shared", first.lease), ("queued", first.lease))
+        released = queue.release("shared", first.lease)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, first.lease))
         after = queue.snapshot()
         (ended,) = after.leases
         self.assertEqual((ended.id, ended.status), (first.lease, LeaseStatus.RELEASED))

@@ -93,7 +93,7 @@ fn a_publish_revives_an_idle_pocket_at_the_back() {
 }
 
 // Revive corner 1: publishing a key an idle pocket held and lost answers NewKey too.
-// scenario: S023
+// scenario: S109
 // obligation: rule-success.PublishNewKey
 // obligation: rule-success.ReviveIdlePocket
 #[test]
@@ -404,13 +404,13 @@ enum Ending {
 const ENDINGS: [Ending; 2] = [Ending::Release, Ending::Lapse];
 
 impl Ending {
-    /// Ends `lease` this way and returns the instant it ended.
-    fn end(self, fixture: &mut Fixture, lease: LeaseId) -> Timestamp {
+    /// Ends `lease` this way (expecting `expected_fate` when released) and returns
+    /// the instant it ended.
+    fn end(self, fixture: &mut Fixture, lease: LeaseId, expected_fate: PocketFate) -> Timestamp {
         match self {
             Self::Release => {
                 fixture.at(50);
-                let (_, ended_id) = fixture.release("c1", lease).unwrap();
-                assert_eq!(ended_id, lease);
+                assert_eq!(fixture.release("c1", lease), Ok((expected_fate, lease)));
                 at(50)
             }
             Self::Lapse => {
@@ -497,7 +497,7 @@ fn scenario_a_an_acked_version_is_consumed_and_the_deferred_one_queued_at_its_ar
         let (mut fixture, lease) = v3_deferred_behind_v1();
         fixture.at(20);
         fixture.ack("c1", lease, "k").unwrap();
-        ending.end(&mut fixture, lease);
+        ending.end(&mut fixture, lease, PocketFate::Queued);
         let snapshot = fixture.snapshot();
         assert_eq!(
             shed_rows(&snapshot),
@@ -521,7 +521,7 @@ fn scenario_b_a_nacked_version_is_dead_lettered_and_the_deferred_one_queued_at_i
         fixture.at(20);
         fixture.nack("c1", lease, "k").unwrap();
         assert_eq!(fixture.snapshot().dead_letters.len(), 0, "{ending:?}");
-        let ended = ending.end(&mut fixture, lease);
+        let ended = ending.end(&mut fixture, lease, PocketFate::Queued);
         let snapshot = fixture.snapshot();
         let letter = ("pk", "k", 1, "v1", "c1", at(20), ended + DEAD_LETTER_TTL);
         assert_eq!(letter_rows(&snapshot), [letter], "{ending:?}");
@@ -555,7 +555,7 @@ fn scenario_c_v3_is_shed_when_v5_arrives_and_v5_takes_v3s_arrival_position() {
         assert_eq!(shed_rows(&fixture.snapshot()), [v3], "{ending:?}: at once");
         fixture.at(20);
         fixture.nack("c1", lease, "k").unwrap();
-        let ended = ending.end(&mut fixture, lease);
+        let ended = ending.end(&mut fixture, lease, PocketFate::Queued);
         let snapshot = fixture.snapshot();
         assert_eq!(shed_rows(&snapshot), [v3], "{ending:?}");
         let letter = ("pk", "k", 1, "v1", "c1", at(20), ended + DEAD_LETTER_TTL);
@@ -576,7 +576,7 @@ fn scenario_d_an_unsettled_version_is_superseded_at_the_end_and_v3_takes_its_pos
     for ending in ENDINGS {
         let (mut fixture, lease) = v3_deferred_behind_v1();
         assert_eq!(fixture.snapshot().superseded.len(), 0, "{ending:?}");
-        let ended = ending.end(&mut fixture, lease);
+        let ended = ending.end(&mut fixture, lease, PocketFate::Queued);
         let snapshot = fixture.snapshot();
         let v1 = (
             "pk",
@@ -610,7 +610,7 @@ fn a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse
         fixture.ack("c1", lease, "a1").unwrap();
         fixture.nack("c1", lease, "a2").unwrap();
         assert_eq!(fixture.snapshot().dead_letters.len(), 0, "{ending:?}");
-        let ended = ending.end(&mut fixture, lease);
+        let ended = ending.end(&mut fixture, lease, PocketFate::Idle);
         let pocket = fixture.pocket("a");
         assert_eq!(
             (
@@ -651,7 +651,7 @@ fn a_pocket_whose_records_were_all_acked_with_one_deferred_version_is_queued() {
         for key in ["a1", "a2"] {
             fixture.ack("c1", lease, key).unwrap();
         }
-        ending.end(&mut fixture, lease);
+        ending.end(&mut fixture, lease, PocketFate::Queued);
         let pocket = fixture.pocket("a");
         assert_eq!(
             (pocket.status, pocket.consecutive_expiries),
@@ -697,7 +697,7 @@ fn at_an_expiry_limit_of_one_a_pocket_of_nacks_parks_with_no_records_and_its_dea
         0,
         "not before the lapse"
     );
-    let ended = Ending::Lapse.end(&mut fixture, lease);
+    let ended = Ending::Lapse.end(&mut fixture, lease, PocketFate::Idle);
     let pocket = fixture.pocket("a");
     assert_eq!(
         (
@@ -740,7 +740,7 @@ fn at_an_expiry_limit_of_one_a_marked_version_with_a_deferred_one_parks_with_it_
         assert_eq!(fixture.record("pk", "k").status, held, "{mark:?}");
         fixture.at(20);
         fixture.mark_as("c1", lease, "k", mark);
-        let ended = Ending::Lapse.end(&mut fixture, lease);
+        let ended = Ending::Lapse.end(&mut fixture, lease, PocketFate::Queued);
         let pocket = fixture.pocket("pk");
         assert_eq!(
             (pocket.status, pocket.position, pocket.consecutive_expiries),

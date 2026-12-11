@@ -303,8 +303,12 @@ mod tests {
     #[test]
     fn release_lease_returns_the_ended_lease_on_idle() {
         let clock = FakeClock::new(Timestamp::from_millis(10));
-        let mut queue: Queue<MemoryRecords, _, _> =
-            Queue::new(Config::default(), clock, CountingLeaseIds::default()).unwrap();
+        let mut queue: Queue<MemoryRecords, _, _> = Queue::new(
+            Config::default(),
+            clock.clone(),
+            CountingLeaseIds::default(),
+        )
+        .unwrap();
         let c = ConsumerId::new("c");
         queue
             .publish(Publication::new(
@@ -318,17 +322,19 @@ mod tests {
             panic!("expected a batch")
         };
         queue.ack(&c, lease, &RecordKey::new("k")).unwrap();
+        clock.advance(Duration::from_millis(7));
         let (fate, ended) = queue.release_lease(&c, lease).unwrap();
         assert_eq!(fate, PocketFate::Idle);
         assert_eq!(
-            (ended.id, ended.granted_at),
-            (lease, Timestamp::from_millis(10))
+            (ended.id, ended.consumer_id, ended.granted_at),
+            (lease, c, Timestamp::from_millis(10))
         );
         assert_eq!(
             ended.status,
             LeaseStatus::Released {
-                ended_at: Timestamp::from_millis(10),
+                ended_at: Timestamp::from_millis(17),
             }
         );
+        assert!(ended.granted_at < Timestamp::from_millis(17));
     }
 }

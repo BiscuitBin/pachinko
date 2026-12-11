@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
+from pachinko_double.model import Lease, LeaseStatus, Mark, Pocket, PocketFate, PocketStatus, Record, RecordStatus
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import LeaseFenced, RecordNotHeld
@@ -126,7 +126,9 @@ class ReleaseTest(unittest.TestCase):
         )
         clock.advance(7)
         next_position = queue.snapshot().next_position
-        self.assertEqual(queue.release("c1", lease_id), ("queued", lease_id))
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, lease_id))
         state = queue.snapshot()
         ended = ended_lease(state, lease_id)
         self.assertEqual(
@@ -152,7 +154,9 @@ class ReleaseTest(unittest.TestCase):
         (leased,) = before.pockets_keyed("a")
         self.assertEqual(leased.status, PocketStatus.LEASED)
         self.assertIsNotNone(leased.position, "a leased pocket has a position")
-        self.assertEqual(queue.release("c1", lease_id), ("idle", lease_id))
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.IDLE)
+        self.assertEqual(released, (PocketFate.IDLE, lease_id))
         state = queue.snapshot()
         ended = ended_lease(state, lease_id)
         self.assertEqual((ended.status, ended.ended_at), (LeaseStatus.RELEASED, T0))
@@ -171,7 +175,9 @@ class ReleaseTest(unittest.TestCase):
     # scenario: S057
     def test_a_second_release_is_rejected_and_a_release_at_the_grant_instant_is_legal(self) -> None:
         queue, _, lease_id = short_lease()
-        self.assertEqual(queue.release("c1", lease_id), ("queued", lease_id))
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, lease_id))
         ended = ended_lease(queue.snapshot(), lease_id)
         self.assertEqual((ended.granted_at, ended.status, ended.ended_at), (T0, LeaseStatus.RELEASED, T0))
         self.assertGreaterEqual(ended.ended_at, ended.granted_at, "EndedAfterGrant")

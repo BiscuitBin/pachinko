@@ -232,8 +232,11 @@ impl Client {
     }
 }
 
-/// An ack reply's `expires_at`, or `None` when missing or not an unsigned integer.
+/// An ack reply's `expires_at`, or `None` when missing, non-integer, or still carrying `outcome`.
 fn ack_expires_at(reply: &Value) -> Option<u64> {
+    if reply.get("outcome").is_some() {
+        return None;
+    }
     reply.get("expires_at")?.as_u64()
 }
 
@@ -345,6 +348,14 @@ mod tests {
     fn an_ack_reply_carries_expires_at_alone() {
         assert_eq!(ack_expires_at(&json!({"expires_at": 5})), Some(5));
         assert_eq!(ack_expires_at(&json!({"outcome": "acked"})), None);
+        assert_eq!(
+            ack_expires_at(&json!({"expires_at": 5, "outcome": "acked"})),
+            None
+        );
+        assert_eq!(
+            ack_expires_at(&json!({"expires_at": 5, "outcome": "nacked"})),
+            None
+        );
         assert_eq!(ack_expires_at(&json!({"expires_at": "5"})), None);
     }
 

@@ -149,8 +149,7 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   over `MemoryRecords`; a second store would implement `testing::InspectRecords` beside
   `PocketRecords` and get a line of its own.
 - **Tags.** A test names what it pins in comments above it: `// scenario:` and the id,
-  once per scenario across the crate (with corner 1 of S023 in its own second tagged
-  test); `// obligation:` and an id `just plan-spec`
+  once per scenario across the crate; `// obligation:` and an id `just plan-spec`
   prints; and `// obligation: guarantee.<Name>` for a surface guarantee, which has no
   checker id. A `compile_fail` doctest may carry the tags when the type system is the
   test, as the negative-TTL scenario does in `config.rs`.
@@ -195,12 +194,12 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 106 scenarios, each with the one library test whose `// scenario:` tag pins it,
+The 107 scenarios, each with the one library test whose `// scenario:` tag pins it,
 found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
-placeholder for open question N, which no row carries today; `decision:NNNN`, a scenario decision NNNN settled. S023 has corner 1 in a second tagged test, and S066
-and S067 each have two halves in two tests with the tag on the first; each row names
+placeholder for open question N, which no row carries today; `decision:NNNN`, a scenario decision NNNN settled. S066
+and S067 each have two halves in two tests; the tag sits on the first and the row names
 both. The ids S009 and S010 named a publisher's join and a consumer's; both scenarios
 went with joining (decision 0027), and the two ids are not reused.
 
@@ -226,7 +225,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S020 | Payload bytes and keys round-trip unchanged | wire | `crates/libpachinko/tests/queue/publish.rs`, `payload_bytes_and_keys_round_trip_unchanged` | `crates/pachinko/tests/http.rs`, `payload_bytes_and_keys_round_trip_unchanged` (driver `round_trip`) |
 | S021 | Publishing into a leased pocket neither requeues it nor escapes the lease, and sheds no held version | core | `crates/libpachinko/tests/queue/publish.rs`, `publishing_into_a_leased_pocket_neither_requeues_it_nor_escapes_the_lease` | |
 | S022 | Publishing into a queued pocket does not move it in the pocket order | edge | `crates/libpachinko/tests/queue/publish.rs`, `publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order` | |
-| S023 | A publish revives an idle pocket at the back | core | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_revives_an_idle_pocket_at_the_back`; corner 1: `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` | |
+| S023 | A publish revives an idle pocket at the back | core | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_revives_an_idle_pocket_at_the_back` | |
 | S024 | A supersede revives a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_supersede_revives_a_parked_pocket` | |
 | S025 | An equal-rank publish does not revive a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `an_equal_rank_publish_does_not_revive_a_parked_pocket` | |
 | S026 | Only a publish revives a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `only_a_publish_revives_a_parked_pocket` | |
@@ -312,6 +311,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S106 | A claim fails on a non-UUIDv7 id (wrong version or variant), a timestamp at or past `2^48` ms, or an exhausted source without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` | |
 | S107 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
 | S108 | A publish into a parked pocket with no records revives it | edge | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_into_a_parked_pocket_with_no_records_revives_it` | |
+| S109 | Publishing a key an idle pocket once held and lost answers `NewKey` and revives it at the back | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` | |
 
 ## Coverage
 
