@@ -2106,7 +2106,80 @@ was silent, that gap is marked `not verified` or `not found`.
 - **Maintainer answer (2026-12-11, question dialog):** `"Yes, run it (Recommended)"` for
   running `just check-links-online` (repo-wide, with `lychee.toml`'s `cache = true` and
   `accept = [200, 204, 206, 429]` caveats noted).
-- **MANAGER TO RUN (after this round-2 commit is pushed):**
-  - `just check-docs`
-  - `just check`
-  - `just check-links-online` (result to be recorded here once the manager runs it)
+- **Manager results at `58b2f27` (`2026-12-11T23:20:30Z`, manager-run locally):**
+  - `just check-docs`: exit `0`.
+  - `just check`: exit `0`, last line `All checks passed and the worktree is unchanged.`
+  - `git status --short --untracked-files=all`: empty.
+  - Authorised Stop 2 run `PATH="$HOME/.cargo/bin:$PATH" just check-links-online`: exit `0`,
+    output:
+    - `prek run --all-files --hook-stage manual lychee-online`
+    - `Lychee online (manual)...................................................Passed`
+  - **Caveat:** `just check-links-online` is repo-wide, and `lychee.toml` enables
+    `cache = true` and `accept = [200, 204, 206, 429]`, so green output does not prove a
+    fresh `200` read of each newly cited URL.
+
+### Stop 3 — Spike scope (step 9, 2026-12-11)
+
+- **Proposed contract put to the maintainer at this Stop 3 commit** (its pushed short SHA
+  is `<fork sha>`, quoted in the Stop 3 chat prompt and recorded here with the Stop 3
+  answers):
+  - **Branch and separate push authorisation:** cut `spike/t69-trace-propagation` from
+    `<fork sha>`, never merged; ask separately for push authorisation to `origin`
+    (recommended: authorise push; alternative: keep local and quote output headed by local
+    `<tested spike sha>`).
+  - **Own worktree and `target/`:** dedicated sibling git worktree
+    (`../pachinko-spike-t69`) with `CARGO_TARGET_DIR="$PWD/target"`.
+  - **Path allowlist and `libpachinko` bound:** zero effect traits, zero telemetry calls
+    and zero dependency changes in `libpachinko`. Recommended allowlist adds pure opaque
+    `TraceContext` data in `crates/libpachinko/src/` (`ids.rs`, `lib.rs`,
+    `queue/types.rs`, `records.rs`, `records/memory.rs`, `queue/pockets.rs`,
+    `queue/renew.rs`) plus `crates/pachinko/` (`Cargo.toml`, `src/trace_context.rs`,
+    `src/lib.rs`, `src/http.rs`, `src/http/batch.rs`, `src/http/lease_read.rs`,
+    `tests/trace_propagation.rs`) and spike `Cargo.lock` (alternative: `crates/pachinko`
+    only with a spike-only side table in `crates/pachinko/src/actor.rs`, zero edits in
+    `crates/libpachinko/`).
+  - **Candidate crates, versions and features (spike branch only):**
+    `opentelemetry = { version = "0.31.0", default-features = false, features = ["trace"] }`
+    and
+    `opentelemetry_sdk = { version = "0.31.0", default-features = false, features = ["trace", "testing"] }`
+    under `[dev-dependencies]` of `crates/pachinko/Cargo.toml` (Option C spike, zero new
+    runtime dependencies in `crates/pachinko` or `crates/libpachinko`; optional D1
+    service-span variant moves the same two crates into `[dependencies]` of
+    `crates/pachinko/Cargo.toml` and adds `crates/pachinko/src/actor.rs` to the
+    allowlist). Compatibility with `rustc 1.99.1`, `tracing 0.1.44` and `axum 0.8.9` is a
+    **hypothesis until the spike build passes**; zero dependency changes on
+    `ticket/t69-distributed-tracing-research`.
+  - **What the spike proves:** normal HTTP (`axum` via `pachinko::serve`) and owner-task
+    (`actor.rs`) path; independently scoped publisher and consumer clients (separate
+    `ureq::Agent`s, separate `SdkTracerProvider`s with separate `InMemorySpanExporter`s,
+    extraction strictly from pull/lease JSON via `TraceContextPropagator`, zero ambient or
+    hardcoded IDs); programmatic assertions on trace IDs, parent IDs, span kinds and span
+    links across publish -> pull -> ack, a supersede case with distinct publish origins
+    (queued supersede and defer-behind-held), a release redelivery case with one unchanged
+    publish origin and two linked processing spans, a mixed-context batch publish/pull, a
+    no-context control, and W3C validation rejections; deterministic stdout summary from
+    the in-memory exporters.
+  - **Named commands (run after committing clean at `<tested spike sha>` with
+    `git status --short --untracked-files=all` empty):**
+    - `cargo test --locked -p pachinko --test trace_propagation -- --nocapture`
+    - `cargo test --locked -p libpachinko --lib`
+    - `cargo test --locked -p pachinko --test http --test batch_publish`
+  - **Cargo network fetch, `CARGO_HOME` and nothing else outside the worktree:** explicit
+    network authorisation for `cargo` to fetch crates from crates.io on the spike branch;
+    `CARGO_HOME="$PWD/ai_tmp/cargo-home"` inside the spike worktree (recommended, already
+    gitignored via `ai_tmp/`, writes nothing outside the worktree) vs explicit approval
+    for shared `~/.cargo/registry`; nothing else outside the worktree (no collector, no
+    Docker, no external tool).
+  - **Sandbox vs `MANAGER TO RUN` and who builds:** builder sandbox has `rustc 1.99.1`,
+    `cargo 1.99.1` and `git`, with no pre-warmed registry (`CARGO_HOME=/opt/cargo` has
+    only `bin/` and `env`, no `~/.cargo/registry`) and no `just`, `prek`, `typos` or
+    `codex`. Recommended: builder writes, commits clean, builds and runs the spike in the
+    sandbox using worktree-local `CARGO_HOME` (falling back to `MANAGER TO RUN` locally if
+    crates.io is unreachable here); `just check-docs`, `just check`,
+    `prek run shell-fences` and all Codex reviews remain `MANAGER TO RUN`.
+  - **Optional extra review (`T69-1b`):** `T69-2` already covers
+    `<fork sha>..<tested spike sha>` at close; any review checkpoint runs Codex Astra
+    (`gpt-6-astra`) beside Codex Sol (`gpt-6.2-sol`), both lenses each, per the
+    maintainer's 2026-12-11 instruction (`MANAGER TO RUN`). Recommended: no extra
+    `T69-1b` checkpoint.
+- **Maintainer answers:** awaiting Stop 3.
