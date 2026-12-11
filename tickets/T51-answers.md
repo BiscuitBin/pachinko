@@ -1090,7 +1090,7 @@ with `--help` on the day.
   defines it.
 - In `docs/specs/pachinko.allium`: each of the five Publish rules emits `Published`
   with the outcome its row of the contract gives; both `Batch` emissions carry
-  `expires_at: now + config.lease_ttl`; `Renew` emits `Renewed`; each of the four mark
+  `expires_at: at + config.lease_ttl`; `Renew` emits `Renewed`; each of the four mark
   rules emits `Marked` with the same arguments; each Release rule emits `Released` with
   its fate; and the Vocabulary entry for a batch names `expires_at`. No rule gained a
   `requires`, and no `when` changed. `just check-specs` and `just analyse-specs` pass
@@ -1099,8 +1099,9 @@ with `--help` on the day.
   output, and no `rule-failure` id moved.
 - Where the tree holds `quint/pachinko.qnt`: every Publish and Release rule the model
   has hands back its answer, `Published` with the publisher while the model's publish
-  step carries one; the model's `Batch`, and its `NothingClaimed` if it has one, carry
-  each argument step 4 added to their emissions in the module; a refused or
+  step carries one; the model's `Batch` (noting the not-yet-modelled `QM09` exception
+  for `Batch.expires_at`), and its `NothingClaimed` if it has one, carry each argument
+  step 4 added to their emissions in the module; a refused or
   unanswered step hands back nothing, each
   re-cut mutant is listed with the property it still breaks, and `just check-quint`
   passes, with `just verify-quint` where the recipe exists. The hand-back says what
@@ -1167,7 +1168,7 @@ narrow the pattern and say so in the hand-back.
 
 ```bash
 set -o pipefail
-base=origin/main
+base=origin/quint-spec
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
 just plan-spec pachinko; echo "exit $?"
@@ -1183,12 +1184,18 @@ t=$(rg -c 'when: Publish\(publisher,' docs/specs/pachinko.allium); rt=$?
 p=$(rg -U --count-matches 'ensures: Published\([^)]*publisher' docs/specs/pachinko.allium); rp=$?
 echo "triggers that bind a publisher: ${t:-0} (rg exit $rt); emissions that name one: ${p:-0} (rg exit $rp)"
 [ "$rt" -le 1 ] && [ "$rp" -le 1 ] && [ "${t:-0}" -eq "${p:-0}" ]; echo "exit $?"
-# both Batch emissions carry the lease's expires_at: prints 2 (exit 0)
-rg -U --count-matches 'ensures: Batch\([^)]*expires_at: now \+ config\.lease_ttl\s*\)' \
-  docs/specs/pachinko.allium; echo "exit $?"
+# both Pull rules' Batch emissions carry the lease's expires_at: 1 per rule (exit 0 each)
+mkdir -p ai_tmp
+for rule in PullWithinLease PullClaimsFrontPocket; do
+  sed -n "/^rule ${rule} {/,/^}/p" docs/specs/pachinko.allium >| "ai_tmp/t51-${rule}.allium"
+  echo "${rule} extract: exit $?"
+  c=$(rg -U --count-matches 'ensures: Batch\([^)]*expires_at: at \+ config\.lease_ttl,\s*records:' \
+    "ai_tmp/t51-${rule}.allium"); rc=$?
+  echo "${rule}: ${c:-0} (rg exit $rc)"
+  [ "$rc" -eq 0 ] && [ "${c:-0}" -eq 1 ]; echo "exit $?"
+done
 # no rule gained or lost a requires, and no when changed. The diff is read into a
 # file first, so a failed git read cannot pass as "no match"
-mkdir -p ai_tmp
 git diff -U0 "${base}...HEAD" -- docs/specs/pachinko.allium >| ai_tmp/t51-spec.diff
 echo "git diff: exit $?"
 # positive control: the file holds the twelve added answers (prints 12, exit 0)
@@ -1204,16 +1211,21 @@ rg -n 'SettleOutcome|settle_outcome|SettleReply' crates loadgen fuzz docs/refere
 [ "$?" -eq 1 ]; echo "exit $?"
 # positive control: the wire tests and the page still carry an outcome field (exit 0)
 rg -c '"outcome"' crates/pachinko/tests docs/reference/http-api.md; echo "exit $?"
-# no reply names acked or nacked as an outcome: rg must exit 1
-rg -n '"outcome": *"(acked|nacked)"' crates loadgen docs/reference docs/how-to README.md
+# non-test slice of loadgen/src/client.rs (its #[cfg(test)] tests reject {"outcome": "acked"})
+sed -n '1,/^#\[cfg(test)\]/p' loadgen/src/client.rs >| ai_tmp/t51-loadgen-client.rs
+echo "loadgen non-test extract: exit $?"
+# no reply or production loadgen source names acked or nacked as an outcome: rg must exit 1
+rg -n '"outcome": *"(acked|nacked)"' crates docs/reference docs/how-to README.md \
+  ai_tmp/t51-loadgen-client.rs loadgen/src/main.rs loadgen/src/probe.rs \
+  loadgen/src/report.rs loadgen/src/workloads.rs
 [ "$?" -eq 1 ]; echo "exit $?"
 # positive control: the load generator's client is read (exit 0)
-rg -c 'expires_at' loadgen/src/client.rs; echo "exit $?"
+rg -c 'expires_at' ai_tmp/t51-loadgen-client.rs; echo "exit $?"
 # the load generator no longer waits for acked: rg must exit 1
-rg -n '"acked"' loadgen/src/client.rs
+rg -n '"acked"' ai_tmp/t51-loadgen-client.rs
 [ "$?" -eq 1 ]; echo "exit $?"
-# the release reply carries the lease's id: the reply type, then both whole bodies
-# in the wire test, which prints 2 (exit 0 each)
+# the release reply carries the lease's id: the reply type, then all three whole
+# bodies in the wire test, which prints 3 (exit 0 each)
 rg -U -n 'struct ReleaseReply \{[^}]*lease_id' crates/pachinko/src/http/leases.rs
 echo "exit $?"
 rg -U --count-matches '"pocket": "(queued|idle)",\s*"lease_id"' \
@@ -1256,7 +1268,7 @@ just coverage; echo "exit $?"
 just effects; echo "exit $?"
 # advisory before 1.0: a non-zero status whose report names SettleOutcome is the
 # expected result; the status and the report are quoted
-just semver; echo "exit $?"
+just semver "${base}"; echo "exit $?"
 just check-docs; echo "exit $?"
 just check; echo "exit $?"
 git status --short; echo "exit $? (must print nothing)"
@@ -1882,8 +1894,6 @@ At `01542fb`, run by the manager:
     doctests, `NamespaceTest`, and `ScenarioCoverageTest`).
   - At `b32d814`, run by the manager: `just python-double` exit `0`, `"Ran 309 tests"`,
     `"OK"`.
-  - `MANAGER TO RUN: just py-lint`
-  - `MANAGER TO RUN: just py-typecheck`
 
 ### The handbook and the catalog (step 9)
 
@@ -1922,11 +1932,10 @@ At `01542fb`, run by the manager:
     and `pachinko` `[Unreleased]` (`### Changed` and `### Removed`), and corrected the
     earlier Unreleased entries that stated `SettleOutcome`, `{"outcome": "acked" | "nacked"}`,
     or an ended `Lease` returned by `release`.
-- **Verification (local Python `rg`/link/whitespace check clean; manager gates pending):**
-  - `MANAGER TO RUN: just py-lint`
-  - `MANAGER TO RUN: just py-typecheck`
-  - `MANAGER TO RUN: just check-docs`
-  - `MANAGER TO RUN: just check`
+- **Verification (at `7593992`, run by the manager):**
+  - `just python-double`: exit `0`, `"OK"` (`309` tests).
+  - `just check-docs`: exit `0`, `"Validated 57 pages and 58 canonical topics."`.
+  - `just check`: exit `0`, `"All checks passed and the worktree is unchanged."`; `git status --short` empty.
 
 ### Adversarial reviews (T51-1, T51-2, T51-3)
 
@@ -1948,7 +1957,25 @@ At `01542fb`, run by the manager:
   - `C04` (`docs/decisions/0022-quint-model-of-the-queue.md`, ~line `363`): valid — still says other rules' effects expect no answer or `NoPocketAvailable`, now stale since publish and release effects expect `Published` or `Released`; outside `Files touched`, so untouched and handed back below.
   - `C02 = B02` (step 10 Acceptance and Verification plan): valid — noted above for step 10 (`Batch` check with `at` per `Pull` rule, and model acceptance line noting the `QM09` exception for `Batch.expires_at`).
 
+#### T51-3 (closing review after step 10)
+
+- Submitted on `ticket/t51-answers` after step 10 (`status:` kept `todo` until the manager marks `done` after `T51-3`); awaiting review.
+
 ### Verification output (step 10)
+
+- **Upstream check (`origin/quint-spec`):** manager fetched `origin` before step 10 and confirmed `origin/quint-spec` is still `6778e9b` (the base), so merging `origin/quint-spec` is a no-op (`T46`, `T47`, `T48` have not landed there) and step 5 is not redone.
+- **Planned `Acceptance criteria` and `Verification` edits applied at step 10:**
+  - `Acceptance criteria`: updated `expires_at: now + config.lease_ttl` to `expires_at: at + config.lease_ttl` (`T55`) and added the not-yet-modelled `QM09` exception note for `Batch.expires_at` (`T51-2` finding `C02 = B02`).
+  - `Verification`: set `base=origin/quint-spec` (`6778e9b`); replaced the single whole-module `Batch` pattern with a per-`Pull`-rule (`PullWithinLease`, `PullClaimsFrontPocket`) extraction checking `expires_at: at + config.lease_ttl` (`T51-1` `C09`, `T51-2` `C02 = B02`); updated the expected whole-body release reply count in `crates/pachinko/tests/http.rs` from `2` to `3` (`shared_id` added in step 3 `Q4`); narrowed the `"outcome": *"(acked|nacked)"` and `"acked"` searches on `loadgen/src/client.rs` to the non-`#[cfg(test)]` extract `ai_tmp/t51-loadgen-client.rs` because `an_ack_reply_carries_expires_at_alone` at `loadgen/src/client.rs:347` constructs `json!({"outcome": "acked"})` as a negative control; and passed `"${base}"` to `just semver`.
+- **Locally run non-`just` `Verification` checks (over `7593992`'s unchanged code, spec, model, double, and handbook files):**
+  - Spec emission counts (`docs/specs/pachinko.allium`): `Published` `5` (`exit 0`), `Renewed` `1` (`exit 0`), `Marked` `4` (`exit 0`), `Released` `2` (`exit 0`).
+  - Publisher check: `triggers that bind a publisher: 0 (rg exit 1); emissions that name one: 0 (rg exit 1)` -> `exit 0`.
+  - Per-rule `Batch` check: `PullWithinLease: 1 (rg exit 0)` (`exit 0`), `PullClaimsFrontPocket: 1 (rg exit 0)` (`exit 0`).
+  - Spec diff (`origin/quint-spec...HEAD -- docs/specs/pachinko.allium`): `12` added answers (`exit 0`); no added or removed `requires` or `when` line (`rg` exit `1` -> check `exit 0`).
+  - Code, loadgen, wire, and docs negative/positive checks: `PocketFate` found in `16` files (`exit 0`), zero `SettleOutcome|settle_outcome|SettleReply` (`exit 0`), `"outcome"` positive control in `http-api.md` (`3`), `http.rs` (`13`), `batch_publish.rs` (`3`) (`exit 0`), zero `"outcome": *"(acked|nacked)"` in `crates docs/reference docs/how-to README.md ai_tmp/t51-loadgen-client.rs loadgen/src/{main,probe,report,workloads}.rs` (`exit 0`), `13` `expires_at` matches and zero `"acked"` in `ai_tmp/t51-loadgen-client.rs` (`exit 0`), `ReleaseReply { ... lease_id }` found at `crates/pachinko/src/http/leases.rs:44-46` (`exit 0`), `3` whole-body `"pocket": "(queued|idle)", "lease_id"` matches in `crates/pachinko/tests/http.rs` (`exit 0`), `batch_publish.rs` positive control matched and diff against `origin/quint-spec` empty (`exit 0`), `double/tests` and `double/README.md` `expires_at` in `11` files and zero `answers? nothing|publish_answers_nothing` / `it answers nothing` (`exit 0`).
+- **Manager-verified gates on unchanged subsystems (and closing step 10 gates to run at this commit):**
+  - Already run by manager: `97059bf` (`just check-quint`, `just verify-quint` exit `0`), `69ec636` (`just check-specs`, `just analyse-specs`, `just plan-spec pachinko` exit `0`), `3a57b52` (`just test-loadgen` exit `0`, `just loadgen consume` exit `0`, `just semver origin/quint-spec` exit `100` naming only `SettleOutcome`, `just effects` exit `0`), `01542fb` (`just coverage` exit `0`, `98.99%`), `7593992` (`just python-double` exit `0`, `just check-docs` exit `0`, `just check` exit `0`).
+  - `MANAGER TO RUN` at this step 10 commit (the full closing `Verification` block, omitting `just verify-quint` since step 5 is not redone): `just check-specs`, `just analyse-specs`, `just plan-spec pachinko`, `just check-quint`, `just python-double`, `just test`, `just test-loadgen`, `just coverage`, `just effects`, `just semver origin/quint-spec`, `just check-docs`, `just check`.
 
 ### Handed back
 
