@@ -25,10 +25,10 @@ CI run `48697478673` started at 2026-12-11T02:21Z. It tested the merge of #89's 
 `e92e934` into `quint-spec` (the run's head SHA is `e92e934`). Every other gate job
 passed, and so did every `quint-part` leg except `quint-pachinko_walk.pass-2of10`. That
 job's annotation reads "The job has exceeded the maximum execution time of 30m0s", and the
-job is `cancelled`. As a result, `quint` is `skipped` and `check` is `failure`. The run's other eleven Quint legs
-took from 3m39s (`pass-8of10`) to 15m08s (`pass-9of10`). The maintainer chose not to
-rerun the failed part, so the model at `0cfb2db` has no green `quint` job: the join never
-ran on it.
+job is `cancelled`. As a result, `quint` is `skipped` and `check` is `failure`. The
+run's other eleven Quint legs took from 3m39s (`pass-8of10`) to 15m08s (`pass-9of10`).
+The maintainer chose not to rerun the failed part, so the model at `0cfb2db` has no green
+`quint` job: the join never ran on it.
 
 On #88 (T55, run `48626006766`, head `bc8df73`, merged at `947fa52`), the same part took
 9m44s, the twelve legs 4m33s to 14m38s, and `quint` 47 s. The T50 tree at `ffa0a2f` ran
@@ -136,7 +136,7 @@ pull request that changes anything the Quint jobs read runs every leg and the jo
 - **The base is itself unverified.** At `0cfb2db` part 2 never passed and the join never
   ran. Once the filter lands, every pull request that changes no Quint path goes green
   over that model. The first pull request that runs all twelve legs is this ticket's own,
-  since it changes `ci.yml`.
+  which no filter can skip (step 7).
 - **The `changes` job sits on the critical path.** The Quint legs wait for it, so its
   setup time adds to every run that does run them.
 
@@ -179,7 +179,7 @@ The builder confirms each path in step 0, and hands back any path this list lack
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | shared, own lines | A `changes` job; `needs: changes` and an `if:` on `quint-part` and `quint`; `changes` in `check`'s `needs` and the new skip rule; the classifier's test step in `documents`; the comments on all four; the matrix, only if Stop 1 rules a new shard count |
 | `Justfile` | shared, own lines | The recipe that prints the change set's verdict, and the recipe that runs its tests |
-| `scripts/ci_changes.py` (name settled in step 6) | new | The change-set script, standard library only, with the trigger set's patterns in one place |
+| `scripts/ci_changes.py` and its pattern file (names settled in step 6) | new | The change-set script, standard library only, and the trigger set's patterns in one file |
 | `scripts/tests/test_ci_changes.py` (location settled in step 6) | new | The script's unit tests |
 | `pyproject.toml` | shared, own lines | The test recipe in `just check`'s recipe list |
 | `quint/verify.txt`, `docs/reference/configuration.md` | shared, own lines, only if Stop 1 rules a new shard count | The `pass-shards` line, and the page's record of it |
@@ -230,8 +230,8 @@ are authorised by the steps that name them.
      extracted under `ai_tmp/t56/`), passed as the recipe's `dir`. A run on a copy is
      timing evidence, not verification evidence. Before each run, quote
      `pgrep -x java; echo "exit $?"`, which must print `exit 1` and nothing else, so no
-     other Apalache shares the machine. Any other status stops the step. Record from each receipt the
-     properties the pass ran.
+     other Apalache shares the machine. Any other status stops the step. Record from each
+     receipt the properties the pass ran.
    - One table: part, properties, CI time on #88, CI time on #89 and the median over the
      sampled runs, and local time at each commit.
 2. **Stop 1: the timeout and the flakiness.** Put the finding to the maintainer with one
@@ -243,9 +243,9 @@ are authorised by the steps that name them.
 
    Any CI sampling run is asked for here first, naming each action: for example, pushing
    the ticket branch, then `gh workflow run ci.yml --ref ticket/t56-ci-run-what-changed`.
-   Quote the ruling in the hand-back notes. A shard
-   or timeout change the ruling asks for lands in this ticket, as its own commit, with
-   `just verify-quint` rerun locally and quoted.
+   Quote the ruling in the hand-back notes. A shard or timeout change the ruling asks for
+   lands in this ticket, as its own commit, with `just verify-quint` rerun locally and
+   quoted.
 3. **Trace what the Quint jobs read.** Start from Context's list and read, at the base:
    - the six recipes, `check-clean` among them, and the `quint` recipe in the
      `Justfile`;
@@ -277,17 +277,25 @@ are authorised by the steps that name them.
    - **Where the classifier's patterns are read from.** Recommended: on a pull request,
      `changes` reads the pattern file (and, if the maintainer prefers, the script) from
      the base commit, `HEAD^1`, which a depth-2 checkout holds, and prints `quint=true`
-     when the base lacks them. A pull request then cannot loosen its own filter.
+     when the base lacks them. A pull request then cannot loosen its own filter. Only the
+     `changes` job reads the base's copy: the recipe takes the pattern file as an
+     argument, and a local run over a history range passes the worktree's copy. Under
+     this ruling, a pull request into a base that holds no pattern file yet, this
+     ticket's own into `quint-spec` among them, runs everything through the fallback.
    - **A retargeted pull request.** Confirm on the day which `pull_request` activity
      types start a run by default, quoting GitHub's page (network, authorised by this
      step). If a change of base starts none, the maintainer rules between adding the
      `edited` type and documenting that a retargeted pull request needs a new push.
    - **`check`'s skip rule**, as step 6 will implement it.
-   - **Where the script's tests live and run.** No test suite covers `scripts/` today:
+   - **Where the script's tests live.** No test suite covers `scripts/` today:
      `scripts/check-effects.sh` checks its own matchers against a fixture inside its gate,
      and `double/tests/` is the double's, run by its own recipe. Recommended:
-     `scripts/tests/`, standard-library `unittest`, run by a new recipe in `just check`'s
-     list in `pyproject.toml`, and by a step in CI's `documents` job.
+     `scripts/tests/`, standard-library `unittest`, run by a new recipe. Wherever they
+     live, step 6 runs them in `just check`'s list in `pyproject.toml` and in CI's
+     `documents` job.
+   - **How the `changes` job gets `just`.** Recommended: the setup action, as every other
+     job that runs a recipe. A lighter path is the maintainer's call, weighed against the
+     setup time step 6 measures.
 
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T56-1, before the questions
    go to the maintainer, over the trigger set with its evidence and the skip rule. The
@@ -305,11 +313,13 @@ are authorised by the steps that name them.
      that path to the trigger set in the same change.
    - Register it in `docs/decisions/README.md` and `docs/manifest.yml`.
 6. **Implement it, test first.** Write the tests red, then make them green.
-   - **The script and its recipe**, such as `just ci-changes <event> <base> <head>`. It
-     prints exactly one line on stdout, `quint=true` or `quint=false`, and exits 0. It
-     prints `quint=true`:
+   - **The script and its recipe**, such as
+     `just ci-changes <event> <base> <head> [patterns]`, where `patterns` is the pattern
+     file and defaults to the worktree's copy. It prints exactly one line on stdout,
+     `quint=true` or `quint=false`, and exits 0. It prints `quint=true`:
      - for any event other than `pull_request`;
      - when either commit is missing;
+     - when the pattern file is missing or cannot be read;
      - when the diff fails or its output cannot be read;
      - when any changed path matches the trigger set.
 
@@ -319,8 +329,7 @@ are authorised by the steps that name them.
      path cannot miss the set. It prints one reason line on stderr, such as
      `ci-changes: match quint/pachinko.qnt`, `ci-changes: no match (N paths)` or
      `ci-changes: fallback: <why>`, so that a run shows why it said `true`. It takes no
-     `${{ }}`; the workflow passes values through `env:`. The patterns live in one file,
-     read from where Stop 2 ruled.
+     `${{ }}`; the workflow passes values through `env:`. The patterns live in one file.
    - **The tests** cover:
      - each `true` case above, and a `false` case;
      - a rename into and out of the set, and a deleted file in the set;
@@ -332,18 +341,21 @@ are authorised by the steps that name them.
        compares the merge with its first parent and must be `true`.
 
      They build their own repositories in a temporary directory, because CI's checkout
-     is shallow. They run in CI's unconditional `documents` job and in `just check`, not
-     only where Stop 2's ruling on placement is optional.
-   - **A `changes` job.** It uses the setup action (or a lighter path Stop 2 approved),
-     checks out at `fetch-depth: 2`, and passes `HEAD^1` and `HEAD` of the merge
-     checkout to the recipe, never `github.event.pull_request.base.sha` or `head.sha`. It
-     prints both SHAs to the log. Confirm on the day that a `pull_request` checkout is the
-     merge commit with the base's tip as its first parent, quoting GitHub's `pull_request`
-     event page or the pinned `actions/checkout` README (network, authorised by this
-     step). It checks the recipe's exit status and that stdout is exactly `quint=true` or
-     `quint=false`, with a shell `case`, before it writes `$GITHUB_OUTPUT`, and fails
-     otherwise. It ends with `just check-clean` (`CONVENTIONS.md` §10). Time its setup,
-     which is the risk Context names.
+     is shallow. Whatever Stop 2 rules on their location, they run in CI's unconditional
+     `documents` job and in `just check`.
+   - **A `changes` job.** It gets `just` as Stop 2 ruled, checks out at
+     `fetch-depth: 2`, and passes `HEAD^1` and `HEAD` of the merge checkout to the
+     recipe, never `github.event.pull_request.base.sha` or `head.sha`. It prints both
+     SHAs to the log. It passes the pattern file from where Stop 2 ruled: under the
+     recommended ruling, the base's copy, written by `git show HEAD^1:<file>` to a file
+     under `$RUNNER_TEMP`, or a path that does not exist when the base has none.
+     Confirm on the day that a `pull_request` checkout is the merge commit with the
+     base's tip as its first parent, quoting GitHub's `pull_request` event page or the
+     pinned `actions/checkout` README (network, authorised by this step). It checks the
+     recipe's exit status and that stdout is exactly `quint=true` or `quint=false`, with
+     a shell `case`, before it writes `$GITHUB_OUTPUT`, and fails otherwise. It ends
+     with `just check-clean` (`CONVENTIONS.md` §10). Time its setup, which is the risk
+     Context names.
    - **The Quint jobs.** `quint-part` and `quint` gain `changes` in `needs` and an `if:`
      that runs them unless the event is `pull_request` and the output is `false`. An
      empty or missing output runs them. Expression comparisons ignore case (as
@@ -369,8 +381,9 @@ are authorised by the steps that name them.
    pull request, deleting a branch). A push to a branch other than `main` starts no CI by
    itself.
    - **The true path.** Push the ticket branch and open its pull request into
-     `quint-spec`. It changes `ci.yml`, so `changes` prints `quint=true` with a `match`
-     reason, and every leg of the matrix and `quint` run.
+     `quint-spec`. `changes` prints `quint=true`, and every leg of the matrix and `quint`
+     run. Its reason is a fallback if `quint-spec` holds no pattern file yet, under Stop
+     2's recommended ruling, or a `match` on `ci.yml` otherwise.
    - **The false path.** A throwaway draft pull request whose base is this ticket's
      branch, not `quint-spec`, and whose one commit edits one line of a handbook page.
      Against `quint-spec` its diff would include `ci.yml` and read `true`. `changes`
@@ -381,9 +394,17 @@ are authorised by the steps that name them.
      skipped and `check` is red.
    - **`changes` fails.** On a throwaway branch, run the same way, `changes` forced to
      fail with `exit 1`. `check` is red.
-   - **A skip alone.** On a throwaway branch, `changes` given `if: false`, so that
-     `changes` and both Quint jobs are skipped and nothing fails. `check` is red. This is
-     the only control in which a skip is the sole cause of red.
+   - **A skipped `changes`.** On a throwaway branch, run the same way, `changes` given
+     `if: false`, so that `changes` and both Quint jobs are skipped and nothing fails.
+     `check` is red.
+   - **A Quint skip that is not exempt.** A throwaway draft pull request whose base is
+     this ticket's branch and whose one commit gives `quint-part` `if: false`. `changes`
+     reads the ticket branch's pattern file and prints `quint=true` with a `match` on
+     `ci.yml`, so `quint-part` and `quint` are skipped with no failure anywhere.
+     `check` is red. With the skipped-`changes` control, these are the only runs in which
+     a skip is the sole cause of red, and this one is the only one that shows the
+     exemption is narrower than "any skipped Quint job". It is also the CI run that shows
+     a `match` reason. The match on `quint/` alone is shown locally, on #89's range.
 
    Close each throwaway pull request unmerged and delete each throwaway branch. Quote
    each run by its URL and attempt number, with the merge commit it tested (from the
@@ -431,7 +452,7 @@ are authorised by the steps that name them.
 - `ci.yml` matches step 6. `changes` publishes only a validated `quint=true` or
   `quint=false`. `quint-part` and `quint` skip only on a `pull_request` whose output is
   `false`, and `check` is red on every skip except that one.
-- The five CI runs of step 7 are quoted by URL and attempt, each with its tested merge
+- The six CI runs of step 7 are quoted by URL and attempt, each with its tested merge
   commit, `changes`'s verdict and reason, and each job's conclusion, and each ended as
   step 7 says.
 - Decision 0028 is registered, and 0022, `CONVENTIONS.md` §10 and both reference pages
