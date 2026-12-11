@@ -302,13 +302,15 @@ The trigger is what the rule's `when:` names: an event, or for a clock trigger t
 `Entity.field` it waits on (`Tick` for `Tick()`).
 
 Each module is a box. A stadium is a trigger, blue for an action or a clock trigger and
-amber for an event a rule emits; under its name is its table, the trigger in
+amber for an internal event a rule emits; under its name is its table, the trigger in
 UPPER_SNAKE, so `Lease.expires_at` is `LEASE_EXPIRES_AT`. A solid edge from a trigger
-leads to each rule of its table, and a dotted edge from a rule to the event it emits.
-`Handed` goes out once per record of the batch, so zero or more times.
-The five rules that end a lease call `end_lease`, drawn as a subroutine, and it emits
-`Freed`. Any other rule with no dotted edge out emits nothing, `PublishIntoNewPocket`,
-`DropStalePublish` and `TickMovesTimeOn` among them.
+leads to each rule of its table, and a dotted edge from a rule to the internal event it
+emits. `Handed` goes out once per record of the batch, so zero or more times. The five
+rules that end a lease call `end_lease`, drawn as a subroutine, and it emits `Freed`.
+Dotted edges draw only internal events, not the answers rules emit back to a caller
+(`Published`, `Batch`, `NoPocketAvailable`, `Marked`, `Renewed`, `Released`): rules with
+no dotted edge out emit no internal event, while `PublishIntoNewPocket` answers
+`Published(created)` and `DropStalePublish` answers `Published(stale)`.
 
 ```mermaid
 flowchart LR
@@ -462,7 +464,7 @@ flowchart LR
   immutable `Snapshot`. The checker and the tests read state only through `Snapshot`;
   `_apply` checks a snapshot of its working state before it commits. Every action returns
   its specification answer: `publish` a `PublishOutcome`, `pull` a `Batch` (with
-  `expires_at`) or `NoPocketAvailable`, `ack`, `nack` and `renew` the lease's new
+  `expires_at`) or `NoPocketAvailable`, `ack`, `nack` and `renew` the lease's
   `expires_at`, and `release` `(pocket, lease_id)` (`PocketFate` and the ended lease's
   id) (N13, N24, N32).
   `Queue.lease_view(consumer_id)` is the `Consuming` surface's exposure of the consumer's

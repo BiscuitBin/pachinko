@@ -17,9 +17,11 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// stays held, at the version it was handed out with, until the lease ends,
     /// which consumes it (`AckMarksRecord`). A repeat ack succeeds and changes
     /// nothing but the lease's expiry (`AckRepeats`). Either way the lease's
-    /// `expires_at` moves to `now + lease_ttl` and that `expires_at` is the
-    /// answer; the first ack also resets the pocket's consecutive-expiry count
-    /// to 0.
+    /// `expires_at` is set to `at + lease_ttl` (`at` the later of the clock and
+    /// the queue's latest time) and that `expires_at` is the answer, so a repeat
+    /// may answer the same `expires_at` in the same millisecond or with the clock
+    /// behind `latest`; the first ack also resets the pocket's consecutive-expiry
+    /// count to 0.
     ///
     /// # Errors
     ///
@@ -66,11 +68,13 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     }
 
     /// `Nack` of `record_key` under `lease`: as [`Queue::ack`], but the held record
-    /// is marked nacked with `nacked_at = now` (`NackMarksRecord`), and a repeat
-    /// nack keeps the first nack's time (`NackRepeats`). Either way the answer
-    /// is the lease's new `expires_at`. The record is never handed out again under
-    /// this lease, and no dead letter exists yet: the lease's end makes one,
-    /// keeping this `nacked_at`.
+    /// is marked nacked with `nacked_at = at` (`NackMarksRecord`), and a repeat
+    /// nack keeps the first nack's time (`NackRepeats`). Either way the lease's
+    /// `expires_at` is set to `at + lease_ttl` (`at` the later of the clock and
+    /// the queue's latest time) and returned, so a repeat may answer the same
+    /// `expires_at` in the same millisecond or with the clock behind `latest`.
+    /// The record is never handed out again under this lease, and no dead
+    /// letter exists yet: the lease's end makes one, keeping this `nacked_at`.
     ///
     /// # Errors
     ///
@@ -109,7 +113,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// What ack and nack share: the guards in rule order, all read before the
     /// clock, so a refusal reads none; then the lease's extension; then, on the
     /// first mark only, the mark and the pocket's count reset. Returns the
-    /// lease's new `expires_at`.
+    /// lease's resulting `expires_at` (`at + lease_ttl`).
     fn mark_held(
         &mut self,
         consumer_id: &ConsumerId,

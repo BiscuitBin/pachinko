@@ -981,9 +981,8 @@ with `--help` on the day.
      hands back through `Outcome.answer`, as step 2 wrote it down: each of the five
      Publish effects answers its outcome, each of the four mark effects and `Renew`'s
      the lease's `expires_at`, and each Release effect its fate with the lease's id.
-     The id in the double's release is this ticket's reading and no ruling (Context,
-     Open points): if the maintainer has said the double answers the fate alone, it
-     carries none, and its tests assert none.
+     Step 3 Q7 ruled that the double's release answers `(PocketFate, lease_id)`, the same
+     fate and lease id as the Rust (`release` tests assert the full pair).
      `Batch` gains `expires_at`. Where step 3's answer changed an emission's list in
      the module, the `Batch`'s or, if T46 has merged, `NothingClaimed`'s, the
      double's value for that answer gains the argument only if that answer says the
@@ -1108,13 +1107,15 @@ with `--help` on the day.
   that tree's gates check of the fixtures.
 - If step 6 gave a revive corner a catalog row, its id is tagged in both suites and the
   counts in `docs/reference/testing.md` and `double/tests/test_coverage.py` match.
-- In the library and in the double, an ack and a nack answer the lease's `expires_at`,
-  equal to `now + lease_ttl` and to the lease read's value, for a first mark and for a
-  repeat, with the clock moved between them. Nothing in the answer tells the two apart.
+- In the library and in the double, an ack and a nack set and answer the lease's
+  `expires_at`, equal to `at + lease_ttl` (`at` the later of the clock and the queue's
+  latest time) and to the lease read's value, for a first mark and for a repeat (a repeat
+  may answer the same `expires_at` in the same millisecond or with the clock behind
+  `latest`). Nothing in the answer tells the two apart.
 - In the library, `SettleOutcome` is gone and `Queue::release` returns the fate and the
-  id the pull handed out, for a requeued pocket and for an idled one. In the double,
-  `release` answers the same fate and, by this ticket's reading unless the maintainer
-  has said otherwise, the same id; the hand-back names it as a reading.
+  id the pull handed out, for a requeued pocket and for an idled one (`(PocketFate,
+  LeaseId)` by this ticket's reading). In the double, `release` answers the same fate
+  and the same id (`(PocketFate, int)`, ruled at Step 3 Q7).
 - In the double, a publish answers `created`, `new_key`, `superseded` or `stale` as the
   contract's table gives, a deferral `superseded` among them, and `Batch` carries the
   lease's `expires_at`.
@@ -1172,77 +1173,256 @@ base=origin/quint-spec
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
 just plan-spec pachinko; echo "exit $?"
+if [ ! -r docs/specs/pachinko.allium ]; then
+  echo "FAIL: docs/specs/pachinko.allium not readable" >&2
+  exit 1
+fi
 # the four answers are emitted: these print 5, 1, 4 and 2 (exit 0 each)
 rg -c 'ensures: Published\(' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: Renewed\(' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: Marked\(' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: Released\(' docs/specs/pachinko.allium; echo "exit $?"
+# distinct PublishOutcome.<v> and PocketFate.<v> values in the module are exact (B04, fail closed)
+mkdir -p ai_tmp
+if ! rg -o 'PublishOutcome\.[A-Za-z0-9_]+' docs/specs/pachinko.allium >| ai_tmp/t51-publish-outcomes.raw; then
+  echo "FAIL: cannot read PublishOutcome values in docs/specs/pachinko.allium" >&2
+  exit 1
+fi
+if ! LC_ALL=C sort -u ai_tmp/t51-publish-outcomes.raw >| ai_tmp/t51-publish-outcomes.uniq; then
+  echo "FAIL: sort failed on PublishOutcome values" >&2
+  exit 1
+fi
+printf '%s\n' \
+  PublishOutcome.created \
+  PublishOutcome.new_key \
+  PublishOutcome.stale \
+  PublishOutcome.superseded >| ai_tmp/t51-publish-outcomes.want
+if ! diff -u ai_tmp/t51-publish-outcomes.want ai_tmp/t51-publish-outcomes.uniq; then
+  echo "FAIL: PublishOutcome.<v> values differ from created, new_key, stale, superseded" >&2
+  exit 1
+fi
+echo "PublishOutcome distinct values: exit 0"
+if ! rg -o 'PocketFate\.[A-Za-z0-9_]+' docs/specs/pachinko.allium >| ai_tmp/t51-pocket-fates.raw; then
+  echo "FAIL: cannot read PocketFate values in docs/specs/pachinko.allium" >&2
+  exit 1
+fi
+if ! LC_ALL=C sort -u ai_tmp/t51-pocket-fates.raw >| ai_tmp/t51-pocket-fates.uniq; then
+  echo "FAIL: sort failed on PocketFate values" >&2
+  exit 1
+fi
+printf '%s\n' PocketFate.idle PocketFate.queued >| ai_tmp/t51-pocket-fates.want
+if ! diff -u ai_tmp/t51-pocket-fates.want ai_tmp/t51-pocket-fates.uniq; then
+  echo "FAIL: PocketFate.<v> values differ from idle, queued" >&2
+  exit 1
+fi
+echo "PocketFate distinct values: exit 0"
 # Published names the publisher exactly while Publish binds one: the two counts are
 # equal, 5 and 5 on a tree without T45 and 0 and 0 on one with it, and neither
 # search failed (exit 0). The count of 5 emissions above is the positive control
-t=$(rg -c 'when: Publish\(publisher,' docs/specs/pachinko.allium); rt=$?
-p=$(rg -U --count-matches 'ensures: Published\([^)]*publisher' docs/specs/pachinko.allium); rp=$?
-echo "triggers that bind a publisher: ${t:-0} (rg exit $rt); emissions that name one: ${p:-0} (rg exit $rp)"
-[ "$rt" -le 1 ] && [ "$rp" -le 1 ] && [ "${t:-0}" -eq "${p:-0}" ]; echo "exit $?"
+if t=$(rg -c 'when: Publish\(publisher,' docs/specs/pachinko.allium); then
+  rt=0
+else
+  rt=$?
+  if [ "$rt" -ne 1 ]; then
+    echo "FAIL: Publish trigger search failed ($rt)" >&2
+    exit 1
+  fi
+  t=0
+fi
+if p=$(rg -U --count-matches 'ensures: Published\([^)]*publisher' docs/specs/pachinko.allium); then
+  rp=0
+else
+  rp=$?
+  if [ "$rp" -ne 1 ]; then
+    echo "FAIL: Published publisher search failed ($rp)" >&2
+    exit 1
+  fi
+  p=0
+fi
+echo "triggers that bind a publisher: ${t} (rg exit $rt); emissions that name one: ${p} (rg exit $rp)"
+if [ "$t" -ne "$p" ]; then
+  echo "FAIL: publisher trigger count ($t) != emission count ($p)" >&2
+  exit 1
+fi
 # both Pull rules' Batch emissions carry the lease's expires_at: 1 per rule (exit 0 each)
-mkdir -p ai_tmp
 for rule in PullWithinLease PullClaimsFrontPocket; do
-  sed -n "/^rule ${rule} {/,/^}/p" docs/specs/pachinko.allium >| "ai_tmp/t51-${rule}.allium"
-  echo "${rule} extract: exit $?"
-  c=$(rg -U --count-matches 'ensures: Batch\([^)]*expires_at: at \+ config\.lease_ttl,\s*records:' \
-    "ai_tmp/t51-${rule}.allium"); rc=$?
-  echo "${rule}: ${c:-0} (rg exit $rc)"
-  [ "$rc" -eq 0 ] && [ "${c:-0}" -eq 1 ]; echo "exit $?"
+  if ! sed -n "/^rule ${rule} {/,/^}/p" docs/specs/pachinko.allium >| "ai_tmp/t51-${rule}.allium" \
+    || [ ! -s "ai_tmp/t51-${rule}.allium" ]; then
+    echo "FAIL: failed to extract rule ${rule}" >&2
+    exit 1
+  fi
+  if ! c=$(rg -U --count-matches 'ensures: Batch\([^)]*expires_at: at \+ config\.lease_ttl,\s*records:' \
+    "ai_tmp/t51-${rule}.allium"); then
+    echo "FAIL: Batch expires_at missing in ${rule}" >&2
+    exit 1
+  fi
+  echo "${rule}: ${c}"
+  if [ "$c" -ne 1 ]; then
+    echo "FAIL: expected 1 Batch expires_at in ${rule}, got ${c}" >&2
+    exit 1
+  fi
 done
 # no rule gained or lost a requires, and no when changed. The diff is read into a
-# file first, so a failed git read cannot pass as "no match"
-git diff -U0 "${base}...HEAD" -- docs/specs/pachinko.allium >| ai_tmp/t51-spec.diff
-echo "git diff: exit $?"
-# positive control: the file holds the twelve added answers (prints 12, exit 0)
-rg -c '^\+\s*ensures: (Published|Renewed|Marked|Released)\(' ai_tmp/t51-spec.diff
-echo "exit $?"
-rg -n '^[+-]\s*(requires|when):' ai_tmp/t51-spec.diff
-[ "$?" -eq 1 ]; echo "exit $?"
-# positive control: the trees are read and a kept name is found (exit 0)
-rg -c 'PocketFate' crates docs/reference docs/explanation; echo "exit $?"
-# SettleOutcome is gone from the code and the current pages: rg must exit 1
-rg -n 'SettleOutcome|settle_outcome|SettleReply' crates loadgen fuzz docs/reference \
-  docs/explanation docs/project docs/how-to README.md
-[ "$?" -eq 1 ]; echo "exit $?"
-# positive control: the wire tests and the page still carry an outcome field (exit 0)
-rg -c '"outcome"' crates/pachinko/tests docs/reference/http-api.md; echo "exit $?"
+# file first and its positive control (12 added answer ensures) must pass before
+# the absence search on requires/when runs
+if ! git diff -U0 "${base}...HEAD" -- docs/specs/pachinko.allium >| ai_tmp/t51-spec.diff \
+  || [ ! -s ai_tmp/t51-spec.diff ]; then
+  echo "FAIL: git diff on docs/specs/pachinko.allium failed or was empty" >&2
+  exit 1
+fi
+if ! pos_ensures=$(rg -c '^\+\s*ensures: (Published|Renewed|Marked|Released)\(' ai_tmp/t51-spec.diff) \
+  || [ "${pos_ensures:-0}" -ne 12 ]; then
+  echo "FAIL: spec diff positive control failed (got ${pos_ensures:-0}, expected 12)" >&2
+  exit 1
+fi
+echo "spec diff positive control: ${pos_ensures} added answer ensures (exit 0)"
+if rg -n '^[+-]\s*(requires|when):' ai_tmp/t51-spec.diff; then
+  echo "FAIL: spec diff modified requires or when" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: spec diff requires/when search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "spec requires/when unchanged: exit 0"
+# positive controls: every target tree is readable and matched before SettleOutcome absence search
+for target in crates loadgen fuzz docs/reference docs/explanation docs/project docs/how-to README.md; do
+  if [ ! -r "$target" ] || ! rg -q 'pachinko' "$target"; then
+    echo "FAIL: positive control failed on $target" >&2
+    exit 1
+  fi
+done
+if ! rg -c 'PocketFate' crates docs/reference docs/explanation; then
+  echo "FAIL: positive control PocketFate failed" >&2
+  exit 1
+fi
+if rg -n 'SettleOutcome|settle_outcome|SettleReply' crates loadgen fuzz docs/reference \
+  docs/explanation docs/project docs/how-to README.md; then
+  echo "FAIL: stale SettleOutcome/settle_outcome/SettleReply reference found" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: SettleOutcome absence search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "SettleOutcome absent: exit 0"
 # non-test slice of loadgen/src/client.rs (its #[cfg(test)] tests reject {"outcome": "acked"})
-sed -n '1,/^#\[cfg(test)\]/p' loadgen/src/client.rs >| ai_tmp/t51-loadgen-client.rs
-echo "loadgen non-test extract: exit $?"
-# no reply or production loadgen source names acked or nacked as an outcome: rg must exit 1
-rg -n '"outcome": *"(acked|nacked)"' crates docs/reference docs/how-to README.md \
+if [ ! -r loadgen/src/client.rs ]; then
+  echo "FAIL: loadgen/src/client.rs not readable" >&2
+  exit 1
+fi
+if ! sed -n '1,/^#\[cfg(test)\]/p' loadgen/src/client.rs >| ai_tmp/t51-loadgen-client.rs \
+  || [ ! -s ai_tmp/t51-loadgen-client.rs ] \
+  || ! rg -q '^#\[cfg\(test\)\]' ai_tmp/t51-loadgen-client.rs; then
+  echo "FAIL: failed to extract non-test slice of loadgen/src/client.rs" >&2
+  exit 1
+fi
+# positive controls over every target before acked/nacked outcome absence search
+if ! rg -c '"outcome"' crates/pachinko/tests docs/reference/http-api.md; then
+  echo "FAIL: positive control \"outcome\" failed" >&2
+  exit 1
+fi
+for target in crates docs/reference docs/how-to README.md ai_tmp/t51-loadgen-client.rs \
+  loadgen/src/main.rs loadgen/src/probe.rs loadgen/src/report.rs loadgen/src/workloads.rs; do
+  if [ ! -r "$target" ] || ! rg -q 'pachinko|lease|ack|outcome|expires_at' "$target"; then
+    echo "FAIL: positive control failed on $target" >&2
+    exit 1
+  fi
+done
+if rg -n '"outcome": *"(acked|nacked)"' crates docs/reference docs/how-to README.md \
   ai_tmp/t51-loadgen-client.rs loadgen/src/main.rs loadgen/src/probe.rs \
-  loadgen/src/report.rs loadgen/src/workloads.rs
-[ "$?" -eq 1 ]; echo "exit $?"
-# positive control: the load generator's client is read (exit 0)
-rg -c 'expires_at' ai_tmp/t51-loadgen-client.rs; echo "exit $?"
-# the load generator no longer waits for acked: rg must exit 1
-rg -n '"acked"' ai_tmp/t51-loadgen-client.rs
-[ "$?" -eq 1 ]; echo "exit $?"
+  loadgen/src/report.rs loadgen/src/workloads.rs; then
+  echo "FAIL: stale acked/nacked outcome reply found" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: outcome reply absence search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "acked/nacked outcome absent: exit 0"
+# positive control on the loadgen client slice before "acked" absence search
+if ! rg -c 'expires_at' ai_tmp/t51-loadgen-client.rs; then
+  echo "FAIL: positive control expires_at failed on ai_tmp/t51-loadgen-client.rs" >&2
+  exit 1
+fi
+if rg -n '"acked"' ai_tmp/t51-loadgen-client.rs; then
+  echo "FAIL: stale \"acked\" string found in non-test loadgen/src/client.rs" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: loadgen acked absence search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "loadgen acked absent: exit 0"
 # the release reply carries the lease's id: the reply type, then all three whole
 # bodies in the wire test, which prints 3 (exit 0 each)
-rg -U -n 'struct ReleaseReply \{[^}]*lease_id' crates/pachinko/src/http/leases.rs
-echo "exit $?"
-rg -U --count-matches '"pocket": "(queued|idle)",\s*"lease_id"' \
-  crates/pachinko/tests/http.rs; echo "exit $?"
+if ! rg -U -n 'struct ReleaseReply \{[^}]*lease_id' crates/pachinko/src/http/leases.rs; then
+  echo "FAIL: ReleaseReply missing lease_id" >&2
+  exit 1
+fi
+if ! c=$(rg -U --count-matches '"pocket": "(queued|idle)",\s*"lease_id"' crates/pachinko/tests/http.rs) \
+  || [ "${c:-0}" -ne 3 ]; then
+  echo "FAIL: expected 3 ReleaseReply whole bodies in http.rs, got ${c:-0}" >&2
+  exit 1
+fi
+echo "ReleaseReply whole bodies: ${c} (exit 0)"
 # wire row 2's pin is still there, and the base's copy of its file is unchanged:
-# the diff prints nothing (exit 0 each)
-rg -n '"superseded", "stale", "equal_rank"' crates/pachinko/tests/batch_publish.rs
-echo "exit $?"
-git diff --stat "${base}...HEAD" -- crates/pachinko/tests/batch_publish.rs
-echo "exit $? (must print nothing)"
-# positive control: the double's tests and guide are read (exit 0)
-rg -c 'expires_at' double/tests double/README.md; echo "exit $?"
-# the double no longer says an action answers nothing: rg must exit 1, twice
-rg -n -i 'answers? nothing|publish_answers_nothing' double/tests double/README.md
-[ "$?" -eq 1 ]; echo "exit $?"
-rg -n 'it answers nothing' double/pachinko_double/queue.py
-[ "$?" -eq 1 ]; echo "exit $?"
+# positive control first, then empty diff check
+if [ ! -r crates/pachinko/tests/batch_publish.rs ] \
+  || ! rg -n '"superseded", "stale", "equal_rank"' crates/pachinko/tests/batch_publish.rs; then
+  echo "FAIL: batch_publish.rs positive control failed" >&2
+  exit 1
+fi
+if ! batch_diff=$(git diff --stat "${base}...HEAD" -- crates/pachinko/tests/batch_publish.rs); then
+  echo "FAIL: git diff on batch_publish.rs failed" >&2
+  exit 1
+fi
+if [ -n "$batch_diff" ]; then
+  echo "FAIL: batch_publish.rs changed vs ${base}: ${batch_diff}" >&2
+  exit 1
+fi
+echo "batch_publish.rs unchanged: exit 0"
+# positive control before double absence searches
+if [ ! -d double/tests ] || [ ! -r double/README.md ] \
+  || ! rg -c 'expires_at' double/tests double/README.md; then
+  echo "FAIL: double/tests and double/README.md positive control failed" >&2
+  exit 1
+fi
+if rg -n -i 'answers? nothing|publish_answers_nothing' double/tests double/README.md; then
+  echo "FAIL: double/tests or double/README.md still says answers nothing" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: double answers-nothing search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "double tests/guide answers-nothing absent: exit 0"
+if [ ! -r double/pachinko_double/queue.py ] \
+  || ! rg -c 'class Queue|def release' double/pachinko_double/queue.py; then
+  echo "FAIL: double/pachinko_double/queue.py positive control failed" >&2
+  exit 1
+fi
+if rg -n 'it answers nothing' double/pachinko_double/queue.py; then
+  echo "FAIL: double/pachinko_double/queue.py still says it answers nothing" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: double queue.py search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "double queue.py absence check: exit 0"
 # the Quint gates, where the tree holds the model. The recipe list is read, and
 # holds check-quint, before its silence on verify-quint counts: a list that was not
 # read stops the block (exit 1)
@@ -1271,7 +1451,16 @@ just effects; echo "exit $?"
 just semver "${base}"; echo "exit $?"
 just check-docs; echo "exit $?"
 just check; echo "exit $?"
-git status --short; echo "exit $? (must print nothing)"
+if ! status_out=$(git status --short); then
+  echo "FAIL: git status --short failed" >&2
+  exit 1
+fi
+if [ -n "$status_out" ]; then
+  echo "FAIL: worktree not clean:" >&2
+  echo "$status_out" >&2
+  exit 1
+fi
+echo "git status --short empty: exit 0"
 ```
 
 ## Hand-back notes
@@ -1570,7 +1759,7 @@ Stated in the dialogs and not asked, being decided already: the four answer name
 - "Fate and lease id (Recommended)": the same as the Rust and the wire, and the module's Released names the lease. This is the ticket's own reading (Context, Open points), not a ruling.
 - "Fate alone": the double's release answers queued or idle and nothing else, and its tests assert no id.
 
-**Answer (2026-12-10): "Fate and lease id (Recommended)".** The double's release carrying the id is now ruled, not only this ticket's reading. The Rust's pair `(PocketFate, LeaseId)` remains this ticket's reading of "the fate and the lease's id".
+**Answer (2026-12-10): "Fate and lease id (Recommended)".** Q7 ruled that the double's release carries the lease's id beside the fate (`(PocketFate, int)`). The Rust's pair `(PocketFate, LeaseId)` remains this ticket's reading of "the fate and the lease's id".
 
 #### Q8, how the three answers name the lease once T52 lands
 
@@ -1702,17 +1891,20 @@ At `ba9bd7b`, run by the manager:
     types at `decay.rs:244`, `fixture.rs:204`, `fixture.rs:215`, `fixture.rs:234`,
     `walk.rs:441`, `walk.rs:491`, `walk.rs:501`, and `walk.rs:502` (shows the changed
     types, not the values).
-- `cargo test -p pachinko --test http` (narrowed from `just test` because the
-  `libpachinko` suite does not compile): `23 passed, 6 failed`, each on its own body
-  assertion:
+- `cargo test -p pachinko --test http --all-features --locked --no-fail-fast` (narrowed
+  from `just test` because the `libpachinko` suite does not compile): `23 passed, 6 failed`,
+  each on its own body assertion:
   - `ack_marks` (`crates/pachinko/tests/http.rs:420`): `left {"outcome":"acked"}` vs
     `right {"expires_at":...}`
   - `nack_marks` (`crates/pachinko/tests/http.rs:457`): `left {"outcome":"nacked"}`
   - `release_requeues` (`crates/pachinko/tests/http.rs:559`):
     `left {"pocket":"queued"}` vs `right {"lease_id":...,"pocket":"queued"}`
-  - `old_lease_fenced` (`crates/pachinko/tests/http.rs:602`)
-  - `shared_id` (`crates/pachinko/tests/http.rs:694`)
-  - `ack_resets_count` (`crates/pachinko/tests/http.rs:1098`)
+  - `old_lease_fenced` (`crates/pachinko/tests/http.rs:602`):
+    `left (200, {"outcome":"acked"})` vs `right (200, {"expires_at":...})`
+  - `shared_id` (`crates/pachinko/tests/http.rs:694`, `"either caller acks what the other was handed"`):
+    `left (200, {"outcome":"acked"})` vs `right (200, {"expires_at":...})`
+  - `ack_resets_count` (`crates/pachinko/tests/http.rs:1098`):
+    `left (200, {"outcome":"acked"})` vs `right (200, {"expires_at":...})`
 - `just python-double`: `308` tests, `failures=61`, `errors=5`, zero `ImportError`:
   - Four errors are `AttributeError: "'Batch' object has no attribute 'expires_at'"`
     each on its assertion line (`double/tests/test_expiry.py:238`,
@@ -1733,8 +1925,11 @@ At `4b6d1a3`, run by the manager:
   `Batch.expires_at` assertion lines). Revive corner 1
   (`test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
   is red on its own assertion (`double/tests/test_publish.py:278`,
-  `"AssertionError: None != 'new_key'"`), and `FencingTest` is red at
-  `double/tests/test_settle.py:321` (`"None != 1001005"`).
+  `"AssertionError: None != 'new_key'"`), revive corner 2 (`S108`,
+  `test_a_publish_into_a_parked_pocket_with_no_records_revives_it`) is red on its own
+  assertion (`double/tests/test_publish.py:295`,
+  `"AssertionError: None != 'new_key' : a publish into a parked pocket with no records answers new_key and revives it"`),
+  and `FencingTest` is red at `double/tests/test_settle.py:321` (`"None != 1001005"`).
 - `just check` stops at `clippy` (the expected red at `crates/libpachinko/src/queue/renew.rs`) until Step 7 and Step 8 land.
 
 ### The code, the load generator and `just semver` (step 7)

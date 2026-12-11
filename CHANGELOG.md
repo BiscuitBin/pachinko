@@ -15,18 +15,24 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 - BREAKING: trigger answers follow decision 0025 and `tickets/T51-answers.md`.
   `Queue::ack` and `Queue::nack` return `Result<Timestamp, LeaseActionError>`, the
-  lease's new `expires_at`, for a first mark and a repeat alike (`SettleOutcome` is
-  removed). `Queue::release` returns `Result<(PocketFate, LeaseId), LeaseActionError>`,
+  lease's `expires_at` (`at + lease_ttl`, where `at` is the later of the clock and the
+  queue's latest time; a repeat may answer the same `expires_at` in the same millisecond
+  or with the clock behind `latest`), for a first mark and a repeat alike (`SettleOutcome`
+  is removed). `Queue::release` returns `Result<(PocketFate, LeaseId), LeaseActionError>`,
   wrapping a private `release_lease`, leaving the ended `Lease` unreturned while
   `TickReport::lapsed` keeps lapsed `Lease`s and `LeaseStatus::Released` stays public.
   `docs/specs/pachinko.allium` declares `enum PublishOutcome` and `enum PocketFate`
   (`Enumerations`, qualified as `PublishOutcome.<v>` and `PocketFate.<v>`), adds
   `expires_at: Timestamp` to `Batch`, and states the twelve answer-carrying `ensures`
-  clauses (`PublishIntoNewPocket`, `PublishNewKey`, `SupersedeHeldRecord`,
+  clauses (`PublishIntoNewPocket`, `PublishNewKey`, `Supersede`,
   `DeferBehindHeldVersion`, `DropStalePublish`, `AckMarksRecord`, `AckRepeats`,
-  `NackMarksRecord`, `NackRepeats`, `RenewLease`, `ReleaseRequeuesPocket`,
-  `ReleaseIdlesEmptyPocket`). `quint/pachinko.qnt`, `quint/mutants/`, and the Python
-  double align on those answers and `Batch.expires_at`.
+  `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`,
+  `ReleaseIdlesEmptyPocket`). `quint/pachinko.qnt` (and `quint/mutants/`) carries
+  `Published` (`PublishIntoNewPocket`, `PublishNewKey`, `Supersede`, `DropStalePublish`)
+  and `Released` (`ReleaseRequeuesPocket`) for the rules it models, while `Marked`,
+  `Renewed`, `DeferBehindHeldVersion`, the idle release (`ReleaseIdlesEmptyPocket`), and
+  `Batch.expires_at` are not yet modelled (`QM06`/`QM07`/`QM09`); the Python double
+  aligns on all twelve answers and `Batch.expires_at`.
 - BREAKING: lease ids move to strictly rising RFC 9562 version 7 UUIDs (decision 0025
   and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
   hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
@@ -317,10 +323,12 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - CI runs the load generator's unit tests in a `loadgen` job, one of `check`'s `needs`.
 - An ack or a nack over HTTP resets the pocket's count of consecutive lapses that
   `--max-consecutive-expiries` measures.
-- An ack or a nack marks its held record (replacing `settled` and `deferred`) and
-  answers 200 `{"expires_at": <ms>}`; a repeat of the first mark advances `expires_at` and
-  answers the same shape, and the other mark is refused with 409 `mark_conflict`. Each
-  record on the lease read,
+- An ack or a nack marks its held record (replacing `settled` and `deferred`), sets
+  `expires_at` to `at + lease_ttl` (`at` the later of the clock and the queue's latest
+  time) and answers 200 `{"expires_at": <ms>}`; a repeat of the first mark sets and
+  answers `at + lease_ttl` the same way (so it may answer the same `expires_at` in the
+  same millisecond or when the clock sits behind `latest`), and the other mark is
+  refused with 409 `mark_conflict`. Each record on the lease read,
   `GET /consumers/{consumer_id}/lease`, carries its `mark`, `unsettled`, `acked` or
   `nacked`, and an acked or nacked record stays there until the lease ends. A nacked
   record becomes a dead letter only when its lease is released or lapses. A publish onto

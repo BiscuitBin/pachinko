@@ -88,16 +88,19 @@ release succeeds only while that lease is active and the consumer's: once a leas
 ended it leaves the service's registry, so an action naming it is `lease_not_active`
 even when the same consumer has claimed the same pocket again under a new lease.
 
-An ack or a nack marks a held record and removes nothing, answering the lease's new
-`expires_at` (milliseconds since the Unix epoch). The record stays in the lease's held
-set, on the lease read at the rank and payload it was handed out with, until the lease
-ends, and it is not handed out again under that lease. The first mark stands: a repeat
-answers the lease's new `expires_at` just as a first mark does and changes nothing else
-(`expires_at` advances, so a repeat is not told apart from a first mark), and the other
-mark, an ack of a nacked record or a nack of an acked one, is refused with 409
+An ack or a nack marks a held record and removes nothing, answering the lease's
+`expires_at` (`at + --lease-ttl-ms`, where `at` is the later of the clock and the
+queue's latest time; milliseconds since the Unix epoch). The record stays in the
+lease's held set, on the lease read at the rank and payload it was handed out with,
+until the lease ends, and it is not handed out again under that lease. The first mark
+stands: a repeat sets `expires_at` to `at + --lease-ttl-ms` just as a first mark does
+and answers that `expires_at`, changing nothing else (a repeat may answer the same
+`expires_at`, in the same millisecond or when the clock sits behind the queue's latest
+time, and nothing in the answer tells a repeat from a first mark), and the other mark,
+an ack of a nacked record or a nack of an acked one, is refused with 409
 `mark_conflict`. The first ack or nack of a record also resets its pocket's count of
-consecutive lapses (below) to zero. Ack, nack and renew each move `expires_at` to now
-plus `--lease-ttl-ms`; a refused action moves and resets nothing.
+consecutive lapses (below) to zero. Ack, nack and renew each set `expires_at` to
+`at + --lease-ttl-ms`; a refused action changes and resets nothing.
 
 A lease's end, by release or by lapse alike, reconciles every held record by its mark,
 so a lapse keeps every ack and nack. An unsettled record is queued again at its
