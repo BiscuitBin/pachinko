@@ -1681,6 +1681,7 @@ Changes landed in Step 6:
 At `ba9bd7b`, run by the manager:
 
 - `just check-quint`: exit `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`.
+- `just check`: exit `101`, first failure: recipe `clippy`, ``"could not compile `libpachinko` (lib test) due to 2 previous errors"`` (`crates/libpachinko/src/queue/renew.rs` `release_lease`); `just check` stops at `clippy`, the expected red; later gates not reached.
 - `just test`: exit `101`:
   - `libpachinko` library unit test target does not compile:
     `crates/libpachinko/src/queue/renew.rs:275` and `:312` `error[E0599]` no method
