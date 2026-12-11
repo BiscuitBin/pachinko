@@ -26,6 +26,9 @@ struct BatchRow {
     rank: i64,
     /// The payload bytes, base64 with the standard alphabet and padding.
     payload: String,
+    /// Optional W3C Trace Context for this row's published version (T69 Option C spike).
+    #[serde(default)]
+    trace_context: Option<crate::trace_context::TraceContextWire>,
 }
 
 /// A batch publish's reply: one outcome per row, in row order.
@@ -44,8 +47,8 @@ fn row_outcome(outcome: RowOutcome) -> Result<&'static str, Refusal> {
 
 /// The rows of a batch publish, checked in the order `http-api.md` gives, every
 /// check over every row before any row reaches the owner: at least one row, at most
-/// `--max-batch-rows`, every payload base64, then every payload within
-/// `--max-payload-bytes`.
+/// `--max-batch-rows`, every payload base64, every payload within
+/// `--max-payload-bytes`, then every `trace_context` valid W3C Trace Context.
 fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>, Refusal> {
     if records.is_empty() {
         return Err(Refusal::BadRequest(String::from(
@@ -66,16 +69,26 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
                 .map_err(|refusal| Refusal::BadRequest(format!("row {row}: {refusal}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let payloads = payloads
+        .into_iter()
+        .zip(1..)
+        .map(|(decoded, row)| within(row, decoded, limits.payload_bytes))
+        .collect::<Result<Vec<_>, _>>()?;
     records
         .into_iter()
         .zip(payloads)
         .zip(1..)
         .map(|((record, payload), row)| {
-            Ok(Publication::new(
+            let trace_context =
+                crate::trace_context::validate_opt(record.trace_context).map_err(|error| {
+                    Refusal::BadRequest(format!("row {row}: trace_context: {error}"))
+                })?;
+            Ok(Publication::new_with_trace(
                 PocketKey::new(record.pocket_key),
                 RecordKey::new(record.record_key),
                 Rank::new(record.rank),
-                within(row, payload, limits.payload_bytes)?,
+                payload,
+                trace_context,
             ))
         })
         .collect()

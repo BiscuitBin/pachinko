@@ -363,6 +363,9 @@ struct PublishBody {
     rank: i64,
     /// The payload bytes, base64 with the standard alphabet and padding.
     payload: String,
+    /// Optional W3C Trace Context for this published version (T69 Option C spike).
+    #[serde(default)]
+    trace_context: Option<crate::trace_context::TraceContextWire>,
 }
 
 /// The body of `POST /consumers/{consumer_id}/pull`.
@@ -384,6 +387,8 @@ struct RecordReply {
     record_key: String,
     rank: i64,
     payload: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_context: Option<crate::trace_context::TraceContextWire>,
 }
 
 impl From<HeldRecord> for RecordReply {
@@ -392,6 +397,9 @@ impl From<HeldRecord> for RecordReply {
             record_key: record.key.as_str().to_owned(),
             rank: record.rank.get(),
             payload: STANDARD.encode(record.payload.as_ref()),
+            trace_context: record
+                .trace_context
+                .map(crate::trace_context::TraceContextWire::from),
         }
     }
 }
@@ -482,11 +490,15 @@ async fn publish(
 ) -> Result<Json<PublishReply>, Refusal> {
     let Path((pocket, record)) = path?;
     let pocket_key = PocketKey::new(pocket);
-    let publication = Publication::new(
+    let payload = within(1, payload(&body.payload)?, state.limits.payload_bytes)?;
+    let trace_context = crate::trace_context::validate_opt(body.trace_context)
+        .map_err(|error| Refusal::BadRequest(format!("trace_context: {error}")))?;
+    let publication = Publication::new_with_trace(
         pocket_key.clone(),
         RecordKey::new(record),
         Rank::new(body.rank),
-        within(1, payload(&body.payload)?, state.limits.payload_bytes)?,
+        payload,
+        trace_context,
     );
     let outcome = state
         .queue

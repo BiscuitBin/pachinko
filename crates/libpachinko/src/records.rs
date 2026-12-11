@@ -17,7 +17,7 @@ mod memory;
 
 use std::fmt::Debug;
 
-use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey};
+use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey, TraceContext};
 use crate::timestamp::Timestamp;
 
 pub use memory::MemoryRecords;
@@ -261,6 +261,17 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     /// ```
     fn insert_queued(&mut self, key: RecordKey, rank: Rank, payload: Payload, position: Position);
 
+    /// Like [`Self::insert_queued`], also storing an optional opaque trace context
+    /// beside the queued version (T69 spike).
+    fn insert_queued_with_trace(
+        &mut self,
+        key: RecordKey,
+        (rank, payload, _trace_context): (Rank, Payload, Option<TraceContext>),
+        position: Position,
+    ) {
+        self.insert_queued(key, rank, payload, position);
+    }
+
     /// Replaces the key's latest rank and payload in place, leaving its position,
     /// status and held version alone (`Supersede`), when no consumer holds that
     /// version: the record is queued, or held with a newer version deferred behind
@@ -285,6 +296,20 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
         rank: Rank,
         payload: Payload,
     ) -> Option<(Rank, Payload)>;
+
+    /// Like [`Self::supersede`], replacing the latest version's optional opaque trace
+    /// context and returning the loser's trace context beside its rank and payload
+    /// (T69 spike).
+    fn supersede_with_trace(
+        &mut self,
+        key: &RecordKey,
+        rank: Rank,
+        payload: Payload,
+        _trace_context: Option<TraceContext>,
+    ) -> Option<(Rank, Payload, Option<TraceContext>)> {
+        self.supersede(key, rank, payload)
+            .map(|(loser_rank, loser_payload)| (loser_rank, loser_payload, None))
+    }
 
     /// Gives a held record with nothing deferred the latest rank and payload and
     /// stores `position` as its `deferred_position`, leaving its position, held
@@ -318,6 +343,17 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
         payload: Payload,
         position: Position,
     );
+
+    /// Like [`Self::defer_behind_held`], storing an optional opaque trace context on
+    /// the deferred version without touching the held version's context (T69 spike).
+    fn defer_behind_held_with_trace(
+        &mut self,
+        key: &RecordKey,
+        (rank, payload, _trace_context): (Rank, Payload, Option<TraceContext>),
+        position: Position,
+    ) {
+        self.defer_behind_held(key, rank, payload, position);
+    }
 
     /// Holds the `limit` queued records with the smallest positions, each at its
     /// latest version (`HoldRecord`), and returns them in that order: all of them

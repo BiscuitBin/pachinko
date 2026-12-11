@@ -24,6 +24,7 @@ mod error;
 mod http;
 mod lease_ids;
 mod serve;
+mod trace_context;
 
 use std::io::Write;
 use std::process::ExitCode;

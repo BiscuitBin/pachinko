@@ -185,6 +185,28 @@ impl From<&[u8]> for Payload {
     }
 }
 
+/// Opaque trace context carried beside one version of a record (T69 spike: pure
+/// value data; `libpachinko` neither parses trace headers nor emits telemetry).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct TraceContext {
+    /// The caller's `traceparent` value.
+    pub traceparent: String,
+    /// The optional `tracestate` value carried alongside `traceparent`.
+    pub tracestate: Option<String>,
+}
+
+impl TraceContext {
+    /// An opaque trace context with these parts.
+    #[must_use]
+    pub const fn new(traceparent: String, tracestate: Option<String>) -> Self {
+        Self {
+            traceparent,
+            tracestate,
+        }
+    }
+}
+
 /// A held record as a pull's batch carries it: the key, the held rank and the held
 /// payload. The lease read shows it with its mark, as a [`MarkedRecord`].
 ///
@@ -204,6 +226,8 @@ pub struct HeldRecord {
     pub rank: Rank,
     /// The payload of the version handed out.
     pub payload: Payload,
+    /// The opaque trace context of the version handed out, if any.
+    pub trace_context: Option<TraceContext>,
 }
 
 impl HeldRecord {
@@ -216,7 +240,28 @@ impl HeldRecord {
     /// ```
     #[must_use]
     pub const fn new(key: RecordKey, rank: Rank, payload: Payload) -> Self {
-        Self { key, rank, payload }
+        Self {
+            key,
+            rank,
+            payload,
+            trace_context: None,
+        }
+    }
+
+    /// A held record with these parts and an optional opaque trace context.
+    #[must_use]
+    pub const fn new_with_trace(
+        key: RecordKey,
+        rank: Rank,
+        payload: Payload,
+        trace_context: Option<TraceContext>,
+    ) -> Self {
+        Self {
+            key,
+            rank,
+            payload,
+            trace_context,
+        }
     }
 }
 
@@ -261,6 +306,8 @@ pub struct MarkedRecord {
     pub payload: Payload,
     /// What the consumer has said of it.
     pub mark: Mark,
+    /// The opaque trace context of the version handed out, if any.
+    pub trace_context: Option<TraceContext>,
 }
 
 impl MarkedRecord {
@@ -279,6 +326,25 @@ impl MarkedRecord {
             rank,
             payload,
             mark,
+            trace_context: None,
+        }
+    }
+
+    /// A marked record with these parts and an optional opaque trace context.
+    #[must_use]
+    pub const fn new_with_trace(
+        key: RecordKey,
+        rank: Rank,
+        payload: Payload,
+        mark: Mark,
+        trace_context: Option<TraceContext>,
+    ) -> Self {
+        Self {
+            key,
+            rank,
+            payload,
+            mark,
+            trace_context,
         }
     }
 }

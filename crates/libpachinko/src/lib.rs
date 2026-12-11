@@ -140,7 +140,7 @@ pub use crate::config::Config;
 pub use crate::error::{ConfigError, LeaseActionError, LeaseIdError, PublishError, PullError};
 pub use crate::ids::{
     ConsumerId, HeldRecord, LeaseId, Mark, MarkedRecord, ParseLeaseIdError, Payload, PocketKey,
-    Rank, RecordKey,
+    Rank, RecordKey, TraceContext,
 };
 pub use crate::queue::{
     Lease, LeaseStatus, LeaseView, PocketFate, Publication, PublishOutcome, PullOutcome, Queue,

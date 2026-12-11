@@ -5,6 +5,7 @@
 
 use crate::ids::{
     ConsumerId, HeldRecord, LeaseId, MarkedRecord, Payload, PocketKey, Rank, RecordKey,
+    TraceContext,
 };
 use crate::timestamp::Timestamp;
 
@@ -27,6 +28,8 @@ pub struct Publication {
     pub rank: Rank,
     /// The opaque bytes.
     pub payload: Payload,
+    /// The optional opaque trace context of this published version.
+    pub trace_context: Option<TraceContext>,
 }
 
 impl Publication {
@@ -50,6 +53,25 @@ impl Publication {
             record_key,
             rank,
             payload,
+            trace_context: None,
+        }
+    }
+
+    /// A publication with these parts and an optional opaque trace context.
+    #[must_use]
+    pub const fn new_with_trace(
+        pocket_key: PocketKey,
+        record_key: RecordKey,
+        rank: Rank,
+        payload: Payload,
+        trace_context: Option<TraceContext>,
+    ) -> Self {
+        Self {
+            pocket_key,
+            record_key,
+            rank,
+            payload,
+            trace_context,
         }
     }
 }
@@ -313,6 +335,8 @@ pub struct SupersededRecord {
     pub rank: Rank,
     /// Its payload.
     pub payload: Payload,
+    /// Its optional opaque trace context, kept until decay.
+    pub trace_context: Option<TraceContext>,
     /// Superseded or stale.
     pub reason: ShedReason,
     /// When it was shed: the publish, or the lease's end for a held version.
@@ -402,6 +426,8 @@ pub struct DeadLetter {
     pub rank: Rank,
     /// The held payload that was nacked.
     pub payload: Payload,
+    /// The held version's optional opaque trace context, kept until decay.
+    pub trace_context: Option<TraceContext>,
     /// The consumer that nacked it.
     pub nacked_by: ConsumerId,
     /// When the nack that marked it was processed; a repeat nack keeps the first.

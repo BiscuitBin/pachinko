@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{EndedVersion, PocketRecords, Position, RecordStatus, RecordView};
-use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey};
+use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey, TraceContext};
 use crate::timestamp::Timestamp;
 
 /// One pocket's records in ordered collections: the records by key, an index of
@@ -34,6 +34,10 @@ pub struct MemoryRecords {
 struct Entry {
     rank: Rank,
     payload: Payload,
+    /// Opaque trace context of the latest (queued or deferred) version.
+    trace_context: Option<TraceContext>,
+    /// Opaque trace context of the held version while `status` is `Held`.
+    held_trace_context: Option<TraceContext>,
     position: Position,
     status: RecordStatus,
 }
@@ -63,7 +67,14 @@ fn freed(key: &RecordKey, entry: &Entry) -> (Option<EndedVersion>, Option<Positi
     else {
         return (None, Some(entry.position));
     };
-    let held = || HeldRecord::new(key.clone(), *rank, payload.clone());
+    let held = || {
+        HeldRecord::new_with_trace(
+            key.clone(),
+            *rank,
+            payload.clone(),
+            entry.held_trace_context.clone(),
+        )
+    };
     let ended = match (mark, nacked_at, deferred_position) {
         (Mark::Unsettled, _, Some(_)) => Some(EndedVersion::Superseded(held())),
         (Mark::Nacked, Some(nacked_at), _) => Some(EndedVersion::DeadLettered {
@@ -88,6 +99,15 @@ impl PocketRecords for MemoryRecords {
     }
 
     fn insert_queued(&mut self, key: RecordKey, rank: Rank, payload: Payload, position: Position) {
+        self.insert_queued_with_trace(key, (rank, payload, None), position);
+    }
+
+    fn insert_queued_with_trace(
+        &mut self,
+        key: RecordKey,
+        (rank, payload, trace_context): (Rank, Payload, Option<TraceContext>),
+        position: Position,
+    ) {
         if self.records.contains_key(&key) {
             return;
         }
@@ -95,6 +115,8 @@ impl PocketRecords for MemoryRecords {
         let entry = Entry {
             rank,
             payload,
+            trace_context,
+            held_trace_context: None,
             position,
             status: RecordStatus::Queued,
         };
@@ -107,6 +129,17 @@ impl PocketRecords for MemoryRecords {
         rank: Rank,
         payload: Payload,
     ) -> Option<(Rank, Payload)> {
+        self.supersede_with_trace(key, rank, payload, None)
+            .map(|(loser_rank, loser_payload, _)| (loser_rank, loser_payload))
+    }
+
+    fn supersede_with_trace(
+        &mut self,
+        key: &RecordKey,
+        rank: Rank,
+        payload: Payload,
+        trace_context: Option<TraceContext>,
+    ) -> Option<(Rank, Payload, Option<TraceContext>)> {
         let entry = self.records.get_mut(key)?;
         if let RecordStatus::Held {
             deferred_position: None,
@@ -117,7 +150,8 @@ impl PocketRecords for MemoryRecords {
         }
         let loser_rank = std::mem::replace(&mut entry.rank, rank);
         let loser_payload = std::mem::replace(&mut entry.payload, payload);
-        Some((loser_rank, loser_payload))
+        let loser_trace = std::mem::replace(&mut entry.trace_context, trace_context);
+        Some((loser_rank, loser_payload, loser_trace))
     }
 
     fn defer_behind_held(
@@ -125,6 +159,15 @@ impl PocketRecords for MemoryRecords {
         key: &RecordKey,
         rank: Rank,
         payload: Payload,
+        position: Position,
+    ) {
+        self.defer_behind_held_with_trace(key, (rank, payload, None), position);
+    }
+
+    fn defer_behind_held_with_trace(
+        &mut self,
+        key: &RecordKey,
+        (rank, payload, trace_context): (Rank, Payload, Option<TraceContext>),
         position: Position,
     ) {
         let Some(entry) = self.records.get_mut(key) else {
@@ -138,6 +181,7 @@ impl PocketRecords for MemoryRecords {
             *deferred = Some(position);
             entry.rank = rank;
             entry.payload = payload;
+            entry.trace_context = trace_context;
         }
     }
 
@@ -148,6 +192,7 @@ impl PocketRecords for MemoryRecords {
                 break;
             };
             if let Some(entry) = self.records.get_mut(&key) {
+                entry.held_trace_context.clone_from(&entry.trace_context);
                 entry.status = RecordStatus::Held {
                     rank: entry.rank,
                     payload: entry.payload.clone(),
@@ -155,10 +200,11 @@ impl PocketRecords for MemoryRecords {
                     nacked_at: None,
                     deferred_position: None,
                 };
-                batch.push(HeldRecord::new(
+                batch.push(HeldRecord::new_with_trace(
                     key.clone(),
                     entry.rank,
                     entry.payload.clone(),
+                    entry.held_trace_context.clone(),
                 ));
                 self.outstanding.insert((position, key));
             }
@@ -197,6 +243,7 @@ impl PocketRecords for MemoryRecords {
             match position {
                 Some(position) => {
                     entry.position = position;
+                    entry.held_trace_context = None;
                     entry.status = RecordStatus::Queued;
                     self.queued.insert((position, key));
                 }
@@ -215,19 +262,23 @@ impl PocketRecords for MemoryRecords {
     fn held(&self) -> Vec<MarkedRecord> {
         self.outstanding
             .iter()
-            .filter_map(|(_, key)| match &self.records.get(key)?.status {
-                RecordStatus::Held {
-                    rank,
-                    payload,
-                    mark,
-                    ..
-                } => Some(MarkedRecord::new(
-                    key.clone(),
-                    *rank,
-                    payload.clone(),
-                    *mark,
-                )),
-                RecordStatus::Queued => None,
+            .filter_map(|(_, key)| {
+                let entry = self.records.get(key)?;
+                match &entry.status {
+                    RecordStatus::Held {
+                        rank,
+                        payload,
+                        mark,
+                        ..
+                    } => Some(MarkedRecord::new_with_trace(
+                        key.clone(),
+                        *rank,
+                        payload.clone(),
+                        *mark,
+                        entry.held_trace_context.clone(),
+                    )),
+                    RecordStatus::Queued => None,
+                }
             })
             .collect()
     }

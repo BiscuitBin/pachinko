@@ -20,6 +20,8 @@ struct LeaseRecordReply {
     rank: i64,
     payload: String,
     mark: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_context: Option<crate::trace_context::TraceContextWire>,
 }
 
 /// The mark's name on the wire.
@@ -41,6 +43,9 @@ impl TryFrom<MarkedRecord> for LeaseRecordReply {
             rank: record.rank.get(),
             payload: STANDARD.encode(record.payload.as_ref()),
             mark: mark_name(record.mark)?,
+            trace_context: record
+                .trace_context
+                .map(crate::trace_context::TraceContextWire::from),
         })
     }
 }
