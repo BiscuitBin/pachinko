@@ -608,7 +608,7 @@ maintainer's ruling.
     `POST /leases/{lease_id}/ack` and `/nack` all work today, and the reading leaves one
     lease per folder-path pocket, [decision 0023](../decisions/0023-pocket-order.md)'s
     single pocket order and [decision 0025](../decisions/0025-caller-contract.md)'s ruled
-    answers (T50's lease ids have landed; T51 and T52 have not) as they are.
+    answers (T50's lease ids and T51's answers have landed; T52 has not) as they are.
   - *Flat in-memory map avoids the directory-tree and filesystem penalties documented in
     MinIO, SeaweedFS and GCS HNS.* `libpachinko` indexes pockets in one flat
     `BTreeMap<PocketKey, Pocket<R>>` and the double in `dict[str, Pocket]`, treating `/`

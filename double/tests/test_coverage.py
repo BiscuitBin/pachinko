@@ -135,7 +135,7 @@ def defined_tests() -> list[tuple[str, tuple[str, int]]]:
 class SourcesTest(unittest.TestCase):
     """The three lists parse to their known counts, each name once."""
 
-    def test_the_catalog_holds_107_scenarios(self) -> None:
+    def test_the_catalog_holds_109_scenarios(self) -> None:
         ids = parse(CATALOG_ROW, CATALOG)
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)

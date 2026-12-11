@@ -43,7 +43,7 @@ No route registers a publisher or a consumer
 ([decision 0027](../decisions/0027-no-joining.md)). A publish names no publisher. A consumer
 id is whatever the caller sends, in the path of a pull or a lease read and in the body
 of a lease action, and it is accepted the first time it is sent: a pull by an id the
-service has never seen claims a pocket, and the lease read answers 204 for every id that
+service has never seen claims a pocket when its `limit` is 1 or more and one is queued, and the lease read answers 204 for every id that
 holds no lease, seen before or not. One consumer id holds at most one active lease, so two
 workers that send the same consumer id share one lease: the second worker's pull is a
 pull within the first's lease, either can ack, nack, renew or release under it, a

@@ -33,7 +33,7 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `Renewed`, `DeferBehindHeldVersion`, the idle release (`ReleaseIdlesEmptyPocket`), and
   `Batch.expires_at` are not yet modelled (`QM06`/`QM07`/`QM09`); the Python double
   aligns on all twelve answers and `Batch.expires_at`. Two new catalog scenarios pin
-  the revive corners, each answering `NewKey` (`S108` and `S109`; 107 scenarios total).
+  the revive corners, each answering `NewKey` (`S108` and `S109`; 107 scenarios total, 109 with T46's `S110` and `S111`).
 - BREAKING: a pull with `limit < 1` by a consumer with no active lease claims no pocket,
   draws no lease id, reads no clock (leaving `Queue::latest` unchanged) and returns
   `PullOutcome::NothingClaimed` whether or not a pocket is queued (decision 0025 and
@@ -85,7 +85,7 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   for any consumer id with no active lease, whether or not the id was ever sent before.
   A `ConsumerId` is whatever the caller sends with a pull, ack, nack, renew or release,
   and it is accepted on first use: `Queue::pull` by an id never seen before claims a
-  pocket, and a lease action by one is answered by the lease refusals alone,
+  pocket when its `limit` is 1 or more and one is queued, and a lease action by one is answered by the lease refusals alone,
   `LeaseNotActive` and then `LeaseNotYours`, with no check of the id. `PullError` is
   left with `LeaseId`. One id holds at most one active lease, so callers that send the
   same id share it, and nothing detects that. The queue's index from a consumer id to
@@ -317,7 +317,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - BREAKING: a publish names no publisher. The body of
   `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`.
 - A consumer id is accepted on first use, by decision 0027.
-  `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket.
+  `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket
+  when its `limit` is 1 or more and one is queued.
   `GET /consumers/{consumer_id}/lease` answers 204 for every id that holds no lease,
   where it answered 404 for an id that had not joined. The four lease routes check no
   consumer id: they answer 409 `lease_not_active` and then 403 `lease_not_yours`, as

@@ -62,8 +62,8 @@
 --   Payload: the opaque bytes a record carries; pachinko never reads them.
 --     Typed String below because Allium 3 has no byte type; the
 --     implementation stores bytes.
---   Batch: what a pull hands back, the lease, the pocket key, the lease's
---     expires_at and zero or more records.
+--   Batch: what a pull that claims or holds a lease hands back, the lease,
+--     the pocket key, the lease's expires_at and zero or more records.
 --   Queue: the deployment's one queue, which owns the pocket order and
 --     hands out positions.
 --   Position: where a pocket stands in the pocket order and a record in its

@@ -978,6 +978,15 @@ manager merged `origin/quint-spec` at `2df967e` into this branch:
   `test_interface.py` (11 names), README, notes and `findings-notes.svg` carry both
   tickets' answers. In the notes' rulings flowchart T51 keeps `r11` and T46 takes `r12`.
 
+A Codex Sol review of the merge resolution (`gpt-6.2-sol`, read-only) found the two
+tickets' changes intact and the renumbering complete, with seven low findings, all
+valid and fixed after the merge: the double's answer table and the decision 0022 effect
+list name both tickets' answers; the HTTP guide and both Unreleased sections say a first
+pull claims a pocket only at a limit of 1 or more with one queued; T51's changelog line
+and the double's catalog test name 109 scenarios; prior art says T51 has landed; the
+`Batch` entries in the module's Vocabulary and in `docs/project/terminology.md` say a
+pull that claims or holds a lease hands one back; and two hand-back cross-references.
+
 The step 1 rulings above quote S108 and S109 as ruled; the ids moved under answer 3's own
 rule ("the second to land renumbers"), and the titles are unchanged.
 
@@ -1052,7 +1061,8 @@ verify-quint exit 0
 
 Both mutants that T46 added were caught: `t46-pull-below-one-claims-pocket` by
 `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` by
-`effect_PullClaimsNothing`. Before the merge, the same block passed at `6355d0e` and
+`effect_PullClaimsNothing`. Before the merge, the block as it then stood, pinning S108
+and S109, passed at `6355d0e`, and
 `just verify-quint` at `45d339a` (40 properties, 11 witnesses, 23 mutants, 4019 s).
 
 ### Adversarial reviews
@@ -1147,7 +1157,9 @@ Opus 5.5) ran the gates and reviews.
   lines 65 to 66) is left to T51, and per T46-2 B07 so is the `Batch` row of
   `docs/project/terminology.md` ("What a pull hands back"), which T51 lists in its Files
   touched. Both should say that a pull outside a lease may answer `NoPocketAvailable`
-  or `NothingClaimed` instead of a batch.
+  or `NothingClaimed` instead of a batch. T51 landed without that change, so T46 made
+  it after the closing merge: both now say a batch is what a pull that claims or holds a
+  lease hands back.
 - **T47, for the second lander (T46-2 B08).** T47 (`ccdbba9`) moves `PullWithinLease`,
   `PullClaimsFrontPocket` and `PullFindsNoPocket` to `when: Pull(queue, consumer, limit)`,
   and the `Consuming` surface to `Pull(queue, party.id, limit)`. A merge with T46 is
@@ -1165,7 +1177,7 @@ Opus 5.5) ran the gates and reviews.
   (T46-3 R2-C03, B2-03).
 - **T48 and T51, for the second lander (T46-2 B09).** T48 (`23c0935`) takes S108 for an
   out-of-range rank, and T51 (`3a57b52`) takes S108 for a parked pocket's revival. T51
-  landed first; its part is resolved at the closing merge below, and T46's rows are now
+  landed first; its part is resolved at the closing merge ("The closing merge" above), and T46's rows are now
   S110 and S111.
   Whichever lands after another takes the catalog's next free ids, as step 1 answer 3
   rules. It updates its `// scenario:` and `# scenario:` tags and the counts in

@@ -377,8 +377,8 @@ lease. No batch holds a key twice: `isOldestBatch` asks positions to rise strict
 along the batch. A batch is answered only by `PullWithinLease` or
 `PullClaimsFrontPocket`. Beside an empty `fired` it fails
 `UnansweredStepChangesNothing`. Beside any other rule that answers a step it fails that
-rule's effect, which asks for no answer, for `NoPocketAvailable`, or for
-`NothingClaimed`. Beside `HoldRecord`
+rule's effect, which asks for no answer, for `Published`, for `Released`, for
+`NoPocketAvailable`, or for `NothingClaimed`. Beside `HoldRecord`
 or `RequeueUnsettledRecord` without the rule that sends its trigger it fails
 `FiredMatchesGuards`. A batch under a lease names a lease that was active, or that the
 step created,
