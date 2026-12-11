@@ -245,6 +245,7 @@ async fn payload_bytes_and_keys_round_trip_unchanged() {
 }
 
 // scenario: S028
+// obligation: rule-success.PullClaimsFrontPocket
 // obligation: guarantee.OldestFirst
 fn limit_pages(client: &Client) {
     for (key, payload) in [("k1", b"1st"), ("k2", b"2nd"), ("k3", b"3rd")] {
@@ -277,23 +278,23 @@ async fn a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls
 }
 
 // scenario: S031
-// obligation: rule-success.PullClaimsFrontPocket
-fn zero_limit(client: &Client) {
+// obligation: rule-success.PullClaimsNothing
+fn limit_zero_no_lease(client: &Client) {
     assert_eq!(client.publish("pk", "k1", 1, b"x").0, 200);
-    let (status, batch) = client.pull("c1", 0);
+    assert_eq!(
+        client.pull("c1", 0),
+        (200, json!({"outcome": "nothing_claimed"}))
+    );
+    assert_eq!(client.lease("c1"), (204, Value::Null));
+    let (status, batch) = client.pull("c2", 1);
     assert_eq!((status, &batch["outcome"]), (200, &json!("batch")));
-    assert_eq!(batch["records"], json!([]));
-    let (status, lease) = client.lease("c1");
-    assert_eq!(status, 200);
-    assert_eq!(lease["lease_id"], batch["lease_id"]);
-    assert_eq!(lease["pocket_key"], json!("pk"));
-    assert_eq!(lease["expires_at"], batch["expires_at"]);
-    assert_eq!(lease["records"], json!([]));
+    assert_eq!(batch["pocket_key"], json!("pk"));
+    assert_eq!(records(&batch), [record("k1", 1, b"x")]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch() {
-    serve_while(zero_limit).await;
+async fn a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_over_http() {
+    serve_while(limit_zero_no_lease).await;
 }
 
 // scenario: S033

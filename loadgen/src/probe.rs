@@ -8,7 +8,7 @@
 //! run fails unless A's pocket is the probe's: a queued pocket from elsewhere
 //! would take the front. A reads `expires_at` from `GET /consumers/{id}/lease` and
 //! never renews. Batch publishers then load other pockets. Consumer B pulls with
-//! limit 0 every millisecond and releases at once any load pocket it claims, which
+//! limit 1 every millisecond and releases at once any load pocket it claims, which
 //! sends that pocket to the back, never ahead of the probe's. The lag is B's claim
 //! instant, the system clock read when B's reply has been read whole, minus
 //! `expires_at`; the service's clock is the system clock too, behind its monotonic
@@ -77,13 +77,13 @@ fn claim_probe(client: &Client, run: usize, probe_pocket: &str) -> Result<u64, S
                 ))
             }
         }
-        other @ (Pull::Batch { .. } | Pull::NoPocket) => Err(format!(
+        other @ (Pull::Batch { .. } | Pull::NoPocket | Pull::NothingClaimed) => Err(format!(
             "A's pull claimed {other:?}, not the probe pocket {probe_pocket}: another pocket was queued"
         )),
     }
 }
 
-/// B's loop: pull with limit 0 every millisecond, release any load pocket, and
+/// B's loop: pull with limit 1 every millisecond, release any load pocket, and
 /// return the instant B's reply named the probe pocket, with B's lease on it.
 fn poll_for_probe(
     client: &Client,
@@ -93,7 +93,7 @@ fn poll_for_probe(
 ) -> Result<(u64, String), String> {
     let bound = expires_at + u64::try_from(CLAIM_BOUND.as_millis()).unwrap_or(u64::MAX);
     loop {
-        match client.pull(b, 0)? {
+        match client.pull(b, 1)? {
             Pull::Batch {
                 lease_id,
                 pocket_key,
@@ -110,6 +110,11 @@ fn poll_for_probe(
             }
             Pull::Batch { lease_id, .. } => client.release(&lease_id, b)?,
             Pull::NoPocket => {}
+            Pull::NothingClaimed => {
+                return Err(String::from(
+                    "B pulled with limit 1 and was answered nothing_claimed",
+                ));
+            }
         }
         if now_ms()? > bound {
             return Err(format!(
@@ -138,8 +143,11 @@ fn drain(options: &Options, run: usize) -> Result<(), Vec<String>> {
     }
     let client = Client::new(&options.base_url);
     let check = format!("{}-check", prefix(run));
-    let checked = client.pull(&check, 0).and_then(|pulled| match pulled {
+    let checked = client.pull(&check, 1).and_then(|pulled| match pulled {
         Pull::NoPocket => Ok(()),
+        Pull::NothingClaimed => Err(String::from(
+            "drain check pulled with limit 1 and was answered nothing_claimed",
+        )),
         other @ Pull::Batch { .. } => Err(format!(
             "after the drain a pocket was still queued: {other:?}"
         )),

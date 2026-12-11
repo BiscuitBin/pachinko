@@ -396,7 +396,7 @@ impl From<HeldRecord> for RecordReply {
     }
 }
 
-/// A pull's reply: a batch under a lease, or no pocket.
+/// A pull's reply: a batch under a lease, no pocket, or nothing claimed.
 #[derive(Debug, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 enum PullReply {
@@ -409,6 +409,8 @@ enum PullReply {
     },
     /// No pocket was queued: data, not an error.
     NoPocket,
+    /// `limit < 1` with no active lease: no pocket claimed, data, not an error.
+    NothingClaimed,
 }
 
 /// The publish outcome's name on the wire.
@@ -437,6 +439,7 @@ fn pull_reply(outcome: PullOutcome) -> Result<PullReply, Refusal> {
             records: records.into_iter().map(RecordReply::from).collect(),
         }),
         PullOutcome::NoPocketAvailable => Ok(PullReply::NoPocket),
+        PullOutcome::NothingClaimed => Ok(PullReply::NothingClaimed),
         other => Err(unmapped(&other)),
     }
 }
@@ -498,9 +501,9 @@ async fn publish(
     }))
 }
 
-/// `POST /consumers/{consumer_id}/pull`: 200 with a batch or `no_pocket`. The
-/// consumer id is whatever the path carries: nothing registers one, so an id sent
-/// for the first time is accepted.
+/// `POST /consumers/{consumer_id}/pull`: 200 with a batch, `no_pocket`, or
+/// `nothing_claimed`. The consumer id is whatever the path carries: nothing
+/// registers one, so an id sent for the first time is accepted.
 async fn pull(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,

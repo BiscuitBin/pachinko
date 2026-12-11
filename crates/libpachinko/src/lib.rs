@@ -20,7 +20,7 @@
 //! | --- | --- | --- | --- | --- |
 //! | build | [`Queue::new`] | a [`Config`], a clock, a lease-id source | the queue | [`ConfigError`]: `MaxConsecutiveExpiriesZero`, `MaxPullBatchZero` |
 //! | `Publishing` | [`Queue::publish`] | a [`Publication`] | [`PublishOutcome`]: `Created`, `NewKey`, `Superseded`, `Stale` | [`PublishError`]: `EqualRank` |
-//! | `Consuming` | [`Queue::pull`] | the consumer id and a limit | [`PullOutcome`]: `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable` | none in the contract; [`PullError::LeaseId`] ([`LeaseIdError`]: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) reports a deployment or source defect |
+//! | `Consuming` | [`Queue::pull`] | the consumer id and a limit | [`PullOutcome`]: `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable`, `NothingClaimed` | none in the contract; [`PullError::LeaseId`] ([`LeaseIdError`]: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) reports a deployment or source defect |
 //! | `Consuming` | [`Queue::lease_view`] | the consumer id | `Some` [`LeaseView`] (`lease_id`, `pocket_key`, `expires_at`, `records`) or `None` | none |
 //! | `Consuming` | [`Queue::ack`] | the consumer id, its [`LeaseId`] and a [`RecordKey`] | [`SettleOutcome`]: `Acked` | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
 //! | `Consuming` | [`Queue::nack`] | the consumer id, its [`LeaseId`] and a [`RecordKey`] | [`SettleOutcome`]: `Nacked` | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
@@ -29,8 +29,8 @@
 //! | timeout | [`Queue::tick`] | nothing | a [`TickReport`]: `lapsed`, `decayed_superseded`, `decayed_dead_letters` | none |
 //!
 //! A refusal changes nothing, and each is one variant of a `thiserror` enum, one
-//! enum per operation (invariant 10). `NoPocketAvailable` is an outcome, not an
-//! error, and `Pull` has no named refusal in the contract (decision 0025):
+//! enum per operation (invariant 10). `NoPocketAvailable` and `NothingClaimed`
+//! are outcomes, not errors, and `Pull` has no named refusal in the contract (decision 0025):
 //! [`PullError::LeaseId`] reports a defect of the deployment or lease-id source and
 //! leaves the queue and its held time unchanged. `EqualRank` answers a publish at
 //! the stored rank, which no rule covers: the specification rejects it. An ack or a
@@ -104,7 +104,8 @@
 //! `last_lease_id` ([`LeaseIdError::NotAboveLast`]) or not a version 7 UUID
 //! ([`LeaseIdError::NotUuidV7`]), the claim fails with [`PullError::LeaseId`]
 //! (a defect, not a contract refusal) and changes nothing, `Queue.latest` included;
-//! a pull within a lease and a pull that finds no pocket never draw.
+//! a pull within a lease, a pull with `limit < 1` and no lease, and a pull that
+//! finds no pocket never draw.
 //! [`records::PocketRecords`] is the store seam, the record-level steps the
 //! specification's rules take, with [`records::MemoryRecords`] its one
 //! implementation (decision 0019).

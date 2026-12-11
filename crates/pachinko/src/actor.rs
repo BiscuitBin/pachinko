@@ -68,8 +68,8 @@ pub(crate) enum Command {
         rows: Vec<Publication>,
         reply: Reply<Result<Vec<RowOutcome>, PublishError>>,
     },
-    /// `Pull` of up to `limit` records; a `limit` of zero or less claims a pocket and
-    /// hands out none.
+    /// `Pull` of up to `limit` records; a `limit` below 1 extends a held lease
+    /// with an empty batch, and without an active lease answers `NothingClaimed`.
     Pull {
         consumer_id: ConsumerId,
         limit: i64,

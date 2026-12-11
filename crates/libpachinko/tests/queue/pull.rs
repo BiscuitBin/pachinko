@@ -1,5 +1,5 @@
-//! Pull: `PullClaimsFrontPocket`, `PullWithinLease`, `HoldRecord` and
-//! `PullFindsNoPocket`, the lease view, and the lease invariants.
+//! Pull: `PullClaimsFrontPocket`, `PullWithinLease`, `HoldRecord`,
+//! `PullFindsNoPocket` and `PullClaimsNothing`, the lease view, and the lease invariants.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -131,31 +131,166 @@ fn a_limit_above_the_queued_count_returns_every_queued_record() {
 }
 
 // scenario: S031
+// obligation: rule-success.PullClaimsNothing
+// obligation: rule-failure.PullClaimsFrontPocket.2
+// obligation: guarantee.OldestFirst
 #[test]
-fn a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch() {
-    let mut fixture = pocket_of(2);
-    let batch = fixture.pull("c1", 0);
-    assert_eq!(batch.records.len(), 0);
-    assert_eq!(fixture.pocket("pk").status, PocketStatus::Leased);
-    assert_eq!(fixture.record("pk", "r0").status, RecordStatus::Queued);
-    assert_eq!(fixture.snapshot().leases.len(), 1);
+fn a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued() {
+    let clock = CountingClock::fixed(T0);
+    let source = OneId::default();
+    let mut queue: Queue<MemoryRecords, _, _> =
+        Queue::new(config(), clock.clone(), source.clone()).unwrap();
+    publish_into(&mut queue, "pk", "r0");
+    publish_into(&mut queue, "pk", "r1");
+    clock.set(T0.saturating_add_millis(50));
+    let before = queue.snapshot();
+    let reads_before = clock.reads();
+    assert_eq!(
+        queue.pull(&consumer("c1"), 0),
+        Ok(PullOutcome::NothingClaimed)
+    );
+    assert_eq!(queue.snapshot(), before);
+    assert_eq!(source.draws(), 0);
+    assert_eq!(clock.reads(), reads_before);
+    assert_eq!(queue.lease_view(&consumer("c1")), None);
+    let Ok(PullOutcome::Batch {
+        pocket_key,
+        records,
+        ..
+    }) = queue.pull(&consumer("c2"), 2)
+    else {
+        panic!("c2 claims the pocket c1 left queued");
+    };
+    assert_eq!(
+        (pocket_key.as_str(), keys(&records)),
+        ("pk", vec!["r0", "r1"])
+    );
+    assert_eq!(source.draws(), 1);
 }
 
 // scenario: S032
+// obligation: rule-success.PullClaimsNothing
+// obligation: guarantee.OldestFirst
 #[test]
-fn a_negative_limit_behaves_like_zero() {
-    let mut fixture = pocket_of(2);
-    let batch = fixture.pull("c1", -1);
-    assert_eq!(batch.records.len(), 0);
-    assert_eq!(fixture.pocket("pk").status, PocketStatus::Leased);
-    assert_eq!(fixture.pull("c1", i64::MIN).records.len(), 0);
-    assert_eq!(keys(&fixture.pull("c1", 10).records), ["r0", "r1"]);
+fn a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed() {
+    let clock = CountingClock::fixed(T0);
+    let source = OneId::default();
+    let mut queue: Queue<MemoryRecords, _, _> =
+        Queue::new(config(), clock.clone(), source.clone()).unwrap();
+    publish_into(&mut queue, "pk", "r0");
+    publish_into(&mut queue, "pk", "r1");
+    clock.set(T0.saturating_add_millis(50));
+    for limit in [-1, i64::MIN] {
+        let before = queue.snapshot();
+        let reads_before = clock.reads();
+        assert_eq!(
+            queue.pull(&consumer("c1"), limit),
+            Ok(PullOutcome::NothingClaimed),
+            "limit {limit}"
+        );
+        assert_eq!(queue.snapshot(), before, "limit {limit}");
+        assert_eq!(source.draws(), 0, "limit {limit}");
+        assert_eq!(clock.reads(), reads_before, "limit {limit}");
+        assert_eq!(queue.lease_view(&consumer("c1")), None, "limit {limit}");
+    }
+    let Ok(PullOutcome::Batch {
+        pocket_key,
+        records,
+        ..
+    }) = queue.pull(&consumer("c2"), 10)
+    else {
+        panic!("c2 claims the pocket after negative-limit pulls");
+    };
+    assert_eq!(
+        (pocket_key.as_str(), keys(&records)),
+        ("pk", vec!["r0", "r1"])
+    );
+}
+
+// scenario: S108
+// obligation: rule-success.PullClaimsNothing
+// obligation: rule-failure.PullFindsNoPocket.2
+// obligation: guarantee.OldestFirst
+#[test]
+fn a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued() {
+    let clock = CountingClock::fixed(T0);
+    let source = OneId::default();
+    let mut queue: Queue<MemoryRecords, _, _> =
+        Queue::new(config(), clock.clone(), source.clone()).unwrap();
+    for limit in [0, -1, i64::MIN] {
+        let before = queue.snapshot();
+        let reads_before = clock.reads();
+        assert_eq!(
+            queue.pull(&consumer("c1"), limit),
+            Ok(PullOutcome::NothingClaimed),
+            "empty queue, limit {limit}"
+        );
+        assert_eq!(queue.snapshot(), before);
+        assert_eq!(source.draws(), 0);
+        assert_eq!(clock.reads(), reads_before);
+    }
+    publish_into(&mut queue, "pk", "r0");
+    let _ = claim_batch(&mut queue, "c1");
+    clock.set(T0.saturating_add_millis(50));
+    for limit in [0, -1, i64::MIN] {
+        let before = queue.snapshot();
+        let reads_before = clock.reads();
+        assert_eq!(
+            queue.pull(&consumer("c2"), limit),
+            Ok(PullOutcome::NothingClaimed),
+            "all pockets leased, limit {limit}"
+        );
+        assert_eq!(queue.snapshot(), before);
+        assert_eq!(source.draws(), 1);
+        assert_eq!(clock.reads(), reads_before);
+    }
+}
+
+// scenario: S109
+// obligation: rule-success.PullWithinLease
+// obligation: rule-failure.PullClaimsNothing.1
+// obligation: guarantee.OldestFirst
+#[test]
+fn a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch() {
+    let clock = CountingClock::fixed(T0);
+    let source = OneId::default();
+    let mut queue: Queue<MemoryRecords, _, _> =
+        Queue::new(config(), clock.clone(), source.clone()).unwrap();
+    for key in ["r0", "r1", "r2"] {
+        publish_into(&mut queue, "pk", key);
+    }
+    let (lease, _) = claim_batch(&mut queue, "c1");
+    for (offset, limit) in [(300_u64, 0_i64), (500, -1), (600, i64::MIN)] {
+        let now = T0.saturating_add_millis(offset);
+        clock.set(now);
+        let expected_expiry = now + LEASE_TTL;
+        assert_eq!(
+            queue.pull(&consumer("c1"), limit),
+            Ok(PullOutcome::Batch {
+                lease,
+                pocket_key: PocketKey::new("pk"),
+                expires_at: expected_expiry,
+                records: Vec::new(),
+            }),
+            "limit {limit}"
+        );
+        assert_eq!(
+            queue.lease_view(&consumer("c1")).unwrap().expires_at,
+            expected_expiry
+        );
+        assert_eq!(source.draws(), 1);
+    }
+    let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&consumer("c1"), 10) else {
+        panic!("c1 still holds pk");
+    };
+    assert_eq!(keys(&records), ["r1", "r2"]);
 }
 
 // scenario: S033
 // obligation: rule-success.PullFindsNoPocket
-// obligation: rule-failure.PullClaimsFrontPocket.2
+// obligation: rule-failure.PullClaimsFrontPocket.3
 // obligation: rule-failure.PullFindsNoPocket.1
+// obligation: rule-failure.PullClaimsNothing.2
 #[test]
 fn a_pull_with_no_queued_pocket_returns_no_pocket_available_not_an_error() {
     let mut fixture = Fixture::new();
@@ -230,7 +365,7 @@ fn pockets_are_claimed_in_the_order_they_entered() {
 
 // scenario: S039
 // obligation: guarantee.ExclusivePocket
-// obligation: rule-failure.PullFindsNoPocket.2
+// obligation: rule-failure.PullFindsNoPocket.3
 #[test]
 fn a_second_consumer_never_receives_records_from_a_leased_pocket() {
     let mut fixture = pocket_of(3);
@@ -268,7 +403,7 @@ fn leases_in_play() -> Fixture {
 // obligation: invariant.Pocket.LeasedHasOneActiveLease
 // obligation: invariant.Pocket.UnleasedHasNoActiveLease
 // obligation: rule-failure.PullWithinLease.2
-// obligation: rule-failure.PullClaimsFrontPocket.3
+// obligation: rule-failure.PullClaimsFrontPocket.4
 #[test]
 fn a_leased_pocket_has_exactly_one_active_lease_and_no_other_pocket_has_one() {
     let snapshot = leases_in_play().snapshot();
@@ -762,7 +897,7 @@ fn assert_zero_id_rejected() {
 }
 
 // scenario: S105
-// obligation: rule-failure.PullClaimsFrontPocket.4
+// obligation: rule-failure.PullClaimsFrontPocket.5
 // obligation: guarantee.LeaseIdsNeverReused
 #[test]
 fn a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state() {
