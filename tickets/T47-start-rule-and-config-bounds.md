@@ -7183,6 +7183,79 @@ Recipes not runnable in this sandbox (at `adfb663` + this hand-back commit):
 - `just check-specs`, `just analyse-specs`, `just plan-spec pachinko`: MANAGER TO RUN.
 - `just fmt-check`, `just clippy`, `just test`, `just test-doc`, `just test-doc-default`, `just coverage`, `just doc`, `just effects`, `just metrics`, `just features`, `just semver`, `just check`: MANAGER TO RUN.
 
+#### Step 7: the double and the Quint model
+
+##### The Python double
+
+Landed at `7289b62`:
+
+- `double/pachinko_double/config.py`: extracted `broken_bounds` (the five bounds in declared module order: `ExpiryLimitPositive`, `PullBatchPositive`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`) so `Config.__post_init__` and `start.START` share one check; updated the module docstring to cite `StartDeployment` and `StartRefusals`.
+- `double/pachinko_double/refusals.py`: updated `ConfigRefused`'s docstring to cite `StartDeployment` and `StartRefusals`; kept the class name `ConfigRefused`, message `"the config breaks <bounds>"`, and `.invariants` tuple in declared order.
+- `double/pachinko_double/start.py`: added the `Deployment start` rule module (`Start`, `DeploymentView`, `CreatedQueue`, `StartOutcome`) registering table `START` (`trigger="Start"`) in `rules.SPECIFICATION` with row `Rule("StartDeployment", _start_deployment_guard, _start_deployment)`: checks `Queues.count = 0` first and then the five config bounds, creates `Queue(next_position=0, latest=None, last_lease_id=0)` without reading the clock and answering nothing, refuses invalid configs with `ConfigRefused` naming every broken bound in declared order, and rejects `queues_count != 0` with `Defect` (structural guard, no named refusal per Q4).
+- `double/pachinko_double/queue.py`: wired `Queue.__init__` to dispatch `Start()` through `start.START` (`StartDeployment`) and check invariants on the initial snapshot before storing state; leaves `next_position = 0`, `last_lease_id = 0`, and `latest = None` (`earliest_timestamp()`, zero clock reads). Public namespaces pinned by `double/tests/test_interface.py` (`8, 7, 11` names) are unchanged.
+- `double/tests/test_config.py`: removed the `impl-choice (spec note N09)` comment on `S005` (reworded per Q2); checked negative limits as well as `0` on `S003`/`S004`, checked queue construction at boundary `0` on `S005`, added an all-five-bounds refusal assertion, and added `StartDeploymentTest` covering boundary start (`1, 1, 0, 0, 0`) with zero clock reads and zero lease-id draws, direct `START` creation, direct `START` bad-config refusal creating no queue, and direct `START` second-start rejection without a named refusal. (`S108` and `S109` scenario tags wait for Step 8 when `docs/reference/testing.md` adds those catalog rows, so `SCENARIO_COUNT = 105` stays green.)
+- `double/tests/test_publish.py`: removed the six `impl-choice` comments citing `N04` or `N16` on `S011`, `S014`, `S016`, `S012`, `S015`, and `S022` (now ruled by `StartDeployment`'s `next_position: 0`, Q1a). Left the unrelated `impl-choice` comments on `double/tests/test_lease_end.py:249` (`N26`) and `double/tests/test_pull.py:478` (`N14`) untouched.
+- `double/tests/test_coverage.py`: updated `RULE_COUNT = 32` (`test_the_specification_holds_32_rules`) and updated `SPEC_WHEN` to accept `<var>.pocket.queue.latest` in the three temporal rules (`LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`).
+- `double/README.md`: added `start.py` to the section-to-module table and Rules diagram, and updated the two prose sentences citing `N09` and `N04`; walkthrough doctests (`double/tests/test_guide.py`) unchanged and passing. (`double/SPEC-NOTES.md` stays untouched for Step 8.)
+
+Local checks at `7289b62`:
+
+- `rg -c 'impl-choice' double/tests double/pachinko_double`: exit `0`; matches `double/tests/test_lease_end.py:1` (`N26`) and `double/tests/test_pull.py:1` (`N14`) only.
+- `rg -n 'impl-choice \(spec note N(04|09|16)\)' double/tests double/pachinko_double`: exit `1` (zero matches).
+- Local sanity run on sandbox Python 3.12 (`PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`): exit `0` (`Ran 311 tests in 1.060s`, `OK`). This is a Python 3.12 sanity run only; the pinned recipe requires Python 3.14 or newer.
+- `just python-double`: MANAGER TO RUN.
+
+##### Step 7 Stop (STOP 3): Quint `init`, `PullBatchPositive`, and `qm05-zero-pull-batch.patch`
+
+Inspection of `quint/` at `7289b62` (no file under `quint/`, `docs/decisions/0022-quint-model-of-the-queue.md`, or `scripts/verify-quint.sh` has been edited):
+
+- `quint/pachinko.qnt` models one of the five configuration constants, `const max_pull_batch: int` (line 56), set to `2` in `pachinko_walk` (line 1650). The other four (`max_consecutive_expiries`, `lease_ttl`, `superseded_ttl`, `dead_letter_ttl`) are not yet modelled (deferred to QM08/QM09 under "Not yet modelled"); per Step 7, T47 adds no config constant to the model.
+- `quint/pachinko.qnt` also declares `const firstPosition: int` (line 61), set to `0` in `pachinko_walk` (line 1651), and `emptyDeployment` sets `next_position: firstPosition` (line 250) and `last_lease_id: 0` (line 251). `action init` (lines 258–264) requires no config bound.
+- `val PullBatchPositive` (lines 690–691) is `max_pull_batch >= 1`. `val Canary` (line 1636) is `last == StepInit` (true in state 0, false after any step).
+- `quint/mutants/qm05-zero-pull-batch.patch` sets `max_pull_batch = 0` in `pachinko_walk` (with `firstPosition = 0` on its trailing context line) and names `# instance: pachinko_walk` and `# property: PullBatchPositive`.
+- `quint/verify.txt` sets `pachinko_walk max-steps=5` and `pachinko_walk pass-shards=10`. `quint/traces/` and `double/tests/test_replay.py` do not exist on this branch.
+- Per Stop 2 Q7 (2026-12-11), all five config invariants stayed in `docs/specs/pachinko.allium`, scoped to a started deployment (`Queues.count > 0 implies config.<bound>`). Keeping them does not by itself save `qm05-zero-pull-batch.patch` if `init` requires `max_pull_batch >= 1` and leaves no start state; and because the spec's invariants are now started-state scoped, the model's `PullBatchPositive` may become started-state scoped too (Codex Sol suggested retargeting `qm05-zero-pull-batch.patch` to catch a model that admits an invalid start).
+
+Scratch `init` change against `quint/pachinko.qnt` (for two local scratch copies: an unpatched twin with only this diff applied, and a patched copy with both this diff and `quint/mutants/qm05-zero-pull-batch.patch` applied; verified locally that both patches apply cleanly together with zero conflict):
+
+```diff
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -256,6 +256,7 @@
+   }
+ 
+   action init = all {
++    max_pull_batch >= 1,
+     state' = emptyDeployment,
+     fired' = Set(),
+     last' = StepInit,
+```
+
+Four runs from `scripts/verify-quint.sh` (lines 24–26, 599–600, 1038) and `quint/verify.txt` (`pachinko_walk max-steps=5`), with `<patched>` the scratch copy carrying the `init` diff plus `quint/mutants/qm05-zero-pull-batch.patch`, `<twin>` the scratch copy carrying only the `init` diff, and `<port>` a fresh free loopback port (never `8822`, as `scripts/verify-quint.sh` assigns) — MANAGER TO RUN and quote all four outputs with their exit statuses:
+
+1. Patched copy, `PullBatchPositive`: `FORCE_COLOR=0 just quint verify <patched> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants PullBatchPositive` — MANAGER TO RUN.
+2. Patched copy, `Canary`: `FORCE_COLOR=0 just quint verify <patched> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants Canary` — MANAGER TO RUN.
+3. Unpatched twin, `PullBatchPositive`: `FORCE_COLOR=0 just quint verify <twin> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants PullBatchPositive` — MANAGER TO RUN.
+4. Unpatched twin, `Canary`: `FORCE_COLOR=0 just quint verify <twin> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants Canary` — MANAGER TO RUN.
+
+How the four runs answer the expectation:
+
+- Run 4 (twin + `Canary`) must report a counterexample (`[violation] Found an issue`), proving the command finds a state where one exists.
+- Run 2 (patched + `Canary`) answers the expectation three ways: no violation of a property that no post-init state satisfies means there was no start state to check; a counterexample to `Canary` means a start state remained and the expectation was wrong; a deadlock or error is neither and goes into the ruling as what it is.
+- Run 1 (patched + `PullBatchPositive`) alone cannot tell a missing start state from a property that was not checked.
+
+Questions put at STOP 3 (answers pending; final ruling uses the four empirical outputs above):
+
+- **STOP 3 — Q1: How `quint/pachinko.qnt` transcribes `StartDeployment`'s config bound (`max_pull_batch >= 1`), started-state-scoped `PullBatchPositive` (Stop 2 Q7), and `quint/mutants/qm05-zero-pull-batch.patch`:**
+  - `A. Keep init free of max_pull_batch >= 1; state the bound as PullBatchPositive over the constant and keep qm05-zero-pull-batch.patch catching it in state 0 (Recommended, pending the four outputs)` — `init` stays without `max_pull_batch >= 1` (`next_position` becomes `0`, dropping `firstPosition` per Q1a), `PullBatchPositive` stays `max_pull_batch >= 1` (every state of the model is already a started deployment), and `qm05-zero-pull-batch.patch` stays a state-0 `PullBatchPositive` mutant (re-cut only for its trailing `firstPosition = 0` context line). Companion file: `docs/decisions/0022-quint-model-of-the-queue.md` records that `StartDeployment`'s config-bound `requires` is transcribed as a property over the constant, and why. No change to `scripts/verify-quint.sh` or `scripts/verify-quint-model.py`.
+  - `B. Require max_pull_batch >= 1 in init and replace qm05-zero-pull-batch.patch with a no-start-state control checked by scripts/verify-quint.sh` — `init` enforces `max_pull_batch >= 1`, and `qm05-zero-pull-batch.patch` is replaced by a control proving the patched model has no start state, in a form `scripts/verify-quint.sh` and `scripts/verify-quint-model.py` verify (matching whatever verdict Run 2 produces). Companion files: `scripts/verify-quint.sh`, `scripts/verify-quint-model.py`, and `docs/decisions/0022-quint-model-of-the-queue.md`. See Q2 below.
+  - `C. Scope PullBatchPositive to a started queue and retarget qm05-zero-pull-batch.patch to catch a model that admits an invalid start (Codex Sol's suggestion)` — two sub-shapes, neither needing a change to `scripts/verify-quint.sh`:
+    - `C1 (no pre-start step)`: `init` requires `max_pull_batch >= 1` (every reachable state is started, so `PullBatchPositive` stays `max_pull_batch >= 1`), and `qm05-zero-pull-batch.patch` mutates both `pachinko_walk` (`max_pull_batch = 0`) and `init` (dropping `max_pull_batch >= 1`) so the mutated model admits an invalid start and is caught by `PullBatchPositive` in state 0. Zero step-depth cost; companion file `docs/decisions/0022-quint-model-of-the-queue.md`. Trade-off: tests `PullBatchPositive` catching an admitted invalid start rather than directly proving the unchanged `init` has no start state (though accidentally dropping `max_pull_batch >= 1` from `init` in the real model would fail `git apply` statically).
+    - `C2 (explicit pre-start state + StartDeployment step)`: add `started: bool` (false in `init`) and a `StartDeployment` branch in `step` requiring `not started` and `max_pull_batch >= 1`, write `PullBatchPositive` as `started implies max_pull_batch >= 1`, and retarget `qm05-zero-pull-batch.patch` to set `max_pull_batch = 0` and drop `max_pull_batch >= 1` from `guard_StartDeployment` so the mutated model starts with `max_pull_batch = 0` and fails `PullBatchPositive` at step 1. Trade-off: adds one step to every trace against `pachinko_walk max-steps=5` (risking pushing existing witnesses or mutants past step 5; see decision 0022's 2026-12-08 note on `max-steps=5`). Companion file: `docs/decisions/0022-quint-model-of-the-queue.md` (and `quint/verify.txt` if any bound moves).
+- **STOP 3 — Q2 (if Option B is chosen): Does T47 change `scripts/verify-quint.sh` (and `scripts/verify-quint-model.py`) here, or hand that change back as follow-up ticket `T63`?**
+  - `A. Hand the scripts/verify-quint.sh and scripts/verify-quint-model.py change back as follow-up ticket T63 (Recommended if Option B is chosen; not applicable under A or C)` — keeps T47 scoped to the specification, Rust crates, double, and model without redesigning the sharded receipt/join verification harness inside T47.
+  - `B. Change scripts/verify-quint.sh and scripts/verify-quint-model.py inside T47` — lands the new no-start-state control kind, receipt format, and join validation in the same change.
+
 ### Adversarial reviews
 
 #### Step 2, at `8c4db3b`: Codex Sol
