@@ -115,7 +115,8 @@ pub struct Queue<R: PocketRecords, C: Clock, L: LeaseIds> {
     pockets: Pockets<R>,
     leases: Leases,
     shed: Shed,
-    /// The latest instant any clock-reading rule has kept (`Queue.latest`):
+    /// The latest instant any clock-reading rule has kept (`Queue.latest`), or
+    /// `0` (`earliest_timestamp()`) after a fresh start before any clock read:
     /// moved only where a rule reads `now`, held against backward clock steps.
     latest: Timestamp,
     /// The specification's `Queue.last_lease_id`: `0` before the first grant, and
@@ -125,7 +126,9 @@ pub struct Queue<R: PocketRecords, C: Clock, L: LeaseIds> {
 
 impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// An empty queue with `config`, reading the time from `clock` and lease ids
-    /// from `lease_ids`.
+    /// from `lease_ids` (`StartDeployment`). Reads no clock and starts with
+    /// `next_position = 0`, `latest = 0` (`earliest_timestamp()`) and
+    /// `last_lease_id = 0`.
     ///
     /// # Errors
     ///
@@ -135,12 +138,18 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::clock::FakeClock;
     /// use libpachinko::lease_ids::CountingLeaseIds;
     /// use libpachinko::records::MemoryRecords;
-    /// use libpachinko::{Config, ConfigError, Queue};
+    /// use libpachinko::{Config, ConfigBound, ConfigError, Queue};
     ///
     /// let mut config = Config::default();
     /// config.max_consecutive_expiries = 0;
-    /// let queue = Queue::<MemoryRecords, _, _>::new(config, FakeClock::default(), CountingLeaseIds::default());
-    /// assert_eq!(queue.err(), Some(ConfigError::MaxConsecutiveExpiriesZero));
+    /// let error = Queue::<MemoryRecords, _, _>::new(
+    ///     config,
+    ///     FakeClock::default(),
+    ///     CountingLeaseIds::default(),
+    /// )
+    /// .unwrap_err();
+    /// let ConfigError::ConfigRefused(violations) = error else { panic!() };
+    /// assert_eq!(violations.bounds(), &[ConfigBound::ExpiryLimitPositive]);
     /// ```
     pub fn new(config: Config, clock: C, lease_ids: L) -> Result<Self, ConfigError> {
         config.check()?;

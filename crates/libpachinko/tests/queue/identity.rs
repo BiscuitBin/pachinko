@@ -2,21 +2,56 @@
 //! (`ConsumerIdAcceptedOnFirstUse`), so what an id never seen before is answered;
 //! the defaults and the config load checks.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use libpachinko::clock::FakeClock;
+use libpachinko::clock::{Clock, FakeClock};
 use libpachinko::lease_ids::{CountingLeaseIds, next_uuid_v7};
-use libpachinko::records::MemoryRecords;
+use libpachinko::records::{MemoryRecords, Position};
 use libpachinko::testing::PocketStatus;
 use libpachinko::{
-    Config, ConfigError, HeldRecord, LeaseActionError, LeaseId, LeaseStatus, Payload, PocketFate,
-    PocketKey, PullOutcome, Queue, Rank, RecordKey, SettleOutcome,
+    Config, ConfigBound, ConfigBuilder, ConfigError, HeldRecord, LeaseActionError, LeaseId,
+    LeaseStatus, Payload, PocketFate, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
+    Rank, RecordKey, SettleOutcome, Timestamp,
 };
 
 use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys};
 
+#[derive(Clone, Debug)]
+struct CountingClock {
+    now: Timestamp,
+    reads: Arc<AtomicUsize>,
+}
+
+impl CountingClock {
+    fn new(now: Timestamp) -> (Self, Arc<AtomicUsize>) {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let clock = Self {
+            now,
+            reads: Arc::clone(&reads),
+        };
+        (clock, reads)
+    }
+}
+
+impl Clock for CountingClock {
+    fn now(&self) -> Timestamp {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.now
+    }
+}
+
 fn build(config: Config) -> Result<Queue<MemoryRecords, FakeClock, CountingLeaseIds>, ConfigError> {
     Queue::new(config, FakeClock::default(), CountingLeaseIds::default())
+}
+
+fn assert_refused(error: ConfigError, expected: &[ConfigBound], text: &str) {
+    let ConfigError::ConfigRefused(violations) = error else {
+        panic!("expected ConfigRefused, got {error:?}");
+    };
+    assert_eq!(violations.bounds(), expected);
+    assert_eq!(error.to_string(), text);
 }
 
 // scenario: S001
@@ -43,13 +78,16 @@ fn the_default_parking_threshold_and_decay_ttls_apply() {
 
 // scenario: S003
 // obligation: invariant.ExpiryLimitPositive
+// obligation: rule-failure.StartDeployment.2
+// obligation: guarantee.StartRefusals
 #[test]
 fn a_zero_expiry_limit_is_refused() {
     let mut config = Config::default();
     config.max_consecutive_expiries = 0;
-    assert_eq!(
-        build(config.clone()).err(),
-        Some(ConfigError::MaxConsecutiveExpiriesZero)
+    assert_refused(
+        build(config.clone()).unwrap_err(),
+        &[ConfigBound::ExpiryLimitPositive],
+        "the config breaks ExpiryLimitPositive",
     );
     config.max_consecutive_expiries = 1;
     assert!(build(config).is_ok());
@@ -57,16 +95,132 @@ fn a_zero_expiry_limit_is_refused() {
 
 // scenario: S004
 // obligation: invariant.PullBatchPositive
+// obligation: rule-failure.StartDeployment.3
+// obligation: guarantee.StartRefusals
 #[test]
 fn a_zero_pull_batch_is_refused() {
     let mut config = Config::default();
     config.max_pull_batch = 0;
-    assert_eq!(
-        build(config.clone()).err(),
-        Some(ConfigError::MaxPullBatchZero)
+    assert_refused(
+        build(config.clone()).unwrap_err(),
+        &[ConfigBound::PullBatchPositive],
+        "the config breaks PullBatchPositive",
     );
     config.max_pull_batch = 1;
     assert!(build(config).is_ok());
+}
+
+// scenario: S109
+// obligation: guarantee.StartRefusals
+// obligation: rule-failure.StartDeployment.2
+// obligation: rule-failure.StartDeployment.3
+// obligation: rule-failure.StartDeployment.4
+// obligation: rule-failure.StartDeployment.5
+// obligation: rule-failure.StartDeployment.6
+#[test]
+fn a_config_breaking_several_bounds_lists_every_broken_bound_in_order() {
+    let mut both_zero = Config::default();
+    both_zero.max_consecutive_expiries = 0;
+    both_zero.max_pull_batch = 0;
+    assert_refused(
+        build(both_zero).unwrap_err(),
+        &[
+            ConfigBound::ExpiryLimitPositive,
+            ConfigBound::PullBatchPositive,
+        ],
+        "the config breaks ExpiryLimitPositive, PullBatchPositive",
+    );
+
+    let mut three = ConfigBuilder::new();
+    three.max_pull_batch(0);
+    three.negative(ConfigBound::LeaseTtlNonNegative);
+    three.negative(ConfigBound::ExpiryLimitPositive);
+    assert_refused(
+        three.build().unwrap_err(),
+        &[
+            ConfigBound::ExpiryLimitPositive,
+            ConfigBound::PullBatchPositive,
+            ConfigBound::LeaseTtlNonNegative,
+        ],
+        "the config breaks ExpiryLimitPositive, PullBatchPositive, LeaseTtlNonNegative",
+    );
+
+    let mut all_five = ConfigBuilder::new();
+    all_five.negative(ConfigBound::DeadLetterTtlNonNegative);
+    all_five.negative(ConfigBound::SupersededTtlNonNegative);
+    all_five.negative(ConfigBound::LeaseTtlNonNegative);
+    all_five.negative(ConfigBound::PullBatchPositive);
+    all_five.negative(ConfigBound::ExpiryLimitPositive);
+    assert_refused(
+        all_five.build().unwrap_err(),
+        &[
+            ConfigBound::ExpiryLimitPositive,
+            ConfigBound::PullBatchPositive,
+            ConfigBound::LeaseTtlNonNegative,
+            ConfigBound::SupersededTtlNonNegative,
+            ConfigBound::DeadLetterTtlNonNegative,
+        ],
+        "the config breaks ExpiryLimitPositive, PullBatchPositive, \
+        LeaseTtlNonNegative, SupersededTtlNonNegative, DeadLetterTtlNonNegative",
+    );
+}
+
+// scenario: S108
+// obligation: rule-success.StartDeployment
+// obligation: rule-entity-creation.StartDeployment.1
+// obligation: surface-actor.Deployment
+// obligation: surface-provides.Deployment
+#[test]
+fn a_start_at_the_bounds_creates_the_queue_without_reading_the_clock() {
+    let (clock, reads) = CountingClock::new(T0);
+    let mut config = Config::default();
+    config.max_consecutive_expiries = 1;
+    config.max_pull_batch = 1;
+    config.lease_ttl = Duration::ZERO;
+    config.superseded_ttl = Duration::ZERO;
+    config.dead_letter_ttl = Duration::ZERO;
+
+    let mut queue: Queue<MemoryRecords, _, _> =
+        Queue::new(config.clone(), clock, CountingLeaseIds::default()).unwrap();
+    assert_eq!(reads.load(Ordering::SeqCst), 0, "start reads no clock");
+    assert_eq!(queue.config(), &config);
+
+    let snapshot = queue.snapshot();
+    assert_eq!(
+        (
+            snapshot.next_position,
+            snapshot.latest,
+            snapshot.last_lease_id,
+            snapshot.pockets.len(),
+            snapshot.leases.len(),
+            snapshot.superseded.len(),
+            snapshot.dead_letters.len(),
+        ),
+        (
+            Position::new(0),
+            Timestamp::from_millis(0),
+            LeaseId::from_u128(0),
+            0,
+            0,
+            0,
+            0,
+        )
+    );
+
+    let publication = Publication::new(
+        PocketKey::new("pk"),
+        RecordKey::new("k"),
+        Rank::new(1),
+        Payload::default(),
+    );
+    assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+    assert_eq!(queue.snapshot().latest, Timestamp::from_millis(0));
+    assert_eq!(queue.snapshot().next_position, Position::new(2));
+
+    assert!(queue.tick().is_empty());
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    assert_eq!(queue.snapshot().latest, T0);
 }
 
 // scenario: S008
