@@ -350,10 +350,11 @@ config {
 -- back. Decided by the maintainer on 2026-12-10.
 --
 -- next_position and last_lease_id both start at 0 on a fresh
--- deployment. Restoring the counter and last_lease_id on recovery from
--- a write-ahead log is left to the recovery ticket; Excludes keeps
--- recovery outside this module. Decided by the maintainer on
--- 2026-12-11.
+-- deployment. A future write-ahead log is meant to make leases, and
+-- other state, durable across a restart; restoring the counter,
+-- last_lease_id, leases and other state on recovery is left to the
+-- recovery ticket, and Excludes keeps recovery outside this module.
+-- Decided by the maintainer on 2026-12-11.
 
 rule StartDeployment {
     when: Start()
