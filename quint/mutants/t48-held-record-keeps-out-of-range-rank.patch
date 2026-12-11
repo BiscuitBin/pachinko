@@ -1,0 +1,13 @@
+# mutant: PublishNewKey drops valid_rank(rank), so a pulled record holds an out-of-range held_rank
+# instance: pachinko_walk
+# property: HeldRankInRange
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -302,7 +302,6 @@
+   pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(pocket_key, record_key, rank, payload)
+     // requires: valid_rank(rank)
+-    valid_rank(rank),
+     // let pocket = Pocket{key: pocket_key}
+     // requires: exists pocket
+     s.pockets.keys().contains(pocket_key),

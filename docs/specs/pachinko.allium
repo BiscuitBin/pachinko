@@ -43,8 +43,13 @@
 --   Record: the one slot a record key has in a pocket, carrying the latest
 --     rank and payload. Never message.
 --   Rank: the publisher-supplied order between the versions of one key;
---     higher wins. A version is one publish of a key and its rank orders
---     it; the rank itself is never called a version.
+--     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
+--     a black box: whether rank is between -9223372036854775808 and
+--     9223372036854775807 inclusive (-2^63 to 2^63 - 1). A rank's form on
+--     the wire is outside this module and may differ from this bound.
+--     Decided by the maintainer on 2026-12-05. A version is one publish
+--     of a key and its rank orders it; the rank itself is never called a
+--     version.
 --   Supersede: a higher rank replaces a record's rank and payload in place.
 --     Never duel.
 --   Superseded record: a version no consumer acked or nacked that lost a
@@ -219,6 +224,14 @@ entity Record {
         held -> queued
     }
 
+    invariant RecordRankInRange {
+        valid_rank(rank)
+    }
+
+    invariant HeldRankInRange {
+        status = held implies valid_rank(held_rank)
+    }
+
     invariant HeldVersionNotNewer {
         status = held implies held_rank <= rank
     }
@@ -263,6 +276,10 @@ entity SupersededRecord {
     shed_at: Timestamp
     expires_at: Timestamp
 
+    invariant SupersededRankInRange {
+        valid_rank(rank)
+    }
+
     invariant ShedBeforeExpiry {
         shed_at <= expires_at
     }
@@ -276,6 +293,10 @@ entity DeadLetter {
     nacked_by: String
     nacked_at: Timestamp
     expires_at: Timestamp
+
+    invariant DeadLetterRankInRange {
+        valid_rank(rank)
+    }
 
     invariant NackedBeforeExpiry {
         nacked_at <= expires_at
@@ -423,10 +444,14 @@ config {
 -- time on; on 2026-12-08 the tick's rule, its order and its report.
 
 -- Publish --------------------------------------------------
--- Five rules share the trigger with disjoint guards. No rule covers
--- rank = stored rank, so that publish is rejected and changes nothing,
--- whatever its payload. Decided by the maintainer on 2026-11-16, closing
--- open question 1: an equal rank stays rejected.
+-- Five rules share the trigger with disjoint guards. Every Publish rule
+-- requires valid_rank(rank) (defined under Vocabulary), so a publish with
+-- a rank outside the signed 64-bit range matches no rule and is refused
+-- as RankOutOfRange before any success rule (including DropStalePublish),
+-- leaving the queue and queue.latest unchanged (PublishRefusals). No rule
+-- covers rank = stored rank, so that publish is rejected and changes
+-- nothing, whatever its payload. Decided by the maintainer on 2026-11-16,
+-- closing open question 1: an equal rank stays rejected.
 --
 -- The stored rank is record.rank whatever the record's state: queued, or
 -- held and unsettled, acked or nacked. A key acked or nacked under a lease
@@ -443,6 +468,7 @@ config {
 
 rule PublishIntoNewPocket {
     when: Publish(pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
     requires: not exists Pocket{key: pocket_key}
     let pocket_position = queue.next_position
     let record_position = queue.next_position + 1
@@ -474,6 +500,7 @@ rule PublishIntoNewPocket {
 
 rule PublishNewKey {
     when: Publish(pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     requires: not exists Record{pocket: pocket, key: record_key}
@@ -497,6 +524,7 @@ rule PublishNewKey {
 -- position does.
 rule Supersede {
     when: Publish(pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
     let at = max(now, queue.latest)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
@@ -529,6 +557,7 @@ rule Supersede {
 -- the maintainer on 2026-11-13, closing open question 10.
 rule DeferBehindHeldVersion {
     when: Publish(pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
@@ -546,6 +575,7 @@ rule DeferBehindHeldVersion {
 
 rule DropStalePublish {
     when: Publish(pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
     let at = max(now, queue.latest)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
@@ -1333,6 +1363,15 @@ surface Publishing {
         -- never removed for capacity, and the number of Records is not
         -- bounded. Decided by the maintainer on 2026-11-24, closing open
         -- question 3.
+
+    @guarantee PublishRefusals
+        -- A publish no rule accepts is refused and changes nothing. The
+        -- refusals are checked in this order and the first that applies
+        -- is the one the caller is told. RankOutOfRange: the publish's
+        -- rank is outside the range a rank may take (valid_rank(rank)
+        -- does not hold). A refusal tells the caller its name and what
+        -- the caller sent, and nothing else. Decided by the maintainer on
+        -- 2026-12-05 and 2026-12-07 (decision 0025).
 
     @guarantee EveryDropIsVisible
         -- A version leaves its pocket in one of three ways, and nothing
