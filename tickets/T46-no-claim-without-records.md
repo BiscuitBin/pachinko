@@ -983,8 +983,9 @@ rule ("the second to land renumbers"), and the titles are unchanged.
 
 ### Verification output
 
-At `6355d0e`, the Verification block run as a `bash` script from the worktree root by the
-manager (the recipes' own output omitted; each check's line as it printed):
+At `b797a4b` (the closing merge with `quint-spec` at `2df967e`), the Verification block run
+as a `bash` script from the worktree root by the manager (the recipes' own output omitted;
+each check's line as it printed):
 
 ```text
 check-specs: exit 0
@@ -1005,18 +1006,18 @@ library S031 tagged once: 1, exit 0
 library S031 on a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued: 1, exit 0
 library S032 tagged once: 1, exit 0
 library S032 on a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed: 1, exit 0
-library S108 tagged once: 1, exit 0
-library S108 on a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued: 1, exit 0
-library S109 tagged once: 1, exit 0
-library S109 on a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch: 1, exit 0
+library S110 tagged once: 1, exit 0
+library S110 on a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued: 1, exit 0
+library S111 tagged once: 1, exit 0
+library S111 on a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch: 1, exit 0
 double S031 tagged once: 1, exit 0
 double S031 on test_a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued: 1, exit 0
 double S032 tagged once: 1, exit 0
 double S032 on test_a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed: 1, exit 0
-double S108 tagged once: 1, exit 0
-double S108 on test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued: 1, exit 0
-double S109 tagged once: 1, exit 0
-double S109 on test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch: 1, exit 0
+double S110 tagged once: 1, exit 0
+double S110 on test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued: 1, exit 0
+double S111 tagged once: 1, exit 0
+double S111 on test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch: 1, exit 0
 wire S031 tagged once: 1, exit 0
 wire S031 on limit_zero_no_lease: 1, exit 0
 plan-spec pachinko: exit 0
@@ -1032,27 +1033,27 @@ checks failed: 0
 block exit 0
 ```
 
-From the recipes inside it: `just test` 314 tests run, 314 passed; `just coverage` TOTAL
-99.00% lines (98.33% regions); `just semver` "202 checks: 202 pass, 58 skip" and "Summary no
-semver update required"; `just python-double` 308 tests OK; `just test-loadgen` 15 passed; `just
-check` ended with:
+From the recipes inside it: `just test` 320 tests run, 320 passed; `just coverage` TOTAL
+98.99% lines (98.38% regions); `just semver` "202 checks: 202 pass, 58 skip" and "Summary no
+semver update required"; `just python-double` 310 tests OK; `just test-loadgen` 17 passed;
+`just check` ended with:
 
 ```text
 All checks passed and the worktree is unchanged.
 ```
 
-At `45d339a`: `just verify-quint`, run by the manager, the last lines of its output:
+At `b797a4b`: `just verify-quint`, run by the manager, the last lines of its output:
 
 ```text
 verify-quint: pachinko_walk: 40 properties hold for 5 steps, in 10 pass runs
-verify-quint: quint: verified in 4019 s: 1 instance, 40 properties, 11 witnesses, 23 mutants, 45 runs, 1 receipt
+verify-quint: quint: verified in 3588 s: 1 instance, 40 properties, 11 witnesses, 23 mutants, 45 runs, 1 receipt
 verify-quint exit 0
 ```
 
 Both mutants that T46 added were caught: `t46-pull-below-one-claims-pocket` by
 `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` by
-`effect_PullClaimsNothing`. `quint/` and `scripts/` are unchanged since `45d339a`:
-`git diff --stat 45d339a 6355d0e -- quint/ scripts/` prints nothing.
+`effect_PullClaimsNothing`. Before the merge, the same block passed at `6355d0e` and
+`just verify-quint` at `45d339a` (40 properties, 11 witnesses, 23 mutants, 4019 s).
 
 ### Adversarial reviews
 
