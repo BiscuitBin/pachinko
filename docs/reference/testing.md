@@ -194,7 +194,7 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 105 scenarios, each with the one library test whose `// scenario:` tag pins it,
+The 106 scenarios, each with the one library test whose `// scenario:` tag pins it,
 found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
@@ -310,6 +310,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S105 | A claim reads the clock once, and a non-rising lease id (zero, active repeat, lower id, or forgotten lease id) fails without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state` | |
 | S106 | A claim fails on a non-UUIDv7 id (wrong version or variant), a timestamp at or past `2^48` ms, or an exhausted source without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` | |
 | S107 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
+| S108 | A publish into a parked pocket with no records revives it | edge | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_into_a_parked_pocket_with_no_records_revives_it` | |
 
 ## Coverage
 

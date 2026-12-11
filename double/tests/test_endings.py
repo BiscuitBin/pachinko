@@ -13,8 +13,8 @@ ending, ran one twice or ran none would fail.
 
 Positions are asserted relative to the state before the step, never as the
 absolute values that rest on the double's first position (spec note N04).
-Publish answers nothing in the double, so a deferral is asserted as that
-answer and the state it leaves (spec note N32).
+Each publish checks the `PublishOutcome` value it answers and the state it
+leaves.
 """
 
 import unittest
@@ -43,7 +43,6 @@ from .fixtures import (
     T0,
     batch,
     keys,
-    publish_answers_nothing,
     scenario_queue,
     two_pockets,
 )
@@ -85,7 +84,9 @@ class Ending(Enum):
         """End the lease this way, check that it ended so, and return when."""
         if self is Ending.RELEASE:
             clock.set(at(50))
-            queue.release("c1", lease_id)
+            answer = queue.release("c1", lease_id)
+            test.assertIsInstance(answer, tuple)
+            test.assertEqual(answer[1], lease_id)
             (ended,) = (lease for lease in queue.snapshot().leases if lease.id == lease_id)
             test.assertEqual((ended.status, ended.ended_at), (LeaseStatus.RELEASED, at(50)))
             return at(50)
@@ -115,7 +116,7 @@ def v3_deferred_behind_v1(test: unittest.TestCase) -> tuple[Queue, FakeClock, st
     lease_id = batch(queue, "c1", 1).lease
     position, arrival = record(queue, "pk", "k").position, queue.snapshot().next_position
     clock.set(at(10))
-    publish_answers_nothing(test, queue, "pk", "k", 3, b"v3")
+    test.assertEqual(queue.publish("pk", "k", 3, b"v3"), "superseded")
     deferred = record(queue, "pk", "k")
     test.assertEqual(
         (held_as(deferred), deferred.rank),

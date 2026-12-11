@@ -174,7 +174,7 @@ mod tests {
     use crate::config::Config;
     use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
     use crate::lease_ids::CountingLeaseIds;
-    use crate::queue::{Publication, PullOutcome, Queue};
+    use crate::queue::{LeaseStatus, PocketFate, Publication, PullOutcome, Queue};
     use crate::records::MemoryRecords;
     use crate::timestamp::Timestamp;
 
@@ -242,5 +242,84 @@ mod tests {
         );
         queue.release(&c1, first).unwrap();
         assert_eq!(queue.active_by_consumer, BTreeMap::from([(c2, second)]));
+    }
+
+    // obligation: transition-edge.Lease.active.released
+    // obligation: when-set.ReleaseRequeuesPocket.Lease.ended_at
+    // obligation: when-presence.Lease.ended_at
+    // obligation: invariant.Lease.EndedAfterGrant
+    #[test]
+    fn release_lease_returns_the_ended_lease_on_requeue() {
+        let clock = FakeClock::new(Timestamp::from_millis(10));
+        let mut queue: Queue<MemoryRecords, _, _> = Queue::new(
+            Config::default(),
+            clock.clone(),
+            CountingLeaseIds::default(),
+        )
+        .unwrap();
+        let c = ConsumerId::new("c");
+        for key in ["a1", "a2"] {
+            queue
+                .publish(Publication::new(
+                    PocketKey::new("pk"),
+                    RecordKey::new(key),
+                    Rank::new(1),
+                    Payload::default(),
+                ))
+                .unwrap();
+        }
+        let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else {
+            panic!("expected a batch")
+        };
+        clock.advance(Duration::from_millis(7));
+        let (fate, ended) = queue.release_lease(&c, lease).unwrap();
+        assert_eq!(fate, PocketFate::Queued);
+        assert_eq!(
+            (ended.id, ended.consumer_id, ended.granted_at),
+            (lease, c, Timestamp::from_millis(10))
+        );
+        assert_eq!(
+            ended.status,
+            LeaseStatus::Released {
+                ended_at: Timestamp::from_millis(17),
+            }
+        );
+        assert!(ended.granted_at <= Timestamp::from_millis(17));
+    }
+
+    // obligation: transition-edge.Lease.active.released
+    // obligation: when-set.ReleaseIdlesEmptyPocket.Lease.ended_at
+    // obligation: when-presence.Lease.ended_at
+    // obligation: invariant.Lease.EndedAfterGrant
+    #[test]
+    fn release_lease_returns_the_ended_lease_on_idle() {
+        let clock = FakeClock::new(Timestamp::from_millis(10));
+        let mut queue: Queue<MemoryRecords, _, _> =
+            Queue::new(Config::default(), clock, CountingLeaseIds::default()).unwrap();
+        let c = ConsumerId::new("c");
+        queue
+            .publish(Publication::new(
+                PocketKey::new("pk"),
+                RecordKey::new("k"),
+                Rank::new(1),
+                Payload::default(),
+            ))
+            .unwrap();
+        let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else {
+            panic!("expected a batch")
+        };
+        queue.ack(&c, lease, &RecordKey::new("k")).unwrap();
+        let (fate, ended) = queue.release_lease(&c, lease).unwrap();
+        assert_eq!(fate, PocketFate::Idle);
+        assert_eq!(
+            (ended.id, ended.granted_at),
+            (lease, Timestamp::from_millis(10))
+        );
+        assert_eq!(
+            ended.status,
+            LeaseStatus::Released {
+                ended_at: Timestamp::from_millis(10),
+            }
+        );
     }
 }

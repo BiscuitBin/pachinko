@@ -13,7 +13,7 @@ use libpachinko::lease_ids::CountingLeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::testing::ShedReason;
 use libpachinko::{
-    Lease, LeaseId, LeaseStatus, Payload, PocketKey, Publication, PullOutcome, Queue, Rank,
+    LeaseId, LeaseStatus, Payload, PocketFate, PocketKey, Publication, PullOutcome, Queue, Rank,
     RecordKey, Timestamp,
 };
 
@@ -208,13 +208,10 @@ fn stepping(lease_ttl: Duration) -> (SteppingQueue, LeaseId) {
     (queue, lease)
 }
 
-/// Every stamp the lease's end made is measured from the lease's `ended_at`.
-fn stamped_from_the_end(queue: &SteppingQueue, ended: &Lease) {
-    let (LeaseStatus::Released { ended_at } | LeaseStatus::Expired { ended_at }) = ended.status
-    else {
-        panic!("the lease has not ended: {ended:?}")
-    };
+/// Every stamp the lease's end made is measured from the lease's one `ended_at`.
+fn stamped_from_the_end(queue: &SteppingQueue, ended_at: Timestamp) {
     let snapshot = queue.snapshot();
+    assert_eq!(snapshot.latest, ended_at);
     let shed = &snapshot.superseded;
     assert_eq!(shed.len(), 1);
     assert_eq!(
@@ -242,12 +239,18 @@ fn stamped_from_the_end(queue: &SteppingQueue, ended: &Lease) {
 #[test]
 fn a_lease_ends_entries_are_stamped_from_its_one_ended_at() {
     let (mut released, lease) = stepping(Duration::from_millis(1_000));
-    let (_, ended) = released.release(&consumer("c1"), lease).unwrap();
-    stamped_from_the_end(&released, &ended);
+    let (fate, ended_id) = released.release(&consumer("c1"), lease).unwrap();
+    assert_eq!(fate, PocketFate::Queued);
+    assert_eq!(ended_id, lease);
+    let release_ended_at = released.snapshot().superseded[0].shed_at;
+    stamped_from_the_end(&released, release_ended_at);
     let (mut lapsed, _) = stepping(Duration::ZERO);
     let report = lapsed.tick();
     assert_eq!(report.lapsed.len(), 1, "the lease lapsed");
-    stamped_from_the_end(&lapsed, &report.lapsed[0]);
+    let LeaseStatus::Expired { ended_at } = report.lapsed[0].status else {
+        panic!("expected expired lease, got {:?}", report.lapsed[0].status)
+    };
+    stamped_from_the_end(&lapsed, ended_at);
 }
 
 // With a clock that steps by 1 ms on every read, a tick held at 100 removes only

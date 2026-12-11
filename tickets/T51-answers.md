@@ -1613,6 +1613,78 @@ Stated in the dialogs and not asked, being decided already: the four answer name
 
 ### Red tests (step 6)
 
+Step 6 was written without an offline Cargo registry or `just`/`pixi` environment in
+the cloud sandbox, so Rust formatting (`cargo fmt --all -- --check`) and Python syntax
+(`python3 -B -m py_compile double/tests/*.py`) were verified locally (both exit `0`),
+while compilation, test execution, and full repository gating are marked below for the
+manager.
+
+Changes landed in Step 6:
+
+- **Revive corners and catalog:** Corner 1 (idle pocket with a previously held-and-lost
+  key) is tested inside `S023` in `crates/libpachinko/tests/queue/lease.rs` and
+  `double/tests/test_publish.py`. Corner 2 (parked pocket with no records) is added as
+  `S108` across `docs/reference/testing.md` (`105 -> 106` scenarios),
+  `double/tests/test_coverage.py` (`SCENARIO_COUNT = 106`,
+  `test_the_catalog_holds_106_scenarios`),
+  `crates/libpachinko/tests/queue/publish.rs`
+  (`a_publish_into_a_parked_pocket_with_no_records_revives_it`), and
+  `double/tests/test_publish.py`
+  (`RevivalTest.test_a_publish_into_a_parked_pocket_with_no_records_revives_it`).
+- **Enum comparability tags:** Added `every_publish_outcome_is_distinct`
+  (`// obligation: enum-comparable.PublishOutcome`) in
+  `crates/libpachinko/tests/queue/publish.rs` and `every_pocket_fate_is_distinct`
+  (`// obligation: enum-comparable.PocketFate`) in
+  `crates/libpachinko/tests/queue/lease.rs`.
+- **Q5 (`W1`) lease-end tests and invariants:** Added unit tests
+  `release_lease_returns_the_ended_lease_on_requeue` and
+  `release_lease_returns_the_ended_lease_on_idle` in
+  `crates/libpachinko/src/queue/renew.rs` testing private `release_lease` for
+  `LeaseStatus::Released { ended_at }` (`ended_at >= granted_at`) with tags
+  `transition-edge.Lease.active.released`,
+  `when-set.ReleaseRequeuesPocket.Lease.ended_at`,
+  `when-set.ReleaseIdlesEmptyPocket.Lease.ended_at`, `when-presence.Lease.ended_at`,
+  and `invariant.Lease.EndedAfterGrant`. Updated `S057`
+  (`crates/libpachinko/tests/queue/lease.rs`) to keep `transition-terminal.Lease.status`,
+  `S101` (`crates/libpachinko/tests/queue/expiry.rs`) to assert the dead letter's
+  `expires_at` (`at(50) + DEAD_LETTER_TTL`) after release,
+  `crates/libpachinko/tests/queue/invariants.rs` to inspect lapsed leases from
+  `tick().lapsed` and update `ended_not_after_latest_rejects_a_lease_ended_in_the_future`
+  to draw its ended lease from `tick().lapsed`, and `crates/libpachinko/tests/queue/walk.rs`
+  plus `walk/model.rs` to track departed lease IDs matching `release`'s returned
+  `LeaseId` and check `Model::mark` (`Timestamp`) / `Model::release`
+  (`(PocketFate, LeaseId)`).
+- **Queue, fixture, and HTTP tests:** Updated `crates/libpachinko/tests/queue/fixture.rs`
+  (`Fixture::ack` / `Fixture::nack` -> `Result<Timestamp, LeaseActionError>`,
+  `Fixture::release` -> `Result<(PocketFate, LeaseId), LeaseActionError>`, removed
+  `SettleOutcome`), along with `settle.rs`, `lease.rs`, `expiry.rs`, `identity.rs`
+  (`S095`), and `decay.rs`. Updated `crates/pachinko/tests/http.rs` for `ack_marks`,
+  `nack_marks` (5 ms sleep before repeat so timestamps separate, matching `client.lease`),
+  `release_requeues`, `old_lease_fenced`, `shared_id` (`S095`, both ack and exact
+  release bodies), and `ack_resets_count`. Left `crates/pachinko/tests/batch_publish.rs`
+  untouched. Verified code-line counts stay below `rustqual.toml`'s `1000`-line test cap
+  (`expiry.rs`: `987`, `http.rs`: `907`).
+- **Python double tests:** Removed `publish_answers_nothing` from
+  `double/tests/fixtures.py` and updated `test_publish.py`, `test_deferral.py`,
+  `test_endings.py`, `test_expiry.py`, `test_ack_nack.py`, `test_settle.py`, and
+  `test_pull.py` (plus their module docstrings/comments) to check `PublishOutcome` values
+  (`"created"`, `"new_key"`, `"superseded"`, `"stale"`), `Batch.expires_at`,
+  `ack`/`nack`/`renew` expiry answers, and `(("queued" | "idle"), lease_id)` release
+  answers. Uses the `StrEnum` string values so tests import without `ImportError` until
+  Step 8 exports `PublishOutcome` and `PocketFate` alongside `test_interface.py`.
+- **Expected red state:** Rust's two revive corners (`S023` corner 1 and `S108`) already
+  return `PublishOutcome::NewKey` against the existing publish code and will be proven
+  by a deliberate break at Step 7. All other Step 6 tests are red against Step 5 code:
+  `libpachinko` tests fail to compile on removed `SettleOutcome`, changed
+  `ack`/`nack`/`release` signatures, and unextracted private `release_lease`, while
+  `crates/pachinko/tests/http.rs` and `double/tests/*.py` compile/import and fail on
+  answer assertions.
+- **Manager runs required:**
+  - `MANAGER TO RUN: just check-quint` (pending `just verify-quint` at `97059bf` and re-check after `T51-2` doc-only text update)
+  - `MANAGER TO RUN: just test` (confirming Step 6 Rust compile/runtime red state)
+  - `MANAGER TO RUN: just python-double` (confirming Step 6 Python double assertion failures without `ImportError`)
+  - `MANAGER TO RUN: just check` (confirming docs/catalog/lints stay clean aside from expected red tests)
+
 ### The code, the load generator and `just semver` (step 7)
 
 ### The double and `double/SPEC-NOTES.md` (step 8)

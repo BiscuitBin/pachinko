@@ -3,11 +3,9 @@ batch's size and order, `NoPocketAvailable`, the held set, and a consumer id's
 first use.
 
 Each scenario test drives `Queue`'s trigger methods. The batch is the pull's
-answer, so it is read from `Queue.pull`'s return value; the lease, its
-`granted_at` and `expires_at`, and each handed record's held fields are read
-through the snapshot. Neither the specification's `Batch` nor its `Renew`
-carries an expiry (spec note N13), so a test reads every expiry from the
-snapshot's lease.
+answer, so it and its `expires_at` are read from `Queue.pull`'s return value;
+the lease, its `granted_at` and `expires_at`, and each handed record's held
+fields are checked through the snapshot as well.
 
 The guard tests at the end ask the registered tables' guards and the batch's
 `oldest` directly, on hand-built snapshots whose tuple order, key order and
@@ -124,9 +122,13 @@ class FirstUseTest(unittest.TestCase):
         queued_pockets = [p.key for p in state.pockets if p.status is PocketStatus.QUEUED]
         self.assertEqual(queued_pockets, ["b"], "the second caller claimed nothing")
         self.assertEqual(check(state), ())
-        self.assertIsNone(queue.ack("shared", first.lease, "a1"), "either caller acks what the other was handed")
+        self.assertEqual(
+            queue.ack("shared", first.lease, "a1"),
+            T0 + 400 + LEASE_TTL,
+            "either caller acks what the other was handed",
+        )
         self.assertEqual(record(queue.snapshot(), "a", "a1").mark, Mark.ACKED)
-        self.assertIsNone(queue.release("shared", first.lease))
+        self.assertEqual(queue.release("shared", first.lease), ("queued", first.lease))
         after = queue.snapshot()
         (ended,) = after.leases
         self.assertEqual((ended.id, ended.status), (first.lease, LeaseStatus.RELEASED))
@@ -151,6 +153,7 @@ class ClaimTest(unittest.TestCase):
         self.assertEqual(answer.lease >> 80, now)
         self.assertEqual(state.last_lease_id, answer.lease)
         self.assertEqual((answer.consumer, answer.lease, answer.pocket), ("c1", lease.id, "pk"))
+        self.assertEqual(answer.expires_at, now + LEASE_TTL)
         view = queue.lease_view("c1")
         assert view is not None
         self.assertEqual(view.lease_id, answer.lease)
@@ -195,6 +198,7 @@ class WithinLeaseTest(unittest.TestCase):
         self.assertIsNone(active_lease(queue.snapshot(), "c1"))
         self.assertIsNone(queue.lease_view("c1"))
         first = batch(queue, "c1", 1)
+        self.assertEqual(first.expires_at, T0 + LEASE_TTL)
         state = queue.snapshot()
         before = active_lease(state, "c1")
         assert before is not None
@@ -207,6 +211,7 @@ class WithinLeaseTest(unittest.TestCase):
         clock.advance(400)
         second = batch(queue, "c1", 1)
         extended = T0 + 400 + LEASE_TTL
+        self.assertEqual(second.expires_at, extended)
         state = queue.snapshot()
         after = active_lease(state, "c1")
         assert after is not None
