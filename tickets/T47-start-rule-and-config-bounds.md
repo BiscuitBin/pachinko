@@ -6132,7 +6132,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          -- queue.latest never decreases, and no stamp of a past event is
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-5a-context-queue-config`.
+Manager's run, at `059eb82` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ##### Draft `form-5b-context-queue-optional-params`
 
@@ -6874,7 +6880,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          -- queue.latest never decreases, and no stamp of a past event is
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-5b-context-queue-optional-params`.
+Manager's run, at `059eb82` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 #### Comparison
 
