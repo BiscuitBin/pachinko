@@ -309,7 +309,6 @@ fn a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_emp
 // scenario: S033
 // obligation: rule-success.PullFindsNoPocket
 // obligation: rule-failure.PullClaimsFrontPocket.3
-// obligation: rule-failure.PullFindsNoPocket.1
 // obligation: rule-failure.PullClaimsNothing.2
 #[test]
 fn a_pull_with_no_queued_pocket_returns_no_pocket_available_not_an_error() {

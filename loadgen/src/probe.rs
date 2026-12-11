@@ -148,9 +148,22 @@ fn drain(options: &Options, run: usize) -> Result<(), Vec<String>> {
         Pull::NothingClaimed => Err(String::from(
             "drain check pulled with limit 1 and was answered nothing_claimed",
         )),
-        other @ Pull::Batch { .. } => Err(format!(
-            "after the drain a pocket was still queued: {other:?}"
-        )),
+        Pull::Batch {
+            lease_id,
+            pocket_key,
+            record_keys,
+            ..
+        } => {
+            let released = client
+                .release(&lease_id, &check)
+                .err()
+                .map_or_else(String::new, |error| {
+                    format!("; releasing the check's lease failed: {error}")
+                });
+            Err(format!(
+                "after the drain pocket {pocket_key} was still queued, with {record_keys:?}{released}"
+            ))
+        }
     });
     checked.map_err(|error| vec![error])
 }

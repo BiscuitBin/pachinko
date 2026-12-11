@@ -342,7 +342,8 @@ flowchart LR
         t_dexp(["DeadLetter.expires_at<br/>DEAD_LETTER_EXPIRES_AT"]) --> DeadLetterDecays
     end
     PublishNewKey & Supersede & DeferBehindHeldVersion -.-> t_touch
-    PullWithinLease & PullClaimsFrontPocket -. "0..N" .-> t_handed
+    PullWithinLease -. "0..N" .-> t_handed
+    PullClaimsFrontPocket -. "1..N" .-> t_handed
     LeaseLapses -.-> t_lapsed
     ReleaseRequeuesPocket & ReleaseIdlesEmptyPocket & LeaseExpiryParksPocket & LeaseExpiryKeepsPocketAtFront & LeaseExpiryIdlesEmptyPocket --> end_lease
     classDef trigger fill:#e8f0fe,stroke:#1a56db,color:#000

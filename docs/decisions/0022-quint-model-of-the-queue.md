@@ -353,7 +353,10 @@ Note of 2026-12-10: T46 added `limit >= 1` to `guard_PullClaimsFrontPocket` and
 ([decision 0025](0025-caller-contract.md)). Counted from the parsed model, it now has
 11 rules, 40 properties, 11 witnesses and 23 mutants, with `t46-pull-below-one-claims-pocket`
 aimed at `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` aimed at
-`effect_PullClaimsNothing` (20 distinct properties targeted by the 23 mutants).
+`effect_PullClaimsNothing` (20 distinct properties targeted by the 23 mutants). With a
+fourth pull rule, the pull rules under "Consequences" are four: `LeaseHolderPullsWithinLease`
+says that a pull by a consumer with an active lease in `prev` fires none of the other
+three, where that section says "neither other pull rule".
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under

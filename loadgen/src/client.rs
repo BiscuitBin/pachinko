@@ -347,6 +347,14 @@ mod tests {
             parse_pull("/consumers/c/pull", &json!({"outcome": "nothing_claimed"})),
             Ok(Pull::NothingClaimed)
         ));
+        assert!(matches!(
+            parse_pull(
+                "/consumers/c/pull",
+                &json!({"outcome": "batch", "lease_id": "l", "pocket_key": "p", "expires_at": 5, "records": []})
+            ),
+            Ok(Pull::Batch { expires_at: 5, .. })
+        ));
+        assert!(parse_pull("/consumers/c/pull", &json!({"outcome": "batch"})).is_err());
         assert!(parse_pull("/consumers/c/pull", &json!({"outcome": "other"})).is_err());
     }
 }

@@ -324,9 +324,11 @@ class BatchSizeTest(unittest.TestCase):
         assert before.latest is not None
         self.assertEqual(before.latest, T0)
         self.assertLess(before.latest, clock.now())
+        reads = clock.reads
         self.assertEqual(queue.pull("c1", 0), NothingClaimed("c1"))
         self.assertEqual(queue.snapshot(), before)
         self.assertEqual(lease_ids.drawn, 0)
+        self.assertEqual(clock.reads, reads)
         self.assertIsNone(queue.lease_view("c1"))
         claimed = batch(queue, "c2", 2)
         self.assertEqual((claimed.pocket, keys(claimed)), ("pk", ["r0", "r1"]))
@@ -334,21 +336,23 @@ class BatchSizeTest(unittest.TestCase):
 
     # scenario: S032
     def test_a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed(self) -> None:
-        queue, clock, lease_ids = pocket_of(2)
-        queue.tick()
-        clock.advance(50)
         for limit in (-1, -(2**63)):
             with self.subTest(limit=limit):
+                queue, clock, lease_ids = pocket_of(2)
+                queue.tick()
+                clock.advance(50)
                 before = queue.snapshot()
                 assert before.latest is not None
                 self.assertEqual(before.latest, T0)
                 self.assertLess(before.latest, clock.now())
+                reads = clock.reads
                 self.assertEqual(queue.pull("c1", limit), NothingClaimed("c1"))
                 self.assertEqual(queue.snapshot(), before)
                 self.assertEqual(lease_ids.drawn, 0)
+                self.assertEqual(clock.reads, reads)
                 self.assertIsNone(queue.lease_view("c1"))
-        claimed = batch(queue, "c2", 10)
-        self.assertEqual((claimed.pocket, keys(claimed)), ("pk", ["r0", "r1"]))
+                claimed = batch(queue, "c2", 10)
+                self.assertEqual((claimed.pocket, keys(claimed)), ("pk", ["r0", "r1"]))
 
     # scenario: S108
     def test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued(self) -> None:
@@ -361,8 +365,10 @@ class BatchSizeTest(unittest.TestCase):
                 assert before.latest is not None
                 self.assertEqual(before.latest, T0)
                 self.assertLess(before.latest, clock.now())
+                reads = clock.reads
                 self.assertEqual(queue.pull("c1", limit), NothingClaimed("c1"))
                 self.assertEqual(queue.snapshot(), before)
+                self.assertEqual(clock.reads, reads)
                 self.assertEqual(lease_ids.drawn, 0)
         publish(queue, "pk", "r0")
         batch(queue, "c1", 1)
@@ -373,8 +379,10 @@ class BatchSizeTest(unittest.TestCase):
                 assert before.latest is not None
                 self.assertEqual(before.latest, T0 + 50)
                 self.assertLess(before.latest, clock.now())
+                reads = clock.reads
                 self.assertEqual(queue.pull("c2", limit), NothingClaimed("c2"))
                 self.assertEqual(queue.snapshot(), before)
+                self.assertEqual(clock.reads, reads)
                 self.assertEqual(lease_ids.drawn, 1)
 
 

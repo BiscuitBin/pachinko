@@ -297,6 +297,28 @@ async fn a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_over_http()
     serve_while(limit_zero_no_lease).await;
 }
 
+/// A negative limit with no lease claims nothing over the wire as well. S032 pins it in
+/// the library; this driver is untagged because S032 is not a wire scenario.
+fn negative_limit_no_lease(client: &Client) {
+    assert_eq!(client.publish("pk", "k1", 1, b"x").0, 200);
+    for limit in [-1, i64::MIN] {
+        assert_eq!(
+            client.pull("c1", limit),
+            (200, json!({"outcome": "nothing_claimed"})),
+            "limit {limit}"
+        );
+        assert_eq!(client.lease("c1"), (204, Value::Null), "limit {limit}");
+    }
+    let (status, batch) = client.pull("c2", 1);
+    assert_eq!((status, &batch["outcome"]), (200, &json!("batch")));
+    assert_eq!(batch["pocket_key"], json!("pk"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed_over_http() {
+    serve_while(negative_limit_no_lease).await;
+}
+
 // scenario: S033
 // obligation: rule-success.PullFindsNoPocket
 fn no_pocket(client: &Client) {
