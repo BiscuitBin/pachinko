@@ -1569,3 +1569,64 @@ Observations from the probe:
   `hyper-1.12.0` `src/proto/h1/io.rs:213` and `axum`/`hyper-util`'s server builder could
   not be inspected offline here; this behaviour is recorded as observed and unexplained
   rather than guessed.
+
+### Stop 1 answers and review delta (step 3, 2026-12-11)
+
+Maintainer answers received through the question dialog on 2026-12-11:
+
+- **Q1, attachment point.**
+  - *Question:* The 2026-12-10 request says "a context field stored with the pocket and
+    returned on pull", whereas in `docs/specs/pachinko.allium`, `Supersede`,
+    `DeferBehindHeldVersion`, `DropStalePublish`, `RequeueUnsettledRecord`,
+    `SupersedeUnsettledHeldVersion`, `ConsumeAcked*` and `DeadLetterNacked*` act on
+    records and on versions of a record (and a held record with a deferred version carries
+    two versions at once). Should the research and Options B/C/D evaluate context attached
+    to a pocket, a record slot, one version of a record, or compare all three?
+  - *Maintainer answer (2026-12-11):* `"option 1, but only look at per version and record. When I said pocket I meant record."`
+  - *Scope fixed by Q1:* The 2026-12-10 request's "stored with the pocket" meant the
+    record, per the maintainer (the Context quote of the request stays verbatim). Options
+    B, C and D, the worked cases and the mixed batch compare **two** attachments: **one
+    version of a record** (the primary candidate) and **the record slot**. Pocket-level
+    attachment is **not** studied.
+- **Q2, shed retention (`SupersededRecord` and `DeadLetter`).**
+  - *Question:* Given `T39`'s 2026-11-24 ruling ("An operator lists both shed queues,
+    read-only. There is no replay and no consuming.", `tickets/T39-decide-q2-q6.md`,
+    `status: deferred`), should Options B/C/D evaluate retaining trace context on
+    `SupersededRecord` and `DeadLetter`, dropping it on shed, or comparing both?
+  - *Maintainer answer (2026-12-11):* `"Compare both, retain primary (Recommended)"`
+  - *Scope fixed by Q2:* Compare retaining trace context on `SupersededRecord` and
+    `DeadLetter` (bounded per version, cleared on decay) against dropping it on shed, with
+    retention as the primary candidate. Carry forward the point from the manager's outside
+    read (Codex Astra, `gpt-6-astra`, 2026-12-11): per-version caps plus decay do not
+    bound aggregate memory under `NeverRefusedForCapacity`, because live records stay
+    unbounded — that is the strongest case for dropping. Note also that the shed reader is
+    still an open question in the specification and `T39` is deferred, so retention does
+    not settle the reader's interface.
+- **Q3, sources (standards and split queues/brokers inventory, including Pro editions).**
+  - *Question:* Confirm reading the six primary standards (W3C Trace Context, W3C Baggage,
+    W3C Trace Context AMQP draft, W3C Trace Context MQTT draft, OpenTelemetry messaging
+    semantic conventions plus SDK span-link limits, CloudEvents distributed-tracing
+    extension) and surveying the 15 split queues and brokers (`Apache Kafka`,
+    `RabbitMQ (AMQP 0-9-1)`, `RabbitMQ (AMQP 1.0)`, `NATS JetStream`, `AWS SQS`, `AWS SNS`,
+    `Google Cloud Pub/Sub`, `Azure Service Bus`, `Redis Streams`, `BullMQ`, `Celery`,
+    `Sidekiq`, `Temporal`, `River`, `Oban`), and state whether paid/Pro editions are in
+    scope where primary docs distinguish their tracing features.
+  - *Maintainer answer (2026-12-11):* `"Confirm, Pro editions in (Recommended)"`
+  - *Scope fixed by Q3:* Read all six standards and all 15 split system rows. Include paid
+    or Pro editions (River Pro, Oban Pro, BullMQ Pro, Sidekiq Pro/Enterprise, and others)
+    where official primary docs distinguish their tracing features.
+- **Q4, the rest (Question 4 nack mapping, Question 6 service-side spans comparison, and
+  inward-only links on `docs/explanation/distributed-tracing.md`).**
+  - *Question:* Confirm (a) that Question 4 covers supersede, deferral, release or lapse
+    redelivery, dead-lettering and lease-read recovery (a nack dead-letters the version
+    and never redelivers it); (b) that Question 6 compares service-only instrumentation in
+    `crates/pachinko` driven by `libpachinko`'s pure outcomes against a new `libpachinko`
+    effect trait, beside Option C; and (c) that `docs/explanation/distributed-tracing.md`
+    links inward only, leaving `docs/reference/documentation-contract.md` unchanged.
+  - *Maintainer answer (2026-12-11):* `"Confirm (a), (b) and (c) (Recommended)"`
+- **Review delta at the maintainer's instruction (2026-12-11):**
+  - *Maintainer instruction (2026-12-11):* `"When appropriate, have Codex Astra perform a reviews, in addition to Sol."`
+  - *Delta from the ticket's Sol-only text:* At checkpoints `T69-1` (step 7) and `T69-2`
+    (step 13), the manager runs Codex Astra (`gpt-6-astra`) beside Codex Sol
+    (`gpt-6.2-sol`), both lenses, and triages both. The review wording in the ticket's
+    steps is left unedited; this hand-back entry records the delta.
