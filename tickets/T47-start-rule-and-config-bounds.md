@@ -7090,7 +7090,7 @@ Step-4 review fixes applied at `a9b6789` (comment-only edits to `docs/specs/pach
 
 - `T47-4-01`: qualified the Clock section comments (`docs/specs/pachinko.allium:399-408`) to distinguish an existing `Queue` (where a rule reading no clock leaves `queue.latest` alone) from `StartDeployment` (which initializes `latest` to `earliest_timestamp()` with no clock read and no `at` timestamp), and scoped "An outcome has one time" to "Every clocked outcome has one time".
 - `T47-4-02`: added the initial `0` case ("or 0 immediately after a fresh start before any lease has been granted") to `Queue.last_lease_id`'s field comment (`docs/specs/pachinko.allium:126-129`).
-- Re-check after comment fixes (`just check-specs`, `just analyse-specs`, `just plan-spec pachinko`): MANAGER TO RUN.
+- Re-check after comment fixes: the manager's `just check` at `b1ffe3f` ran `just check-specs` and `just analyse-specs` (each exit 0, `diagnostics: []`, `findings: []`); `just plan-spec pachinko` at `a1cc099`: exit 0, `diagnostics` 0, 249 obligations, unchanged.
 
 #### Step 5: the tests, red first
 
@@ -7180,8 +7180,14 @@ Local checks run at `adfb663` (sandbox has `cargo`/`rustc 1.99.1` and `sh`, no `
 
 Recipes not runnable in this sandbox (at `adfb663` + this hand-back commit):
 
-- `just check-specs`, `just analyse-specs`, `just plan-spec pachinko`: MANAGER TO RUN.
-- `just fmt-check`, `just clippy`, `just test`, `just test-doc`, `just test-doc-default`, `just coverage`, `just doc`, `just effects`, `just metrics`, `just features`, `just semver`, `just check`: MANAGER TO RUN.
+- The manager ran them locally; `just test` and `just clippy` run inside `just coverage` and `just check`.
+
+Manager's runs at `b1ffe3f` (steps 5 and 6 landed):
+
+- `PATH="$HOME/.cargo/bin:$PATH" just check`: exit 0; last line `All checks passed and the worktree is unchanged.`; `git status --short` empty. It ran check-specs and analyse-specs (exit 0, no diagnostics or findings), clippy, test-doc, test-doc-default, coverage, doc, effects, metrics, features, check-quint among its recipes.
+- `just coverage` (inside `just check`): TOTAL lines 99.04% (5331 lines, 51 missed); regions 98.36%; functions 99.25%.
+- `just effects` (inside `just check`): "effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs; effects: the fixture trips every ban exactly once, and pachinko trips none."
+- `just semver`: exit 0; "semver: libpachinko baseline 611a86e1bf72cd5db20a68d61ed6dab6efa42fcc" ... "Summary no semver update required". The baseline is the merge base with `main` (`611a86e`, T19's merge), which has no `crates/libpachinko/src/error.rs`, so this report does not measure T47's change. T47 replaces `ConfigError::MaxConsecutiveExpiriesZero` and `MaxPullBatchZero` with `ConfigError::ConfigRefused(ConfigViolations)`: a breaking change to a public enum, recorded in `CHANGELOG.md`.
 
 #### Step 7: the double and the Quint model
 
@@ -7203,7 +7209,7 @@ Local checks at `7289b62`:
 - `rg -c 'impl-choice' double/tests double/pachinko_double`: exit `0`; matches `double/tests/test_lease_end.py:1` (`N26`) and `double/tests/test_pull.py:1` (`N14`) only.
 - `rg -n 'impl-choice \(spec note N(04|09|16)\)' double/tests double/pachinko_double`: exit `1` (zero matches).
 - Local sanity run on sandbox Python 3.12 (`PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`): exit `0` (`Ran 311 tests in 1.060s`, `OK`). This is a Python 3.12 sanity run only; the pinned recipe requires Python 3.14 or newer.
-- `just python-double`: MANAGER TO RUN.
+- `just python-double` (manager, at `a1cc099`, Python 3.14 from pixi): exit 0, `Ran 311 tests in 0.791s`, `OK`.
 
 ##### Step 7 Stop (STOP 3): Quint `init`, `PullBatchPositive`, and `qm05-zero-pull-batch.patch`
 
@@ -7233,10 +7239,50 @@ Scratch `init` change against `quint/pachinko.qnt` (for two local scratch copies
 
 Four runs from `scripts/verify-quint.sh` (lines 24–26, 599–600, 1038) and `quint/verify.txt` (`pachinko_walk max-steps=5`), with `<patched>` the scratch copy carrying the `init` diff plus `quint/mutants/qm05-zero-pull-batch.patch`, `<twin>` the scratch copy carrying only the `init` diff, and `<port>` a fresh free loopback port (never `8822`, as `scripts/verify-quint.sh` assigns) — MANAGER TO RUN and quote all four outputs with their exit statuses:
 
-1. Patched copy, `PullBatchPositive`: `FORCE_COLOR=0 just quint verify <patched> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants PullBatchPositive` — MANAGER TO RUN.
-2. Patched copy, `Canary`: `FORCE_COLOR=0 just quint verify <patched> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants Canary` — MANAGER TO RUN.
-3. Unpatched twin, `PullBatchPositive`: `FORCE_COLOR=0 just quint verify <twin> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants PullBatchPositive` — MANAGER TO RUN.
-4. Unpatched twin, `Canary`: `FORCE_COLOR=0 just quint verify <twin> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants Canary` — MANAGER TO RUN.
+1. Patched copy, `PullBatchPositive`: `FORCE_COLOR=0 just quint verify <patched> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants PullBatchPositive` — manager, at `a1cc099`:
+
+   ```text
+   Found a deadlock.
+   [State 0] {  }
+   [violation] Found an issue (8711ms).
+     ❌ PullBatchPositive
+   error: reached a deadlock
+   error: recipe `quint` failed on line 629 with exit code 1
+   exit 1
+   ```
+
+2. Patched copy, `Canary`: `FORCE_COLOR=0 just quint verify <patched> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants Canary` — manager, at `a1cc099`:
+
+   ```text
+   Found a deadlock.
+   [State 0] {  }
+   [violation] Found an issue (7343ms).
+   Warning: could not determine violated invariants: Variable last not set
+   error: reached a deadlock
+   error: recipe `quint` failed on line 629 with exit code 1
+   exit 1
+   ```
+
+3. Unpatched twin, `PullBatchPositive`: `FORCE_COLOR=0 just quint verify <twin> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants PullBatchPositive` — manager, at `a1cc099`:
+
+   ```text
+   [ok] No violation found (36593ms).
+   exit 0
+   ```
+
+4. Unpatched twin, `Canary`: `FORCE_COLOR=0 just quint verify <twin> --main=pachinko_walk --init=init --step=step --max-steps=5 --verbosity=4 --server-endpoint=localhost:<port> --invariants Canary` — manager, at `a1cc099`:
+
+   ```text
+   [violation] Found an issue (7589ms).
+     ❌ Canary
+   error: found a counterexample
+   error: recipe `quint` failed on line 629 with exit code 1
+   exit 1
+   ```
+
+The manager built `<twin>` and `<patched>` as `ai_tmp/stop3/twin/quint/pachinko.qnt` and `ai_tmp/stop3/patched/quint/pachinko.qnt` (the `init` diff above with `patch -p1`, and the mutant's diff body on the patched copy), chose a free loopback port, and ran the four in that order on 2026-12-11 between 01:01:36 and 01:02:46 local time; no other Apalache was running.
+
+What they show: the twin is sound (run 3 `[ok]`, run 4 a counterexample to `Canary`). Both runs on the patched copy end in a deadlock at an empty `[State 0]` with exit 1: once `init` requires `max_pull_batch >= 1`, the patched model has no start state. Run 2 is the deadlock the ticket names as "neither" an answer of no state checked nor a counterexample: Apalache reports the unsatisfiable `init` as a deadlock. Run 1 prints a cross mark for `PullBatchPositive` beside the deadlock, which is not a counterexample: `scripts/verify-quint.sh` (`is_cex`, line 661) refuses a log that says `error: reached a deadlock`, so the unchanged patch would fail `just verify-quint` under such an `init`.
 
 How the four runs answer the expectation:
 
