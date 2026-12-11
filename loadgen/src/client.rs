@@ -352,7 +352,8 @@ mod tests {
                 "/consumers/c/pull",
                 &json!({"outcome": "batch", "lease_id": "l", "pocket_key": "p", "expires_at": 5, "records": []})
             ),
-            Ok(Pull::Batch { expires_at: 5, .. })
+            Ok(Pull::Batch { ref lease_id, ref pocket_key, expires_at: 5, .. })
+                if lease_id == "l" && pocket_key == "p"
         ));
         assert!(parse_pull("/consumers/c/pull", &json!({"outcome": "batch"})).is_err());
         assert!(parse_pull("/consumers/c/pull", &json!({"outcome": "other"})).is_err());

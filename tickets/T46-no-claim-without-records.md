@@ -1,7 +1,7 @@
 ---
 id: T46
 title: "No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket (finding 11, ruled)"
-status: todo
+status: done
 depends_on: [T43]
 parallel_with: []
 branch: ticket/t46-no-claim-without-records
@@ -527,62 +527,77 @@ spelling, so a new title or test name that keeps those three words in a row, suc
 one ending "claims no pocket", fails it: word the new names otherwise, or narrow the
 pattern and say so in the hand-back.
 
+The block below runs each search's positive control itself, on the base tree `6778e9b`.
+Each check prints `exit 0` or `FAILED`. The block counts the failures, and its last line
+exits non-zero if any check failed (T46-3 review). A ticket that renumbers T46's
+scenarios updates the `tag` rows, which pin each id to its test by name.
+
 ```bash
 set -o pipefail
-just check-specs; echo "exit $?"
-just analyse-specs; echo "exit $?"
-rule() { awk -v r="rule $1 {" '$0 == r {on=1} on {print} on && /^}$/ {exit}' docs/specs/pachinko.allium; }
-# the new guard sits once in each of PullClaimsFrontPocket and PullFindsNoPocket ("exit 0" each)
+fail=0
+# ok LABEL STATUS: a command that must exit 0
+ok() { if [ "$2" -eq 0 ]; then echo "$1: exit 0"; else echo "$1: exit $2, FAILED"; fail=$((fail + 1)); fi; }
+# want LABEL STATUS GOT WANT: a read that must exit 0 and print exactly WANT
+want() { if [ "$2" -eq 0 ] && [ "$3" = "$4" ]; then echo "$1: ${3:-empty}, exit 0"; else echo "$1: ${3:-empty} (exit $2, want ${4:-empty}), FAILED"; fail=$((fail + 1)); fi; }
+# some LABEL STATUS N: a positive control that must exit 0 and count at least one match
+some() { if [ "$2" -eq 0 ] && [ "${3:-0}" -gt 0 ]; then echo "$1: $3, exit 0"; else echo "$1: ${3:-none} (exit $2), FAILED"; fail=$((fail + 1)); fi; }
+# none LABEL STATUS: an rg search that must match nothing (rg exits 1; 2 is an error)
+none() { if [ "$2" -eq 1 ]; then echo "$1: no match, exit 0"; else echo "$1: rg exit $2, FAILED"; fail=$((fail + 1)); fi; }
+# total: sum rg -c's per-file counts; with pipefail an rg error still fails the read
+total() { awk -F: '{s+=$NF} END {print s+0}'; }
+spec=docs/specs/pachinko.allium
+rule() { awk -v r="rule $1 {" '$0 == r {on=1} on {print} on && /^}$/ {exit}' "$spec"; }
+just check-specs; ok "check-specs" $?
+just analyse-specs; ok "analyse-specs" $?
+# the new guard sits once in each of PullClaimsFrontPocket and PullFindsNoPocket, the complementary one once in PullClaimsNothing, and two rules carry limit >= 1
 for r in PullClaimsFrontPocket PullFindsNoPocket; do
-  n=$(rule "$r" | rg -c '^    requires: limit >= 1$')
-  if [ "$n" = 1 ]; then echo "$r count $n exit 0"; else echo "$r count ${n:-none} exit 1"; fi
+  n=$(rule "$r" | rg -c '^    requires: limit >= 1$'); want "$r limit >= 1" $? "$n" 1
 done
-# PullClaimsNothing carries the complementary guard once ("exit 0")
-n=$(rule PullClaimsNothing | rg -c '^    requires: limit < 1$')
-if [ "$n" = 1 ]; then echo "PullClaimsNothing count $n exit 0"; else echo "PullClaimsNothing count ${n:-none} exit 1"; fi
-# exactly two rules in the module carry requires: limit >= 1 ("exit 0")
-n=$(rg -c '^    requires: limit >= 1$' docs/specs/pachinko.allium)
-if [ "$n" = 2 ]; then echo "module count $n exit 0"; else echo "module count ${n:-none} exit 1"; fi
-# the four Pull rules each have one when: line, all the same (T46-2 B08; "exit 0")
-w=$(for r in PullWithinLease PullClaimsFrontPocket PullFindsNoPocket PullClaimsNothing; do rule "$r" | rg '^    when: '; done)
-lines=$(printf '%s\n' "$w" | rg -c '^    when: Pull\(')
-forms=$(printf '%s\n' "$w" | sort -u | rg -c '^    when: ')
-if [ "$lines" = 4 ] && [ "$forms" = 1 ]; then e=0; else e=1; fi
-echo "Pull triggers ${lines:-none} lines ${forms:-none} forms exit $e"
-# positive control: the guarantee is found in the file the next search reads (exit 0)
-rg -c '@guarantee OldestFirst' docs/specs/pachinko.allium; echo "exit $?"
-# the old promise is gone from the module: rg must exit 1, so this prints "exit 0"
-rg -n -U 'not positive\s+(--\s+)?yields an empty batch' docs/specs/pachinko.allium
-status=$?; if [ "$status" -eq 1 ]; then echo "exit 0"; else echo "exit 1 (rg $status)"; fi
-# positive control: the trees are read and the word is found (exit 0)
-rg -c -i 'limit' crates docs/reference README.md | head -3; echo "exit $?"
-# positive control at the base: N19's old heading matches the new alternative (exit 0)
-git show 6778e9b:double/SPEC-NOTES.md | rg -c -i 'not[-\s#]+positive[-\s#]+still[-\s#]+claims'; echo "exit $?"
-# no text says a non-positive limit claims a pocket: rg must exit 1
-rg -n -U -i 'zero(\s|//[/!]?)+or(\s|//[/!]?)+less(\s|//[/!]?)+claims|zero.limit(\s|_)pull(\s|_)claims|not[-\s#]+positive[-\s#]+still[-\s#]+claims' \
-  crates docs/reference docs/explanation docs/project README.md double
-status=$?; if [ "$status" -eq 1 ]; then echo "exit 0"; else echo "exit 1 (rg $status)"; fi
-# no text counts three Pull rules (ruled 2026-12-10: four, one always holds): rg must exit 1
-rg -n -U -i 'three(\s|#)+Pull(\s|#)+(rules|rows)|one(\s|#)+of(\s|#)+the(\s|#)+three(\s|#)+(Pull(\s|#)+rows(\s|#)+)?always' double
-status=$?; if [ "$status" -eq 1 ]; then echo "exit 0"; else echo "exit 1 (rg $status)"; fi
-count() { rg -c "$1" "$2" | awk -F: '{s+=$NF} END {print s+0}'; }
-# S031, S032, S108 and S109 each tagged once in the library suite and once in the double; S031 once on the wire ("exit 0" each)
-for s in S031 S032 S108 S109; do
-  n=$(count "^// scenario: $s\$" crates/libpachinko/tests)
-  if [ "$n" = 1 ]; then echo "$s library $n exit 0"; else echo "$s library $n exit 1"; fi
-  n=$(count "^    # scenario: $s\$" double/tests)
-  if [ "$n" = 1 ]; then echo "$s double $n exit 0"; else echo "$s double $n exit 1"; fi
-done
-n=$(count '^// scenario: S031$' crates/pachinko/tests)
-if [ "$n" = 1 ]; then echo "S031 wire $n exit 0"; else echo "S031 wire $n exit 1"; fi
-just plan-spec pachinko; echo "exit $?"
-just test; echo "exit $?"
-just coverage; echo "exit $?"
-just effects; echo "exit $?"
-just semver; echo "exit $?"
-just python-double; echo "exit $?"
-just check; echo "exit $?"
-git status --short; echo "exit $?"
+n=$(rule PullClaimsNothing | rg -c '^    requires: limit < 1$'); want "PullClaimsNothing limit < 1" $? "$n" 1
+n=$(rg -c '^    requires: limit >= 1$' "$spec"); want "module limit >= 1" $? "$n" 2
+# the four Pull rules and the Consuming surface's provides name one Pull form (T46-2 B08, T46-3 B2-02)
+forms=$(for r in PullWithinLease PullClaimsFrontPocket PullFindsNoPocket PullClaimsNothing; do rule "$r" | sed -n 's/^    when: \(Pull(.*)\)$/\1/p'; done
+  awk '/^surface Consuming \{/,/^}$/' "$spec" | sed -n 's/^        \(Pull(.*)\)$/\1/p' | sed 's/party\.id/consumer/'); s=$?
+lines=$(printf '%s\n' "$forms" | wc -l | tr -d ' ')
+distinct=$(printf '%s\n' "$forms" | sort -u | wc -l | tr -d ' ')
+want "Pull forms in the four rules and Consuming" "$s" "$lines lines, $distinct form" "5 lines, 1 form"
+# the old promise is gone from the module, read beside a positive control on the same file
+n=$(rg -c '@guarantee OldestFirst' "$spec"); want "OldestFirst guarantee" $? "$n" 1
+rg -n -U 'not positive\s+(--\s+)?yields an empty batch' "$spec"; none "no empty-batch promise" $?
+# no text says a limit below 1 claims a pocket, and none counts three Pull rules; each search first matches the base tree
+stale='zero(\s|//[/!]?)+or(\s|//[/!]?)+less(\s|//[/!]?)+claims|zero.limit(\s|_)pull(\s|_)claims|not[-\s#]+positive[-\s#]+(still[-\s#]+)?claims[-\s#]+a[-\s#]+pocket'
+three='three(\s|#)+Pull(\s|#)+(rules|rows)|one(\s|#)+of(\s|#)+the(\s|#)+three(\s|#)+(Pull(\s|#)+rows(\s|#)+)?always'
+base=$(mktemp -d) && git archive 6778e9b crates docs/reference docs/explanation docs/project README.md double | tar -x -C "$base"; ok "base tree 6778e9b read" $?
+n=$(cd "$base" && rg -c -U -i "$stale" crates docs/reference docs/explanation docs/project README.md double | total); some "stale text at the base" $? "$n"
+n=$(cd "$base" && rg -c -U -i "$three" double | total); some "three Pull rules at the base" $? "$n"
+rm -rf "${base:?}"
+rg -n -U -i "$stale" crates docs/reference docs/explanation docs/project README.md double; none "no stale text" $?
+rg -n -U -i "$three" double; none "no count of three Pull rules" $?
+# tag SUITE ID DIR TEST: ID is tagged once in DIR, on the line over TEST and its obligations
+tag() {
+  n=$(rg -c "^ *(//|#) scenario: $2\$" "$3" | total); want "$1 $2 tagged once" $? "$n" 1
+  n=$(rg -U -c "^ *(//|#) scenario: $2\n(// obligation: .*\n|#\[test\]\n)*( *def | *fn )$4\(" "$3" | total); want "$1 $2 on $4" $? "$n" 1
+}
+tag library S031 crates/libpachinko/tests a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued
+tag library S032 crates/libpachinko/tests a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed
+tag library S108 crates/libpachinko/tests a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued
+tag library S109 crates/libpachinko/tests a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch
+tag double S031 double/tests test_a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued
+tag double S032 double/tests test_a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed
+tag double S108 double/tests test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued
+tag double S109 double/tests test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch
+tag wire S031 crates/pachinko/tests limit_zero_no_lease
+just plan-spec pachinko; ok "plan-spec pachinko" $?
+just test; ok "test" $?
+just coverage; ok "coverage" $?
+just effects; ok "effects" $?
+just semver; ok "semver" $?
+just python-double; ok "python-double" $?
+just test-loadgen; ok "test-loadgen" $?
+just check; ok "check" $?
+st=$(git status --short); want "git status --short" $? "$st" ""
+echo "checks failed: $fail"
+[ "$fail" -eq 0 ]
 ```
 
 ## Open points
@@ -783,21 +798,24 @@ Quint model at `45d339a`:
 - Added `quint/mutants/t46-pull-below-one-claims-pocket.patch` (`# property: OldestFirst`)
   and `quint/mutants/t46-pull-claims-nothing-answers-no-pocket.patch`
   (`# property: effect_PullClaimsNothing`).
-- Manager check at `45d339a`: `just check-quint` exit 0; `just verify-quint` queued
-  locally by the manager.
+- Manager check at `45d339a`: `just check-quint` exit 0. `just verify-quint` passed
+  there; its receipt is quoted under "Verification output".
 
 ### Red tests
 
-Run on top of `45d339a` with only the updated tests in place, before any behaviour change
-in `crates/libpachinko/src/`, `crates/pachinko/src/` or `double/pachinko_double/`.
-The tests alone could not compile or import there: `45d339a` has neither
+The original reds, as their setup was incompletely recorded. They ran in the builder's
+clone on top of `45d339a`, before any behaviour change in `crates/libpachinko/src/`,
+`crates/pachinko/src/` or `double/pachinko_double/`. The updated tests alone could not
+compile or import there: `45d339a` has neither
 `PullOutcome::NothingClaimed` nor the double's `NothingClaimed`
 (`git grep -c NothingClaimed 45d339a -- crates double/pachinko_double` exits 1). The real
 input was the updated tests plus the answer type they name, whose form was not recorded
 at the time (T46-2 B02). The Rust S032 run stops at its first failing limit, `-1`, and in
 the Python S032 run the `-1` pull leased `c1`'s pocket, so the `-(2**63)` subtest did not
 meet the no-lease case. The reds under "Reds by reverting the guard (T46-2 review)" below
-supply both.
+supply both. They are separate, retrospective evidence. The acceptance criterion's "red
+before the code changed" rests on the original runs above, as recorded (T46-3 R2-C05,
+B2-09).
 
 Rust library (`cargo test --no-fail-fast --all-features --locked -p libpachinko --test queue`,
 exit 101, 4 failures):
@@ -921,51 +939,40 @@ exit 101
 
 #### Changes beyond the ruled rows (T46-2 review)
 
-- S033's title became "A pull with a positive limit and no queued pocket returns
-  `NoPocketAvailable`, not an error". The old title was false for a limit below 1, which
-  S108 covers. The test names are unchanged. This keeps an existing title true and does
-  not change a ruled title.
+- S033's title became "A pull with a positive limit, no active lease and no queued pocket
+  returns `NoPocketAvailable`, not an error". The old title was false for a limit below 1,
+  which S108 covers, and for a lease holder, which S035 covers (the lease condition was
+  added at the T46-3 review). The test names are unchanged. This keeps an existing title
+  true and does not change a ruled title.
 - S033 no longer carries `rule-failure.PullFindsNoPocket.1`. The mistag predated T46
   (`6778e9b`), because neither of S033's pulls is by a lease holder; S035
   (`crates/libpachinko/tests/queue/lease.rs`) keeps the obligation.
 - A negative limit over the wire is pinned by an untagged driver,
   `a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed_over_http`.
   S032's ruled tags stay `edge, decision:0025`.
+- Three review edits fell outside the Files touched list as it stood at `b994491`:
+  `docs/explanation/prior-art.md`, `docs/how-to/work-with-the-specs.md` and decision
+  0022's T46 note. Their rows were added at the T46-2 review. The maintainer ruled on
+  them on 2026-12-11: "Keep them in T46 (Recommended)". So they are authorised in this
+  ticket as of 2026-12-11 (T46-3 R2-C06).
 
 ### Verification output
 
-The guard probe in `Verification` was revised at T46-1 (B02) to check each rule
-(`PullClaimsFrontPocket`, `PullFindsNoPocket`, `PullClaimsNothing`) individually with
-`awk` plus the module-wide count (`2`).
+MANAGER TO QUOTE: the Verification block's output at the final commit
 
-Local sandbox checks run before pushing (gates requiring tools not installed in this
-sandbox — `just check`, `just coverage`, `just effects`, `just semver`, `just check-docs`,
-`just metrics`, `just python-double` on Python 3.14 and `just verify-quint` — are left
-for the manager):
+At `45d339a`: `just verify-quint`, the last lines of its receipt
+(`ai_tmp/verify-quint-45d339a.txt`):
 
-- `cargo fmt --all -- --check` and `cargo fmt --manifest-path loadgen/Cargo.toml -- --check`: exit 0
-- `cargo test --workspace --all-features --locked`: exit 0
-- `cargo test --doc --workspace --all-features --locked` and `cargo test --doc --workspace --locked`: exit 0
-- `cargo test --manifest-path loadgen/Cargo.toml --locked`: exit 0 (15 passed)
-- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` and
-  `cargo clippy --manifest-path loadgen/Cargo.toml --all-targets --locked -- -D warnings`: exit 0
-- `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked`: exit 0
-- `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`
-  (Python 3.12 in sandbox; manager runs `just python-double` on Python 3.14): exit 0 (308 tests, `OK`)
-- SVG XML validation (`xml.etree.ElementTree.parse` on `double/diagrams/unreachable-answers.svg`
-  and `double/diagrams/findings-notes.svg`): exit 0
-- Verification `rg` and `awk` checks (revised at T46-1, B02):
-  - `PullClaimsFrontPocket` `requires: limit >= 1`: `1`, exit 0
-  - `PullFindsNoPocket` `requires: limit >= 1`: `1`, exit 0
-  - `PullClaimsNothing` `requires: limit < 1`: `1`, exit 0
-  - `rg -c '^    requires: limit >= 1$' docs/specs/pachinko.allium`: `2`, exit 0
-  - `rg -c '@guarantee OldestFirst' docs/specs/pachinko.allium`: `1`, exit 0
-  - `rg -n -U 'not positive\s+(--\s+)?yields an empty batch' docs/specs/pachinko.allium`: no match (rg exit 1)
-  - `rg -c -i 'limit' crates docs/reference README.md | head -3`: exit 0
-  - `rg -n -U -i 'zero(\s|//[/!]?)+or(\s|//[/!]?)+less(\s|//[/!]?)+claims|zero.limit(\s|_)pull(\s|_)claims' crates docs/reference docs/explanation docs/project README.md double`: no match (rg exit 1)
-  - `rg -n -U -i 'three(\s|#)+Pull(\s|#)+(rules|rows)|one(\s|#)+of(\s|#)+the(\s|#)+three(\s|#)+(Pull(\s|#)+rows(\s|#)+)?always' double`: no match (rg exit 1)
-  - `rg -n 'scenario: S03[12]' crates/libpachinko/tests/queue/pull.rs crates/pachinko/tests/http.rs`: 3 matches, exit 0
-  - `rg -n 'scenario: S10[89]' crates/libpachinko/tests/queue/pull.rs`: 2 matches, exit 0
+```text
+verify-quint: pachinko_walk: 40 properties hold for 5 steps, in 10 pass runs
+verify-quint: quint: verified in 4019 s: 1 instance, 40 properties, 11 witnesses, 23 mutants, 45 runs, 1 receipt
+verify-quint exit 0
+```
+
+Both mutants that T46 added were caught: `t46-pull-below-one-claims-pocket` by
+`OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` by
+`effect_PullClaimsNothing`. `quint/` and `scripts/` are unchanged since `45d339a`:
+`git diff --stat 45d339a e17ea70 -- quint/ scripts/` prints nothing.
 
 ### Adversarial reviews
 
@@ -976,22 +983,82 @@ Claude subagent (neither reviewer nor builder), as §14 asks of a ticket of size
 builder was Antigravity's remote agent on `gemini-4-neon-high`; the manager (Claude
 Opus 5.5) ran the gates and reviews.
 
-- **T46-1, step 4, the specification at `5ea8d3b`.** Conformance found C01 to C04, breakage
-  B01 to B03, and one unnumbered point on `queue.latest`; none high. All valid but the
-  Vocabulary half of C02, which is T51's (under "Handed back"). Applied by the builder at
-  `b994491`: the real-guard comment on `requires: limit >= 1`, the rule name's ruling date,
-  the Clock comment's "emits its answer", the renumbered obligation tags and the five new
-  ones, the `queue.latest` assertions in S031, S032 and S108, the corrected obligation count
-  (239, not 241), and the per-rule guard probe in Verification.
-- **T46-2, step 9, the whole diff at `b994491`.** Conformance found C01 to C08, breakage B01
-  to B10. High: C01 and B01 (the double's new `latest` assertions raised `TypeError` on a
-  queue whose `latest` was still unset; fixed by the builder at `354a88b`), and B08 (T47's
-  queue-bearing `Pull` trigger would leave `PullClaimsNothing` on the old trigger after a
-  clean merge; a note for the second lander and a Verification line that catches it).
-  The rest valid in whole or part, applied at the T46-2 fix commit as listed under the
-  subsections above and in Files touched; the parts found invalid were B04's `-2` walk
-  half, B05's reads through the rule's view, B06's literal-revert coverage, and B07's
-  figure, decision 0022 and decision 0025 counts. Round 2 over the fix diff follows.
+- **T46-1, step 4, the specification at `5ea8d3b`.** Reviewer: Codex, `gpt-6.2-sol`.
+  Verdicts are in `ai_tmp/review/T46-1/verdicts.md`. Conformance found C01 to C04 and
+  breakage found B01 to B03, plus one unnumbered point on `queue.latest`; none was high.
+  All were valid except the Vocabulary half of C02, which is T51's (under "Handed back").
+  The builder applied the fixes at `b994491`:
+  - the real-guard comment on `requires: limit >= 1`;
+  - the rule name's ruling date;
+  - the Clock comment's "emits its answer";
+  - the renumbered obligation tags and the five new ones;
+  - the `queue.latest` assertions in S031, S032 and S108;
+  - the corrected obligation count (239, not 241);
+  - the per-rule guard probe in Verification.
+- **T46-2, step 9, the whole diff at `b994491`.** Reviewer: Codex, `gpt-6.2-sol`.
+  Verdicts are in `ai_tmp/review/T46-2/verdicts.md`, and the fixes are in `e17ea70`.
+  - C01, B01 (high), valid: the double's new `latest` assertions raised `TypeError`. The
+    builder fixed it at `354a88b` with a tick before the clock moves.
+  - C02, valid (low): a negative limit had no wire test. An untagged wire driver was
+    added, because S032's ruled tags stay `edge`.
+  - C03, valid: N19's heading, its anchor and the flowchart's `0..N` edge described a
+    claim that hands nothing.
+  - C04, valid: the prior-art row and S033's title still described the old answer.
+  - C05, valid in part: the how-to's counts and decision 0022's "neither other" were
+    stale. Invalid: 0022's dated notes, which are history.
+  - C06, valid: S038 was named where S039 is meant, and S033 carried a mistag that
+    predated T46.
+  - C07, valid: five paths were missing from Files touched. Their edits were needed, so
+    the paths were added.
+  - C08, valid: the base exception, the gate evidence and the `i64::MIN` red were
+    missing.
+  - B02, valid: the original reds could not be reproduced as stated. Reds made by
+    reverting the guard were added, and S032 now builds one queue per limit.
+  - B03, valid in part: the count checks printed a pass on a wrong count. Invalid at the
+    time: the block's own exit status, because each exit was quoted. T46-3 R2-C01 later
+    asked for that status too, and it was added.
+  - B04, valid in part: the HTTP half was the same as C02. Invalid: a walk regression
+    at `-2` only, since `0`, `-1` and `i64::MIN` are pinned and the walk predicts every
+    outcome.
+  - B05, valid in part: `clock.reads` assertions were added. Invalid: a read through the
+    rule's view, which moves `latest` and fails the snapshot equality.
+  - B06, valid in part: the drain check's lease release and a batch case in the parser
+    test were added. Invalid: request-level loadgen tests, because the crate sends none
+    by design.
+  - B07, valid in part: N18 was fixed, and the terminology row was handed to T51.
+    Invalid: the figure's "four" (as ruled), 0022's dated "three", and 0025's "three",
+    which counts the no-lease rules.
+  - B08 (high), valid: the T47 merge would leave `PullClaimsNothing` on the old trigger.
+    A note for the second lander and the Verification trigger-form line were added.
+  - B09, valid: a note on the S108 collisions with T48 and T51.
+  - B10, valid: a note on the T51 conflicts and on Reading B.
+- **T46-3, round 2, over `b994491..e17ea70`.** Reviewer: Codex, `gpt-6.2-sol`. Verdicts
+  are in `ai_tmp/review/T46-3/verdicts.md`. Conformance found R2-C01 to R2-C08 and
+  breakage found B2-01 to B2-10. None is high, so §14 owes no third round.
+  - R2-C01 and B2-01 (medium), valid: a failed read could still print a pass, and the
+    block ended 0. Each check now tests the read's status and the exact count, asserts
+    an empty `git status --short`, and counts failures; the last line exits non-zero.
+  - R2-C02 and B2-10 (medium/low), valid: the verification record was stale. It is now a
+    placeholder for the final run plus the `45d339a` Quint receipt, and
+    `just test-loadgen` joins the block.
+  - R2-C03 and B2-03 (medium), valid: the T47 note now covers the double's `SPEC_WHEN`
+    clock-trigger parser.
+  - R2-C04 and B2-07 (low), valid: S033's title now names "no active lease".
+  - R2-C05 and B2-09 (low), valid: the original reds are labelled as incompletely
+    recorded and kept apart from the reds made by reverting the guard. The acceptance
+    criterion's wording is unchanged.
+  - R2-C06 (low), valid: the three edits outside the list are recorded as authorised.
+    The maintainer ruled on 2026-12-11: "Keep them in T46 (Recommended)".
+  - R2-C07 and B2-04 (medium), valid: the scenario checks now pin each id to its test by
+    name, and the renumbering note covers those rows.
+  - R2-C08 (low), valid: this record now gives each finding's verdict and reason.
+  - B2-02 (medium), valid: the trigger-form line now also reads `Consuming`'s `provides`.
+  - B2-05 (low), valid in part: the parser test checks `lease_id` and `pocket_key`, and
+    `just test-loadgen` joins the block. Invalid: a request-level test of the drain's
+    release, because loadgen's tests send no requests by design.
+  - B2-06 (low), valid: the stale-text search also catches the claim without "still",
+    and its positive control reads every searched tree at `6778e9b`.
+  - B2-08 (low), valid: the T51 note lists the conflicts at T51's later tip `5f9a00c`.
 
 ### Handed back
 
@@ -1009,7 +1076,12 @@ Opus 5.5) ran the gates and reviews.
   `PullClaimsNothing` T47's trigger form, and re-reads the Quint model's
   `PullClaimsNothing` action and T46's two mutants against T47's `init`. It also recounts
   the double's rules in `double/tests/test_coverage.py`, adding `StartDeployment`, and
-  reruns T46's Verification.
+  reruns T46's Verification. That line now also reads the `Consuming` surface's
+  `provides` (T46-3 B2-02). In the same file, `SPEC_WHEN` accepts a clock trigger only as
+  `<= now` or `<= max(now, queue.latest)`. T47's `LeaseLapses`, `SupersededRecordDecays`
+  and `DeadLetterDecays` wait on `max(now, <entity>.pocket.queue.latest)`, and all three
+  parse as no trigger. Widen the parser to that form, then rerun `just python-double`
+  (T46-3 R2-C03, B2-03).
 - **T48 and T51, for the second lander (T46-2 B09).** T48 (`23c0935`) takes S108 for an
   out-of-range rank, and T51 (`3a57b52`) takes S108 for a parked pocket's revival.
   Whichever lands after another takes the catalog's next free ids, as step 1 answer 3
@@ -1019,9 +1091,20 @@ Opus 5.5) ran the gates and reviews.
   less: T48's paragraph still says such a limit claims a pocket. Then rerun the
   stale-text search. In `double/SPEC-NOTES.md`, N19's heading, renamed at the T46-2
   review, sits next to a T48 hunk: keep T46's heading and its index anchor at line 18.
+  If T46's scenarios are the ones renumbered, update the ids in Verification's `tag` rows
+  as well. Each row pins an id to its test by name, so a stale id fails there and is not
+  miscounted (T46-3 R2-C07, B2-04).
 - **T51, for the second lander (T46-2 B10).** T51 (`3a57b52`) conflicts with T46 in two
   places, and the merge keeps both sides of each. In `loadgen/src/client.rs`, T46's
   `parse_pull` and its `nothing_claimed` arm sit beside T51's `ack_expires_at` and
   `release_matches`. In `quint/pachinko.qnt`, T46's `NothingClaimed` answer constructor
   sits beside T51's `Released`. T51's release answer changes `Client::release`, which
-  T46's drain check now calls to release a lease it claimed (T46-2 B06).
+  T46's drain check now calls to release a lease it claimed (T46-2 B06). Against T51's
+  later tip `5f9a00c`, `git merge-tree` also conflicts in several more files:
+  `CHANGELOG.md`, `docs/reference/testing.md`, `double/README.md`,
+  `double/SPEC-NOTES.md`, `double/diagrams/findings-notes.svg`,
+  `double/pachinko_double/__init__.py`, `double/pachinko_double/queue.py`,
+  `double/tests/test_coverage.py` and `double/tests/test_interface.py`. Keep both sides
+  there too, `NothingClaimed`'s export and imports among them. In `double/README.md`, the
+  merged sentence on what each action returns must list `NothingClaimed` among a pull's
+  answers. T51's version lists only `Batch` and `NoPocketAvailable` (T46-3 B2-08).
