@@ -20,4 +20,7 @@ pachinko_walk max-steps=5
 # Set to 10 on 2026-12-08 (QM18) from times measured on T45's model at 5 steps, so
 # each `quint-part` CI job finishes in under 20 minutes (decision 0022). Moving
 # this count moves the `quint-part` matrix in `.github/workflows/ci.yml` with it.
-pachinko_walk pass-shards=10
+# Raised to 16 on 2026-12-11 (T48): with 43 properties the cut at 10 put four of the
+# dearest in one shard, whose CI job took 27.7 minutes. Each property timed alone
+# put the slowest shard at 16 lowest of the counts from 11 to 20 (decision 0022).
+pachinko_walk pass-shards=16

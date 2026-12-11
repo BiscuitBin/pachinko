@@ -1,7 +1,7 @@
 ---
 id: T48
 title: "Bound rank to signed 64-bit integers in the specification, double and tests"
-status: todo
+status: done
 depends_on: [T43, T44]
 parallel_with: []
 branch: ticket/t48-bound-rank-to-signed-64-bit
@@ -196,8 +196,22 @@ Required by the STOP 1 rulings above:
   `crates/libpachinko/tests/queue/invariants.rs` (four rank-in-range invariant checks and
   obligation tags in the walk)
 - `crates/libpachinko/tests/queue/publish.rs`, `crates/libpachinko/tests/queue/settle.rs`,
-  and `crates/libpachinko/tests/queue/expiry.rs` (24 shifted `rule-failure.<PublishRule>`
-  obligation tags)
+  and `crates/libpachinko/tests/queue/expiry.rs` (26 shifted `rule-failure.<PublishRule>`
+  obligation tag lines: 22, 2 and 2)
+
+Swept by the maintainer's Review 2 ruling (2026-12-11), stale lines only:
+
+- `docs/explanation/prior-art.md` (the 2026-12-05 ruling of option A)
+- `docs/project/repository-map.md` (44 invariants)
+- `docs/how-to/work-with-the-specs.md` (the verify totals)
+
+Required by the maintainer's Stop 2 rulings (2026-12-11):
+
+- `quint/verify.txt` (`pachinko_walk pass-shards=16` and its comment)
+- `.github/workflows/ci.yml` (the `quint-part` matrix, 16 pass legs)
+- `docs/reference/configuration.md` (the record of `pass-shards`)
+- `tickets/T67-quint-leg-ceiling.md` and its row in `tickets/README.md` (the drafted
+  follow-up, T48's reserved id)
 
 ### Step 2 (commit `bcede6fbdc53bf0bdf369d49f4ff406ab050a98d`)
 
@@ -214,10 +228,9 @@ Required by the STOP 1 rulings above:
   rank domain.
 - Manager verified at `bcede6f`: `just check-specs`, `just analyse-specs`,
   `just check-quint`, and `just plan-spec pachinko` all passed (no diagnostics, no
-  findings; Quint typechecks). `just verify-quint` and Review 1 (Codex Sol, both lenses)
-  running on manager's machine.
+  findings; Quint typechecks). Review 1 and `just verify-quint` follow below.
 
-### Step 3 (builder sandbox; Step 4 close and Review 1/2 follow)
+### Step 3 (commit `13e13e08caaf1762ec58266ff8ca991de1c68679`, builder sandbox)
 
 - `double/`: added `MIN_RANK`, `MAX_RANK`, `valid_rank` (`model.py`), `RankOutOfRange`
   (`refusals.py`, exported first before `EqualRankRefused` in `exceptions.py` and pinned
@@ -229,10 +242,11 @@ Required by the STOP 1 rulings above:
   scenarios, 44 invariants), `double/README.md`, and `double/SPEC-NOTES.md` (N03 rank
   half and N17 closed). Joining is already gone (decision 0027), so
   `double/pachinko_double/queue.py` needed no change.
-- `crates/libpachinko/`: updated `Rank` docs and added `compile_fail,E0308` doctests for
+- `crates/libpachinko/`: updated `Rank` docs and added `compile_fail,E0308` doctests (since
+  replaced by Review 2's value-sensitive fences, below) for
   `2^63` and `-2^63 - 1` owning `S108` and the `.1` `Publish` rule-failure obligations
   (`src/ids.rs`); added the four rank-in-range invariant checks and obligation tags to
-  `tests/queue/fixture.rs` and `tests/queue/invariants.rs` (44 invariants); shifted all 24
+  `tests/queue/fixture.rs` and `tests/queue/invariants.rs` (44 invariants); shifted all 26
   existing `rule-failure.<PublishRule>.<N>` tags to `<N+1>` in
   `tests/queue/{publish,settle,expiry}.rs`.
 - `crates/pachinko/`: `src/http.rs` and `src/http/batch.rs` already deserialise `rank: i64`
@@ -256,18 +270,181 @@ Required by the STOP 1 rulings above:
     `cargo test --doc --workspace --locked`: 100 + 6 (`compile_fail`) + 26 doctests pass.
   - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked`:
     clean.
-- **MANAGER TO RUN** (tools absent in builder sandbox): `just check` (including `metrics`,
-  `coverage`, `check-docs`, `check-specs`, `analyse-specs`, `check-quint`, pre-commit
-  hooks/markdownlint/typos), `just python-double`, `just plan-spec pachinko`, and
-  `just verify-quint`.
+- The builder sandbox lacked the full gate's tools; the manager ran `just check`,
+  `just python-double`, `just plan-spec pachinko` and `just verify-quint` locally, below.
+
+### Review 1 (checkpoint T48-1, step 2's specification diff, at `bcede6f`)
+
+- Harness and model: Codex `codex exec -m gpt-6.2-sol -s read-only`, both lenses. The
+  maintainer asked for Codex Sol in place of the model §14 prints. Triage was by a
+  separate subagent, neither reviewer nor author. The verdicts are at
+  `ai_tmp/review/T48-1/verdicts.md`.
+- Findings and verdicts:
+  - T48-C01 / T48-B1 (medium), valid. Quint's endpoint checks used the `valid_rank`
+    they test. `PublishAnsweredByOneRule` now states the bound by its literals, and a
+    new mutant `t48-valid-rank-refuses-lower-endpoint` is caught by it.
+  - T48-C02 / T48-B6 (low), valid. `EveryDropIsVisible` and `NothingLostWhileHeld`
+    compared ranks unqualified; both now say "in range (valid_rank)", and the Quint
+    header's QM07 line agrees.
+  - T48-C03 (low), valid. The Quint header's QM06 entry now names
+    `DeadLetterRankInRange`.
+  - T48-B2, valid as a risk: a timing to report, not a code fix (measured below).
+  - T48-B3 (low), valid. The held mutant now changes `holdRecord`'s `held_rank`, so only
+    `HeldRankInRange` can catch it.
+  - T48-B4, invalid: one mutant can break only one half of the bound, and
+    `PublishAnsweredByOneRule` guards the lower half.
+  - T48-B5, invalid: the deferral helper's conjunct copies the Allium rule's first
+    `requires`, cannot be observed at its only call site, and QM07 replaces the helper.
+- Applied by the builder in `23c0935`. Nothing was handed back.
+
+### Manager gates at `23c09350c6016ad12c9fdef6a0023f252b7abdc8`
+
+```text
+$ just check
+All checks passed and the worktree is unchanged.
+$ just python-double
+python-double: Python 3.14.10
+Ran 312 tests in 0.950s
+OK
+$ just verify-quint
+verify-quint: pachinko_walk: 43 properties hold for 5 steps, in 10 pass runs
+verify-quint: quint: verified in 4397 s: 1 instance, 43 properties, 10 witnesses, 26 mutants, 47 runs, 1 receipt
+```
+
+Per part on the manager's Mac (other worktrees' work running; canary 33 s): passes 1
+to 10 took 262, 138, 578, 365, 747, 421, 434, 364, 220 and 302 s; the witnesses
+10 to 16 s each; the five T48 mutants 11 to 19 s each, each caught by its named
+property.
+
+### Review 2 (checkpoint T48-2, the whole diff `6778e9b...23c0935`)
+
+- Harness and model: Codex `codex exec -m gpt-6.2-sol -s read-only`, both lenses, in
+  place of the model §14 prints. Triage was by a separate subagent. The verdicts are at
+  `ai_tmp/review/T48-2/verdicts.md`. All 14 findings were valid, none high, so no
+  second round ran.
+- Findings and verdicts:
+  - T48-C01 / T48-B01 (medium), valid. `RankOutOfRange` and the invariant witnesses
+    formatted the rank in decimal, so `10**4300` raised `ValueError` instead of the
+    refusal. They no longer format a huge integer.
+  - T48-C02 / T48-B02 (medium), valid. S019, S108 and the invariant controls took their
+    bounds from `MIN_RANK` and `MAX_RANK`, so a 32-bit bound passed. They now use
+    literal signed 64-bit values.
+  - T48-B03 (medium), valid as a risk: pass 5 at 747 s locally projected past decision
+    0022's 20-minute ceiling at its 1.9 times CI ratio. Maintainer ruling (2026-12-11):
+    measure in CI now. The CI measurement is below.
+  - T48-B04 (medium), valid. Stable rustdoc ignores the code in `compile_fail,E0308`,
+    and the `i128` annotation made both fences fail for any value. Maintainer ruling
+    (2026-12-11), option A, amending Q4's pin: S108's library owner is a plain
+    `compile_fail` fence that passes each out-of-range literal straight to `Rank::new`
+    (the deny-by-default `overflowing_literals` lint, which has no error code), beside a
+    positive control that both endpoint literals compile.
+  - T48-B05 (low), valid. `large_ranks` now batches both endpoints through
+    `POST /records`.
+  - T48-B06 (low), valid. S013 carried `rule-failure.PublishIntoNewPocket.2` without
+    exercising it, which predates T48; the tag is removed and S012 owns it.
+  - T48-C03 (low), valid in part. The `http-api.md` and Allium reflows rewrote lines T46
+    and T52 also edit; the base lines are restored and the bound has lines of its own.
+    The double's `_publish_refusal` docstring no longer credits `EqualRankRefused` to
+    `PublishRefusals`.
+  - T48-C04 (low), valid. The held-record Publish paragraph is qualified by
+    `valid_rank`.
+  - T48-C05 (low), valid. The N03 and N17 headings and `prior-art.md`'s rank-width
+    introduction now state the bound.
+  - T48-C06 (low), valid in part. `testing.md` and `repository-map.md` now count 44
+    invariants. Its claims about refusals and the `S0NN` example are invalid: the
+    library has no `RankOutOfRange`, and S100 to S107 predate T48.
+  - T48-C07 (low), valid. The how-to's verify totals are 43 properties, 26 mutants and
+    47 runs, or 56 runs over 12 receipts.
+  - T48-C08 (low), valid. The status and the open points are set in this commit.
+- Handed back and ruled (2026-12-11): B03 (measure in CI), B04 (option A), and the
+  sweep of `prior-art.md`, `repository-map.md` and `work-with-the-specs.md` (all three).
+- Applied by the manager in `4192adb`, from the triage's tested patches and text fixes.
+
+### Manager gates at `4192adb72504af67669b6ff18db20f992f59e84e`
+
+```text
+$ just check-specs
+allium check: 1 specifications, no diagnostics and no findings.
+$ just analyse-specs
+allium analyse: 1 specifications, no diagnostics and no findings.
+$ just python-double
+Ran 315 tests in 0.155s
+OK
+$ just check
+All checks passed and the worktree is unchanged.
+```
+
+`4192adb` changes no file under `quint/`, so the `just verify-quint` run at `23c0935`
+stands for it.
+
+### CI measurement of the Quint legs (B03), at `23c0935`
+
+Run `48870564840`, `ci.yml` started by `workflow_dispatch` on this branch at `23c0935`
+(the maintainer's 2026-12-11 ruling), whole `quint-part` job times. The base column is
+run `48710059120` on `quint-spec` at `6778e9b`; shards are cut by position, so a shard's
+properties differ between the two columns.
+
+| Leg | T48 | Base |
+| --- | --- | --- |
+| pass-1of10 | 534 s | 835 s |
+| pass-2of10 | 306 s | 849 s |
+| pass-3of10 | 961 s | 837 s |
+| pass-4of10 | 512 s | 595 s |
+| pass-5of10 | 1663 s | 292 s |
+| pass-6of10 | 808 s | 367 s |
+| pass-7of10 | 573 s | 870 s |
+| pass-8of10 | 688 s | 277 s |
+| pass-9of10 | 269 s | 695 s |
+| pass-10of10 | 481 s | 194 s |
+| witnesses | 291 s | 290 s |
+| mutants-1of1 | 977 s | 709 s |
+
+Pass 5 (`HeldVersionNotNewer`, `OutstandingOnlyWhileLeased`,
+`effect_PullClaimsFrontPocket`, `PublishAnsweredByOneRule`) spent 1558 s in
+`just verify-quint-part` after 88 s of setup: 27.7 minutes in all, over decision 0022's
+20-minute ceiling and within 2.3 minutes of the job's 30-minute timeout. Every other leg
+finished under 17 minutes. This stops and reports, as decision 0022 requires.
+
+### STOP 2 rulings (maintainer, 2026-12-11)
+
+- Each of the 43 properties was timed alone on the manager's Mac, at `23c0935`,
+  one at a time with no other Apalache running: 40 to 291 s, 4173 s in all. The dearest
+  are `HeldSetStableUntilLeaseEnds` (291 s), `ShedVersionIsQueued` (223 s) and
+  `PublishAnsweredByOneRule` (209 s). The slowest shard's properties, summed alone,
+  for each count:
+
+  | `pass-shards` | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | slowest shard (s) | 625 | 586 | 529 | 701 | 591 | 449 | 427 | 451 | 519 | 551 | 467 | 421 |
+
+- The outside read was Neon (`agy --model gemini-4-neon-high --mode plan`), on alignment
+  with decision 0022, `quint/verify.txt`, `ci.yml` and ruling Q3. It found that raising
+  `pass-shards` is supported, while narrowing the ranks, raising the timeout or lowering
+  `max-steps`, and hand-listed shards are forbidden. Reordering across sections is
+  forbidden too. Neon picked 14, which the table refutes.
+- **Q1 (A): `pachinko_walk pass-shards=16`.** The `quint-part` matrix now has 18 legs:
+  16 pass shards, the witnesses and the mutants.
+- **Q2: draft T67** (`tickets/T67-quint-leg-ceiling.md`). It enforces the ceiling in CI,
+  depends on T56, and leaves the shard count and the cut to T56's Stop 1.
+
+### Close
+
+`git fetch origin` before the closing review: `origin/quint-spec` was still `6778e9b`, so
+nothing was merged.
 
 ## Open points
 
-- **T43 prerequisite gap:** `tickets/T43-caller-contract.md`'s current inventory omits an
-  out-of-range rank refusal. Before T48 starts, either T43 must add it or the maintainer
-  must settle its name, check order and HTTP mapping.
-- **How Allium 3 states a bounded integer** is established at step 2 under `spec-change`.
-- **Catalog ownership for an out-of-range rank:** `docs/reference/testing.md` currently
-  maps every catalog row to a Rust library test, whereas `Rank(i64)` makes out-of-range
-  values unrepresentable in `libpachinko`. T48 settles how the catalog records the owner
-  (for example, wire/double owner or a `compile_fail` doctest).
+- **Settled:** the T43 prerequisite by decision 0025 (point 2: `RankOutOfRange`, first
+  among a publish's refusals, 400 `bad_request`, one bad row refusing the whole batch);
+  Allium 3's bounded integer as the `valid_rank` black box defined once under Vocabulary
+  with both decimal bounds; catalog ownership as a value-sensitive `compile_fail`
+  doctest on `Rank` (S108), with the wire and double tests beside it.
+- **For whichever of T46, T47, T51 and T52 merges after T48:** T47's five
+  `when: Publish(...)` lines sit next to T48's `requires: valid_rank(rank)`, which ruling
+  Q2 put first; T46 and T48 each add a findings-diagram node `r11` to
+  `double/SPEC-NOTES.md`, so the lane that merges second renumbers its own; T46 shares
+  count lines with T48 in decision 0022, `testing.md`, `double/README.md` and the
+  double's tests, and T51 shares lines in `testing.md` and `quint/pachinko.qnt`. T52 adds `EqualRank`'s line to `@guarantee PublishRefusals`.
+- **Outside T48:** the `compile_fail,E0600` fence in `config.rs` and the
+  `compile_fail,E0277` fence in `queue.rs` predate T48 and have the same stable no-op:
+  rustdoc checks no error code on stable, so any compile error satisfies them.

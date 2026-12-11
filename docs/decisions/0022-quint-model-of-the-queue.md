@@ -51,6 +51,17 @@ requires: []
 > one mutant each brings the model to 10 rules, 43 properties, 10 witnesses and 26
 > mutants (26 mutants aiming at 24 distinct properties, so 19 of the 43 have none).
 > `DeadLetterRankInRange` waits for the dead-letter queue.
+>
+> **Note of 2026-12-11.** At 10 pass shards T48's cut put `HeldVersionNotNewer`,
+> `OutstandingOnlyWhileLeased`, `effect_PullClaimsFrontPocket` and
+> `PublishAnsweredByOneRule` in one shard. Its CI job took 1663 s (27.7 minutes: 88 s of
+> setup and 1558 s of `just verify-quint-part`), so T48 stopped and reported. The ten pass
+> jobs together took 17% longer than at the base. Each of the 43 properties timed alone
+> on one arm64 Mac took 40 to 291 s, 4173 s in all. At 16 shards the slowest shard's
+> properties sum to 427 s alone, the lowest of the counts from 11 to 20, against 625 s at 10. The
+> maintainer ruled `pachinko_walk pass-shards=16`, with the `quint-part` matrix at 18
+> legs (16 pass shards, the witnesses and the mutants). The cut stays by position, so a
+> later change that adds a property moves the shards again.
 
 ## Context
 
