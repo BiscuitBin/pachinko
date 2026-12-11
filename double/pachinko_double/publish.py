@@ -1,6 +1,7 @@
 """The specification's Publish section: the Publish and PocketTouched tables.
 
-The rules that share the `Publish` trigger have disjoint guards. No rule
+The rules that share the `Publish` trigger have disjoint guards. Each answers a
+`PublishOutcome` (`created`, `new_key`, `superseded` or `stale`). No rule
 covers a rank equal to the stored rank, so that publish reaches the table's
 answer when no guard holds, and is refused with `EqualRankRefused` (spec note
 N11). The stored rank is `record.rank` whatever the record's state: on a held
@@ -10,22 +11,32 @@ A higher rank onto a held record splits on what is deferred. With nothing
 deferred, `DeferBehindHeldVersion` defers it behind the held version, at the
 arrival position it allots then. With a version already deferred,
 `Supersede`'s held branch sheds that version at once, and the newer one
-inherits the arrival position. Neither sheds the held version.
+inherits the arrival position. Neither sheds the held version, and both answer
+`PublishOutcome.SUPERSEDED`.
 
 `ReviveIdlePocket` answers `PocketTouched` on an idle pocket, queueing it at
 a fresh position at the back, and `ReviveParkedPocket` answers it on a parked
-one the same way, with its count reset. A stale publish and a refused
-equal-rank publish emit no `PocketTouched`, so a parked pocket stays parked
-with its count (S025, S092). Nothing but a publish revives a parked pocket
-(spec note N36). A touched pocket that is queued or
-leased is left as it is, which is the table's answer when no guard holds.
+one the same way, with its count reset; neither answers the publisher, so the
+`PublishOutcome` stands. A stale publish and a refused equal-rank publish emit
+no `PocketTouched`, so a parked pocket stays parked with its count (S025, S092).
+Nothing but a publish revives a parked pocket (spec note N36). A touched pocket
+that is queued or leased is left as it is, which is the table's answer when no
+guard holds.
 """
 
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .inspection import View
-from .model import Pocket, PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
+from .model import (
+    Pocket,
+    PocketStatus,
+    PublishOutcome,
+    Record,
+    RecordStatus,
+    ShedReason,
+    SupersededRecord,
+)
 from .refusals import EqualRankRefused
 from .rules import SPECIFICATION, NoGuardHolds, Rule, Table
 
@@ -83,6 +94,8 @@ def _publish_into_new_pocket(view: View, outcome: "Outcome", trigger: Publish) -
             status=RecordStatus.QUEUED,
         )
     )
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.created)
+    outcome.answer(PublishOutcome.CREATED)
 
 
 # rule PublishNewKey -------------------------------------------------------
@@ -115,6 +128,8 @@ def _publish_new_key(view: View, outcome: "Outcome", trigger: Publish) -> None:
     )
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.new_key)
+    outcome.answer(PublishOutcome.NEW_KEY)
 
 
 # rule Supersede -----------------------------------------------------------
@@ -161,6 +176,8 @@ def _supersede(view: View, outcome: "Outcome", trigger: Publish) -> None:
     outcome.replace(replace(record, rank=trigger.rank, payload=trigger.payload))
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
+    outcome.answer(PublishOutcome.SUPERSEDED)
 
 
 # rule DeferBehindHeldVersion ----------------------------------------------
@@ -198,6 +215,8 @@ def _defer_behind_held_version(view: View, outcome: "Outcome", trigger: Publish)
     outcome.replace(replace(record, rank=trigger.rank, payload=trigger.payload, deferred_position=position))
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
+    outcome.answer(PublishOutcome.SUPERSEDED)
 
 
 # rule DropStalePublish ----------------------------------------------------
@@ -230,6 +249,8 @@ def _drop_stale_publish(view: View, outcome: "Outcome", trigger: Publish) -> Non
             expires_at=view.now + view.config.superseded_ttl,
         )
     )
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.stale)
+    outcome.answer(PublishOutcome.STALE)
 
 
 # rule ReviveIdlePocket ----------------------------------------------------

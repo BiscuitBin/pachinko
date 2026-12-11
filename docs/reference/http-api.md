@@ -25,10 +25,10 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 | `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
 | `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`, or 200 `{"outcome": "nothing_claimed"}`; 400 `bad_request` |
 | `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer id holds none |
-| `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Ack` | 200 `{"outcome": "acked"}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
-| `POST /leases/{lease_id}/nack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Nack` | 200 `{"outcome": "nacked"}`; the refusals as ack |
+| `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Ack` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
+| `POST /leases/{lease_id}/nack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Nack` | 200 `{"expires_at": 1762500300000}`; the refusals as ack |
 | `POST /leases/{lease_id}/renew` | `{"consumer_id": "c1"}` | `Renew` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
-| `POST /leases/{lease_id}/release` | `{"consumer_id": "c1"}` | `Release` | 200 `{"pocket": "queued"}` or `{"pocket": "idle"}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
+| `POST /leases/{lease_id}/release` | `{"consumer_id": "c1"}` | `Release` | 200 `{"pocket": "queued", "lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800"}` or `{"pocket": "idle", "lease_id": "..."}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
 | `GET /healthz` | none | none | 200 `ok` as text |
 | `GET /readyz` | none | none | 204 with no body while serving; 503 `not_ready` otherwise |
 
@@ -81,24 +81,28 @@ Its records are every record the lease holds, smallest position first, at the ra
 payload each was handed out with, and each carries its `mark`: `unsettled`, `acked` or
 `nacked`. Only the lease read shows the mark; a batch's records have none. `expires_at`
 is milliseconds since the Unix epoch. `lease_id` is a 36-character hyphenated lower-case
-RFC 9562 version 7 UUID (`8-4-4-4-12`), strictly rising across claims, carried on both
-batches and `GET /consumers/{consumer_id}/lease` and named in the path of the four lease
-routes.
+RFC 9562 version 7 UUID (`8-4-4-4-12`), strictly rising across claims, carried on
+batches, `GET /consumers/{consumer_id}/lease` and `POST /leases/{lease_id}/release`, and
+named in the path of the four lease routes.
 
 The lease id fences each action to the lease it was pulled under. An ack, nack, renew or
 release succeeds only while that lease is active and the consumer's: once a lease has
 ended it leaves the service's registry, so an action naming it is `lease_not_active`
 even when the same consumer has claimed the same pocket again under a new lease.
 
-An ack or a nack marks a held record and removes nothing, answering `acked` or
-`nacked`. The record stays in the lease's held set, on the lease read at the rank and
-payload it was handed out with, until the lease ends, and it is not handed out again
-under that lease. The first mark stands: a repeat answers as the first did and changes
-nothing but `expires_at`, and the other mark, an ack of a nacked record or a nack of an
-acked one, is refused with 409 `mark_conflict`. The first ack or nack of a record also
-resets its pocket's count of consecutive lapses (below) to zero. Ack, nack and renew
-each move `expires_at` to now plus `--lease-ttl-ms`; a refused action moves and resets
-nothing.
+An ack or a nack marks a held record and removes nothing, answering the lease's
+`expires_at` (`at + --lease-ttl-ms`, where `at` is the later of the clock and the
+queue's latest time; milliseconds since the Unix epoch). The record stays in the
+lease's held set, on the lease read at the rank and payload it was handed out with,
+until the lease ends, and it is not handed out again under that lease. The first mark
+stands: a repeat sets `expires_at` to `at + --lease-ttl-ms` just as a first mark does
+and answers that `expires_at`, changing nothing else (a repeat may answer the same
+`expires_at`, in the same millisecond or when the clock sits behind the queue's latest
+time, and nothing in the answer tells a repeat from a first mark), and the other mark,
+an ack of a nacked record or a nack of an acked one, is refused with 409
+`mark_conflict`. The first ack or nack of a record also resets its pocket's count of
+consecutive lapses (below) to zero. Ack, nack and renew each set `expires_at` to
+`at + --lease-ttl-ms`; a refused action changes and resets nothing.
 
 A lease's end, by release or by lapse alike, reconciles every held record by its mark,
 so a lapse keeps every ack and nack. An unsettled record is queued again at its
@@ -106,10 +110,11 @@ position; when a newer version waits behind it, the held version becomes a super
 record and the newer version takes its position. An acked version is consumed, and a
 nacked one becomes a dead letter, so a dead letter appears when the lease ends, never
 at the nack; a newer version waiting behind either is queued at the position it
-arrived at. A release ends the lease that way and requeues the pocket at the back
+arrived at. A release ends the lease that way, requeues the pocket at the back
 (`queued`) or, with no records left, leaves it idle until a publish revives it
-(`idle`). No action checks `expires_at` against the clock: a late action the owner
-applies before the lapse succeeds (decision 0019).
+(`idle`), and answers that `pocket` fate beside `lease_id`, the ended lease's id. No
+action checks `expires_at` against the clock: a late action the owner applies before the
+lapse succeeds (decision 0019).
 
 A pull under a lease extends it whatever the batch holds, an empty batch included. A
 pull that returns no records, because `limit` is zero or less or the pocket has no

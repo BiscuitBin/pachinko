@@ -39,7 +39,6 @@ pub use inspect::{PocketView, Snapshot, TickCost};
 pub use types::{DeadLetter, PocketStatus, ShedReason, SupersededRecord};
 pub use types::{
     Lease, LeaseStatus, LeaseView, PocketFate, Publication, PublishOutcome, PullOutcome,
-    SettleOutcome,
 };
 
 /// The deployment's one queue, over a record store `R`, a clock `C` and a lease-id

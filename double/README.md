@@ -21,7 +21,7 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 107 scenarios in the
+of tests run. The suite holds a tagged test for each of the 109 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
 the 40 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
@@ -96,7 +96,7 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 
 | Namespace | What it is for | Names |
 | --- | --- | --- |
-| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
+| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
 | `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
@@ -302,13 +302,15 @@ The trigger is what the rule's `when:` names: an event, or for a clock trigger t
 `Entity.field` it waits on (`Tick` for `Tick()`).
 
 Each module is a box. A stadium is a trigger, blue for an action or a clock trigger and
-amber for an event a rule emits; under its name is its table, the trigger in
+amber for an internal event a rule emits; under its name is its table, the trigger in
 UPPER_SNAKE, so `Lease.expires_at` is `LEASE_EXPIRES_AT`. A solid edge from a trigger
-leads to each rule of its table, and a dotted edge from a rule to the event it emits.
-`Handed` goes out once per record of the batch, so zero or more times.
-The five rules that end a lease call `end_lease`, drawn as a subroutine, and it emits
-`Freed`. Any other rule with no dotted edge out emits nothing, `PublishIntoNewPocket`,
-`DropStalePublish` and `TickMovesTimeOn` among them.
+leads to each rule of its table, and a dotted edge from a rule to the internal event it
+emits. `Handed` goes out once per record of the batch, so zero or more times. The five
+rules that end a lease call `end_lease`, drawn as a subroutine, and it emits `Freed`.
+Dotted edges draw only internal events, not the answers rules emit back to a caller
+(`Published`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `Marked`, `Renewed`,
+`Released`): rules with no dotted edge out emit no internal event, while `PublishIntoNewPocket` answers
+`Published(created)` and `DropStalePublish` answers `Published(stale)`.
 
 ```mermaid
 flowchart LR
@@ -461,9 +463,11 @@ flowchart LR
   [Tick order](../docs/explanation/tick-order.md) compares the two implementations.
 - **The inspection seam.** `Queue.snapshot()` returns the whole committed state as one
   immutable `Snapshot`. The checker and the tests read state only through `Snapshot`;
-  `_apply` checks a snapshot of its working state before it commits. A pull answers a
-  `Batch`, `NoPocketAvailable` or `NothingClaimed`; the other actions answer nothing, and their effect is
-  read from the snapshot (N13, N24, N32).
+  `_apply` checks a snapshot of its working state before it commits. Every action returns
+  its specification answer: `publish` a `PublishOutcome`, `pull` a `Batch` (with
+  `expires_at`), `NoPocketAvailable` or `NothingClaimed`, `ack`, `nack` and `renew` the lease's
+  `expires_at`, and `release` `(pocket, lease_id)` (`PocketFate` and the ended lease's
+  id) (N13, N24, N32).
   `Queue.lease_view(consumer_id)` is the `Consuming` surface's exposure of the consumer's
   active lease, carrying `lease_id` beside `pocket`, `expires_at` and `records`.
 
@@ -545,7 +549,9 @@ pocket `pk`. `PublishIntoNewPocket` allots the pocket a position and then `k` on
 ```pycon
 >>> queue, clock = setting()
 >>> queue.publish("pk", "k", 1, b"v1")
+<PublishOutcome.CREATED: 'created'>
 >>> queue.publish("pk", "early", 1, b"e")
+<PublishOutcome.NEW_KEY: 'new_key'>
 >>> show(queue, "k", "early")
 next_position: 3
 pocket: key=pk, status=queued, position=0, consecutive_expiries=0
@@ -560,8 +566,8 @@ its rank and payload into `held_rank` and `held_payload`:
 
 ```pycon
 >>> batch = queue.pull("c1", 1)
->>> batch.lease, [record.key for record in batch.records]
-(528914269453437118709760, ['k'])
+>>> batch.lease, batch.expires_at, [record.key for record in batch.records]
+(528914269453437118709760, 1000, ['k'])
 >>> show(queue, "k")
 next_position: 3
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -577,6 +583,7 @@ not change, and `deferred_position` takes the next position, where `v3` arrived:
 ```pycon
 >>> clock.set(10)
 >>> queue.publish("pk", "k", 3, b"v3")
+<PublishOutcome.SUPERSEDED: 'superseded'>
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -658,6 +665,7 @@ removed yet:
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
 >>> queue.ack("c1", lease_id, "k")
+1020
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -674,6 +682,7 @@ is consumed and recorded nowhere, and `v3` is queued at its arrival position, 3,
 ```pycon
 >>> clock.set(50)
 >>> queue.release("c1", lease_id)
+(<PocketFate.QUEUED: 'queued'>, 528914269453437118709760)
 >>> show(queue, "k")
 next_position: 5
 pocket: key=pk, status=queued, position=4, consecutive_expiries=0
@@ -726,6 +735,7 @@ lease. No dead letter appears yet:
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
 >>> queue.nack("c1", lease_id, "k")
+1020
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -802,8 +812,10 @@ superseded queue at once, and `v5` takes its place and its arrival position. The
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(15)
 >>> queue.publish("pk", "between", 1, b"b")
+<PublishOutcome.NEW_KEY: 'new_key'>
 >>> clock.set(18)
 >>> queue.publish("pk", "k", 5, b"v5")
+<PublishOutcome.SUPERSEDED: 'superseded'>
 >>> show(queue, "k")
 next_position: 5
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -819,8 +831,10 @@ measured from the lease's end, and `v5` is queued at 3, ahead of `between` at 4:
 ```pycon
 >>> clock.set(20)
 >>> queue.nack("c1", lease_id, "k")
+1020
 >>> clock.set(50)
 >>> queue.release("c1", lease_id)
+(<PocketFate.QUEUED: 'queued'>, 528914269453437118709760)
 >>> show(queue, "k", "between")
 next_position: 6
 pocket: key=pk, status=queued, position=5, consecutive_expiries=0

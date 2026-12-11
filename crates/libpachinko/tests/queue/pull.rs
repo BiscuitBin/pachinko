@@ -214,7 +214,7 @@ fn a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed() {
     );
 }
 
-// scenario: S108
+// scenario: S110
 // obligation: rule-success.PullClaimsNothing
 // obligation: rule-failure.PullFindsNoPocket.2
 // obligation: guarantee.OldestFirst
@@ -266,7 +266,7 @@ fn a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_po
     }
 }
 
-// scenario: S109
+// scenario: S111
 // obligation: rule-success.PullWithinLease
 // obligation: rule-failure.PullClaimsNothing.1
 // obligation: guarantee.OldestFirst

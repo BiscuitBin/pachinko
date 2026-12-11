@@ -308,7 +308,7 @@ now true, and catalog rows S031 and S032 pin the new behaviour.
 | --- | --- | --- |
 | `docs/specs/pachinko.allium` | shared, own lines | `requires: limit >= 1` in `PullClaimsFrontPocket`; the rule or refusal T43 decided for the gap; the `OldestFirst` wording; the comment above `PullWithinLease`; the Pull comment, if it must say which pulls reach `oldest` with a count that is not positive |
 | `crates/libpachinko/src/queue/pull.rs`, `error.rs`, `queue/types.rs`, `lib.rs` | shared, own lines | The guard before the claim; the answer T43 decided; the doc comments, the doctest and the table in `lib.rs` |
-| `crates/libpachinko/tests/queue/pull.rs`, `publish.rs`, `expiry.rs`, `walk.rs`, `walk/model.rs`, `invariants.rs` | shared, own lines | S031, S032, S108 and S109; S022's last line; renumbered `PullClaimsFrontPocket` and `PullFindsNoPocket` obligation tags (including `expiry.rs`); the walk's model, its reach labels and the required-label list |
+| `crates/libpachinko/tests/queue/pull.rs`, `publish.rs`, `expiry.rs`, `walk.rs`, `walk/model.rs`, `invariants.rs` | shared, own lines | S031, S032, S110 and S111 (S108 and S109 until the closing merge); S022's last line; renumbered `PullClaimsFrontPocket` and `PullFindsNoPocket` obligation tags (including `expiry.rs`); the walk's model, its reach labels and the required-label list |
 | `crates/pachinko/src/http.rs`, `actor.rs`, `error.rs` | shared, own lines | The wire form of the answer T43 decided; the `Pull` command's doc comment |
 | `crates/pachinko/tests/http.rs` | shared, own lines | S031 over the wire, and a new home for its `rule-success.PullClaimsFrontPocket` tag if the wire suite needs one |
 | `docs/reference/testing.md` | shared, own lines | Rows S031 and S032, any new row, and the counts |
@@ -580,12 +580,12 @@ tag() {
 }
 tag library S031 crates/libpachinko/tests a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued
 tag library S032 crates/libpachinko/tests a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed
-tag library S108 crates/libpachinko/tests a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued
-tag library S109 crates/libpachinko/tests a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch
+tag library S110 crates/libpachinko/tests a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued
+tag library S111 crates/libpachinko/tests a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch
 tag double S031 double/tests test_a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued
 tag double S032 double/tests test_a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed
-tag double S108 double/tests test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued
-tag double S109 double/tests test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch
+tag double S110 double/tests test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued
+tag double S111 double/tests test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch
 tag wire S031 crates/pachinko/tests limit_zero_no_lease
 just plan-spec pachinko; ok "plan-spec pachinko" $?
 just test; ok "test" $?
@@ -766,9 +766,9 @@ followed by the Quint model in `45d339a`:
     - `crates/pachinko/tests/http.rs`: `S031` wire moved from `rule-success.PullClaimsFrontPocket` to `rule-success.PullClaimsNothing`; `rule-success.PullClaimsFrontPocket` added to `S028` (`limit_pages`)
   - New tags in `crates/`:
     - `rule-failure.PullClaimsFrontPocket.2` on `S031` and `S032` (`crates/libpachinko/tests/queue/pull.rs`)
-    - `rule-failure.PullFindsNoPocket.2` on `S108` (`crates/libpachinko/tests/queue/pull.rs`)
-    - `rule-success.PullClaimsNothing` on `S031`, `S032` and `S108` (`crates/libpachinko/tests/queue/pull.rs`) and `S031` wire (`crates/pachinko/tests/http.rs`)
-    - `rule-failure.PullClaimsNothing.1` on `S109` (`crates/libpachinko/tests/queue/pull.rs`)
+    - `rule-failure.PullFindsNoPocket.2` on `S110` (`S108` before the closing merge) (`crates/libpachinko/tests/queue/pull.rs`)
+    - `rule-success.PullClaimsNothing` on `S031`, `S032` and `S110` (`crates/libpachinko/tests/queue/pull.rs`) and `S031` wire (`crates/pachinko/tests/http.rs`)
+    - `rule-failure.PullClaimsNothing.1` on `S111` (`S109` before the closing merge) (`crates/libpachinko/tests/queue/pull.rs`)
     - `rule-failure.PullClaimsNothing.2` on `S033` (`crates/libpachinko/tests/queue/pull.rs`)
 
 Every combination of `(active lease, queued pocket, limit)` is answered by exactly one
@@ -941,7 +941,7 @@ exit 101
 
 - S033's title became "A pull with a positive limit, no active lease and no queued pocket
   returns `NoPocketAvailable`, not an error". The old title was false for a limit below 1,
-  which S108 covers, and for a lease holder, which S035 covers (the lease condition was
+  which S110 covers, and for a lease holder, which S035 covers (the lease condition was
   added at the T46-3 review). The test names are unchanged. This keeps an existing title
   true and does not change a ruled title.
 - S033 no longer carries `rule-failure.PullFindsNoPocket.1`. The mistag predated T46
@@ -955,6 +955,31 @@ exit 101
   0022's T46 note. Their rows were added at the T46-2 review. The maintainer ruled on
   them on 2026-12-11: "Keep them in T46 (Recommended)". So they are authorised in this
   ticket as of 2026-12-11 (T46-3 R2-C06).
+
+### The closing merge (2026-12-11)
+
+T51 merged into `quint-spec` first (`2df967e`, pull request 93). Its manager asked T46,
+T47 and T48 each to merge `quint-spec`, rerun their gates with `just verify-quint`, and
+update the lines T51 moved in `docs/specs/pachinko.allium` and `quint/pachinko.qnt`. The
+manager merged `origin/quint-spec` at `2df967e` into this branch:
+
+- `docs/specs/pachinko.allium` merged cleanly: T51's `expires_at` in the claim's `Batch`
+  sits beside T46's guards and `PullClaimsNothing`, whose `NothingClaimed(consumer)` stays
+  as drafted under T51's Reading B.
+- `quint/pachinko.qnt`: the `Answer` type carries both T51's `Released` and T46's
+  `NothingClaimed`, its comment names `NothingClaimed`, and `effect_PullClaimsFrontPocket`
+  keeps T51's `expires_at` line without the empty-batch phrase T46 removed.
+- T51 took S108 and S109, so T46's rows are renumbered to S110 and S111 in the catalog,
+  in the Rust and Python tags, in `double/SPEC-NOTES.md`, in `CHANGELOG.md` and in
+  Verification's `tag` rows; the catalog holds 109 scenarios and
+  `double/tests/test_coverage.py` counts 109 scenarios and 32 rules.
+- `loadgen/src/client.rs` keeps T46's `parse_pull` and T51's `ack_expires_at` and
+  `release_matches`, with all three tests; the double's exports, `queue.py` imports,
+  `test_interface.py` (11 names), README, notes and `findings-notes.svg` carry both
+  tickets' answers. In the notes' rulings flowchart T51 keeps `r11` and T46 takes `r12`.
+
+The step 1 rulings above quote S108 and S109 as ruled; the ids moved under answer 3's own
+rule ("the second to land renumbers"), and the titles are unchanged.
 
 ### Verification output
 
@@ -1138,7 +1163,9 @@ Opus 5.5) ran the gates and reviews.
   parse as no trigger. Widen the parser to that form, then rerun `just python-double`
   (T46-3 R2-C03, B2-03).
 - **T48 and T51, for the second lander (T46-2 B09).** T48 (`23c0935`) takes S108 for an
-  out-of-range rank, and T51 (`3a57b52`) takes S108 for a parked pocket's revival.
+  out-of-range rank, and T51 (`3a57b52`) takes S108 for a parked pocket's revival. T51
+  landed first; its part is resolved at the closing merge below, and T46's rows are now
+  S110 and S111.
   Whichever lands after another takes the catalog's next free ids, as step 1 answer 3
   rules. It updates its `// scenario:` and `# scenario:` tags and the counts in
   `docs/reference/testing.md` and `double/tests/test_coverage.py`. Merging

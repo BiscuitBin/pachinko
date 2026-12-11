@@ -219,20 +219,25 @@ pub enum LeaseStatus {
 /// inspection seam shows it, active.
 ///
 /// ```
-/// use libpachinko::{LeaseStatus, PullOutcome};
+/// use std::time::Duration;
+/// use libpachinko::{LeaseStatus, PullOutcome, Timestamp};
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
 /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
 /// # };
-/// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
-/// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
+/// let clock = FakeClock::new(Timestamp::from_millis(0));
+/// let mut config = Config::default();
+/// config.lease_ttl = Duration::from_millis(10);
+/// # let ids = CountingLeaseIds::default();
+/// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
 /// # let consumer = ConsumerId::new("c");
 /// # let publication = |rank| Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(rank), Payload::default());
 /// queue.publish(publication(1)).unwrap();
 /// let Ok(PullOutcome::Batch { lease: id, .. }) = queue.pull(&consumer, 1) else { panic!() };
-/// let (_, lease) = queue.release(&consumer, id).unwrap();
+/// clock.advance(Duration::from_millis(10));
+/// let lease = queue.tick().lapsed.pop().unwrap();
 /// assert_eq!((lease.id, &lease.consumer_id), (id, &consumer));
-/// assert_eq!(lease.status, LeaseStatus::Released { ended_at: lease.granted_at });
+/// assert_eq!(lease.status, LeaseStatus::Expired { ended_at: Timestamp::from_millis(10) });
 /// assert!(lease.granted_at <= lease.expires_at);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -325,24 +330,6 @@ pub struct SupersededRecord {
     pub expires_at: Timestamp,
 }
 
-/// The mark an ack or a nack leaves on its held record, for the first mark and a
-/// repeat alike.
-///
-/// ```
-/// use libpachinko::SettleOutcome;
-/// assert_ne!(SettleOutcome::Acked, SettleOutcome::Nacked);
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum SettleOutcome {
-    /// `AckMarksRecord` or `AckRepeats`: the held record is marked acked, and the
-    /// lease's end acts on the mark.
-    Acked,
-    /// `NackMarksRecord` or `NackRepeats`: the held record is marked nacked, and
-    /// the lease's end acts on the mark.
-    Nacked,
-}
-
 /// Where a release left the pocket.
 ///
 /// ```
@@ -367,7 +354,7 @@ pub enum PocketFate {
 ///
 /// ```
 /// # #[cfg(feature = "testing")] {
-/// use libpachinko::{LeaseStatus, PullOutcome, SettleOutcome};
+/// use libpachinko::{PocketFate, PullOutcome, Timestamp};
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
 /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
@@ -378,14 +365,14 @@ pub enum PocketFate {
 /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
 /// queue.publish(publication).unwrap();
 /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&consumer, 1) else { panic!() };
-/// assert_eq!(queue.nack(&consumer, lease, &RecordKey::new("rk")), Ok(SettleOutcome::Nacked));
+/// let expected = Timestamp::from_millis(0) + queue.config().lease_ttl;
+/// assert_eq!(queue.nack(&consumer, lease, &RecordKey::new("rk")), Ok(expected));
 /// assert!(queue.snapshot().dead_letters.is_empty());
-/// let (_, ended) = queue.release(&consumer, lease).unwrap();
+/// assert_eq!(queue.release(&consumer, lease), Ok((PocketFate::Idle, lease)));
 /// let letter = &queue.snapshot().dead_letters[0];
 /// assert_eq!(letter.nacked_by, consumer);
 /// assert!(letter.nacked_at <= letter.expires_at);
-/// let LeaseStatus::Released { ended_at } = ended.status else { panic!() };
-/// assert_eq!(letter.expires_at, ended_at + queue.config().dead_letter_ttl);
+/// assert_eq!(letter.expires_at, Timestamp::from_millis(0) + queue.config().dead_letter_ttl);
 /// # }
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -28,7 +28,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .inspection import View
-from .model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
+from .model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus, Timestamp
 from .refusals import PullRefused
 from .rules import SPECIFICATION, NoGuardHolds, Rule, Table
 
@@ -54,18 +54,20 @@ class Handed:
 
 @dataclass(frozen=True)
 class Batch:
-    """What a pull hands back: `Batch(consumer, lease, pocket, records)`.
+    """What a pull hands back: `Batch(consumer, lease, pocket, expires_at, records)`.
 
     `consumer` is the consumer's id, `lease` the lease's id (spec note N05),
-    `pocket` the pocket's key, and `records` the batch's records, oldest
-    first, as they stood before the pull: the records `HoldRecord` then
-    moves to held. Their key, rank and payload are what the consumer was
-    handed; their status is the one they had before the pull (spec note N13).
+    `pocket` the pocket's key, `expires_at` the lease's expiry as the pull left
+    it, and `records` the batch's records, oldest first, as they stood before
+    the pull: the records `HoldRecord` then moves to held. Their key, rank and
+    payload are what the consumer was handed; their status is the one they had
+    before the pull (spec note N13).
     """
 
     consumer: str
     lease: int
     pocket: str
+    expires_at: Timestamp
     records: tuple[Record, ...]
 
 
@@ -141,10 +143,12 @@ def _pull_within_lease(view: View, outcome: "Outcome", trigger: Pull) -> None:
     records = _batch(view, pocket, trigger.limit)
     # ensures: lease.expires_at = at + config.lease_ttl
     # ensures: queue.latest = at
-    outcome.replace(replace(lease, expires_at=view.now + view.config.lease_ttl))
+    expires_at = view.now + view.config.lease_ttl
+    outcome.replace(replace(lease, expires_at=expires_at))
     _hand(outcome, pocket, records)
-    # ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
-    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, records))
+    # ensures: Batch(consumer: consumer, lease: lease, pocket: pocket,
+    #     expires_at: at + config.lease_ttl, records: batch)
+    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, expires_at, records))
 
 
 # rule PullClaimsFrontPocket -----------------------------------------------
@@ -191,20 +195,21 @@ def _pull_claims_front_pocket(view: View, outcome: "Outcome", trigger: Pull) -> 
     # Only PullClaimsFrontPocket draws a lease id (spec note N15).
     at = view.now
     lease_id = outcome.draw_lease_id(at)
+    expires_at = at + view.config.lease_ttl
     lease = Lease(
         id=lease_id,
         pocket=pocket.key,
         consumer=trigger.consumer,
         status=LeaseStatus.ACTIVE,
         granted_at=at,
-        expires_at=at + view.config.lease_ttl,
+        expires_at=expires_at,
     )
     outcome.create(lease)
     # ensures: pocket.status = leased
     outcome.replace(replace(pocket, status=PocketStatus.LEASED))
     _hand(outcome, pocket, records)
-    # ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, records: batch)
-    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, records))
+    # ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, expires_at: at + config.lease_ttl, records: batch)
+    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, expires_at, records))
 
 
 # rule HoldRecord ----------------------------------------------------------

@@ -3,11 +3,9 @@ batch's size and order, `NoPocketAvailable`, the held set, and a consumer id's
 first use.
 
 Each scenario test drives `Queue`'s trigger methods. The batch is the pull's
-answer, so it is read from `Queue.pull`'s return value; the lease, its
-`granted_at` and `expires_at`, and each handed record's held fields are read
-through the snapshot. Neither the specification's `Batch` nor its `Renew`
-carries an expiry (spec note N13), so a test reads every expiry from the
-snapshot's lease.
+answer, so it and its `expires_at` are read from `Queue.pull`'s return value;
+the lease, its `granted_at` and `expires_at`, and each handed record's held
+fields are checked through the snapshot as well.
 
 The guard tests at the end ask the registered tables' guards and the batch's
 `oldest` directly, on hand-built snapshots whose tuple order, key order and
@@ -28,7 +26,17 @@ from pachinko_double.effects import (
 )
 from pachinko_double.inspection import ConfigValues, Snapshot, View
 from pachinko_double.invariants import check
-from pachinko_double.model import MINUTE, Lease, LeaseStatus, Mark, PocketStatus, Record, RecordStatus, Timestamp
+from pachinko_double.model import (
+    MINUTE,
+    Lease,
+    LeaseStatus,
+    Mark,
+    PocketFate,
+    PocketStatus,
+    Record,
+    RecordStatus,
+    Timestamp,
+)
 from pachinko_double.pull import HANDED, PULL, Batch, Handed, NoPocketAvailable, NothingClaimed, Pull, oldest
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import LeaseFenced, PullRefused
@@ -124,9 +132,15 @@ class FirstUseTest(unittest.TestCase):
         queued_pockets = [p.key for p in state.pockets if p.status is PocketStatus.QUEUED]
         self.assertEqual(queued_pockets, ["b"], "the second caller claimed nothing")
         self.assertEqual(check(state), ())
-        self.assertIsNone(queue.ack("shared", first.lease, "a1"), "either caller acks what the other was handed")
+        self.assertEqual(
+            queue.ack("shared", first.lease, "a1"),
+            T0 + 400 + LEASE_TTL,
+            "either caller acks what the other was handed",
+        )
         self.assertEqual(record(queue.snapshot(), "a", "a1").mark, Mark.ACKED)
-        self.assertIsNone(queue.release("shared", first.lease))
+        released = queue.release("shared", first.lease)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, first.lease))
         after = queue.snapshot()
         (ended,) = after.leases
         self.assertEqual((ended.id, ended.status), (first.lease, LeaseStatus.RELEASED))
@@ -151,6 +165,7 @@ class ClaimTest(unittest.TestCase):
         self.assertEqual(answer.lease >> 80, now)
         self.assertEqual(state.last_lease_id, answer.lease)
         self.assertEqual((answer.consumer, answer.lease, answer.pocket), ("c1", lease.id, "pk"))
+        self.assertEqual(answer.expires_at, now + LEASE_TTL)
         view = queue.lease_view("c1")
         assert view is not None
         self.assertEqual(view.lease_id, answer.lease)
@@ -195,6 +210,7 @@ class WithinLeaseTest(unittest.TestCase):
         self.assertIsNone(active_lease(queue.snapshot(), "c1"))
         self.assertIsNone(queue.lease_view("c1"))
         first = batch(queue, "c1", 1)
+        self.assertEqual(first.expires_at, T0 + LEASE_TTL)
         state = queue.snapshot()
         before = active_lease(state, "c1")
         assert before is not None
@@ -207,6 +223,7 @@ class WithinLeaseTest(unittest.TestCase):
         clock.advance(400)
         second = batch(queue, "c1", 1)
         extended = T0 + 400 + LEASE_TTL
+        self.assertEqual(second.expires_at, extended)
         state = queue.snapshot()
         after = active_lease(state, "c1")
         assert after is not None
@@ -250,7 +267,7 @@ class EmptyPullWithinLeaseTest(unittest.TestCase):
         self.assertEqual(queue.snapshot().records, records)
         self.assertEqual(lease_ids.drawn, 1)
 
-    # scenario: S109
+    # scenario: S111
     def test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch(self) -> None:
         queue, clock, lease_ids = pocket_of(3)
         claim = batch(queue, "c1", 1)
@@ -354,7 +371,7 @@ class BatchSizeTest(unittest.TestCase):
                 claimed = batch(queue, "c2", 10)
                 self.assertEqual((claimed.pocket, keys(claimed)), ("pk", ["r0", "r1"]))
 
-    # scenario: S108
+    # scenario: S110
     def test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued(self) -> None:
         queue, clock, lease_ids = scenario_setting()
         queue.tick()
