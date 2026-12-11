@@ -2182,4 +2182,25 @@ was silent, that gap is marked `not verified` or `not found`.
     (`gpt-6-astra`) beside Codex Sol (`gpt-6.2-sol`), both lenses each, per the
     maintainer's 2026-12-11 instruction (`MANAGER TO RUN`). Recommended: no extra
     `T69-1b` checkpoint.
-- **Maintainer answers:** awaiting Stop 3.
+- **Gate at `b750c55` (2026-12-11, manager-run locally):** `just check-docs` exit `0`;
+  `just check` exit `0`, last line `All checks passed and the worktree is unchanged.`;
+  `git status --short --untracked-files=all` empty.
+- **Maintainer answers (2026-12-11, question dialog; `<fork sha>` = `b750c55`):**
+  1. **Spike shape:** `"Option C, 15 paths (Recommended)"` — the 15-path allowlist exactly
+     as listed; pure opaque `TraceContext` data in `libpachinko`, no effect trait, no
+     telemetry call, no change to `crates/libpachinko/Cargo.toml` or root `Cargo.toml`.
+  2. **Proof and crates:** `"Approve as proposed (Recommended)"` — all six asserted
+     scenarios, deterministic `InMemorySpanExporter`, `opentelemetry 0.31.0` (`trace`) and
+     `opentelemetry_sdk 0.31.0` (`trace`, `testing`) as dev-dependencies of
+     `crates/pachinko` on the spike branch only; if they do not resolve or build, stop and
+     report, never swap.
+  3. **Logistics:** `"Approve (a), (b) and (c) (Recommended)"` — `cargo` may fetch from
+     crates.io into `CARGO_HOME="$PWD/ai_tmp/cargo-home"` inside the spike worktree
+     (network authorised by Stop 3 for that alone); builder writes, commits, confirms
+     `git status --short --untracked-files=all` is empty, then builds and runs the three
+     named `--locked` commands at that clean `<tested spike sha>`, then pushes
+     `spike/t69-trace-propagation` to `origin` (no force-push, never merged). If crates.io
+     is unreachable, push the code and mark the commands `MANAGER TO RUN`.
+  4. **Review:** `"Yes, review before Stop 4 (Recommended)"` — checkpoint `T69-1b` (Codex
+     Sol and Codex Astra, both lenses, `MANAGER TO RUN`) over
+     `<fork sha>..<tested spike sha>` after the tests pass; `T69-2` still runs at close.
