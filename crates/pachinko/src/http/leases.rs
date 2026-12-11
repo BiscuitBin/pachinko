@@ -5,7 +5,7 @@
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use libpachinko::{ConsumerId, LeaseId, PocketFate, RecordKey, SettleOutcome};
+use libpachinko::{ConsumerId, LeaseId, PocketFate, RecordKey};
 use serde::{Deserialize, Serialize};
 
 use super::{AppState, BoundedJson, Refusal, unmapped};
@@ -25,10 +25,11 @@ pub(super) struct LeaseBody {
     consumer_id: String,
 }
 
-/// An ack's or nack's reply: the mark the record carries.
+/// An ack's or nack's reply: the lease's new `expires_at`, in milliseconds since the
+/// Unix epoch.
 #[derive(Debug, Serialize)]
-pub(super) struct SettleReply {
-    outcome: &'static str,
+pub(super) struct MarkReply {
+    expires_at: u64,
 }
 
 /// A renew's reply: the lease's new `expires_at`, in milliseconds since the Unix
@@ -38,19 +39,11 @@ pub(super) struct RenewReply {
     expires_at: u64,
 }
 
-/// A release's reply: where the pocket went.
+/// A release's reply: where the pocket went and the ended lease's id.
 #[derive(Debug, Serialize)]
 pub(super) struct ReleaseReply {
     pocket: &'static str,
-}
-
-/// The settle outcome's name on the wire.
-fn settle_outcome(outcome: SettleOutcome) -> Result<&'static str, Refusal> {
-    match outcome {
-        SettleOutcome::Acked => Ok("acked"),
-        SettleOutcome::Nacked => Ok("nacked"),
-        other => Err(unmapped(&other)),
-    }
+    lease_id: String,
 }
 
 /// The pocket fate's name on the wire.
@@ -70,35 +63,35 @@ fn lease_id(path: Result<Path<String>, PathRejection>) -> Result<LeaseId, Refusa
         .map_err(|error| Refusal::BadRequest(format!("lease id {text:?}: {error}")))
 }
 
-/// `POST /leases/{lease_id}/ack`: 200 with `acked`, for a first ack and a repeat
-/// alike.
+/// `POST /leases/{lease_id}/ack`: 200 with the new `expires_at`, for a first ack and
+/// a repeat alike.
 pub(super) async fn ack(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
     BoundedJson(body): BoundedJson<SettleBody>,
-) -> Result<Json<SettleReply>, Refusal> {
+) -> Result<Json<MarkReply>, Refusal> {
     let lease = lease_id(path)?;
     let consumer = ConsumerId::new(body.consumer_id);
     let key = RecordKey::new(body.record_key);
-    let outcome = state.queue.ack(consumer, lease, key).await??;
-    Ok(Json(SettleReply {
-        outcome: settle_outcome(outcome)?,
+    let expires_at = state.queue.ack(consumer, lease, key).await??;
+    Ok(Json(MarkReply {
+        expires_at: expires_at.as_millis(),
     }))
 }
 
-/// `POST /leases/{lease_id}/nack`: 200 with `nacked`, for a first nack and a
-/// repeat alike.
+/// `POST /leases/{lease_id}/nack`: 200 with the new `expires_at`, for a first nack
+/// and a repeat alike.
 pub(super) async fn nack(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
     BoundedJson(body): BoundedJson<SettleBody>,
-) -> Result<Json<SettleReply>, Refusal> {
+) -> Result<Json<MarkReply>, Refusal> {
     let lease = lease_id(path)?;
     let consumer = ConsumerId::new(body.consumer_id);
     let key = RecordKey::new(body.record_key);
-    let outcome = state.queue.nack(consumer, lease, key).await??;
-    Ok(Json(SettleReply {
-        outcome: settle_outcome(outcome)?,
+    let expires_at = state.queue.nack(consumer, lease, key).await??;
+    Ok(Json(MarkReply {
+        expires_at: expires_at.as_millis(),
     }))
 }
 
@@ -116,7 +109,7 @@ pub(super) async fn renew(
     }))
 }
 
-/// `POST /leases/{lease_id}/release`: 200 with `queued` or `idle`.
+/// `POST /leases/{lease_id}/release`: 200 with `queued` or `idle` and `lease_id`.
 pub(super) async fn release(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -124,19 +117,20 @@ pub(super) async fn release(
 ) -> Result<Json<ReleaseReply>, Refusal> {
     let lease = lease_id(path)?;
     let consumer = ConsumerId::new(body.consumer_id);
-    let (fate, _ended) = state.queue.release(consumer, lease).await??;
+    let (fate, ended) = state.queue.release(consumer, lease).await??;
     Ok(Json(ReleaseReply {
         pocket: pocket_fate(fate)?,
+        lease_id: ended.to_string(),
     }))
 }
 
 #[cfg(test)]
 mod tests {
-    use libpachinko::SettleOutcome;
+    use libpachinko::PocketFate;
 
     #[test]
-    fn every_settle_outcome_has_its_name() {
-        let names = [SettleOutcome::Acked, SettleOutcome::Nacked].map(super::settle_outcome);
-        assert_eq!(names, [Ok("acked"), Ok("nacked")]);
+    fn every_pocket_fate_has_its_name() {
+        let names = [PocketFate::Queued, PocketFate::Idle].map(super::pocket_fate);
+        assert_eq!(names, [Ok("queued"), Ok("idle")]);
     }
 }

@@ -64,7 +64,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// the lease's end). Then a pocket with records rejoins the order at the back
     /// ([`PocketFate::Queued`], `ReleaseRequeuesPocket`) and one without goes idle
     /// ([`PocketFate::Idle`], `ReleaseIdlesEmptyPocket`), its expiry count reset
-    /// either way. Returns the fate and the lease as it ended.
+    /// either way. Returns the fate and the ended lease's id.
     ///
     /// # Errors
     ///
@@ -72,7 +72,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// [`LeaseActionError::LeaseNotActive`]. A refused release changes nothing.
     ///
     /// ```
-    /// use libpachinko::{LeaseActionError, LeaseStatus, PocketFate, PullOutcome};
+    /// use libpachinko::{LeaseActionError, PocketFate, PullOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
     /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
@@ -82,12 +82,21 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// # let c = ConsumerId::new("c");
     /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
-    /// let (fate, ended) = queue.release(&c, lease).unwrap();
-    /// assert_eq!(fate, PocketFate::Queued);
-    /// assert!(matches!(ended.status, LeaseStatus::Released { ended_at } if ended_at >= ended.granted_at));
+    /// assert_eq!(queue.release(&c, lease), Ok((PocketFate::Queued, lease)));
     /// assert_eq!(queue.release(&c, lease), Err(LeaseActionError::LeaseNotActive(lease)));
     /// ```
     pub fn release(
+        &mut self,
+        consumer_id: &ConsumerId,
+        lease: LeaseId,
+    ) -> Result<(PocketFate, LeaseId), LeaseActionError> {
+        self.release_lease(consumer_id, lease)
+            .map(|(fate, ended)| (fate, ended.id))
+    }
+
+    /// Ends the lease as released and returns `(fate, ended)` so internal tests
+    /// can inspect `ended.status` directly.
+    fn release_lease(
         &mut self,
         consumer_id: &ConsumerId,
         lease: LeaseId,

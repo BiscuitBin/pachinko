@@ -1714,15 +1714,73 @@ At `ba9bd7b`, run by the manager:
     (`test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
     in `double/tests/test_publish.py` so the corner fails on its own publish assertion.
 
-Manager runs after the follow-up fix:
+At `4b6d1a3`, run by the manager:
 
-- `MANAGER TO RUN: just python-double` (confirming `FencingTest` and revive corner 1 run
-  red on their own assertions, with only the 4 `Batch.expires_at` `AttributeError`s left
-  as errors)
-- `MANAGER TO RUN: just check` (confirming docs/catalog/lints stay clean aside from
-  expected red tests)
+- `just python-double`: exit `1`, `"Ran 309 tests"`, `"FAILED (failures=63, errors=4)"`,
+  zero `ImportError`, zero `NameError` (`63 AssertionError`, `4 AttributeError` on the
+  `Batch.expires_at` assertion lines). Revive corner 1
+  (`test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
+  is red on its own assertion (`double/tests/test_publish.py:278`,
+  `"AssertionError: None != 'new_key'"`), and `FencingTest` is red at
+  `double/tests/test_settle.py:321` (`"None != 1001005"`).
+- `just check` stops at `clippy` (the expected red at `crates/libpachinko/src/queue/renew.rs`) until Step 7 and Step 8 land.
 
 ### The code, the load generator and `just semver` (step 7)
+
+Changes landed across the library, service, and load generator (verified locally with
+`cargo fmt --all -- --check`, exit `0`):
+
+- **`crates/libpachinko`:**
+  - Removed `SettleOutcome` from `crates/libpachinko/src/queue/types.rs`,
+    `crates/libpachinko/src/queue.rs`, and `crates/libpachinko/src/lib.rs`.
+  - Updated `Queue::ack`, `Queue::nack`, and `mark_held` in
+    `crates/libpachinko/src/queue/settle.rs` to return `Result<Timestamp, LeaseActionError>`
+    (extending the lease to `at + lease_ttl` using the one clock read `at` and
+    returning that `expires_at`).
+  - Updated `Queue::release` in `crates/libpachinko/src/queue/renew.rs` to return
+    `Result<(PocketFate, LeaseId), LeaseActionError>`, wrapping private
+    `release_lease` returning `Result<(PocketFate, Lease), LeaseActionError>`.
+  - Updated the module table, crate docs, and doctests across
+    `crates/libpachinko/src/lib.rs`, `crates/libpachinko/src/queue/types.rs` (`Lease`
+    doctest takes its ended `Lease` from `Queue::tick().lapsed`; `DeadLetter` doctest
+    asserts `Timestamp` on `nack` and `(PocketFate::Idle, lease)` on `release`),
+    `crates/libpachinko/src/queue/settle.rs`, and `crates/libpachinko/src/queue/renew.rs`.
+- **`crates/pachinko`:**
+  - Updated `Command::{Ack, Nack, Release}` and `QueueHandle::{ack, nack, release}`
+    in `crates/pachinko/src/actor.rs` to carry `Timestamp` and `(PocketFate, LeaseId)`,
+    removing the unused `Lease` and `SettleOutcome` imports.
+  - Replaced `SettleReply`, `settle_outcome`, and `every_settle_outcome_has_its_name` in
+    `crates/pachinko/src/http/leases.rs` with `MarkReply { expires_at: u64 }` (for
+    `ack` and `nack`, leaving `RenewReply` untouched), added `lease_id: String` to
+    `ReleaseReply` via `ended.to_string()`, and replaced the unit test with
+    `every_pocket_fate_has_its_name`. Preserved `#[serde(deny_unknown_fields)]` on
+    `SettleBody` and `LeaseBody` (already covered by `http.rs` unknown-field tests).
+- **`loadgen/`:**
+  - Updated `Client::ack` in `loadgen/src/client.rs` via `ack_expires_at` to require
+    200 carrying integer `expires_at`, updated `Client::release` via `release_matches`
+    to require `pocket` in `{"queued", "idle"}` and `lease_id` matching the released
+    lease, and added unit tests `an_ack_reply_carries_expires_at_alone` and
+    `a_release_reply_carries_pocket_fate_and_lease_id`.
+
+Manager runs required before the five deliberate Step 7 break-and-undo commits:
+
+- `MANAGER TO RUN: just fmt-check`
+- `MANAGER TO RUN: just clippy`
+- `MANAGER TO RUN: just test` (Rust unit, integration, HTTP, and doctests expected green)
+- `MANAGER TO RUN: just test-loadgen`
+- `MANAGER TO RUN: just doc`
+- `MANAGER TO RUN: just coverage`
+- `MANAGER TO RUN: just effects`
+- `MANAGER TO RUN: just semver origin/quint-spec` (advisory non-zero expected for removed `SettleOutcome` and `Queue::{ack,nack,release}` signature changes)
+- `MANAGER TO RUN: just loadgen consume` (against loopback service)
+
+Deliberate breaks ready to push one at a time after green confirmation:
+
+1. `ack` answering the pre-action `expires_at` (`crates/libpachinko/src/queue/settle.rs`)
+2. `release` answering the other `PocketFate` (`crates/libpachinko/src/queue/renew.rs`)
+3. `release` answering a `LeaseId` other than the lease's (`crates/libpachinko/src/queue/renew.rs`)
+4. Publishing a missing key into an existing pocket answering `Created` instead of `NewKey` (`crates/libpachinko/src/queue/pockets.rs`, caught by both `S023` corner 1 and `S108`)
+5. Service `MarkReply` still serializing `outcome` beside `expires_at` (`crates/pachinko/src/http/leases.rs`)
 
 ### The double and `double/SPEC-NOTES.md` (step 8)
 
