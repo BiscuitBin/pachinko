@@ -1876,11 +1876,12 @@ At `01542fb`, run by the manager:
     across all three columns, and updated `N13`, `N24`, `N32`, and `N38` (leaving `T50`
     and `T52` text intact). Updated `<desc>` and footer text in
     `double/diagrams/findings-notes.svg`.
-- **Verification:** `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`
-  passed `309` tests (`OK`) locally under Python `3.12.16` (covering `GuideTest`
-  doctests, `NamespaceTest`, and `ScenarioCoverageTest`); pixi's Python `>= 3.14`
-  check and Python lints/typecheck require the manager:
-  - `MANAGER TO RUN: just python-double`
+- **Verification:**
+  - `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`
+    passed `309` tests (`OK`) locally under Python `3.12.16` (covering `GuideTest`
+    doctests, `NamespaceTest`, and `ScenarioCoverageTest`).
+  - At `b32d814`, run by the manager: `just python-double` exit `0`, `"Ran 309 tests"`,
+    `"OK"`.
   - `MANAGER TO RUN: just py-lint`
   - `MANAGER TO RUN: just py-typecheck`
 
@@ -1922,7 +1923,6 @@ At `01542fb`, run by the manager:
     earlier Unreleased entries that stated `SettleOutcome`, `{"outcome": "acked" | "nacked"}`,
     or an ended `Lease` returned by `release`.
 - **Verification (local Python `rg`/link/whitespace check clean; manager gates pending):**
-  - `MANAGER TO RUN: just python-double`
   - `MANAGER TO RUN: just py-lint`
   - `MANAGER TO RUN: just py-typecheck`
   - `MANAGER TO RUN: just check-docs`
