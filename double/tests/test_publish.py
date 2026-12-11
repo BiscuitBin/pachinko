@@ -239,7 +239,7 @@ class PublishThenPullTest(unittest.TestCase):
         (first,) = state.pockets_keyed("first")
         self.assertEqual((first.position, first.status), (0, PocketStatus.QUEUED))
         self.assertEqual(pocket_order(state), ["first", "second"])
-        self.assertEqual(batch(queue, "c1", 0).pocket, "first")
+        self.assertEqual(batch(queue, "c1", 1).pocket, "first")
 
 
 class RevivalTest(unittest.TestCase):

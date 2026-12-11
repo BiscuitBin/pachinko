@@ -21,7 +21,7 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 105 scenarios in the
+of tests run. The suite holds a tagged test for each of the 107 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
 the 40 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
@@ -96,7 +96,7 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 
 | Namespace | What it is for | Names |
 | --- | --- | --- |
-| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `Batch`, `NoPocketAvailable`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
+| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
 | `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
@@ -318,7 +318,7 @@ flowchart LR
         t_touch(["PocketTouched<br/>POCKET_TOUCHED"]) --> ReviveIdlePocket & ReviveParkedPocket
     end
     subgraph pull["pull.py"]
-        t_pull(["Pull<br/>PULL"]) --> PullWithinLease & PullClaimsFrontPocket & PullFindsNoPocket
+        t_pull(["Pull<br/>PULL"]) --> PullWithinLease & PullClaimsFrontPocket & PullFindsNoPocket & PullClaimsNothing
         t_handed(["Handed<br/>HANDED"]) --> HoldRecord
     end
     subgraph settle["settle.py"]
@@ -461,7 +461,7 @@ flowchart LR
 - **The inspection seam.** `Queue.snapshot()` returns the whole committed state as one
   immutable `Snapshot`. The checker and the tests read state only through `Snapshot`;
   `_apply` checks a snapshot of its working state before it commits. A pull answers a
-  `Batch` or `NoPocketAvailable`; the other actions answer nothing, and their effect is
+  `Batch`, `NoPocketAvailable` or `NothingClaimed`; the other actions answer nothing, and their effect is
   read from the snapshot (N13, N24, N32).
   `Queue.lease_view(consumer_id)` is the `Consuming` surface's exposure of the consumer's
   active lease, carrying `lease_id` beside `pocket`, `expires_at` and `records`.

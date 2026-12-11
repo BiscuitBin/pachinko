@@ -35,7 +35,7 @@ class EqualRankRefused(Refusal):
 class PullRefused(Refusal):
     """A pull no Pull rule answers (spec note N14).
 
-    The three Pull rules leave no gap in any state that holds the invariants,
+    The four Pull rules leave no gap in any state that holds the invariants,
     so `Queue` never raises this; it is the Pull table's answer when no guard
     holds, as shared rule 4 asks of every action's table.
     """

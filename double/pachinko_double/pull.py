@@ -2,23 +2,25 @@
 
 A pull is one outcome. Its rule computes the batch from the state before the
 pull, emits `Handed` for each record of the batch, and answers `Batch` (or
-`NoPocketAvailable`) through `Outcome.answer`. `HoldRecord` answers each
-`Handed` and moves that record to held. The checker runs once, after every
-`Handed` has been answered (queue.py).
+`NoPocketAvailable`, or `NothingClaimed`) through `Outcome.answer`. `HoldRecord`
+answers each `Handed` and moves that record to held. The checker runs once,
+after every `Handed` has been answered (queue.py).
 
 The batch is `oldest(pocket.queued_records, r => r.position,
 min(limit, config.max_pull_batch))`: the queued records with the smallest
 position, in that order, all of them when the size exceeds their count and
-none when it is not positive.
+none when it is not positive. Only `PullWithinLease` reaches `oldest` with a
+limit below 1; a consumer with no active lease and `limit < 1` is answered
+`NothingClaimed` by `PullClaimsNothing` and claims no pocket.
 
-The three Pull rules have disjoint guards. In a state that holds the
+The four Pull rules have disjoint guards. In a state that holds the
 invariants one of them always holds, so the Pull table's refusal,
 `PullRefused`, is unreachable through `Queue` (spec note N14). `Handed` with
 no guard holding is a defect.
 
 A lease id is drawn only by `PullClaimsFrontPocket`'s effect, which runs only
-once its guard holds, so a refused pull, a pull within a lease and a pull
-that finds no pocket draw none (spec note N15).
+once its guard holds, so a refused pull, a pull within a lease, a pull that
+finds no pocket and a pull that claims nothing draw none (spec note N15).
 """
 
 from collections.abc import Iterable
@@ -70,6 +72,13 @@ class Batch:
 @dataclass(frozen=True)
 class NoPocketAvailable:
     """The answer `NoPocketAvailable(consumer)`: an answer, not a refusal."""
+
+    consumer: str
+
+
+@dataclass(frozen=True)
+class NothingClaimed:
+    """The answer `NothingClaimed(consumer)`: an answer, not a refusal."""
 
     consumer: str
 
@@ -158,6 +167,9 @@ def _pull_claims_front_pocket_guard(view: View, trigger: Pull) -> bool:
     # requires: not exists Lease{consumer: consumer, status: active}
     if _has_active_lease(view, trigger.consumer):
         return False
+    # requires: limit >= 1
+    if trigger.limit < 1:
+        return False
     # requires: free.count > 0
     pocket = _front_pocket(view)
     # requires: pocket.status = queued
@@ -233,14 +245,33 @@ def _hold_record(view: View, outcome: "Outcome", event: Handed) -> None:
 
 def _pull_finds_no_pocket_guard(view: View, trigger: Pull) -> bool:
     # requires: not exists Lease{consumer: consumer, status: active}
+    # requires: limit >= 1
     # let free = Pockets where status = queued
     # requires: free.count = 0
-    return not _has_active_lease(view, trigger.consumer) and not _queued_pockets(view)
+    return (
+        not _has_active_lease(view, trigger.consumer)
+        and trigger.limit >= 1
+        and not _queued_pockets(view)
+    )
 
 
 def _pull_finds_no_pocket(view: View, outcome: "Outcome", trigger: Pull) -> None:
     # ensures: NoPocketAvailable(consumer: consumer)
     outcome.answer(NoPocketAvailable(trigger.consumer))
+
+
+# rule PullClaimsNothing ---------------------------------------------------
+
+
+def _pull_claims_nothing_guard(view: View, trigger: Pull) -> bool:
+    # requires: not exists Lease{consumer: consumer, status: active}
+    # requires: limit < 1
+    return not _has_active_lease(view, trigger.consumer) and trigger.limit < 1
+
+
+def _pull_claims_nothing(view: View, outcome: "Outcome", trigger: Pull) -> None:
+    # ensures: NothingClaimed(consumer: consumer)
+    outcome.answer(NothingClaimed(trigger.consumer))
 
 
 PULL = SPECIFICATION.register(
@@ -250,6 +281,7 @@ PULL = SPECIFICATION.register(
             Rule("PullWithinLease", _pull_within_lease_guard, _pull_within_lease),
             Rule("PullClaimsFrontPocket", _pull_claims_front_pocket_guard, _pull_claims_front_pocket),
             Rule("PullFindsNoPocket", _pull_finds_no_pocket_guard, _pull_finds_no_pocket),
+            Rule("PullClaimsNothing", _pull_claims_nothing_guard, _pull_claims_nothing),
         ),
         NoGuardHolds.REFUSAL,
         lambda view, trigger: PullRefused(trigger.consumer),
