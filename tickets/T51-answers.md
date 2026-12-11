@@ -1609,24 +1609,26 @@ Stated in the dialogs and not asked, being decided already: the four answer name
 - Checked all `21` `*.patch` files under `quint/mutants/` using `scripts/verify-quint.sh`'s `awk` hunk validator, `git apply --numstat`, and `git -c apply.whitespace=nowarn -c apply.ignoreWhitespace=no apply --check` against the updated `quint/pachinko.qnt` (all `21/21` pass with zero stderr and non-empty diff).
 - Traces and Quint recipes: `quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, and `double/tests/test_replay.py` do not exist on this tree, and `Justfile` has no `quint-traces` recipe. `Justfile` / `scripts/check-quint.sh` check the pinned Quint CLI without symlinks and run `just quint typecheck` over every `*.qnt` under `quint/`; `just verify-quint` (`scripts/verify-quint.sh --whole quint`) runs `Canary`, every property across `pachinko_walk` (`max-steps=5`, `pass-shards=10`), every `witness_<Rule>`, and every `*.patch` under `quint/mutants/` against its named `# property:` (reading no trace fixtures).
 - At `97059bf`, run by the manager: `just check-quint` exited `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`, and `git apply --check` passed on `21 of 21` patches under `quint/mutants/`.
-- `MANAGER TO RUN: just verify-quint` (queued behind another worktree's Apalache run; plus `MANAGER TO RUN: just check-quint` after the T51-2 C03 comment edit on `quint/pachinko.qnt`).
+- At `97059bf`, run by the manager: `just verify-quint` exited `0`, `"quint: verified in 4115 s: 1 instance, 39 properties, 10 witnesses, 21 mutants, 42 runs, 1 receipt"`, `"pachinko_walk: 39 properties hold for 5 steps, in 10 pass runs"`; `Canary` violated; all `10` witnesses reached; all `21` mutants caught. Because `e4cf98d` only changed a comment in `quint/pachinko.qnt`, this verification covers it.
+- At `ba9bd7b`, run by the manager: `just check-quint` exited `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`.
 
 ### Red tests (step 6)
 
 Step 6 was written without an offline Cargo registry or `just`/`pixi` environment in
 the cloud sandbox, so Rust formatting (`cargo fmt --all -- --check`) and Python syntax
 (`python3 -B -m py_compile double/tests/*.py`) were verified locally (both exit `0`),
-while compilation, test execution, and full repository gating are marked below for the
+while compilation, test execution, and full repository gating were run or queued by the
 manager.
 
 Changes landed in Step 6:
 
 - **Revive corners and catalog:** Corner 1 (idle pocket with a previously held-and-lost
-  key) is tested inside `S023` in `crates/libpachinko/tests/queue/lease.rs` and
-  `double/tests/test_publish.py`. Corner 2 (parked pocket with no records) is added as
-  `S108` across `docs/reference/testing.md` (`105 -> 106` scenarios),
-  `double/tests/test_coverage.py` (`SCENARIO_COUNT = 106`,
-  `test_the_catalog_holds_106_scenarios`),
+  key) is tested under `S023` in `crates/libpachinko/tests/queue/lease.rs` and as its
+  own test in `double/tests/test_publish.py`
+  (`RevivalTest.test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`).
+  Corner 2 (parked pocket with no records) is added as `S108` across
+  `docs/reference/testing.md` (`105 -> 106` scenarios), `double/tests/test_coverage.py`
+  (`SCENARIO_COUNT = 106`, `test_the_catalog_holds_106_scenarios`),
   `crates/libpachinko/tests/queue/publish.rs`
   (`a_publish_into_a_parked_pocket_with_no_records_revives_it`), and
   `double/tests/test_publish.py`
@@ -1672,18 +1674,52 @@ Changes landed in Step 6:
   `ack`/`nack`/`renew` expiry answers, and `(("queued" | "idle"), lease_id)` release
   answers. Uses the `StrEnum` string values so tests import without `ImportError` until
   Step 8 exports `PublishOutcome` and `PocketFate` alongside `test_interface.py`.
-- **Expected red state:** Rust's two revive corners (`S023` corner 1 and `S108`) already
-  return `PublishOutcome::NewKey` against the existing publish code and will be proven
-  by a deliberate break at Step 7. All other Step 6 tests are red against Step 5 code:
-  `libpachinko` tests fail to compile on removed `SettleOutcome`, changed
-  `ack`/`nack`/`release` signatures, and unextracted private `release_lease`, while
-  `crates/pachinko/tests/http.rs` and `double/tests/*.py` compile/import and fail on
-  answer assertions.
-- **Manager runs required:**
-  - `MANAGER TO RUN: just check-quint` (pending `just verify-quint` at `97059bf` and re-check after `T51-2` doc-only text update)
-  - `MANAGER TO RUN: just test` (confirming Step 6 Rust compile/runtime red state)
-  - `MANAGER TO RUN: just python-double` (confirming Step 6 Python double assertion failures without `ImportError`)
-  - `MANAGER TO RUN: just check` (confirming docs/catalog/lints stay clean aside from expected red tests)
+- **Expected red state for Rust revive corners:** Rust's two revive corners (`S023`
+  corner 1 and `S108`) already return `PublishOutcome::NewKey` against the existing
+  publish code and will be proven by a deliberate break at Step 7.
+
+At `ba9bd7b`, run by the manager:
+
+- `just check-quint`: exit `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`.
+- `just test`: exit `101`:
+  - `libpachinko` library unit test target does not compile:
+    `crates/libpachinko/src/queue/renew.rs:275` and `:312` `error[E0599]` no method
+    named `release_lease` (shows private `release_lease` extraction is still missing).
+  - `queue` integration test target does not compile: `8 x error[E0308]` mismatched
+    types at `decay.rs:244`, `fixture.rs:204`, `fixture.rs:215`, `fixture.rs:234`,
+    `walk.rs:441`, `walk.rs:491`, `walk.rs:501`, and `walk.rs:502` (shows the changed
+    types, not the values).
+- `cargo test -p pachinko --test http` (narrowed from `just test` because the
+  `libpachinko` suite does not compile): `23 passed, 6 failed`, each on its own body
+  assertion:
+  - `ack_marks` (`crates/pachinko/tests/http.rs:420`): `left {"outcome":"acked"}` vs
+    `right {"expires_at":...}`
+  - `nack_marks` (`crates/pachinko/tests/http.rs:457`): `left {"outcome":"nacked"}`
+  - `release_requeues` (`crates/pachinko/tests/http.rs:559`):
+    `left {"pocket":"queued"}` vs `right {"lease_id":...,"pocket":"queued"}`
+  - `old_lease_fenced` (`crates/pachinko/tests/http.rs:602`)
+  - `shared_id` (`crates/pachinko/tests/http.rs:694`)
+  - `ack_resets_count` (`crates/pachinko/tests/http.rs:1098`)
+- `just python-double`: `308` tests, `failures=61`, `errors=5`, zero `ImportError`:
+  - Four errors are `AttributeError: "'Batch' object has no attribute 'expires_at'"`
+    each on its assertion line (`double/tests/test_expiry.py:238`,
+    `double/tests/test_expiry.py:799`, `double/tests/test_pull.py:156`,
+    `double/tests/test_pull.py:201`), showing the missing field red.
+  - Follow-up fix after `ba9bd7b`: imported missing `LEASE_TTL` in
+    `double/tests/test_settle.py` (`FencingTest` line `320` had raised
+    `NameError: name 'LEASE_TTL' is not defined`) and moved revive corner 1 out of
+    `test_a_publish_revives_an_idle_pocket_at_the_back` (where line `256` failed
+    `None != 'new_key'` before reaching `:273`) into its own `# scenario: S023` test
+    (`test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
+    in `double/tests/test_publish.py` so the corner fails on its own publish assertion.
+
+Manager runs after the follow-up fix:
+
+- `MANAGER TO RUN: just python-double` (confirming `FencingTest` and revive corner 1 run
+  red on their own assertions, with only the 4 `Batch.expires_at` `AttributeError`s left
+  as errors)
+- `MANAGER TO RUN: just check` (confirming docs/catalog/lints stay clean aside from
+  expected red tests)
 
 ### The code, the load generator and `just semver` (step 7)
 

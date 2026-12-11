@@ -265,14 +265,19 @@ class RevivalTest(unittest.TestCase):
         publish(queue, "a", "a4", 1, b"a4")
         (a,) = queue.snapshot().pockets_keyed("a")
         self.assertEqual(a.position, next_position + 1, "a queued pocket stays put")
-        # Revive corner: publishing a key the idle pocket held and lost answers new_key too.
-        b_lease = batch(queue, "c1", 10).lease
-        queue.ack("c1", b_lease, "b1")
-        queue.release("c1", b_lease)
-        self.assertEqual(queue.snapshot().pockets_keyed("b")[0].status, PocketStatus.IDLE)
-        self.assertEqual(queue.publish("b", "b1", 1, b"b1"), "new_key")
-        self.assertEqual(queue.snapshot().pockets_keyed("b")[0].status, PocketStatus.QUEUED)
-        self.assertEqual(pocket_order(queue.snapshot()), ["c", "a", "b"])
+
+    # Revive corner 1: publishing a key an idle pocket held and lost answers new_key and revives it.
+    # scenario: S023
+    def test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it(self) -> None:
+        queue, _ = two_pockets()
+        a_lease = batch(queue, "c1", 10).lease
+        queue.ack("c1", a_lease, "a1")
+        queue.ack("c1", a_lease, "a2")
+        queue.release("c1", a_lease)
+        self.assertEqual(queue.snapshot().pockets_keyed("a")[0].status, PocketStatus.IDLE)
+        self.assertEqual(queue.publish("a", "a1", 1, b"a1"), "new_key")
+        self.assertEqual(queue.snapshot().pockets_keyed("a")[0].status, PocketStatus.QUEUED)
+        self.assertEqual(pocket_order(queue.snapshot()), ["b", "a"])
 
     # scenario: S108
     def test_a_publish_into_a_parked_pocket_with_no_records_revives_it(self) -> None:

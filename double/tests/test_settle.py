@@ -22,6 +22,7 @@ from pachinko_double.rules import Registry, Table, dispatch
 from pachinko_double.settle import ACK, NACK, RELEASE, RENEW, Ack, Nack, Release, Renew
 
 from .fixtures import (
+    LEASE_TTL,
     T0,
     batch,
     config,
