@@ -1581,7 +1581,33 @@ Stated in the dialogs and not asked, being decided already: the four answer name
 
 ### The specification and the obligations (step 4)
 
+#### At `69ec636`, run by the manager (and local regex checks)
+
+- Landed on `docs/specs/pachinko.allium` (`69ec636`) per Step 3's rulings (`Q1` Form A, `Q2` keep declared enums, `Q3` Reading B, `Q8` keep `lease: lease`, and `T55`'s `at + config.lease_ttl`): `-- Enumerations` (`PublishOutcome`, `PocketFate`), `Published` on all five Publish rules (no `publisher`, since `T45` merged), `expires_at: at + config.lease_ttl` on both `Batch` emissions, `Marked` on the four mark rules, `Renewed` on `Renew`, `Released` (`PocketFate.queued` / `PocketFate.idle`) on the two Release rules, and the `Vocabulary` entry for `Batch`.
+- Local counts at `69ec636`: `5` `Published`, `1` `Renewed`, `4` `Marked`, `2` `Released`, `2` `Batch` (`expires_at: at + config.lease_ttl`), `12` added answers in `git diff -U0 origin/quint-spec -- docs/specs/pachinko.allium`, and exit `1` for any `requires`/`when` change.
+- Manager gates at `69ec636`:
+  - `just check-specs`: `exit 0`, `"allium check: 1 specifications, no diagnostics and no findings."` with `"diagnostics": []` and `"findings": []`.
+  - `just analyse-specs`: `exit 0`, `"allium analyse: 1 specifications, no diagnostics and no findings."` with `"diagnostics": []` and `"findings": []`.
+  - `just plan-spec pachinko`: `exit 0`, `241` obligations against `239` at base (`de0ed3c`, step 2): added `enum-comparable.PocketFate` and `enum-comparable.PublishOutcome`; nothing removed and no id moved (zero `rule-failure` ids moved).
+  - Byte comparison and guard diff: `docs/specs/pachinko.allium` at `69ec636` is byte-identical to trial variant `form-a.allium` (`diff` `exit 0`), and `git diff -U0 d2c7eb1..69ec636 -- docs/specs/pachinko.allium` has no added or removed `requires` or `when` line (`rg` `exit 1`).
+
 ### The Quint model (step 5)
+
+- Added sum types `PublishOutcome = OutcomeCreated | OutcomeNewKey | OutcomeSuperseded | OutcomeStale` and `PocketFate = FateQueued | FateIdle`, plus `Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })` and `Released({ consumer: str, lease: int, pocket: PocketFate })` on `Answer` in `quint/pachinko.qnt`.
+- Updated `action publish` (`PublishIntoNewPocket`, `PublishNewKey`, `Supersede`, `DropStalePublish` set `answer' = Published(...)` with no publisher since `StepPublish` binds none after `T45`; equal stored rank and `DeferBehindHeldVersion` still fall through to `unanswered`), `action release` (`ReleaseRequeuesPocket` sets `answer' = Released({ consumer: consumer, lease: lease, pocket: FateQueued })`; refused release still falls through to `unanswered`), and all five corresponding `effect_<Rule>` properties (`effect_PublishIntoNewPocket`, `effect_PublishNewKey`, `effect_Supersede`, `effect_DropStalePublish`, `effect_ReleaseRequeuesPocket`).
+- Re-read every definition reading or matching `answer`, and each still means what it meant: `init` (`NoAnswer`), `unanswered` (`NoAnswer`), `chained` (`Batch` only, `_ => false`), `UnansweredStepChangesNothing` (`fired == Set() implies state == prev and answer == NoAnswer`, as only `init` and `unanswered` set `fired' = Set()`), `ExclusivePocket`, `OldestFirst`, `OneVisitPerKeyPerLease` (`Batch` only, `_ => true`), and `heldSetGrowsByPull` (`Batch` only, `_ => false`).
+- Left untouched per the `"Not yet modelled"` header (documented there beside `QM06`, `QM07`, and `QM09`): `DeferBehindHeldVersion` (`NoAnswer` instead of deferred `Published`, `QM07`), `ReleaseIdlesEmptyPocket` (`FateIdle`, `QM06`), `Ack*`/`Nack*`/`Renew` (`Marked` and `Renewed`, `QM06` and `QM09`), and every timestamp/clock (`Batch.expires_at`, `QM09`). `Batch.lease: int` and `StepRelease.lease: int` keep list indices for `T52`.
+- Re-cut the 6 mutant patches under `quint/mutants/` whose contexts carried `answer' = NoAnswer`, keeping each mutation and `# property:` intact:
+  - `qm04-new-pocket-counter-short.patch`: `RecordPositionsBelowNext`
+  - `qm04-supersede-moves-position.patch`: `QueuedRecordKeepsPosition`
+  - `qm04-identical-stale-publish-lost.patch`: `effect_DropStalePublish`
+  - `qm04-stale-publish-dropped-silently.patch`: `ShedVersionIsQueued`
+  - `qm04-equal-rank-publish-replaces-payload.patch`: `UnansweredStepChangesNothing`
+  - `qm05-stale-publish-requeues-held-record.patch`: `HeldSetStableUntilLeaseEnds`
+- Checked all `21` `*.patch` files under `quint/mutants/` using `scripts/verify-quint.sh`'s `awk` hunk validator, `git apply --numstat`, and `git -c apply.whitespace=nowarn -c apply.ignoreWhitespace=no apply --check` against the updated `quint/pachinko.qnt` (all `21/21` pass with zero stderr and non-empty diff).
+- Traces and Quint recipes: `quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, and `double/tests/test_replay.py` do not exist on this tree, and `Justfile` has no `quint-traces` recipe. `Justfile` / `scripts/check-quint.sh` check the pinned Quint CLI without symlinks and run `just quint typecheck` over every `*.qnt` under `quint/`; `just verify-quint` (`scripts/verify-quint.sh --whole quint`) runs `Canary`, every property across `pachinko_walk` (`max-steps=5`, `pass-shards=10`), every `witness_<Rule>`, and every `*.patch` under `quint/mutants/` against its named `# property:` (reading no trace fixtures).
+- `MANAGER TO RUN: just check-quint`
+- `MANAGER TO RUN: just verify-quint`
 
 ### Red tests (step 6)
 

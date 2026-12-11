@@ -25,17 +25,17 @@
 // One line for each behaviour the Allium allows and the model lacks, with the
 // ticket that adds it. That ticket deletes the line.
 //
-// - Ack, nack and renew, the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
-// - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, and no pocket is idle (QM06)
+// - Ack, nack and renew, their answers `Marked` and `Renewed` (see QM09 for `expires_at`), the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
+// - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, no step answers `Released` with `FateIdle`, and no pocket is idle (QM06)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveIdlePocket: no pocket is idle, so no publish revives one (QM06)
 // - What `ending_records` holds: it is empty, so every release that a rule answers requeues its pocket (QM06 and QM07)
-// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing; the model drops that version where the Allium defers it (QM07)
+// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `OutcomeSuperseded` (QM07)
 // - The held case of Supersede, a held record with a version already deferred: nothing is deferred, so Supersede has its queued case only (QM07)
 // - Deferral behind a held version, with SupersedeUnsettledHeldVersion, ConsumeAckedVersionQueueDeferred and DeadLetterNackedVersionQueueDeferred, which answer `Freed` where a newer version is deferred (QM07)
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveParkedPocket: no pocket is parked, so no publish revives one (QM08)
 // - The order of a lease's held records, smallest position first: `held_records` is a set, so nothing lists them in order and a lease end's `Freed` is sent in no stated order; no rule that answers `Freed` creates an entry yet, so the order shows nowhere (QM06)
-// - The clock, `Queue.latest`, every timestamp, the TTLs and decay (`SupersededRecordDecays` and `DeadLetterDecays`); beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at` and `queue.latest`, which the model does not write, so a pull within a lease extends nothing and moves no clock yet and no mutant can catch a broken extension (QM09)
+// - The clock, `Queue.latest`, every timestamp, the TTLs and decay (`SupersededRecordDecays` and `DeadLetterDecays`); `Batch` carries no `expires_at` (`Marked` and `Renewed` wait for ack, nack and renew under QM06 as well), and beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at` and `queue.latest`, which the model does not write, so a pull within a lease extends nothing and moves no clock yet and no mutant can catch a broken extension (QM09)
 // - `TickMovesTimeOn`, `ensures: queue.latest = at` on the modelled rules that read the clock (`Supersede`, `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket` and `ReleaseRequeuesPocket`), the time `at` carried by `LeaseLapsed`, the five latest-time invariants (`GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest`), the four `Timekeeping` guarantees (`TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), and `ExpiryRecoversWithinTtl` (QM09; untimed `LeaseLapses` and parking wait for QM08)
 // - The lease id's UUIDv7 timestamp, its relation to `at` (`max(now, queue.latest)`), and its stepping where no id stamped `at` would be above `last_lease_id`: without a clock the model takes the next integer above `last_lease_id` and checks uniqueness and monotonicity only (QM09)
 module pachinko {
@@ -140,12 +140,22 @@ module pachinko {
   // with: what the Consuming surface exposes of a held record, less its mark.
   type HandedRecord = { key: str, held_rank: int, held_payload: Payload }
 
-  // What a step handed back. A batch names its lease and its pocket, with its
-  // records in the order they were handed out.
+  // What a publish answers (`PublishOutcome` in the Allium) and what becomes of
+  // a released lease's pocket (`PocketFate` in the Allium; `FateIdle` waits
+  // for `ReleaseIdlesEmptyPocket`, QM06).
+  type PublishOutcome = OutcomeCreated | OutcomeNewKey | OutcomeSuperseded | OutcomeStale
+  type PocketFate = FateQueued | FateIdle
+
+  // What a step handed back. `Published` carries the outcome of a publish rule;
+  // `Batch` names its lease and its pocket, with its records in the order they
+  // were handed out (`expires_at` waits for the clock, QM09); `Released`
+  // carries the consumer, the lease and the pocket's fate.
   type Answer =
     | NoAnswer
+    | Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })
     | Batch({ consumer: str, lease: int, pocket: str, records: List[HandedRecord] })
     | NoPocketAvailable({ consumer: str })
+    | Released({ consumer: str, lease: int, pocket: PocketFate })
 
   var state: State
 
@@ -341,7 +351,7 @@ module pachinko {
           next_position: entered.next_position + 1,
         },
         fired' = Set(PublishIntoNewPocket),
-        answer' = NoAnswer,
+        answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeCreated }),
       }
     } else if (guard_PublishNewKey(state, pocket, key, rank)) all {
       state' = {
@@ -355,7 +365,7 @@ module pachinko {
         next_position: state.next_position + 1,
       },
       fired' = Set(PublishNewKey),
-      answer' = NoAnswer,
+      answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeNewKey }),
     } else if (guard_Supersede(state, pocket, key, rank)) {
       val record = state.records.get((pocket, key))
       all {
@@ -375,7 +385,7 @@ module pachinko {
           }),
         },
         fired' = Set(Supersede),
-        answer' = NoAnswer,
+        answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeSuperseded }),
       }
     } else if (guard_DropStalePublish(state, pocket, key, rank)) {
       val stale = {
@@ -388,7 +398,7 @@ module pachinko {
       all {
         state' = { ...state, superseded: state.superseded.append(stale) },
         fired' = Set(DropStalePublish),
-        answer' = NoAnswer,
+        answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
       }
     } else unanswered
 
@@ -588,7 +598,7 @@ module pachinko {
       all {
         state' = chain.reached,
         fired' = Set(ReleaseRequeuesPocket).union(if (chain.answered) Set(RequeueUnsettledRecord) else Set()),
-        answer' = NoAnswer,
+        answer' = Released({ consumer: consumer, lease: lease, pocket: FateQueued }),
       }
     } else unanswered
 
@@ -797,7 +807,8 @@ module pachinko {
           state.last_lease_id == prev.last_lease_id,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.created)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeCreated }),
         }
       | _ => false
     }
@@ -827,7 +838,8 @@ module pachinko {
           state.pockets == prev.pockets,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.new_key)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeNewKey }),
         }
       | _ => false
     }
@@ -868,7 +880,8 @@ module pachinko {
           state.last_lease_id == prev.last_lease_id,
           state.pockets == prev.pockets,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeSuperseded }),
         }
       | _ => false
     }
@@ -895,7 +908,8 @@ module pachinko {
           // Frame.
           state.last_lease_id == prev.last_lease_id,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.stale)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeStale }),
         }
       | _ => false
     }
@@ -963,8 +977,9 @@ module pachinko {
     match last {
       | StepPull(taken) =>
           match answer {
-            // ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
-            // Whatever the batch holds, an empty one included.
+            // ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, expires_at, records: batch)
+            // Whatever the batch holds, an empty one included; `expires_at` is
+            // not carried yet (no clock, QM09).
             | Batch(batch) => and {
                 batch.consumer == taken.consumer,
                 // let lease = Lease{consumer: consumer, status: active}
@@ -1001,8 +1016,9 @@ module pachinko {
     match last {
       | StepPull(taken) =>
           match answer {
-            // ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, records: batch)
-            // Whatever the batch holds, an empty one included.
+            // ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, expires_at, records: batch)
+            // Whatever the batch holds, an empty one included; `expires_at` is
+            // not carried yet (no clock, QM09).
             | Batch(batch) => {
                 // let free = Pockets where status = queued
                 val free = prev.pockets.keys().filter(p => prev.pockets.get(p).status == PocketQueued)
@@ -1140,7 +1156,8 @@ module pachinko {
           // Frame.
           state.last_lease_id == prev.last_lease_id,
           state.superseded == prev.superseded,
-          answer == NoAnswer,
+          // ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
+          answer == Released({ consumer: taken.consumer, lease: taken.lease, pocket: FateQueued }),
         }
       | _ => false
     }
