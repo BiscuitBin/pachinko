@@ -89,17 +89,27 @@ fn a_publish_revives_an_idle_pocket_at_the_back() {
         Some(next.next()),
         "a queued pocket stays put"
     );
-    // Revive corner: publishing a key the idle pocket held and lost answers NewKey too.
-    let b_lease = fixture.pull("c1", 10).lease;
-    fixture.ack("c1", b_lease, "b1").unwrap();
-    fixture.release("c1", b_lease).unwrap();
-    assert_eq!(fixture.pocket("b").status, PocketStatus::Idle);
+    invariants::all(&fixture.snapshot());
+}
+
+// Revive corner 1: publishing a key an idle pocket held and lost answers NewKey too.
+// scenario: S023
+// obligation: rule-success.PublishNewKey
+// obligation: rule-success.ReviveIdlePocket
+#[test]
+fn a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it() {
+    let mut fixture = two_pockets();
+    let a_lease = fixture.pull("c1", 10).lease;
+    fixture.ack("c1", a_lease, "a1").unwrap();
+    fixture.ack("c1", a_lease, "a2").unwrap();
+    fixture.release("c1", a_lease).unwrap();
+    assert_eq!(fixture.pocket("a").status, PocketStatus::Idle);
     assert_eq!(
-        fixture.publish("b", "b1", 1, "b1"),
+        fixture.publish("a", "a1", 1, "a1"),
         Ok(PublishOutcome::NewKey)
     );
-    assert_eq!(fixture.pocket("b").status, PocketStatus::Queued);
-    assert_eq!(fixture.order(), ["c", "a", "b"]);
+    assert_eq!(fixture.pocket("a").status, PocketStatus::Queued);
+    assert_eq!(fixture.order(), ["b", "a"]);
     invariants::all(&fixture.snapshot());
 }
 

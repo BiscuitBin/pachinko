@@ -1762,25 +1762,81 @@ Changes landed across the library, service, and load generator (verified locally
     lease, and added unit tests `an_ack_reply_carries_expires_at_alone` and
     `a_release_reply_carries_pocket_fate_and_lease_id`.
 
-Manager runs required before the five deliberate Step 7 break-and-undo commits:
+At `3a57b52`, run by the manager:
 
-- `MANAGER TO RUN: just fmt-check`
+- `just fmt-check`: exit `0`.
+- `just doc`: exit `0`.
+- `just effects`: exit `0`,
+  `"libpachinko names none of 8 banned crates and uses none of 121 banned std APIs"`.
+- `just test-loadgen`: exit `0`, `"16 passed; 0 failed"`.
+- `just loadgen consume` (against `pachinko serve --listen 127.0.0.1:0` with
+  `--seconds 2 --runs 1 --fill 2000 --clients 4`): exit `0`,
+  `"run 1: 23244 acked/s (8000 acked) over 0.344 s, 0 errors"`.
+- `just semver origin/quint-spec`: exit `100`, `"202 checks: 201 pass, 1 fail"`, the one
+  failure `"enum_missing ... enum libpachinko::SettleOutcome"`, nothing else named
+  (`cargo-semver-checks` does not flag the changed `ack`, `nack`, and `release` return
+  types).
+- `just check`: exit `101`, stopped at recipe `clippy`
+  (`crates/libpachinko/tests/queue/expiry.rs:875` `check_backward_clock_settle_and_lease`
+  `"cognitive complexity of (19/15)"`; `crates/libpachinko/tests/queue/invariants.rs:287`
+  `check_transitions` `"too many lines (64/60)"`); `just coverage` was not reached.
+- `just test`: `94 passed, 1 failed` (`nextest` stops early): `S101`
+  (`crates/libpachinko/tests/queue/expiry.rs:921`) failed
+  `left (Idle, id) right (Queued, id)`. Releasing sheds `q` (pocket `pk`'s last
+  record) into a dead letter, so `pk` idles; Break 2 (swapped fates) made `S101` pass,
+  confirming `PocketFate::Idle`.
+
+Deliberate breaks at `3a57b52`, applied locally one at a time by the manager and
+restored afterwards (`cargo test -p <crate> --test <bin> --all-features --locked --no-fail-fast`; `S101` excluded as it failed without a break):
+
+1. **Break 1 (`ack` answers pre-action `expires_at`):** `7` failed, among them
+   `settle::a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else`
+   at `crates/libpachinko/tests/queue/settle.rs:417` `left Ok(Timestamp(1001010))`.
+   Note that `settle::an_ack_marks_a_held_record_and_removes_nothing` stays green because
+   its ack runs at the pull's instant so the old and new `expires_at` are equal;
+   `S084` bites.
+2. **Break 2 (`release` answers the other `PocketFate`):** `10` failed, among them
+   `lease::a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place` at
+   `crates/libpachinko/tests/queue/lease.rs:199` `left (Idle, id)` and
+   `lease::a_release_idles_an_empty_pocket` at
+   `crates/libpachinko/tests/queue/lease.rs:265` `left (Queued, id)`.
+3. **Break 3 (`release` answers `LeaseId(0)`):** `16` failed, among them
+   `identity::two_callers_with_one_id_share_one_lease` at
+   `crates/libpachinko/tests/queue/identity.rs:158` `left (Queued, LeaseId(0))`.
+4. **Break 4 (missing key into existing pocket answers `Created` instead of `NewKey`):**
+   `10` failed, among them
+   `publish::a_publish_into_a_parked_pocket_with_no_records_revives_it` at
+   `crates/libpachinko/tests/queue/publish.rs:808` `left Ok(Created)` (corner 2);
+   corner 1 sat behind `lease.rs:68` (`a3`) in
+   `a_publish_revives_an_idle_pocket_at_the_back` and was separated into its own test
+   below for rerun.
+5. **Break 5 (service `MarkReply` keeps `"outcome"` beside `"expires_at"`):** `5`
+   failed, among them
+   `an_ack_marks_a_held_record_and_a_repeat_answers_the_same_over_http` at
+   `crates/pachinko/tests/http.rs:420`
+   `left (200, {"expires_at":...,"outcome":"acked"})`.
+
+Fixes applied after `3a57b52`:
+
+- Split `check_backward_clock_settle_and_lease` in
+  `crates/libpachinko/tests/queue/expiry.rs` into `assert_held_mark`,
+  `check_backward_clock_marks`, and `check_backward_clock_settle_and_lease` (keeping
+  file code lines below `1000`, at `990`), and fixed `S101`'s release fate assertion to
+  `PocketFate::Idle`.
+- Split `check_lease_transitions` out of `check_transitions` in
+  `crates/libpachinko/tests/queue/invariants.rs` (keeping each helper below `60` lines,
+  no `#[expect]`).
+- Moved revive corner 1 into its own `S023` test
+  `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` in
+  `crates/libpachinko/tests/queue/lease.rs`.
+
+Manager runs after this fix commit:
+
 - `MANAGER TO RUN: just clippy`
-- `MANAGER TO RUN: just test` (Rust unit, integration, HTTP, and doctests expected green)
-- `MANAGER TO RUN: just test-loadgen`
-- `MANAGER TO RUN: just doc`
+- `MANAGER TO RUN: just test`
 - `MANAGER TO RUN: just coverage`
-- `MANAGER TO RUN: just effects`
-- `MANAGER TO RUN: just semver origin/quint-spec` (advisory non-zero expected for removed `SettleOutcome` and `Queue::{ack,nack,release}` signature changes)
-- `MANAGER TO RUN: just loadgen consume` (against loopback service)
-
-Deliberate breaks ready to push one at a time after green confirmation:
-
-1. `ack` answering the pre-action `expires_at` (`crates/libpachinko/src/queue/settle.rs`)
-2. `release` answering the other `PocketFate` (`crates/libpachinko/src/queue/renew.rs`)
-3. `release` answering a `LeaseId` other than the lease's (`crates/libpachinko/src/queue/renew.rs`)
-4. Publishing a missing key into an existing pocket answering `Created` instead of `NewKey` (`crates/libpachinko/src/queue/pockets.rs`, caught by both `S023` corner 1 and `S108`)
-5. Service `MarkReply` still serializing `outcome` beside `expires_at` (`crates/pachinko/src/http/leases.rs`)
+- `MANAGER TO RUN: Break 4 rerun` on standalone corner 1
+  (`lease::a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
 
 ### The double and `double/SPEC-NOTES.md` (step 8)
 

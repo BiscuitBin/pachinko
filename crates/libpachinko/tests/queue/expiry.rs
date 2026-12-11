@@ -872,8 +872,40 @@ fn pockets_and_records_form_one_strict_deterministic_order() {
     fixture.check();
 }
 
+fn assert_held_mark(
+    fixture: &Fixture,
+    key: &str,
+    expected_mark: Mark,
+    expected_nacked_at: Option<Timestamp>,
+) {
+    match fixture.record("pk", key).status {
+        RecordStatus::Held {
+            mark, nacked_at, ..
+        } => assert_eq!((mark, nacked_at), (expected_mark, expected_nacked_at)),
+        other => panic!("expected held record {key}, got {other:?}"),
+    }
+}
+
+fn check_backward_clock_marks(fixture: &mut Fixture, lease: LeaseId) {
+    let exp = at(50) + Duration::from_millis(TTL);
+    for (is_ack, key) in [(true, "k"), (true, "k"), (false, "q"), (false, "q")] {
+        let (res, mark, nacked_at) = if is_ack {
+            (fixture.ack("c1", lease, key), Mark::Acked, None)
+        } else {
+            (fixture.nack("c1", lease, key), Mark::Nacked, Some(at(50)))
+        };
+        let view_exp = fixture.lease_view("c1").unwrap().expires_at;
+        assert_eq!(
+            (res, view_exp, fixture.snapshot().latest),
+            (Ok(exp), exp, at(50))
+        );
+        assert_held_mark(fixture, key, mark, nacked_at);
+    }
+}
+
 fn check_backward_clock_settle_and_lease(fixture: &mut Fixture) {
     let batch = fixture.pull("c1", 1);
+    let ttl = Duration::from_millis(TTL);
     assert_eq!(
         batch.lease,
         next_uuid_v7(at(50), LeaseId::from_u128(0), 0).unwrap()
@@ -884,41 +916,14 @@ fn check_backward_clock_settle_and_lease(fixture: &mut Fixture) {
             batch.expires_at,
             fixture.snapshot().latest
         ),
-        (at(50), at(50) + Duration::from_millis(TTL), at(50))
+        (at(50), at(50) + ttl, at(50))
     );
     let within = fixture.pull("c1", 1);
-    assert_eq!(within.expires_at, at(50) + Duration::from_millis(TTL));
-    let ttl = Duration::from_millis(TTL);
-    let assert_held = |fixture: &Fixture, key, expected_mark, expected_nacked_at| match fixture
-        .record("pk", key)
-        .status
-    {
-        RecordStatus::Held {
-            mark, nacked_at, ..
-        } => {
-            assert_eq!((mark, nacked_at), (expected_mark, expected_nacked_at));
-        }
-        other => panic!("expected held record {key}, got {other:?}"),
-    };
-    assert_eq!(fixture.ack("c1", batch.lease, "k"), Ok(at(50) + ttl));
-    assert_eq!(fixture.lease_view("c1").unwrap().expires_at, at(50) + ttl);
-    assert_held(fixture, "k", Mark::Acked, None);
-    assert_eq!(fixture.snapshot().latest, at(50));
-    assert_eq!(fixture.ack("c1", batch.lease, "k"), Ok(at(50) + ttl));
-    assert_eq!(fixture.lease_view("c1").unwrap().expires_at, at(50) + ttl);
-    assert_held(fixture, "k", Mark::Acked, None);
-    assert_eq!(fixture.snapshot().latest, at(50));
-    assert_eq!(fixture.nack("c1", batch.lease, "q"), Ok(at(50) + ttl));
-    assert_eq!(fixture.lease_view("c1").unwrap().expires_at, at(50) + ttl);
-    assert_held(fixture, "q", Mark::Nacked, Some(at(50)));
-    assert_eq!(fixture.snapshot().latest, at(50));
-    assert_eq!(fixture.nack("c1", batch.lease, "q"), Ok(at(50) + ttl));
-    assert_eq!(fixture.lease_view("c1").unwrap().expires_at, at(50) + ttl);
-    assert_held(fixture, "q", Mark::Nacked, Some(at(50)));
-    assert_eq!(fixture.snapshot().latest, at(50));
+    assert_eq!(within.expires_at, at(50) + ttl);
+    check_backward_clock_marks(fixture, batch.lease);
     assert_eq!(fixture.renew("c1", batch.lease), Ok(at(50) + ttl));
     let (fate, released_id) = fixture.release("c1", batch.lease).unwrap();
-    assert_eq!((fate, released_id), (PocketFate::Queued, batch.lease));
+    assert_eq!((fate, released_id), (PocketFate::Idle, batch.lease));
     assert_eq!(fixture.snapshot().latest, at(50));
 }
 
