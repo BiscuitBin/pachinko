@@ -1,7 +1,7 @@
 ---
 id: T51
 title: "Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled)"
-status: todo
+status: done
 depends_on: [T43, T50]
 parallel_with: []
 branch: ticket/t51-answers
@@ -670,12 +670,14 @@ finding 2 is answered. The handbook, the catalog and the load generator agree.
 | `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt` | Only where that tree holds each path: what a step hands back, the model's `Answer` and `answer`, for the publish and release rules the model has, and for the `Batch` and `NothingClaimed` where step 3's answer changed their lists, with the effects and properties that read it; each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator; and in each replay that exists, what it compares of an answer |
 | `crates/libpachinko/src/queue/settle.rs`, `queue/renew.rs`, `queue/types.rs`, `queue.rs`, `lib.rs` | shared, own lines | `ack` and `nack` return the lease's `expires_at`; `SettleOutcome` removed; `release` returns the fate and the lease's id; the doc comments, the doctests, the table in `lib.rs` and the exports |
 | `crates/libpachinko/tests/queue/settle.rs`, `lease.rs`, `expiry.rs`, `decay.rs`, `fixture.rs`, `invariants.rs`, `walk.rs`, `walk/model.rs`, `identity.rs` | shared, own lines | The answers of S040, S042, S047, S063, S067, S068, S077, S084, S086 and S095; the releases of S053, S055, S057, S066, S095, S101, `Ending::end` and the stamping test; the two revive corners; the walk's model and what it reads of a release; the new obligations' tags |
+| `crates/libpachinko/tests/queue/publish.rs` | shared, own lines (ruled into scope 2026-12-11, `T51-3` `C07`) | The `enum-comparable.PublishOutcome` test and the `S108` revive corner |
 | `crates/libpachinko/src/queue/leases.rs` | shared, own lines, only if step 3's answer asks for it | A unit test of a release's ended lease, in the module that ends it |
 | `crates/libpachinko/benches/workloads.rs`, `crates/libpachinko/README.md` | shared, own lines | Only where a signature, a table or an example is made false |
 | `crates/pachinko/src/http/leases.rs`, `actor.rs`, `http.rs` | shared, own lines | The ack and nack replies as `{"expires_at": ...}`; `settle_outcome` and its test removed; the release reply with `lease_id`; the commands' reply types |
 | `crates/pachinko/tests/http.rs` | shared, own lines | The whole bodies of the ack, nack and release replies in `ack_marks`, `nack_marks`, `release_requeues`, `old_lease_fenced`, `ack_resets_count` and `shared_id`; the comments on `changed_mark_refused` and `nack_resets_count` |
 | `loadgen/src/client.rs`, `loadgen/src/workloads.rs` | shared, own lines | `ack` reads the reply wire row 1 gives, with a unit test of that parse; `release` as wire row 9 gives it |
 | `docs/reference/http-api.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/project/terminology.md` | shared, own lines | The ack, nack and release rows and the prose on what each answers; the lease actions' return values; the sentence that an ended lease is returned to the caller; the Batch row |
+| `README.md` | shared, own lines (ruled into scope 2026-12-11, `T51-3` `C07`) | The ack, nack and release answers in its three sequence diagrams |
 | `docs/reference/testing.md` | shared, own lines | Each row whose test is renamed or whose description is made false; any new row for a revive corner; the counts |
 | `CHANGELOG.md` | shared, own lines | Both Unreleased sections |
 | `double/pachinko_double/queue.py`, `publish.py`, `settle.py`, `pull.py`, `model.py`, `__init__.py` | shared, own lines, if the base holds `double/` | The answers of publish, renew, ack, nack and release; `expires_at` in `Batch`; the six values, beside the enums `model.py` holds, if they are declared as types; the exports; the docstrings that say an action answers nothing |
@@ -1780,6 +1782,16 @@ Stated in the dialogs and not asked, being decided already: the four answer name
 
 **Answer (2026-12-10): "Reword to identifying args (Recommended)".** T52 lands the sentence as "…tells the caller its name and the arguments that identify what it refused." This ticket does not edit `tickets/T52-refusals.md`; the hand-back names it for T52's executor.
 
+#### After step 10: two paths outside Files touched (`T51-3` `C07`)
+
+> T51's closing review (C07) found that the diff edits two files that T51's "Files touched" list doesn't name. One is the root README.md: its three sequence diagrams said an ack answers "acked" and a release answers only the fate, and they now show the new expires_at and the lease id. The other is crates/libpachinko/tests/queue/publish.rs, which gains the enum-comparable test for PublishOutcome and the S108 revive-corner test that step 6 requires. Should T51 add both to Files touched and keep the edits?
+
+- "Ratify both (Recommended)": add both paths to Files touched and record the ruling.
+- "Ratify publish.rs only": keep the tests; revert the README diagrams and hand them back.
+- "Revert both, hand back": revert both edits and hand both back under §11.
+
+**Answer (2026-12-11): "Ratify both (Recommended)".** Both paths are in Files touched with that note.
+
 ### The specification and the obligations (step 4)
 
 #### At `69ec636`, run by the manager (and local regex checks)
@@ -2139,11 +2151,26 @@ At `01542fb`, run by the manager:
 - Harness: Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, in place of the model `CONVENTIONS.md` §14 prints, by the maintainer's instruction. Both lenses (conformance, breakage), two rounds; every run exited 0 with no usage limit. Triage by the manager (neither the reviewers nor the builder who wrote the draft); every finding was valid, so none was rejected. Verdicts: `ai_tmp/review/T51-1/verdicts.md` (not committed).
 - Round 1 (11 findings, C01 to C11; two high): the trial restored the module once, not after each form (C01, fixed: rerun at `9b4cdbc` restoring after every form, results identical); reference routes untried (C02, fixed: form F tried, the typed receiving rule shown inexpressible); the draft's recommendation led and added a fourth skip condition (C03); D2's inherited signatures unstated (C04); E1 is a lookup, not a spelling (C05, high); the no-enum form not set apart (C06); the release question's premises wrong: `release_with`, not `Leases::end`, builds the status, and `TickReport.lapsed` still shows expired leases (C07, high); the lease representation and the double not asked (C08); the Batch Verification pattern (C09); `identity.rs` outside Files touched (C10); a live link in a quote (C11). All applied to the record by the builder at `0bc2af2`.
 - Round 2 (11 and 11 findings over the fix; high: E1 still selectable, witness options that leave tags unobserved, the walk's need for the ended lease, the double's decided answers shown as readings): applied by the manager's final question text (E1 shown but not offered; the witness question rebuilt with a column per tag and the walk, after a second, narrow Neon read; Released as keep or remove; the double's release asked directly; rank apart from payload) and by the builder at `532a283` (S101's dead letter is the release's; `shared_id`; the per-rule Batch check and `at` in acceptance, planned for step 10; wording). Round 2 was the last round; nothing is left open from it.
+- Round 2, one line per finding (triage inline by the manager; verdicts in `ai_tmp/review/T51-1/verdicts.md`, not committed; every finding valid):
+  - `R2-01 = R2-B01` (high): E1 is a lookup of a value type, null on a miss, not a spelling. Applied: shown at STOP 1 as passing, not offered.
+  - `R2-02 = R2-B10`: form F over-claimed (Defaults are named instances; rule 24b checks field names, not values). Applied: F described as partly defined.
+  - `R2-03 = R2-B02` (high): witness options left tags unobserved. Applied: the question rebuilt with a column per tag and the walk.
+  - `R2-B03` (high): the walk needs the ended lease for `check_transitions`. Applied: each option said what the walk checks.
+  - `R2-B04`: S101's dead letter is the release's, not the nack's. Applied by the builder at `532a283`.
+  - `R2-04 = R2-B05`: no private variant; keep is the default. Applied: Q6 put as keep or remove.
+  - `R2-05 = R2-B06` (high): the double's renew and `Batch.expires_at` are decided; only its release id was open. Applied: Q7 asked that alone.
+  - `R2-06`: rank bundled with payload. Applied: a rank-only variant added to Q3.
+  - `R2-07`: the double's reply shapes under reading A. Applied: a conditional follow-up, not asked because Q3 chose reading B.
+  - `R2-08 = R2-B09`: the Batch check per Pull rule, and `now` to `at`. Applied at step 10.
+  - `R2-09 = R2-B07`: the no-enum form leaves downstream types open. Applied: said in Q2.
+  - `R2-10 = R2-B08`: `shared_id`, and the Verification count 2 to 3. Applied in Q4, step 6 and step 10.
+  - `R2-11 = R2-B11`: wording. Applied by the builder at `532a283`.
 - `just check` at `0bc2af2` and at `532a283`: `All checks passed and the worktree is unchanged.` (exit 0, run by the manager).
 
 #### T51-2 (step 4's spec diff and step 5's model and mutants diff), over `6778e9b...97059bf`
 
-- Harness: Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, both lenses (conformance, breakage), one round, both exited `0`; triage by the manager; no high finding.
+- Harness: Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, in place of the model §14 prints, by the maintainer's instruction; both lenses (conformance, breakage), one round, both exited `0`, no usage limit; triage inline by the manager; no high finding, so one round. Verdicts: `ai_tmp/review/T51-2/verdicts.md` (not committed).
+  - `C01 = B01` (`just verify-quint` not yet run): valid. Run by the manager at `97059bf`, exit `0` (step 5 record).
 - Both lenses: no finding on scope, the twelve `ensures` and their outcomes and fates, guards, both `Batch` emissions, refused and unanswered steps (still `NoAnswer`), the model's `Answer` fields, the unmodelled list, and the six re-cut mutants (each still breaks its named property by inspection within the `5`-step bound).
 - Verdicts and resolution:
   - `C03` (`quint/pachinko.qnt`, `"Not yet modelled"` line ~32): valid — named `OutcomeSuperseded` when referring to the Allium's answer; fixed to `PublishOutcome.superseded`.
@@ -2154,7 +2181,27 @@ At `01542fb`, run by the manager:
 
 #### T51-3 (closing review after step 10)
 
-- Submitted on `ticket/t51-answers` after step 10 (`status:` kept `todo` until the manager marks `done` after `T51-3`); awaiting review.
+- Harness: Codex, `codex exec -m gpt-6.2-sol -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, in place of the model §14 prints, by the maintainer's instruction; both lenses over `git diff 6778e9b...5f9a00c` (the whole ticket), one round, both exited `0`, no usage limit. Triage inline by the manager. No high finding, so one round. Verdicts: `ai_tmp/review/T51-3/verdicts.md` (not committed).
+- Checkpoint questions with no finding, from both lenses: no layer still answers an ack's `outcome` in the library, the service or the double; no layer answers something the module does not name, or tells a first mark from a repeat; no tag stays on a test that no longer observes its released lease; no refusal, guard, check order or lease id changed; every `// obligation:` id is in `just plan-spec pachinko`'s output (both reviewers ran it: 241 ids; of 254 distinct Rust tags, 237 are in it and the other 17 name module `@guarantee`s, as Acceptance allows).
+- Findings, one line each (C conformance, B breakage):
+  - `C01 = B01` (medium): the load generator's ack counted `{"expires_at": 5, "outcome": "acked"}` as success. Valid. Applied at `7cb6460`: it refuses a reply carrying `outcome`, with a unit test of the mixed reply.
+  - `C02` / `B07` (medium / low): the idle W1 witness granted and released at one instant, so `ended_at` could not be told from `granted_at`. Valid. Applied at `7cb6460`: the clock moves between grant and release.
+  - `C02` / `B06` (medium): the stamping test in `decay.rs` took its expected time from the shed entry it checks. Valid. Applied at `7cb6460`: the expected time comes from the fixture's clock.
+  - `C03` (medium): both `Ending::end` helpers dropped the fate. Valid. Applied at `7cb6460`: each asserts the `(fate, id)` pair.
+  - `C04 = B03` (low / medium): the double's tests passed bare strings, since a `StrEnum` equals its string. Valid. Applied at `7cb6460`: enum identity is asserted.
+  - `C05 = B02` (low / medium): S047 on the wire could credit the intervening pull for the extension. Valid. Applied at `7cb6460`: the repeat nack is compared with the pull's `expires_at`.
+  - `C06 = B05` (medium): Verification printed `exit 0` on an absence search after a failed read. Valid. Applied at `108d6f7`: every absence search runs only after its read and a positive control over the same input succeed, and otherwise prints FAIL and exits 1.
+  - `C07` (medium): root `README.md` and `crates/libpachinko/tests/queue/publish.rs` were outside Files touched. Valid. Put to the maintainer, ruled "Ratify both" on 2026-12-11 (recorded after Q9); both are in Files touched.
+  - `C08 = B11` (medium / low): the docs promised a strict advance and `now + lease_ttl`. Valid. Applied at `108d6f7`: the answer is `at + lease_ttl`, `at` the later of the clock and the queue's latest time, and a repeat may answer the same value.
+  - `C09 = B12`, with `B14` (low): the double's notes and guide still said an action answers nothing or a stale publish emits nothing, and the ticket still called the double's release id a reading. Valid. Applied at `108d6f7`.
+  - `C10 = B13` (low): the CHANGELOG overstated what Quint models and misnamed `Supersede` and `Renew`. Valid. Applied at `108d6f7`.
+  - `C11` (low): corner 1 was a second S023 owner, because the manager had asked for it tagged S023. Valid. Applied at `7cb6460`: a new row, S109, in both suites; the catalog is at 107 rows.
+  - `C12` (low): the step 6 record lacked some assertion output and `--locked` on one command. Valid. Applied at `108d6f7` from the manager's outputs.
+  - `C13` (low): the T51-1 round 2 and T51-2 records lacked a disposition per finding and the verdicts path. Valid. Applied in this record by the manager.
+  - `B04` (medium): Verification could pass an undeclared `PublishOutcome.bogus` or `PocketFate.bogus`, which the checker accepts (form trial, step 2). Valid. Applied at `108d6f7`: the distinct values in the module are compared with the declared sets, failing closed. The manager showed it biting on a copy with `PocketFate.bogus`: `FAIL: PocketFate.<v> values differ from idle, queued`, exit `1`; the real module gives exit `0`.
+  - `B08` (low): S084's repeat nack could skip its write. Valid. Applied at `7cb6460`: the lease is read after the repeat nack.
+  - `B09` (low): `renew_extends` reads `expires_at` by key, not the whole body. Valid, but the renew reply is not this ticket's ("the pull's and the renew's replies are not edited"). Handed back.
+  - `B10` (low): at a TTL near `u64::MAX` ms the double's mark answer exceeds the Rust's saturated `Timestamp`. Valid and pre-existing: T51 only surfaces it in the mark answers. Handed back.
 
 ### Verification output (step 10)
 
@@ -2168,16 +2215,39 @@ At `01542fb`, run by the manager:
   - Per-rule `Batch` check: `PullWithinLease: 1 (rg exit 0)` (`exit 0`), `PullClaimsFrontPocket: 1 (rg exit 0)` (`exit 0`).
   - Spec diff (`origin/quint-spec...HEAD -- docs/specs/pachinko.allium`): `12` added answers (`exit 0`); no added or removed `requires` or `when` line (`rg` exit `1` -> check `exit 0`).
   - Code, loadgen, wire, and docs negative/positive checks: `PocketFate` found in `16` files (`exit 0`), zero `SettleOutcome|settle_outcome|SettleReply` (`exit 0`), `"outcome"` positive control in `http-api.md` (`3`), `http.rs` (`13`), `batch_publish.rs` (`3`) (`exit 0`), zero `"outcome": *"(acked|nacked)"` in `crates docs/reference docs/how-to README.md ai_tmp/t51-loadgen-client.rs loadgen/src/{main,probe,report,workloads}.rs` (`exit 0`), `13` `expires_at` matches and zero `"acked"` in `ai_tmp/t51-loadgen-client.rs` (`exit 0`), `ReleaseReply { ... lease_id }` found at `crates/pachinko/src/http/leases.rs:44-46` (`exit 0`), `3` whole-body `"pocket": "(queued|idle)", "lease_id"` matches in `crates/pachinko/tests/http.rs` (`exit 0`), `batch_publish.rs` positive control matched and diff against `origin/quint-spec` empty (`exit 0`), `double/tests` and `double/README.md` `expires_at` in `11` files and zero `answers? nothing|publish_answers_nothing` / `it answers nothing` (`exit 0`).
-- **Manager-verified gates on unchanged subsystems (and closing step 10 gates to run at this commit):**
-  - Already run by manager: `97059bf` (`just check-quint`, `just verify-quint` exit `0`), `69ec636` (`just check-specs`, `just analyse-specs`, `just plan-spec pachinko` exit `0`), `3a57b52` (`just test-loadgen` exit `0`, `just loadgen consume` exit `0`, `just semver origin/quint-spec` exit `100` naming only `SettleOutcome`, `just effects` exit `0`), `01542fb` (`just coverage` exit `0`, `98.99%`), `7593992` (`just python-double` exit `0`, `just check-docs` exit `0`, `just check` exit `0`).
-  - `MANAGER TO RUN` at this step 10 commit (the full closing `Verification` block, omitting `just verify-quint` since step 5 is not redone): `just check-specs`, `just analyse-specs`, `just plan-spec pachinko`, `just check-quint`, `just python-double`, `just test`, `just test-loadgen`, `just coverage`, `just effects`, `just semver origin/quint-spec`, `just check-docs`, `just check`.
+- **Manager-verified gates before the review:** `97059bf` (`just check-quint`, `just verify-quint` exit `0`), `69ec636` (`just check-specs`, `just analyse-specs`, `just plan-spec pachinko` exit `0`), `3a57b52` (`just test-loadgen` exit `0`, `just loadgen consume` exit `0`, `just semver origin/quint-spec` exit `100` naming only `SettleOutcome`, `just effects` exit `0`), `01542fb` (`just coverage` exit `0`, `98.99%`), `7593992` and `5f9a00c` (`just check` exit `0`).
+
+#### At `108d6f7` (after the `T51-3` fixes), run by the manager
+
+The whole Verification block above, run with `bash` from the ticket's text, exit `0`, with `just verify-quint` taken out of the block and run on its own right after, at the same commit:
+
+- `just check-specs`: `allium check: 1 specifications, no diagnostics and no findings.` (exit `0`); `just analyse-specs`: `allium analyse: 1 specifications, no diagnostics and no findings.` (exit `0`); `just plan-spec pachinko` exit `0`.
+- Emission counts `5`, `1`, `4`, `2` (exit `0` each); `PublishOutcome distinct values: exit 0`; `PocketFate distinct values: exit 0`; `triggers that bind a publisher: 0 (rg exit 1); emissions that name one: 0 (rg exit 1)`, then `exit 0`; `PullWithinLease: 1`, `PullClaimsFrontPocket: 1`; `spec diff positive control: 12 added answer ensures (exit 0)`; `spec requires/when unchanged: exit 0`.
+- Every absence search on the code, the load generator, the wire tests, the double and the pages after its positive control: exit `0` each (for example `loadgen acked absent: exit 0`); three whole-body release replies in `crates/pachinko/tests/http.rs`; `batch_publish.rs` unchanged against the base.
+- `just check-quint`: `check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0` (exit `0`).
+- `just verify-quint` (exit `0`): `pachinko_walk: Canary violated`; `pachinko_walk: 39 properties hold for 5 steps, in 10 pass runs`; all 10 witnesses reached and all 21 mutants caught; `quint: verified in 2668 s: 1 instance, 39 properties, 10 witnesses, 21 mutants, 42 runs, 1 receipt`. The model has not changed since `97059bf` but for one comment.
+- `just python-double`: `Ran 309 tests`, `OK` (exit `0`).
+- `just test`: `317 tests run: 317 passed, 0 skipped`, then the doctests (exit `0`).
+- `just test-loadgen`: `test result: ok. 16 passed; 0 failed` (exit `0`).
+- `just coverage`: lines `5051`, missed `51`, `98.99%` (exit `0`).
+- `just effects`: `effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;` (exit `0`).
+- `just semver origin/quint-spec` exit `100`, advisory and expected: `202 checks: 201 pass, 1 fail, 0 warn, 58 skip`; the one failure is `enum_missing` for `enum libpachinko::SettleOutcome`; `Summary semver requires new major version: 1 major and 0 minor checks failed`. It names nothing else; `cargo-semver-checks` does not flag the changed return types of `ack`, `nack` and `release`.
+- `just check-docs`: `Validated 57 pages and 58 canonical topics.` (exit `0`).
+- `just check`: `All checks passed and the worktree is unchanged.` (exit `0`); `git status --short` printed nothing.
+
+The manager's closing commit after this adds only the review records, the C07 ruling, Files touched, the hand-back and `status: done`; `just check` is run again at it.
 
 ### Handed back
 
 - **`docs/decisions/0022-quint-model-of-the-queue.md` (~line `363`):** stale sentence stating that other rules' effects expect no answer or `NoPocketAvailable` (since step 5's publish and release effects now expect `Published` or `Released`); outside `Files touched`, left untouched per `T51-2` finding `C04`.
 - **`tickets/T52-refusals.md` (noted from Step 3 `Q9`, not edited here):** refusal guarantee wording updates to `"…tells the caller its name and the arguments that identify what it refused."`, and `Renewed`/`Marked`/`Released` keep `lease: lease` once `T52` adds by-id lookup (Step 3 `Q8`).
+- **`crates/pachinko/tests/http.rs` `renew_extends` (`T51-3` `B09`):** it reads the renew reply's `expires_at` by key rather than asserting the whole body, so a renew reply that gained a field would pass. The renew reply is not this ticket's to edit; for the next ticket that changes it.
+- **The double's timestamp addition at the limit (`T51-3` `B10`):** with a TTL near `u64::MAX` ms the double's mark answer (`double/pachinko_double/settle.py`) exceeds what the Rust's saturating `Timestamp` addition gives (`crates/libpachinko/src/timestamp.rs`). It predates this ticket, which only surfaces it in the mark answers; whether the double saturates or the configuration bounds the TTL is the maintainer's to order.
+- **The reviewer:** every checkpoint (`T51-1`, `T51-2`, `T51-3`) ran Codex `gpt-6.2-sol` in place of the model `CONVENTIONS.md` §14 prints, by the maintainer's instruction.
 
 ## Open points
+
+Settled during the work, each recorded above: the form of the six values, the released-lease witness, `LeaseStatus::Released`, which arguments an answer names and what the double's release returns (step 3, 2026-12-10); the names `PublishOutcome` and `PocketFate` (kept, Q1 and Q2); where the revive corners are pinned (S108 and S109, step 6 and `T51-3` `C11`); the base (`quint-spec` at `6778e9b`, unmoved at step 10). The order against T46, T47 and T48 stays open: none had landed on `quint-spec` when this ticket closed, so whichever lands second re-reads this one. The points as written before the work:
 
 - **The form of the six values.** Decision 0025 leaves it to this ticket. Step 2 tries
   the forms and step 3 puts them to the maintainer unless one is a declared enum,
