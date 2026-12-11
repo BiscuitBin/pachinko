@@ -1,6 +1,6 @@
 //! The invariant walk: every trigger in any order, refused ones included, with
 //! each step's outcome and post-state predicted from the snapshot before it (in
-//! `walk`), and after every step all 38 invariants, every declared transition and
+//! `walk`), and after every step all 40 invariants, every declared transition and
 //! the `Consuming` guarantees checked by name.
 //!
 //! Six guards no direct test can make fail, because an invariant the walk checks
@@ -128,6 +128,8 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::granted_not_after_latest(s);
     invariants::one_pocket_per_key(s);
     invariants::one_record_per_key_per_pocket(s);
+    invariants::unique_lease_id(s);
+    invariants::lease_ids_below_last(s);
     invariants::one_active_lease_per_pocket(s);
     invariants::one_active_lease_per_consumer(s);
     invariants::outstanding_only_while_leased(s);
@@ -335,6 +337,12 @@ pub(crate) fn check_transitions(
             lease.id
         );
     }
+    assert!(
+        post.last_lease_id >= pre.last_lease_id,
+        "LeaseIdsNeverReused: last_lease_id moved backwards from {} to {}",
+        pre.last_lease_id,
+        post.last_lease_id
+    );
 }
 
 /// `OldestFirst`, `ExclusivePocket` and `OneVisitPerKeyPerLease` for one batch,
@@ -419,6 +427,8 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: guarantee.TimeNeverDecreases
 // obligation: invariant.OnePocketPerKey
 // obligation: invariant.OneRecordPerKeyPerPocket
+// obligation: invariant.UniqueLeaseId
+// obligation: invariant.LeaseIdsBelowLast
 // obligation: invariant.OneActiveLeasePerPocket
 // obligation: invariant.OneActiveLeasePerConsumer
 // obligation: invariant.OutstandingOnlyWhileLeased
@@ -477,6 +487,7 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: guarantee.OneVisitPerKeyPerLease
 // obligation: guarantee.HeldSetStableUntilLeaseEnds
 // obligation: guarantee.MarksStandHoweverLeaseEnds
+// obligation: guarantee.LeaseIdsNeverReused
 #[test]
 fn every_invariant_holds_after_every_step_of_any_walk() {
     walk::runner(512)

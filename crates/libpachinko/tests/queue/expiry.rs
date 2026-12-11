@@ -4,18 +4,16 @@
 //! tick, and the one strict order. Every tick goes through the fixture, which
 //! checks every state invariant and `ExpiriesWithinLimit` after it.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use libpachinko::clock::FakeClock;
-use libpachinko::lease_ids::{CountingLeaseIds, LeaseIds};
+use libpachinko::lease_ids::{CountingLeaseIds, next_uuid_v7};
 use libpachinko::records::{MemoryRecords, Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
-    ConsumerId, LeaseActionError, LeaseId, LeaseIdError, LeaseStatus, Mark, Payload, PocketFate,
-    PocketKey, Publication, PublishError, PublishOutcome, PullOutcome, Queue, Rank, RecordKey,
-    SettleOutcome, TickReport, Timestamp,
+    ConsumerId, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload, PocketFate, PocketKey,
+    Publication, PublishError, PublishOutcome, PullOutcome, Queue, Rank, RecordKey, SettleOutcome,
+    TickReport, Timestamp,
 };
 
 use crate::counting::{Counting, recording};
@@ -868,7 +866,10 @@ fn pockets_and_records_form_one_strict_deterministic_order() {
 
 fn check_backward_clock_settle_and_lease(fixture: &mut Fixture) {
     let batch = fixture.pull("c1", 1);
-    assert_eq!(batch.lease, LeaseId::from_u128(1));
+    assert_eq!(
+        batch.lease,
+        next_uuid_v7(at(50), LeaseId::from_u128(0), 0).unwrap()
+    );
     assert_eq!(
         (
             fixture.snapshot().leases[0].granted_at,
@@ -1047,22 +1048,8 @@ fn a_tick_judges_due_lapses_and_decays_at_latest_not_a_backward_clock_reading() 
     check_zero_ttl_drain_at_held_time();
 }
 
-#[derive(Clone, Debug, Default)]
-struct NonMonotonicIds(Arc<AtomicUsize>);
-
-impl LeaseIds for NonMonotonicIds {
-    fn next(&self) -> Result<LeaseId, LeaseIdError> {
-        const IDS: [u128; 2] = [30, 10];
-        let idx = self.0.fetch_add(1, Ordering::SeqCst);
-        IDS.get(idx)
-            .copied()
-            .map(LeaseId::from_u128)
-            .ok_or(LeaseIdError::Exhausted)
-    }
-}
-
 fn setup_tie_break_queue() -> (
-    Queue<MemoryRecords, FakeClock, NonMonotonicIds>,
+    Queue<MemoryRecords, FakeClock, CountingLeaseIds>,
     FakeClock,
     LeaseId,
     LeaseId,
@@ -1072,7 +1059,7 @@ fn setup_tie_break_queue() -> (
     cfg.superseded_ttl = Duration::from_millis(10);
     cfg.dead_letter_ttl = Duration::from_millis(10);
     let clock = FakeClock::new(T0);
-    let mut queue = Queue::new(cfg, clock.clone(), NonMonotonicIds::default()).unwrap();
+    let mut queue = Queue::new(cfg, clock.clone(), CountingLeaseIds::default()).unwrap();
 
     for (pk, key) in [
         ("first", "u"),
@@ -1090,13 +1077,13 @@ fn setup_tie_break_queue() -> (
             .unwrap();
     }
 
-    let PullOutcome::Batch { lease: l30, .. } = queue.pull(&consumer("c1"), 10).unwrap() else {
+    let PullOutcome::Batch { lease: first, .. } = queue.pull(&consumer("c1"), 10).unwrap() else {
         panic!("c1 claims first");
     };
-    let PullOutcome::Batch { lease: l10, .. } = queue.pull(&consumer("c2"), 10).unwrap() else {
+    let PullOutcome::Batch { lease: second, .. } = queue.pull(&consumer("c2"), 10).unwrap() else {
         panic!("c2 claims second");
     };
-    assert_eq!((l30, l10), (LeaseId::from_u128(30), LeaseId::from_u128(10)));
+    assert!(first.is_uuid_v7() && second.is_uuid_v7() && second > first);
 
     for pk in ["first", "second"] {
         queue
@@ -1109,13 +1096,15 @@ fn setup_tie_break_queue() -> (
             .unwrap();
     }
     clock.set(at(5));
+    // Extend in the reverse of grant order so renewal order ([second, first])
+    // differs from grant order ([first, second]) while both share the same expiry.
     queue
-        .nack(&consumer("c2"), l10, &RecordKey::new("n"))
+        .nack(&consumer("c2"), second, &RecordKey::new("n"))
         .unwrap();
     queue
-        .nack(&consumer("c1"), l30, &RecordKey::new("n"))
+        .nack(&consumer("c1"), first, &RecordKey::new("n"))
         .unwrap();
-    (queue, clock, l30, l10)
+    (queue, clock, first, second)
 }
 
 // scenario: S103
@@ -1123,15 +1112,15 @@ fn setup_tie_break_queue() -> (
 // obligation: guarantee.TickReportsLeasesAndCounts
 #[test]
 fn equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts() {
-    let (mut queue, clock, l30, l10) = setup_tie_break_queue();
+    let (mut queue, clock, first, second) = setup_tie_break_queue();
 
     clock.set(at(15));
     let report = queue.tick();
     let lapsed_ids: Vec<LeaseId> = report.lapsed.iter().map(|l| l.id).collect();
     assert_eq!(
         lapsed_ids,
-        vec![l30, l10],
-        "equal-expiry lapses run in grant order, not lease-id or renewal order"
+        vec![first, second],
+        "equal-expiry lapses run in grant order, not renewal order"
     );
     assert_eq!(
         (report.decayed_superseded, report.decayed_dead_letters),

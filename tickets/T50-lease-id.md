@@ -1,7 +1,7 @@
 ---
 id: T50
 title: "Land the lease's id through every layer: a UUIDv7 whose ids only rise, behind LeaseIds handed now, hyphenated lower case on the wire (decision 0025, ruled)"
-status: todo
+status: done
 depends_on: [T43]
 parallel_with: []
 branch: ticket/t50-lease-id
@@ -1322,7 +1322,7 @@ just plan-spec pachinko; echo "exit $?"
 # ensures are in the module: each prints 1 or more, exit 0
 rg -c '^    id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
 rg -c '^    last_lease_id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'let lease_id = new_lease_id\(now, queue\.last_lease_id\)' docs/specs/pachinko.allium; echo "exit $?"
+rg -c 'let lease_id = new_lease_id\(at, queue\.last_lease_id\)' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'requires: lease_id > queue\.last_lease_id' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'ensures: queue\.last_lease_id = lease_id' docs/specs/pachinko.allium; echo "exit $?"
 rg -c 'lease: Lease\{id: lease_id\}' docs/specs/pachinko.allium; echo "exit $?"
@@ -1362,8 +1362,12 @@ mkdir -p ai_tmp
 rg -o --no-filename -r '$1' '^\s*// scenario: (S0(?:27|76|90))$' crates/libpachinko/tests/queue \
   >| ai_tmp/t50-scenarios.txt
 rc=$?; echo "rg exit $rc (must be 0)"
-n=$(sort -u ai_tmp/t50-scenarios.txt | wc -l)
-if [ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; then echo "exit 0 ($((n)) of 3)"; else echo "exit 1 ($((n)) of 3)"; fi
+sort -u ai_tmp/t50-scenarios.txt >| ai_tmp/t50-scenarios-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-scenarios-uniq.txt)
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
 rg -n '^\s*// scenario: S028$' crates/pachinko/tests/http.rs; echo "exit $?"
 # each of the three new obligations is tagged, on a line that is a tag and nothing
 # else, with the search's status tested as above (rg exit 0, then exit 0, "3 of 3")
@@ -1371,8 +1375,12 @@ rg -o --no-filename -r '$1' \
   '^\s*// obligation: (invariant\.UniqueLeaseId|invariant\.LeaseIdsBelowLast|guarantee\.LeaseIdsNeverReused)$' \
   crates >| ai_tmp/t50-obligations.txt
 rc=$?; echo "rg exit $rc (must be 0)"
-n=$(sort -u ai_tmp/t50-obligations.txt | wc -l)
-if [ "$rc" -eq 0 ] && [ "$((n))" -eq 3 ]; then echo "exit 0 ($((n)) of 3)"; else echo "exit 1 ($((n)) of 3)"; fi
+sort -u ai_tmp/t50-obligations.txt >| ai_tmp/t50-obligations-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-obligations-uniq.txt)
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
 # the claim rule's rule-failure ids that are tagged are exactly the ids the planner
 # prints for it, the new one among them (.4, or .5 where T46's requires has merged):
 # each list is written with its status shown (exit 0 each), neither is empty, and
@@ -1427,31 +1435,2068 @@ git status --short; echo "exit $? (must print nothing)"
 
 ### Baseline (step 0)
 
+Base branch: `origin/quint-spec` at `1fe682d` (holds `double/` and `quint/pachinko.qnt`;
+step 0's base question was answered by the maintainer/manager before step 1).
+
+At `1fe682d` (run locally by the manager with `PATH="$HOME/.cargo/bin:$PATH" just check`
+after `just initialize`):
+
+```text
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+`git status --short` at `1fe682d`: empty (exit 0).
+
 ### What merged, and the record as read (step 1)
+
+Read at `1fe682d`:
+
+- `docs/decisions/0025-caller-contract.md` (last commit `94efe8e`): present; status
+  `accepted (ruled 2026-12-07 under tickets/T43-caller-contract.md)`.
+- `tickets/T43-caller-contract.md` (last commit `a76d1c1`): `status: done`.
+- Every quotation under "The rulings and the answers this ticket lands" matches
+  `docs/decisions/0025-caller-contract.md` and `tickets/T43-caller-contract.md`
+  ("The maintainer's answers (step 5)") verbatim. No stop triggered.
+
+Status of related tickets on base `1fe682d`:
+
+- `tickets/T45-drop-joining.md`: `status: done` (merged, decision
+  `docs/decisions/0027-no-joining.md`). Dropped joining: removed `entity Publisher`,
+  internal `Consumer`, `PublisherJoins`, `ConsumerJoins`, `UniquePublisherId`,
+  `UniqueConsumerId`, `UnknownPublisher`, `UnknownConsumer`, and join routes; declared
+  `external entity Consumer { id: String }` with waiver and
+  `ConsumerIdAcceptedOnFirstUse`; typed `Lease.consumer` as `String`; updated
+  `docs/reference/testing.md` to 33 invariants and 95 scenarios (`S001` to `S097` minus
+  retired `S009` and `S010`; next free id `S098`); updated
+  `double/tests/test_coverage.py` (`SCENARIO_COUNT = 95`, `RULE_COUNT = 30`,
+  `INVARIANT_COUNT = 33`); added an inline revision sentence to
+  `docs/decisions/0019-service-runtime-tokio-and-http.md`'s `**Wire.**` paragraph and
+  a sentence in `docs/decisions/README.md`.
+- `tickets/T49-pocket-position-when-active.md`: `status: done` (merged). Scoped
+  `Pocket.position` to `Integer when status = queued | leased` and added
+  `when-set.PullClaimsFrontPocket.Pocket.position`.
+- `tickets/T42-clock-model.md`: `status: done` (merged at `dbee12e`, decision
+  `docs/decisions/0026-clock-model.md`). Added a top `**Note, 2026-12-08.**` to
+  decision 0019. `crates/libpachinko/src/timestamp.rs` (last commit `091f0e5`) still
+  wraps a `u64` counting milliseconds since the Unix epoch. Follow-up
+  `tickets/T55-land-clock-model.md` is `status: todo` (not merged). No stop triggered
+  on `now`.
+- `tickets/T46-no-claim-without-records.md`, `tickets/T47-start-rule-and-config-bounds.md`,
+  `tickets/T48-bound-rank-to-signed-64-bit.md`: `status: todo` (not merged).
+- `tickets/T39-decide-q2-q6.md`: `status: deferred` (not merged).
+
+State of shared sections at `1fe682d`:
+
+- `docs/specs/pachinko.allium`: `entity Queue` holds `next_position: Integer` only and
+  `given` binds `queue: Queue` (no start rule yet, so T47 owes `last_lease_id: 0`);
+  `PullClaimsFrontPocket` has 3 `requires` (no `limit >= 1` from T46), `consumer: String`
+  (T45), and `Batch` naming `Lease{pocket: pocket, consumer: consumer, status: active}`;
+  `Consuming` exposes `lease.pocket.key`, `lease.expires_at` and held records, and
+  carries `ConsumerIdAcceptedOnFirstUse`.
+- `crates/libpachinko/src/queue/pull.rs`: takes `&ConsumerId` directly with no consumer
+  registry; still calls `self.lease_ids.next()?` and `self.leases.is_active(lease)`
+  before `self.now()`.
+- `docs/reference/testing.md`: 33 invariants, 95 scenarios, next free id `S098`.
+- `docs/decisions/0019-service-runtime-tokio-and-http.md`: carries T42's top note and
+  T45's inline sentence on `**Wire.**`; `**Lease ids.**` is untouched.
+- Quint and replays: `quint/pachinko.qnt`, `quint/verify.txt` (`pachinko_walk max-steps=5`,
+  `pachinko_walk pass-shards=10`) and 18 patches in `quint/mutants/` are present.
+  `quint/traces/`, `scripts/quint-traces.py`,
+  `crates/libpachinko/tests/queue/walk/replay.rs`,
+  `crates/libpachinko/tests/queue/walk/model/trace.rs`,
+  `double/tests/test_replay.py` and `quint-traces` in `just --summary` are all absent.
 
 ### The plan, and the three readings (step 2)
 
+Read at `1fe682d`.
+
+Corrected line numbers from "What exists today" after T45 merged:
+
+- `docs/specs/pachinko.allium`: `entity Queue` lines 110–112; `entity Lease` lines
+  260–281 (`consumer: String`); Pull comment lines 475–487; `PullClaimsFrontPocket`
+  lines 516–543; `Consuming` lines 1130–1237.
+- `crates/libpachinko/src/`: `ids.rs` (`LeaseId` line 303, `Display` lines 329–333,
+  `ParseLeaseIdError` lines 343–347); `error.rs` (`LeaseIdError` lines 96–104);
+  `queue.rs` (`now()` lines 213–216); `queue/pull.rs` (`next()?` line 94, `is_active`
+  line 95, `granted_at = self.now()` line 103); `queue/types.rs` (`LeaseView` lines
+  119–126); `queue/inspect.rs` (`Snapshot` lines 69–83).
+- `crates/pachinko/src/`: `actor.rs` (`ServiceQueue` line 48, `PullError::LeaseId(_)`
+  line 471, tests lines 646, 661, 682); `http.rs` (`lease.to_string()` line 432, test
+  path line 685); `http/leases.rs` (`fn lease_id` line 65); `http/lease_read.rs`
+  (`LeaseReply` lines 50–54).
+- `crates/pachinko/tests/`: `http.rs` (`limit_pages` lines 263–269, `UNKNOWN_LEASE`
+  line 371, `malformed_lease_ids` lines 792–805); `batch_publish.rs` (lease path
+  line 535).
+- `docs/reference/http-api.md`: batch example lines 63–66, lease example lines 70–73,
+  prose lines 78–81, route check order lines 143–145, lost-batch paragraph lines
+  153–162, `bad_request` row line 278.
+- Other pages: `README.md` line 129; `crates/libpachinko/README.md` lines 43 and 145;
+  `crates/pachinko/README.md` line 7; `docs/reference/api.md` lines 74–78;
+  `docs/explanation/architecture.md` lines 147, 149, 178–186, 278–300;
+  `docs/explanation/tick-order.md` line 28; `docs/project/terminology.md` line 32.
+
+How the walk compares its model's lease id with the queue's:
+
+- `crates/libpachinko/tests/queue/walk/model.rs` (line 345) emits placeholder
+  `LeaseId::from_u128(0)` on `PullClaimsFrontPocket` and stores a pending `ModelLease`.
+- `crates/libpachinko/tests/queue/walk.rs` (lines 351–362) checks
+  `!turn.walk.issued.contains(lease)` when the model emitted `LeaseId::from_u128(0)`,
+  overwrites `*fresh = *lease`, calls `turn.expected.adopt(*lease)` to re-key the
+  pending lease, and pushes `*lease` into `turn.walk.issued`.
+
+Searches and baseline planner run at `1fe682d`:
+
+- `rg -n 'LeaseIds|LeaseIdError|ParseLeaseIdError|from_u128|next_id|lease-[0-9]' crates double loadgen fuzz`:
+  exit 0 (394 matches, saved to `ai_tmp/t50-search1.txt`). In `double/`, lease ids are
+  typed `str` across `effects.py`, `model.py`, `queue.py`, `pull.py`, `consuming.py`,
+  `settle.py`, `expiry.py`, `lease_end.py`, `refusals.py`, `harness.py` and test helpers
+  (including never-issued lease ids in tests).
+- Both Verification stale-text searches matched before any edit (exit 0 each).
+- `just plan-spec pachinko` at `1fe682d`: exit 0, 231 obligations (saved to
+  `ai_tmp/t50-plan-step2.json`).
+
+The three readings against `docs/decisions/0025-caller-contract.md` (`94efe8e`):
+
+1. *Reading 1* ("the clock is behind the last id's timestamp, or the counter for that
+   millisecond is full"): the clock-behind case is **implied** by decision 0025, because
+   a UUIDv7's 48-bit millisecond timestamp occupies the most significant bits, so no
+   UUIDv7 stamped `now < last_ts` can exceed the last id. The counter-full case is
+   **implied only where** a full counter leaves no higher version 7 value at that
+   timestamp (for instance when all 74 trailing bits form the counter, or bits after
+   the counter are fixed at their maximum). Where bits after the counter remain below
+   their maximum, decision 0025's confirmed words ("where no id stamped `now` would be
+   above the last id") are **silent** on stepping early, which triggers step 6's third
+   stop case if such a layout is chosen.
+2. *Reading 2* ("Stepping an id's timestamp does not advance the queue's time"):
+   **implied / consistent with** decision 0025's confirmed "`granted_at` stays `now`"
+   (0025 does not name `Queue.latest`). `docs/decisions/0026-clock-model.md` makes the
+   same inference and leaves confirmation to `tickets/T55-land-clock-model.md` (not
+   merged). T50 leaves `Queue.latest` untouched by a stepped id, pins that with a test
+   marked as resting on reading 2, and records it for T42/T55.
+3. *Reading 3* ("the library's check catches" a source that hands back an id not above
+   the last): **silent / explicitly left to T50** by decision 0025 (open point 9 and
+   consequence 6 leave where the check lives to T50, while the drafted claim rule
+   restates `requires: lease_id > queue.last_lease_id`). Step 5 keeps the queue's own
+   check in `claim_front_pocket` and sets out whether the source checks too.
+
+Plan written before any test:
+
+- Step 3: apply "The specification text" to `docs/specs/pachinko.allium` (no T47 start
+  rule line, no T46/T51/T52 lines); verify `just check-specs`, `just analyse-specs`,
+  and `just plan-spec pachinko`.
+- Step 4: add `Lease.id`, `State.last_lease_id` (0 at start), `new_lease_id`, claim
+  guard/action/effect, frame clauses on all non-claim effects, `UniqueLeaseId`,
+  `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, header "Not yet modelled" line naming
+  `QM09`, 3 new mutants and re-cut any broken existing patches; update
+  `docs/decisions/0022-quint-model-of-the-queue.md`.
+- Steps 5–6: fetch RFC 9562 sections 5.7, 6.1, 6.2, 6.3, 8; set out `LeaseIds::next`,
+  error shape, counter layout, random-bit trade-offs and the mandatory stop questions
+  (end of ids, `now >= 2^48`, restart boundary, library `ver`/`var` check, plus any of
+  step 6's three cases that hold) for T50-2 review and maintainer ruling.
+- Steps 7–10: red tests first, then `libpachinko` and `pachinko` implementation (and
+  confirm `loadgen/` untouched), then `double/` and `double/SPEC-NOTES.md`, then
+  handbook, catalog, decision 0019 and `CHANGELOG.md`.
+
 ### The specification and the obligations (step 3)
+
+Commit `a2cd2c9` applied every hunk under "The specification text" to
+`docs/specs/pachinko.allium` on base `1fe682d` (keeping T45's `consumer: String` and
+`ConsumerIdAcceptedOnFirstUse`, omitting T47's start-rule line since T47 has not
+merged, and omitting all T46, T51 and T52 lines). All four draft names
+(`UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `new_lease_id`) were
+kept unchanged. Two clauses of the comment on `entity Lease` ("every ack, nack, renew
+and release presents it" and "an id that names no active lease is refused whether or
+not its lease is still kept") land whole per point 7 and wait on
+`tickets/T52-refusals.md` to become true of the module's letter when lease actions move
+to lookup by id.
+
+Checks at `a2cd2c9`:
+
+```text
+just check-specs
+allium check: 1 specifications, no diagnostics and no findings.
+exit 0
+
+just analyse-specs
+allium analyse: 1 specifications, no diagnostics and no findings.
+exit 0
+
+just plan-spec pachinko
+exit 0
+base count (1fe682d): 231, new count (a2cd2c9): 234
+added:
+  - invariant.LeaseIdsBelowLast
+  - invariant.UniqueLeaseId
+  - rule-failure.PullClaimsFrontPocket.4
+removed: (none)
+when-set.PullClaimsFrontPocket.Pocket.position present: true
+```
+
+No id from step 2's output (`1fe682d`, 231 ids) was lost or renumbered, and the three
+new ids match "The obligations" on a module without T46.
 
 ### The Quint model (step 4)
 
+Commit `a2cd2c9` (revised in `660a775`) updated `quint/pachinko.qnt`,
+`quint/mutants/*.patch` and `docs/decisions/0022-quint-model-of-the-queue.md`.
+
+Model changes at `a2cd2c9` and `660a775`:
+
+- Added one line under "Not yet modelled" beside the clock line, naming `QM09`, for
+  the lease id's UUIDv7 timestamp, its relation to `now`, and its stepping where no id
+  stamped `now` would be above `last_lease_id`.
+- Added `id: int` to `type Lease` and `last_lease_id: int` to `type State`, starting
+  at `0` in `emptyDeployment` (consequence 3 of decision 0025).
+- Chose the next integer (`pure def new_lease_id(last_id: int): int = last_id + 1`)
+  rather than nondeterministically choosing any integer above `last_lease_id`: every
+  model property depends only on order (`!=`, `<=`, `<`, `>`), so order-preserving
+  gaps change no property's truth while extra nondeterminism in `step` or `pull` would
+  grow the 5-step symbolic search space (`pachinko_walk` already uses `pass-shards=10`
+  to stay under CI's 20-minute ceiling) and complicate `everyIdAnsweredByOneRule`.
+  Properties read `new_lease_id` only via `guard_PullClaimsFrontPocket`
+  (`FiredMatchesGuards`, `ConsumerIdAcceptedOnFirstUse`), where it always holds;
+  `effect_PullClaimsFrontPocket` checks `state.last_lease_id > prev.last_lease_id` and
+  `state.leases == prev.leases.append({ id: state.last_lease_id, ... })` apart from
+  `new_lease_id`.
+- Added `new_lease_id(s.last_lease_id) > s.last_lease_id` to
+  `guard_PullClaimsFrontPocket`, matching how `s.pockets.get(frontPocket(s)).status ==
+  PocketQueued` transcribes the selection's restating `requires`.
+- Added `state.last_lease_id == prev.last_lease_id` to every non-claim rule's frame
+  (`effect_PublishIntoNewPocket`, `effect_PublishNewKey`, `effect_Supersede`,
+  `effect_DropStalePublish`, `effect_PullWithinLease`, `effect_ReleaseRequeuesPocket`;
+  `effect_PullFindsNoPocket` and `UnansweredStepChangesNothing` already assert
+  `state == prev`).
+- Kept `Batch.lease` and `StepRelease.lease` as list indices in `leases` (leaving the
+  move to `id` to `tickets/T52-refusals.md`).
+- Added three properties, each written without a top-level conjunction:
+  `UniqueLeaseId`, `LeaseIdsBelowLast`, and `LeaseIdsNeverReused` (over `state.leases`,
+  which retains ended leases in granting order).
+- Cut three new mutants under `quint/mutants/`:
+  - `t50-claim-reuses-last-lease-id.patch` (property `UniqueLeaseId`): after the first
+    lease, a claim reuses `state.last_lease_id` (violated at 4 steps).
+  - `t50-claim-skips-last-lease-id.patch` (property `LeaseIdsBelowLast`): a claim
+    omits `last_lease_id: lease_id` (violated at 2 steps).
+  - `t50-claim-gives-lower-lease-id.patch` (property `LeaseIdsNeverReused`): once a
+    non-active (ended) lease exists, a claim assigns `state.last_lease_id - 1` and
+    keeps `last_lease_id` at the high-water mark so `UniqueLeaseId` and
+    `LeaseIdsBelowLast` still hold while a claim after an ended lease drops below it
+    (violated at 4 steps: publish, claim, release, claim).
+- Re-cut four existing patches whose context lines moved, keeping each patch's exact
+  mutation and target property:
+  - `qm03-claim-ignores-held-lease.patch` (`OneActiveLeasePerConsumer`)
+  - `qm03-claim-leaves-pocket-queued.patch` (`OneActiveLeasePerPocket`)
+  - `qm05-batch-exceeds-cap.patch` (`OldestFirst`)
+  - `qm05-second-consumer-handed-leased-pocket.patch` (`ExclusivePocket`)
+- Updated `docs/decisions/0022-quint-model-of-the-queue.md` with dated notes
+  (`2026-12-09`) revising "A lease has no such key in the Allium" to past tense and
+  recording the new counts: 10 rules, 39 properties, 10 witnesses and 21 mutants.
+- Fixtures and gates on `1fe682d`: `quint/traces/` and `just quint-traces` are absent
+  (`just --summary` lists no `quint-traces`). `just check-quint` typechecks
+  `quint/pachinko.qnt` and `just verify-quint` verifies properties, witnesses and
+  mutants; neither reads a fixture.
+
+Checks at `660a775`:
+
+```text
+just check-quint
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+exit 0
+```
+
+At `660a775`, `git apply --check` passed on all 21 patches under `quint/mutants/`,
+static checks of `scripts/verify-quint-model.py` (`files`, `lists`, `mutants`) passed
+(1 instance, 10 rules, 10 witnesses, 39 properties, 21 mutants), and the re-cut
+`t50-claim-gives-lower-lease-id.patch` applied, typechecked, parsed and passed
+`verify-quint-model.py same`. `just verify-quint` is pending the manager's local run.
+
 ### The shape of `LeaseIds::next` (step 5)
+
+Fixed by decision 0025 (`docs/decisions/0025-caller-contract.md`, open point 9 and
+consequences 1, 3 and 6): the id stays behind `libpachinko::lease_ids::LeaseIds`;
+`next` is handed the claim rule's `now`; the claim reads `now` once before asking the
+source; `Queue` keeps `last_lease_id` starting at 0; `libpachinko` gains no randomness
+trait; and a source that hands back an id not above the last is a defect (never a
+refusal), leaving the queue unchanged and stopping the service's owner as today.
+
+#### 1. Is `next` also handed the last id granted?
+
+Options weighed against the tree at `660a775`:
+
+- **Option A — Handed `now` alone (`fn next(&self, now: Timestamp) -> Result<LeaseId, LeaseIdError>`).**
+  The source keeps its own record of the last id it issued behind an `Arc`. Clones of
+  one source shared by two queues never issue the same id twice, preserving the clause
+  in `crates/libpachinko/src/queue.rs` ("a shared `CountingLeaseIds` keeps counting for
+  both").
+  *Costs in this tree:* the last id lives in two places (`Queue` and the source) and
+  can diverge when a queue is cloned or when a failed claim consumes an id from the
+  source while `Queue.last_lease_id` stays unchanged; a future write-ahead log would
+  have to restore both; storing a 128-bit last id inside `&self` needs a `Mutex` (or
+  multi-word atomic protocol) because stable Rust has no `AtomicU128`; and in
+  `double/pachinko_double/queue.py`, `Outcome.draw_lease_id` stays outside the working
+  copy (`_State`), leaving PD01's open point on a draw surviving an uncommitted outcome.
+- **Option B — Handed `now` and the last id (`fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`).**
+  The source is a pure function of `(now, last)` (plus any immutable startup seed in
+  the service), mirroring `new_lease_id(now, queue.last_lease_id)` in
+  `docs/specs/pachinko.allium`. `Queue.last_lease_id` is the single source of truth; a
+  failed claim consumes no id; no `Mutex` or `Arc<AtomicU64>` is needed in either Rust
+  source; and `double/pachinko_double/queue.py` draws against `_State.last_lease_id`
+  inside the working copy, closing PD01's open point.
+  *Costs in this tree:* two queues built over clones of one source start at the same
+  `last_lease_id` and produce the same ids at the same timestamps, so the sentence in
+  `Queue`'s doc comment changes. Step 2's search over `crates/` and `double/` found
+  zero tests that share one `CountingLeaseIds`, `EpochSerialLeaseIds` or
+  `SequentialLeaseIds` across two queues: only the `CountingLeaseIds` doctest
+  (`crates/libpachinko/src/lease_ids.rs`), the `EpochSerialLeaseIds` unit test
+  `two_ids_differ_and_share_the_epoch` (`crates/pachinko/src/lease_ids.rs`), and the
+  `Queue` doc comment mention cloning a source to share its counter (the remaining
+  `source.clone()` calls in `queue/pull.rs` and `tests/queue/pull.rs` clone custom test
+  fakes solely to read back an `AtomicUsize` draw count for one queue).
+
+**Choice:** Option B — `fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`.
+
+*Spelling of "the last id" before any grant:* `LeaseId` starting at
+`LeaseId::from_u128(0)` (RFC 9562 section 5.9's Nil UUID,
+`00000000-0000-0000-0000-000000000000`) rather than `Option<LeaseId>`:
+
+- Matches `Queue.last_lease_id: Integer` starting at `0` (consequence 3) and
+  `new_lease_id(now, queue.last_lease_id)` in `docs/specs/pachinko.allium`.
+- Every valid UUIDv7 has `ver = 0b0111` and `var = 0b10`, so its 128-bit value is at
+  least `0x0000_0000_0000_7000_8000_0000_0000_0000 > 0`; `0` is strictly below every
+  valid UUIDv7 even at `now = 0`.
+- `lease <= self.last_lease_id` uniformly rejects a broken source returning `0` on the
+  very first claim, whereas `Option<LeaseId>::None` would need a separate branch to
+  reject `0` on the first grant.
+- *Cost of `LeaseId` over `Option<LeaseId>`:* a source implementation must not assume
+  `last == 0` is a previously issued id at millisecond `0`; checking `fresh > last`
+  first (step 6) handles `last == 0` at `now == 0` without a special case.
+
+#### 2. Where the check lives, and what becomes of `StillActive` and `Exhausted`
+
+- **Where the check lives.** `Queue::claim_front_pocket` (`crates/libpachinko/src/queue/pull.rs`)
+  reads the clock once (`let granted_at = self.latest.max(self.clock.now());`, without
+  writing `self.latest` yet), calls `self.lease_ids.next(granted_at, self.last_lease_id)?`,
+  and checks `if lease <= self.last_lease_id` before claiming the pocket or writing
+  `self.latest`, `self.last_lease_id` or the lease registry. Because `libpachinko`
+  accepts any `LeaseIds` implementation, a check in the source alone cannot catch a
+  broken source. Inside the built-in sources (`CountingLeaseIds` and `UuidV7LeaseIds`),
+  RFC 9562 section 6.2's "Monotonic Error Checking" is satisfied constructively by
+  checking `fresh > last` and stepping when `fresh <= last`; adding a second runtime
+  error branch inside a sound source would be dead code under `just coverage`.
+- **`LeaseIdError::StillActive` and `Leases::is_active`.**
+  - *Drop `StillActive` and replace with `LeaseIdError::NotAboveLast { given: LeaseId, last: LeaseId }`; remove `Leases::is_active` from `claim_front_pocket` (chosen).*
+    By `LeaseIdsBelowLast`, every kept active lease satisfies `l.id <= self.last_lease_id`,
+    so `lease <= self.last_lease_id` catches 100% of active lease ids (`StillActive`)
+    and also catches every lower id, every repeat of a forgotten lease's id, and `0` on
+    the first grant. `Leases::is_active` is used only in `claim_front_pocket` (and one
+    unit test assertion in `queue/leases.rs`), so removing it leaves no unreachable
+    branch and no dead code.
+  - *Alternatives rejected:* keeping `StillActive` after `lease <= self.last_lease_id`
+    creates an unreachable branch (hurting coverage); keeping `StillActive` before
+    `lease <= self.last_lease_id` splits one contract violation into two variants based
+    on whether an ended lease was kept or forgotten; renaming the check while keeping
+    the variant name `StillActive` is factually wrong for a forgotten lease's id.
+- **`LeaseIdError::Exhausted` and fallibility of `LeaseIds::next`.**
+  - *Keep `LeaseIds::next` fallible (`Result<LeaseId, LeaseIdError>`) and keep `LeaseIdError::Exhausted` (chosen; finalized `2026-12-09`).*
+    A sound source never fails in ordinary use, yet the UUIDv7 space is finite (no
+    version 7 value exists above `0xffff_ffff_ffff_7fff_bfff_ffff_ffff_ffff`, and
+    `Timestamp` wraps `u64` while `unix_ts_ms` is 48 bits). Both boundary cases were
+    unruled and went to the maintainer at step 6's stop. Keeping `Result<LeaseId, LeaseIdError>`
+    fits the existing trait shape, lets `next` return an error without panicking or
+    forcing a source to return a bogus id to trip `NotAboveLast`, and accommodated
+    either answer at step 6's stop (finalized `2026-12-09`: `Exhausted` stays for Q1 =
+    `1a`, `TimestampOutOfRange(Timestamp)` is added for Q2 = `2a`, and
+    `NotUuidV7(LeaseId)` is added for Q3 = `3A-i`).
+  - *Alternative rejected:* making `next` infallible (`-> LeaseId`) cannot report a
+    boundary error cleanly through `PullError::LeaseId` without panicking or emitting
+    a dummy id `<= last`.
+- **Not a refusal of the contract.** Every `LeaseIdError` variant represents a defect
+  of the deployment or source, never a named refusal of `Pull`; `crates/libpachinko/src/lib.rs`,
+  `docs/reference/api.md` and `crates/libpachinko/README.md` will state this where they
+  list pull outcomes and refusals.
+
+#### 3. The service's owner stop (`ServeError::LeaseIdsExhausted`)
+
+- **Option A — Keep `ServeError::LeaseIdsExhausted` and rewrite its display string.**
+  Avoids a breaking rename on `ServeError`, but leaves a variant named `Exhausted`
+  carrying broken-source defects (`NotAboveLast`, and any `TimestampOutOfRange` /
+  `NotUuidV7` from step 6) while discarding the underlying `LeaseIdError`.
+- **Option B — Rename `ServeError::LeaseIdsExhausted` to `ServeError::LeaseId(#[from] LeaseIdError)` (chosen).**
+  Removes the stale "serial is exhausted" name and text, mirrors
+  `ServeError::Config(#[from] ConfigError)` in `crates/pachinko/src/error.rs` and
+  `PullError::LeaseId(#[from] LeaseIdError)` in `crates/libpachinko/src/error.rs`, and
+  preserves the exact `LeaseIdError` that stopped the owner. Cost: public breaking
+  change on `pachinko` (already breaking from replacing `EpochSerialLeaseIds`),
+  reported by `just semver` and recorded in `CHANGELOG.md`.
+
+#### 4. Keeping every failing branch under test (invariant 7, >= 90% coverage)
+
+- **Library (`crates/libpachinko/src/queue/pull.rs`).** `Queue<R, C, L>` is already
+  generic over `L: LeaseIds`. Unit and integration tests plug in purpose-built faulty
+  sources (repeating `last`, returning a lower id, repeating a forgotten lease's id,
+  returning `0`, returning rising non-v7 ids with `ver != 7` or `var != 0b10`,
+  returning `Err(Exhausted)`, and `now >= 2^48` returning `Err(TimestampOutOfRange)`).
+- **Service (`crates/pachinko/src/actor.rs`).** Today `own`, `apply`, `pull`, `sweep`
+  and `publish_each` take concrete `ServiceQueue`, and tests reached the stop via
+  `EpochSerialLeaseIds::starting_at(u64::MAX)`. All five functions are private to
+  `actor.rs` (`start` is `pub(crate)` over `ServiceQueue`). Parameterizing those five
+  private functions over `<C: Clock, L: LeaseIds>` keeps `ServiceQueue` and `start`
+  concrete with zero public API change while letting `actor.rs` tests run `own` over
+  faulty and exhausted `LeaseIds` fakes directly, covering `Err(PullError::LeaseId(_))`
+  without adding any `#[cfg(test)]` or `testing`-feature setter for `last_lease_id` on
+  `Queue`.
+- **Carried from checkpoint T50-2 for step 7:**
+  - One clock read per claim: with a clock that counts its reads, a successful claim
+    reads it exactly once, and a claim that fails after reading `now` (`Exhausted`,
+    `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) reads it exactly once too.
+    Comparing the id's timestamp with `granted_at` alone also passes with a second,
+    discarded read.
+  - A set-back clock through `Queue` hands the source the held time `T`, not the lower
+    reading. Under L4's 74-bit counter, the `now_ms < last_ts` branch is reached only
+    after a stepped id: by a fake that grants `max_v7_at(T)` and then delegates to the
+    shared arithmetic. Assert that the stepped id is stamped `T + 1` while the queue's
+    `now` stays `T`, then claim again with `now < last_ts`.
+  - Unit tests of the shared arithmetic on non-canonical `last`: `var = 0b11` (with
+    `rand_a < 0xfff` and with `rand_a = 0xfff`), `ver > 7` at `T`, `ver < 7` at `T`,
+    and the all-ones UUIDv7 at `T` and at `MAX_TS_48`.
+
+#### 5. What the library checks of an id beyond `lease > last_lease_id` (put to step 6's stop; ruled 2026-12-09)
+
+- **Version (`ver = 0b0111`, bits 48..51) and variant (`var = 0b10`, bits 64..65):**
+  - *Check both `ver` and `var` (ruled `3A-i`, in `Queue::claim_front_pocket`).* Checking
+    `ver` alone would pass version 7 under another RFC 9562 section 4.1 variant. The
+    check can sit in `Queue::claim_front_pocket` (treating a non-v7 id returned by a
+    source as a contract defect, `LeaseIdError::NotUuidV7(LeaseId)`, leaving snapshot,
+    `last_lease_id` and `Queue.latest` unchanged and stopping the owner, and raising
+    `Defect` in the double) or in a validated id type that `next` returns (which
+    changes step 5's return type; raw `LeaseId` stays the wire and lookup type for row
+    8). Enforces ruling 2 for every `LeaseIds` plugged into `Queue`, making wire row 8
+    unconditionally true only if the library rejects non-v7 ids. Cost: adds a check and
+    error variant beyond `pachinko.allium`'s formal `requires: lease_id > queue.last_lease_id`,
+    and requires custom/test `LeaseIds` fakes to emit valid v7 bits for accepted grants.
+  - *Check neither (`3A-ii`, not chosen).* `Queue` checks only
+    `lease > self.last_lease_id`, matching `pachinko.allium`'s formal `requires` and
+    RFC 9562 section 6.12's opacity guidance. Cost: a faulty `LeaseIds` emitting rising
+    non-v7 values is not caught by `Queue`; a lease can then hold a non-v7 id, so wire
+    row 8 holds of a sound source alone.
+- **Comparing the id's 48-bit timestamp with `now`:**
+  - *Do not check the timestamp in `Queue` (ruled `3B-i`).* Avoids adding a check and
+    error variant beyond `pachinko.allium`'s formal `requires` and avoids encoding Q2's
+    clamp exception or Q5's early-stepping rule in `Queue`. RFC 9562 section 6.12
+    advises opacity as general guidance, though it explicitly allows introspection of
+    the timestamp for application-specific concerns. Cost: a faulty `LeaseIds` that
+    returns rising UUIDv7s ignoring `now` is not caught by `Queue`; source tests pin
+    the timestamp behaviour of the built-in sources.
+  - *Check the timestamp against `now` and `last_lease_id` in `Queue` (`3B-ii`, not chosen).*
+    Catches a source ignoring `now`. Cost: `Queue` encodes consequence 1's timestamp
+    rule (`now`, or `last_ts` / `last_ts + 1` where no UUIDv7 stamped `now` is above
+    `last`) by UUIDv7 bounds, independent of the source's seed and counter; it must
+    also encode Q2's answer (an explicit exception if 2b) and Q5's answer on early
+    stepping (a check following the confirmed words rejects a layout that steps early).
+    If Q5's answer lets a layout step early only when its dedicated counter is full,
+    the check can no longer rest on UUIDv7 bounds alone. Either it learns that
+    counter's position and width, to tell, for example, L2's counter `1023` from `1022`
+    at the same `last_ts`. Or it accepts `last_ts + 1` whenever `now_ms <= last_ts`,
+    which is a broader exception than the layout's rule, and catches less. It adds a
+    variant and branch beyond the module's formal `requires`.
+
+Neither question was chosen in step 5; both were put to the maintainer at step 6's stop
+and ruled on `2026-12-09` (quoted under "The two cases the record does not rule, and
+what the library checks of an id" below).
+
+#### 6. Names coined
+
+- Parse error: `ParseLeaseIdError::Malformed` (replaces `NotThirtyTwoHexDigits`).
+- `LeaseIdError` variants (finalized with the `2026-12-09` rulings):
+  `Exhausted` (Q1 = `1a`),
+  `NotAboveLast { given: LeaseId, last: LeaseId }` (replaces `StillActive`),
+  `TimestampOutOfRange(Timestamp)` (Q2 = `2a`), and
+  `NotUuidV7(LeaseId)` (Q3 = `3A-i` in `Queue::claim_front_pocket`).
+- Real service source: `UuidV7LeaseIds` (replaces `EpochSerialLeaseIds`, satisfying
+  Verification stale-text 2). Fake stays `CountingLeaseIds` (Rust) and
+  `SequentialLeaseIds` (Python double).
+- Service owner stop error: `ServeError::LeaseId(#[from] LeaseIdError)` (replaces
+  `ServeError::LeaseIdsExhausted`).
 
 ### The counter layout (step 6)
 
+Read directly from `https://www.rfc-editor.org/rfc/rfc9562.txt` (fetched to
+`ai_tmp/rfc9562.txt`, sections 4, 4.1, 4.2, 5.7, 5.9, 6.1, 6.2, 6.3, 6.9, 6.12 and 8).
+Fixed by decision 0025: a version 7 UUID (48-bit big-endian Unix-epoch millisecond
+timestamp `unix_ts_ms`, `ver = 0b0111` in bits 48..51, `var = 0b10` in bits 64..65,
+74 variable bits in `rand_a` bits 52..63 and `rand_b` bits 66..127); timestamp is the
+claim's `now` and never a second clock read, or `last`'s timestamp or the next where
+no id stamped `now` would be above `last`; `granted_at` stays `now`; ids strictly rise.
+
+**Conditional stop Case 2 held for property (b)** of today's service ("Ids of two runs
+of the service differ with no log between them unless the two draws collide"), and
+every alternative UUIDv7 layout tripped Case 1, Case 2, or Case 3. The counter layout
+was therefore put to the maintainer at step 6's stop (Question 5). On `2026-12-09`
+(`America/Los_Angeles`), the maintainer ruled:
+
+> Q5 layout: `"L4: 64 random + 9 zero bits (Recommended)"` -- one `+1` counter over the
+> 74 bits (`rand_a || rand_b` around `var`), reset at each new encoded timestamp to a
+> seed of 1 zero guard bit + 64 random bits drawn once at start + 9 zero low bits
+> (`r = 64, z = 9`); fakes seed `0`, no draw; `getrandom` stays, no `just lock`.
+
+#### Options weighed
+
+Today's `EpochSerialLeaseIds` gives three properties that no answer in decision 0025
+says go: (a) first id unpredictable (64 random bits; subsequent ids predictable once
+one is seen), (b) "Ids of two runs of the service differ with no log between them
+unless the two draws collide" (unequal 64-bit epochs produce disjoint id sets,
+colliding iff draws are equal at `2^-64`), and (c) the service refuses to start on RNG
+failure (`ServeError::RandomSource`). No UUIDv7 layout keeps all three without
+tripping another conditional stop case: L2, L3 and L5 keep (b) only by never touching
+the per-run field, so they must step early (Case 3), fail under load (Case 1) or stall
+(a second clock read, excluded); L1 and L4 never step early and give up (b), wholly or
+past a rate (Case 2); L6 gives up all three and needs `just lock` (Case 2). In every
+option below, the fakes (`CountingLeaseIds`, `SequentialLeaseIds`) stay zero-seeded
+with no random draw, and pure bit arithmetic lives in `crates/libpachinko/src/lease_ids.rs`
+(zero effects). Method 3 (RFC 9562 section 6.2, sub-millisecond precision) is set aside
+because `Timestamp` holds whole milliseconds and consequence 1 forbids a second clock
+read.
+
+- **L4 — One 74-bit counter whose startup seed is 1 zero guard bit + `r` random bits +
+  `z` zero low bits, chosen with `r = 64, z = 9` (trips Case 2, past 512 grants/ms).**
+  Keeps (a) with 64 bits (same as today) and (c) (`ServeError::RandomSource`);
+  `getrandom` stays (`Cargo.lock` untouched); keeps (b) strictly while each run grants
+  at most `2^9 = 512` ids at a shared encoded timestamp (unequal 64-bit draws give
+  disjoint id sets; collision iff `R_a == R_b`, probability `2^-64`); gives at least
+  `2^73 + 511` increments (`2^73 + 512` grants) per encoded millisecond entered at the
+  seed before stepping; steps only when no UUIDv7 stamped `last_ts` is above `last`
+  (no Case 3). Across distinct encoded timestamps (the id timestamps the two runs
+  stamp; a run stamps its held time `latest.max(clock.now())`, so a system clock that
+  stepped back during the earlier run can make the later run reuse its timestamps),
+  collision probability is `0`, even with equal draws. Past 512 grants at a shared
+  encoded timestamp, carrying out of the 9 low bits raises the 64-bit random field, so
+  unequal draws `R_a` and `R_b` can collide: with `k` and `m` the two runs' grants at a
+  shared encoded timestamp, the counter ranges `[R_a * 512, R_a * 512 + k - 1]` and
+  `[R_b * 512, R_b * 512 + m - 1]` overlap iff
+  `-floor((m - 1) / 512) <= R_b - R_a <= floor((k - 1) / 512)`. Over the two
+  independent uniform 64-bit draws, the probability that the two runs share an id is at
+  most `(floor((k - 1) / 512) + floor((m - 1) / 512) + 1) / 2^64`, where `k` and `m`
+  are caps on each run's grants at any one encoded timestamp, fixed before the draws
+  (or the runs' grant profiles are fixed). This holds over all shared encoded
+  timestamps together, not summed. It is not a bound conditional on which timestamps
+  the runs share, since a run's claims can depend on ids it has already issued.
+  *(The alternative L4 variant, L3-raise, was not chosen: it is not one counter and not
+  Method 2 — grants 1 to 4,096 raise `rand_a` from `0` to `0xfff` with `rand_b` at its
+  62-bit seed `s`, each adding `2^62` to the packed `rand_a || rand_b`, and later
+  grants raise `rand_b` by 1 with `rand_a` held at `0xfff`, giving
+  `4,095 + (2^62 - 1 - s)` increments, as few as 4,095 with no guard bit; overlap needs
+  `k >= 4,096`, `m >= 4,096` and `-(m - 4,096) <= b - a <= k - 4,096`.)*
+- **L1 (not chosen) — One 74-bit counter reset to a 73-bit startup seed with bit 52 =
+  `0` guard (trips Case 2 from the second grant).** Keeps (a) with 73 bits, (c), and no
+  Case 3, but unequal draws can collide from `k = 2, m = 1` (e.g. seeds 41 and 42);
+  over the two draws, the probability that the runs share an id is at most
+  `(k + m - 1) / 2^73`, where `k` and `m` are caps on each run's grants at any one
+  encoded timestamp, fixed before the draws (holding over all shared encoded timestamps
+  together, not summed, and not conditional on which timestamps are shared).
+- **L2 (not chosen) — Fixed 64-bit per-run startup value above a 10-bit low counter,
+  stepping `ts` when full (trips Case 3).** Keeps (a), (b) (`2^-64`), and (c), but
+  allows only 1,024 grants/ms, is below RFC section 6.2's 12-bit SHOULD and Method 1's
+  position MUST, starts its dedicated counter at `0` (where RFC section 6.2's seeding
+  text describes a random start, a variation with no RFC requirement), and steps while
+  higher UUIDv7 values remain at `last_ts`.
+- **L3 (not chosen) — Dedicated 12-bit counter in `rand_a` above a fixed 62-bit
+  per-run startup value in `rand_b`, stepping `ts` when full (trips Case 3; 62-bit
+  draws).** Keeps (b) as worded (at `2^-62`, 4 times today's `2^-64`), allows 4,096
+  grants/ms, fixes trailing bits per run (this ticket's variant, not RFC's text),
+  starts the dedicated counter at `0` at each new timestamp (a variation where RFC
+  section 6.2's seeding text describes a random start; the RFC states no requirement
+  there), and steps while higher UUIDv7 values remain at `last_ts`.
+- **L5 (not chosen) — Fixed per-run startup value with a dedicated counter that fails
+  the claim when full (trips Case 1).** Fails in ordinary use under burst load, against
+  consequence 1 ("a sound source never fails").
+- **L6 (not chosen) — Zero-seeded 74-bit counter (`seed = 0` in service and fakes;
+  trips Case 2 for all three properties).** Gives up (a), (b) (two runs with no log can
+  repeat an id whenever the new run stamps an id at an encoded timestamp at which the
+  earlier run stamped one), and (c) (`ServeError::RandomSource`), and removes `getrandom`
+  (which needs the maintainer's authorisation to run `just lock`; the question as put
+  listed that need without asking for it, and L6 was not chosen so `just lock` is
+  neither authorised nor needed).
+- **L7 (not chosen) — RFC section 6.2 Method 2 narrative with a fresh `getrandom` draw
+  at each new encoded timestamp (trips Cases 1 and 2).** Makes `next` fallible in
+  ordinary use and still does not keep (b) as worded.
+
+#### Chosen bit layout and stepping rule (L4, `r = 64, z = 9`)
+
+Big-endian 128-bit UUIDv7 layout (RFC 9562 section 5.7):
+
+- Bits 0..47 (48 bits, octets 0..5): `unix_ts_ms` (unsigned milliseconds since Unix
+  epoch).
+- Bits 48..51 (4 bits, high nibble of octet 6): `ver = 0b0111` (7).
+- Bits 52..63 (12 bits, octets 6..7): `rand_a` = upper 12 bits of the 74-bit counter
+  (`counter >> 62`). Reset at each new encoded timestamp to `0` (bit 52, rollover
+  guard) followed by the upper 11 bits of the 64-bit startup draw (`rand_64 >> 53`,
+  bits 53..63) in `UuidV7LeaseIds`, or `0` in `CountingLeaseIds` and
+  `SequentialLeaseIds`.
+- Bits 64..65 (2 bits, MSBs of octet 8): `var = 0b10`.
+- Bits 66..127 (62 bits, octets 8..15): `rand_b` = lower 62 bits of the 74-bit counter
+  (`counter & ((1 << 62) - 1)`). Reset at each new encoded timestamp to the lower 53
+  bits of the 64-bit startup draw followed by 9 zero bits
+  (`(rand_64 & ((1 << 53) - 1)) << 9`) in `UuidV7LeaseIds`, or `0` in
+  `CountingLeaseIds` and `SequentialLeaseIds`.
+
+Let `seed = u128::from(rand_64) << 9` (`0 <= seed <= (2^64 - 1) * 512 = 2^73 - 512`),
+where `rand_64: u64` is drawn once via `getrandom::u64()` in `UuidV7LeaseIds::new()`
+(which returns `Err(ServeError::RandomSource(...))` if the OS RNG fails), or `seed = 0`
+in the fakes. Let `compose_v7(ts, counter)` pack
+`(ts << 80) | (7 << 76) | ((counter >> 62) << 64) | (2 << 62) | (counter & ((1 << 62) - 1))`,
+`MAX_COUNTER_74 = (1 << 74) - 1`, `MAX_TS_48 = (1 << 48) - 1`, and
+`max_v7_at(ts) = compose_v7(ts, MAX_COUNTER_74)`.
+
+For every 128-bit `last` (including non-canonical non-v7 inputs supplied directly to
+`LeaseIds::next`, such as `var = 0b11` with `rand_a < 0xfff`, which must carry across
+the variant field into `rand_a + 1` — with `rand_a = 0xfff` no UUIDv7 stamped
+`last_ts` is above it, so step 3 applies, subject to Q1 — or `ver > 7` which leaves no
+UUIDv7 above `last` at `last_ts`; Q3's answer does not change the source's arithmetic,
+as 3A-i only makes non-v7 `last` unreachable through `Queue`), given `(now, last)`:
+
+0. If `now.as_millis() > MAX_TS_48`, return `Err(LeaseIdError::TimestampOutOfRange(now))`
+   (Q2 = `2a`).
+1. Compute `fresh = compose_v7(now_ms, seed)`. If `fresh > last`, return `fresh`
+   (stamped `now`; covers the first claim where `last == 0` even at `now == 0`, and
+   every claim where `now_ms > last_ts`).
+2. Otherwise (`fresh <= last`, i.e., `now_ms == last_ts` with `last >= fresh`, or
+   `now_ms < last_ts`, which through `Queue` arises only after a stepped id, since
+   `Queue` hands `next` its held time `latest.max(clock.now())`): let
+   `last_ts = last >> 80`. Compute the smallest UUIDv7 stamped `last_ts` strictly above
+   `last` (which exists iff `last < max_v7_at(last_ts)`; for a UUIDv7 `last`, this
+   simplifies to the shortcut `compose_v7(last_ts, last_counter + 1)` whenever
+   `last_counter < MAX_COUNTER_74`, stamped `now` when `now_ms == last_ts`, or stamped
+   `last_ts` when `now_ms < last_ts`). A timestamp the source enters at its seed (step
+   1 or step 3) has at least `2^73 + 511` (`≈ 9.44 × 10^21`) increments (`2^73 + 512`
+   grants) before rollover in `UuidV7LeaseIds` (`2^74 - 1` increments, `2^74` ids, in
+   the fakes). A `last` handed in directly can leave fewer: a UUIDv7 `last` whose
+   counter is `MAX_COUNTER_74 - 1` leaves one grant.
+3. Otherwise (`last >= max_v7_at(last_ts)`, so no UUIDv7 stamped `last_ts` is above
+   `last`; for a UUIDv7 `last`, all 74 counter bits equal `1`): if `last_ts < MAX_TS_48`,
+   return `compose_v7(last_ts + 1, seed)` (stamped `last_ts + 1`, leaving `granted_at`
+   at `now`). If `last_ts == MAX_TS_48`, return `Err(LeaseIdError::Exhausted)` (Q1 = `1a`).
+
+#### Relation to RFC 9562 section 6.2's Method 2
+
+1. *Widening (not a departure):* RFC section 6.2 says "`rand_b` section SHOULD be
+   utilized" for Method 2; L4 uses `rand_b` and also `rand_a` as one 74-bit counter
+   (section 5.7 "fill the 74 bits, jointly", with section 6.2's leftmost 1-bit zero
+   rollover guard).
+2. *Optional re-seeding algorithm and 9 zero low bits:* RFC section 6.2's optional
+   3-step algorithm ("Implementations MAY use the following logic") regenerates random
+   bytes on a new tick; L4 reloads its startup seed `u128::from(rand_64) << 9` instead,
+   so `next` never performs a fallible OS draw in ordinary use (consequence 1), stays
+   stateless over `(now, last)`, and keeps unequal 64-bit draws disjoint for the first
+   512 grants at any encoded millisecond. Initializing the 9 lowest counter bits to `0`
+   is this ticket's seed shape, not RFC section 6.2's text.
+3. *Increment of 1:* RFC section 6.2 allows incrementing by 1 ("The increment value MAY
+   be 1 when the number of UUIDs generated in a particular period of time is important
+   and guessability is not an issue") while advising against it where unguessability of
+   subsequent ids matters (matching RFC section 8's note that UUIDs are not security
+   capabilities and today's `+1` serial).
+4. *Zero-seeded fakes:* The deterministic fakes (`CountingLeaseIds` and
+   `SequentialLeaseIds`) initialize the 74-bit counter to `0` rather than a random
+   seed; this zero-seeded form is this ticket's variant for effect-free tests and not
+   RFC section 6.2's text.
+
+#### Where the arithmetic lives, `getrandom`, and the three conditional stop cases
+
+- **Where the arithmetic lives:** Pure UUIDv7 composition and monotonic stepping live in
+  `crates/libpachinko/src/lease_ids.rs` (zero effects; `just effects` passes), shared
+  by `CountingLeaseIds` (`seed = 0`) and `crates/pachinko/src/lease_ids.rs`'s
+  `UuidV7LeaseIds` (`seed = u128::from(rand_64) << 9`). `double/pachinko_double/effects.py`
+  implements the identical zero-seeded arithmetic in Python.
+- **`getrandom`:** Stays in `crates/pachinko/Cargo.toml` under L4 (`Cargo.lock`
+  untouched; L6 was not chosen, so `just lock` is neither authorised nor needed; L6
+  would have needed the maintainer's authorisation to run `just lock`, which the
+  question as put listed without asking for it).
+- **Check of step 6's three conditional stop cases (for chosen L4, `r = 64, z = 9`):**
+  1. *Changes anything in decision 0025?* No (timestamp is `now` or stepped `last_ts` /
+     `last_ts + 1`, no second clock read, the layout adds no failure in ordinary use
+     (whether `next` fails at the two boundaries, no UUIDv7 above `last` and a `now`
+     past 48 bits, follows the answers to Questions 1 and 2), ids strictly rise, no
+     randomness trait added to `libpachinko`).
+  2. *Gives up any of today's service's three properties?* **Yes, for property (b) past
+     512 grants at a shared encoded timestamp.** Properties (a) (first id
+     unpredictable: 64 bits, same as today) and (c) (refuse to start on RNG failure)
+     are kept, and property (b) — "Ids of two runs of the service differ with no log
+     between them unless the two draws collide" — holds strictly while each run grants
+     at most 512 ids at any shared encoded timestamp. Past 512 grants, carrying out of
+     the 9 low bits raises the 64-bit random field, so unequal draws can share an id
+     (e.g. run A with `R_a = 5` granting 513 ids at encoded timestamp `T` reaches
+     counter `6 * 512`, colliding with run B's first id at `T` when `R_b = 6`). Across
+     distinct encoded timestamps collision probability is `0`; over the draws it is at
+     most `(floor((k - 1) / 512) + floor((m - 1) / 512) + 1) / 2^64`, with `k`, `m`
+     per-timestamp caps on each run's grants fixed before the draws.
+  3. *Steps early while a higher UUIDv7 exists at the stepped-from timestamp?* No for
+     L4: step 2 confirmed decision 0025 implies reading 1, and the rule steps to
+     `last_ts + 1` only when `last >= max_v7_at(last_ts)` (for a UUIDv7 `last`, when
+     all 74 variable bits are `1`), leaving no higher UUIDv7 value at `last_ts`.
+
 ### The two cases the record does not rule, and what the library checks of an id
+
+Stop 1 was put to the maintainer after checkpoint T50-2 (with Question 5 added because
+step 6's conditional stop Case 2 held for property (b), alongside the four mandatory
+items and what the chosen layout gives across a restart with no log beside today's
+random epoch).
+
+On `2026-12-09` (`America/Los_Angeles`), the maintainer ruled on all five questions:
+
+- **Q5 (counter layout; Case 2 held for property (b)):** `"L4: 64 random + 9 zero bits (Recommended)"` —
+  one `+1` counter over the 74 variable bits (`rand_a || rand_b` around `var`), reset
+  at each new encoded timestamp to a seed of 1 zero guard bit + 64 random bits drawn
+  once at start + 9 zero low bits (`r = 64, z = 9`); fakes use seed `0` with no draw;
+  `getrandom` stays, and `just lock` is not authorised and not needed.
+- **Q1 (end of the ids — no UUIDv7 above `last_lease_id`):** `"1a: fail, owner stops (Recommended)"` —
+  `LeaseIdError::Exhausted`; the claim changes nothing (snapshot, `last_lease_id`, and
+  `Queue.latest` unchanged); the service's owner stops leaving that pull unanswered;
+  the double raises `Defect` and commits nothing.
+- **Q2 (`now` past 48 bits — `now.as_millis() >= 2^48`):** `"2a: fail, own error variant (Recommended)"` —
+  new `LeaseIdError::TimestampOutOfRange(Timestamp)`, distinct from `Exhausted`; the
+  claim changes nothing (snapshot, `last_lease_id`, and `Queue.latest` unchanged); the
+  service's owner stops leaving that pull unanswered; the double raises `Defect` and
+  commits nothing.
+- **Q3 (what the library checks of an id it is handed):** `"Check ver+var, not timestamp (Recommended)"` —
+  `3A-i` with the check in `Queue::claim_front_pocket` (`LeaseIds::next` keeps
+  `Result<LeaseId, LeaseIdError>`; new variant `LeaseIdError::NotUuidV7(LeaseId)`
+  checking `ver == 0b0111` and `var == 0b10`; double checks the same and raises
+  `Defect`), so wire row 8 holds unconditionally for every `LeaseIds` plugged into
+  `Queue`; and `3B-i` (no timestamp check in `Queue`; source tests pin the timestamp
+  contract).
+- **Q4 (a restart with no write-ahead log):** `"4a: confirm 0025's boundary (Recommended)"` —
+  decision 0025's "Restart" boundary stands unchanged: `Queue.last_lease_id` enforces
+  "never reused" unconditionally within one run, while across a restart with no log
+  nothing restores `last_lease_id` and separation rests on `UuidV7LeaseIds` alone (with
+  L4 `r = 64, z = 9` giving `0` collisions across distinct encoded timestamps and
+  strict disjointness up to 512 grants/ms at `2^-64`, vs today's `2^-64` over all
+  timestamps) until a log exists. Option `4b` (not chosen) needs a restart-safe
+  allocation or recovery mechanism outside T50's non-goal ("No write-ahead log and no
+  recovery"); decision 0025 fixes no mechanism, and the design stays open.
+
+*Note on the overlap of Q1 and Q2:* an input with `now >= 2^48` and `last = MAX_UUIDV7`
+is covered by both Question 1 (`1a`: `LeaseIdError::Exhausted`) and Question 2 (`2a`:
+`LeaseIdError::TimestampOutOfRange(Timestamp)`). Both answers give the same claim and
+service outcome (the claim fails, snapshot, `last_lease_id` and `Queue.latest` are
+unchanged, the owner stops, and the double raises `Defect`), while differing on which
+`LeaseIdError` variant is returned. Which answer governs that overlap is recorded only
+from the maintainer's words; the reply did not specify a precedence between the two
+variants (the selected `2a` text rejects any `now >= 2^48` before `last` is inspected).
 
 ### Red tests (step 7)
 
+Dated `2026-12-10` (`America/Los_Angeles`). New scenario ids read from
+`docs/reference/testing.md` at step 7: `S098`, `S099`, `S100`, `S101` (raising the
+catalog from 95 to 99 scenarios and the invariants from 33 to 35). New obligations
+tagged in `crates/libpachinko/tests/queue/`: `invariant.UniqueLeaseId`,
+`invariant.LeaseIdsBelowLast`, `guarantee.LeaseIdsNeverReused`, and
+`rule-failure.PullClaimsFrontPocket.4` (matching `just plan-spec pachinko` with zero
+invalid or missing ids).
+
+#### Failures against unchanged code (run on top of `d524c21`)
+
+Before editing any production code, ten tests exercising the changed behaviour under the
+existing signatures were run against untouched code at `d524c21` via
+`cargo nextest run --workspace --all-features --locked` (12 run: 2 passed, 10 failed):
+
+```text
+At d524c21 (red-first run, 2026-12-10):
+  FAIL libpachinko ids::tests::parsing_refuses_every_other_form
+    "017f22e279b07cc398c4dc0c0c07398f" must be refused
+  FAIL libpachinko ids::tests::display_and_parse_round_trip_the_edges
+    assertion `left == right` failed: 00000000000000000000000000000000
+      left: 32
+     right: 36
+  FAIL libpachinko::queue pull::a_pull_claims_the_front_pocket_leases_it_and_holds_the_batch
+    assertion `left == right` failed: version 7 UUID: 00000000000000000000000000000001
+      left: 0
+     right: 7
+  FAIL libpachinko::queue pull::red_7a_failed_claim_reads_clock_once_before_asking_source
+    assertion `left == right` failed: a claim reads the clock once before asking the source
+      left: 0
+     right: 1
+  FAIL libpachinko::queue pull::red_7a_forgotten_lease_id_repeat_is_refused
+    repeating a forgotten lease id must fail, got Ok(Batch { lease: LeaseId(1208926348528898628143294709760), ... })
+  FAIL libpachinko::queue pull::red_7a_lower_lease_id_is_refused
+    lower id must fail, got Ok(Batch { lease: LeaseId(1208926348528898628143294709764), ... })
+  FAIL libpachinko::queue pull::red_7a_non_v7_version_and_variant_are_refused
+    non-v7 id 0xf424040008000000000000001 must fail, got Ok(Batch { lease: LeaseId(1208926121855307450400324452353), ... })
+  FAIL pachinko::http a_malformed_lease_id_is_bad_request
+    assertion `left == right` failed: {"error":"lease_not_active","message":"lease 017f22e279b07cc398c4dc0c0c07398f is not active"}
+      left: 409
+     right: 400
+  FAIL pachinko::http a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue
+    assertion `left == right` failed: fc0b31a29573a9010000000000000001
+      left: 32
+     right: 36
+  FAIL pachinko::http a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch
+    assertion `left == right` failed
+      left: Null
+     right: String("80a237ca5d9abc040000000000000001")
+```
+
+#### Tests that could not be red against unchanged code (and why)
+
+- **Compile-time API additions and signature changes:** `LeaseIds::next(now, last)` (2
+  parameters instead of 0), `lease_ids::next_uuid_v7`, `LeaseId::is_uuid_v7`,
+  `LeaseView.lease_id` in Rust S076/S090 (the HTTP lease-read wire test *was* red above),
+  `Snapshot.last_lease_id`, `LeaseIdError::{NotAboveLast, NotUuidV7, TimestampOutOfRange}`,
+  `ParseLeaseIdError::Malformed`, `UuidV7LeaseIds`, and `ServeError::LeaseId` could not
+  compile against unchanged code; their unit, integration and wire tests landed alongside
+  step 8 in `3bf3dd5` (with `red_7a_*` folded into tagged scenarios `S098` to `S101`).
+- **Behaviours already holding on unchanged code:**
+  - Rejecting an already-active repeated lease id: unchanged code already rejected it via
+    `LeaseIdError::StillActive` (now unified into `LeaseIdError::NotAboveLast` beside
+    lower, zero, and forgotten-lease repeats, all three of which were red above).
+  - Leaving `Queue.latest` unchanged on a failed claim: unchanged code read no clock
+    before `next()`, so `Queue.latest` stayed unchanged on failure; `red_7a_failed_claim_reads_clock_once_before_asking_source`
+    showed the unchanged code failed to read the clock once before asking the source, and
+    `S099`/`S100`'s 3-reading probe pins that the new read-first order keeps today's
+    held-time behaviour.
+  - Rejecting a well-formed non-v7 UUID over HTTP (`409 lease_not_active` on wire row 8)
+    once the 36-character parser is in place: tested directly in
+    `crates/pachinko/tests/http.rs::a_malformed_lease_id_is_bad_request` over all four
+    lease routes, and unconditional across all `LeaseIds` implementations because `Queue`
+    rejects non-v7 ids on claim (red above).
+  - `UniqueLeaseId` and `LeaseIdsBelowLast` positive controls (`should_panic`) and walk
+    assertions: added once `Snapshot.last_lease_id` existed.
+
 ### The code, the double, the handbook (steps 8 to 10)
+
+Dated `2026-12-10` (`America/Los_Angeles`).
+
+- **Step 8 (`3bf3dd5`, Rust library and service):**
+  - `crates/libpachinko/src/`: `LeaseId` prints/parses strictly as 36-character hyphenated
+    lower-case UUID (`8-4-4-4-12`), adds `LeaseId::is_uuid_v7`, replaces
+    `ParseLeaseIdError::NotThirtyTwoHexDigits` with `ParseLeaseIdError::Malformed`;
+    `LeaseIds::next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`
+    with shared pure `lease_ids::next_uuid_v7(now, last, seed)` (layout L4 `r = 64, z = 9`,
+    full raw-128-bit `smallest_v7_above_at`) and stateless zero-seeded `CountingLeaseIds`;
+    `LeaseIdError` has `Exhausted`, `TimestampOutOfRange(Timestamp)`,
+    `NotAboveLast { given, last }` and `NotUuidV7(LeaseId)`; `Queue` holds `last_lease_id`
+    (from `0`), exposes it on `testing::Snapshot`, exposes `lease_id` on `LeaseView`, and
+    in `claim_front_pocket` reads `now` once without mutating `self.latest`, calls
+    `lease_ids.next(now, self.last_lease_id)`, enforces `lease > self.last_lease_id` and
+    `lease.is_uuid_v7()`, and commits `self.latest`, `self.last_lease_id` and the lease
+    only after all checks pass (a stepped id never moves `self.latest`).
+  - `crates/pachinko/src/`: replaces `EpochSerialLeaseIds` with `UuidV7LeaseIds` (draws
+    64 random bits once at start via `getrandom::u64()`, refuses to start on RNG failure,
+    delegates to `next_uuid_v7`); replaces `ServeError::LeaseIdsExhausted` with
+    `ServeError::LeaseId(#[from] LeaseIdError)` stopping the owner on any `LeaseIdError`
+    while leaving that pull unanswered; adds `lease_id` to `GET /consumers/{consumer_id}/lease`.
+  - `getrandom` stays in `crates/pachinko/Cargo.toml` (L6 was not chosen), `Cargo.lock`
+    is untouched, and `just lock` did not run.
+  - `loadgen/`: re-read `loadgen/src/client.rs` (`batch` treats `lease_id` as an opaque
+    `String` and `lease_expires_at` reads only `expires_at` from the lease read).
+    `loadgen/` is unchanged against `origin/quint-spec`, and `just test-loadgen` passes
+    (14/14).
+- **Step 9 (`801b6b0`, Python double):**
+  - `Lease.id` is typed `int`, matching `docs/specs/pachinko.allium`'s `id: Integer` (step
+    2 found no reason against).
+  - `double/pachinko_double/`: `LeaseIds.next_id(now, last)` and `SequentialLeaseIds`
+    over zero-seeded `next_uuid_v7`, `_State.last_lease_id` / `Snapshot.last_lease_id`
+    from `0`, `Outcome.draw_lease_id(now)` enforcing `lease_id > last` and `is_uuid_v7`
+    with `Defect` before commit, `LeaseView.lease_id`, `UniqueLeaseId` and
+    `LeaseIdsBelowLast` in `REGISTRY` (35 invariants total).
+  - `double/tests/`: `SCENARIO_COUNT = 99`, `INVARIANT_COUNT = 35`; ported S027, S028,
+    S076, S090, new S098 to S101, positive controls for both new invariants, and unit
+    tests of `next_uuid_v7` including non-canonical `last`; replaced all literal
+    `lease-N` strings.
+  - `double/README.md` (with `pycon` transcripts verified by `test_guide.py`),
+    `double/SPEC-NOTES.md` (finding 3 marked applied; N05, N15, N23, N24, flowchart,
+    rulings table and matrix alt text updated; N05 `impl-choice` and "the double's"
+    labels removed), and `double/diagrams/findings-notes.svg` updated.
+- **Step 10 (`801b6b0`, handbook, decision 0019, catalog, `CHANGELOG.md`):**
+  - Updated `docs/reference/http-api.md`, `docs/reference/testing.md` (99 scenarios, 35
+    invariants, S027/S028/S076/S090 and new S098–S101), `docs/reference/api.md`,
+    `docs/decisions/0019-service-runtime-tokio-and-http.md` (original `**Lease ids.**`
+    paragraph kept verbatim with dated revision note) and `docs/decisions/README.md`,
+    `docs/explanation/architecture.md` (with the one canonical statement of the
+    restart/WAL requirement), `docs/explanation/tick-order.md`,
+    `docs/how-to/test-and-debug.md`, `docs/how-to/work-with-the-specs.md` (39 properties,
+    21 mutants, 42/51 runs), `docs/project/repository-map.md`,
+    `docs/project/terminology.md`, `README.md`, `crates/libpachinko/README.md`,
+    `crates/pachinko/README.md`, and both Unreleased sections of `CHANGELOG.md`.
+
+#### Gate and check outputs at `801b6b0`
+
+`just semver origin/quint-spec` at `801b6b0` (exit 100 — 3 intentional major breaks, all
+recorded in `CHANGELOG.md`):
+
+```text
+semver: libpachinko baseline origin/quint-spec
+    Checking libpachinko v0.1.0 -> v0.1.0 (no change; assume minor)
+     Checked [   0.061s] 202 checks: 199 pass, 3 fail, 0 warn, 58 skip
+
+--- failure enum_variant_missing: pub enum variant removed or renamed ---
+Failed in:
+  variant ParseLeaseIdError::NotThirtyTwoHexDigits
+  variant LeaseIdError::StillActive
+
+--- failure method_parameter_count_changed: pub method parameter count changed ---
+Failed in:
+  libpachinko::LeaseView::new takes 3 parameters [...], but now takes 4 parameters [...]
+
+--- failure trait_method_parameter_count_changed: pub trait method parameter count changed ---
+Failed in:
+  LeaseIds::next now takes 2 instead of 0 parameters
+
+     Summary semver requires new major version: 3 major and 0 minor checks failed
+exit 100
+```
+
+`just coverage`, `just effects`, `just deps-unused`, `just python-double`,
+`just test-loadgen`, `just check-docs` and `just check` at `801b6b0`:
+
+```text
+just coverage (via just check):
+  288 tests run: 288 passed, 0 skipped
+  TOTAL  8054 regions (98.35%), 619 functions (99.52%), 4807 lines (42 missed, 99.13%)
+  exit 0
+
+just effects:
+  effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;
+  effects: the fixture trips every ban exactly once, and pachinko trips none.
+  exit 0
+
+just deps-unused:
+  ✓ no issues found
+  exit 0
+
+just python-double:
+  python-double: Python 3.14.10
+  Ran 291 tests in 0.521s
+  OK
+  exit 0
+
+just test-loadgen:
+  test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  exit 0
+
+just check-docs:
+  markdownlint.............................................................Passed
+  typos....................................................................Passed
+  lychee...................................................................Passed
+  Validated 57 pages and 58 canonical topics.
+  exit 0
+
+just check (note: just verify-quint is run locally by the manager):
+  check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+  The worktree matches the check baseline.
+  All checks passed and the worktree is unchanged.
+  exit 0
+```
 
 ### What T42 and T47 are owed
 
+- **T47 (`tickets/T47-start-rule-and-config-bounds.md`):** T47 had not merged at
+  `1fe682d`, so `docs/specs/pachinko.allium` still declares `queue: Queue` in a `given`
+  block with no start rule. By consequence 3 of decision 0025, T47 owes `last_lease_id: 0`
+  in its start rule's creation of `Queue`.
+- **T52 (`tickets/T52-refusals.md`):** two clauses of the comment on `entity Lease`
+  (presenting the id on ack, nack, renew and release, and refusing an id that names no
+  active lease whether or not its lease is kept) land whole here per point 7 and become
+  true of the module's letter when T52 lands lookup by id; in `quint/pachinko.qnt`,
+  `Batch.lease` and `StepRelease.lease` stay list indices until T52 moves them to `id`.
+- **T42 / T55 (`tickets/T55-land-clock-model.md`):** T42's follow-up had not merged at
+  `1fe682d`. Both behaviours are pinned in `crates/libpachinko/tests/queue/pull.rs` with
+  comments noting them for T42/T55: reading 2 (a stepped id's timestamp does not advance
+  `Queue.latest`, pinned in `S098` / `assert_rollover_keeps_queue_now`) and keeping
+  `Queue.latest` unchanged on a failed claim (keeping today's behaviour, pinned by the
+  3-reading probe in `S099` and `S100` / `assert_failed_claim_keeps_held_time`).
+
+### The closing merges, and Stop 2 (step 11)
+
+Dated `2026-12-10` (`America/Los_Angeles`).
+
+**Merge 1, `e7e78f7` (the manager).** It merged `origin/quint-spec` at `fe3f5d3` (T37,
+T54 and QM23) into `8e33621`. Three files conflicted: the commit message names them, and
+a textual `git merge-tree` of the two parents over their base `1fe682d` lists the same
+three. The commit message records how each was resolved:
+
+- `CHANGELOG.md` keeps both "Changed" entries.
+- The `bad_request` row of `docs/reference/http-api.md` takes T54's "missing or unknown"
+  and T50's UUID wording.
+- This ticket's two count checks in Verification keep the split `sort`/`wc` form, with
+  T37's `if`/`then` status line.
+
+The merge touched 41 files (`git show --stat e7e78f7`), none under `quint/`, so step 4's
+condition did not hold for it. Round 1 of checkpoint T50-3 ran at `e7e78f7`.
+
+**Merge 2, `6e2fd9d` (the builder).** After round 1's fixes (`22978c1`),
+`origin/quint-spec` moved to `947fa52`. That commit merged T55 (the clock model,
+decision 0026) ahead of this ticket, against the planned order (the maintainer's brief had T50 merge
+first, then T55). The builder merged it
+into `22978c1`, and 30 files conflicted. A textual `git merge-tree` of the two parents
+over their base `fe3f5d3` lists the same 30:
+
+- the specification;
+- `quint/pachinko.qnt` and `quint/mutants/qm05-batch-exceeds-cap.patch`;
+- four files of the library's claim, leases, queue and snapshot, and three of its test
+  files;
+- four modules of the double and seven of its test files;
+- `double/README.md`, `double/SPEC-NOTES.md` and `double/diagrams/findings-notes.svg`;
+- four handbook pages, `crates/pachinko/README.md` and `CHANGELOG.md`.
+
+The merge commit's message gives the resolution by group:
+
+- **Specification.** Both `Queue.latest` (T55) and `Queue.last_lease_id` with `Lease.id`
+  (T50) are kept. `let lease_id = new_lease_id(at, queue.last_lease_id)` follows
+  `let at` in `PullClaimsFrontPocket`. The Pull comment reads `at` and "granted_at and
+  queue.latest stay at". T55's other changes are merged verbatim.
+- **Quint.** Both models are merged, and the comments on `new_lease_id` say `at`.
+  `qm05-batch-exceeds-cap.patch` was resolved and the context of
+  `qm05-second-consumer-handed-leased-pocket.patch` updated. All 21 patches pass
+  `git apply --check`, and `just check-quint` passed.
+- **Library.** `Queue` and `Snapshot` keep both `latest` and `last_lease_id`, and T55's
+  grant sequence (`grant_seq`, `reserve_grant_seq`) keeps the equal-expiry tie-break.
+  T50's claim is kept as it was: one read (`peek_now()`, so
+  `granted_at = max(reading, latest)`), then `LeaseIds::next(granted_at, last_lease_id)`,
+  then the checks before any write. So a failed claim and a stepped id leave `latest`
+  alone.
+- **Library tests.** `invariants.rs` checks 40 invariants, and `walk/model.rs` carries
+  both `latest` and `last_lease_id`. T55's refusal tests for `StillActive` in `pull.rs`
+  and `lease.rs` now expect `NotAboveLast { given, last }`, and they still assert
+  `latest`. T55's S101 expects a UUIDv7 at `at(50)`. T55's S103 uses rising UUIDv7 ids
+  and renews in the reverse of grant order. Both keep their tags.
+- **Double.** It keeps both `latest` and `last_lease_id`, and `draw_lease_id(at)` takes
+  `at = view.now`. On `Defect` it leaves `latest` and `last_lease_id` untouched. T50's
+  scenarios are renumbered as in the Rust, T55's S099, S101 and S103 are updated, and the
+  test ids are UUIDv7.
+- **Handbook, notes, `CHANGELOG.md` and the READMEs.** Both tickets' text and counts are
+  kept, and so are T55's notes that the tie-break is independent of the id. T50's rows
+  are renumbered, and the id's timestamp is worded as `at`.
+- **Left untouched by the merge:** this ticket, `tickets/README.md`, the other tickets
+  and `.scratch/`.
+
+**Scenario ids.** T55 took `S098` to `S103`, so T50's four new scenarios were
+renumbered. `git diff 22978c1 6e2fd9d -- docs/reference/testing.md` moves each row
+unchanged in text and test name:
+
+| Before the merge | After | Test in `crates/libpachinko/tests/queue/pull.rs` |
+| --- | --- | --- |
+| `S098` | `S104` | `lease_ids_only_rise_and_a_stepped_id_does_not_move_the_queues_time` |
+| `S099` | `S105` | `a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state` |
+| `S100` | `S106` | `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` |
+| `S101` | `S107` | `every_lease_has_a_unique_id_at_or_below_the_last_granted` |
+
+At `1b61a3b` and at `ffa0a2f` the tags `// scenario: S104` to `S107` sit on those four
+tests, and on the lease-id class of `double/tests/test_pull.py`. Several sections were
+written before the merge and name the old ids: steps 7 to 10, "What T42 and T47 are
+owed", and the rows of round 1 of T50-3. Read them through this table. Under steps 1
+and 2, "next free id `S098`" describes the base `1fe682d` and is still true of it.
+
+**Counts after the merge.**
+
+- `docs/reference/testing.md`: 105 scenarios and 40 invariants. That is T50's 99 and 35
+  at `801b6b0`, plus T55's six scenarios and five invariants.
+- The double: `SCENARIO_COUNT = 105`, `INVARIANT_COUNT = 40` and `RULE_COUNT = 31`.
+- The Quint model: 39 properties, 10 witnesses and 21 mutants. That is T55's 36 and 18,
+  plus T50's three properties and three mutants (`docs/how-to/work-with-the-specs.md`,
+  and `just verify-quint` at `1b61a3b`).
+
+**Step 4's condition, read again (step 11).** Against `22978c1`, the merge changed
+`quint/pachinko.qnt` and three mutant patches (`git diff --stat 22978c1 6e2fd9d --
+quint/`): `qm05-batch-exceeds-cap.patch`, `qm05-held-key-handed-again.patch` and
+`qm05-second-consumer-handed-leased-pocket.patch`. So the condition held, and step 4 was
+done again on the merged tree. The model's comments on `new_lease_id` now say `at`, and
+T50's three mutants are unchanged. The merge brought in no `quint/traces/` and no
+replay, so step 4's stops did not arise. Its verification is the full
+`just verify-quint` at `1b61a3b`, quoted under "Verification output": 39 properties hold
+for 5 steps, the 10 witnesses are reached and all 21 mutants are caught, in 2541 s.
+
+**Step 1's condition.** Step 1 stops if a merged follow-up of T42 changes what `now` is,
+so that `Timestamp` no longer counts milliseconds since the Unix epoch. T55 is that
+follow-up, and it did not change it. `crates/libpachinko/src/timestamp.rs` is the same
+at `1fe682d` and `947fa52` (`git diff --stat` prints nothing), and it still reads "A
+point in time: milliseconds since the Unix epoch.". Decision 0026 keeps `now`
+calendar-shaped and lists no ruling that would reopen decision 0025
+(`git show 947fa52:docs/decisions/0026-clock-model.md`, lines 729-737):
+
+> - The calendar meaning agrees. The note says the answer leaves out a `now` with no
+>   calendar meaning, the pure monotonic source, and that the wall clock with the hold
+>   and anchored monotonic both fit. The ruling here keeps a `now` that is shaped like
+>   calendar time: "Anchored monotonic stands (Recommended)" and "Calendar-shaped is
+>   enough (Recommended)", with pure monotonic not taken. Decision 0025 lists a ruling
+>   here that `now` has no calendar meaning among the things that would reopen it; no
+>   such ruling was made. An id's timestamp is then calendar time as right as the other
+>   stamps are: off by the wall clock's error at start, and behind by any suspend the
+>   monotonic clock did not count.
+
+Step 1's stop did not trip.
+
+**T55's ruling (c), 2026-12-09.** It is quoted from
+`git show 947fa52:tickets/T55-land-clock-model.md`, "What T50, T51 and T52 are owed":
+
+> - Part 1 (a stepped id timestamp leaves `Queue.latest` alone): `"Confirm (Recommended)"`.
+> - Part 2 (a claim failing on an id-source defect after reading the clock):
+>   `"Same as a refusal (Recommended)"` — `latest` stays, as for a refusal.
+
+T50's code already did both. `claim_front_pocket` writes `self.latest = granted_at`
+only after the id passes its checks, and a stepped id's later timestamp is never written
+to `latest`. S104 pins the first with `assert_rollover_keeps_queue_now`, and the
+failed-claim scenarios pin the second with `assert_failed_claim_keeps_held_time`.
+
+**Stop 2, point (b).** Decision 0026 left it to this ticket ("Whether an id's timestamp
+follows the reading or the held time when the two differ was ruled by nobody ... If
+not, T55 records it as unasked, and the question is T50's.", `947fa52`, lines 742-745).
+T55's hand-back did the same: "when `T50` adds that line beside `at`, `T50`'s own
+Step 6 stop covers it". It is the step 6 case of "a timestamp that is neither `now` nor
+the stepped one".
+
+- **The question.** When the clock's reading `now` is behind the held time
+  `queue.latest`, which time does the claim hand `new_lease_id`?
+- **Option (A):** `new_lease_id(at, queue.last_lease_id)`, the rule's held time
+  `at = max(now, queue.latest)`, the same time as `granted_at`. The id's timestamp is
+  `granted_at`, or later only when L4 steps a millisecond.
+- **Option (B):** `new_lease_id(now, ...)`, the raw reading, as decision 0025's text
+  reads ("the id's timestamp is `now`"), written when `now` was a rule's only time.
+  Then the id's timestamp can fall before its own `granted_at`. With `latest = 100`, a
+  reading of 90 and a last id stamped 95, the id is stamped 95 and `granted_at` is 100.
+- **The outside read.** Neon (agy, `gemini-4-neon-xhigh`, headless plan mode, file reads
+  only) was asked about alignment with the encoded intent, and wrote
+  `ai_tmp/neon-t50b/advice.md`. It recommended (A). Its reasons: decision 0026's "an
+  outcome has one time" and "stamps from `at`", the id's timestamp never falling before
+  `granted_at`, and T50's library already handing the source the held time.
+- **The ruling.** The maintainer ruled on 2026-12-10: "(A) at, the held time
+  (Recommended)".
+
+What changed for the ruling:
+
+- the specification's line `let lease_id = new_lease_id(at, queue.last_lease_id)`, and
+  the Pull comment (`docs/specs/pachinko.allium`, lines 603-607);
+- the comments of `quint/pachinko.qnt` that quote the line;
+- the double's `draw_lease_id(at)`, which before the merge was handed `now`, then the
+  double's only time;
+- the doc comments of `LeaseIds::next` and `next_uuid_v7` in
+  `crates/libpachinko/src/lease_ids.rs`, with `UuidV7LeaseIds`, `lib.rs` and
+  `LeaseIdError::TimestampOutOfRange`;
+- Verification's grep, at `1b61a3b`. This is a delta from the ticket's text, which
+  grepped `new_lease_id\(now, ...`.
+
+The ruling needed no change to the production Rust. `Queue` already handed the source
+the held time: `peek_now()` is `self.latest.max(self.clock.now())`.
+
+**A dated note (2026-12-10; finding T50-3-A01 of the closing review).** Read this
+ticket's Goal and its acceptance criteria under Stop 2 and T55. Where they say "`now`"
+or "the reading" for the id's timestamp, or say that `granted_at` stays "`now`" or is
+"the reading", read the rule's held time `at = max(now, queue.latest)`. The id's
+timestamp equals `granted_at`, or is later only when L4 steps a millisecond. The ticket
+text is left as written. The step-8 bullet under "The code, the double, the handbook
+(steps 8 to 10)" says `lease_ids.next(now, self.last_lease_id)`, and reads the same way:
+its `now` is the held time `granted_at`, as `peek_now()` gave it then and gives it now.
+The bullet is left as written.
+
 ### Adversarial reviews
+
+Every review ran Codex CLI (`codex exec`, OpenAI Codex v0.175.0 in every log) with
+`-m gpt-6.2-sol -c model_reasoning_effort=high -s read-only`. Each lens had its own run,
+with two exceptions that put both lenses in one brief: round 2 of T50-2, and the closing
+review of T50-3 over the merge of T55. Stdin was closed and `-o` kept the last message,
+as the delta at the head of Steps says. Each log's header records
+`model: gpt-6.2-sol`, `sandbox: read-only` and `reasoning effort: high`.
+
+At T50-1 and T50-2 the model stood in for the one §14 then named, "Codex with
+`-m gpt-6-astra`" (`git show 1fe682d:tickets/CONVENTIONS.md`), by the maintainer's
+instruction, as the delta at the head of Steps records. T37 has since merged into the
+base, and §14 now names `gpt-6.2-sol` itself, so at T50-3 it is §14's own model.
+
+The executing agent was a remote Gemini builder (agy, `gemini-4-neon-xhigh`) managed by
+a local Claude Code manager, so the review ran in a harness the author was not. At every
+checkpoint and every round, triage was by a separate fresh-context Claude subagent,
+neither a reviewer nor the builder, which wrote `verdicts.md` and edited nothing. The
+builder applied the valid fixes from the written verdicts, which is a delta: §14's
+Phase 3 has the triage subagents apply them. The raw findings, logs and verdicts stay
+under `ai_tmp/review/` and are never committed.
+
+Rows written before the merge of T55 name T50's scenarios by their old ids. `S098` to
+`S101` read `S104` to `S107`, as the table under "The closing merges, and Stop 2" maps
+them.
+
+#### T50-1 (step 4): the specification and model diff
+
+Run on 2026-12-09 (`America/Los_Angeles`) at `8fdc1e5`, over `1fe682d...8fdc1e5`, two
+lenses in parallel (conformance, breakage). Verdicts: `ai_tmp/review/T50-1/verdicts.md`,
+by a separate triage subagent, read-only, each counterexample traced by inspection.
+
+Findings: 6 (2 conformance, 4 breakage), all low. Triage marked A1 and B2 valid, A2, B1
+and B3 invalid, and B4 a duplicate of A2. The manager overruled A2 to valid, because step
+4 says "Correct the sentence". B4 closes with it. No high finding was valid, so there was
+one round.
+
+| Finding | Severity | Verdict | Reason, in one line | Outcome |
+| --- | --- | --- | --- | --- |
+| A1 | low | valid | The comment on `new_lease_id` said no property reads it, but `FiredMatchesGuards` and `ConsumerIdAcceptedOnFirstUse` reach it through the claim's guard | Comment reworded at the same six lines (`660a775`) |
+| A2 | low | invalid at triage, valid on the manager's overrule | Triage took the dated note below as the record's way to amend an accepted decision; step 4 says "Correct the sentence" | Decision 0022's sentence now reads "Before T50 a lease had no such key in the Allium ..." (`660a775`) |
+| B1 | low | invalid | No property pins `last_lease_id`'s first value, but the Allium has no start rule, that value is T47's, and a property pinning 0 would make the model lead the specification | None; "What T42 and T47 are owed" records T47's debt |
+| B2 | low | valid | `t50-claim-gives-lower-lease-id` descended with both leases active, so a property weakened to active leases would still catch it, and the ended-lease clause went unexercised | Mutant re-cut to fire only once an ended lease exists (publish, claim, release, claim); still 21 mutants (`660a775`) |
+| B3 | low | invalid | Deleting the always-true id guard is an equivalent mutant; step 4 asks for the guard, like the selection guard beside it, and the check against a bad source is the library's (step 5) | None; A1's comment says the guard always holds |
+| B4 | low | invalid, duplicate of A2 | The same sentence of decision 0022 | Closed by A2's fix (`660a775`) |
+
+Nothing was handed back. `660a775` changed only a comment in `quint/pachinko.qnt`, the
+one mutant patch and decision 0022 (`just check-quint` at `660a775` is quoted under
+step 4). `git diff --stat 660a775 7a60b22 -- quint/ docs/specs/` prints nothing, so the
+mutant part rerun at `7a60b22` runs the fixed model and patches. Each new mutant is
+caught by the property it targets.
+
+At `7a60b22`, the command, then the last five lines of its log
+(`ai_tmp/mutants-7a60b22.log`):
+
+```text
+just verify-quint-part pachinko_walk.mutants-1of1 ai_tmp/receipts-7a60b22
+verify-quint: t50-claim-gives-lower-lease-id: caught by LeaseIdsNeverReused (16 s, port 62698)
+verify-quint: t50-claim-reuses-last-lease-id: caught by UniqueLeaseId (15 s, port 62759)
+verify-quint: t50-claim-skips-last-lease-id: caught by LeaseIdsBelowLast (11 s, port 62777)
+verify-quint: quint: part pachinko_walk.mutants-1of1 done in 334 s: 21 runs; a receipt, not a verdict
+verify-quint-part exit 0
+```
+
+This is the mutants part alone, 21 runs, one receipt. It is not a full
+`just verify-quint` pass. That pass ran on the merged tree at `1b61a3b`, under
+"Verification output".
+
+#### T50-2 (step 6): the two choices and the question
+
+Round 1 ran on 2026-12-09 over the step 5 and step 6 hand-back at `eaa426a` (snapshot
+`ai_tmp/review/T50-2/ticket-eaa426a.md`) and the draft question
+(`ai_tmp/review/T50-2/question.md`), two lenses in parallel. Verdicts:
+`ai_tmp/review/T50-2/verdicts.md`, by a separate triage subagent, read-only, with the
+arithmetic redone by hand and the RFC quotations checked against `ai_tmp/rfc9562.txt`.
+The verdicts read the code at `8fdc1e5`. `crates/` and `double/` are the same at
+`8fdc1e5` and `eaa426a`.
+
+Findings: 14 (7 conformance, 7 breakage). Two were high (C01 = B01). All were valid, C05
+only in part. Because of C01 and B01, step 6's conditional stop case 2 held for property
+(b). So the layout then proposed (L1) was not chosen on this ticket's authority. It was
+put to the maintainer as Question 5, with options L1 to L6 and the stop case each trips.
+The fixes landed in `7a60b22`. The maintainer ruled L4 on 2026-12-09 (quoted under "The
+two cases the record does not rule, and what the library checks of an id"). Severity is
+the reviewer's. Where triage differed, it is shown as "triage:".
+
+| Finding | Severity | Verdict | Reason, in one line | Outcome |
+| --- | --- | --- | --- | --- |
+| C01 | high | valid | Property (b) is given up: at one encoded timestamp a run seeded 41 grants counters 41 and 42 and a run seeded 42 grants 42 first, where today unequal draws give disjoint ids | Layout put to the maintainer as Question 5, options L1 to L6 each tagged with its stop case (`7a60b22`); ruled L4 |
+| C02 | medium | valid | `(k + m - 1) / 2^73` is an upper bound, not exact; zero collisions holds across distinct encoded timestamps, not wall-clock milliseconds; a zero seed "can", not "would", repeat | Question 4 and the hand-back reworded (`7a60b22`) |
+| C03 | medium | valid | A timestamp check in `Queue` needs only UUIDv7 bounds, not one layout; 3B-i's Method 1 "benefit" assumed an unruled answer; RFC section 6.12 allows timestamp introspection | 3B's costs and the section 6.12 citation reworded (`7a60b22`) |
+| C04 | medium | valid | 2b's "`2^73`+ more leases" holds only on first reaching the last timestamp; 2d's `SystemClock::new` check covers one reading; a conditional option was missing | 2b reworded, 2d split into 2d-i and 2d-ii, 2e added (`7a60b22`) |
+| C05 | medium | valid in part | Question 4's summary showed a second random field and a draw per tick, against one 74-bit counter split round `var` and reloaded from one startup seed; the reviewer's count for seed `2^73 - 1` was wrong (`2^73 + 1` grants, `2^73` increments) | Summary rewritten; the fakes' count corrected to `2^74 - 1` increments, `2^74` ids (`7a60b22`) |
+| C06 | medium (triage: low to medium) | valid | "Steps only when all 74 counter bits are 1" holds only for a UUIDv7 `last`, so it got ahead of Question 3 | Rule stated as the comparison with `max_v7_at(last_ts)`, all-ones scoped to a UUIDv7 `last` (`7a60b22`) |
+| C07 | low | valid | Today's sources issue serial `u64::MAX` once and fail on the next call; RFC section 6.1 concerns one overrun interval, not the end of the timestamp space | Question 1 and its citation reworded (`7a60b22`) |
+| B01 | high | valid, duplicate of C01 | As C01; a late action from the first run could reach the second run's lease | As C01 |
+| B02 | medium | valid | As C02, and each run reuses its seed, so overlaps at several shared timestamps are correlated, not summed | As C02 (`7a60b22`) |
+| B03 | medium | valid | 1a claimed to uphold consequence 1 though the record leaves the end of the ids open, and the summary fixed `Exhausted` before Question 1; its Question 2 half duplicates C04 | 1a's costs and the summary reworded (`7a60b22`) |
+| B04 | medium (triage: medium to low) | valid | A validated id type returned by `next` also enforces version and variant, so "only if `Queue` rejects" overclaimed; its timestamp half duplicates C03 | 3A-i names both places for the check; "only if the library rejects" (`7a60b22`) |
+| B05 | medium | valid | Through `Queue` a set-back clock hands the source the held `T`, so the planned test hit `now == last_ts`; comparing the id's timestamp with `granted_at` passes with a discarded second read | Rule text fixed (`7a60b22`); the test notes carried to step 7 (`d524c21`, round 2's 2b-06) |
+| B06 | medium | valid | A raw `last` with `var = 0b11` makes a counter-only successor return a value below `last` | Arithmetic stated for every 128-bit `last` (`7a60b22`); non-canonical `last` unit tests carried to step 7 |
+| B07 | low | valid | As C05 for the summary; section 6.2 says `rand_b` SHOULD be used, not alone; its reseeding algorithm is a MAY; "zero unused" should be "no higher" | The two departures and the rollover wording reworded (`7a60b22`) |
+
+Round 2 ran on 2026-12-09 at `7a60b22`, because a high finding was valid. It was one run
+over the fix diff (`ai_tmp/review/T50-2-2/fix.diff`), the revised question and the ticket
+at `7a60b22`, with both lenses in one brief. Verdicts:
+`ai_tmp/review/T50-2-2/verdicts.md`, by a separate triage subagent, read-only. Findings:
+nine (2b-01 to 2b-09), none high, all valid. The builder applied them in `d524c21`,
+together with the Stop 1 rulings. With no high finding and §14's limit of two rounds,
+no third round ran.
+
+| Finding | Severity | Verdict | Reason, in one line | Outcome |
+| --- | --- | --- | --- | --- |
+| 2b-01 | medium (triage: medium to low) | valid | A timestamp check that lets a layout step early at a full dedicated counter cannot rest on UUIDv7 bounds alone (L2's counter `1023` against `1022`) | Sentence added to step 5's timestamp-check option (`d524c21`) |
+| 2b-02 | medium (triage: medium to low) | valid | `now >= 2^48` with `last = MAX_UUIDV7` falls under both Question 1 and Question 2; "never fails during `next`" overstated case 1 | Case 1 line scoped to ordinary use; overlap note beside the quoted rulings (`d524c21`) |
+| 2b-03 | medium (triage: medium to low) | valid | L1's bound fails if conditioned on the shared timestamps, since a run's claims can depend on its own seed | Bound stated for per-timestamp caps fixed before the draws (`d524c21`) |
+| 2b-04 | medium (triage: medium to low) | valid | L4's overlap condition lost its sign (seeds 41 and 42 with 4,096 and 4,097 grants do not overlap) | Signed `floor` bounds for both forms (`d524c21`) |
+| 2b-05 | low | valid | `var = 0b11` with `rand_a = 0xfff` has no same-timestamp carry; the `2^73` headroom belongs to a timestamp entered at the seed | Carry example and headroom reworded (`d524c21`) |
+| 2b-06 | low | valid | Step 7's one-read test still passed a discarded second read, and round 1's step 7 notes existed only in the builder's `ai_tmp/` | "Carried from checkpoint T50-2 for step 7" added to the step 5 hand-back (`d524c21`) |
+| 2b-07 | low | valid | L3-raise is two phases, not L1's `+1` counter; L2's and L3's zero-started counter is a variation the RFC does not require | L3-raise, L2 and L3 entries reworded (`d524c21`) |
+| 2b-08 | low | valid | L6 listed the `just lock` authorisation without asking for it | Hand-back reworded; L6 was not chosen, so no `just lock` is needed (`d524c21`) |
+| 2b-09 | low | valid | Question 4b named persisting `last_lease_id` as the one design, where decision 0025 fixes no mechanism | 4b's cost recorded as a restart-safe allocation or recovery mechanism, design open (`d524c21`) |
+
+Nothing was handed back at T50-2. Steps 5 and 6 are design and hand-back text and run no
+verification command of their own. Round 2 over the fix diff was the reread.
+
+#### T50-3 (step 11), round 1: the whole diff
+
+Run on 2026-12-10 at `e7e78f7`, the merge of `origin/quint-spec` at `fe3f5d3`, over
+`fe3f5d3...e7e78f7` (78 files), two lenses in parallel, with §14's own model. Verdicts:
+`ai_tmp/review/T50-3/verdicts.md`, by a separate triage subagent, read-only (`git`, `rg`,
+`sed` and `python3 -I` on the helpers' arithmetic; no `cargo` or `just`).
+
+Findings: 21 (9 conformance, 12 breakage): 15 valid, 5 invalid and 1 split, with B09's
+`Cargo.toml` half handed back. None was high, so no round ran over these fixes. The
+closing review below ran because the base moved. Pairs with the same claim: A01 = B06,
+A03 = B02, A08 = B10. The builder applied 11 of the valid findings in `22978c1`, from
+the verdicts. The manager carries the other 4 (A07, B05, B08, B12) in these notes and in
+the closing Verification rerun.
+
+| Finding | Severity | Verdict | Reason, in one line | Outcome |
+| --- | --- | --- | --- | --- |
+| A01 | medium | invalid | Reseeding within one timestamp needs a `last` from another seed at that millisecond; the output meets the trait contract and Question 3; one seed per run cannot reach it | None |
+| A02 | medium | invalid | The double's suite is outside `just check` by design (`docs/project/repository-map.md`), and T50's Verification runs `just python-double` | None; B03 takes the narrower point |
+| A03 | medium | valid | The malformed-id loop in `crates/pachinko/tests/http.rs` sends renew and ack only, so `nack` or `release` could start normalising unseen | `nack` and `release` added to the loop (`22978c1`) |
+| A04 | low | valid | The double's S098 (now S104) leaves the set-back claim's `granted_at` and `expires_at` unasserted; the Rust half is B04 | The fourth lease's times asserted in `double/tests/test_pull.py` (`22978c1`) |
+| A05 | low | valid in part | N05's heading "which the specification does not declare" is now false; finding 3's question stands as asked, as `double/SPEC-NOTES.md` keeps each question | N05 heading and its anchor renamed (`22978c1`) |
+| A06 | low | valid | `docs/explanation/architecture.md` offers "restore `last_lease_id`" as a mechanism decision 0025 leaves open | Requirement restated with no mechanism (`22978c1`) |
+| A07 | low | valid | `docs/how-to/test-and-debug.md` and `docs/how-to/work-with-the-specs.md` were edited outside Files touched, and the acceptance criteria require both | Recorded as a delta in these notes (manager); not reverted |
+| A08 | low | valid | `CHANGELOG.md` shows `NotAboveLast(LeaseId)`; the enum declares `NotAboveLast { given: LeaseId, last: LeaseId }` | Changelog line corrected (`22978c1`) |
+| A09 | low | invalid | The new `Snapshot` field's order mirrors `entity Queue`; every constructor in the tree uses keywords, and the double promises no positional compatibility | None |
+| B01 | medium | invalid | `; echo "exit $?"` on each line is §11's house form, used by 31 tickets; the block is read, and `just check`'s last line is the gate | None |
+| B02 | medium | valid, same as A03 | As A03 | As A03 (`22978c1`) |
+| B03 | medium (triage: low) | valid | Changing `<=` to `<` leaves S099 (now S105) green, since the equal-id cases still raise the registry's duplicate-key `Defect` | `assertRaisesRegex(Defect, "is not above last_lease_id")` in S099, now S105 (`22978c1`) |
+| B04 | medium (triage: low) | valid | The rollover claim runs on a fixed `FakeClock`, which hides a second read, and the stored `granted_at` is unasserted | Counting clock and stored `granted_at` asserted in `crates/libpachinko/tests/queue/pull.rs` (`22978c1`) |
+| B05 | medium (triage: low) | valid | The obligation `diff` does not assert `rule-failure.PullClaimsFrontPocket.4` or the `when-set` tag, so the block's comment is unenforced | Extra probes in the closing Verification rerun, recorded as additions; the comment goes to Open points (manager) |
+| B06 | low | invalid, same as A01 | As A01 | None |
+| B07 | low | valid | Changing `now > MAX_TS_48` to `>=` leaves the double green, since no test grants an id at `MAX_TS_48` | A grant at `MAX_TS_48` asserted in `double/tests/test_effects.py` (`22978c1`) |
+| B08 | low | valid | The scope probes cannot see `expires_at` in the module's `Batch` or a changed lease-route reply | Extra probes, each with a positive control, in the closing Verification rerun (manager) |
+| B09 | low | split: `Cargo.toml` half handed back, `CHANGELOG.md` half invalid | The `getrandom` comment at `Cargo.toml:38` still says the source "draws its epoch", and `Cargo.toml` is outside Files touched since `getrandom` stayed; the stale `CHANGELOG.md` entry is an earlier ticket's history, and T50's entry names the replacement | Handed back (under "Handed back") |
+| B10 | low | valid, same as A08 | As A08 | As A08 (`22978c1`) |
+| B11 | low | valid | The example id cannot be an L4 first grant (low nine bits `0x18f`, guard bit set), and `docs/reference/http-api.md` pairs it with an `expires_at` before its timestamp | `expires_at` set to `1762501066784` and the id to `019a5d3b-6c40-74c3-98c4-dc0c0c073800` (`22978c1`); the spelling gate passed, and both stand in `docs/reference/http-api.md` at lines 66-67 and 73-74 |
+| B12 | low | valid | A bare `just semver` baselines on the merge base with `origin/main` (`611a86e`), not T50's base `fe3f5d3` | `just semver origin/quint-spec` in the closing Verification rerun, recorded as a delta (manager) |
+
+Handed back under §11, not applied: B09's `Cargo.toml` comment, written under "Handed
+back".
+
+Carried by the manager, not by a fix commit:
+
+- A07: the delta for `docs/how-to/test-and-debug.md` (the lease-read transcript gains
+  `"lease_id":"…"`) and `docs/how-to/work-with-the-specs.md` (the `verify-quint` counts:
+  39 properties, 21 mutants, 42 and 51 runs). Each held a sentence T50 made false. No
+  other lane lists either page.
+- B05 and B08: the extra probes in the closing Verification rerun, quoted as additions to
+  the block, each to its stated exit status. B05's unenforced comment ("The three ids the
+  base already tags are not a pass") goes under Open points.
+- B12: `just semver origin/quint-spec` beside the bare `just semver` in the closing
+  Verification rerun, recorded as a delta from the block.
+
+Round 1's rerun is the Verification output below, at `1b61a3b`. Round 1's fixes
+(`22978c1`) were merged with T55 (`6e2fd9d`) before the block was quoted. A `just check`
+at `22978c1` ended green, but the merge made it stale (§11), so the whole block ran once
+on the merged tree.
+
+#### T50-3 (step 11), closing review over the T55 merge
+
+The base moved after round 1: `origin/quint-spec` merged T55 at `947fa52`. The closing
+review has to cover the tree that lands, so a second T50-3 run reviewed the merge.
+
+Run on 2026-12-10 at `1b61a3b`. It was one Sol run, with both lenses in one brief
+(conformance A, breakage B), the same harness and flags as above (log header:
+`model: gpt-6.2-sol`, `sandbox: read-only`, `reasoning effort: high`). The brief is
+`ai_tmp/review/T50-3-2/brief.md`. It covered three diffs:
+
+- `git show --cc 6e2fd9d`, the conflict resolutions;
+- `git diff 947fa52 HEAD`, T50's whole change on the new base;
+- `git diff 22978c1 HEAD`, what the merge changed in T50.
+
+The brief also named the binding rulings: Stop 2, T55's ruling (c) and the L4 and Q1 to
+Q4 rulings. The findings are in `ai_tmp/review/T50-3-2/findings.md` and the verdicts in
+`ai_tmp/review/T50-3-2/verdicts.md`. Triage was by a separate triage subagent, read-only
+(`git`, `rg`, `sed`; no `just`, `cargo` or `python`), while the Verification run below
+was live.
+
+Findings: 6 (2 breakage, 4 conformance). A01 and A04 are valid with a fix. B01 is split:
+its double half is valid with a fix, and its Rust half is invalid. A02 and A03 are valid
+and handed back. B02 is invalid. No valid finding is high, so no further round runs
+(§14, "Rounds"). These ids are the closing run's own. Its A01 to A04 and B01 to B02 are
+not round 1's findings of the same names. Severity is the reviewer's; triage's is shown
+as "triage:".
+
+| Finding | Severity | Verdict | Reason, in one line | Outcome |
+| --- | --- | --- | --- | --- |
+| B01 | medium (triage: low) | split: the double half valid, the Rust half invalid | At `947fa52` T55's S103 granted descending ids (30, then 10); the merge made them rise, because `Queue` now refuses a lower id. Through `Queue` the id order is the grant order, so no Rust test can tell them apart, and the registry unit test `equal_expiry_due_order_follows_grant_order_not_id_or_extension_order` (`crates/libpachinko/src/queue/leases.rs`) keeps T55's descending-id control. The double had no such control: `due_lapses` keyed on `(expires_at, lease.id)` would pass every test | Double: `test_due_lapses_break_equal_expiries_by_grant_order_not_lease_id`, on a hand-built `Snapshot` with descending ids, in `double/tests/test_expiry.py` (`8f46a43`), shown red below. Rust: none |
+| B02 | low | invalid | `next_grant_seq` is private to `Leases` and is only an ordering key, so a gap left by a failed claim changes no order; the claim reserves it after the id's checks anyway, and `Snapshot` rightly leaves out a counter the specification does not have (decision 0026 rules "the order, and not how an implementation keeps it") | None |
+| A01 | low | valid (the ticket text); the `double/README.md` half invalid for T50 | The Goal and the acceptance criteria still say "`now`" and "the reading" for the id's timestamp and for `granted_at`, where Stop 2 and T55 make both `at`; `double/README.md:284` is byte-identical at `947fa52` and is T55's | The dated note under "The closing merges, and Stop 2"; the Goal and the criteria are left as written; the README line is listed under "Handed back" as T55's residue |
+| A02 | low | valid, handed back | The tied-expiries figure shows Rust reclaiming A with a scripted id below B's, a claim T50 now refuses (`NotAboveLast`); the figure's source and SVG are outside Files touched, and its alt text must match them | Handed back under "Handed back" |
+| A03 | low | valid, handed back; the same as round 1's B09 | The `getrandom` note in `Cargo.toml` still says the source "draws its epoch"; `Cargo.toml` is in Files touched only if `getrandom` went unused | Handed back under "Handed back" |
+| A04 | low | valid | Decision 0022 says the properties no mutant aims at are "today ... twenty-three of the forty"; at `1b61a3b` the 21 mutants aim at 19 distinct properties of 39, which leaves 20 | Line corrected to "twenty of the thirty-nine", and a sentence added to the T50 note (`8f46a43`) |
+
+The builder applied A04 and the double half of B01 in `8f46a43`, from the verdicts. It
+showed B01's test red on the remote builder before the commit. By the builder's report,
+the run sat on top of `1b61a3b` with uncommitted changes: the new test, and
+`double/pachinko_double/expiry.py:71` keyed on `(lease.expires_at, lease.id)`. The lines
+below are from the builder's pane, re-indented, with the pane's wrapping kept. The pane
+did not show the exit status.
+
+```text
+FAIL: test_due_lapses_break_equal_expiries_by_grant_order_not_lease_id
+(tests.test_expiry.LatestTimeAndTickOrderTest.test_due_lapses_break_equal_ex
+piries_by_grant_order_not_lease_id)
+AssertionError: Tuples differ: (Leas[167 chars]8709770, pocket='b',
+consumer='c2', status=<Le[214 chars]one)) != (Leas[167 chars]8709780,
+pocket='a', consumer='c1', status=<Le[214 chars]one))
+First differing element 1:
+Lease[21 chars]8709770, pocket='b', consumer='c2', status=<Le[67 chars]None)
+Lease[21 chars]8709780, pocket='a', consumer='c1', status=<Le[67 chars]None)
+```
+
+With the id in the key, the lease the snapshot lists second (pocket `b`, the lower id)
+lapses before the one it lists first, where the test expects the listed order, which
+stands for grant order. The builder then put the key back to
+`lease.expires_at` and reported `just python-double` green (307 tests). That green run
+is requoted at `ffa0a2f` under "Verification output".
+
+The manager carries A01 (the dated note), A02 and A03 (under "Handed back"). `8f46a43`
+touched only `docs/decisions/0022-quint-model-of-the-queue.md` and
+`double/tests/test_expiry.py`. The closing rerun is the whole Verification block at
+`ffa0a2f`, under "Verification output".
 
 ### Verification output
 
+#### At `1b61a3b` (2026-12-10)
+
+The whole block ran at `1b61a3b`, the merge of T55 plus the Stop 2 grep. It ran under
+`bash -v`, so each command is echoed before its output. The run was local, with the
+worktree clean. The diff stat in the block (80 files, 3,674 insertions and 858
+deletions) is `origin/quint-spec...1b61a3b`'s. At `8f46a43` it would read 3,692 and
+859.
+
+Deltas from the block as the ticket writes it:
+
+- **`base=origin/quint-spec`, not `origin/main`.** It is the base step 0 named.
+- **The grep for the claim's line looks for `new_lease_id\(at, ...`.** That is Stop 2,
+  committed in `1b61a3b`.
+
+The lines are copied from the log. Each `[... ...]` line marks lines left out. Nothing
+in the fence is reworded.
+
+The bare `just semver` baselines on `611a86e1`, the merge base with `origin/main`, and
+prints "no semver update required". It says nothing about T50's breaks against its own
+base. Those are in the extra probe for B12 below.
+
+```text
+set -o pipefail
+base=origin/quint-spec
+just check-specs; echo "exit $?"
+[... the checker's JSON report elided ...]
+allium check: 1 specifications, no diagnostics and no findings.
+exit 0
+just analyse-specs; echo "exit $?"
+[... the checker's JSON report elided ...]
+allium analyse: 1 specifications, no diagnostics and no findings.
+exit 0
+just plan-spec pachinko; echo "exit $?"
+[... 4,465 lines of the plan's JSON elided ...]
+  "version": 3
+}
+exit 0
+# the id, the last id, the black box, the restating requires and the recording
+# ensures are in the module: each prints 1 or more, exit 0
+rg -c '^    id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
+1
+exit 0
+rg -c '^    last_lease_id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
+1
+exit 0
+rg -c 'let lease_id = new_lease_id\(at, queue\.last_lease_id\)' docs/specs/pachinko.allium; echo "exit $?"
+1
+exit 0
+rg -c 'requires: lease_id > queue\.last_lease_id' docs/specs/pachinko.allium; echo "exit $?"
+1
+exit 0
+rg -c 'ensures: queue\.last_lease_id = lease_id' docs/specs/pachinko.allium; echo "exit $?"
+1
+exit 0
+rg -c 'lease: Lease\{id: lease_id\}' docs/specs/pachinko.allium; echo "exit $?"
+1
+exit 0
+rg -c '^            lease\.id$' docs/specs/pachinko.allium; echo "exit $?"
+1
+exit 0
+# the two invariants and the guarantee: prints 3, exit 0
+rg -c 'invariant UniqueLeaseId|invariant LeaseIdsBelowLast|@guarantee LeaseIdsNeverReused' \
+  docs/specs/pachinko.allium; echo "exit $?"
+3
+exit 0
+# positive control: the module is read and the Batch is found (exit 0)
+rg -c 'ensures: Batch\(' docs/specs/pachinko.allium; echo "exit $?"
+2
+exit 0
+# nothing of T51 or T52 landed: rg must exit 1, so this prints "exit 0"
+rg -n 'Renewed\(|Marked\(|Released\(|Published\(|when: (Ack|Nack|Renew|Release)\(consumer, lease_id' \
+  docs/specs/pachinko.allium
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+# positive control: the trees are read and a lease id is spoken of (exit 0)
+rg -c -i 'lease id' crates docs/reference docs/explanation README.md double/pachinko_double \
+  | head -3; echo "exit $?"
+double/pachinko_double/invariants.py:1
+docs/reference/testing.md:6
+docs/reference/http-api.md:2
+exit 0
+# stale text 1: no page, comment or name states the old form: rg must exit 1
+rg -n -U -i '32(\s|_|//[/!]?|#)+(lower-case(\s|//[/!]?|#)+)?hex|NotThirtyTwoHexDigits|carries no `lease_id`' \
+  crates docs/reference docs/explanation docs/project docs/how-to README.md \
+  double/pachinko_double double/tests double/README.md
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+# stale text 2: no text calls the id the double's, or an epoch and a serial: rg must exit 1
+rg -n -U -i "the double's, not the specification's|exposes no lease identity|EpochSerial|source's epoch|epoch drawn once|64-bit epoch" \
+  crates docs/reference docs/explanation README.md \
+  double/pachinko_double double/tests double/README.md
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+# decision 0019 carries its revision: both must match (exit 0)
+rg -c 'Lease ids' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
+1
+exit 0
+rg -c '0025' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
+1
+exit 0
+# each of the three scenarios on the id and the lease view is still tagged in the
+# library. The search matches a whole tag line and writes to a file, and its status
+# is tested with the count of distinct ids: a longer id such as S0270, one or two
+# tags, or a search that failed on any input is not a pass (rg exit 0, then exit 0,
+# "3 of 3"). The tags are there before the change too; step 7's red runs are what
+# show the tests assert the id
+mkdir -p ai_tmp
+rg -o --no-filename -r '$1' '^\s*// scenario: (S0(?:27|76|90))$' crates/libpachinko/tests/queue \
+  >| ai_tmp/t50-scenarios.txt
+rc=$?; echo "rg exit $rc (must be 0)"
+rg exit 0 (must be 0)
+sort -u ai_tmp/t50-scenarios.txt >| ai_tmp/t50-scenarios-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-scenarios-uniq.txt)
+wc -l < ai_tmp/t50-scenarios-uniq.txt
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
+exit 0 (3 of 3)
+rg -n '^\s*// scenario: S028$' crates/pachinko/tests/http.rs; echo "exit $?"
+247:// scenario: S028
+exit 0
+# each of the three new obligations is tagged, on a line that is a tag and nothing
+# else, with the search's status tested as above (rg exit 0, then exit 0, "3 of 3")
+rg -o --no-filename -r '$1' \
+  '^\s*// obligation: (invariant\.UniqueLeaseId|invariant\.LeaseIdsBelowLast|guarantee\.LeaseIdsNeverReused)$' \
+  crates >| ai_tmp/t50-obligations.txt
+rc=$?; echo "rg exit $rc (must be 0)"
+rg exit 0 (must be 0)
+sort -u ai_tmp/t50-obligations.txt >| ai_tmp/t50-obligations-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-obligations-uniq.txt)
+wc -l < ai_tmp/t50-obligations-uniq.txt
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
+exit 0 (3 of 3)
+# the claim rule's rule-failure ids that are tagged are exactly the ids the planner
+# prints for it, the new one among them (.4, or .5 where T46's requires has merged):
+# each list is written with its status shown (exit 0 each), neither is empty, and
+# diff prints nothing (exit 0). The three ids the base already tags are not a pass
+just plan-spec pachinko >| ai_tmp/t50-plan.json; echo "exit $?"
+.tools/bin/allium plan "docs/specs/$1.allium"
+exit 0
+rg -o 'rule-failure\.PullClaimsFrontPocket\.[0-9]+' ai_tmp/t50-plan.json | sort -u \
+  >| ai_tmp/t50-planned.txt; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' \
+  '^\s*// obligation: (rule-failure\.PullClaimsFrontPocket\.[0-9]+)$' crates | sort -u \
+  >| ai_tmp/t50-tagged.txt; echo "exit $?"
+exit 0
+if [ -s ai_tmp/t50-planned.txt ] && [ -s ai_tmp/t50-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+diff ai_tmp/t50-planned.txt ai_tmp/t50-tagged.txt; echo "exit $?"
+exit 0
+# the two tags step 5 may have moved still have a home (exit 0 each)
+rg -c 'obligation: rule-success\.PullWithinLease$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/expiry.rs:1
+crates/libpachinko/tests/queue/lease.rs:1
+crates/libpachinko/tests/queue/pull.rs:2
+exit 0
+rg -c 'obligation: rule-success\.PullFindsNoPocket$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:2
+crates/pachinko/tests/http.rs:1
+exit 0
+# positive control: the diff against the base is read and lists this ticket's files (exit 0)
+git diff --stat "${base}...HEAD" | tail -1; echo "exit $?"
+ 80 files changed, 3674 insertions(+), 858 deletions(-)
+exit 0
+# loadgen is untouched against the base: must print nothing, unless step 8 moved it
+git diff --stat "${base}...HEAD" -- loadgen; echo "exit $?"
+exit 0
+just test-loadgen; echo "exit $?"
+cargo test --manifest-path loadgen/Cargo.toml --locked
+[... the build and the 14 test lines elided ...]
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit 0
+if [ -f quint/pachinko.qnt ]; then
+  just check-quint; echo "exit $?"
+  # the recipe list is read, and holds check-quint, before its silence on
+  # verify-quint counts: a list that was not read stops the block (exit 1)
+  recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
+  if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
+    echo "verify-quint discovery failed; stop" >&2; exit 1
+  fi
+  case " $recipes " in
+    *" check-quint "*) ;;
+    *) echo "verify-quint discovery control failed (check-quint missing); stop" >&2; exit 1 ;;
+  esac
+  case " $recipes " in
+    *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+    *) echo "verify-quint: absent from the validated recipe list" ;;
+  esac
+fi
+[... the check-quint script lines elided ...]
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+exit 0
+just --summary
+just --summary exit 0 (must be 0)
+verify-quint: quint: 1 instance, 39 properties, 10 witnesses, 21 mutants
+[... 50 lines elided: the property list and the plan of the 10 passes, the canary violated, 10 passes held, 10 witnesses reached and the 18 earlier mutants caught ...]
+verify-quint: t50-claim-gives-lower-lease-id: caught by LeaseIdsNeverReused (14 s, port 58852)
+verify-quint: t50-claim-reuses-last-lease-id: caught by UniqueLeaseId (13 s, port 58872)
+verify-quint: t50-claim-skips-last-lease-id: caught by LeaseIdsBelowLast (9 s, port 58889)
+verify-quint: pachinko_walk: 39 properties hold for 5 steps, in 10 pass runs
+[... the not-mutation-tested list elided ...]
+verify-quint: quint: verified in 2541 s: 1 instance, 39 properties, 10 witnesses, 21 mutants, 42 runs, 1 receipt
+exit 0
+if [ -d double ]; then
+  just python-double; echo "exit $?"
+fi
+python -B -c 'import sys; v = sys.version.split()[0]; print("python-double: Python", v); sys.exit(0 if sys.version_info >= (3, 14) else "python-double: needs Python 3.14 or newer, found " + v)'
+python-double: Python 3.14.10
+PACHINKO_DOUBLE_SUITE=recipe python -B -m unittest discover -s double/tests -t double -p 'test*.py'
+[... one line of 306 test dots elided ...]
+----------------------------------------------------------------------
+Ran 306 tests in 0.157s
+
+OK
+exit 0
+just test; echo "exit $?"
+INSTA_UPDATE=no cargo nextest run --workspace --all-features --locked
+[... the build and 311 PASS lines elided ...]
+     Summary [   2.308s] 311 tests run: 311 passed, 0 skipped
+[... the doctests elided ...]
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+all doctests ran in 0.48s; merged doctests compilation took 0.23s
+exit 0
+just coverage; echo "exit $?"
+INSTA_UPDATE=no cargo llvm-cov nextest --workspace --all-features --locked --no-report
+[... the build and 311 PASS lines elided ...]
+     Summary [   2.334s] 311 tests run: 311 passed, 0 skipped
+cargo llvm-cov report --fail-under-lines 90
+warning: 10 functions have mismatched data
+Filename                                Regions    Missed Regions     Cover   Functions  Missed Functions  Executed       Lines      Missed Lines     Cover    Branches   Missed Branches     Cover
+[... the per-file rows elided ...]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+TOTAL                                      8336               139    98.33%         636                 5    99.21%        4982                50    99.00%           0                 0         -
+mkdir -p target/llvm-cov
+cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
+
+    Finished report saved to target/llvm-cov/lcov.info
+exit 0
+just effects; echo "exit $?"
+sh scripts/check-effects.sh
+effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;
+effects: the fixture trips every ban exactly once, and pachinko trips none.
+exit 0
+just deps-unused; echo "exit $?"
+cargo shear
+shear/summary
+
+  ✓ no issues found
+exit 0
+just semver; echo "exit $?"
+cargo update --workspace --locked --offline
+[... the lock and pin checks elided ...]
+semver: libpachinko baseline 611a86e1bf72cd5db20a68d61ed6dab6efa42fcc
+     Cloning 611a86e1bf72cd5db20a68d61ed6dab6efa42fcc
+    Building libpachinko v0.1.0 (current)
+       Built [   1.937s] (current)
+     Parsing libpachinko v0.1.0 (current)
+      Parsed [   0.003s] (current)
+    Building libpachinko v0.1.0 (baseline)
+       Built [   0.111s] (baseline)
+     Parsing libpachinko v0.1.0 (baseline)
+      Parsed [   0.000s] (baseline)
+    Checking libpachinko v0.1.0 -> v0.1.0 (no change; assume minor)
+     Checked [   0.003s] 202 checks: 202 pass, 58 skip
+     Summary no semver update required
+    Finished [   2.248s] libpachinko
+exit 0
+just check-docs; echo "exit $?"
+prek run --all-files markdownlint-cli2 typos lychee
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+bg-validate-docs
+Validated 57 pages and 58 canonical topics.
+exit 0
+just check; echo "exit $?"
+bg-project-check run
+[... the full gate, which reruns the recipes above, elided ...]
+==> just check-clean
+bg-project-check clean "$1"
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+exit 0
+git status --short; echo "exit $? (must print nothing)"
+exit 0 (must print nothing)
+```
+
+Extra probes at `1b61a3b`, for round-1 findings B05, B08 and B12 of T50-3. They are
+additions to the block, run as one script after it, under `bash -v`. Each runs to its
+stated exit status.
+
+- **B05.** The new rule-failure id `.4` is tagged, and the planner's `when-set` ids for
+  the claim rule equal the tagged ones.
+- **B08.** A positive control comes first. Then: the diff adds no `expires_at` to the
+  module (T51), and the lease-action reply structs gain nothing (T52).
+- **B12.** `just semver` runs against this ticket's base.
+
+The semver lints' descriptions are left out, and so are the absolute file paths at the
+end of each "Failed in" line (", previously in file ...", " in ...", ", in file ...").
+The same lines were trimmed the same way at `801b6b0`.
+
+```text
+set -o pipefail
+base=origin/quint-spec
+# B05: the new failure id .4 is tagged on a tag-only line (exit 0, prints 1+)
+rg -c '^\s*// obligation: rule-failure\.PullClaimsFrontPocket\.4$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:1
+exit 0
+# B05: the planner's when-set ids for the claim rule equal the tagged ones (diff exit 0)
+rg -o 'when-set\.PullClaimsFrontPocket\.[A-Za-z_.]+' ai_tmp/t50-plan.json | sort -u >| ai_tmp/t50-ws-planned.txt; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' '^\s*// obligation: (when-set\.PullClaimsFrontPocket\.[A-Za-z_.]+)$' crates | sort -u >| ai_tmp/t50-ws-tagged.txt; echo "exit $?"
+exit 0
+if [ -s ai_tmp/t50-ws-planned.txt ] && [ -s ai_tmp/t50-ws-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+diff ai_tmp/t50-ws-planned.txt ai_tmp/t50-ws-tagged.txt; echo "exit $?"
+exit 0
+# B08: positive control, the diff against the base touches the module (exit 0)
+git diff "${base}...HEAD" -- docs/specs/pachinko.allium | rg -c '^\+'; echo "exit $?"
+50
+exit 0
+# B08: no T51 change: the diff adds no expires_at to the module (rg must exit 1)
+git diff "${base}...HEAD" -- docs/specs/pachinko.allium | rg -n '^\+.*expires_at'
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+# B08: no T52 change: the HTTP lease-action reply structs gain no lease_id (rg must exit 1)
+git diff "${base}...HEAD" -- crates/pachinko/src/http/leases.rs crates/pachinko/src/http.rs | rg -n '^\+.*(struct .*Reply|Released|Renewed|Marked)'
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+# B12: semver against this ticket's base
+just semver "$base"; echo "exit $?"
+cargo update --workspace --locked --offline
+[... the lock and pin checks elided ...]
+semver: libpachinko baseline origin/quint-spec
+     Cloning origin/quint-spec
+    Building libpachinko v0.1.0 (current)
+       Built [   0.152s] (current)
+     Parsing libpachinko v0.1.0 (current)
+      Parsed [   0.004s] (current)
+    Building libpachinko v0.1.0 (baseline)
+       Built [   1.801s] (baseline)
+     Parsing libpachinko v0.1.0 (baseline)
+      Parsed [   0.003s] (baseline)
+    Checking libpachinko v0.1.0 -> v0.1.0 (no change; assume minor)
+     Checked [   0.008s] 202 checks: 199 pass, 3 fail, 0 warn, 58 skip
+
+--- failure enum_variant_missing: pub enum variant removed or renamed ---
+[... the lint's description elided ...]
+Failed in:
+  variant ParseLeaseIdError::NotThirtyTwoHexDigits
+  variant LeaseIdError::StillActive
+
+--- failure method_parameter_count_changed: pub method parameter count changed ---
+[... the lint's description elided ...]
+Failed in:
+  libpachinko::LeaseView::new takes 3 parameters [...], but now takes 4 parameters [...]
+
+--- failure trait_method_parameter_count_changed: pub trait method parameter count changed ---
+[... the lint's description elided ...]
+Failed in:
+  LeaseIds::next now takes 2 instead of 0 parameters
+
+     Summary semver requires new major version: 3 major and 0 minor checks failed
+    Finished [   2.188s] libpachinko
+error: recipe `semver` failed with exit code 100
+exit 100
+```
+
+`just semver origin/quint-spec` exits 100 on three failed major checks, which name four
+items. Each is a break this ticket intends, under decision 0025, and each is recorded in
+`CHANGELOG.md`:
+
+- `ParseLeaseIdError::NotThirtyTwoHexDigits` goes, because the wire form is now the
+  36-character hyphenated lower-case UUID (`ParseLeaseIdError::Malformed`).
+- `LeaseIdError::StillActive` is replaced by `NotAboveLast { given, last }`.
+- `LeaseView::new` takes the lease's `lease_id`.
+- `LeaseIds::next` is handed the time and the last id granted.
+
+#### At `ffa0a2f` (2026-12-10)
+
+The whole block and the extra probes were run again at `ffa0a2f`, the commit that first
+carried these notes, after the closing review's fixes (`8f46a43`) and with the worktree
+clean. It started at 14:59 and ended at 15:40 (`America/Los_Angeles`). Against
+`1b61a3b`, `ffa0a2f` adds the closing review's fixes (`docs/decisions/0022-quint-model-of-the-queue.md`,
+`double/tests/test_expiry.py`), these notes, `tickets/README.md`'s status and one line
+of `CHANGELOG.md` (the manager's: `LeaseIds::next`'s parameter named `now`, as in the
+code). The lines below are every command line of the block, as `bash -v` echoed it, and
+every status and result line it printed; the build, test and plan output between them
+is left out. Nothing printed `exit 1`.
+
+```text
+set -o pipefail
+base=origin/quint-spec
+just check-specs; echo "exit $?"
+exit 0
+just analyse-specs; echo "exit $?"
+exit 0
+just plan-spec pachinko; echo "exit $?"
+exit 0
+rg -c '^    id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c '^    last_lease_id: Integer$' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'let lease_id = new_lease_id\(at, queue\.last_lease_id\)' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'requires: lease_id > queue\.last_lease_id' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'ensures: queue\.last_lease_id = lease_id' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'lease: Lease\{id: lease_id\}' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c '^            lease\.id$' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'invariant UniqueLeaseId|invariant LeaseIdsBelowLast|@guarantee LeaseIdsNeverReused' \
+  docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -c 'ensures: Batch\(' docs/specs/pachinko.allium; echo "exit $?"
+exit 0
+rg -n 'Renewed\(|Marked\(|Released\(|Published\(|when: (Ack|Nack|Renew|Release)\(consumer, lease_id' \
+  docs/specs/pachinko.allium
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+rg -c -i 'lease id' crates docs/reference docs/explanation README.md double/pachinko_double \
+  | head -3; echo "exit $?"
+exit 0
+rg -n -U -i '32(\s|_|//[/!]?|#)+(lower-case(\s|//[/!]?|#)+)?hex|NotThirtyTwoHexDigits|carries no `lease_id`' \
+  crates docs/reference docs/explanation docs/project docs/how-to README.md \
+  double/pachinko_double double/tests double/README.md
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+rg -n -U -i "the double's, not the specification's|exposes no lease identity|EpochSerial|source's epoch|epoch drawn once|64-bit epoch" \
+  crates docs/reference docs/explanation README.md \
+  double/pachinko_double double/tests double/README.md
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+rg -c 'Lease ids' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
+exit 0
+rg -c '0025' docs/decisions/0019-service-runtime-tokio-and-http.md; echo "exit $?"
+exit 0
+mkdir -p ai_tmp
+rg -o --no-filename -r '$1' '^\s*// scenario: (S0(?:27|76|90))$' crates/libpachinko/tests/queue \
+  >| ai_tmp/t50-scenarios.txt
+rc=$?; echo "rg exit $rc (must be 0)"
+rg exit 0 (must be 0)
+sort -u ai_tmp/t50-scenarios.txt >| ai_tmp/t50-scenarios-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-scenarios-uniq.txt)
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
+exit 0 (3 of 3)
+rg -n '^\s*// scenario: S028$' crates/pachinko/tests/http.rs; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' \
+  '^\s*// obligation: (invariant\.UniqueLeaseId|invariant\.LeaseIdsBelowLast|guarantee\.LeaseIdsNeverReused)$' \
+  crates >| ai_tmp/t50-obligations.txt
+rc=$?; echo "rg exit $rc (must be 0)"
+rg exit 0 (must be 0)
+sort -u ai_tmp/t50-obligations.txt >| ai_tmp/t50-obligations-uniq.txt
+sort_rc=$?
+n=$(wc -l < ai_tmp/t50-obligations-uniq.txt)
+wc_rc=$?
+n=${n:-0}; n=$((n))
+if [ "$rc" -eq 0 ] && [ "$sort_rc" -eq 0 ] && [ "$wc_rc" -eq 0 ] && [ "$n" -eq 3 ]; then echo "exit 0 ($n of 3)"; else echo "exit 1 ($n of 3)"; fi
+exit 0 (3 of 3)
+just plan-spec pachinko >| ai_tmp/t50-plan.json; echo "exit $?"
+exit 0
+rg -o 'rule-failure\.PullClaimsFrontPocket\.[0-9]+' ai_tmp/t50-plan.json | sort -u \
+  >| ai_tmp/t50-planned.txt; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' \
+  '^\s*// obligation: (rule-failure\.PullClaimsFrontPocket\.[0-9]+)$' crates | sort -u \
+  >| ai_tmp/t50-tagged.txt; echo "exit $?"
+exit 0
+if [ -s ai_tmp/t50-planned.txt ] && [ -s ai_tmp/t50-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+diff ai_tmp/t50-planned.txt ai_tmp/t50-tagged.txt; echo "exit $?"
+exit 0
+rg -c 'obligation: rule-success\.PullWithinLease$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:2
+exit 0
+rg -c 'obligation: rule-success\.PullFindsNoPocket$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:2
+exit 0
+git diff --stat "${base}...HEAD" | tail -1; echo "exit $?"
+exit 0
+git diff --stat "${base}...HEAD" -- loadgen; echo "exit $?"
+exit 0
+just test-loadgen; echo "exit $?"
+exit 0
+if [ -f quint/pachinko.qnt ]; then
+  just check-quint; echo "exit $?"
+  recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
+  if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
+    echo "verify-quint discovery failed; stop" >&2; exit 1
+  fi
+  case " $recipes " in
+    *" check-quint "*) ;;
+    *) echo "verify-quint discovery control failed (check-quint missing); stop" >&2; exit 1 ;;
+  esac
+  case " $recipes " in
+    *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+    *) echo "verify-quint: absent from the validated recipe list" ;;
+  esac
+fi
+exit 0
+just --summary exit 0 (must be 0)
+verify-quint: quint: verified in 2412 s: 1 instance, 39 properties, 10 witnesses, 21 mutants, 42 runs, 1 receipt
+exit 0
+if [ -d double ]; then
+  just python-double; echo "exit $?"
+fi
+Ran 307 tests in 0.141s
+OK
+exit 0
+just test; echo "exit $?"
+     Summary [   2.288s] 311 tests run: 311 passed, 0 skipped
+exit 0
+just coverage; echo "exit $?"
+     Summary [   2.310s] 311 tests run: 311 passed, 0 skipped
+TOTAL                                      8336               139    98.33%         636                 5    99.21%        4982                50    99.00%           0                 0         -
+exit 0
+just effects; echo "exit $?"
+effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;
+effects: the fixture trips every ban exactly once, and pachinko trips none.
+exit 0
+just deps-unused; echo "exit $?"
+exit 0
+just semver; echo "exit $?"
+semver: libpachinko baseline 611a86e1bf72cd5db20a68d61ed6dab6efa42fcc
+     Summary no semver update required
+exit 0
+just check-docs; echo "exit $?"
+exit 0
+just check; echo "exit $?"
+effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;
+effects: the fixture trips every ban exactly once, and pachinko trips none.
+     Summary [   2.308s] 311 tests run: 311 passed, 0 skipped
+TOTAL                                      8336               139    98.33%         636                 5    99.21%        4982                50    99.00%           0                 0         -
+     Summary [   2.289s] 311 tests run: 311 passed, 0 skipped
+All checks passed and the worktree is unchanged.
+exit 0
+git status --short; echo "exit $? (must print nothing)"
+exit 0 (must print nothing)
+```
+
+The extra probes at `ffa0a2f`, with the same filter:
+
+```text
+set -o pipefail
+base=origin/quint-spec
+rg -c '^\s*// obligation: rule-failure\.PullClaimsFrontPocket\.4$' crates; echo "exit $?"
+crates/libpachinko/tests/queue/pull.rs:1
+exit 0
+rg -o 'when-set\.PullClaimsFrontPocket\.[A-Za-z_.]+' ai_tmp/t50-plan.json | sort -u >| ai_tmp/t50-ws-planned.txt; echo "exit $?"
+exit 0
+rg -o --no-filename -r '$1' '^\s*// obligation: (when-set\.PullClaimsFrontPocket\.[A-Za-z_.]+)$' crates | sort -u >| ai_tmp/t50-ws-tagged.txt; echo "exit $?"
+exit 0
+if [ -s ai_tmp/t50-ws-planned.txt ] && [ -s ai_tmp/t50-ws-tagged.txt ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+diff ai_tmp/t50-ws-planned.txt ai_tmp/t50-ws-tagged.txt; echo "exit $?"
+exit 0
+git diff "${base}...HEAD" -- docs/specs/pachinko.allium | rg -c '^\+'; echo "exit $?"
+50
+exit 0
+git diff "${base}...HEAD" -- docs/specs/pachinko.allium | rg -n '^\+.*expires_at'
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+git diff "${base}...HEAD" -- crates/pachinko/src/http/leases.rs crates/pachinko/src/http.rs | rg -n '^\+.*(struct .*Reply|Released|Renewed|Marked)'
+if [ "$?" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
+exit 0
+just semver "$base"; echo "exit $?"
+     Summary semver requires new major version: 3 major and 0 minor checks failed
+error: recipe `semver` failed with exit code 100
+exit 100
+```
+
+`just semver origin/quint-spec` names the same three failed major checks as at
+`1b61a3b`, the intended breaks listed there.
+
 ### Handed back
+
+The branch is `ticket/t50-lease-id`. These notes were first committed on top of
+`8f46a43` as `ffa0a2f`, where Verification ran again. The pull request is not opened. Step 11 asks for it separately.
+
+Handed back under §11. Each is a defect T50 made or found outside Files touched, so it
+is not applied here:
+
+1. **The `getrandom` note in `Cargo.toml`, lines 38-39.** This is round-1 finding B09 of
+   T50-3 and closing finding A03. The note still says the lease-id source "draws its
+   epoch from the operating system's random source once at start". Since L4, the source
+   draws the 64-bit seed of its counter (`crates/pachinko/src/lease_ids.rs`).
+   `Cargo.toml` is in Files touched only if step 6 left `getrandom` unused, and
+   `getrandom` stayed. Round 1's triage suggested this text, for whoever owns the line:
+   "# Decision 0007: the lease-id source draws 64 bits from the operating system's random
+   source once at start, the seed of layout L4 (decision 0025); a smaller tree than rand
+   for one call (decision 0019)."
+2. **The tied-expiries figure.** This is closing finding A02. The figure, its source and
+   its alt text still show Rust reclaiming A with a scripted id below B's ("Rust with
+   scripted ids": "Pull A, then B (20)", "Reclaim A (10)"). After T50 the queue refuses
+   that claim with `NotAboveLast`, and refuses the literal ids 20 and 10 as not version 7
+   as well.
+   - The figure is drawn from the `"tied-expiries.svg"` entry of `scripts/diagrams.py`
+     (lines 389-410) into `docs/explanation/tick-order/tied-expiries.svg`, and its alt
+     text is at `docs/explanation/tick-order.md:89`. The prose at `tick-order.md:82-85`
+     is already right: it leaves descending ids to the registry's unit test.
+   - The figure came from T55, and only `tick-order.md` is in T50's Files touched.
+     The fix is one unit, so it needs a follow-up or a wider Files touched.
+   - Triage's replacement: in the `"tied-expiries.svg"` entry, set the description to
+     "Pull A at 0 and B at 1. At 10 lapse and reclaim A, then renew A before B. At 20
+     both Python and Rust lapse B then A in grant order, not renewal order.". Delete the
+     row `"Rust with\nscripted ids"`, and relabel the first row (`"Both\n(ascending
+     ids)"`) `"Both"`. Run `just diagrams`, and set the alt text at `tick-order.md:89`
+     to the same description.
+3. **T55's residue in `double/README.md`, not T50's.** At lines 284-285 the lease
+   diagram writes `granted_at now, expires_at now + lease_ttl` and
+   `expires_at = now + lease_ttl`. T55 made both `at`, with `at = max(now,
+   queue.latest)`. The line is byte-identical at `947fa52`, and T50's row for
+   `double/README.md` covers only the guide's ids and transcripts.
+
+Owed to other tickets:
+
+- **T47 (`tickets/T47-start-rule-and-config-bounds.md`).** It owes `last_lease_id: 0`
+  in its start rule's creation of `Queue`, by consequence 3 of decision 0025. T47 has
+  not merged.
+- **T52 (`tickets/T52-refusals.md`).** It owes the lease lookup by id. The comment on
+  `entity Lease` becomes true of the module's letter only then. In
+  `quint/pachinko.qnt`, `Batch.lease` and `StepRelease.lease` stay list indices until
+  T52 moves them to `id`.
+
+Deltas from the ticket's text:
+
+- **The review model.** `gpt-6.2-sol` stood in for §14's `gpt-6-astra` at T50-1 and
+  T50-2, by the maintainer's instruction. The delta at the head of Steps already records
+  it.
+- **Who applied review fixes.** The builder applied them from the written verdicts.
+  §14's Phase 3 has the triage subagents apply them.
+- **Two pages edited outside Files touched.** They are `docs/how-to/test-and-debug.md`
+  and `docs/how-to/work-with-the-specs.md` (T50-3 round-1 A07), and each held a sentence
+  T50 made false.
+- **`base=origin/quint-spec` in Verification.** The ticket writes `origin/main`, but the
+  base step 0 named is `origin/quint-spec`.
+- **The Verification grep for the claim's line.** It greps `new_lease_id\(at, ...`, not
+  `new_lease_id\(now, ...`, after Stop 2 (`1b61a3b`).
+- **Extra probes.** Probes for round-1 findings B05, B08 and B12, including
+  `just semver origin/quint-spec`, ran beside the block.
+- **The closing rerun.** Verification ran in full twice: at `1b61a3b`, on the merged
+  tree, and at `ffa0a2f`, after the closing review's fixes and with these notes.
+- **`CHANGELOG.md` by the manager.** At `ffa0a2f` the manager renamed the parameter in
+  the library entry's `fn next(&self, at: Timestamp, ...)` to `now`, as the trait
+  names it, with the held time `at` named in the words beside it.
 
 ## Open points
 
@@ -1493,3 +3538,19 @@ git status --short; echo "exit $? (must print nothing)"
   the last, is step 4's, with its cost in `just verify-quint`'s time.
 - **The base branch:** if `main` does not hold `double/` or `quint/pachinko.qnt` when
   this ticket starts, step 0 stops and asks.
+
+Left open at hand-back (2026-12-10):
+
+- **Restart-safe allocation or recovery.** Under Q4's answer 4a, decision 0025's restart
+  boundary stands. With no write-ahead log, nothing restores `last_lease_id` across a
+  restart, and the design of a restart-safe allocation or recovery is open for a later
+  ticket.
+- **B05's comment in Verification is not enforced.** The comment says "The three ids the
+  base already tags are not a pass", and no command in the block enforces it. The
+  extra probes beside the closing run check `.4` and the `when-set` ids, but they are not part of the block.
+- **Decision 0025's "the id's timestamp is `now`".** Under Stop 2 it reads as `at`, the
+  rule's held time. Decision 0025 itself carries no dated note saying so, because it is
+  outside Files touched. This ticket's dated note and the specification's Pull comment
+  record it.
+- **T55's residue in `double/README.md`, lines 284-285.** It writes `granted_at` and
+  `expires_at` from `now`, where T55 made them `at` (see "Handed back").

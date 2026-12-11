@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 from pachinko_double import decay, expiry
 from pachinko_double.config import Config
-from pachinko_double.effects import FakeClock
+from pachinko_double.effects import FakeClock, SequentialLeaseIds, is_uuid_v7
 from pachinko_double.expiry import LEASE_EXPIRES_AT, LEASE_LAPSED, TICK, LeaseExpiresAt, LeaseLapsed, Tick
 from pachinko_double.inspection import Snapshot, View
 from pachinko_double.invariants import InvariantsBroken, check
@@ -699,7 +699,7 @@ class LapseTablesTest(unittest.TestCase):
             config=fixtures.config(max_consecutive_expiries=3),
             pockets=(fixtures.pocket("p", pocket_status, position=0, consecutive_expiries=count),),
             records=(fixtures.held("p", "k", position=1, mark=mark, nacked_at=T0 if mark is Mark.NACKED else None),),
-            leases=(fixtures.lease("lease-1", "p", "c1", lease_status, T0, expires_at, ended_at),),
+            leases=(fixtures.lease(fixtures.v7(0, 1), "p", "c1", lease_status, T0, expires_at, ended_at),),
         )
 
     def run_table(self, table: Table, state: Snapshot, trigger: object) -> tuple[str | None, RecordingOutcome]:
@@ -720,11 +720,11 @@ class LapseTablesTest(unittest.TestCase):
         for (count, mark), expected in cases.items():
             with self.subTest(count=count, mark=mark.value):
                 state = self.state(count, mark=mark, expires_at=event_at)
-                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed("lease-1", event_at))
+                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed(fixtures.v7(0, 1), event_at))
                 self.assertEqual(name, expected)
                 (ended,) = (e for kind, e in outcome.writes if kind == "replace" and isinstance(e, Lease))
                 self.assertEqual((ended.status, ended.ended_at), (LeaseStatus.EXPIRED, event_at))
-                self.assertIn(("emit", Freed("lease-1", "k", event_at)), outcome.writes)
+                self.assertIn(("emit", Freed(fixtures.v7(0, 1), "k", event_at)), outcome.writes)
                 self.assertEqual(outcome.allotted, 0, "no expiry rule allots a position")
 
     def test_the_lapse_answers_nothing_when_its_guards_fail(self) -> None:
@@ -736,16 +736,16 @@ class LapseTablesTest(unittest.TestCase):
         }
         for case, state in cases.items():
             with self.subTest(case=case):
-                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed("lease-1", self.NOW))
+                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed(fixtures.v7(0, 1), self.NOW))
                 self.assertEqual((name, outcome.writes, outcome.answers), (None, [], []))
 
     def test_lease_lapses_emits_the_lapse_only_for_an_active_lease(self) -> None:
-        name, outcome = self.run_table(LEASE_EXPIRES_AT, self.state(), LeaseExpiresAt("lease-1"))
-        self.assertEqual((name, outcome.writes), ("LeaseLapses", [("emit", LeaseLapsed("lease-1", self.NOW))]))
+        name, outcome = self.run_table(LEASE_EXPIRES_AT, self.state(), LeaseExpiresAt(fixtures.v7(0, 1)))
+        self.assertEqual((name, outcome.writes), ("LeaseLapses", [("emit", LeaseLapsed(fixtures.v7(0, 1), self.NOW))]))
         for status in (LeaseStatus.RELEASED, LeaseStatus.EXPIRED):
             with self.subTest(status=status.value):
                 state = self.state(lease_status=status, pocket_status=PocketStatus.QUEUED)
-                name, outcome = self.run_table(LEASE_EXPIRES_AT, state, LeaseExpiresAt("lease-1"))
+                name, outcome = self.run_table(LEASE_EXPIRES_AT, state, LeaseExpiresAt(fixtures.v7(0, 1)))
                 self.assertEqual((name, outcome.writes), (None, []))
 
     def test_a_decay_answers_nothing_for_an_entry_no_longer_in_its_queue(self) -> None:
@@ -769,14 +769,6 @@ class LapseTablesTest(unittest.TestCase):
                 self.assertIsNotNone(name)
                 name, outcome = self.run_table(table, state, absent)
                 self.assertEqual((name, outcome.writes, outcome.answers), (None, [], []))
-
-
-class NonMonotonicLeaseIds:
-    def __init__(self, *ids: str) -> None:
-        self._ids = iter(ids)
-
-    def next_id(self) -> str:
-        return next(self._ids)
 
 
 class LatestTimeAndTickOrderTest(unittest.TestCase):
@@ -803,6 +795,7 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         self.assertEqual(queue.snapshot().latest, at(50))
 
         lease_id = batch(queue, "c1", 10).lease
+        self.assertEqual(lease_id, fixtures.v7(at(50), 0))
         (granted,) = queue.snapshot().leases
         self.assertEqual((granted.granted_at, granted.expires_at), (at(50), at(60)))
         self.assertEqual(batch(queue, "c1", 0).lease, lease_id)
@@ -862,7 +855,7 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
     def test_a_tick_judges_due_lapses_and_decays_at_latest_not_a_backward_clock_reading(self) -> None:
         cfg = Config(lease_ttl=10, superseded_ttl=20, dead_letter_ttl=30)
         clock = FakeClock(0)
-        queue = Queue(cfg, clock=clock, lease_ids=NonMonotonicLeaseIds("dl", "lp", "other"))
+        queue = Queue(cfg, clock=clock, lease_ids=SequentialLeaseIds())
 
         publish(queue, "dl", "d", 1, b"d")
         clock.set(60)
@@ -899,7 +892,7 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         zqueue = Queue(
             Config(lease_ttl=10, superseded_ttl=0, dead_letter_ttl=0),
             clock=zclock,
-            lease_ids=NonMonotonicLeaseIds("zl", "aux"),
+            lease_ids=SequentialLeaseIds(),
         )
         publish(zqueue, "z", "u", 1, b"u1")
         publish(zqueue, "z", "n", 1, b"n1")
@@ -923,24 +916,26 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
     def test_equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts(self) -> None:
         cfg = Config(lease_ttl=10, superseded_ttl=10, dead_letter_ttl=10)
         clock = FakeClock(T0)
-        queue = Queue(cfg, clock=clock, lease_ids=NonMonotonicLeaseIds("lease-30", "lease-10"))
+        queue = Queue(cfg, clock=clock, lease_ids=SequentialLeaseIds())
 
         for pk in ("first", "second"):
             for key in ("u", "n"):
                 publish(queue, pk, key, 1, pk.encode())
-        l30 = batch(queue, "c1", 10).lease
-        l10 = batch(queue, "c2", 10).lease
-        self.assertEqual((l30, l10), ("lease-30", "lease-10"))
+        first = batch(queue, "c1", 10).lease
+        second = batch(queue, "c2", 10).lease
+        self.assertTrue(is_uuid_v7(first) and is_uuid_v7(second) and second > first)
 
         for pk in ("first", "second"):
             publish(queue, pk, "u", 2, b"next")
         clock.set(at(5))
-        queue.nack("c2", l10, "n")
-        queue.nack("c1", l30, "n")
+        # Extend in the reverse of grant order so renewal order ([second, first])
+        # differs from grant order ([first, second]) while both share the same expiry.
+        queue.nack("c2", second, "n")
+        queue.nack("c1", first, "n")
 
         clock.set(at(15))
         report = queue.tick()
-        self.assertEqual([lease.id for lease in report.lapsed], [l30, l10])
+        self.assertEqual([lease.id for lease in report.lapsed], [first, second])
         self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (0, 0))
         snap = queue.snapshot()
         self.assertEqual(
@@ -958,12 +953,27 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         after = queue.snapshot()
         self.assertEqual((after.superseded, after.dead_letters), ((), ()))
 
+    def test_due_lapses_break_equal_expiries_by_grant_order_not_lease_id(self) -> None:
+        # Through a Queue each id is above the last (T50), so S103 cannot tell grant
+        # order from id order. This pins the key on a hand-built Snapshot, as the
+        # Rust's `Leases` unit test does on its due index: the snapshot lists leases
+        # in grant order, and here their ids descend.
+        pockets = tuple(
+            fixtures.pocket(key, PocketStatus.LEASED, position=position)
+            for position, key in enumerate(("a", "b", "c"))
+        )
+        first = fixtures.lease(fixtures.v7(0, 20), "a", "c1", expires_at=10)
+        second = fixtures.lease(fixtures.v7(0, 10), "b", "c2", expires_at=10)
+        earlier = fixtures.lease(fixtures.v7(0, 30), "c", "c3", expires_at=5)
+        state = fixtures.snapshot(pockets=pockets, leases=(first, second, earlier))
+        self.assertEqual(expiry.due_lapses(state, 10), (earlier, first, second))
+
 
 class PartialTickTest(unittest.TestCase):
     def _corrupted_queue(self) -> tuple[Queue, FakeClock]:
         cfg = Config(lease_ttl=10, superseded_ttl=10, dead_letter_ttl=10, max_consecutive_expiries=2)
         clock = FakeClock(0)
-        queue = Queue(cfg, clock=clock, lease_ids=NonMonotonicLeaseIds("lease-a", "lease-b"))
+        queue = Queue(cfg, clock=clock, lease_ids=SequentialLeaseIds())
         queue.publish("a", "k", 1, b"a")
         queue.publish("b", "k", 1, b"b")
         queue.publish("stale", "s", 2, b"s2")

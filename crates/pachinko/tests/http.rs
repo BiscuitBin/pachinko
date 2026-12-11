@@ -261,10 +261,12 @@ fn limit_pages(client: &Client) {
     assert_eq!(second["lease_id"], first["lease_id"], "the same lease");
     assert_eq!(records(&second), [record("k3", 1, b"3rd")]);
     let lease_id = first["lease_id"].as_str().unwrap();
-    assert_eq!(lease_id.len(), 32);
+    assert_eq!(lease_id.len(), 36, "{lease_id}");
     assert!(
-        lease_id.bytes().all(|byte| byte.is_ascii_hexdigit()),
-        "{lease_id}"
+        lease_id.parse::<libpachinko::LeaseId>().is_ok()
+            && lease_id.as_bytes()[14] == b'7'
+            && matches!(lease_id.as_bytes()[19], b'8' | b'9' | b'a' | b'b'),
+        "UUIDv7 wire form: {lease_id}"
     );
     assert!(first["expires_at"].as_u64().unwrap() > 0);
 }
@@ -283,6 +285,7 @@ fn zero_limit(client: &Client) {
     assert_eq!(batch["records"], json!([]));
     let (status, lease) = client.lease("c1");
     assert_eq!(status, 200);
+    assert_eq!(lease["lease_id"], batch["lease_id"]);
     assert_eq!(lease["pocket_key"], json!("pk"));
     assert_eq!(lease["expires_at"], batch["expires_at"]);
     assert_eq!(lease["records"], json!([]));
@@ -368,7 +371,7 @@ fn lease_of(batch: &Value) -> String {
 }
 
 /// A well-formed lease id no pull has handed out.
-const UNKNOWN_LEASE: &str = "0123456789abcdef0123456789abcdef";
+const UNKNOWN_LEASE: &str = "017f22e2-79b0-7cc3-98c4-dc0c0c07398f";
 
 /// The lease read's records: `(record_key, mark)` for each, in order.
 fn marks(client: &Client, consumer: &str) -> Vec<(String, String)> {
@@ -610,8 +613,13 @@ fn first_use_claims(client: &Client) {
     assert_eq!(records(&batch), [record("k", 1, b"v")]);
     let (status, lease) = client.lease("stranger");
     assert_eq!(
-        (status, &lease["pocket_key"], &lease["expires_at"]),
-        (200, &json!("pk"), &batch["expires_at"]),
+        (
+            status,
+            &lease["lease_id"],
+            &lease["pocket_key"],
+            &lease["expires_at"]
+        ),
+        (200, &batch["lease_id"], &json!("pk"), &batch["expires_at"]),
         "the lease is the id's: {lease}"
     );
 }
@@ -881,7 +889,22 @@ async fn the_join_routes_no_longer_exist() {
 
 fn malformed_lease_ids(client: &Client) {
     let upper = UNKNOWN_LEASE.to_uppercase();
-    for lease in ["xyz", &upper, "0123456789abcdef0123456789abcdef0"] {
+    let mixed = "017f22e2-79b0-7CC3-98c4-dc0c0c07398f";
+    let unhyphenated = "017f22e279b07cc398c4dc0c0c07398f";
+    let misplaced = "017f22e-279b0-7cc3-98c4-dc0c0c07398f";
+    let short_35 = "017f22e2-79b0-7cc3-98c4-dc0c0c07398";
+    let long_37 = "017f22e2-79b0-7cc3-98c4-dc0c0c07398f0";
+    let not_hex = "017f22e2-79b0-7cc3-98c4-dc0c0c07398g";
+    for lease in [
+        "xyz",
+        &upper,
+        mixed,
+        unhyphenated,
+        misplaced,
+        short_35,
+        long_37,
+        not_hex,
+    ] {
         assert_eq!(
             refused(client.renew("c1", lease), 400),
             "bad_request",
@@ -889,8 +912,30 @@ fn malformed_lease_ids(client: &Client) {
         );
         assert_eq!(
             refused(client.ack("nobody", lease, "k"), 400),
-            "bad_request"
+            "bad_request",
+            "{lease}"
         );
+        assert_eq!(
+            refused(client.nack("nobody", lease, "k"), 400),
+            "bad_request",
+            "{lease}"
+        );
+        assert_eq!(
+            refused(client.release("nobody", lease), 400),
+            "bad_request",
+            "{lease}"
+        );
+    }
+    // Wire row 8: a well-formed lease id whose version is not 7 is looked up and
+    // answered 409 `lease_not_active` on every lease route.
+    let non_v7 = "01234567-89ab-4def-8123-456789abcdef";
+    for reply in [
+        client.ack("c1", non_v7, "k"),
+        client.nack("c1", non_v7, "k"),
+        client.renew("c1", non_v7),
+        client.release("c1", non_v7),
+    ] {
+        assert_eq!(refused(reply, 409), "lease_not_active", "{non_v7}");
     }
 }
 

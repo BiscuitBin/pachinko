@@ -52,11 +52,6 @@ pub(super) struct Leases {
 }
 
 impl Leases {
-    /// Whether `id` names an active lease.
-    pub(super) fn is_active(&self, id: LeaseId) -> bool {
-        self.active.contains_key(&id)
-    }
-
     /// Reserves the next monotonic grant sequence before any claim mutation,
     /// rebasing active sequences in their current order if `u128::MAX` is
     /// reached so active grant order can never wrap or tie.
@@ -355,7 +350,7 @@ mod tests {
                 ended_at: Timestamp::from_millis(7)
             }
         );
-        assert!(!leases.is_active(one));
+        assert!(leases.get(one).is_none());
     }
 
     #[test]
@@ -370,7 +365,7 @@ mod tests {
         let ended = leases.end(one, released).unwrap();
         assert_eq!(ended.status, released);
         assert_eq!(ended.expires_at, Timestamp::from_millis(10));
-        assert!(!leases.is_active(one));
+        assert!(leases.get(one).is_none());
         assert_eq!(leases.by_expiry(), [(Timestamp::from_millis(10), two)]);
         assert_eq!(leases.end(one, released), None);
         assert_eq!(

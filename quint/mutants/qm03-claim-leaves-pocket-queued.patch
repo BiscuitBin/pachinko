@@ -3,10 +3,10 @@
 # property: OneActiveLeasePerPocket
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -530,7 +530,6 @@
-       val claimed = {
+@@ -519,7 +519,6 @@
          ...state,
-         leases: state.leases.append({ pocket: pocket, consumer: consumer, status: LeaseActive }),
+         last_lease_id: lease_id,
+         leases: state.leases.append({ id: lease_id, pocket: pocket, consumer: consumer, status: LeaseActive }),
 -        pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
        }
        val chain = handed(claimed, pocket, batch)

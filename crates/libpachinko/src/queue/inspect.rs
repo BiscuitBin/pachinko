@@ -10,7 +10,7 @@ use super::Queue;
 use super::expiry::TickReport;
 use super::types::{DeadLetter, Lease, LeaseStatus, PocketStatus, SupersededRecord};
 use crate::clock::Clock;
-use crate::ids::PocketKey;
+use crate::ids::{LeaseId, PocketKey};
 use crate::lease_ids::LeaseIds;
 use crate::records::contract::InspectRecords;
 use crate::records::{PocketRecords, Position, RecordView};
@@ -56,6 +56,7 @@ pub struct PocketView {
 ///
 /// ```
 /// use libpachinko::records::Position;
+/// use libpachinko::LeaseId;
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{Config, Queue, Timestamp};
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
@@ -63,6 +64,7 @@ pub struct PocketView {
 /// let snapshot = queue.snapshot();
 /// assert_eq!(snapshot.next_position, Position::new(0));
 /// assert_eq!(snapshot.latest, Timestamp::default());
+/// assert_eq!(snapshot.last_lease_id, LeaseId::from_u128(0));
 /// assert!(snapshot.leases.is_empty());
 /// assert!(snapshot.pocket_order.is_empty());
 /// ```
@@ -73,6 +75,8 @@ pub struct Snapshot {
     pub next_position: Position,
     /// The specification's `Queue.latest`: the latest clock reading a rule has taken.
     pub latest: Timestamp,
+    /// The specification's `Queue.last_lease_id`: `0` before the first grant.
+    pub last_lease_id: LeaseId,
     /// The pockets, by key.
     pub pockets: Vec<PocketView>,
     /// The pocket order as the queue holds it, front first: the index a claim
@@ -166,6 +170,7 @@ impl<R: InspectRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         Snapshot {
             next_position: self.pockets.next_position(),
             latest: self.latest,
+            last_lease_id: self.last_lease_id,
             pockets: self
                 .pockets
                 .all()

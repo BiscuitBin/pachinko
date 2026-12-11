@@ -50,14 +50,14 @@ class Tick:
 class LeaseExpiresAt:
     """The clock trigger `lease: Lease.expires_at <= max(now, queue.latest)`, for the lease with this id (N05)."""
 
-    lease: str
+    lease: int
 
 
 @dataclass(frozen=True)
 class LeaseLapsed:
     """The event `LeaseLapsed(lease, at)`; `lease` is the lease's id (N05)."""
 
-    lease: str
+    lease: int
     at: Timestamp
 
 
@@ -71,7 +71,7 @@ def due_lapses(state: Snapshot, at: Timestamp) -> tuple[Lease, ...]:
     return tuple(sorted(due, key=lambda lease: lease.expires_at))
 
 
-def _lease(view: View, lease_id: str) -> Lease | None:
+def _lease(view: View, lease_id: int) -> Lease | None:
     for lease in view.state.leases:
         if lease.id == lease_id:
             return lease

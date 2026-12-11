@@ -14,7 +14,7 @@ order within it, keeping the id it was written with. By the ticket that wrote it
 
 | Ticket | [A ported scenario disagreed](#where-a-ported-scenario-disagreed-with-the-specification) | [Ambiguous](#where-the-specification-is-ambiguous) | [Silent](#where-the-specification-is-silent) | [The `impl-choice` rows](#the-impl-choice-rows) |
 | --- | --- | --- | --- | --- |
-| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-does-not-declare), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-names-no-publisher) |
+| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-declares), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-names-no-publisher) |
 | PD02 | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-still-claims-a-pocket), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
 | PD03 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-or-release-by-a-consumer-id-never-sent-before-is-judged-by-its-lease-and-the-lease-read-answers-none), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
 | PD04 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N32](#n32-a-deferral-answers-nothing-where-the-rust-answers-superseded) | — | [N30](#n30-a-deferred-version-shed-by-a-later-publish-takes-the-publishs-now) | [N29](#n29-s091-pins-the-order-of-the-entries-one-lease-end-creates) |
@@ -82,6 +82,7 @@ flowchart LR
     tix -- "T40, then T49" --> r7["2026-12-06, decision 0023<br/>finding 12 answered:<br/>an idle or parked pocket<br/>has no position"]
     tix -- "T45" --> r8["2026-12-08, decision 0027<br/>finding 4 answered:<br/>nothing joins, and a consumer id<br/>is accepted on first use"]
     tix -- "T41, T42, then T55" --> r9["2026-12-08, decision 0026<br/>findings 9, 10, 13 (time), and the<br/>clock parts of 2, 6, 7 answered:<br/>held clock, Tick, order, report"]
+    tix -- "T43, then T50" --> r10["2026-12-09 and 2026-12-10, decision 0025<br/>finding 3 answered:<br/>a lease has a rising UUIDv7 id,<br/>exposed in Batch and lease view"]
 ```
 
 | Date | Ruling | Rows | Note |
@@ -97,13 +98,14 @@ flowchart LR
 | 2026-11-24 | Finding 7, applied in part. The lease view lists held records smallest position first, and one lease end creates its entries smallest held position first: the `HeldRecordsOldestFirst` guarantee. S090 and S091 lose `impl-choice` for those orders. One tick's order waited on T41 and T42 and is applied below. | S090, S091 | N23, N25, N29, N34 |
 | 2026-11-24 | Finding 12, not ruled as asked. The maintainer asks instead whether the pocket order belongs on the Pocket or on the Queue; T40 explores it. If position stays on the Pocket, the leaning is to clear it on idling. | S055 | N27 |
 | 2026-11-24 | Findings 9 and 10, and finding 13's time question. The specification is to model the clock: `now` never decreases, a refusal does not advance it, and a tick drains everything due at its `now`. T42 designs the model, applied below. | S007, S085 | N01, N28, N33, N35 |
-| 2026-11-24 | Findings 2, 3 and 5. Pull, renew, ack and nack answer the lease's `expires_at`. A lease has an id, a UUIDv7, never reused and exposed. The specification names its refusals and fixes their order. T43 works out the rest of the caller contract. | S053, S070 and the rows that read an answer | N05, N11, N13, N15, N20, N21, N23, N24, N32 |
+| 2026-11-24 | Findings 2 and 5 (ruled; finding 3 applied below). Pull, renew, ack and nack answer the lease's `expires_at`, and the specification names its refusals and fixes their order; T43 worked out the caller contract in decision 0025, and T51 and T52 land those two parts. | S053, S070 and the rows that read an answer | N11, N13, N20, N21, N24, N32 |
 | 2026-11-24 | Finding 4, and finding 5's second join, applied. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 landed it, with what the ruling left open answered on 2026-12-07 and 2026-12-08, and decision 0027 records it. | S009 and S010, which went; S042, S049; S094 to S097, which are new | N10, N12, N18, N22 |
 | 2026-11-24 | Finding 11. No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 lands it. | S031, S032 | N19 |
 | 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
 | 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
 | 2026-12-06 | Finding 12, applied, by decision 0023 (ruled 2026-12-05 and 2026-12-06). `Pocket.position` is `Integer when status = queued \| leased`: an idle or parked pocket has none. The claim order and `Queue.next_position` do not change. | S055, S061, S062, S092 | N27 |
 | 2026-12-08 | Findings 9, 10, 13 (time), and the clock parts of findings 2, 6 and 7, applied, by decision 0026 (ruled 2026-12-07 and 2026-12-08) in `tickets/T55-land-clock-model.md`. `Queue.latest` holds readings behind it (`at = max(now, queue.latest)`); refusals leave `latest` alone ("State only (Recommended)", 2026-12-08); `TickMovesTimeOn` advances `latest` even with nothing due; `LeaseLapses` emits `LeaseLapsed(lease, at)`; `Timekeeping` names `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` (grant order ties; decay order) and `TickReportsLeasesAndCounts` (lapsed leases and two counts). | S007, S058, S059, S065, S085; S098 to S103, which are new | N01, N28, N33, N34, N35, N37 |
+| 2026-12-09 | Finding 3, applied, by decision 0025 (ruled 2026-12-07; T50 stops answered 2026-12-09 and 2026-12-10). `Lease.id: Integer` and `Queue.last_lease_id: Integer` are in the specification, with `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)`), `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` exposed on the `Consuming` surface, and ended leases explicitly allowed to be forgotten. T50 landed it in the specification, the Quint model, the Rust crates and the double. | S027, S028, S076, S090; S104 to S107, which are new | N05, N15, N23, N24 |
 
 ### Questions for the maintainer
 
@@ -113,7 +115,7 @@ marks a ruling that is in the specification; "Ruled" marks one that a ticket lan
 
 The matrix shows which notes each finding rests on.
 
-![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (answered in part): N13, N24, N32, N33. Finding 3 (ruled): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered): N14, N26, N37. Finding 7 (answered): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (answered): N33, N35. Finding 10 (answered): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (answered in part): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
+![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (answered in part): N13, N24, N32, N33. Finding 3 (answered): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered): N14, N26, N37. Finding 7 (answered): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (answered): N33, N35. Finding 10 (answered): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (answered in part): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
 
 1. **Is the inspection shape part of the contract?** Five Rust tests assert facts about
    the Rust's snapshot that the specification does not state. S053's and S066's empty
@@ -127,11 +129,10 @@ The matrix shows which notes each finding rests on.
    - **Answered (2026-11-20):** no, for all three. An ended lease is an implementation
      detail, a pocket's records are a set read by key, and the pocket order is only
      derived. `.scratch/python-double/PD07-inspection-contract.md` holds the evidence.
-   - **What it leaves:** the specification's letter keeps every ended lease, and says
-     nowhere that one may be forgotten or that a lease's identity is never reused. The
-     ticket's Open points propose that it say both. The second belongs with finding 3. On
-     2026-11-24 the maintainer ruled both under finding 3, and `tickets/T43-caller-contract.md`
-     lands them.
+   - **What it leaves:** answered under finding 3 below by decision 0025 and
+     `tickets/T50-lease-id.md`: `entity Lease` now states that an ended lease may be
+     forgotten, and `LeaseIdsNeverReused`, `UniqueLeaseId` and `LeaseIdsBelowLast` state
+     that a lease's id is never reused.
    - **What it does not answer:** the orders that reach a caller or behaviour, which are
      finding 7's, ruled on 2026-11-24.
 2. **Should the surfaces name what each trigger answers?** The specification's rules
@@ -149,7 +150,7 @@ The matrix shows which notes each finding rests on.
      `TickReportsLeasesAndCounts` specifies that a tick reports the leases it lapsed, in
      the order it lapsed them, the number of `SupersededRecord`s it removed and the number
      of `DeadLetter`s it removed, and nothing else (matching the Rust).
-   - **Lands in:** `tickets/T43-caller-contract.md` (the rest of finding 2).
+   - **Lands in:** `tickets/T51-answers.md` (decision 0025; the rest of finding 2).
 3. **Should a lease have an identity in the specification, and should the `Consuming`
    surface expose it?** Every action names its lease, and fencing has to tell an ended
    lease from its successor over the same pocket and consumer. The double adds `Lease.id`,
@@ -158,8 +159,19 @@ The matrix shows which notes each finding rests on.
      deployment's life, never reused, and exposed in the `Batch` and the lease view. The
      id is a UUIDv7. An implementation may forget an ended lease, since an id that matches
      no active lease is refused either way; this is what finding 1 left.
-   - **Lands in:** `tickets/T43-caller-contract.md`, which works out where the UUIDv7's
-     timestamp and random bits come from.
+   - **Answered (2026-12-07, 2026-12-09 and 2026-12-10), by decision 0025:** applied in
+     `tickets/T50-lease-id.md`. `Lease.id: Integer` and `Queue.last_lease_id: Integer`
+     are declared in the specification, `PullClaimsFrontPocket` calls
+     `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)` is the
+     claim's held time, ruled 2026-12-10), requires `lease_id > queue.last_lease_id`
+     and records `queue.last_lease_id = lease_id`, `Consuming` exposes `lease.id` and
+     guarantees `LeaseIdsNeverReused`, `UniqueLeaseId` and `LeaseIdsBelowLast` hold, and
+     the comment on `entity Lease` states that an ended lease may be forgotten. On
+     2026-12-09 the maintainer also ruled the two boundary cases (fail as `Exhausted` /
+     `TimestampOutOfRange`, `Defect` in the double), that `Queue` checks `ver = 7` and
+     `var = 0b10` (and not the timestamp), and layout L4 (`r = 64, z = 9`, zero-seeded in
+     the fakes). T50 applied this to the specification, the Quint model, the Rust crates
+     and the double, and S104 to S107 assert it.
 4. **Should a publish, a pull, a renew, an ack, a nack and a release require a joined
    publisher or consumer?** Each trigger took a `Publisher` or a `Consumer` entity, which
    only a join created, and nothing said what an id that never joined did. No Publish
@@ -469,9 +481,11 @@ fenced lease into two refusals, is ambiguous, and N33, the Rust's tick report, i
   be forgotten, and, with N05, that a lease's identity is never reused.
 - **Ruling (2026-11-24):** under finding 2, an ack and a nack are to answer the lease's
   `expires_at`. What a release answers, and whether a mark tells a first from a repeat,
-  are put to the maintainer by `tickets/T43-caller-contract.md`. Under finding 3 the
-  specification is to say that an ended lease may be forgotten and that a lease's id is
-  never reused.
+  are put to the maintainer by `tickets/T43-caller-contract.md` (decision 0025; T51 lands
+  the answers). Under finding 3, applied by `tickets/T50-lease-id.md` (2026-12-10), the
+  specification's comment on `entity Lease` now states that an ended lease may be
+  forgotten, and `LeaseIdsNeverReused`, `UniqueLeaseId` and `LeaseIdsBelowLast` state
+  that a lease's id is never reused.
 
 ### N31: S091's record order is the Rust's inspection shape, not behaviour
 
@@ -945,25 +959,31 @@ scenarios that rest on it.
   `tickets/T44-rank-width-research.md` has researched the width against primary sources
   and the maintainer has ruled on the options. No bound is stated until then.
 
-### N05: a lease has an id, which the specification does not declare
+### N05: a lease has an id, which the specification declares
 
 - **Ticket:** PD01.
 - **Concerns:** the `Lease` entity, and the `lease` that `Ack`, `Nack`, `Renew` and
   `Release` carry.
-- **The specification says:** `Lease` has `pocket`, `consumer`, `status`, `granted_at`,
-  `expires_at` and `ended_at`. Actions name their lease as an entity, and the
-  `ActionsNameTheirLease` guarantee says an action naming an ended lease is rejected
-  rather than landing on a successor lease over the same pocket.
-- **The double does:** `Lease` has one more field, `id`, drawn from an injected lease-id
-  source (`SequentialLeaseIds` in tests: `lease-1`, `lease-2`, and so on). That id is
-  how a caller names a lease, so two leases over the same pocket and consumer stay
-  distinct.
-- **Question:** should the specification declare a lease's identity, since a caller has
-  to be able to name one lease apart from a successor with the same pocket and consumer?
-- **Ruling (2026-11-24):** under finding 3, yes. A lease has an id in the specification, a
-  UUIDv7, unique for the deployment's life, never reused, and exposed in the `Batch` and
-  the lease view. `tickets/T43-caller-contract.md` lands it; the double's injected
-  lease-id source stands until then.
+- **The specification said, until the ruling below:** `Lease` had `pocket`, `consumer`,
+  `status`, `granted_at`, `expires_at` and `ended_at`. Actions named their lease as an
+  entity, and the `ActionsNameTheirLease` guarantee said an action naming an ended lease
+  is rejected rather than landing on a successor lease over the same pocket.
+- **The double does:** `Lease.id` is now the specification's field, an `int` (`Integer`
+  in the specification) holding a rising 128-bit RFC 9562 version 7 UUID drawn from the
+  injected `LeaseIds` source (`SequentialLeaseIds` in tests, zero-seeded layout L4 with
+  no random draw). `Queue` keeps `last_lease_id` from `0` (on `Snapshot.last_lease_id`),
+  hands `(at, last_lease_id)` (where `at = max(now, queue.latest)`) to `LeaseIds.next_id`,
+  and rejects any id that is not strictly above `last_lease_id` or not version 7 / variant
+  `0b10` as a `Defect`.
+- **Question (answered):** should the specification declare a lease's identity, since a
+  caller has to be able to name one lease apart from a successor with the same pocket and
+  consumer?
+- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07, 2026-12-09 and 2026-12-10), applied (2026-12-10):** under finding 3 and decision 0025, yes.
+  `tickets/T50-lease-id.md` added `Lease.id: Integer`, `Queue.last_lease_id: Integer`,
+  `new_lease_id(at, queue.last_lease_id)`, `UniqueLeaseId`, `LeaseIdsBelowLast`,
+  `LeaseIdsNeverReused`, and `lease.id` on `Consuming` to the specification, the Quint
+  model, the Rust crates and the double. The `impl-choice` and "the double's" labels on
+  comments citing N05 for the id are gone.
 
 ### N11: the equal-rank publish is the Publish table's refusal, `EqualRankRefused`
 
@@ -1010,20 +1030,24 @@ flowchart TD
 ### N15: a pull draws a lease id only when it creates a lease
 
 - **Ticket:** PD02.
-- **Concerns:** `PullClaimsFrontPocket`'s `Lease.created`, and N05's lease id.
-- **The specification says:** a lease has no id (N05). Only `PullClaimsFrontPocket`
-  creates a lease.
+- **Concerns:** `PullClaimsFrontPocket`'s `new_lease_id(at, queue.last_lease_id)` and
+  `Lease.created`, and N05's lease id.
+- **The specification says:** `Lease.id` is the specification's (N05). Only
+  `PullClaimsFrontPocket` calls `new_lease_id(at, queue.last_lease_id)` (where
+  `at = max(now, queue.latest)`) and creates a lease.
 - **The double does:**
-  - The lease-id source is drawn from only in `PullClaimsFrontPocket`'s effect, which
-    runs only once dispatch has chosen that row, so only a pull that creates a lease
-    draws an id.
+  - The lease-id source is called only in `PullClaimsFrontPocket`'s effect, which runs
+    only once dispatch has chosen that row, so only a pull that creates a lease draws an
+    id.
+  - `Outcome.draw_lease_id(at)` hands `(at, last_lease_id)` (where `at` is the claim's
+    held time `max(now, queue.latest)`, its `granted_at`) to `LeaseIds.next_id`, checks
+    `lease_id > last_lease_id` and `is_uuid_v7(lease_id)` (raising `Defect` on a broken
+    source or out-of-range/exhausted boundary), and records `last_lease_id` on the working
+    copy, so an uncommitted outcome leaves `last_lease_id` and `latest` unchanged (closing
+    PD01's open point).
   - Every other path draws none, as the flowchart below shows.
-  - An id drawn in an outcome that is then refused is not given back (PD01's open
-    point). No PD02 outcome can draw and then refuse: after the claim, only `HoldRecord`
-    and the checker run, and a failure there is a defect, not a refusal.
   - The tests count draws (S027, S033, S036, and S094's first pull by an id never sent
-    before), and none asserts a literal id. The Rust's S027 asserts lease id 1, which
-    only the fake source fixes.
+    before) and assert the UUIDv7 properties (S027, S028, S104 to S107).
 
 ```mermaid
 flowchart LR
@@ -1032,18 +1056,18 @@ flowchart LR
     t --> c["PullClaimsFrontPocket"]
     t --> n["PullFindsNoPocket:<br/>NoPocketAvailable"]
     t -- "none: hand-built<br/>state only (N14)" --> r(["PullRefused"])
-    c ==> draw[["draws a lease id:<br/>outcome.draw_lease_id()"]]
+    c ==> draw[["draws a lease id:<br/>outcome.draw_lease_id(at)"]]
     w & n & r -.- nodraw["draws none"]
 ```
 
 Until decision 0027 the figure began with a gate, "consumer joined?", whose "no" was
 `UnknownConsumer` and drew none either.
 
-- **Question:** none, unless the maintainer wants lease identity in the specification
-  (N05).
-- **Ruling (2026-11-24):** under finding 3, the maintainer wants lease identity in the
-  specification (N05). `tickets/T43-caller-contract.md` works out what an id draws on: a
-  UUIDv7 carries a timestamp and random bits.
+- **Question (answered):** as N05.
+- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07, 2026-12-09 and 2026-12-10), applied (2026-12-10):** under finding 3 and decision 0025,
+  `tickets/T50-lease-id.md` specified `new_lease_id(at, queue.last_lease_id)` and
+  updated both the Rust crates (`LeaseIds::next(at, last)`) and the double
+  (`LeaseIds.next_id(at, last)`).
 
 ### N17: S019's large ranks are a 64-bit integer's extremes, not the double's
 
@@ -1572,27 +1596,28 @@ The figure under [N10](#n10-a-publish-names-no-publisher) draws it.
 
 - **Ticket:** PD03.
 - **Concerns:** the `Consuming` surface's `exposes` block and scenario S090.
-- **The specification said, until the ruling below:** for the consumer's active lease, the surface exposes
-  `lease.pocket.key`, `lease.expires_at`, and for each record of
-  `lease.pocket.held_records` its key, `held_rank`, `held_payload` and `mark`. A set has
-  no order. The block exposes no lease identity.
+- **The specification said, until the rulings below:** for the consumer's active lease,
+  the surface exposed `lease.pocket.key`, `lease.expires_at`, and for each record of
+  `lease.pocket.held_records` its key, `held_rank`, `held_payload` and `mark`. A set had
+  no order. The block exposed no lease identity.
 - **The double does:**
-  - `Queue.lease_view(consumer_id)` returns a `LeaseView` (the pocket's key,
+  - `Queue.lease_view(consumer_id)` returns a `LeaseView` (`lease_id`, the pocket's key,
     `expires_at`, and one `HeldRecordView` per held record), or None when the consumer has
     no active lease. It reads the committed snapshot only, and no clock.
   - The records are listed smallest position first, which is the order a pull handed
     them out in. S090 publishes `z`, `a` and `m` in that order and pins that order, not
     key order. That was more than the surface stated, so the row was `impl-choice` until
     the ruling below.
-  - The view carries no lease id, as the surface exposes none. A consumer names its lease
-    by the id its batch carried (N05, N13).
-- **Question:** should the surface state an order for the held records? And should it
-  expose the lease's identity, which every action it provides takes?
-- **Ruling (2026-11-24):** under finding 7, yes to the order: the `Consuming` surface's
-  `HeldRecordsOldestFirst` guarantee lists the held records smallest position first, so
-  S090 is the specification's and its test loses the `impl-choice` label. Under finding 3,
-  yes to the identity too: the lease view is to expose the lease's id, which
-  `tickets/T43-caller-contract.md` lands.
+  - `LeaseView.lease_id` carries `lease.id`, matching the `Consuming` surface's
+    `exposes` block (N05), and S076 and S090 assert it.
+- **Question (answered):** should the surface state an order for the held records? And
+  should it expose the lease's identity, which every action it provides takes?
+- **Ruling (2026-11-24), applied:** under finding 7, yes to the order: the `Consuming`
+  surface's `HeldRecordsOldestFirst` guarantee lists the held records smallest position
+  first, so S090 is the specification's and its test loses the `impl-choice` label. Under
+  finding 3 and decision 0025, applied by `tickets/T50-lease-id.md` (2026-12-10), yes to
+  the identity too: `Consuming` exposes `lease.id`, and `LeaseView` in the library, the
+  double and over HTTP now carries it.
 
 ### N29: S091 pins the order of the entries one lease end creates
 

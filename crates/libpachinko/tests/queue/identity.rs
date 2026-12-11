@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use libpachinko::clock::FakeClock;
-use libpachinko::lease_ids::CountingLeaseIds;
+use libpachinko::lease_ids::{CountingLeaseIds, next_uuid_v7};
 use libpachinko::records::MemoryRecords;
 use libpachinko::testing::PocketStatus;
 use libpachinko::{
@@ -96,8 +96,9 @@ fn a_pull_by_an_id_never_seen_before_claims_a_pocket() {
         Rank::new(1),
         Payload::from(b"a".as_slice()),
     );
+    let expected_lease = next_uuid_v7(T0, LeaseId::from_u128(0), 0).unwrap();
     let batch = PullOutcome::Batch {
-        lease: LeaseId::from_u128(1),
+        lease: expected_lease,
         pocket_key: PocketKey::new("pk"),
         expires_at: T0 + LEASE_TTL,
         records: vec![held],
@@ -109,7 +110,7 @@ fn a_pull_by_an_id_never_seen_before_claims_a_pocket() {
     };
     assert_eq!(
         (lease.id, lease.consumer_id.as_str(), lease.status),
-        (LeaseId::from_u128(1), "stranger", LeaseStatus::Active)
+        (expected_lease, "stranger", LeaseStatus::Active)
     );
     assert_eq!(fixture.pocket("pk").status, PocketStatus::Leased);
     fixture.check();

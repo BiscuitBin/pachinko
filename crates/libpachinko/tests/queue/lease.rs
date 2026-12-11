@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use libpachinko::clock::FakeClock;
-use libpachinko::lease_ids::LeaseIds;
+use libpachinko::lease_ids::{LeaseIds, next_uuid_v7};
 use libpachinko::records::{MemoryRecords, Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
@@ -363,7 +363,7 @@ fn the_consumer_view_exposes_only_the_active_lease_and_its_held_versions() {
     fixture.publish("pk", "queued", 1, "q").unwrap();
     fixture.publish("other", "x", 1, "x").unwrap();
     let lease = fixture.pull("c1", 1).lease;
-    fixture.pull("c2", 10);
+    let other_lease = fixture.pull("c2", 10).lease;
     fixture.publish("pk", "k", 3, "v3").unwrap();
     assert_eq!(
         fixture.snapshot().superseded.len(),
@@ -371,6 +371,7 @@ fn the_consumer_view_exposes_only_the_active_lease_and_its_held_versions() {
         "v1 is held, not shed"
     );
     let view = fixture.lease_view("c1").unwrap();
+    assert_eq!(view.lease_id, lease);
     assert_eq!(view.pocket_key.as_str(), "pk");
     assert_eq!(view.expires_at, T0 + LEASE_TTL);
     assert_eq!(marked_keys(&view.records), ["k"], "only the held records");
@@ -382,10 +383,9 @@ fn the_consumer_view_exposes_only_the_active_lease_and_its_held_versions() {
     assert_eq!(view.records[0].mark, Mark::Unsettled);
     fixture.release("c1", lease).unwrap();
     assert_eq!(fixture.lease_view("c1"), None);
-    assert_eq!(
-        marked_keys(&fixture.lease_view("c2").unwrap().records),
-        ["x"]
-    );
+    let other_view = fixture.lease_view("c2").unwrap();
+    assert_eq!(other_view.lease_id, other_lease);
+    assert_eq!(marked_keys(&other_view.records), ["x"]);
 }
 
 /// How a test ends `c1`'s lease: released at 50 ms, or lapsed by a tick at
@@ -842,11 +842,11 @@ fn the_entries_one_lease_end_creates_come_out_smallest_held_position_first() {
 struct OneOrExhausted(Arc<AtomicBool>);
 
 impl LeaseIds for OneOrExhausted {
-    fn next(&self) -> Result<LeaseId, LeaseIdError> {
+    fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError> {
         if self.0.swap(true, Ordering::SeqCst) {
             Err(LeaseIdError::Exhausted)
         } else {
-            Ok(LeaseId::from_u128(1))
+            next_uuid_v7(now, last, 0)
         }
     }
 }
@@ -855,8 +855,8 @@ impl LeaseIds for OneOrExhausted {
 struct FixedOne;
 
 impl LeaseIds for FixedOne {
-    fn next(&self) -> Result<LeaseId, LeaseIdError> {
-        Ok(LeaseId::from_u128(1))
+    fn next(&self, _now: Timestamp, _last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+        next_uuid_v7(Timestamp::from_millis(100), LeaseId::from_u128(0), 0)
     }
 }
 
@@ -942,19 +942,22 @@ fn check_claim_id_refusals() {
     assert_eq!(exhausted.snapshot(), before);
 
     let clock = FakeClock::new(t100);
-    let mut still_active = Queue::new(config(), clock.clone(), FixedOne).unwrap();
-    publish_two_pockets(&mut still_active);
-    let Ok(PullOutcome::Batch { lease: active, .. }) = still_active.pull(&consumer("c1"), 1) else {
+    let mut repeated = Queue::new(config(), clock.clone(), FixedOne).unwrap();
+    publish_two_pockets(&mut repeated);
+    let Ok(PullOutcome::Batch { lease: active, .. }) = repeated.pull(&consumer("c1"), 1) else {
         panic!("c1 claims pocket a");
     };
     clock.set(t500);
-    let before = still_active.snapshot();
+    let before = repeated.snapshot();
     assert_eq!(before.latest, t100);
     assert_eq!(
-        still_active.pull(&consumer("c2"), 1),
-        Err(PullError::LeaseId(LeaseIdError::StillActive(active)))
+        repeated.pull(&consumer("c2"), 1),
+        Err(PullError::LeaseId(LeaseIdError::NotAboveLast {
+            given: active,
+            last: active,
+        }))
     );
-    assert_eq!(still_active.snapshot(), before);
+    assert_eq!(repeated.snapshot(), before);
 }
 
 // scenario: S100

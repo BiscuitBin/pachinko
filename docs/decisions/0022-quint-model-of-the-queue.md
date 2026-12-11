@@ -33,6 +33,11 @@ requires: []
 > runs each part in its own job (12 legs: 10 pass shards, the witnesses and the mutants)
 > and `quint` runs the join over their receipts, each with `timeout-minutes: 30` and
 > finishing under 20 minutes.
+>
+> **Note of 2026-12-09.** T50 added `Lease.id` and `Queue.last_lease_id`
+> ([decision 0025](0025-caller-contract.md)), bringing the model to 10 rules, 39
+> properties, 10 witnesses and 21 mutants; see the dated note under "What is true by
+> representation".
 
 ## Context
 
@@ -266,7 +271,7 @@ job shows the same thing across several runners from one tree, joined by the rec
 failing closed if any part was left out of the matrix, failed, was cancelled or produced a
 missing, repeated, foreign or stale receipt.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is twenty-three of the forty;
+no mutant aims at would notice a wrong model, which today is twenty of the thirty-nine;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or
@@ -325,8 +330,17 @@ two active leases can name one pocket or one consumer. A position is a field, of
 pocket and of a record, that two can share, and the counter is a number a position can
 reach: `UniqueRecordPosition` and `RecordPositionsBelowNext` each have a mutant.
 
-A lease has no such key in the Allium, so its identity is the model's own: its index in
-the list, in the order of granting.
+Before T50 a lease had no such key in the Allium, so its identity was the model's own: its
+index in the list, in the order of granting; see the note below.
+
+Note of 2026-12-09: T50 added `Lease.id` and `Queue.last_lease_id` to the Allium
+([decision 0025](0025-caller-contract.md)), and the model carries both. Neither
+`UniqueLeaseId`, `LeaseIdsBelowLast` nor `LeaseIdsNeverReused` is true by representation,
+and each has a mutant. A `Batch` and a release still name a lease by its index in
+`leases` until T52 moves lease actions to `id`. Counted from the parsed model, it now
+has 10 rules, 39 properties, 10 witnesses and 21 mutants. Its 21 mutants aim at 19
+distinct properties, so 20 of the 39 have none; the count of twenty-three of the forty
+under "Consequences" dated from QM05.
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under

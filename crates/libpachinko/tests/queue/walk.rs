@@ -358,6 +358,22 @@ fn pull<R: PocketRecords, C: Clock, L: LeaseIds>(
         && turn.expected.pending.is_some()
     {
         assert!(
+            lease.is_uuid_v7(),
+            "a claim grants a version 7 UUID: {lease}"
+        );
+        assert!(
+            *lease > turn.pre.last_lease_id,
+            "LeaseIdsNeverReused: claimed {lease} is not above last {}",
+            turn.pre.last_lease_id
+        );
+        let id_ts = u64::try_from(lease.as_u128() >> 80).unwrap();
+        let last_ts = u64::try_from(turn.pre.last_lease_id.as_u128() >> 80).unwrap();
+        assert!(
+            id_ts == now.as_millis() || id_ts == last_ts || id_ts == last_ts.saturating_add(1),
+            "claimed id timestamp {id_ts} is neither now ({}) nor stepped from last ({last_ts})",
+            now.as_millis()
+        );
+        assert!(
             !turn.walk.issued.contains(lease),
             "a claim draws a lease id never issued before"
         );

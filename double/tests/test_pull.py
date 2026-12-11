@@ -18,10 +18,17 @@ import inspect
 import unittest
 
 from pachinko_double.config import Config
-from pachinko_double.effects import FakeClock
+from pachinko_double.effects import (
+    MAX_COUNTER_74,
+    MAX_TS_48,
+    FakeClock,
+    compose_v7,
+    is_uuid_v7,
+    next_uuid_v7,
+)
 from pachinko_double.inspection import ConfigValues, Snapshot, View
 from pachinko_double.invariants import check
-from pachinko_double.model import MINUTE, Lease, LeaseStatus, Mark, PocketStatus, Record, RecordStatus
+from pachinko_double.model import MINUTE, Lease, LeaseStatus, Mark, PocketStatus, Record, RecordStatus, Timestamp
 from pachinko_double.pull import HANDED, PULL, Batch, Handed, NoPocketAvailable, Pull, oldest
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import LeaseFenced, PullRefused
@@ -43,6 +50,7 @@ from .fixtures import (
     scenario_setting,
     snapshot,
     two_pockets,
+    v7,
 )
 
 
@@ -139,7 +147,13 @@ class ClaimTest(unittest.TestCase):
         state = queue.snapshot()
         (lease,) = state.leases
         self.assertEqual(lease_ids.drawn, 1)
+        self.assertTrue(is_uuid_v7(answer.lease))
+        self.assertEqual(answer.lease >> 80, now)
+        self.assertEqual(state.last_lease_id, answer.lease)
         self.assertEqual((answer.consumer, answer.lease, answer.pocket), ("c1", lease.id, "pk"))
+        view = queue.lease_view("c1")
+        assert view is not None
+        self.assertEqual(view.lease_id, answer.lease)
         self.assertEqual(keys(answer), ["r0", "r1"])
         self.assertEqual([(r.rank, r.payload) for r in answer.records], [(1, b"r0"), (1, b"r1")])
         self.assertEqual((lease.consumer, lease.pocket), ("c1", "pk"))
@@ -188,7 +202,7 @@ class WithinLeaseTest(unittest.TestCase):
         self.assertEqual(held_keys(state, "pk"), ["r0"])
         view = queue.lease_view("c1")
         assert view is not None
-        self.assertEqual((view.pocket, view.expires_at), ("pk", T0 + LEASE_TTL))
+        self.assertEqual((view.lease_id, view.pocket, view.expires_at), (first.lease, "pk", T0 + LEASE_TTL))
         self.assertEqual([held.key for held in view.records], ["r0"])
         clock.advance(400)
         second = batch(queue, "c1", 1)
@@ -198,7 +212,11 @@ class WithinLeaseTest(unittest.TestCase):
         assert after is not None
         view = queue.lease_view("c1")
         assert view is not None
-        self.assertEqual((view.pocket, view.expires_at), ("pk", extended), "the consumer reads the extended expiry")
+        self.assertEqual(
+            (view.lease_id, view.pocket, view.expires_at),
+            (first.lease, "pk", extended),
+            "the consumer reads the extended expiry",
+        )
         self.assertEqual([held.key for held in view.records], ["r0", "r1"])
         self.assertEqual(second.lease, first.lease)
         self.assertEqual(after.id, first.lease)
@@ -214,7 +232,7 @@ class EmptyPullWithinLeaseTest(unittest.TestCase):
     the batch holds, so a pull under a lease that hands nothing still extends
     it. No catalog row covers the empty batch; S036's pull hands a record."""
 
-    def assert_extended(self, queue: Queue, lease_id: str, now: int) -> None:
+    def assert_extended(self, queue: Queue, lease_id: int, now: int) -> None:
         state = queue.snapshot()
         (lease,) = state.leases
         self.assertEqual((lease.id, lease.consumer, lease.status), (lease_id, "c1", LeaseStatus.ACTIVE))
@@ -278,9 +296,12 @@ class BatchSizeTest(unittest.TestCase):
     # scenario: S028
     def test_a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue(self) -> None:
         queue, _, _ = pocket_of(5)
-        self.assertEqual(keys(batch(queue, "c1", 2)), ["r0", "r1"])
-        self.assertEqual(keys(batch(queue, "c1", 2)), ["r2", "r3"])
-        self.assertEqual(keys(batch(queue, "c1", 2)), ["r4"])
+        first = batch(queue, "c1", 2)
+        second = batch(queue, "c1", 2)
+        third = batch(queue, "c1", 2)
+        self.assertTrue(is_uuid_v7(first.lease))
+        self.assertEqual((second.lease, third.lease), (first.lease, first.lease))
+        self.assertEqual((keys(first), keys(second), keys(third)), (["r0", "r1"], ["r2", "r3"], ["r4"]))
 
     # scenario: S029
     def test_a_limit_above_max_pull_batch_is_capped(self) -> None:
@@ -349,9 +370,9 @@ class RecordingOutcome:
         self.drawn = 0
         self.allotted = 0
 
-    def draw_lease_id(self) -> str:
+    def draw_lease_id(self, now: Timestamp) -> int:
         self.drawn += 1
-        return f"scratch-{self.drawn}"
+        return v7(now, self.drawn)
 
     def allot_position(self) -> int:
         self.allotted += 1
@@ -418,14 +439,14 @@ class PullRowsOnHandBuiltStatesTest(unittest.TestCase):
                 queued("z", "z1", position=10),
                 queued("z", "z2", position=20),
             ),
-            leases=(lease("lease-9", "y", "c2"),),
+            leases=(lease(v7(0, 9), "y", "c2"),),
         )
 
     def test_the_claim_takes_the_queued_pocket_with_the_smallest_position(self) -> None:
         outcome = run_pull(self.scrambled(), "c1", 10)
         (answer,) = outcome.answers
         assert isinstance(answer, Batch)
-        self.assertEqual((answer.pocket, answer.lease), ("z", "scratch-1"))
+        self.assertEqual((answer.pocket, answer.lease), ("z", v7(T0, 1)))
         self.assertEqual(keys(answer), ["z1", "z2", "z3"])
         handed = [event for kind, event in outcome.writes if kind == "emit"]
         self.assertEqual(handed, [Handed("z", "z1"), Handed("z", "z2"), Handed("z", "z3")])
@@ -446,12 +467,12 @@ class PullRowsOnHandBuiltStatesTest(unittest.TestCase):
         state = snapshot(
             pockets=(pocket("y", PocketStatus.LEASED, position=1),),
             records=(held("y", "y1", position=2), queued("y", "y3", position=6), queued("y", "y2", position=4)),
-            leases=(lease("lease-9", "y", "c2"),),
+            leases=(lease(v7(0, 9), "y", "c2"),),
         )
         outcome = run_pull(state, "c2", 10)
         (answer,) = outcome.answers
         assert isinstance(answer, Batch)
-        self.assertEqual((answer.pocket, answer.lease, keys(answer)), ("y", "lease-9", ["y2", "y3"]))
+        self.assertEqual((answer.pocket, answer.lease, keys(answer)), ("y", v7(0, 9), ["y2", "y3"]))
         self.assertEqual(outcome.drawn, 0)
 
     # impl-choice (spec note N14): this state breaks UnleasedHasNoActiveLease, so
@@ -460,7 +481,7 @@ class PullRowsOnHandBuiltStatesTest(unittest.TestCase):
         state = snapshot(
             pockets=(pocket("y", PocketStatus.QUEUED, position=1),),
             records=(queued("y", "y1", position=2),),
-            leases=(lease("lease-9", "y", "c1"),),
+            leases=(lease(v7(0, 9), "y", "c1"),),
         )
         view, trigger = View(state, T0), Pull("c1", 10)
         self.assertEqual([row.name for row in PULL.rows if row.guard(view, trigger)], [])
@@ -500,7 +521,7 @@ class HoldRecordGuardTest(unittest.TestCase):
         state = snapshot(
             pockets=(pocket("p", PocketStatus.LEASED, position=0),),
             records=(queued("p", "q", position=1), held("p", "h", position=2)),
-            leases=(lease("lease-1", "p", "c"),),
+            leases=(lease(v7(0, 1), "p", "c"),),
         )
         view = View(state, T0)
         guard = HANDED.rows[0].guard
@@ -531,15 +552,188 @@ class PullSignatureTest(unittest.TestCase):
         self.assertEqual(inspect.get_annotations(Queue.pull)["return"], Batch | NoPocketAvailable)
 
 
+class _ScriptedLeaseIds:
+    """Hands back scripted ids first, then falls back to `next_uuid_v7`."""
+
+    def __init__(self, script: list[int]) -> None:
+        self._script = list(script)
+        self.seen: list[tuple[Timestamp, int]] = []
+
+    def next_id(self, at: Timestamp, last: int) -> int:
+        self.seen.append((at, last))
+        if self._script:
+            return self._script.pop(0)
+        return next_uuid_v7(at, last, 0)
+
+
+class _SteppingClock:
+    """Advances by 1 ms on every read and counts reads."""
+
+    def __init__(self, start: Timestamp) -> None:
+        self._next = start
+        self.reads = 0
+
+    def now(self) -> Timestamp:
+        self.reads += 1
+        value = self._next
+        self._next += 1
+        return value
+
+
+class LeaseIdsTest(unittest.TestCase):
+    """Lease-id scenarios S104 to S107 (decision 0025)."""
+
+    # scenario: S104
+    def test_lease_ids_only_rise_and_a_stepped_id_does_not_move_the_queues_time(self) -> None:
+        clock = FakeClock(T0)
+        source = _ScriptedLeaseIds([])
+        queue = Queue(Config(lease_ttl=LEASE_TTL), clock=clock, lease_ids=source)
+        for p in ("a", "b", "c", "d"):
+            publish(queue, p, "r0")
+        first = batch(queue, "c1", 1).lease
+        second = batch(queue, "c2", 1).lease
+        self.assertGreater(second, first)
+        self.assertEqual((first >> 80, second >> 80), (T0, T0))
+
+        clock.set(T0 + 100)
+        third = batch(queue, "c3", 1).lease
+        self.assertEqual(third >> 80, T0 + 100)
+
+        # Clock set back below queue.latest: Queue hands held time at = T0 + 100,
+        # so both the id's timestamp and granted_at stay T0 + 100 while the id rises.
+        clock.set(T0 + 50)
+        fourth = batch(queue, "c4", 1).lease
+        self.assertGreater(fourth, third)
+        self.assertEqual(fourth >> 80, T0 + 100)
+        self.assertEqual(source.seen[3][0], T0 + 100, "Queue hands source the held time at")
+        fourth_lease = active_lease(queue.snapshot(), "c4")
+        assert fourth_lease is not None
+        self.assertEqual((fourth_lease.granted_at, fourth_lease.expires_at), (T0 + 100, T0 + 100 + LEASE_TTL))
+
+        # Rollover at max_v7_at(T0) steps id to T0 + 1 while granted_at and latest stay T0.
+        rollover = _ScriptedLeaseIds([compose_v7(T0, MAX_COUNTER_74)])
+        q2 = Queue(Config(lease_ttl=LEASE_TTL), clock=FakeClock(T0), lease_ids=rollover)
+        for p in ("p1", "p2", "p3"):
+            publish(q2, p, "r0")
+        full = batch(q2, "c1", 1).lease
+        stepped = batch(q2, "c2", 1).lease
+        self.assertGreater(stepped, full)
+        self.assertEqual(stepped >> 80, T0 + 1)
+        self.assertEqual(q2.snapshot().latest, T0, "a stepped id leaves queue.latest alone")
+        stepped_lease = active_lease(q2.snapshot(), "c2")
+        assert stepped_lease is not None
+        self.assertEqual((stepped_lease.granted_at, stepped_lease.expires_at), (T0, T0 + LEASE_TTL))
+
+        after_step = batch(q2, "c3", 1).lease
+        self.assertGreater(after_step, stepped)
+        self.assertEqual(after_step >> 80, T0 + 1)
+        self.assertEqual(q2.snapshot().latest, T0)
+        after_lease = active_lease(q2.snapshot(), "c3")
+        assert after_lease is not None
+        self.assertEqual((after_lease.granted_at, after_lease.expires_at), (T0, T0 + LEASE_TTL))
+
+    # scenario: S105
+    def test_a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state(self) -> None:
+        stepping = _SteppingClock(T0)
+        q_step = Queue(Config(lease_ttl=LEASE_TTL), clock=stepping, lease_ids=_ScriptedLeaseIds([]))
+        publish(q_step, "p", "r0")
+        reads_before = stepping.reads
+        ans = batch(q_step, "c1", 1)
+        self.assertEqual(stepping.reads - reads_before, 1)
+        claimed = active_lease(q_step.snapshot(), "c1")
+        assert claimed is not None
+        self.assertEqual(ans.lease >> 80, claimed.granted_at)
+
+        # 0 on first claim, active repeat, lower id, and ended-lease repeat each fail with Defect.
+        clock = FakeClock(T0)
+        q_zero = Queue(Config(lease_ttl=LEASE_TTL), clock=clock, lease_ids=_ScriptedLeaseIds([0]))
+        publish(q_zero, "a", "r0")
+        before = q_zero.snapshot()
+        rb = clock.reads
+        with self.assertRaisesRegex(Defect, "is not above last_lease_id"):
+            q_zero.pull("c1", 1)
+        self.assertEqual((clock.reads - rb, q_zero.snapshot()), (1, before))
+
+        first = v7(T0, 5)
+        lower = v7(T0, 4)
+        clock = FakeClock(T0)
+        q = Queue(Config(lease_ttl=LEASE_TTL), clock=clock, lease_ids=_ScriptedLeaseIds([first, first, lower, first]))
+        for p in ("a", "b"):
+            publish(q, p, "r0")
+        self.assertEqual(batch(q, "c1", 1).lease, first)
+        for label in ("active repeat", "lower id"):
+            before = q.snapshot()
+            rb = clock.reads
+            with self.subTest(case=label), self.assertRaisesRegex(Defect, "is not above last_lease_id"):
+                q.pull("c2", 1)
+            self.assertEqual((clock.reads - rb, q.snapshot()), (1, before))
+        q.release("c1", first)
+        before = q.snapshot()
+        rb = clock.reads
+        with self.assertRaisesRegex(Defect, "is not above last_lease_id"):
+            q.pull("c2", 1)
+        self.assertEqual((clock.reads - rb, q.snapshot()), (1, before))
+
+    # scenario: S106
+    def test_a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state(self) -> None:
+        wrong_ver = ((T0 + 200) << 80) | (4 << 76) | (2 << 62) | 1
+        wrong_var = ((T0 + 200) << 80) | (7 << 76) | (3 << 62) | 1
+        for bad in (wrong_ver, wrong_var):
+            clock = FakeClock(T0)
+            q = Queue(Config(lease_ttl=LEASE_TTL), clock=clock, lease_ids=_ScriptedLeaseIds([v7(T0, 0), bad]))
+            publish(q, "a", "r0")
+            publish(q, "b", "r0")
+            batch(q, "c1", 1)
+            before, rb = q.snapshot(), clock.reads
+            with self.subTest(bad=hex(bad)), self.assertRaises(Defect):
+                q.pull("c2", 1)
+            self.assertEqual((clock.reads - rb, q.snapshot()), (1, before))
+
+        # at >= 2^48 raises Defect and changes nothing.
+        clock = FakeClock(MAX_TS_48 + 1)
+        q_over = Queue(Config(lease_ttl=LEASE_TTL), clock=clock, lease_ids=_ScriptedLeaseIds([]))
+        publish(q_over, "a", "r0")
+        before, rb = q_over.snapshot(), clock.reads
+        with self.assertRaises(Defect):
+            q_over.pull("c1", 1)
+        self.assertEqual((clock.reads - rb, q_over.snapshot()), (1, before))
+
+        # Exhausted at MAX_UUIDV7 raises Defect and changes nothing.
+        clock = FakeClock(T0)
+        q_max = Queue(
+            Config(lease_ttl=LEASE_TTL), clock=clock, lease_ids=_ScriptedLeaseIds([compose_v7(MAX_TS_48, MAX_COUNTER_74)])
+        )
+        publish(q_max, "a", "r0")
+        publish(q_max, "b", "r0")
+        batch(q_max, "c1", 1)
+        before, rb = q_max.snapshot(), clock.reads
+        with self.assertRaises(Defect):
+            q_max.pull("c2", 1)
+        self.assertEqual((clock.reads - rb, q_max.snapshot()), (1, before))
+
+    # scenario: S107
+    def test_every_lease_has_a_unique_id_at_or_below_the_last_granted(self) -> None:
+        queue, _ = two_pockets()
+        first = batch(queue, "c1", 1).lease
+        second = batch(queue, "c2", 1).lease
+        state = queue.snapshot()
+        self.assertEqual(len(state.leases), 2)
+        self.assertLess(first, second)
+        self.assertEqual(state.last_lease_id, second)
+        self.assertEqual(check(state), ())
+
+
 class DuplicateLeaseIdTest(unittest.TestCase):
     def test_a_claim_with_an_existing_lease_id_raises_defect_and_leaves_latest_alone(self) -> None:
+        dup = v7(100, 0)
+
         class DuplicateLeaseIds:
             def __init__(self) -> None:
                 self.drawn = 0
 
-            def next_id(self) -> str:
+            def next_id(self, at: Timestamp, last: int) -> int:
                 self.drawn += 1
-                return "dup-lease"
+                return dup
 
         clock = FakeClock(100)
         lease_ids = DuplicateLeaseIds()
@@ -548,12 +742,12 @@ class DuplicateLeaseIdTest(unittest.TestCase):
         publish(queue, "p2", "k2")
 
         first = batch(queue, "c1", 10)
-        self.assertEqual((first.lease, first.pocket), ("dup-lease", "p1"))
+        self.assertEqual((first.lease, first.pocket), (dup, "p1"))
         self.assertEqual(queue.snapshot().latest, 100)
 
         clock.set(500)
         before = queue.snapshot()
-        with self.assertRaises(Defect):
+        with self.assertRaisesRegex(Defect, "is not above last_lease_id"):
             queue.pull("c2", 10)
         self.assertEqual(lease_ids.drawn, 2)
         self.assertEqual(queue.snapshot(), before)

@@ -554,7 +554,7 @@ mod tests {
 
     use super::{Limits, Refusal, bounded, router};
     use crate::actor::{self, Readiness, Stopped};
-    use crate::{EpochSerialLeaseIds, ServeConfig, SystemClock};
+    use crate::{ServeConfig, SystemClock, UuidV7LeaseIds};
 
     /// How long one request may take before the test fails.
     const BOUND: Duration = Duration::from_secs(5);
@@ -622,7 +622,7 @@ mod tests {
         readiness: &watch::Sender<Readiness>,
         bound: Duration,
     ) -> (Router, impl Future + use<>) {
-        let lease_ids = EpochSerialLeaseIds::starting_at(1);
+        let lease_ids = UuidV7LeaseIds::seeded(1);
         let queue = Queue::new(Config::default(), SystemClock::new().unwrap(), lease_ids).unwrap();
         let (_stop, stopping) = watch::channel(false);
         let ticks = actor::tick_lane().1;
@@ -684,7 +684,7 @@ mod tests {
     const SETTLE: &str = r#"{"consumer_id": "c", "record_key": "k"}"#;
     const CONSUMER: &str = r#"{"consumer_id": "c"}"#;
     fn lease(action: &str) -> String {
-        format!("/leases/00000000000000000000000000000001/{action}")
+        format!("/leases/00000000-0000-7000-8000-000000000001/{action}")
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

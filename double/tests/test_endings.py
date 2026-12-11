@@ -336,12 +336,12 @@ class ConsumerViewTest(unittest.TestCase):
         publish(queue, "pk", "queued", 1, b"q")
         publish(queue, "other", "x", 1, b"x")
         lease_id = batch(queue, "c1", 1).lease
-        batch(queue, "c2", 10)
+        other_lease_id = batch(queue, "c2", 10).lease
         publish(queue, "pk", "k", 3, b"v3")
         self.assertEqual(queue.snapshot().superseded, (), "v1 is held, not shed")
         view = queue.lease_view("c1")
         assert view is not None
-        self.assertEqual((view.pocket, view.expires_at), ("pk", T0 + LEASE_TTL))
+        self.assertEqual((view.lease_id, view.pocket, view.expires_at), (lease_id, "pk", T0 + LEASE_TTL))
         self.assertEqual([held.key for held in view.records], ["k"], "only the held records")
         self.assertEqual((view.records[0].held_rank, view.records[0].held_payload), (1, b"v1"), "the held version")
         self.assertEqual(view.records[0].mark, Mark.UNSETTLED)
@@ -349,4 +349,5 @@ class ConsumerViewTest(unittest.TestCase):
         self.assertIsNone(queue.lease_view("c1"))
         other = queue.lease_view("c2")
         assert other is not None
+        self.assertEqual(other.lease_id, other_lease_id)
         self.assertEqual([held.key for held in other.records], ["x"])

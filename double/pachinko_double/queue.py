@@ -34,7 +34,7 @@ from typing import Any
 from . import consuming, decay, expiry, lease_end, publish, pull, settle
 from .config import Config
 from .consuming import LeaseView
-from .effects import Clock, LeaseIds
+from .effects import Clock, LeaseIds, is_uuid_v7
 from .inspection import ConfigValues, Snapshot, View
 from .invariants import InvariantsBroken, check
 from .model import DeadLetter, Lease, LeaseStatus, Pocket, Record, SupersededRecord, Timestamp
@@ -72,16 +72,18 @@ class _State:
     """
 
     next_position: int = 0
+    last_lease_id: int = 0
     latest: Timestamp | None = None
     pockets: dict[str, Pocket] = field(default_factory=dict)
     records: dict[tuple[str, str], Record] = field(default_factory=dict)
-    leases: dict[str, Lease] = field(default_factory=dict)
+    leases: dict[int, Lease] = field(default_factory=dict)
     superseded: list[SupersededRecord] = field(default_factory=list)
     dead_letters: list[DeadLetter] = field(default_factory=list)
 
     def copy(self) -> "_State":
         return _State(
             next_position=self.next_position,
+            last_lease_id=self.last_lease_id,
             latest=self.latest,
             pockets=dict(self.pockets),
             records=dict(self.records),
@@ -94,6 +96,7 @@ class _State:
         return Snapshot(
             config=config,
             next_position=self.next_position,
+            last_lease_id=self.last_lease_id,
             latest=self.latest,
             pockets=tuple(self.pockets.values()),
             records=tuple(self.records.values()),
@@ -183,16 +186,26 @@ class Outcome:
         self._state.next_position = position + 1
         return position
 
-    def draw_lease_id(self) -> str:
-        """The next lease id, drawn straight from the queue's shared source.
+    def draw_lease_id(self, at: Timestamp) -> int:
+        """`let lease_id = new_lease_id(at, queue.last_lease_id)` with
+        `requires: lease_id > queue.last_lease_id` and
+        `ensures: queue.last_lease_id = lease_id`, where `at` is the claim's
+        held time `max(now, queue.latest)` (its `granted_at`).
 
-        The draw is not part of the working copy, so nothing gives it back: an
-        outcome that draws an id and is then refused, raises a defect or
-        breaks an invariant commits nothing, yet the id stays drawn. Only
-        `PullClaimsFrontPocket` draws one (spec note N15); whether a draw may
-        survive an outcome that is not committed is PD01's open point.
+        Only `PullClaimsFrontPocket` calls this (spec note N15). The new id
+        must be strictly above `last_lease_id` and a 128-bit version 7 UUID
+        (`ver = 0b0111`, `var = 0b10`); otherwise `Defect` is raised before the
+        working copy commits, leaving `last_lease_id`, `latest`, and the rest
+        of the queue unchanged.
         """
-        return self._lease_ids.next_id()
+        last = self._state.last_lease_id
+        lease_id = self._lease_ids.next_id(at, last)
+        if lease_id <= last:
+            raise Defect(f"lease id {lease_id!r} is not above last_lease_id {last!r}")
+        if not is_uuid_v7(lease_id):
+            raise Defect(f"lease id {lease_id!r} is not an RFC 9562 version 7 UUID")
+        self._state.last_lease_id = lease_id
+        return lease_id
 
     def emit(self, event: Any) -> None:
         self.events.append(event)
@@ -261,21 +274,21 @@ class Queue:
 
     # Ack and nack --------------------------------------------------------
 
-    def ack(self, consumer_id: str, lease_id: str, record_key: str) -> None:
+    def ack(self, consumer_id: str, lease_id: int, record_key: str) -> None:
         """`Ack(consumer, lease, record_key)`, naming the lease by its id; it answers nothing."""
         self._apply(settle.ACK, settle.Ack(consumer_id, lease_id, record_key))
 
-    def nack(self, consumer_id: str, lease_id: str, record_key: str) -> None:
+    def nack(self, consumer_id: str, lease_id: int, record_key: str) -> None:
         """`Nack(consumer, lease, record_key)`, naming the lease by its id; it answers nothing."""
         self._apply(settle.NACK, settle.Nack(consumer_id, lease_id, record_key))
 
     # Renew and release ---------------------------------------------------
 
-    def renew(self, consumer_id: str, lease_id: str) -> None:
+    def renew(self, consumer_id: str, lease_id: int) -> None:
         """`Renew(consumer, lease)`, naming the lease by its id (N05); it answers nothing."""
         self._apply(settle.RENEW, settle.Renew(consumer_id, lease_id))
 
-    def release(self, consumer_id: str, lease_id: str) -> None:
+    def release(self, consumer_id: str, lease_id: int) -> None:
         """`Release(consumer, lease)`, naming the lease by its id; it answers nothing.
 
         The release and every `Freed` it sends are one outcome, checked once.

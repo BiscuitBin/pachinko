@@ -34,12 +34,13 @@ from .fixtures import (
     scenario_setting,
     snapshot,
     two_pockets,
+    v7,
 )
 from .test_publish import pocket_order
 from .test_pull import RecordingOutcome
 
 
-def short_lease() -> tuple[Queue, FakeClock, str]:
+def short_lease() -> tuple[Queue, FakeClock, int]:
     """A 10 ms lease_ttl and one record held under c1's lease, pulled at T0."""
     queue, clock, _ = scenario_setting(lease_ttl=10)
     queue.publish("pk", "k", 1, b"v")
@@ -69,17 +70,17 @@ class RenewGuardTest(unittest.TestCase):
             pockets=(pocket("p", PocketStatus.LEASED, position=0), pocket("q", PocketStatus.IDLE, position=None)),
             records=(held("p", "k", position=1),),
             leases=(
-                lease("lease-1", "p", "c1"),
-                lease("lease-0", "q", "c1", LeaseStatus.RELEASED, granted_at=0, expires_at=10, ended_at=5),
+                lease(v7(0, 1), "p", "c1"),
+                lease(v7(0, 0), "q", "c1", LeaseStatus.RELEASED, granted_at=0, expires_at=10, ended_at=5),
             ),
         )
         view = View(state, T0)
         (row,) = RENEW.rows
         cases = {
-            ("c1", "lease-1"): True,
-            ("c2", "lease-1"): False,
-            ("c1", "lease-0"): False,
-            ("c1", "no-such-lease"): False,
+            ("c1", v7(0, 1)): True,
+            ("c2", v7(0, 1)): False,
+            ("c1", v7(0, 0)): False,
+            ("c1", v7(0, 999)): False,
         }
         self.assertEqual({case: row.guard(view, Renew(*case)) for case in cases}, cases)
 
@@ -93,9 +94,9 @@ class RenewRefusalTest(unittest.TestCase):
         clock.advance(3)
         before = queue.snapshot()
         with self.assertRaises(LeaseFenced) as raised:
-            queue.renew("c1", "never-issued")
+            queue.renew("c1", v7(0, 999))
         refused = raised.exception
-        self.assertEqual((refused.action, refused.consumer_id, refused.lease_id), ("Renew", "c1", "never-issued"))
+        self.assertEqual((refused.action, refused.consumer_id, refused.lease_id), ("Renew", "c1", v7(0, 999)))
         self.assertEqual(queue.snapshot(), before)
         self.assertEqual([lease.id for lease in before.leases], [lease_id])
 
@@ -105,7 +106,7 @@ def records_of(state: Snapshot, pocket_key: str) -> dict[str, Record]:
     return {record.key: record for record in state.records_by_pocket[pocket_key]}
 
 
-def ended_lease(state: Snapshot, lease_id: str) -> Lease:
+def ended_lease(state: Snapshot, lease_id: int) -> Lease:
     """The lease with this id; an ended lease stays in the state (spec note N24)."""
     (found,) = (lease for lease in state.leases if lease.id == lease_id)
     return found
@@ -208,13 +209,13 @@ class FencingTest(unittest.TestCase):
         queue, clock, theirs = short_lease()
         clock.set(T0 + 500)
         reads = clock.reads
-        actions: dict[str, Callable[[str], None]] = {
+        actions: dict[str, Callable[[int], None]] = {
             "Ack": lambda lease_id: queue.ack("stranger", lease_id, "k"),
             "Nack": lambda lease_id: queue.nack("stranger", lease_id, "k"),
             "Renew": lambda lease_id: queue.renew("stranger", lease_id),
             "Release": lambda lease_id: queue.release("stranger", lease_id),
         }
-        for lease_id in ("never-issued", theirs):
+        for lease_id in (v7(0, 999), theirs):
             for action, act in actions.items():
                 with self.subTest(lease=lease_id, action=action):
                     fenced = refused(self, queue, LeaseFenced, lambda: act(lease_id))
@@ -245,7 +246,7 @@ class FencingTest(unittest.TestCase):
             (lambda: queue.nack("c2", lease_id, "k"), lease_id),
             (lambda: queue.renew("c2", lease_id), lease_id),
             (lambda: queue.release("c2", lease_id), lease_id),
-            (lambda: queue.renew("c1", "never-issued"), "never-issued"),
+            (lambda: queue.renew("c1", v7(0, 999)), v7(0, 999)),
         ):
             err = refused(self, queue, LeaseFenced, action)
             self.assertEqual(err.lease_id, target_lease)
@@ -324,7 +325,7 @@ class FencingTest(unittest.TestCase):
         mine = batch(queue, "c1", 10).lease
         batch(queue, "c2", 10)
 
-        def others(lease_id: str) -> dict[str, Callable[[], None]]:
+        def others(lease_id: int) -> dict[str, Callable[[], None]]:
             return {
                 "Ack": lambda: queue.ack("c2", lease_id, "a1"),
                 "Nack": lambda: queue.nack("c2", lease_id, "a1"),
@@ -359,7 +360,7 @@ class ResetsOnHandBuiltStatesTest(unittest.TestCase):
             config=config(max_consecutive_expiries=5),
             pockets=(pocket("p", PocketStatus.LEASED, position=0, consecutive_expiries=2),),
             records=(held("p", "k", position=1, mark=mark, nacked_at=T0 if mark is Mark.NACKED else None), *more),
-            leases=(lease("lease-1", "p", "c1", granted_at=T0, expires_at=T0 + 1_000),),
+            leases=(lease(v7(0, 1), "p", "c1", granted_at=T0, expires_at=T0 + 1_000),),
         )
         return View(state, T0 + 7)
 
@@ -369,13 +370,13 @@ class ResetsOnHandBuiltStatesTest(unittest.TestCase):
         return [(e.consecutive_expiries, e.status) for kind, e in outcome.writes if isinstance(e, Pocket)]
 
     def test_a_first_mark_resets_the_count(self) -> None:
-        for table, trigger in ((ACK, Ack("c1", "lease-1", "k")), (NACK, Nack("c1", "lease-1", "k"))):
+        for table, trigger in ((ACK, Ack("c1", v7(0, 1), "k")), (NACK, Nack("c1", v7(0, 1), "k"))):
             with self.subTest(table=table.trigger):
                 written = self.pockets_written(table, self.view(Mark.UNSETTLED), trigger)
                 self.assertEqual(written, [(0, PocketStatus.LEASED)])
 
     def test_a_repeat_leaves_the_pocket(self) -> None:
-        cases = ((ACK, Mark.ACKED, Ack("c1", "lease-1", "k")), (NACK, Mark.NACKED, Nack("c1", "lease-1", "k")))
+        cases = ((ACK, Mark.ACKED, Ack("c1", v7(0, 1), "k")), (NACK, Mark.NACKED, Nack("c1", v7(0, 1), "k")))
         for table, mark, trigger in cases:
             with self.subTest(table=table.trigger):
                 self.assertEqual(self.pockets_written(table, self.view(mark), trigger), [])
@@ -383,6 +384,6 @@ class ResetsOnHandBuiltStatesTest(unittest.TestCase):
     def test_a_release_resets_the_count_whichever_way_the_pocket_goes(self) -> None:
         requeue = self.view(Mark.ACKED, queued("p", "q", position=3))
         idle = self.view(Mark.ACKED)
-        release = Release("c1", "lease-1")
+        release = Release("c1", v7(0, 1))
         self.assertEqual(self.pockets_written(RELEASE, requeue, release), [(0, PocketStatus.QUEUED)])
         self.assertEqual(self.pockets_written(RELEASE, idle, release), [(0, PocketStatus.IDLE)])

@@ -79,9 +79,10 @@ A then B, and both expire at 20. A has the earlier pocket position.
 Both implementations report B then A (`TickAppliesInOrder`), breaking equal `expires_at`
 ties by grant order regardless of `LeaseId`: Python stores active leases in grant order,
 and Rust indexes active leases by `(expires_at, grant_sequence, lease_id)` using a
-monotonic `u128` grant sequence. Scenario `S103` pins the non-monotonic-id variant in
-both implementations (granting the first lease with id `30` / `lease-30` and the second
-with `10` / `lease-10`, and asserting that both report `30` then `10`). HTTP sees the
+monotonic `u128` grant sequence. Scenario `S103` pins equal-expiry grant order over
+reverse renewal order in both implementations, and `Leases`'s unit test pins descending
+ids (`20` then `10`) directly on the due index, independent of `Queue`'s strictly rising
+`UUIDv7` check. HTTP sees the
 completed lapses and the available pockets, while the operator sees two lapses and zero
 decays for tick 20.
 

@@ -130,6 +130,10 @@ given {
 entity Queue {
     next_position: Integer
     latest: Timestamp
+    -- The id of the lease granted last, as a number. Every lease granted
+    -- after it takes an id above it, so no id is given twice, whether or
+    -- not the lease that had it is still kept.
+    last_lease_id: Integer
 }
 
 -- The party the Consuming surface faces, named by the consumer id it
@@ -278,7 +282,18 @@ entity DeadLetter {
     }
 }
 
+-- id names the lease to its consumer: a batch carries it and every ack,
+-- nack, renew and release presents it. It is a UUIDv7 (RFC 9562), held
+-- here as its 128-bit value; its text form is the wire's. It is unique
+-- for the deployment's life and never given to a second lease. A lease
+-- may be forgotten once the outcome that ends it is over: the rule that
+-- ends it and the rules that answer its Freed are one outcome, and those
+-- rules read its pocket and its consumer. Outside that outcome every rule
+-- that acts under a lease requires it to be active, so an id that names
+-- no active lease is refused whether or not its lease is still kept.
+-- Decided by the maintainer on 2026-11-24 and 2026-12-07.
 entity Lease {
+    id: Integer
     pocket: Pocket
     consumer: String
     status: active | released | expired
@@ -585,6 +600,12 @@ rule ReviveParkedPocket {
 -- count and none when n is not positive. min_by and min are black boxes:
 -- the element with the smallest key, and the smaller of two integers.
 --
+-- new_lease_id(at, last) is a black box: a UUIDv7 (RFC 9562) as its
+-- 128-bit value, above last. Its timestamp is at (the claim's held
+-- time, max(now, queue.latest)), and never a second reading of the
+-- clock. Where no id stamped at would be above last, it is stamped with
+-- last's timestamp or the next one; granted_at and queue.latest stay at.
+--
 -- A pull emits Handed for each record of the batch and HoldRecord moves
 -- that record to held; the whole pull is one outcome, the chain is how a
 -- per-record transition is written. Release and expiry emit Freed the
@@ -633,7 +654,12 @@ rule PullClaimsFrontPocket {
     -- this cannot fail.
     requires: pocket.status = queued
     let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
+    let lease_id = new_lease_id(at, queue.last_lease_id)
+    -- Restates new_lease_id: the id it gives is above the last id
+    -- granted, so this cannot fail.
+    requires: lease_id > queue.last_lease_id
     ensures: Lease.created(
+        id: lease_id,
         pocket: pocket,
         consumer: consumer,
         status: active,
@@ -641,12 +667,13 @@ rule PullClaimsFrontPocket {
         expires_at: at + config.lease_ttl
     )
     ensures: pocket.status = leased
+    ensures: queue.last_lease_id = lease_id
     ensures:
         for record in batch:
             Handed(pocket: pocket, record_key: record.key)
     ensures: Batch(
         consumer: consumer,
-        lease: Lease{pocket: pocket, consumer: consumer, status: active},
+        lease: Lease{id: lease_id},
         pocket: pocket,
         records: batch
     )
@@ -1155,6 +1182,20 @@ invariant DeadLetterTtlNonNegative {
     config.dead_letter_ttl >= 0.seconds
 }
 
+-- Over the leases that are kept. That an id is never given to a second
+-- lease, kept or forgotten, is the LeaseIdsNeverReused guarantee.
+invariant UniqueLeaseId {
+    for a in Leases:
+        for b in Leases:
+            a != b implies a.id != b.id
+}
+
+-- Over the leases that are kept: none has an id above the last granted.
+invariant LeaseIdsBelowLast {
+    for l in Leases:
+        l.id <= queue.last_lease_id
+}
+
 invariant OnePocketPerKey {
     for a in Pockets:
         for b in Pockets:
@@ -1325,6 +1366,7 @@ surface Consuming {
 
     exposes:
         for lease in leases:
+            lease.id
             lease.pocket.key
             lease.expires_at
             for record in lease.pocket.held_records:
@@ -1362,6 +1404,12 @@ surface Consuming {
         -- or release carries that lease and succeeds only while it is
         -- active and the consumer's; one naming an ended lease is rejected
         -- rather than landing on a successor lease over the same pocket.
+
+    @guarantee LeaseIdsNeverReused
+        -- A lease's id is given to no other lease for the deployment's
+        -- life, whether the first lease is active, ended or forgotten.
+        -- Ids only rise: each lease's id is above the id of the lease
+        -- granted before it.
 
     @guarantee OldestFirst
         -- A batch holds the queued records with the smallest position,

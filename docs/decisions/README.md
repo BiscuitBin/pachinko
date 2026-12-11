@@ -53,9 +53,10 @@ Decision 0004 is superseded in part by decision 0011, which names the consequenc
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
 which replaces its deferral with the runtime the prototypes chose; 0014's consequences
 on the effects boundary stand. Decision 0024 reverses decision 0021's sentence that
-Quint Studio stays outside the repository; the rest of 0021 stands. Decision 0019 is
-superseded in part by decision 0027, which removes the two join routes and moves the
-batch publish route; the rest of 0019 stands. Two recipes in the
+Quint Studio stays outside the repository; the rest of 0021 stands. Decision 0019 is superseded in part by decision 0027, which removes the two join routes
+and moves the batch publish route, and by decision 0025, which replaces the
+epoch-and-serial lease-id source and 32-digit form with strictly rising RFC 9562
+version 7 UUIDs exposed on the lease read; the rest of 0019 stands. Two recipes in the
 gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
 `just metrics`, and decision 0008 holds gate 8, `just effects`.
 

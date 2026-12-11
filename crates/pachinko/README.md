@@ -6,7 +6,7 @@
 owner task holds the queue in memory and applies every command in arrival order; the
 service supplies the library's real effects, `SystemClock` (which anchors
 `SystemTime::now()` once at startup and adds monotonic `Instant::elapsed()`) and
-`EpochSerialLeaseIds`.
+`UuidV7LeaseIds`.
 
 From the repository root, `just build` builds both crates. Then:
 

@@ -63,24 +63,25 @@ waiting version. The publisher need not know which.
 A batch is:
 
 ```json
-{"outcome": "batch", "lease_id": "8c1f0e5a9b7d42e10000000000000001", "pocket_key": "tenant-a",
- "expires_at": 1762500000000, "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}
+{"outcome": "batch", "lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800", "pocket_key": "tenant-a",
+ "expires_at": 1762501066784, "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}
 ```
 
 Its records are the ones this pull handed out, oldest first. A lease is:
 
 ```json
-{"pocket_key": "tenant-a", "expires_at": 1762500000000,
+{"lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800", "pocket_key": "tenant-a",
+ "expires_at": 1762501066784,
  "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8=", "mark": "acked"}]}
 ```
 
 Its records are every record the lease holds, smallest position first, at the rank and
 payload each was handed out with, and each carries its `mark`: `unsettled`, `acked` or
 `nacked`. Only the lease read shows the mark; a batch's records have none. `expires_at`
-is milliseconds since the Unix epoch. `lease_id` is 32 lower-case hexadecimal digits,
-and the four lease routes name it in their path. The lease read carries no `lease_id`,
-because the specification's `exposes` does not; a consumer keeps the one its batch
-carried.
+is milliseconds since the Unix epoch. `lease_id` is a 36-character hyphenated lower-case
+RFC 9562 version 7 UUID (`8-4-4-4-12`), strictly rising across claims, carried on both
+batches and `GET /consumers/{consumer_id}/lease` and named in the path of the four lease
+routes.
 
 The lease id fences each action to the lease it was pulled under. An ack, nack, renew or
 release succeeds only while that lease is active and the consumer's: once a lease has
@@ -143,25 +144,31 @@ a pocket under a new lease, and is handed the records the lapse queued, up to it
 `no_pocket`.
 
 A lease route checks, in this order, the order of the rules' `requires`: the path's
-`lease_id` parses as 32 lower-case hexadecimal digits (400 `bad_request`, before
+`lease_id` parses as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`; upper case,
+mixed case, unhyphenated or any other shape is refused with 400 `bad_request`, before
 anything reaches the owner), the lease is active (409 `lease_not_active`, for a lease
 that has ended and one that never existed alike), the lease is the consumer id's (403
 `lease_not_yours`), and, for ack and nack, the lease's pocket holds the record (404
 `record_not_held`) and the record is not already marked the other way (409
-`mark_conflict`). The consumer id itself is never checked: one the service has never
-seen is answered by the same checks, `lease_not_active` for a lease that is not active
-and `lease_not_yours` for another id's active lease.
+`mark_conflict`). A well-formed 36-character hyphenated lower-case UUID whose version is
+not 7 (for example a UUIDv4) passes the parser and is answered 409 `lease_not_active`;
+this holds unconditionally for every `LeaseIds` implementation plugged into `Queue`,
+because the library rejects any id on claim whose version is not 7 or whose variant is
+not `0b10`. The consumer id itself is never checked: one the service has never seen is
+answered by the same checks, `lease_not_active` for a lease that is not active and
+`lease_not_yours` for another id's active lease.
 
 Every command reaches the queue through one owner task, in arrival order. A pull whose
 client has disconnected before the owner reaches it is skipped, so no lease is granted
 to nobody. A client that disconnects while its pull is being applied, or whose pull is
-answered 408, never sees the lease id, and the lease read does not carry one. The
-records of that lost batch stay held, visible through the lease read, and are not handed
-out again: the consumer's next pull is a pull within the same lease, which returns only
-records newly held, extends the lease and carries its id. To recover, pull with
-`{"limit": 0}`, which holds nothing more but returns the lease id, then release the
-lease, or act on the held records under it; otherwise the lease lapses at its
-`expires_at` once the consumer stops pulling.
+answered 408, never sees the batch reply, but its held records and `lease_id` are
+visible through `GET /consumers/{consumer_id}/lease`. The records of that lost batch
+stay held and are not handed out again: the consumer's next pull is a pull within the
+same lease, which returns only records newly held, extends the lease and carries its id.
+To recover without pulling more records, read `lease_id` and the held set from the lease
+read (or pull with `{"limit": 0}`, which also extends the lease), then act on the held
+records or release the lease; otherwise the lease lapses at its `expires_at` once the
+consumer stops pulling.
 
 A request body any route reads is at most `--max-body-bytes`, 16 MiB unless set: a longer
 body is refused with 413 `body_too_large`, by its `Content-Length` before it is read, or,
@@ -279,7 +286,7 @@ exhaustive map in `crates/pachinko/src/http.rs` gives each code its status:
 | `lease_not_yours` | 403 | A lease action names another consumer id's active lease. |
 | `record_not_held` | 404 | An ack or nack names a record the lease's pocket does not hold. |
 | `mark_conflict` | 409 | An ack names a record already nacked under the lease, or a nack one already acked; the first mark stands. |
-| `bad_request` | 400 | The body is not the JSON the route takes, a field is missing or unknown, a batch's `records` is empty, a payload is not base64, or a lease id is not 32 lower-case hexadecimal digits. |
+| `bad_request` | 400 | The body is not the JSON the route takes, a field is missing or unknown, a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
 | `too_many_rows` | 413 | A batch carries more rows than `--max-batch-rows`. |
 | `payload_too_large` | 413 | A payload decodes to more bytes than `--max-payload-bytes`; the message names the row. |
 | `body_too_large` | 413 | The request body is longer than `--max-body-bytes`. |

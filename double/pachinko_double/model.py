@@ -5,8 +5,8 @@ reference to another entity is that entity's key: `Record.pocket`,
 `Lease.pocket`, `SupersededRecord.pocket` and `DeadLetter.pocket` hold a pocket
 key. `Lease.consumer` and `DeadLetter.nacked_by` are a consumer id, a string in
 the specification too: a consumer is the id a caller sends, and no entity here.
-`Queue`'s one field, `next_position`, is held by the snapshot (see
-inspection.py).
+`Queue`'s two fields, `next_position` and `last_lease_id`, are held by the
+snapshot (see inspection.py).
 
 A field the specification declares `when status = ...` is present exactly in
 those states, so constructing an entity that breaks that raises `ValueError`.
@@ -139,11 +139,12 @@ class DeadLetter:
 class Lease:
     """A consumer's claim on one pocket.
 
-    `id` is the double's, not the specification's: an action names its lease by
-    it (spec note N05). `ended_at` is present exactly once the lease has ended.
+    `id` is the specification's lease id, a 128-bit version 7 UUID held as an
+    `int` (`Integer` in the specification, spec note N05). `ended_at` is
+    present exactly once the lease has ended.
     """
 
-    id: str
+    id: int
     pocket: str
     consumer: str
     status: LeaseStatus

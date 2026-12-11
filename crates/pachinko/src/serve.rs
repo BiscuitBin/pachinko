@@ -41,7 +41,7 @@ use tokio::time::timeout;
 
 use crate::actor::{self, QueueHandle, Readiness, ServiceQueue, Tick};
 use crate::http::{Limits, router};
-use crate::{EpochSerialLeaseIds, ServeConfig, ServeError, SystemClock};
+use crate::{ServeConfig, ServeError, SystemClock, UuidV7LeaseIds};
 
 /// What each task of the scope ends with.
 type TaskResult = Result<(), ServeError>;
@@ -148,7 +148,7 @@ pub(crate) fn run(config: &ServeConfig, out: &mut impl Write) -> Result<(), Serv
 /// Serves the HTTP API on `listener` over a fresh, empty queue until SIGTERM or
 /// SIGINT arrives, `stop`'s sender sends or is dropped, or a task fails.
 ///
-/// The queue reads [`SystemClock`] and draws [`EpochSerialLeaseIds`]; either failing
+/// The queue reads [`SystemClock`] and draws [`UuidV7LeaseIds`]; either failing
 /// to start ends `serve` before it answers anything.
 ///
 /// # Errors
@@ -191,7 +191,7 @@ pub async fn serve(
 /// The service's queue over the real clock and lease ids.
 fn service_queue(config: &ServeConfig) -> Result<ServiceQueue, ServeError> {
     let clock = SystemClock::new()?;
-    let lease_ids = EpochSerialLeaseIds::new()?;
+    let lease_ids = UuidV7LeaseIds::new()?;
     let queue = Queue::new(config.queue().clone(), clock, lease_ids)?;
     Ok(queue)
 }

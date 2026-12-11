@@ -556,7 +556,7 @@ async fn a_malformed_json_content_type_is_a_bad_request() {
 
 // obligation: surface-provides.Consuming
 fn lease_body_limit(client: &Client) {
-    let path = "/leases/00000000000000000000000000000001/ack";
+    let path = "/leases/00000000-0000-0000-0000-000000000001/ack";
     let body = json!({"consumer_id": "c1", "record_key": "k"}).to_string();
     let (status, reply) = client.send("POST", path, Some(&padded(&body, BODY_CAP + 1)));
     assert_eq!(

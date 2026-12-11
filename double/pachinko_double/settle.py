@@ -27,7 +27,7 @@ class Ack:
     """The trigger `Ack(consumer, lease, record_key)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
-    lease: str
+    lease: int
     record_key: str
 
 
@@ -36,7 +36,7 @@ class Nack:
     """The trigger `Nack(consumer, lease, record_key)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
-    lease: str
+    lease: int
     record_key: str
 
 
@@ -48,7 +48,7 @@ class Renew:
     """The trigger `Renew(consumer, lease)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
-    lease: str
+    lease: int
 
 
 @dataclass(frozen=True)
@@ -56,10 +56,10 @@ class Release:
     """The trigger `Release(consumer, lease)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
-    lease: str
+    lease: int
 
 
-def _lease(view: View, lease_id: str) -> Lease | None:
+def _lease(view: View, lease_id: int) -> Lease | None:
     """The lease with this id, or None when no lease has it."""
     for lease in view.state.leases:
         if lease.id == lease_id:
@@ -67,7 +67,7 @@ def _lease(view: View, lease_id: str) -> Lease | None:
     return None
 
 
-def _acting_lease(view: View, consumer: str, lease_id: str) -> Lease | None:
+def _acting_lease(view: View, consumer: str, lease_id: int) -> Lease | None:
     """The lease an action names, when it is active and the consumer's."""
     lease = _lease(view, lease_id)
     # requires: lease.status = active

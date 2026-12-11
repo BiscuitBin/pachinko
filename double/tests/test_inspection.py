@@ -14,7 +14,7 @@ from pachinko_double.model import (
     RecordStatus,
 )
 
-from .fixtures import DEFAULT_CONFIG, held, lease, letter, pocket, queued, shed, snapshot
+from .fixtures import DEFAULT_CONFIG, held, lease, letter, pocket, queued, shed, snapshot, v7
 
 
 class SnapshotShapeTest(unittest.TestCase):
@@ -24,6 +24,7 @@ class SnapshotShapeTest(unittest.TestCase):
             [
                 "config",
                 "next_position",
+                "last_lease_id",
                 "latest",
                 "pockets",
                 "records",
@@ -66,8 +67,8 @@ class DerivedSetsTest(unittest.TestCase):
         self.deferred = held(key="d", position=3, mark=Mark.NACKED, nacked_at=4, rank=2, held_rank=1, deferred_position=9)
         self.waiting = queued(key="q", position=4)
         self.other = queued(pocket="o", key="u", position=5)
-        self.active = lease(id="lease-2")
-        self.ended = lease(id="lease-1", status=LeaseStatus.RELEASED, ended_at=10)
+        self.active = lease(id=v7(0, 2))
+        self.ended = lease(id=v7(0, 1), status=LeaseStatus.RELEASED, ended_at=10)
         self.view = snapshot(
             pockets=(pocket(status=PocketStatus.LEASED), pocket("o", position=6)),
             records=(self.unsettled, self.acked, self.deferred, self.waiting, self.other),
@@ -93,7 +94,7 @@ class DerivedSetsTest(unittest.TestCase):
     def test_the_consumer_index_has_an_entry_only_for_an_id_that_holds_an_active_lease(self) -> None:
         # Nothing registers a consumer id, so the index is built from the
         # active leases: an id whose only lease has ended has no entry.
-        ended = lease(id="lease-0", consumer="d", status=LeaseStatus.RELEASED, ended_at=10)
+        ended = lease(id=v7(0, 0), consumer="d", status=LeaseStatus.RELEASED, ended_at=10)
         view = snapshot(pockets=(pocket(status=PocketStatus.LEASED),), leases=(ended, self.active))
         self.assertEqual(dict(view.active_leases_by_consumer), {"c": (self.active,)})
 
@@ -142,7 +143,7 @@ class EntityShapeTest(unittest.TestCase):
 
     def test_a_lease_has_ended_at_exactly_once_it_has_ended(self) -> None:
         with self.assertRaises(ValueError):
-            Lease("lease-1", "p", "c", LeaseStatus.ACTIVE, 0, 1, ended_at=1)
+            Lease(v7(0, 1), "p", "c", LeaseStatus.ACTIVE, 0, 1, ended_at=1)
         for status in (LeaseStatus.RELEASED, LeaseStatus.EXPIRED):
             with self.subTest(status=status), self.assertRaises(ValueError):
-                Lease("lease-1", "p", "c", status, 0, 1)
+                Lease(v7(0, 1), "p", "c", status, 0, 1)

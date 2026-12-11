@@ -358,16 +358,22 @@ class LatestTimeTest(unittest.TestCase):
         self.assertEqual(queue.snapshot().superseded[0].shed_at, -50)
 
         clock.set(-100)
-        lease_id = batch(queue, "c1", 10).lease
+        publish_answers_nothing(self, queue, "pk", "b", 1, b"b-stale")
         self.assertEqual(queue.snapshot().latest, -50, "a reading behind latest holds at latest")
+        self.assertEqual(queue.snapshot().superseded[-1].shed_at, -50)
+
+        # A claim needs a timestamp in the 48-bit UUIDv7 range (at >= 0).
+        clock.set(20)
+        lease_id = batch(queue, "c1", 10).lease
+        self.assertEqual(queue.snapshot().latest, 20)
         (active,) = queue.snapshot().leases
-        self.assertEqual(active.granted_at, -50)
+        self.assertEqual(active.granted_at, 20)
 
         clock.set(40)
         reads = clock.reads
         publish_answers_nothing(self, queue, "pk", "a", 4, b"a4")
         self.assertEqual(clock.reads, reads, "DeferBehindHeldVersion reads no clock")
-        self.assertEqual(queue.snapshot().latest, -50)
+        self.assertEqual(queue.snapshot().latest, 20)
 
         clock.set(60)
         publish_answers_nothing(self, queue, "pk", "a", 5, b"a5")
