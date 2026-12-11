@@ -308,7 +308,7 @@ now true, and catalog rows S031 and S032 pin the new behaviour.
 | --- | --- | --- |
 | `docs/specs/pachinko.allium` | shared, own lines | `requires: limit >= 1` in `PullClaimsFrontPocket`; the rule or refusal T43 decided for the gap; the `OldestFirst` wording; the comment above `PullWithinLease`; the Pull comment, if it must say which pulls reach `oldest` with a count that is not positive |
 | `crates/libpachinko/src/queue/pull.rs`, `error.rs`, `queue/types.rs`, `lib.rs` | shared, own lines | The guard before the claim; the answer T43 decided; the doc comments, the doctest and the table in `lib.rs` |
-| `crates/libpachinko/tests/queue/pull.rs`, `publish.rs`, `walk.rs`, `walk/model.rs`, `invariants.rs` | shared, own lines | S031 and S032; S022's last line; the walk's model, its reach labels and the required-label list |
+| `crates/libpachinko/tests/queue/pull.rs`, `publish.rs`, `expiry.rs`, `walk.rs`, `walk/model.rs`, `invariants.rs` | shared, own lines | S031, S032, S108 and S109; S022's last line; renumbered `PullClaimsFrontPocket` and `PullFindsNoPocket` obligation tags (including `expiry.rs`); the walk's model, its reach labels and the required-label list |
 | `crates/pachinko/src/http.rs`, `actor.rs`, `error.rs` | shared, own lines | The wire form of the answer T43 decided; the `Pull` command's doc comment |
 | `crates/pachinko/tests/http.rs` | shared, own lines | S031 over the wire, and a new home for its `rule-success.PullClaimsFrontPocket` tag if the wire suite needs one |
 | `docs/reference/testing.md` | shared, own lines | Rows S031 and S032, any new row, and the counts |
@@ -526,8 +526,16 @@ pattern and say so in the hand-back.
 set -o pipefail
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
-# the new guard is in the module (exit 0)
-rg -n 'requires: limit >= 1' docs/specs/pachinko.allium; echo "exit $?"
+# the new guard sits in PullClaimsFrontPocket and PullFindsNoPocket (1 each, exit 0)
+for r in PullClaimsFrontPocket PullFindsNoPocket; do
+  awk -v r="rule $r {" '$0 == r {on=1} on {print} on && /^}$/ {exit}' docs/specs/pachinko.allium | rg -c '^    requires: limit >= 1$'
+  echo "$r exit $?"
+done
+# PullClaimsNothing carries the complementary limit < 1 guard (1, exit 0)
+awk -v r="rule PullClaimsNothing {" '$0 == r {on=1} on {print} on && /^}$/ {exit}' docs/specs/pachinko.allium | rg -c '^    requires: limit < 1$'
+echo "PullClaimsNothing exit $?"
+# exactly two rules in the module carry requires: limit >= 1 (prints 2, exit 0)
+rg -c '^    requires: limit >= 1$' docs/specs/pachinko.allium; echo "exit $?"
 # positive control: the guarantee is found in the file the next search reads (exit 0)
 rg -c '@guarantee OldestFirst' docs/specs/pachinko.allium; echo "exit $?"
 # the old promise is gone from the module: rg must exit 1, so this prints "exit 0"
@@ -587,7 +595,7 @@ The step 0 positive controls at `6778e9b`: the stale-text search matched seven l
 `actor.rs:71`, `pull.rs:135`), and the stale-count search (Verification, as revised below)
 matched `double/pachinko_double/pull.py:14`, `double/pachinko_double/refusals.py:38`,
 `double/SPEC-NOTES.md:740` and `double/diagrams/unreachable-answers.svg:3` (exit 0). `just plan-spec pachinko` exit 0,
-241 obligations, kept by the manager for step 4's comparison.
+239 obligations (corrected from 241 at the T46-1 triage), kept by the manager for step 4's comparison.
 
 Step 7's three Quint cases, checked at `6778e9b`: none holds. `quint/pachinko.qnt` exists,
 its instance has `pullLimits = Set(-1, 0, 1, 2, 3)`, and "Not yet modelled" has no line
@@ -690,25 +698,35 @@ Checked against base `origin/quint-spec` at `6778e9b`:
 
 ### The specification
 
-Landed in `5ea8d3b` (`docs/specs/pachinko.allium`), followed by the Quint model in
-`45d339a`:
+Landed in `5ea8d3b` (`docs/specs/pachinko.allium`), revised under spec review T46-1,
+followed by the Quint model in `45d339a`:
 
 - Added `requires: limit >= 1` as the second `requires` of `PullClaimsFrontPocket`
-  (leaving the restatement comment on `requires: pocket.status = queued` untouched) and
-  of `PullFindsNoPocket`.
+  (with a real-guard comment above it, leaving the restatement comment on
+  `requires: pocket.status = queued` untouched) and of `PullFindsNoPocket`.
 - Added `rule PullClaimsNothing` (`when: Pull(consumer, limit)`,
   `requires: not exists Lease{consumer: consumer, status: active}`,
   `requires: limit < 1`, `ensures: NothingClaimed(consumer: consumer)`), reading no clock
   and drawing no lease id.
 - Extended the comment above `PullWithinLease` to explain that only a pull inside a held
-  lease answers an empty batch for a limit below 1, and reworded `@guarantee OldestFirst`.
+  lease answers an empty batch for a limit below 1 (citing the 2026-11-24, 2026-12-07 and
+  2026-12-10 rulings), updated the Clock comment ("A pull's rule emits its answer"), and
+  reworded `@guarantee OldestFirst`.
 - Manager checks at `5ea8d3b`: `just check-specs` exit 0, `just analyse-specs` exit 0
-  (no diagnostics, no findings), `just plan-spec pachinko` exit 0 (241 to 246
-  obligations: added `rule-failure.PullClaimsFrontPocket.5`,
-  `rule-failure.PullFindsNoPocket.3`, `rule-success.PullClaimsNothing`,
-  `rule-failure.PullClaimsNothing.1`, `rule-failure.PullClaimsNothing.2`; shifted
-  `PullClaimsFrontPocket` `.2`/`.3`/`.4` to `.3`/`.4`/`.5` and `PullFindsNoPocket` `.2`
-  to `.3`). Every `// obligation:` tag in `crates/` moved with them.
+  (no diagnostics, no findings), `just plan-spec pachinko` exit 0, 239 to 244 obligations
+  (corrected from 241 to 246 at the T46-1 triage):
+  - Renumbered tags in `crates/` (highest down):
+    - `rule-failure.PullClaimsFrontPocket.4` -> `.5` (`crates/libpachinko/tests/queue/pull.rs`, `S105`)
+    - `rule-failure.PullClaimsFrontPocket.3` -> `.4` (`crates/libpachinko/tests/queue/pull.rs`, restatement note)
+    - `rule-failure.PullClaimsFrontPocket.2` -> `.3` (`crates/libpachinko/tests/queue/pull.rs`, `S033`; `crates/libpachinko/tests/queue/expiry.rs`, `S034`)
+    - `rule-failure.PullFindsNoPocket.2` -> `.3` (`crates/libpachinko/tests/queue/pull.rs`, `S038`)
+    - `crates/pachinko/tests/http.rs`: `S031` wire moved from `rule-success.PullClaimsFrontPocket` to `rule-success.PullClaimsNothing`; `rule-success.PullClaimsFrontPocket` added to `S028` (`limit_pages`)
+  - New tags in `crates/`:
+    - `rule-failure.PullClaimsFrontPocket.2` on `S031` and `S032` (`crates/libpachinko/tests/queue/pull.rs`)
+    - `rule-failure.PullFindsNoPocket.2` on `S108` (`crates/libpachinko/tests/queue/pull.rs`)
+    - `rule-success.PullClaimsNothing` on `S031`, `S032` and `S108` (`crates/libpachinko/tests/queue/pull.rs`) and `S031` wire (`crates/pachinko/tests/http.rs`)
+    - `rule-failure.PullClaimsNothing.1` on `S109` (`crates/libpachinko/tests/queue/pull.rs`)
+    - `rule-failure.PullClaimsNothing.2` on `S033` (`crates/libpachinko/tests/queue/pull.rs`)
 
 Every combination of `(active lease, queued pocket, limit)` is answered by exactly one
 Pull rule:
@@ -805,6 +823,10 @@ AssertionError: Lists differ: ['PullFindsNoPocket'] != ['PullClaimsNothing']
 
 ### Verification output
 
+The guard probe in `Verification` was revised at T46-1 (B02) to check each rule
+(`PullClaimsFrontPocket`, `PullFindsNoPocket`, `PullClaimsNothing`) individually with
+`awk` plus the module-wide count (`2`).
+
 Local sandbox checks run before pushing (gates requiring tools not installed in this
 sandbox — `just check`, `just coverage`, `just effects`, `just semver`, `just check-docs`,
 `just metrics`, `just python-double` on Python 3.14 and `just verify-quint` — are left
@@ -821,9 +843,12 @@ for the manager):
   (Python 3.12 in sandbox; manager runs `just python-double` on Python 3.14): exit 0 (308 tests, `OK`)
 - SVG XML validation (`xml.etree.ElementTree.parse` on `double/diagrams/unreachable-answers.svg`
   and `double/diagrams/findings-notes.svg`): exit 0
-- Verification `rg` checks:
-  - `rg -n 'requires: limit >= 1' docs/specs/pachinko.allium`: 2 matches (lines 657 and 707), exit 0
-  - `rg -c '@guarantee OldestFirst' docs/specs/pachinko.allium`: 1, exit 0
+- Verification `rg` and `awk` checks (revised at T46-1, B02):
+  - `PullClaimsFrontPocket` `requires: limit >= 1`: `1`, exit 0
+  - `PullFindsNoPocket` `requires: limit >= 1`: `1`, exit 0
+  - `PullClaimsNothing` `requires: limit < 1`: `1`, exit 0
+  - `rg -c '^    requires: limit >= 1$' docs/specs/pachinko.allium`: `2`, exit 0
+  - `rg -c '@guarantee OldestFirst' docs/specs/pachinko.allium`: `1`, exit 0
   - `rg -n -U 'not positive\s+(--\s+)?yields an empty batch' docs/specs/pachinko.allium`: no match (rg exit 1)
   - `rg -c -i 'limit' crates docs/reference README.md | head -3`: exit 0
   - `rg -n -U -i 'zero(\s|//[/!]?)+or(\s|//[/!]?)+less(\s|//[/!]?)+claims|zero.limit(\s|_)pull(\s|_)claims' crates docs/reference docs/explanation docs/project README.md double`: no match (rg exit 1)
@@ -834,3 +859,6 @@ for the manager):
 ### Adversarial reviews
 
 ### Handed back
+
+- Per spec review T46-1, the Vocabulary entry for `Batch` (`docs/specs/pachinko.allium`
+  lines 65 to 66) is left to T51.

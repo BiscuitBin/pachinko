@@ -414,7 +414,7 @@ config {
 -- A tick reports the leases it lapsed, in the order it lapsed them,
 -- the number of superseded records it removed and the number of dead
 -- letters it removed, and nothing else (TickReportsLeasesAndCounts).
--- A pull's rule emits its Batch; a tick's report spans the tick's
+-- A pull's rule emits its answer; a tick's report spans the tick's
 -- outcomes and no one rule does, so no rule can emit it and it is
 -- stated on the surface.
 --
@@ -627,7 +627,8 @@ rule ReviveParkedPocket {
 -- whether or not a pocket is queued, because claiming a pocket while
 -- handing out no record would keep its queued records from every other
 -- consumer until the lease ended. Decided by the maintainer on
--- 2026-11-24 and 2026-12-07. No lease is granted on an empty pocket:
+-- 2026-11-24 and 2026-12-07; the rule's name, PullClaimsNothing, on
+-- 2026-12-10. No lease is granted on an empty pocket:
 -- PullClaimsFrontPocket claims only a queued pocket, every rule that
 -- makes a pocket queued creates a record, requires one that outlasts the
 -- lease or answers a publish that leaves one, and a pocket loses records
@@ -654,6 +655,9 @@ rule PullClaimsFrontPocket {
     when: Pull(consumer, limit)
     let at = max(now, queue.latest)
     requires: not exists Lease{consumer: consumer, status: active}
+    -- A real guard, not a restatement: a pull with limit < 1 and no
+    -- active lease fails it even with a pocket queued, and is answered
+    -- by PullClaimsNothing.
     requires: limit >= 1
     let free = Pockets where status = queued
     requires: free.count > 0

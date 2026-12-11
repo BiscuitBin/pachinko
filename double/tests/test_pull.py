@@ -320,6 +320,7 @@ class BatchSizeTest(unittest.TestCase):
         queue, clock, lease_ids = pocket_of(2)
         clock.advance(50)
         before = queue.snapshot()
+        self.assertLess(before.latest, clock.now())
         self.assertEqual(queue.pull("c1", 0), NothingClaimed("c1"))
         self.assertEqual(queue.snapshot(), before)
         self.assertEqual(lease_ids.drawn, 0)
@@ -335,6 +336,7 @@ class BatchSizeTest(unittest.TestCase):
         for limit in (-1, -(2**63)):
             with self.subTest(limit=limit):
                 before = queue.snapshot()
+                self.assertLess(before.latest, clock.now())
                 self.assertEqual(queue.pull("c1", limit), NothingClaimed("c1"))
                 self.assertEqual(queue.snapshot(), before)
                 self.assertEqual(lease_ids.drawn, 0)
@@ -345,9 +347,11 @@ class BatchSizeTest(unittest.TestCase):
     # scenario: S108
     def test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued(self) -> None:
         queue, clock, lease_ids = scenario_setting()
+        clock.advance(50)
         for limit in (0, -1, -(2**63)):
             with self.subTest(queued=False, limit=limit):
                 before = queue.snapshot()
+                self.assertLess(before.latest, clock.now())
                 self.assertEqual(queue.pull("c1", limit), NothingClaimed("c1"))
                 self.assertEqual(queue.snapshot(), before)
                 self.assertEqual(lease_ids.drawn, 0)
@@ -357,6 +361,7 @@ class BatchSizeTest(unittest.TestCase):
         for limit in (0, -1, -(2**63)):
             with self.subTest(leased=True, limit=limit):
                 before = queue.snapshot()
+                self.assertLess(before.latest, clock.now())
                 self.assertEqual(queue.pull("c2", limit), NothingClaimed("c2"))
                 self.assertEqual(queue.snapshot(), before)
                 self.assertEqual(lease_ids.drawn, 1)
