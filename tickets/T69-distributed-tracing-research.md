@@ -1413,3 +1413,98 @@ exit "$fail"
   are still open at Stop 4 / Stop 5.
 
 ## Hand-back notes
+
+### Maintainer approval (2026-12-11, at `c69f7d1`)
+
+- On 2026-12-11, at draft commit `c69f7d1`, the maintainer approved T69 as written:
+  - Draft approval: `"Approve as written (Recommended)"`
+  - To `"Keep the spike before the ruling?"`: `"Spike before ruling (Recommended)"`
+
+### Baseline and draft gate (step 1, manager-run locally)
+
+The cloud clone holds no `just`, `prek`, `typos` or `codex` binaries and no local cargo
+registry cache, so the manager ran step 1 locally (`just initialize` was not re-run in
+the cloud clone):
+
+- `PATH="$HOME/.cargo/bin:$PATH" just initialize` exited `0` in the local worktree on
+  2026-12-10.
+- Baseline `just check` at `6778e9b` (untouched `origin/quint-spec`, 2026-12-10, exit `0`)
+  ended `All checks passed and the worktree is unchanged.`
+- Draft gate at `c69f7d1`: `just check-docs` exited `0`
+  (`Validated 57 pages and 58 canonical topics.`) and `just check` exited `0`, ending
+  `All checks passed and the worktree is unchanged.`
+
+### The re-read (step 2, offline at `c69f7d1` over `origin/quint-spec` `6778e9b`)
+
+Every item under "What exists today" and "The tickets a change would touch" was re-read
+offline against the tree at `c69f7d1` (base `origin/quint-spec` `6778e9b`):
+
+- **`tracing` dependency and usage — confirmed.** Root `Cargo.toml` and
+  `crates/pachinko/Cargo.toml` carry `tracing` (`0.1.44`, `default-features = false`,
+  `features = ["std"]`) and `tracing-subscriber` (`0.3.23`, `default-features = false`,
+  `features = ["fmt", "std"]`) with the decision-0007 note (`fmt` to stderr only, no
+  `#[instrument]`). `crates/pachinko/src/serve.rs` configures
+  `tracing_subscriber::fmt().with_writer(io::stderr).with_max_level(config.log_level())`
+  from `--log-level` alone. Only `tracing::{debug,info,warn,error}!` events exist across
+  `crates/pachinko/src/{actor.rs,http.rs,serve.rs}`; no `tracing::span!` or trace header
+  extraction exists. `crates/libpachinko/Cargo.toml` has `thiserror` as its sole normal
+  dependency. No OpenTelemetry crate appears in `Cargo.toml`, `Cargo.lock`,
+  `crates/*/Cargo.toml`, `fuzz/Cargo.toml` or `loadgen/Cargo.toml`, and `grep` finds zero
+  occurrences of `traceparent`, `tracestate` or `OpenTelemetry` across `docs/`, `crates/`,
+  `docs/specs/`, `double/` and `quint/`.
+- **Records, pockets, opaque payloads, routes, unknown fields and limits — confirmed.**
+  `Pocket`, `Record`, `SupersededRecord` and `DeadLetter` in `docs/specs/pachinko.allium`
+  carry no headers, attributes or metadata; the Vocabulary in `pachinko.allium` and
+  `docs/project/terminology.md` fixes `Payload`, `Record` ("Never message"), `Publisher`
+  ("Never producer"), `Consumer` ("Never holder, subscriber or worker") and `Dead letter`
+  ("Never poison message"). `Publication`, `HeldRecord`, `MarkedRecord`, `RecordView`,
+  `PullOutcome::Batch` and `LeaseView` in `crates/libpachinko/src/` carry no metadata or
+  trace context. All six JSON request structs (`PublishBody` and `PullBody` in
+  `crates/pachinko/src/http.rs`, `BatchBody` and `BatchRow` in
+  `crates/pachinko/src/http/batch.rs`, `SettleBody` and `LeaseBody` in
+  `crates/pachinko/src/http/leases.rs`) carry `#[serde(deny_unknown_fields)]`.
+  `crates/pachinko/src/config.rs` defaults match `--max-body-bytes` (`16_777_216`),
+  `--max-batch-rows` (`1000`), `--max-payload-bytes` (`1_048_576`), `--max-pull-batch`
+  (`100`) and `--request-timeout-ms` (`30_000`). `BoundedJson` in
+  `crates/pachinko/src/http.rs` reads `Content-Length`, buffers up to `--max-body-bytes`,
+  and delegates to `axum::Json` (which checks `Content-Type`). `crates/pachinko/src/serve.rs`
+  serves via `axum::serve(listener, routes)` with no custom `hyper` header-limit overrides.
+- **Mapping onto `docs/specs/pachinko.allium`, lease-read caveat and `T39` — confirmed.**
+  All three surfaces (`Publishing`, `Consuming`, `Timekeeping`) and all named publish,
+  pull, hold, mark, release, lapse, requeue, supersede, consume, dead-letter and decay
+  rules match the tree. `crates/pachinko/src/actor.rs` (`fn pull`) skips a pull when
+  `reply.is_closed()`, confirming that lease-read recovery applies only to a pull that
+  took effect while its lease is still active. `tickets/T39-decide-q2-q6.md` confirms the
+  2026-11-24 ruling verbatim: "An operator lists both shed queues, read-only. There is no
+  replay and no consuming."
+- **Effects boundary, pure outcomes, runtime and decisions — confirmed.** `libpachinko`
+  defines `Clock`, `LeaseIds` and `PocketRecords`; `PublishOutcome::Superseded` documents
+  and folds both `Supersede` and `DeferBehindHeldVersion`; `Queue::release` returns
+  `Result<(PocketFate, Lease), LeaseActionError>` and `TickReport` returns `lapsed`,
+  `decayed_superseded` and `decayed_dead_letters` without per-record `Freed` transitions.
+  `crates/libpachinko/clippy.toml` (`reason = "effect: ..."`), `scripts/check-effects.sh`
+  (crate bans) and `tests/fixtures/effects-violation/` match decisions `0003` and `0008`.
+  Decision `0019` confirms the PR 39 throughput comparison (`99,161` vs `157,715`
+  records/s). Decisions `0007` and `0025` match as cited.
+- **Handbook, outward links and exclusions — confirmed.** `docs/explanation/prior-art.md`
+  carries the 2026-11-12, 2026-12-05 and 2026-12-09 (plus 2026-12-10 SeaweedFS source)
+  readings; `docs/reference/documentation-contract.md` lists the four outward-link pages;
+  `lychee.toml` sets `cache = true` and `accept = [200, 204, 206, 429]`;
+  `docs/project/purpose-and-scope.md` keeps persistence, authentication and TLS out of
+  scope.
+- **The tickets a change would touch (`tickets/README.md` at `c69f7d1`) — confirmed,
+  none moved since draft:** `T51` (`todo`), `T52` (`todo`), `T60` (`todo`, holding
+  decision `0030`), `T54` (`done`, merged), `T48` (`todo`) and `T39` (`deferred`).
+- **Unverified HTTP header-handling item (`axum 0.8.9`, `hyper 1.12.0`, `http 1.5.0`,
+  `httparse 1.10.1` pinned in `Cargo.lock`) — MANAGER TO RUN.** The cloud clone holds no
+  local cargo registry cache (`CARGO_HOME/registry/src` is absent) and no `just` binary,
+  so neither the offline pinned crate source read nor the `just build` +
+  `target/debug/pachinko` scratch probe (`ai_tmp/t69_header_probe.py`) could run here.
+  Both commands are provided in the Stop 1 chat hand-off as `MANAGER TO RUN`; their
+  quoted output will be recorded here once the manager runs them locally.
+- **Incidental sandbox note (step 2):** while checking `rust-toolchain.toml`
+  (`channel = "1.99.1"`), an accidental `rustc --version` invocation inside the worktree
+  triggered `rustup` to start syncing `1.99.1-x86_64-unknown-linux-gnu` into
+  `/opt/rustup/toolchains/` (outside the worktree) before the command was cancelled. No
+  crate, web page or external documentation source was fetched, and no file inside the
+  worktree changed.
