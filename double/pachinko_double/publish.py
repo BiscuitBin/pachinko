@@ -293,7 +293,7 @@ def _revive_parked_pocket(view: View, outcome: "Outcome", event: PocketTouched) 
 
 
 def _publish_refusal(view: View, trigger: Publish) -> Refusal:
-    """`PublishRefusals`: `RankOutOfRange` is checked first, then `EqualRankRefused`."""
+    """`RankOutOfRange` first (`PublishRefusals`), then `EqualRankRefused` (spec note N11)."""
     if not valid_rank(trigger.rank):
         return RankOutOfRange(trigger.pocket_key, trigger.record_key, trigger.rank)
     return EqualRankRefused(trigger.pocket_key, trigger.record_key, trigger.rank)

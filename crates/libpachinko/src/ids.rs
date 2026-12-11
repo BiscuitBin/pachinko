@@ -103,13 +103,15 @@ name!(
 /// assert!(Rank::new(2) > Rank::new(1));
 /// assert!(Rank::new(-1) < Rank::new(0));
 /// assert_eq!(Rank::new(-3).get(), -3);
-/// assert_eq!(Rank::new(i64::MIN).get(), -9_223_372_036_854_775_808);
-/// assert_eq!(Rank::new(i64::MAX).get(), 9_223_372_036_854_775_807);
+/// assert_eq!(Rank::new(-9_223_372_036_854_775_808).get(), i64::MIN);
+/// assert_eq!(Rank::new(9_223_372_036_854_775_807).get(), i64::MAX);
 /// ```
 ///
-/// A rank outside signed 64-bit range does not compile:
+/// A rank outside signed 64-bit range does not compile: the literal one past
+/// either endpoint fails the deny-by-default `overflowing_literals` lint, while
+/// the endpoints themselves compile above.
 ///
-/// ```compile_fail,E0308
+/// ```compile_fail
 /// // scenario: S108
 /// // obligation: guarantee.PublishRefusals
 /// // obligation: rule-failure.PublishIntoNewPocket.1
@@ -121,13 +123,11 @@ name!(
 /// // obligation: invariant.Record.HeldRankInRange
 /// // obligation: invariant.SupersededRecord.SupersededRankInRange
 /// // obligation: invariant.DeadLetter.DeadLetterRankInRange
-/// let above_max: i128 = 9_223_372_036_854_775_808;
-/// let _ = libpachinko::Rank::new(above_max);
+/// let _ = libpachinko::Rank::new(9_223_372_036_854_775_808);
 /// ```
 ///
-/// ```compile_fail,E0308
-/// let below_min: i128 = -9_223_372_036_854_775_809;
-/// let _ = libpachinko::Rank::new(below_min);
+/// ```compile_fail
+/// let _ = libpachinko::Rank::new(-9_223_372_036_854_775_809);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]

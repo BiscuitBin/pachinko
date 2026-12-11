@@ -11,7 +11,7 @@ import unittest
 
 from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.model import MAX_RANK, MIN_RANK, PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
+from pachinko_double.model import PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import EqualRankRefused, RankOutOfRange
@@ -187,7 +187,7 @@ class PublishThenPullTest(unittest.TestCase):
 
     # scenario: S019
     def test_large_ranks_keep_full_precision_across_supersede_and_stale(self) -> None:
-        low, high = MIN_RANK, MAX_RANK
+        low, high = -(2**63), 2**63 - 1
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", low, b"min")
         for rank, payload in ((low + 1, b"min+1"), (high - 1, b"max-1"), (high, b"max")):
@@ -210,8 +210,20 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(record(queue.snapshot(), "pk", "a").held_rank, high)
 
     # scenario: S108
+    def test_a_rank_with_more_digits_than_str_allows_is_refused_too(self) -> None:
+        queue, _ = scenario_queue()
+        publish(queue, "pk", "a", 5, b"a5")
+        before = queue.snapshot()
+        for bad in (10**4300, -(10**4300)):
+            for key in ("a", "b"):
+                with self.subTest(key=key, sign=bad > 0):
+                    err = refused(self, queue, RankOutOfRange, lambda bad=bad, key=key: queue.publish("pk", key, bad, b"x"))
+                    self.assertTrue(err.rank == bad, "the refusal does not carry the rank sent")
+                    self.assertTrue(queue.snapshot() == before, "a refused publish changed the queue")
+
+    # scenario: S108
     def test_a_rank_outside_signed_64_bit_range_is_refused_and_changes_nothing(self) -> None:
-        out_of_range = (MIN_RANK - 1, MAX_RANK + 1)
+        out_of_range = (-(2**63) - 1, 2**63)
 
         def assert_refused(queue: Queue, clock: FakeClock, pocket_key: str, record_key: str) -> None:
             before = queue.snapshot()
@@ -331,24 +343,24 @@ class PublishGuardsTest(unittest.TestCase):
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
         empty, _ = scenario_queue()
         self.assertEqual(self.holding(empty, 1), ["PublishIntoNewPocket"])
-        self.assertEqual(self.holding(empty, MIN_RANK), ["PublishIntoNewPocket"])
-        self.assertEqual(self.holding(empty, MAX_RANK), ["PublishIntoNewPocket"])
-        self.assertEqual(self.holding(empty, MIN_RANK - 1), [])
-        self.assertEqual(self.holding(empty, MAX_RANK + 1), [])
+        self.assertEqual(self.holding(empty, -(2**63)), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, 2**63 - 1), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, -(2**63) - 1), [])
+        self.assertEqual(self.holding(empty, 2**63), [])
 
         other_key, _ = scenario_queue()
         publish(other_key, "pk", "b", 1, b"v")
         self.assertEqual(self.holding(other_key, 1), ["PublishNewKey"])
-        self.assertEqual(self.holding(other_key, MIN_RANK - 1), [])
-        self.assertEqual(self.holding(other_key, MAX_RANK + 1), [])
+        self.assertEqual(self.holding(other_key, -(2**63) - 1), [])
+        self.assertEqual(self.holding(other_key, 2**63), [])
 
         stored, _ = scenario_queue()
         publish(stored, "pk", "a", 5, b"v")
         self.assertEqual(self.holding(stored, 6), ["Supersede"])
         self.assertEqual(self.holding(stored, 4), ["DropStalePublish"])
         self.assertEqual(self.holding(stored, 5), [])
-        self.assertEqual(self.holding(stored, MIN_RANK - 1), [])
-        self.assertEqual(self.holding(stored, MAX_RANK + 1), [])
+        self.assertEqual(self.holding(stored, -(2**63) - 1), [])
+        self.assertEqual(self.holding(stored, 2**63), [])
 
         held_only, _ = scenario_queue()
         publish(held_only, "pk", "a", 5, b"v")
@@ -356,15 +368,15 @@ class PublishGuardsTest(unittest.TestCase):
         self.assertEqual(self.holding(held_only, 6), ["DeferBehindHeldVersion"])
         self.assertEqual(self.holding(held_only, 4), ["DropStalePublish"])
         self.assertEqual(self.holding(held_only, 5), [])
-        self.assertEqual(self.holding(held_only, MIN_RANK - 1), [])
-        self.assertEqual(self.holding(held_only, MAX_RANK + 1), [])
+        self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
+        self.assertEqual(self.holding(held_only, 2**63), [])
 
         publish(held_only, "pk", "a", 6, b"v2")
         self.assertEqual(self.holding(held_only, 7), ["Supersede"])
         self.assertEqual(self.holding(held_only, 5), ["DropStalePublish"])
         self.assertEqual(self.holding(held_only, 6), [])
-        self.assertEqual(self.holding(held_only, MIN_RANK - 1), [])
-        self.assertEqual(self.holding(held_only, MAX_RANK + 1), [])
+        self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
+        self.assertEqual(self.holding(held_only, 2**63), [])
 
 
 class LatestTimeTest(unittest.TestCase):

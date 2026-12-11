@@ -231,6 +231,25 @@ fn large_ranks(client: &Client) {
     let text = batch.to_string();
     assert!(text.contains("9223372036854775807"), "{batch}");
     assert!(text.contains("-9223372036854775808"), "{batch}");
+
+    // The batch route accepts both endpoints too.
+    let edges = client.send(
+        "POST",
+        "/records",
+        Some(
+            r#"{"records": [
+                {"pocket_key": "edge", "record_key": "lo", "rank": -9223372036854775808, "payload": "bG8="},
+                {"pocket_key": "edge", "record_key": "hi", "rank": 9223372036854775807, "payload": "aGk="}
+            ]}"#,
+        ),
+    );
+    assert_eq!(edges, (200, json!({"outcomes": ["created", "new_key"]})));
+    let (status, batch) = client.pull("c2", 10);
+    assert_eq!(status, 200);
+    assert_eq!(
+        records(&batch),
+        [record("lo", min, b"lo"), record("hi", max, b"hi")]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

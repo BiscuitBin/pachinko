@@ -444,18 +444,21 @@ config {
 -- time on; on 2026-12-08 the tick's rule, its order and its report.
 
 -- Publish --------------------------------------------------
--- Five rules share the trigger with disjoint guards. Every Publish rule
--- requires valid_rank(rank) (defined under Vocabulary), so a publish with
--- a rank outside the signed 64-bit range matches no rule and is refused
--- as RankOutOfRange before any success rule (including DropStalePublish),
--- leaving the queue and queue.latest unchanged (PublishRefusals). No rule
--- covers rank = stored rank, so that publish is rejected and changes
--- nothing, whatever its payload. Decided by the maintainer on 2026-11-16,
--- closing open question 1: an equal rank stays rejected.
+-- Five rules share the trigger with disjoint guards. No rule covers
+-- rank = stored rank, so that publish is rejected and changes nothing,
+-- whatever its payload. Decided by the maintainer on 2026-11-16, closing
+-- open question 1: an equal rank stays rejected.
+--
+-- Every Publish rule requires valid_rank(rank) (defined under Vocabulary),
+-- so a publish with a rank outside the signed 64-bit range matches no rule
+-- and is refused as RankOutOfRange before any success rule (including
+-- DropStalePublish), leaving the queue and queue.latest unchanged
+-- (PublishRefusals).
 --
 -- The stored rank is record.rank whatever the record's state: queued, or
 -- held and unsettled, acked or nacked. A key acked or nacked under a lease
--- keeps its record until that lease ends, so a publish of that key is
+-- keeps its record until that lease ends, so a publish of that key, its
+-- rank in range (valid_rank), is
 -- judged against the kept record like any other: a higher rank is
 -- deferred behind the held version, an equal rank is rejected, and a
 -- lower rank is stale. The key is therefore not pullable again under that

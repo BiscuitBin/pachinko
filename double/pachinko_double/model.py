@@ -39,6 +39,14 @@ def valid_rank(rank: int) -> bool:
     return isinstance(rank, int) and not isinstance(rank, bool) and MIN_RANK <= rank <= MAX_RANK
 
 
+def rank_text(rank: int) -> str:
+    """`rank` in decimal, or its sign and bit length past 2048 bits, which stays
+    under Python's lowest settable int-to-str limit (640 digits)."""
+    if rank.bit_length() <= 2048:
+        return str(rank)
+    return f"{'-' if rank < 0 else ''}<{rank.bit_length()}-bit integer>"
+
+
 class PocketStatus(StrEnum):
     QUEUED = "queued"
     LEASED = "leased"

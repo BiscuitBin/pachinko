@@ -32,13 +32,13 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 | `GET /healthz` | none | none | 200 `ok` as text |
 | `GET /readyz` | none | none | 204 with no body while serving; 503 `not_ready` otherwise |
 
-`rank` is a JSON integer in the specification's signed 64-bit range (`-9223372036854775808`
-to `9223372036854775807`, `-2^63` to `2^63 - 1`), so every value in range round-trips
-exactly. A rank outside that range (`RankOutOfRange`,
+`rank` is a JSON integer in the specification's signed 64-bit range (`-2^63` to
+`2^63 - 1`). A rank outside that range (`RankOutOfRange`,
 [decision 0025](../decisions/0025-caller-contract.md)), a non-integer number (such as
 `1.5` or `1e3`) or a quoted string is refused with 400 `bad_request` before any state
 changes, and on `POST /records` one such row refuses the whole batch before any row
-applies. A `limit` of zero or
+applies. Every value from
+`-9223372036854775808` to `9223372036854775807` round-trips exactly. A `limit` of zero or
 less claims a pocket and returns an empty batch; a `limit` above `--max-pull-batch`
 returns at most that many. Finding no pocket is data, not an error.
 

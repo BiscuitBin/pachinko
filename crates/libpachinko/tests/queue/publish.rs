@@ -78,7 +78,6 @@ fn a_publish_of_a_new_key_appends_to_an_existing_pocket() {
 }
 
 // scenario: S013
-// obligation: rule-failure.PublishIntoNewPocket.2
 // obligation: rule-failure.PublishNewKey.2
 #[test]
 fn the_same_record_key_in_two_pockets_is_two_records() {

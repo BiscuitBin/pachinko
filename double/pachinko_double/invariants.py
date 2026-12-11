@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from itertools import permutations
 
 from .inspection import Snapshot
-from .model import LeaseStatus, Mark, PocketStatus, RecordStatus, valid_rank
+from .model import LeaseStatus, Mark, PocketStatus, RecordStatus, rank_text, valid_rank
 
 type Check = Callable[[Snapshot], Iterator[str]]
 
@@ -110,7 +110,7 @@ def _expiries_within_limit(s: Snapshot) -> Iterator[str]:
 def _record_rank_in_range(s: Snapshot) -> Iterator[str]:
     for r in s.records:
         if not valid_rank(r.rank):
-            yield f"record {r.pocket!r}/{r.key!r} has out-of-range rank {r.rank}"
+            yield f"record {r.pocket!r}/{r.key!r} has out-of-range rank {rank_text(r.rank)}"
 
 
 @invariant("HeldRankInRange")
@@ -119,7 +119,7 @@ def _held_rank_in_range(s: Snapshot) -> Iterator[str]:
         if r.status is RecordStatus.HELD:
             assert r.held_rank is not None
             if not valid_rank(r.held_rank):
-                yield f"record {r.pocket!r}/{r.key!r} has out-of-range held_rank {r.held_rank}"
+                yield f"record {r.pocket!r}/{r.key!r} has out-of-range held_rank {rank_text(r.held_rank)}"
 
 
 @invariant("HeldVersionNotNewer")
@@ -128,7 +128,7 @@ def _held_version_not_newer(s: Snapshot) -> Iterator[str]:
         if r.status is RecordStatus.HELD:
             assert r.held_rank is not None
             if not r.held_rank <= r.rank:
-                yield f"record {r.pocket!r}/{r.key!r} holds rank {r.held_rank} above its rank {r.rank}"
+                yield f"record {r.pocket!r}/{r.key!r} holds rank {rank_text(r.held_rank)} above its rank {rank_text(r.rank)}"
 
 
 @invariant("NackedHasItsTime")
@@ -151,7 +151,7 @@ def _deferred_has_arrival_position(s: Snapshot) -> Iterator[str]:
         if r.status is RecordStatus.HELD:
             assert r.held_rank is not None
             if r.held_rank < r.rank and r.deferred_position is None:
-                yield f"record {r.pocket!r}/{r.key!r} defers rank {r.rank} with no deferred_position"
+                yield f"record {r.pocket!r}/{r.key!r} defers rank {rank_text(r.rank)} with no deferred_position"
 
 
 @invariant("OnlyDeferredHasArrivalPosition")
@@ -182,7 +182,7 @@ def _held_copies_agree(s: Snapshot) -> Iterator[str]:
 def _superseded_rank_in_range(s: Snapshot) -> Iterator[str]:
     for x in s.superseded:
         if not valid_rank(x.rank):
-            yield f"superseded {x.pocket!r}/{x.key!r} has out-of-range rank {x.rank}"
+            yield f"superseded {x.pocket!r}/{x.key!r} has out-of-range rank {rank_text(x.rank)}"
 
 
 @invariant("ShedBeforeExpiry")
@@ -196,7 +196,7 @@ def _shed_before_expiry(s: Snapshot) -> Iterator[str]:
 def _dead_letter_rank_in_range(s: Snapshot) -> Iterator[str]:
     for x in s.dead_letters:
         if not valid_rank(x.rank):
-            yield f"dead letter {x.pocket!r}/{x.key!r} has out-of-range rank {x.rank}"
+            yield f"dead letter {x.pocket!r}/{x.key!r} has out-of-range rank {rank_text(x.rank)}"
 
 
 @invariant("NackedBeforeExpiry")
