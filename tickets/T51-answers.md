@@ -2264,6 +2264,16 @@ The whole Verification block above, run with `bash` from the ticket's text, exit
 - `C06 = B05`, shown to fail closed: the spec-diff guard run with `base=origin/no-such-branch` printed `fatal: bad revision 'origin/no-such-branch...HEAD'` and `FAIL: git diff on docs/specs/pachinko.allium failed or was empty`, exit `1`. B05's second half (a failed gate still let the block end `0`) was not yet fixed at `108d6f7`. The manager fixed it after `2222cb9`: each gate line runs under `must`, which stops the block with exit `1`; the emission counts are exact (`must_count`); and `just semver` must exit `100` with ` 1 fail, ` and `enum libpachinko::SettleOutcome` in its report. `must false` was shown to stop with `FAIL: false (exit 1)`, exit `1`.
 - The CHANGELOG's T51 entry names the two new catalog rows (`S108` and `S109`; 107 scenarios total).
 
+#### At `bdcf60b` (the fail-closed block), run by the manager
+
+The whole Verification block above, run with `bash` from the ticket's text, block exit `0`. Its verify-quint line was replaced by a note, because `just verify-quint` ran at `108d6f7` (exit `0`, above) and `quint/` and `docs/specs/` are unchanged since (`git diff 108d6f7..bdcf60b -- quint docs/specs` prints nothing):
+
+- `just check-specs exit 0`, `just analyse-specs exit 0`, `just plan-spec pachinko exit 0`.
+- `ensures: Published\(: 5 (rg exit 0)`, `ensures: Renewed\(: 1`, `ensures: Marked\(: 4`, `ensures: Released\(: 2`; `PublishOutcome distinct values: exit 0`; `PocketFate distinct values: exit 0`; `triggers that bind a publisher: 0 (rg exit 1); emissions that name one: 0 (rg exit 1)`; `spec diff positive control: 12 added answer ensures (exit 0)`; `spec requires/when unchanged: exit 0`; `batch_publish.rs unchanged: exit 0`.
+- `just check-quint exit 0`; `just python-double exit 0` (`Ran 309 tests`); `just test exit 0` (`317 tests run: 317 passed, 0 skipped`); `just test-loadgen exit 0` (`16 passed; 0 failed`); `just coverage exit 0` (lines `98.99%`); `just effects exit 0`.
+- `just semver exit 100`, accepted only with ` 1 fail, ` and `enum libpachinko::SettleOutcome` in its report.
+- `just check-docs exit 0` (`Validated 57 pages and 58 canonical topics.`); `just check exit 0` (`All checks passed and the worktree is unchanged.`); `git status --short empty: exit 0`.
+
 ### Handed back
 
 - **`docs/decisions/0022-quint-model-of-the-queue.md` (~line `363`):** stale sentence stating that other rules' effects expect no answer or `NoPocketAvailable` (since step 5's publish and release effects now expect `Published` or `Released`); outside `Files touched`, left untouched per `T51-2` finding `C04`.
