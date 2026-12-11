@@ -319,6 +319,9 @@ now true, and catalog rows S031 and S032 pin the new behaviour.
 | `double/tests/test_pull.py`, `test_publish.py`, `test_interface.py` | shared, own lines, if the base holds `double/` | S031, S032, `PullGuardsTest`, the N14 hand-built test, S022's last line |
 | `double/SPEC-NOTES.md`, `double/README.md`, `double/diagrams/unreachable-answers.svg` | shared, own lines, if the base holds `double/` | Finding 11, N19, N14, N15's flowchart, the rulings table; the guide's Pull table; the figure's text if made false |
 | `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt`, at the base or after the closing merge or rebase, and each path only where that tree holds it | `guard_PullClaimsFrontPocket` with `limit >= 1`, the rule or refusal T43 decided for the gap, and the `OldestFirst` property's wording; each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator and the two replays that read them, where the gap's answer changes what a step hands back |
+| `loadgen/src/probe.rs`, `loadgen/src/client.rs` | shared, own lines (added by the step 1 ruling, 2026-12-10) | The probe's two pulls at limit 1; `Client::pull` accepts `nothing_claimed` |
+| `double/pachinko_double/__init__.py`, `double/tests/test_coverage.py` | shared, own lines (added by the step 1 ruling, 2026-12-10) | `NothingClaimed` exported; the rule and scenario counts |
+| `quint/mutants/t46-*.patch` | new (added by the step 1 ruling, 2026-12-10) | The two new mutants |
 | `tickets/README.md` | shared, own lines | T46's Status cell |
 | `tickets/T46-no-claim-without-records.md` | ticket | `status:` and hand-back notes |
 
@@ -536,8 +539,8 @@ rg -c -i 'limit' crates docs/reference README.md | head -3; echo "exit $?"
 rg -n -U -i 'zero(\s|//[/!]?)+or(\s|//[/!]?)+less(\s|//[/!]?)+claims|zero.limit(\s|_)pull(\s|_)claims' \
   crates docs/reference docs/explanation docs/project README.md
 [ "$?" -eq 1 ]; echo "exit $?"
-# no text says a Pull rule always holds: rg must exit 1 (only if the base holds double)
-rg -n -U -i 'one(\s|#)+of(\s|#)+them(\s|#)+always(\s|#)+holds|Pull row always holds' double
+# no text counts three Pull rules (ruled 2026-12-10: four, one always holds): rg must exit 1
+rg -n -U -i 'three(\s|#)+Pull(\s|#)+(rules|rows)|one(\s|#)+of(\s|#)+the(\s|#)+three(\s|#)+(Pull(\s|#)+rows(\s|#)+)?always' double
 [ "$?" -eq 1 ]; echo "exit $?"
 # S031 and S032 are each tagged in the library suite, and S031 on the wire (exit 0)
 rg -n 'scenario: S03[12]' crates/libpachinko/tests/queue/pull.rs crates/pachinko/tests/http.rs
@@ -571,7 +574,89 @@ git status --short; echo "exit $?"
 
 ### Baseline
 
+At `6778e9b` (base `origin/quint-spec`), before any edit, by the manager:
+`just initialize` exit 0 (with `PATH="$HOME/.cargo/bin:$PATH"`, since pixi's cargo came
+first), then `just check`:
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+The step 0 positive controls at `6778e9b`: the stale-text search matched seven lines
+(exit 0: `testing.md:236`, `http-api.md:36-37`, `test_pull.py:318`, `http.rs:295`,
+`actor.rs:71`, `pull.rs:135`), and the stale-count search (Verification, as revised below)
+matched `double/pachinko_double/pull.py:14`, `double/pachinko_double/refusals.py:38`,
+`double/SPEC-NOTES.md:740` and `double/diagrams/unreachable-answers.svg:3` (exit 0). `just plan-spec pachinko` exit 0,
+241 obligations, kept by the manager for step 4's comparison.
+
+Step 7's three Quint cases, checked at `6778e9b`: none holds. `quint/pachinko.qnt` exists,
+its instance has `pullLimits = Set(-1, 0, 1, 2, 3)`, and "Not yet modelled" has no line
+for a pull at a positive limit. `quint/traces/` and the two replays do not exist. The
+model therefore moves in this ticket.
+
 ### T43's decision and the maintainer's answers (step 1)
+
+T43 is `status: done`. Its decision is `docs/decisions/0025-caller-contract.md` (accepted,
+ruled 2026-12-07), at `6778e9b`. "The answer `tickets/T46-no-claim-without-records.md`
+waits on" says:
+
+> A pull with a limit below 1 by a consumer with no lease answers
+> `NothingClaimed(consumer)`. [...] A rule with an answer of its own. The answer is
+> `NothingClaimed`, a successful outcome and not a refusal. The name of the rule is not
+> ruled; the draft calls it `PullClaimsNothing`. [...] The answer is the same whether or
+> not a pocket is queued, and `PullFindsNoPocket` gains `requires: limit >= 1`. [...]
+> After "the consumer holds an active lease" and before any pocket is looked at. The
+> unknown-consumer check stays first while joining exists. [...] The wire form. 200
+> `{"outcome": "nothing_claimed"}`.
+
+The same section lists three things this ticket's text lacked ("its owner's to add"):
+the second guard on `PullFindsNoPocket`, a test and row for the pull with nothing queued,
+and `loadgen/`. Its draft of the Pull rules is under "The specification text, drafted";
+step 4 lands that form. Joining is gone (T45, decision 0027), so there is no
+unknown-consumer check. `NothingClaimed` lands with the drafted list, `consumer` only;
+if T51 rules that answers carry the `limit`, whichever of T46 and T51 lands second
+aligns it (decision 0025, "What the draft chose that no answer fixes").
+
+The maintainer's answers, 2026-12-10, each the recommended option, after an advice read
+by Neon (`gemini-4-neon-high`) on intent already encoded:
+
+1. **The rule's name:** "PullClaimsNothing (Recommended)".
+2. **Decision 0025's three additions:** "All three here (Recommended)": `requires:
+   limit >= 1` on `PullFindsNoPocket` as well as `PullClaimsFrontPocket`; a test and a
+   catalog row for a pull below 1 with no lease and nothing queued, which answers
+   `NothingClaimed`; and `loadgen/`: the probe's two pulls (`poll_for_probe` and `drain`
+   in `loadgen/src/probe.rs`) go to limit 1, and `Client::pull` in
+   `loadgen/src/client.rs` accepts `nothing_claimed` (an error to a caller that sent a
+   positive limit). Files touched gains those paths and the double's
+   `__init__.py` and `test_coverage.py`.
+3. **Catalog rows:** "Neon's four rows (Recommended)":
+   - S031 "A pull with limit 0 and no lease answers NothingClaimed and leaves the pocket
+     queued" (`edge, wire, decision:0025`);
+   - S032 "A pull with a negative limit (-1 or i64::MIN) and no lease answers
+     NothingClaimed" (`edge, decision:0025`);
+   - S108 "A pull with a limit below 1 and no lease answers NothingClaimed with no pocket
+     queued" (`edge, decision:0025`);
+   - S109 "A pull with limit 0, -1 or i64::MIN inside a held lease extends the lease with
+     an empty batch" (`edge, decision:0025`).
+
+   S108 and S109 are the next free ids at `6778e9b`; if T47, T48 or T51 lands first and
+   takes them, the second to land renumbers. Test names avoid the stale-text pattern.
+4. **The Quint model's mutants:** "Two new mutants (Recommended)": a pull below 1 with no
+   lease claims the front pocket (the old behaviour, `limit >= 1` dropped from
+   `guard_PullClaimsFrontPocket`), and `PullClaimsNothing` answering `NoPocketAvailable`.
+   If the edited model no longer fits `pachinko_walk max-steps=5` or the ten shards in
+   `quint/verify.txt`, that is a Stop for the maintainer.
+5. **"One Pull rule always holds":** "Keep the claim, say four (Recommended)". The ticket
+   assumed T43 might rule a refusal, which would make that claim false. It ruled a fourth
+   rule: the four guards are disjoint and cover every state, so one always holds and
+   `PullRefused` is still met only on a hand-built state. N14, N15's flowchart, the
+   `unreachable-answers` figure, the `pull.py` and `refusals.py` docstrings and
+   `PullGuardsTest` say four Pull rules where they said three. Context's bullets and the
+   acceptance bullet that call the claim false are read under this answer, and the
+   Verification search for "always holds" is replaced by the search for the stale count.
+
+The advice page the maintainer ruled from: `https://claude.ai/artifact/1KotoU1ai8Eg6w7yYP9ToT`
+(private).
 
 ### The merged state (step 2)
 
