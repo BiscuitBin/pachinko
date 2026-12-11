@@ -7290,7 +7290,7 @@ How the four runs answer the expectation:
 - Run 2 (patched + `Canary`) answers the expectation three ways: no violation of a property that no post-init state satisfies means there was no start state to check; a counterexample to `Canary` means a start state remained and the expectation was wrong; a deadlock or error is neither and goes into the ruling as what it is.
 - Run 1 (patched + `PullBatchPositive`) alone cannot tell a missing start state from a property that was not checked.
 
-Questions put at STOP 3 (answers pending; final ruling uses the four empirical outputs above):
+Questions put at STOP 3 (answered 2026-12-11, after the four empirical outputs above and a Codex Sol read that recommended C1):
 
 - **STOP 3 — Q1: How `quint/pachinko.qnt` transcribes `StartDeployment`'s config bound (`max_pull_batch >= 1`), started-state-scoped `PullBatchPositive` (Stop 2 Q7), and `quint/mutants/qm05-zero-pull-batch.patch`:**
   - `A. Keep init free of max_pull_batch >= 1; state the bound as PullBatchPositive over the constant and keep qm05-zero-pull-batch.patch catching it in state 0 (Recommended, pending the four outputs)` — `init` stays without `max_pull_batch >= 1` (`next_position` becomes `0`, dropping `firstPosition` per Q1a), `PullBatchPositive` stays `max_pull_batch >= 1` (every state of the model is already a started deployment), and `qm05-zero-pull-batch.patch` stays a state-0 `PullBatchPositive` mutant (re-cut only for its trailing `firstPosition = 0` context line). Companion file: `docs/decisions/0022-quint-model-of-the-queue.md` records that `StartDeployment`'s config-bound `requires` is transcribed as a property over the constant, and why. No change to `scripts/verify-quint.sh` or `scripts/verify-quint-model.py`.
@@ -7301,6 +7301,44 @@ Questions put at STOP 3 (answers pending; final ruling uses the four empirical o
 - **STOP 3 — Q2 (if Option B is chosen): Does T47 change `scripts/verify-quint.sh` (and `scripts/verify-quint-model.py`) here, or hand that change back as follow-up ticket `T63`?**
   - `A. Hand the scripts/verify-quint.sh and scripts/verify-quint-model.py change back as follow-up ticket T63 (Recommended if Option B is chosen; not applicable under A or C)` — keeps T47 scoped to the specification, Rust crates, double, and model without redesigning the sharded receipt/join verification harness inside T47.
   - `B. Change scripts/verify-quint.sh and scripts/verify-quint-model.py inside T47` — lands the new no-start-state control kind, receipt format, and join validation in the same change.
+
+**STOP 3 ruling (maintainer, 2026-12-11, by question dialog, after a Codex Sol read that recommended it):**
+
+- **Q1:** `"C1. init requires it; mutant drops it"`. `action init` gains `max_pull_batch >= 1` (transcribing `StartDeployment`'s `requires`; every reachable model state is a started deployment, so `PullBatchPositive` stays `max_pull_batch >= 1`); `quint/mutants/qm05-zero-pull-batch.patch` is re-cut to set `max_pull_batch = 0` and drop `max_pull_batch >= 1` from `init`, keeping its header (`# instance: pachinko_walk`, `# property: PullBatchPositive`) and noting that it models a start rule that forgets a bound; `scripts/verify-quint.sh` is unchanged; `docs/decisions/0022-quint-model-of-the-queue.md` records both mappings (`init` = a successful `StartDeployment` with the zero-queue pre-state implicit, the `requires` as `init` conjuncts, and `PullBatchPositive` over the constant).
+- **Q2:** Not applicable under C1 (`scripts/verify-quint.sh` and `scripts/verify-quint-model.py` stay unchanged; no `T63` ticket is created).
+
+##### Step 7 completion: Quint model, mutants, and decision 0022
+
+Landed at `1e0b62f`:
+
+- `quint/pachinko.qnt`:
+  - `action init` now requires `max_pull_batch >= 1` (transcribing `StartDeployment`'s `requires`; every reachable state of the model is a started deployment with the zero-queue pre-state implicit).
+  - `val PullBatchPositive` stays `max_pull_batch >= 1`, with its comment updated to cite `Queues.count > 0 implies config.max_pull_batch >= 1` (`docs/specs/pachinko.allium`).
+  - Per Step 3 Q1a (`StartDeployment` fixes `next_position` at `0`), removed `const firstPosition: int` from `module pachinko` and `firstPosition = 0` from `module pachinko_walk`, setting `next_position: 0` directly in `emptyDeployment` (no other instance instantiated `firstPosition`).
+  - Updated the module header comment to match the `init` mapping; left the "Not yet modelled" list unchanged (the four remaining config constants stay deferred under "Not yet modelled").
+- `quint/mutants/qm05-zero-pull-batch.patch`: re-cut with `diff -u` to set `max_pull_batch = 0` in `pachinko_walk` and drop `max_pull_batch >= 1,` from `action init`, keeping the three-line header format `scripts/verify-quint.sh` requires (`# mutant: pachinko_walk sets max_pull_batch to 0 and init drops max_pull_batch >= 1 (models a start rule that forgets a bound)`, `# instance: pachinko_walk`, `# property: PullBatchPositive`).
+- Re-cut mutant patches under `quint/mutants/`: only `quint/mutants/qm05-zero-pull-batch.patch`. Every other mutant patch (20 of 21) applied cleanly unchanged at `1e0b62f` under `scripts/verify-quint.sh`'s three-line `awk` header check and neutral `git apply --numstat` + `git apply` + `cmp`.
+- `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`: unchanged.
+- `docs/decisions/0022-quint-model-of-the-queue.md`: added dated 2026-12-11 notes recording both mappings (`init` = a successful `StartDeployment` with the zero-queue pre-state implicit and `StartDeployment`'s config bounds as `init` conjuncts; `PullBatchPositive` over the constant; `qm05-zero-pull-batch.patch` mutating both `pachinko_walk` and `init`) and the removal of `firstPosition` now that `StartDeployment` fixes `next_position` at `0`.
+- `quint/traces/` and `double/tests/test_replay.py`: absent on this branch, so no trace regeneration or replay update applies.
+- `just check-quint`: MANAGER TO RUN (sandbox has no `just` or pinned `quint`).
+- `just verify-quint` (or `just verify-quint-part` + `just verify-quint-join`): MANAGER TO RUN (never run by builder).
+
+#### Step 8: the notes, the catalog, and the handbook
+
+Landed at `73125a9` (following `.agents/skills/review-docs/SKILL.md`):
+
+- `double/SPEC-NOTES.md` and `double/diagrams/findings-notes.svg`: marked finding 14 and the first-position part of finding 13 as applied (`2026-12-11`) across the rulings table, trigger-answer table, Mermaid diagram, SVG diagram (row 14 green badge, `<desc>`, footer caption, and alt text), and section intros; updated notes `N04`, `N09`, and `N16` to record what `docs/specs/pachinko.allium` now states (`StartDeployment`, `ConfigRefused`, and `next_position: 0`, dropping `impl-choice` from their headings and updating internal `#n04`/`#n09`/`#n16` links); updated `N01` for `earliest_timestamp()` and `N31` and `N38` where their absolute positions rested on `N04`.
+- `docs/reference/testing.md`: updated the scenario catalog count from `105` to `107` (`S001`..`S109`, keeping `S009` and `S010` retired per decision 0027); updated `S003`, `S004`, `S005` (stating compile-time by-type refusal on `Duration` in the Rust library and runtime `ConfigRefused` in the service CLI and the double), and `S011`; added `S108` (starting at all five boundary values with `next_position = 0`, `latest = earliest_timestamp()` without reading the clock, and `last_lease_id = 0`) and `S109` (several broken bounds listed in declared module order in the library and service CLI).
+- `double/tests/test_config.py`, `double/tests/test_coverage.py`, and `double/README.md`: added `# scenario: S108` and `# scenario: S109` tags in `test_config.py`, updated `SCENARIO_COUNT = 107` (`test_the_catalog_holds_107_scenarios`) in `test_coverage.py`, and updated `105 scenarios` to `107 scenarios` in `double/README.md`.
+- `docs/reference/configuration.md`: updated `Service flags` prose and table (`at least 0` on `--lease-ttl-ms`, `--superseded-ttl-ms`, and `--dead-letter-ttl-ms`; signed integer parsing of the five specification flags into `ConfigBuilder`, exiting 1 with `pachinko: invalid configuration: the config breaks <bounds>` in declared order; malformed inputs and positive overflows stay usage errors).
+- `docs/reference/api.md`, `docs/explanation/architecture.md`, and `crates/libpachinko/README.md`: documented `ConfigError::ConfigRefused(ConfigViolations)`, `ConfigBound`, `ConfigViolations`, `ConfigBuilder`, and `Queue::new`'s initial state (`next_position = 0`, `latest = earliest_timestamp()`, `last_lease_id = 0`).
+- `docs/project/terminology.md`: updated `Queue`, `Latest time`, and `Outcome` rows to match `docs/specs/pachinko.allium`.
+- `CHANGELOG.md`: added `Unreleased` entries under both `libpachinko` (recording the replacement of `ConfigError::MaxConsecutiveExpiriesZero` and `ConfigError::MaxPullBatchZero` with `ConfigError::ConfigRefused(ConfigViolations)` as `BREAKING`, plus `ConfigBuilder`, `ConfigBound`, `ConfigViolations`, `StartDeployment` / `Deployment` / `earliest_timestamp()`, and the Quint model changes) and `pachinko` (signed parsing of the five specification flags).
+- Reviewed `docs/explanation/specifications.md`, `docs/how-to/work-with-the-specs.md`, and `crates/pachinko/README.md`: no count or term was made false, so they remained unchanged.
+- Local validation at `73125a9`: SVG XML parsed clean; Python check over all 10 edited Markdown files reported zero broken local links/anchors and zero markdownlint-style structural issues; Python 3.12 local sanity run of the double suite passed `311` tests (`OK`, asserting `107` scenarios, `32` rules, and `40` invariants).
+- `just check-docs`: MANAGER TO RUN (sandbox has no `just`, `prek`, `markdownlint-cli2`, `typos`, `lychee`, or `bg-validate-docs`).
+- `just python-double`: MANAGER TO RUN at `73125a9` (Python 3.14 from pixi; re-run needed after Step 8's `SCENARIO_COUNT = 107` update).
 
 ### Adversarial reviews
 
@@ -7470,3 +7508,64 @@ The manager’s saved check and analyse runs both exited 0 with empty diagnostic
 Triage (manager): T47-4-01 and T47-4-02 accepted; the builder fixes both.
 
 ### Verification
+
+#### Local builder checks at `73125a9`
+
+The following checks ran in the builder sandbox (`cargo`/`rustc 1.99.1`, `rg`, `sh`, Python `3.12.16`) at `73125a9`:
+
+- `rg -c '^rule StartDeployment ' docs/specs/pachinko.allium`: exit `0`, output `1`.
+- Positive control `rg -n 'max_consecutive_expiries >= 1|max_pull_batch >= 1|_ttl >= 0\.seconds' docs/specs/pachinko.allium`: exit `0`:
+
+  ```text
+  341:-- (max_consecutive_expiries >= 1), PullBatchPositive
+  342:-- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
+  343:-- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
+  344:-- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
+  365:    requires: config.max_consecutive_expiries >= 1
+  366:    requires: config.max_pull_batch >= 1
+  367:    requires: config.lease_ttl >= 0.seconds
+  368:    requires: config.superseded_ttl >= 0.seconds
+  369:    requires: config.dead_letter_ttl >= 0.seconds
+  1187:-- StartDeployment requires max_consecutive_expiries >= 1 before creating
+  1192:    Queues.count > 0 implies config.max_consecutive_expiries >= 1
+  1195:-- StartDeployment requires max_pull_batch >= 1 before creating a Queue,
+  1200:    Queues.count > 0 implies config.max_pull_batch >= 1
+  1217:    Queues.count > 0 implies config.lease_ttl >= 0.seconds
+  1221:    Queues.count > 0 implies config.superseded_ttl >= 0.seconds
+  1225:    Queues.count > 0 implies config.dead_letter_ttl >= 0.seconds
+  ```
+
+- Positive control `rg -c 'impl-choice' double/tests double/pachinko_double`: exit `0`:
+
+  ```text
+  double/tests/test_lease_end.py:1
+  double/tests/test_pull.py:1
+  ```
+
+- Negative check `rg -n 'impl-choice \(spec note N(04|09|16)\)' double/tests double/pachinko_double`: `rg` exit `1`, `[ "$?" -eq 1 ]` exit `0` (zero matches; only `N26` in `double/tests/test_lease_end.py:249` and `N14` in `double/tests/test_pull.py:478` remain).
+- `cargo fmt --all --check`, `cargo fmt --manifest-path fuzz/Cargo.toml --check`, `cargo fmt --manifest-path loadgen/Cargo.toml --check`: exit `0`.
+- `cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings`: exit `0`.
+- `cargo test --workspace --all-features --locked --offline --quiet`: exit `0` (`libpachinko`: `44` unit, `138` `queue`, `1` `records_contract`, `120` doctests + `4` `compile_fail` doctests; `pachinko`: `84` unit, `15` `batch_publish`, `12` `binary`, `29` `http`, `26` doctests; `0` failed).
+- `cargo test --doc -p libpachinko --locked --offline --quiet` and `-p pachinko`: exit `0` (`112` + `4` `compile_fail` doctests in `libpachinko`, `26` doctests in `pachinko`; `0` failed).
+- `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked --offline`: exit `0`.
+- `sh scripts/check-effects.sh`: exit `0` (`effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs; effects: the fixture trips every ban exactly once, and pachinko trips none.`).
+- Local Python 3.12 sanity run `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: exit `0` (`Ran 311 tests in 0.845s`, `OK`; asserts `107` catalog scenarios, `32` spec rules, `40` spec invariants).
+- Local Quint mutant patch audit at `1e0b62f` / `73125a9`: all `21` patches under `quint/mutants/` pass `scripts/verify-quint.sh`'s three-line `awk` header check and neutral `git apply --numstat` + `git apply` + `cmp` (`0` errors).
+- Local scenario and obligation tag audit at `73125a9`: `107` catalog rows (`S001`..`S109`, with `S009` and `S010` retired), `0` missing and `0` extra `// scenario:` tags in `crates/`; all `10` new `just plan-spec pachinko` obligation IDs (`rule-success.StartDeployment`, `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`..`.6`, `surface-actor.Deployment`, `surface-provides.Deployment`) plus `guarantee.StartRefusals` are tagged in `crates/`.
+- Local docs and SVG audit at `73125a9`: `double/diagrams/findings-notes.svg` parsed valid XML; all `10` Markdown files changed since `d9cb278` had `0` broken local links/anchors and `0` markdownlint-style structural findings; `git diff 6778e9b..HEAD -- tickets/README.md` is empty (`0` lines).
+
+#### Recipes marked MANAGER TO RUN (for Step 9 closing)
+
+The builder sandbox has no `just`, `pixi`, pinned `allium`, pinned `quint`, Apalache, `prek`, or Python `3.14+`. The following recipes are MANAGER TO RUN at HEAD (and again after the manager's closing merge with `origin/quint-spec`):
+
+- `just check-specs` (already green at `822e651` and `b1ffe3f`; `docs/specs/pachinko.allium` unchanged since `a9b6789`)
+- `just analyse-specs` (already green at `822e651` and `b1ffe3f`; `docs/specs/pachinko.allium` unchanged since `a9b6789`)
+- `just plan-spec pachinko` (already `249` at `822e651` and `b1ffe3f`; `docs/specs/pachinko.allium` unchanged since `a9b6789`)
+- `just python-double` (Python `3.14` from pixi; re-run needed after Step 8's `SCENARIO_COUNT = 107` update at `73125a9`)
+- `just test`, `just coverage`, `just effects`, `just semver` (already quoted at `b1ffe3f`; `crates/` unchanged since `b1ffe3f` except `crates/libpachinko/README.md` at `73125a9`)
+- `just check-docs` (needs run after Step 7 and Step 8 documentation updates)
+- `just check-quint` (needs run after Step 7 Quint update at `1e0b62f`)
+- `just verify-quint` (or `just verify-quint-part` + `just verify-quint-join`; needs run after Step 7 Quint and `qm05-zero-pull-batch.patch` update at `1e0b62f`)
+- `just check` (must end with `All checks passed and the worktree is unchanged.` with empty `git status --short`)
+
+Per the closing instructions, `status:` remains `todo` here and `tickets/README.md` is untouched; the manager merges `origin/quint-spec`, re-gates, runs the Step 9 adversarial review (both lenses), sets `status: done`, and completes the hand-back.
