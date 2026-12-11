@@ -56,12 +56,12 @@ SPEC_INVARIANT = re.compile(r"^\s*invariant (\w+) \{", re.MULTILINE)
 # A rule's first `when:` names its trigger: an event, or for a clock trigger
 # the `Entity.field` it waits on, which is the name of that trigger's table.
 SPEC_WHEN = re.compile(
-    r"^\s*when: (?:(?P<event>\w+)\(|\w+: (?P<clock>\w+\.\w+) <= (?:now|max\(now, queue\.latest\))$)",
+    r"^\s*when: (?:(?P<event>\w+)\(|(?P<var>\w+): (?P<clock>\w+\.\w+) <= (?:now|max\(now, (?:(?P=var)\.pocket\.)?queue\.latest\))$)",
     re.MULTILINE,
 )
 
 SCENARIO_COUNT = 105
-RULE_COUNT = 31
+RULE_COUNT = 32
 INVARIANT_COUNT = 40
 
 # Any comment line that looks like a tag, however misspelt, then the one form
@@ -140,7 +140,7 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)
 
-    def test_the_specification_holds_31_rules(self) -> None:
+    def test_the_specification_holds_32_rules(self) -> None:
         names = parse(SPEC_RULE, SPECIFICATION)
         self.assertEqual(len(names), RULE_COUNT)
         self.assertEqual(len(set(names)), RULE_COUNT)

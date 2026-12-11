@@ -45,9 +45,6 @@ def pocket_order(state: Snapshot) -> list[str]:
 
 
 class NewPocketTest(unittest.TestCase):
-    # impl-choice (spec note N04): the absolute positions 0, 1 and 2 rest on the
-    # double's first position, 0, which the specification leaves unstated; the
-    # pocket-before-record order and the step of two are the specification's.
     # scenario: S011
     def test_a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record(self) -> None:
         queue, _ = scenario_queue()
@@ -76,9 +73,6 @@ class NewPocketTest(unittest.TestCase):
 
 
 class ExistingKeyTest(unittest.TestCase):
-    # impl-choice (spec note N04): position 1 and next_position 3 rest on the
-    # double's first position, 0; that the kept record keeps its position is
-    # the specification's.
     # scenario: S014
     def test_a_supersede_replaces_rank_and_payload_in_place_and_sheds_the_loser(self) -> None:
         queue, clock = scenario_queue()
@@ -97,8 +91,6 @@ class ExistingKeyTest(unittest.TestCase):
             (SupersededRecord("pk", "a", 1, b"old", ShedReason.SUPERSEDED, now, now + SUPERSEDED_TTL),),
         )
 
-    # impl-choice (spec note N04): next_position 2 rests on the double's first
-    # position, 0; that a stale publish allots nothing is the specification's.
     # scenario: S016
     def test_a_stale_publish_is_shed_not_applied_and_not_an_error(self) -> None:
         queue, clock = scenario_queue()
@@ -148,9 +140,6 @@ class PublishThenPullTest(unittest.TestCase):
     """Publish rows whose Rust tests finish with a pull: what was published is
     what the pull hands out."""
 
-    # impl-choice (spec note N16): positions 0 and 2 and next_position 3 rest on
-    # the double's first position, 0 (N04); that the new key takes the next
-    # position and the pocket keeps its own is the specification's.
     # scenario: S012
     def test_a_publish_of_a_new_key_appends_to_an_existing_pocket(self) -> None:
         queue, _ = scenario_queue()
@@ -164,8 +153,6 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(state.next_position, 3)
         self.assertEqual(keys(batch(queue, "c1", 10)), ["a", "b"])
 
-    # impl-choice (spec note N16): position 1 rests on the double's first
-    # position, 0 (N04); that the key keeps its first slot is the specification's.
     # scenario: S015
     def test_repeated_supersede_keeps_the_first_slot_and_sheds_every_loser(self) -> None:
         queue, _ = scenario_queue()
@@ -224,9 +211,6 @@ class PublishThenPullTest(unittest.TestCase):
         held = record(queue.snapshot(), pocket_key, record_key)
         self.assertEqual((held.key, held.held_payload, held.payload), (record_key, every_byte, every_byte))
 
-    # impl-choice (spec note N16): position 0 rests on the double's first
-    # position, 0 (N04); that the pocket's position does not move is the
-    # specification's.
     # scenario: S022
     def test_publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order(self) -> None:
         queue, _ = scenario_queue()

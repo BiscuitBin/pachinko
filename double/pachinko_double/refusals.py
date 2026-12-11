@@ -12,9 +12,9 @@ class Refusal(Exception):
 
 
 class ConfigRefused(Refusal):
-    """A config that breaks one or more config invariants; no queue is made.
+    """A start whose config breaks one or more bounds (`StartRefusals`); no queue is made.
 
-    `invariants` names each one it breaks, in the specification's order.
+    `invariants` names every broken bound, in the specification's declared order.
     """
 
     def __init__(self, invariants: tuple[str, ...]) -> None:
