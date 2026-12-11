@@ -109,7 +109,10 @@ the option suggested in the question dialog):
 Read on `ticket/t53-pockets-as-object-storage` at `504de39` (`origin/quint-spec`
 merged in, holding `T37`, `T54` and `T55`), before `T48`, `T50`, `T51` and `T52` have
 merged. Step 1 re-reads every file below after `T48` and `T52` (and therefore `T50` and
-`T51`) have merged.
+`T51`) have merged. Since then `T50` has merged into `quint-spec` at `0cfb2db` (#89): the
+wire lease id is a 36-character hyphenated lower-case UUIDv7, `GET
+/consumers/{consumer_id}/lease` carries `lease_id`, and the specification gains `Lease.id`,
+`Queue.last_lease_id` and `@guarantee LeaseIdsNeverReused`.
 
 - **The specification (`docs/specs/pachinko.allium`):**
   - `Vocabulary` (lines 41–102) defines `Pocket` ("named by a pocket key") and `Record`
@@ -274,7 +277,11 @@ and Quint forms and step 2 puts any open choice below (alongside any conflict un
      `LeaseActionRefusals` (`LeaseNotActive` -> `LeaseNotYours` -> `RecordNotHeld` ->
      `MarkConflict`): an existing refusal such as `RecordNotHeld` (no named record is held
      under the lease) or a new named refusal with its own place in the order, which would
-     amend decision 0025 a second time.
+     amend decision 0025 a second time. Input from `T50` (merged at `0cfb2db`): under
+     `@guarantee LeaseIdsNeverReused` a lease id names at most one lease, and so at most
+     one pocket, and the lease read now returns `lease_id` beside `pocket_key`; once the
+     id resolves to an active lease, a `pocket_key` other than that lease's pocket can
+     only be a caller error.
    - Whether the specification's `Ack` and `Nack` triggers, `Consuming`'s `provides`, the
      Quint model, `Queue::ack` / `Queue::nack` and the double take `pocket_key`, or the
      service checks it against the lease on the wire alone.
@@ -289,7 +296,8 @@ and Quint forms and step 2 puts any open choice below (alongside any conflict un
 - **T50, T51 and T52** (`tickets/T50-lease-id.md`, `tickets/T51-answers.md`,
   `tickets/T52-refusals.md`) land decision 0025's lease ids, action answers and the six
   named refusals (`@guarantee PublishRefusals` and `@guarantee LeaseActionRefusals`). Must
-  be merged first. Step 1 reads `T51` and `T52`'s hand-backs for what a refusal carries in
+  be merged first. `T50` is `done` and merged at `0cfb2db` (#89); `T51` and `T52` are not
+  merged. Step 1 reads `T51` and `T52`'s hand-backs for what a refusal carries in
   the module and in `double/`, and how `quint/pachinko.qnt` carries refusal names.
 - **T54** (`tickets/T54-reject-unknown-fields.md`, `done`, merged before `T60`) refuses an
   unknown field on every JSON request body (`#[serde(deny_unknown_fields)]` on
