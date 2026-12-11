@@ -1172,18 +1172,33 @@ narrow the pattern and say so in the hand-back.
 ```bash
 set -o pipefail
 base=origin/quint-spec
-just check-specs; echo "exit $?"
-just analyse-specs; echo "exit $?"
-just plan-spec pachinko; echo "exit $?"
+# a gate that exits non-zero stops the block (exit 1), so the block cannot end 0
+# after a failed gate
+must() {
+  "$@"; rc=$?
+  echo "$* exit $rc"
+  if [ "$rc" -ne 0 ]; then echo "FAIL: $* (exit $rc)" >&2; exit 1; fi
+}
+# each emission count is exact
+must_count() {
+  c=$(rg -c "$2" docs/specs/pachinko.allium); rc=$?
+  echo "$2: ${c:-0} (rg exit $rc)"
+  if [ "$rc" -ne 0 ] || [ "${c:-0}" -ne "$1" ]; then
+    echo "FAIL: expected $1" >&2; exit 1
+  fi
+}
+must just check-specs
+must just analyse-specs
+must just plan-spec pachinko
 if [ ! -r docs/specs/pachinko.allium ]; then
   echo "FAIL: docs/specs/pachinko.allium not readable" >&2
   exit 1
 fi
 # the four answers are emitted: these print 5, 1, 4 and 2 (exit 0 each)
-rg -c 'ensures: Published\(' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'ensures: Renewed\(' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'ensures: Marked\(' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'ensures: Released\(' docs/specs/pachinko.allium; echo "exit $?"
+must_count 5 'ensures: Published\('
+must_count 1 'ensures: Renewed\('
+must_count 4 'ensures: Marked\('
+must_count 2 'ensures: Released\('
 # distinct PublishOutcome.<v> and PocketFate.<v> values in the module are exact (B04, fail closed)
 mkdir -p ai_tmp
 if ! rg -o 'PublishOutcome\.[A-Za-z0-9_]+' docs/specs/pachinko.allium >| ai_tmp/t51-publish-outcomes.raw; then
@@ -1429,7 +1444,7 @@ echo "double queue.py absence check: exit 0"
 # holds check-quint, before its silence on verify-quint counts: a list that was not
 # read stops the block (exit 1)
 if [ -f quint/pachinko.qnt ]; then
-  just check-quint; echo "exit $?"
+  must just check-quint
   recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
   if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
     echo "verify-quint discovery failed; stop" >&2; exit 1
@@ -1439,20 +1454,25 @@ if [ -f quint/pachinko.qnt ]; then
     *) echo "verify-quint discovery control failed (check-quint missing); stop" >&2; exit 1 ;;
   esac
   case " $recipes " in
-    *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+    *" verify-quint "*) must just verify-quint ;;
     *) echo "verify-quint: absent from the validated recipe list" ;;
   esac
 fi
-just python-double; echo "exit $?"
-just test; echo "exit $?"
-just test-loadgen; echo "exit $?"
-just coverage; echo "exit $?"
-just effects; echo "exit $?"
+must just python-double
+must just test
+must just test-loadgen
+must just coverage
+must just effects
 # advisory before 1.0: a non-zero status whose report names SettleOutcome is the
 # expected result; the status and the report are quoted
-just semver "${base}"; echo "exit $?"
-just check-docs; echo "exit $?"
-just check; echo "exit $?"
+just semver "${base}" >| ai_tmp/t51-semver.txt 2>&1; rc=$?
+cat ai_tmp/t51-semver.txt; echo "just semver exit $rc"
+if [ "$rc" -ne 100 ] || ! rg -q ' 1 fail, ' ai_tmp/t51-semver.txt \
+  || ! rg -q 'enum libpachinko::SettleOutcome' ai_tmp/t51-semver.txt; then
+  echo "FAIL: just semver did not report the SettleOutcome removal alone" >&2; exit 1
+fi
+must just check-docs
+must just check
 if ! status_out=$(git status --short); then
   echo "FAIL: git status --short failed" >&2
   exit 1
@@ -2190,7 +2210,7 @@ At `01542fb`, run by the manager:
   - `C03` (medium): both `Ending::end` helpers dropped the fate. Valid. Applied at `7cb6460`: each asserts the `(fate, id)` pair.
   - `C04 = B03` (low / medium): the double's tests passed bare strings, since a `StrEnum` equals its string. Valid. Applied at `7cb6460`: enum identity is asserted.
   - `C05 = B02` (low / medium): S047 on the wire could credit the intervening pull for the extension. Valid. Applied at `7cb6460`: the repeat nack is compared with the pull's `expires_at`.
-  - `C06 = B05` (medium): Verification printed `exit 0` on an absence search after a failed read. Valid. Applied at `108d6f7`: every absence search runs only after its read and a positive control over the same input succeed, and otherwise prints FAIL and exits 1.
+  - `C06 = B05` (medium): Verification printed `exit 0` on an absence search after a failed read, and a failed gate still let the block end `0`. Valid. Applied at `108d6f7` for the absence searches: each runs only after its read and a positive control over the same input succeed, and otherwise prints FAIL and exits 1. Applied by the manager after `2222cb9` for the gates: each runs under `must` and stops the block on a non-zero exit. Both halves were shown to fail closed (step 10 record).
   - `C07` (medium): root `README.md` and `crates/libpachinko/tests/queue/publish.rs` were outside Files touched. Valid. Put to the maintainer, ruled "Ratify both" on 2026-12-11 (recorded after Q9); both are in Files touched.
   - `C08 = B11` (medium / low): the docs promised a strict advance and `now + lease_ttl`. Valid. Applied at `108d6f7`: the answer is `at + lease_ttl`, `at` the later of the clock and the queue's latest time, and a repeat may answer the same value.
   - `C09 = B12`, with `B14` (low): the double's notes and guide still said an action answers nothing or a stale publish emits nothing, and the ticket still called the double's release id a reading. Valid. Applied at `108d6f7`.
@@ -2235,7 +2255,14 @@ The whole Verification block above, run with `bash` from the ticket's text, exit
 - `just check-docs`: `Validated 57 pages and 58 canonical topics.` (exit `0`).
 - `just check`: `All checks passed and the worktree is unchanged.` (exit `0`); `git status --short` printed nothing.
 
-The manager's closing commit after this adds only the review records, the C07 ruling, Files touched, the hand-back and `status: done`; `just check` is run again at it.
+#### At `2222cb9` (the manager's record commit), run by the manager
+
+- Loopback `just loadgen consume`, rerun because `7cb6460` changed `Client::ack`'s parse: the service started with `pachinko serve --listen 127.0.0.1:0`, then `just loadgen consume --base-url http://127.0.0.1:64631 --seconds 2 --runs 1 --fill 2000 --clients 4`, exit `0`: `run 1: 22132 acked/s (8000 acked) over 0.361 s, 0 errors`. The 8000 is the fill rounded up to whole batches by the load generator.
+- The assertions `T51-3` strengthened, shown to bite, each break applied alone and restored:
+  - Release answers the other fate (step 7's break 2) with `cargo test -p libpachinko --test queue --all-features --locked --no-fail-fast`: `123 passed; 17 failed`, up from 10 at `3a57b52`. The new failures are the `Ending::end` scenarios (`scenario_a` to `scenario_d`, `a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse`, `a_pocket_whose_records_were_all_acked_with_one_deferred_version_is_queued`) and S101.
+  - The load generator's `outcome` guard removed, with `cargo test --manifest-path loadgen/Cargo.toml --locked`: `15 passed; 1 failed`, `client::tests::an_ack_reply_carries_expires_at_alone` panicked at `src/client.rs:348`.
+- `C06 = B05`, shown to fail closed: the spec-diff guard run with `base=origin/no-such-branch` printed `fatal: bad revision 'origin/no-such-branch...HEAD'` and `FAIL: git diff on docs/specs/pachinko.allium failed or was empty`, exit `1`. B05's second half (a failed gate still let the block end `0`) was not yet fixed at `108d6f7`. The manager fixed it after `2222cb9`: each gate line runs under `must`, which stops the block with exit `1`; the emission counts are exact (`must_count`); and `just semver` must exit `100` with ` 1 fail, ` and `enum libpachinko::SettleOutcome` in its report. `must false` was shown to stop with `FAIL: false (exit 1)`, exit `1`.
+- The CHANGELOG's T51 entry names the two new catalog rows (`S108` and `S109`; 107 scenarios total).
 
 ### Handed back
 

@@ -32,7 +32,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   and `Released` (`ReleaseRequeuesPocket`) for the rules it models, while `Marked`,
   `Renewed`, `DeferBehindHeldVersion`, the idle release (`ReleaseIdlesEmptyPocket`), and
   `Batch.expires_at` are not yet modelled (`QM06`/`QM07`/`QM09`); the Python double
-  aligns on all twelve answers and `Batch.expires_at`.
+  aligns on all twelve answers and `Batch.expires_at`. Two new catalog scenarios pin
+  the revive corners, each answering `NewKey` (`S108` and `S109`; 107 scenarios total).
 - BREAKING: lease ids move to strictly rising RFC 9562 version 7 UUIDs (decision 0025
   and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
   hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
