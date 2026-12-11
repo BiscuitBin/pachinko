@@ -1630,3 +1630,263 @@ Maintainer answers received through the question dialog on 2026-12-11:
     (step 13), the manager runs Codex Astra (`gpt-6-astra`) beside Codex Sol
     (`gpt-6.2-sol`), both lenses, and triages both. The review wording in the ticket's
     steps is left unedited; this hand-back entry records the delta.
+
+### Step 4 primary-source readings (2026-12-11)
+
+All sources below were read directly on 2026-12-11 (read-only, sending nothing about this
+repository; raw downloads kept in gitignored `ai_tmp/t69_research/`). Every URL is a
+whole-page address with no heading fragment. No system was installed or run. Nothing here
+relies on a tool summary or memory; where a host blocked automated reads or a primary page
+was silent, that gap is marked `not verified` or `not found`.
+
+#### Standards and specifications (6 of 6; not classified `(a)`–`(f)`)
+
+1. **`W3C Trace Context`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://www.w3.org/TR/trace-context/` (W3C Recommendation 23 November 2021).
+     - `https://www.w3.org/TR/trace-context-2/` (W3C Candidate Recommendation Draft 28 March 2024).
+   - *Verbatim evidence:*
+     - Status: `"W3C Recommendation 23 November 2021"` (`trace-context`); Level 2 adds the
+       `random-trace-id` bit (`0x02`) and states `"The tracestate HTTP header MUST NOT be used for any properties that are not defined by a tracing system. [ BAGGAGE ] MAY be used for defining and propagating such application level properties."` (`trace-context-2`).
+     - Wire format and widths (`trace-context`): `"version = 2HEXDIGLC ; this document assumes version 00. Version ff is forbidden"`, `"version-format = trace-id \"-\" parent-id \"-\" trace-flags"`, `"trace-id = 32HEXDIGLC ; 16 bytes array identifier. All zeroes forbidden"`, `"parent-id = 16HEXDIGLC ; 8 bytes array identifier. All zeroes forbidden"`, `"trace-flags = 2HEXDIGLC ; 8 bit flags. Currently, only one bit is used."`
+     - Malformed/missing header handling: `"If the trace-id value is invalid (for example if it contains non-allowed characters or all zeros), vendors MUST ignore the traceparent."`; `"If the vendor failed to parse traceparent , it MUST NOT attempt to parse tracestate . Note that the opposite is not true: failure to parse tracestate MUST NOT affect the parsing of traceparent ."`; `"If a tracestate header is received without an accompanying traceparent header, it is invalid and MUST be discarded."`
+     - `tracestate` limits and truncation: `"There can be a maximum of 32 list-member s in a list ."`; `"Vendors SHOULD propagate at least 512 characters of a combined header."`; `"In a situation where tracestate needs to be truncated due to size limitations, the vendor MUST truncate whole entries. Entries larger than 128 characters long SHOULD be removed first. Then entries SHOULD be removed starting from the end of tracestate ."` Keys are up to 256 characters (`a-z`, `0-9`, `_`, `-`, `*`, `/`, plus `@` for multi-tenant `tenant-id@system-id`); values are up to 256 printable ASCII characters (`0x20` to `0x7E` excluding `,` and `=`).
+     - Mutation and forwarding vs participating: `"At a minimum they MUST propagate the traceparent and tracestate headers and guarantee traces are not broken. This behavior is also referred to as forwarding a trace."`; `"If the value of the traceparent field wasn't changed before propagation, tracestate MUST NOT be modified as well."`; `"Proxies or messaging middleware MAY decide not to modify the traceparent headers but remove invalid headers or add additional information to tracestate ."`
+     - Sampling and Denial of Service (Section 3.2.2.5 and Section 7.2): `"These flags are recommendations given by the caller rather than strict rules to follow for three reasons: Trust and abuse; Bug in the caller; Different load between caller service and callee service might force callee to downsample."`; `"When distributed tracing is enabled on a service with a public API and naively continues any trace with the sampled flag set, a malicious attacker could overwhelm an application with tracing overhead, forge trace-id collisions that make monitoring data unusable, or run up your tracing bill with your SaaS tracing vendor."`
+
+2. **`W3C Baggage`**
+   - *Primary source (read 2026-12-11):*
+     - `https://www.w3.org/TR/baggage/` (W3C Candidate Recommendation Snapshot 30 May 2024).
+   - *Verbatim evidence:*
+     - Status and scope: `"W3C Candidate Recommendation Snapshot 30 May 2024"`; `"This specification defines a standard for representing and propagating a set of application-defined properties associated with a distributed request or workflow execution. This is independent of the Trace Context specification."`
+     - Format and limits: `"Header name: baggage"`; `"baggage-string = list-member 0*179( OWS \",\" OWS list-member )"`; `"Condition 1: The resulting baggage-string contains 64 list-member s or less. Condition 2: The resulting baggage-string is of size 8192 bytes or less."`; `"If a platform cannot propagate all baggage, it MUST NOT propagate any partial list-member s. If there are multiple baggage headers, all limits apply to the combination of all baggage headers and not each header individually."`
+     - Security and privacy (Sections 4.1 and 5.1): `"Application owners should either ensure that no proprietary or confidential information is stored in baggage , or they should ensure that baggage isn't present in requests that cross trust-boundaries."`; `"The main purpose of this header is to provide additional system-specific information to other systems within the same trust-boundary. The baggage header may contain any value in any of the keys. As such, the baggage header can contain user-identifiable data, however no key or its value or properties is given semantic meaning by this specification."`
+
+3. **`W3C Trace Context AMQP`**
+   - *Primary source (read 2026-12-11):*
+     - `https://w3c.github.io/trace-context-amqp/` (dated `04 November 2025`).
+   - *Verbatim evidence:*
+     - Status (abandoned): `"This document is merely a W3C -internal document. It has no official standing of any kind and does not represent consensus of the W3C Membership."` and `"This document was abandoned. DO NOT USE."`
+     - Historical placement and intermediary rule: `"Fields traceparent and tracestate SHOULD be added to the message in the application-properties section by message publisher. Once the message has been created, it's no longer permissible to edit the bare message. So if it were necessary to annotate the message inside the middleware as it transits, that MUST happen in the “message-annotations” section, using the “application-properties” as a base. Message reader SHOULD construct the full trace context by reading traceparent and tracestate fields from the “message-annotations” first and if not exist - from “application-properties”."`
+     - Historical storage privacy and batching notes: `"Long-term storing of traceparent and tracestate fields may require additional handling of security and privacy as that may not be covered by \"in-flight\" data exemptions."`; `"The specification defines a binding to the AMQP \"message format 0\", ... but does not provide any further detail on HOW those messages are being transferred."`; left read-operation tracing as `"TODO: do we need to define a way to specify trace context of read operation?"`
+
+4. **`W3C Trace Context MQTT`**
+   - *Primary source (read 2026-12-11):*
+     - `https://w3c.github.io/trace-context-mqtt/` (dated `04 November 2025`).
+   - *Verbatim evidence:*
+     - Status (abandoned): `"This document is merely a W3C -internal document. It has no official standing of any kind and does not represent consensus of the W3C Membership."` and `"This document was abandoned. DO NOT USE."`
+     - Historical placement: `"Starting MQTT Version 5.0 MQTT defines a message as a payload with the associated User Properties. User properties MUST be used to propagate trace context and MUST follow the following convention."` (under lowercase `traceparent` and `tracestate`); non-normative MQTT v3 recommendation placed `"traceparent"` and `"tracestate"` on the outermost JSON object.
+
+5. **`OpenTelemetry messaging semantic conventions`** (plus SDK span limits and sampler defaults)
+   - *Primary sources (read 2026-12-11):*
+     - `https://github.com/open-telemetry/semantic-conventions/blob/main/docs/messaging/messaging-spans.md` (published at `https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/`).
+     - `https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/sdk.md` (published at `https://opentelemetry.io/docs/specs/otel/trace/sdk/`).
+     - `https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/configuration/sdk-environment-variables.md` (published at `https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/`).
+   - *Verbatim evidence:*
+     - Status: `"**Status**: [Development][DocumentStatus]"` (`messaging-spans.md`).
+     - Creation context vs transport tracing: `"Messaging systems themselves may trace messages as the messages travels from producers to consumers. Such tracing would cover the transport layer but would not help in correlating producers with consumers. To be able to directly correlate producers with consumers, another context that is propagated with the message is required."`; `"A producer SHOULD attach a message creation context to each message. If possible, the message creation context SHOULD be attached in such a way that it cannot be changed by intermediaries."`; `"This document does not specify the exact mechanisms on how the creation context is attached/extracted to/from messages. Future versions of these conventions will give clear recommendations, following industry standards including, but not limited to [Trace Context: AMQP protocol](...) and [Trace Context: MQTT protocol](...) once those standards reach a stable state."`
+     - Operations and span kinds: `create` (`PRODUCER`, `"\"Create\" spans always refer to a single message and are used to provide a unique creation context for messages in batch sending scenarios."`); `send` (`"PRODUCER if the context of the \"Send\" span is used as creation context, otherwise CLIENT."`); `receive` (`CLIENT`); `process` (`CONSUMER`); `settle` (`CLIENT`).
+     - Links vs parent: `"The \"Send\" span SHOULD always link to the creation context that was injected into a message either from a \"Create\" span or as a custom creation context."`; `"\"Receive\" span SHOULD link to the message's creation context."`; `"For each message it accounts for, the \"Settle\" span MAY link to the creation context"`; `"It is NOT RECOMMENDED to use the message creation context as the parent of \"Process\" span by default if \"Process\" span is created in the context of another span"`; default behavior links `"Process"` to the message creation context.
+     - Per-message batch attributes: `"If the attribute value is the same for all messages in the batch, the instrumentation SHOULD set such attribute on the span representing the batch operation. If the attribute values vary, the instrumentation SHOULD set such attributes on links describing individual messages."`
+     - SDK span-link count limit (`sdk.md` and `sdk-environment-variables.md`): `"LinkCountLimit (Default=128) - Maximum allowed span link count;"`, `"AttributePerLinkCountLimit (Default=128) - Maximum allowed attribute per span link count;"`, `"OTEL_SPAN_LINK_COUNT_LIMIT | Maximum allowed span link count | 128"`, `"There SHOULD be a message printed in the SDK's log to indicate to the user that an attribute, event, or link was discarded due to such a limit. To prevent excessive logging, the message MUST be printed at most once per span"`.
+     - SDK default sampler (`sdk.md` and `sdk-environment-variables.md`): `"The default sampler is ParentBased(root=AlwaysOn)."` (`OTEL_TRACES_SAMPLER` default `"parentbased_always_on"`).
+
+6. **`CloudEvents distributed-tracing extension`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://github.com/cloudevents/spec/blob/main/cloudevents/extensions/distributed-tracing.md`
+     - `https://github.com/cloudevents/spec/blob/main/cloudevents/extensions/README.md`
+     - `https://github.com/cloudevents/spec/blob/main/cloudevents/bindings/http-protocol-binding.md`
+   - *Verbatim evidence:*
+     - Status: `extensions/README.md` lists `Distributed Tracing` under documented extensions and warns `"The attributes defined in this document have no official standing and might be changed, or removed, at any time."`
+     - Attributes and origin-vs-hop rule (`distributed-tracing.md`): defines `traceparent` and `tracestate` attributes; `"The Distributed Tracing Extension is not intended to replace the protocol specific headers for tracing"`; `"Given a multi hop event transmission, the Distributed Tracing Extension, if used, MUST carry the trace information of the starting trace of the transmission. In other words, it MUST NOT carry trace information of each individual hop, since this information is usually carried using protocol specific headers, understood by tools like OpenTelemetry."`
+     - HTTP binding (`http-protocol-binding.md` and `distributed-tracing.md`): binary content mode maps CloudEvents attributes to HTTP headers `"prefixed with ce-"` (example in `distributed-tracing.md` sends `-H 'ce-traceparent: ...'` alongside protocol-level `-H 'traceparent: ...'` and `-H 'tracestate: ...'`); structured and batched content modes carry attributes in the JSON event envelope.
+
+#### Queues and brokers (15 of 15 split rows, including Pro editions)
+
+1. **`Apache Kafka`** — Categories: **`(a) + (e)`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://kafka.apache.org/43/implementation/message-format/`
+     - `https://github.com/apache/kafka/releases/tag/0.11.0.0` (annotated tag object date `2017-06-28`)
+     - `https://github.com/apache/kafka` (code search: `0` matches for `traceparent`; `io.opentelemetry.proto` used for KIP-714 client metrics, not traces)
+     - `https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/kafka/kafka-clients/kafka-clients-2.6/library/README.md`
+   - *Verbatim evidence:*
+     - Carrier: `"Record Header: headerKeyLength: varint headerKey: String headerValueLength: varint Value: byte[]"` and `"The order of headers in a record is preserved when producing and consuming."` (`message-format`, introduced in format v2 in Kafka `0.11.0.0`, tagged `2017-06-28`).
+     - Spans and arrival: `apache/kafka` core broker and official Java client emit no distributed tracing spans (`0` `traceparent` matches); separate contrib `opentelemetry-kafka-clients-2.6` provides `"Library instrumentation for Kafka Clients version 2.6 and higher"`.
+     - Compaction note: `message-format` documents batch metadata preservation on compaction (`"On compaction, we preserve the first and last offset/sequence numbers from the original batch when the log is cleaned"`) and is silent on per-record header retention during compaction (`not found` on the page read).
+
+2. **`RabbitMQ (AMQP 0-9-1)`** — Categories: **`(b) + (e) + (f)`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://github.com/rabbitmq/rabbitmq-dotnet-client/blob/main/projects/RabbitMQ.Client.OpenTelemetry/README.md`
+     - `https://github.com/rabbitmq/rabbitmq-dotnet-client/releases/tag/v7.0.0` (published `2024-11-06`)
+     - `https://github.com/rabbitmq/rabbitmq-java-client/releases/tag/v5.19.0` (published `2023-09-27`)
+     - `https://github.com/rabbitmq/rabbitmq-java-client/blob/main/src/main/java/com/rabbitmq/client/observation/micrometer/MicrometerObservationCollector.java`
+     - `https://www.rabbitmq.com/docs/firehose`
+     - `https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/rabbitmq-2.7/README.md`
+   - *Verbatim evidence:*
+     - Carrier: AMQP 0-9-1 `BasicProperties.headers` map (`MicrometerObservationCollector.java`: `properties.getHeaders()` / `builder.headers(headers)`).
+     - Official `.NET` client (`(b)`): `rabbitmq-dotnet-client` `v7.0.0` (`2024-11-06`) release notes: `"Add OpenTelemetry support via ActivitySource by @stebet in .../pull/1261"` and `"Adding proper OpenTelemetry integration via. registration helpers and better context propagation"`; opt-in via `.AddRabbitMQInstrumentation()`.
+     - Official Java client (`(f)`): `rabbitmq-java-client` `v5.19.0` (`2023-09-27`): `"This is a minor release with support for Micrometer Observation"` (non-OTel Micrometer Observation tracing API, opt-in; bridges to OTel/Brave).
+     - Broker and contrib (`(e)`): `rabbitmq/rabbitmq-server` has `0` `opentelemetry`/`traceparent` matches; Firehose (`docs/firehose`) is opt-in wire-tap debugging (`"an exchange to which publish- and delivery-notifications should be CCed"`), not distributed tracing spans. Separate contrib `opentelemetry-java-instrumentation` `rabbitmq-2.7` instruments AMQP 0-9-1 clients.
+
+3. **`RabbitMQ (AMQP 1.0)`** — Categories: **`(f)`** *(contrib `(e)` `not verified`)*
+   - *Primary sources (read 2026-12-11):*
+     - `https://github.com/rabbitmq/rabbitmq-amqp-java-client/blob/main/src/main/java/com/rabbitmq/client/amqp/observation/micrometer/PublishContext.java`
+     - `https://github.com/rabbitmq/rabbitmq-amqp-java-client/blob/main/src/main/java/com/rabbitmq/client/amqp/observation/micrometer/Utils.java`
+     - `https://github.com/rabbitmq/rabbitmq-amqp-java-client/blob/main/src/main/java/com/rabbitmq/client/amqp/impl/AmqpEnvironmentBuilder.java`
+     - `https://github.com/rabbitmq/rabbitmq-amqp-java-client/releases` (`v0.1.0` published `2024-09-23`, `v1.0.0` published `2026-04-22`)
+   - *Verbatim evidence:*
+     - Carrier: AMQP 1.0 message annotations prefixed `x-opt-` (`PublishContext.java`: `super((carrier, key, value) -> carrier.annotation(Utils.annotationKey(key), value));`; `Utils.java`: `return "x-opt-" + key;`).
+     - Official clients and broker: `AmqpEnvironmentBuilder.java` defaults `observationCollector = Utils.NO_OP_OBSERVATION_COLLECTOR` and provides opt-in `MicrometerObservationCollector` (`(f)`, non-OTel Micrometer Observation API; present from `v0.1.0`, `2024-09-23`). `rabbitmq/rabbitmq-amqp-dotnet-client` has `0` `ActivitySource` matches; `rabbitmq/rabbitmq-server` emits no OTel spans. Dedicated OTel contrib instrumentation `(e)` for RabbitMQ's AMQP 1.0 clients was not found in `open-telemetry/opentelemetry-java-instrumentation` (`not verified`).
+
+4. **`NATS JetStream`** — Categories: **`(b) + (e) + (f)`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-41.md`
+     - `https://github.com/nats-io/nats-server/releases/tag/v2.11.0` (published `2025-03-19`)
+     - `https://docs.nats.io/release-notes/upgrade-to-2.14` (`v2.14.0` published `2026-04-30`)
+     - `https://github.com/nats-io/nats.net/releases/tag/v3.0.0` (published `2026-07-10`)
+     - `https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/nats/nats-2.17/library/README.md`
+   - *Verbatim evidence:*
+     - Carrier: NATS message headers (`traceparent`, `Nats-Trace-Dest`).
+     - Server (`(f)`): `ADR-41.md` (`Status: Implemented`, shipped in `nats-server` `v2.11.0`, `2025-03-19`): `"When tracing is activated every subsystem that touches a message will produce Trace Events. These Events are aggregated per server and published to a destination subject."`; `"Messages holding the standard traceparent header as defined by the Trace Context specification can trigger tracing based on the sampled flag"` (opt-in via `Nats-Trace-Dest` or account `msg_trace`; emits native JSON trace events, `0` `opentelemetry` matches in `nats-server`). `upgrade-to-2.14` (`v2.14.0`, `2026-04-30`): `"Traceparent header: The traceparent header is no longer modified by the message tracing."`
+     - Official client (`(b)`) and contrib (`(e)`): `nats-io/nats.net` `v3.0.0` (`2026-07-10`) ships opt-in `NATS.Client.OpenTelemetry` (`AddNatsClientInstrumentation()`; experimental `ActivitySource` in `Telemetry.cs` from `2024-03-12`). `nats.go` and `nats.java` have `0` `traceparent`/`opentelemetry` matches; separate contrib `opentelemetry-nats-2.17` `"Provides OpenTelemetry instrumentation for NATS Client"` (`nats.java`).
+
+5. **`AWS SQS`** — Categories: **`(e) + (f)`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html`
+     - `https://docs.aws.amazon.com/xray/latest/devguide/xray-services-sqs.html`
+     - `https://docs.aws.amazon.com/xray/latest/devguide/document-history.html`
+     - `https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/aws-sdk/aws-sdk-2.2/library/README.md`
+   - *Verbatim evidence:*
+     - Carrier: `API_SendMessage.html`: `"Currently, the only supported message system attribute is AWSTraceHeader . Its type must be String and its value must be a correctly formatted AWS X-Ray trace header string. The size of a message system attribute doesn't count towards the total size of a message."` `xray-services-sqs.html`: `"When both header instrumentations are set, the message system attribute overrides the HTTP trace header."` and `"The trace header is excluded from both Amazon SQS message size and message attribute quotas."` User `MessageAttributes` (max 10) also travel per message.
+     - Vendor tracing (`(f)`): SQS propagates `AWSTraceHeader` passively (`xray-services-sqs.html`: non-Lambda consumers must explicitly request `"AWSTraceHeader"` on `ReceiveMessage`). `document-history.html`: `November 20, 2022` (`"You can now view linked traces between message producers, an Amazon SQS queue, and consumers"`); `October 25, 2023` (W3C Trace Context trace IDs supported in X-Ray); `November 21, 2024` (OTLP endpoint); `November 26, 2025` (`"On February 25th, 2026, the AWS X-Ray SDKs/Daemon will enter maintenance mode ... We recommend to migrate to OpenTelemetry."`; end of support `February 25th, 2027`).
+     - Contrib OTel (`(e)`): `aws-sdk-2.2/library/README.md`: `"For SQS SendMessageBatch operations, when X-Ray propagation is enabled, the instrumentation also writes each message creation context to that entry's AWSTraceHeader message system attribute. This per-message carrier is separate from the shared HTTP request header and does not consume one of the ten user message attributes."`
+
+6. **`AWS SNS`** — Categories: **`(e) + (f)`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://docs.aws.amazon.com/sns/latest/dg/sns-active-tracing.html`
+     - `https://docs.aws.amazon.com/xray/latest/devguide/document-history.html`
+     - `https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/aws-sdk/aws-sdk-2.2/library/README.md`
+   - *Verbatim evidence:*
+     - Carrier and service-side vendor tracing (`(f)`): `sns-active-tracing.html`: `"Use AWS X-Ray to trace and analyze user requests as they pass through your Amazon SNS topics to Amazon Data Firehose, AWS Lambda, Amazon SQS, and HTTP/S endpoint subscriptions."`; `"If you call an Amazon SNS API from a service that's already being traced, Amazon SNS passes the trace through, even if X-Ray tracing isn't enabled on the API."`; opt-in per topic via `TracingConfig: Active` (not OTel; emits X-Ray segments).
+     - Arrival date: `document-history.html` (`February 8, 2023`): `"You can now configure Amazon SNS active tracing, enabling you to trace and analyze requests as they travel through your Amazon SNS topics."`
+     - Contrib OTel (`(e)`): `aws-sdk-2.2/library/README.md` lists `SNS.Publish` under experimental message-attribute propagator injection (subject to the 10-attribute limit; `SNS.PublishBatch` unsupported there).
+
+7. **`Google Cloud Pub/Sub`** — Categories: **`(b)`** *(service-side OTel span emission `not verified`)*
+   - *Primary sources (read 2026-12-11):*
+     - `https://github.com/googleapis/google-cloud-go/blob/main/pubsub/pubsub.go`
+     - `https://github.com/googleapis/google-cloud-go/blob/main/pubsub/trace.go`
+     - `https://github.com/googleapis/google-cloud-go/blob/main/pubsub/CHANGES.md`
+     - `https://github.com/googleapis/java-pubsub/blob/main/CHANGELOG.md`
+   - *Verbatim evidence:*
+     - Carrier (`trace.go`): `const googclientPrefix string = "googclient_"` and `"// injectPropagation injects context data into the Pub/Sub message's Attributes field."` using `propagation.TraceContext{}.Inject(ctx, newMessageCarrier(msg))`.
+     - Official client OTel (`(b)`): `pubsub.go`: `"// EnableOpenTelemetryTracing enables tracing for this client. This defaults to false. ... attributes, links, and span names are EXPERIMENTAL"`.
+     - Arrival dates: `google-cloud-go` `pubsub/CHANGES.md`: `1.42.0 (2024-08-19)` `"pubsub: Add opentelemetry tracing support (#10709)"`; `java-pubsub` `CHANGELOG.md`: `1.133.0 (2024-10-01)` `"Add OpenTelemetry tracing to the Publisher and Subscriber (#2086)"`.
+     - Unverified: `docs.cloud.google.com` blocked automated browse, so managed Pub/Sub service-side span emission is `not verified` (the official client repositories read document client-side spans only).
+
+8. **`Azure Service Bus`** — Categories: **`(b) + (f)`**
+   - *Primary sources (read 2026-12-11):*
+     - `https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/samples/Diagnostics.md`
+     - `https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/src/Shared/MessagingClientDiagnostics.cs`
+     - `https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/servicebus/Azure.Messaging.ServiceBus/CHANGELOG.md`
+     - `https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/CHANGELOG.md`
+   - *Verbatim evidence:*
+     - Carrier (`MessagingClientDiagnostics.cs`): AMQP `ApplicationProperties` — constants `TraceParent = "traceparent"`, `TraceState = "tracestate"`, and `DiagnosticIdAttribute = "Diagnostic-Id"`; `TryExtractTraceContext` checks `traceparent`/`tracestate` when `ActivityExtensions.SupportsActivitySource` is enabled and falls back to `Diagnostic-Id`.
+     - Official SDK OTel (`(b)`) vs default `DiagnosticListener` (`(f)`): `Diagnostics.md`: `"Most of Azure client libraries released in or after November 2023 have OpenTelemetry support enabled by default. Tracing support in messaging libraries (Azure.Messaging.ServiceBus and Azure.Messaging.EventHubs) remains experimental."` Enabled opt-in via `AppContext.SetSwitch("Azure.Experimental.EnableActivitySource", true)` (or env var).
+     - Arrival dates: `Azure.Messaging.ServiceBus/CHANGELOG.md`: `7.0.0-preview.3 (2020-06-08)` `"Add diagnostic tracing"` (`DiagnosticListener`); `7.13.0 (2023-03-08)` `"ActivitySource activities that are used when using the experimental OpenTelemetry support will include the az.schema_url tag"`; `7.17.0 (2023-11-14)` `"Updated tracing attributes names to conform to OpenTelemetry semantic conventions version 1.23.0."` Service-side OTel span emission was `not found` on the pages read.
+
+9. **`Redis Streams`** — Categories: **`(b) + (e)`** *(command-level DB spans only; zero built-in stream-entry trace propagation)*
+   - *Primary sources (read 2026-12-11):*
+     - `https://redis.io/docs/latest/develop/data-types/streams/`
+     - `https://redis.io/docs/latest/develop/clients/observability/`
+     - `https://github.com/redis/go-redis/blob/master/extra/redisotel/tracing.go` (`extra/redisotel/v9.0.0` tagged `2023-01-30`)
+     - `https://github.com/open-telemetry/opentelemetry-python-contrib/blob/main/instrumentation/opentelemetry-instrumentation-redis/README.rst`
+   - *Verbatim evidence:*
+     - Carrier: Redis Stream entries are flat field-value pairs (`XADD` creates `"new entries with field-value pairs"`, with no separate header section).
+     - Server and official clients: `redis/redis` has `0` `opentelemetry`/`traceparent` matches. `redis.io/docs/latest/develop/clients/observability/` documents official OTel **metrics** only (`"Some Redis client libraries implement the OpenTelemetry (OTel) observability framework to let you gather performance metrics for your application. ... Currently, the following clients support OTel: redis-py, go-redis, node-redis."`). Official `redis/go-redis` module `extra/redisotel/tracing.go` (`extra/redisotel/v9.0.0`, `2023-01-30`) provides opt-in `InstrumentTracing` emitting `SpanKindClient` DB spans (`(b)`), with `0` references to `traceparent`, propagation, or stream entries. Separate contrib `opentelemetry-instrumentation-redis` (`(e)`) likewise traces Redis commands without stream-entry propagation.
+
+10. **`BullMQ`** (including BullMQ Pro) — Categories: **`(b)`**
+    - *Primary sources (read 2026-12-11):*
+      - `https://docs.bullmq.io/guide/telemetry/traces`
+      - `https://docs.bullmq.io/bullmq-pro/telemetry`
+      - `https://github.com/taskforcesh/bullmq/blob/master/src/interfaces/telemetry.ts`
+      - `https://github.com/taskforcesh/bullmq/releases/tag/v5.22.0` (published `2024-10-31`)
+      - `https://github.com/taskforcesh/bullmq-otel/releases` (`v1.0.0` published `2024-11-01`)
+    - *Verbatim evidence:*
+      - Carrier: stored in job options under `opts.telemetry.metadata` (`src/classes/queue.ts`, `src/classes/worker.ts`, and `guide/telemetry/traces`: `"Producer side: When adding a job, the trace context is captured and stored with the job data; Consumer side: When processing a job, the trace context is extracted and used to continue the trace"`, with per-job `telemetry: { omitContext: true }` or `{ metadata: customContextData }`).
+      - Official client OTel (`(b)`): `telemetry.ts`: `"This interface allows third-party libraries to integrate their own telemetry system. The interface is heavily inspired by OpenTelemetry but it's not limited to it."` Opt-in via passing `telemetry: new BullMQOtel(...)` to `Queue`, `Worker`, or `FlowProducer`, emitting `PRODUCER`, `CONSUMER`, and `INTERNAL` spans.
+      - Arrival dates: `bullmq` `v5.22.0` (`2024-10-31`) `"feat(queue): add a telemetry interface (#2721)"`; `bullmq-otel` `v1.0.0` (`2024-11-01`).
+      - BullMQ Pro (`bullmq-pro/telemetry`, last updated `2024-12-10`): `"In the same fashion we support telemetry in BullMQ open source edition, we also support telemetry for BullMQ Pro. It works basically the same, in fact you can just the same integrations available for BullMQ in the Pro version."` (`QueuePro` and `WorkerPro` take `telemetry: new BullMQOtel(...)`, supporting Pro groups and batching).
+
+11. **`Celery`** — Categories: **`(a) + (e)`**
+    - *Primary sources (read 2026-12-11):*
+      - `https://github.com/celery/celery/blob/main/docs/internals/protocol.rst`
+      - `https://github.com/celery/celery` (code search: `0` matches for `opentelemetry` or `traceparent`)
+      - `https://github.com/open-telemetry/opentelemetry-python-contrib/blob/main/instrumentation/opentelemetry-instrumentation-celery/src/opentelemetry/instrumentation/celery/__init__.py`
+    - *Verbatim evidence:*
+      - Carrier (`protocol.rst`, Message Protocol Version 2): `"Meta-data moved to headers."` and `"root_id and parent_id fields helps keep track of work-flows."`
+      - Core and contrib OTel (`(a) + (e)`): `celery/celery` core emits no distributed tracing spans; `opentelemetry-instrumentation-celery` hooks `signals.before_task_publish` (`inject(headers)` with `SpanKind.PRODUCER`) and `signals.task_prerun` (`extract(request, getter=celery_getter)` with `SpanKind.CONSUMER`), noting `"use_span_links (bool): When True, Celery task execution spans will be linked to the task creation spans instead of being created as child spans. ... Defaults to False to maintain backward compatibility."`
+
+12. **`Sidekiq`** (including Sidekiq Pro and Sidekiq Enterprise) — Categories: **`(a) + (e)`**
+    - *Primary sources (read 2026-12-11):*
+      - `https://github.com/sidekiq/sidekiq/wiki/middleware`
+      - `https://github.com/sidekiq/sidekiq/wiki/Pro-Metrics`
+      - `https://github.com/sidekiq/sidekiq/blob/main/Pro-Changes.md` and `https://github.com/sidekiq/sidekiq/blob/main/Ent-Changes.md`
+      - `https://github.com/open-telemetry/opentelemetry-ruby-contrib/blob/main/instrumentation/sidekiq/lib/opentelemetry/instrumentation/sidekiq/middlewares/client/tracer_middleware.rb`
+      - `https://github.com/open-telemetry/opentelemetry-ruby-contrib/blob/main/instrumentation/sidekiq/lib/opentelemetry/instrumentation/sidekiq/middlewares/server/tracer_middleware.rb`
+    - *Verbatim evidence:*
+      - Carrier (`wiki/middleware`): `"You can use client middleware to add job metadata to the job before pushing it to Redis. The same job data will be available to the server middleware before the job is executed"`; `"Sidekiq 5+ ships with no middleware out of the box."`
+      - Core and Pro/Enterprise (`(a)`): `sidekiq/sidekiq` has `0` `opentelemetry`/`traceparent` matches. `Pro-Metrics`, `Pro-Changes.md` and `Ent-Changes.md` document StatsD/DogStatsD runtime metrics (`"Sidekiq Pro can send runtime metrics to Statsd for distribution"`) and Enterprise historical metrics; no built-in distributed tracing was found in OSS, Pro or Enterprise.
+      - Contrib OTel (`(e)`): `opentelemetry-instrumentation-sidekiq` calls `OpenTelemetry.propagation.inject(job)` in client middleware (`kind: :producer`) and `OpenTelemetry.propagation.extract(msg)` in server middleware (`kind: :consumer`, configurable `:link`, `:child`, or `:none` propagation style).
+
+13. **`Temporal`** — Categories: **`(b) + (d) + (f)`**
+    - *Primary sources (read 2026-12-11):*
+      - `https://github.com/temporalio/temporal/blob/main/docs/development/tracing.md`
+      - `https://github.com/temporalio/temporal/blob/main/common/telemetry/config.go`
+      - `https://github.com/temporalio/temporal/releases/tag/v1.18.0` (published `2022-09-19`, includes commit `f86b8d2c` from `2022-06-22`)
+      - `https://docs.temporal.io/encyclopedia/context-propagation`
+      - `https://docs.temporal.io/develop/go/platform/observability`
+      - `https://docs.temporal.io/develop/go/integrations/opentelemetry-v2`
+      - `https://github.com/temporalio/sdk-go/blob/master/contrib/opentelemetry/tracing_interceptor.go`
+      - `https://github.com/temporalio/sdk-go/releases/tag/v1.12.0` (published `2021-12-08`)
+    - *Verbatim evidence:*
+      - Carrier (`opentelemetry-v2` and `tracing_interceptor.go`): `"Propagated values are stored in the Temporal header under _tracer-data ."`; `DefaultTextMapPropagator` combines W3C `TraceContext` and `Baggage`; warns `"Do not put credentials, tokens, or personal data in baggage since the plugin serializes it into Temporal headers that can be persisted in Workflow Event History."`
+      - Server-side OTel (`(d)`): `docs/development/tracing.md`: `"The Temporal server supports ability to configure OTEL trace exporters to support emitting spans and traces for observability. More specifically, the server uses the Go Open Telemetry library ... No trace exporters are configured by default and thus trace data is neither collected nor emitted without additional configuration."` Commit `f86b8d2c` (`"Per-service fx-ified OTEL tracing (#2896)"`, `2022-06-22`) shipped in Temporal Server `v1.18.0` (`2022-09-19`).
+      - Official SDKs (`(b) + (f)`): `sdk-go` `v1.12.0` (`2021-12-08`): `"tracing is now implemented for both OpenTracing and OpenTelemetry via"` interceptors (`contrib/opentelemetry`, opt-in; plus Go OpenTelemetry v2 pre-release replay-safe plugin, and official Go Datadog/OpenTracing interceptors counted under `(f)`).
+
+14. **`River`** (including River Pro) — Categories: **`(b)`**
+    - *Primary sources (read 2026-12-11):*
+      - `https://riverqueue.com/docs/open-telemetry`
+      - `https://riverqueue.com/docs/metrics`
+      - `https://riverqueue.com/docs/pro/changelog`
+      - `https://github.com/riverqueue/river/blob/master/rivertype/river_type.go`
+      - `https://github.com/riverqueue/rivercontrib/blob/master/otelriver/middleware.go`
+      - `https://github.com/riverqueue/rivercontrib/blob/master/CHANGELOG.md`
+    - *Verbatim evidence:*
+      - Carrier (`river_type.go` and `otelriver/middleware.go`): `JobRow.Metadata []byte` (`"Metadata is a field for storing arbitrary metadata on a job"`). `middleware.go`: `"EnableTracePropagation injects W3C trace context (traceparent/tracestate) into job metadata on insert and extracts it on work, adding a span link from the work span back to the span that enqueued the job."` Uses `trace.WithLinks(trace.Link{SpanContext: sc})` on `SpanKindConsumer` (comment: `"We use a *link* to the span that enqueued this value, because river jobs are async by nature"`).
+      - Official companion plugin (`(b)`): `docs/metrics`: `"River core has no OpenTelemetry dependency."` `docs/open-telemetry`: `"River's Go OpenTelemetry plugin is distributed as otelriver in the rivercontrib repository."` Opt-in via `Plugins: []rivertype.Plugin{otelriver.NewMiddleware(...)}`; non-Go languages (Java, Ruby, Rust, TypeScript) use custom middleware/plugins.
+      - Arrival dates (`rivercontrib/CHANGELOG.md`): `v0.1.0` (`2025-03-16`, tagged `2025-03-17`) introduced `otelriver`; `v0.8.0` (`2026-05-15`) added handling for River Pro batch job errors; `v0.11.0` (`2026-07-02`) added `EnableTracePropagation` (`false` by default).
+      - River Pro (`docs/pro/changelog`): no separate Pro tracing system found beyond `otelriver` and its Pro batch error handling.
+
+15. **`Oban`** (including Oban Pro) — Categories: **`(a) + (e)`**
+    - *Primary sources (read 2026-12-11):*
+      - `https://hexdocs.pm/oban/Oban.Telemetry.html`
+      - `https://github.com/oban-bg/oban/blob/main/lib/oban/job.ex`
+      - `https://github.com/oban-bg/oban/blob/main/lib/oban/telemetry.ex` (`v0.4.0` commit `57ac4be7`, `2019-06-10`)
+      - `https://oban.pro/pro` and `https://oban.pro/docs/pro/overview.html`
+      - `https://github.com/open-telemetry/opentelemetry-erlang-contrib/blob/main/instrumentation/opentelemetry_oban/README.md`
+      - `https://github.com/open-telemetry/opentelemetry-erlang-contrib/blob/main/instrumentation/opentelemetry_oban/lib/opentelemetry_oban.ex`
+      - `https://github.com/open-telemetry/opentelemetry-erlang-contrib/blob/main/instrumentation/opentelemetry_oban/lib/opentelemetry_oban/job_handler.ex`
+    - *Verbatim evidence:*
+      - Carrier (`job.ex`): `field :meta, :map, default: %{}` (`":meta — a map containing additional information about the job"`).
+      - Core and Oban Pro (`(a)`): `oban-bg/oban` has `0` `opentelemetry` matches. `Oban.Telemetry` (since `v0.4.0`, `2019-06-10`) provides `"Telemetry integration for event metrics, logging and error reporting"` via Erlang `:telemetry` lifecycle events (`[:oban, :job, :start | :stop | :exception]`, engine, notifier, plugin, peer, queue, stager) rather than distributed trace spans. `oban.pro/pro` and `oban.pro/docs/pro/overview.html` list Telemetry instrumentation as OSS and add Pro worker hooks (`after_process/3`), workflows, batches, chains and chunks, with no built-in distributed trace span emitter found.
+      - Contrib OTel (`(e)`): `opentelemetry_oban` wraps job insertion (`OpentelemetryOban.insert/2`, calling `:otel_propagator_text_map.inject()` into `changeset` `:meta` inside a `:producer` span) and attaches `:telemetry` handlers (`job_handler.ex`) that extract from `job.meta` (`:otel_propagator_text_map.extract_to`) and emit `:consumer` spans with configurable `:child`, `:link`, or `:none` span relationship.
+
+#### Question 3 cohort tally (observed on 2026-12-11, denominator = 15 queue/broker rows)
+
+- **(a) Carrier only (no official span emission of any kind):** `4 / 15` (`Apache Kafka`, `Celery`, `Sidekiq`, `Oban`).
+- **(b) Official client OTel spans / OTel API, opt-in:** `8 / 15` (`RabbitMQ (AMQP 0-9-1)`, `NATS JetStream`, `Google Cloud Pub/Sub`, `Azure Service Bus`, `Redis Streams` [command-level DB spans only in `go-redis/extra/redisotel`; zero stream-entry trace propagation], `BullMQ`, `Temporal`, `River`; `7 / 15` if counting only official clients with messaging context propagation).
+- **(c) Official client OTel spans / OTel API, on by default:** `0 / 15`.
+- **(d) Broker or server itself emits OTel spans / uses OTel API:** `1 / 15` (`Temporal` Server, opt-in via `otel` YAML stanza, off by default; `Google Cloud Pub/Sub` managed service-side OTel span emission `not verified`).
+- **(e) Separate contrib or community OTel integration:** `9 / 15` (`Apache Kafka`, `RabbitMQ (AMQP 0-9-1)`, `NATS JetStream`, `AWS SQS`, `AWS SNS`, `Redis Streams`, `Celery`, `Sidekiq`, `Oban`; `RabbitMQ (AMQP 1.0)` `(e)` `not verified`).
+- **(f) Native or vendor tracing that is not OpenTelemetry:** `7 / 15` (`RabbitMQ (AMQP 0-9-1)`, `RabbitMQ (AMQP 1.0)`, `NATS JetStream`, `AWS SQS`, `AWS SNS`, `Azure Service Bus`, `Temporal`).
+- **Dated changelog/release-note changes (2021–2026):** `Temporal` `sdk-go` `v1.12.0` (`2021-12-08`) and Server `v1.18.0` (`2022-09-19`); `AWS SQS` linked X-Ray traces (`2022-11-20`) and `AWS SNS` active tracing (`2023-02-08`), followed by X-Ray W3C trace ID support (`2023-10-25`), OTLP endpoint (`2024-11-21`), and X-Ray SDK/Daemon maintenance mode (`2026-02-25`, end-of-support `2027-02-25`, recommending OTel); `redis/go-redis` `extra/redisotel/v9.0.0` (`2023-01-30`); `Azure.Messaging.ServiceBus` `7.13.0` (`2023-03-08`) and `7.17.0` (`2023-11-14`); `rabbitmq-java-client` `v5.19.0` (`2023-09-27`), `rabbitmq-amqp-java-client` `v0.1.0` (`2024-09-23`), and `rabbitmq-dotnet-client` `v7.0.0` (`2024-11-06`); `Google Cloud Pub/Sub` Go `v1.42.0` (`2024-08-19`) and Java `v1.133.0` (`2024-10-01`); `BullMQ` `v5.22.0` (`2024-10-31`) and `bullmq-otel` `v1.0.0` (`2024-11-01`); `rivercontrib/otelriver` `v0.1.0` (`2025-03-16`) and `v0.11.0` (`2026-07-02`); `nats-server` `v2.11.0` (`2025-03-19`), `v2.14.0` (`2026-04-30`), and `nats.net` `v3.0.0` (`2026-07-10`).
