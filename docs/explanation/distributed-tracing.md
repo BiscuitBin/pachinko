@@ -77,7 +77,7 @@ sharply and decide which guidance applies to pachinko.
   lowercase hexadecimal `traceparent` for version `00`
   (`version-trace_id-parent_id-trace_flags`, forbidding version `ff` and all-zero
   `trace-id` or `parent-id`; later versions may append fields, Section 3.2.4) paired with
-  an optional `tracestate` list (up to 32 vendor entries, minimum 512 characters
+  an optional `tracestate` list (up to 32 vendor entries, at least 512 characters SHOULD be
   propagated, truncated only by whole entries, oversized entries first and then from the
   right as recommended). Its validation, pass-through forwarding and Denial-of-Service
   rules apply directly to pachinko.
@@ -160,7 +160,7 @@ pocket-level attachment.
 | `DropStalePublish` | The incoming lower-ranked version is shed at once to `SupersededRecord` (reason `stale`); that shed entry keeps the incoming context if shed retention keeps it, and the stored version keeps its own | Same for the shed entry; the record slot keeps the stored version's context |
 | Equal-rank rejection | No state changes; incoming context is discarded | Same: no state changes; incoming context is discarded |
 | `RequeueUnsettledRecord` | Unsettled version A returns to queued with `O_A` intact | Same when no deferred version exists |
-| `SupersedeUnsettledHeldVersion`, `ConsumeAckedVersionQueueDeferred`, `DeadLetterNackedVersionQueueDeferred` | Held version A retires with `O_A` (to `SupersededRecord`, consumed or `DeadLetter`), and deferred version B becomes queued with `O_B` | Fails whenever Case 1 above occurred: either A retired under B's context or B is now queued under A's context |
+| `SupersedeUnsettledHeldVersion`, `ConsumeAckedVersionQueueDeferred`, `DeadLetterNackedVersionQueueDeferred` | Held version A retires with `O_A` (to `SupersededRecord`, consumed or `DeadLetter`), and deferred version B becomes queued with `O_B` | Fails whenever Case 1 above occurred: either A retired under B's context, or B is now queued under A's context, or (if the slot kept `O_A` and is cleared when B is promoted) B is queued with no context, which is loss without false attribution |
 
 Because `pachinko.allium` explicitly models a held version and a deferred higher-ranked
 version on the same `Record` simultaneously (`held_rank` / `held_payload` alongside
@@ -256,7 +256,9 @@ the record slot), accepted on publish and returned on pull and
 - **Upsides:** cleanly separates per-version trace context from opaque `payload` bytes
   without opening an arbitrary metadata surface; keeps `libpachinko` pure with zero new
   dependencies and zero new effect traits; keeps `crates/pachinko` free of OpenTelemetry
-  crate dependencies and avoids decision 0019's hot-path allocation and export overhead;
+  crate dependencies and adds no span allocation or export work to the owner task, which
+  decision 0019's logging measurement suggests is throughput-sensitive (0019 measured a
+  log line, not spans);
   tightly caps stored bytes per version (`55` bytes for `traceparent`, up to `512` bytes
   for `tracestate`); matches what the survey found: Temporal is the only one of the 15
   rows found emitting server-side OpenTelemetry spans (Google Cloud Pub/Sub's managed
@@ -274,7 +276,8 @@ the record slot), accepted on publish and returned on pull and
 
 ### Option D — Option C plus service-side OpenTelemetry spans
 
-Combines Option C's stored per-version `trace_context` with opt-in OpenTelemetry spans
+Combines Option C's stored `trace_context` (per version or per record slot, as for C) with
+opt-in OpenTelemetry spans
 emitted by pachinko for HTTP routes and queue operations (publish, pull, ack, nack,
 release and tick/lapse), with OpenTelemetry messaging attributes (the required and
 recommended set was not recorded in this survey and must be read before any Option D work)
@@ -332,7 +335,7 @@ The executor recommends **Option C** with **per-version attachment** and **bound
 retention** (retaining `traceparent` — or `traceparent` plus capped `tracestate` — on
 `SupersededRecord` and `DeadLetter`, cleared on decay), staged so **Option D1 / Option E**
 (service-only opt-in spans in `crates/pachinko` driven by pure outcomes, never a
-`libpachinko` effect trait) can be layered later if operators ask for broker-internal
+`libpachinko` effect trait) can be layered later if operators ask for pachinko-internal
 spans.
 
 Why Option C first:
@@ -522,7 +525,7 @@ the reply returns each held record with its own winning origin context:
 - `k2` (`rank = 1`) carries no `trace_context` field.
 
 The consumer's batch `receive` (`CLIENT`) span links to `O_2` (skipping `k2`). Each
-record's `process` (`CONSUMER`) span handles one item: `process k1` links to `O_2`, and
+record's `process` (`CONSUMER`) span handles one record: `process k1` links to `O_2`, and
 `process k2` starts with no origin link. Under record-slot attachment, per-row origins
 across distinct keys (`k1` vs `k2`) also survive in this unheld batch, diverging from
 per-version attachment only once a held record has a deferred successor.
@@ -544,9 +547,9 @@ Recommended link-truncation policy:
 2. **Deduplicate before capping on batch spans, without losing attribution.** On a batch
    `send`, `receive` or service-side `publish` span, merge links only when their origin
    `(trace_id, span_id)` and their per-row link attributes are identical. When rows share
-   an origin but differ in key or rank, either keep one link per distinct attribute set or
-   collapse them to one link and record how many were collapsed (for example
-   `pachinko.batch.links_collapsed`), because one link cannot carry several keys or ranks.
+   an origin but differ in key or rank, keep one link per distinct attribute set, because
+   one link cannot carry several keys or ranks; the cap in item 3 then applies to those
+   links.
 3. **Cap deterministically and count drops in the application.** If more distinct links
    remain than the configured `LinkCountLimit` (default 128), attach the first ones in
    row or return order rather than silently raising `OTEL_SPAN_LINK_COUNT_LIMIT` to 1,000
@@ -561,7 +564,8 @@ Recommended link-truncation policy:
 
 ## Service-side spans and the effects boundary (Question 6)
 
-If the maintainer chooses Option D (or Option E's later opt-in spans) over Option C, two
+If the maintainer chooses Option D over Option C (Option E keeps emission in
+`crates/pachinko`, so it is D1 by construction), two
 architectures exist for emitting spans from pachinko:
 
 | Dimension | Architecture D1: service-only in `crates/pachinko` driven by pure outcomes | Architecture D2: a new `libpachinko` effect trait |
@@ -607,7 +611,9 @@ the **per-hop transport context**.
 Option C avoids a general key-value namespace altogether. If the maintainer instead picks
 Option B (`metadata: map<string, string>`), reserve:
 
-- the lowercase W3C names `traceparent` and `tracestate` (validated if present);
+- the lowercase W3C names `traceparent` and `tracestate`, either left opaque (keeping
+  Option B's no-parsing upside) or validated if present (giving that upside up for these
+  two keys); Stop 4 chooses which;
 - `baggage`, refused with `400 bad_request` if a caller writes it, consistent with point 8
   (merely discouraging it would still let a caller store baggage and get it back within
   the map's caps);
@@ -691,12 +697,15 @@ from T48), it becomes a named domain refusal ordered alongside T52's refusals.
   `min(limit, --max-pull-batch)` records (default 100): about 110 KiB of trace JSON in the
   worst case. **A lease read is not bounded by `--max-pull-batch`:**
   `GET /consumers/{consumer_id}/lease` returns the lease's whole held set. That set grows
-  with every pull under the lease, because acked and nacked records stay held until the
-  lease ends, so its trace JSON grows with it (four pulls of 100 give 400 records, about
-  440 KiB in the worst case) and has no cap today. Recovery needs the complete held set,
-  so capping the lease read like a pull would drop records Case 6 promises to return.
-  Stop 4 needs a separate policy for each. On publish, `--max-batch-rows` (1,000) rows of
-  worst-case trace JSON add about 1.1 MiB inside the 16 MiB `--max-body-bytes` default.
+  with each pull under the lease that hands out records (a `limit: 0` pull adds none),
+  because acked and nacked records stay held until the lease ends, so its trace JSON grows
+  with it (four pulls of 100 give 400 records, about 440 KiB in the worst case) and has no
+  cap today. Recovery needs the complete held set, so capping the lease read like a pull
+  would drop records Case 6 promises to return. Stop 4 needs a separate policy for each.
+  On publish, `--max-batch-rows` (1,000) rows of trace JSON with ordinary escaping add
+  about 1.1 MiB inside the 16 MiB `--max-body-bytes` default; a client may escape any
+  character as `\uXXXX` (six bytes), so the encoded size of the same stored trace bytes is
+  bounded only by `--max-body-bytes` (`413 body_too_large`).
 - **Aggregate retained memory under `NeverRefusedForCapacity`:** per-version caps and shed
   TTL decay do **not** bound total memory, because `NeverRefusedForCapacity` forbids
   refusing publishes or bounding live records
@@ -713,8 +722,10 @@ from T48), it becomes a named domain refusal ordered alongside T52's refusals.
   `trace-flags` byte) as stored, so the publisher's sampled flag reaches the consumer.
   Preserving the flag does not coordinate sampling across a span link: a consumer's
   `process` span is a root, or a child of the consumer's own context, so the consumer's
-  sampler decides. With the default `ParentBased(root=AlwaysOn)`, it records the consumer
-  side even when the linked publisher span was not sampled. A consumer that wants to
+  sampler decides. With the default `ParentBased(root=AlwaysOn)`, a root `process` span is
+  recorded even when the linked publisher span was not sampled, while a `process` span
+  created under the consumer's own parent follows that parent's sampled flag (an unsampled
+  local parent means it is dropped). A consumer that wants to
   follow the publisher's decision must read the stored flag itself (for example in a
   custom sampler), so sampling stays the publishing and consuming services'
   responsibility.

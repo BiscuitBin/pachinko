@@ -194,9 +194,12 @@ are cited by item, not by line.
       or `408 request_timeout`) can recover its `lease_id` and held set via
       `GET /consumers/{consumer_id}/lease` **only if the pull took effect and while its
       lease is still active**; if the caller disconnected before the owner task handled
-      the pull, the owner skips it and grants no lease (`crates/pachinko/src/actor.rs`),
-      so the lease read answers `204` (as it also does once a lease has ended,
-      `docs/reference/http-api.md`).
+      the pull, the owner skips it (`crates/pachinko/src/actor.rs`): when that pull would
+      have claimed a new lease, no lease is granted and the lease read answers `204` (as it
+      also does once a lease has ended, `docs/reference/http-api.md`); when the consumer
+      already held an active lease, the skipped pull changes nothing and the lease read
+      answers `200` with the existing held set, so a `200` does not show that the lost pull
+      took effect.
   - *Rules that mark records (`Ack` and `Nack`):*
     - `AckMarksRecord` (and `AckRepeats`) and `NackMarksRecord` (and `NackRepeats`): mark
       the held version (`acked` or `nacked`) and extend `lease.expires_at`; nothing is
@@ -476,8 +479,9 @@ baggage checklist. A throwaway prototype on `spike/t69-trace-propagation` (cut f
 2's `<fork sha>`, pushed only if Stop 3 authorises pushing it, never merged, with no
 effect trait or telemetry call in `libpachinko`) is committed clean first and proves real
 HTTP + owner-task propagation with independently scoped publisher and consumer clients,
-programmatic assertions on trace IDs, parent IDs and links, a distinct supersede/redelivery
-context and a no-context control, with its reproducible command and output recorded in the
+programmatic assertions on trace IDs, parent IDs and links, a supersede case with distinct
+publish origins or a redelivery case with one unchanged origin and two linked processing
+spans, and a no-context control, with its reproducible command and output recorded in the
 hand-back headed by `<tested spike sha>`. The maintainer has been given the research, the
 recommendation page and the spike output, has ruled on the options, and the ruling is
 quoted and dated in the hand-back (with conditional decision `0033` written only if asked
@@ -773,8 +777,9 @@ hand-back.
        6. consumer recovery through `GET /consumers/{consumer_id}/lease` after a lost pull
           reply — noting that recovery applies **only** to a pull that took effect while
           its lease is still active, whereas if the caller disconnected before the owner
-          task handled the pull, no lease was granted (`crates/pachinko/src/actor.rs`) and
-          the lease read answers `204`;
+          task handled the pull, the owner skipped it (`crates/pachinko/src/actor.rs`): the
+          lease read answers `204` when that pull would have claimed a new lease, and `200`
+          with the existing held set when the consumer already held an active lease;
      - *Question 5 (batch publish and batch pull):* a **mixed-context batch example**
        showing:
        - one `POST /records` request carrying **two ranks for one key in the same
@@ -950,9 +955,9 @@ hand-back.
     - `<fork sha>`, `<tested spike sha>`, the reproducible command and quoted trace output,
       and practical lessons from the spike;
     - these questions, with a recommended answer for each and none assumed:
-      1. which option (A, B, C, D or another — and under D, service-only spans driven by
-         pure outcomes vs a `libpachinko` effect trait);
-      2. if B, C or D, the attachment point (one version of a record or the record slot,
+      1. which option (A, B, C, D, E or another — under D, service-only spans driven by
+         pure outcomes vs a `libpachinko` effect trait; under E, variant E1 or E2);
+      2. if B, C, D or E, the attachment point (one version of a record or the record slot,
          per Stop 1; pocket attachment was not studied) and shed retention on
          `SupersededRecord` and `DeadLetter` (with `T39`'s read-only listing);
       3. supersede, deferral, redelivery, dead-letter and lease-read recovery semantics
@@ -1103,8 +1108,9 @@ hand-back.
   `<tested spike sha>`), adds no effect trait and no telemetry call to `libpachinko` (at
   most Stop 3-approved pure context data), runs the normal HTTP and owner-task path with
   independently scoped publisher and consumer clients, asserts trace IDs, parent IDs and
-  span links across publish -> pull -> ack, a distinct-context supersede or redelivery
-  case, and a no-context control via an in-memory or stdout exporter, and its reproducible
+  span links across publish -> pull -> ack, a supersede case with distinct publish origins
+  or a redelivery case with one unchanged publish origin and two linked processing spans,
+  and a no-context control via an in-memory or stdout exporter, and its reproducible
   command and output are quoted in the hand-back headed by `<tested spike sha>`. Every
   commit in `<fork sha>..<tested spike sha>` (non-empty) is an ancestor of neither ticket
   `HEAD` nor `origin/quint-spec`, and either `origin/spike/t69-trace-propagation` matches
@@ -1245,13 +1251,13 @@ if [ "$section_rc" -ne 0 ] || [ ! -s ai_tmp/t69-prior-art-section.txt ]; then fa
 grep -F -c '](https://' ai_tmp/t69-prior-art-section.txt; rc=$?; echo "new section https link control: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
 for entry in "${expected_standards[@]}"; do
-  awk -F'|' -v expected="$entry" 'function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s } /^\|/ && NF == 7 { if (trim($2) != expected) next; rows++; if (trim($3) != "" && index($5, "](https://") > 0 && trim($6) != "") ok++ } END { printf "rows=%d ok=%d\n", rows + 0, ok + 0; exit ((rows == 1 && ok == 1) ? 0 : 1) }' \
+  awk -F'|' -v expected="$entry" 'function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s } { gsub(/\\\|/, "") } /^\|/ { if (trim($2) != expected) next; rows++; if (NF != 7) next; if (trim($3) != "" && trim($4) != "" && $5 ~ /\]\(https:\/\/[^)[:space:]]+\)/ && trim($6) != "") ok++ } END { printf "rows=%d ok=%d\n", rows + 0, ok + 0; exit ((rows == 1 && ok == 1) ? 0 : 1) }' \
     ai_tmp/t69-prior-art-section.txt
   entry_rc=$?; echo "standard [${entry}]: exit $entry_rc"
   if [ "$entry_rc" -ne 0 ]; then fail=1; fi
 done
 for entry in "${expected_systems[@]}"; do
-  awk -F'|' -v expected="$entry" 'function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s } /^\|/ && NF == 9 { if (trim($2) != expected) next; rows++; cat = trim($5); if ((cat ~ /^\([a-f]\)( \+ \([a-f]\))*$/ || tolower(cat) == "not verified") && trim($6) != "" && index($7, "](https://") > 0 && trim($8) != "") ok++ } END { printf "rows=%d ok=%d\n", rows + 0, ok + 0; exit ((rows == 1 && ok == 1) ? 0 : 1) }' \
+  awk -F'|' -v expected="$entry" 'function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s } { gsub(/\\\|/, "") } /^\|/ { if (trim($2) != expected) next; rows++; if (NF != 9) next; cat = trim($5); if (cat !~ /^\([a-f]\)( \+ \([a-f]\))*$/ && tolower(cat) != "not verified") next; if (cat ~ /\(a\)/ && cat ~ /\([bcdf]\)/) next; if (trim($3) != "" && trim($4) != "" && trim($6) != "" && $7 ~ /\]\(https:\/\/[^)[:space:]]+\)/ && trim($8) != "") ok++ } END { printf "rows=%d ok=%d\n", rows + 0, ok + 0; exit ((rows == 1 && ok == 1) ? 0 : 1) }' \
     ai_tmp/t69-prior-art-section.txt
   entry_rc=$?; echo "system [${entry}]: exit $entry_rc"
   if [ "$entry_rc" -ne 0 ]; then fail=1; fi
@@ -1265,7 +1271,7 @@ grep -E -c '"path":[[:space:]]*"explanation/distributed-tracing\.md"' docs/manif
 if [ "$rc" -ne 0 ]; then fail=1; fi
 grep -F -c '](explanation/distributed-tracing.md)' docs/README.md; rc=$?; echo "docs README link: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
-scheme_hits=$(grep -n -i -E '\]\([[:space:]]*<?[a-z][a-z0-9+.-]*:|^[[:space:]]{0,3}\[[^]]+\]:[[:space:]]*<?[a-z][a-z0-9+.-]*:|(href|src)[[:space:]]*=[[:space:]]*["'"'"']?[a-z][a-z0-9+.-]*:|<[a-z][a-z0-9+.-]*:[^>[:space:]]*>' docs/explanation/distributed-tracing.md)
+scheme_hits=$(grep -n -i -E '\]\([[:space:]]*<?([a-z][a-z0-9+.-]*:|//)|\]\([^)]*&(#|[a-z]+;)|^[[:space:]]{0,3}\[[^]]+\]:[[:space:]]*(<?[a-z][a-z0-9+.-]*:|<?//|[^[:space:]]*&#|$)|(href|src)[[:space:]]*=[[:space:]]*["'"'"']?([a-z][a-z0-9+.-]*:|//)|<[a-z][a-z0-9+.-]*:[^>[:space:]]*>' docs/explanation/distributed-tracing.md)
 scheme_rc=$?
 printf '%s\n' "$scheme_hits"
 if [ "$scheme_rc" -eq 1 ] && [ -z "$scheme_hits" ]; then echo "inward-only URI-scheme guard: exit 0"; else echo "inward-only URI-scheme guard: exit 1 (rc=$scheme_rc)"; fail=1; fi
@@ -1280,20 +1286,27 @@ git diff --no-renames --name-only "${base}...HEAD" -- docs/specs crates quint do
 protected_diff_rc=$?; echo "protected net diff: exit $protected_diff_rc"
 if [ "$protected_diff_rc" -eq 0 ] && [ ! -s ai_tmp/t69-protected-diff.txt ]; then echo "protected net empty: exit 0"; else echo "protected net empty: exit 1"; fail=1; fi
 protected_paths=(docs/specs crates quint double Cargo.toml Cargo.lock)
-: >| ai_tmp/t69-protected-commits.txt
+protected_hits=0
+protected_report() {
+  protected_hits=$((protected_hits + 1))
+  printf '%s\n' "$1"
+  printf '%s\n' "$1" >> ai_tmp/t69-protected-commits.txt || echo "protected report write failed"
+}
+: >| ai_tmp/t69-protected-commits.txt; report_rc=$?; echo "protected report reset: exit $report_rc"
+if [ "$report_rc" -ne 0 ]; then fail=1; fi
 git rev-list "${base}..HEAD" >| ai_tmp/t69-range-commits.txt
 range_rc=$?; echo "protected rev-list (no path limiting): exit $range_rc"
 if [ "$range_rc" -ne 0 ] || [ ! -s ai_tmp/t69-range-commits.txt ]; then fail=1; fi
 while IFS= read -r c; do
   parent_line=$(git rev-list --parents -n 1 "$c")
   parent_rc=$?
-  if [ "$parent_rc" -ne 0 ]; then echo "${c} parents: exit ${parent_rc}" >> ai_tmp/t69-protected-commits.txt; continue; fi
+  if [ "$parent_rc" -ne 0 ]; then protected_report "${c} parents: exit ${parent_rc}"; continue; fi
   read -r -a parents <<< "$parent_line"
   if [ "${#parents[@]}" -eq 2 ]; then
     touched=$(git diff-tree -r --name-only --no-commit-id "$c" -- "${protected_paths[@]}")
     touched_rc=$?
-    if [ "$touched_rc" -ne 0 ]; then echo "${c} diff-tree: exit ${touched_rc}" >> ai_tmp/t69-protected-commits.txt
-    elif [ -n "$touched" ]; then printf '%s: %s\n' "$c" "$touched" >> ai_tmp/t69-protected-commits.txt; fi
+    if [ "$touched_rc" -ne 0 ]; then protected_report "${c} diff-tree: exit ${touched_rc}"
+    elif [ -n "$touched" ]; then protected_report "${c}: ${touched}"; fi
   else
     matched=no; upstream=no
     for p in "${parents[@]:1}"; do
@@ -1301,15 +1314,15 @@ while IFS= read -r c; do
       if [ "$ancestor_rc" -eq 0 ]; then
         upstream=yes
         git diff --quiet "$p" "$c" -- "${protected_paths[@]}"; diff_rc=$?
-        if [ "$diff_rc" -eq 0 ]; then matched=yes; elif [ "$diff_rc" -ne 1 ]; then echo "${c} diff vs ${p}: exit ${diff_rc}" >> ai_tmp/t69-protected-commits.txt; fi
-      elif [ "$ancestor_rc" -ne 1 ]; then echo "${c} merge-base vs ${p}: exit ${ancestor_rc}" >> ai_tmp/t69-protected-commits.txt; fi
+        if [ "$diff_rc" -eq 0 ]; then matched=yes; elif [ "$diff_rc" -ne 1 ]; then protected_report "${c} diff vs ${p}: exit ${diff_rc}"; fi
+      elif [ "$ancestor_rc" -ne 1 ]; then protected_report "${c} merge-base vs ${p}: exit ${ancestor_rc}"; fi
     done
-    if [ "$upstream" = no ]; then echo "${c}: merge has no parent from ${base}" >> ai_tmp/t69-protected-commits.txt
-    elif [ "$matched" = no ]; then echo "${c}: merge differs from every ${base} parent on protected paths" >> ai_tmp/t69-protected-commits.txt; fi
+    if [ "$upstream" = no ]; then protected_report "${c}: merge has no parent from ${base}"
+    elif [ "$matched" = no ]; then protected_report "${c}: merge differs from every ${base} parent on protected paths"; fi
   fi
 done < ai_tmp/t69-range-commits.txt
-cat ai_tmp/t69-protected-commits.txt
-if [ "$range_rc" -eq 0 ] && [ ! -s ai_tmp/t69-protected-commits.txt ]; then echo "protected commits empty: exit 0"; else echo "protected commits empty: exit 1"; fail=1; fi
+echo "protected findings: ${protected_hits}"
+if [ "$range_rc" -eq 0 ] && [ "$protected_hits" -eq 0 ]; then echo "protected commits empty: exit 0"; else echo "protected commits empty: exit 1"; fail=1; fi
 
 # Conditional deliverables exist and are structurally registered when requested, and every changed path is allowed.
 {
@@ -1330,7 +1343,7 @@ if [ "$range_rc" -eq 0 ] && [ ! -s ai_tmp/t69-protected-commits.txt ]; then echo
 allowed_rc=$?; echo "write allowed list: exit $allowed_rc"
 if [ "$allowed_rc" -ne 0 ] || [ ! -s ai_tmp/t69-allowed.txt ]; then fail=1; fi
 if [ -n "$decision_0033" ]; then
-  case "$decision_0033" in docs/decisions/0033-[a-z0-9]*.md) echo "decision 0033 path pattern: exit 0" ;; *) echo "decision 0033 path pattern: exit 1"; fail=1 ;; esac
+  case "$decision_0033" in docs/decisions/0033-*/*) echo "decision 0033 path pattern: exit 1"; fail=1 ;; docs/decisions/0033-[a-z0-9]*.md) echo "decision 0033 path pattern: exit 0" ;; *) echo "decision 0033 path pattern: exit 1"; fail=1 ;; esac
   grep -F -x -c -- "$decision_0033" ai_tmp/t69-names.txt; rc=$?; echo "decision 0033 in diff: exit $rc"
   if [ "$rc" -ne 0 ]; then fail=1; fi
   if test -f "$decision_0033"; then echo "decision 0033 exists: exit 0"; else echo "decision 0033 exists: exit 1"; fail=1; fi
@@ -1343,13 +1356,13 @@ if [ -n "$decision_0033" ]; then
   if [ "$rc" -ne 0 ]; then fail=1; fi
 fi
 for followup_file in "${followup_files[@]}"; do
-  case "$followup_file" in tickets/T70-[a-z0-9]*.md|tickets/T71-[a-z0-9]*.md) echo "${followup_file} path pattern: exit 0" ;; *) echo "${followup_file} path pattern: exit 1"; fail=1 ;; esac
+  case "$followup_file" in tickets/T70-*/*|tickets/T71-*/*) echo "${followup_file} path pattern: exit 1"; fail=1 ;; tickets/T70-[a-z0-9]*.md|tickets/T71-[a-z0-9]*.md) echo "${followup_file} path pattern: exit 0" ;; *) echo "${followup_file} path pattern: exit 1"; fail=1 ;; esac
   grep -F -x -c -- "$followup_file" ai_tmp/t69-names.txt; rc=$?; echo "${followup_file} in diff: exit $rc"
   if [ "$rc" -ne 0 ]; then fail=1; fi
   if test -f "$followup_file"; then echo "${followup_file} exists: exit 0"; else echo "${followup_file} exists: exit 1"; fail=1; fi
   followup_base=${followup_file##*/}
   followup_id=${followup_base%%-*}
-  awk -F'|' -v id="$followup_id" -v file="$followup_base" '/^\|/ && NF >= 4 { first_cell = $2; gsub(/^[[:space:]]+|[[:space:]]+$/, "", first_cell); if (first_cell == id && index($4, file) > 0) count++ } END { print count + 0; exit (count > 0 ? 0 : 1) }' \
+  awk -F'|' -v id="$followup_id" -v file="$followup_base" 'function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s } /^\|/ && NF >= 4 { if (trim($2) == id && trim($4) == "`" file "`") count++ } END { print count + 0; exit (count == 1 ? 0 : 1) }' \
     tickets/README.md
   rc=$?; echo "${followup_id} README row: exit $rc"
   if [ "$rc" -ne 0 ]; then fail=1; fi
@@ -1466,6 +1479,16 @@ exit "$fail"
 - **Ordering against in-flight tickets `T48`, `T51`, `T52` and `T60`:** none has merged on
   `origin/quint-spec` at `6778e9b`; any follow-up ticket orders itself against whichever
   are still open at Stop 4 / Stop 5.
+- **OpenTelemetry messaging attribute inventory (T69-1 round 2):** step 4 asked for the
+  required and recommended messaging attributes; the survey did not record them, so
+  Options D and E are put to Stop 4 without that inventory. Read them from the
+  OpenTelemetry messaging conventions before any D or E work, or before Stop 4 if the
+  maintainer asks.
+- **NATS `.NET` context propagation (T69-1 round 2):** a round-2 reviewer cites the
+  `nats.net` `v3.0.0` OpenTelemetry guide as documenting publish injection and receive
+  extraction (and `v2.6.0` source for the earlier `ActivitySource`). Citing it would move
+  the official-client messaging-propagation subtotal from `6 / 15` to `7 / 15`; left
+  `not verified` in this round.
 
 ## Hand-back notes
 
@@ -2013,3 +2036,77 @@ was silent, that gap is marked `not verified` or `not found`.
   - `just check-docs`
   - `just check`
   - `T69-1` round 2 adversarial review over the fix diff.
+
+### Checkpoint T69-1 adversarial review (round 2, 2026-12-11, at `0b1af74`)
+
+- **Gate at `0b1af74` (2026-12-11, manager-run locally):** `just check-docs` exited `0`,
+  and `just check` exited `0`, ending `All checks passed and the worktree is unchanged.`
+- **Harness, models and triage:** four read-only reviews over `0b1af74` by **Codex Sol**
+  (`gpt-6.2-sol`) and **Codex Astra** (`gpt-6-astra`), both lenses (`conformance` and
+  `breakage`) each; triage by the same separate subagent
+  (`ai_tmp/review/T69-1/verdicts-2.md` on the manager machine). This was the final
+  `tickets/CONVENTIONS.md` §14 round for `T69-1`.
+- **Merged verdicts:** `37` reviewer IDs merged to `27` findings — all `27` valid
+  (`R2V23` and `R2V25` partly valid), including `1` HIGH finding (`R2V01`).
+- **Maintainer approval of round-2 plan-text edits (2026-12-11, question dialog):** for
+  items `1`–`7`, the maintainer answered `"Allow items 1–7 (Recommended)"`.
+- **T69-1 round-2 plan delta (2026-12-11, item 1 — `V03` residual):** updated Context
+  ("Rules that hand out records") and Step 6 Question 4 item 6 so skipped pulls distinguish
+  `204` (new-lease claim skipped) from `200` with existing held set (pull skipped under an
+  already-active lease).
+- **T69-1 round-2 plan delta (2026-12-11, item 2 — `V36` residual):** aligned Goal and
+  Acceptance spike criteria wording with Step 9 (supersede with distinct publish origins,
+  or redelivery with one unchanged origin and two linked processing spans).
+- **T69-1 round-2 plan delta (2026-12-11, item 3 — `R2V10`):** updated Step 11 questions 1
+  and 2 to include Option E (variants `E1` and `E2`) alongside Options A–D.
+- **T69-1 round-2 plan delta (2026-12-11, item 4 — `R2V02` / `V37` residual):** updated
+  Verification protected-history check to fail closed via an in-memory `protected_hits`
+  counter and `protected_report` helper with `report_rc` check.
+- **T69-1 round-2 plan delta (2026-12-11, item 5 — `R2V04` / `V41` residual):** tightened
+  Verification standards and systems `awk` row guards to handle escaped pipes, enforce
+  non-empty columns and full `](https://...)` URLs, and forbid `(a)` combined with
+  `(b)`/`(c)`/`(d)`/`(f)`.
+- **T69-1 round-2 plan delta (2026-12-11, item 6 — `R2V05` / `V42` residual):** expanded
+  Verification inward-only `scheme_hits` regex to catch protocol-relative `//`, HTML
+  entities in destinations, and multi-line reference link definitions.
+- **T69-1 round-2 plan delta (2026-12-11, item 7 — `R2V06` / `V44` residual):** tightened
+  Verification conditional path patterns to reject nested subdirectories and tightened the
+  `tickets/README.md` row guard to require exact file-cell match and `count == 1`.
+- **Applied fixes:** applied items `1`–`25` across
+  `tickets/T69-distributed-tracing-research.md` (items `1`–`8`),
+  `docs/explanation/distributed-tracing.md` (items `9`–`17`), and
+  `docs/explanation/prior-art.md` (items `18`–`25`), keeping Stop 1 answers and all
+  `Category` cells unchanged.
+- **Second-reader grades applied (per manager ruling after round 2):** moved `Grade` to
+  `Second reader` (keeping `source read` where present) **only** on the `9` rows
+  explicitly upheld by both Sol and Astra breakage reviewers with no valid round-2 finding
+  against them (`W3C Trace Context`, `OpenTelemetry messaging semantic conventions` and
+  `CloudEvents distributed-tracing extension` as `Second reader`; `RabbitMQ (AMQP 0-9-1)`,
+  `RabbitMQ (AMQP 1.0)`, `Azure Service Bus`, `Sidekiq`, `River` and `Oban` as
+  `Second reader, source read`), and reconciled `docs/explanation/prior-art.md`'s
+  section intro and `What this page does not establish`. The remaining `12` rows stay
+  `One reader` (`5` with `source read`), including the `8` rows upheld by one reviewer but
+  revised or carrying a round-2 open point (`Apache Kafka`, `NATS JetStream`, `AWS SQS`,
+  `AWS SNS`, `Google Cloud Pub/Sub`, `Redis Streams`, `Celery`, `Temporal`).
+- **Deferred to Open points (needing new research rather than round-2 edits):**
+  - `OpenTelemetry messaging attribute inventory (T69-1 round 2)` (required and recommended
+    messaging attributes not recorded; read before any Option D/E work or before Stop 4 if
+    requested).
+  - `NATS .NET context propagation (T69-1 round 2)` (`nats.net` `v3.0.0` guide and `v2.6.0`
+    source left `not verified` in this round; citing it would move the official-client
+    messaging-propagation subtotal from `6 / 15` to `7 / 15`).
+- **Correction from T69-1 round 2 (2026-12-11):** the Step 4 `AWS SQS` reading quotes the
+  maintenance-mode date and the end-of-support date as one `November 26, 2025` entry. The
+  AWS X-Ray document history, re-read on 2026-12-11, dates the end-of-support notice
+  (support ends 2027-02-25) to `November 26, 2025` and carries the maintenance-mode
+  statement (2026-02-25) in a separate support-timeline entry; both pages now say so.
+
+### Stop 2 — Outward links check (step 8, 2026-12-11)
+
+- **Maintainer answer (2026-12-11, question dialog):** `"Yes, run it (Recommended)"` for
+  running `just check-links-online` (repo-wide, with `lychee.toml`'s `cache = true` and
+  `accept = [200, 204, 206, 429]` caveats noted).
+- **MANAGER TO RUN (after this round-2 commit is pushed):**
+  - `just check-docs`
+  - `just check`
+  - `just check-links-online` (result to be recorded here once the manager runs it)
