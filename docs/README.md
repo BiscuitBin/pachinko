@@ -47,6 +47,7 @@ Specifications, under Understand, to see how the two relate.
 - [Layering and dependency direction](explanation/layering.md) — which crate and module may depend on which.
 - [Specifications](explanation/specifications.md) — why behaviour is written down before it is built.
 - [Prior art](explanation/prior-art.md) — what comparable queues and databases do, as evidence for the open questions.
+- [Distributed tracing](explanation/distributed-tracing.md) — options and design analysis for propagating trace context through the queue.
 - [Security model](explanation/security-model.md) — what the library and the HTTP service do and do not defend.
 - [Quality philosophy](explanation/quality-philosophy.md) — why each gate exists.
 

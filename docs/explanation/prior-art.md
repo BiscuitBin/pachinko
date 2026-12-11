@@ -21,11 +21,15 @@ other system was found to have is one rule: a record replaced according to a ran
 publisher supplies, inside a pocket held under a lease. The main survey below was made on
 2026-11-12 from documentation and, in three cases, source code; [Evidence for the width of
 a rank](#evidence-for-the-width-of-a-rank) was added on 2026-12-05 from a separate reading
-of primary documentation, specifications and two source files; and [Evidence for how a
-pocket is referenced](#evidence-for-how-a-pocket-is-referenced) was added on 2026-12-09
-from primary documentation, an OpenAPI specification and source code across five object
-stores. No candidate was installed or run, and every statement about a product is that
-product's documentation or source as read on its stated date.
+of primary documentation, specifications and two source files; [Evidence for how a pocket
+is referenced](#evidence-for-how-a-pocket-is-referenced) was added on 2026-12-09 from
+primary documentation, an OpenAPI specification and source code across five object stores;
+and [Evidence for distributed tracing across queues and
+brokers](#evidence-for-distributed-tracing-across-queues-and-brokers) was added on
+2026-12-11 from primary specifications, official documentation, release notes and source
+repositories across six standards and fifteen queues and brokers. No candidate was
+installed or run, and every statement about a product is that product's documentation or
+source as read on its stated date.
 
 ## How to read the evidence
 
@@ -686,6 +690,120 @@ maintainer's ruling.
     prefix-scoped access control meets [Purpose and scope](../project/purpose-and-scope.md)'s
     exclusion of authentication, where listing exposes keys across callers.
 
+## Evidence for distributed tracing across queues and brokers
+
+On 2026-12-10 the maintainer asked how distributed traces should travel from a publishing
+service, through this queue, to a consuming service, and whether OpenTelemetry
+instrumentation is treated as a first-class built-in feature across comparable queues and
+brokers. Today [`pachinko.allium`](../specs/pachinko.allium) gives a record only a key, a
+rank and an opaque payload, and the service extracts no trace header and emits no spans
+([Distributed tracing](distributed-tracing.md) analyses the design options for this queue
+from the primary sources collected here). Every standard and system below was read on
+2026-12-11 from primary specifications, official documentation, release notes or source
+repositories (one reader; source reads are marked), with nothing installed or run from any
+surveyed system.
+
+### Standards and specifications
+
+Standards below are summarised by maturity and key rules bearing on this queue; they are
+not assigned the queue and broker categories `(a)`–`(f)`.
+
+| Standard | Status as read (2026-12-11) | Key rules bearing on this queue | Citation (read 2026-12-11) | Grade |
+| --- | --- | --- | --- | --- |
+| W3C Trace Context | Level 1: W3C Recommendation (2021-11-23); Level 2: Candidate Recommendation Draft (2024-03-28) | `traceparent` is a fixed 55-character lowercase hex string (`version-trace_id-parent_id-trace_flags`; version `00`, `ff` forbidden; all-zero `trace-id` and `parent-id` forbidden). If `traceparent` is invalid or absent, vendors MUST ignore `traceparent` and MUST NOT parse `tracestate` (which MUST be discarded without `traceparent`); invalid `tracestate` MUST NOT affect `traceparent`. `tracestate` allows up to 32 entries (256-char keys and values); vendors SHOULD propagate at least 512 chars and MUST truncate whole entries (>128 chars first, then right-most). Level 2 adds `random-trace-id` (`0x02`) and forbids non-tracing properties in `tracestate`. Forwarding without mutating `traceparent` MUST leave `tracestate` unchanged. Section 3.2.2.5 and Section 7.2 warn that `trace-flags` are recommendations and naively honouring `sampled=1` on a public API invites Denial of Service, trace-id collisions and billing amplification. | [W3C Trace Context](https://www.w3.org/TR/trace-context/), [W3C Trace Context Level 2](https://www.w3.org/TR/trace-context-2/) | One reader |
+| W3C Baggage | W3C Candidate Recommendation Snapshot (2024-05-30) | Independent of Trace Context; propagates application-defined key-value pairs (optional `;property` metadata) in lowercase `baggage` headers (ASCII token keys, percent-encoded values). Platforms MUST propagate all members up to 64 list-members and 8,192 bytes combined across all `baggage` headers, and MUST NOT propagate partial list-members. Sections 4.1 and 5.1 state baggage is intended within the same trust boundary, may carry user-identifiable or confidential data, and should be stripped or kept free of sensitive information across trust boundaries. | [W3C Baggage](https://www.w3.org/TR/baggage/) | One reader |
+| W3C Trace Context AMQP | Abandoned W3C-internal draft (`04 November 2025`: "This document was abandoned. DO NOT USE.") | Carries no normative standing. Historically proposed binary `traceparent` and single-property string `tracestate` in immutable AMQP 1.0 `application-properties` for publisher origin, with intermediary overrides in `message-annotations` (readers check `message-annotations` first, then `application-properties`). Noted long-lived stored messages raise stricter privacy requirements than in-flight exemptions, and left read-operation tracing and batching unstandardised. | [W3C Trace Context: AMQP protocol](https://w3c.github.io/trace-context-amqp/) | One reader |
+| W3C Trace Context MQTT | Abandoned W3C-internal draft (`04 November 2025`: "This document was abandoned. DO NOT USE.") | Carries no normative standing. Historically proposed lowercase `traceparent` and `tracestate` in MQTT v5.0 User Properties, with a non-normative MQTT v3 recommendation placing both fields on the outermost JSON object. | [W3C Trace Context: MQTT protocol](https://w3c.github.io/trace-context-mqtt/) | One reader |
+| OpenTelemetry messaging semantic conventions | Semantic conventions: Development; Trace SDK limits and sampler defaults: Stable (except where noted) | Separates transport-layer tracing from the message *creation context*, which the producer attaches (ideally immutable to intermediaries) to correlate producers with consumers. Defines five operations and span kinds: `create` (`PRODUCER`, single message for batch origin), `send` (`PRODUCER` if its context is the creation context, otherwise `CLIENT`), `receive` (`CLIENT`), `process` (`CONSUMER`) and `settle` (`CLIENT`). Span links to each message's creation context are the default across `send`, `receive`, `process` and `settle` (using creation context as the parent of `process` is NOT RECOMMENDED by default inside another span). Varying per-message batch attributes SHOULD sit on the span links. Trace SDK defines `LinkCountLimit (Default=128)` (`OTEL_SPAN_LINK_COUNT_LIMIT=128`), `AttributePerLinkCountLimit (Default=128)` and default sampler `ParentBased(root=AlwaysOn)`, logging at most once per span when links are discarded. | [OpenTelemetry messaging spans](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/), [OpenTelemetry Trace SDK](https://opentelemetry.io/docs/specs/otel/trace/sdk/), [SDK environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) | One reader |
+| CloudEvents distributed-tracing extension | Unversioned optional extension ("no official standing and might be changed, or removed, at any time") | Defines `traceparent` (required non-empty string when used) and `tracestate` (optional string). Explicitly separates origin from transport hops: it "is not intended to replace the protocol specific headers for tracing" and in multi-hop transmission "MUST carry the trace information of the starting trace of the transmission" rather than per-hop context. HTTP binary content mode maps attributes with a `ce-` prefix (`ce-traceparent` alongside HTTP `traceparent`); structured and batched content modes place them in the JSON event envelope. | [Distributed Tracing extension](https://github.com/cloudevents/spec/blob/main/cloudevents/extensions/distributed-tracing.md), [Extensions README](https://github.com/cloudevents/spec/blob/main/cloudevents/extensions/README.md), [HTTP protocol binding](https://github.com/cloudevents/spec/blob/main/cloudevents/bindings/http-protocol-binding.md) | One reader |
+
+### Queues and brokers
+
+Each queue and broker below is classified against six pre-defined categories (applied only
+to queue and broker rows, never to standards):
+
+- **(a)** carrier only: a generic carrier exists (headers, attributes or metadata map),
+  with no official span emission of any kind (mutually exclusive with `(b)`, `(c)`, `(d)`
+  and `(f)`; may appear alongside `(e)`);
+- **(b)** official client instrumentation emitting OpenTelemetry spans or using the
+  OpenTelemetry API, opt-in;
+- **(c)** official client instrumentation emitting OpenTelemetry spans or using the
+  OpenTelemetry API, on by default;
+- **(d)** the broker or server itself emits OpenTelemetry spans or uses the OpenTelemetry
+  API;
+- **(e)** a separate contrib or community OpenTelemetry integration;
+- **(f)** native or vendor tracing that is not OpenTelemetry, counted apart.
+
+Paid or Pro editions are included where primary documentation distinguishes their tracing
+or observability features.
+
+| System | Where context travels | Who creates spans | Category | Official tracing arrival and default state | Citation (read 2026-12-11) | Grade |
+| --- | --- | --- | --- | --- | --- | --- |
+| Apache Kafka | Per-record `Headers` (`key: String`, `value: byte[]`; order preserved on produce and consume). Per-record header retention during log compaction was not found on the message-format page read. | Separate contrib instrumentation (for example `opentelemetry-kafka-clients-2.6`). Broker and official Java client emit no distributed trace spans (`io.opentelemetry.proto` in `apache/kafka` is KIP-714 client metrics only). | (a) + (e) | Record headers shipped in Kafka `0.11.0.0` (2017-06-28); no official OTel trace spans shipped. | [Message format 4.3](https://kafka.apache.org/43/implementation/message-format/), [Kafka 0.11.0.0 tag](https://github.com/apache/kafka/releases/tag/0.11.0.0), [OTel Kafka clients 2.6 README](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/kafka/kafka-clients/kafka-clients-2.6/library/README.md) | One reader |
+| RabbitMQ (AMQP 0-9-1) | AMQP 0-9-1 `BasicProperties.headers` map. | Official `.NET` client (`RabbitMQ.Client.OpenTelemetry` via `ActivitySource`, opt-in); official Java client (`MicrometerObservationCollector`, opt-in Micrometer Observation API bridging to OTel/Brave); separate contrib (`opentelemetry-java-instrumentation` `rabbitmq-2.7`). Broker emits no OTel spans (Firehose and `rabbitmq_tracing` are opt-in wire-tap debugging copies, not spans). | (b) + (e) + (f) | Official Java Micrometer Observation in `rabbitmq-java-client` `v5.19.0` (2023-09-27, opt-in); official `.NET` OTel `ActivitySource` in `rabbitmq-dotnet-client` `v7.0.0` (2024-11-06, opt-in). Neither is on by default. | [RabbitMQ .NET OTel README](https://github.com/rabbitmq/rabbitmq-dotnet-client/blob/main/projects/RabbitMQ.Client.OpenTelemetry/README.md), [RabbitMQ .NET v7.0.0](https://github.com/rabbitmq/rabbitmq-dotnet-client/releases/tag/v7.0.0), [RabbitMQ Java v5.19.0](https://github.com/rabbitmq/rabbitmq-java-client/releases/tag/v5.19.0), [`MicrometerObservationCollector.java`](https://github.com/rabbitmq/rabbitmq-java-client/blob/main/src/main/java/com/rabbitmq/client/observation/micrometer/MicrometerObservationCollector.java), [Firehose Tracer](https://www.rabbitmq.com/docs/firehose), [OTel RabbitMQ 2.7 README](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/rabbitmq-2.7/README.md) | One reader, source read |
+| RabbitMQ (AMQP 1.0) | AMQP 1.0 `message-annotations` prefixed `x-opt-` (`Utils.annotationKey` in `rabbitmq-amqp-java-client`) or `application-properties`. | Official Java AMQP 1.0 client (`MicrometerObservationCollector`, opt-in; defaults to `NO_OP_OBSERVATION_COLLECTOR`). `rabbitmq-amqp-dotnet-client` has no `ActivitySource`; broker emits no OTel spans. Separate OTel contrib instrumentation `(e)` for RabbitMQ's AMQP 1.0 clients was not verified. | (f) | Official Java AMQP 1.0 client `MicrometerObservationCollector` present from `v0.1.0` (2024-09-23; GA `v1.0.0` 2026-04-22), opt-in (off by default). | [`PublishContext.java`](https://github.com/rabbitmq/rabbitmq-amqp-java-client/blob/main/src/main/java/com/rabbitmq/client/amqp/observation/micrometer/PublishContext.java), [`Utils.java`](https://github.com/rabbitmq/rabbitmq-amqp-java-client/blob/main/src/main/java/com/rabbitmq/client/amqp/observation/micrometer/Utils.java), [`AmqpEnvironmentBuilder.java`](https://github.com/rabbitmq/rabbitmq-amqp-java-client/blob/main/src/main/java/com/rabbitmq/client/amqp/impl/AmqpEnvironmentBuilder.java), [AMQP Java releases](https://github.com/rabbitmq/rabbitmq-amqp-java-client/releases) | One reader, source read |
+| NATS JetStream | NATS message headers (`traceparent`, `Nats-Trace-Dest`). Since `nats-server` `v2.14.0`, server message tracing no longer mutates `traceparent`. | Server emits native JSON Trace Events to a destination subject (`ADR-41`, opt-in via `Nats-Trace-Dest` or account `msg_trace` reacting to `traceparent` sampled bit, not OTel). Official `.NET` client (`NATS.Client.OpenTelemetry`, opt-in) emits OTel spans; `nats.go` and `nats.java` emit none; separate contrib `opentelemetry-nats-2.17` instruments `nats.java`. | (b) + (e) + (f) | Server native tracing in `nats-server` `v2.11.0` (2025-03-19, opt-in; `v2.14.0` 2026-04-30 stopped mutating `traceparent`); official `.NET` OTel package stable in `nats.net` `v3.0.0` (2026-07-10, opt-in; experimental `ActivitySource` from 2024-03-12). | [NATS ADR-41](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-41.md), [nats-server v2.11.0](https://github.com/nats-io/nats-server/releases/tag/v2.11.0), [Upgrade to NATS 2.14](https://docs.nats.io/release-notes/upgrade-to-2.14), [nats.net v3.0.0](https://github.com/nats-io/nats.net/releases/tag/v3.0.0), [OTel NATS 2.17 README](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/nats/nats-2.17/library/README.md) | One reader |
+| AWS SQS | User `MessageAttributes` (max 10, counted in 1 MiB message limit) and `MessageSystemAttributes` (`AWSTraceHeader`, the sole supported system attribute, excluded from size and attribute quotas; overrides HTTP `X-Amzn-Trace-Id` when both are set). | SQS itself propagates `AWSTraceHeader` passively (non-Lambda consumers must request `"AWSTraceHeader"` on `ReceiveMessage`). AWS X-Ray SDKs emit vendor traces; separate contrib/ADOT (`opentelemetry-aws-sdk-2.2`) emits OTel spans and writes per-entry `AWSTraceHeader` on `SendMessageBatch` separately from the HTTP header. | (e) + (f) | Linked SQS X-Ray traces documented 2022-11-20 (X-Ray W3C trace IDs 2023-10-25; OTLP endpoint 2024-11-21); AWS announced X-Ray SDKs/Daemon maintenance mode 2026-02-25 and end-of-support 2027-02-25, recommending migration to OTel. Opt-in. | [SQS `SendMessage`](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html), [SQS and AWS X-Ray](https://docs.aws.amazon.com/xray/latest/devguide/xray-services-sqs.html), [AWS X-Ray document history](https://docs.aws.amazon.com/xray/latest/devguide/document-history.html), [OTel AWS SDK 2.2 README](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/aws-sdk/aws-sdk-2.2/library/README.md) | One reader |
+| AWS SNS | `MessageAttributes` and X-Ray trace header propagated across fan-out to SQS, Lambda, Firehose and HTTP(S) subscriptions (passive pass-through even when active tracing is off). | SNS service itself emits AWS X-Ray segments when opt-in Active Tracing (`TracingConfig: Active`) is set per topic (vendor X-Ray, not OTel). Separate contrib/ADOT (`opentelemetry-aws-sdk-2.2`) emits OTel spans and supports optional message-attribute injection on `SNS.Publish`. | (e) + (f) | SNS Active Tracing documented 2023-02-08 (opt-in per topic); same AWS X-Ray SDK/Daemon deprecation timeline (maintenance 2026-02-25, end-of-support 2027-02-25, recommending OTel). | [Active tracing in Amazon SNS](https://docs.aws.amazon.com/sns/latest/dg/sns-active-tracing.html), [AWS X-Ray document history](https://docs.aws.amazon.com/xray/latest/devguide/document-history.html), [OTel AWS SDK 2.2 README](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/instrumentation/aws-sdk/aws-sdk-2.2/library/README.md) | One reader |
+| Google Cloud Pub/Sub | `PubsubMessage.attributes` map using `googclient_` prefix (`googclient_traceparent`, `googclient_tracestate`) injected via W3C `TraceContext`. | Official Google client libraries emit opt-in experimental OpenTelemetry publish and subscribe spans (`EnableOpenTelemetryTracing` defaults to `false` in Go). Managed service-side OTel span emission was not verified (`docs.cloud.google.com` blocked automated reads). | (b) | Official Go client `pubsub/v1.42.0` (2024-08-19, opt-in, marked experimental) and Java client `v1.133.0` (2024-10-01, opt-in). Off by default. | [`pubsub.go`](https://github.com/googleapis/google-cloud-go/blob/main/pubsub/pubsub.go), [`trace.go`](https://github.com/googleapis/google-cloud-go/blob/main/pubsub/trace.go), [Go Pub/Sub `CHANGES.md`](https://github.com/googleapis/google-cloud-go/blob/main/pubsub/CHANGES.md), [Java Pub/Sub `CHANGELOG.md`](https://github.com/googleapis/java-pubsub/blob/main/CHANGELOG.md) | One reader, source read |
+| Azure Service Bus | AMQP `ApplicationProperties`: legacy/default `Diagnostic-Id`, plus W3C `traceparent` and `tracestate` when `ActivitySource` support is enabled (`TryExtractTraceContext` prefers `traceparent`/`tracestate` then falls back to `Diagnostic-Id`). | Official `.NET` SDK (`Azure.Messaging.ServiceBus`) emits default `DiagnosticListener` tracing (Application Insights) and opt-in experimental OpenTelemetry `ActivitySource` spans (`Azure.Experimental.EnableActivitySource`). Managed service-side OTel span emission was not found on the pages read. | (b) + (f) | `DiagnosticListener` tracing in `7.0.0-preview.3` (2020-06-08); experimental OTel `ActivitySource` documented in `7.13.0` (2023-03-08) and OTel semconv `1.23.0` in `7.17.0` (2023-11-14). Unlike Azure REST clients (default-on from Nov 2023), messaging OTel stays experimental and opt-in. | [Azure Core `Diagnostics.md`](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/samples/Diagnostics.md), [`MessagingClientDiagnostics.cs`](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/src/Shared/MessagingClientDiagnostics.cs), [Service Bus `CHANGELOG.md`](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/servicebus/Azure.Messaging.ServiceBus/CHANGELOG.md), [Azure Core `CHANGELOG.md`](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/CHANGELOG.md) | One reader, source read |
+| Redis Streams | Flat stream entry field-value pairs (`XADD` / `XREAD` / `XREADGROUP`, with no separate header section). | Redis server emits no spans. Official `redis.io` OTel observability docs cover metrics only (`redis-py`, `go-redis`, `node-redis`). Official `redis/go-redis` `extra/redisotel` emits opt-in OTel `CLIENT` DB-command spans with zero stream-entry trace propagation (`0` `traceparent` or propagation references); separate contrib (`opentelemetry-instrumentation-redis`) likewise traces commands without stream-entry propagation. | (b) + (e) | Official `redis/go-redis` `extra/redisotel/v9.0.0` (2023-01-30, opt-in DB-command spans only, no stream-entry propagation). Off by default. | [Redis Streams](https://redis.io/docs/latest/develop/data-types/streams/), [Redis client observability](https://redis.io/docs/latest/develop/clients/observability/), [`extra/redisotel/tracing.go`](https://github.com/redis/go-redis/blob/master/extra/redisotel/tracing.go), [OTel Python Redis README](https://github.com/open-telemetry/opentelemetry-python-contrib/blob/main/instrumentation/opentelemetry-instrumentation-redis/README.rst) | One reader, source read |
+| BullMQ | Job options field `opts.telemetry.metadata` (serialized propagation metadata, with per-job `omitContext` and custom `metadata` overrides). | Official client emits `PRODUCER` (`add`, `addBulk`, `addFlow`), `CONSUMER` (`process`) and `INTERNAL` spans via core's `Telemetry` interface and official companion `bullmq-otel` (opt-in via `telemetry` option). BullMQ Pro (`QueuePro`, `WorkerPro`) uses the identical `telemetry: new BullMQOtel(...)` interface across Pro groups and batches. | (b) | Core `Telemetry` interface in `bullmq` `v5.22.0` (2024-10-31); official `bullmq-otel` `v1.0.0` (2024-11-01); BullMQ Pro telemetry guide updated 2024-12-10. Opt-in (off by default). | [BullMQ Traces](https://docs.bullmq.io/guide/telemetry/traces), [BullMQ Pro Telemetry](https://docs.bullmq.io/bullmq-pro/telemetry), [`telemetry.ts`](https://github.com/taskforcesh/bullmq/blob/master/src/interfaces/telemetry.ts), [BullMQ v5.22.0](https://github.com/taskforcesh/bullmq/releases/tag/v5.22.0), [`bullmq-otel` releases](https://github.com/taskforcesh/bullmq-otel/releases) | One reader, source read |
+| Celery | Celery Message Protocol v2 `headers` dictionary (alongside workflow IDs `root_id`, `parent_id`, `correlation_id`). | Separate contrib `opentelemetry-instrumentation-celery` hooks `before_task_publish` (`PRODUCER`, injects into `headers`) and `task_prerun` (`CONSUMER`, child by default, opt-in `use_span_links=True`). Celery core emits no spans (`0` `opentelemetry`/`traceparent` references). | (a) + (e) | No official OTel span emission in Celery core; Message Protocol v2 headers carry user/contrib context. | [Celery Message Protocol](https://github.com/celery/celery/blob/main/docs/internals/protocol.rst), [OTel Celery instrumentation](https://github.com/open-telemetry/opentelemetry-python-contrib/blob/main/instrumentation/opentelemetry-instrumentation-celery/src/opentelemetry/instrumentation/celery/__init__.py) | One reader, source read |
+| Sidekiq | Redis JSON job hash, written by client middleware before enqueue and read by server middleware around execution. | Separate contrib `opentelemetry-instrumentation-sidekiq` injects/extracts W3C context in the job hash (`PRODUCER`/`CONSUMER`, configurable `:link`, `:child` or `:none`). Sidekiq core emits no spans (no default middleware since Sidekiq 5+). Sidekiq Pro and Enterprise ship StatsD/DogStatsD runtime and historical metrics only; no built-in distributed tracing was found. | (a) + (e) | No official distributed tracing in Sidekiq OSS, Pro or Enterprise. | [Sidekiq Middleware](https://github.com/sidekiq/sidekiq/wiki/middleware), [Sidekiq Pro Metrics](https://github.com/sidekiq/sidekiq/wiki/Pro-Metrics), [Sidekiq Pro Changes](https://github.com/sidekiq/sidekiq/blob/main/Pro-Changes.md), [OTel Sidekiq client middleware](https://github.com/open-telemetry/opentelemetry-ruby-contrib/blob/main/instrumentation/sidekiq/lib/opentelemetry/instrumentation/sidekiq/middlewares/client/tracer_middleware.rb), [OTel Sidekiq server middleware](https://github.com/open-telemetry/opentelemetry-ruby-contrib/blob/main/instrumentation/sidekiq/lib/opentelemetry/instrumentation/sidekiq/middlewares/server/tracer_middleware.rb) | One reader, source read |
+| Temporal | Temporal `Header` payloads across Client, Workflow, Activity, Child Workflow and Nexus boundaries under default key `_tracer-data` (W3C Trace Context and W3C Baggage; docs warn against secrets/PII in baggage because headers persist in Event History). | Both Temporal Server (opt-in `otel` YAML stanza exporting OTLP/gRPC via `opentelemetry-go`, off by default) and official SDKs (opt-in OTel tracing interceptors and pre-release replay-safe OTel v2 plugins across Go, Python, TypeScript, .NET, Java, Ruby) emit OTel spans. Official SDKs also ship opt-in Datadog and OpenTracing interceptors. | (b) + (d) + (f) | Official Go SDK `contrib/opentelemetry` in `v1.12.0` (2021-12-08, opt-in); Temporal Server OTel tracing in `v1.18.0` (2022-09-19; commit 2022-06-22, off by default). | [Temporal Server tracing](https://github.com/temporalio/temporal/blob/main/docs/development/tracing.md), [Temporal Server v1.18.0](https://github.com/temporalio/temporal/releases/tag/v1.18.0), [Context Propagation](https://docs.temporal.io/encyclopedia/context-propagation), [Go SDK Observability](https://docs.temporal.io/develop/go/platform/observability), [Go SDK OpenTelemetry v2](https://docs.temporal.io/develop/go/integrations/opentelemetry-v2), [`tracing_interceptor.go`](https://github.com/temporalio/sdk-go/blob/master/contrib/opentelemetry/tracing_interceptor.go), [Go SDK v1.12.0](https://github.com/temporalio/sdk-go/releases/tag/v1.12.0) | One reader, source read |
+| River | `JobRow.Metadata` JSON (`[]byte`); `otelriver` injects W3C `traceparent`/`tracestate` keys on insert and extracts them on work to attach a span link (never parent, citing async delays). | River core has no OpenTelemetry dependency. Official Go companion plugin `riverqueue/rivercontrib/otelriver` (opt-in) emits `river.insert_many` and `river.work` (`CONSUMER`) OTel spans; non-Go SDKs rely on user middleware/plugins. River Pro uses the same `otelriver` plugin (with Pro batch error handling) and adds no separate tracing system. | (b) | Official `rivercontrib/otelriver` `v0.1.0` (2025-03-16, opt-in spans); Pro batch error handling `v0.8.0` (2026-05-15); opt-in `EnableTracePropagation` span-linking `v0.11.0` (2026-07-02, defaults to `false`). | [River OpenTelemetry](https://riverqueue.com/docs/open-telemetry), [River Metrics](https://riverqueue.com/docs/metrics), [River Pro Changelog](https://riverqueue.com/docs/pro/changelog), [`otelriver/middleware.go`](https://github.com/riverqueue/rivercontrib/blob/master/otelriver/middleware.go), [`rivercontrib` `CHANGELOG.md`](https://github.com/riverqueue/rivercontrib/blob/master/CHANGELOG.md) | One reader, source read |
+| Oban | `Oban.Job.meta` JSONB map (`field :meta, :map, default: %{}`). | Oban core (`oban-bg/oban`) emits Erlang `:telemetry` lifecycle events (`Oban.Telemetry`, for metrics, logging and error reporting) rather than distributed trace spans; Oban Pro builds worker hooks, workflows, batches, chains and chunks on the same foundation with no built-in distributed trace spans found. Separate contrib `opentelemetry_oban` wraps `insert` (`:producer`, injects into `meta`) and handles `:telemetry` job events (`:consumer`, `:child` / `:link` / `:none`). | (a) + (e) | `Oban.Telemetry` events since `v0.4.0` (2019-06-10); no official distributed trace span emission in Oban OSS or Oban Pro. | [`Oban.Telemetry`](https://hexdocs.pm/oban/Oban.Telemetry.html), [`oban/job.ex`](https://github.com/oban-bg/oban/blob/main/lib/oban/job.ex), [Oban Pro features](https://oban.pro/pro), [Oban Pro overview](https://oban.pro/docs/pro/overview.html), [`opentelemetry_oban` README](https://github.com/open-telemetry/opentelemetry-erlang-contrib/blob/main/instrumentation/opentelemetry_oban/README.md), [`opentelemetry_oban/job_handler.ex`](https://github.com/open-telemetry/opentelemetry-erlang-contrib/blob/main/instrumentation/opentelemetry_oban/lib/opentelemetry_oban/job_handler.ex) | One reader, source read |
+
+### Is OpenTelemetry first-class across queues and brokers?
+
+Across the confirmed cohort of **15** split queue and broker rows (denominator = 15;
+categories are non-exclusive except `(a)`, which is mutually exclusive with `(b)`, `(c)`,
+`(d)` and `(f)`), the snapshot **observed on 2026-12-11** is:
+
+| Category | Count (out of 15) | Systems |
+| --- | --- | --- |
+| **(a)** Carrier only (no official span emission of any kind) | 4 / 15 | Apache Kafka, Celery, Sidekiq, Oban |
+| **(b)** Official client OTel spans or OTel API, opt-in | 8 / 15 *(7 / 15 with messaging propagation)* | RabbitMQ (AMQP 0-9-1), NATS JetStream, Google Cloud Pub/Sub, Azure Service Bus, Redis Streams *(command-level DB spans only in `go-redis/extra/redisotel`; zero stream-entry trace propagation)*, BullMQ, Temporal, River |
+| **(c)** Official client OTel spans or OTel API, on by default | 0 / 15 | None |
+| **(d)** Broker or server itself emits OTel spans or uses OTel API | 1 / 15 *(1 unknown)* | Temporal (opt-in `otel` YAML stanza, off by default); Google Cloud Pub/Sub managed service-side OTel span emission is `not verified` |
+| **(e)** Separate contrib or community OTel integration | 9 / 15 *(1 unknown)* | Apache Kafka, RabbitMQ (AMQP 0-9-1), NATS JetStream, AWS SQS, AWS SNS, Redis Streams, Celery, Sidekiq, Oban; RabbitMQ (AMQP 1.0) `(e)` is `not verified` |
+| **(f)** Native or vendor tracing that is not OpenTelemetry | 7 / 15 | RabbitMQ (AMQP 0-9-1), RabbitMQ (AMQP 1.0), NATS JetStream, AWS SQS, AWS SNS, Azure Service Bus, Temporal |
+
+Three findings bear directly on this queue:
+
+- **Default-on OpenTelemetry client tracing is absent, and broker-emitted OpenTelemetry
+  spans are rare (observed on 2026-12-11).** Zero of the 15 rows enable OpenTelemetry
+  client spans by default (`0 / 15`), and only one server (Temporal, `1 / 15`, off by
+  default) natively emits OpenTelemetry spans itself (AWS SNS Active Tracing and NATS
+  JetStream `ADR-41` emit non-OTel vendor/native traces, both opt-in; managed Google Cloud
+  Pub/Sub service-side tracing is `not verified`). Even Azure's `.NET` SDK — which enabled
+  OpenTelemetry by default on REST clients in November 2023 — kept
+  `Azure.Messaging.ServiceBus` opt-in and experimental.
+- **Official opt-in OpenTelemetry client integrations and pluggable telemetry hooks have
+  grown across 2021–2026, while vendor-only tracers are being retired.** Dated primary
+  changelogs and release notes show a sequence of official opt-in additions and
+  consolidations: Temporal `sdk-go` `v1.12.0` (2021-12-08) and Server `v1.18.0`
+  (2022-09-19); `redis/go-redis` `extra/redisotel/v9.0.0` (2023-01-30, command-level);
+  `Azure.Messaging.ServiceBus` `7.13.0` / `7.17.0` (2023-03-08 / 2023-11-14); Google Cloud
+  Pub/Sub Go `v1.42.0` (2024-08-19) and Java `v1.133.0` (2024-10-01); BullMQ `v5.22.0`
+  (`Telemetry` interface, 2024-10-31) with official `bullmq-otel` `v1.0.0` (2024-11-01)
+  and Pro support (2024-12-10); `rabbitmq-dotnet-client` `v7.0.0` (2024-11-06);
+  `rivercontrib/otelriver` `v0.1.0` (2025-03-16) and opt-in span-linking propagation
+  `v0.11.0` (2026-07-02); and `nats.net` `v3.0.0` (`NATS.Client.OpenTelemetry`,
+  2026-07-10). Over the same period, AWS added W3C trace ID support (2023-10-25) and an
+  OTLP endpoint (2024-11-21) to X-Ray, then announced X-Ray SDK and Daemon maintenance mode
+  (2026-02-25) and end-of-support (2027-02-25) while recommending migration to
+  OpenTelemetry.
+- **Every surveyed system that supports end-to-end tracing without mutating payloads
+  exposes a per-item carrier alongside the payload.** Whether protocol headers (Kafka,
+  RabbitMQ, NATS, Celery), per-message attributes (SQS, SNS, Google Pub/Sub, Azure Service
+  Bus), job metadata maps (River, Oban, Sidekiq, Temporal `_tracer-data`), or a dedicated
+  telemetry metadata slot (BullMQ `opts.telemetry.metadata`), keeping trace context out of
+  opaque payload bytes is universal across the systems read. Paid editions checked (BullMQ
+  Pro, River Pro, Oban Pro, Sidekiq Pro and Enterprise) add no separate proprietary
+  tracing backend beyond their open-source carrier and hook/plugin model.
+
 ## What this page does not establish
 
 - **Most rows had one reader.** Every claim graded one reader is a single reading of
@@ -698,7 +816,10 @@ maintainer's ruling.
   three (`PostgreSQL LSN`, `PostgreSQL xid8` and `RFC 8259 section 6`) held as written
   and carry the second-reader grade, while the other eight were revised with the
   qualifications above and stay one reader. In the 2026-12-09 pocket-reference reading,
-  all five object-store rows are one reader (with source reads on MinIO and SeaweedFS).
+  all five object-store rows are one reader (with source reads on MinIO and SeaweedFS). In
+  the 2026-12-11 distributed-tracing reading, all six standards and fifteen queues and
+  brokers are one reader (with source reads on the eleven system rows where source code
+  files were inspected directly).
 - **Three things need a test and not more reading:** whether Hatchet's combination of
   two keys works; whether BullMQ's `keepLastIfActive` with composed IDs and Pro groups
   behaves as one record for each key in each pocket; and in what order Service Bus
@@ -714,9 +835,10 @@ maintainer's ruling.
 - **Nothing from another system was installed or run.** Behaviour of another system under
   load, at a failure or at the edge of a documented limit is as its documentation or source
   states it, on 2026-11-12 for the main survey, on 2026-12-05 for the rank-width section,
-  and on 2026-12-09 for the pocket-reference section (SeaweedFS's `weed/command/s3.go` on
-  2026-12-10), where only this repository's own `pachinko` service, on 2026-12-09, and its
-  Python double, on 2026-12-10, were run, to confirm the key edge cases in its first table.
+  on 2026-12-09 for the pocket-reference section (SeaweedFS's `weed/command/s3.go` on
+  2026-12-10), and on 2026-12-11 for the distributed-tracing section, where only this
+  repository's own `pachinko` service (on 2026-12-09 for key edge cases and on 2026-12-11
+  for HTTP header handling) and its Python double (on 2026-12-10) were run.
 - **Unverified points in the rank-width reading (2026-12-05).** Whether Cassandra reserves
   any sentinel values inside its signed 64-bit write timestamp was not verified on the CQL
   page read. Kafka's KIP-280 wiki page was not fetched directly (only a mailing-list thread
@@ -749,12 +871,25 @@ maintainer's ruling.
   `ListObjectsV2` ordering, page size and `delimiter` / `continuation-token` behaviour, and
   whether `consistency_mode = "consistent"`'s read-after-write quorum guarantee extends to
   `ListObjectsV2` right after `PutObject` were not verified.
+- **Unverified points in the distributed-tracing reading (2026-12-11).** `docs.cloud.google.com`
+  blocked automated browse requests on 2026-12-11, so managed Google Cloud Pub/Sub
+  service-side OpenTelemetry span emission was not verified (all Pub/Sub client facts come
+  directly from `googleapis/google-cloud-go` and `googleapis/java-pubsub`). Dedicated
+  separate OpenTelemetry contrib instrumentation `(e)` for RabbitMQ's AMQP 1.0 clients was
+  not found in `open-telemetry/opentelemetry-java-instrumentation` and stays not verified.
+  Explicit documentation of per-record header retention during Apache Kafka log compaction
+  was not found on the message-format page read, and managed Azure Service Bus service-side
+  OpenTelemetry span emission was not found on the Azure SDK pages read. For Sidekiq Pro
+  and Enterprise, River Pro and Oban Pro, no separate proprietary distributed tracing system
+  was found on the official pages and changelogs read.
 
 ## Related pages
 
 - [Specifications](specifications.md)
 - [Purpose and scope](../project/purpose-and-scope.md)
 - [Terminology](../project/terminology.md)
+- [Distributed tracing](distributed-tracing.md), which analyses propagation, attachment
+  points, batching, wire rules and service-side spans for this queue from the evidence here
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md), which closed
   question 8, one of the nine questions no longer in the module
 - [Decision 0020](../decisions/0020-held-set-until-lease-ends.md), why a record stays
