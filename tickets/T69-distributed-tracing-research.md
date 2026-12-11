@@ -2204,3 +2204,273 @@ was silent, that gap is marked `not verified` or `not found`.
   4. **Review:** `"Yes, review before Stop 4 (Recommended)"` — checkpoint `T69-1b` (Codex
      Sol and Codex Astra, both lenses, `MANAGER TO RUN`) over
      `<fork sha>..<tested spike sha>` after the tests pass; `T69-2` still runs at close.
+
+### Step 10 — Option C propagation spike (`spike/t69-trace-propagation`, 2026-12-11)
+
+- **Fork commit (`<fork sha>`):** `b750c55` (ticket branch commit approved at Stop 3).
+- **Clean tested spike commit (`<tested spike sha>`):** `adf4670`
+  (`adf467009fe18c58e84822478acb07619cb423c5`), committed in a dedicated sibling worktree
+  (`../pachinko-spike-t69`) with `CARGO_HOME="$PWD/ai_tmp/cargo-home"` and
+  `CARGO_TARGET_DIR="$PWD/target"`. `git status --short --untracked-files=all` was empty
+  in the spike worktree before and after running all three named `--locked` commands.
+- **Push status and non-merge guards:** pushing `spike/t69-trace-propagation` was
+  authorised at Stop 3 Q3 (`"Approve (a), (b) and (c) (Recommended)"`). Pushed to `origin`
+  with no force-push and never merged:
+  - `git ls-remote origin refs/heads/spike/t69-trace-propagation`:
+    `adf467009fe18c58e84822478acb07619cb423c5 refs/heads/spike/t69-trace-propagation`
+  - `git rev-list b750c55..adf4670`: 1 commit (`adf467009fe18c58e84822478acb07619cb423c5`).
+  - `git merge-base --is-ancestor adf4670 origin/quint-spec`: exit `1`.
+  - `git merge-base --is-ancestor adf4670 ticket/t69-distributed-tracing-research`: exit `1`.
+- **15-path allowlist and `libpachinko` purity verified (`git diff --no-renames --name-only b750c55..adf4670`):**
+  exact 15 paths (`Cargo.lock`, `crates/libpachinko/src/ids.rs`,
+  `crates/libpachinko/src/lib.rs`, `crates/libpachinko/src/queue/pockets.rs`,
+  `crates/libpachinko/src/queue/renew.rs`, `crates/libpachinko/src/queue/types.rs`,
+  `crates/libpachinko/src/records.rs`, `crates/libpachinko/src/records/memory.rs`,
+  `crates/pachinko/Cargo.toml`, `crates/pachinko/src/http.rs`,
+  `crates/pachinko/src/http/batch.rs`, `crates/pachinko/src/http/lease_read.rs`,
+  `crates/pachinko/src/lib.rs`, `crates/pachinko/src/trace_context.rs`,
+  `crates/pachinko/tests/trace_propagation.rs`). Zero changes to `Cargo.toml`,
+  `crates/libpachinko/Cargo.toml`, or any file on `ticket/t69-distributed-tracing-research`;
+  zero new traits and zero telemetry imports or calls in `crates/libpachinko/src/`.
+- **Exact crates and features added on `spike/t69-trace-propagation` only** (under
+  `[dev-dependencies]` of `crates/pachinko/Cargo.toml`; zero new runtime dependencies in
+  either crate):
+  - `opentelemetry = { version = "0.31.0", default-features = false, features = ["trace"] }`
+  - `opentelemetry_sdk = { version = "0.31.0", default-features = false, features = ["trace", "testing"] }`
+  - Lockfile delta (`Cargo.lock`): 24 packages added (`opentelemetry 0.31.0`,
+    `opentelemetry_sdk 0.31.0`, `getrandom 0.3.4`, `rand 0.9.5`, `rand_chacha 0.9.0`,
+    `rand_core 0.9.5`, `futures-channel`, `futures-executor`, `futures-macro`,
+    `futures-sink`, `tokio-stream`, `bumpalo`, `ppv-lite86`, `r-efi`, `rustversion`,
+    `wasip2`, `wasm-bindgen*`, `wit-bindgen`, `zerocopy*`), zero existing workspace
+    packages changed.
+- **Lessons learned (for Stop 4):**
+  1. **Crate compatibility (`rustc 1.99.1`, `tracing 0.1.44`, `axum 0.8.9`):**
+     `opentelemetry 0.31.0` and `opentelemetry_sdk 0.31.0` resolved and compiled cleanly
+     under `rustc 1.99.1` with zero errors and passed
+     `cargo clippy --locked --workspace --all-targets -- -D warnings` plus
+     `cargo fmt --check`. Notably, `opentelemetry_sdk 0.31.0` pulled in `getrandom 0.3.4`
+     beside the workspace's `getrandom 0.4.3` (cargo also noted `0.33.1` is available); if
+     Option D or E later adds an OpenTelemetry runtime dependency, `cargo-deny`'s
+     `bans.multiple-versions` would need to be checked against that duplicate `getrandom`
+     tree. Under Option C, the service adds **zero** OpenTelemetry runtime dependencies.
+  2. **Owner-task channel crossing (`crates/pachinko/src/actor.rs`):** under Option C with
+     pure opaque `TraceContext` data in `libpachinko`, `crates/pachinko/src/actor.rs`
+     needed **zero edits** — `Command::Publish`, `Command::PublishBatch`,
+     `PullOutcome::Batch` and `LeaseView` carried `Option<TraceContext>` across the
+     `tokio::sync::mpsc` channel inside `Publication`, `HeldRecord` and `MarkedRecord`
+     with no extra channel fields or task-local context propagation.
+  3. **`libpachinko` outcome/data seam friction:** storing `held_trace_context` beside
+     `trace_context` on private `MemoryRecords::Entry` kept `RecordStatus::Held` and
+     `RecordView` untouched while isolating held version A (`O_A`) from deferred version B
+     (`O_B`) across pull, `lease_view`, and `end_lease` -> `SupersededRecord` /
+     `DeadLetter`. However, adding `trace_context` as a bare parameter to `PocketRecords`
+     methods (`insert_queued`, `defer_behind_held`) and `Pockets::create` immediately hit
+     `clippy::too_many_arguments` (`6/5`), because `PocketRecords` already sits at the
+     5-argument threshold. A production Option C implementation in `libpachinko` will be
+     cleaner if it groups `(Rank, Payload, Option<TraceContext>)` into a pure `Version`
+     value struct and surfaces `held_trace_context` through `RecordStatus::Held` and
+     `records/contract.rs`.
+  4. **Validation and wire-format edge cases:** deriving `#[serde(deny_unknown_fields)]`
+     on `TraceContextWire` automatically rejected lone `tracestate` without `traceparent`,
+     unknown fields (`baggage`) and duplicate JSON keys with `400 bad_request`. Running
+     W3C validation after `within(row, payload, limits.payload_bytes)` preserved exact
+     Question 7 point 5 refusal order (`413 payload_too_large` outranks W3C-invalid
+     `trace_context`, and a failing later batch row leaves earlier valid rows unapplied
+     before reaching the owner task). Future W3C versions (`01`..`fe`, Section 3.2.4) were
+     refused in this fixed-55-byte version-`00` spike; Stop 4 still decides between strict
+     version `00` (55 bytes) and accepting future versions capped at 128 bytes. Sending an
+     independent HTTP `traceparent` header confirmed that transport headers never leak
+     into stored origin context.
+
+#### Reproducible spike commands and full quoted output at `adf4670`
+
+All three commands ran at clean commit `adf4670` (`git status --short --untracked-files=all`
+empty before and after) in `../pachinko-spike-t69` with
+`CARGO_HOME="$PWD/ai_tmp/cargo-home" CARGO_TARGET_DIR="$PWD/target"`:
+
+##### Command 1 (`adf4670`) — `cargo test --locked -p pachinko --test trace_propagation -- --nocapture` (exit `0`)
+
+```text
+   Compiling libpachinko v0.1.0 (/home/antigravity/BiscuitBin/pachinko-spike-t69/crates/libpachinko)
+   Compiling pachinko v0.1.0 (/home/antigravity/BiscuitBin/pachinko-spike-t69/crates/pachinko)
+    Finished `test` profile [optimized + debuginfo] target(s) in 13.03s
+     Running tests/trace_propagation.rs (target/debug/deps/trace_propagation-027b98ac5f723b21)
+
+running 1 test
+
+=== Scenario 1: publish -> pull -> ack ===
+  [publisher] name="http.put orders/o-1@1" kind=Client trace=bbccc7e612979fa96f7f3dfa6d9752fd span=b8716c01d8d4603a parent=none links=[]
+  [publisher] name="publish orders/o-1@1" kind=Producer trace=b3a5f3b0ed73f5f1b23a4b9e5a1c6ab4 span=05e7175f02739a6c parent=none links=[]
+  [consumer-1] name="receive orders" kind=Client trace=795de1786243002055a6701ba6b68b59 span=3f0f41ba8ff6da5a parent=none links=[b3a5f3b0ed73f5f1b23a4b9e5a1c6ab4:05e7175f02739a6c[ts=pub=s1]]
+  [consumer-1] name="settle.ack orders/o-1@1" kind=Client trace=a324dfc79648bdd8a3000b6eacab4136 span=35784aad56cc57df parent=8f903bac2579a804 links=[b3a5f3b0ed73f5f1b23a4b9e5a1c6ab4:05e7175f02739a6c[ts=pub=s1]]
+  [consumer-1] name="process orders/o-1@1" kind=Consumer trace=a324dfc79648bdd8a3000b6eacab4136 span=8f903bac2579a804 parent=none links=[b3a5f3b0ed73f5f1b23a4b9e5a1c6ab4:05e7175f02739a6c[ts=pub=s1]]
+  ASSERT OK: publish origin b3a5f3b0ed73f5f1b23a4b9e5a1c6ab4:05e7175f02739a6c linked across receive/process/settle; settle parent = process 8f903bac2579a804
+
+=== Scenario 2: supersede (queued) and defer-behind-held (distinct publish origins) ===
+  [publisher] name="http.put p-queued/k-q@1" kind=Client trace=a71c1f8aa4911581fd425e8ae7eee557 span=df5877cea12405d6 parent=none links=[]
+  [publisher] name="publish p-queued/k-q@1" kind=Producer trace=dfb3120428974b4bcca6ba865b0d6e6e span=12626f056ec5398f parent=none links=[]
+  [publisher] name="http.put p-queued/k-q@2" kind=Client trace=de78ddda38ad22d62cd6044fbc7fd55a span=3b59eab4b798b9ce parent=none links=[]
+  [publisher] name="publish p-queued/k-q@2" kind=Producer trace=aedc3c9516ee87c737b4f44831d460c8 span=7118e9c983d97f57 parent=none links=[]
+  [publisher] name="http.put p-held/k-h@1" kind=Client trace=f433ace97d7856895405943988c6d3b5 span=60ff3801e39b54dd parent=none links=[]
+  [publisher] name="publish p-held/k-h@1" kind=Producer trace=4d5e3d2f9818c7703ab0f1a8f2601ca1 span=054e85f145235e71 parent=none links=[]
+  [publisher] name="http.put p-held/k-h@2" kind=Client trace=546b17795b2677f969760125d808b428 span=59f071206fa02feb parent=none links=[]
+  [publisher] name="publish p-held/k-h@2" kind=Producer trace=852b78bdbff3efb93507aecdc795a952 span=d94ad3138c47ddbc parent=none links=[]
+  [consumer-1] name="receive p-queued" kind=Client trace=743e087e653633aa7b596f96f74f0bf4 span=1447799881cf210f parent=none links=[aedc3c9516ee87c737b4f44831d460c8:7118e9c983d97f57[ts=pub=q2]]
+  [consumer-1] name="settle.ack p-queued/k-q@2" kind=Client trace=bc9ea6c4ada4fce225dd358bbd7ab4e1 span=a4fcee154555e414 parent=b307a8cf89d753bc links=[aedc3c9516ee87c737b4f44831d460c8:7118e9c983d97f57[ts=pub=q2]]
+  [consumer-1] name="process p-queued/k-q@2" kind=Consumer trace=bc9ea6c4ada4fce225dd358bbd7ab4e1 span=b307a8cf89d753bc parent=none links=[aedc3c9516ee87c737b4f44831d460c8:7118e9c983d97f57[ts=pub=q2]]
+  [consumer-1] name="receive p-held" kind=Client trace=1e5ec0c907b9c9e214d3b9a2ada8fa4b span=e755d0daf8dd1d50 parent=none links=[4d5e3d2f9818c7703ab0f1a8f2601ca1:054e85f145235e71[ts=pub=a]]
+  [consumer-1] name="process p-held/k-h@1" kind=Consumer trace=42e03e48467ac7156172a40cc863ccdc span=0cf94882b8f78028 parent=none links=[4d5e3d2f9818c7703ab0f1a8f2601ca1:054e85f145235e71[ts=pub=a]]
+  [consumer-2] name="receive p-held" kind=Client trace=cb8aa25dbdc6e9d1c7ea068a105ffdff span=ec96456a924b23f6 parent=none links=[852b78bdbff3efb93507aecdc795a952:d94ad3138c47ddbc[ts=pub=b]]
+  [consumer-2] name="settle.ack p-held/k-h@2" kind=Client trace=cc88273db295a451560163b996591833 span=e36609738af0d17e parent=523629b3e70aed42 links=[852b78bdbff3efb93507aecdc795a952:d94ad3138c47ddbc[ts=pub=b]]
+  [consumer-2] name="process p-held/k-h@2" kind=Consumer trace=cc88273db295a451560163b996591833 span=523629b3e70aed42 parent=none links=[852b78bdbff3efb93507aecdc795a952:d94ad3138c47ddbc[ts=pub=b]]
+  ASSERT OK: queued supersede won O_q2 (aedc3c9516ee87c737b4f44831d460c8); held A kept O_A (4d5e3d2f9818c7703ab0f1a8f2601ca1) on lease-read while B deferred; promoted B linked only O_B (852b78bdbff3efb93507aecdc795a952)
+
+=== Scenario 3: release redelivery (one unchanged origin, two linked processing spans) ===
+  [publisher] name="http.put p-redel/k-r@1" kind=Client trace=6c76ee50356a2bf1e422991c8970b238 span=1a364ff8b294ab41 parent=none links=[]
+  [publisher] name="publish p-redel/k-r@1" kind=Producer trace=2b2afcbd27e47adadc9261b75f8975d3 span=489b2e802fcc7cb2 parent=none links=[]
+  [consumer-1] name="receive p-redel" kind=Client trace=2fc07ff7a7b013b67af2b2bbac423df3 span=256d92a3ffaf6cfd parent=none links=[2b2afcbd27e47adadc9261b75f8975d3:489b2e802fcc7cb2[ts=pub=r1]]
+  [consumer-1] name="process p-redel/k-r@1" kind=Consumer trace=39dae188644d5e47fe2de4597b9c55e8 span=8d484d66c0f85343 parent=none links=[2b2afcbd27e47adadc9261b75f8975d3:489b2e802fcc7cb2[ts=pub=r1]]
+  [consumer-2] name="receive p-redel" kind=Client trace=431fc9965aaf448e6d63c2c3d4b5f6a2 span=b5b6e4e41a3c7fd8 parent=none links=[2b2afcbd27e47adadc9261b75f8975d3:489b2e802fcc7cb2[ts=pub=r1]]
+  [consumer-2] name="settle.ack p-redel/k-r@1" kind=Client trace=a334a508fc5730adef5d4f4e2afb30f2 span=7ea890e4da14fffd parent=b4b801c6e83e4a47 links=[2b2afcbd27e47adadc9261b75f8975d3:489b2e802fcc7cb2[ts=pub=r1]]
+  [consumer-2] name="process p-redel/k-r@1" kind=Consumer trace=a334a508fc5730adef5d4f4e2afb30f2 span=b4b801c6e83e4a47 parent=none links=[2b2afcbd27e47adadc9261b75f8975d3:489b2e802fcc7cb2[ts=pub=r1]]
+  ASSERT OK: attempt 1 (39dae188644d5e47fe2de4597b9c55e8:8d484d66c0f85343) and attempt 2 (a334a508fc5730adef5d4f4e2afb30f2:b4b801c6e83e4a47) both link unchanged origin 2b2afcbd27e47adadc9261b75f8975d3:489b2e802fcc7cb2
+
+=== Scenario 4: mixed-context batch publish (POST /records) and batch pull ===
+  [publisher] name="publish.row k1@1" kind=Producer trace=aeaa342c469ccdcba4b9034abbddf9a8 span=3c9f753e1015cbe0 parent=none links=[]
+  [publisher] name="publish.row k1@2" kind=Producer trace=ee4dec0fd934a73ff6adfe76489ada4a span=cbc83a3d819a7029 parent=none links=[]
+  [consumer-batch] name="receive p-batch" kind=Client trace=3c3a04a61c2bb94c0cb35c800228f837 span=2ad1621f4a14f7be parent=none links=[ee4dec0fd934a73ff6adfe76489ada4a:cbc83a3d819a7029[ts=pub=b2]]
+  [consumer-batch] name="settle.ack p-batch/k1@2" kind=Client trace=77fe78c402c1996508ab7f656962da83 span=ccb7c9feff08cccf parent=04259068512fdcc3 links=[ee4dec0fd934a73ff6adfe76489ada4a:cbc83a3d819a7029[ts=pub=b2]]
+  [consumer-batch] name="process p-batch/k1@2" kind=Consumer trace=77fe78c402c1996508ab7f656962da83 span=04259068512fdcc3 parent=none links=[ee4dec0fd934a73ff6adfe76489ada4a:cbc83a3d819a7029[ts=pub=b2]]
+  [consumer-batch] name="settle.ack p-batch/k2@1" kind=Client trace=b08e74911164e73acb9cfc643c0d3f12 span=22ca838c8ab5478f parent=6e5ff2dcdb68dd52 links=[]
+  [consumer-batch] name="process p-batch/k2@1" kind=Consumer trace=b08e74911164e73acb9cfc643c0d3f12 span=6e5ff2dcdb68dd52 parent=none links=[]
+  ASSERT OK: batch pull kept winning k1 origin O_2 (ee4dec0fd934a73ff6adfe76489ada4a) and 0 links for k2
+
+=== Scenario 5: no-context control (HTTP traceparent header ignored as origin) ===
+  [consumer-control] name="receive p-ctrl" kind=Client trace=50367b4b86c2575a12fb2f47c721238e span=a3eed25a7a97ff41 parent=none links=[]
+  [consumer-control] name="process p-ctrl/k-none@1" kind=Consumer trace=2c81e748738afe892219f13bcc745a78 span=a14918774dfa002d parent=none links=[]
+  ASSERT OK: HTTP traceparent header was not stored; pull/lease omitted trace_context; consumer spans have 0 links
+
+=== Scenario 6: W3C validation and refusal-order edge cases ===
+  ASSERT OK: all W3C-invalid traceparent/tracestate/baggage inputs refused 400; payload_too_large outranks trace_context (413); queue untouched (no_pocket)
+test t69_option_c_end_to_end_trace_propagation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+```
+
+##### Command 2 (`adf4670`) — `cargo test --locked -p libpachinko --lib` (exit `0`)
+
+```text
+   Compiling libpachinko v0.1.0 (/home/antigravity/BiscuitBin/pachinko-spike-t69/crates/libpachinko)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.33s
+     Running unittests src/lib.rs (target/debug/deps/libpachinko-a8e26896f2e5ce51)
+
+running 37 tests
+test clock::tests::clones_of_a_fake_clock_share_one_instant ... ok
+test clock::tests::advancing_saturates_at_the_largest_timestamp ... ok
+test error::tests::every_variant_says_what_was_refused ... ok
+test ids::tests::a_held_record_keeps_its_parts ... ok
+test ids::tests::a_marked_record_keeps_its_parts ... ok
+test ids::tests::display_and_parse_round_trip_the_edges ... ok
+test ids::tests::is_uuid_v7_checks_both_version_and_variant ... ok
+test ids::tests::names_convert_from_text_and_display_as_it ... ok
+test ids::tests::parsing_refuses_every_other_form ... ok
+test ids::tests::payloads_hold_bytes ... ok
+test ids::tests::ranks_order_by_value ... ok
+test lease_ids::tests::counter_carries_across_variant_and_rolls_timestamp_only_when_full ... ok
+test lease_ids::tests::counting_source_starts_at_zero_per_tick_and_rises_within_a_tick ... ok
+test lease_ids::tests::non_canonical_last_inputs_produce_the_smallest_higher_uuid_v7 ... ok
+test lease_ids::tests::out_of_range_timestamp_and_end_of_ids_return_their_errors ... ok
+test lease_ids::tests::seeded_l4_layout_places_guard_random_and_zero_low_bits_and_carries ... ok
+test queue::leases::tests::an_ended_lease_leaves_both_indexes_and_keeps_its_expiry ... ok
+test queue::leases::tests::check_and_release_with_report_not_active_before_not_yours ... ok
+test queue::leases::tests::due_reads_the_due_prefix_and_the_entry_that_stops_it ... ok
+test queue::leases::tests::equal_expiry_due_order_follows_grant_order_not_id_or_extension_order ... ok
+test queue::leases::tests::reserving_a_grant_sequence_at_u128_max_rebases_without_wrapping_or_tying ... ok
+test queue::leases::tests::two_leases_sharing_an_expiry_keep_their_own_entries ... ok
+test queue::pull::tests::a_repeated_lease_id_refuses_the_claim_and_changes_nothing ... ok
+test queue::pull::tests::a_source_that_repeats_the_last_id_is_drawn_twice_and_refused ... ok
+test queue::pull::tests::the_batch_size_is_the_limit_capped_and_floored_at_zero ... ok
+test queue::renew::tests::the_consumer_index_holds_an_id_only_while_it_holds_a_lease_across_a_release ... ok
+test queue::renew::tests::the_expiry_index_holds_one_entry_per_lease_after_each_extension ... ok
+test queue::shed::tests::take_due_removes_the_prefix_and_reads_one_entry_past_it ... ok
+test queue::tests::every_queue_is_clone_debug_send_sync_and_static ... ok
+test queue::tests::nothing_is_kept_for_a_consumer_id_that_holds_no_lease ... ok
+test queue::tests::now_never_goes_back_when_the_clock_does ... ok
+test records::memory::tests::the_outstanding_index_is_exactly_the_held_keys_by_position ... ok
+test records::tests::positions_order_by_value ... ok
+test tests::the_version_is_the_manifests ... ok
+test records::memory::tests::end_lease_visits_only_the_held_keys ... ok
+test timestamp::tests::adding_a_duration_counts_whole_milliseconds ... ok
+test timestamp::tests::adding_saturates_at_the_largest_timestamp ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+```
+
+##### Command 3 (`adf4670`) — `cargo test --locked -p pachinko --test http --test batch_publish` (exit `0`)
+
+```text
+   Compiling pachinko v0.1.0 (/home/antigravity/BiscuitBin/pachinko-spike-t69/crates/pachinko)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.80s
+     Running tests/batch_publish.rs (target/debug/deps/batch_publish-281ccb5fb402bf77)
+
+running 15 tests
+test a_batch_answers_one_outcome_per_row_in_order_and_applies_rows_independently ... ok
+test a_batch_body_with_an_unknown_field_is_bad_request_and_applies_no_row ... ok
+test a_batch_is_published_at_post_records ... ok
+test a_batch_row_with_an_unknown_field_is_bad_request_naming_the_row_and_applies_no_row ... ok
+test a_chunked_body_over_the_cap_is_body_too_large_whatever_its_content_type ... ok
+test a_body_over_the_cap_is_body_too_large_and_a_body_at_the_cap_is_accepted ... ok
+test a_lease_action_body_over_the_cap_is_body_too_large ... ok
+test a_malformed_json_content_type_is_a_bad_request ... ok
+test a_payload_over_the_limit_is_payload_too_large_on_both_routes_and_the_limit_is_accepted ... ok
+test a_refusal_of_a_later_row_leaves_the_valid_first_row_unapplied ... ok
+test a_row_that_is_not_base64_is_refused_before_an_earlier_row_over_the_payload_limit ... ok
+test malformed_json_an_empty_batch_and_a_non_base64_payload_are_bad_requests ... ok
+test more_rows_than_the_limit_are_too_many_rows_and_the_limit_itself_is_accepted ... ok
+test the_batch_routes_old_path_no_longer_exists ... ok
+test the_largest_single_publish_and_the_largest_batch_the_caps_allow_are_accepted ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/http.rs (target/debug/deps/http-9e202bf9baf5ce9c)
+
+running 29 tests
+test a_changed_mark_is_refused_as_mark_conflict_and_changes_nothing_over_http ... ok
+test a_malformed_lease_id_is_bad_request ... ok
+test a_nack_marks_a_held_record_without_redelivery_over_http ... ok
+test a_lease_nobody_renews_lapses_and_its_record_goes_to_another_consumer ... ok
+test a_nack_with_an_unknown_field_is_bad_request_and_changes_nothing ... ok
+test a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue ... ok
+test a_publish_with_an_unknown_field_is_bad_request_and_lands_nothing ... ok
+test a_pull_by_a_consumer_id_never_seen_before_claims_a_pocket_over_http ... ok
+test a_pull_with_an_unknown_field_is_bad_request_and_claims_nothing ... ok
+test a_pull_with_no_queued_pocket_returns_no_pocket_not_an_error ... ok
+test a_release_requeues_or_idles_the_pocket_over_http ... ok
+test a_release_with_an_unknown_field_is_bad_request_and_changes_nothing ... ok
+test a_renew_answers_the_new_expiry_over_http ... ok
+test a_renew_with_an_unknown_field_is_bad_request_and_changes_nothing ... ok
+test a_request_that_cannot_be_read_is_bad_request ... ok
+test a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch ... ok
+test an_ack_marks_a_held_record_and_a_repeat_answers_the_same_over_http ... ok
+test a_nack_resets_the_expiry_count_over_http ... ok
+test an_ack_with_an_unknown_field_is_bad_request_and_changes_nothing ... ok
+test an_equal_rank_publish_is_409_equal_rank_and_says_it_is_rejected ... ok
+test an_old_lease_is_refused_after_the_pocket_is_claimed_again_over_http ... ok
+test each_lease_action_by_a_consumer_id_never_seen_before_is_answered_by_the_lease_refusals ... ok
+test large_ranks_keep_full_precision_across_supersede_and_stale ... ok
+test payload_bytes_and_keys_round_trip_unchanged ... ok
+test readyz_answers_204_while_serving_and_a_publish_answers_under_the_default_timeout ... ok
+test the_join_routes_no_longer_exist ... ok
+test the_lease_read_by_a_consumer_id_never_seen_before_answers_204 ... ok
+test two_callers_with_one_consumer_id_share_one_lease_over_http ... ok
+test an_ack_resets_the_expiry_count_over_http ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+```
+
+- **MANAGER TO RUN (for checkpoint `T69-1b`, before Stop 4):**
+  - `just check-docs`
+  - `just check`
+  - Checkpoint `T69-1b` adversarial review (Codex Sol `gpt-6.2-sol` and Codex Astra
+    `gpt-6-astra`, both lenses each, read-only) over `b750c55..adf4670` and this spike
+    hand-back.
