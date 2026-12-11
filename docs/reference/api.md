@@ -71,7 +71,7 @@ a value between threads, copy it or print it. Public structs and enums are
 invariants of [the agent contract](agent-contract.md). Every refusal is a variant of a
 `thiserror` enum for its operation (`PublishError`, `PullError`, `LeaseActionError`,
 `ConfigError`), and an outcome that is not a refusal, such as
-`NoPocketAvailable`, is a variant of the operation's outcome instead. A pull that
+`NoPocketAvailable` or `NothingClaimed`, is a variant of the operation's outcome instead. A pull that
 claims a pocket can fail with `PullError::LeaseId`, which carries a `LeaseIdError`
 (a source defect or claim-time boundary rather than a contract refusal): `Exhausted`
 when no version 7 UUID exists above the last granted id, `TimestampOutOfRange` when the

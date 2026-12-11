@@ -194,7 +194,7 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 105 scenarios, each with the one library test whose `// scenario:` tag pins it,
+The 107 scenarios, each with the one library test whose `// scenario:` tag pins it,
 found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
@@ -233,8 +233,8 @@ went with joining (decision 0027), and the two ids are not reused.
 | S028 | A positive limit returns at most that many, oldest first, under a 36-character hyphenated lower-case UUIDv7 lease id on the wire, and later pulls continue | core, wire | `crates/libpachinko/tests/queue/pull.rs`, `a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue` | `crates/pachinko/tests/http.rs`, `a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls_continue` (driver `limit_pages`) |
 | S029 | A limit above `max_pull_batch` is capped | edge | `crates/libpachinko/tests/queue/pull.rs`, `a_limit_above_max_pull_batch_is_capped` | |
 | S030 | A limit above the queued count returns every queued record | edge | `crates/libpachinko/tests/queue/pull.rs`, `a_limit_above_the_queued_count_returns_every_queued_record` | |
-| S031 | A zero-limit pull claims a pocket and returns an empty batch | edge, wire | `crates/libpachinko/tests/queue/pull.rs`, `a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch` | `crates/pachinko/tests/http.rs`, `a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch` (driver `zero_limit`) |
-| S032 | A negative limit behaves like zero | edge | `crates/libpachinko/tests/queue/pull.rs`, `a_negative_limit_behaves_like_zero` | |
+| S031 | A pull with limit 0 and no lease answers NothingClaimed and leaves the pocket queued | edge, wire, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued` | `crates/pachinko/tests/http.rs`, `a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_over_http` (driver `limit_zero_no_lease`) |
+| S032 | A pull with a negative limit (-1 or i64::MIN) and no lease answers NothingClaimed | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed` | |
 | S033 | A pull with no queued pocket returns `NoPocketAvailable`, not an error | core, wire | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_with_no_queued_pocket_returns_no_pocket_available_not_an_error` | `crates/pachinko/tests/http.rs`, `a_pull_with_no_queued_pocket_returns_no_pocket_not_an_error` (driver `no_pocket`) |
 | S034 | Idle, parked and leased pockets are never claimed | edge | `crates/libpachinko/tests/queue/expiry.rs`, `idle_parked_and_leased_pockets_are_never_claimed` | |
 | S035 | A consumer with a lease never gets `NoPocketAvailable` or another pocket | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_consumer_with_a_lease_never_gets_no_pocket_available_or_another_pocket` | |
@@ -310,6 +310,8 @@ went with joining (decision 0027), and the two ids are not reused.
 | S105 | A claim reads the clock once, and a non-rising lease id (zero, active repeat, lower id, or forgotten lease id) fails without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state` | |
 | S106 | A claim fails on a non-UUIDv7 id (wrong version or variant), a timestamp at or past `2^48` ms, or an exhausted source without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` | |
 | S107 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
+| S108 | A pull with a limit below 1 and no lease answers NothingClaimed with no pocket queued | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued` | |
+| S109 | A pull with limit 0, -1 or i64::MIN inside a held lease extends the lease with an empty batch | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch` | |
 
 ## Coverage
 

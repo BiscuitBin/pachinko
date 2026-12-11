@@ -23,7 +23,7 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 | --- | --- | --- | --- |
 | `PUT /pockets/{pocket_key}/records/{record_key}` | `{"rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` |
 | `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
-| `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`; 400 `bad_request` |
+| `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`, or 200 `{"outcome": "nothing_claimed"}`; 400 `bad_request` |
 | `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer id holds none |
 | `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Ack` | 200 `{"outcome": "acked"}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
 | `POST /leases/{lease_id}/nack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Nack` | 200 `{"outcome": "nacked"}`; the refusals as ack |
@@ -34,8 +34,10 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 
 `rank` is a JSON integer read as a signed 64-bit number, so every value from
 `-9223372036854775808` to `9223372036854775807` round-trips exactly. A `limit` of zero or
-less claims a pocket and returns an empty batch; a `limit` above `--max-pull-batch`
-returns at most that many. Finding no pocket is data, not an error.
+less with no active lease claims no pocket and answers 200
+`{"outcome": "nothing_claimed"}` whether or not a pocket is queued; inside a held lease,
+it extends the lease and returns an empty batch. A `limit` above `--max-pull-batch`
+returns at most that many. Finding no pocket and claiming nothing are data, not errors.
 
 No route registers a publisher or a consumer
 ([decision 0027](../decisions/0027-no-joining.md)). A publish names no publisher. A consumer
@@ -117,8 +119,11 @@ holds its pocket, emptied or not, until it releases the lease, as long as the ow
 applies each pull before the lease lapses: once `expires_at` has passed, a lapse applied
 first ends the lease as if no pull had come (below), so a loop that pulls less often
 than every `--lease-ttl-ms` can lose its pocket. The release is the client's to send. No
-pull claims an empty pocket: a pull without a lease claims only a queued pocket, which
-always has a record, and answers `no_pocket` when there is none.
+pull claims an empty pocket, and no pull with `limit` below 1 claims a pocket: a pull
+without a lease and `limit` below 1 claims nothing and answers 200
+`{"outcome": "nothing_claimed"}` whether or not a pocket is queued, and one with
+`limit` at least 1 claims only a queued pocket, which always has a record, and answers
+`no_pocket` when there is none.
 
 A lease nobody pulls under, acks, nacks or renews lapses: the service sweeps every
 `--sweep-ms`, and the sweep ends every lease whose `expires_at` has passed, reconciles
@@ -138,10 +143,10 @@ takes up first ends the lease, and an ack, nack, renew or release already waitin
 gets `lease_not_active`. Recovery after a consumer dies therefore takes `--lease-ttl-ms`
 plus that window. Once the lapse is applied, the old lease is `lease_not_active` to
 every lease route, and `GET /consumers/{consumer_id}/lease` answers 204. A pull names no
-lease, so one applied after the lapse, already waiting or not, is not refused: it claims
-a pocket under a new lease, and is handed the records the lapse queued, up to its
-`limit` and none at zero or less, when the lapsed pocket is the one it claims, or answers
-`no_pocket`.
+lease, so one applied after the lapse, already waiting or not, is not refused: at
+`limit` below 1 it claims nothing and answers `nothing_claimed`; at `limit` at least 1
+it claims a pocket under a new lease and is handed the records the lapse queued, up to
+its `limit`, when the lapsed pocket is the one it claims, or answers `no_pocket`.
 
 A lease route checks, in this order, the order of the rules' `requires`: the path's
 `lease_id` parses as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`; upper case,
@@ -166,9 +171,10 @@ visible through `GET /consumers/{consumer_id}/lease`. The records of that lost b
 stay held and are not handed out again: the consumer's next pull is a pull within the
 same lease, which returns only records newly held, extends the lease and carries its id.
 To recover without pulling more records, read `lease_id` and the held set from the lease
-read (or pull with `{"limit": 0}`, which also extends the lease), then act on the held
-records or release the lease; otherwise the lease lapses at its `expires_at` once the
-consumer stops pulling.
+read (or pull with `{"limit": 0}`, which extends the lease while it is still active and
+answers 200 `{"outcome": "nothing_claimed"}` without claiming a new pocket if it has
+already lapsed), then act on the held records or release the lease; otherwise the lease
+lapses at its `expires_at` once the consumer stops pulling.
 
 A request body any route reads is at most `--max-body-bytes`, 16 MiB unless set: a longer
 body is refused with 413 `body_too_large`, by its `Content-Length` before it is read, or,

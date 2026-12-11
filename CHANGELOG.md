@@ -13,6 +13,15 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: a pull with `limit < 1` by a consumer with no active lease claims no pocket,
+  draws no lease id, reads no clock (leaving `Queue::latest` unchanged) and returns
+  `PullOutcome::NothingClaimed` whether or not a pocket is queued (decision 0025 and
+  `tickets/T46-no-claim-without-records.md`). Inside a held lease, `PullWithinLease` is
+  unchanged: a limit below 1 still extends the lease and returns an empty `Batch`. The
+  specification adds `requires: limit >= 1` to `PullClaimsFrontPocket` and
+  `PullFindsNoPocket`, adds `rule PullClaimsNothing` (`ensures: NothingClaimed(consumer)`),
+  rewords `OldestFirst`, updates catalog rows `S031` and `S032` and adds `S108` and
+  `S109` (107 scenarios total).
 - BREAKING: lease ids move to strictly rising RFC 9562 version 7 UUIDs (decision 0025
   and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
   hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
@@ -248,6 +257,11 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: `POST /consumers/{consumer_id}/pull` with `limit` below 1 by a consumer id
+  with no active lease claims no pocket and answers 200 `{"outcome": "nothing_claimed"}`
+  whether or not a pocket is queued (decision 0025 and
+  `tickets/T46-no-claim-without-records.md`). Inside a held lease, it still extends the
+  lease and returns an empty batch.
 - BREAKING: `lease_id` on HTTP batches and the four lease paths is a 36-character
   hyphenated lower-case RFC 9562 version 7 UUID (`8-4-4-4-12`), replacing the 32-digit
   hex form (decision 0025). Upper case, mixed case, unhyphenated or any other shape

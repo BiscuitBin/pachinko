@@ -660,11 +660,176 @@ The advice page the maintainer ruled from: `https://claude.ai/artifact/1KotoU1ai
 
 ### The merged state (step 2)
 
+Checked against base `origin/quint-spec` at `6778e9b`:
+
+- **T43 (`docs/decisions/0025-caller-contract.md`, accepted, ruled 2026-12-07):** settled
+  the Pull gap as `PullClaimsNothing` answering `NothingClaimed(consumer)` (HTTP 200
+  `{"outcome": "nothing_claimed"}`), with `requires: limit >= 1` on both
+  `PullClaimsFrontPocket` and `PullFindsNoPocket`, and flagged `loadgen/` and the
+  no-pocket-queued scenario (`S108`).
+- **T45 (`docs/decisions/0027-no-joining.md`):** dropped joining (`Publisher`,
+  `PublisherJoins`, `ConsumerJoins`, `PullError::UnknownConsumer`), retired `S009` and
+  `S010`, and added `S094` to `S097`. `PullClaimsNothing` therefore sits directly after
+  the active-lease check and before any pocket lookup.
+- **T41, T42, T55 (`docs/decisions/0026-clock-model-and-tick-order.md`):** added
+  `Queue.latest`, `at = max(now, queue.latest)` and `Timekeeping` (`Tick`), and ruled
+  that refusals and clock-free rules leave `queue.latest` alone; added `S098` to `S103`.
+  `PullClaimsNothing` reads no clock and leaves `queue.latest` unchanged.
+- **T50 (`tickets/T50-lease-id.md`, decision 0025):** added `Lease.id`,
+  `Queue.last_lease_id`, `new_lease_id(at, queue.last_lease_id)`, the fourth `requires`
+  on `PullClaimsFrontPocket` (`lease_id > queue.last_lease_id`, tagged
+  `rule-failure.PullClaimsFrontPocket.4`), and `lease_id` on `LeaseView`; added `S104`
+  to `S107`, bringing the catalog to 105 scenarios with `S108` and `S109` next free.
+- **T54:** request body types carry `#[serde(deny_unknown_fields)]` (`PullBody` already
+  carries it; T46 adds no request body type).
+- **T39, T47, T48, T51, T52:** not merged on `origin/quint-spec` at `6778e9b`.
+- **Figures (`double/diagrams/unreachable-answers.svg` and
+  `double/diagrams/findings-notes.svg`):** no script generates `double/diagrams/*.svg`
+  (`scripts/diagrams.py` writes only under `docs/decisions/`). Both SVGs were edited by
+  hand and validated with `xml.etree.ElementTree.parse`.
+
 ### The specification
+
+Landed in `5ea8d3b` (`docs/specs/pachinko.allium`), followed by the Quint model in
+`45d339a`:
+
+- Added `requires: limit >= 1` as the second `requires` of `PullClaimsFrontPocket`
+  (leaving the restatement comment on `requires: pocket.status = queued` untouched) and
+  of `PullFindsNoPocket`.
+- Added `rule PullClaimsNothing` (`when: Pull(consumer, limit)`,
+  `requires: not exists Lease{consumer: consumer, status: active}`,
+  `requires: limit < 1`, `ensures: NothingClaimed(consumer: consumer)`), reading no clock
+  and drawing no lease id.
+- Extended the comment above `PullWithinLease` to explain that only a pull inside a held
+  lease answers an empty batch for a limit below 1, and reworded `@guarantee OldestFirst`.
+- Manager checks at `5ea8d3b`: `just check-specs` exit 0, `just analyse-specs` exit 0
+  (no diagnostics, no findings), `just plan-spec pachinko` exit 0 (241 to 246
+  obligations: added `rule-failure.PullClaimsFrontPocket.5`,
+  `rule-failure.PullFindsNoPocket.3`, `rule-success.PullClaimsNothing`,
+  `rule-failure.PullClaimsNothing.1`, `rule-failure.PullClaimsNothing.2`; shifted
+  `PullClaimsFrontPocket` `.2`/`.3`/`.4` to `.3`/`.4`/`.5` and `PullFindsNoPocket` `.2`
+  to `.3`). Every `// obligation:` tag in `crates/` moved with them.
+
+Every combination of `(active lease, queued pocket, limit)` is answered by exactly one
+Pull rule:
+
+| Active lease for consumer | Queued pocket exists | `limit` | Rule | Answer |
+| --- | --- | --- | --- | --- |
+| Yes | Yes | `>= 1` | `PullWithinLease` | `Batch` (up to `min(limit, max_pull_batch)` records) |
+| Yes | Yes | `< 1` | `PullWithinLease` | `Batch` (empty, lease extended) |
+| Yes | No | `>= 1` | `PullWithinLease` | `Batch` (up to `min(limit, max_pull_batch)` records from held pocket) |
+| Yes | No | `< 1` | `PullWithinLease` | `Batch` (empty, lease extended) |
+| No | Yes | `>= 1` | `PullClaimsFrontPocket` | `Batch` (new lease on front pocket) |
+| No | Yes | `< 1` | `PullClaimsNothing` | `NothingClaimed(consumer)` (no lease, no clock read, no id drawn) |
+| No | No | `>= 1` | `PullFindsNoPocket` | `NoPocketAvailable(consumer)` |
+| No | No | `< 1` | `PullClaimsNothing` | `NothingClaimed(consumer)` (no lease, no clock read, no id drawn) |
+
+Quint model at `45d339a`:
+
+- Updated `quint/pachinko.qnt` to 11 rules, 40 properties, 11 witnesses and 23 mutants:
+  added `PullClaimsNothing`, `NothingClaimed`, `guard_PullClaimsNothing`,
+  `effect_PullClaimsNothing`, `witness_PullClaimsNothing`, `limit >= 1` on
+  `guard_PullClaimsFrontPocket` and `guard_PullFindsNoPocket`, and updated
+  `LeaseHolderPullsWithinLease`, `pullFiredOneRule`, `everyIdAnsweredByOneRule`
+  (`Set(0, 1)`) and `OldestFirst`.
+- Re-cut `quint/mutants/qm03-claim-ignores-held-lease.patch` (kept mutation and
+  `# property: OneActiveLeasePerConsumer`).
+- Added `quint/mutants/t46-pull-below-one-claims-pocket.patch` (`# property: OldestFirst`)
+  and `quint/mutants/t46-pull-claims-nothing-answers-no-pocket.patch`
+  (`# property: effect_PullClaimsNothing`).
+- Manager check at `45d339a`: `just check-quint` exit 0; `just verify-quint` queued
+  locally by the manager.
 
 ### Red tests
 
+Run on top of `45d339a` with only the updated tests in place, before any behaviour change
+in `crates/libpachinko/src/`, `crates/pachinko/src/` or `double/pachinko_double/`:
+
+Rust library (`cargo test --no-fail-fast --all-features --locked -p libpachinko --test queue`,
+exit 101, 4 failures):
+
+```text
+---- pull::a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued stdout ----
+thread 'pull::a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued' panicked at crates/libpachinko/tests/queue/pull.rs:148:5:
+assertion `left == right` failed
+  left: Ok(Batch { lease: LeaseId(1208986794819879359602030018560), pocket_key: PocketKey("pk"), expires_at: Timestamp(1001050), records: [] })
+ right: Ok(NothingClaimed)
+
+---- pull::a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed stdout ----
+thread 'pull::a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed' panicked at crates/libpachinko/tests/queue/pull.rs:183:9:
+assertion `left == right` failed: limit -1
+  left: Ok(Batch { lease: LeaseId(1208986794819879359602030018560), pocket_key: PocketKey("pk"), expires_at: Timestamp(1001050), records: [] })
+ right: Ok(NothingClaimed)
+
+---- pull::a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued stdout ----
+thread 'pull::a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued' panicked at crates/libpachinko/tests/queue/pull.rs:217:9:
+assertion `left == right` failed: empty queue, limit 0
+  left: Ok(NoPocketAvailable)
+ right: Ok(NothingClaimed)
+
+---- invariants::every_invariant_holds_after_every_step_of_any_walk stdout ----
+thread 'invariants::every_invariant_holds_after_every_step_of_any_walk' panicked at crates/libpachinko/tests/queue/walk.rs:384:5:
+assertion `left == right` failed: pull
+  left: Ok(NoPocketAvailable)
+ right: Ok(NothingClaimed)
+minimal failing input: steps = [Pull { consumer: 0, limit: 0 }]
+```
+
+Rust service (`cargo test --no-fail-fast --all-features --locked -p pachinko --test http -- a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_over_http`,
+exit 101, 1 failure):
+
+```text
+---- a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_over_http stdout ----
+thread 'a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_over_http' panicked at crates/pachinko/tests/http.rs:284:5:
+assertion `left == right` failed
+  left: (200, Object {"expires_at": Number(1796972793439), "lease_id": String("01a263e8-3a7f-740b-ab35-cd927c9a2a00"), "outcome": String("batch"), "pocket_key": String("pk"), "records": Array []})
+ right: (200, Object {"outcome": String("nothing_claimed")})
+```
+
+Python double (`python3 -B -m unittest -v ...` on `double/tests/test_pull.py`, exit 1,
+11 failures across 4 tests):
+
+```text
+FAIL: test_a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued (S031)
+AssertionError: Batch(consumer='c1', lease=..., records=()) != NothingClaimed(consumer='c1')
+
+FAIL: test_a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed (S032, limit=-1 and limit=-9223372036854775808)
+AssertionError: Batch(consumer='c1', lease=..., records=()) != NothingClaimed(consumer='c1')
+
+FAIL: test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued (S108, 6 subtests: queued=False and leased=True at 0, -1, -(2**63))
+AssertionError: NoPocketAvailable(consumer='c1') != NothingClaimed(consumer='c1')
+
+FAIL: test_exactly_one_guard_holds_and_it_is_the_expected_rule (PullGuardsTest)
+AssertionError: Lists differ: ['PullFindsNoPocket'] != ['PullClaimsNothing']
+```
+
 ### Verification output
+
+Local sandbox checks run before pushing (gates requiring tools not installed in this
+sandbox — `just check`, `just coverage`, `just effects`, `just semver`, `just check-docs`,
+`just metrics`, `just python-double` on Python 3.14 and `just verify-quint` — are left
+for the manager):
+
+- `cargo fmt --all -- --check` and `cargo fmt --manifest-path loadgen/Cargo.toml -- --check`: exit 0
+- `cargo test --workspace --all-features --locked`: exit 0
+- `cargo test --doc --workspace --all-features --locked` and `cargo test --doc --workspace --locked`: exit 0
+- `cargo test --manifest-path loadgen/Cargo.toml --locked`: exit 0 (15 passed)
+- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` and
+  `cargo clippy --manifest-path loadgen/Cargo.toml --all-targets --locked -- -D warnings`: exit 0
+- `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked`: exit 0
+- `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`
+  (Python 3.12 in sandbox; manager runs `just python-double` on Python 3.14): exit 0 (308 tests, `OK`)
+- SVG XML validation (`xml.etree.ElementTree.parse` on `double/diagrams/unreachable-answers.svg`
+  and `double/diagrams/findings-notes.svg`): exit 0
+- Verification `rg` checks:
+  - `rg -n 'requires: limit >= 1' docs/specs/pachinko.allium`: 2 matches (lines 657 and 707), exit 0
+  - `rg -c '@guarantee OldestFirst' docs/specs/pachinko.allium`: 1, exit 0
+  - `rg -n -U 'not positive\s+(--\s+)?yields an empty batch' docs/specs/pachinko.allium`: no match (rg exit 1)
+  - `rg -c -i 'limit' crates docs/reference README.md | head -3`: exit 0
+  - `rg -n -U -i 'zero(\s|//[/!]?)+or(\s|//[/!]?)+less(\s|//[/!]?)+claims|zero.limit(\s|_)pull(\s|_)claims' crates docs/reference docs/explanation docs/project README.md double`: no match (rg exit 1)
+  - `rg -n -U -i 'three(\s|#)+Pull(\s|#)+(rules|rows)|one(\s|#)+of(\s|#)+the(\s|#)+three(\s|#)+(Pull(\s|#)+rows(\s|#)+)?always' double`: no match (rg exit 1)
+  - `rg -n 'scenario: S03[12]' crates/libpachinko/tests/queue/pull.rs crates/pachinko/tests/http.rs`: 3 matches, exit 0
+  - `rg -n 'scenario: S10[89]' crates/libpachinko/tests/queue/pull.rs`: 2 matches, exit 0
 
 ### Adversarial reviews
 
