@@ -992,9 +992,9 @@ rule ("the second to land renumbers"), and the titles are unchanged.
 
 ### Verification output
 
-At `b797a4b` (the closing merge with `quint-spec` at `2df967e`), the Verification block run
-as a `bash` script from the worktree root by the manager (the recipes' own output omitted;
-each check's line as it printed):
+At `7b666a3` (after the closing merge with `quint-spec` at `2df967e` and the T46-4 fixes),
+the Verification block run as a `bash` script from the worktree root by the manager (the
+recipes' own output omitted; each check's line as it printed):
 
 ```text
 check-specs: exit 0
@@ -1059,7 +1059,8 @@ verify-quint: quint: verified in 3588 s: 1 instance, 40 properties, 11 witnesses
 verify-quint exit 0
 ```
 
-Both mutants that T46 added were caught: `t46-pull-below-one-claims-pocket` by
+`quint/` and `scripts/` are unchanged from `b797a4b` to `7b666a3`: `git diff --stat b797a4b
+7b666a3 -- quint/ scripts/` prints nothing. Both mutants that T46 added were caught: `t46-pull-below-one-claims-pocket` by
 `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` by
 `effect_PullClaimsNothing`. Before the merge, the block as it then stood, pinning S108
 and S109, passed at `6355d0e`, and
@@ -1150,6 +1151,12 @@ Opus 5.5) ran the gates and reviews.
   - B2-06 (low), valid: the stale-text search also catches the claim without "still",
     and its positive control reads every searched tree at `6778e9b`.
   - B2-08 (low), valid: the T51 note lists the conflicts at T51's later tip `5f9a00c`.
+
+- **T46-4, the closing merge at `66fa246`.** Reviewer: Codex, `gpt-6.2-sol`, one lens on
+  the merge resolution (`ecfa0fc` and `2df967e` against `b797a4b`). Seven low findings,
+  M01 to M07, each valid and fixed at `7b666a3` (listed under "The closing merge"). The
+  manager applied them inline: none was rejected, and each is a sentence of
+  documentation made true.
 
 ### Handed back
 
