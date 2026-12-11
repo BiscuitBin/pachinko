@@ -20,7 +20,7 @@ under the lease. Today nothing carries distributed trace context across the queu
 publishing service to a consuming service, and the service emits only formatted log lines
 to standard error.
 
-### The maintainer's request (2026-12-10)
+### The maintainer's request and standing authorisations (2026-12-10)
 
 On 2026-12-10 the maintainer requested this work:
 
@@ -51,18 +51,36 @@ On 2026-12-10 the maintainer requested this work:
 >    and returned on pull, or both; size limits; validating a caller-supplied
 >    `traceparent` (untrusted input); sampling.
 
+On the same day (2026-12-10), the maintainer set these operational choices for T69:
+
+- **Base and branch:** the base is `origin/quint-spec` at `6778e9b`, where the manager's
+  baseline `just check` ended `All checks passed and the worktree is unchanged.` The
+  branch `ticket/t69-distributed-tracing-research` and its worktree already exist.
+- **Pushes to the ticket branch:** the maintainer authorised pushes to
+  `ticket/t69-distributed-tracing-research` at each Stop (and during ticket-draft
+  revisions), with **no force-push**. Pushing `spike/t69-trace-propagation` requires its
+  own authorisation at Stop 3 (naming its fork commit). **Opening a pull request and
+  merging remain separately authorised.**
+- **Reserved numbers:** `0033` (conditional decision record) and `T70` and `T71`
+  (conditional follow-up tickets) are the numbers allotted by the maintainer. At the Stop
+  that would write any of them, check that each number is still free on the freshly
+  fetched `origin/quint-spec` base; report any collision to the maintainer and never
+  renumber on your own.
+
 This ticket is research plus a throwaway spike. On the ticket branch
 `ticket/t69-distributed-tracing-research` it rules nothing and changes no behaviour, no
 specification, no crate code, no Quint model, no Python double, no `Cargo.toml` and no
-`Cargo.lock`. It confirms scope and the attachment point with the maintainer, reads
-primary sources, records what they say in `docs/explanation/prior-art.md`, writes the
-options and design trade-offs (with a clearly labelled executor recommendation) in a new
-handbook page `docs/explanation/distributed-tracing.md`, proves the mechanics in a
-throwaway prototype on a separate spike branch `spike/t69-trace-propagation` (pushed and
-never merged), puts the options and spike evidence to the maintainer for a ruling, and
-records the ruling in the hand-back. It writes decision `0033` only if the ruling asks for
-a decision record now, and drafts follow-up tickets (`T70`, `T71`) only if the maintainer
-asks for them.
+`Cargo.lock`. It confirms scope, attachment point and shed-retention questions with the
+maintainer, reads primary sources, records what they say in
+`docs/explanation/prior-art.md`, writes the best-practice synthesis, options and design
+trade-offs (with a clearly labelled executor recommendation) in a new inward-only handbook
+page `docs/explanation/distributed-tracing.md`, proves trace propagation in a throwaway
+prototype on a separate spike branch `spike/t69-trace-propagation` (cut from the Stop 2
+ticket head, pushed only under Stop 3 authorisation and never merged), puts the options
+and spike evidence to the maintainer for a ruling, and records the ruling in the
+hand-back. It writes decision `0033` only if the ruling asks for a decision record now,
+and commits follow-up tickets (`T70`, `T71`) only after the maintainer approves their
+drafted text at Stop 5.
 
 Nothing in this ticket re-opens a settled ruling or exclusion. Where an option meets an
 existing invariant, decision record or exclusion, the page and the hand-back state the
@@ -86,8 +104,8 @@ are cited by item, not by line.
   `info` level writes no per-request line), non-empty tick `info` and dropped-pull `debug`
   in `crates/pachinko/src/actor.rs`, unmapped-refusal `error` in
   `crates/pachinko/src/http.rs`, and shutdown `info` / `warn` in
-  `crates/pachinko/src/serve.rs`. It creates no `tracing::span!` anywhere and reads no
-  tracing headers. `crates/libpachinko/Cargo.toml` has no `tracing` dependency (its only
+  `crates/pachinko/src/serve.rs`. It creates no `tracing::span!` anywhere and extracts no
+  trace header. `crates/libpachinko/Cargo.toml` has no `tracing` dependency (its only
   normal dependency is `thiserror`). No OpenTelemetry crate is a dependency anywhere
   (`Cargo.toml`, `Cargo.lock`, `crates/*/Cargo.toml`, `fuzz/`, `loadgen/`). No file under
   `docs/`, `crates/`, `docs/specs/`, `double/` or `quint/` names `traceparent`,
@@ -106,9 +124,12 @@ are cited by item, not by line.
     carrying the latest rank and payload. Never message.", `Publisher` as "Never
     producer.", `Consumer` as "Never holder, subscriber or worker.", and `Dead letter`
     (`docs/project/terminology.md`) as "Never poison message."
-  - In `crates/libpachinko/src/`, `Publication` (`queue/types.rs`), `HeldRecord` and
-    `MarkedRecord` (`ids.rs`), and `RecordView` (`records.rs`) carry only key, rank,
-    payload (and mark / position where applicable).
+  - In `crates/libpachinko/src/`, `Publication` (`queue/types.rs`) carries `pocket_key`,
+    `record_key`, `rank` and `payload`; `HeldRecord` (`ids.rs`) carries `key`, `rank` and
+    `payload`; `MarkedRecord` (`ids.rs`) carries `key`, `rank`, `payload` and `mark`;
+    `RecordView` (`records.rs`) carries `key`, `rank`, `payload`, `position` and
+    `status`; `PullOutcome::Batch` (`queue/types.rs`) and `LeaseView` (`queue/types.rs`)
+    carry `pocket_key` beside their records. None carries metadata or trace context.
   - On HTTP (`docs/reference/http-api.md`), single publish is
     `PUT /pockets/{pocket_key}/records/{record_key}` (`PublishBody { rank, payload }`),
     batch publish is `POST /records` (`BatchBody { records: Vec<BatchRow> }` where
@@ -130,13 +151,17 @@ are cited by item, not by line.
     (callers cannot pass ad-hoc top-level JSON fields alongside `rank` and `payload`; they
     must embed trace context inside the opaque base64 `payload` bytes) and Option B (an
     opaque metadata map requires an explicit schema addition).
-  - Request-shape limits (`crates/pachinko/src/config.rs`, `docs/reference/http-api.md`,
+  - Request-shape limits and HTTP header handling (`crates/pachinko/src/config.rs`,
+    `crates/pachinko/src/http.rs`, `docs/reference/http-api.md`,
     `docs/explanation/security-model.md`): `--max-body-bytes` (16 MiB), `--max-batch-rows`
-    (1,000), `--max-payload-bytes` (1 MiB) and `--request-timeout-ms` (30,000 ms). No
-    route reads any HTTP header beyond `Content-Length` (and axum/hyper framing).
+    (1,000), `--max-payload-bytes` (1 MiB) and `--request-timeout-ms` (30,000 ms). The
+    service extracts no trace header. `BoundedJson` in `crates/pachinko/src/http.rs` reads
+    `Content-Length` before buffering the body up to `--max-body-bytes` and then delegates
+    to `axum`'s `Json` extractor, which checks `Content-Type` (alongside `hyper`'s
+    HTTP/1.1 framing).
 - **Mapping questions 4 and 5 onto `docs/specs/pachinko.allium` (and why the attachment
-  point is open).** The module declares three surfaces — `Publishing`, `Consuming` and
-  `Timekeeping` — and these named rules govern the lifecycle of a version:
+  point and shed retention are open).** The module declares three surfaces — `Publishing`,
+  `Consuming` and `Timekeeping` — and these named rules govern the lifecycle of a version:
   - *Rules that create or replace a version (`Publish`):*
     - `PublishIntoNewPocket`: creates a new `Pocket` and its first `Record` (one version).
     - `PublishNewKey`: creates a new `Record` in an existing `Pocket` and emits
@@ -164,7 +189,9 @@ are cited by item, not by line.
       `payload` to `held_rank` and `held_payload`). One pull batch spans many records that
       may come from different publishers and traces. Likewise, HTTP `POST /records` runs
       `Publish` once per row, so one HTTP publish request may create or supersede versions
-      across many keys and pockets.
+      across many keys and pockets. A consumer that loses a pull reply (client disconnect
+      or `408 request_timeout`) recovers its `lease_id` and held set via
+      `GET /consumers/{consumer_id}/lease` (`docs/reference/http-api.md`).
   - *Rules that mark records (`Ack` and `Nack`):*
     - `AckMarksRecord` (and `AckRepeats`) and `NackMarksRecord` (and `NackRepeats`): mark
       the held version (`acked` or `nacked`) and extend `lease.expires_at`; nothing is
@@ -195,6 +222,13 @@ are cited by item, not by line.
       deferred version at its arrival position.
     - **Decay:** `SupersededRecordDecays` and `DeadLetterDecays` remove due shed entries
       in a `Tick` (after `TickMovesTimeOn` and due `LeaseLapses`).
+  - *Shed-queue ruling (`tickets/T39-decide-q2-q6.md`, `status: deferred`):* on 2026-11-24
+    the maintainer ruled on question 2: "An operator lists both shed queues, read-only.
+    There is no replay and no consuming." (`SupersededRecord.reason` and
+    `DeadLetter.nacked_by` stay because the listing shows them; T39 was deferred on
+    2026-12-04 until after the MVP.) Whether `SupersededRecord` and `DeadLetter` should
+    also carry trace context for that read-only operator listing is asked at Stop 1 and
+    analysed across the options.
   - *Why the attachment point is open:* The maintainer's request says "a context field
     stored with the pocket and returned on pull". In `docs/specs/pachinko.allium`, however,
     a pocket holds many records from potentially unrelated publishing requests, and a held
@@ -203,18 +237,26 @@ are cited by item, not by line.
     pockets. Whether context attaches to a **pocket**, a **record slot**, or **one version
     of a record** (and whether shed entries carry it) is therefore put to the maintainer
     at Stop 1 (step 3) and never settled in advance.
-- **Effects boundary, runtime and dependency policy.**
+- **Effects boundary, pure outcomes, runtime and dependency policy.**
   - `AGENTS.md` invariant 2, `docs/decisions/0003-effects-behind-traits.md` and
     `docs/decisions/0008-std-library.md`: `libpachinko` performs no effect itself. The six
     named effects are the clock, randomness, the filesystem, the network, the environment
     and threads; two effect traits exist (`Clock` in `crates/libpachinko/src/clock.rs` and
     `LeaseIds` in `crates/libpachinko/src/lease_ids.rs`), alongside the `PocketRecords`
-    store seam (`crates/libpachinko/src/records.rs`). **A new kind of effect** — such as
-    emitting tracing spans from inside `libpachinko` — **needs a decision record before
-    any library code** (and, if a telemetry crate is banned in `libpachinko`, matching
-    updates to `scripts/check-effects.sh` and its probe fixture). Spans emitted solely in
-    `crates/pachinko` sit outside `libpachinko` and need no library effect trait, but see
-    only service-boundary operations unless the library surfaces rule outcomes or hooks.
+    store seam (`crates/libpachinko/src/records.rs`). Adding a new kind of effect in
+    `libpachinko` — such as emitting spans through a library trait — requires:
+    - under **decision `0003`**: a decision record first, a trait named by the
+      specification, a deterministic fake beside it in `libpachinko`, and the real adapter
+      in `pachinko`;
+    - under **decision `0008`**: a crate ban in `scripts/check-effects.sh` (and any
+      std-API entries if applicable) **plus** a fixture line in
+      `tests/fixtures/effects-violation/` that proves the ban fires.
+    By contrast, service-only instrumentation in `crates/pachinko` driven by
+    `libpachinko`'s pure outcomes needs no library effect trait (`crates/pachinko/src/actor.rs`
+    already logs ticks from `TickReport`), though `PublishOutcome::Superseded` currently
+    folds two rules (`Supersede` and `DeferBehindHeldVersion`) into one variant and
+    `Queue::release` / `TickReport` do not surface per-record `Freed` transitions, so
+    rule-level spans in the service may need richer pure outcome data.
   - `docs/decisions/0019-service-runtime-tokio-and-http.md`: the service runs on tokio and
     axum with one owner task (`crates/pachinko/src/actor.rs`) reading commands from a
     bounded mpsc channel (`Command`) and ticks on a `biased;` lane, replying over oneshot.
@@ -240,6 +282,8 @@ are cited by item, not by line.
     citing every external standard and system through `docs/explanation/prior-art.md`.
     This keeps the four-page outward-link boundary intact and leaves
     `docs/reference/documentation-contract.md` untouched.
+  - `lychee.toml` sets `cache = true` and `accept = [200, 204, 206, 429]`;
+    `just check-links-online` checks the whole repository under that config.
   - `docs/project/purpose-and-scope.md` explicitly keeps persistence, authentication and
     TLS out of scope ("No persistence, authentication or TLS").
 
@@ -247,25 +291,32 @@ are cited by item, not by line.
 to a request carrying an oversized or syntactically malformed custom HTTP header (such as
 an oversized `traceparent` or `tracestate` header), and which exact OpenTelemetry Rust
 crate versions build cleanly against `rustc 1.99.1`, `tracing 0.1.44` and `axum 0.8.9` for
-the spike branch. Step 2 establishes the header behaviour from pinned source (and an
-uncommitted scratch run if needed); Stop 3 confirms the spike crate set before any crates
-are fetched on `spike/t69-trace-propagation`.
+the spike branch. Step 2 establishes the header behaviour offline from the local cargo
+registry (and, if a scratch run is needed, strictly with `--offline` or after Stop 1);
+crate compatibility for `spike/t69-trace-propagation` remains a hypothesis until the spike
+build passes after Stop 3.
 
 ### Nothing here about another system or specification is evidence yet
 
-Every specification, draft, standard, broker and task queue named in the maintainer's
-request above is a **lead for step 4 to verify**, never an established fact. Nothing about
-W3C Trace Context, W3C Baggage, the W3C AMQP/MQTT drafts, OpenTelemetry messaging semantic
-conventions, CloudEvents, Kafka, RabbitMQ, NATS JetStream, AWS SQS/SNS, Google Pub/Sub,
-Azure Service Bus, Redis Streams/BullMQ, Celery, Sidekiq, Temporal, River or Oban has been
-checked in phase 1. The rules for step 4's research:
+Every specification, draft, standard, broker, task queue, SDK limit and outside
+terminology mentioned anywhere in this ticket is a **lead for step 4 to verify**, never an
+established fact. Nothing about W3C Trace Context, W3C Baggage, the W3C AMQP/MQTT drafts
+(or their maturity/status), OpenTelemetry messaging semantic conventions, OpenTelemetry
+SDK span-link limits, CloudEvents, Kafka, RabbitMQ (AMQP 0-9-1 or 1.0), NATS JetStream,
+AWS SQS, AWS SNS, Google Pub/Sub, Azure Service Bus, Redis Streams, BullMQ, Celery,
+Sidekiq, Temporal, River or Oban has been checked in phase 1. The rules for step 4's
+research:
 
 - **Every claim about another system or specification cites its primary source:** the
   standards body's specification or draft (W3C, OpenTelemetry, CloudEvents, OASIS), the
-  product's official documentation, or its official source repository, recording the exact
-  URL fetched, the date read, and a quoted sentence or table row. Blog posts, forum
-  answers, third-party tutorials, secondary summaries and assistant recollection are not
-  sources.
+  product's official documentation, changelog/release notes, or official source
+  repository, recording the exact URL fetched, the date read, and a quoted sentence or
+  table row. **One primary source per claim is allowed** (injection, transit/storage,
+  extraction, span emission, and release date may each cite its own authoritative page or
+  source file for the named version or official client). Blog posts, forum answers,
+  third-party tutorials, secondary summaries and assistant recollection are not sources.
+- **No summary-only claims.** A claim seen only through a tool's summary rather than
+  direct primary-page text stays "not verified".
 - **A claim that cannot be sourced is reported as unverified, never asserted.** Anything a
   source is silent on or that cannot be reached goes into the hand-back with what was
   tried and into `docs/explanation/prior-art.md` as "not found" (pages read are silent) or
@@ -275,9 +326,11 @@ checked in phase 1. The rules for step 4's research:
   typed from memory.
 - **One system's statement is that system's alone.** Whether queues agree is unknown until
   they are read; never assert "brokers do X" without naming each verified system behind
-  the statement.
-- **Fetching needs the network.** Step 4's reads (and step 7's breakage-reviewer re-reads)
-  are authorised read-only steps that send nothing about this repository.
+  the statement. A trend claim requires dated changes from primary changelogs or release
+  notes; a single dated survey supports only "observed on `<date>`".
+- **Fetching needs the network.** Step 4's reads (and step 7's breakage-reviewer re-reads
+  of new or changed citations) are authorised read-only steps that send nothing about this
+  repository.
 
 ### The tickets a change would touch
 
@@ -306,29 +359,36 @@ None is edited by this ticket. Statuses below were read from `tickets/README.md`
   signed 64-bit integers and introduces `RankOutOfRange` on `Publish`, establishing the
   pattern for specification-level input bounds that any trace-context or metadata bound
   would mirror.
+- **T39 (`tickets/T39-decide-q2-q6.md`, `status: deferred`):** carries the 2026-11-24
+  ruling that an operator lists both shed queues read-only with no replay and no
+  consuming, which informs whether `SupersededRecord` and `DeadLetter` retain trace
+  context.
 
 ### Risks (`CONVENTIONS.md` §13)
 
 - **A claim from memory in a handbook page.** `docs/explanation/prior-art.md` is valuable
   only while every row traces to a primary source read on a stated day. Every row of the
-  new section carries its whole-page URL and date read, or says "not verified".
-- **A borrowed word.** OpenTelemetry's messaging semantic conventions and most brokers say
-  "message", "producer" and "poison message", whereas `docs/specs/pachinko.allium` and
-  `docs/project/terminology.md` fix `Record` ("Never message"), `Publisher` ("Never
-  producer"), `Consumer` ("Never holder, subscriber or worker") and `Dead letter` ("Never
-  poison message"). Both `docs/explanation/prior-art.md` and
-  `docs/explanation/distributed-tracing.md` keep another system's or specification's words
-  strictly for that system or specification, use pachinko's words for pachinko, and add no
-  domain word.
-- **An assumed attachment point.** The maintainer's request says "stored with the pocket",
-  while `pachinko.allium`'s supersede, defer, drop-stale, requeue and dead-letter rules
-  act on records and versions of a record. Assuming pocket-level, record-level or
-  version-level attachment before Stop 1 is the defect step 3 prevents.
+  new section carries its whole-page URL(s) and date read, or says "not verified".
+- **A borrowed word.** `docs/specs/pachinko.allium` and `docs/project/terminology.md` fix
+  this project's vocabulary: `Record` ("Never message"), `Publisher` ("Never producer"),
+  `Consumer` ("Never holder, subscriber or worker") and `Dead letter` ("Never poison
+  message"). Whatever terms outside specifications and queues use (a lead verified at step
+  4), both `docs/explanation/prior-art.md` and `docs/explanation/distributed-tracing.md`
+  keep another system's or specification's words strictly for that system or
+  specification, use pachinko's words for pachinko, and add no domain word.
+- **An assumed attachment point or shed-retention policy.** The maintainer's request says
+  "stored with the pocket", while `pachinko.allium`'s supersede, defer, drop-stale,
+  requeue and dead-letter rules act on records and versions of a record. Assuming
+  pocket-level, record-level, version-level or shed-queue behaviour before Stop 1 is the
+  defect step 3 prevents.
 - **Treating nack as redelivery.** In `pachinko.allium`, a nacked version becomes a
   `DeadLetter` at lease end (`DeadLetterNacked*`) and is never redelivered; redelivery of
   an unsettled version happens on release or lapse (`RequeueUnsettledRecord`), while a
   newer version deferred behind a nacked or acked version is queued as a new version
   (`*VersionQueueDeferred`). Confusing the two would mis-specify span links and parents.
+- **An unsupported trend claim.** Counting first-class OpenTelemetry support on one day
+  establishes a snapshot ("observed on `<date>`"), not a trend; claiming a trend requires
+  dated changelog/release-note evidence from primary sources.
 - **A recommendation that reads as a ruling.** `docs/explanation/distributed-tracing.md`
   names a recommended option, labelled explicitly as the executor's recommendation, and no
   text outside this ticket's post-ruling hand-back treats an option as adopted.
@@ -340,75 +400,95 @@ None is edited by this ticket. Statuses below were read from `tickets/README.md`
   `docs/reference/documentation-contract.md` restricts outward `https://` links to four
   named pages. `docs/explanation/distributed-tracing.md` links inward only and cites
   primary sources via `docs/explanation/prior-art.md`.
-- **Spike leakage onto the ticket branch or outside the worktree.** Prototype code and
-  OpenTelemetry crates stay strictly on `spike/t69-trace-propagation`, which is never
-  merged into `ticket/t69-distributed-tracing-research` or `origin/quint-spec`. Installing
-  or running a collector, Docker container or external tool requires explicit maintainer
-  authorisation.
+- **Spike leakage onto the ticket branch, into `libpachinko` effects, or outside the
+  worktree.** Prototype code and OpenTelemetry crates stay strictly on
+  `spike/t69-trace-propagation` in its own worktree with its own `target/`, never merged
+  into `ticket/t69-distributed-tracing-research` or `origin/quint-spec`. The spike adds no
+  effect trait and no telemetry call to `libpachinko` (at most pure opaque context data if
+  named at Stop 3). Installing or running a collector, Docker container or anything
+  outside the worktree requires explicit maintainer authorisation.
+- **A toy spike that fakes propagation.** Hardcoding trace IDs, sharing ambient in-process
+  span state between publisher and consumer, or bypassing the HTTP + owner-task path would
+  prove nothing; step 10 requires independently scoped clients, real pull-reply extraction,
+  programmatic assertions on trace IDs / parent IDs / links, a distinct supersede or
+  redelivery context, and a no-context control.
 - **Untrusted caller input on an unauthenticated service.** Because the service has no
   authentication (`docs/project/purpose-and-scope.md`, `docs/explanation/security-model.md`),
   caller-supplied `traceparent`, `tracestate`, `baggage` or metadata are untrusted input
-  that can cause unbounded memory growth (especially alongside `NeverRefusedForCapacity`),
-  forced trace sampling / backend amplification, or malformed attribute injection.
+  that can cause unbounded retained memory (especially alongside `NeverRefusedForCapacity`),
+  forced trace sampling / backend amplification, PII/secret leakage through baggage, or
+  malformed attribute injection.
 - **Unmeasured throughput and memory cost.** Decision 0019 showed a per-request `INFO` log
   cost a third of publish throughput; a small throwaway spike proves trace shape and API
   ergonomics, not production throughput or RSS overhead, and the recommendation page says
   so honestly.
-- **Adding a new effect kind to `libpachinko` without a decision record.** Under
-  `AGENTS.md` invariant 2 and decisions `0003` and `0008`, emitting spans behind a
-  `libpachinko` effect trait is a new kind of effect and needs a decision record first.
-- **Tickets in flight.** `T48`, `T51`, `T52` and `T60` are `todo` on `origin/quint-spec`
-  and may merge while this ticket runs; step 2 and step 13's closing merge reconcile any
-  moved facts.
-- **The network at authorised steps, none in `just check`.** Step 1 (`just initialize`),
-  step 4 (primary-source reads), step 7 (breakage-reviewer URL re-reads), step 8
-  (`just check-links-online`, if authorised), step 9/10 (`cargo` crate fetch on the spike
-  branch, if authorised) and step 13 (`git fetch origin`) each use the network only where
-  authorised; `just check` stays strictly offline.
+- **Adding a new effect kind to `libpachinko` without a decision record or ban probe.**
+  Under `AGENTS.md` invariant 2 and decisions `0003` and `0008`, emitting spans behind a
+  `libpachinko` effect trait requires a decision record first, a spec-named trait with a
+  deterministic fake and service adapter, and a crate ban in `scripts/check-effects.sh`
+  plus a fixture line in `tests/fixtures/effects-violation/` proving the ban fires.
+- **Number collisions and tickets in flight.** `T48`, `T51`, `T52` and `T60` are `todo` on
+  `origin/quint-spec` and sibling tickets run beside T69; step 2, Stops 4–5 (free-number
+  checks for `0033`, `T70`, `T71`), and step 13's closing merge reconcile any moved state.
+- **The network at authorised steps, none in `just check`.** Step 1 (`just initialize`) is
+  the only pre-Stop-1 network use; step 2 runs strictly offline. Step 4 (primary-source
+  reads), step 7 (breakage-reviewer URL re-reads of new/changed citations), step 8
+  (`just check-links-online`, if authorised), step 9/10 (`cargo` crate fetch and push on
+  the spike branch, if authorised) and step 13 (`git fetch origin` / `git ls-remote`) each
+  use the network only where authorised; `just check` stays strictly offline.
 - **lychee, markdownlint, shell-fences and typos over `tickets/`.** Ticket prose writes
-  repository paths and URLs as code spans, never Markdown links; every shell fence obeys
-  `scripts/shell_fences.py` (`shellcheck`).
+  repository paths and URLs as code spans, never Markdown links; `scripts/shell_fences.py`
+  skips `done` tickets, so step 13 runs and quotes it before setting `status: done`.
 
 ## Goal
 
 `docs/explanation/prior-art.md` holds a new primary-source section surveying distributed
-tracing specifications and the confirmed queues and brokers (where context travels, who
-creates spans, whether OpenTelemetry is first-class or an add-on, with whole-page URLs and
-dates read or "not verified", plus reconciled introduction and limits). A new inward-only
-handbook page `docs/explanation/distributed-tracing.md` is registered in
-`docs/manifest.yml` and reachable from `docs/README.md`, sets out Options A to D (plus any
-option found by research, labelled as found), names the executor's recommendation
-(labelled as such, never as a ruling), and answers questions 4 to 7 mapped onto
-`docs/specs/pachinko.allium`'s rules. A throwaway prototype on `spike/t69-trace-propagation`
-(pushed, never merged) carries a `traceparent` through publish, pull and ack in the Rust
-service and demonstrates the resulting trace — including a link on supersede or redelivery
-— via an in-memory or stdout exporter, with its quoted output recorded in this ticket's
-hand-back headed by the spike commit SHA. The maintainer has been given the research, the
-recommendation page and the spike output, has ruled on the options, and the ruling is
-quoted and dated in the hand-back (with conditional decision `0033` and follow-up tickets
-`T70`/`T71` written only if explicitly requested). On the ticket branch, `docs/specs/`,
-`crates/`, `quint/`, `double/`, `Cargo.toml` and `Cargo.lock` are byte-for-byte unchanged
-against `origin/quint-spec`.
+tracing specifications and the confirmed queues and brokers (split rows for AMQP
+0-9-1/1.0, SQS/SNS and Redis Streams/BullMQ; where context travels, who creates spans,
+pre-defined OTel categories `(a)`–`(e)`, dated arrival/default-on evidence for Question 3,
+whole-page URLs per claim and dates read or "not verified", plus reconciled introduction
+and limits). A new inward-only handbook page `docs/explanation/distributed-tracing.md` is
+registered in `docs/manifest.yml` and reachable from `docs/README.md`, synthesises
+Question 1's best practices for pachinko, sets out Options A to D (plus any option found
+by research, labelled as found), names the executor's recommendation (labelled as such,
+never as a ruling), and answers Questions 4 to 7 with worked cases, a mixed-context batch
+example, service-only vs library-trait comparison, and the complete wire/validation/limits/
+sampling/baggage checklist. A throwaway prototype on `spike/t69-trace-propagation` (cut
+from the Stop 2 head, pushed under Stop 3 authorisation, never merged, with no effect
+trait or telemetry call in `libpachinko`) proves real HTTP + owner-task propagation with
+independently scoped publisher and consumer clients, programmatic assertions on trace IDs,
+parent IDs and links, a distinct supersede/redelivery context and a no-context control,
+with its reproducible command and output recorded in the hand-back headed by
+`<tested spike sha>`. The maintainer has been given the research, the recommendation page
+and the spike output, has ruled on the options, and the ruling is quoted and dated in the
+hand-back (with conditional decision `0033` written only if asked at Stop 4 and follow-up
+tickets `T70`/`T71` committed only after Stop 5 approval). On the ticket branch, neither
+the net diff nor any commit in `origin/quint-spec..HEAD` touches `docs/specs/`, `crates/`,
+`quint/`, `double/`, `Cargo.toml` or `Cargo.lock`.
 
 ## Non-goals
 
-- No change under `crates/`, `docs/specs/`, `quint/` or `double/` on the ticket branch.
+- No change under `crates/`, `docs/specs/`, `quint/` or `double/` on the ticket branch, in
+  the net diff or in any commit on `origin/quint-spec..HEAD`.
 - No change to `Cargo.toml` or `Cargo.lock` on the ticket branch, and no dependency added
   on the ticket branch (spike dependencies live solely on `spike/t69-trace-propagation`,
   which is never merged).
+- No effect trait and no telemetry call in `libpachinko` on the spike branch (at most pure
+  opaque context data if explicitly authorised at Stop 3).
 - No change to `docs/reference/http-api.md`, `docs/reference/testing.md`,
   `docs/project/terminology.md` or `docs/reference/documentation-contract.md`.
-- No collector, Docker container or external tool installed or run without the
-  maintainer's explicit authorisation.
-- No ruling by this ticket, and no option or attachment point treated as chosen before the
-  maintainer rules.
+- No collector, Docker container or external tool installed or run outside the worktree
+  without explicit maintainer authorisation.
+- No ruling by this ticket, and no option, attachment point or shed-retention policy
+  treated as chosen before the maintainer rules.
 - No decision record `0033` unless the maintainer's Stop 4 ruling explicitly asks for a
-  record now rather than in a follow-up.
-- No follow-up ticket file (`T70`, `T71`) unless the maintainer explicitly asks for it at
-  Stop 4 and approves it at Stop 5.
+  record now rather than in a follow-up (and `0033` is confirmed free on the fetched
+  base).
+- No follow-up ticket file (`T70`, `T71`) committed before Stop 5 approves its drafted text
+  (and each number is confirmed free on the fetched base).
 - No re-opening of persistence, authentication or TLS (`docs/project/purpose-and-scope.md`),
   one queue per deployment, decision `0023`, decision `0025`, decision `0026`, decision
-  `0027` or `NeverRefusedForCapacity`.
+  `0027`, T39's read-only shed listing or `NeverRefusedForCapacity`.
 - Nothing installed and nothing run from any queue or broker surveyed in step 4.
 
 ## Files touched
@@ -416,56 +496,64 @@ against `origin/quint-spec`.
 | Path | Class | Content |
 | --- | --- | --- |
 | `docs/explanation/prior-art.md` | shared, own lines | The new distributed-tracing survey section; reconciled introduction dates and methods, "How to read the evidence" and "What this page does not establish"; a line under "Related pages" linking `docs/explanation/distributed-tracing.md` and any newly cited handbook page |
-| `docs/explanation/distributed-tracing.md` | new | Options A to D (plus any found option), the executor's recommendation (labelled as such), and the analysis of questions 4 to 7 mapped onto `pachinko.allium`; inward links only, citing primary sources through `docs/explanation/prior-art.md` |
-| `docs/manifest.yml` | shared, own lines | Registration entry for `explanation/distributed-tracing.md` (`canonical_for: ["distributed_tracing"]`); conditional entry for `decisions/0033-<slug>.md` only if the Stop 4 ruling asks for decision `0033` now |
+| `docs/explanation/distributed-tracing.md` | new | Best-practice synthesis (Question 1), attachment-point and shed-retention analysis, Options A to D (plus any found option), the executor's recommendation (labelled as such), and the full analysis of Questions 4 to 7 mapped onto `pachinko.allium`; inward links only, citing primary sources through `docs/explanation/prior-art.md` |
+| `docs/manifest.yml` | shared, own lines | Registration entry for `explanation/distributed-tracing.md` (`canonical_for: ["distributed_tracing"]`); conditional entry for `decisions/0033-<slug>.md` only if Stop 4 asks for decision `0033` now |
 | `docs/README.md` | shared, own lines | Link to `explanation/distributed-tracing.md` under Understand |
-| `tickets/README.md` | shared, own lines | T69's Index row and Status cell; conditional rows for `T70` and `T71` only if the maintainer asks for them at Stop 4 and approves them at Stop 5 |
+| `tickets/README.md` | shared, own lines | T69's Index row and Status cell; conditional rows for `T70` and `T71` committed only after Stop 5 approves their drafted text |
 | `tickets/T69-distributed-tracing-research.md` | ticket | `status:` and hand-back notes |
-| `docs/decisions/0033-<slug>.md` | new, only if the ruling asks for it | Decision `0033` recording the Stop 4 ruling now rather than in a follow-up (slug chosen from the ruling) |
-| `docs/decisions/README.md` | shared, own lines, only if the ruling asks for decision `0033` | Table row and numbering sentence for decision `0033` |
-| `tickets/T70-<slug>.md` | new, only if asked at Stop 4 and approved at Stop 5 | First follow-up ticket drafted from the ruling (slug chosen from the ruling) |
-| `tickets/T71-<slug>.md` | new, only if asked at Stop 4 and approved at Stop 5 | Second follow-up ticket drafted from the ruling, if the work splits into two (slug chosen from the ruling) |
+| `docs/decisions/0033-<slug>.md` | new, only if Stop 4 asks for it | Decision `0033` recording the Stop 4 ruling now rather than in a follow-up (slug chosen from the ruling; number checked free on fetched base first) |
+| `docs/decisions/README.md` | shared, own lines, only if Stop 4 asks for decision `0033` | Table row and numbering sentence for decision `0033` |
+| `tickets/T70-<slug>.md` | new, committed only after Stop 5 approves its text | First follow-up ticket drafted from the ruling (slug chosen from the ruling; number checked free on fetched base first) |
+| `tickets/T71-<slug>.md` | new, committed only after Stop 5 approves its text | Second follow-up ticket drafted from the ruling, if the work splits into two (slug chosen from the ruling; number checked free on fetched base first) |
 
-The throwaway spike on `spike/t69-trace-propagation` is outside this table: it is cut from
-the ticket branch, pushed for inspection and **never merged** into
+The throwaway spike on `spike/t69-trace-propagation` is outside this table: it runs in its
+own worktree with its own `target/`, is cut from the Stop 2 ticket head (`<fork sha>`), is
+pushed only under Stop 3 authorisation, and is **never merged** into
 `ticket/t69-distributed-tracing-research` or `origin/quint-spec`.
 `docs/reference/documentation-contract.md` is untouched because
 `docs/explanation/distributed-tracing.md` links inward only. Reserved numbers are decision
 `0033` and follow-up tickets `T70` and `T71` only; other numbers are taken by sibling
-tickets (`T60` holds decision `0030`), and no other number may be used.
+tickets (`T60` holds decision `0030`), and any collision found on the fetched base is
+reported rather than renumbered.
 
 ## Steps
 
 The spike (steps 9 and 10) is ordered **before** the ruling Stop (step 11) so that a
-concrete exported trace — showing `traceparent` propagation through publish, pull and ack,
-plus a span link on supersede or redelivery, along with what crossing the tokio owner-task
-channel and `libpachinko` boundary actually looks like in Rust — informs the maintainer's
-ruling on Options A to D and on service-side spans.
+concrete, asserted trace — showing `traceparent` propagation through HTTP and the tokio
+owner task across publish, pull and ack, plus a span link on supersede or redelivery and a
+no-context control — informs the maintainer's ruling on Options A to D and on service-side
+spans.
 
-The adversarial reviews below use the harness and model `CONVENTIONS.md` §14 prints
-(`codex exec -m gpt-6.2-sol`), as printed (no delta from §14).
+The maintainer asked for **two** adversarial reviews under `CONVENTIONS.md` §14, using
+`codex exec -m gpt-6.2-sol` as printed (no delta from §14): checkpoint `T69-1` at step 7
+and checkpoint `T69-2` at step 13. Add no further checkpoints by default; an optional
+review of the spike before Stop 4 is offered only as a choice for the maintainer at Stop 3.
 
-1. **The worktree and the baseline.** Create the branch
-   `ticket/t69-distributed-tracing-research` and its worktree from `origin/quint-spec`
-   (`CONVENTIONS.md` §11), and run `just initialize` there (network, authorised by this
-   step). Run `just check` on the untouched worktree and quote its last line as the
-   baseline headed by the base commit (`<base> = origin/quint-spec`). If
-   `origin/quint-spec` lacks `docs/explanation/prior-art.md`, `crates/pachinko/`,
-   `docs/specs/pachinko.allium` or any other item "What exists today" names (beyond
+1. **The worktree and the baseline.** Work in the existing worktree on
+   `ticket/t69-distributed-tracing-research`, whose maintainer-chosen base (2026-12-10) is
+   `origin/quint-spec` at `6778e9b`. Run `just initialize` (network, authorised by this
+   step — the **only** pre-Stop-1 network use) and confirm a green baseline `just check`
+   on the untouched base (the manager's baseline at `6778e9b` ended
+   `All checks passed and the worktree is unchanged.`). Quote the baseline line headed by
+   its commit. The baseline **must be green to proceed**; a red baseline stops work and is
+   reported. If `origin/quint-spec` lacks any item "What exists today" names (beyond
    deliberate moves from newly merged tickets such as `T48`, `T51`, `T52` or `T60`), stop
    and ask the maintainer which base to use.
-2. **The re-read.** Use the `plan-change` skill. Re-read every item under "What exists
-   today" and "The tickets a change would touch" against `origin/quint-spec`, recording
-   each as confirmed or corrected (noting whether `T48`, `T51`, `T52` or `T60` have merged
-   since this ticket was drafted). Establish the unverified header-handling item: read
-   pinned `axum` / `hyper` source (and confirm with an uncommitted scratch run against
-   `target/debug/pachinko` after `just build` under `ai_tmp/`, if needed) for how the
-   service currently handles an oversized or malformed custom HTTP header (such as
-   `traceparent`). Quote what was read or observed in the hand-back; commit nothing from
+2. **The re-read (strictly offline).** Use the `plan-change` skill. Do **not** fetch
+   anything in this step. Re-read every item under "What exists today" and "The tickets a
+   change would touch" against `origin/quint-spec`, recording each as confirmed or
+   corrected (noting whether `T48`, `T51`, `T52` or `T60` have merged since this ticket
+   was drafted). Establish the unverified header-handling item offline: read pinned `axum`
+   0.8.9 / `hyper` 1.12.0 source **only from the local cargo registry, offline**. Any
+   build or scratch run of `target/debug/pachinko` (under `ai_tmp/`, uncommitted) must run
+   with `--offline` against step 1's warm cache, or wait until after Stop 1 if it would
+   need the network. Quote what was read or observed in the hand-back; commit nothing from
    this step.
-3. **Authorisation required (Stop 1): scope of reading, systems and the attachment
-   point.** Before any external research starts, put these questions to the maintainer
-   with a recommended answer for each:
+3. **Authorisation required (Stop 1): scope of reading, systems, attachment point and shed
+   retention.** Commit any step 2 hand-back update if needed and push
+   `ticket/t69-distributed-tracing-research` (authorised 2026-12-10, no force-push).
+   Before any external research starts, put these questions to the maintainer with a
+   recommended answer for each:
    - **Attachment point:** the request says "stored with the pocket", whereas in
      `docs/specs/pachinko.allium`, `Supersede`, `DeferBehindHeldVersion`,
      `DropStalePublish`, `RequeueUnsettledRecord`, `SupersedeUnsettledHeldVersion`,
@@ -474,24 +562,29 @@ The adversarial reviews below use the harness and model `CONVENTIONS.md` §14 pr
      the research and Options B/C/D should evaluate context attached to a **pocket**, a
      **record slot**, **one version of a record**, or compare all three (recommending
      comparing all three with per-version as the primary candidate).
+   - **Shed retention (`SupersededRecord` and `DeadLetter`):** should `SupersededRecord`
+     and `DeadLetter` carry trace context (or drop it on shed), given `T39`'s 2026-11-24
+     ruling ("An operator lists both shed queues, read-only. There is no replay and no
+     consuming.", `tickets/T39-decide-q2-q6.md`, `status: deferred`)?
    - **Standards and specifications to read:** confirm W3C Trace Context
-     (`traceparent`/`tracestate`), W3C Baggage, W3C Trace Context protocol drafts for AMQP
-     and MQTT, OpenTelemetry messaging semantic conventions, and CloudEvents'
-     distributed-tracing extension, or add/drop any.
-   - **Queues and brokers to survey:** confirm Kafka, RabbitMQ (AMQP 0-9-1 and 1.0), NATS
-     JetStream, AWS SQS/SNS (message attributes and `AWSTraceHeader`), Google Pub/Sub,
-     Azure Service Bus, Redis Streams/BullMQ, Celery, Sidekiq, Temporal, River and Oban,
-     or add/drop any (and whether paid/Pro editions are in scope where relevant).
-   - **Mapping of question 4 on nack:** point out that in `pachinko.allium`, a nacked
+     (`traceparent`/`tracestate`), W3C Baggage, the W3C Trace Context AMQP draft, the W3C
+     Trace Context MQTT draft, OpenTelemetry messaging semantic conventions (plus SDK
+     span-link limits), and CloudEvents' distributed-tracing extension, or add/drop any.
+   - **Queues and brokers to survey:** confirm the split inventory — Apache Kafka,
+     RabbitMQ (AMQP 0-9-1), RabbitMQ (AMQP 1.0), NATS JetStream, AWS SQS, AWS SNS, Google
+     Cloud Pub/Sub, Azure Service Bus, Redis Streams, BullMQ, Celery, Sidekiq, Temporal,
+     River and Oban — or add/drop any (and whether paid/Pro editions are in scope where
+     relevant).
+   - **Mapping of Question 4 on nack:** point out that in `pachinko.allium`, a nacked
      version becomes a `DeadLetter` (`DeadLetterNacked*`) and is not redelivered, whereas
      redelivery of the same version occurs on release or lapse (`RequeueUnsettledRecord`)
      and a deferred newer version is queued separately (`*VersionQueueDeferred`); confirm
-     that question 4 covers supersede, deferral, release/lapse redelivery and
-     dead-lettering.
-   - **Service-side spans (question 6):** confirm comparing service-only spans in
-     `crates/pachinko` against spans emitted behind a new `libpachinko` effect trait
-     (which needs a decision record first under invariant 2 and decisions `0003` and
-     `0008`), beside Option C (no service spans).
+     that Question 4 covers supersede, deferral, release/lapse redelivery, dead-lettering
+     and lease-read recovery.
+   - **Service-side spans (Question 6):** confirm comparing service-only instrumentation
+     in `crates/pachinko` driven by `libpachinko`'s pure outcomes against a new
+     `libpachinko` effect trait (requiring a decision record under decision `0003` and a
+     ban + fixture line under decision `0008`), beside Option C (no service spans).
    - **Inward-only links on `docs/explanation/distributed-tracing.md`:** confirm citing
      all external sources through `docs/explanation/prior-art.md`, leaving
      `docs/reference/documentation-contract.md` unchanged.
@@ -499,31 +592,51 @@ The adversarial reviews below use the harness and model `CONVENTIONS.md` §14 pr
    Stop until the maintainer answers. Quote the answers in the hand-back, dated.
 4. **The sources. Network, authorised by this step**, read-only, sending nothing about
    this repository. For each standard and each queue or broker confirmed at step 3, find
-   the authority's own primary page (specification, draft, official documentation or
-   official source repository) and answer the questions below from that page alone. Record
-   in the hand-back the exact URL fetched, the date read and the quoted sentence or table
-   row each answer rests on (noting if any fetch was truncated or summarised by the tool).
-   Raw fetches and notes stay in `ai_tmp/` and are never committed.
+   primary sources (specification, draft, official documentation, official
+   changelog/release notes or official source repository — allowing **one primary source
+   per claim**, for injection, transit/storage, extraction, span emission and arrival date
+   for the named version or official client) and answer the questions below from direct
+   primary-page text alone. A claim seen only through a tool's summary stays "not
+   verified". Record in the hand-back the exact URL fetched, the date read and the quoted
+   sentence or table row each answer rests on. Raw fetches and notes stay in `ai_tmp/` and
+   are never committed.
+
+   **Pre-defined OpenTelemetry adoption categories for Question 3 (defined before research
+   so every system row is classified consistently):**
+
+   - **(a)** a generic carrier only (headers, attributes or metadata map; no spans);
+   - **(b)** official client instrumentation, opt-in;
+   - **(c)** official client instrumentation, on by default;
+   - **(d)** the broker or server itself emits spans;
+   - **(e)** a separate contrib or community OpenTelemetry integration.
+
+   A system may occupy more than one category (for example `(a) + (b)` or
+   `(a) + (d) + (e)`); list every verified category, plus any category that could not be
+   verified.
 
    | Standard or system | Questions to answer from primary sources |
    | --- | --- |
    | W3C Trace Context (`traceparent` / `tracestate`) | Specification status/version; wire format, field widths and character rules; `tracestate` size/entry limits; validation and handling of malformed or untrusted headers; `trace-flags` sampling rules and mutation rules |
    | W3C Baggage | Specification status/version; header format; size, byte and member limits; propagation and security/privacy guidance for untrusted callers and intermediaries |
-   | W3C Trace Context AMQP and MQTT drafts | Maturity/status of each draft; where `traceparent` and `tracestate` travel in AMQP and MQTT frames/properties; any intermediary or batch guidance |
-   | OpenTelemetry messaging semantic conventions | Stability status; span kinds (`PRODUCER`, `CONSUMER`, `CLIENT`, `SERVER`, `INTERNAL`); the `create`, `publish` (or `send`), `receive`, `process` and `settle` operations; parent-child vs span links (single, batch publish, batch pull/receive, async processing, retries/redeliveries); required and recommended attributes; broker/intermediary guidance |
-   | CloudEvents distributed-tracing extension | Status/maturity; extension attributes (`traceparent`, `tracestate`); HTTP binary vs structured content mode mapping; intermediary guidance |
-   | Apache Kafka | Where trace context travels (record headers); whether the broker or official clients create spans; whether OpenTelemetry is first-class (built in) or an add-on; batch/compaction/retry notes if documented |
-   | RabbitMQ (AMQP 0-9-1 and AMQP 1.0) | Where context travels (message headers / application properties); whether the broker or official clients create spans; whether OpenTelemetry is first-class or an add-on |
-   | NATS JetStream | Where context travels (headers); whether the server or official clients create spans; whether OpenTelemetry is first-class or an add-on (including any server-side tracing feature) |
-   | AWS SQS and SNS | Where context travels (`MessageAttributes`, `MessageSystemAttributes` / `AWSTraceHeader`, W3C vs X-Ray); whether the service or official SDKs create spans; whether OpenTelemetry is first-class or an add-on |
-   | Google Cloud Pub/Sub | Where context travels (`attributes`); whether the service or official client libraries create spans; whether OpenTelemetry is first-class or an add-on |
-   | Azure Service Bus | Where context travels (`ApplicationProperties`, `Diagnostic-Id`, `traceparent`); whether the service or official Azure SDKs create spans; whether OpenTelemetry is first-class or an add-on |
-   | Redis Streams and BullMQ | Where context travels (stream fields / job options or metadata); whether Redis, BullMQ or official clients create spans; whether OpenTelemetry is first-class or an add-on (including BullMQ's telemetry hook if documented) |
-   | Celery | Where context travels (task headers / broker headers); whether Celery core creates spans; whether OpenTelemetry is first-class or an add-on |
-   | Sidekiq | Where context travels (job JSON payload/metadata); whether Sidekiq core creates spans; whether OpenTelemetry is first-class or an add-on |
-   | Temporal | Where context travels (`Header` payloads / context propagators); whether Temporal Server or official SDKs create spans; whether OpenTelemetry is first-class or an add-on |
-   | River | Where context travels (job metadata JSON / middleware); whether River creates spans; whether OpenTelemetry is first-class or an add-on (free vs Pro if documented) |
-   | Oban | Where context travels (job `meta` map); whether Oban emits Telemetry or OpenTelemetry spans; whether OpenTelemetry is first-class or an add-on (free vs Pro if documented) |
+   | W3C Trace Context AMQP draft | Maturity/status as read; where `traceparent` and `tracestate` travel in AMQP properties/headers; any intermediary or batch guidance |
+   | W3C Trace Context MQTT draft | Maturity/status as read; where `traceparent` and `tracestate` travel in MQTT user properties; any intermediary or batch guidance |
+   | OpenTelemetry messaging semantic conventions | Stability status as read; span kinds (`PRODUCER`, `CONSUMER`, `CLIENT`, `SERVER`, `INTERNAL`); the `create`, `publish` (or `send`), `receive`, `process` and `settle` operations; parent-child vs span links (single, batch publish, batch pull/receive, async processing, retries/redeliveries); required and recommended attributes; broker/intermediary guidance; OpenTelemetry specification or SDK span-link count limits (lead to verify) |
+   | CloudEvents distributed-tracing extension | Status/maturity as read; extension attributes (`traceparent`, `tracestate`); HTTP binary vs structured content mode mapping; intermediary guidance |
+   | Apache Kafka | Where trace context travels (injection, transit, extraction); whether the broker or official clients create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default; batch/compaction/retry notes if documented |
+   | RabbitMQ (AMQP 0-9-1) | Where context travels (injection, transit, extraction); whether the broker or official AMQP 0-9-1 clients create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | RabbitMQ (AMQP 1.0) | Where context travels (injection, transit, extraction in AMQP 1.0); whether the broker or official AMQP 1.0 clients create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | NATS JetStream | Where context travels (injection, transit, extraction); whether the server or official clients create spans (including any server-side tracing feature); category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | AWS SQS | Where context travels (`MessageAttributes`, `MessageSystemAttributes` / `AWSTraceHeader`, W3C vs X-Ray); whether the service or official AWS SDKs create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | AWS SNS | Where context travels (`MessageAttributes`, `AWSTraceHeader`, fan-out propagation to SQS/HTTP); whether the service or official AWS SDKs create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | Google Cloud Pub/Sub | Where context travels (injection, transit, extraction); whether the service or official client libraries create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | Azure Service Bus | Where context travels (`ApplicationProperties`, `Diagnostic-Id`, `traceparent`); whether the service or official Azure SDKs create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | Redis Streams | Where context travels (stream entry fields); whether Redis server or official Redis clients create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | BullMQ | Where context travels (job options/metadata/payload); whether BullMQ creates spans (including any telemetry interface/hook); category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | Celery | Where context travels (injection, transit, extraction); whether Celery core creates spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | Sidekiq | Where context travels (injection, transit, extraction); whether Sidekiq core creates spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | Temporal | Where context travels (`Header` payloads / context propagators); whether Temporal Server or official SDKs create spans; category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | River | Where context travels (job metadata JSON / middleware); whether River creates spans (free vs Pro if documented); category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
+   | Oban | Where context travels (job `meta` map); whether Oban emits Telemetry or OpenTelemetry spans (free vs Pro if documented); category `(a)`–`(e)`; when built-in or official tracing support arrived (release and date, from own changelog/release notes) and whether on by default |
 
    Any source that cannot be reached, or that is silent on a question, is recorded as "not
    verified" (or "not found" where pages read are silent) with what was tried. Nothing is
@@ -535,15 +648,20 @@ The adversarial reviews below use the harness and model `CONVENTIONS.md` §14 pr
    - why the question exists, in two or three sentences, referencing the 2026-12-10
      request and linking `docs/specs/pachinko.allium` and
      `docs/explanation/distributed-tracing.md`;
-   - a table of the confirmed standards and specifications from step 4, with status, key
-     rules bearing on pachinko, whole-page link (never to a heading, per
-     `docs/reference/documentation-contract.md`), date read and evidence grade;
-   - a table of the confirmed queues and brokers from step 4: one row per system giving
-     where the context travels, whether the broker/service or official client creates
-     spans, whether OpenTelemetry is first-class (built in) or an add-on, whole-page
-     primary-source link(s), date read and evidence grade — or "not verified";
-   - a short synthesis answering question 3 ("Is OpenTelemetry first-class?" and the
-     observed trend), strictly bounded to the verified rows and dates read;
+   - a table of the confirmed standards and specifications from step 4, with status /
+     maturity as read, key rules bearing on pachinko, whole-page link(s) (never to a
+     heading, per `docs/reference/documentation-contract.md`), date read and evidence
+     grade;
+   - a table of the confirmed queues and brokers from step 4 (keeping the split rows:
+     RabbitMQ AMQP 0-9-1 apart from AMQP 1.0, AWS SQS apart from AWS SNS, Redis Streams
+     apart from BullMQ): one row per system giving where context travels, who creates
+     spans, category `(a)`–`(e)`, release/date of arrival and whether on by default,
+     whole-page primary-source link(s) per claim, date read and evidence grade — or "not
+     verified";
+   - a structured synthesis answering Question 3 ("Is OpenTelemetry first-class?"): state
+     the exact cohort, count per category `(a)`–`(e)`, denominator, and unknowns / "not
+     verified"; state any trend **only** from dated changelog/release-note changes read at
+     step 4, labelling single-date observations strictly as "observed on `<date>`";
    - what was not verified, in the section or under "What this page does not establish".
 
    Then reconcile the sentences the new section would make false: the introduction's
@@ -558,132 +676,217 @@ The adversarial reviews below use the harness and model `CONVENTIONS.md` §14 pr
    `canonical_for: ["distributed_tracing"]` (`kind: "explanation"`,
    `audience: ["contributor", "maintainer", "operator", "agent"]`, `requires: []`), and
    link it from `docs/README.md` under `## Understand`. The page links **inward only**
-   (zero `https://` URLs), citing every external specification and queue/broker through
-   `docs/explanation/prior-art.md`. It covers:
+   (zero `http://` or `https://` URLs), citing every external specification and
+   queue/broker through `docs/explanation/prior-art.md`. It covers:
    - **Current state:** `tracing` + `tracing-subscriber` (`fmt` to stderr, no OTel), opaque
-     payloads, no headers/metadata on pockets or records, and T54's
-     `#[serde(deny_unknown_fields)]` (`400 bad_request`), linking
+     payloads, no headers/metadata on pockets or records, no trace header extracted
+     (`BoundedJson` reads `Content-Length` and `axum`'s `Json` checks `Content-Type`), and
+     T54's `#[serde(deny_unknown_fields)]` (`400 bad_request`), linking
      `docs/reference/http-api.md`, `docs/explanation/architecture.md` and
      `docs/specs/pachinko.allium`;
-   - **Attachment point comparison** (per Stop 1): pocket vs record slot vs one version of
-     a record (and whether shed entries carry context), mapped onto `pachinko.allium`'s
-     rules;
+   - **Question 1 best-practice synthesis (not just an inventory):** drawing on step 4's
+     verified standards in `docs/explanation/prior-art.md`, state:
+     - which guidance applies to pachinko given each source's status or maturity as read;
+     - who emits each span (publishing service, pachinko service, consuming service);
+     - where the **origin (creation) context** travels, explicitly separated from the
+       **per-hop HTTP transport context** on publish, pull, lease read and settle;
+   - **Attachment point and shed-retention analysis (per Stop 1):** compare pocket vs
+     record slot vs one version of a record across `pachinko.allium`'s rules, and analyse
+     shed retention on `SupersededRecord` and `DeadLetter` carrying forward `T39`'s
+     2026-11-24 ruling ("An operator lists both shed queues, read-only. There is no replay
+     and no consuming.");
    - **Options:** at least these four, plus any fifth option step 4 found (explicitly
      labelled as found by research), each with upsides, downsides and repo impact:
      - **(A) None:** callers place trace context inside the opaque base64 `payload` bytes
        (because T54 rejects unknown JSON fields);
      - **(B) Opaque metadata map:** a bounded, opaque key-value metadata map stored per
-       record, per version or per pocket (per Stop 1) and returned on pull (and lease
+       version, per record or per pocket (per Stop 1) and returned on pull (and lease
        read);
      - **(C) First-class trace-context field:** a structured trace-context field stored
        with the pocket, record or version (per Stop 1) and returned on pull (and lease
        read), without pachinko emitting its own spans;
      - **(D) Option C plus service-side spans:** Option C plus spans pachinko emits for
        publish, pull, ack, nack, release and lapse/tick with messaging attributes,
-       contrasting service-only spans in `crates/pachinko` with spans behind a new
-       `libpachinko` effect trait (`AGENTS.md` invariant 2, decisions `0003` and `0008`,
-       needing a decision record first);
+       explicitly comparing the two architectures under Question 6 below;
    - **Executor's recommendation:** name one recommended option, clearly labelled as the
      executor's recommendation and never as a ruling;
    - **Questions 4 to 7 for the recommended shape:**
-     - *Question 4 (supersede, deferral, redelivery and dead-lettering):* parent vs link
-       and winning publish context across `Supersede`, `DeferBehindHeldVersion`,
-       `DropStalePublish`, `RequeueUnsettledRecord` (release and lapse),
-       `SupersedeUnsettledHeldVersion`, `ConsumeAcked*` and `DeadLetterNacked*`;
-     - *Question 5 (batch publish and pull):* `POST /records` (many rows in one HTTP
-       request) and `POST /consumers/{consumer_id}/pull` (many records in one batch) using
-       span links per OpenTelemetry messaging semantic conventions;
-     - *Question 6 (service-side spans and the effects boundary):* publish, pull, ack, nack,
-       release and lapse/tick spans, crossing the tokio mpsc owner-task boundary
-       (`crates/pachinko/src/actor.rs`), decision 0019's throughput sensitivity, and the
-       `libpachinko` effect-trait boundary;
-     - *Question 7 (wire format, validation, limits and sampling):* W3C HTTP headers vs
-       stored JSON context field vs both (including how batch publish and batch pull carry
-       per-record context), size/count bounds alongside `--max-body-bytes` and
-       `NeverRefusedForCapacity`, validating untrusted caller-supplied `traceparent` /
-       `tracestate` / `baggage` on an unauthenticated service (`400 bad_request` vs
-       ignore/reset vs pass-through, and interaction with decision `0025`), and sampling.
+     - *Question 4 (supersede, deferral, redelivery, dead-lettering and recovery):*
+       worked cases where **each case names three things separately** — (i) the
+       publisher's **origin context**, (ii) the consumer's **processing attempt**, and
+       (iii) the **HTTP or settle spans** — covering all six scenarios:
+       1. version A held while newer version B is deferred (`DeferBehindHeldVersion`: the
+          held view and any ack or nack of A never carry B's context);
+       2. the later delivery of B (after lease end via `SupersedeUnsettledHeldVersion`,
+          `ConsumeAckedVersionQueueDeferred` or `DeadLetterNackedVersionQueueDeferred`);
+       3. a stale arrival (`DropStalePublish`) and an equal-rank arrival (rejected; changes
+          nothing);
+       4. a winning publish that carries **no** trace context;
+       5. release or lapse redelivery of the same unsettled version
+          (`RequeueUnsettledRecord`) as a new processing attempt;
+       6. consumer recovery through `GET /consumers/{consumer_id}/lease` after a lost pull
+          reply;
+     - *Question 5 (batch publish and batch pull):* a **mixed-context batch example**
+       showing:
+       - one `POST /records` request carrying **two ranks for one key in the same
+         request**, plus an **`equal_rank` row** and a **row with no trace context**;
+       - per-row origin context kept per returned record on
+         `POST /consumers/{consumer_id}/pull`;
+       - a **link-truncation policy**, given `--max-batch-rows` (`1,000`) and
+         `--max-pull-batch` (`100`, configurable) against any verified OpenTelemetry
+         specification or SDK span-link count limit from step 4;
+     - *Question 6 (service-side spans and the effects boundary):* compare two
+       architectures side by side — (1) **service-only instrumentation in
+       `crates/pachinko` driven by `libpachinko`'s pure outcomes** (noting that `actor.rs`
+       already logs from `TickReport`, while `PublishOutcome::Superseded` folds `Supersede`
+       and `DeferBehindHeldVersion` into one variant so rule-level spans may need richer
+       pure outcome data without adding an effect trait) vs (2) **a `libpachinko` effect
+       trait** (requiring under decision `0003` a decision record first, a spec-named
+       trait, a deterministic fake and a service adapter, and under decision `0008` a ban
+       in `scripts/check-effects.sh` plus a fixture line in
+       `tests/fixtures/effects-violation/` proving the ban fires) — alongside crossing the
+       tokio mpsc owner-task channel (`crates/pachinko/src/actor.rs`) and decision 0019's
+       throughput sensitivity;
+     - *Question 7 (wire format, validation, limits, sampling and baggage):* decide and
+       compare all eight points:
+       1. precedence when both an HTTP header and a stored JSON field are present;
+       2. reserved keys in a metadata map (Option B);
+       3. duplicate or missing fields / repeated headers;
+       4. an HTTP-valid header carrying a W3C-invalid value, distinguished from an HTTP
+          parser rejection;
+       5. refusal order at transport against the domain (`docs/decisions/0025-caller-contract.md`);
+       6. byte limits per stored version and per reply, and aggregate retained memory
+          under `NeverRefusedForCapacity`;
+       7. who samples, and whether a remote `sampled` flag drives local span export;
+       8. what W3C Baggage (if any) may be stored, returned or exported.
 
    Run `just check-docs`.
 7. **Adversarial review of the plan and research (`CONVENTIONS.md` §14, checkpoint
    T69-1).** Run both lenses (`conformance` and `breakage`) with `codex exec -m gpt-6.2-sol`
-   over `docs/explanation/prior-art.md`, `docs/explanation/distributed-tracing.md`,
-   `docs/manifest.yml`, `docs/README.md` and the hand-back's source list.
-   - **Breakage lens (network authorised by this step for URL re-reads alone):**
-     re-fetches every cited URL in `docs/explanation/prior-art.md` and reports any row
-     whose claim the primary page does not support, any system-wide generalisation lacking
-     per-system evidence, any link to a heading, any outward link on
+   over **this ticket's own text (`tickets/T69-distributed-tracing-research.md`, the
+   approved plan)**, `docs/explanation/prior-art.md`,
+   `docs/explanation/distributed-tracing.md`, `docs/manifest.yml`, `docs/README.md` and
+   the hand-back's source list.
+   - **Breakage lens (network authorised by this step for re-fetching new or changed
+     citations only; never regrade older rows):** re-fetches every new or changed URL
+     cited in `docs/explanation/prior-art.md` and reports any row whose claim the primary
+     page does not support, any summary-only claim, any trend claim lacking dated
+     evidence, any link to a heading, any outward link on
      `docs/explanation/distributed-tracing.md`, any unsourced claim, and any statement
-     about `pachinko.allium` or `crates/` that disagrees with the tree. A row re-read and
-     upheld may carry the `second reader` grade; if no reviewer could reach the network,
-     record that in the hand-back and keep every row at `one reader`.
-   - **Conformance lens:** checks both pages against Stop 1's confirmed scope, all seven
-     questions of the maintainer's request, Options A to D, borrowed-word hygiene,
-     `docs/reference/documentation-contract.md`, and that no prose reads as a ruling.
+     about `pachinko.allium` or `crates/` that disagrees with the tree. A new or changed
+     row re-read and upheld may carry the `second reader` grade; earlier rows are never
+     regraded. If no reviewer could reach the network, record that in the hand-back and
+     keep every new row at `one reader`.
+   - **Conformance lens:** checks this ticket's plan and both pages against Stop 1's
+     confirmed scope, all seven questions (including Question 1 synthesis, Question 3
+     categories `(a)`–`(e)`, Question 4's six worked cases, Question 5's mixed batch,
+     Question 6's two architectures, Question 7's eight points), Options A to D,
+     borrowed-word hygiene, `docs/reference/documentation-contract.md`, and that no prose
+     reads as a ruling.
 
    Triage and apply valid fixes per `CONVENTIONS.md` §14 (running a second round if any
    high finding is valid), rerun `just check-docs`, and record verdicts in
    `ai_tmp/review/T69-1/verdicts.md` and in the hand-back.
 8. **Authorisation required (Stop 2): the outward links.** Commit the reviewed pages on
-   `ticket/t69-distributed-tracing-research`. `docs/explanation/prior-art.md` adds
-   `https://` links that offline `just check` does not resolve. Ask the maintainer whether
-   to run `just check-links-online` (network), with a recommendation. If authorised, run
-   it and quote its result; if not, record in the hand-back that it was not run.
-9. **Authorisation required (Stop 3): the spike's scope.** Before writing any spike code
-   or fetching any crate, put the spike proposal to the maintainer with a recommended
-   answer for each item:
-   - **Branch, push and non-merge rule:** cut `spike/t69-trace-propagation` from
-     `ticket/t69-distributed-tracing-research`, push `spike/t69-trace-propagation` to
-     `origin` for inspection (explicitly authorised here), and never merge it.
-   - **What the spike covers:** propagating a `traceparent` through publish, pull and ack
-     in the Rust service, and showing the exported trace — including a span link on
-     supersede or redelivery (and batch pull/publish if included).
-   - **Crates added on the spike branch only:** the exact crate list and versions proposed
-     for `spike/t69-trace-propagation` (confirming compatibility with `rustc 1.99.1`,
-     `tracing 0.1.44` and `axum 0.8.9`, and confirming zero dependency changes on the
-     ticket branch).
-   - **Exporter:** an in-memory or stdout exporter (recommending an in-memory exporter
-     dumped deterministically by a spike test or example, with **no** collector, Docker
-     container or external tool installed or run unless explicitly authorised here).
-   - **Network access to fetch crates:** explicit authorisation for `cargo` on the spike
-     branch to reach crates.io to fetch the spike's dependencies.
+   `ticket/t69-distributed-tracing-research` and push (authorised 2026-12-10, no
+   force-push); record this commit as `<fork sha>` for step 9.
+   `docs/explanation/prior-art.md` adds `https://` links that offline `just check` does
+   not resolve. Note explicitly in the Stop question that `just check-links-online` is
+   **repo-wide**, and because `lychee.toml` sets `cache = true` and
+   `accept = [200, 204, 206, 429]`, green output does not prove a fresh `200` read of
+   every newly cited URL. Ask the maintainer whether to run `just check-links-online`
+   (network), with a recommendation. If authorised, run it and quote its result headed by
+   its commit; if not, record in the hand-back that it was not run.
+9. **Authorisation required (Stop 3): the spike's scope.** Before creating the spike
+   worktree, writing any spike code, fetching any crate, or pushing the spike branch, put
+   this concrete spike contract to the maintainer with a recommended answer for each item:
+   - **Fork commit and separate push authorisation:** cut `spike/t69-trace-propagation`
+     from `<fork sha>` (the ticket branch head as already pushed at Stop 2), and ask for
+     explicit authorisation to push `spike/t69-trace-propagation` to `origin` for inspection
+     (never merged).
+   - **Own worktree and `target/`:** run the spike in its own git worktree with its own
+     `target/` directory so compiling the spike never dirties or invalidates the ticket
+     branch's worktree or build directory.
+   - **Path allowlist and `libpachinko` bound:** list every path the spike may edit. The
+     spike adds **no effect trait and no telemetry call** in `libpachinko` (a new effect
+     kind needs a decision record first, and `0033` can only follow Stop 4's ruling). The
+     spike changes `crates/pachinko` (plus spike `Cargo.toml` / `Cargo.lock`), and **at
+     most pure data** in `libpachinko` (an opaque context value carried through
+     `Publication` and the views); if even that pure-data change in `libpachinko` is
+     wanted, name its exact paths here.
+   - **Dependency and feature bounds:** list the exact candidate crates, versions and
+     features proposed on `spike/t69-trace-propagation` only, stating that compatibility
+     with `rustc 1.99.1`, `tracing 0.1.44` and `axum 0.8.9` is a **hypothesis until the
+     spike build passes**, and confirming zero dependency changes on the ticket branch.
+   - **What the spike proves (end-to-end propagation, not just spans):**
+     - normal HTTP (`axum` router) and owner-task (`actor.rs`) path;
+     - publisher and consumer as **independently scoped clients** (the consumer extracts
+       context strictly from the pull reply, with no ambient or hardcoded trace/span IDs);
+     - programmatic assertions on trace IDs, parent IDs and span links;
+     - a **distinct publish context** for the supersede or redelivery case;
+     - a **control case with no caller context**;
+     - an in-memory or stdout exporter (recommending an in-memory exporter printed
+       deterministically by the spike test).
+   - **Named build and test commands (against the spike lockfile) and network fetch:**
+     name the exact build and test commands to run on the spike branch, and ask for
+     explicit network authorisation for `cargo` on the spike branch to fetch the approved
+     crates from crates.io.
+   - **Anything outside the worktree:** explicitly state whether anything outside the
+     worktree (collector, Docker, external tool) is proposed (default: **none**; anything
+     outside the worktree requires explicit approval here).
+   - **Optional spike review:** note that `T69-2` covers `<fork sha>..<tested spike sha>`
+     at close; ask only as an option whether the maintainer wants an extra Sol review of
+     the spike before Stop 4 (default: no extra checkpoint).
 
    Stop until the maintainer answers. Quote the answers in the hand-back, dated.
-10. **The spike (`spike/t69-trace-propagation`).** Cut `spike/t69-trace-propagation` from
-    the current head of `ticket/t69-distributed-tracing-research` (in a separate worktree
-    or clean branch checkout so the ticket branch stays untouched). Implement the scope
-    authorised at Stop 3:
-    - carry a `traceparent` through publish, pull and ack in `crates/pachinko` (and minimal
-      throwaway plumbing in `crates/libpachinko` if part of Stop 3's scope);
-    - emit and capture the trace using the approved in-memory or stdout exporter,
-      including a span link on supersede or redelivery;
-    - do not gate the spike on `just check` and do not install or run a collector or
-      Docker unless Stop 3 explicitly authorised it;
-    - commit on `spike/t69-trace-propagation`, push `spike/t69-trace-propagation` to
-      `origin` (as authorised at Stop 3; never merge), and return to
-      `ticket/t69-distributed-tracing-research`.
+10. **The spike (`spike/t69-trace-propagation`).** In a dedicated git worktree with its
+    own `target/`, cut `spike/t69-trace-propagation` from `<fork sha>` (the Stop 2 ticket
+    head). Implement strictly the Stop 3 allowlist and bounds:
+    - zero effect traits and zero telemetry calls in `libpachinko` (at most the Stop 3
+      approved pure opaque context data);
+    - run through the normal HTTP and owner-task path with independently scoped publisher
+      and consumer clients, extracting context from the pull reply with no ambient or
+      hardcoded IDs;
+    - assert trace IDs, parent IDs and span links across publish -> pull -> ack, a
+      distinct-context supersede or redelivery case, and a no-context control using the
+      approved in-memory or stdout exporter;
+    - do not gate the spike on `just check` and do not install or run anything outside the
+      worktree unless Stop 3 explicitly authorised it;
+    - run the named build and test commands against the spike lockfile, commit on
+      `spike/t69-trace-propagation`, record `<tested spike sha>`, and push
+      `spike/t69-trace-propagation` to `origin` (under Stop 3's authorisation; never
+      merge).
 
-    Record the spike commit SHA, the crates added on the spike branch, the lessons learned
-    (owner-task channel crossing, `libpachinko` seam friction, validation edge cases), and
-    the **quoted trace output** headed by the spike commit SHA in this ticket's hand-back
-    notes.
+    Return to `ticket/t69-distributed-tracing-research`. Record in this ticket's
+    hand-back notes: `<fork sha>`, `<tested spike sha>`, the exact crates/features added
+    on the spike branch, the lessons learned (owner-task channel crossing, `libpachinko`
+    outcome/data seam friction, validation edge cases), and the **exact reproducible
+    command and its full quoted output** headed by `<tested spike sha>`.
 11. **Authorisation required (Stop 4): the maintainer's ruling on the options.** Commit
-    the hand-back update on `ticket/t69-distributed-tracing-research`, and present to the
-    maintainer:
-    - the prior-art summary, what could not be verified, and the verified answer to
-      question 3;
-    - Options A to D (and any fifth option found by research), with consequences for
-      pachinko and the executor's labelled recommendation;
-    - the spike's commit SHA, quoted trace output and practical findings;
+    the hand-back update on `ticket/t69-distributed-tracing-research` and push (authorised
+    2026-12-10, no force-push). Before presenting the ruling options, if decision `0033`
+    may be written here, check on the freshly fetched `origin/quint-spec` that `0033` is
+    still free (`docs/decisions/0033-*.md`, `docs/manifest.yml`, `docs/decisions/README.md`);
+    report any collision and never renumber. Present to the maintainer:
+    - the prior-art summary, what could not be verified, and the Question 3 cohort/counts
+      (and any dated trend evidence);
+    - Question 1's best-practice synthesis, Options A to D (and any fifth option found by
+      research), with consequences for pachinko and the executor's labelled recommendation;
+    - `<fork sha>`, `<tested spike sha>`, the reproducible command and quoted trace output,
+      and practical lessons from the spike;
     - these questions, with a recommended answer for each and none assumed:
-      1. which option (A, B, C, D or another — and under D, service-only spans in
-         `crates/pachinko` vs a `libpachinko` effect trait);
-      2. if B, C or D, the attachment point (pocket, record slot or version of a record,
-         and whether shed entries carry context);
-      3. supersede, deferral, redelivery and dead-letter span relationships (question 4);
-      4. batch publish and batch pull link representation (question 5);
-      5. wire format, untrusted `traceparent` validation, size limits and sampling
-         (question 7);
+      1. which option (A, B, C, D or another — and under D, service-only spans driven by
+         pure outcomes vs a `libpachinko` effect trait);
+      2. if B, C or D, the attachment point (pocket, record slot or version of a record)
+         and shed retention on `SupersededRecord` and `DeadLetter` (with `T39`'s read-only
+         listing);
+      3. supersede, deferral, redelivery, dead-letter and lease-read recovery semantics
+         (Question 4's six cases);
+      4. batch publish and batch pull link representation and link-truncation policy
+         (Question 5);
+      5. wire format, precedence, reserved keys, duplicate/missing fields, W3C-invalid vs
+         HTTP-invalid handling, refusal order (decision `0025`), byte/memory limits under
+         `NeverRefusedForCapacity`, sampling and baggage policy (Question 7);
       6. whether to write decision `0033` (`docs/decisions/0033-<slug>.md`, plus its
          `docs/manifest.yml` and `docs/decisions/README.md` rows) now in T69 or leave it
          to the follow-up ticket(s);
@@ -691,194 +894,360 @@ The adversarial reviews below use the harness and model `CONVENTIONS.md` §14 pr
          split), and how they order against `T48`, `T51`, `T52` and `T60`.
 
     Stop until the maintainer answers. Quote the ruling in the hand-back, dated. If the
-    ruling asks for decision `0033` now, write `docs/decisions/0033-<slug>.md`, register it
-    in `docs/manifest.yml` and `docs/decisions/README.md`, and run `just check-docs`. An
-    answer naming an unresearched design is recorded and stopped on again.
-12. **Authorisation required (Stop 5): the follow-up tickets drafted from the ruling.**
-    Under the Stop 4 ruling, write in the hand-back the re-read list of every file and
-    layer a follow-up would change (`docs/specs/pachinko.allium`, `quint/pachinko.qnt`,
+    ruling asks for decision `0033` now (and `0033` is free on the fetched base), write
+    `docs/decisions/0033-<slug>.md`, register it in `docs/manifest.yml` and
+    `docs/decisions/README.md`, and run `just check-docs`. An answer naming an
+    unresearched design is recorded and stopped on again.
+12. **Authorisation required (Stop 5): approve drafted follow-up tickets before committing
+    them.** Under the Stop 4 ruling, write in the hand-back the re-read list of every file
+    and layer a follow-up would change (`docs/specs/pachinko.allium`, `quint/pachinko.qnt`,
     `crates/libpachinko/`, `crates/pachinko/`, `double/`, `docs/reference/http-api.md`,
     `docs/reference/testing.md`, `docs/explanation/security-model.md`, and any decision
-    record; empty with an explanation if Option A or deferred was chosen). If Stop 4 asked
-    for follow-up tickets, draft `tickets/T70-<slug>.md` (and `tickets/T71-<slug>.md` if
-    two) using no other ticket numbers, add their rows to `tickets/README.md`, commit on
-    the ticket branch, and put the drafted tickets to the maintainer for approval (scope,
-    dependencies on `T48`/`T51`/`T52`/`T60`, and wording). If Stop 4 asked for no
-    follow-up ticket files, commit the hand-back list and confirm at Stop 5 that no
-    `T70`/`T71` files are to be written. Stop until the maintainer answers; quote the
-    answer in the hand-back, dated.
-13. **Close.** Run `git fetch origin` (network, authorised by this step; if the clone uses
-    a narrow fetch refspec, fetch both `origin/quint-spec` and
-    `origin/spike/t69-trace-propagation`) and merge `origin/quint-spec` (`CONVENTIONS.md`
-    §11: the remote-tracking branch as that fetch left it, never a local branch). If the
-    merge changed `docs/explanation/prior-art.md`, `docs/manifest.yml`, `docs/README.md`,
-    `tickets/README.md` or any item under "What exists today" / "The tickets a change
-    would touch", reconcile the edited pages and note moved facts in the hand-back. Set
-    `status: done` here and in `tickets/README.md`, complete the hand-back notes (each
-    quoted output headed by its commit), and confirm no scratch or probe file is tracked.
+    record; empty with an explanation if Option A or deferred was chosen).
+    - **If Stop 4 asked for follow-up tickets (`T70`, and `T71` if two):** first check on
+      the freshly fetched `origin/quint-spec` that `T70` (and `T71`) are still free
+      (`tickets/T70-*.md`, `tickets/T71-*.md`, `tickets/README.md`); report any collision
+      and never renumber. **Do NOT commit `T70`, `T71` or their `tickets/README.md` rows
+      before Stop 5.** Draft their full text in the Stop 5 chat message or in `ai_tmp/`
+      (never committed), commit only the hand-back/decision-0033 update on
+      `ticket/t69-distributed-tracing-research` and push (authorised 2026-12-10, no
+      force-push), and stop for the maintainer to approve the drafted text (scope,
+      dependencies on `T48`/`T51`/`T52`/`T60`, and wording). **Only after** the maintainer
+      approves the text at Stop 5, write and commit `tickets/T70-<slug>.md` (and
+      `tickets/T71-<slug>.md` if two) and their rows in `tickets/README.md`.
+    - **If Stop 4 asked for no follow-up ticket files:** commit the hand-back impact list
+      and push (authorised 2026-12-10, no force-push), and confirm at Stop 5 that no
+      `T70`/`T71` files are to be written.
 
-    **Adversarial review** (`CONVENTIONS.md` §14, checkpoint T69-2): the whole diff
-    against `origin/quint-spec`, both lenses (`codex exec -m gpt-6.2-sol`), recording
-    verdicts in `ai_tmp/review/T69-2/verdicts.md` and in the hand-back. Verify: no text
-    treats a recommendation as a ruling before Stop 4; no claim about another system lacks
-    its primary source; `docs/explanation/distributed-tracing.md` carries zero outward
-    links; no path under `docs/specs/`, `crates/`, `quint/`, `double/`, `Cargo.toml` or
-    `Cargo.lock` changed on the ticket branch; `origin/spike/t69-trace-propagation` exists
-    and is not an ancestor of `HEAD`; no reserved number other than `0033`, `T70` and
-    `T71` was used; and every shell fence passes `scripts/shell_fences.py`. Triage and
-    apply valid fixes per §14 (second round if any high finding is valid).
-
-    Use the `project-check` skill, run the Verification commands below (including
-    `just check`), and requote every Verification output at the resulting commit.
-
-    **Authorisation required:** pushing the final branch commits and opening the pull
-    request are each asked for separately (and never merge).
+    Stop until the maintainer answers; quote the answer in the hand-back, dated.
+13. **Close.**
+    - Run `git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec' '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'`
+      (network, authorised by this step) and merge `origin/quint-spec` (`CONVENTIONS.md`
+      §11: the remote-tracking branch as that fetch left it, never a local branch). If the
+      merge changed `docs/explanation/prior-art.md`, `docs/manifest.yml`, `docs/README.md`,
+      `tickets/README.md` or any item under "What exists today" / "The tickets a change
+      would touch", reconcile the edited pages and note moved facts in the hand-back. If
+      any edit after Stop 2 changed a checked URL in `docs/explanation/prior-art.md`,
+      either ask for authorisation to rerun `just check-links-online` or explicitly label
+      Stop 2's earlier result with the exact commit it covered.
+    - Complete the hand-back notes (each quoted output headed by its commit) and confirm
+      no scratch or probe file is tracked. **Leave `status: todo` for now.**
+    - **Lint shell fences before setting `status: done`:** run `scripts/shell_fences.py`
+      over `tickets/T69-distributed-tracing-research.md`, `tickets/README.md` (and any
+      committed `T70`/`T71`) while T69 is still **not** `done` (because the linter skips
+      `done` tickets), and quote its passing output in the hand-back.
+    - Only after `scripts/shell_fences.py` passes and is quoted, set `status: done` in
+      `tickets/T69-distributed-tracing-research.md` and `tickets/README.md` and commit.
+    - **Adversarial review** (`CONVENTIONS.md` §14, checkpoint `T69-2`): both lenses
+      (`codex exec -m gpt-6.2-sol`) over the whole ticket diff against
+      `origin/quint-spec` **and** the spike's diff (`<fork sha>..<tested spike sha>`),
+      recording verdicts in `ai_tmp/review/T69-2/verdicts.md` and in the hand-back. Verify:
+      no text treats a recommendation as a ruling before Stop 4; no claim about another
+      system lacks its primary source or relies on a tool summary;
+      `docs/explanation/distributed-tracing.md` carries zero outward links; neither the
+      net diff nor any commit in `origin/quint-spec..HEAD` touched `docs/specs/`,
+      `crates/`, `quint/`, `double/`, `Cargo.toml` or `Cargo.lock`; the spike added no
+      effect trait or telemetry call to `libpachinko` and proved end-to-end propagation;
+      `origin/spike/t69-trace-propagation` matches `<tested spike sha>` and is an ancestor
+      of neither `HEAD` nor `origin/quint-spec`; no reserved number other than `0033`,
+      `T70` and `T71` was used; and `scripts/shell_fences.py` ran before `status: done`.
+      Triage and apply valid fixes per §14 (second round if any high finding is valid; if
+      any fix edits a shell fence in T69, re-verify it with `scripts/shell_fences.py`
+      before keeping `status: done`).
+    - Use the `project-check` skill, run the Verification commands below (including
+      `just check`), and requote every Verification output at the resulting commit.
+    - Push the final commit to `ticket/t69-distributed-tracing-research` (covered by the
+      maintainer's 2026-12-10 standing authorisation for this branch, no force-push).
+      **Authorisation required:** opening the pull request and merging are each asked for
+      separately.
 
 ## Acceptance criteria
 
-- The baseline line of `just check` on untouched `origin/quint-spec` is quoted, headed by
-  its commit.
+- The baseline line of `just check` on untouched `origin/quint-spec` (`6778e9b`) is green
+  and quoted, headed by its commit.
 - Every item under "What exists today" and "The tickets a change would touch" is recorded
-  as confirmed or corrected, and the unverified header-handling item is answered from
-  pinned source (and a scratch run if needed).
-- The maintainer's Stop 1 answers (attachment point, standards, queues/brokers, question 4
-  nack mapping, question 6 comparison, inward-only links) are quoted and dated, and no
-  external fetch or handbook edit occurred before Stop 1.
-- Every confirmed standard and every confirmed queue or broker appears in the new section
-  of `docs/explanation/prior-art.md` with where context travels, who creates spans,
-  whether OpenTelemetry is first-class or an add-on, whole-page primary-source URL(s) and
-  date read, or "not verified"; no claim rests on a secondary source or recollection.
+  as confirmed or corrected, and the unverified header-handling item is established
+  offline from the local cargo registry (with any pre-Stop-1 run strictly `--offline`).
+- The maintainer's Stop 1 answers (attachment point, shed retention on `SupersededRecord`
+  and `DeadLetter`, standards, split queues/brokers list, Question 4 nack mapping,
+  Question 6 comparison, inward-only links) are quoted and dated, and no external fetch or
+  handbook edit occurred before Stop 1.
+- Every confirmed standard and every confirmed queue or broker (with AMQP 0-9-1/1.0,
+  SQS/SNS and Redis Streams/BullMQ split into separate rows) appears in the new section of
+  `docs/explanation/prior-art.md` with where context travels, who creates spans, category
+  `(a)`–`(e)`, release/date of arrival and default-on status, whole-page primary-source
+  URL(s) per claim and date read, or "not verified"; no claim rests on a secondary source,
+  tool summary or recollection; Question 3's synthesis reports the cohort, per-category
+  counts, denominator, unknowns, and only dated trend claims (otherwise "observed on
+  `<date>`").
 - `docs/explanation/prior-art.md`'s introduction, "How to read the evidence", "What this
   page does not establish" and "Related pages" are reconciled and true of the page as it
-  now stands.
+  now stands, without regrading older rows.
 - `docs/explanation/distributed-tracing.md` exists, is registered in `docs/manifest.yml`
   with its own `canonical_for` topic, is linked from `docs/README.md`, carries zero
-  outward `https://` links, sets out Options A to D (plus any found option labelled as
-  found), names the executor's recommendation (labelled as a recommendation, never as a
-  ruling), answers questions 4 to 7 mapped onto `pachinko.allium`'s rules, and keeps
-  borrowed terms ("message", "producer") strictly for other systems.
-- `just check-links-online` ran with Stop 2 authorisation and its output is quoted, or the
-  hand-back records that it was not run.
-- Stop 3 authorised the spike's scope, crates, exporter and network fetch before any spike
-  code was written, and no collector or Docker ran without explicit authorisation.
-- `spike/t69-trace-propagation` exists on `origin`, is **not** an ancestor of the ticket
-  branch's `HEAD`, carries a `traceparent` through publish, pull and ack in the Rust
-  service, and demonstrates the resulting trace (including a span link on supersede or
-  redelivery) using an in-memory or stdout exporter, with its quoted output in the
-  hand-back headed by the spike commit SHA.
+  `http://` or `https://` links, includes Question 1's best-practice synthesis, analyses
+  attachment point and shed retention (with `T39`'s read-only ruling), sets out Options A
+  to D (plus any found option labelled as found), names the executor's recommendation
+  (labelled as a recommendation, never as a ruling), answers Question 4's six worked cases
+  (each naming origin context, processing attempt and HTTP/settle spans separately),
+  Question 5's mixed-context batch example and link-truncation policy, Question 6's
+  service-only vs library-trait comparison (including decision `0003` and `0008`
+  requirements), and Question 7's eight wire/validation/limits/sampling/baggage points,
+  and keeps borrowed terms strictly for other systems.
+- `just check-links-online` ran with Stop 2 authorisation (with `lychee.toml`'s `cache`
+  and `429` caveats noted and commit-labelled if any URL changed later) and its output is
+  quoted, or the hand-back records that it was not run.
+- Stop 3 authorised `<fork sha>` (Stop 2's pushed head), the spike's path allowlist,
+  dependency/feature bounds, separate worktree and `target/`, named build/test commands,
+  network crate fetch, and separate push of `spike/t69-trace-propagation`, with nothing
+  outside the worktree unless explicitly approved.
+- `spike/t69-trace-propagation` exists on `origin`, matches `<tested spike sha>`, is an
+  ancestor of neither ticket `HEAD` nor `origin/quint-spec`, adds no effect trait and no
+  telemetry call to `libpachinko` (at most Stop 3-approved pure context data), runs the
+  normal HTTP and owner-task path with independently scoped publisher and consumer
+  clients, asserts trace IDs, parent IDs and span links across publish -> pull -> ack, a
+  distinct-context supersede or redelivery case, and a no-context control via an in-memory
+  or stdout exporter, and its reproducible command and output are quoted in the hand-back
+  headed by `<tested spike sha>`.
 - The maintainer's Stop 4 ruling is quoted and dated in the hand-back, and nothing before
   Stop 4 chose an option.
 - Decision `0033` (with `docs/manifest.yml` and `docs/decisions/README.md` entries) exists
-  only if Stop 4 asked for it now; follow-up tickets `T70` and/or `T71` (with
-  `tickets/README.md` rows) exist only if asked at Stop 4 and approved at Stop 5; no other
-  decision or ticket number was used.
-- `git diff --no-renames --name-only origin/quint-spec...HEAD` touches no path under
+  only if Stop 4 asked for it now (and `0033` was verified free on the fetched base);
+  follow-up tickets `T70` and/or `T71` (with `tickets/README.md` rows) were drafted in
+  chat or `ai_tmp/` and committed **only after** Stop 5 approved their text (and each
+  number was verified free on the fetched base); no other decision or ticket number was
+  used.
+- Neither `git diff --no-renames --name-only origin/quint-spec...HEAD` nor
+  `git log --name-only --format= origin/quint-spec..HEAD` touches any path under
   `docs/specs/`, `crates/`, `quint/`, `double/`, `Cargo.toml` or `Cargo.lock`, and no path
-  outside Files touched for the branch taken.
-- Both adversarial reviews (step 7 and step 13, `CONVENTIONS.md` §14, `gpt-6.2-sol`) ran,
-  and every valid finding is fixed or handed back.
-- The closing fetch and merge of `origin/quint-spec` ran, Verification was rerun and
-  requoted at the resulting commit, `just check` ends with
+  outside Files touched for the branch taken appears in the diff.
+- `scripts/shell_fences.py` ran and passed on `tickets/T69-distributed-tracing-research.md`
+  while `status:` was still not `done`, and its output is quoted before `status: done`.
+- Both adversarial reviews (`T69-1` covering this ticket's plan plus both pages and new or
+  changed citations; `T69-2` covering the whole ticket diff plus
+  `<fork sha>..<tested spike sha>`, `CONVENTIONS.md` §14, `gpt-6.2-sol`) ran, and every
+  valid finding is fixed or handed back.
+- The closing exact fetch and merge of `origin/quint-spec` ran, Verification exited `0`
+  and was requoted at the resulting commit, `just check` ends with
   `All checks passed and the worktree is unchanged.`, and `git status --short` prints
   nothing.
 
 ## Verification
 
-Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed"). Set
-`base=origin/quint-spec`, as step 13's fetch left it, and confirm
-`refs/remotes/origin/spike/t69-trace-propagation` was fetched at step 13. Use the heading
-step 5 chose if it differs from the suggested one below. Set `decision_0033` and
-`followups` for the branch taken, as the comment above them says, and quote the values
-used.
+Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed"), and the
+block ends with an aggregate exit code (`exit "$fail"`) that is non-zero if any check
+failed. The exact `git fetch` and `git ls-remote` lines run under step 13's network
+authorisation; `just check` itself runs strictly offline. Fill `tested_spike_sha` from the
+hand-back, set `decision_0033` and `followup_files` for the branch taken, update
+`expected_sources` if Stop 1 added or dropped any item, use step 5's heading if different,
+and quote every value used.
 
 ```bash
 set -o pipefail
+fail=0
 base=origin/quint-spec
-just check-docs; echo "exit $?"
-# positive control: the diff against the base is read and names this ticket (exit 0)
-git diff --no-renames --name-only "${base}...HEAD" | rg -c -F 'tickets/T69-distributed-tracing-research.md'; echo "exit $?"
-# new prior-art section heading is found and the diff names prior-art.md (each exit 0)
-rg -c '^## Evidence for distributed tracing across queues and brokers' docs/explanation/prior-art.md; echo "exit $?"
-git diff --no-renames --name-only "${base}...HEAD" | rg -c -F 'docs/explanation/prior-art.md'; echo "exit $?"
-# new recommendation page exists, is in the diff, is registered in docs/manifest.yml,
-# and is linked from docs/README.md (each exit 0)
-if test -f docs/explanation/distributed-tracing.md; then echo "exit 0"; else echo "exit 1"; fi
-git diff --no-renames --name-only "${base}...HEAD" | rg -c -F 'docs/explanation/distributed-tracing.md'; echo "exit $?"
-rg -c -F '"path": "explanation/distributed-tracing.md"' docs/manifest.yml; echo "exit $?"
-rg -c -F 'explanation/distributed-tracing.md' docs/README.md; echo "exit $?"
-# outward-link guard on distributed-tracing.md: positive control shows prior-art.md carries
-# outward links (exit 0); distributed-tracing.md must carry none (rg exits 1 -> "exit 0")
-rg -c 'https?://' docs/explanation/prior-art.md; echo "exit $?"
+# Values filled from the hand-back before running:
+# - tested_spike_sha: commit SHA of spike/t69-trace-propagation recorded in the hand-back
+# - decision_0033: e.g. 'docs/decisions/0033-slug.md' if Stop 4 asked for 0033 now, else ''
+# - followup_files: e.g. ('tickets/T70-slug.md') if approved at Stop 5, else ()
+tested_spike_sha='<tested-spike-sha>'
+decision_0033=''
+followup_files=()
+# Confirmed Stop 1 inventory (column 1 text in the new prior-art section; update if Stop 1 changed it):
+expected_sources=(
+  'W3C Trace Context'
+  'W3C Baggage'
+  'W3C Trace Context AMQP'
+  'W3C Trace Context MQTT'
+  'OpenTelemetry'
+  'CloudEvents'
+  'Kafka'
+  'RabbitMQ (AMQP 0-9-1)'
+  'RabbitMQ (AMQP 1.0)'
+  'NATS JetStream'
+  'AWS SQS'
+  'AWS SNS'
+  'Pub/Sub'
+  'Azure Service Bus'
+  'Redis Streams'
+  'BullMQ'
+  'Celery'
+  'Sidekiq'
+  'Temporal'
+  'River'
+  'Oban'
+)
+
+just check-docs; rc=$?; echo "check-docs: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+
+# Step 13 authorised ref fetch: fetch both exact refs explicitly and fail closed on error.
+git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec' '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'
+fetch_rc=$?; echo "git fetch exact refs: exit $fetch_rc"
+if [ "$fetch_rc" -ne 0 ]; then fail=1; fi
+
+# Fresh origin/quint-spec must be an ancestor of HEAD (merge-base exits 0).
+git merge-base --is-ancestor "${base}^{commit}" HEAD
+base_ancestor_rc=$?; echo "base-is-ancestor-of-HEAD: exit $base_ancestor_rc"
+if [ "$base_ancestor_rc" -ne 0 ]; then fail=1; fi
+
+# Positive control: read and print the unfiltered diff against base; assert non-empty and names T69.
+mkdir -p ai_tmp
+git diff --no-renames --name-only "${base}...HEAD" >| ai_tmp/t69-names.txt
+names_rc=$?; echo "git diff names: exit $names_rc"
+if [ "$names_rc" -ne 0 ] || [ ! -s ai_tmp/t69-names.txt ]; then fail=1; fi
+cat ai_tmp/t69-names.txt
+rg -c -F 'tickets/T69-distributed-tracing-research.md' ai_tmp/t69-names.txt; rc=$?; echo "diff names T69: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+
+# New prior-art section heading, scoped extraction, scoped https positive control, and approved inventory rows.
+heading='## Evidence for distributed tracing across queues and brokers'
+rg -c -F -- "$heading" docs/explanation/prior-art.md; rc=$?; echo "prior-art heading: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+rg -c -F 'docs/explanation/prior-art.md' ai_tmp/t69-names.txt; rc=$?; echo "diff names prior-art: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+awk -v header="$heading" '$0 == header { in_section = 1; next } /^## / { in_section = 0 } in_section { print }' \
+  docs/explanation/prior-art.md >| ai_tmp/t69-prior-art-section.txt
+section_rc=$?; echo "extract prior-art section: exit $section_rc"
+if [ "$section_rc" -ne 0 ] || [ ! -s ai_tmp/t69-prior-art-section.txt ]; then fail=1; fi
+# Positive control scoped to the new section alone: it carries https:// primary-source links.
+rg -c 'https?://' ai_tmp/t69-prior-art-section.txt; rc=$?; echo "new section https control: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+# Every confirmed standard and system appears in column 1 of a table row inside the new section.
+for entry in "${expected_sources[@]}"; do
+  awk -F'|' -v target="$entry" '/^\|/ && NF >= 3 && index($2, target) > 0 { count++ } END { print count + 0; exit (count > 0 ? 0 : 1) }' \
+    ai_tmp/t69-prior-art-section.txt
+  entry_rc=$?; echo "${entry}: exit $entry_rc"
+  if [ "$entry_rc" -ne 0 ]; then fail=1; fi
+done
+
+# New recommendation page exists, is in the diff, is registered in manifest and README, and carries zero outward links.
+if test -f docs/explanation/distributed-tracing.md; then echo "distributed-tracing exists: exit 0"; else echo "distributed-tracing exists: exit 1"; fail=1; fi
+rg -c -F 'docs/explanation/distributed-tracing.md' ai_tmp/t69-names.txt; rc=$?; echo "diff names distributed-tracing: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+rg -c -F '"path": "explanation/distributed-tracing.md"' docs/manifest.yml; rc=$?; echo "manifest row: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+rg -c -F 'explanation/distributed-tracing.md' docs/README.md; rc=$?; echo "docs README link: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
 outward=$(rg -n 'https?://' docs/explanation/distributed-tracing.md)
 outward_rc=$?
 printf '%s\n' "$outward"
-if [ "$outward_rc" -eq 1 ] && [ -z "$outward" ]; then echo "exit 0"; else echo "exit 1"; fi
-# protected-path check: specification, crates, Quint model, double, Cargo.toml and
-# Cargo.lock are untouched on the ticket branch. Read the diff into a file first so a
-# failed git read cannot pass as "no match": both lines must print "exit 0"
-mkdir -p ai_tmp && git diff --no-renames --name-only "${base}...HEAD" -- docs/specs crates quint double Cargo.toml Cargo.lock >| ai_tmp/t69-protected.txt
-prot_rc=$?
-echo "git diff: exit $prot_rc"
-if [ "$prot_rc" -eq 0 ] && [ ! -s ai_tmp/t69-protected.txt ]; then echo "exit 0"; else echo "exit 1"; fi
-# allowed-paths check: set decision_0033 to the exact escaped path (for example
-# 'docs/decisions/0033-slug\.md') only if Stop 4 asked for decision 0033 now, and set
-# followups to the exact escaped path(s) of T70/T71 joined by "|" only if asked at Stop 4
-# and approved at Stop 5; leave both empty otherwise
-decision_0033=''
-followups=''
-allowed='docs/explanation/prior-art\.md|docs/explanation/distributed-tracing\.md|docs/manifest\.yml|docs/README\.md|tickets/README\.md|tickets/T69-distributed-tracing-research\.md'
-if [ -n "$decision_0033" ]; then allowed="${allowed}|docs/decisions/README\.md|${decision_0033}"; fi
-if [ -n "$followups" ]; then allowed="${allowed}|${followups}"; fi
-git diff --no-renames --name-only "${base}...HEAD" >| ai_tmp/t69-names.txt
-names_rc=$?
-echo "git diff: exit $names_rc"
-if [ "$names_rc" -eq 0 ] && [ -s ai_tmp/t69-names.txt ]; then echo "exit 0"; else echo "exit 1"; fi
-if [ "$names_rc" -eq 0 ] && [ -s ai_tmp/t69-names.txt ]; then
-  rg -n -v "^(${allowed})\$" ai_tmp/t69-names.txt
-  extra_rc=$?
-  if [ "$extra_rc" -eq 1 ]; then echo "exit 0"; else echo "exit 1"; fi
-else
-  echo "exit 1"
+if [ "$outward_rc" -eq 1 ] && [ -z "$outward" ]; then echo "inward-only guard: exit 0"; else echo "inward-only guard: exit 1 (rc=$outward_rc)"; fail=1; fi
+
+# Protected-path checks: neither the net diff nor any commit in origin/quint-spec..HEAD touched a protected path.
+git diff --no-renames --name-only "${base}...HEAD" -- docs/specs crates quint double Cargo.toml Cargo.lock >| ai_tmp/t69-protected-diff.txt
+protected_diff_rc=$?; echo "protected net diff: exit $protected_diff_rc"
+if [ "$protected_diff_rc" -eq 0 ] && [ ! -s ai_tmp/t69-protected-diff.txt ]; then echo "protected net empty: exit 0"; else echo "protected net empty: exit 1"; fail=1; fi
+git log --name-only --format= "${base}..HEAD" -- docs/specs crates quint double Cargo.toml Cargo.lock >| ai_tmp/t69-protected-commits.txt
+protected_log_rc=$?; echo "protected commit log: exit $protected_log_rc"
+if [ "$protected_log_rc" -eq 0 ] && [ ! -s ai_tmp/t69-protected-commits.txt ]; then echo "protected commits empty: exit 0"; else echo "protected commits empty: exit 1"; fail=1; fi
+
+# Conditional deliverables exist and are registered when requested, and every changed path is allowed.
+{
+  printf '%s\n' \
+    'docs/explanation/prior-art.md' \
+    'docs/explanation/distributed-tracing.md' \
+    'docs/manifest.yml' \
+    'docs/README.md' \
+    'tickets/README.md' \
+    'tickets/T69-distributed-tracing-research.md'
+  if [ -n "$decision_0033" ]; then
+    printf '%s\n' 'docs/decisions/README.md' "$decision_0033"
+  fi
+  for followup_file in "${followup_files[@]}"; do
+    printf '%s\n' "$followup_file"
+  done
+} >| ai_tmp/t69-allowed.txt
+if [ -n "$decision_0033" ]; then
+  if test -f "$decision_0033"; then echo "decision 0033 exists: exit 0"; else echo "decision 0033 exists: exit 1"; fail=1; fi
+  decision_path=${decision_0033#docs/}
+  decision_base=${decision_0033##*/}
+  rg -c -F "\"path\": \"${decision_path}\"" docs/manifest.yml; rc=$?; echo "decision 0033 manifest: exit $rc"
+  if [ "$rc" -ne 0 ]; then fail=1; fi
+  rg -c -F -- "$decision_base" docs/decisions/README.md; rc=$?; echo "decision 0033 index: exit $rc"
+  if [ "$rc" -ne 0 ]; then fail=1; fi
 fi
-# spike branch check: origin/spike/t69-trace-propagation exists (fetched at step 13) and
-# is not an ancestor of HEAD (merge-base exits 1 -> "exit 0"; exit 0 means merged, exit >=2
-# means missing ref or git error)
+for followup_file in "${followup_files[@]}"; do
+  if test -f "$followup_file"; then echo "${followup_file} exists: exit 0"; else echo "${followup_file} exists: exit 1"; fail=1; fi
+  followup_base=${followup_file##*/}
+  rg -c -F -- "$followup_base" tickets/README.md; rc=$?; echo "${followup_base} README row: exit $rc"
+  if [ "$rc" -ne 0 ]; then fail=1; fi
+done
+extra=$(rg -n -F -x -v -f ai_tmp/t69-allowed.txt ai_tmp/t69-names.txt)
+extra_rc=$?
+printf '%s\n' "$extra"
+if [ "$names_rc" -eq 0 ] && [ -s ai_tmp/t69-names.txt ] && [ "$extra_rc" -eq 1 ] && [ -z "$extra" ]; then echo "allowed-paths: exit 0"; else echo "allowed-paths: exit 1 (rc=$extra_rc)"; fail=1; fi
+
+# Spike branch check: origin's spike/t69-trace-propagation matches tested_spike_sha and is an ancestor of
+# neither ticket HEAD nor origin/quint-spec (merge-base exits 1 for both; 0 means merged, >=2 means error).
+remote_line=$(git ls-remote --exit-code origin refs/heads/spike/t69-trace-propagation)
+remote_rc=$?
+remote_sha=${remote_line%%[[:space:]]*}
+printf 'ls-remote spike: sha=%s (exit %s)\n' "$remote_sha" "$remote_rc"
 spike_ref='refs/remotes/origin/spike/t69-trace-propagation'
 spike_sha=$(git rev-parse --verify "${spike_ref}^{commit}")
 spike_rc=$?
-printf 'spike_ref=%s sha=%s (exit %s)\n' "$spike_ref" "$spike_sha" "$spike_rc"
-if [ "$spike_rc" -eq 0 ] && [ -n "$spike_sha" ]; then echo "exit 0"; else echo "exit 1"; fi
-if [ "$spike_rc" -eq 0 ] && [ -n "$spike_sha" ]; then
-  git merge-base --is-ancestor "$spike_sha" HEAD
-  anc_rc=$?
-  if [ "$anc_rc" -eq 1 ]; then echo "not-ancestor: exit 0"; else echo "not-ancestor: exit 1 (merge-base rc=${anc_rc})"; fi
+printf 'fetched spike: sha=%s (exit %s)\n' "$spike_sha" "$spike_rc"
+tested_full=$(git rev-parse --verify "${tested_spike_sha}^{commit}")
+tested_rc=$?
+printf 'tested spike: sha=%s (exit %s)\n' "$tested_full" "$tested_rc"
+if [ "$remote_rc" -eq 0 ] && [ "$spike_rc" -eq 0 ] && [ "$tested_rc" -eq 0 ] && [ -n "$remote_sha" ] && [ "$remote_sha" = "$spike_sha" ] && [ "$remote_sha" = "$tested_full" ]; then
+  echo "spike sha match: exit 0"
 else
-  echo "not-ancestor: exit 1"
+  echo "spike sha match: exit 1"
+  fail=1
 fi
-just check; echo "exit $?"
-status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
+if [ "$tested_rc" -eq 0 ] && [ -n "$tested_full" ]; then
+  git merge-base --is-ancestor "$tested_full" HEAD
+  ancestor_head_rc=$?
+  if [ "$ancestor_head_rc" -eq 1 ]; then echo "spike-not-ancestor-of-HEAD: exit 0"; else echo "spike-not-ancestor-of-HEAD: exit 1 (merge-base rc=${ancestor_head_rc})"; fail=1; fi
+  git merge-base --is-ancestor "$tested_full" "${base}^{commit}"
+  ancestor_base_rc=$?
+  if [ "$ancestor_base_rc" -eq 1 ]; then echo "spike-not-ancestor-of-base: exit 0"; else echo "spike-not-ancestor-of-base: exit 1 (merge-base rc=${ancestor_base_rc})"; fail=1; fi
+else
+  echo "spike-not-ancestor-of-HEAD: exit 1"
+  echo "spike-not-ancestor-of-base: exit 1"
+  fail=1
+fi
+
+just check; rc=$?; echo "just check: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
+status_out=$(git status --short)
+status_rc=$?
+if [ "$status_rc" -eq 0 ] && [ -z "$status_out" ]; then echo "worktree clean: exit 0"; else echo "worktree clean: exit 1"; fail=1; fi
+echo "verification aggregate: exit $fail"
+exit "$fail"
 ```
 
 ## Open points
 
-- **Attachment point (pocket vs record slot vs one version of a record):** put to the
-  maintainer at Stop 1 (step 3) and ruled at Stop 4 (step 11).
-- **Standards and systems to survey:** confirmed at Stop 1 (step 3).
+- **Attachment point (pocket vs record slot vs one version of a record) and shed retention
+  (`SupersededRecord` and `DeadLetter`, alongside `T39`'s read-only operator listing):**
+  put to the maintainer at Stop 1 (step 3) and ruled at Stop 4 (step 11).
+- **Standards and split systems inventory:** confirmed at Stop 1 (step 3).
 - **The option itself (A, B, C, D or an option found by research):** ruled at Stop 4
   (step 11), informed by both the research and the spike.
-- **Supersede, deferral, redelivery and dead-letter span relationships (question 4):**
+- **Supersede, deferral, redelivery, dead-letter and lease-read recovery semantics
+  (Question 4's six worked cases):** ruled at Stop 4 (step 11).
+- **Batch publish and batch pull span links and link-truncation policy (Question 5):**
   ruled at Stop 4 (step 11).
-- **Batch publish and batch pull span links (question 5):** ruled at Stop 4 (step 11).
-- **Service-side spans and whether `libpachinko` gains a tracing effect trait
-  (question 6):** ruled at Stop 4 (step 11); a new kind of effect in `libpachinko` needs
-  a decision record before any library code (`AGENTS.md` invariant 2, decisions `0003` and
-  `0008`).
-- **Wire format, validation of untrusted `traceparent` / `tracestate` / `baggage`, size
-  limits and sampling (question 7):** ruled at Stop 4 (step 11).
-- **Spike scope, compatible OpenTelemetry crate versions on `rustc 1.99.1` /
-  `tracing 0.1.44` / `axum 0.8.9`, and exporter choice:** confirmed at Stop 3 (step 9).
+- **Service-side spans driven by pure outcomes vs a `libpachinko` effect trait
+  (Question 6):** ruled at Stop 4 (step 11); a new kind of effect in `libpachinko` needs
+  a decision record first (`AGENTS.md` invariant 2, decision `0003`) plus a ban in
+  `scripts/check-effects.sh` and a fixture line in `tests/fixtures/effects-violation/`
+  (decision `0008`).
+- **Wire format, precedence, reserved keys, duplicate/missing fields, W3C-invalid vs
+  HTTP-invalid handling, refusal order (decision `0025`), byte/memory limits under
+  `NeverRefusedForCapacity`, sampling and baggage policy (Question 7):** ruled at Stop 4
+  (step 11).
+- **Spike scope, path allowlist, pure-data `libpachinko` plumbing (if any), compatible
+  OpenTelemetry crate versions on `rustc 1.99.1` / `tracing 0.1.44` / `axum 0.8.9`
+  (hypothesis until built), exporter choice and separate push of
+  `spike/t69-trace-propagation`:** confirmed at Stop 3 (step 9).
 - **Whether decision `0033` is written in T69 or in a follow-up, and whether `T70` and
-  `T71` are drafted here:** settled at Stop 4 (step 11) and Stop 5 (step 12).
+  `T71` are drafted for Stop 5 approval:** settled at Stop 4 (step 11) and Stop 5
+  (step 12), checking on the freshly fetched base that each number is still free and
+  reporting any collision without renumbering.
 - **Ordering against in-flight tickets `T48`, `T51`, `T52` and `T60`:** none has merged on
   `origin/quint-spec` at `6778e9b`; any follow-up ticket orders itself against whichever
   are still open at Stop 4 / Stop 5.
