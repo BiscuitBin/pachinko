@@ -80,6 +80,7 @@ snapshot.
 | T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | done |
 | T56 | CI runs only what a pull request touches: no Quint job for a pull request that changes nothing the Quint jobs read, and a finding on the timed-out part (decision 0028) | `T56-ci-run-what-changed.md` | none | none | todo |
 | T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
+| T69 | Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer | `T69-distributed-tracing-research.md` | none | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
