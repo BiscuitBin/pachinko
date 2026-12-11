@@ -958,10 +958,65 @@ exit 101
 
 ### Verification output
 
-MANAGER TO QUOTE: the Verification block's output at the final commit
+At `6355d0e`, the Verification block run as a `bash` script from the worktree root by the
+manager (the recipes' own output omitted; each check's line as it printed):
 
-At `45d339a`: `just verify-quint`, the last lines of its receipt
-(`ai_tmp/verify-quint-45d339a.txt`):
+```text
+check-specs: exit 0
+analyse-specs: exit 0
+PullClaimsFrontPocket limit >= 1: 1, exit 0
+PullFindsNoPocket limit >= 1: 1, exit 0
+PullClaimsNothing limit < 1: 1, exit 0
+module limit >= 1: 2, exit 0
+Pull forms in the four rules and Consuming: 5 lines, 1 form, exit 0
+OldestFirst guarantee: 1, exit 0
+no empty-batch promise: no match, exit 0
+base tree 6778e9b read: exit 0
+stale text at the base: 10, exit 0
+three Pull rules at the base: 4, exit 0
+no stale text: no match, exit 0
+no count of three Pull rules: no match, exit 0
+library S031 tagged once: 1, exit 0
+library S031 on a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued: 1, exit 0
+library S032 tagged once: 1, exit 0
+library S032 on a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed: 1, exit 0
+library S108 tagged once: 1, exit 0
+library S108 on a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued: 1, exit 0
+library S109 tagged once: 1, exit 0
+library S109 on a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch: 1, exit 0
+double S031 tagged once: 1, exit 0
+double S031 on test_a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued: 1, exit 0
+double S032 tagged once: 1, exit 0
+double S032 on test_a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed: 1, exit 0
+double S108 tagged once: 1, exit 0
+double S108 on test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued: 1, exit 0
+double S109 tagged once: 1, exit 0
+double S109 on test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch: 1, exit 0
+wire S031 tagged once: 1, exit 0
+wire S031 on limit_zero_no_lease: 1, exit 0
+plan-spec pachinko: exit 0
+test: exit 0
+coverage: exit 0
+effects: exit 0
+semver: exit 0
+python-double: exit 0
+test-loadgen: exit 0
+check: exit 0
+git status --short: empty, exit 0
+checks failed: 0
+block exit 0
+```
+
+From the recipes inside it: `just test` 314 tests run, 314 passed; `just coverage` TOTAL
+99.00% lines (98.33% regions); `just semver` "202 checks: 202 pass, 58 skip" and "Summary no
+semver update required"; `just python-double` 308 tests OK; `just test-loadgen` 15 passed; `just
+check` ended with:
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+At `45d339a`: `just verify-quint`, run by the manager, the last lines of its output:
 
 ```text
 verify-quint: pachinko_walk: 40 properties hold for 5 steps, in 10 pass runs
@@ -972,7 +1027,7 @@ verify-quint exit 0
 Both mutants that T46 added were caught: `t46-pull-below-one-claims-pocket` by
 `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` by
 `effect_PullClaimsNothing`. `quint/` and `scripts/` are unchanged since `45d339a`:
-`git diff --stat 45d339a e17ea70 -- quint/ scripts/` prints nothing.
+`git diff --stat 45d339a 6355d0e -- quint/ scripts/` prints nothing.
 
 ### Adversarial reviews
 
@@ -984,7 +1039,7 @@ builder was Antigravity's remote agent on `gemini-4-neon-high`; the manager (Cla
 Opus 5.5) ran the gates and reviews.
 
 - **T46-1, step 4, the specification at `5ea8d3b`.** Reviewer: Codex, `gpt-6.2-sol`.
-  Verdicts are in `ai_tmp/review/T46-1/verdicts.md`. Conformance found C01 to C04 and
+  Verdicts were kept in the manager's uncommitted scratch. Conformance found C01 to C04 and
   breakage found B01 to B03, plus one unnumbered point on `queue.latest`; none was high.
   All were valid except the Vocabulary half of C02, which is T51's (under "Handed back").
   The builder applied the fixes at `b994491`:
@@ -996,7 +1051,7 @@ Opus 5.5) ran the gates and reviews.
   - the corrected obligation count (239, not 241);
   - the per-rule guard probe in Verification.
 - **T46-2, step 9, the whole diff at `b994491`.** Reviewer: Codex, `gpt-6.2-sol`.
-  Verdicts are in `ai_tmp/review/T46-2/verdicts.md`, and the fixes are in `e17ea70`.
+  Verdicts were kept in the manager's uncommitted scratch, and the fixes are in `e17ea70`.
   - C01, B01 (high), valid: the double's new `latest` assertions raised `TypeError`. The
     builder fixed it at `354a88b` with a tick before the clock moves.
   - C02, valid (low): a negative limit had no wire test. An untagged wire driver was
@@ -1033,7 +1088,7 @@ Opus 5.5) ran the gates and reviews.
   - B09, valid: a note on the S108 collisions with T48 and T51.
   - B10, valid: a note on the T51 conflicts and on Reading B.
 - **T46-3, round 2, over `b994491..e17ea70`.** Reviewer: Codex, `gpt-6.2-sol`. Verdicts
-  are in `ai_tmp/review/T46-3/verdicts.md`. Conformance found R2-C01 to R2-C08 and
+  were kept in the manager's uncommitted scratch. Conformance found R2-C01 to R2-C08 and
   breakage found B2-01 to B2-10. None is high, so §14 owes no third round.
   - R2-C01 and B2-01 (medium), valid: a failed read could still print a pass, and the
     block ended 0. Each check now tests the read's status and the exact count, asserts
