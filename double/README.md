@@ -21,7 +21,7 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 105 scenarios in the
+of tests run. The suite holds a tagged test for each of the 107 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
 the 40 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails

@@ -60,6 +60,7 @@ class ConfigRefusalTest(unittest.TestCase):
                 queue, _, _ = new_queue(Config(**{field: 0}))
                 self.assertEqual(getattr(queue.snapshot().config, field), 0)
 
+    # scenario: S109
     def test_a_config_that_breaks_several_invariants_names_each(self) -> None:
         with self.assertRaises(ConfigRefused) as raised:
             Config(max_pull_batch=0, lease_ttl=-1, max_consecutive_expiries=0)
@@ -87,6 +88,7 @@ class ConfigRefusalTest(unittest.TestCase):
 
 
 class StartDeploymentTest(unittest.TestCase):
+    # scenario: S108
     def test_start_at_all_five_boundary_values_creates_the_queue_without_reading_the_clock(self) -> None:
         clock = FakeClock(T0)
         lease_ids = SequentialLeaseIds()
