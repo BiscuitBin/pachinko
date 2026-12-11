@@ -1886,6 +1886,48 @@ At `01542fb`, run by the manager:
 
 ### The handbook and the catalog (step 9)
 
+- **Handbook (`docs/`):**
+  - `docs/reference/http-api.md`: updated `POST /leases/{lease_id}/ack` and `/nack` replies in
+    the routes table to `200 {"expires_at": 1762500300000}`, updated `POST /leases/{lease_id}/release`
+    to `200 {"pocket": "queued", "lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800"}` or
+    `{"pocket": "idle", "lease_id": "..."}`, added release to the `lease_id`-carrying routes,
+    and updated the prose so ack and nack explain returning the lease's new `expires_at`
+    for a first mark and a repeat alike (making repeats indistinguishable from first marks)
+    and release explains `lease_id` as the ended lease's id.
+  - `docs/reference/api.md`: updated `ack` and `nack` descriptions to return `expires_at`
+    (`Timestamp`) for first and repeated marks, removed `SettleOutcome`, and updated
+    `release` to return `(PocketFate, LeaseId)` without exposing the ended `Lease` (noting
+    that `TickReport` still exposes lapsed `Lease`s).
+  - `docs/explanation/architecture.md`: removed `SettleOutcome` from the crate root
+    surfaces row and updated the lease-registry paragraph to explain that `release` returns
+    `(PocketFate, LeaseId)` without returning the ended `Lease` while `tick` returns
+    lapsed `Lease`s in `TickReport`.
+  - `docs/project/terminology.md`: updated `Lease` (`release`'s answer carries `lease_id`)
+    and `Batch` (`expires_at` carried beside `lease`, `pocket_key`, and records), and
+    added `Publish outcome` (`PublishOutcome`) and `Pocket fate` (`PocketFate`) from
+    `docs/specs/pachinko.allium`.
+  - `docs/reference/testing.md`: updated the `Tags` convention and catalog intro to note
+    `S023` corner 1 in its second tagged test, added `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`
+    to row `S023`, and updated row `S084` to state that a repeat ack or nack answers the
+    new `expires_at` like a first mark.
+- **READMEs and changelog (`crates/libpachinko/README.md`, `README.md`, `CHANGELOG.md`):**
+  - `crates/libpachinko/README.md`: updated `ack`, `nack`, and `release` signatures, the
+    `Outcomes` table (`Timestamp` and `(Queued or Idle, lease_id)`), summary prose,
+    sequence diagram labels, and the `Usage` snippet (`Ok(expected)` and
+    `Ok((PocketFate::Queued, lease))`, dropping `SettleOutcome`).
+  - `README.md`: updated the sequence diagrams' `ack` and `release` reply labels
+    (`new expires_at`, `idle and lease id`, `queued and lease id`).
+  - `CHANGELOG.md`: added T51 `BREAKING` entries under both `libpachinko` `[Unreleased]`
+    and `pachinko` `[Unreleased]` (`### Changed` and `### Removed`), and corrected the
+    earlier Unreleased entries that stated `SettleOutcome`, `{"outcome": "acked" | "nacked"}`,
+    or an ended `Lease` returned by `release`.
+- **Verification (local Python `rg`/link/whitespace check clean; manager gates pending):**
+  - `MANAGER TO RUN: just python-double`
+  - `MANAGER TO RUN: just py-lint`
+  - `MANAGER TO RUN: just py-typecheck`
+  - `MANAGER TO RUN: just check-docs`
+  - `MANAGER TO RUN: just check`
+
 ### Adversarial reviews (T51-1, T51-2, T51-3)
 
 #### T51-1 (step 2's trial and the STOP 1 questions), at `9b4cdbc`, then the fix `9b4cdbc..0bc2af2`

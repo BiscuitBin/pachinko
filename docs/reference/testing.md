@@ -149,7 +149,8 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   over `MemoryRecords`; a second store would implement `testing::InspectRecords` beside
   `PocketRecords` and get a line of its own.
 - **Tags.** A test names what it pins in comments above it: `// scenario:` and the id,
-  once per scenario across the crate; `// obligation:` and an id `just plan-spec`
+  once per scenario across the crate (with corner 1 of S023 in its own second tagged
+  test); `// obligation:` and an id `just plan-spec`
   prints; and `// obligation: guarantee.<Name>` for a surface guarantee, which has no
   checker id. A `compile_fail` doctest may carry the tags when the type system is the
   test, as the negative-TTL scenario does in `config.rs`.
@@ -198,8 +199,8 @@ The 106 scenarios, each with the one library test whose `// scenario:` tag pins 
 found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
-placeholder for open question N, which no row carries today; `decision:NNNN`, a scenario decision NNNN settled. S066
-and S067 each have two halves in two tests; the tag sits on the first and the row names
+placeholder for open question N, which no row carries today; `decision:NNNN`, a scenario decision NNNN settled. S023 has corner 1 in a second tagged test, and S066
+and S067 each have two halves in two tests with the tag on the first; each row names
 both. The ids S009 and S010 named a publisher's join and a consumer's; both scenarios
 went with joining (decision 0027), and the two ids are not reused.
 
@@ -225,7 +226,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S020 | Payload bytes and keys round-trip unchanged | wire | `crates/libpachinko/tests/queue/publish.rs`, `payload_bytes_and_keys_round_trip_unchanged` | `crates/pachinko/tests/http.rs`, `payload_bytes_and_keys_round_trip_unchanged` (driver `round_trip`) |
 | S021 | Publishing into a leased pocket neither requeues it nor escapes the lease, and sheds no held version | core | `crates/libpachinko/tests/queue/publish.rs`, `publishing_into_a_leased_pocket_neither_requeues_it_nor_escapes_the_lease` | |
 | S022 | Publishing into a queued pocket does not move it in the pocket order | edge | `crates/libpachinko/tests/queue/publish.rs`, `publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order` | |
-| S023 | A publish revives an idle pocket at the back | core | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_revives_an_idle_pocket_at_the_back` | |
+| S023 | A publish revives an idle pocket at the back | core | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_revives_an_idle_pocket_at_the_back`; corner 1: `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` | |
 | S024 | A supersede revives a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_supersede_revives_a_parked_pocket` | |
 | S025 | An equal-rank publish does not revive a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `an_equal_rank_publish_does_not_revive_a_parked_pocket` | |
 | S026 | Only a publish revives a parked pocket | edge | `crates/libpachinko/tests/queue/expiry.rs`, `only_a_publish_revives_a_parked_pocket` | |
@@ -286,7 +287,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S081 | Scenario D: an unsettled held version is superseded at the lease's end, by release or lapse, and the newer version takes its position | core, decision:0020 | `crates/libpachinko/tests/queue/lease.rs`, `scenario_d_an_unsettled_version_is_superseded_at_the_end_and_v3_takes_its_position` | |
 | S082 | A publish onto a held record is judged alike whether it is unsettled, acked or nacked: higher defers, a second higher sheds the deferred version, equal is rejected, lower is stale | edge, decision:0020 | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_onto_a_held_record_is_judged_alike_whether_it_is_unsettled_acked_or_nacked` | |
 | S083 | Publishing again at the held rank is rejected while nothing is deferred and stale once a newer version is | edge | `crates/libpachinko/tests/queue/publish.rs`, `publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferred_then_stale` | |
-| S084 | A repeat ack or nack answers like the first, extends the lease and changes nothing else | edge, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else` | |
+| S084 | A repeat ack or nack answers the new `expires_at` like a first mark, extends the lease and changes nothing else | edge, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else` | |
 | S085 | A changed mark is refused as a mark conflict and changes nothing, not even the lease's expiry, and leaves the latest time alone | edge, wire, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing` | `crates/pachinko/tests/http.rs`, `a_changed_mark_is_refused_as_mark_conflict_and_changes_nothing_over_http` (driver `changed_mark_refused`) |
 | S086 | A repeat nack keeps the first nack's time | edge | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_nack_keeps_the_first_nacks_time` | |
 | S087 | A pocket whose records were all acked or nacked idles on release and on lapse | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse` | |
