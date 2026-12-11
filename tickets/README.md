@@ -69,7 +69,7 @@ snapshot.
 | T44 | Research the width of a rank against primary sources, and put the options to the maintainer | `T44-rank-width-research.md` | none | none | done |
 | T45 | Drop joining for publishers and consumers; a caller-supplied consumer id stays, accepted on first use | `T45-drop-joining.md` | none | none | done |
 | T46 | No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket (finding 11, ruled) | `T46-no-claim-without-records.md` | T43 | none | todo |
-| T47 | State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position | `T47-start-rule-and-config-bounds.md` | T40, T43, T49 | none | todo |
+| T47 | State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position | `T47-start-rule-and-config-bounds.md` | T40, T43, T49 | none | done |
 | T48 | Bound rank to signed 64-bit integers in the specification, double and tests | `T48-bound-rank-to-signed-64-bit.md` | T43, T44 | none | todo |
 | T49 | Scope `Pocket.position` to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled) | `T49-pocket-position-when-active.md` | T40 | none | done |
 | T50 | Land the lease's id through every layer: a UUIDv7 whose ids only rise, behind LeaseIds handed now, hyphenated lower case on the wire (decision 0025, ruled) | `T50-lease-id.md` | T43 | none | done |
