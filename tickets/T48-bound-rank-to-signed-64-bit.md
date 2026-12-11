@@ -217,6 +217,12 @@ Required by the merge of T51 (see "Merge of `origin/quint-spec`" below):
 
 - `crates/pachinko/tests/batch_publish.rs` (the S110 wire test, moved from `http.rs`)
 
+Asked for by the maintainer during the close (2026-12-11), T48's other reserved id:
+
+- `tickets/T68-quint-verify-only-for-quint-work.md` and its row in `tickets/README.md`
+  (a draft: run the Quint verification locally, by tools and agents, only for Quint
+  work; depends on T56)
+
 ### Step 2 (commit `bcede6fbdc53bf0bdf369d49f4ff406ab050a98d`)
 
 - `docs/specs/pachinko.allium`: defined `valid_rank(rank)` once in the Vocabulary `Rank`
@@ -454,6 +460,50 @@ T51 merged into `quint-spec` first (`2df967e`), so T48 merged it and moved its o
   substance, to `crates/pachinko/tests/batch_publish.rs`, whose raw-JSON client it fits.
   The existing record there is rank 1 in pocket `a`. `testing.md`'s S110 row points
   there.
+
+### Gates after the merge, at `a6101ef6aaab7e50df193507cd5d67410ff96ae0`
+
+```text
+$ just check
+All checks passed and the worktree is unchanged.
+$ just python-double
+Ran 317 tests in 0.160s
+OK
+$ just verify-quint
+verify-quint: quint: verified in 4307 s: 1 instance, 43 properties, 10 witnesses, 26 mutants, 53 runs, 1 receipt
+```
+
+The local run shared the Mac with another worktree's Apalache, so its times are high.
+The 16 passes took 59 to 441 s each, and all 26 mutants were caught.
+
+CI run `48890635306`, started by `workflow_dispatch` at `a6101ef` (Stop 2's confirmation),
+ended `success`: every leg, the `quint` join and `check`. The join printed
+`verify-quint: quint: verified in 6864 s: 1 instance, 43 properties, 10 witnesses, 26
+mutants, 68 runs, 18 receipts`. Whole job times:
+
+| Leg | Time |
+| --- | --- |
+| pass-1of16 | 283 s |
+| pass-2of16 | 225 s |
+| pass-3of16 | 623 s |
+| pass-4of16 | 453 s |
+| pass-5of16 | 525 s |
+| pass-6of16 | 691 s |
+| pass-7of16 | 170 s |
+| pass-8of16 | 410 s |
+| pass-9of16 | 712 s |
+| pass-10of16 | 302 s |
+| pass-11of16 | 594 s |
+| pass-12of16 | 284 s |
+| pass-13of16 | 307 s |
+| pass-14of16 | 593 s |
+| pass-15of16 | 287 s |
+| pass-16of16 | 204 s |
+| witnesses | 230 s |
+| mutants-1of1 | 698 s |
+
+The slowest leg took 712 s (11.9 minutes), against 1663 s for `pass-5of10` before.
+Every leg is under decision 0022's 20 minutes.
 
 ### Close
 
