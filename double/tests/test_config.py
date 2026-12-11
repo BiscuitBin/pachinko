@@ -12,6 +12,7 @@ boundary value is admitted and makes a queue.
 
 import dataclasses
 import unittest
+from unittest import mock
 
 from pachinko_double import start
 from pachinko_double.config import Config
@@ -114,6 +115,22 @@ class StartDeploymentTest(unittest.TestCase):
         self.assertEqual(fired, "StartDeployment")
         self.assertEqual(outcome.created, start.CreatedQueue(next_position=0, latest=None, last_lease_id=0))
 
+    def test_start_table_refuses_each_bound_broken_alone(self) -> None:
+        cases = [
+            ("ExpiryLimitPositive", config(max_consecutive_expiries=0)),
+            ("PullBatchPositive", config(max_pull_batch=0)),
+            ("LeaseTtlNonNegative", config(lease_ttl=-1)),
+            ("SupersededTtlNonNegative", config(superseded_ttl=-1)),
+            ("DeadLetterTtlNonNegative", config(dead_letter_ttl=-1)),
+        ]
+        for bound, bad in cases:
+            with self.subTest(bound=bound):
+                outcome = start.StartOutcome()
+                with self.assertRaises(ConfigRefused) as raised:
+                    dispatch(start.START, start.DeploymentView(bad, queues_count=0), outcome, start.Start())
+                self.assertEqual(raised.exception.invariants, (bound,))
+                self.assertIsNone(outcome.created)
+
     def test_start_table_refuses_bad_config_without_creating_a_queue(self) -> None:
         outcome = start.StartOutcome()
         bad = config(max_pull_batch=0, dead_letter_ttl=-1)
@@ -127,6 +144,13 @@ class StartDeploymentTest(unittest.TestCase):
         with self.assertRaises(Defect):
             dispatch(start.START, start.DeploymentView(DEFAULT_CONFIG, queues_count=1), outcome, start.Start())
         self.assertIsNone(outcome.created)
+
+    def test_a_queue_is_made_by_dispatching_start(self) -> None:
+        with mock.patch("pachinko_double.queue.dispatch", wraps=dispatch) as spy:
+            queue = Queue(Config(), clock=FakeClock(T0), lease_ids=SequentialLeaseIds())
+        self.assertEqual(spy.call_count, 1)
+        self.assertIs(spy.call_args.args[0], start.START)
+        self.assertEqual(queue.snapshot().next_position, 0)
 
 
 class ConfigTest(unittest.TestCase):

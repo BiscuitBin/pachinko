@@ -300,7 +300,9 @@ stateDiagram-v2
 ### Rules
 
 The trigger is what the rule's `when:` names: an event, or for a clock trigger the
-`Entity.field` it waits on (`Tick` for `Tick()`).
+`Entity.field` it waits on (`Tick` for `Tick(queue)`). The double's own trigger objects
+omit the specification's `queue` argument because each `Queue` method acts on its own
+queue.
 
 Each module is a box. A stadium is a trigger, blue for an action or a clock trigger and
 amber for an event a rule emits; under its name is its table, the trigger in

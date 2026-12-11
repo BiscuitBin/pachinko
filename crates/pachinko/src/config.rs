@@ -373,17 +373,31 @@ fn set_spec_limit(
     Ok(())
 }
 
+/// Whether `value` is a `-` followed by one or more ASCII digits.
+///
+/// `i128::from_str` returns `NegOverflow` as soon as the accumulator overflows,
+/// before scanning trailing characters; guarding the overflow arm with this keeps
+/// malformed inputs such as `"-170141183460469231731687303715884105729x"` as
+/// usage errors rather than negative integers.
+fn is_negative_integer(value: &str) -> bool {
+    value
+        .strip_prefix('-')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// `value` as a signed millisecond specification flag: `0..=u64::MAX` is
-/// non-negative, any well-formed negative integer (`< 0`, including negative
-/// overflow) is `Negative`, and anything malformed or above `u64::MAX` is a usage
-/// error naming `name`.
+/// non-negative, any well-formed negative integer (`"-"` followed by one or more
+/// ASCII digits, of any size) is `Negative`, and anything malformed or above
+/// `u64::MAX` is a usage error naming `name`.
 fn signed_millis(name: &str, value: &str) -> Result<SignedValue<Duration>, ServeError> {
     match value.parse::<i128>() {
         Ok(n) if n < 0 => Ok(SignedValue::Negative),
         Ok(n) => u64::try_from(n)
             .map(|ms| SignedValue::NonNegative(Duration::from_millis(ms)))
             .map_err(|_| ServeError::Usage(format!("{name} takes milliseconds, not {value:?}"))),
-        Err(err) if *err.kind() == IntErrorKind::NegOverflow => Ok(SignedValue::Negative),
+        Err(err) if *err.kind() == IntErrorKind::NegOverflow && is_negative_integer(value) => {
+            Ok(SignedValue::Negative)
+        }
         Err(_) => Err(ServeError::Usage(format!(
             "{name} takes milliseconds, not {value:?}"
         ))),
@@ -391,16 +405,18 @@ fn signed_millis(name: &str, value: &str) -> Result<SignedValue<Duration>, Serve
 }
 
 /// `value` as a signed count specification flag: `0..=u32::MAX` is non-negative,
-/// any well-formed negative integer (`< 0`, including negative overflow) is
-/// `Negative`, and anything malformed or above `u32::MAX` is a usage error naming
-/// `name`.
+/// any well-formed negative integer (`"-"` followed by one or more ASCII digits,
+/// of any size) is `Negative`, and anything malformed or above `u32::MAX` is a
+/// usage error naming `name`.
 fn signed_count(name: &str, value: &str) -> Result<SignedValue<u32>, ServeError> {
     match value.parse::<i128>() {
         Ok(n) if n < 0 => Ok(SignedValue::Negative),
         Ok(n) => u32::try_from(n)
             .map(SignedValue::NonNegative)
             .map_err(|_| ServeError::Usage(format!("{name} takes a count, not {value:?}"))),
-        Err(err) if *err.kind() == IntErrorKind::NegOverflow => Ok(SignedValue::Negative),
+        Err(err) if *err.kind() == IntErrorKind::NegOverflow && is_negative_integer(value) => {
+            Ok(SignedValue::Negative)
+        }
         Err(_) => Err(ServeError::Usage(format!(
             "{name} takes a count, not {value:?}"
         ))),
@@ -787,5 +803,19 @@ mod tests {
                 .unwrap();
         assert_eq!(max_ok.queue().lease_ttl, Duration::from_millis(u64::MAX));
         assert_eq!(max_ok.queue().max_pull_batch, u32::MAX);
+    }
+
+    #[test]
+    fn malformed_overflowing_negative_spec_flag_is_usage_even_when_overridden() {
+        let bad_ttl = "-170141183460469231731687303715884105729x";
+        assert!(matches!(
+            ServeConfig::parse(["--lease-ttl-ms", bad_ttl, "--lease-ttl-ms", "0"]),
+            Err(ServeError::Usage(_))
+        ));
+        let bad_batch = "-170141183460469231731687303715884105729 ";
+        assert!(matches!(
+            ServeConfig::parse(["--max-pull-batch", bad_batch, "--max-pull-batch", "1"]),
+            Err(ServeError::Usage(_))
+        ));
     }
 }

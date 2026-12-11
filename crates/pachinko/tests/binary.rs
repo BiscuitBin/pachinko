@@ -159,6 +159,13 @@ fn malformed_or_overflowing_spec_flags_stay_usage_errors() {
             "pachinko: usage: --lease-ttl-ms ",
         ),
         (
+            [
+                "--lease-ttl-ms",
+                "-170141183460469231731687303715884105729x",
+            ],
+            "pachinko: usage: --lease-ttl-ms ",
+        ),
+        (
             ["--superseded-ttl-ms", "1.5"],
             "pachinko: usage: --superseded-ttl-ms ",
         ),
@@ -172,6 +179,13 @@ fn malformed_or_overflowing_spec_flags_stay_usage_errors() {
         ),
         (
             ["--max-pull-batch", "4294967296"],
+            "pachinko: usage: --max-pull-batch ",
+        ),
+        (
+            [
+                "--max-pull-batch",
+                "-170141183460469231731687303715884105729 ",
+            ],
             "pachinko: usage: --max-pull-batch ",
         ),
         (

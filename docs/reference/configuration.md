@@ -19,19 +19,22 @@ workspace.
 ## Service flags
 
 `pachinko serve` reads `--name value` pairs. An unknown flag, a flag without a value, a
-malformed integer or an integer that overflows its target type, a non-unsigned integer for
-a service-own flag, a log level that is not one of the five names, or a zero request
-timeout or sweep interval is a usage error naming the flag, and the binary exits 1 with
-`pachinko: usage: <reason>` on standard error. The five specification flags
-(`--lease-ttl-ms`, `--max-consecutive-expiries`, `--max-pull-batch`, `--superseded-ttl-ms`
-and `--dead-letter-ttl-ms`) are parsed as signed integers into
+malformed integer or a positive overflow past the flag's target type maximum, a
+non-unsigned integer for a service-own flag, a log level that is not one of the five
+names, or a zero request timeout or sweep interval is a usage error naming the flag, and
+the binary exits 1 with `pachinko: usage: <reason>` on standard error. The five
+specification flags (`--lease-ttl-ms`, `--max-consecutive-expiries`, `--max-pull-batch`,
+`--superseded-ttl-ms` and `--dead-letter-ttl-ms`) are parsed as signed integers into
 `libpachinko::ConfigBuilder` and checked together through the library's start-bound
-check: any well-formed value outside its bound — a negative TTL or a zero or negative
-limit — exits 1 with `pachinko: invalid configuration: the config breaks <bounds>`,
-listing every broken bound in the specification's declared order (`ExpiryLimitPositive`,
-`PullBatchPositive`, `LeaseTtlNonNegative`, `SupersededTtlNonNegative`,
-`DeadLetterTtlNonNegative`). Malformed values and positive overflows past `u64::MAX` or
-`u32::MAX` stay usage errors. The three request-shape limits must each be
+check: any well-formed value outside its bound — a zero limit, or a negative TTL or limit
+written as `-` followed by ASCII digits of any size — exits 1 with
+`pachinko: invalid configuration: the config breaks <bounds>`, listing every broken bound
+in the specification's declared order (`ExpiryLimitPositive`, `PullBatchPositive`,
+`LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`). Malformed
+values, a negative with any non-digit after the sign, and positive overflow past
+`u64::MAX` or `u32::MAX` stay usage errors. A flag given more than once takes its last
+value, so `--lease-ttl-ms -1 --lease-ttl-ms 0` starts. The three request-shape limits
+must each be
 at least 1, and `--max-body-bytes` must be at least the base64 size of one maximum payload
 plus the shortest batch envelope around it, `ceil(max_payload_bytes / 3) * 4 + 88`
 (1,398,192 bytes with the defaults); a smaller body cap is a usage error naming that

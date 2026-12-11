@@ -375,7 +375,7 @@ added start:
 | renew | nothing; it ensures the new `expires_at` | nothing | the lease's `expires_at` | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) |
 | ack, nack | nothing | nothing | `SettleOutcome` | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) |
 | release | nothing | nothing | `(PocketFate, Lease)` | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) |
-| the clock | `Tick()`: `lapsed` leases in lapse order and two decay counts (`TickReportsLeasesAndCounts`) | `tick()` answers `TickReport`: the lapsed leases and two counts | the lapsed leases and two counts | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did) |
+| the clock | `Tick(queue)`: `lapsed` leases in lapse order and two decay counts (`TickReportsLeasesAndCounts`) | `tick()` answers `TickReport`: the lapsed leases and two counts | the lapsed leases and two counts | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did) |
 
 ### Open questions left untouched
 
@@ -1284,11 +1284,11 @@ flowchart TD
 ### N33: `tick()` is the double's only clock, and it reports what it did
 
 - **Ticket:** PD05.
-- **Concerns:** `Tick()`, `TickMovesTimeOn`, `Timekeeping`, the three clock triggers
+- **Concerns:** `Tick(queue)`, `TickMovesTimeOn`, `Timekeeping`, the three clock triggers
   (`LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`), `TimeNeverDecreases`,
   `TickDrains`, `TickReportsLeasesAndCounts`, N28, and scenarios S006, S058, S059, S065,
   S073, S074, S101, S102 and S103.
-- **The specification says:** `Timekeeping` provides `Tick()`. Each tick holds
+- **The specification says:** `Timekeeping` provides `Tick(queue)`. Each tick holds
   `at = max(now, queue.latest)` once, advances `queue.latest` to `at` even when nothing
   is due (`TickMovesTimeOn`), drains all due lapses then all due decays at `at`
   (`TickDrains`), and reports the lapsed leases in lapse order and the counts of
@@ -1462,7 +1462,7 @@ S016 and S022 lost the `impl-choice` label and the three notes keep their place 
 - **The specification said, until the ruling below:** `Publish` took a `Publisher`
   entity, and only `PublisherJoins` created one. No rule's guard read the publisher, and
   nothing said what a publish naming an id that never joined did.
-- **The specification says:** `Publish(pocket_key, record_key, rank, payload)` takes no
+- **The specification says:** `Publish(queue, pocket_key, record_key, rank, payload)` takes no
   publisher. There is no `Publisher` entity and no join, and the `Publishing` surface has
   no `facing` clause.
 - **The double did, until then:**
@@ -1540,7 +1540,7 @@ from when `next_position` was unspecified):
 ### N18: a pull by a consumer id never sent before is accepted, and a renew is judged by its lease
 
 - **Ticket:** PD02.
-- **Concerns:** the `Pull(consumer, limit)` and `Renew(consumer, lease)` triggers, the
+- **Concerns:** the `Pull(queue, consumer, limit)` and `Renew(queue, consumer, lease)` triggers, the
   `Consuming` surface and its `ConsumerIdAcceptedOnFirstUse` guarantee,
   `OneActiveLeasePerConsumer`, and scenarios S094, S095 and S097. When this note was
   written: the surface's `facing consumer: Consumer`, and `ConsumerJoins`.
