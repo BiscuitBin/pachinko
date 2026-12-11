@@ -29,7 +29,7 @@
 // - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, no step answers `Released` with `FateIdle`, and no pocket is idle (QM06)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveIdlePocket: no pocket is idle, so no publish revives one (QM06)
 // - What `ending_records` holds: it is empty, so every release that a rule answers requeues its pocket (QM06 and QM07)
-// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `OutcomeSuperseded` (QM07)
+// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `PublishOutcome.superseded` (QM07)
 // - The held case of Supersede, a held record with a version already deferred: nothing is deferred, so Supersede has its queued case only (QM07)
 // - Deferral behind a held version, with SupersedeUnsettledHeldVersion, ConsumeAckedVersionQueueDeferred and DeadLetterNackedVersionQueueDeferred, which answer `Freed` where a newer version is deferred (QM07)
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)

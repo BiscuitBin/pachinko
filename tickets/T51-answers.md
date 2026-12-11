@@ -1595,7 +1595,9 @@ Stated in the dialogs and not asked, being decided already: the four answer name
 
 - Added sum types `PublishOutcome = OutcomeCreated | OutcomeNewKey | OutcomeSuperseded | OutcomeStale` and `PocketFate = FateQueued | FateIdle`, plus `Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })` and `Released({ consumer: str, lease: int, pocket: PocketFate })` on `Answer` in `quint/pachinko.qnt`.
 - Updated `action publish` (`PublishIntoNewPocket`, `PublishNewKey`, `Supersede`, `DropStalePublish` set `answer' = Published(...)` with no publisher since `StepPublish` binds none after `T45`; equal stored rank and `DeferBehindHeldVersion` still fall through to `unanswered`), `action release` (`ReleaseRequeuesPocket` sets `answer' = Released({ consumer: consumer, lease: lease, pocket: FateQueued })`; refused release still falls through to `unanswered`), and all five corresponding `effect_<Rule>` properties (`effect_PublishIntoNewPocket`, `effect_PublishNewKey`, `effect_Supersede`, `effect_DropStalePublish`, `effect_ReleaseRequeuesPocket`).
-- Re-read every definition reading or matching `answer`, and each still means what it meant: `init` (`NoAnswer`), `unanswered` (`NoAnswer`), `chained` (`Batch` only, `_ => false`), `UnansweredStepChangesNothing` (`fired == Set() implies state == prev and answer == NoAnswer`, as only `init` and `unanswered` set `fired' = Set()`), `ExclusivePocket`, `OldestFirst`, `OneVisitPerKeyPerLease` (`Batch` only, `_ => true`), and `heldSetGrowsByPull` (`Batch` only, `_ => false`).
+- Re-read every definition reading or matching `answer`, and each still means what it meant: `init` (`NoAnswer`), `unanswered` (`NoAnswer`), `effect_PullWithinLease` (`Batch` only), `effect_PullClaimsFrontPocket` (`Batch` only), `effect_HoldRecord` (`Batch` only), `effect_PullFindsNoPocket` (`NoPocketAvailable`), `chained` (`Batch` only, `_ => false`), `UnansweredStepChangesNothing` (`fired == Set() implies state == prev and answer == NoAnswer`, as only `init` and `unanswered` set `fired' = Set()`), `ExclusivePocket`, `OldestFirst`, `OneVisitPerKeyPerLease` (`Batch` only, `_ => true`), and `heldSetGrowsByPull` (`Batch` only, `_ => false`).
+- Per-rule mapping (T51-2 finding B03): a wrong outcome copied into both a `Publish` action and its `effect_<Rule>` would pass the Quint gates; the mapping from each `Publish` and `Release` rule to the Allium's `PublishOutcome` / `PocketFate` is held by reading (checked by both T51-2 reviewers), not by the verifier.
+- Planned step 10 updates recorded from T51-2 (C02 = B02; Acceptance and Verification left untouched until step 10): Verification's per-`Pull`-rule `Batch` check uses `at`, and the model acceptance line notes the not-yet-modelled exception for `Batch.expires_at` (`QM09`).
 - Left untouched per the `"Not yet modelled"` header (documented there beside `QM06`, `QM07`, and `QM09`): `DeferBehindHeldVersion` (`NoAnswer` instead of deferred `Published`, `QM07`), `ReleaseIdlesEmptyPocket` (`FateIdle`, `QM06`), `Ack*`/`Nack*`/`Renew` (`Marked` and `Renewed`, `QM06` and `QM09`), and every timestamp/clock (`Batch.expires_at`, `QM09`). `Batch.lease: int` and `StepRelease.lease: int` keep list indices for `T52`.
 - Re-cut the 6 mutant patches under `quint/mutants/` whose contexts carried `answer' = NoAnswer`, keeping each mutation and `# property:` intact:
   - `qm04-new-pocket-counter-short.patch`: `RecordPositionsBelowNext`
@@ -1606,8 +1608,8 @@ Stated in the dialogs and not asked, being decided already: the four answer name
   - `qm05-stale-publish-requeues-held-record.patch`: `HeldSetStableUntilLeaseEnds`
 - Checked all `21` `*.patch` files under `quint/mutants/` using `scripts/verify-quint.sh`'s `awk` hunk validator, `git apply --numstat`, and `git -c apply.whitespace=nowarn -c apply.ignoreWhitespace=no apply --check` against the updated `quint/pachinko.qnt` (all `21/21` pass with zero stderr and non-empty diff).
 - Traces and Quint recipes: `quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, and `double/tests/test_replay.py` do not exist on this tree, and `Justfile` has no `quint-traces` recipe. `Justfile` / `scripts/check-quint.sh` check the pinned Quint CLI without symlinks and run `just quint typecheck` over every `*.qnt` under `quint/`; `just verify-quint` (`scripts/verify-quint.sh --whole quint`) runs `Canary`, every property across `pachinko_walk` (`max-steps=5`, `pass-shards=10`), every `witness_<Rule>`, and every `*.patch` under `quint/mutants/` against its named `# property:` (reading no trace fixtures).
-- `MANAGER TO RUN: just check-quint`
-- `MANAGER TO RUN: just verify-quint`
+- At `97059bf`, run by the manager: `just check-quint` exited `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`, and `git apply --check` passed on `21 of 21` patches under `quint/mutants/`.
+- `MANAGER TO RUN: just verify-quint` (queued behind another worktree's Apalache run; plus `MANAGER TO RUN: just check-quint` after the T51-2 C03 comment edit on `quint/pachinko.qnt`).
 
 ### Red tests (step 6)
 
@@ -1626,9 +1628,23 @@ Stated in the dialogs and not asked, being decided already: the four answer name
 - Round 2 (11 and 11 findings over the fix; high: E1 still selectable, witness options that leave tags unobserved, the walk's need for the ended lease, the double's decided answers shown as readings): applied by the manager's final question text (E1 shown but not offered; the witness question rebuilt with a column per tag and the walk, after a second, narrow Neon read; Released as keep or remove; the double's release asked directly; rank apart from payload) and by the builder at `532a283` (S101's dead letter is the release's; `shared_id`; the per-rule Batch check and `at` in acceptance, planned for step 10; wording). Round 2 was the last round; nothing is left open from it.
 - `just check` at `0bc2af2` and at `532a283`: `All checks passed and the worktree is unchanged.` (exit 0, run by the manager).
 
+#### T51-2 (step 4's spec diff and step 5's model and mutants diff), over `6778e9b...97059bf`
+
+- Harness: Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, both lenses (conformance, breakage), one round, both exited `0`; triage by the manager; no high finding.
+- Both lenses: no finding on scope, the twelve `ensures` and their outcomes and fates, guards, both `Batch` emissions, refused and unanswered steps (still `NoAnswer`), the model's `Answer` fields, the unmodelled list, and the six re-cut mutants (each still breaks its named property by inspection within the `5`-step bound).
+- Verdicts and resolution:
+  - `C03` (`quint/pachinko.qnt`, `"Not yet modelled"` line ~32): valid — named `OutcomeSuperseded` when referring to the Allium's answer; fixed to `PublishOutcome.superseded`.
+  - `B04` (step 5 hand-back list of definitions reading `answer`): valid — omitted `effect_PullWithinLease`, `effect_PullClaimsFrontPocket`, `effect_HoldRecord`, and `effect_PullFindsNoPocket`; added above.
+  - `B03` (step 5 hand-back verification limit): valid — recorded that a wrong outcome copied into both a `Publish` action and its `effect_<Rule>` would pass the Quint gates, so per-rule mapping to the module is held by reading.
+  - `C04` (`docs/decisions/0022-quint-model-of-the-queue.md`, ~line `363`): valid — still says other rules' effects expect no answer or `NoPocketAvailable`, now stale since publish and release effects expect `Published` or `Released`; outside `Files touched`, so untouched and handed back below.
+  - `C02 = B02` (step 10 Acceptance and Verification plan): valid — noted above for step 10 (`Batch` check with `at` per `Pull` rule, and model acceptance line noting the `QM09` exception for `Batch.expires_at`).
+
 ### Verification output (step 10)
 
 ### Handed back
+
+- **`docs/decisions/0022-quint-model-of-the-queue.md` (~line `363`):** stale sentence stating that other rules' effects expect no answer or `NoPocketAvailable` (since step 5's publish and release effects now expect `Published` or `Released`); outside `Files touched`, left untouched per `T51-2` finding `C04`.
+- **`tickets/T52-refusals.md` (noted from Step 3 `Q9`, not edited here):** refusal guarantee wording updates to `"…tells the caller its name and the arguments that identify what it refused."`, and `Renewed`/`Marked`/`Released` keep `lease: lease` once `T52` adds by-id lookup (Step 3 `Q8`).
 
 ## Open points
 
