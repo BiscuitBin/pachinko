@@ -845,7 +845,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-1a-given-kept-count`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ##### Draft `form-1b-given-kept-not-exists`
 
@@ -1014,7 +1020,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-1b-given-kept-not-exists`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ##### Draft `form-1c-given-kept-no-surface`
 
@@ -1162,7 +1174,16 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
  }
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-1c-given-kept-no-surface`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 1; printed:
+  - `docs/specs/pachinko.allium:361:11: info: allium.rule.unreachableTrigger: Rule 'StartDeployment' listens for trigger 'Start' but no local surface provides or rule emits it.`
+- `just analyse-specs`: exit 1; printed:
+  - `docs/specs/pachinko.allium:361:11: info: allium.rule.unreachableTrigger: Rule 'StartDeployment' listens for trigger 'Start' but no local surface provides or rule emits it.`
+  - `unreachable_trigger: Trigger 'Start' is not provided by any surface [?]`
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 247 obligations against the base's 239 (+8, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`.
+  - Removed: none.
 
 ##### Draft `form-1d-given-kept-unspecified-pos`
 
@@ -1335,7 +1356,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-1d-given-kept-unspecified-pos`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ##### Draft `form-1e-given-kept-no-config-invariants`
 
@@ -1500,7 +1527,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-1e-given-kept-no-config-invariants`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 244 obligations against the base's 239 (+10, -5).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: `invariant.DeadLetterTtlNonNegative`, `invariant.ExpiryLimitPositive`, `invariant.LeaseTtlNonNegative`, `invariant.PullBatchPositive`, `invariant.SupersededTtlNonNegative`.
 
 ##### Draft `form-1f-given-kept-facing-operator`
 
@@ -1680,7 +1713,17 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-1f-given-kept-facing-operator`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 1; printed:
+  - `docs/specs/pachinko.allium:141:17: warning: allium.externalEntity.missingSourceHint: External entity 'Operator' has no obvious governing specification import in this module.`
+  - `docs/specs/pachinko.allium:1360:12: warning: allium.surface.unusedBinding: Surface 'Deployment' binding 'operator' is not used in the surface body.`
+- `just analyse-specs`: exit 1; printed:
+  - `docs/specs/pachinko.allium:141:17: warning: allium.externalEntity.missingSourceHint: External entity 'Operator' has no obvious governing specification import in this module.`
+  - `docs/specs/pachinko.allium:1360:12: warning: allium.surface.unusedBinding: Surface 'Deployment' binding 'operator' is not used in the surface body.`
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ##### Draft `form-2a-given-removed-lookup`
 
@@ -2142,7 +2185,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-2a-given-removed-lookup`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 270 obligations against the base's 239 (+31, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.AckMarksRecord.6`, `rule-failure.AckRepeats.6`, `rule-failure.DeadLetterDecays.1`, `rule-failure.DeferBehindHeldVersion.6`, `rule-failure.DropStalePublish.4`, `rule-failure.LeaseLapses.2`, `rule-failure.NackMarksRecord.6`, `rule-failure.NackRepeats.6`, `rule-failure.PublishIntoNewPocket.2`, `rule-failure.PublishNewKey.3`, `rule-failure.PullClaimsFrontPocket.5`, `rule-failure.PullFindsNoPocket.3`, `rule-failure.PullWithinLease.3`, `rule-failure.ReleaseIdlesEmptyPocket.5`, `rule-failure.ReleaseRequeuesPocket.5`, `rule-failure.Renew.3`, `rule-failure.ReviveIdlePocket.3`, `rule-failure.ReviveParkedPocket.3`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-failure.Supersede.5`, `rule-failure.SupersededRecordDecays.1`, `rule-failure.TickMovesTimeOn.1`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ##### Draft `form-2b-given-removed-pocket-queue`
 
@@ -2615,7 +2664,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-2b-given-removed-pocket-queue`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 267 obligations against the base's 239 (+28, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.AckMarksRecord.6`, `rule-failure.AckRepeats.6`, `rule-failure.DeferBehindHeldVersion.6`, `rule-failure.DropStalePublish.4`, `rule-failure.NackMarksRecord.6`, `rule-failure.NackRepeats.6`, `rule-failure.PublishIntoNewPocket.2`, `rule-failure.PublishNewKey.3`, `rule-failure.PullClaimsFrontPocket.5`, `rule-failure.PullFindsNoPocket.3`, `rule-failure.PullWithinLease.3`, `rule-failure.ReleaseIdlesEmptyPocket.5`, `rule-failure.ReleaseRequeuesPocket.5`, `rule-failure.Renew.3`, `rule-failure.ReviveIdlePocket.3`, `rule-failure.ReviveParkedPocket.3`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-failure.Supersede.5`, `rule-failure.TickMovesTimeOn.1`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 ##### Draft `form-3-default-queue`
 
@@ -2807,7 +2862,13 @@ diff --git a/docs/specs/pachinko.allium b/docs/specs/pachinko.allium
          Publish(pocket_key, record_key, rank, payload)
 ```
 
-MANAGER TO RUN: `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` on `form-3-default-queue`.
+Manager's run, at `563f88e` with this draft applied uncommitted (`git apply`), then reversed (`git apply -R`) with `git status --short` empty:
+
+- `just check-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just analyse-specs`: exit 0; `diagnostics: []`, `findings: []`.
+- `just plan-spec pachinko`: exit 0; `diagnostics` 0; 249 obligations against the base's 239 (+10, -0).
+  - Added: `rule-entity-creation.StartDeployment.1`, `rule-failure.StartDeployment.1`, `rule-failure.StartDeployment.2`, `rule-failure.StartDeployment.3`, `rule-failure.StartDeployment.4`, `rule-failure.StartDeployment.5`, `rule-failure.StartDeployment.6`, `rule-success.StartDeployment`, `surface-actor.Deployment`, `surface-provides.Deployment`.
+  - Removed: none.
 
 #### Comparison
 
