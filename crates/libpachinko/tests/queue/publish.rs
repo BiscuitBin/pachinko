@@ -8,7 +8,7 @@ use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{Mark, Payload, PublishError, PublishOutcome, Rank, RecordKey, Timestamp};
 
 use crate::fixture::{
-    Fixture, SUPERSEDED_TTL, ShedRow, T0, held_as, invariants, keys, letter_rows, shed_rows,
+    Fixture, SUPERSEDED_TTL, ShedRow, T0, config, held_as, invariants, keys, letter_rows, shed_rows,
 };
 
 /// `T0` plus `millis`.
@@ -765,4 +765,59 @@ fn check_backward_clock_publishes(fixture: &mut Fixture) {
         fixture,
         ("other", "x", 3, "x3", ShedReason::Superseded, at(70)),
     );
+}
+
+// obligation: enum-comparable.PublishOutcome
+#[test]
+fn every_publish_outcome_is_distinct() {
+    assert_ne!(PublishOutcome::Created, PublishOutcome::NewKey);
+    assert_ne!(PublishOutcome::Created, PublishOutcome::Superseded);
+    assert_ne!(PublishOutcome::Created, PublishOutcome::Stale);
+    assert_ne!(PublishOutcome::NewKey, PublishOutcome::Superseded);
+    assert_ne!(PublishOutcome::NewKey, PublishOutcome::Stale);
+    assert_ne!(PublishOutcome::Superseded, PublishOutcome::Stale);
+}
+
+// scenario: S108
+// obligation: rule-success.PublishNewKey
+// obligation: rule-success.ReviveParkedPocket
+#[test]
+fn a_publish_into_a_parked_pocket_with_no_records_revives_it() {
+    let mut cfg = config();
+    cfg.lease_ttl = std::time::Duration::from_millis(10);
+    cfg.max_consecutive_expiries = 1;
+    let mut fixture = Fixture::with_config(cfg);
+    fixture.publish("p", "k1", 1, "v1").unwrap();
+    fixture.publish("other", "o1", 1, "o1").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.ack("c1", lease, "k1").unwrap();
+    fixture.advance(10);
+    fixture.tick();
+    let parked = fixture.pocket("p");
+    assert_eq!(
+        (
+            parked.status,
+            parked.position,
+            parked.consecutive_expiries,
+            parked.records.len()
+        ),
+        (PocketStatus::Parked, None, 1, 0)
+    );
+    let next = fixture.snapshot().next_position;
+    assert_eq!(
+        fixture.publish("p", "k1", 1, "v1"),
+        Ok(PublishOutcome::NewKey),
+        "a publish into a parked pocket with no records answers NewKey and revives it"
+    );
+    let revived = fixture.pocket("p");
+    assert_eq!(
+        (
+            revived.status,
+            revived.position,
+            revived.consecutive_expiries
+        ),
+        (PocketStatus::Queued, Some(next.next()), 0)
+    );
+    assert_eq!(fixture.order(), ["other", "p"]);
+    invariants::all(&fixture.snapshot());
 }

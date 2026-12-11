@@ -284,15 +284,56 @@ fn check_held(before: &RecordView, after: &RecordView) {
     }
 }
 
+fn check_lease_transitions(
+    pre: &Snapshot,
+    post: &Snapshot,
+    lapsed: &[Lease],
+    released: Option<LeaseId>,
+    before: &BTreeSet<LeaseId>,
+) {
+    for lease in &post.leases {
+        assert_eq!(
+            lease.status,
+            LeaseStatus::Active,
+            "the registry holds only active leases"
+        );
+        assert!(
+            !before.contains(&lease.id)
+                && find(lapsed, |e| e.id == lease.id).is_none()
+                && released != Some(lease.id),
+            "transition-terminal.Lease.status: ended lease {} is active again",
+            lease.id
+        );
+    }
+    for lease in &pre.leases {
+        if find(&post.leases, |l| l.id == lease.id).is_some() {
+            continue;
+        }
+        if released == Some(lease.id) {
+            assert_eq!(lease_state(lease.status), "active");
+            continue;
+        }
+        let end =
+            find(lapsed, |e| e.id == lease.id).expect("an active lease leaves only by ending");
+        let edge = (lease_state(lease.status), lease_state(end.status));
+        assert!(
+            LEASE_EDGES.contains(&edge),
+            "transition-rejected.Lease.status: {} {edge:?}",
+            lease.id
+        );
+    }
+}
+
 /// Every change of status across a step is an edge its entity declares. A pocket
 /// is created queued and never removed; a lease is created active and ends only
 /// as released or expired, both terminal: an ended lease never shows as active
-/// again. `ended` is what this step ended, `before` what earlier steps did.
+/// again. `lapsed` and `released` are what this step ended, `before` what earlier steps did.
 pub(crate) fn check_transitions(
     pre: &Snapshot,
     post: &Snapshot,
-    ended: &[Lease],
-    before: &BTreeMap<LeaseId, Lease>,
+    lapsed: &[Lease],
+    released: Option<LeaseId>,
+    before: &BTreeSet<LeaseId>,
 ) {
     for pocket in &pre.pockets {
         let after =
@@ -303,7 +344,11 @@ pub(crate) fn check_transitions(
             "transition-rejected.Pocket.status: {} {edge:?}",
             pocket.key
         );
-        let lease_ended = ended.iter().any(|lease| lease.pocket_key == pocket.key);
+        let lease_ended = lapsed.iter().any(|lease| lease.pocket_key == pocket.key)
+            || pre
+                .leases
+                .iter()
+                .any(|lease| Some(lease.id) == released && lease.pocket_key == pocket.key);
         check_records(&pocket.records, &after.records, lease_ended);
     }
     for pocket in post
@@ -317,30 +362,7 @@ pub(crate) fn check_transitions(
             "a pocket is created queued"
         );
     }
-    for lease in &post.leases {
-        assert_eq!(
-            lease.status,
-            LeaseStatus::Active,
-            "the registry holds only active leases"
-        );
-        assert!(
-            !before.contains_key(&lease.id) && find(ended, |e| e.id == lease.id).is_none(),
-            "transition-terminal.Lease.status: ended lease {} is active again",
-            lease.id
-        );
-    }
-    for lease in &pre.leases {
-        if find(&post.leases, |l| l.id == lease.id).is_some() {
-            continue;
-        }
-        let end = find(ended, |e| e.id == lease.id).expect("an active lease leaves only by ending");
-        let edge = (lease_state(lease.status), lease_state(end.status));
-        assert!(
-            LEASE_EDGES.contains(&edge),
-            "transition-rejected.Lease.status: {} {edge:?}",
-            lease.id
-        );
-    }
+    check_lease_transitions(pre, post, lapsed, released, before);
     assert!(
         post.last_lease_id >= pre.last_lease_id,
         "LeaseIdsNeverReused: last_lease_id moved backwards from {} to {}",
@@ -627,11 +649,13 @@ fn granted_not_after_latest_rejects_a_lease_granted_in_the_future() {
 #[test]
 #[should_panic(expected = "EndedNotAfterLatest")]
 fn ended_not_after_latest_rejects_a_lease_ended_in_the_future() {
-    let mut fixture = Fixture::new();
+    let mut short = crate::fixture::config();
+    short.lease_ttl = std::time::Duration::from_millis(10);
+    let mut fixture = Fixture::with_config(short);
     fixture.publish("pk", "k", 1, "v").unwrap();
-    let lease = fixture.pull("c1", 10).lease;
+    fixture.pull("c1", 10);
     fixture.at(10);
-    let (_, ended) = fixture.release("c1", lease).unwrap();
+    let ended = fixture.tick().lapsed.into_iter().next().unwrap();
     ended_not_after_latest(&ended, T0);
 }
 

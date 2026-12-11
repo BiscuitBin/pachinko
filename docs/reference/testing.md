@@ -195,7 +195,7 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 106 scenarios, each with the one library test whose `// scenario:` tag pins it,
+The 108 scenarios, each with the one library test whose `// scenario:` tag pins it,
 found by `rg -n 'scenario: S0NN'`, and for the eighteen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
@@ -287,7 +287,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S081 | Scenario D: an unsettled held version is superseded at the lease's end, by release or lapse, and the newer version takes its position | core, decision:0020 | `crates/libpachinko/tests/queue/lease.rs`, `scenario_d_an_unsettled_version_is_superseded_at_the_end_and_v3_takes_its_position` | |
 | S082 | A publish onto a held record is judged alike whether it is unsettled, acked or nacked: higher defers, a second higher sheds the deferred version, equal is rejected, lower is stale | edge, decision:0020 | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_onto_a_held_record_is_judged_alike_whether_it_is_unsettled_acked_or_nacked` | |
 | S083 | Publishing again at the held rank is rejected while nothing is deferred and stale once a newer version is | edge | `crates/libpachinko/tests/queue/publish.rs`, `publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferred_then_stale` | |
-| S084 | A repeat ack or nack answers like the first, extends the lease and changes nothing else | edge, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else` | |
+| S084 | A repeat ack or nack answers the new `expires_at` like a first mark, extends the lease and changes nothing else | edge, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else` | |
 | S085 | A changed mark is refused as a mark conflict and changes nothing, not even the lease's expiry, and leaves the latest time alone | edge, wire, decision:0020 | `crates/libpachinko/tests/queue/settle.rs`, `a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing` | `crates/pachinko/tests/http.rs`, `a_changed_mark_is_refused_as_mark_conflict_and_changes_nothing_over_http` (driver `changed_mark_refused`) |
 | S086 | A repeat nack keeps the first nack's time | edge | `crates/libpachinko/tests/queue/settle.rs`, `a_repeat_nack_keeps_the_first_nacks_time` | |
 | S087 | A pocket whose records were all acked or nacked idles on release and on lapse | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse` | |
@@ -311,7 +311,9 @@ went with joining (decision 0027), and the two ids are not reused.
 | S105 | A claim reads the clock once, and a non-rising lease id (zero, active repeat, lower id, or forgotten lease id) fails without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_reads_the_clock_once_and_a_non_rising_lease_id_fails_without_changing_state` | |
 | S106 | A claim fails on a non-UUIDv7 id (wrong version or variant), a timestamp at or past `2^48` ms, or an exhausted source without changing state or held time | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_claim_fails_on_non_v7_out_of_range_or_exhausted_id_without_changing_state` | |
 | S107 | Every lease has a unique id at or below the last granted (`UniqueLeaseId`, `LeaseIdsBelowLast`) | core, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `every_lease_has_a_unique_id_at_or_below_the_last_granted` | |
-| S108 | A publish with a rank outside signed 64-bit range (`-2^63` to `2^63 - 1`, `RankOutOfRange`) is refused first and changes nothing, on fresh and existing keys and across a whole batch | edge, wire, decision:0025 | `crates/libpachinko/src/ids.rs`, the `compile_fail` doctests on `Rank` | `crates/pachinko/tests/http.rs`, `out_of_range_and_non_integer_ranks_are_refused_with_bad_request` (driver `out_of_range_ranks`) |
+| S108 | A publish into a parked pocket with no records revives it | edge | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_into_a_parked_pocket_with_no_records_revives_it` | |
+| S109 | Publishing a key an idle pocket once held and lost answers `NewKey` and revives it at the back | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` | |
+| S110 | A publish with a rank outside signed 64-bit range (`-2^63` to `2^63 - 1`, `RankOutOfRange`) is refused first and changes nothing, on fresh and existing keys and across a whole batch | edge, wire, decision:0025 | `crates/libpachinko/src/ids.rs`, the `compile_fail` doctests on `Rank` | `crates/pachinko/tests/http.rs`, `out_of_range_and_non_integer_ranks_are_refused_with_bad_request` (driver `out_of_range_ranks`) |
 
 ## Coverage
 

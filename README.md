@@ -46,7 +46,7 @@ sequenceDiagram
     C1->>Q: pull
     Q-->>C1: batch [k1 rank 1] and a lease on tenant-a
     C1->>Q: ack k1
-    Q-->>C1: acked
+    Q-->>C1: new expires_at
 ```
 
 One pocket has one consumer at a time. A second consumer gets a different pocket, and a
@@ -63,12 +63,12 @@ sequenceDiagram
     C2->>Q: pull
     Q-->>C2: lease on tenant-b, never tenant-a
     C2->>Q: ack k1
-    Q-->>C2: acked
+    Q-->>C2: new expires_at
     Note over C1: goes quiet
     Note over Q: the lease timer lapses c1's lease
     Note over Q: tenant-a keeps its place at the front
     C2->>Q: release
-    Q-->>C2: idle, tenant-b has no records left
+    Q-->>C2: idle and lease id, tenant-b has no records left
     C2->>Q: pull
     Q-->>C2: lease on tenant-a
 ```
@@ -95,10 +95,10 @@ sequenceDiagram
     Note over Q: c1 still holds rank 2
     Note over Q: rank 3 waits for the lease
     C1->>Q: ack k1
-    Q-->>C1: acked
+    Q-->>C1: new expires_at
     Note over Q: k1 stays held at rank 2 until the lease ends
     C1->>Q: release
-    Q-->>C1: queued
+    Q-->>C1: queued and lease id
     Note over Q: rank 2 is consumed and rank 3 is queued
     C1->>Q: pull
     Q-->>C1: lease on tenant-a, batch [k1 rank 3]

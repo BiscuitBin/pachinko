@@ -94,13 +94,15 @@ caller sends: nothing registers it, so `pull` accepts an id the first time it is
 and `lease_view` returns `None` for any id with no active lease and refuses nothing.
 
 The lease actions each name the consumer id and the `LeaseId` its pull returned, and
-each refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark the held record and return a
-`SettleOutcome`, `Acked` or `Nacked`, a repeat answering as the first mark did; the
-other mark is refused with `MarkConflict`. The record stays held, and
-`lease_view` exposes the active lease's `lease_id` beside its pocket key, expiry and
-each held record's `Mark` in a `MarkedRecord`, until the lease ends.
-`renew` returns the lease's new `expires_at`, a `Timestamp`. `release` returns a
-`PocketFate`, `Queued` or `Idle`, with the ended `Lease`. `tick` advances the queue's
+each refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark
+the held record and return the lease's new `expires_at`, a `Timestamp`, for a first
+mark and a repeat alike; the other mark is refused with `MarkConflict`. The record stays
+held, and `lease_view` exposes the active lease's `lease_id` beside its pocket key,
+expiry and each held record's `Mark` in a `MarkedRecord`, until the lease ends. `renew`
+also returns the lease's new `expires_at`, a `Timestamp`. `release` returns a pair of
+`PocketFate`, `Queued` or `Idle`, and the ended lease's `LeaseId`; the ended `Lease`
+itself is not returned there, though a lapse still puts ended `Lease`s in `TickReport`.
+`tick` advances the queue's
 latest time to `max(now, latest)`, lapses due leases earliest `expires_at` first with
 ties in grant order, decays due superseded records then dead letters earliest
 `expires_at` first then creation order, refuses nothing, and returns a `TickReport`: the

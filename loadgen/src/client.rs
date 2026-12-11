@@ -198,7 +198,7 @@ impl Client {
             .ok_or_else(|| format!("GET {path}: 200 {reply} carries no expires_at"))
     }
 
-    /// `POST /leases/{lease}/ack`: 200 carrying `acked`.
+    /// `POST /leases/{lease}/ack`: 200 carrying `expires_at`.
     pub(crate) fn ack(
         &self,
         lease_id: &str,
@@ -208,13 +208,12 @@ impl Client {
         let path = format!("/leases/{lease_id}/ack");
         let body = json!({"consumer_id": consumer_id, "record_key": record_key});
         let reply = self.expect("POST", &path, Some(&body), 200)?;
-        match reply.get("outcome").and_then(Value::as_str) {
-            Some("acked") => Ok(()),
-            _ => Err(format!("POST {path}: 200 {reply} is not acked")),
-        }
+        ack_expires_at(&reply)
+            .map(|_| ())
+            .ok_or_else(|| format!("POST {path}: 200 {reply} carries no expires_at"))
     }
 
-    /// `POST /leases/{lease}/release`: 200 carrying `queued` or `idle`.
+    /// `POST /leases/{lease}/release`: 200 carrying `queued` or `idle` and `lease_id`.
     pub(crate) fn release(&self, lease_id: &str, consumer_id: &str) -> Result<(), String> {
         let path = format!("/leases/{lease_id}/release");
         let reply = self.expect(
@@ -223,13 +222,29 @@ impl Client {
             Some(&json!({"consumer_id": consumer_id})),
             200,
         )?;
-        match reply.get("pocket").and_then(Value::as_str) {
-            Some("queued" | "idle") => Ok(()),
-            _ => Err(format!(
-                "POST {path}: 200 {reply} is neither queued nor idle"
-            )),
+        if release_matches(&reply, lease_id) {
+            Ok(())
+        } else {
+            Err(format!(
+                "POST {path}: 200 {reply} carries no queued/idle pocket and matching lease_id"
+            ))
         }
     }
+}
+
+/// An ack reply's `expires_at`, or `None` when missing, non-integer, or still carrying `outcome`.
+fn ack_expires_at(reply: &Value) -> Option<u64> {
+    if reply.get("outcome").is_some() {
+        return None;
+    }
+    reply.get("expires_at")?.as_u64()
+}
+
+/// Whether a release reply names `queued` or `idle` and the released `lease_id`.
+fn release_matches(reply: &Value, expected_lease_id: &str) -> bool {
+    let pocket = reply.get("pocket").and_then(Value::as_str);
+    let lease_id = reply.get("lease_id").and_then(Value::as_str);
+    matches!(pocket, Some("queued" | "idle")) && lease_id == Some(expected_lease_id)
 }
 
 /// A batch reply's parts, or `None` when one is missing or of the wrong type.
@@ -270,7 +285,9 @@ pub(crate) fn zero_payload(bytes: usize) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{Pull, batch, batch_request, publish_request, zero_payload};
+    use super::{
+        Pull, ack_expires_at, batch, batch_request, publish_request, release_matches, zero_payload,
+    };
 
     #[test]
     fn the_zero_payload_is_padded_base64_of_its_length() {
@@ -325,5 +342,41 @@ mod tests {
         }
         let keyless = json!({"lease_id": "l", "pocket_key": "p", "expires_at": 5, "records": [{}]});
         assert!(batch(&keyless).is_none());
+    }
+
+    #[test]
+    fn an_ack_reply_carries_expires_at_alone() {
+        assert_eq!(ack_expires_at(&json!({"expires_at": 5})), Some(5));
+        assert_eq!(ack_expires_at(&json!({"outcome": "acked"})), None);
+        assert_eq!(
+            ack_expires_at(&json!({"expires_at": 5, "outcome": "acked"})),
+            None
+        );
+        assert_eq!(
+            ack_expires_at(&json!({"expires_at": 5, "outcome": "nacked"})),
+            None
+        );
+        assert_eq!(ack_expires_at(&json!({"expires_at": "5"})), None);
+    }
+
+    #[test]
+    fn a_release_reply_carries_pocket_fate_and_lease_id() {
+        assert!(release_matches(
+            &json!({"pocket": "queued", "lease_id": "l1"}),
+            "l1"
+        ));
+        assert!(release_matches(
+            &json!({"pocket": "idle", "lease_id": "l1"}),
+            "l1"
+        ));
+        assert!(!release_matches(
+            &json!({"pocket": "queued", "lease_id": "other"}),
+            "l1"
+        ));
+        assert!(!release_matches(&json!({"pocket": "queued"}), "l1"));
+        assert!(!release_matches(
+            &json!({"pocket": "parked", "lease_id": "l1"}),
+            "l1"
+        ));
     }
 }
