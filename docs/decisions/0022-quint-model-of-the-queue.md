@@ -38,6 +38,19 @@ requires: []
 > ([decision 0025](0025-caller-contract.md)), bringing the model to 10 rules, 39
 > properties, 10 witnesses and 21 mutants; see the dated note under "What is true by
 > representation".
+>
+> **Note of 2026-12-11.** T47 added `StartDeployment` and scoped the five config
+> invariants to a started deployment (`Queues.count > 0 implies config.<bound>`). In the
+> model, `init` transcribes a successful `StartDeployment` (the zero-queue pre-state is
+> implicit, so every reachable state is a started deployment), `StartDeployment`'s
+> config-bound `requires` are `init` conjuncts (`max_pull_batch >= 1` for the one config
+> constant modelled so far), and `PullBatchPositive` stays `max_pull_batch >= 1` over
+> the constant; `quint/mutants/qm05-zero-pull-batch.patch` both sets `max_pull_batch = 0`
+> and drops `max_pull_batch >= 1` from `init` to model a start rule that forgets a bound,
+> with `scripts/verify-quint.sh` unchanged. `firstPosition` is gone (`emptyDeployment`
+> sets `next_position: 0` directly). Counts stay 10 rules, 39 properties, 10 witnesses
+> and 21 mutants; see the dated notes under "Which properties it checks" and "Where the
+> Allium is silent".
 
 ## Context
 
@@ -114,6 +127,21 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   a property that was false on purpose was still reported and a true one still passed,
   so a `verify` neither selects an `assume` nor is stopped by one, and naming one as an
   invariant is an internal error of the CLI.
+
+  Note of 2026-12-11 (T47): `StartDeployment` now states the five config bounds as
+  `requires`, and the five config invariants stay scoped to a started deployment
+  (`Queues.count > 0 implies config.<bound>`). In the model, `init` transcribes a
+  successful `StartDeployment` (the zero-queue pre-state is implicit, so every reachable
+  state is a started deployment), each modelled config-bound `requires` is an `init`
+  conjunct (`max_pull_batch >= 1` so far), and `PullBatchPositive` stays
+  `max_pull_batch >= 1` over the constant. When `init` requires `max_pull_batch >= 1`,
+  setting `max_pull_batch = 0` alone leaves no start state, which Apalache reports as a
+  deadlock at an empty `[State 0]` (`error: reached a deadlock`) that
+  `scripts/verify-quint.sh` (`is_cex`) refuses. On 2026-12-11 the maintainer ruled that
+  `init` keeps the conjunct and `quint/mutants/qm05-zero-pull-batch.patch` both sets
+  `max_pull_batch = 0` in `pachinko_walk` and drops `max_pull_batch >= 1` from `init`,
+  modelling a start rule that forgets a bound so `PullBatchPositive` catches the invalid
+  start in state 0 with `scripts/verify-quint.sh` unchanged.
 - `Canary`, which is false on purpose after any step.
 
 No definition uses Quint's `invariant` qualifier, so a `verify` checks only the
@@ -435,6 +463,11 @@ The maintainer ruled on each on 2026-12-01, and each stays open in the specifica
   gives `next_position` no first value. The model reads it from a constant,
   `firstPosition`, which `pachinko_walk` sets to 0, and no property reads an absolute
   position. T47 settles it in the Allium.
+
+  Note of 2026-12-11: done (T47). `StartDeployment` gives `Queue.next_position` the
+  first value `0` and drops `given`, so `const firstPosition: int` and
+  `firstPosition = 0` are gone and `emptyDeployment` sets `next_position: 0` directly.
+  Neither silence remains in the model.
 
 ## Consequences
 
