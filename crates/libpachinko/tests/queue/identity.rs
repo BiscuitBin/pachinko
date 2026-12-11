@@ -12,7 +12,8 @@ use libpachinko::records::{MemoryRecords, Position};
 use libpachinko::testing::PocketStatus;
 use libpachinko::{
     Config, ConfigBound, ConfigBuilder, ConfigError, HeldRecord, LeaseActionError, LeaseId,
-    LeaseStatus, Payload, PocketFate, PocketKey, PullOutcome, Queue, Rank, RecordKey, Timestamp,
+    LeaseStatus, Payload, PocketFate, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
+    Rank, RecordKey, Timestamp,
 };
 
 use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys};
