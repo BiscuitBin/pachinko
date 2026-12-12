@@ -110,7 +110,7 @@ fn a_zero_pull_batch_is_refused() {
     assert!(build(config).is_ok());
 }
 
-// scenario: S111
+// scenario: S113
 // obligation: guarantee.StartRefusals
 // obligation: rule-failure.StartDeployment.2
 // obligation: rule-failure.StartDeployment.3
@@ -165,7 +165,7 @@ fn a_config_breaking_several_bounds_lists_every_broken_bound_in_order() {
     );
 }
 
-// scenario: S110
+// scenario: S112
 // obligation: rule-success.StartDeployment
 // obligation: rule-entity-creation.StartDeployment.1
 // obligation: surface-actor.Deployment

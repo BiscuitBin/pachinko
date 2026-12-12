@@ -48,7 +48,7 @@ from .model import (
     SupersededRecord,
     Timestamp,
 )
-from .pull import Batch, NoPocketAvailable
+from .pull import Batch, NoPocketAvailable, NothingClaimed
 from .rules import Defect, Table, dispatch
 
 # The tables of the events a rule emits, by event type.
@@ -293,8 +293,8 @@ class Queue:
     # one was sent before (`ConsumerIdAcceptedOnFirstUse`): a pull is judged
     # by the Pull rules, and each lease action by the lease it names.
 
-    def pull(self, consumer_id: str, limit: int) -> Batch | NoPocketAvailable:
-        """`Pull(consumer, limit)`: the pull's answer, a `Batch` or `NoPocketAvailable`."""
+    def pull(self, consumer_id: str, limit: int) -> Batch | NoPocketAvailable | NothingClaimed:
+        """`Pull(consumer, limit)`: the pull's answer, a `Batch`, `NoPocketAvailable` or `NothingClaimed`."""
         return self._apply(pull.PULL, pull.Pull(consumer_id, limit))
 
     # Ack and nack --------------------------------------------------------

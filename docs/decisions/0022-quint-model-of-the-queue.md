@@ -39,6 +39,11 @@ requires: []
 > properties, 10 witnesses and 21 mutants; see the dated note under "What is true by
 > representation".
 >
+> **Note of 2026-12-10.** T46 added `limit >= 1` to `guard_PullClaimsFrontPocket` and
+> `guard_PullFindsNoPocket` and added `PullClaimsNothing` (`NothingClaimed`)
+> ([decision 0025](0025-caller-contract.md)), bringing the model to 11 rules, 40
+> properties, 11 witnesses and 23 mutants; see the dated note under "What is true by
+> representation".
 > **Note of 2026-12-11.** T47 added `StartDeployment` and scoped the five config
 > invariants to a started deployment (`Queues.count > 0 implies config.<bound>`). In the
 > model, `init` transcribes a successful `StartDeployment` (the zero-queue pre-state is
@@ -48,8 +53,8 @@ requires: []
 > the constant; `quint/mutants/qm05-zero-pull-batch.patch` both sets `max_pull_batch = 0`
 > and drops `max_pull_batch >= 1` from `init` to model a start rule that forgets a bound,
 > with `scripts/verify-quint.sh` unchanged. `firstPosition` is gone (`emptyDeployment`
-> sets `next_position: 0` directly). Counts stay 10 rules, 39 properties, 10 witnesses
-> and 21 mutants; see the dated notes under "Which properties it checks" and "Where the
+> sets `next_position: 0` directly). Counts stay as T46 left them, 11 rules, 40 properties,
+> 11 witnesses and 23 mutants; see the dated notes under "Which properties it checks" and "Where the
 > Allium is silent".
 
 ## Context
@@ -370,6 +375,16 @@ has 10 rules, 39 properties, 10 witnesses and 21 mutants. Its 21 mutants aim at 
 distinct properties, so 20 of the 39 have none; the count of twenty-three of the forty
 under "Consequences" dated from QM05.
 
+Note of 2026-12-10: T46 added `limit >= 1` to `guard_PullClaimsFrontPocket` and
+`guard_PullFindsNoPocket` and added `PullClaimsNothing` (`NothingClaimed`)
+([decision 0025](0025-caller-contract.md)). Counted from the parsed model, it now has
+11 rules, 40 properties, 11 witnesses and 23 mutants, with `t46-pull-below-one-claims-pocket`
+aimed at `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` aimed at
+`effect_PullClaimsNothing` (20 distinct properties targeted by the 23 mutants). With a
+fourth pull rule, the pull rules under "Consequences" are four: `LeaseHolderPullsWithinLease`
+says that a pull by a consumer with an active lease in `prev` fires none of the other
+three, where that section says "neither other pull rule".
+
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under
 the Allium's name, read from the ghosts and from no history. `OldestFirst` and the
@@ -389,7 +404,8 @@ lease. No batch holds a key twice: `isOldestBatch` asks positions to rise strict
 along the batch. A batch is answered only by `PullWithinLease` or
 `PullClaimsFrontPocket`. Beside an empty `fired` it fails
 `UnansweredStepChangesNothing`. Beside any other rule that answers a step it fails that
-rule's effect, which asks for no answer or for `NoPocketAvailable`. Beside `HoldRecord`
+rule's effect, which asks for no answer, for `Published`, for `Released`, for
+`NoPocketAvailable`, or for `NothingClaimed`. Beside `HoldRecord`
 or `RequeueUnsettledRecord` without the rule that sends its trigger it fails
 `FiredMatchesGuards`. A batch under a lease names a lease that was active, or that the
 step created,

@@ -33,7 +33,16 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `Renewed`, `DeferBehindHeldVersion`, the idle release (`ReleaseIdlesEmptyPocket`), and
   `Batch.expires_at` are not yet modelled (`QM06`/`QM07`/`QM09`); the Python double
   aligns on all twelve answers and `Batch.expires_at`. Two new catalog scenarios pin
-  the revive corners, each answering `NewKey` (`S108` and `S109`; 107 scenarios total).
+  the revive corners, each answering `NewKey` (`S108` and `S109`; 107 scenarios total, 109 with T46's `S110` and `S111`).
+- BREAKING: a pull with `limit < 1` by a consumer with no active lease claims no pocket,
+  draws no lease id, reads no clock (leaving `Queue::latest` unchanged) and returns
+  `PullOutcome::NothingClaimed` whether or not a pocket is queued (decision 0025 and
+  `tickets/T46-no-claim-without-records.md`). Inside a held lease, `PullWithinLease` is
+  unchanged: a limit below 1 still extends the lease and returns an empty `Batch`. The
+  specification adds `requires: limit >= 1` to `PullClaimsFrontPocket` and
+  `PullFindsNoPocket`, adds `rule PullClaimsNothing` (`ensures: NothingClaimed(consumer)`),
+  rewords `OldestFirst`, updates catalog rows `S031` and `S032` and adds `S110` and
+  `S111` (109 scenarios total).
 - BREAKING: `ConfigError` replaces `MaxConsecutiveExpiriesZero` and `MaxPullBatchZero`
   with the single variant `ConfigError::ConfigRefused(ConfigViolations)`, reporting every
   broken configuration bound in the specification's declared order (`ConfigBound`:
@@ -50,8 +59,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `Timekeeping` (and `Pocket.queue` for temporal rules), scopes the five config invariants
   to `Queues.count > 0 implies config.<bound>`, and fixes fresh-start initial values at
   `next_position: 0`, `latest: earliest_timestamp()` (a floor with no clock read at start)
-  and `last_lease_id: 0` (`32` rules, `4` surfaces, `40` invariants, `109` catalog
-  scenarios with new `S110` and `S111`). The Quint model (`quint/pachinko.qnt`) requires
+  and `last_lease_id: 0` (`33` rules, `4` surfaces, `40` invariants, `111` catalog
+  scenarios with new `S112` and `S113`). The Quint model (`quint/pachinko.qnt`) requires
   `max_pull_batch >= 1` in `init`, drops `firstPosition` for `0`, and retargets
   `quint/mutants/qm05-zero-pull-batch.patch` to both set `max_pull_batch = 0` and drop
   that guard from `init` (decision 0022).
@@ -97,7 +106,7 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   for any consumer id with no active lease, whether or not the id was ever sent before.
   A `ConsumerId` is whatever the caller sends with a pull, ack, nack, renew or release,
   and it is accepted on first use: `Queue::pull` by an id never seen before claims a
-  pocket, and a lease action by one is answered by the lease refusals alone,
+  pocket when its `limit` is 1 or more and one is queued, and a lease action by one is answered by the lease refusals alone,
   `LeaseNotActive` and then `LeaseNotYours`, with no check of the id. `PullError` is
   left with `LeaseId`. One id holds at most one active lease, so callers that send the
   same id share it, and nothing detects that. The queue's index from a consumer id to
@@ -299,6 +308,11 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `POST /leases/{lease_id}/release` answers
   `200 {"pocket": "queued" | "idle", "lease_id": "<uuidv7>"}`, carrying the ended lease's
   id beside the pocket's fate; `loadgen` parses both updated shapes.
+- BREAKING: `POST /consumers/{consumer_id}/pull` with `limit` below 1 by a consumer id
+  with no active lease claims no pocket and answers 200 `{"outcome": "nothing_claimed"}`
+  whether or not a pocket is queued (decision 0025 and
+  `tickets/T46-no-claim-without-records.md`). Inside a held lease, it still extends the
+  lease and returns an empty batch.
 - `pachinko serve` parses the five specification flags (`--lease-ttl-ms`,
   `--max-consecutive-expiries`, `--max-pull-batch`, `--superseded-ttl-ms`,
   `--dead-letter-ttl-ms`) as signed integers through `libpachinko::ConfigBuilder`, so
@@ -332,7 +346,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - BREAKING: a publish names no publisher. The body of
   `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`.
 - A consumer id is accepted on first use, by decision 0027.
-  `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket.
+  `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket
+  when its `limit` is 1 or more and one is queued.
   `GET /consumers/{consumer_id}/lease` answers 204 for every id that holds no lease,
   where it answered 404 for an id that had not joined. The four lease routes check no
   consumer id: they answer 409 `lease_not_active` and then 403 `lease_not_yours`, as

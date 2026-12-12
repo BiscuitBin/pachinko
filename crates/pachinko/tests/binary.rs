@@ -100,7 +100,7 @@ fn negative_ttls_and_bad_limits_are_refused_as_invalid_configuration() {
     }
 }
 
-// S111 service half: several broken specification flags report every broken
+// S113 service half: several broken specification flags report every broken
 // bound in `docs/specs/pachinko.allium`'s declared order.
 // obligation: guarantee.StartRefusals
 #[test]

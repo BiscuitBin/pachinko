@@ -71,7 +71,7 @@ a value between threads, copy it or print it. Public structs and enums are
 invariants of [the agent contract](agent-contract.md). Every refusal is a variant of a
 `thiserror` enum for its operation (`PublishError`, `PullError`, `LeaseActionError`,
 `ConfigError`), and an outcome that is not a refusal, such as
-`NoPocketAvailable`, is a variant of the operation's outcome instead. A start whose config
+`NoPocketAvailable` or `NothingClaimed`, is a variant of the operation's outcome instead. A start whose config
 breaks one or more specification bounds fails with
 `ConfigError::ConfigRefused(ConfigViolations)`, whose `bounds()` lists every broken
 `ConfigBound` in the specification's declared order; `ConfigBuilder` and `Config::check`

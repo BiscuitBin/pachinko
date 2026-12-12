@@ -1,0 +1,14 @@
+# mutant: a pull with a limit below 1 by a consumer with no lease claims the front pocket
+# instance: pachinko_walk
+# property: OldestFirst
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -430,8 +430,6 @@
+     // when: Pull(consumer, limit)
+     // requires: not exists Lease{consumer: consumer, status: active}
+     consumer_active_leases(s, consumer).size() == 0,
+-    // requires: limit >= 1
+-    limit >= 1,
+     // let free = Pockets where status = queued
+     // requires: free.count > 0
+     queued_pockets(s).size() > 0,

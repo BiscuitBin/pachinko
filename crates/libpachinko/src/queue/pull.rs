@@ -1,5 +1,5 @@
-//! Pull: `PullWithinLease`, `PullClaimsFrontPocket` and `PullFindsNoPocket`, with
-//! `HoldRecord` for each record handed out.
+//! Pull: `PullWithinLease`, `PullClaimsFrontPocket`, `PullFindsNoPocket` and
+//! `PullClaimsNothing`, with `HoldRecord` for each record handed out.
 
 use super::Queue;
 use super::leases::Grant;
@@ -18,16 +18,21 @@ fn batch_size(limit: i64, max_pull_batch: u32) -> usize {
 
 impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// `Pull`. With an active lease, the lease is extended to `now + lease_ttl` and
-    /// its pocket's oldest queued records are held (`PullWithinLease`). Without
-    /// one, the queued pocket with the smallest position is leased under a new
-    /// lease granted now and expiring at `now + lease_ttl`, and its oldest queued
-    /// records held (`PullClaimsFrontPocket`). Without one and with no queued
-    /// pocket, [`PullOutcome::NoPocketAvailable`] (`PullFindsNoPocket`). A batch
-    /// holds `min(limit, max_pull_batch)` records, none when `limit` is not
-    /// positive, and carries the lease's `expires_at` as this pull left it.
+    /// its pocket's oldest queued records are held (`PullWithinLease`), an empty
+    /// batch included when `limit` is below 1. Without an active lease: when
+    /// `limit < 1`, [`PullOutcome::NothingClaimed`] (`PullClaimsNothing`), claiming
+    /// no pocket, reading no clock and drawing no lease id whether or not a pocket
+    /// is queued; when `limit >= 1` and a pocket is queued, the queued pocket with
+    /// the smallest position is leased under a new lease granted now and expiring
+    /// at `now + lease_ttl`, and its oldest queued records held
+    /// (`PullClaimsFrontPocket`); when `limit >= 1` and no pocket is queued,
+    /// [`PullOutcome::NoPocketAvailable`] (`PullFindsNoPocket`). A batch holds
+    /// `min(limit, max_pull_batch)` records (none when `limit < 1` inside a held
+    /// lease) and carries the lease's `expires_at` as this pull left it.
     ///
-    /// Only a claim draws a lease id, once, and only after it finds a queued
-    /// pocket: a pull within a lease and a pull that finds no pocket never draw.
+    /// Only a claim draws a lease id, once, and only after checking `limit >= 1`
+    /// and finding a queued pocket: a pull within a lease, a pull with `limit < 1`
+    /// and no lease, and a pull that finds no pocket never draw.
     ///
     /// # Errors
     ///
@@ -36,8 +41,8 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// [`LeaseIdError::TimestampOutOfRange`], [`LeaseIdError::NotAboveLast`], or
     /// [`LeaseIdError::NotUuidV7`]); the source is not asked again, and the failed
     /// claim changes nothing, `Queue.latest` included. This reports a deployment or
-    /// source defect, never a contract refusal. Finding no pocket is an outcome,
-    /// never an error.
+    /// source defect, never a contract refusal. Finding no pocket or claiming
+    /// nothing is an outcome, never an error.
     ///
     /// ```
     /// use libpachinko::PullOutcome;
@@ -51,17 +56,24 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// assert_eq!(queue.pull(&c, 10), Ok(PullOutcome::NoPocketAvailable));
     /// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
     /// queue.publish(publication).unwrap();
-    /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 0) else { panic!() };
-    /// assert!(records.is_empty());
+    /// assert_eq!(queue.pull(&c, 0), Ok(PullOutcome::NothingClaimed));
     /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 10) else { panic!() };
     /// assert_eq!(records[0].key.as_str(), "rk");
+    /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 0) else { panic!() };
+    /// assert!(records.is_empty());
     /// ```
     pub fn pull(&mut self, consumer_id: &ConsumerId, limit: i64) -> Result<PullOutcome, PullError> {
         let active = self.active_lease(consumer_id);
-        let size = batch_size(limit, self.config.max_pull_batch);
         match active {
-            Some(lease) => Ok(self.pull_within_lease(lease, size)),
-            None => self.claim_front_pocket(consumer_id, size),
+            Some(lease) => {
+                let size = batch_size(limit, self.config.max_pull_batch);
+                Ok(self.pull_within_lease(lease, size))
+            }
+            None if limit < 1 => Ok(PullOutcome::NothingClaimed),
+            None => {
+                let size = batch_size(limit, self.config.max_pull_batch);
+                self.claim_front_pocket(consumer_id, size)
+            }
         }
     }
 

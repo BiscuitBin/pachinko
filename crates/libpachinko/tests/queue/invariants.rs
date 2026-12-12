@@ -376,7 +376,7 @@ pub(crate) fn check_transitions(
 
 /// `OldestFirst`, `ExclusivePocket` and `OneVisitPerKeyPerLease` for one batch,
 /// against the snapshot before the pull. `size` is `min(limit, max_pull_batch)`,
-/// none for a limit that is not positive. A key stays in `handed` until its lease
+/// none for a limit that is not positive inside a held lease. A key stays in `handed` until its lease
 /// ends, acked, nacked or neither, so a key handed out twice under one lease fails
 /// `OneVisitPerKeyPerLease`.
 pub(crate) fn check_batch(
@@ -543,6 +543,7 @@ const WANTED: &[&str] = &[
     "revive Idle",
     "revive Parked",
     "pull NoPocketAvailable",
+    "pull NothingClaimed",
     "pull claims",
     "pull within lease",
     "empty batch",
