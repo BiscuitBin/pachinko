@@ -31,7 +31,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import consuming, decay, expiry, lease_end, publish, pull, settle
+from . import consuming, decay, expiry, lease_end, publish, pull, settle, start
 from .config import Config
 from .consuming import LeaseView
 from .effects import Clock, LeaseIds, is_uuid_v7
@@ -76,8 +76,10 @@ class _State:
     """The queue's mutable state, which only the apply step changes.
 
     It holds nothing for a consumer id: an id is found only in the leases
-    and the dead letters that carry it. `latest` starts at None, strictly
-    before any integer clock reading, so the first timestamped step stamps
+    and the dead letters that carry it. `StartDeployment` initializes
+    `next_position` to 0, `last_lease_id` to 0 and `latest` to None
+    (`earliest_timestamp()`, strictly before any integer clock reading,
+    with no clock read at start), so the first timestamped step stamps
     its reading without holding it back.
     """
 
@@ -256,10 +258,23 @@ class Queue:
     """The deployment's one queue, driven one trigger at a time."""
 
     def __init__(self, config: Config = Config(), *, clock: Clock, lease_ids: LeaseIds) -> None:
-        self._config_values = ConfigValues.of(config)
+        config_values = ConfigValues.of(config)
+        outcome = start.StartOutcome()
+        dispatch(start.START, start.DeploymentView(config_values, queues_count=0), outcome, start.Start())
+        if outcome.created is None:
+            raise Defect("StartDeployment created no Queue")
+        state = _State(
+            next_position=outcome.created.next_position,
+            last_lease_id=outcome.created.last_lease_id,
+            latest=outcome.created.latest,
+        )
+        violations = check(state.snapshot(config_values))
+        if violations:
+            raise InvariantsBroken(violations)
+        self._config_values = config_values
         self._clock = clock
         self._lease_ids = lease_ids
-        self._state = _State()
+        self._state = state
 
     def snapshot(self) -> Snapshot:
         """The inspection seam: the whole committed state, immutable."""

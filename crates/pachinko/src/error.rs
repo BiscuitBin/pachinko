@@ -26,9 +26,14 @@ pub enum ServeError {
     /// The flags set a configuration the library's config check refuses.
     ///
     /// ```
-    /// use libpachinko::ConfigError;
-    /// let error = pachinko::ServeError::from(ConfigError::MaxPullBatchZero);
-    /// assert!(error.to_string().starts_with("invalid configuration: max_pull_batch"));
+    /// use libpachinko::Config;
+    /// let mut config = Config::default();
+    /// config.max_pull_batch = 0;
+    /// let error = pachinko::ServeError::from(config.check().unwrap_err());
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "invalid configuration: the config breaks PullBatchPositive"
+    /// );
     /// ```
     #[error("invalid configuration: {0}")]
     Config(#[from] ConfigError),
@@ -97,7 +102,7 @@ impl ServeError {
 #[cfg(test)]
 mod tests {
     use super::ServeError;
-    use libpachinko::{ConfigError, LeaseIdError};
+    use libpachinko::{Config, ConfigBound, ConfigBuilder, LeaseIdError};
 
     #[test]
     fn io_carries_what_was_being_done_and_the_errors_text() {
@@ -113,11 +118,22 @@ mod tests {
     }
 
     #[test]
-    fn a_config_refusal_names_the_invariant() {
-        let error = ServeError::from(ConfigError::MaxConsecutiveExpiriesZero);
+    fn a_config_refusal_names_every_broken_bound() {
+        let mut config = Config::default();
+        config.max_consecutive_expiries = 0;
+        let single = ServeError::from(config.check().unwrap_err());
         assert_eq!(
-            error.to_string(),
-            "invalid configuration: max_consecutive_expiries must be at least 1 (ExpiryLimitPositive)"
+            single.to_string(),
+            "invalid configuration: the config breaks ExpiryLimitPositive"
+        );
+
+        let mut builder = ConfigBuilder::new();
+        builder.max_pull_batch(0);
+        builder.negative(ConfigBound::LeaseTtlNonNegative);
+        let multiple = ServeError::from(builder.build().unwrap_err());
+        assert_eq!(
+            multiple.to_string(),
+            "invalid configuration: the config breaks PullBatchPositive, LeaseTtlNonNegative"
         );
     }
 

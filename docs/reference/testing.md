@@ -194,7 +194,7 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 109 scenarios, each with the one library test whose `// scenario:` tag pins it,
+The 111 scenarios, each with the one library test whose `// scenario:` tag pins it,
 found by `rg -n 'scenario: S0NN'`, and for the seventeen `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
@@ -207,13 +207,13 @@ went with joining (decision 0027), and the two ids are not reused.
 | --- | --- | --- | --- | --- |
 | S001 | Default `lease_ttl` and `max_pull_batch` apply | core | `crates/libpachinko/tests/queue/identity.rs`, `the_default_lease_ttl_and_pull_batch_apply` | |
 | S002 | Default parking threshold and decay TTLs apply | core | `crates/libpachinko/tests/queue/identity.rs`, `the_default_parking_threshold_and_decay_ttls_apply` | |
-| S003 | `max_consecutive_expiries = 0` is refused | edge | `crates/libpachinko/tests/queue/identity.rs`, `a_zero_expiry_limit_is_refused` | |
-| S004 | `max_pull_batch = 0` is refused | edge | `crates/libpachinko/tests/queue/identity.rs`, `a_zero_pull_batch_is_refused` | |
-| S005 | Negative TTLs are refused | edge | `crates/libpachinko/src/config.rs`, the `compile_fail` doctest on `Config` | |
+| S003 | `max_consecutive_expiries = 0` is refused with `ConfigRefused` naming `ExpiryLimitPositive`; `1` is admitted | edge, decision:0025 | `crates/libpachinko/tests/queue/identity.rs`, `a_zero_expiry_limit_is_refused` | |
+| S004 | `max_pull_batch = 0` is refused with `ConfigRefused` naming `PullBatchPositive`; `1` is admitted | edge, decision:0025 | `crates/libpachinko/tests/queue/identity.rs`, `a_zero_pull_batch_is_refused` | |
+| S005 | Negative TTLs are refused: by type at compile time in the Rust library (`Duration`), and at run time with `ConfigRefused` in the service CLI and the double | edge, decision:0025 | `crates/libpachinko/src/config.rs`, the `compile_fail` doctests on `Config`; service CLI: `crates/pachinko/tests/binary.rs`, `negative_ttls_and_bad_limits_are_refused_as_invalid_configuration` | |
 | S006 | A zero `lease_ttl` lapses at the instant of grant | edge | `crates/libpachinko/tests/queue/expiry.rs`, `a_zero_lease_ttl_lapses_at_the_instant_of_grant` | |
 | S007 | Zero superseded and dead-letter TTLs decay at once, the dead letter at its lease's end | edge | `crates/libpachinko/tests/queue/decay.rs`, `zero_superseded_and_dead_letter_ttls_decay_at_once` | |
 | S008 | `max_pull_batch = 1` caps every pull at one record | edge | `crates/libpachinko/tests/queue/identity.rs`, `a_pull_batch_of_one_caps_every_pull_at_one_record` | |
-| S011 | Publish into a new pocket creates a queued pocket and record | core | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record` | |
+| S011 | Publish into a new pocket creates a queued pocket and record starting from `StartDeployment`'s `next_position` 0 | core | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record` | |
 | S012 | Publish of a new key appends to an existing pocket | core | `crates/libpachinko/tests/queue/publish.rs`, `a_publish_of_a_new_key_appends_to_an_existing_pocket` | |
 | S013 | The same record key in two pockets is two records | edge | `crates/libpachinko/tests/queue/publish.rs`, `the_same_record_key_in_two_pockets_is_two_records` | |
 | S014 | Supersede replaces rank and payload in place | core | `crates/libpachinko/tests/queue/publish.rs`, `a_supersede_replaces_rank_and_payload_in_place_and_sheds_the_loser` | |
@@ -314,6 +314,8 @@ went with joining (decision 0027), and the two ids are not reused.
 | S109 | Publishing a key an idle pocket once held and lost answers `NewKey` and revives it at the back | edge | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` | |
 | S110 | A pull with a limit below 1 and no lease answers NothingClaimed with no pocket queued | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued` | |
 | S111 | A pull with limit 0, -1 or i64::MIN inside a held lease extends the lease with an empty batch | edge, decision:0025 | `crates/libpachinko/tests/queue/pull.rs`, `a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch` | |
+| S112 | Starting a deployment at all five boundary values (limits 1, TTLs 0) creates the Queue with `next_position = 0`, `latest = earliest_timestamp()` without reading the clock, and `last_lease_id = 0` | core, edge | `crates/libpachinko/tests/queue/identity.rs`, `a_start_at_the_bounds_creates_the_queue_without_reading_the_clock` | |
+| S113 | A config breaking several bounds is refused with `ConfigRefused` naming every broken bound in declared module order and creates no Queue (library and service CLI) | edge, decision:0025 | `crates/libpachinko/tests/queue/identity.rs`, `a_config_breaking_several_bounds_lists_every_broken_bound_in_order`; service CLI: `crates/pachinko/tests/binary.rs`, `several_broken_config_flags_list_every_broken_bound_in_declared_order` | |
 
 ## Coverage
 

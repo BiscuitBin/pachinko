@@ -14,6 +14,13 @@
 //!   `rule-failure.LeaseExpiryKeepsPocketAtFront.3` and
 //!   `rule-failure.LeaseExpiryIdlesEmptyPocket.3`.
 //!
+//! One structural deployment guard is enforced by Rust's constructor boundary
+//! (`@guarantee StartRefusals`):
+//!
+//! - `rule-failure.StartDeployment.1` (`Queues.count = 0`): `Queue::new` creates
+//!   a fresh `Queue` once and `Queue` exposes no restart or second-start method,
+//!   so no caller can invoke `Start` on an existing deployment.
+//!
 //! Guards whose trigger is only ever emitted for an entity the guard then finds,
 //! so the rejection is unreachable; the walk's post-state prediction is what
 //! shows the guard holds:
@@ -471,6 +478,7 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: transition-rejected.Record.status
 // obligation: transition-rejected.Lease.status
 // obligation: transition-terminal.Lease.status
+// obligation: rule-failure.StartDeployment.1
 // obligation: rule-failure.PullWithinLease.2
 // obligation: rule-failure.ReleaseRequeuesPocket.3
 // obligation: rule-failure.ReleaseIdlesEmptyPocket.3

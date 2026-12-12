@@ -145,8 +145,8 @@ the queue from outside.
 | --- | --- |
 | The crate root | `Queue`, its operations and the values they take and return: `Publication`, `PublishOutcome`, `PullOutcome`, `LeaseView`, `PocketFate`, `Lease`, `LeaseStatus`, `TickReport` |
 | The crate root | The names and values: `ConsumerId`, `PocketKey`, `RecordKey`, `Rank`, `Payload`, `HeldRecord`, `Mark`, `MarkedRecord`; `Timestamp`, milliseconds since the Unix epoch; `LeaseId`, a 128-bit UUIDv7 written as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`), and `ParseLeaseIdError` |
-| The crate root | `Config`, the specification's five values with its defaults, and `Config::check` |
-| The crate root | One `thiserror` enum per operation: `PublishError`, `PullError`, `LeaseActionError`, `ConfigError`; and `LeaseIdError`, which `PullError::LeaseId` carries: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7` |
+| The crate root | `Config`, the specification's five values with its defaults, `Config::check`, and `ConfigBuilder` |
+| The crate root | One `thiserror` enum per operation: `PublishError`, `PullError`, `LeaseActionError`, `ConfigError` (`ConfigRefused(ConfigViolations)` reporting `ConfigBound`s in declared order); and `LeaseIdError`, which `PullError::LeaseId` carries: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7` |
 | The crate root | `version()` |
 | `clock` | The `Clock` trait; `FakeClock` |
 | `lease_ids` | The `LeaseIds` trait; `CountingLeaseIds`; `next_uuid_v7` |
@@ -159,7 +159,7 @@ lease-id source and the store a queue is built over come from the seam modules. 
 re-exports the root's items from five private modules:
 `queue` holds `Queue` and the values of the first row; `ids` the names and values with
 `HeldRecord`, `Mark`, `MarkedRecord`, `LeaseId` and `ParseLeaseIdError`; `timestamp` holds `Timestamp`; `config`
-holds `Config`; and `error` the six enums. `LeaseId` sits in `ids` rather than in a
+holds `Config` and `ConfigBuilder`; and `error` the error enums beside `ConfigBound` and `ConfigViolations`. `LeaseId` sits in `ids` rather than in a
 module of its own because gate 7 measures coupling for each top-level module: with a
 third value module `error` imported two modules, which made it less stable than `config`,
 its dependent, and failed the stable-dependencies check, and it left `queue` exactly at

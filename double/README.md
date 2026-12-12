@@ -21,7 +21,7 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 109 scenarios in the
+of tests run. The suite holds a tagged test for each of the 111 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
 the 40 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
@@ -48,6 +48,7 @@ it; the outcome only writes. The rule modules follow the specification's section
 
 | Section of the specification | Module |
 | --- | --- |
+| Deployment start | `start.py` |
 | Publish, and the `PocketTouched` revivals | `publish.py` |
 | Pull, and `HoldRecord` | `pull.py` |
 | Ack and nack; Renew and release | `settle.py` |
@@ -299,7 +300,9 @@ stateDiagram-v2
 ### Rules
 
 The trigger is what the rule's `when:` names: an event, or for a clock trigger the
-`Entity.field` it waits on (`Tick` for `Tick()`).
+`Entity.field` it waits on (`Tick` for `Tick(queue)`). The double's own trigger objects
+omit the specification's `queue` argument because each `Queue` method acts on its own
+queue.
 
 Each module is a box. A stadium is a trigger, blue for an action or a clock trigger and
 amber for an internal event a rule emits; under its name is its table, the trigger in
@@ -314,6 +317,9 @@ Dotted edges draw only internal events, not the answers rules emit back to a cal
 
 ```mermaid
 flowchart LR
+    subgraph start["start.py"]
+        t_start(["Start<br/>START"]) --> StartDeployment
+    end
     subgraph publish["publish.py"]
         t_pub(["Publish<br/>PUBLISH"])
         t_pub --> PublishIntoNewPocket & PublishNewKey & Supersede & DeferBehindHeldVersion & DropStalePublish
@@ -350,7 +356,7 @@ flowchart LR
     ReleaseRequeuesPocket & ReleaseIdlesEmptyPocket & LeaseExpiryParksPocket & LeaseExpiryKeepsPocketAtFront & LeaseExpiryIdlesEmptyPocket --> end_lease
     classDef trigger fill:#e8f0fe,stroke:#1a56db,color:#000
     classDef event fill:#fef3c7,stroke:#b45309,color:#000
-    class t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_tick,t_lexp,t_sexp,t_dexp trigger
+    class t_start,t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_tick,t_lexp,t_sexp,t_dexp trigger
     class t_touch,t_handed,t_lapsed,t_freed event
 ```
 
@@ -409,9 +415,10 @@ entity in the specification; the rest are top level.
 | `HeldNackNotAfterLatest` | top level | `_held_nack_not_after_latest` |
 | `DeadLetterNackNotAfterLatest` | top level | `_dead_letter_nack_not_after_latest` |
 
-The five config invariants are also enforced when a `Config` is made: one that breaks
-them raises `ConfigRefused` (N09). Each invariant's positive control, a hand-built state
-that breaks it, is in `tests/test_invariants.py`.
+The five config bounds are enforced by `StartDeployment` when starting a deployment
+(and by `Config` when built): a config that breaks any bound raises `ConfigRefused`
+naming every broken bound in declared order (`StartRefusals`). Each invariant's positive
+control, a hand-built state that breaks it, is in `tests/test_invariants.py`.
 
 ## What stands in for time and for the implementation
 
@@ -492,10 +499,10 @@ newer rank arrives and is deferred behind it; what happens when the lease ends d
 `c1`'s mark. The tagged tests in `tests/test_endings.py` run each scenario both ways, by
 release and by lapse. Here A and C end by release and B and D by lapse.
 
-The positions printed below rest on the double's first position, 0 (N04); the lease id
-`528914269453437118709760` is the zero-seeded version 7 UUID `SequentialLeaseIds`
-produces at `now = 0` (`ver = 7`, `var = 2`, N05). Only the positions' order and the
-lease id's strict rise and UUIDv7 shape are the specification's.
+The positions printed below start from `StartDeployment`'s first position, 0; the lease
+id `528914269453437118709760` is the zero-seeded version 7 UUID `SequentialLeaseIds`
+produces at `now = 0` (`ver = 7`, `var = 2`, N05). Only the lease id's strict rise and
+UUIDv7 shape are the specification's.
 
 ### The setting
 

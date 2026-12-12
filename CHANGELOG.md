@@ -43,6 +43,27 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `PullFindsNoPocket`, adds `rule PullClaimsNothing` (`ensures: NothingClaimed(consumer)`),
   rewords `OldestFirst`, updates catalog rows `S031` and `S032` and adds `S110` and
   `S111` (109 scenarios total).
+- BREAKING: `ConfigError` replaces `MaxConsecutiveExpiriesZero` and `MaxPullBatchZero`
+  with the single variant `ConfigError::ConfigRefused(ConfigViolations)`, reporting every
+  broken configuration bound in the specification's declared order (`ConfigBound`:
+  `ExpiryLimitPositive`, `PullBatchPositive`, `LeaseTtlNonNegative`,
+  `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`) via `ConfigViolations::bounds()`
+  and formatting as `"the config breaks <bounds>"` (decision 0025 and
+  `tickets/T47-start-rule-and-config-bounds.md`). `ConfigBuilder`, `ConfigBound` and
+  `ConfigViolations` are exported at the crate root; `Config::check` and
+  `ConfigBuilder::build` share one `const`-checked construction path. Negative TTLs remain
+  excluded by type (`Duration`) in the Rust library.
+- The specification (`docs/specs/pachinko.allium`) adds `rule StartDeployment` on a new
+  `surface Deployment` (`provides: Start()`, `@guarantee StartRefusals`), removes
+  `given { queue: Queue }`, adds `context queue: Queue` to `Publishing`, `Consuming` and
+  `Timekeeping` (and `Pocket.queue` for temporal rules), scopes the five config invariants
+  to `Queues.count > 0 implies config.<bound>`, and fixes fresh-start initial values at
+  `next_position: 0`, `latest: earliest_timestamp()` (a floor with no clock read at start)
+  and `last_lease_id: 0` (`33` rules, `4` surfaces, `40` invariants, `111` catalog
+  scenarios with new `S112` and `S113`). The Quint model (`quint/pachinko.qnt`) requires
+  `max_pull_batch >= 1` in `init`, drops `firstPosition` for `0`, and retargets
+  `quint/mutants/qm05-zero-pull-batch.patch` to both set `max_pull_batch = 0` and drop
+  that guard from `init` (decision 0022).
 - BREAKING: lease ids move to strictly rising RFC 9562 version 7 UUIDs (decision 0025
   and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
   hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
@@ -292,6 +313,14 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   whether or not a pocket is queued (decision 0025 and
   `tickets/T46-no-claim-without-records.md`). Inside a held lease, it still extends the
   lease and returns an empty batch.
+- `pachinko serve` parses the five specification flags (`--lease-ttl-ms`,
+  `--max-consecutive-expiries`, `--max-pull-batch`, `--superseded-ttl-ms`,
+  `--dead-letter-ttl-ms`) as signed integers through `libpachinko::ConfigBuilder`, so
+  well-formed negative values and zero limits exit 1 with
+  `pachinko: invalid configuration: the config breaks <bounds>` naming every broken bound
+  in declared module order (`ServeError::Config(ConfigError::ConfigRefused(_))`) rather
+  than `pachinko: usage:`; malformed inputs and positive overflows past `u64::MAX` or
+  `u32::MAX` stay usage errors (`tickets/T47-start-rule-and-config-bounds.md`).
 - BREAKING: `lease_id` on HTTP batches and the four lease paths is a 36-character
   hyphenated lower-case RFC 9562 version 7 UUID (`8-4-4-4-12`), replacing the 32-digit
   hex form (decision 0025). Upper case, mixed case, unhyphenated or any other shape

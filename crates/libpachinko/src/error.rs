@@ -1,6 +1,8 @@
 //! Why an operation was refused: one `thiserror` enum per operation, one variant per
 //! refusal (invariant 10).
 
+use std::fmt;
+
 use crate::ids::{LeaseId, Rank, RecordKey};
 use crate::timestamp::Timestamp;
 
@@ -199,32 +201,156 @@ pub enum LeaseActionError {
     MarkConflict(RecordKey),
 }
 
-/// A configuration the config invariants exclude.
+/// A configuration bound `StartDeployment` requires, in the order
+/// `docs/specs/pachinko.allium` declares them.
 ///
 /// ```
-/// use libpachinko::ConfigError;
+/// use libpachinko::ConfigBound;
 ///
+/// assert_eq!(ConfigBound::ExpiryLimitPositive.to_string(), "ExpiryLimitPositive");
+/// assert_eq!(ConfigBound::PullBatchPositive.to_string(), "PullBatchPositive");
+/// assert_eq!(ConfigBound::LeaseTtlNonNegative.to_string(), "LeaseTtlNonNegative");
+/// assert_eq!(ConfigBound::SupersededTtlNonNegative.to_string(), "SupersededTtlNonNegative");
+/// assert_eq!(ConfigBound::DeadLetterTtlNonNegative.to_string(), "DeadLetterTtlNonNegative");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConfigBound {
+    /// `ExpiryLimitPositive`: `max_consecutive_expiries >= 1`.
+    ExpiryLimitPositive,
+    /// `PullBatchPositive`: `max_pull_batch >= 1`.
+    PullBatchPositive,
+    /// `LeaseTtlNonNegative`: `lease_ttl >= 0.seconds`.
+    LeaseTtlNonNegative,
+    /// `SupersededTtlNonNegative`: `superseded_ttl >= 0.seconds`.
+    SupersededTtlNonNegative,
+    /// `DeadLetterTtlNonNegative`: `dead_letter_ttl >= 0.seconds`.
+    DeadLetterTtlNonNegative,
+}
+
+impl fmt::Display for ConfigBound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::ExpiryLimitPositive => "ExpiryLimitPositive",
+            Self::PullBatchPositive => "PullBatchPositive",
+            Self::LeaseTtlNonNegative => "LeaseTtlNonNegative",
+            Self::SupersededTtlNonNegative => "SupersededTtlNonNegative",
+            Self::DeadLetterTtlNonNegative => "DeadLetterTtlNonNegative",
+        };
+        f.write_str(name)
+    }
+}
+
+/// The configuration bounds a refused start broke, in the order
+/// `docs/specs/pachinko.allium` declares them.
+///
+/// Always non-empty; constructed only by a failed configuration check
+/// ([`Config::check`](crate::Config::check) or
+/// [`ConfigBuilder::build`](crate::ConfigBuilder::build)).
+///
+/// ```
+/// use libpachinko::{Config, ConfigBound, ConfigError};
+///
+/// let mut config = Config::default();
+/// config.max_consecutive_expiries = 0;
+/// config.max_pull_batch = 0;
+/// let ConfigError::ConfigRefused(violations) = config.check().unwrap_err() else {
+///     panic!();
+/// };
 /// assert_eq!(
-///     ConfigError::MaxPullBatchZero.to_string(),
-///     "max_pull_batch must be at least 1 (PullBatchPositive)"
+///     violations.bounds(),
+///     &[ConfigBound::ExpiryLimitPositive, ConfigBound::PullBatchPositive]
 /// );
+/// assert_eq!(violations.to_string(), "ExpiryLimitPositive, PullBatchPositive");
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ConfigViolations {
+    slots: [ConfigBound; 5],
+    len: usize,
+}
+
+impl ConfigViolations {
+    /// Builds an opaque violation report from fixed-slot storage. Callers in
+    /// `crate::config` populate `slots[..len]` in declared order with
+    /// `1 <= len <= 5` and leave `slots[len..]` at `ConfigBound::ExpiryLimitPositive`.
+    pub(crate) const fn new(slots: [ConfigBound; 5], len: usize) -> Self {
+        Self { slots, len }
+    }
+
+    /// Every broken bound, in the order `docs/specs/pachinko.allium` declares them.
+    ///
+    /// ```
+    /// use libpachinko::{Config, ConfigBound, ConfigError};
+    ///
+    /// let mut config = Config::default();
+    /// config.max_pull_batch = 0;
+    /// let ConfigError::ConfigRefused(violations) = config.check().unwrap_err() else {
+    ///     panic!();
+    /// };
+    /// assert_eq!(violations.bounds(), &[ConfigBound::PullBatchPositive]);
+    /// ```
+    #[must_use]
+    pub const fn bounds(&self) -> &[ConfigBound] {
+        self.slots.split_at(self.len).0
+    }
+}
+
+impl fmt::Debug for ConfigViolations {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ConfigViolations")
+            .field(&self.bounds())
+            .finish()
+    }
+}
+
+impl fmt::Display for ConfigViolations {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, bound) in self.bounds().iter().enumerate() {
+            if index > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{bound}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A configuration `StartDeployment` refuses (`ConfigRefused`): no
+/// [`Queue`](crate::Queue) is created, and every broken bound is named in the
+/// order `docs/specs/pachinko.allium` declares them.
+///
+/// ```
+/// use libpachinko::{Config, ConfigBound, ConfigError};
+///
+/// let mut config = Config::default();
+/// config.max_pull_batch = 0;
+/// let error = config.check().unwrap_err();
+/// assert_eq!(error.to_string(), "the config breaks PullBatchPositive");
+/// let ConfigError::ConfigRefused(violations) = error else { panic!() };
+/// assert_eq!(violations.bounds(), &[ConfigBound::PullBatchPositive]);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigError {
-    /// `ExpiryLimitPositive`: `max_consecutive_expiries` is 0.
-    #[error("max_consecutive_expiries must be at least 1 (ExpiryLimitPositive)")]
-    MaxConsecutiveExpiriesZero,
-    /// `PullBatchPositive`: `max_pull_batch` is 0.
-    #[error("max_pull_batch must be at least 1 (PullBatchPositive)")]
-    MaxPullBatchZero,
+    /// `StartDeployment` refused the configuration (`ConfigRefused`): the
+    /// payload lists every bound the configuration broke, in declared order.
+    #[error("the config breaks {0}")]
+    ConfigRefused(ConfigViolations),
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ConfigError, LeaseActionError, LeaseIdError, PublishError, PullError};
+    use std::fmt::Debug;
+
+    use super::{
+        ConfigBound, ConfigError, ConfigViolations, LeaseActionError, LeaseIdError, PublishError,
+        PullError,
+    };
     use crate::ids::{LeaseId, Rank, RecordKey};
     use crate::timestamp::Timestamp;
+
+    fn assert_invariant_3_copy<T: Clone + Copy + Debug + Send + Sync + 'static>() {}
 
     #[test]
     fn every_variant_says_what_was_refused() {
@@ -270,10 +396,6 @@ mod tests {
                 LeaseActionError::MarkConflict(RecordKey::new("k")).to_string(),
                 "record k is already marked the other way under this lease",
             ),
-            (
-                ConfigError::MaxConsecutiveExpiriesZero.to_string(),
-                "max_consecutive_expiries must be at least 1 (ExpiryLimitPositive)",
-            ),
         ];
         for (text, expected) in cases {
             assert_eq!(text, expected);
@@ -286,6 +408,41 @@ mod tests {
             equal
                 .to_string()
                 .starts_with("rank 2 equals the stored rank of k;")
+        );
+    }
+
+    #[test]
+    fn config_refused_formats_bounds_and_debug() {
+        assert_invariant_3_copy::<ConfigBound>();
+        assert_invariant_3_copy::<ConfigViolations>();
+        assert_invariant_3_copy::<ConfigError>();
+
+        let violations = ConfigViolations::new(
+            [
+                ConfigBound::ExpiryLimitPositive,
+                ConfigBound::PullBatchPositive,
+                ConfigBound::LeaseTtlNonNegative,
+                ConfigBound::SupersededTtlNonNegative,
+                ConfigBound::DeadLetterTtlNonNegative,
+            ],
+            5,
+        );
+        let all_five = ConfigError::ConfigRefused(violations);
+        assert_eq!(
+            all_five.to_string(),
+            "the config breaks ExpiryLimitPositive, PullBatchPositive, \
+            LeaseTtlNonNegative, SupersededTtlNonNegative, DeadLetterTtlNonNegative"
+        );
+        assert_eq!(
+            format!("{violations:?}"),
+            "ConfigViolations([ExpiryLimitPositive, PullBatchPositive, \
+            LeaseTtlNonNegative, SupersededTtlNonNegative, DeadLetterTtlNonNegative])"
+        );
+        let one = ConfigViolations::new([ConfigBound::ExpiryLimitPositive; 5], 1);
+        assert_eq!(one.to_string(), "ExpiryLimitPositive");
+        assert_eq!(
+            format!("{one:?}"),
+            "ConfigViolations([ExpiryLimitPositive])"
         );
     }
 }

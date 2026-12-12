@@ -13,8 +13,11 @@
 // `effect_<Rule>`; no definition uses the `invariant` qualifier, so a `verify`
 // checks only the properties named on its command line.
 //
-// The start is an empty deployment: there is no pocket, no record, no lease and
-// no superseded record. The publish rules build every later state.
+// The start (`init`) is a successful `StartDeployment` (the zero-queue pre-state
+// is implicit, so every reachable state is a started deployment): `init` requires
+// the modelled config bound (`max_pull_batch >= 1`) and creates an empty queue
+// with `next_position` 0 and `last_lease_id` 0 — no pocket, no record, no lease
+// and no superseded record. The publish rules build every later state.
 //
 // The four publish rules read no size: no guard below counts the pockets, the
 // records or the superseded queue, so none refuses a publish for capacity. That
@@ -52,13 +55,9 @@ module pachinko {
   const ranks: Set[int]
   const pullLimits: Set[int]
 
-  // config.max_pull_batch. PullBatchPositive bounds it.
+  // config.max_pull_batch. StartDeployment (`init`) requires `max_pull_batch >= 1`,
+  // and PullBatchPositive restates it for every started state (decision 0022).
   const max_pull_batch: int
-
-  // The Queue's `next_position` at the start. The Allium declares the Queue in
-  // a `given` block and states no first value; no property reads an absolute
-  // position.
-  const firstPosition: int
 
   // ---------------------------------------------------------------------------
   // Entities
@@ -257,10 +256,11 @@ module pachinko {
   // Start
   // ---------------------------------------------------------------------------
 
-  // An empty deployment: nothing has been published, and no lease was granted.
-  // Consequence 3 of decision 0025: `last_lease_id` starts at 0.
+  // An empty deployment created by StartDeployment: `next_position` is 0,
+  // `last_lease_id` is 0 (decision 0025 consequence 3), nothing has been
+  // published, and no lease was granted.
   pure val emptyDeployment: State = {
-    next_position: firstPosition,
+    next_position: 0,
     last_lease_id: 0,
     pockets: Map(),
     records: Map(),
@@ -268,7 +268,12 @@ module pachinko {
     leases: List(),
   }
 
+  // A successful StartDeployment: requires the modelled config bound before
+  // creating the Queue; the zero-queue pre-state is implicit (decision 0022).
+  // `qm05-zero-pull-batch.patch` sets `max_pull_batch = 0` and drops
+  // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
   action init = all {
+    max_pull_batch >= 1,
     state' = emptyDeployment,
     fired' = Set(),
     last' = StepInit,
@@ -713,9 +718,10 @@ module pachinko {
         | RecordQueued => true
       })
 
-  // config.max_pull_batch >= 1
-  // A bound on the configuration is an invariant over the constants, and an
-  // instance that breaks it fails in its first state (decision 0022).
+  // Queues.count > 0 implies config.max_pull_batch >= 1
+  // Every reachable state of the model is a started deployment (`init` is a
+  // successful `StartDeployment`), so the implication holds over the constant
+  // in every state (decision 0022).
   val PullBatchPositive =
     max_pull_batch >= 1
 
@@ -1725,7 +1731,6 @@ module pachinko_walk {
     recordKeys = Set("k0", "k1", "k2"),
     ranks = Set(0, 1, 2, 3),
     pullLimits = Set(-1, 0, 1, 2, 3),
-    max_pull_batch = 2,
-    firstPosition = 0
+    max_pull_batch = 2
   ).*
 }

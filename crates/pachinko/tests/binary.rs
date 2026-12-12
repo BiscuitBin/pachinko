@@ -47,6 +47,165 @@ fn a_zero_or_negative_sweep_is_a_usage_error() {
     }
 }
 
+// S005 service half: negative TTLs and negative limits produce ConfigRefused
+// (`invalid configuration`), never `usage`.
+// obligation: rule-failure.StartDeployment.2
+// obligation: rule-failure.StartDeployment.3
+// obligation: rule-failure.StartDeployment.4
+// obligation: rule-failure.StartDeployment.5
+// obligation: rule-failure.StartDeployment.6
+// obligation: guarantee.StartRefusals
+#[test]
+fn negative_ttls_and_bad_limits_are_refused_as_invalid_configuration() {
+    let cases = [
+        (
+            ["--lease-ttl-ms", "-1"],
+            "pachinko: invalid configuration: the config breaks LeaseTtlNonNegative\n",
+        ),
+        (
+            ["--superseded-ttl-ms", "-1"],
+            "pachinko: invalid configuration: the config breaks SupersededTtlNonNegative\n",
+        ),
+        (
+            ["--dead-letter-ttl-ms", "-1"],
+            "pachinko: invalid configuration: the config breaks DeadLetterTtlNonNegative\n",
+        ),
+        (
+            ["--max-consecutive-expiries", "0"],
+            "pachinko: invalid configuration: the config breaks ExpiryLimitPositive\n",
+        ),
+        (
+            ["--max-consecutive-expiries", "-1"],
+            "pachinko: invalid configuration: the config breaks ExpiryLimitPositive\n",
+        ),
+        (
+            ["--max-pull-batch", "0"],
+            "pachinko: invalid configuration: the config breaks PullBatchPositive\n",
+        ),
+        (
+            ["--max-pull-batch", "-1"],
+            "pachinko: invalid configuration: the config breaks PullBatchPositive\n",
+        ),
+    ];
+    for (args, expected) in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_pachinko"))
+            .arg("serve")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(output.stdout, b"", "{args:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(stderr, expected, "{args:?}");
+    }
+}
+
+// S113 service half: several broken specification flags report every broken
+// bound in `docs/specs/pachinko.allium`'s declared order.
+// obligation: guarantee.StartRefusals
+#[test]
+fn several_broken_config_flags_list_every_broken_bound_in_declared_order() {
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &[
+                "--max-pull-batch",
+                "0",
+                "--lease-ttl-ms",
+                "-1",
+                "--max-consecutive-expiries",
+                "-2",
+            ],
+            "pachinko: invalid configuration: the config breaks \
+            ExpiryLimitPositive, PullBatchPositive, LeaseTtlNonNegative\n",
+        ),
+        (
+            &[
+                "--dead-letter-ttl-ms",
+                "-5",
+                "--superseded-ttl-ms",
+                "-4",
+                "--lease-ttl-ms",
+                "-3",
+                "--max-pull-batch",
+                "-2",
+                "--max-consecutive-expiries",
+                "0",
+            ],
+            "pachinko: invalid configuration: the config breaks \
+            ExpiryLimitPositive, PullBatchPositive, LeaseTtlNonNegative, \
+            SupersededTtlNonNegative, DeadLetterTtlNonNegative\n",
+        ),
+    ];
+    for (args, expected) in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_pachinko"))
+            .arg("serve")
+            .args(*args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(output.stdout, b"", "{args:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(stderr, *expected, "{args:?}");
+    }
+}
+
+#[test]
+fn malformed_or_overflowing_spec_flags_stay_usage_errors() {
+    let cases = [
+        (["--lease-ttl-ms", "x"], "pachinko: usage: --lease-ttl-ms "),
+        (["--lease-ttl-ms", ""], "pachinko: usage: --lease-ttl-ms "),
+        (
+            ["--lease-ttl-ms", "18446744073709551616"],
+            "pachinko: usage: --lease-ttl-ms ",
+        ),
+        (
+            [
+                "--lease-ttl-ms",
+                "-170141183460469231731687303715884105729x",
+            ],
+            "pachinko: usage: --lease-ttl-ms ",
+        ),
+        (
+            ["--superseded-ttl-ms", "1.5"],
+            "pachinko: usage: --superseded-ttl-ms ",
+        ),
+        (
+            ["--dead-letter-ttl-ms", "-"],
+            "pachinko: usage: --dead-letter-ttl-ms ",
+        ),
+        (
+            ["--max-pull-batch", "x"],
+            "pachinko: usage: --max-pull-batch ",
+        ),
+        (
+            ["--max-pull-batch", "4294967296"],
+            "pachinko: usage: --max-pull-batch ",
+        ),
+        (
+            [
+                "--max-pull-batch",
+                "-170141183460469231731687303715884105729 ",
+            ],
+            "pachinko: usage: --max-pull-batch ",
+        ),
+        (
+            ["--max-consecutive-expiries", "1.5"],
+            "pachinko: usage: --max-consecutive-expiries ",
+        ),
+    ];
+    for (args, prefix) in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_pachinko"))
+            .arg("serve")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(output.stdout, b"", "{args:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with(prefix), "{args:?}: {stderr}");
+    }
+}
+
 #[cfg(unix)]
 mod serve {
     use std::io::{BufRead, BufReader, Read, Write};
@@ -165,6 +324,24 @@ mod serve {
     #[test]
     fn serve_answers_healthz_and_exits_zero_on_sigint() {
         serves_then_exits_zero_on("-INT");
+    }
+
+    #[test]
+    fn serve_starts_at_all_five_boundary_values() {
+        let (child, address, _stderr) = start(&[
+            "--lease-ttl-ms",
+            "0",
+            "--max-consecutive-expiries",
+            "1",
+            "--max-pull-batch",
+            "1",
+            "--superseded-ttl-ms",
+            "0",
+            "--dead-letter-ttl-ms",
+            "0",
+        ]);
+        assert!(healthz(&address).starts_with("HTTP/1.1 200 OK\r\n"));
+        assert_eq!(stop_with(child, "-TERM", BOUND).0, Some(0));
     }
 
     /// How many request lines `serve` with `flags` writes for one `GET /healthz`,

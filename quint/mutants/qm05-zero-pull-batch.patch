@@ -1,14 +1,21 @@
-# mutant: pachinko_walk sets max_pull_batch to 0
+# mutant: pachinko_walk sets max_pull_batch to 0 and init drops max_pull_batch >= 1 (models a start rule that forgets a bound)
 # instance: pachinko_walk
 # property: PullBatchPositive
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -1615,7 +1615,7 @@
+@@ -260,7 +260,6 @@
+   // `qm05-zero-pull-batch.patch` sets `max_pull_batch = 0` and drops
+   // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
+   action init = all {
+-    max_pull_batch >= 1,
+     state' = emptyDeployment,
+     fired' = Set(),
+     last' = StepInit,
+@@ -1653,6 +1652,6 @@
      recordKeys = Set("k0", "k1", "k2"),
      ranks = Set(0, 1, 2, 3),
      pullLimits = Set(-1, 0, 1, 2, 3),
--    max_pull_batch = 2,
-+    max_pull_batch = 0,
-     firstPosition = 0
+-    max_pull_batch = 2
++    max_pull_batch = 0
    ).*
  }

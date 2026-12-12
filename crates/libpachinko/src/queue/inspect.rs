@@ -73,7 +73,8 @@ pub struct PocketView {
 pub struct Snapshot {
     /// The specification's `Queue.next_position`.
     pub next_position: Position,
-    /// The specification's `Queue.latest`: the latest clock reading a rule has taken.
+    /// The specification's `Queue.latest`: `0` (`earliest_timestamp()`) after a fresh
+    /// start before any clock read, then the latest clock reading a rule has taken.
     pub latest: Timestamp,
     /// The specification's `Queue.last_lease_id`: `0` before the first grant.
     pub last_lease_id: LeaseId,
