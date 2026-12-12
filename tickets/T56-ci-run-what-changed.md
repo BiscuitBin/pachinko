@@ -157,7 +157,9 @@ pull request that changes anything the Quint jobs read runs every leg and the jo
 
 - No change to the model, the bounds, the mutants, `scripts/verify-quint.sh`,
   `scripts/verify-quint-model.py` or `quint/verify.txt`, except `quint/verify.txt`'s
-  `pass-shards` line if Stop 1 so rules.
+  `pass-shards` line if Stop 1 so rules. Stop 1 ruled on 2026-12-12 that the mutants part
+  is split into shards here, by QM17's design, which changes the two scripts and adds a
+  `mutant-shards` line.
 - No change to `timeout-minutes` or to the shard count without Stop 1's ruling. A change
   that ruling asks for is made in this ticket only if the ruling says so. A rebalance that
   needs a new cut in `scripts/verify-quint-model.py`, which cuts the shards by position,
@@ -494,9 +496,132 @@ git status --short; echo "exit $? (must print nothing)"
 
 ### Baseline (step 0)
 
+At `f965553`, the untouched worktree, by the manager on an arm64 Mac:
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+Facts in Context that have moved since `0cfb2db`, read at `f965553`:
+
+- The `quint-part` matrix has 24 legs, not 12: T48 raised `pachinko_walk pass-shards` from
+  10 to 16, then to 22. `pass-2of10` no longer exists, and step 7's foreign part becomes
+  `pachinko_walk.pass-23of22`.
+- The model #89 left without a green `quint` got one later. Run `48704182110`, at
+  `555c4ed`, has the same `quint/` tree, and its join passed.
+- Pull request #54 (`quint-spec` into `build-python-double`) is open, so each push to
+  `quint-spec` runs CI as a `pull_request` event over that branch's whole diff. Run
+  `49023755298`, at `f965553`, is green with its join.
+- This round reserves T74 and T75 for this ticket's follow-ups, so a follow-up is not T57.
+
 ### The measurements (step 1)
 
+Read with `gh` on 2026-12-12 by the manager. Every run is attempt 1. A job's time is
+`completedAt` less `startedAt`. "Merge tested" is the commit the checkout step logged. The
+`quint/` tree is the head's, which is not always the merge's: a branch behind its base can
+differ.
+
+| Run | Event | Head | Merge tested | Into | `quint/` tree of the head | Legs | Slowest leg (s) | `quint` (s) | Slowest other gate job (s) | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `49025380247` | `pull_request` | `5732a76` | `3b9deab` | `f965553` | `0bf44a2` | 24 | 896 (`mutants-1of1`) | 37 | 178 (`rust`) | success |
+| `49023755298` | `pull_request` | `f965553` | `6090551` | `35268ec` | `01403f2` | 24 | 1028 (`mutants-1of1`) | 47 | 192 (`rust`) | success |
+| `49021297117` | `pull_request` | `24c9a7e` | `9e149e2` | `6229110` | `01403f2` | 24 | 903 (`pass-22of22`) | 35 | 172 (`rust`) | success |
+| `49020674753` | `pull_request` | `a1b00a2` | `16178f2` | `6229110` | `01403f2` | 24 | 330 (`pass-14of22`) | - | 167 (`rust`) | cancelled |
+| `48918015677` | `workflow_dispatch` | `b6a2a25` | the head | - | `01403f2` | 24 | 766 (`mutants-1of1`) | 43 | 146 (`rust`) | success |
+| `48912063850` | `pull_request` | `bafe14d` | `0cb6162` | `6229110` | `ba56896` | 12 | 1010 (`pass-10of10`) | 36 | 173 (`rust`) | success |
+| `48904168069` | `pull_request` | `179c093` | `31392e7` | `6229110` | `ba56896` | 12 | 1119 (`pass-10of10`) | 42 | 188 (`rust`) | success |
+| `48904092337` | `workflow_dispatch` | `328b143` | the head | - | `2879cea` | 18 | 1228 (`pass-6of16`) | 45 | 157 (`rust`) | success |
+| `48902953565` | `pull_request` | `6229110` | `a72f622` | `35268ec` | `05582fc` | 12 | 963 (`pass-10of10`) | 41 | 146 (`rust`) | success |
+| `48900956561` | `pull_request` | `ba7d452` | `1d9e488` | `2df967e` | `05582fc` | 12 | 831 (`mutants-1of1`) | 44 | 188 (`rust`) | success |
+| `48890635306` | `workflow_dispatch` | `a6101ef` | the head | - | `11e91e9` | 18 | 712 (`pass-9of16`) | 30 | 172 (`rust`) | success |
+| `48889460511` | `workflow_dispatch` | `4540e49` | the head | - | `3f4f1d7` | 18 | 0 (`none`) | - | 94 (`coverage`) | cancelled |
+| `48888607252` | `pull_request` | `2df967e` | `0435bd1` | `35268ec` | `9a85c6f` | 12 | 1045 (`pass-3of10`) | 42 | 153 (`rust`) | success |
+| `48870917588` | `pull_request` | `ecfa0fc` | `c5ff8d1` | `6778e9b` | `f90defc` | 12 | 831 (`pass-8of10`) | 51 | 221 (`rust`) | success |
+| `48870899971` | `pull_request` | `5be48a4` | `aec3310` | `6778e9b` | `25f4527` | 12 | 840 (`pass-4of10`) | 40 | 235 (`rust`) | success |
+| `48870564840` | `workflow_dispatch` | `23c0935` | the head | - | `632041d` | 12 | 1663 (`pass-5of10`) | 34 | 210 (`rust`) | success |
+| `48869898118` | `pull_request` | `9c83bf0` | `f9589f5` | `6778e9b` | `9a85c6f` | 12 | 1098 (`pass-4of10`) | 39 | 190 (`rust`) | success |
+| `48710059120` | `pull_request` | `6778e9b` | `149b251` | `35268ec` | `bdee4c1` | 12 | 870 (`pass-7of10`) | 37 | 182 (`rust`) | success |
+| `48710018541` | `pull_request` | `d8eda40` | `c634ca1` | `35268ec` | `bdee4c1` | 12 | 0 (`none`) | - | 0 (`none`) | cancelled |
+| `48709424095` | `pull_request` | `951ecad` | `8b24ddb` | `555c4ed` | `bdee4c1` | 12 | 1048 (`pass-2of10`) | 46 | 252 (`rust`) | success |
+| `48708272582` | `pull_request` | `a22e164` | `1a47f19` | `555c4ed` | `bdee4c1` | 12 | 1104 (`pass-9of10`) | 46 | 257 (`rust`) | success |
+| `48704182110` | `pull_request` | `555c4ed` | `8dbc2ef` | `35268ec` | `bdee4c1` | 12 | 821 (`pass-2of10`) | 34 | 163 (`rust`) | success |
+| `48702145556` | `pull_request` | `0cfb2db` | `b4cedc1` | `35268ec` | `bdee4c1` | 12 | 922 (`pass-4of10`) | - | 163 (`rust`) | cancelled |
+| `48699343760` | `pull_request` | `42f12e2` | `a0e4dd1` | `947fa52` | `3721a8a` | 12 | 808 (`pass-9of10`) | 45 | 221 (`rust`) | success |
+| `48697478673` | `pull_request` | `e92e934` | `bd51cb8` | `947fa52` | `bdee4c1` | 12 | 908 (`pass-9of10`) | - | 237 (`rust`) | cancelled |
+| `48647124862` | `pull_request` | `947fa52` | `1e7a8f7` | `35268ec` | `3721a8a` | 12 | 811 (`pass-4of10`) | 35 | 142 (`rust`) | success |
+| `48626006766` | `pull_request` | `bc8df73` | `07214fc` | `fe3f5d3` | `3721a8a` | 12 | 878 (`pass-9of10`) | 47 | 258 (`rust`) | success |
+| `48488120335` | `pull_request` | `fe3f5d3` | `6d048f1` | `35268ec` | `c47efe4` | 12 | 902 (`pass-6of10`) | 39 | 232 (`rust`) | success |
+| `48481262716` | `pull_request` | `403a669` | `c7ecc8c` | `ddb3de0` | `c47efe4` | 12 | 1086 (`pass-4of10`) | 44 | 255 (`rust`) | success |
+| `48478264752` | `pull_request` | `ddb3de0` | `f55fff3` | `35268ec` | `c47efe4` | 12 | 870 (`pass-10of10`) | 34 | 171 (`rust`) | success |
+
+What each pass ran, and its time, for the 10-shard cut. The properties were read from each
+commit's model with the helper's `lists`. T50 moved the cut, so a part's name does not mean
+the same work at both commits.
+
+| Part | Properties at `947fa52` | Properties at `0cfb2db` | #88 (s) | #89 (s) | Median of the five later runs of #89's tree (s) |
+| --- | --- | --- | --- | --- | --- |
+| `pass-1of10` | `LeasedHasOneActiveLease`, `UniquePocketPosition`, `effect_HoldRecord`, `ShedVersionIsQueued` | `LeasedHasOneActiveLease`, `OneActiveLeasePerConsumer`, `effect_PullWithinLease`, `PublishAnsweredByOneRule` | 507 | 796 | 714 (657 to 869) |
+| `pass-2of10` | `UnleasedHasNoActiveLease`, `UniqueRecordPosition`, `effect_PullFindsNoPocket`, `ConsumerIdAcceptedOnFirstUse` | `UnleasedHasNoActiveLease`, `OutstandingOnlyWhileLeased`, `effect_PullClaimsFrontPocket`, `QueuedRecordKeepsPosition` | 584 | cancelled at 2100 | 821 (648 to 1048) |
+| `pass-3of10` | `HeldVersionNotNewer`, `PocketPositionsBelowNext`, `effect_ReleaseRequeuesPocket`, `ExclusivePocket` | `HeldVersionNotNewer`, `UniquePocketPosition`, `effect_HoldRecord`, `ShedVersionIsQueued` | 552 | 840 | 837 (700 to 1080) |
+| `pass-4of10` | `HeldCopiesAgree`, `RecordPositionsBelowNext`, `effect_RequeueUnsettledRecord`, `OldestFirst` | `HeldCopiesAgree`, `UniqueRecordPosition`, `effect_PullFindsNoPocket`, `ConsumerIdAcceptedOnFirstUse` | 724 | 778 | 922 (595 to 1096) |
+| `pass-5of10` | `PullBatchPositive`, `effect_PublishIntoNewPocket`, `FiredMatchesGuards`, `OneVisitPerKeyPerLease` | `PullBatchPositive`, `PocketPositionsBelowNext`, `effect_ReleaseRequeuesPocket`, `ExclusivePocket` | 488 | 339 | 295 (290 to 393) |
+| `pass-6of10` | `OnePocketPerKey`, `effect_PublishNewKey`, `UnansweredStepChangesNothing`, `HeldSetStableUntilLeaseEnds` | `UniqueLeaseId`, `RecordPositionsBelowNext`, `effect_RequeueUnsettledRecord`, `LeaseIdsNeverReused` | 833 | 405 | 350 (298 to 425) |
+| `pass-7of10` | `OneRecordPerKeyPerPocket`, `effect_Supersede`, `ActionsNameTheirLease_release` | `LeaseIdsBelowLast`, `effect_PublishIntoNewPocket`, `FiredMatchesGuards`, `OldestFirst` | 273 | 714 | 701 (460 to 889) |
+| `pass-8of10` | `OneActiveLeasePerPocket`, `effect_DropStalePublish`, `LeaseHolderPullsWithinLease` | `OnePocketPerKey`, `effect_PublishNewKey`, `UnansweredStepChangesNothing`, `OneVisitPerKeyPerLease` | 282 | 219 | 230 (200 to 360) |
+| `pass-9of10` | `OneActiveLeasePerConsumer`, `effect_PullWithinLease`, `PublishAnsweredByOneRule` | `OneRecordPerKeyPerPocket`, `effect_Supersede`, `ActionsNameTheirLease_release`, `HeldSetStableUntilLeaseEnds` | 878 | 908 | 695 (669 to 1104) |
+| `pass-10of10` | `OutstandingOnlyWhileLeased`, `effect_PullClaimsFrontPocket`, `QueuedRecordKeepsPosition` | `OneActiveLeasePerPocket`, `effect_DropStalePublish`, `LeaseHolderPullsWithinLease` | 834 | 250 | 194 (130 to 243) |
+| `witnesses` | - | - | 345 | 235 | 290 (283 to 355) |
+| `mutants-1of1` | - | - | 701 | 620 | 607 (567 to 764) |
+
+The other jobs, over the same runs, for the open point on gating them:
+
+| Job | Median (s) | Range (s) |
+| --- | --- | --- |
+| `rust` | 185 | 142 to 258 |
+| `coverage` | 110 | 75 to 177 |
+| `deny` | 36 | 29 to 103 |
+| `documents` | 99 | 65 to 157 |
+| `image` | 94 | 16 to 113 |
+| `loadgen` | 43 | 27 to 102 |
+| `quint` | 41 | 30 to 51 |
+
+**The finding: #89's timeout was the runner, not the proof.**
+
+- The same model tree, scripts and pins passed `pass-2of10` in all five later runs that
+  finished it, in 648 to 1048 s (`git diff e92e934 6778e9b` over `quint/`, `scripts/`,
+  `tools/`, `Justfile`, `.github/`, `pixi.lock` and `pyproject.toml` is empty).
+- The job's verify step started at 02:22:46Z and has no end time. Its later steps and its
+  post steps never started. The job ended at 02:56:32Z, 35 minutes after it began, under a
+  30-minute limit. Its log answers HTTP 404.
+- Two legs that a newer run cancelled have an end time on every step, ran their post
+  steps and kept their logs. No other job in the sampled runs has a started step with no
+  end.
+
+That the runner stopped responding is an inference from those facts. The log that would
+prove it does not exist.
+
+**The ceiling today.** At 22 shards the slowest legs took 766, 903 and 1028 s in the three
+finished runs on the base's model, under decision 0022's 1200 s. `mutants-1of1` was the
+slowest in two of them, and more pass shards cannot shorten it. Its 28 mutants took 23 to
+50 s each in run `49023755298`.
+
+**The two local runs** (`pass-2of10` at `0cfb2db` and at `947fa52`) wait for the machine to
+be free of other Apalache runs. The maintainer ruled on 2026-12-12 that they still run:
+"Run when the Mac is free".
+
 ### Stop 1's ruling (step 2)
+
+Put to the maintainer on 2026-12-12 with the finding above. The options were: leave the
+shards and the timeout as they are (recommended), split the mutants leg too (offered as a
+follow-up ticket, since this ticket's Non-goals exclude the Quint scripts), raise
+`pass-shards` again, or change the 30-minute limit. The ruling, in the maintainer's words:
+"option 2 but do the work now."
+
+So the mutants part is split into shards in this ticket, by the design QM17
+(`.scratch/quint-model/QM17-mutant-shards.md`, deferred until now) already holds.
+`pass-shards=22` and `timeout-minutes: 30` stay. The ruling overrides this ticket's
+Non-goal on `scripts/verify-quint.sh`, `scripts/verify-quint-model.py` and
+`quint/verify.txt` for the mutant shards alone.
 
 ### The trigger set (step 3)
 
