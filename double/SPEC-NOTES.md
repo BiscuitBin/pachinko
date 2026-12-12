@@ -988,8 +988,9 @@ scenarios that rest on it.
   Publish guard and on the four rank-in-range invariants; out-of-range publishes raise
   `RankOutOfRange` and leave the state and clock alone (S112). Positions stay unbounded
   `int`.
-- **Question (answered, for ranks):** should the specification bound a rank? An
-  implementation with a fixed-width integer refuses or wraps a rank the double accepts.
+- **Question (answered, for ranks):** should the specification bound a rank? Until the
+  ruling, an implementation with a fixed-width integer refused or wrapped a rank the
+  double accepted.
 - **Ruling (2026-11-24; T44 ruled 2026-12-05; decision 0025), applied (2026-12-10):**
   under finding 13, `tickets/T44-rank-width-research.md` researched the width, the
   maintainer ruled on 2026-12-05 to bound ranks to signed 64-bit integers, and

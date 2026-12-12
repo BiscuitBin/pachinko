@@ -197,22 +197,28 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - pachinko_walk.pass-1of16
-          - pachinko_walk.pass-2of16
-          - pachinko_walk.pass-3of16
-          - pachinko_walk.pass-4of16
-          - pachinko_walk.pass-5of16
-          - pachinko_walk.pass-6of16
-          - pachinko_walk.pass-7of16
-          - pachinko_walk.pass-8of16
-          - pachinko_walk.pass-9of16
-          - pachinko_walk.pass-10of16
-          - pachinko_walk.pass-11of16
-          - pachinko_walk.pass-12of16
-          - pachinko_walk.pass-13of16
-          - pachinko_walk.pass-14of16
-          - pachinko_walk.pass-15of16
-          - pachinko_walk.pass-16of16
+          - pachinko_walk.pass-1of22
+          - pachinko_walk.pass-2of22
+          - pachinko_walk.pass-3of22
+          - pachinko_walk.pass-4of22
+          - pachinko_walk.pass-5of22
+          - pachinko_walk.pass-6of22
+          - pachinko_walk.pass-7of22
+          - pachinko_walk.pass-8of22
+          - pachinko_walk.pass-9of22
+          - pachinko_walk.pass-10of22
+          - pachinko_walk.pass-11of22
+          - pachinko_walk.pass-12of22
+          - pachinko_walk.pass-13of22
+          - pachinko_walk.pass-14of22
+          - pachinko_walk.pass-15of22
+          - pachinko_walk.pass-16of22
+          - pachinko_walk.pass-17of22
+          - pachinko_walk.pass-18of22
+          - pachinko_walk.pass-19of22
+          - pachinko_walk.pass-20of22
+          - pachinko_walk.pass-21of22
+          - pachinko_walk.pass-22of22
           - pachinko_walk.witnesses
           - pachinko_walk.mutants-1of1
     steps:

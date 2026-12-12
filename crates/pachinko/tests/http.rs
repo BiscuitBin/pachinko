@@ -218,6 +218,15 @@ fn large_ranks(client: &Client) {
         client.publish("big", "m", min, b"floor").1,
         json!({"outcome": "new_key"})
     );
+    // The neighbours stay live until the pull, so the pull reads their exact ranks.
+    assert_eq!(
+        client.publish("big", "lo1", min + 1, b"lo1").1,
+        json!({"outcome": "new_key"})
+    );
+    assert_eq!(
+        client.publish("big", "hi1", max - 1, b"hi1").1,
+        json!({"outcome": "new_key"})
+    );
     let (status, batch) = client.pull("c1", 10);
     assert_eq!(status, 200);
     assert_eq!(
@@ -226,13 +235,19 @@ fn large_ranks(client: &Client) {
             record("k", max, b"max"),
             record("j", max, b"j2"),
             record("m", min, b"floor"),
+            record("lo1", min + 1, b"lo1"),
+            record("hi1", max - 1, b"hi1"),
         ]
     );
     let text = batch.to_string();
     assert!(text.contains("9223372036854775807"), "{batch}");
     assert!(text.contains("-9223372036854775808"), "{batch}");
+    batch_endpoints(client);
+}
 
-    // The batch route accepts both endpoints too.
+/// The batch route accepts both endpoints too (S019's wire half on `POST /records`).
+fn batch_endpoints(client: &Client) {
+    let (max, min) = (i64::MAX, i64::MIN);
     let edges = client.send(
         "POST",
         "/records",

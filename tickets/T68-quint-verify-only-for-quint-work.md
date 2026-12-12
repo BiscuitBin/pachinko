@@ -41,8 +41,14 @@ on 2026-12-11 at `a6101ef` (T48's branch, after it merged `origin/quint-spec` at
   says so: "gate 21 is no hook" (`docs/reference/quality-gates.md:97`).
 - No other recipe, script or workflow calls `verify` outside the Quint jobs. A search of
   `Justfile`, `scripts/`, `double/` and `.github/` for `just quint`, `quint run`,
-  `quint test` and `quint-traces` finds only a comment (`scripts/initialize.sh:47`). CI
-  runs `verify-quint-part` in `quint-part` and `verify-quint-join` in `quint` alone
+  `quint test` and `quint-traces` finds the Quint scripts' own calls and otherwise
+  comments: `just quint typecheck` in `scripts/check-quint.sh:71` (gate 21, no
+  `verify`), and `just quint` at `scripts/verify-quint.sh:340` (`typecheck` and `parse`)
+  and `just quint verify` at `:599`, which only the `verify-quint`, `verify-quint-part`
+  and `verify-quint-join` recipes reach (`Justfile:540-563`). The comments are
+  `Justfile:623`, `scripts/initialize.sh:47`, `scripts/install-apalache.sh:307` and
+  `scripts/verify-quint.sh:24`, `:136` and `:334`. CI runs `verify-quint-part` in
+  `quint-part` and `verify-quint-join` in `quint` alone
   (`.github/workflows/ci.yml:192-267`). `documents` and `release.yml` run `check-quint`
   alone.
 
@@ -125,7 +131,9 @@ work, or that has no defined end:
   Quint job's result while every unconditional gate job stays green" (`:95-100`). Its
   Stop 2 recommends keeping `docs/specs/**` out of the set (`:268-270`), and putting the
   whole `Justfile`, `pyproject.toml` and `pixi.lock` in it (`:271-274`). `ci.yml`, the
-  setup action and the classifier itself are in it too (`:89-93`).
+  setup action and the classifier are among the inputs it traced (`:89-93`), though by
+  that rule a path only the setup action reads is out; its Stop 2 rules the set, and
+  step 0 here reads what it ruled.
 - Used locally, that set is too broad. Any ticket that adds a recipe, bumps a lock or
   edits `ci.yml`, T56 and this ticket included, would read as needing 25 to 73 minutes
   of local verification, which CI then runs anyway. And a commit-to-commit diff misses
@@ -150,7 +158,9 @@ work, or that has no defined end:
   with uncommitted changes" (`tickets/T49-pocket-position-when-active.md:432` is one).
   That run verified a model that is not `C`'s, yet `just quint-needed C` can print
   `false` later. A run stands only if `just quint-needed HEAD`, quoted beside it, printed
-  `false` when it ran.
+  `false` when it ran. It also stands only while `C` is an ancestor of the later `HEAD`:
+  on a rebased or sibling tree the merge base predates `C`, so `just quint-needed C` can
+  print `false` for a model `C` never verified.
 - **The specification moves while the model does not.** No path pattern can tell
   whether a change to `docs/specs/pachinko.allium` touched a modelled rule. That rule
   stays a reviewer's judgement, as `AGENTS.md:59` has it today, and this ticket must not
@@ -169,10 +179,12 @@ work, or that has no defined end:
 - `AGENTS.md`, the `spec-change` skill, the handbook, decision 0022 (and 0028),
   `tickets/CONVENTIONS.md` §11 and every open ticket's Verification block call that
   recipe instead of running `just verify-quint` on a trigger of their own.
-- A quoted green run at commit `C` stands for a later tree when two verdicts are
-  quoted. `just quint-needed HEAD` printed `false` beside the run, so nothing the checker
-  reads was uncommitted. `just quint-needed C` prints `false` on the later tree. A fix
-  round or a base merge that touches nothing the checker reads then reruns nothing.
+- A quoted green run at commit `C` stands for a later tree when `C` is an ancestor of
+  that tree's `HEAD` and two verdicts are quoted. `just quint-needed HEAD` printed
+  `false` beside the run, so nothing the checker reads was uncommitted.
+  `just quint-needed C` prints `false` on the later tree. A fix round or a base merge
+  that touches nothing the checker reads then reruns nothing. A rebase or a switch that
+  drops `C` from the history reruns.
 - A change that is not Quint work, this ticket's own among them, runs no
   `verify-quint`, locally or in its Verification block.
 
@@ -233,7 +245,8 @@ asked for by name before it starts.
    base and quote any that moved. In particular, read what T56 merged: the script's and
    pattern file's names, the pattern syntax, the trigger set Stop 2 ruled, and where the
    tests live. A ruling that changes this ticket's premise, such as T56 putting
-   `docs/specs/**` in the CI set, is a Stop. Confirm `4192adb` is an ancestor of the
+   `docs/specs/**` in the CI set, or T56 leaving out of the CI set a path this ticket's
+   step 1 would class as CI-only, is a Stop. Confirm `4192adb` is an ancestor of the
    base for the Verification block, or pick another commit whose child changes a file
    under `quint/`, and say so.
 1. **Trace the local set.** Start from T56's ruled trigger set. For each pattern, decide
@@ -282,9 +295,16 @@ asked for by name before it starts.
      parses Quint comments is one more parser to trust. The alternative is to let the
      author skip with a stated reason.
    - **When a quoted run stands.** Recommended: a quoted green `just verify-quint` at
-     commit `C` stands for a later tree when both verdicts print `false`.
-     `just quint-needed HEAD` is quoted beside the run, which rules out a run on
-     uncommitted model inputs. `just quint-needed C` is quoted on the later tree. T48's
+     commit `C` stands for a later tree when `C` is an ancestor of that tree's `HEAD`
+     and both verdicts print `false`. `just quint-needed HEAD` is quoted beside the
+     run, which rules out a run on uncommitted model inputs. `just quint-needed C` is
+     quoted on the later tree. The ancestor test matters because the recipe diffs from
+     the merge base: on a rebased or sibling tree the merge base predates `C`, and
+     `false` there says nothing of what `C` verified. Step 4 names how the ancestor
+     test is made (a reuse form of the recipe that prints `true` otherwise, or a
+     separate line). If the local set leaves the `Justfile` or the pixi files to CI, a
+     change there since `C` can change how the verifier runs and still print `false`:
+     say so with this option, or have the reuse check match those paths too. T48's
      hand reasoning then becomes mechanical. The alternative keeps §11 as it is: every
      fix round and base merge reruns.
    - **A mechanical guard against regressions.**
@@ -348,6 +368,9 @@ asked for by name before it starts.
        `quint/`: `true`;
      - `<since>` `HEAD` with an uncommitted edit under `quint/`: `true`, which is the
        verdict the quote carve-out reads at run time;
+     - reuse: `C` changes `quint/verify.txt`; a sibling of `C` without that change is
+       not reused (`true`, or the reuse form refuses), and a descendant of `C` that
+       touches nothing the checker reads is reused (`false`);
      - a pin of the local patterns against Stop 1's ruling, and a test that every
        pattern tagged local is also in the CI set.
 
@@ -426,8 +449,11 @@ just quint-needed HEAD 2>&1; echo "exit $?"
 just quint-needed 4192adb 2>&1; echo "exit $?"
 # a commit that does not exist: prints verify-quint=true and a fallback (exit 0)
 just quint-needed 0000000000000000000000000000000000000000 2>&1; echo "exit $?"
-# this ticket's own change: prints verify-quint=false (exit 0)
+# this ticket's own change: prints verify-quint=false (exit 0), or true if Stop 1 put
+# the Justfile in the local set
 just quint-needed origin/quint-spec 2>&1; echo "exit $?"
+# If the line above printed verify-quint=true:
+# just verify-quint; echo "exit $?"
 # every hit is classified in the hand-back: descriptive, or a rule that names quint-needed
 rg -n 'just verify-quint([^-]|$)' AGENTS.md .agents/skills tickets/CONVENTIONS.md docs/how-to; echo "exit $?"
 just check-agents; echo "exit $?"

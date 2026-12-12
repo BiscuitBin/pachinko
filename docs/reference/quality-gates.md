@@ -301,7 +301,7 @@ environments.
 | `deny` | `deny` |
 | `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
-| `quint-part` | matrix listing every part `quint/verify.txt` gives, one leg each (today 18 legs: 16 pass shards, the witnesses and the mutants), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
+| `quint-part` | matrix listing every part `quint/verify.txt` gives, one leg each (today 24 legs: 22 pass shards, the witnesses and the mutants), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
 | `quint` | needs `quint-part`, thirty-minute timeout: `install-quint` alone (runs no `verify` and installs neither Apalache nor the evaluator), downloads the `quint-receipt-*` artifacts into one directory, then runs `verify-quint-join` and `check-clean` |
 
 An eighth gate job, `image`, runs no recipe and no setup action: it builds the container

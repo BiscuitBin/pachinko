@@ -31,9 +31,11 @@ Drafted by T48 on 2026-12-11 at the maintainer's request (T48's Stop 2). Facts a
     88 s of setup and 1558 s of `just verify-quint-part`. All ten pass legs together took
     only 17% longer than at the base.
   - The run was green. T48 found the overrun only because its ticket measured the leg.
-  - T48's hand-back notes hold every leg's time, and every property's time alone on one
-    Mac, from 40 to 291 s.
-  - The maintainer ruled `pass-shards=16`.
+  - T48's hand-back notes hold every leg's time, and each of the 43 properties' times
+    alone on one Mac at `23c0935`, from 40 to 291 s ("STOP 2 rulings").
+  - The maintainer ruled `pass-shards=16`. After T46 added a property and widened the
+    step, a 16-shard leg took 1228 s (20.5 minutes) on run `48904092337`, and the
+    maintainer ruled a re-shard from fresh solo times: `pass-shards=22` ("STOP 3").
 - The base was already close. On run `48709424095` (`docs/t53-after-t50`), `pass-2of10`
   took 1048 s and `pass-3of10` 1038 s. T56 records #89's `pass-2of10` cancelled at 30
   minutes.
@@ -74,10 +76,10 @@ this list lacks.
 | `.github/workflows/ci.yml` | shared, own lines | The ceiling where Stop 1 puts it: a step timeout, a check after the verify step, or the join's input |
 | `scripts/verify-quint-model.py` | shared, own lines | The join's ceiling check, if Stop 1 puts it there; a cost-aware cut only if Stop 1 asks for one |
 | `scripts/verify-quint.sh` | shared, own lines | Only what the ceiling check needs passed to the helper |
-| `scripts/tests/` (the helper's tests, wherever they live at the base) | shared, own lines | Red, then green, tests for the ceiling: a receipt over the ceiling refused, and one under it accepted |
+| `scripts/tests/` (the helper's tests, wherever they live at the base) | shared, own lines | Red, then green, tests for the ceiling: a receipt at exactly the ceiling and one over it refused, and one a second under it accepted |
 | `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | A dated note: how the ceiling is enforced |
 | `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines, only if Stop 1 rules a cost-aware cut | Decision 0031 (reserved by T48), which supersedes 0022's positional cut |
-| `docs/reference/quality-gates.md`, `docs/reference/commands.md` | shared, own lines | The ceiling's row and any new recipe |
+| `docs/reference/quality-gates.md`, `docs/reference/commands.md` | shared, own lines | The ceiling's row, whose `quint-part` text '(finishing under twenty)' states a ceiling nothing enforced before this ticket, and any new recipe |
 | `tickets/README.md` | shared, own lines | T67's Status cell |
 | `tickets/T67-quint-leg-ceiling.md` | ticket | `status:` and hand-back notes |
 
@@ -101,9 +103,12 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
    - **Ceiling.**
      - A step-level `timeout-minutes` on the verify step, set to 20 minus the measured
        setup.
-     - The join refuses any receipt whose `seconds` exceed the ceiling less the setup
-       allowance.
-     - A report in the job summary only.
+     - The join refuses any receipt whose `seconds` reach the ceiling less the setup
+       allowance (`seconds >= 1200 - allowance`: decision 0022 stops at 20 minutes or
+       more).
+     - A report in the job summary only. `check` reads job results alone, so this
+       option meets neither the Goal nor the acceptance criterion unless Stop 1 also
+       amends them.
    - **Cut.** Keep the positional cut, and stop and report when the ceiling trips. Or
      deal the shards by measured cost, from a cost table the helper reads, which needs
      decision 0031.
@@ -124,7 +129,8 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
 - Stop 1's ruling is quoted.
 - In CI, a leg over the ceiling turns `check` red, or reports the finding where the
   ruling put it, and the negative control shows it.
-- The helper's tests cover the ceiling on both sides of the limit.
+- The helper's tests cover the ceiling on both sides of the limit and at the limit itself,
+  which is refused.
 - Decision 0022, and decision 0031 if ruled, say what the code does.
 - `just check` ends with `All checks passed and the worktree is unchanged.`, and
   `git status --short` prints nothing.

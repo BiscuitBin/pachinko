@@ -41,7 +41,10 @@ def valid_rank(rank: int) -> bool:
 
 def rank_text(rank: int) -> str:
     """`rank` in decimal, or its sign and bit length past 2048 bits, which stays
-    under Python's lowest settable int-to-str limit (640 digits)."""
+    under Python's lowest settable int-to-str limit (640 digits). A rank that is not
+    an `int`, which `valid_rank` refuses, is given by its `repr`."""
+    if not isinstance(rank, int):
+        return repr(rank)
     if rank.bit_length() <= 2048:
         return str(rank)
     return f"{'-' if rank < 0 else ''}<{rank.bit_length()}-bit integer>"

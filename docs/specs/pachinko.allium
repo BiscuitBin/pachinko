@@ -1466,9 +1466,11 @@ surface Publishing {
         -- refusals are checked in this order and the first that applies
         -- is the one the caller is told. RankOutOfRange: the publish's
         -- rank is outside the range a rank may take (valid_rank(rank)
-        -- does not hold). A refusal tells the caller its name and what
-        -- the caller sent, and nothing else. Decided by the maintainer on
-        -- 2026-12-05 and 2026-12-07 (decision 0025).
+        -- does not hold). A refusal tells the caller its name and the
+        -- arguments that identify what it refused, and nothing else.
+        -- Decided by the maintainer on 2026-12-05 and 2026-12-07
+        -- (decision 0025); the wording of the last sentence on
+        -- 2026-12-10 (tickets/T51-answers.md, Q9).
 
     @guarantee EveryDropIsVisible
         -- A version leaves its pocket in one of three ways, and nothing

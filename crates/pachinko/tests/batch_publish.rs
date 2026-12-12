@@ -583,13 +583,15 @@ fn assert_bad_rank(reply: &(u16, Value)) {
     assert_eq!((reply.0, &reply.1["error"]), (400, &json!("bad_request")));
 }
 
-/// Invalid JSON rank tokens: outside signed 64-bit range, quoted, fractional and exponent.
-const BAD_RANKS: [&str; 5] = [
+/// Invalid JSON rank tokens: outside signed 64-bit range, quoted, fractional,
+/// exponent, and `-0`, which `serde_json` reads as a float.
+const BAD_RANKS: [&str; 6] = [
     "9223372036854775808",
     "-9223372036854775809",
     "\"9223372036854775807\"",
     "1.5",
     "1e3",
+    "-0",
 ];
 
 // scenario: S112

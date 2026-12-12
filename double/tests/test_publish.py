@@ -227,6 +227,16 @@ class PublishThenPullTest(unittest.TestCase):
                     self.assertTrue(err.rank == bad, "the refusal does not carry the rank sent")
                     self.assertTrue(queue.snapshot() == before, "a refused publish changed the queue")
 
+    def test_a_rank_that_is_not_an_int_is_refused_as_out_of_range(self) -> None:
+        queue, _ = scenario_queue()
+        publish(queue, "pk", "a", 5, b"a5")
+        before = queue.snapshot()
+        for bad in (1.5, 5.0, "5", None):
+            with self.subTest(rank=bad):
+                err = refused(self, queue, RankOutOfRange, lambda bad=bad: queue.publish("pk", "a", bad, b"x"))
+                self.assertEqual(err.rank, bad)
+                self.assertEqual(queue.snapshot(), before)
+
     # scenario: S112
     def test_a_rank_outside_signed_64_bit_range_is_refused_and_changes_nothing(self) -> None:
         out_of_range = (-(2**63) - 1, 2**63)

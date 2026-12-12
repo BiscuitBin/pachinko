@@ -69,6 +69,17 @@ requires: []
 > maintainer ruled `pachinko_walk pass-shards=16`, with the `quint-part` matrix at 18
 > legs (16 pass shards, the witnesses and the mutants). The cut stays by position, so a
 > later change that adds a property moves the shards again.
+>
+> **Note of 2026-12-11, after T46's merge.** It did: with T46's `PullClaimsNothing`
+> the model has 44 properties and a wider step, and at 16 shards the job for the shard
+> holding `HeldCopiesAgree`, `effect_Supersede` and `ShedVersionIsQueued` took 1228 s
+> (20.5 minutes: 31 s of setup and 1183 s of `just verify-quint-part`), so T48 stopped
+> and reported again. Each of the 44 properties timed alone on the merged model, on one
+> arm64 Mac with another worktree's Apalache running, took 56 to 298 s, 5197 s in all.
+> At 22 shards the slowest shard's properties sum to 397 s alone, the lowest of the
+> counts from 17 to 25, against 520 s at 16. The maintainer ruled to re-time and
+> re-shard, and `pachinko_walk pass-shards=22` sets the `quint-part` matrix at 24 legs
+> (22 pass shards, the witnesses and the mutants).
 
 ## Context
 
@@ -302,7 +313,7 @@ job shows the same thing across several runners from one tree, joined by the rec
 failing closed if any part was left out of the matrix, failed, was cancelled or produced a
 missing, repeated, foreign or stale receipt.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is nineteen of the forty-three;
+no mutant aims at would notice a wrong model, which today is nineteen of the forty-four;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or

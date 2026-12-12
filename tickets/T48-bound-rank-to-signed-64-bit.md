@@ -207,8 +207,8 @@ Swept by the maintainer's Review 2 ruling (2026-12-11), stale lines only:
 
 Required by the maintainer's Stop 2 rulings (2026-12-11):
 
-- `quint/verify.txt` (`pachinko_walk pass-shards=16` and its comment)
-- `.github/workflows/ci.yml` (the `quint-part` matrix, 16 pass legs)
+- `quint/verify.txt` (`pachinko_walk pass-shards=16`, then 22 at Stop 3, and its comment)
+- `.github/workflows/ci.yml` (the `quint-part` matrix: 16 pass legs, then 22 at Stop 3)
 - `docs/reference/configuration.md` (the record of `pass-shards`)
 - `docs/reference/quality-gates.md` (the `quint-part` row's leg count)
 - `tickets/T67-quint-leg-ceiling.md` and its row in `tickets/README.md` (the drafted
@@ -217,7 +217,8 @@ Required by the maintainer's Stop 2 rulings (2026-12-11):
 Required by the merge of T51 (see "Merge of `origin/quint-spec`" below), and accepted by
 the maintainer on 2026-12-11 in place of the acceptance criterion's `http.rs`:
 
-- `crates/pachinko/tests/batch_publish.rs` (the S110 wire test, moved from `http.rs`)
+- `crates/pachinko/tests/batch_publish.rs` (the S112 wire test, numbered S110 until
+  T46's merge, moved from `http.rs`)
 
 Asked for by the maintainer during the close (2026-12-11), T48's other reserved id:
 
@@ -429,6 +430,55 @@ finished under 17 minutes. This stops and reports, as decision 0022 requires.
   | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
   | slowest shard (s) | 625 | 586 | 529 | 701 | 591 | 449 | 427 | 451 | 519 | 551 | 467 | 421 |
 
+  The 43 properties at `23c0935`, each timed alone, in the model's order (the cut
+  deals property `j` to shard `((j - 1) mod n) + 1`):
+
+  ```text
+   1 LeasedHasOneActiveLease 76 s
+   2 UnleasedHasNoActiveLease 64 s
+   3 RecordRankInRange 121 s
+   4 HeldRankInRange 142 s
+   5 HeldVersionNotNewer 129 s
+   6 HeldCopiesAgree 182 s
+   7 SupersededRankInRange 60 s
+   8 PullBatchPositive 43 s
+   9 UniqueLeaseId 58 s
+  10 LeaseIdsBelowLast 53 s
+  11 OnePocketPerKey 62 s
+  12 OneRecordPerKeyPerPocket 43 s
+  13 OneActiveLeasePerPocket 62 s
+  14 OneActiveLeasePerConsumer 57 s
+  15 OutstandingOnlyWhileLeased 119 s
+  16 UniquePocketPosition 52 s
+  17 UniqueRecordPosition 96 s
+  18 PocketPositionsBelowNext 50 s
+  19 RecordPositionsBelowNext 97 s
+  20 effect_PublishIntoNewPocket 80 s
+  21 effect_PublishNewKey 71 s
+  22 effect_Supersede 54 s
+  23 effect_DropStalePublish 55 s
+  24 effect_PullWithinLease 131 s
+  25 effect_PullClaimsFrontPocket 168 s
+  26 effect_HoldRecord 102 s
+  27 effect_PullFindsNoPocket 40 s
+  28 effect_ReleaseRequeuesPocket 96 s
+  29 effect_RequeueUnsettledRecord 105 s
+  30 FiredMatchesGuards 172 s
+  31 UnansweredStepChangesNothing 45 s
+  32 ActionsNameTheirLease_release 57 s
+  33 LeaseHolderPullsWithinLease 59 s
+  34 PublishRefusals_RankOutOfRange 43 s
+  35 PublishAnsweredByOneRule 209 s
+  36 QueuedRecordKeepsPosition 128 s
+  37 ShedVersionIsQueued 223 s
+  38 ConsumerIdAcceptedOnFirstUse 188 s
+  39 ExclusivePocket 53 s
+  40 LeaseIdsNeverReused 63 s
+  41 OldestFirst 117 s
+  42 OneVisitPerKeyPerLease 57 s
+  43 HeldSetStableUntilLeaseEnds 291 s
+  ```
+
 - The outside read was Neon (`agy --model gemini-4-neon-high --mode plan`), on alignment
   with decision 0022, `quint/verify.txt`, `ci.yml` and ruling Q3. It found that raising
   `pass-shards` is supported, while narrowing the ranks, raising the timeout or lowering
@@ -507,6 +557,151 @@ mutants, 68 runs, 18 receipts`. Whole job times:
 The slowest leg took 712 s (11.9 minutes), against 1663 s for `pass-5of10` before.
 Every leg is under decision 0022's 20 minutes.
 
+### Merge of `origin/quint-spec` (T46), commit `328b143`
+
+T46 merged into `quint-spec` second (PR 95, `6229110`), after T51, so T48 merged it and
+moved its own lines again:
+
+- **Scenario id.** T46 took S110 and S111, so T48's out-of-range rank scenario is
+  **S112**. The notes above that say S108 or S110 predate this merge.
+- **Counts.** There are 110 scenarios, eighteen of them `wire`, 32 rules and 44
+  invariants. The double's lists hold 11, 7 and 12 names.
+- **The model.** It has 11 rules, 44 properties, 11 witnesses and 28 mutants, so the
+  how-to's runs are 56 whole and 71 over 18 receipts.
+- **The findings diagram.** T48's node is `r13`.
+- **Kept, per T46's hand-back.** T46's N19 heading and anchor in `double/SPEC-NOTES.md`,
+  and its zero-limit sentence in `docs/reference/http-api.md`.
+
+CI run `48904092337`, started by `workflow_dispatch` at `328b143` (16 shards, 44
+properties), ended `success`, and its join printed `verify-quint: quint: verified in 8253
+s: 1 instance, 44 properties, 11 witnesses, 28 mutants, 71 runs, 18 receipts`. Whole job
+times:
+
+| Leg | Time |
+| --- | --- |
+| pass-1of16 | 350 s |
+| pass-2of16 | 288 s |
+| pass-3of16 | 521 s |
+| pass-4of16 | 708 s |
+| pass-5of16 | 530 s |
+| pass-6of16 | 1228 s |
+| pass-7of16 | 663 s |
+| pass-8of16 | 357 s |
+| pass-9of16 | 391 s |
+| pass-10of16 | 358 s |
+| pass-11of16 | 251 s |
+| pass-12of16 | 614 s |
+| pass-13of16 | 189 s |
+| pass-14of16 | 303 s |
+| pass-15of16 | 714 s |
+| pass-16of16 | 265 s |
+| witnesses | 200 s |
+| mutants-1of1 | 1067 s |
+
+`pass-6of16` (`HeldCopiesAgree`, `effect_Supersede`, `ShedVersionIsQueued`) took 1228 s:
+31 s of setup and 1183 s of `just verify-quint-part`, so 20.5 minutes, at decision
+0022's ceiling. `just check` passed at `328b143`. The local `just verify-quint` was
+stopped after six passes, at the Stop.
+
+### STOP 3 ruling (maintainer, 2026-12-11)
+
+- **Re-time, then re-shard.** All 44 properties were timed alone on the merged model at
+  `328b143`, one at a time. Another worktree's Apalache ran throughout (one or two other
+  `java` processes per run), so the times are high but comparable: 56 to 298 s, 5197 s
+  in all. The dearest are `HeldSetStableUntilLeaseEnds` (298 s),
+  `ConsumerIdAcceptedOnFirstUse` (271 s) and `ShedVersionIsQueued` (222 s). The slowest
+  shard's properties, summed alone, for each count:
+
+  | `pass-shards` | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | slowest shard (s) | 520 | 530 | 528 | 705 | 612 | 447 | 397 | 397 | 446 | 406 | 374 |
+
+  The 44 properties at `328b143`, each timed alone, in the model's order:
+
+  ```text
+   1 LeasedHasOneActiveLease 86 s
+   2 UnleasedHasNoActiveLease 86 s
+   3 RecordRankInRange 174 s
+   4 HeldRankInRange 182 s
+   5 HeldVersionNotNewer 180 s
+   6 HeldCopiesAgree 219 s
+   7 SupersededRankInRange 131 s
+   8 PullBatchPositive 76 s
+   9 UniqueLeaseId 90 s
+  10 LeaseIdsBelowLast 76 s
+  11 OnePocketPerKey 102 s
+  12 OneRecordPerKeyPerPocket 78 s
+  13 OneActiveLeasePerPocket 103 s
+  14 OneActiveLeasePerConsumer 97 s
+  15 OutstandingOnlyWhileLeased 175 s
+  16 UniquePocketPosition 98 s
+  17 UniqueRecordPosition 126 s
+  18 PocketPositionsBelowNext 70 s
+  19 RecordPositionsBelowNext 108 s
+  20 effect_PublishIntoNewPocket 82 s
+  21 effect_PublishNewKey 83 s
+  22 effect_Supersede 79 s
+  23 effect_DropStalePublish 63 s
+  24 effect_PullWithinLease 132 s
+  25 effect_PullClaimsFrontPocket 188 s
+  26 effect_HoldRecord 107 s
+  27 effect_PullFindsNoPocket 66 s
+  28 effect_PullClaimsNothing 63 s
+  29 effect_ReleaseRequeuesPocket 90 s
+  30 effect_RequeueUnsettledRecord 117 s
+  31 FiredMatchesGuards 186 s
+  32 UnansweredStepChangesNothing 69 s
+  33 ActionsNameTheirLease_release 59 s
+  34 LeaseHolderPullsWithinLease 57 s
+  35 PublishRefusals_RankOutOfRange 56 s
+  36 PublishAnsweredByOneRule 190 s
+  37 QueuedRecordKeepsPosition 148 s
+  38 ShedVersionIsQueued 222 s
+  39 ConsumerIdAcceptedOnFirstUse 271 s
+  40 ExclusivePocket 63 s
+  41 LeaseIdsNeverReused 62 s
+  42 OldestFirst 124 s
+  43 OneVisitPerKeyPerLease 65 s
+  44 HeldSetStableUntilLeaseEnds 298 s
+  ```
+
+- The manager set `pachinko_walk pass-shards=22`: 397 s, the lowest of the counts from
+  17 to 25 (tied with 23), with 24 CI legs. 26 gives 374 s at four more legs. At 22 each
+  of the three slowest shards holds two properties, one of them among the dearest.
+  `quint/verify.txt`, the `ci.yml` matrix, `configuration.md`, `quality-gates.md`, the
+  how-to (62 runs whole, 83 over 24 receipts) and decision 0022's note follow.
+
+### Review 3 (checkpoint T48-3, the whole change against `6229110`, after both merges)
+
+- Harness and model: Codex `codex exec -m gpt-6.2-sol -s read-only`, both lenses, in
+  place of the model §14 prints, over `6229110...328b143`. A first run over
+  `2df967e...30ee2d6` was stopped when T46 merged, before it reported. Triage was by a
+  separate subagent. The verdicts are at `ai_tmp/review/T48-3/verdicts.md`. 25 findings
+  were valid and 1 invalid, none high, so no second round ran.
+- Applied in T48 (by a separate applier subagent, then compiled and gated by the
+  manager):
+  - C02: the double's `rank_text` is total, so a non-`int` rank raises `RankOutOfRange`.
+  - C03/B09: the scenario is S112 throughout.
+  - C04/B07: decision 0022 counts 19 of 44.
+  - C07: N03's present tense.
+  - C08/B11 (maintainer: document and pin): `http-api.md` says a rank is written as a
+    plain JSON integer, and `-0` is in `BAD_RANKS`.
+  - B01 (maintainer: fix in T48): the how-to's per-part loop uses a fresh `mktemp -d`
+    and stops at the first failed part.
+  - B02: an in-crate test, `an_out_of_range_rank_never_reaches_the_owner`, shows that a
+    refused rank sends no command to the queue's owner.
+  - B10: S019's two adjacent ranks stay live until the pull. The batch half moved to
+    `batch_endpoints` for clippy's length and complexity limits.
+  - B12 (maintainer: option A): `PublishRefusals`' closing sentence carries T51 Q9's
+    wording.
+  - C01/B06, C05/B08, C09, C10, C11/B13, C12 and C13: corrections to the T67 and T68
+    drafts.
+- Invalid: C06. The library has no `RankOutOfRange`, and S112's owner is the doctest, as
+  Review 2 found.
+- Handed back for later lanes (B03, B04, B05 and the `r13` node): in Open points.
+
+<!-- manager: gates at the fix commit go here -->
+
 ### Close
 
 `git fetch origin` before the closing review: `origin/quint-spec` was still `6778e9b`, so
@@ -518,17 +713,85 @@ nothing was merged then. T51 merged afterwards, and T48 merged it at `d864e81` (
   among a publish's refusals, 400 `bad_request`, one bad row refusing the whole batch);
   Allium 3's bounded integer as the `valid_rank` black box defined once under Vocabulary
   with both decimal bounds; catalog ownership as a value-sensitive `compile_fail`
-  doctest on `Rank` (S110, numbered S108 until T51's merge), with the wire and double
-  tests beside it.
-- **For whichever of T46, T47, T51 and T52 merges after T48:** T47's five
-  `when: Publish(...)` lines sit next to T48's `requires: valid_rank(rank)`, which ruling
-  Q2 put first; T46 and T48 each add a findings-diagram node `r11` to
-  `double/SPEC-NOTES.md`, so the lane that merges second renumbers its own; T46 shares
-  count lines with T48 in decision 0022, `testing.md`, `double/README.md` and the
-  double's tests, and T51 shares lines in `testing.md` and `quint/pachinko.qnt`. T52 adds `EqualRank`'s line to `@guarantee PublishRefusals`.
+  doctest on `Rank` (S112, numbered S108 until T51's merge and S110 until T46's), with
+  the wire and double tests beside it. T51 and T46 have merged into T48 (above).
+- **T47, for whichever of T47 and T48 merges second.** Read at T48's `328b143` against
+  T47's tip `179c093` with
+  `git merge-tree --write-tree HEAD origin/ticket/t47-start-rule-and-config-bounds`.
+  Re-run it, because T47's branch may have moved. Nine files conflict:
+  `docs/decisions/0022-quint-model-of-the-queue.md`, `docs/reference/testing.md`,
+  `docs/specs/pachinko.allium`, `double/README.md`, `double/SPEC-NOTES.md`,
+  `double/tests/test_coverage.py`, `quint/mutants/qm05-zero-pull-batch.patch`,
+  `quint/pachinko.qnt` and `tickets/README.md`.
+  - *The rank guards.* In each of the five `Publish` rules, T47's
+    `when: Publish(queue, pocket_key, record_key, rank, payload)` conflicts with T48's
+    `when:` and the `requires: valid_rank(rank)` under it. Keep T47's `when:` with T48's
+    `requires: valid_rank(rank)` directly under it (ruling Q2). Taking T47's side drops
+    the guard, and neither `allium check` nor `just check` notices. Check:
+    `rg -n -A1 'when: Publish\(' docs/specs/pachinko.allium | rg -c 'requires: valid_rank\(rank\)'`
+    prints `5` (it does at `328b143`). `just plan-spec pachinko` still lists
+    `rule-failure.<Rule>.1` for `PublishIntoNewPocket`, `PublishNewKey`, `Supersede`,
+    `DeferBehindHeldVersion` and `DropStalePublish`.
+  - *Scenario ids.* Both lanes take S112, and T47 also takes S113. The lane that merges
+    second takes the next free ids:
+    - If T48 merged first, T47's S112 and S113 become S113 and S114. They appear in
+      `crates/libpachinko/tests/queue/identity.rs`, `crates/pachinko/tests/binary.rs`,
+      `double/tests/test_config.py`, `double/SPEC-NOTES.md`,
+      `docs/reference/testing.md` and T47's ticket.
+    - If T47 merged first, T48's S112 becomes S114. It appears in
+      `crates/libpachinko/src/ids.rs`, `crates/pachinko/src/http.rs`,
+      `crates/pachinko/tests/batch_publish.rs`, `double/tests/test_publish.py`,
+      `double/SPEC-NOTES.md` and `docs/reference/testing.md`.
+
+    `double/tests/test_coverage.py` counts rows and compares id sets, so one S112 row
+    carrying both lanes' tags passes while a scenario is lost. Check that
+    `rg -c '^\| S[0-9]{3} ' docs/reference/testing.md` prints `112` (`110` at
+    `328b143`), and that each id's tags pin one scenario. The merged counts are:
+    - 112 scenarios, eighteen of them `wire`;
+    - in `test_coverage.py`, `SCENARIO_COUNT = 112`, `RULE_COUNT = 33` and
+      `INVARIANT_COUNT = 44`, with the tests named for 112 scenarios and 33 rules;
+    - 112 scenarios in `double/README.md`.
+  - *`qm05-zero-pull-batch.patch`.* Neither side applies to the merged model:
+    - T48's patch expects a `firstPosition = 0` line, which T47 removes. It also lacks
+      T47's `init` hunk, so `max_pull_batch = 0` would leave `init` with no state and
+      the mutant could not violate `PullBatchPositive`.
+    - T47's patch expects the old `ranks = Set(0, 1, 2, 3)`.
+
+    Recut it as T47's header and both of T47's hunks, with T48's six-rank line as
+    context. On the merged model (with the `pachinko.qnt` conflict resolved as below),
+    those hunks apply at `@@ -274,7 +274,6 @@` and `@@ -1790,6 +1789,6 @@`, and T48's
+    other 27 mutants apply unchanged (dry run with `git apply --check` at `179c093`).
+  - *`quint/pachinko.qnt`.* Keep T48's `SupersededRankInRange` block, then T47's comment
+    on `PullBatchPositive`, which replaces the base comment both sides carry.
+  - *Decision 0022.* Keep both lanes' dated notes. T47's count sentence becomes 11 rules,
+    44 properties, 11 witnesses and 28 mutants.
+  - *`double/SPEC-NOTES.md`.* Both lanes add findings-diagram node `r13`, so the lane
+    that merges second renumbers its own `r14`. In the index rows, the paragraph on
+    answered findings, the two 2026-11-24 finding-13 and finding-14 rows, the dated rows
+    and the finding-13 bullets, keep both changes: T47's first-position text and T48's
+    rank text.
+  - *`tickets/README.md`.* Both rows are `done`.
+  - *Merges clean, still check.* A scan of the merged tree (`1008cb1`) found:
+    - T47's new text in `double/SPEC-NOTES.md` (the StartDeployment note, "checks the 40
+      invariants on the initial snapshot") merges clean and should say 44.
+    - T47 adds no `rule-failure` tag for a `Publish` rule in `crates/` or `double/`, so
+      Q2's shift of those tags needs no rework.
+    - `quint/pachinko.qnt`'s `// when: Publish(pocket_key, ...)` comments are the same
+      on both sides, so T48's mutants' context still matches.
+
+    Reread the four files that merge without conflict:
+    `crates/libpachinko/tests/queue/invariants.rs`, `double/pachinko_double/refusals.py`,
+    `double/tests/test_publish.py` and `docs/reference/configuration.md`.
+  - Then run `just check`, `just python-double`, `just check-quint` and
+    `just verify-quint` on the merged tree.
+- **T52** adds `EqualRank`'s line to `@guarantee PublishRefusals`, after T48's
+  `RankOutOfRange` line, in that one guarantee (its step 4, case "T48 has merged"). The
+  guarantee's closing sentence already carries T51's Q9 wording ("…tells the caller its
+  name and the arguments that identify what it refused, and nothing else"), so T52 adds
+  no sentence on what a refusal tells.
 - **Other lanes' tickets cite the old shard count:** `tickets/T53-pockets-as-object-storage.md`
-  and `tickets/T60-record-names-and-put-route.md` quote `pass-shards=10`, which is 16 since
-  Stop 2. They are other lanes' files and are not edited here.
+  and `tickets/T60-record-names-and-put-route.md` quote `pass-shards=10`, which is 22 since
+  Stop 3. They are other lanes' files and are not edited here.
 - **Outside T48:** the `compile_fail,E0600` fence in `config.rs` and the
   `compile_fail,E0277` fence in `queue.rs` predate T48 and have the same stable no-op:
   rustdoc checks no error code on stable, so any compile error satisfies them.
