@@ -14,8 +14,8 @@ order within it, keeping the id it was written with. By the ticket that wrote it
 
 | Ticket | [A ported scenario disagreed](#where-a-ported-scenario-disagreed-with-the-specification) | [Ambiguous](#where-the-specification-is-ambiguous) | [Silent](#where-the-specification-is-silent) | [The `impl-choice` rows](#the-impl-choice-rows) |
 | --- | --- | --- | --- | --- |
-| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-declares), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-names-no-publisher) |
-| PD02 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-claims-no-pocket-without-a-lease), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
+| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-a-signed-64-bit-integer-a-position-unbounded), [N05](#n05-a-lease-has-an-id-which-the-specification-declares), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-names-no-publisher) |
+| PD02 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-the-signed-64-bit-extremes-the-doubles-too), [N19](#n19-a-pull-whose-limit-is-not-positive-claims-no-pocket-without-a-lease), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
 | PD03 | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-or-release-by-a-consumer-id-never-sent-before-is-judged-by-its-lease-and-the-lease-read-answers-none), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
 | PD04 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) | — | [N30](#n30-a-deferred-version-shed-by-a-later-publish-takes-the-publishs-now) | [N29](#n29-s091-pins-the-order-of-the-entries-one-lease-end-creates) |
 | PD05 | [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) | [N35](#n35-an-entry-a-lapse-creates-with-a-zero-ttl-decays-in-the-same-tick), [N37](#n37-the-expiry-rules-answer-when-no-guard-holds-is-unreachable-through-tick) | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did), [N34](#n34-one-tick-lapses-in-expires_at-order-then-decays-in-queue-order), [N36](#n36-only-a-publish-revives-a-parked-pocket-open-question-7-closed) | — |
@@ -40,11 +40,14 @@ and `tickets/T55-land-clock-model.md` landed them. The rest of finding 2 (what e
 action answers and `Batch`'s `expires_at`) is in the specification and the double too:
 ruled on 2026-12-07 and 2026-12-10 in decision 0025 and `tickets/T51-answers.md`. Finding
 3 is answered in `tickets/T50-lease-id.md`, and finding 11 in
-`tickets/T46-no-claim-without-records.md` (both under decision 0025). Every other ruling adds or changes behaviour, and is written up as a ticket, T44, T47 or
-T52 under `tickets/`; until its ticket lands, the specification and the double stand as
-the notes describe them. None of the findings answers one of the specification's open
-questions. A note whose question is "none" is not a finding; it records a reading, and is
-listed at the end of this section.
+`tickets/T46-no-claim-without-records.md` (both under decision 0025). Finding 13's rank
+part is answered too: T44 researched the width, the maintainer ruled on 2026-12-05 to
+bound a rank to signed 64-bit integers (with `RankOutOfRange` in decision 0025), and
+`tickets/T48-bound-rank-to-signed-64-bit.md` landed it. Every other ruling adds or
+changes behaviour, and is written up as a ticket, T47 or T52 under `tickets/`; until its
+ticket lands, the specification and the double stand as the notes describe them. None of
+the findings answers one of the specification's open questions. A note whose question is
+"none" is not a finding; it records a reading, and is listed at the end of this section.
 
 ### The maintainer's rulings so far
 
@@ -88,6 +91,7 @@ flowchart LR
     tix -- "T43, then T50" --> r10["2026-12-09 and 2026-12-10, decision 0025<br/>finding 3 answered:<br/>a lease has a rising UUIDv7 id,<br/>exposed in Batch and lease view"]
     tix -- "T43, then T51" --> r11["2026-12-07 and 2026-12-10, decision 0025<br/>finding 2 answered:<br/>PublishOutcome, Batch/mark/renew expires_at,<br/>Release answers fate and lease id"]
     tix -- "T43, then T46" --> r12["2026-12-10, decision 0025<br/>finding 11 answered:<br/>limit below 1 with no lease<br/>answers NothingClaimed"]
+    tix -- "T44, then T48" --> r13["2026-12-05 and 2026-12-10, decision 0025<br/>finding 13 (rank) answered:<br/>rank bounded to signed 64-bit,<br/>refused as RankOutOfRange"]
 ```
 
 | Date | Ruling | Rows | Note |
@@ -107,12 +111,13 @@ flowchart LR
 | 2026-11-24 | Finding 4, and finding 5's second join, applied. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 landed it, with what the ruling left open answered on 2026-12-07 and 2026-12-08, and decision 0027 records it. | S009 and S010, which went; S042, S049; S094 to S097, which are new | N10, N12, N18, N22 |
 | 2026-11-24 | Finding 11 (ruled; applied below). No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 landed it below. | S031, S032 | N19 |
 | 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
-| 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
+| 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. Applied below. | S019 | N03, N17 |
 | 2026-12-06 | Finding 12, applied, by decision 0023 (ruled 2026-12-05 and 2026-12-06). `Pocket.position` is `Integer when status = queued \| leased`: an idle or parked pocket has none. The claim order and `Queue.next_position` do not change. | S055, S061, S062, S092 | N27 |
 | 2026-12-07 | Finding 2, answered and applied, by decision 0025 (`tickets/T51-answers.md`, step 3 rulings 2026-12-07 and 2026-12-10). `PublishOutcome` (`created`, `new_key`, `superseded`, `stale`) answers every `Publish` rule (`DeferBehindHeldVersion` included); `Batch` adds `expires_at: at + config.lease_ttl`; `Marked` (`Ack*`/`Nack*`) and `Renewed` answer `expires_at` (same on first mark and repeat); `Released` answers `PocketFate` (`queued` or `idle`) with the lease, returning `(PocketFate, lease_id)` in the Rust and double. Revive corners added under S108 and S109. | S011–S023, S027, S036, S040, S043–S047, S050, S053–S055, S066–S067, S077, S082, S084, S086, S095, S101, S108, S109 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry), [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing), [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) |
 | 2026-12-08 | Findings 9, 10, 13 (time), and the clock parts of findings 2, 6 and 7, applied, by decision 0026 (ruled 2026-12-07 and 2026-12-08) in `tickets/T55-land-clock-model.md`. `Queue.latest` holds readings behind it (`at = max(now, queue.latest)`); refusals leave `latest` alone ("State only (Recommended)", 2026-12-08); `TickMovesTimeOn` advances `latest` even with nothing due; `LeaseLapses` emits `LeaseLapsed(lease, at)`; `Timekeeping` names `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` (grant order ties; decay order) and `TickReportsLeasesAndCounts` (lapsed leases and two counts). | S007, S058, S059, S065, S085; S098 to S103, which are new | N01, N28, N33, N34, N35, N37 |
 | 2026-12-09 | Finding 3, applied, by decision 0025 (ruled 2026-12-07; T50 stops answered 2026-12-09 and 2026-12-10). `Lease.id: Integer` and `Queue.last_lease_id: Integer` are in the specification, with `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)`), `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` exposed on the `Consuming` surface, and ended leases explicitly allowed to be forgotten. T50 landed it in the specification, the Quint model, the Rust crates and the double. | S027, S028, S076, S090; S104 to S107, which are new | N05, N15, N23, N24 |
 | 2026-12-10 | Finding 11, applied, by decision 0025 (ruled 2026-12-07; T46 stops answered 2026-12-10). `PullClaimsFrontPocket` and `PullFindsNoPocket` gain `requires: limit >= 1`, and a fourth Pull rule, `PullClaimsNothing`, answers `NothingClaimed(consumer)` (HTTP 200 `{"outcome": "nothing_claimed"}`) without claiming a pocket, reading a clock or drawing a lease id. Inside a held lease, `PullWithinLease` still extends the lease with an empty batch. The four Pull guards stay disjoint and cover every state, so `PullRefused` is still met only on a hand-built state. T46 landed it in the specification, the Quint model, the Rust crates, loadgen and the double. | S031, S032; S110 and S111, which are new | N14, N15, N19 |
+| 2026-12-10 | Finding 13's rank, applied, by T44's 2026-12-05 ruling and decision 0025 (T48 stop answered 2026-12-10). `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish` rules, held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and `DeadLetterRankInRange`, and refused first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded. T48 landed it in the specification, the Quint model, the Rust crates and the double. | S019; S112, which is new | N03 (rank half), N17 |
 
 ### Questions for the maintainer
 
@@ -342,9 +347,13 @@ The matrix shows which notes each finding rests on.
     - **Ruled (2026-11-24), the first position:** it is settled by the start-rule ticket,
       after the pocket-order decision. The six rows stay `impl-choice` until then. Lands
       in `tickets/T47-start-rule-and-config-bounds.md`.
-    - **Ruled (2026-11-24), a rank:** a rank is to be bounded, and the width is researched
-      first, against primary sources. No bound is stated until the maintainer rules on the
-      options. Lands in `tickets/T44-rank-width-research.md`.
+    - **Answered (2026-12-05 and 2026-12-10), a rank, by T44's ruling and decision 0025 (`tickets/T48-bound-rank-to-signed-64-bit.md`):**
+      researched in `tickets/T44-rank-width-research.md` and ruled on 2026-12-05.
+      `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`,
+      `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish`
+      rules and held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and
+      `DeadLetterRankInRange`; an out-of-range publish is refused first as `RankOutOfRange`
+      (`PublishRefusals`) and changes nothing (S019, S112). Positions stay unbounded.
     - **Answered (2026-12-07 and 2026-12-08), time, by decision 0026 (`tickets/T55-land-clock-model.md`):**
       `queue.latest` never decreases and timestamps may repeat (`<=` on every guard and
       invariant, including equal `expires_at` tie-break in `TickAppliesInOrder`); no rule
@@ -963,20 +972,31 @@ scenarios that rest on it.
   `TickAppliesInOrder` orders ties on `expires_at`); milliseconds stays each
   implementation's choice. Closed.
 
-### N03: a rank is an unbounded integer
+### N03: a rank is a signed 64-bit integer, a position unbounded
 
 - **Ticket:** PD01.
 - **Concerns:** `Record.rank`, `Record.held_rank`, the ranks of `SupersededRecord` and
   `DeadLetter`, and the Publish rules' comparisons `rank > record.rank` and
   `rank < record.rank`.
-- **The specification says:** a rank is an `Integer`, with no bound stated.
-- **The double does:** a rank is a Python `int`, which has no bound, so negative, zero
-  and very large ranks all order as integers. Positions are unbounded `int` too.
-- **Question:** should the specification bound a rank? An implementation with a
-  fixed-width integer refuses or wraps a rank the double accepts.
-- **Ruling (2026-11-24):** under finding 13, a rank is to be bounded, once
-  `tickets/T44-rank-width-research.md` has researched the width against primary sources
-  and the maintainer has ruled on the options. No bound is stated until then.
+- **The specification said, until the ruling below:** a rank was an `Integer`, with no
+  bound stated. It now defines `valid_rank(rank)` as a signed 64-bit integer (`-2^63` to
+  `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), requires `valid_rank(rank)`
+  first on all five `Publish` rules, holds `RecordRankInRange`, `HeldRankInRange`,
+  `SupersededRankInRange` and `DeadLetterRankInRange`, and refuses an out-of-range publish
+  first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded.
+- **The double does:** `model.valid_rank` enforces `-2**63 <= rank <= 2**63 - 1` on every
+  Publish guard and on the four rank-in-range invariants; out-of-range publishes raise
+  `RankOutOfRange` and leave the state and clock alone (S112). Positions stay unbounded
+  `int`.
+- **Question (answered, for ranks):** should the specification bound a rank? Until the
+  ruling, an implementation with a fixed-width integer refused or wrapped a rank the
+  double accepted.
+- **Ruling (2026-11-24; T44 ruled 2026-12-05; decision 0025), applied (2026-12-10):**
+  under finding 13, `tickets/T44-rank-width-research.md` researched the width, the
+  maintainer ruled on 2026-12-05 to bound ranks to signed 64-bit integers, and
+  `tickets/T48-bound-rank-to-signed-64-bit.md` landed it in the specification, the Quint
+  model, the Rust crates and the double. N03's position note is outside that ruling and
+  stays open.
 
 ### N05: a lease has an id, which the specification declares
 
@@ -1089,23 +1109,23 @@ Until decision 0027 the figure began with a gate, "consumer joined?", whose "no"
   updated both the Rust crates (`LeaseIds::next(at, last)`) and the double
   (`LeaseIds.next_id(at, last)`).
 
-### N17: S019's large ranks are a 64-bit integer's extremes, not the double's
+### N17: S019's large ranks are the signed 64-bit extremes, the double's too
 
 - **Ticket:** PD02.
-- **Concerns:** `Record.rank`, N03, and scenario S019.
-- **The specification says:** a rank is an `Integer`, unbounded.
+- **Concerns:** `Record.rank`, N03, and scenarios S019 and S112.
+- **The specification said, until the ruling below:** a rank was an unbounded `Integer`.
+  It now bounds ranks via `valid_rank(rank)` to signed 64-bit integers (`-2^63` to
+  `2^63 - 1`), so S019's values are the specification's own extremes.
 - **The double does:**
-  - It ports S019 with the Rust test's ranks, `-(2**63)`, `-(2**63) + 1`,
-    `2**63 - 2` and `2**63 - 1`, and asserts what the Rust asserts: every supersede and
-    the stale publish order exactly, and the pull hands out `2**63 - 1`.
-  - A Python `int` is unbounded (N03), so these values are not a boundary for the
-    double: it would accept `2**63` as a rank and order it above them, where the Rust's
-    64-bit rank cannot hold it.
-  - The row is not `impl-choice`, since everything it asserts follows from the
-    specification's `Integer`.
-- **Question:** as N03: should the specification bound a rank, so that S019's values
-  become the boundary for every implementation?
-- **Ruling (2026-11-24):** as N03.
+  - It ports S019 with the signed 64-bit extremes, `MIN_RANK` (`-(2**63)`),
+    `MIN_RANK + 1`, `MAX_RANK - 1` and `MAX_RANK` (`2**63 - 1`), and asserts every
+    supersede, the stale publish, and the pull handing out `MAX_RANK`.
+  - It refuses `MIN_RANK - 1` and `MAX_RANK + 1` with `RankOutOfRange` on fresh pockets,
+    existing pockets, queued records, held records and parked pockets, leaving the state
+    and clock unchanged (S112).
+- **Question (answered):** as N03: should the specification bound a rank, so that S019's
+  values become the boundary for every implementation?
+- **Ruling (2026-11-24; T44 ruled 2026-12-05; decision 0025), applied (2026-12-10):** as N03. Closed.
 
 ### N19: a pull whose limit is not positive claims no pocket without a lease
 

@@ -417,6 +417,11 @@ maintainer rules on the options below. Every entry in the table below was read o
 2026-12-05 from primary documentation, specifications or source code (one reader unless
 marked second reader; source reads are marked).
 
+On 2026-12-05 the maintainer chose option A below, and T48 carries it through: the
+specification's `valid_rank` bounds every rank to `-2^63` to `2^63 - 1`, and a rank
+outside it is refused as `RankOutOfRange`
+([decision 0025](../decisions/0025-caller-contract.md)). The evidence stays as read.
+
 | Source | Number | Type, width and signedness | Caller-supplied | Wire or JSON form | Stated reason | Citation (read 2026-12-05) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Elasticsearch external versioning | Document `version` (`version_type=external` or `external_gte`) | Signed 64-bit integer (`long`), non-negative: "greater than or equal to `0`, and less than around `9.2e+18`" (API reference: "a non-negative long number") | Yes | HTTP query parameter (`?version=2&version_type=external`), not in the JSON body | Reason not stated in the source | [Index API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-index), [Index API 8.19](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-index_.html) |
@@ -461,7 +466,8 @@ PostgreSQL supplying both `pg_lsn` and `xid8`) and three specifications above:
 
 ### Options for the rank width
 
-The four options below are laid out for the maintainer's ruling; none is chosen here.
+The four options below were laid out for the maintainer's ruling; on 2026-12-05 the
+maintainer chose option A.
 
 | Option | What it means for this queue (from repository facts and the sources above) |
 | --- | --- |

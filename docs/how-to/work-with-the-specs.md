@@ -53,11 +53,11 @@ clause the planner misses is still owed a test.
 Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
 or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
-itself runs offline. On the current five-step bound with ten pass shards it takes forty
+itself runs offline. On the current five-step bound with twenty-two pass shards it takes forty
 minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
-<seconds> s: 1 instance, 40 properties, 11 witnesses, 23 mutants, 45 runs, 1 receipt`. In
-CI, the `quint-part` matrix runs each of the 12 parts on its own runner (10 pass shards,
-the witnesses and the mutants) and `quint` joins their receipts (`54 runs, 12 receipts`),
+<seconds> s: 1 instance, 44 properties, 11 witnesses, 28 mutants, 62 runs, 1 receipt`. In
+CI, the `quint-part` matrix runs each of the 24 parts on its own runner (22 pass shards,
+the witnesses and the mutants) and `quint` joins their receipts (`83 runs, 24 receipts`),
 and `check` needs both.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
@@ -65,16 +65,22 @@ shows and does not, and [Commands](../reference/commands.md) has the recipe.
 To run one part of the verification in its own process — one pass shard with the whole
 canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
 (`<instance>.witnesses`), or its mutants (`<instance>.mutants-1of1`) — pass the part name
-and a receipts directory outside the tracked tree (for example under `ai_tmp/`):
+and a receipts directory outside the tree. Make a fresh one for each run, here with
+`mktemp -d`, because a part refuses a directory that already holds its receipt and the join
+would read an earlier run's receipts; the subshell stops at the first part that fails
+without closing your shell:
 
 ```console
-mkdir -p ai_tmp/receipts
-for k in 1 2 3 4 5 6 7 8 9 10; do
-    just verify-quint-part "pachinko_walk.pass-${k}of10" ai_tmp/receipts
-done
-just verify-quint-part pachinko_walk.witnesses ai_tmp/receipts
-just verify-quint-part pachinko_walk.mutants-1of1 ai_tmp/receipts
-just verify-quint-join ai_tmp/receipts
+(
+    set -e
+    receipts=$(mktemp -d)
+    for k in $(seq 1 22); do
+        just verify-quint-part "pachinko_walk.pass-${k}of22" "$receipts"
+    done
+    just verify-quint-part pachinko_walk.witnesses "$receipts"
+    just verify-quint-part pachinko_walk.mutants-1of1 "$receipts"
+    just verify-quint-join "$receipts"
+)
 ```
 
 A receipt is the plain-text record a part writes atomically at

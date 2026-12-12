@@ -376,8 +376,8 @@ fn a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count() {
 }
 
 // scenario: S025
-// obligation: rule-failure.Supersede.3
-// obligation: rule-failure.DropStalePublish.3
+// obligation: rule-failure.Supersede.4
+// obligation: rule-failure.DropStalePublish.4
 #[test]
 fn an_equal_rank_publish_does_not_revive_a_parked_pocket() {
     let mut fixture = parked();

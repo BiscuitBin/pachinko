@@ -26,10 +26,11 @@
 // ticket that adds it. That ticket deletes the line.
 //
 // - Ack, nack and renew, their answers `Marked` and `Renewed` (see QM09 for `expires_at`), the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
+// - `DeadLetterRankInRange` (DeadLetter: `valid_rank(rank)`): the model has no dead-letter queue, so no property checks a dead letter's rank (QM06)
 // - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, no step answers `Released` with `FateIdle`, and no pocket is idle (QM06)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveIdlePocket: no pocket is idle, so no publish revives one (QM06)
 // - What `ending_records` holds: it is empty, so every release that a rule answers requeues its pocket (QM06 and QM07)
-// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `PublishOutcome.superseded` (QM07)
+// - DeferBehindHeldVersion: a publish in range above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `PublishOutcome.superseded` (QM07)
 // - The held case of Supersede, a held record with a version already deferred: nothing is deferred, so Supersede has its queued case only (QM07)
 // - Deferral behind a held version, with SupersedeUnsettledHeldVersion, ConsumeAckedVersionQueueDeferred and DeadLetterNackedVersionQueueDeferred, which answer `Freed` where a newer version is deferred (QM07)
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)
@@ -287,19 +288,35 @@ module pachinko {
   // Publish
   // ---------------------------------------------------------------------------
 
-  // Four of the five rules that share the trigger, with disjoint guards. No
-  // rule covers rank = stored rank, so that publish "is rejected and changes
-  // nothing, whatever its payload". No guard reads the payload, so none takes
-  // the tag.
+  // Four of the five rules that share the trigger, with disjoint guards. Every
+  // Publish rule requires `valid_rank(rank)`, so a publish with a rank outside
+  // the signed 64-bit range (`-2^63` to `2^63 - 1`) is unanswered and changes
+  // nothing (`PublishRefusals`). No rule covers rank = stored rank, so that
+  // publish "is rejected and changes nothing, whatever its payload". No guard
+  // reads the payload, so none takes the tag.
+
+  // The signed 64-bit integer rank bound (`valid_rank` in
+  // docs/specs/pachinko.allium): -2^63 to 2^63 - 1.
+  pure val minRank: int = -9223372036854775808
+  pure val maxRank: int = 9223372036854775807
+
+  // An `if`, not a conjunction, so Apalache counts one state invariant when a
+  // property calls `valid_rank` under `forall`.
+  pure def valid_rank(r: int): bool =
+    if (minRank <= r) r <= maxRank else false
 
   pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // requires: not exists Pocket{key: pocket_key}
     not(s.pockets.keys().contains(pocket_key)),
   }
 
   pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -309,6 +326,8 @@ module pachinko {
 
   pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -324,6 +343,8 @@ module pachinko {
 
   pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -697,6 +718,18 @@ module pachinko {
     state.pockets.keys().forall(p =>
       state.pockets.get(p).status != PocketLeased implies pocket_active_leases(state, p).size() == 0)
 
+  // Record: valid_rank(rank)
+  val RecordRankInRange =
+    state.records.keys().forall(r => valid_rank(state.records.get(r).rank))
+
+  // Record: status = held implies valid_rank(held_rank)
+  val HeldRankInRange =
+    state.records.keys().forall(r =>
+      match state.records.get(r).status {
+        | RecordHeld(held) => valid_rank(held.held_rank)
+        | RecordQueued => true
+      })
+
   // Record: status = held implies held_rank <= rank
   val HeldVersionNotNewer =
     state.records.keys().forall(r =>
@@ -712,6 +745,12 @@ module pachinko {
         | RecordHeld(held) => held.deferred_position == NothingDeferred implies held.held_payload == state.records.get(r).payload
         | RecordQueued => true
       })
+
+  // SupersededRecord: valid_rank(rank)
+  // DeadLetterRankInRange is not modelled yet: the model has no dead-letter
+  // queue (see "Not yet modelled").
+  val SupersededRankInRange =
+    state.superseded.indices().forall(i => valid_rank(state.superseded[i].rank))
 
   // config.max_pull_batch >= 1
   // A bound on the configuration is an invariant over the constants, and an
@@ -1341,18 +1380,29 @@ module pachinko {
   // Parts of the publish guarantees
   // ---------------------------------------------------------------------------
 
-  // Three parts of guarantees whose owner states them whole later, each named
+  // Four parts of guarantees whose owner states them whole later, each named
   // for what it says. The two that speak of a record speak only of one that is
   // queued before the step, so they stay true now that records are held. The
   // count carries one exception: it counts the four publish rules the model
   // has, and a higher rank onto a held record is answered by the fifth,
   // DeferBehindHeldVersion.
 
-  // The publish DeferBehindHeldVersion answers: above the stored rank, onto a
-  // held record with nothing deferred. The model has no rule for it yet, so
-  // no rule answers that publish. QM07 adds the rule and deletes this
-  // definition.
+  // PublishRefusals, for RankOutOfRange: a publish whose rank is outside the
+  // signed 64-bit range is answered by no rule (and by
+  // UnansweredStepChangesNothing, changes nothing). Read from `last` and
+  // `fired`, through no `guard_` definition.
+  val PublishRefusals_RankOutOfRange =
+    match last {
+      | StepPublish(taken) => not(valid_rank(taken.rank)) implies fired == Set()
+      | _ => true
+    }
+
+  // The publish DeferBehindHeldVersion answers: valid_rank, above the stored
+  // rank, onto a held record with nothing deferred. The model has no rule for
+  // it yet, so no rule answers that publish. QM07 adds the rule and deletes
+  // this definition.
   pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    valid_rank(rank),
     s.records.keys().contains((pocket_key, record_key)),
     rank > s.records.get((pocket_key, record_key)).rank,
     match s.records.get((pocket_key, record_key)).status {
@@ -1361,12 +1411,13 @@ module pachinko {
     },
   }
 
-  // Part of NeverRefusedForCapacity. In any state, a publish is answered by
-  // exactly one publish rule, unless the pocket has a record of that key at
-  // that rank, or DeferBehindHeldVersion would answer it: then by none. It
-  // counts guards in the state, whatever step was taken, and reads no ghost.
-  // No guard reads the payload, so the count is taken over the pocket key, the
-  // record key and the rank.
+  // Part of NeverRefusedForCapacity. In any state, a publish with a rank in
+  // range is answered by exactly one publish rule, unless the pocket has a
+  // record of that key at that rank, or DeferBehindHeldVersion would answer
+  // it: then by none; a publish whose rank is out of range is answered by
+  // none. It counts guards in the state, whatever step was taken, and reads no
+  // ghost. No guard reads the payload, so the count is taken over the pocket
+  // key, the record key and the rank.
   val PublishAnsweredByOneRule =
     pocketKeys.forall(pocket_key => recordKeys.forall(record_key => ranks.forall(rank => {
       val answering =
@@ -1378,7 +1429,11 @@ module pachinko {
         state.records.keys().contains((pocket_key, record_key)),
         state.records.get((pocket_key, record_key)).rank == rank,
       }
-      answering == (if (atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
+      // Stated directly by the signed 64-bit decimal bounds, through no
+      // `valid_rank`, `minRank` or `maxRank`, so a mutant on `valid_rank`
+      // (such as refusing an endpoint) is caught here.
+      val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
+      answering == (if (outOfRange or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
     })))
 
   // Part of OldestSlotNewestPayload. A record that is queued before a step and
@@ -1394,10 +1449,10 @@ module pachinko {
   // Part of EveryDropIsVisible. For a record that is queued before a step: if
   // its rank or its payload differs after it, the version it had before is
   // among the entries the step appended to the superseded queue, with reason
-  // superseded; if the step is a publish of its key below the rank it had, the
-  // published version is among them with reason stale; and if that publish is
-  // above the rank it had, the version it had before is among them with reason
-  // superseded.
+  // superseded; if the step is an in-range publish of its key below the rank
+  // it had, the published version is among them with reason stale; and if that
+  // in-range publish is above the rank it had, the version it had before is
+  // among them with reason superseded.
   val ShedVersionIsQueued =
     prev.records.keys().forall(r => prev.records.get(r).status == RecordQueued implies {
       val before = prev.records.get(r)
@@ -1416,6 +1471,7 @@ module pachinko {
         match last {
           | StepPublish(taken) =>
               (and {
+                valid_rank(taken.rank),
                 taken.pocket == r._1,
                 taken.key == r._2,
                 taken.rank < before.rank,
@@ -1431,6 +1487,7 @@ module pachinko {
         match last {
           | StepPublish(taken) =>
               (and {
+                valid_rank(taken.rank),
                 taken.pocket == r._1,
                 taken.key == r._2,
                 taken.rank > before.rank,
@@ -1715,15 +1772,17 @@ module pachinko {
 }
 
 // The walk's domains and configuration (crates/libpachinko/tests/queue/walk.rs),
-// for the constants the model has so far. Where a domain here is narrower than
-// the walk's, "Not yet modelled" says so.
+// for the constants the model has so far, with `ranks` carrying four valid
+// values (both signed 64-bit endpoints plus 0 and 1) and both out-of-range
+// neighbours (-2^63 - 1 and 2^63). Where a domain here is narrower than the
+// walk's, "Not yet modelled" says so.
 module pachinko_walk {
   import pachinko(
     payloadTags = Set("v0", "v1"),
     consumerIds = Set("c0", "c1", "c2"),
     pocketKeys = Set("a", "b", "c"),
     recordKeys = Set("k0", "k1", "k2"),
-    ranks = Set(0, 1, 2, 3),
+    ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
     pullLimits = Set(-1, 0, 1, 2, 3),
     max_pull_batch = 2,
     firstPosition = 0

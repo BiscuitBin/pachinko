@@ -14,7 +14,9 @@ That is the shape of the entity, not an invariant: the checker in
 invariants.py reads only entities of the declared shape.
 
 Timestamps and durations are whole milliseconds, an `int` (spec note N01);
-payloads are `bytes` (N02); ranks and positions are unbounded `int` (N03).
+payloads are `bytes` (N02); ranks are signed 64-bit integers (`-2^63` to
+`2^63 - 1`, `-9223372036854775808` to `9223372036854775807`, `valid_rank`);
+positions are unbounded `int` (N03).
 """
 
 from dataclasses import dataclass
@@ -27,6 +29,25 @@ MILLISECOND: Duration = 1
 SECOND: Duration = 1_000 * MILLISECOND
 MINUTE: Duration = 60 * SECOND
 HOUR: Duration = 60 * MINUTE
+
+MIN_RANK: int = -(2**63)
+MAX_RANK: int = 2**63 - 1
+
+
+def valid_rank(rank: int) -> bool:
+    """`valid_rank(rank)`: whether `rank` is a signed 64-bit integer."""
+    return isinstance(rank, int) and not isinstance(rank, bool) and MIN_RANK <= rank <= MAX_RANK
+
+
+def rank_text(rank: int) -> str:
+    """`rank` in decimal, or its sign and bit length past 2048 bits, which stays
+    under Python's lowest settable int-to-str limit (640 digits). A rank that is not
+    an `int`, which `valid_rank` refuses, is given by its `repr`."""
+    if not isinstance(rank, int):
+        return repr(rank)
+    if rank.bit_length() <= 2048:
+        return str(rank)
+    return f"{'-' if rank < 0 else ''}<{rank.bit_length()}-bit integer>"
 
 
 class PocketStatus(StrEnum):

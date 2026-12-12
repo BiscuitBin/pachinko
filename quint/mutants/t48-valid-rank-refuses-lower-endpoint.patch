@@ -1,0 +1,14 @@
+# mutant: valid_rank refuses its lower endpoint -2^63, so a first publish at -2^63 is answered by no rule
+# instance: pachinko_walk
+# property: PublishAnsweredByOneRule
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -290,7 +290,7 @@
+   // An `if`, not a conjunction, so Apalache counts one state invariant when a
+   // property calls `valid_rank` under `forall`.
+   pure def valid_rank(r: int): bool =
+-    if (minRank <= r) r <= maxRank else false
++    if (minRank < r) r <= maxRank else false
+ 
+   pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(pocket_key, record_key, rank, payload)

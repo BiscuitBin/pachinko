@@ -44,6 +44,42 @@ requires: []
 > ([decision 0025](0025-caller-contract.md)), bringing the model to 11 rules, 40
 > properties, 11 witnesses and 23 mutants; see the dated note under "What is true by
 > representation".
+>
+> **Note of 2026-12-10.** T48 bounded ranks to signed 64-bit integers (`-2^63` to
+> `2^63 - 1`, via `minRank`, `maxRank` and `valid_rank`), gated all four modelled publish
+> guards plus `awaitsDeferBehindHeldVersion` and `ShedVersionIsQueued`, stated the bound
+> by its literals in `PublishAnsweredByOneRule` (through no `valid_rank`, `minRank` or
+> `maxRank`, with one mutant on `valid_rank` aimed at it), and set `pachinko_walk`'s
+> `ranks` to four valid values (both endpoints `-9223372036854775808` and
+> `9223372036854775807`, plus `0` and `1`) and both out-of-range neighbours
+> (`-9223372036854775809` and `9223372036854775808`). Adding `RecordRankInRange`,
+> `HeldRankInRange`, `SupersededRankInRange` and `PublishRefusals_RankOutOfRange` with
+> one mutant each brings the model to 10 rules, 43 properties, 10 witnesses and 26
+> mutants (26 mutants aiming at 24 distinct properties, so 19 of the 43 have none).
+> `DeadLetterRankInRange` waits for the dead-letter queue. Merged with T46's note above,
+> the model has 11 rules, 44 properties, 11 witnesses and 28 mutants.
+>
+> **Note of 2026-12-11.** Before T46's merge, at 10 pass shards T48's cut put `HeldVersionNotNewer`,
+> `OutstandingOnlyWhileLeased`, `effect_PullClaimsFrontPocket` and
+> `PublishAnsweredByOneRule` in one shard. Its CI job took 1663 s (27.7 minutes: 88 s of
+> setup and 1558 s of `just verify-quint-part`), so T48 stopped and reported. The ten pass
+> jobs together took 17% longer than at the base. Each of the 43 properties timed alone
+> on one arm64 Mac took 40 to 291 s, 4173 s in all. At 16 shards the slowest shard's
+> properties sum to 427 s alone, the lowest of the counts from 11 to 20, against 625 s at 10. The
+> maintainer ruled `pachinko_walk pass-shards=16`, with the `quint-part` matrix at 18
+> legs (16 pass shards, the witnesses and the mutants). The cut stays by position, so a
+> later change that adds a property moves the shards again.
+>
+> **Note of 2026-12-11, after T46's merge.** It did: with T46's `PullClaimsNothing`
+> the model has 44 properties and a wider step, and at 16 shards the job for the shard
+> holding `HeldCopiesAgree`, `effect_Supersede` and `ShedVersionIsQueued` took 1228 s
+> (20.5 minutes: 31 s of setup and 1183 s of `just verify-quint-part`), so T48 stopped
+> and reported again. Each of the 44 properties timed alone on the merged model, on one
+> arm64 Mac with another worktree's Apalache running, took 56 to 298 s, 5197 s in all.
+> At 22 shards the slowest shard's properties sum to 397 s alone, the lowest of the
+> counts from 17 to 25, against 520 s at 16. The maintainer ruled to re-time and
+> re-shard, and `pachinko_walk pass-shards=22` sets the `quint-part` matrix at 24 legs
+> (22 pass shards, the witnesses and the mutants).
 
 ## Context
 
@@ -277,7 +313,7 @@ job shows the same thing across several runners from one tree, joined by the rec
 failing closed if any part was left out of the matrix, failed, was cancelled or produced a
 missing, repeated, foreign or stale receipt.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is twenty of the thirty-nine;
+no mutant aims at would notice a wrong model, which today is nineteen of the forty-four;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or
