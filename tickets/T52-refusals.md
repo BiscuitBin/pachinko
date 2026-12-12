@@ -1061,13 +1061,241 @@ git status --short; echo "exit $? (must print nothing)"
 
 ## Hand-back notes
 
-None yet.
-
 ### Baseline (step 0)
+
+Run by the manager at `f965553` (base `origin/quint-spec`, before any edit):
+
+- `just initialize` (with `PATH="$HOME/.cargo/bin:$PATH"`): `exit 0`.
+- `just check`: `exit 0`; last line: `All checks passed and the worktree is unchanged.`
+- The four "must match at step 0" searches all matched (`exit 0`):
+  1. Lease actions binding a `Lease`: `docs/specs/pachinko.allium` lines 825, 847, 867, 890, 917, 931, 958.
+  2. "the order of the rules' `requires`": `docs/explanation/architecture.md:245`, `docs/reference/http-api.md:162`, `crates/libpachinko/src/queue/renew.rs:156`, `crates/libpachinko/src/error.rs:136`, `crates/pachinko/src/http/leases.rs:3`.
+  3. `LeaseFenced|EqualRankRefused` counts: `double/README.md` 1, `double/tests/test_publish.py` 6, `double/tests/test_interface.py` 2, `double/tests/test_expiry.py` 5, `double/tests/test_ack_nack.py` 5, `double/tests/test_pull.py` 2, `double/tests/test_settle.py` 13, `double/tests/test_deferral.py` 4, `double/pachinko_double/refusals.py` 2, `double/pachinko_double/publish.py` 4, `double/pachinko_double/settle.py` 7, `double/pachinko_double/exceptions.py` 4.
+  4. `MarkConflict` with `self.mark`: `double/pachinko_double/refusals.py:92-105`.
+- `just plan-spec pachinko` (`exit 0`, the "before" list): 255 obligations, no diagnostics, every id printed verbatim; 30 distinct `rule-failure` ids for the seven lease rules (`.1` to `.5` for `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`; `.1` and `.2` for `Renew`; `.1` to `.4` for `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`).
+- Lines carrying a `rule-failure` id of the seven lease rules at `f965553`: `crates/libpachinko/tests/queue/settle.rs` 24, `crates/libpachinko/tests/queue/lease.rs` 16, `crates/libpachinko/tests/queue/invariants.rs` 3 (2 tag lines plus `//!` line 12 naming 2 ids, 4 occurrences in all), `crates/libpachinko/tests/queue/expiry.rs` 1, `crates/pachinko/tests/http.rs` 4 (48 lines, 49 occurrences total; plus `docs/decisions/0025-caller-contract.md:1549`, historical record, not edited).
+
+Builder sandbox note (at `f965553`): `just`, `pixi`, pinned `allium`, `prek`, `typos`, `markdownlint` / `markdownlint-cli2`, `shellcheck`, and `quint` are not installed in this remote sandbox (`rustc 1.99.1`, `cargo 1.99.1`, and `python3 3.12.16` are present; `PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double` exited `0`, `Ran 319 tests in 0.924s`, `OK`). Every check requiring missing tools or Apalache is marked `MANAGER TO RUN:`.
 
 ### The merged state and the plan (step 1)
 
+Verified at `f965553` against `docs/decisions/0025-caller-contract.md` and every merged ticket since this ticket was drafted:
+
+#### Maintainer answers from `tickets/T51-answers.md` (2026-12-10, "The maintainer's answers (step 3)")
+
+- **Q3, which arguments an answer or refusal names** (`tickets/T51-answers.md:1738-1746`): `"Reading B (Recommended)"` — identifying arguments only (`Published(pocket_key, record_key, outcome)`, `Batch(consumer, lease, pocket, expires_at, records)`), not every argument of the trigger (no payload on `Published` or refusals).
+- **Q8, how `Renewed`, `Marked`, and `Released` name the lease once T52 lands** (`tickets/T51-answers.md:1786-1793`): `"Keep lease: lease (Recommended)"` — keep the looked-up `lease: lease`; T52 does not change those emissions.
+- **Q9, T52's refusal closing sentence under Reading B** (`tickets/T51-answers.md:1795-1803`): `"Reword to identifying args (Recommended)"` — T52 lands the closing sentence as `"…tells the caller its name and the arguments that identify what it refused."` (`PublishRefusals` already carries `"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else."` at `docs/specs/pachinko.allium:1469-1470`; `LeaseActionRefusals` adapts it to `"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else of a lease."`).
+- Because T51's hand-back holds all three answers, step 1's conditional stop on T51's answer and closing sentence does not fire.
+
+#### Status of related tickets on `f965553`
+
+- **T45 (`tickets/T45-drop-joining.md`, `done`, decision 0027):** Merged. Removed `Publisher`, `PublisherJoins`, `ConsumerJoins`, `UnknownPublisher`, `UnknownConsumer`, `PublisherAlreadyJoined`, `ConsumerAlreadyJoined`, `UniquePublisherId`, and `UniqueConsumerId`. `Publish(pocket_key, record_key, rank, payload)` has no caller to name; `Publishing` has no `facing` clause; `Consuming` faces `external entity Consumer { id: String }` as `party` and provides `Ack(party.id, lease, record_key)` etc. inside `for lease in leases:`. Left `S009`–`S010` as a catalog gap and added `S094`–`S097`. Added `LeaseFenced` in `double/tests/test_pull.py` lines 42 and 149 (`S095`), a file missing from T52's `Files touched` (asked at Stop 1).
+- **T46 (`tickets/T46-no-claim-without-records.md`, `done`, merged at `6229110`):** Merged. Added `PullClaimsNothing` / `NothingClaimed`, `requires: limit >= 1` on `PullClaimsFrontPocket` and `PullFindsNoPocket`, updated `OldestFirst`, `double/diagrams/unreachable-answers.svg`, `quint/pachinko.qnt` (11 rules, 40 properties, 23 mutants before T48), and `S110`–`S111` in `docs/reference/testing.md`.
+- **T47 (`tickets/T47-start-rule-and-config-bounds.md`, `todo`):** Not merged; runs in parallel on another branch. `docs/specs/pachinko.allium` still has `given { queue: Queue }`, no start rule, and no `ConfigRefused` guarantee.
+- **T48 (`tickets/T48-bound-rank-to-signed-64-bit.md`, `done`, merged at `f965553`):** Merged. Added `valid_rank(rank)` (`-9223372036854775808` to `9223372036854775807`), `requires: valid_rank(rank)` on all five Publish rules, four rank invariants, and **`@guarantee PublishRefusals`** on `Publishing` (`docs/specs/pachinko.allium:1464-1473`) with the `RankOutOfRange` sentence and T51 Q9's closing sentence. Step 4 therefore takes its **second case**: add only the `EqualRank` sentence after `RankOutOfRange` in that one guarantee (no second guarantee, no new closing sentence). Added `RankOutOfRange` in `double/`, `S112` in `docs/reference/testing.md` (`SCENARIO_COUNT = 110`), `PublishRefusals_RankOutOfRange` (`fired == Set()`, `NoAnswer`) and 4 valid + 2 out-of-range ranks in `quint/pachinko.qnt` (44 properties, 11 witnesses, 28 mutants), and raised `pachinko_walk pass-shards=22` in `quint/verify.txt` and `.github/workflows/ci.yml`.
+- **T50 (`tickets/T50-lease-id.md`, `done`):** Merged. Added `Queue.last_lease_id`, `Lease.id`, `new_lease_id`, `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` in `Consuming`'s `exposes`, and the `entity Lease` comment (`docs/specs/pachinko.allium:317-326`, whose two lookup/refusal clauses become true of the module's letter with T52). Added wire row 8 (`non_v7` in `crates/pachinko/tests/http.rs:1030-1040`, sent by `"c1"` on an empty queue, so not a consumer holding its own lease). Added `Lease.id` and `State.last_lease_id` in `quint/pachinko.qnt`, leaving `Batch.lease` and `StepRelease.lease` as list indices for T52. Added `S104`–`S107`.
+- **T51 (`tickets/T51-answers.md`, `done`, merged at `2df967e`):** Merged. Added `PublishOutcome`, `PocketFate`, `Published`, `Renewed`, `Marked`, `Released`, `expires_at` in `Batch`, `Published`/`Released` in `quint/pachinko.qnt` (`Released.lease` kept as a list index for T52), `S108`–`S109`, and answers Q1–Q9 (2026-12-10).
+- **T55 (`tickets/T55-land-clock-model.md`, `done`, T42's follow-up, decision 0026):** Merged. Added `Queue.latest`, `at = max(now, queue.latest)` on clock-reading rules, `Timekeeping` surface, and five latest-time invariants. Fixed `Queue::publish` so an equal-rank refusal no longer advances `latest` (`crates/libpachinko/src/queue/publish.rs:56-70`, pinned by `S098` in Rust and double). Ruled on 2026-12-08 (`"State only (Recommended)"`, `tickets/T55-land-clock-model.md:1810-1813`): a refusal leaves `queue.latest` alone and an implementation may read its clock and discard the reading; the double keeps its `FakeClock.reads` assertions as its own internal check. `double/tests/test_publish.py:439-475` (`S098`) already asserts `clock.reads == reads` and `latest` unchanged for equal-rank refusals on queued, held, and deferred keys, so no duplicate equal-rank clock-read test is needed in step 7.
+- **T54 (`tickets/T54-reject-unknown-fields.md`, `done`) and T37 (`done`):** Merged. Every JSON request body carries `#[serde(deny_unknown_fields)]` (T52 adds or changes no HTTP request body type); `scripts/shell_fences.py` lints `sh` fences in tickets not `done`.
+
+#### Corrected line numbers and facts against "What exists today" (at `f965553`)
+
+- **`docs/specs/pachinko.allium` (1694 lines):**
+  - Seven lease rules binding `lease`: `AckMarksRecord` (825), `AckRepeats` (847), `NackMarksRecord` (867), `NackRepeats` (890), `Renew` (917), `ReleaseRequeuesPocket` (931), `ReleaseIdlesEmptyPocket` (958).
+  - `surface Publishing` (1450): `NeverRefusedForCapacity` (1454), `PublishRefusals` (1464–1473, already landed by T48 with `RankOutOfRange` and Q9 wording), `EveryDropIsVisible` (1475), `OldestSlotNewestPayload` (1486).
+  - `surface Consuming` (1500): `facing party: Consumer`, `for lease in leases:` at lines 1519–1523 with `Ack(party.id, lease, record_key)`, `Nack(party.id, lease, record_key)`, `Renew(party.id, lease)`, `Release(party.id, lease)`.
+  - `carry that lease` / `carries that lease`: Vocabulary entry for `Lease` (60–62), `ActionsNameTheirLease` (1541–1545). `entity Lease` comment is at lines 317–326 (already written by T50 for by-id presentation and refusal).
+  - `"rejected"` occurrences to re-read against the guarantees: Publish comment (459, 461, 474, 479), comment above `PublishNewKey` (517), Ack and nack comment (803, 811), `ActionsNameTheirLease` (1544), `MarksStandHoweverLeaseEnds` (1588), Open Questions comment (1678). (General Allium phrasing in Vocabulary Outcome line 104, Clock lines 382/397/400, `NeverRefusedForCapacity` line 1455, and `TimeNeverDecreases` line 1627 is unchanged.)
+- **`crates/libpachinko/`:**
+  - `src/error.rs`: `PublishError` (17) has `EqualRank { key, rank }` alone; `LeaseActionError` (148) has `LeaseNotActive(LeaseId)`, `LeaseNotYours(LeaseId)`, `RecordNotHeld(RecordKey)`, `MarkConflict(RecordKey)` (joining variants gone). Doc comments needing basis/wording update: `src/error.rs:18-20` and `135-138`, `src/lib.rs:35-36`, `src/queue/renew.rs:156-160`, `src/queue/leases.rs:129-132`, `src/queue/settle.rs:113-116`, `src/queue/publish.rs:32-33`, and `tests/queue/walk/model.rs:433-434` (`"in the rules' order"`). No variant, field, message, or code line changes (`queue/publish.rs:56-70` stays untouched).
+  - Tests: `settle.rs` S042 (97–143) and S049 (346–379) send `LeaseId::from_u128(99)` on held key `"k"` only (not an unheld key); `lease.rs` S100 (883–896) sends `LeaseId::from_u128(99)` on `"held"` for all four actions to check `latest`; `identity.rs` S097 (180–207) sends `LeaseId::from_u128(42)` for `"stranger"` holding no lease; `walk.rs:225-275`, `walk/model.rs:435-480`, `invariants.rs:553-571` already exercise and predict all five refusal names.
+- **`crates/pachinko/` and `loadgen/`:**
+  - `src/http.rs` maps the five refusals at lines 203–249 and formats `{"error": code, "message": message}` (lines 644, 777); `src/http/batch.rs:41` maps `RowOutcome::EqualRank => Ok("equal_rank")`. Both stay untouched.
+  - `src/http/leases.rs:3` says `"in the order of the rules' requires"` (update to `LeaseActionRefusals`).
+  - `tests/http.rs`: `UNKNOWN_LEASE` (445) is sent by `"stranger"` (holding no lease) in `S097` (`first_use_lease_actions`, 827–850); `non_v7` (1032–1040, T50 wire row 8) is sent by `"c1"` on an empty queue. Neither tests a consumer holding an active lease of its own sending an id never issued (with held and unheld keys for ack/nack).
+  - `loadgen/src/client.rs:98` reads HTTP status only; 0 matches for the five refusal codes in `loadgen/src/`. Untouched.
+- **`double/`:**
+  - `pachinko_double/refusals.py`: `ConfigRefused` (16), `RankOutOfRange` (27), `EqualRankRefused` (37), `PullRefused` (47), `LeaseFenced` (60), `RecordNotHeld` (76), `MarkConflict` (92, carrying `self.mark` at line 105 and `"is already {mark}"` at line 100), `ReleaseRefused` (108).
+  - `pachinko_double/settle.py`: `_lease` (62), `LeaseFenced` at lines 120, 233, 319; `MarkConflict(..., mark)` at line 128. `publish.py`: `EqualRankRefused` at lines 8, 43, 318, 321. `exceptions.py`: re-exports at lines 19–21, 35–39. `rules.py:55`: mentions `"a fenced lease"`.
+  - Tests naming `LeaseFenced` or `EqualRankRefused`: `test_settle.py` (13), `test_publish.py` (6), `test_expiry.py` (5), `test_ack_nack.py` (5; S085 asserts `conflict.mark` at line 253), `test_deferral.py` (4), `test_interface.py` (2), and **`test_pull.py` (2: lines 42 and 149, S095 — outside `Files touched`, asked at Stop 1)**. `test_lease_end.py:250` mentions `"past fencing"`. `test_coverage.py:63` has `SCENARIO_COUNT = 110`.
+  - `double/README.md`: line 24 (`110 scenarios`), line 101 (exported names); none of the `pycon` walkthrough blocks print a refusal or its message (`test_guide.py` unaffected).
+  - `double/SPEC-NOTES.md`: matrix alt text (130), finding 4 (209), finding 5 (219–235), N24 (483), unreachable-answers alt text (772), N21 (787–828), N26 (833–845), N11 (1027–1068), N20 (1179–1205), plus references at 1385, 1404, 1511, 1591, 1627, and the rulings table.
+  - **Diagrams ownership:** `scripts/diagrams.py` (lines 1–25) draws only `docs/decisions/0020/` and `docs/explanation/tick-order/`. Both `double/diagrams/unreachable-answers.svg` (lines 3 and 48 name `LeaseFenced`) and **`double/diagrams/findings-notes.svg` (lines 3, 131, 264 mark Finding 5 `(ruled)` and name `T52` — outside `Files touched`, asked at Stop 1)** are hand-edited SVGs (confirmed by T46, T50, T51, and T55 hand-backs).
+- **Handbook:**
+  - `docs/reference/http-api.md`: lines 162–175 (`"the order of the rules' requires"`), line 214 (`"rejects"`), Errors table lines 294–311 (line 301 `"rejects"`).
+  - `docs/explanation/architecture.md`: line 245 (`"in the order of the rules' requires"`).
+  - `docs/reference/api.md`: no false sentence found.
+  - `docs/reference/testing.md`: 110 scenarios (`S001`–`S112`, S009–S010 gaps; next free id `S113`), 18 `wire` scenarios; guarantee tag convention already stated at line 153. Refusal-wording rows to review: S017, S025, S042, S049, S052, S057, S068, S069, S070, S082, S083, S085.
+- **Quint model (`quint/`) and replays:**
+  - `quint/pachinko.qnt` (1790 lines): 11 rules, 44 properties (excluding `Canary`), 11 witnesses (plus `staleReleaseRefused`), 28 mutants under `quint/mutants/`. Only `release` (`ReleaseRequeuesPocket`) is modelled among lease actions; `Batch.lease`, `Released.lease`, and `StepRelease.lease` use list indices.
+  - `quint/verify.txt`: `pachinko_walk max-steps=5`, `pachinko_walk pass-shards=22`. `Justfile` lists `check-quint`, `verify-quint`, `verify-quint-part`, `verify-quint-join`, and no `quint-traces`.
+  - Neither `quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, nor `double/tests/test_replay.py` exists (`crates/libpachinko/tests/queue/walk/` holds `model.rs` alone).
+
+#### Before-counts of `rule-failure` tags of the seven lease rules (at `f965553`)
+
+49 occurrences across 48 lines in 5 files, covering all 30 planned ids:
+
+```text
+2 rule-failure.AckMarksRecord.1          (settle.rs:98 S042, lease.rs:309 S068)
+2 rule-failure.AckMarksRecord.2          (settle.rs:99 S042, lease.rs:335 S070)
+1 rule-failure.AckMarksRecord.3          (settle.rs:100 S042)
+1 rule-failure.AckMarksRecord.4          (settle.rs:101 S042)
+3 rule-failure.AckMarksRecord.5          (settle.rs:397 S084, settle.rs:448 S085, http.rs:561)
+1 rule-failure.AckRepeats.1              (settle.rs:102 S042 only — never-issued case only)
+1 rule-failure.AckRepeats.2              (settle.rs:103 S042)
+1 rule-failure.AckRepeats.3              (settle.rs:104 S042)
+1 rule-failure.AckRepeats.4              (settle.rs:105 S042)
+3 rule-failure.AckRepeats.5              (settle.rs:47 S040, settle.rs:449 S085, http.rs:562)
+1 rule-failure.NackMarksRecord.1         (settle.rs:347 S049 only — never-issued case only)
+2 rule-failure.NackMarksRecord.2         (settle.rs:348 S049, lease.rs:336 S070)
+1 rule-failure.NackMarksRecord.3         (settle.rs:349 S049)
+1 rule-failure.NackMarksRecord.4         (settle.rs:350 S049)
+3 rule-failure.NackMarksRecord.5         (settle.rs:398 S084, settle.rs:450 S085, http.rs:563)
+1 rule-failure.NackRepeats.1             (settle.rs:351 S049 only — never-issued case only)
+1 rule-failure.NackRepeats.2             (settle.rs:352 S049)
+1 rule-failure.NackRepeats.3             (settle.rs:353 S049)
+1 rule-failure.NackRepeats.4             (settle.rs:354 S049)
+3 rule-failure.NackRepeats.5             (settle.rs:301 S047, settle.rs:451 S085, http.rs:564)
+1 rule-failure.ReleaseIdlesEmptyPocket.1 (lease.rs:296 S057)
+1 rule-failure.ReleaseIdlesEmptyPocket.2 (lease.rs:339 S070)
+2 rule-failure.ReleaseIdlesEmptyPocket.3 (invariants.rs:12 header, invariants.rs:484)
+3 rule-failure.ReleaseIdlesEmptyPocket.4 (lease.rs:192, lease.rs:231, lease.rs:636)
+2 rule-failure.ReleaseRequeuesPocket.1   (lease.rs:295 S057, lease.rs:311 S068)
+1 rule-failure.ReleaseRequeuesPocket.2   (lease.rs:338 S070)
+2 rule-failure.ReleaseRequeuesPocket.3   (invariants.rs:12 header, invariants.rs:483)
+2 rule-failure.ReleaseRequeuesPocket.4   (lease.rs:256, lease.rs:601)
+3 rule-failure.Renew.1                   (lease.rs:175 S052, lease.rs:310 S068, expiry.rs:734 S069)
+1 rule-failure.Renew.2                   (lease.rs:337 S070)
+```
+
+#### Plan (pending Stop 1 answers)
+
+- **Steps 3 and 4 (`docs/specs/pachinko.allium`, committed alone before model/code):**
+  - Change the seven lease rules (`AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`) to carry `lease_id`, add `let lease = Lease{id: lease_id}` followed directly by `requires: exists lease` before any clause reading `lease`, and keep `lease: lease` in `Renewed`, `Marked`, and `Released` per T51 Q8.
+  - Move `Ack(party.id, lease_id, record_key)`, `Nack(party.id, lease_id, record_key)`, `Renew(party.id, lease_id)`, and `Release(party.id, lease_id)` outside `for lease in leases:` in `surface Consuming`.
+  - Add `@guarantee LeaseActionRefusals` to `Consuming` with T51 Q9's closing sentence (`"...tells the caller its name and the arguments that identify what it refused, and nothing else of a lease."`).
+  - Add the `EqualRank` sentence after `RankOutOfRange` inside T48's existing `@guarantee PublishRefusals` on `Publishing` (no second guarantee, no second closing sentence).
+  - Re-read Vocabulary `Lease` (60–62), `entity Lease` comment (317–326), `ActionsNameTheirLease` (1541–1545), Publish comment (459–481), `PublishNewKey` comment (517), Ack and nack comment (801–812), `MarksStandHoweverLeaseEnds` (1585–1591), and Open Questions comment (1678).
+  - Push for manager's `just check-specs`, `just analyse-specs`, and `just plan-spec pachinko` ("after" list, expected 262 obligations: 30 -> 37 `rule-failure` ids for the seven lease rules).
+- **Step 5 (`quint/pachinko.qnt`, `quint/mutants/*.patch`, then Review T52-2):**
+  - Unconditionally move `StepRelease.lease`, `Batch.lease`, and `Released.lease` from list indices to `Lease.id`, add id lookup (`requires: exists lease`) to `guard_ReleaseRequeuesPocket`, choose `lease_id` in `step` from granted ids plus one never granted (e.g. `0` or `state.last_lease_id + 1`), update `effect_PullWithinLease`, `effect_PullClaimsFrontPocket`, `effect_ReleaseRequeuesPocket`, `effect_RequeueUnsettledRecord`, `chained`, `ExclusivePocket`, `HeldSetStableUntilLeaseEnds`, `ActionsNameTheirLease_release`, and `staleReleaseRefused`, and re-cut every mutant patch broken by those context edits.
+  - Apply Stop 1 Question 1's ruling and nothing beyond it. Push for manager's `just check-quint`, `just verify-quint`, and Review T52-2.
+- **Step 6 (obligation tags, one commit):**
+  - Shift all 49 occurrences (48 lines across `settle.rs`, `lease.rs`, `expiry.rs`, `invariants.rs`, `http.rs`) up by 1 in one pass (highest number first) so `.1..N` becomes `.2..(N+1)`.
+  - Audit every moved `.2`: keep `AckMarksRecord.2` on S068 (drop from S042 if S042 only sends never-issued, or keep ended-lease cases); for `AckRepeats.2`, `NackMarksRecord.2`, and `NackRepeats.2` (currently only on S042/S049, which send never-issued only), add ended-lease cases (or tag ended-lease tests) so every `.2` rests on an ended lease and every new `.1` rests on an id never issued.
+- **Step 7 (red-first double tests, library/wire tests + deliberate breaks, one commit per red/green sequence):**
+  - Double tests (red first against unchanged double): split every `LeaseFenced` assertion into `LeaseNotActive` (ended or never-issued) vs `LeaseNotYours` (other consumer's active lease) across `test_settle.py`, `test_ack_nack.py`, `test_expiry.py`, `test_interface.py` (and `test_pull.py` if Stop 1 Q3 authorizes); rename `EqualRankRefused` -> `EqualRank` in `test_publish.py`, `test_expiry.py`, `test_deferral.py`, `test_interface.py`; update `S085` in `test_ack_nack.py` to assert no `mark` attribute on `MarkConflict` and check the message names no mark; add the missing never-issued cases (all four actions including `release` and unheld-key `ack`/`nack`, by a consumer holding its own lease, tagged `S113` or folded per Stop 1 Q2); keep existing `S098` equal-rank `clock.reads` assertions in `test_publish.py`.
+  - Rust library and HTTP tests: add never-issued tests for a consumer holding an active lease of its own across all four actions (with held and unheld keys for ack/nack, asserting `LeaseNotActive` / 409 `lease_not_active` and equal snapshot/lease view), tag the seven `.1` ids and `// obligation: guarantee.PublishRefusals` / `// obligation: guarantee.LeaseActionRefusals`, and prove each new Rust test bites via deliberate temporary break.
+- **Step 8 (code, one commit):**
+  - Rust doc comments only (`error.rs`, `lib.rs`, `queue/renew.rs`, `queue/leases.rs`, `queue/settle.rs`, `queue/publish.rs`, `tests/queue/walk/model.rs`, `crates/pachinko/src/http/leases.rs`). Zero behaviour/variant/field/message changes; `crates/pachinko/src/http.rs` and `loadgen/` untouched.
+  - Double code (`refusals.py`, `exceptions.py`, `settle.py`, `publish.py`, `rules.py`): split `LeaseFenced` into `LeaseNotActive` and `LeaseNotYours`, rename `EqualRankRefused` -> `EqualRank`, drop `mark` from `MarkConflict` fields and message, keep `_lease` lookup among all leases without letting anything distinguish ended from never-issued, update transcribed `when:`/`let`/`requires` comments to by-id lookup.
+- **Step 9 (notes, diagrams, handbook, changelog, one commit):**
+  - `double/SPEC-NOTES.md` (finding 5 ruled and landed, N11, N20, N21 + flowchart, N24, N26, rulings table, alt text), `double/README.md` (exported names, and scenario count if `S113` added), `double/diagrams/unreachable-answers.svg` (hand-edited, replace `LeaseFenced`), `double/diagrams/findings-notes.svg` (hand-edited, if Stop 1 Q3 authorizes).
+  - `docs/reference/http-api.md`, `docs/explanation/architecture.md`, `docs/reference/testing.md` (refusal wording rows, plus `S113` and counts if Stop 1 Q2 authorizes), both Unreleased sections of `CHANGELOG.md`.
+- **Step 10 (close):**
+  - Per builder instructions: leave `status: todo`, leave `tickets/README.md` untouched, do not merge; complete hand-back, push, and say `READY FOR REVIEW T52-3` so the manager merges `origin/quint-spec`, re-gates, reviews, and closes.
+
 ### Adversarial review T52-1 and the maintainer's answers (step 2)
+
+#### Stop 1 draft (at `f965553`, pending Review T52-1 before relay to maintainer)
+
+##### Question 1: How the Quint model (`quint/pachinko.qnt`) carries a refusal's name
+
+Decision 0025 consequence 7 leaves to this ticket how `quint/pachinko.qnt` carries a refusal's name. Under every option below, step 5 moves `Batch.lease`, `Released.lease`, and `StepRelease.lease` from list indices to `Lease.id` (with `requires: exists lease` lookup in `guard_ReleaseRequeuesPocket`, `step` choosing among granted ids plus one never granted, and `ActionsNameTheirLease_release` and `staleReleaseRefused` updated to match).
+
+Evidence from `f965553`:
+
+- **Modelled lease actions and `Answer`:** The model has 11 rules (`quint/pachinko.qnt:121-132`) and one lease action, `release` (`ReleaseRequeuesPocket`, lines 613–643; no `ack`, `nack`, `renew`, or `ReleaseIdlesEmptyPocket`, all listed under "Not yet modelled" for `QM06`, lines 28–32). `Answer` (lines 156–162) has 6 variants: `NoAnswer`, `Published`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `Released`. `action unanswered` (lines 281–285) leaves `state` unchanged, sets `fired' = Set()`, and sets `answer' = NoAnswer`. `UnansweredStepChangesNothing` (lines 1347–1348) requires `fired == Set() implies and { state == prev, answer == NoAnswer }`.
+- **Steps ending in `unanswered`, and which are not this contract's refusals:**
+  - `publish` (`else unanswered`, line 427):
+    - `not(valid_rank(rank))` -> contract refusal `RankOutOfRange`. **In reach:** T48 set `pachinko_walk`'s `ranks` (line 1785) to `{-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808}` and added `PublishRefusals_RankOutOfRange` (line 1394: `not(valid_rank(taken.rank)) implies fired == Set()`, answering `NoAnswer`).
+    - `valid_rank(rank)` with an existing record at `rank == record.rank` -> contract refusal `EqualRank`. **In reach.**
+    - `awaitsDeferBehindHeldVersion` (line 1404: `valid_rank(rank)`, existing held record with `NothingDeferred`, `rank > record.rank`) -> **not a refusal of this contract.** In the Allium this succeeds via `DeferBehindHeldVersion` and answers `Published(..., PublishOutcome.superseded)`. Listed under "Not yet modelled" (`quint/pachinko.qnt:33`, `QM07`).
+  - `pull` (`else unanswered`, line 607): **unreachable in every valid state**, proved by `ConsumerIdAcceptedOnFirstUse` / `everyIdAnsweredByOneRule` (lines 1537–1545). Reaching it requires an invalid or mutated state failing a restating `requires` (`pocket.status == PocketLeased`, `pocket.status == PocketQueued`, or `new_lease_id(s.last_lease_id) > s.last_lease_id`), which is **not a refusal of this contract** (`Pull` has no named refusal in decision 0025).
+  - `release` (`else unanswered`, line 643):
+    - No active lease has the id (never issued, or `status != LeaseActive`) -> contract refusal `LeaseNotActive`. **In reach.**
+    - An active lease has the id and `lease.consumer != consumer` -> contract refusal `LeaseNotYours`. **In reach.**
+    - Failing `pocket.status == PocketLeased` (restates `UnleasedHasNoActiveLease`, `ReleaseRefused`) or `pocket_records > ending_records` (`ending_records` is `Set()` and no pocket is leased empty; `ReleaseIdlesEmptyPocket` waits for `QM06`, line 30) -> unreachable in valid states and **not a refusal of this contract**.
+  - Joining steps (`publisherJoins`, `consumerJoins`) and unjoined callers are gone (T45, decision 0027) and no longer exist in the model.
+- **Refusal conditions in reach (4 of 7) and whether they overlap:**
+  - In reach: `RankOutOfRange`, `EqualRank` (on `StepPublish`); `LeaseNotActive`, `LeaseNotYours` (on `StepRelease`). Out of reach: `RecordNotHeld` and `MarkConflict` (wait for `ack`/`nack` in `QM06`); `ConfigRefused` (start rule, `T47`, not modelled).
+  - As defined in decision 0025, the four conditions in reach **do not overlap** in any reachable state: on `StepPublish`, `RecordRankInRange` guarantees `valid_rank(record.rank)` for every stored record, so `not(valid_rank(rank))` and `rank == record.rank` are mutually exclusive (and neither overlaps `awaitsDeferBehindHeldVersion`, where `rank > record.rank`). On `StepRelease`, `LeaseNotActive` ("no active lease has the id") and `LeaseNotYours` ("an active lease has the id and it is another consumer's") are mutually exclusive because `LeaseNotYours` requires an active lease.
+  - **Order nuance on this tree:** Because `quint/pachinko.qnt` retains ended leases in `state.leases`, a 4-step trace inside `max-steps=5` (`publish`, `pull c0`, `release c0`, `release c1` on that ended lease) reaches an ended foreign lease where both `status != LeaseActive` and `consumer != c1` hold; checking active status before ownership yields `LeaseNotActive` rather than `LeaseNotYours`. The cross-family check order (`LeaseNotActive`/`LeaseNotYours` before `RecordNotHeld` before `MarkConflict`) still waits for `QM06`.
+- **Properties, witnesses, mutants, and CI budget:**
+  - **44 properties** (19 invariants, 11 `effect_*`, 14 label/guarantee properties including `PublishRefusals_RankOutOfRange`; `Canary` is excluded from the count), **11 witnesses** (plus `staleReleaseRefused`, not a property), **28 mutants** under `quint/mutants/`.
+  - **Mutants touching `unanswered` or `NoAnswer` (2 of 28):**
+    - `quint/mutants/qm04-equal-rank-publish-replaces-payload.patch` (targets `UnansweredStepChangesNothing`; contains `answer' = NoAnswer` and `} else unanswered`).
+    - `quint/mutants/qm05-empty-batch-not-answered.patch` (targets `effect_PullWithinLease`; contains `answer' = if (batch.length() == 0) NoAnswer else Batch({`).
+    - (`quint/mutants/t48-supersede-accepts-out-of-range-rank.patch` targets `PublishRefusals_RankOutOfRange`.)
+  - **Bound and sharding (`quint/verify.txt`, `.github/workflows/ci.yml`):** `pachinko_walk max-steps=5`, `pachinko_walk pass-shards=22` (24 CI legs: 22 pass shards of 2 properties each cut by `((j - 1) mod 22) + 1`, plus `witnesses` and `mutants-1of1`). In T48's CI run `48918015677` at `b6a2a25`, the slowest pass legs were `pass-22of22` (727 s, 12.1 min), `pass-17of22` (712 s, 11.9 min), and `pass-3of22` (686 s, 11.4 min); `mutants-1of1` (all 28 mutants in one leg; `QM17` mutant-sharding is deferred) was the slowest leg overall at 766 s (12.8 min), against decision 0022's 20-minute ceiling.
+- **Replays and `.scratch/quint-model/`:**
+  - Neither replay nor `quint/traces/` exists on `f965553` (`quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `double/tests/test_replay.py`, and `just quint-traces` are absent).
+  - Where `.scratch/quint-model/` currently assigns refusal-name mapping:
+    - `.scratch/quint-model/QM06-ack-nack-renew-lease-end.md` (lines 69–70, 246–248, 285–286, 376–377): `todo`; adds `ack`, `nack`, `renew`, `ReleaseIdlesEmptyPocket`, assumes no named refusal in `answer` (`NoAnswer` + `UnansweredStepChangesNothing`), and assigns `answer` and named refusals to T43's follow-up tickets.
+    - `.scratch/quint-model/QM10-rust-replay.md` (lines 109–110, 360–361, 418, 470–471, 1084): `todo`; creates `quint/traces/` and `crates/libpachinko/tests/queue/walk/replay.rs`; its "not compared" table has `| A refusal's name | not compared | the tickets T43 creates |` (line 418).
+    - `.scratch/quint-model/QM12-double-replay.md` (lines 223–224, 381–382): `todo`; creates `double/tests/test_replay.py`; states refusal class is not compared because "the model has no named refusal until T43's tickets land" (lines 223–224) and under Non-goals says "T43's tickets add named refusals to the model, and the comparison with them" (lines 381–382).
+
+Options and costs against `f965553`:
+
+- **Option A: `Answer` gains a variant per refusal in reach (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`).**
+  - *Model:* `Answer` grows from 6 to 10 variants (or 7 with a nested refusal sum type). `publish` and `release` split `else unanswered` into refusal branches (still `state' = state`, `fired' = Set()`) plus a fallback for non-refusal unanswered steps (needs Q1a).
+  - *Properties:* `UnansweredStepChangesNothing` is reworded (cannot assert `answer == NoAnswer` for every `fired == Set()`). T48's `PublishRefusals_RankOutOfRange` is changed to assert the `RankOutOfRange` answer variant (departing from T48's `fired == Set()` + `NoAnswer` pattern), and 3 new properties are added for `EqualRank`, `LeaseNotActive`, and `LeaseNotYours` (44 -> 47 properties).
+  - *Mutants:* `qm04-equal-rank-publish-replaces-payload.patch` is re-cut; `qm05-empty-batch-not-answered.patch` is re-read; 3 new mutants are added for the 3 new properties (plus a 4th if `t48-supersede-accepts-out-of-range-rank.patch` alone does not test `PublishRefusals_RankOutOfRange`'s answer variant) -> 31–32 mutants in `mutants-1of1`.
+  - *Sharding and scope risk:* Adding 3 properties puts 3 shards at 3 properties (and if inserted in source order shifts `((j - 1) mod 22) + 1` assignments of expensive properties like `HeldSetStableUntilLeaseEnds`, 298 s local / 727 s CI leg), while widening `Answer` and action branches adds SMT work across every shard and mutant, and 3–4 more mutants add directly to `mutants-1of1` (already the slowest CI leg at 12.8 min, with `QM17` deferred). Even without re-sharding, `docs/how-to/work-with-the-specs.md:58` (outside `Files touched`) records the property/mutant/run counts. If any leg threatens decision 0022's 20-minute ceiling, Option A forces a re-shard that moves `quint/verify.txt`, `.github/workflows/ci.yml` (the `quint-part` matrix — **outside `Files touched`**, and currently edited by `T56` and `T36`), `docs/reference/configuration.md`, `docs/reference/quality-gates.md`, `docs/how-to/work-with-the-specs.md`, and `docs/decisions/0022-quint-model-of-the-queue.md`. `QM06` must also extend `Answer`, properties, and mutants for `RecordNotHeld` and `MarkConflict` later.
+  - *Replays:* Future fixtures carry the refusal name directly; `QM10` and `QM12` compare it without writing their own guard-order transcriptions, and Apalache verifies all 4 in-reach refusal names (including ended foreign lease -> `LeaseNotActive`).
+- **Option B (Recommended): `Answer` stays as it is; each replay checks the refusal's name by its own guard-order transcription.**
+  - *Model, properties, mutants:* Unchanged except for step 5's unconditional move to `Lease.id` (and re-cutting patches whose context touches `Batch`/`Release`/`leases`). `Answer` stays at 6 variants, `unanswered` and `UnansweredStepChangesNothing` stay unchanged, and the model stays consistent with T48's `PublishRefusals_RankOutOfRange` (`fired == Set()`, `NoAnswer`). Stays at 44 properties and 28 mutants: no re-shard, no `.github/workflows/ci.yml` conflict with `T56` or `T36`, no added load on `mutants-1of1`, and no out-of-scope edits to `work-with-the-specs.md`, `configuration.md`, or `quality-gates.md`.
+  - *Replays:* Neither replay exists yet (`QM10` and `QM12` are `todo`). Under Q1b below, `QM10` (Rust replay) and `QM12` (double replay) each derive the expected refusal name from `prev` and `last` using the guarantee's check order (as `crates/libpachinko/tests/queue/walk/model.rs:435-480` already does for the proptest walk) and compare it with the Rust variant / double exception class.
+  - *Cost:* Apalache checks no refusal name (and does not check the 4-step ended-foreign-lease check order in the model); the refusal check order is transcribed once in Rust (`QM10`) and once in Python (`QM12`).
+- **Option C: Nothing carries the refusal's name yet.**
+  - *Model, properties, mutants:* Identical to Option B on `f965553` (44 properties, 28 mutants, no re-shard, no `.github/workflows/ci.yml` edit).
+  - *Replays:* When `QM10` and `QM12` land, the row `A refusal's name | not compared` stays in each replay's "not compared" table, naming the ticket chosen in Q1b (for example `QM06` once `ack`/`nack`/`renew` bring all six runtime refusals and lease-before-record order into reach, or a new follow-up ticket `T72`).
+  - *Cost:* Refusal names are not compared by replay until that later ticket lands (held in the meantime by library, wire, double, and proptest walk tests). Leaves open whether the later ticket adopts Option A (after `T56`/`T67`/`QM17` address CI/mutant sharding) or Option B.
+
+Sub-questions beside Question 1:
+
+- **Q1a (answer only if Option A is chosen):** What does a step hand back that no rule answers and that is not a refusal of this contract — specifically `awaitsDeferBehindHeldVersion` (`DeferBehindHeldVersion`, not yet modelled, `QM07`) and the unreachable restatement fallbacks of `pull` and `release`?
+  - `NoAnswer` as today (Recommended if Option A): keeps `NoAnswer` for every unanswered non-refusal step, and `UnansweredStepChangesNothing` allows `NoAnswer` or a refusal variant while forbidding any success answer.
+  - Another named variant the maintainer specifies.
+- **Q1b (answer if Option B or Option C is chosen, since neither replay exists yet):** Which ticket maps a refusal's name in each replay?
+  - Under Option B: `QM10` (for `crates/libpachinko/tests/queue/walk/replay.rs`) and `QM12` (for `double/tests/test_replay.py`) directly when each lands (Recommended with Option B; neither has started, so there is no migration cost and no deferred gap once replays exist); or a dedicated follow-up ticket `T72`.
+  - Under Option C: `QM06` (revisit when `ack`/`nack`/`renew` bring `RecordNotHeld`, `MarkConflict`, and lease-before-record order into reach), or a new follow-up ticket `T72` after `QM06`/`QM10`/`QM12`.
+
+Recommendation for Question 1: **Option B, with Q1b answered `QM10` (Rust replay) and `QM12` (double replay).** Evidence in this tree: (1) T48 just merged `PublishRefusals_RankOutOfRange` (`quint/pachinko.qnt:1394`) using `fired == Set()` and `NoAnswer` without adding an `Answer` variant; (2) `pachinko_walk` is already at 22 pass shards (2 properties per shard, slowest pass leg 12.1 min) and 28 mutants in one `mutants-1of1` leg (12.8 min, `QM17` deferred), before `QM06`–`QM09` add `ack`, `nack`, `renew`, deferral, expiry, and the clock; (3) Option A risks forcing a re-shard into `.github/workflows/ci.yml` (outside `Files touched`, edited by `T56` and `T36`); (4) neither replay exists yet, and `crates/libpachinko/tests/queue/walk/model.rs:435-480` already shows that deriving refusal names from `prev` and the step's arguments is short and exact. (If the maintainer prefers Apalache itself to verify refusal names once `QM06` and `T56`/`T67`/`QM17` land, Option C naming `QM06` or `T72` keeps the same zero-overhead cost on this tree.)
+
+##### Question 2: Whether an id never issued gets a catalog row of its own
+
+Evidence from `f965553`:
+
+- `docs/reference/testing.md` holds 110 scenarios (`S001`–`S112`, with `S009`–`S010` left as a gap by T45; `S110`–`S111` taken by T46; `S112` taken by T48). The next free scenario id is `S113`. `double/tests/test_coverage.py:63` asserts `SCENARIO_COUNT = 110`, and `double/README.md:24` states `110 scenarios`.
+- Today, `S042` (`settle.rs:97-143`, `test_ack_nack.py:85-111`) and `S049` (`settle.rs:346-379`, `test_ack_nack.py:115-136`) send a never-issued id for `ack` and `nack` on a held key only (not an unheld key); `S100` (`lease.rs:883-896`, `test_settle.py:256`) sends a never-issued id to test `latest` invariance (all four actions on `"held"` in Rust; `renew` only in the double); `S097` (`identity.rs:180-207`, `http.rs:827-850`, `test_settle.py:215-233`) sends a never-issued id for a consumer holding no lease; `http.rs:1032-1040` (`malformed_lease_ids`, T50 wire row 8) sends `non_v7` on an empty queue; and `double/tests/test_settle.py:93` tests renew only (untagged), with no double test for release. No catalog row describes a lease id never issued, and no wire test sends one from a consumer holding a lease of its own.
+
+Options and costs:
+
+- **Option 2A (Recommended): Add catalog row `S113`** (`edge, wire, decision:0025`, title: `"A lease action naming an id never issued is refused as not active and changes nothing"`).
+  - *Cost:* Adds one row to `docs/reference/testing.md` (110 -> 111 scenarios, 18 -> 19 `wire` scenarios), bumps `SCENARIO_COUNT` in `double/tests/test_coverage.py` from 110 to 111 and `double/README.md:24` from 110 to 111, and adds one tagged test per suite (`crates/libpachinko/tests/queue/lease.rs`, `crates/pachinko/tests/http.rs`, and `double/tests/test_settle.py`, replacing/expanding the untagged renew test) covering all four actions (with both held-key and unheld-key ack/nack cases) by a consumer holding a lease of its own. Gives decision 0025's missing-id lookup requirement and the seven new `.1` obligation tags one clear catalog owner across all three suites.
+- **Option 2B: Fold the cases into existing rows (`S042`, `S049`, `S052`, `S057`) without a new row.**
+  - *Cost:* Keeps `docs/reference/testing.md` and `SCENARIO_COUNT` at 110. Splits the never-issued cases across four rows whose titles describe rejected acks/nacks and ended leases (`S052`, `S057`), and either promotes one or more of those rows to `wire` or leaves the new HTTP driver uncataloged.
+
+Recommendation for Question 2: **Option 2A (`S113`, `edge, wire, decision:0025`).** It maps one-to-one onto decision 0025's open-point-6 requirement ("tests that a missing id is refused and is not an error") across library, double, and HTTP without overloading ended-lease rows (`S052`, `S057`).
+
+##### Question 3: Scope — two files outside `Files touched`
+
+Evidence from `f965553`:
+
+1. **`double/tests/test_pull.py` (lines 42 and 149):** T45's `S095` (`test_two_callers_with_one_id_share_one_lease`) imports `LeaseFenced` at line 42 and asserts `refused(self, queue, LeaseFenced, lambda: queue.renew("shared", first.lease))` after releasing `first.lease` at line 149. Once step 8 removes `LeaseFenced`, `just python-double` fails with `ImportError` unless those two lines move to `LeaseNotActive`.
+2. **`double/diagrams/findings-notes.svg` (lines 3, 131, and 264):** Hand-edited SVG (not generated by `scripts/diagrams.py`; updated by hand in T46, T50, T51, and T55 when closing their findings). Line 3 (`<desc>`) says `Finding 5 (ruled): N11, N12, N20, N21.`, line 131 lacks the `class="box ok"` badge on row `5.`, and line 264 says `the rest go to tickets T44, T47 and T52`. When step 9 marks finding 5 answered/landed in `double/SPEC-NOTES.md` (including its alt text at line 130), leaving `findings-notes.svg` unedited leaves the diagram disagreeing with `SPEC-NOTES.md` and still naming `T52` as open.
+
+**Note:** If Question 1 chooses Option A, `docs/how-to/work-with-the-specs.md` — and `.github/workflows/ci.yml`, `docs/reference/configuration.md`, and `docs/reference/quality-gates.md` if re-sharded — are also outside `Files touched` and would need scope authorization alongside Option A.
+
+Options and costs:
+
+- **Option 3A (Recommended): Add both `double/tests/test_pull.py` and `double/diagrams/findings-notes.svg` to `Files touched`.** Lets `just python-double` pass with `LeaseFenced` removed and keeps `findings-notes.svg` in sync with `double/SPEC-NOTES.md` (matching T46, T50, T51, and T55).
+- **Option 3B: Add `double/tests/test_pull.py` only; leave `double/diagrams/findings-notes.svg` untouched and hand it back.** Lets `just python-double` pass, but leaves `findings-notes.svg` disagreeing with `double/SPEC-NOTES.md` line 130 until a follow-up updates it.
+- **Option 3C: Add neither (stop and replan).** `just python-double` cannot pass once `LeaseFenced` is removed.
+
+Recommendation for Question 3: **Option 3A (add both to `Files touched`).** `double/tests/test_pull.py` is mandatory for `just python-double` to pass, and updating `double/diagrams/findings-notes.svg` beside `double/SPEC-NOTES.md` follows the exact precedent of T46, T50, T51, and T55.
 
 ### The specification (steps 3 and 4)
 
