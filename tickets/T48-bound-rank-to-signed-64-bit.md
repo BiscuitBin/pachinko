@@ -713,7 +713,7 @@ verify-quint: quint: verified in 3907 s: 1 instance, 44 properties, 11 witnesses
 ```
 
 No other Apalache was running when the local verify started (`pgrep -x java` counted 0).
-The 22 passes took 60 to 412 s each, and all 28 mutants were caught.
+The 22 passes took 62 to 339 s each, and all 28 mutants were caught.
 
 CI run `48918015677`, started by `workflow_dispatch` at `b6a2a25` (Stop 3's
 confirmation), ended `success`: every leg, the `quint` join and `check`. The join
