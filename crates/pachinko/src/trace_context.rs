@@ -178,18 +178,20 @@ fn validate_tracestate(value: &str) -> Result<(), String> {
             value.len()
         ));
     }
+    // W3C counts every list-member, empty or whitespace-only ones included
+    // (`list = list-member 0*31( OWS "," OWS list-member )`), and an empty
+    // `tracestate` MUST be accepted.
+    let members: Vec<&str> = value.split(',').collect();
+    if members.len() > MAX_TRACESTATE_ENTRIES {
+        return Err(format!(
+            "tracestate has more than {MAX_TRACESTATE_ENTRIES} list-members"
+        ));
+    }
     let mut keys = BTreeSet::new();
-    let mut entries = 0usize;
-    for raw_member in value.split(',') {
+    for raw_member in members {
         let member = raw_member.trim_matches([' ', '\t']);
         if member.is_empty() {
             continue;
-        }
-        entries += 1;
-        if entries > MAX_TRACESTATE_ENTRIES {
-            return Err(format!(
-                "tracestate has more than {MAX_TRACESTATE_ENTRIES} entries"
-            ));
         }
         let Some((key, val)) = member.split_once('=') else {
             return Err(String::from("tracestate entry must have key=value form"));
@@ -199,11 +201,6 @@ fn validate_tracestate(value: &str) -> Result<(), String> {
         if !keys.insert(key) {
             return Err(format!("tracestate contains duplicate key {key:?}"));
         }
-    }
-    if entries == 0 {
-        return Err(String::from(
-            "tracestate, when present, must contain at least one entry",
-        ));
     }
     Ok(())
 }
@@ -246,9 +243,10 @@ mod tests {
     fn oversized_or_invalid_tracestate_is_rejected() {
         let valid_tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
         let too_long = format!("k={}", "a".repeat(511));
+        let too_many_members = format!("k=v{}", ",".repeat(32));
         for bad_ts in [
             too_long.as_str(),
-            "",
+            too_many_members.as_str(),
             "Upper=1",
             "k=val,k=val2",
             "k=val\n",
@@ -259,6 +257,18 @@ mod tests {
                 tracestate: Some(String::from(bad_ts)),
             };
             assert!(validate(wire).is_err(), "expected {bad_ts:?} to fail");
+        }
+    }
+
+    #[test]
+    fn empty_and_empty_member_tracestate_pass() {
+        let valid_tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        for ok_ts in ["", "a=1,,b=2", " a=1 , b=2 "] {
+            let wire = TraceContextWire {
+                traceparent: String::from(valid_tp),
+                tracestate: Some(String::from(ok_ts)),
+            };
+            assert!(validate(wire).is_ok(), "expected {ok_ts:?} to pass");
         }
     }
 }

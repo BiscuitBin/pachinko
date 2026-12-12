@@ -22,7 +22,7 @@ use opentelemetry::trace::{
 };
 use opentelemetry::{Context, KeyValue};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
-use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
+use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider, SpanData};
 use pachinko::ServeConfig;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -61,6 +61,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_global(Some(REQUEST_BOUND))
+        .proxy(None)
         .build()
         .into()
 }
@@ -93,7 +94,44 @@ fn assert_single_link(span: &SpanData, expected: &SpanContext, expected_ts: &str
     let linked = &span.links.links[0].span_context;
     assert_eq!(linked.trace_id(), expected.trace_id());
     assert_eq!(linked.span_id(), expected.span_id());
+    assert_eq!(linked.trace_flags(), expected.trace_flags());
     assert_eq!(linked.trace_state().header(), expected_ts);
+}
+
+/// Asserts the contracted span kind of every exported span, by span name.
+fn assert_kinds(spans: &[SpanData]) {
+    for span in spans {
+        let expected = if span.name.starts_with("publish") {
+            SpanKind::Producer
+        } else if span.name.starts_with("process") {
+            SpanKind::Consumer
+        } else if span.name.starts_with("http.put")
+            || span.name.starts_with("receive")
+            || span.name.starts_with("settle")
+        {
+            SpanKind::Client
+        } else {
+            panic!("unexpected span {:?}", span.name)
+        };
+        assert_eq!(span.span_kind, expected, "kind of {}", span.name);
+    }
+}
+
+/// Asserts a span's links point at exactly `expected`, in order, and never at
+/// `forbidden`.
+fn assert_link_ids(span: &SpanData, expected: &[SpanId], forbidden: SpanId) {
+    let linked: Vec<SpanId> = span
+        .links
+        .links
+        .iter()
+        .map(|link| link.span_context.span_id())
+        .collect();
+    assert_eq!(linked, expected, "links on {}", span.name);
+    assert!(
+        !linked.contains(&forbidden),
+        "forbidden link on {}",
+        span.name
+    );
 }
 
 fn assert_no_links(span: &SpanData) {
@@ -119,6 +157,8 @@ impl PublisherApp {
     fn new(address: SocketAddr) -> Self {
         let exporter = InMemorySpanExporter::default();
         let provider = SdkTracerProvider::builder()
+            .with_sampler(Sampler::AlwaysOn)
+            .with_max_links_per_span(128)
             .with_simple_exporter(exporter.clone())
             .build();
         Self {
@@ -130,8 +170,12 @@ impl PublisherApp {
         }
     }
 
-    fn inject_origin(&self, span_context: &SpanContext, vendor_tag: &str) -> Value {
-        let state = TraceState::from_key_value([("pub", vendor_tag)]).unwrap();
+    /// `vendor_tag: None` keeps the SDK's default empty vendor state, which the
+    /// SDK injects as `"tracestate": ""`.
+    fn inject_origin(&self, span_context: &SpanContext, vendor_tag: Option<&str>) -> Value {
+        let state = vendor_tag.map_or_else(TraceState::default, |tag| {
+            TraceState::from_key_value([("pub", tag)]).unwrap()
+        });
         let with_state = SpanContext::new(
             span_context.trace_id(),
             span_context.span_id(),
@@ -154,7 +198,11 @@ impl PublisherApp {
     /// into JSON `trace_context`, and sends a separate HTTP hop `traceparent`
     /// header from a distinct HTTP client span to prove pachinko stores the
     /// JSON origin rather than the transport header.
-    fn publish_traced(&self, spec: RecordSpec<'_>, vendor_tag: &str) -> (u16, Value, SpanContext) {
+    fn publish_traced(
+        &self,
+        spec: RecordSpec<'_>,
+        vendor_tag: Option<&str>,
+    ) -> (u16, Value, SpanContext) {
         let tracer = self.provider.tracer("publisher-service");
         let empty = Context::new();
 
@@ -246,7 +294,7 @@ impl PublisherApp {
             .with_kind(SpanKind::Producer)
             .start_with_context(&tracer, &empty);
         let sc = span.span_context().clone();
-        let wire = self.inject_origin(&sc, vendor_tag);
+        let wire = self.inject_origin(&sc, Some(vendor_tag));
         span.end();
         (wire, sc)
     }
@@ -316,6 +364,8 @@ impl ConsumerApp {
     fn new(name: &'static str, address: SocketAddr) -> Self {
         let exporter = InMemorySpanExporter::default();
         let provider = SdkTracerProvider::builder()
+            .with_sampler(Sampler::AlwaysOn)
+            .with_max_links_per_span(128)
             .with_simple_exporter(exporter.clone())
             .build();
         Self {
@@ -339,7 +389,11 @@ impl ConsumerApp {
         if let Some(ts) = tc.get("tracestate").and_then(Value::as_str) {
             map.insert(String::from("tracestate"), ts.to_owned());
         }
-        let extracted = self.propagator.extract(&MapCarrier(map));
+        // Extract against an empty context so a malformed reply can never fall
+        // back to an ambient context.
+        let extracted = self
+            .propagator
+            .extract_with_context(&Context::new(), &MapCarrier(map));
         let sc = extracted.span().span_context().clone();
         assert!(sc.is_valid(), "extracted SpanContext must be valid");
         assert!(sc.is_remote(), "extracted SpanContext must be remote");
@@ -492,6 +546,7 @@ impl ConsumerApp {
 }
 
 fn dump_spans(out: &mut dyn std::io::Write, role: &str, spans: &[SpanData]) {
+    assert_kinds(spans);
     for span in spans {
         let links: Vec<String> = span
             .links
@@ -557,7 +612,7 @@ fn scenario_1_publish_pull_ack(addr: SocketAddr, out: &mut dyn std::io::Write) {
         rank: 1,
         payload: b"v1",
     };
-    let (status, reply, origin_sc) = publisher.publish_traced(spec, "s1");
+    let (status, reply, origin_sc) = publisher.publish_traced(spec, Some("s1"));
     assert_eq!((status, &reply["outcome"]), (200, &json!("created")));
 
     let batch = consumer.pull_and_process("c1", 10, true, true);
@@ -583,6 +638,16 @@ fn scenario_1_publish_pull_ack(addr: SocketAddr, out: &mut dyn std::io::Write) {
     for span in [receive, process, settle] {
         assert_single_link(span, &origin_sc, "pub=s1");
     }
+    let publish = find_span(&pub_spans, "publish orders/o-1@1");
+    assert_eq!(
+        (
+            publish.span_context.trace_id(),
+            publish.span_context.span_id()
+        ),
+        (origin_sc.trace_id(), origin_sc.span_id()),
+        "the exported publisher span is the stored origin"
+    );
+    scenario_1b_sdk_default_empty_tracestate(&publisher, &consumer, spec);
     writeln!(
         out,
         "  ASSERT OK: publish origin {}:{} linked across receive/process/settle; settle parent = process {}",
@@ -591,6 +656,30 @@ fn scenario_1_publish_pull_ack(addr: SocketAddr, out: &mut dyn std::io::Write) {
         process.span_context.span_id()
     )
     .unwrap();
+}
+
+/// SDK-default injection (no vendor state) sends `"tracestate": ""`, which
+/// W3C requires a receiver to accept; it must round-trip.
+fn scenario_1b_sdk_default_empty_tracestate(
+    publisher: &PublisherApp,
+    consumer: &ConsumerApp,
+    spec: RecordSpec<'_>,
+) {
+    let plain = RecordSpec {
+        key: "o-2",
+        payload: b"v2",
+        ..spec
+    };
+    let (status, reply, origin_plain) = publisher.publish_traced(plain, None);
+    assert_eq!(status, 200, "empty tracestate refused: {reply}");
+    let batch = consumer.pull_and_process("c1", 10, true, true);
+    assert_eq!(batch["records"][0]["trace_context"]["tracestate"], "");
+    let con_spans = consumer.finished_spans();
+    assert_single_link(
+        find_span(&con_spans, "process orders/o-2@1"),
+        &origin_plain,
+        "",
+    );
 }
 
 fn scenario_2a_queued_supersede(publisher: &PublisherApp, consumer: &ConsumerApp) -> SpanContext {
@@ -605,9 +694,9 @@ fn scenario_2a_queued_supersede(publisher: &PublisherApp, consumer: &ConsumerApp
         payload: b"q2",
         ..q1
     };
-    let (s, r, origin_q1) = publisher.publish_traced(q1, "q1");
+    let (s, r, origin_q1) = publisher.publish_traced(q1, Some("q1"));
     assert_eq!((s, &r["outcome"]), (200, &json!("created")));
-    let (s, r, origin_q2) = publisher.publish_traced(q2, "q2");
+    let (s, r, origin_q2) = publisher.publish_traced(q2, Some("q2"));
     assert_eq!((s, &r["outcome"]), (200, &json!("superseded")));
     assert_ne!(origin_q1.trace_id(), origin_q2.trace_id());
 
@@ -634,7 +723,7 @@ fn scenario_2b_defer_behind_held(
         payload: b"B",
         ..a
     };
-    let (s, r, origin_a) = publisher.publish_traced(a, "a");
+    let (s, r, origin_a) = publisher.publish_traced(a, Some("a"));
     assert_eq!((s, &r["outcome"]), (200, &json!("created")));
 
     let batch_a = consumer_1.pull_and_process("c-held-1", 10, false, false);
@@ -644,7 +733,7 @@ fn scenario_2b_defer_behind_held(
         "pub=a"
     );
 
-    let (s, r, origin_b) = publisher.publish_traced(b, "b");
+    let (s, r, origin_b) = publisher.publish_traced(b, Some("b"));
     assert_eq!((s, &r["outcome"]), (200, &json!("superseded")));
     assert_ne!(origin_a.trace_id(), origin_b.trace_id());
 
@@ -658,6 +747,9 @@ fn scenario_2b_defer_behind_held(
         (lease_sc.trace_id(), lease_sc.span_id()),
         (origin_a.trace_id(), origin_a.span_id())
     );
+    assert_eq!(lease_sc.trace_flags(), origin_a.trace_flags());
+    assert_eq!(lease_sc.trace_state().header(), "pub=a");
+    assert_eq!(lease_reply["records"][0]["rank"], 1);
 
     assert_eq!(consumer_1.ack("c-held-1", lease_1, "k-h").0, 200);
     let (rel_s, rel_reply) = consumer_1.release("c-held-1", lease_1);
@@ -734,7 +826,7 @@ fn scenario_3_release_redelivery(addr: SocketAddr, out: &mut dyn std::io::Write)
         rank: 1,
         payload: b"retry-me",
     };
-    let (s, r, origin_r) = publisher.publish_traced(spec, "r1");
+    let (s, r, origin_r) = publisher.publish_traced(spec, Some("r1"));
     assert_eq!((s, &r["outcome"]), (200, &json!("created")));
 
     let batch_1 = consumer_1.pull_and_process("c-r1", 10, false, true);
@@ -773,6 +865,41 @@ fn scenario_3_release_redelivery(addr: SocketAddr, out: &mut dyn std::io::Write)
     .unwrap();
 }
 
+/// Publishes scenario 4's mixed-context batch (two ranks of `k1`, an untraced
+/// `k2` and a traced `k3`) with a separate HTTP transport `traceparent`, and
+/// returns the winning `k1` origin, the `k3` origin and the transport hop.
+fn send_mixed_batch(publisher: &PublisherApp) -> (SpanContext, SpanContext, SpanContext) {
+    let (wire_o1, origin_1) = publisher.make_batch_row_origin("k1@1", "b1");
+    let (wire_o2, origin_2) = publisher.make_batch_row_origin("k1@2", "b2");
+    let (wire_o3, origin_3) = publisher.make_batch_row_origin("k3@1", "b3");
+    let (hop_wire, hop_origin) = publisher.make_batch_row_origin("batch-hop", "hop");
+    assert_ne!(origin_1.trace_id(), origin_2.trace_id());
+    assert_ne!(origin_2.trace_id(), origin_3.trace_id());
+
+    let body = json!({
+        "records": [
+            { "pocket_key": "p-batch", "record_key": "k1", "rank": 1, "payload": STANDARD.encode(b"r1"), "trace_context": wire_o1 },
+            { "pocket_key": "p-batch", "record_key": "k1", "rank": 2, "payload": STANDARD.encode(b"r2"), "trace_context": wire_o2 },
+            { "pocket_key": "p-batch", "record_key": "k2", "rank": 1, "payload": STANDARD.encode(b"no-ctx") },
+            { "pocket_key": "p-batch", "record_key": "k3", "rank": 1, "payload": STANDARD.encode(b"r3"), "trace_context": wire_o3 },
+        ]
+    });
+    // A batch transport header must never become any row's stored origin.
+    let hop_traceparent = hop_wire["traceparent"].as_str().unwrap();
+    let (status, reply) = publisher.send_json(
+        "POST",
+        "/records",
+        &body,
+        Some(("traceparent", hop_traceparent)),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        reply["outcomes"],
+        json!(["created", "superseded", "new_key", "new_key"])
+    );
+    (origin_2, origin_3, hop_origin)
+}
+
 fn scenario_4_mixed_context_batch(addr: SocketAddr, out: &mut dyn std::io::Write) {
     writeln!(
         out,
@@ -782,42 +909,33 @@ fn scenario_4_mixed_context_batch(addr: SocketAddr, out: &mut dyn std::io::Write
     let publisher = PublisherApp::new(addr);
     let consumer = ConsumerApp::new("consumer-batch", addr);
 
-    let (wire_o1, origin_1) = publisher.make_batch_row_origin("k1@1", "b1");
-    let (wire_o2, origin_2) = publisher.make_batch_row_origin("k1@2", "b2");
-    assert_ne!(origin_1.trace_id(), origin_2.trace_id());
-
-    let body = json!({
-        "records": [
-            { "pocket_key": "p-batch", "record_key": "k1", "rank": 1, "payload": STANDARD.encode(b"r1"), "trace_context": wire_o1 },
-            { "pocket_key": "p-batch", "record_key": "k1", "rank": 2, "payload": STANDARD.encode(b"r2"), "trace_context": wire_o2 },
-            { "pocket_key": "p-batch", "record_key": "k2", "rank": 1, "payload": STANDARD.encode(b"no-ctx") },
-        ]
-    });
-    let (status, reply) = publisher.publish_raw("POST", "/records", &body);
-    assert_eq!(status, 200);
-    assert_eq!(
-        reply["outcomes"],
-        json!(["created", "superseded", "new_key"])
-    );
+    let (origin_2, origin_3, hop_origin) = send_mixed_batch(&publisher);
 
     let batch = consumer.pull_and_process("c-batch", 10, true, true);
     let recs = batch["records"].as_array().unwrap();
-    assert_eq!(recs.len(), 2);
+    assert_eq!(recs.len(), 3);
     assert_eq!(
         (&recs[0]["record_key"], &recs[0]["rank"]),
         (&json!("k1"), &json!(2))
     );
     assert!(recs[1].get("trace_context").is_none());
+    assert_eq!(recs[2]["record_key"], "k3");
+    assert_eq!(recs[2]["trace_context"]["tracestate"], "pub=b3");
 
     let pub_spans = publisher.finished_spans();
     let con_spans = consumer.finished_spans();
     dump_spans(out, "publisher", &pub_spans);
     dump_spans(out, "consumer-batch", &con_spans);
 
-    assert_single_link(
+    assert_link_ids(
         find_span(&con_spans, "receive p-batch"),
-        &origin_2,
-        "pub=b2",
+        &[origin_2.span_id(), origin_3.span_id()],
+        hop_origin.span_id(),
+    );
+    assert_single_link(
+        find_span(&con_spans, "process p-batch/k3@1"),
+        &origin_3,
+        "pub=b3",
     );
     assert_single_link(
         find_span(&con_spans, "process p-batch/k1@2"),
@@ -900,6 +1018,10 @@ fn scenario_6a_single_put_validation(publisher: &PublisherApp) {
 
     let oversized_ts = format!("v={}", "a".repeat(511));
     for bad_tc in [
+        json!({ "traceparent": valid_tp, "tracestate": "Upper=1" }),
+        json!({ "traceparent": valid_tp, "tracestate": "a=1,a=2" }),
+        json!({ "traceparent": valid_tp, "tracestate": "noequals" }),
+        json!({ "traceparent": valid_tp, "tracestate": format!("k=v{}", ",".repeat(32)) }),
         json!({ "tracestate": "foo=bar" }),
         json!({ "traceparent": valid_tp, "baggage": "secret=1" }),
         json!({ "traceparent": valid_tp, "tracestate": oversized_ts }),
@@ -937,6 +1059,22 @@ fn scenario_6b_batch_validation_and_order(publisher: &PublisherApp, consumer: &C
             "records": [
                 { "pocket_key": "p-val", "record_key": "big", "rank": 1, "payload": STANDARD.encode(b"0123456789") },
                 { "pocket_key": "p-val", "record_key": "bad", "rank": 1, "payload": STANDARD.encode(b"ok"), "trace_context": { "traceparent": "bad" } }
+            ]
+        }),
+    );
+    assert_eq!(
+        (status, &reply["error"]),
+        (413, &json!("payload_too_large"))
+    );
+
+    // Swapped rows: a row-by-row validator would answer 400 for row 1 here.
+    let (status, reply) = publisher.publish_raw(
+        "POST",
+        "/records",
+        &json!({
+            "records": [
+                { "pocket_key": "p-val", "record_key": "bad", "rank": 1, "payload": STANDARD.encode(b"ok"), "trace_context": { "traceparent": "bad" } },
+                { "pocket_key": "p-val", "record_key": "big", "rank": 1, "payload": STANDARD.encode(b"0123456789") }
             ]
         }),
     );
