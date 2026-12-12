@@ -625,6 +625,174 @@ Non-goal on `scripts/verify-quint.sh`, `scripts/verify-quint-model.py` and
 
 ### The trigger set (step 3)
 
+Traced at `d9ec3b6` (base `f965553`) by reading `.github/workflows/ci.yml`,
+`.github/actions/setup/action.yml`, the `Justfile` (`install-quint`, `install-apalache`,
+`install-quint-evaluator`, `verify-quint-part`, `verify-quint-join`, `quint`,
+`check-clean`, `install-toolchain`, `install-tools`, `sync`, `install-hooks`),
+`scripts/verify-quint.sh`, `scripts/verify-quint-model.py`, `scripts/install-apalache.sh`,
+`scripts/install-quint-evaluator.sh`, `scripts/check-apalache-pin.sh`,
+`scripts/check-quint-evaluator-pin.sh`, `tools/quint/**`, `quint/**`, `pyproject.toml`,
+`pixi.lock`, `rust-toolchain.toml`, `tools.txt`, `tools-source.txt`,
+`.pre-commit-config.yaml`, `.pre-commit-fix.yaml`, `.gitignore`, `.gitattributes`,
+`.editorconfig`, `scripts/check-effects.sh`, `scripts/check-quint.sh`,
+`scripts/check-smolvm-pin.sh`, `scripts/check-quint-studio-pin.sh` and `fuzz/.gitignore`.
+
+Rule applied: a path is in the trigger set when a change to it can alter a Quint job's
+(`quint-part` or `quint`) result while every unconditional gate job (`rust`, `coverage`,
+`deny`, `documents`, `image`, `loadgen`) stays green. "Alter" includes altering it
+silently so that it checks less.
+
+#### Trigger set
+
+One line per pattern, with `file:line` evidence (pending Stop 2 ruling on `tools.txt`,
+`tools-source.txt`, the classifier's filenames and `scripts/tests/test_ci_changes.py`):
+
+- `quint/**` — `scripts/verify-quint.sh:730,789,811,1119,1122,1139,1236,1241`,
+  `scripts/verify-quint-model.py:354-412`. Holds `pachinko.qnt`, `verify.txt`, every
+  `mutants/*.patch` and directory-entry checks; `documents` only typechecks `*.qnt`
+  (`scripts/check-quint.sh:69-76`) and runs neither `verify`, `verify.txt` nor mutants.
+- `scripts/verify-quint.sh` — `.github/workflows/ci.yml:236,273`, `Justfile:552,563`,
+  `scripts/verify-quint.sh:212,1241`. Runner for `verify-quint-part` and
+  `verify-quint-join`, digested into every receipt; no unconditional job runs it.
+- `scripts/verify-quint-model.py` — `scripts/verify-quint.sh:213,324,875,1216,1241`.
+  Model parser, shard cutter, partition guard, receipt writer and join verifier, digested
+  into every receipt; no unconditional job runs it.
+- `scripts/install-apalache.sh` — `.github/workflows/ci.yml:232`, `Justfile:96,627`.
+  Installs Apalache in `quint-part` and runs `--check` on every `just quint` call;
+  `documents` invokes only `just quint typecheck`, which exits at
+  `scripts/install-apalache.sh:290` before checking the pin, CLI, stamp or Java.
+- `scripts/install-quint-evaluator.sh` — `.github/workflows/ci.yml:233`, `Justfile:107,628`.
+  Installs the Rust evaluator in `quint-part` and runs `--check` on every `just quint`
+  call; `documents` invokes only `just quint typecheck`, which exits at
+  `scripts/install-quint-evaluator.sh:437` before checking the pin, platform, CLI or stamp.
+- `scripts/check-apalache-pin.sh` — `scripts/install-apalache.sh:82`. Called by
+  `install-apalache` and by `install-apalache.sh --check` before every `just quint verify`.
+  `rust` also calls it in `just lock-check` (`.github/workflows/ci.yml:48`,
+  `Justfile:196`), but weakening it or branching on `.quint/` or `tools/quint/node_modules/`
+  (absent in `rust`, present in `quint-part`) leaves `rust` green while silently making
+  `quint-part` check less or fail.
+- `scripts/check-quint-evaluator-pin.sh` — `scripts/install-quint-evaluator.sh:99`. Called
+  by `install-quint-evaluator` and by `install-quint-evaluator.sh --check` before every
+  `just quint verify`. `rust` also calls it in `just lock-check`
+  (`.github/workflows/ci.yml:48`, `Justfile:197`), with the same silent-weakening and
+  context-difference gap as `scripts/check-apalache-pin.sh`.
+- `tools/quint/**` — `.github/workflows/ci.yml:231,267`, `Justfile:86`
+  (`npm ci --prefix tools/quint` reads `tools/quint/package.json`,
+  `tools/quint/package-lock.json` and `tools/quint/.npmrc`), `scripts/install-apalache.sh:41,83-85`,
+  `scripts/check-apalache-pin.sh:24,59,61`, `scripts/install-quint-evaluator.sh:47,100-101,139,143`,
+  `scripts/check-quint-evaluator-pin.sh:28,137`. `documents` runs only `check-quint`
+  (`typecheck`) and `rust` runs only `lock-check`, so changes to `.npmrc` (such as
+  `ignore-scripts=true` at `tools/quint/.npmrc:4`), transitive npm packages, or the
+  Apalache and evaluator pins can alter `quint-part` or `quint` while every unconditional
+  job stays green.
+- `Justfile` — `.github/workflows/ci.yml:231-239,267-274`,
+  `Justfile:11,29,85-86,95-96,106-107,551-563,626-629,688-689`. Sets `PATH` and
+  `QUINT_HOME` and defines every recipe the Quint jobs call (`install-quint`,
+  `install-apalache`, `install-quint-evaluator`, `verify-quint-part`, `verify-quint-join`,
+  `quint`, `check-clean`). Whole file: narrowing requires a Justfile parser.
+- `pyproject.toml` — `.github/actions/setup/action.yml:31`,
+  `pyproject.toml:16,21-22,40,45,48`, `scripts/check-quint-evaluator-pin.sh:97,121`. Pins
+  `python`, `just`, `nodejs`, `openjdk`, `biscuit-games-tooling` and pixi platforms. No
+  unconditional job executes `openjdk` (`Justfile:629`, `scripts/install-apalache.sh:43,224,290`),
+  so an `openjdk` or runtime change can alter `quint-part` while every unconditional job
+  stays green.
+- `pixi.lock` — `.github/actions/setup/action.yml:26,32`, `Justfile:149`. Locked solve for
+  `python`, `just`, `nodejs`, `openjdk` and `biscuit-games-tooling`, including `openjdk`
+  which no unconditional job runs.
+- `tools.txt` — `.github/actions/setup/action.yml:64,71`, `Justfile:11,71`. `install-tools`
+  puts binary crates in `.tools/bin`, which `Justfile:11` prepends ahead of `/usr/bin` on
+  `PATH` for every recipe. Because `quint-part` and `quint` call bare-name utilities
+  (`curl`, `tar`, `sha256sum`, `cmp`, `cut`, `tail`, `date`, `lsof`) that no unconditional
+  job invokes via `PATH` (`scripts/check-smolvm-pin.sh` and
+  `scripts/check-quint-studio-pin.sh` call `/usr/bin/*` by absolute path), a change here
+  installing a shadowing binary can alter a Quint job (including silently) while every
+  unconditional job stays green. Stop 2 confirms keeping it here versus moving it to the
+  setup-only class.
+- `tools-source.txt` — `.github/actions/setup/action.yml:64,71`, `Justfile:11,72`. Installs
+  source-built crates into `.tools/bin` ahead of `/usr/bin` on `PATH`; same shadowing
+  mechanism as `tools.txt` (`rust` also checks `rustqual`'s version at `Justfile:430`).
+  Stop 2 confirms keeping it here versus moving it to the setup-only class.
+- `.gitignore` — `.github/workflows/ci.yml:232-233,236,239,274`, `Justfile:29,688-689`,
+  `.gitignore:76-81`. `just check-clean` reads git ignore rules; `/.quint/` and
+  `/_apalache-out/` are created only by `quint-part`, so removing either leaves every
+  unconditional job green while failing every `quint-part` leg.
+- `.gitattributes` — `.github/workflows/ci.yml:225,261`, `.gitattributes:1`,
+  `.editorconfig:34`. `actions/checkout` applies `.gitattributes` to checked-out bytes of
+  `quint/**` and `scripts/**`; `.editorconfig:34` notes `editorconfig-checker` skips
+  `*.patch` by default, so an attribute change affecting `quint/mutants/*.patch` or
+  `quint/` can alter digests or break `verify-quint.sh` while every unconditional job stays
+  green.
+- `.github/actions/setup/**` — `.github/workflows/ci.yml:228-230,264-266`,
+  `.github/actions/setup/action.yml:10-14,28-35`. Invoked with `cache-key: quint` by both
+  Quint jobs; a change branching on `inputs.cache-key == 'quint'` or altering `pixi-version`
+  or environment activation affecting `openjdk` or `QUINT_HOME` can alter a Quint job while
+  every unconditional job stays green.
+- `.github/workflows/ci.yml` — `.github/workflows/ci.yml:192-275,299-308`. Defines
+  `changes`, `quint-part` and its matrix, `quint`, and `check`'s skip rule.
+- `scripts/ci_changes.py` (added in step 6; name confirmed at Stop 2) — the classifier
+  executed by `changes`. A change to it can alter whether `quint-part` and `quint` run
+  while every unconditional job stays green.
+- `scripts/ci-changes-patterns.txt` (added in step 6; name confirmed at Stop 2) — the
+  pattern file read by `changes`. A change to it can drop a trigger pattern and skip the
+  Quint jobs while every unconditional job stays green.
+
+#### Setup-only class (excluded from trigger set)
+
+Paths read only by `.github/actions/setup/action.yml`, never read past setup by
+`quint-part` or `quint`, and executed identically by unconditional gate jobs:
+
+| Path | Where setup reads it | Unconditional job that catches a break |
+| --- | --- | --- |
+| `rust-toolchain.toml` | `.github/actions/setup/action.yml:40`, `Justfile:55-56` (`just install-toolchain`) | `rust` (`.github/workflows/ci.yml:41,47`, setup plus `check-toolchain` and builds), and `coverage`, `deny`, `documents`, `loadgen` (setup) |
+| `Cargo.toml`, `Cargo.lock`, `crates/libpachinko/Cargo.toml`, `crates/pachinko/Cargo.toml`, `fuzz/Cargo.toml`, `fuzz/Cargo.lock`, `loadgen/Cargo.toml`, `loadgen/Cargo.lock` | `.github/actions/setup/action.yml:48,77`, `Justfile:146-148` (`Swatinem/rust-cache` and `cargo fetch --locked` in `just sync`) | `rust` (`.github/workflows/ci.yml:41,48`, setup plus `lock-check` and builds), `coverage`, `deny`, `loadgen`, and `documents` (setup) |
+| `.pre-commit-config.yaml`, `.pre-commit-fix.yaml` | `.github/actions/setup/action.yml:90,95`, `Justfile:211-213` (`actions/cache` key and `just install-hooks`, writing only `$RUNNER_TEMP/prek` and `.git/hooks/pre-commit`) | `documents` (`.github/workflows/ci.yml:114,129-130`, setup plus `lint` and `check-docs`), and `rust`, `coverage`, `deny`, `loadgen` (setup) |
+| `lychee.toml`, `README.md` | `.github/actions/setup/action.yml:95`, `Justfile:213`, `.pre-commit-config.yaml:157` (`just install-hooks` warms lychee against `README.md` with `--config lychee.toml`) | `documents` (`.github/workflows/ci.yml:129-130`, `lint` and `check-docs`), and `rust`, `coverage`, `deny`, `loadgen` (setup) |
+
+#### Paths looked at and left out
+
+Confirmed by reading the `Justfile`, `scripts/verify-quint.sh`,
+`scripts/verify-quint-model.py`, `scripts/install-apalache.sh`,
+`scripts/install-quint-evaluator.sh`, `scripts/check-apalache-pin.sh`,
+`scripts/check-quint-evaluator-pin.sh` and `quint/pachinko.qnt`, not by inference:
+
+- `crates/**` (sources, tests, benches, `crates/libpachinko/clippy.toml`, READMEs; Cargo
+  manifests are in setup-only): zero references in any Quint recipe or script past setup.
+- `double/**`: zero references in any Quint recipe or script.
+- `docs/**` (including `docs/specs/**` and `docs/specs/pachinko.allium`): zero file reads
+  in any Quint recipe or script (the only occurrences of `docs` are literal how-to strings
+  in error messages and the Quint CLI subcommand word `docs`). `AGENTS.md:59` requires a
+  change to a modelled rule, invariant or guarantee to update `quint/pachinko.qnt` in the
+  same change (`quint/**`), and `documents` runs `check-specs` and `analyse-specs`
+  unconditionally (`.github/workflows/ci.yml:136-137`).
+- `loadgen/**` (sources and tests; `loadgen/Cargo.{toml,lock}` are in setup-only): zero
+  references in any Quint recipe or script past setup.
+- `fuzz/**` (sources and `fuzz/.gitignore`; `fuzz/Cargo.{toml,lock}` are in setup-only):
+  zero references past setup, and the Quint jobs write nothing inside `fuzz/`.
+- Root `.npmrc`: absent from the repository; `Justfile:86` runs
+  `npm ci --prefix tools/quint`, which reads project config from `tools/quint/.npmrc`
+  alone (covered by `tools/quint/**`), not from the repository root (confirmed with
+  `npm config list --prefix`).
+- `scripts/check-quint.sh`: run only by `just check-quint` in the unconditional
+  `documents` job (`.github/workflows/ci.yml:141`), never by `quint-part` or `quint`.
+- Other scripts in `scripts/` (`check-effects.sh`, `check-smolvm-pin.sh`,
+  `check-quint-studio-pin.sh`, `diagrams.py`, `initialize.sh`, `install-smolvm.sh`,
+  `install-quint-studio.sh`, `smolvm.sh`, `studio.sh`, `shell_fences.py`): never called
+  by `quint-part`, `quint` or `.github/actions/setup`.
+- `tools/smolvm/**` and `tools/quint-studio/**`: macOS smolvm and Quint Studio pins and
+  provisioning scripts, never read by `quint-part` or `quint`.
+- `.github/workflows/{audit,fuzz,mutants,pages,release}.yml` and
+  `.github/copilot-instructions.md`: separate workflows and agent adapter, never read by
+  `ci.yml`'s Quint jobs.
+- `tests/**`, `tickets/**`, `.scratch/**`, `.agents/**`, `.claude/**`, `.codex/**`,
+  `allium-skill-reference/**`, `.config/nextest.toml`, `AGENTS.md`, `CLAUDE.md`,
+  `CHANGELOG.md`, `LICENSE`, `SECURITY.md`, `Dockerfile`, `.dockerignore`,
+  `.editorconfig`, `.markdownlint-cli2.jsonc`, `_typos.toml`, `clippy.toml`, `deny.toml`,
+  `renovate.json`, `rustfmt.toml`, `rustqual.toml`, `taplo.toml`: none is read by
+  `quint-part`, `quint` or `.github/actions/setup`.
+- `scripts/tests/test_ci_changes.py` (added in step 6): run unconditionally by `documents`
+  and never read by `changes`, `quint-part` or `quint`. Stop 2 asks whether to leave it out
+  under the strict rule or include it alongside `scripts/ci_changes.py`.
+
 ### Stop 2's ruling (step 4)
 
 ### Decision 0028 (step 5)
