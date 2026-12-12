@@ -1,4 +1,4 @@
-"""The invariant checker: a positive control for each of the 40 invariants.
+"""The invariant checker: a positive control for each of the 44 invariants.
 
 Each control takes BASE, a hand-built snapshot that breaks no invariant, makes
 one change, and asserts the exact set of invariants `check` names. Asserting
@@ -68,8 +68,8 @@ class CleanStatesTest(CheckerTestCase):
         edge = config(lease_ttl=0, superseded_ttl=0, dead_letter_ttl=0, max_consecutive_expiries=1, max_pull_batch=1)
         self.assertEqual(check(snapshot(config=edge)), ())
 
-    def test_the_registry_holds_40_invariants(self) -> None:
-        self.assertEqual(len(REGISTRY), 40)
+    def test_the_registry_holds_44_invariants(self) -> None:
+        self.assertEqual(len(REGISTRY), 44)
 
     def test_check_names_every_violation_with_a_witness_each(self) -> None:
         state = replace(BASE, records=swap(swap(BASE.records, UNSETTLED, replace(UNSETTLED, nacked_at=1)), ACKED, replace(ACKED, nacked_at=2)))
@@ -106,6 +106,34 @@ class RecordControlsTest(CheckerTestCase):
     def records(self, old: object, new: object) -> Snapshot:
         return replace(BASE, records=swap(BASE.records, old, new))
 
+    def test_a_record_at_either_signed_64_bit_endpoint_breaks_nothing(self) -> None:
+        for edge in (-(2**63), 2**63 - 1):
+            with self.subTest(rank=edge):
+                self.assert_names(self.records(WAITING, replace(WAITING, rank=edge)), set())
+
+    def test_a_rank_too_long_for_str_still_gets_a_witness(self) -> None:
+        # 10**4300 has more digits than str() converts by default; no subTest
+        # label or assertion message here formats it.
+        huge = 10**4300
+        state = replace(
+            self.records(WAITING, replace(WAITING, rank=huge)),
+            superseded=(shed("p", "u", rank=-huge, shed_at=3, expires_at=8),),
+            dead_letters=(letter("q", "z", rank=huge, nacked_by="d", nacked_at=4, expires_at=9),),
+        )
+        self.assert_names(state, {"RecordRankInRange", "SupersededRankInRange", "DeadLetterRankInRange"})
+        held = self.records(DEFERRED, replace(DEFERRED, held_rank=huge))
+        self.assert_names(held, {"HeldRankInRange", "HeldVersionNotNewer"})
+
+    # invariant-control: RecordRankInRange
+    def test_a_record_with_rank_outside_signed_64_bit_range(self) -> None:
+        for bad in (-(2**63) - 1, 2**63):
+            with self.subTest(rank=bad):
+                self.assert_names(self.records(WAITING, replace(WAITING, rank=bad)), {"RecordRankInRange"})
+
+    # invariant-control: HeldRankInRange
+    def test_a_held_record_with_held_rank_below_signed_64_bit_range(self) -> None:
+        self.assert_names(self.records(DEFERRED, replace(DEFERRED, held_rank=-(2**63) - 1)), {"HeldRankInRange"})
+
     # invariant-control: HeldVersionNotNewer
     def test_a_held_version_above_the_records_rank(self) -> None:
         self.assert_names(self.records(UNSETTLED, replace(UNSETTLED, held_rank=2)), {"HeldVersionNotNewer"})
@@ -139,9 +167,25 @@ class RecordControlsTest(CheckerTestCase):
 
 
 class TimestampControlsTest(CheckerTestCase):
+    # invariant-control: SupersededRankInRange
+    def test_a_superseded_record_with_rank_outside_signed_64_bit_range(self) -> None:
+        for bad in (-(2**63) - 1, 2**63):
+            with self.subTest(rank=bad):
+                self.assert_names(
+                    replace(BASE, superseded=(shed("p", "u", rank=bad, shed_at=3, expires_at=8),)),
+                    {"SupersededRankInRange"},
+                )
+
     # invariant-control: ShedBeforeExpiry
     def test_a_superseded_record_shed_after_it_expires(self) -> None:
         self.assert_names(replace(BASE, superseded=(shed(shed_at=10, expires_at=5),)), {"ShedBeforeExpiry"})
+
+    # invariant-control: DeadLetterRankInRange
+    def test_a_dead_letter_with_rank_outside_signed_64_bit_range(self) -> None:
+        for bad in (-(2**63) - 1, 2**63):
+            with self.subTest(rank=bad):
+                bad_letter = letter("q", "z", rank=bad, nacked_by="d", nacked_at=4, expires_at=9)
+                self.assert_names(replace(BASE, dead_letters=(bad_letter,)), {"DeadLetterRankInRange"})
 
     # invariant-control: NackedBeforeExpiry
     def test_a_dead_letter_nacked_after_it_expires(self) -> None:

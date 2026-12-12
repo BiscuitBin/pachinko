@@ -3,9 +3,9 @@
 # property: PullBatchPositive
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -1615,7 +1615,7 @@
+@@ -1701,7 +1701,7 @@
      recordKeys = Set("k0", "k1", "k2"),
-     ranks = Set(0, 1, 2, 3),
+     ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
      pullLimits = Set(-1, 0, 1, 2, 3),
 -    max_pull_batch = 2,
 +    max_pull_batch = 0,

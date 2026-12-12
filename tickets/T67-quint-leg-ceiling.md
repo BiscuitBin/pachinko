@@ -1,0 +1,172 @@
+---
+id: T67
+title: "Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check"
+status: todo
+depends_on: [T56]
+parallel_with: []
+branch: ticket/t67-quint-leg-ceiling
+estimated_size: M
+---
+
+# T67: Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check
+
+## Context
+
+Drafted by T48 on 2026-12-11 at the maintainer's request (T48's Stop 2). Facts as of
+`origin/quint-spec` at `6778e9b` plus T48's branch:
+
+- Decision 0022 sets "a ceiling of under 20 minutes per job: a change that brings any job
+  to 20 minutes or more stops and reports rather than lowering a bound, dropping a run or
+  raising the limit". `.github/workflows/ci.yml`'s `quint-part` job has
+  `timeout-minutes: 30`, "ruled on 2026-12-08, with each finishing under 20".
+- Nothing enforces the 20 minutes. A leg of 20 to 30 minutes is green, and only a leg
+  past 30 is cancelled, which turns `check` red with no finding.
+- The cut is by position. `scripts/verify-quint-model.py`'s `cut` deals property `j` to
+  shard `((j - 1) mod n) + 1`, and decision 0022 keeps it that way "so nobody lists a
+  shard by hand". A change that inserts a property moves every later property's shard.
+- What happened:
+  - T48 added four properties. At 10 shards, four of the dearest properties landed in
+    `pass-5of10`.
+  - The `workflow_dispatch` run `48870564840` at T48's `23c0935` took 1663 s for that leg:
+    88 s of setup and 1558 s of `just verify-quint-part`. All ten pass legs together took
+    only 17% longer than at the base.
+  - The run was green. T48 found the overrun only because its ticket measured the leg.
+  - T48's hand-back notes hold every leg's time, and each of the 43 properties' times
+    alone on one Mac at `23c0935`, from 40 to 291 s ("STOP 2 rulings").
+  - The maintainer ruled `pass-shards=16`. After T46 added a property and widened the
+    step, a 16-shard leg took 1228 s (20.5 minutes) on run `48904092337`, and the
+    maintainer ruled to re-time every property and re-shard. T48's manager, an agent,
+    picked `pass-shards=22` from those times: 397 s for the slowest shard, against 374 s
+    at 26 for four more legs ("STOP 3").
+- The base was already close. On run `48709424095` (`docs/t53-after-t50`), `pass-2of10`
+  took 1048 s and `pass-3of10` 1038 s. T56 records #89's `pass-2of10` cancelled at 30
+  minutes.
+- Each receipt already records its part's `seconds`, and the join reads them:
+  `scripts/verify-quint-model.py`, `write-receipt` and `join`.
+- T56 (`todo`) changes the same jobs. It adds a `changes` job, gates the Quint jobs on
+  it, and at its Stop 1 rules on "rebalance the shards by measured cost, or raise
+  `pass-shards`". This ticket starts from what T56 merged and leaves the shard count to
+  it.
+
+## Goal
+
+- A `quint-part` leg that reaches the ceiling cannot pass silently. Either the leg or the
+  join fails, or it reports the finding where `check` reads it, as Stop 1 rules. The time
+  that counts is the one decision 0022 means: the whole job, or the verify step plus a
+  stated allowance for setup.
+- A change that would move the slowest leg past the ceiling is caught in the pull request
+  that makes it, not by a later measurement.
+- Optional, if Stop 1 asks for it: the shards are balanced by measured cost, not by
+  position, still without anyone listing a shard by hand.
+
+## Non-goals
+
+- No change to `timeout-minutes: 30`, `max-steps` or the model's domains without a
+  ruling. Decision 0022 forbids each of them as a way to make a leg fit.
+- No hand-listed shards.
+- No change to what is checked. Every property, witness and mutant still runs once, and
+  the join's checks stay as they are, apart from the ceiling.
+- No change to T56's change-set logic.
+
+## Files touched
+
+The builder confirms each path in step 0 against what T56 merged, and hands back any path
+this list lacks.
+
+| Path | Owner | Change |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | shared, own lines | The ceiling where Stop 1 puts it: a step timeout, a check after the verify step, or the join's input |
+| `scripts/verify-quint-model.py` | shared, own lines | The join's ceiling check, if Stop 1 puts it there; a cost-aware cut only if Stop 1 asks for one |
+| `scripts/verify-quint.sh` | shared, own lines | Only what the ceiling check needs passed to the helper |
+| `scripts/tests/` (the helper's tests, wherever they live at the base) | shared, own lines | Red, then green, tests for the ceiling: a receipt at exactly the ceiling and one over it refused, and one a second under it accepted |
+| `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | A dated note: how the ceiling is enforced |
+| `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines, only if Stop 1 rules a cost-aware cut | Decision 0031 (reserved by T48), which supersedes 0022's positional cut |
+| `docs/reference/quality-gates.md`, `docs/reference/commands.md` | shared, own lines | The ceiling's row, whose `quint-part` text '(finishing under twenty)' states a ceiling nothing enforced before this ticket, and any new recipe |
+| `tickets/README.md` | shared, own lines | T67's Status cell |
+| `tickets/T67-quint-leg-ceiling.md` | ticket | `status:` and hand-back notes |
+
+## Steps
+
+Adversarial reviews follow `CONVENTIONS.md` §14. Every CI run reaches the network and
+shows on GitHub, so each push, pull request or `workflow_dispatch` is asked for by name
+before it starts. Read-only `gh` calls are authorised by the steps that name them.
+
+0. **The worktree and the baseline.** After T56 merges, create the branch from
+   `origin/quint-spec` and run `just initialize` (network, authorised). Quote
+   `just check`'s last line. Re-read Context against the base. A fact that moved is a
+   Stop.
+1. **Measure (read-only `gh`).**
+   - For the last 20 or so CI runs into `quint-spec`, record each `quint-part` leg's
+     whole-job time and its verify step's time, with `gh run view --json jobs`.
+   - Record the `seconds` the receipts report, where the run kept its artefacts.
+   - Make one table that sets the setup allowance against the verify time.
+2. **Stop 1: where the ceiling lives, and the cut.** Put one row per option to the
+   maintainer, with the recommendation first:
+   - **Ceiling.**
+     - A step-level `timeout-minutes` on the verify step, set to 20 minus the measured
+       setup.
+     - The join refuses any receipt whose `seconds` reach the ceiling less the setup
+       allowance (`seconds >= 1200 - allowance`: decision 0022 stops at 20 minutes or
+       more).
+     - A report in the job summary only. `check` reads job results alone, so this
+       option meets neither the Goal nor the acceptance criterion unless Stop 1 also
+       amends them.
+   - **Cut.** Keep the positional cut, and stop and report when the ceiling trips. Or
+     deal the shards by measured cost, from a cost table the helper reads, which needs
+     decision 0031.
+3. **Red, then green (`tdd` skill).** Write the tests for the ruled ceiling first. Then
+   implement it, and update 0022 or write 0031, plus the reference pages.
+
+   **Adversarial review** (`CONVENTIONS.md` §14): the whole diff, both lenses.
+4. **Prove it in CI.** Ask for each run first.
+   - A dispatch on the branch shows every leg green under the ceiling.
+   - A negative control shows the ceiling fail: lower the ceiling for one throwaway
+     commit, and say in the hand-back that it was reverted.
+5. **Close.** Set `status: done` here and in `tickets/README.md`, and write the hand-back
+   notes. Before the closing review, fetch and merge `origin/quint-spec`, and run
+   `just check`, plus `just verify-quint` if `quint/` or the Quint scripts changed.
+
+## Acceptance criteria
+
+- Stop 1's ruling is quoted.
+- In CI, a leg over the ceiling turns `check` red, or reports the finding where the
+  ruling put it, and the negative control shows it.
+- The helper's tests cover the ceiling on both sides of the limit and at the limit itself,
+  which is refused.
+- Decision 0022, and decision 0031 if ruled, say what the code does.
+- `just check` ends with `All checks passed and the worktree is unchanged.`, and
+  `git status --short` prints nothing.
+
+## Verification
+
+```bash
+set -o pipefail
+just check-docs; echo "exit $?"
+just check; echo "exit $?"
+# If quint/ or the Quint scripts changed:
+# just verify-quint; echo "exit $?"
+git status --short; echo "exit $? (must print nothing)"
+```
+
+## Hand-back notes
+
+### Baseline (step 0)
+
+### The measurements (step 1)
+
+### Stop 1's ruling (step 2)
+
+### Red tests, then green (step 3)
+
+### Adversarial review (T67-1)
+
+### The CI runs (step 4)
+
+### Verification output (step 5)
+
+## Open points
+
+- Whether T56's Stop 1 has already moved the shard count or the cut. Read what T56
+  merged before step 1.
+- The `mutants-1of1` leg took 977 s on T48's run, against 709 s at the base, and grows
+  with every mutant. Whether it needs a shard count of its own is a question for Stop 1.

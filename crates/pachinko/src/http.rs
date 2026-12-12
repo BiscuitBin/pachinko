@@ -724,6 +724,44 @@ mod tests {
         assert_eq!(seen, bounded);
     }
 
+    /// S112 at the owner: a rank outside signed 64-bit range, on either publish route,
+    /// is refused before any command reaches the queue's owner. The control, a valid
+    /// rank, does reach it, and its command is never answered.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_out_of_range_rank_never_reaches_the_owner() {
+        let (readiness, _) = watch::channel(Readiness::Serving);
+        let (handle, mut inbox) = actor::QueueHandle::unowned(1);
+        let limits = Limits::from(&ServeConfig::parse(Vec::<&str>::new()).unwrap());
+        // One second: a refusal needs far less, even on a loaded runner, and the
+        // control's never-answered command answers 408 well inside the client's 5 s.
+        let bound = Duration::from_secs(1);
+        let routes = router(handle, readiness.subscribe(), bound, limits);
+        // `BATCH` with its one row's rank 1 replaced by 2^63.
+        let batch_body = BATCH.replace(": 1,", ": 9223372036854775808,");
+        let seen = serve_while(routes, |probe| {
+            let put = probe
+                .send_json(
+                    "PUT",
+                    "/pockets/a/records/k",
+                    r#"{"rank": -9223372036854775809, "payload": ""}"#,
+                )
+                .0;
+            let batch = probe.send_json("POST", "/records", &batch_body).0;
+            let reached_by_refused = inbox.try_recv().is_ok();
+            let control = probe
+                .send_json(
+                    "PUT",
+                    "/pockets/a/records/k",
+                    r#"{"rank": 1, "payload": ""}"#,
+                )
+                .0;
+            let reached_by_control = inbox.try_recv().is_ok();
+            (put, batch, reached_by_refused, control, reached_by_control)
+        })
+        .await;
+        assert_eq!(seen, (400, 400, false, 408, true));
+    }
+
     /// The status and the parsed body `refusal` is answered with.
     async fn answered(refusal: Refusal) -> (StatusCode, Value) {
         let response = refusal.into_response();

@@ -21,9 +21,9 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 109 scenarios in the
+of tests run. The suite holds a tagged test for each of the 110 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
-the 40 invariants, and the walkthrough at the end of this page, which
+the 44 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
 the run if a scenario has no tagged test, a rule has no row or never fired, or an
 invariant has no checker entry or control.
@@ -98,7 +98,7 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 | --- | --- | --- |
 | `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
-| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
+| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `RankOutOfRange`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
 | `pachinko_double.model` | The entities, their enums and the durations | `Pocket`, `Record`, `Lease`, `Mark`, `MINUTE` and the rest of `model.py` |
 
@@ -363,7 +363,7 @@ held record.
 
 Every invariant is checked by `invariants.check(snapshot)`, which returns a `Violation`
 for each one a state breaks. Its checker entry is `invariants.REGISTRY` under the
-invariant's name, and the function is the name in snake case. Fifteen sit inside an
+invariant's name, and the function is the name in snake case. Nineteen sit inside an
 entity in the specification; the rest are top level.
 
 | Invariant | Declared in | Checker function |
@@ -372,6 +372,8 @@ entity in the specification; the rest are top level.
 | `UnleasedHasNoActiveLease` | `Pocket` | `_unleased_has_no_active_lease` |
 | `IdleHasNoRecords` | `Pocket` | `_idle_has_no_records` |
 | `ExpiriesWithinLimit` | `Pocket` | `_expiries_within_limit` |
+| `RecordRankInRange` | `Record` | `_record_rank_in_range` |
+| `HeldRankInRange` | `Record` | `_held_rank_in_range` |
 | `HeldVersionNotNewer` | `Record` | `_held_version_not_newer` |
 | `NackedHasItsTime` | `Record` | `_nacked_has_its_time` |
 | `OnlyNackedHasNackTime` | `Record` | `_only_nacked_has_nack_time` |
@@ -379,7 +381,9 @@ entity in the specification; the rest are top level.
 | `OnlyDeferredHasArrivalPosition` | `Record` | `_only_deferred_has_arrival_position` |
 | `DeferredArrivedAfterHeld` | `Record` | `_deferred_arrived_after_held` |
 | `HeldCopiesAgree` | `Record` | `_held_copies_agree` |
+| `SupersededRankInRange` | `SupersededRecord` | `_superseded_rank_in_range` |
 | `ShedBeforeExpiry` | `SupersededRecord` | `_shed_before_expiry` |
+| `DeadLetterRankInRange` | `DeadLetter` | `_dead_letter_rank_in_range` |
 | `NackedBeforeExpiry` | `DeadLetter` | `_nacked_before_expiry` |
 | `GrantedBeforeExpiry` | `Lease` | `_granted_before_expiry` |
 | `EndedAfterGrant` | `Lease` | `_ended_after_grant` |

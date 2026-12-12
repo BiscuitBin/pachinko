@@ -1,6 +1,6 @@
 """Every exception class the double defines, in two groups.
 
-What the specification refuses: `Refusal` and its seven subclasses. Each is
+What the specification refuses: `Refusal` and its eight subclasses. Each is
 an outcome the specification defines, which a caller is meant to catch; a
 refused action changes nothing.
 
@@ -20,6 +20,7 @@ from .refusals import (
     LeaseFenced,
     MarkConflict,
     PullRefused,
+    RankOutOfRange,
     RecordNotHeld,
     Refusal,
     ReleaseRefused,
@@ -30,6 +31,7 @@ __all__ = [
     # What the specification refuses.
     "Refusal",
     "ConfigRefused",
+    "RankOutOfRange",
     "EqualRankRefused",
     "PullRefused",
     "LeaseFenced",

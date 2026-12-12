@@ -6,6 +6,8 @@ never a defect. Defects, which say the double or the specification is wrong,
 are `rules.GuardOverlap`, `rules.Defect` and `invariants.InvariantsBroken`.
 """
 
+from .model import rank_text
+
 
 class Refusal(Exception):
     """A trigger the specification's rules do not accept; nothing changed."""
@@ -20,6 +22,16 @@ class ConfigRefused(Refusal):
     def __init__(self, invariants: tuple[str, ...]) -> None:
         super().__init__(f"the config breaks {', '.join(invariants)}")
         self.invariants = invariants
+
+
+class RankOutOfRange(Refusal):
+    """A publish whose rank is outside the signed 64-bit range (`PublishRefusals`)."""
+
+    def __init__(self, pocket_key: str, record_key: str, rank: int) -> None:
+        super().__init__(f"{pocket_key!r}/{record_key!r}: rank {rank_text(rank)} is outside signed 64-bit range")
+        self.pocket_key = pocket_key
+        self.record_key = record_key
+        self.rank = rank
 
 
 class EqualRankRefused(Refusal):

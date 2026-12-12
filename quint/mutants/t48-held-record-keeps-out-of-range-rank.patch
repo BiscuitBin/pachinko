@@ -1,0 +1,14 @@
+# mutant: HoldRecord stores held_rank one below the record's rank, so a record held at -2^63 holds an out-of-range held_rank while its rank stays in range
+# instance: pachinko_walk
+# property: HeldRankInRange
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -505,7 +505,7 @@
+     ...s,
+     records: s.records.setBy((pocket, record_key), r => {
+       ...r,
+-      status: RecordHeld({ held_rank: r.rank, held_payload: r.payload, mark: MarkUnsettled, deferred_position: NothingDeferred }),
++      status: RecordHeld({ held_rank: r.rank - 1, held_payload: r.payload, mark: MarkUnsettled, deferred_position: NothingDeferred }),
+     }),
+   }
+ 

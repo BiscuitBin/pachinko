@@ -32,7 +32,13 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 | `GET /healthz` | none | none | 200 `ok` as text |
 | `GET /readyz` | none | none | 204 with no body while serving; 503 `not_ready` otherwise |
 
-`rank` is a JSON integer read as a signed 64-bit number, so every value from
+`rank` is a JSON number written as a plain integer, with no fraction or exponent, in the
+specification's signed 64-bit range (`-2^63` to `2^63 - 1`). A rank outside that range
+(`RankOutOfRange`, [decision 0025](../decisions/0025-caller-contract.md)), a number
+written with a fraction or an exponent (such as `1.5` or `1e3`, even where its value is
+a whole number), `-0` (which the JSON decoder reads as a float) or a quoted string is
+refused with 400 `bad_request` before any state changes, and on `POST /records` one such
+row refuses the whole batch before any row applies. Every value from
 `-9223372036854775808` to `9223372036854775807` round-trips exactly. A `limit` of zero or
 less with no active lease claims no pocket and answers 200
 `{"outcome": "nothing_claimed"}` whether or not a pocket is queued; inside a held lease,
@@ -217,7 +223,7 @@ fails:
 | Check | Refusal |
 | --- | --- |
 | The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
-| The body is not the JSON the route takes (including any unknown field on the body or on a row), or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path) |
+| The body is not the JSON the route takes (including any unknown field on the body or on a row, or a row whose `rank` is outside signed 64-bit range or not written as a plain integer), or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path) |
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row (`row N`) |
@@ -297,7 +303,7 @@ exhaustive map in `crates/pachinko/src/http.rs` gives each code its status:
 | `lease_not_yours` | 403 | A lease action names another consumer id's active lease. |
 | `record_not_held` | 404 | An ack or nack names a record the lease's pocket does not hold. |
 | `mark_conflict` | 409 | An ack names a record already nacked under the lease, or a nack one already acked; the first mark stands. |
-| `bad_request` | 400 | The body is not the JSON the route takes, a field is missing or unknown, a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
+| `bad_request` | 400 | The body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer), a field is missing or unknown, a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
 | `too_many_rows` | 413 | A batch carries more rows than `--max-batch-rows`. |
 | `payload_too_large` | 413 | A payload decodes to more bytes than `--max-payload-bytes`; the message names the row. |
 | `body_too_large` | 413 | The request body is longer than `--max-body-bytes`. |
@@ -316,6 +322,7 @@ A pull is never refused for want of a pocket.
 ## Related pages
 
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](../decisions/0019-service-runtime-tokio-and-http.md)
+- [Decision 0025: The caller contract](../decisions/0025-caller-contract.md)
 - [Configuration](configuration.md)
 - [Test and debug](../how-to/test-and-debug.md)
 - [Architecture](../explanation/architecture.md)
