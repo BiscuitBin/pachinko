@@ -1,11 +1,13 @@
 """The specification's Publish section: the Publish and PocketTouched tables.
 
 The rules that share the `Publish` trigger have disjoint guards. Each answers a
-`PublishOutcome` (`created`, `new_key`, `superseded` or `stale`). No rule
-covers a rank equal to the stored rank, so that publish reaches the table's
-answer when no guard holds, and is refused with `EqualRankRefused` (spec note
-N11). The stored rank is `record.rank` whatever the record's state: on a held
-record it is the newest version's, not the held one's.
+`PublishOutcome` (`created`, `new_key`, `superseded` or `stale`). Every Publish
+rule requires `valid_rank(rank)` (`-2^63 <= rank <= 2^63 - 1`), and no rule
+covers a rank equal to the stored rank, so either publish reaches the table's
+answer when no guard holds: `RankOutOfRange` is checked first (`PublishRefusals`,
+decision 0025), then `EqualRankRefused` (spec note N11). The stored rank is
+`record.rank` whatever the record's state: on a held record it is the newest
+version's, not the held one's.
 
 A higher rank onto a held record splits on what is deferred. With nothing
 deferred, `DeferBehindHeldVersion` defers it behind the held version, at the
@@ -17,8 +19,8 @@ inherits the arrival position. Neither sheds the held version, and both answer
 `ReviveIdlePocket` answers `PocketTouched` on an idle pocket, queueing it at
 a fresh position at the back, and `ReviveParkedPocket` answers it on a parked
 one the same way, with its count reset; neither answers the publisher, so the
-`PublishOutcome` stands. A stale publish and a refused equal-rank publish emit
-no `PocketTouched`, so a parked pocket stays parked with its count (S025, S092).
+`PublishOutcome` stands. A stale publish and a refused publish emit no
+`PocketTouched`, so a parked pocket stays parked with its count (S025, S092).
 Nothing but a publish revives a parked pocket (spec note N36). A touched pocket
 that is queued or leased is left as it is, which is the table's answer when no
 guard holds.
@@ -36,8 +38,9 @@ from .model import (
     RecordStatus,
     ShedReason,
     SupersededRecord,
+    valid_rank,
 )
-from .refusals import EqualRankRefused
+from .refusals import EqualRankRefused, RankOutOfRange, Refusal
 from .rules import SPECIFICATION, NoGuardHolds, Rule, Table
 
 if TYPE_CHECKING:
@@ -71,8 +74,9 @@ def _pocket(view: View, pocket_key: str) -> Pocket | None:
 
 
 def _publish_into_new_pocket_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
     # requires: not exists Pocket{key: pocket_key}
-    return _pocket(view, trigger.pocket_key) is None
+    return valid_rank(trigger.rank) and _pocket(view, trigger.pocket_key) is None
 
 
 def _publish_into_new_pocket(view: View, outcome: "Outcome", trigger: Publish) -> None:
@@ -102,11 +106,13 @@ def _publish_into_new_pocket(view: View, outcome: "Outcome", trigger: Publish) -
 
 
 def _publish_new_key_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     # requires: not exists Record{pocket: pocket, key: record_key}
     return (
-        _pocket(view, trigger.pocket_key) is not None
+        valid_rank(trigger.rank)
+        and _pocket(view, trigger.pocket_key) is not None
         and view.state.record(trigger.pocket_key, trigger.record_key) is None
     )
 
@@ -136,6 +142,9 @@ def _publish_new_key(view: View, outcome: "Outcome", trigger: Publish) -> None:
 
 
 def _supersede_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    if not valid_rank(trigger.rank):
+        return False
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     if _pocket(view, trigger.pocket_key) is None:
@@ -184,6 +193,9 @@ def _supersede(view: View, outcome: "Outcome", trigger: Publish) -> None:
 
 
 def _defer_behind_held_version_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    if not valid_rank(trigger.rank):
+        return False
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     if _pocket(view, trigger.pocket_key) is None:
@@ -223,6 +235,9 @@ def _defer_behind_held_version(view: View, outcome: "Outcome", trigger: Publish)
 
 
 def _drop_stale_publish_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    if not valid_rank(trigger.rank):
+        return False
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     if _pocket(view, trigger.pocket_key) is None:
@@ -299,6 +314,13 @@ def _revive_parked_pocket(view: View, outcome: "Outcome", event: PocketTouched) 
     outcome.replace(replace(pocket, status=PocketStatus.QUEUED, position=position, consecutive_expiries=0))
 
 
+def _publish_refusal(view: View, trigger: Publish) -> Refusal:
+    """`RankOutOfRange` first (`PublishRefusals`), then `EqualRankRefused` (spec note N11)."""
+    if not valid_rank(trigger.rank):
+        return RankOutOfRange(trigger.pocket_key, trigger.record_key, trigger.rank)
+    return EqualRankRefused(trigger.pocket_key, trigger.record_key, trigger.rank)
+
+
 PUBLISH = SPECIFICATION.register(
     Table(
         "Publish",
@@ -310,7 +332,7 @@ PUBLISH = SPECIFICATION.register(
             Rule("DropStalePublish", _drop_stale_publish_guard, _drop_stale_publish),
         ),
         NoGuardHolds.REFUSAL,
-        lambda view, trigger: EqualRankRefused(trigger.pocket_key, trigger.record_key, trigger.rank),
+        _publish_refusal,
     )
 )
 

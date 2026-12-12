@@ -59,8 +59,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `Timekeeping` (and `Pocket.queue` for temporal rules), scopes the five config invariants
   to `Queues.count > 0 implies config.<bound>`, and fixes fresh-start initial values at
   `next_position: 0`, `latest: earliest_timestamp()` (a floor with no clock read at start)
-  and `last_lease_id: 0` (`33` rules, `4` surfaces, `40` invariants, `111` catalog
-  scenarios with new `S112` and `S113`). The Quint model (`quint/pachinko.qnt`) requires
+  and `last_lease_id: 0` (`33` rules, `4` surfaces, `44` invariants, `112` catalog
+  scenarios with new `S113` and `S114`). The Quint model (`quint/pachinko.qnt`) requires
   `max_pull_batch >= 1` in `init`, drops `firstPosition` for `0`, and retargets
   `quint/mutants/qm05-zero-pull-batch.patch` to both set `max_pull_batch = 0` and drop
   that guard from `init` (decision 0022).

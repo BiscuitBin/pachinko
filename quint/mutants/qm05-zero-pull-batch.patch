@@ -3,7 +3,7 @@
 # property: PullBatchPositive
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -260,7 +260,6 @@
+@@ -274,7 +274,6 @@
    // `qm05-zero-pull-batch.patch` sets `max_pull_batch = 0` and drops
    // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
    action init = all {
@@ -11,9 +11,9 @@
      state' = emptyDeployment,
      fired' = Set(),
      last' = StepInit,
-@@ -1653,6 +1652,6 @@
+@@ -1790,6 +1789,6 @@
      recordKeys = Set("k0", "k1", "k2"),
-     ranks = Set(0, 1, 2, 3),
+     ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
      pullLimits = Set(-1, 0, 1, 2, 3),
 -    max_pull_batch = 2
 +    max_pull_batch = 0

@@ -195,6 +195,10 @@ fn large_ranks(client: &Client) {
         json!({"outcome": "created"})
     );
     assert_eq!(
+        client.publish("big", "k", min + 1, b"min+1").1,
+        json!({"outcome": "superseded"})
+    );
+    assert_eq!(
         client.publish("big", "k", max, b"max").1,
         json!({"outcome": "superseded"})
     );
@@ -210,13 +214,57 @@ fn large_ranks(client: &Client) {
         client.publish("big", "j", max, b"j2").1,
         json!({"outcome": "superseded"})
     );
+    assert_eq!(
+        client.publish("big", "m", min, b"floor").1,
+        json!({"outcome": "new_key"})
+    );
+    // The neighbours stay live until the pull, so the pull reads their exact ranks.
+    assert_eq!(
+        client.publish("big", "lo1", min + 1, b"lo1").1,
+        json!({"outcome": "new_key"})
+    );
+    assert_eq!(
+        client.publish("big", "hi1", max - 1, b"hi1").1,
+        json!({"outcome": "new_key"})
+    );
     let (status, batch) = client.pull("c1", 10);
     assert_eq!(status, 200);
     assert_eq!(
         records(&batch),
-        [record("k", max, b"max"), record("j", max, b"j2")]
+        [
+            record("k", max, b"max"),
+            record("j", max, b"j2"),
+            record("m", min, b"floor"),
+            record("lo1", min + 1, b"lo1"),
+            record("hi1", max - 1, b"hi1"),
+        ]
     );
-    assert!(batch.to_string().contains("9223372036854775807"), "{batch}");
+    let text = batch.to_string();
+    assert!(text.contains("9223372036854775807"), "{batch}");
+    assert!(text.contains("-9223372036854775808"), "{batch}");
+    batch_endpoints(client);
+}
+
+/// The batch route accepts both endpoints too (S019's wire half on `POST /records`).
+fn batch_endpoints(client: &Client) {
+    let (max, min) = (i64::MAX, i64::MIN);
+    let edges = client.send(
+        "POST",
+        "/records",
+        Some(
+            r#"{"records": [
+                {"pocket_key": "edge", "record_key": "lo", "rank": -9223372036854775808, "payload": "bG8="},
+                {"pocket_key": "edge", "record_key": "hi", "rank": 9223372036854775807, "payload": "aGk="}
+            ]}"#,
+        ),
+    );
+    assert_eq!(edges, (200, json!({"outcomes": ["created", "new_key"]})));
+    let (status, batch) = client.pull("c2", 10);
+    assert_eq!(status, 200);
+    assert_eq!(
+        records(&batch),
+        [record("lo", min, b"lo"), record("hi", max, b"hi")]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

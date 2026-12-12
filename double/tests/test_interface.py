@@ -43,6 +43,7 @@ HARNESS = (
 EXCEPTIONS = (
     ("Refusal", "refusals"),
     ("ConfigRefused", "refusals"),
+    ("RankOutOfRange", "refusals"),
     ("EqualRankRefused", "refusals"),
     ("PullRefused", "refusals"),
     ("LeaseFenced", "refusals"),
@@ -82,9 +83,9 @@ class NamespaceTest(unittest.TestCase):
                 listed = importlib.import_module(namespace).__all__
                 self.assertEqual(listed, [name for name, _ in names])
 
-    def test_the_lists_hold_11_7_and_11_names(self) -> None:
+    def test_the_lists_hold_11_7_and_12_names(self) -> None:
         listed = [importlib.import_module(namespace).__all__ for namespace in NAMESPACES]
-        self.assertEqual([len(names) for names in listed], [11, 7, 11])
+        self.assertEqual([len(names) for names in listed], [11, 7, 12])
 
     def test_each_name_is_its_defining_modules_object(self) -> None:
         for namespace, names in NAMESPACES.items():

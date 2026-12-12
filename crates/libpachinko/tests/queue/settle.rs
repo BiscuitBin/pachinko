@@ -144,7 +144,7 @@ fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
 
 // scenario: S043
 // obligation: rule-success.DeferBehindHeldVersion
-// obligation: rule-failure.Supersede.4
+// obligation: rule-failure.Supersede.5
 // obligation: when-presence.Record.deferred_position
 // obligation: entity-optional.Record.deferred_position
 // obligation: guarantee.NothingLostWhileHeld
@@ -224,7 +224,7 @@ fn a_version_deferred_behind_an_acked_one_is_queued_at_its_arrival_position() {
 
 // scenario: S045
 // obligation: rule-success.Supersede
-// obligation: rule-failure.DeferBehindHeldVersion.5
+// obligation: rule-failure.DeferBehindHeldVersion.6
 // obligation: guarantee.NothingLostWhileHeld
 // obligation: guarantee.EveryDropIsVisible
 #[test]
