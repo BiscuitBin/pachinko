@@ -700,12 +700,62 @@ stopped after six passes, at the Stop.
   Review 2 found.
 - Handed back for later lanes (B03, B04, B05 and the `r13` node): in Open points.
 
-<!-- manager: gates at the fix commit go here -->
+### Gates at `b6a2a2530cf33d7325fbb816803f44345b4f5175` (Review 3 fixes, 22 shards)
+
+```text
+$ just check
+All checks passed and the worktree is unchanged.
+$ just python-double
+Ran 319 tests in 0.159s
+OK
+$ just verify-quint
+verify-quint: quint: verified in 3907 s: 1 instance, 44 properties, 11 witnesses, 28 mutants, 62 runs, 1 receipt
+```
+
+No other Apalache was running when the local verify started (`pgrep -x java` counted 0).
+The 22 passes took 60 to 412 s each, and all 28 mutants were caught.
+
+CI run `48918015677`, started by `workflow_dispatch` at `b6a2a25` (Stop 3's
+confirmation), ended `success`: every leg, the `quint` join and `check`. The join
+printed `verify-quint: quint: verified in 8231 s: 1 instance, 44 properties, 11
+witnesses, 28 mutants, 83 runs, 24 receipts`. Whole job times:
+
+| Leg | Time |
+| --- | --- |
+| pass-1of22 | 280 s |
+| pass-2of22 | 328 s |
+| pass-3of22 | 686 s |
+| pass-4of22 | 461 s |
+| pass-5of22 | 411 s |
+| pass-6of22 | 515 s |
+| pass-7of22 | 242 s |
+| pass-8of22 | 204 s |
+| pass-9of22 | 394 s |
+| pass-10of22 | 172 s |
+| pass-11of22 | 200 s |
+| pass-12of22 | 245 s |
+| pass-13of22 | 207 s |
+| pass-14of22 | 494 s |
+| pass-15of22 | 296 s |
+| pass-16of22 | 528 s |
+| pass-17of22 | 712 s |
+| pass-18of22 | 163 s |
+| pass-19of22 | 320 s |
+| pass-20of22 | 374 s |
+| pass-21of22 | 206 s |
+| pass-22of22 | 727 s |
+| witnesses | 263 s |
+| mutants-1of1 | 766 s |
+
+The slowest pass leg took 727 s (12.1 minutes) and the mutants leg 766 s (12.8
+minutes). Every leg is under decision 0022's 20 minutes.
 
 ### Close
 
 `git fetch origin` before the closing review: `origin/quint-spec` was still `6778e9b`, so
-nothing was merged then. T51 merged afterwards, and T48 merged it at `d864e81` (above).
+nothing was merged then. T51 merged afterwards, and T48 merged it at `d864e81`. T46
+merged next, and T48 merged it at `328b143` (above). Review 3 ran over the result. At
+`b6a2a25`, `origin/quint-spec` was still `6229110`.
 
 ## Open points
 
