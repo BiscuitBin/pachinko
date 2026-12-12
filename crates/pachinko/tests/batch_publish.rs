@@ -592,7 +592,7 @@ const BAD_RANKS: [&str; 5] = [
     "1e3",
 ];
 
-// scenario: S110
+// scenario: S112
 // obligation: guarantee.PublishRefusals
 fn out_of_range_ranks(client: &Client) {
     // Fresh pocket: every invalid rank is refused and creates nothing.

@@ -60,8 +60,8 @@ SPEC_WHEN = re.compile(
     re.MULTILINE,
 )
 
-SCENARIO_COUNT = 108
-RULE_COUNT = 31
+SCENARIO_COUNT = 110
+RULE_COUNT = 32
 INVARIANT_COUNT = 44
 
 # Any comment line that looks like a tag, however misspelt, then the one form
@@ -135,12 +135,12 @@ def defined_tests() -> list[tuple[str, tuple[str, int]]]:
 class SourcesTest(unittest.TestCase):
     """The three lists parse to their known counts, each name once."""
 
-    def test_the_catalog_holds_108_scenarios(self) -> None:
+    def test_the_catalog_holds_110_scenarios(self) -> None:
         ids = parse(CATALOG_ROW, CATALOG)
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)
 
-    def test_the_specification_holds_31_rules(self) -> None:
+    def test_the_specification_holds_32_rules(self) -> None:
         names = parse(SPEC_RULE, SPECIFICATION)
         self.assertEqual(len(names), RULE_COUNT)
         self.assertEqual(len(set(names)), RULE_COUNT)

@@ -215,7 +215,7 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(answer.records[0].rank, high)
         self.assertEqual(record(queue.snapshot(), "pk", "a").held_rank, high)
 
-    # scenario: S110
+    # scenario: S112
     def test_a_rank_with_more_digits_than_str_allows_is_refused_too(self) -> None:
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", 5, b"a5")
@@ -227,7 +227,7 @@ class PublishThenPullTest(unittest.TestCase):
                     self.assertTrue(err.rank == bad, "the refusal does not carry the rank sent")
                     self.assertTrue(queue.snapshot() == before, "a refused publish changed the queue")
 
-    # scenario: S110
+    # scenario: S112
     def test_a_rank_outside_signed_64_bit_range_is_refused_and_changes_nothing(self) -> None:
         out_of_range = (-(2**63) - 1, 2**63)
 
@@ -306,7 +306,7 @@ class PublishThenPullTest(unittest.TestCase):
         (first,) = state.pockets_keyed("first")
         self.assertEqual((first.position, first.status), (0, PocketStatus.QUEUED))
         self.assertEqual(pocket_order(state), ["first", "second"])
-        self.assertEqual(batch(queue, "c1", 0).pocket, "first")
+        self.assertEqual(batch(queue, "c1", 1).pocket, "first")
 
 
 class RevivalTest(unittest.TestCase):

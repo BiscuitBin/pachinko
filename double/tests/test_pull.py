@@ -37,7 +37,7 @@ from pachinko_double.model import (
     RecordStatus,
     Timestamp,
 )
-from pachinko_double.pull import HANDED, PULL, Batch, Handed, NoPocketAvailable, Pull, oldest
+from pachinko_double.pull import HANDED, PULL, Batch, Handed, NoPocketAvailable, NothingClaimed, Pull, oldest
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import LeaseFenced, PullRefused
 from pachinko_double.rules import Defect, Registry, dispatch
@@ -267,7 +267,8 @@ class EmptyPullWithinLeaseTest(unittest.TestCase):
         self.assertEqual(queue.snapshot().records, records)
         self.assertEqual(lease_ids.drawn, 1)
 
-    def test_a_zero_or_negative_limit_pull_extends_the_lease_and_hands_nothing(self) -> None:
+    # scenario: S111
+    def test_a_pull_with_limit_below_one_inside_a_held_lease_extends_the_lease_with_an_empty_batch(self) -> None:
         queue, clock, lease_ids = pocket_of(3)
         claim = batch(queue, "c1", 1)
         self.assertEqual(keys(claim), ["r0"])
@@ -286,8 +287,8 @@ class EmptyPullWithinLeaseTest(unittest.TestCase):
 
 class BatchSizeTest(unittest.TestCase):
     """OldestFirst: the batch is the oldest queued records, at most
-    min(limit, max_pull_batch) of them, and none for a limit that is not
-    positive."""
+    min(limit, max_pull_batch) of them; inside a held lease a limit below 1
+    yields an empty batch, and without one it yields NothingClaimed."""
 
     # scenario: S001
     def test_the_default_lease_ttl_and_pull_batch_apply(self) -> None:
@@ -332,24 +333,74 @@ class BatchSizeTest(unittest.TestCase):
         self.assertEqual(keys(batch(queue, "c1", 50)), [])
 
     # scenario: S031
-    def test_a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch(self) -> None:
-        queue, _, _ = pocket_of(2)
-        answer = batch(queue, "c1", 0)
-        state = queue.snapshot()
-        (lease,) = state.leases
-        self.assertEqual((answer.lease, answer.pocket, answer.records), (lease.id, "pk", ()))
-        self.assertEqual(state.pockets_keyed("pk")[0].status, PocketStatus.LEASED)
-        self.assertEqual(record(state, "pk", "r0").status, RecordStatus.QUEUED)
-        self.assertEqual(held_keys(state, "pk"), [])
-        self.assertEqual((lease.consumer, lease.status), ("c1", LeaseStatus.ACTIVE))
+    def test_a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_and_leaves_the_pocket_queued(self) -> None:
+        queue, clock, lease_ids = pocket_of(2)
+        queue.tick()
+        clock.advance(50)
+        before = queue.snapshot()
+        assert before.latest is not None
+        self.assertEqual(before.latest, T0)
+        self.assertLess(before.latest, clock.now())
+        reads = clock.reads
+        self.assertEqual(queue.pull("c1", 0), NothingClaimed("c1"))
+        self.assertEqual(queue.snapshot(), before)
+        self.assertEqual(lease_ids.drawn, 0)
+        self.assertEqual(clock.reads, reads)
+        self.assertIsNone(queue.lease_view("c1"))
+        claimed = batch(queue, "c2", 2)
+        self.assertEqual((claimed.pocket, keys(claimed)), ("pk", ["r0", "r1"]))
+        self.assertEqual(lease_ids.drawn, 1)
 
     # scenario: S032
-    def test_a_negative_limit_behaves_like_zero(self) -> None:
-        queue, _, _ = pocket_of(2)
-        self.assertEqual(batch(queue, "c1", -1).records, ())
-        self.assertEqual(queue.snapshot().pockets_keyed("pk")[0].status, PocketStatus.LEASED)
-        self.assertEqual(batch(queue, "c1", -(2**63)).records, ())
-        self.assertEqual(keys(batch(queue, "c1", 10)), ["r0", "r1"])
+    def test_a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed(self) -> None:
+        for limit in (-1, -(2**63)):
+            with self.subTest(limit=limit):
+                queue, clock, lease_ids = pocket_of(2)
+                queue.tick()
+                clock.advance(50)
+                before = queue.snapshot()
+                assert before.latest is not None
+                self.assertEqual(before.latest, T0)
+                self.assertLess(before.latest, clock.now())
+                reads = clock.reads
+                self.assertEqual(queue.pull("c1", limit), NothingClaimed("c1"))
+                self.assertEqual(queue.snapshot(), before)
+                self.assertEqual(lease_ids.drawn, 0)
+                self.assertEqual(clock.reads, reads)
+                self.assertIsNone(queue.lease_view("c1"))
+                claimed = batch(queue, "c2", 10)
+                self.assertEqual((claimed.pocket, keys(claimed)), ("pk", ["r0", "r1"]))
+
+    # scenario: S110
+    def test_a_pull_with_a_limit_below_one_and_no_lease_answers_nothing_claimed_with_no_pocket_queued(self) -> None:
+        queue, clock, lease_ids = scenario_setting()
+        queue.tick()
+        clock.advance(50)
+        for limit in (0, -1, -(2**63)):
+            with self.subTest(queued=False, limit=limit):
+                before = queue.snapshot()
+                assert before.latest is not None
+                self.assertEqual(before.latest, T0)
+                self.assertLess(before.latest, clock.now())
+                reads = clock.reads
+                self.assertEqual(queue.pull("c1", limit), NothingClaimed("c1"))
+                self.assertEqual(queue.snapshot(), before)
+                self.assertEqual(clock.reads, reads)
+                self.assertEqual(lease_ids.drawn, 0)
+        publish(queue, "pk", "r0")
+        batch(queue, "c1", 1)
+        clock.advance(50)
+        for limit in (0, -1, -(2**63)):
+            with self.subTest(leased=True, limit=limit):
+                before = queue.snapshot()
+                assert before.latest is not None
+                self.assertEqual(before.latest, T0 + 50)
+                self.assertLess(before.latest, clock.now())
+                reads = clock.reads
+                self.assertEqual(queue.pull("c2", limit), NothingClaimed("c2"))
+                self.assertEqual(queue.snapshot(), before)
+                self.assertEqual(clock.reads, reads)
+                self.assertEqual(lease_ids.drawn, 1)
 
 
 class PocketOrderTest(unittest.TestCase):
@@ -510,24 +561,30 @@ class PullRowsOnHandBuiltStatesTest(unittest.TestCase):
 
 
 class PullGuardsTest(unittest.TestCase):
-    """The Pull guards are disjoint over the states PD02 reaches, and one of
-    them always holds there."""
+    """The four Pull guards are disjoint over the states the double reaches, and
+    one of them always holds there."""
 
-    def holding(self, queue: Queue, consumer: str) -> list[str]:
-        view, trigger = View(queue.snapshot(), T0), Pull(consumer, 10)
+    def holding(self, queue: Queue, consumer: str, limit: int = 10) -> list[str]:
+        view, trigger = View(queue.snapshot(), T0), Pull(consumer, limit)
         return [row.name for row in PULL.rows if row.guard(view, trigger)]
 
     def test_exactly_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
         queue, _, _ = scenario_setting()
-        self.assertEqual(self.holding(queue, "c1"), ["PullFindsNoPocket"])
+        self.assertEqual(self.holding(queue, "c1", 10), ["PullFindsNoPocket"])
+        self.assertEqual(self.holding(queue, "c1", 0), ["PullClaimsNothing"])
         publish(queue, "pk", "a")
-        self.assertEqual(self.holding(queue, "c1"), ["PullClaimsFrontPocket"])
-        batch(queue, "c1", 0)
-        self.assertEqual(self.holding(queue, "c1"), ["PullWithinLease"])
-        self.assertEqual(self.holding(queue, "c2"), ["PullFindsNoPocket"])
+        self.assertEqual(self.holding(queue, "c1", 10), ["PullClaimsFrontPocket"])
+        self.assertEqual(self.holding(queue, "c1", 0), ["PullClaimsNothing"])
+        self.assertEqual(self.holding(queue, "c1", -1), ["PullClaimsNothing"])
+        batch(queue, "c1", 1)
+        self.assertEqual(self.holding(queue, "c1", 10), ["PullWithinLease"])
+        self.assertEqual(self.holding(queue, "c1", 0), ["PullWithinLease"])
+        self.assertEqual(self.holding(queue, "c2", 10), ["PullFindsNoPocket"])
+        self.assertEqual(self.holding(queue, "c2", 0), ["PullClaimsNothing"])
         publish(queue, "other", "o")
-        self.assertEqual(self.holding(queue, "c2"), ["PullClaimsFrontPocket"])
-        self.assertEqual(self.holding(queue, "c1"), ["PullWithinLease"])
+        self.assertEqual(self.holding(queue, "c2", 10), ["PullClaimsFrontPocket"])
+        self.assertEqual(self.holding(queue, "c2", 0), ["PullClaimsNothing"])
+        self.assertEqual(self.holding(queue, "c1", 10), ["PullWithinLease"])
 
 
 class HoldRecordGuardTest(unittest.TestCase):
@@ -565,8 +622,11 @@ class BatchShapeTest(unittest.TestCase):
 class PullSignatureTest(unittest.TestCase):
     # Queue.pull's return annotation once named the pull module from inside the
     # class, where `pull` is the method, so evaluating it raised.
-    def test_queue_pulls_annotations_name_its_two_answers(self) -> None:
-        self.assertEqual(inspect.get_annotations(Queue.pull)["return"], Batch | NoPocketAvailable)
+    def test_queue_pulls_annotations_name_its_three_answers(self) -> None:
+        self.assertEqual(
+            inspect.get_annotations(Queue.pull)["return"],
+            Batch | NoPocketAvailable | NothingClaimed,
+        )
 
 
 class _ScriptedLeaseIds:

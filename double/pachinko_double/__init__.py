@@ -3,8 +3,9 @@
 The package shows three interfaces, each in its own namespace:
 
 - `pachinko_double`, this module, holds what a reader drives. `Queue` is the
-  facade, built from a `Config`. A pull answers a `Batch` or
-  `NoPocketAvailable`, and a tick a `TickReport`. `Queue.lease_view` answers
+  facade, built from a `Config`. A pull answers a `Batch`,
+  `NoPocketAvailable` or `NothingClaimed`, and a tick a `TickReport`.
+  `Queue.lease_view` answers
   a `LeaseView` of `HeldRecordView`s, or `None` when the consumer holds no
   active lease. `Queue.snapshot()` is the one way to read the queue's state,
   as a `Snapshot`.
@@ -27,7 +28,7 @@ from .config import Config
 from .consuming import HeldRecordView, LeaseView
 from .inspection import Snapshot
 from .model import PocketFate, PublishOutcome
-from .pull import Batch, NoPocketAvailable
+from .pull import Batch, NoPocketAvailable, NothingClaimed
 from .queue import Queue, TickReport
 
 __all__ = [
@@ -37,6 +38,7 @@ __all__ = [
     "PocketFate",
     "Batch",
     "NoPocketAvailable",
+    "NothingClaimed",
     "TickReport",
     "LeaseView",
     "HeldRecordView",

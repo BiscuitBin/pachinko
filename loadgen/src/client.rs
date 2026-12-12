@@ -48,6 +48,8 @@ pub(crate) enum Pull {
     },
     /// No pocket was queued.
     NoPocket,
+    /// `limit < 1` with no active lease: no pocket was claimed.
+    NothingClaimed,
 }
 
 /// A client on its own connection to one service.
@@ -174,18 +176,12 @@ impl Client {
         }
     }
 
-    /// `POST /consumers/{id}/pull` with `limit`: 200 carrying a batch or `no_pocket`.
+    /// `POST /consumers/{id}/pull` with `limit`: 200 carrying a batch, `no_pocket`,
+    /// or `nothing_claimed`.
     pub(crate) fn pull(&self, consumer_id: &str, limit: usize) -> Result<Pull, String> {
         let path = format!("/consumers/{consumer_id}/pull");
         let reply = self.expect("POST", &path, Some(&json!({"limit": limit})), 200)?;
-        match reply.get("outcome").and_then(Value::as_str) {
-            Some("no_pocket") => Ok(Pull::NoPocket),
-            Some("batch") => batch(&reply)
-                .ok_or_else(|| format!("POST {path}: 200 {reply} is not a whole batch")),
-            _ => Err(format!(
-                "POST {path}: 200 {reply} is neither a batch nor no_pocket"
-            )),
-        }
+        parse_pull(&path, &reply)
     }
 
     /// `GET /consumers/{id}/lease`: 200 carrying `expires_at`.
@@ -229,6 +225,20 @@ impl Client {
                 "POST {path}: 200 {reply} carries no queued/idle pocket and matching lease_id"
             ))
         }
+    }
+}
+
+/// Parses a 200 pull reply into a [`Pull`] outcome.
+fn parse_pull(path: &str, reply: &Value) -> Result<Pull, String> {
+    match reply.get("outcome").and_then(Value::as_str) {
+        Some("no_pocket") => Ok(Pull::NoPocket),
+        Some("nothing_claimed") => Ok(Pull::NothingClaimed),
+        Some("batch") => {
+            batch(reply).ok_or_else(|| format!("POST {path}: 200 {reply} is not a whole batch"))
+        }
+        _ => Err(format!(
+            "POST {path}: 200 {reply} is not a batch, no_pocket, or nothing_claimed"
+        )),
     }
 }
 
@@ -286,7 +296,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        Pull, ack_expires_at, batch, batch_request, publish_request, release_matches, zero_payload,
+        Pull, ack_expires_at, batch, batch_request, parse_pull, publish_request, release_matches,
+        zero_payload,
     };
 
     #[test]
@@ -342,6 +353,28 @@ mod tests {
         }
         let keyless = json!({"lease_id": "l", "pocket_key": "p", "expires_at": 5, "records": [{}]});
         assert!(batch(&keyless).is_none());
+    }
+
+    #[test]
+    fn parse_pull_accepts_no_pocket_nothing_claimed_and_batch_and_rejects_other_outcomes() {
+        assert!(matches!(
+            parse_pull("/consumers/c/pull", &json!({"outcome": "no_pocket"})),
+            Ok(Pull::NoPocket)
+        ));
+        assert!(matches!(
+            parse_pull("/consumers/c/pull", &json!({"outcome": "nothing_claimed"})),
+            Ok(Pull::NothingClaimed)
+        ));
+        assert!(matches!(
+            parse_pull(
+                "/consumers/c/pull",
+                &json!({"outcome": "batch", "lease_id": "l", "pocket_key": "p", "expires_at": 5, "records": []})
+            ),
+            Ok(Pull::Batch { ref lease_id, ref pocket_key, expires_at: 5, .. })
+                if lease_id == "l" && pocket_key == "p"
+        ));
+        assert!(parse_pull("/consumers/c/pull", &json!({"outcome": "batch"})).is_err());
+        assert!(parse_pull("/consumers/c/pull", &json!({"outcome": "other"})).is_err());
     }
 
     #[test]

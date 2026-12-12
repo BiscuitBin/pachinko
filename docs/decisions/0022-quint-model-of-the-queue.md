@@ -39,6 +39,12 @@ requires: []
 > properties, 10 witnesses and 21 mutants; see the dated note under "What is true by
 > representation".
 >
+> **Note of 2026-12-10.** T46 added `limit >= 1` to `guard_PullClaimsFrontPocket` and
+> `guard_PullFindsNoPocket` and added `PullClaimsNothing` (`NothingClaimed`)
+> ([decision 0025](0025-caller-contract.md)), bringing the model to 11 rules, 40
+> properties, 11 witnesses and 23 mutants; see the dated note under "What is true by
+> representation".
+>
 > **Note of 2026-12-10.** T48 bounded ranks to signed 64-bit integers (`-2^63` to
 > `2^63 - 1`, via `minRank`, `maxRank` and `valid_rank`), gated all four modelled publish
 > guards plus `awaitsDeferBehindHeldVersion` and `ShedVersionIsQueued`, stated the bound
@@ -50,9 +56,10 @@ requires: []
 > `HeldRankInRange`, `SupersededRankInRange` and `PublishRefusals_RankOutOfRange` with
 > one mutant each brings the model to 10 rules, 43 properties, 10 witnesses and 26
 > mutants (26 mutants aiming at 24 distinct properties, so 19 of the 43 have none).
-> `DeadLetterRankInRange` waits for the dead-letter queue.
+> `DeadLetterRankInRange` waits for the dead-letter queue. Merged with T46's note above,
+> the model has 11 rules, 44 properties, 11 witnesses and 28 mutants.
 >
-> **Note of 2026-12-11.** At 10 pass shards T48's cut put `HeldVersionNotNewer`,
+> **Note of 2026-12-11.** Before T46's merge, at 10 pass shards T48's cut put `HeldVersionNotNewer`,
 > `OutstandingOnlyWhileLeased`, `effect_PullClaimsFrontPocket` and
 > `PublishAnsweredByOneRule` in one shard. Its CI job took 1663 s (27.7 minutes: 88 s of
 > setup and 1558 s of `just verify-quint-part`), so T48 stopped and reported. The ten pass
@@ -366,6 +373,16 @@ has 10 rules, 39 properties, 10 witnesses and 21 mutants. Its 21 mutants aim at 
 distinct properties, so 20 of the 39 have none; the count of twenty-three of the forty
 under "Consequences" dated from QM05.
 
+Note of 2026-12-10: T46 added `limit >= 1` to `guard_PullClaimsFrontPocket` and
+`guard_PullFindsNoPocket` and added `PullClaimsNothing` (`NothingClaimed`)
+([decision 0025](0025-caller-contract.md)). Counted from the parsed model, it now has
+11 rules, 40 properties, 11 witnesses and 23 mutants, with `t46-pull-below-one-claims-pocket`
+aimed at `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` aimed at
+`effect_PullClaimsNothing` (20 distinct properties targeted by the 23 mutants). With a
+fourth pull rule, the pull rules under "Consequences" are four: `LeaseHolderPullsWithinLease`
+says that a pull by a consumer with an active lease in `prev` fires none of the other
+three, where that section says "neither other pull rule".
+
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under
 the Allium's name, read from the ghosts and from no history. `OldestFirst` and the
@@ -385,7 +402,8 @@ lease. No batch holds a key twice: `isOldestBatch` asks positions to rise strict
 along the batch. A batch is answered only by `PullWithinLease` or
 `PullClaimsFrontPocket`. Beside an empty `fired` it fails
 `UnansweredStepChangesNothing`. Beside any other rule that answers a step it fails that
-rule's effect, which asks for no answer or for `NoPocketAvailable`. Beside `HoldRecord`
+rule's effect, which asks for no answer, for `Published`, for `Released`, for
+`NoPocketAvailable`, or for `NothingClaimed`. Beside `HoldRecord`
 or `RequeueUnsettledRecord` without the rule that sends its trigger it fails
 `FiredMatchesGuards`. A batch under a lease names a lease that was active, or that the
 step created,

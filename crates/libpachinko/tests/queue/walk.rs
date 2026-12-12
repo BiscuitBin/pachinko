@@ -395,7 +395,9 @@ fn pull<R: PocketRecords, C: Clock, L: LeaseIds>(
             });
             turn.reach(batch_label(records.len()));
         }
-        Ok(_) => turn.reach("pull NoPocketAvailable"),
+        Ok(PullOutcome::NoPocketAvailable) => turn.reach("pull NoPocketAvailable"),
+        Ok(PullOutcome::NothingClaimed) => turn.reach("pull NothingClaimed"),
+        Ok(other) => turn.reach(format!("pull {other:?}")),
         Err(refusal) => turn.reach(format!("pull {refusal:?}")),
     }
     if late && turn.reads {

@@ -357,7 +357,7 @@ fn publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order() {
     assert_eq!(fixture.pocket("first").status, PocketStatus::Queued);
     assert_eq!(fixture.order(), ["first", "second"]);
     invariants::order_is_the_queued_pockets(&fixture.snapshot());
-    assert_eq!(fixture.pull("c1", 0).pocket_key.as_str(), "first");
+    assert_eq!(fixture.pull("c1", 1).pocket_key.as_str(), "first");
 }
 
 /// A publish storm over three pockets and three keys, every publish rule taken.

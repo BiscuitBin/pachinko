@@ -112,7 +112,7 @@ name!(
 /// the endpoints themselves compile above.
 ///
 /// ```compile_fail
-/// // scenario: S110
+/// // scenario: S112
 /// // obligation: guarantee.PublishRefusals
 /// // obligation: rule-failure.PublishIntoNewPocket.1
 /// // obligation: rule-failure.PublishNewKey.1

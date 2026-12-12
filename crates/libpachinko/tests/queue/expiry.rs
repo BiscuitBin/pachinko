@@ -424,7 +424,7 @@ fn only_a_publish_revives_a_parked_pocket() {
 }
 
 // scenario: S034
-// obligation: rule-failure.PullClaimsFrontPocket.2
+// obligation: rule-failure.PullClaimsFrontPocket.3
 #[test]
 fn idle_parked_and_leased_pockets_are_never_claimed() {
     let mut fixture = parked();
