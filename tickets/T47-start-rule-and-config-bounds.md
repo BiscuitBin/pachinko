@@ -1125,8 +1125,8 @@ Read the scenario catalog in `docs/reference/testing.md`: `S107` is the last sce
 - `S005` (per Q2 ruling, by type in library and `ConfigRefused` in CLI):
   - Library half (`crates/libpachinko/src/config.rs`, three `compile_fail,E0600` doctests on `Config`, carrying `// scenario: S005`, `invariant.*TtlNonNegative`, and `rule-failure.StartDeployment.4` to `.6`): cannot be red against `a9b6789` because `Duration` and `u32` already exclude negatives by type.
   - Service half (`crates/pachinko/tests/binary.rs`, `negative_ttls_and_bad_limits_are_refused_as_invalid_configuration`, plus `crates/pachinko/src/config.rs` unit tests): `rule-failure.StartDeployment.2` to `.6`, `guarantee.StartRefusals`. Red at runtime against `a9b6789` (quoted below).
-- `S108` (`crates/libpachinko/tests/queue/identity.rs`, `a_start_at_the_bounds_creates_the_queue_without_reading_the_clock`): `rule-success.StartDeployment`, `rule-entity-creation.StartDeployment.1`, `surface-actor.Deployment`, `surface-provides.Deployment`. Tests all five boundary values (`1`, `1`, `0`, `0`, `0`), initial `next_position = 0`, `latest = Timestamp::from_millis(0)` with `0` clock reads on a clock starting at `T0 > 0`, and `last_lease_id = 0`. Cannot be red against `a9b6789` because `Queue::new` already initializes those fields without calling `clock.now()` and already admits the five boundary values (confirmed green against `a9b6789`, exit `0`).
-- `S109` (`crates/libpachinko/tests/queue/identity.rs`, `a_config_breaking_several_bounds_lists_every_broken_bound_in_order`, plus `crates/pachinko/tests/binary.rs`, `several_broken_config_flags_list_every_broken_bound_in_declared_order`, and `crates/pachinko/src/config.rs` unit tests): `guarantee.StartRefusals`, `rule-failure.StartDeployment.2` to `.6`. Red against `a9b6789` in both library (compile failure) and service binary (runtime failure, quoted below).
+- `S108`, now `S112` after the closing merges (T51 and T46 took `S108` to `S111`) (`crates/libpachinko/tests/queue/identity.rs`, `a_start_at_the_bounds_creates_the_queue_without_reading_the_clock`): `rule-success.StartDeployment`, `rule-entity-creation.StartDeployment.1`, `surface-actor.Deployment`, `surface-provides.Deployment`. Tests all five boundary values (`1`, `1`, `0`, `0`, `0`), initial `next_position = 0`, `latest = Timestamp::from_millis(0)` with `0` clock reads on a clock starting at `T0 > 0`, and `last_lease_id = 0`. Cannot be red against `a9b6789` because `Queue::new` already initializes those fields without calling `clock.now()` and already admits the five boundary values (confirmed green against `a9b6789`, exit `0`).
+- `S109`, now `S113` after the closing merges (`crates/libpachinko/tests/queue/identity.rs`, `a_config_breaking_several_bounds_lists_every_broken_bound_in_order`, plus `crates/pachinko/tests/binary.rs`, `several_broken_config_flags_list_every_broken_bound_in_declared_order`, and `crates/pachinko/src/config.rs` unit tests): `guarantee.StartRefusals`, `rule-failure.StartDeployment.2` to `.6`. Red against `a9b6789` in both library (compile failure) and service binary (runtime failure, quoted below).
 - `rule-failure.StartDeployment.1` (`Queues.count = 0`): structural singleton guard enforced by Rust's constructor boundary (`Queue::new` creates a fresh `Queue` once and `Queue` exposes no restart or second-start method); cannot be red. Documented and tagged in `crates/libpachinko/tests/queue/invariants.rs`.
 - Regression guard `malformed_or_overflowing_spec_flags_stay_usage_errors` in `crates/pachinko/tests/binary.rs`: already green against `a9b6789` (exit `0`), because malformed and overflowing flag values already returned `pachinko: usage:`.
 
@@ -1353,8 +1353,8 @@ Landed at `1e0b62f`:
 Landed at `73125a9` (following `.agents/skills/review-docs/SKILL.md`):
 
 - `double/SPEC-NOTES.md` and `double/diagrams/findings-notes.svg`: marked finding 14 and the first-position part of finding 13 as applied (`2026-12-11`) across the rulings table, trigger-answer table, Mermaid diagram, SVG diagram (row 14 green badge, `<desc>`, footer caption, and alt text), and section intros; updated notes `N04`, `N09`, and `N16` to record what `docs/specs/pachinko.allium` now states (`StartDeployment`, `ConfigRefused`, and `next_position: 0`, dropping `impl-choice` from their headings and updating internal `#n04`/`#n09`/`#n16` links); updated `N01` for `earliest_timestamp()` and `N31` and `N38` where their absolute positions rested on `N04`.
-- `docs/reference/testing.md`: updated the scenario catalog count from `105` to `107` (`S001`..`S109`, keeping `S009` and `S010` retired per decision 0027); updated `S003`, `S004`, `S005` (stating compile-time by-type refusal on `Duration` in the Rust library and runtime `ConfigRefused` in the service CLI and the double), and `S011`; added `S108` (starting at all five boundary values with `next_position = 0`, `latest = earliest_timestamp()` without reading the clock, and `last_lease_id = 0`) and `S109` (several broken bounds listed in declared module order in the library and service CLI).
-- `double/tests/test_config.py`, `double/tests/test_coverage.py`, and `double/README.md`: added `# scenario: S108` and `# scenario: S109` tags in `test_config.py`, updated `SCENARIO_COUNT = 107` (`test_the_catalog_holds_107_scenarios`) in `test_coverage.py`, and updated `105 scenarios` to `107 scenarios` in `double/README.md`.
+- `docs/reference/testing.md`: updated the scenario catalog count from `105` to `107` (`S001`..`S109`, keeping `S009` and `S010` retired per decision 0027); updated `S003`, `S004`, `S005` (stating compile-time by-type refusal on `Duration` in the Rust library and runtime `ConfigRefused` in the service CLI and the double), and `S011`; added `S108` (starting at all five boundary values with `next_position = 0`, `latest = earliest_timestamp()` without reading the clock, and `last_lease_id = 0`) and `S109` (several broken bounds listed in declared module order in the library and service CLI). After the closing merges with T51 and T46 the catalog holds 111 scenarios, T47's rows being `S112` and `S113`.
+- `double/tests/test_config.py`, `double/tests/test_coverage.py`, and `double/README.md`: added `# scenario: S108` and `# scenario: S109` tags in `test_config.py`, updated `SCENARIO_COUNT = 107` (`test_the_catalog_holds_107_scenarios`) in `test_coverage.py`, and updated `105 scenarios` to `107 scenarios` in `double/README.md`. After the closing merges: `S112` and `S113`, `SCENARIO_COUNT = 111` and `RULE_COUNT = 33`.
 - `docs/reference/configuration.md`: updated `Service flags` prose and table (`at least 0` on `--lease-ttl-ms`, `--superseded-ttl-ms`, and `--dead-letter-ttl-ms`; signed integer parsing of the five specification flags into `ConfigBuilder`, exiting 1 with `pachinko: invalid configuration: the config breaks <bounds>` in declared order; malformed inputs and positive overflows stay usage errors).
 - `docs/reference/api.md`, `docs/explanation/architecture.md`, and `crates/libpachinko/README.md`: documented `ConfigError::ConfigRefused(ConfigViolations)`, `ConfigBound`, `ConfigViolations`, `ConfigBuilder`, and `Queue::new`'s initial state (`next_position = 0`, `latest = earliest_timestamp()`, `last_lease_id = 0`).
 - `docs/project/terminology.md`: updated `Queue`, `Latest time`, and `Outcome` rows to match `docs/specs/pachinko.allium`.
@@ -1653,7 +1653,34 @@ The following checks ran in the builder sandbox (`cargo`/`rustc 1.99.1`, `rg`, `
 
 #### The manager's closing runs
 
-`origin/quint-spec` was fetched before the closing review and again before the closing commit; it was still at `6778e9b`, so no merge was needed and no line was moved by T46, T48 or T51.
+##### The closing merges
+
+After PR #94 opened at `5be48a4`, T51 (`2df967e`, PR #93) and then T46 (`6229110`, PR #95) landed on `quint-spec`, and this branch merged each:
+
+- **`1fe29ec`, T51.** T51 adds answer emissions (`Published`, `Batch.expires_at`, `Marked`, `Renewed`, `Released`) and two enums and no rule that reads `queue`, so the three conflicts in `docs/specs/pachinko.allium` keep T47's `PocketTouched(queue: queue, pocket_key: pocket_key)` and gain T51's `Published(...)`. T51 took `S108` and `S109`, so T47's two scenarios moved to `S110` and `S111`. `CHANGELOG.md`, `docs/project/terminology.md`, `docs/reference/testing.md`, `double/SPEC-NOTES.md`, `double/diagrams/findings-notes.svg` and `double/tests/test_coverage.py` keep both sides (T47's node in the findings flowchart became `r12`). `a90e7f5` restores two imports (`Publication`, `PublishOutcome`) the merged `identity.rs` uses, which `just clippy` caught on the merge.
+- **`179c093`, T46.** T46's hand-back for the second lander (T46-2 B08) is applied: `PullClaimsNothing` moves to T47's trigger form, `when: Pull(queue, consumer, limit)`, which the textual merge left on `Pull(consumer, limit)` and the spec checks did not catch; `RULE_COUNT` becomes 33 (`StartDeployment` and `PullClaimsNothing`); `SPEC_WHEN` already accepted `max(now, <entity>.pocket.queue.latest)` (widened at step 7). T46 took `S110` and `S111`, so T47's scenarios moved again, to `S112` and `S113`, and the catalog holds 111. Both sides had moved the double's counts from 31 to 32 rules and 107 to 109 scenarios, which merged without a conflict and was wrong for the merged tree; both were corrected. The Quint model's `init` keeps `max_pull_batch >= 1` beside T51's `answer' = NoAnswer`; T46's `PullClaimsNothing` action and its two mutants touch no line of `init`, and all 23 patches apply. Decision 0022 keeps T46's note of 2026-12-10 before T47's, whose counts now read as T46 left them (11 rules, 40 properties, 11 witnesses, 23 mutants). T47's flowchart node became `r13`.
+
+At `179c093`, the manager's runs:
+
+- `just check-specs` and `just analyse-specs`: exit 0, `no diagnostics and no findings`. `just plan-spec pachinko`: exit 0, 256 obligations: the base's 239, T51's 2, T46's 5 and T47's 10, none removed.
+- T46's Verification block (`tickets/T46-no-claim-without-records.md`), run whole with `bash`: exit 0, `checks failed: 0`; among its lines `Pull forms in the four rules and Consuming: 5 lines, 1 form, exit 0`, `test: exit 0`, `coverage: exit 0`, `python-double: exit 0`, `test-loadgen: exit 0`, `check: exit 0`, `git status --short: empty, exit 0`. Coverage TOTAL lines 99.04% (5421 lines, 52 missed).
+- `PATH="$HOME/.cargo/bin:$PATH" just verify-quint`: exit 0, run alone (no other `java` process), 16:15 to 17:17 local:
+
+  ```text
+  verify-quint: qm05-zero-pull-batch: caught by PullBatchPositive (12 s, port 50757)
+  verify-quint: t46-pull-below-one-claims-pocket: caught by OldestFirst (15 s, port 50812)
+  verify-quint: t46-pull-claims-nothing-answers-no-pocket: caught by effect_PullClaimsNothing (12 s, port 50850)
+  verify-quint: pachinko_walk: 40 properties hold for 5 steps, in 10 pass runs
+  verify-quint: quint: verified in 3746 s: 1 instance, 40 properties, 11 witnesses, 23 mutants, 45 runs, 1 receipt
+  ```
+
+- `PATH="$HOME/.cargo/bin:$PATH" just semver 6229110`: exit 100, the same two failures as against `6778e9b` (`enum_variant_missing` for `ConfigError::MaxConsecutiveExpiriesZero` and `ConfigError::MaxPullBatchZero`, and `enum_discriminants_undefined_non_unit_variant` for `ConfigError`), as stop 2 Q8 ruled.
+- CI on PR #94 at `179c093`: the `CI` run `48904168069` and the `Audit` run `48904168223` completed with success.
+- `git fetch origin` after these runs: `origin/quint-spec` still at `6229110`.
+
+##### Before the closing merges
+
+The runs below are superseded by the ones above and kept as the record of the closing review.
 
 At `d932a01` (before the step-9 fixes, which touch no file under `quint/`):
 
@@ -1714,7 +1741,7 @@ At `cf7fea8` (the step-9 fixes):
 
   The third search is added at close (breakage-2): it shows each of the six `requires` in the start rule, where the second only counts matches anywhere in the module.
 
-The closing commit changes only this ticket and `tickets/README.md`; `just check` is rerun on it before the hand-back.
+The commit that records the closing merges changes only this ticket; `just check` is rerun on it before the hand-back.
 
 ### Closing notes
 
@@ -1725,4 +1752,4 @@ The closing commit changes only this ticket and `tickets/README.md`; `just check
 - **Handed back.** `docs/explanation/prior-art.md` lines 506 to 508 give the pre-T47 trigger signatures (no `queue`), outside this ticket's Files touched. No change to the step-7 trace-fixture wording: no fixture exists in this tree.
 - **Open point for the replay ticket (breakage-4).** The Quint model checks no absolute position, by decision 0022's design. When `quint/traces/` and a replay land, the replay of a fixture's first state is where `next_position = 0` is cross-checked against the Rust and the double. No ticket exists for it today.
 - **The control for a config-bound mutant** was ruled at stop 3 (C1): the model's `init` requires `max_pull_batch >= 1`, and `qm05-zero-pull-batch.patch` sets 0 and drops that conjunct, a start rule that forgets a bound, caught by `PullBatchPositive` in state 0. The other four bounds are not modelled; no config value was added to the model for a bound.
-- **For the tickets beside this one.** T46, T48 and T51 change `docs/specs/pachinko.allium` and `quint/pachinko.qnt`; whichever merges after this one rebinds its new rules' `queue` as a trigger parameter (stop 2 Q3), and a new mutant patch whose context includes `init` re-cuts against `max_pull_batch >= 1,`.
+- **For the tickets beside this one.** T51 and T46 merged first and are taken in by the closing merges above. T48 changes `docs/specs/pachinko.allium` and `quint/pachinko.qnt` too; if it merges after this one, it rebinds any new rule's `queue` as a trigger parameter (stop 2 Q3), re-cuts a mutant patch whose context includes `init` against `max_pull_batch >= 1,`, and takes the catalog's next free scenario id after `S113`.
