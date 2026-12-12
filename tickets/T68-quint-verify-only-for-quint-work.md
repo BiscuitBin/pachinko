@@ -52,7 +52,7 @@ agents and contributors to run it.
 ### What the slow check costs
 
 Recent quoted runs of the whole `just verify-quint` took 4397 s
-(`tickets/T48-bound-rank-to-signed-64-bit.md:315`), 2840 s
+(`tickets/T48-bound-rank-to-signed-64-bit.md`, "Manager gates at `23c0935`"), 2840 s
 (`tickets/T55-land-clock-model.md:1938`), 2412 s
 (`tickets/T56-ci-run-what-changed.md:34-35`) and 1519 s
 (`tickets/T49-pocket-position-when-active.md:436`). That is 25 to 73 minutes of one
@@ -89,9 +89,9 @@ work, or that has no defined end:
     the recipe is listed;
   - `tickets/T67-quint-leg-ceiling.md:120` and `:139` run it "if `quint/` or the Quint
     scripts changed", a condition nobody defines;
-  - `tickets/T48-bound-rank-to-signed-64-bit.md:381-382` reasons by hand that "`4192adb`
-    changes no file under `quint/`, so the `just verify-quint` run at `23c0935` stands
-    for it".
+  - `tickets/T48-bound-rank-to-signed-64-bit.md` ("Manager gates at `4192adb`") reasons
+    by hand that "`4192adb` changes no file under `quint/`, so the `just verify-quint`
+    run at `23c0935` stands for it".
 
   - `tickets/T46-no-claim-without-records.md:434`, `tickets/T47-start-rule-and-config-bounds.md:484`
     and `tickets/T39-decide-q2-q6.md:309` run it "if the recipe exists". T46 and T47 are
@@ -311,9 +311,10 @@ asked for by name before it starts.
    that rules what Stop 1 ruled: the local verdict, its set as a tagged subset of the
    CI set in the same file, and when a quoted run stands. Add a dated note to decision
    0022's "A specification change carries the model" that points at it. If the
-   maintainer prefers a record of its own, take the next free number on the day (0029
-   was unclaimed at `a6101ef`; 0028 is T56's, 0030 T60's and 0031 reserved by T67) and
-   register it in `docs/decisions/README.md` and `docs/manifest.yml`.
+   maintainer prefers a record of its own, ask for its number: at `a6101ef` no record
+   past 0027 exists, but 0028 to 0031 are each claimed by a ticket or a lane's
+   reservation (0028 by T56, 0029 by T47, 0030 by T60 and T46, 0031 by T48 for T67).
+   Register it in `docs/decisions/README.md` and `docs/manifest.yml`.
 4. **Implement it, test first (`tdd` skill).** Write the tests red, then make them
    green.
    - **The recipe**, `just quint-needed <since>`. It prints exactly one line on stdout,

@@ -55,7 +55,7 @@ or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
 itself runs offline. On the current five-step bound with sixteen pass shards it takes forty
 minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
-<seconds> s: 1 instance, 43 properties, 10 witnesses, 26 mutants, 47 runs, 1 receipt`. In
+<seconds> s: 1 instance, 43 properties, 10 witnesses, 26 mutants, 53 runs, 1 receipt`. In
 CI, the `quint-part` matrix runs each of the 18 parts on its own runner (16 pass shards,
 the witnesses and the mutants) and `quint` joins their receipts (`68 runs, 18 receipts`),
 and `check` needs both.
@@ -69,8 +69,8 @@ and a receipts directory outside the tracked tree (for example under `ai_tmp/`):
 
 ```console
 mkdir -p ai_tmp/receipts
-for k in 1 2 3 4 5 6 7 8 9 10; do
-    just verify-quint-part "pachinko_walk.pass-${k}of10" ai_tmp/receipts
+for k in $(seq 1 16); do
+    just verify-quint-part "pachinko_walk.pass-${k}of16" ai_tmp/receipts
 done
 just verify-quint-part pachinko_walk.witnesses ai_tmp/receipts
 just verify-quint-part pachinko_walk.mutants-1of1 ai_tmp/receipts

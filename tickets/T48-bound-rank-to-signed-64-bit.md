@@ -210,10 +210,12 @@ Required by the maintainer's Stop 2 rulings (2026-12-11):
 - `quint/verify.txt` (`pachinko_walk pass-shards=16` and its comment)
 - `.github/workflows/ci.yml` (the `quint-part` matrix, 16 pass legs)
 - `docs/reference/configuration.md` (the record of `pass-shards`)
+- `docs/reference/quality-gates.md` (the `quint-part` row's leg count)
 - `tickets/T67-quint-leg-ceiling.md` and its row in `tickets/README.md` (the drafted
   follow-up, T48's reserved id)
 
-Required by the merge of T51 (see "Merge of `origin/quint-spec`" below):
+Required by the merge of T51 (see "Merge of `origin/quint-spec`" below), and accepted by
+the maintainer on 2026-12-11 in place of the acceptance criterion's `http.rs`:
 
 - `crates/pachinko/tests/batch_publish.rs` (the S110 wire test, moved from `http.rs`)
 
@@ -524,6 +526,9 @@ nothing was merged then. T51 merged afterwards, and T48 merged it at `d864e81` (
   `double/SPEC-NOTES.md`, so the lane that merges second renumbers its own; T46 shares
   count lines with T48 in decision 0022, `testing.md`, `double/README.md` and the
   double's tests, and T51 shares lines in `testing.md` and `quint/pachinko.qnt`. T52 adds `EqualRank`'s line to `@guarantee PublishRefusals`.
+- **Other lanes' tickets cite the old shard count:** `tickets/T53-pockets-as-object-storage.md`
+  and `tickets/T60-record-names-and-put-route.md` quote `pass-shards=10`, which is 16 since
+  Stop 2. They are other lanes' files and are not edited here.
 - **Outside T48:** the `compile_fail,E0600` fence in `config.rs` and the
   `compile_fail,E0277` fence in `queue.rs` predate T48 and have the same stable no-op:
   rustdoc checks no error code on stable, so any compile error satisfies them.
