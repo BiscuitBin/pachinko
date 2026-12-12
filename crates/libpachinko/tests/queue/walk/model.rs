@@ -328,9 +328,10 @@ impl Model {
         Some(status)
     }
 
-    /// `PullWithinLease`, `PullClaimsFrontPocket` or `PullFindsNoPocket`, with
-    /// `HoldRecord` for each record in the batch. A claimed lease is pending, and
-    /// the batch names a placeholder id, until the queue's answer names it.
+    /// `PullWithinLease`, `PullClaimsFrontPocket`, `PullFindsNoPocket` or
+    /// `PullClaimsNothing`, with `HoldRecord` for each record in the batch. A
+    /// claimed lease is pending, and the batch names a placeholder id, until the
+    /// queue's answer names it.
     pub(super) fn pull(
         &mut self,
         consumer: &ConsumerId,
@@ -345,6 +346,9 @@ impl Model {
             held.expires_at = expires_at;
             (lease, held.pocket_key.clone())
         } else {
+            if limit < 1 {
+                return PullOutcome::NothingClaimed;
+            }
             let Some(pocket_key) = self.front() else {
                 return PullOutcome::NoPocketAvailable;
             };

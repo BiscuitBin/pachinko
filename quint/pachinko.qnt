@@ -126,6 +126,7 @@ module pachinko {
     | PullClaimsFrontPocket
     | HoldRecord
     | PullFindsNoPocket
+    | PullClaimsNothing
     | ReleaseRequeuesPocket
     | RequeueUnsettledRecord
 
@@ -148,13 +149,15 @@ module pachinko {
 
   // What a step handed back. `Published` carries the outcome of a publish rule;
   // `Batch` names its lease and its pocket, with its records in the order they
-  // were handed out (`expires_at` waits for the clock, QM09); `Released`
+  // were handed out (`expires_at` waits for the clock, QM09);
+  // `NoPocketAvailable` and `NothingClaimed` name the consumer; `Released`
   // carries the consumer, the lease and the pocket's fate.
   type Answer =
     | NoAnswer
     | Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })
     | Batch({ consumer: str, lease: int, pocket: str, records: List[HandedRecord] })
     | NoPocketAvailable({ consumer: str })
+    | NothingClaimed({ consumer: str })
     | Released({ consumer: str, lease: int, pocket: PocketFate })
 
   var state: State
@@ -438,6 +441,8 @@ module pachinko {
     // when: Pull(consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
+    // requires: limit >= 1
+    limit >= 1,
     // let free = Pockets where status = queued
     // requires: free.count > 0
     queued_pockets(s).size() > 0,
@@ -462,9 +467,19 @@ module pachinko {
     // when: Pull(consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
+    // requires: limit >= 1
+    limit >= 1,
     // let free = Pockets where status = queued
     // requires: free.count = 0
     queued_pockets(s).size() == 0,
+  }
+
+  pure def guard_PullClaimsNothing(s: State, consumer: str, limit: int): bool = and {
+    // when: Pull(consumer, limit)
+    // requires: not exists Lease{consumer: consumer, status: active}
+    consumer_active_leases(s, consumer).size() == 0,
+    // requires: limit < 1
+    limit < 1,
   }
 
   // min(a, b): the smaller of two integers.
@@ -519,7 +534,7 @@ module pachinko {
       held_payload: s.records.get((pocket, record_key)).payload,
     }))
 
-  // The three pull rules have disjoint guards, so the order they are tried in
+  // The four pull rules have disjoint guards, so the order they are tried in
   // says nothing.
   action pull(consumer: str, limit: int): bool =
     if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
@@ -547,6 +562,10 @@ module pachinko {
       state' = state,
       fired' = Set(PullFindsNoPocket),
       answer' = NoPocketAvailable({ consumer: consumer }),
+    } else if (guard_PullClaimsNothing(state, consumer, limit)) all {
+      state' = state,
+      fired' = Set(PullClaimsNothing),
+      answer' = NothingClaimed({ consumer: consumer }),
     } else if (guard_PullWithinLease(state, consumer, limit)) {
       val lease = activeLease(state, consumer)
       val pocket = state.leases[lease].pocket
@@ -934,7 +953,7 @@ module pachinko {
     val queued = before.records.keys().filter(r => r._1 == pocket and before.records.get(r).status == RecordQueued)
     val chosen = queued.filter(r => records.indices().exists(i => records[i].key == r._2))
     if (limit <= 0)
-      // "a limit that is not positive yields an empty batch, not an error"
+      // Inside a held lease a limit below 1 yields an empty batch.
       records.length() == 0
     else and {
       // "never more than max_pull_batch and never more than limit", and "all
@@ -1017,12 +1036,13 @@ module pachinko {
       | StepPull(taken) =>
           match answer {
             // ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, expires_at, records: batch)
-            // Whatever the batch holds, an empty one included; `expires_at` is
-            // not carried yet (no clock, QM09).
+            // `expires_at` is not carried yet (no clock, QM09).
             | Batch(batch) => {
                 // let free = Pockets where status = queued
                 val free = prev.pockets.keys().filter(p => prev.pockets.get(p).status == PocketQueued)
                 and {
+                  // requires: limit >= 1
+                  taken.limit >= 1,
                   // let pocket = min_by(free, p => p.position)
                   free.contains(batch.pocket),
                   match prev.pockets.get(batch.pocket).position {
@@ -1103,12 +1123,31 @@ module pachinko {
   val effect_PullFindsNoPocket = fired.contains(PullFindsNoPocket) implies
     match last {
       | StepPull(taken) => and {
+          // requires: limit >= 1
+          taken.limit >= 1,
           // let free = Pockets where status = queued
           // requires: free.count = 0
           // Read from `prev`, through no definition the pull reads.
           prev.pockets.keys().forall(p => prev.pockets.get(p).status != PocketQueued),
           // ensures: NoPocketAvailable(consumer: consumer)
           answer == NoPocketAvailable({ consumer: taken.consumer }),
+          // Frame: the rule writes nothing.
+          state == prev,
+        }
+      | _ => false
+    }
+
+  val effect_PullClaimsNothing = fired.contains(PullClaimsNothing) implies
+    match last {
+      | StepPull(taken) => and {
+          // requires: not exists Lease{consumer: consumer, status: active}
+          // requires: limit < 1
+          // Read from `prev` and `taken`, through no definition the pull reads.
+          prev.leases.indices().forall(l =>
+            not(prev.leases[l].consumer == taken.consumer and prev.leases[l].status == LeaseActive)),
+          taken.limit < 1,
+          // ensures: NothingClaimed(consumer: consumer)
+          answer == NothingClaimed({ consumer: taken.consumer }),
           // Frame: the rule writes nothing.
           state == prev,
         }
@@ -1213,6 +1252,7 @@ module pachinko {
           rule == PullWithinLease and guard_PullWithinLease(s, p.consumer, p.limit),
           rule == PullClaimsFrontPocket and guard_PullClaimsFrontPocket(s, p.consumer, p.limit),
           rule == PullFindsNoPocket and guard_PullFindsNoPocket(s, p.consumer, p.limit),
+          rule == PullClaimsNothing and guard_PullClaimsNothing(s, p.consumer, p.limit),
         }
       | StepRelease(r) =>
           rule == ReleaseRequeuesPocket and guard_ReleaseRequeuesPocket(s, r.consumer, r.lease)
@@ -1223,7 +1263,7 @@ module pachinko {
   pure val rules: Set[Rule] = Set(
     PublishIntoNewPocket, PublishNewKey, Supersede, DropStalePublish,
     PullWithinLease, PullClaimsFrontPocket, HoldRecord, PullFindsNoPocket,
-    ReleaseRequeuesPocket, RequeueUnsettledRecord
+    PullClaimsNothing, ReleaseRequeuesPocket, RequeueUnsettledRecord
   )
 
   // Whether `rule` answered a trigger that a rule of the step emitted. Such a
@@ -1282,17 +1322,17 @@ module pachinko {
       | _ => true
     }
 
-  // A pull by a consumer that holds a lease fires PullWithinLease, and neither
-  // PullClaimsFrontPocket nor PullFindsNoPocket: each of those two requires
-  // `not exists Lease{consumer: consumer, status: active}`. Read from `prev`,
-  // through no `guard_` definition.
+  // A pull by a consumer that holds a lease fires PullWithinLease, and none of
+  // PullClaimsFrontPocket, PullFindsNoPocket or PullClaimsNothing: each of
+  // those three requires `not exists Lease{consumer: consumer, status: active}`.
+  // Read from `prev`, through no `guard_` definition.
   val LeaseHolderPullsWithinLease =
     match last {
       | StepPull(taken) =>
           prev.leases.indices().exists(l => prev.leases[l].consumer == taken.consumer and prev.leases[l].status == LeaseActive)
             implies and {
               fired.contains(PullWithinLease),
-              not(fired.contains(PullClaimsFrontPocket) or fired.contains(PullFindsNoPocket)),
+              not(fired.contains(PullClaimsFrontPocket) or fired.contains(PullFindsNoPocket) or fired.contains(PullClaimsNothing)),
             }
       | _ => true
     }
@@ -1418,32 +1458,34 @@ module pachinko {
   // steps and never edits one of the four.
 
   // The first part of ConsumerIdAcceptedOnFirstUse, below: where the step is a
-  // pull, exactly one of the three rules that answer the trigger is in
-  // `fired`; HoldRecord may be there beside it. Read from the ghosts, through
-  // no `guard_` definition. It speaks only of the ids that pulled.
+  // pull, exactly one of the four rules that answer the trigger is in `fired`;
+  // HoldRecord may be there beside it. Read from the ghosts, through no
+  // `guard_` definition. It speaks only of the ids that pulled.
   val pullFiredOneRule =
     match last {
       | StepPull(taken) =>
           ((if (fired.contains(PullWithinLease)) 1 else 0) +
             (if (fired.contains(PullClaimsFrontPocket)) 1 else 0) +
-            (if (fired.contains(PullFindsNoPocket)) 1 else 0)) == 1
+            (if (fired.contains(PullFindsNoPocket)) 1 else 0) +
+            (if (fired.contains(PullClaimsNothing)) 1 else 0)) == 1
       | _ => true
     }
 
-  // The second part: in any state, for every id in `consumerIds`, exactly one
-  // of the three pull guards holds. It counts guards in the state, whatever
-  // step was taken, and reads no ghost, as PublishAnsweredByOneRule does. No
-  // pull guard reads the limit, so the count is taken at one limit, 0, which
-  // stands for every limit. T46 changes the count when it adds its rule for a
-  // pull that claims nothing.
+  // The second part: in any state, for every id in `consumerIds`, at a limit
+  // below 1 (0) and at one at least 1 (1), exactly one of the four pull guards
+  // holds. Every pull guard depends on `limit` only through `limit >= 1` or
+  // `limit < 1`, so those two limits stand for every limit. It counts guards
+  // in the state, whatever step was taken, and reads no ghost, as
+  // PublishAnsweredByOneRule does.
   val everyIdAnsweredByOneRule =
-    consumerIds.forall(consumer => {
+    consumerIds.forall(consumer => Set(0, 1).forall(limit => {
       val answering =
-        (if (guard_PullWithinLease(state, consumer, 0)) 1 else 0) +
-        (if (guard_PullClaimsFrontPocket(state, consumer, 0)) 1 else 0) +
-        (if (guard_PullFindsNoPocket(state, consumer, 0)) 1 else 0)
+        (if (guard_PullWithinLease(state, consumer, limit)) 1 else 0) +
+        (if (guard_PullClaimsFrontPocket(state, consumer, limit)) 1 else 0) +
+        (if (guard_PullFindsNoPocket(state, consumer, limit)) 1 else 0) +
+        (if (guard_PullClaimsNothing(state, consumer, limit)) 1 else 0)
       answering == 1
-    })
+    }))
 
   // ConsumerIdAcceptedOnFirstUse: "A consumer id is sent with every pull, ack,
   // nack, renew and release. Nothing registers one: a pull is accepted from
@@ -1510,16 +1552,34 @@ module pachinko {
 
   // OldestFirst: "A batch holds the queued records with the smallest
   // position, in that order, never more than max_pull_batch and never more
-  // than limit when limit is positive; a limit that is not positive yields an
-  // empty batch, not an error."
+  // than limit when limit is positive. Inside a held lease a limit below 1
+  // yields an empty batch and extends the lease; without an active lease a
+  // limit below 1 claims no pocket and yields NothingClaimed, whether or not
+  // a pocket is queued, not an error."
   val OldestFirst =
-    match answer {
-      | Batch(batch) =>
-          match last {
-            | StepPull(taken) => isOldestBatch(prev, batch.pocket, taken.limit, batch.records)
-            | _ => false
+    match last {
+      | StepPull(taken) =>
+          if (taken.limit < 1 and prev.leases.indices().forall(l =>
+            not(prev.leases[l].consumer == taken.consumer and prev.leases[l].status == LeaseActive)))
+            and {
+              answer == NothingClaimed({ consumer: taken.consumer }),
+              state == prev,
+            }
+          else if (taken.limit < 1)
+            match answer {
+              | Batch(batch) => batch.records.length() == 0
+              | _ => false
+            }
+          else
+            match answer {
+              | Batch(batch) => isOldestBatch(prev, batch.pocket, taken.limit, batch.records)
+              | _ => true
+            }
+      | _ =>
+          match answer {
+            | Batch(batch) => false
+            | _ => true
           }
-      | _ => true
     }
 
   // OneVisitPerKeyPerLease: "A key handed out under a lease is not handed out
@@ -1623,6 +1683,7 @@ module pachinko {
   val witness_PullClaimsFrontPocket = fired.contains(PullClaimsFrontPocket)
   val witness_HoldRecord = fired.contains(HoldRecord)
   val witness_PullFindsNoPocket = fired.contains(PullFindsNoPocket)
+  val witness_PullClaimsNothing = fired.contains(PullClaimsNothing)
   val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)
   val witness_RequeueUnsettledRecord = fired.contains(RequeueUnsettledRecord)
 

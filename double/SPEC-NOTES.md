@@ -15,7 +15,7 @@ order within it, keeping the id it was written with. By the ticket that wrote it
 | Ticket | [A ported scenario disagreed](#where-a-ported-scenario-disagreed-with-the-specification) | [Ambiguous](#where-the-specification-is-ambiguous) | [Silent](#where-the-specification-is-silent) | [The `impl-choice` rows](#the-impl-choice-rows) |
 | --- | --- | --- | --- | --- |
 | PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-declares), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-names-no-publisher) |
-| PD02 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-still-claims-a-pocket), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
+| PD02 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-claims-no-pocket-without-a-lease), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
 | PD03 | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-or-release-by-a-consumer-id-never-sent-before-is-judged-by-its-lease-and-the-lease-read-answers-none), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
 | PD04 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) | — | [N30](#n30-a-deferred-version-shed-by-a-later-publish-takes-the-publishs-now) | [N29](#n29-s091-pins-the-order-of-the-entries-one-lease-end-creates) |
 | PD05 | [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) | [N35](#n35-an-entry-a-lapse-creates-with-a-zero-ttl-decays-in-the-same-tick), [N37](#n37-the-expiry-rules-answer-when-no-guard-holds-is-unreachable-through-tick) | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did), [N34](#n34-one-tick-lapses-in-expires_at-order-then-decays-in-queue-order), [N36](#n36-only-a-publish-revives-a-parked-pocket-open-question-7-closed) | — |
@@ -38,8 +38,9 @@ the clock parts of findings 2, 6 and 7, are answered too: T41 investigated the t
 order, T42 designed the clock model (ruled on 2026-12-07 and 2026-12-08 in decision 0026),
 and `tickets/T55-land-clock-model.md` landed them. The rest of finding 2 (what each
 action answers and `Batch`'s `expires_at`) is in the specification and the double too:
-ruled on 2026-12-07 and 2026-12-10 in decision 0025 and `tickets/T51-answers.md`. Every
-other ruling adds or changes behaviour, and is written up as a ticket, T44, T46, T47 or
+ruled on 2026-12-07 and 2026-12-10 in decision 0025 and `tickets/T51-answers.md`. Finding
+3 is answered in `tickets/T50-lease-id.md`, and finding 11 in
+`tickets/T46-no-claim-without-records.md` (both under decision 0025). Every other ruling adds or changes behaviour, and is written up as a ticket, T44, T47 or
 T52 under `tickets/`; until its ticket lands, the specification and the double stand as
 the notes describe them. None of the findings answers one of the specification's open
 questions. A note whose question is "none" is not a finding; it records a reading, and is
@@ -86,6 +87,7 @@ flowchart LR
     tix -- "T41, T42, then T55" --> r9["2026-12-08, decision 0026<br/>findings 9, 10, 13 (time), and the<br/>clock parts of 2, 6, 7 answered:<br/>held clock, Tick, order, report"]
     tix -- "T43, then T50" --> r10["2026-12-09 and 2026-12-10, decision 0025<br/>finding 3 answered:<br/>a lease has a rising UUIDv7 id,<br/>exposed in Batch and lease view"]
     tix -- "T43, then T51" --> r11["2026-12-07 and 2026-12-10, decision 0025<br/>finding 2 answered:<br/>PublishOutcome, Batch/mark/renew expires_at,<br/>Release answers fate and lease id"]
+    tix -- "T43, then T46" --> r12["2026-12-10, decision 0025<br/>finding 11 answered:<br/>limit below 1 with no lease<br/>answers NothingClaimed"]
 ```
 
 | Date | Ruling | Rows | Note |
@@ -103,13 +105,14 @@ flowchart LR
 | 2026-11-24 | Findings 9 and 10, and finding 13's time question. The specification is to model the clock: `now` never decreases, a refusal does not advance it, and a tick drains everything due at its `now`. T42 designs the model, applied below. | S007, S085 | N01, N28, N33, N35 |
 | 2026-11-24 | Findings 2 and 5 (ruled; finding 3 applied below). Pull, renew, ack and nack answer the lease's `expires_at`, and the specification names its refusals and fixes their order; T43 worked out the caller contract in decision 0025, and T51 and T52 land those two parts. | S053, S070 and the rows that read an answer | N11, N13, N20, N21, N24, N32 |
 | 2026-11-24 | Finding 4, and finding 5's second join, applied. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 landed it, with what the ruling left open answered on 2026-12-07 and 2026-12-08, and decision 0027 records it. | S009 and S010, which went; S042, S049; S094 to S097, which are new | N10, N12, N18, N22 |
-| 2026-11-24 | Finding 11. No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 lands it. | S031, S032 | N19 |
+| 2026-11-24 | Finding 11 (ruled; applied below). No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 landed it below. | S031, S032 | N19 |
 | 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
 | 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
 | 2026-12-06 | Finding 12, applied, by decision 0023 (ruled 2026-12-05 and 2026-12-06). `Pocket.position` is `Integer when status = queued \| leased`: an idle or parked pocket has none. The claim order and `Queue.next_position` do not change. | S055, S061, S062, S092 | N27 |
 | 2026-12-07 | Finding 2, answered and applied, by decision 0025 (`tickets/T51-answers.md`, step 3 rulings 2026-12-07 and 2026-12-10). `PublishOutcome` (`created`, `new_key`, `superseded`, `stale`) answers every `Publish` rule (`DeferBehindHeldVersion` included); `Batch` adds `expires_at: at + config.lease_ttl`; `Marked` (`Ack*`/`Nack*`) and `Renewed` answer `expires_at` (same on first mark and repeat); `Released` answers `PocketFate` (`queued` or `idle`) with the lease, returning `(PocketFate, lease_id)` in the Rust and double. Revive corners added under S108 and S109. | S011–S023, S027, S036, S040, S043–S047, S050, S053–S055, S066–S067, S077, S082, S084, S086, S095, S101, S108, S109 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry), [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing), [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) |
 | 2026-12-08 | Findings 9, 10, 13 (time), and the clock parts of findings 2, 6 and 7, applied, by decision 0026 (ruled 2026-12-07 and 2026-12-08) in `tickets/T55-land-clock-model.md`. `Queue.latest` holds readings behind it (`at = max(now, queue.latest)`); refusals leave `latest` alone ("State only (Recommended)", 2026-12-08); `TickMovesTimeOn` advances `latest` even with nothing due; `LeaseLapses` emits `LeaseLapsed(lease, at)`; `Timekeeping` names `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` (grant order ties; decay order) and `TickReportsLeasesAndCounts` (lapsed leases and two counts). | S007, S058, S059, S065, S085; S098 to S103, which are new | N01, N28, N33, N34, N35, N37 |
 | 2026-12-09 | Finding 3, applied, by decision 0025 (ruled 2026-12-07; T50 stops answered 2026-12-09 and 2026-12-10). `Lease.id: Integer` and `Queue.last_lease_id: Integer` are in the specification, with `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)`), `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` exposed on the `Consuming` surface, and ended leases explicitly allowed to be forgotten. T50 landed it in the specification, the Quint model, the Rust crates and the double. | S027, S028, S076, S090; S104 to S107, which are new | N05, N15, N23, N24 |
+| 2026-12-10 | Finding 11, applied, by decision 0025 (ruled 2026-12-07; T46 stops answered 2026-12-10). `PullClaimsFrontPocket` and `PullFindsNoPocket` gain `requires: limit >= 1`, and a fourth Pull rule, `PullClaimsNothing`, answers `NothingClaimed(consumer)` (HTTP 200 `{"outcome": "nothing_claimed"}`) without claiming a pocket, reading a clock or drawing a lease id. Inside a held lease, `PullWithinLease` still extends the lease with an empty batch. The four Pull guards stay disjoint and cover every state, so `PullRefused` is still met only on a hand-built state. T46 landed it in the specification, the Quint model, the Rust crates, loadgen and the double. | S031, S032; S110 and S111, which are new | N14, N15, N19 |
 
 ### Questions for the maintainer
 
@@ -119,7 +122,7 @@ marks a ruling that is in the specification; "Ruled" marks one that a ticket lan
 
 The matrix shows which notes each finding rests on.
 
-![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (answered): N13, N24, N32, N33. Finding 3 (answered): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered): N14, N26, N37. Finding 7 (answered): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (answered): N33, N35. Finding 10 (answered): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (answered in part): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
+![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (answered): N13, N24, N32, N33. Finding 3 (answered): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered): N14, N26, N37. Finding 7 (answered): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (answered): N33, N35. Finding 10 (answered): N28. Finding 11 (answered): N19. Finding 12 (answered): N27. Finding 13 (answered in part): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
 
 1. **Is the inspection shape part of the contract?** Five Rust tests assert facts about
    the Rust's snapshot that the specification does not state. S053's and S066's empty
@@ -309,8 +312,14 @@ The matrix shows which notes each finding rests on.
       claims no pocket and hands nothing. Inside a held lease it still extends the lease
       with an empty batch, as today. What the pull answers in the first case is settled
       with findings 2 and 5.
-    - **Lands in:** `tickets/T46-no-claim-without-records.md`. It is a behaviour change,
-      and S031 and S032 move with it.
+    - **Answered (2026-12-07 and 2026-12-10), by decision 0025 (`tickets/T46-no-claim-without-records.md`):**
+      `PullClaimsFrontPocket` and `PullFindsNoPocket` gain `requires: limit >= 1`, and a
+      fourth Pull rule, `PullClaimsNothing`, answers `NothingClaimed(consumer)` (HTTP 200
+      `{"outcome": "nothing_claimed"}`) whether or not a pocket is queued, reading no
+      clock and drawing no lease id. Inside a held lease, `PullWithinLease` still extends
+      the lease with an empty batch. Landed in the specification, the Quint model, the
+      Rust crates, loadgen and the double; S031 and S032 moved and S110 and S111 were
+      added.
 12. **Does an idle pocket's position mean anything?** An idle pocket kept the position
     it had, which no rule read and a revival replaced (N27).
     - **Not ruled as asked (2026-11-24):** the maintainer asks a wider question: should
@@ -364,7 +373,7 @@ every row across all three columns:
 | Trigger | The specification | The double | The Rust | Note |
 | --- | --- | --- | --- | --- |
 | publish | `Published(pocket_key, record_key, outcome: PublishOutcome)` (`created`, `new_key`, `superseded` including deferral, `stale`) | `PublishOutcome` (`StrEnum`) | `PublishOutcome` | [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) |
-| pull | `Batch(consumer, lease, pocket, expires_at, records)` or `NoPocketAvailable` | `Batch` (consumer, lease id, pocket key, `expires_at`, records) or `NoPocketAvailable` | `PullOutcome::Batch` (lease, pocket key, `expires_at`, records) or `NoPocketAvailable` | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) |
+| pull | `Batch(consumer, lease, pocket, expires_at, records)`, `NoPocketAvailable` or `NothingClaimed` | `Batch` (consumer, lease id, pocket key, `expires_at`, records), `NoPocketAvailable` or `NothingClaimed` | `PullOutcome::Batch` (lease, pocket key, `expires_at`, records), `NoPocketAvailable` or `NothingClaimed` | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) |
 | renew | `Renewed(consumer, lease, expires_at)` | `expires_at` (`Timestamp`, `at + lease_ttl`) | `Timestamp` | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) |
 | ack, nack | `Marked(consumer, lease, record_key, expires_at)` (first and repeat alike) | `expires_at` (`Timestamp`, `at + lease_ttl`) | `Timestamp` | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) |
 | release | `Released(consumer, lease, pocket: PocketFate)` (`queued` or `idle`) | `(PocketFate, lease_id)` | `(PocketFate, LeaseId)` | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) |
@@ -727,40 +736,44 @@ and N26 each also label one hand-built test `impl-choice`.
 
 ### N14: the Pull table's refusal is unreachable
 
-- **Ticket:** PD02.
+- **Ticket:** PD02 (updated in `tickets/T46-no-claim-without-records.md`).
 - **Concerns:** `PullWithinLease`'s `requires: pocket.status = leased`,
-  `PullClaimsFrontPocket`'s `requires: pocket.status = queued`, and the invariant
-  `UnleasedHasNoActiveLease`.
+  `PullClaimsFrontPocket`'s `requires: pocket.status = queued`, `PullClaimsNothing`, and
+  the invariant `UnleasedHasNoActiveLease`.
 - **The specification says:**
   - `PullWithinLease` needs an active lease of the consumer and its pocket leased;
-  - the other two Pull rules need no active lease, and split on whether a pocket is
-    queued;
+  - `PullClaimsFrontPocket` and `PullFindsNoPocket` need no active lease and
+    `limit >= 1`, splitting on whether a pocket is queued;
+  - `PullClaimsNothing` needs no active lease and `limit < 1`;
   - `UnleasedHasNoActiveLease`: a pocket that is not leased has no active lease.
 - **The double does:**
-  - The three guards are disjoint, and a test shows exactly one holds in each state PD02
+  - The four guards are disjoint, and a test shows exactly one holds in each state PD02
     reaches.
   - In any state that holds `UnleasedHasNoActiveLease`, an active lease's pocket is
     leased, so `PullWithinLease`'s second `requires` cannot fail once its first holds.
   - `PullClaimsFrontPocket`'s `requires: pocket.status = queued` cannot fail either,
     since `pocket` is chosen from `Pockets where status = queued`.
-  - So one of the three always holds, and the Pull table's answer when none holds is
+  - So one of the four always holds, and the Pull table's answer when none holds is
     never reached through `Queue`. Shared rule 4 still asks every action's table for a
     refusal, so the table has one, `PullRefused`.
   - One test (`impl-choice`) builds a state that breaks the invariant, an active lease
     on a queued pocket, and shows that no guard holds there and the dispatch refuses
     without writing anything.
 
-![Three answers no state reached through Queue meets: PullRefused, ReleaseRefused past fencing, and the LeaseLapsed table's nothing happens. Pull (N14): PullWithinLease needs its pocket leased, which UnleasedHasNoActiveLease gives an active lease; PullClaimsFrontPocket needs its pocket queued, and chooses it from the queued pockets; so a Pull row always holds and PullRefused is met only on a hand-built state. Release (N26): an ended, missing or foreign lease is LeaseFenced; past that, UnleasedHasNoActiveLease makes the pocket leased and the two rows' record counts cover every pocket, so ReleaseRefused is met only on a hand-built state. LeaseLapsed (N37): tick() holds at = max(now, queue.latest) and offers only active leases whose expires_at <= at, and LeaseLapses emits LeaseLapsed(lease, at) so it and its expiry rule are one outcome at one time, at; the status and expires_at guards hold by tick()'s filter and that held at, and the pocket-leased guard by UnleasedHasNoActiveLease; nothing happens is met only by a hand-built dispatch.](diagrams/unreachable-answers.svg)
+![Three answers no state reached through Queue meets: PullRefused, ReleaseRefused past fencing, and the LeaseLapsed table's nothing happens. Pull (N14): PullWithinLease needs its pocket leased, which UnleasedHasNoActiveLease gives an active lease; with no active lease, PullClaimsNothing takes limit < 1, while PullClaimsFrontPocket and PullFindsNoPocket split limit >= 1 on whether a pocket is queued (and PullClaimsFrontPocket chooses its pocket from the queued pockets); so one of the four Pull rows always holds and PullRefused is met only on a hand-built state. Release (N26): an ended, missing or foreign lease is LeaseFenced; past that, UnleasedHasNoActiveLease makes the pocket leased and the two rows' record counts cover every pocket, so ReleaseRefused is met only on a hand-built state. LeaseLapsed (N37): tick() holds at = max(now, queue.latest) and offers only active leases whose expires_at <= at, and LeaseLapses emits LeaseLapsed(lease, at) so it and its expiry rule are one outcome at one time, at; the status and expires_at guards hold by tick()'s filter and that held at, and the pocket-leased guard by UnleasedHasNoActiveLease; nothing happens is met only by a hand-built dispatch.](diagrams/unreachable-answers.svg)
 
 - **Question:** are the two `requires` meant as guards, or as restatements of what the
   invariants already give? If restatements, the specification could say so, or drop
   them.
-- **Ruling (2026-11-24):** under finding 6, the two `requires` are restatements and stay.
-  Each carries a comment in the specification that names what it restates, the selection
-  or `UnleasedHasNoActiveLease`, and says it cannot fail in a valid state. `PullRefused`
-  and its hand-built test stay. `tickets/T46-no-claim-without-records.md` adds a
-  `requires` on the limit to `PullClaimsFrontPocket`, after which a Pull rule no longer
-  always holds; it updates this note.
+- **Ruling (2026-11-24; updated 2026-12-10 in `tickets/T46-no-claim-without-records.md`):**
+  under finding 6, the two `requires` are restatements and stay. Each carries a comment
+  in the specification that names what it restates, the selection or
+  `UnleasedHasNoActiveLease`, and says it cannot fail in a valid state. Under decision
+  0025 and T46, `PullClaimsFrontPocket` and `PullFindsNoPocket` gained
+  `requires: limit >= 1`, and a fourth Pull rule, `PullClaimsNothing`, covers `limit < 1`
+  with no active lease. The four guards stay disjoint and cover every valid state, so one
+  of the four Pull rules still always holds and `PullRefused` and its hand-built test
+  stay.
 
 ### N21: the refusals of a mark are the double's: `LeaseFenced`, `RecordNotHeld`, `MarkConflict`
 
@@ -1061,9 +1074,10 @@ flowchart LR
     t --> w["PullWithinLease"]
     t --> c["PullClaimsFrontPocket"]
     t --> n["PullFindsNoPocket:<br/>NoPocketAvailable"]
+    t --> z["PullClaimsNothing:<br/>NothingClaimed"]
     t -- "none: hand-built<br/>state only (N14)" --> r(["PullRefused"])
     c ==> draw[["draws a lease id:<br/>outcome.draw_lease_id(at)"]]
-    w & n & r -.- nodraw["draws none"]
+    w & n & z & r -.- nodraw["draws none"]
 ```
 
 Until decision 0027 the figure began with a gate, "consumer joined?", whose "no" was
@@ -1093,20 +1107,26 @@ Until decision 0027 the figure began with a gate, "consumer joined?", whose "no"
   become the boundary for every implementation?
 - **Ruling (2026-11-24):** as N03.
 
-### N19: a pull whose limit is not positive still claims a pocket
+### N19: a pull whose limit is not positive claims no pocket without a lease
 
-- **Ticket:** PD02.
-- **Concerns:** `PullClaimsFrontPocket`, the `OldestFirst` guarantee, the
-  `PullBatchPositive` comment, and scenarios S031 and S032.
-- **The specification says:** `PullClaimsFrontPocket` has no `requires` on `limit`, and
-  `oldest` returns no record when `n` is not positive. `OldestFirst` says "a limit that
-  is not positive yields an empty batch, not an error".
+- **Ticket:** PD02 (applied in `tickets/T46-no-claim-without-records.md`).
+- **Concerns:** `PullClaimsFrontPocket`, `PullFindsNoPocket`, `PullClaimsNothing`, the
+  `OldestFirst` guarantee, the `PullBatchPositive` comment, and scenarios S031, S032,
+  S110 and S111.
+- **The specification says:** `PullClaimsFrontPocket` and `PullFindsNoPocket` both
+  require `limit >= 1`, and `PullClaimsNothing` answers `NothingClaimed(consumer)` for
+  any pull with `limit < 1` by a consumer with no active lease, whether or not a pocket
+  is queued, reading no clock and drawing no lease id. Inside a held lease,
+  `PullWithinLease` still yields an empty batch and extends the lease, and `OldestFirst`
+  states both cases.
 - **The double does:**
-  - A pull with limit 0 or below, by a consumer with no lease, claims the front pocket.
-    It creates a lease with `expires_at = now + lease_ttl`, leases the pocket, and
-    answers an empty batch; no record is handed.
-  - The pocket leaves the pocket order for the lease's life, though it still holds
-    queued records, so other consumers cannot reach them until that lease ends.
+  - A pull with limit 0 or below, by a consumer with no lease, matches
+    `PullClaimsNothing` and answers `NothingClaimed(consumer)`. It creates no lease,
+    draws no lease id, reads no clock and leaves every pocket unchanged, so another
+    consumer's pull with a positive limit claims the queued pocket.
+  - Inside a held lease, a pull with limit 0, -1 or `-(2**63)` matches
+    `PullWithinLease`, extends the lease to `at + lease_ttl` and answers an empty batch
+    naming that lease (S111).
 
 ```mermaid
 sequenceDiagram
@@ -1115,25 +1135,26 @@ sequenceDiagram
     participant c2 as consumer c2
     Note over c1,c2: neither holds a lease,<br/>and p is the only queued pocket
     c1->>Q: pull(c1, limit=0)
-    Note over Q: PullClaimsFrontPocket: a lease on p,<br/>expires_at = now + lease_ttl,<br/>p leased, its records still queued
-    Q-->>c1: Batch with no records
+    Note over Q: PullClaimsNothing: no lease,<br/>no clock read, no id drawn,<br/>p stays queued
+    Q-->>c1: NothingClaimed(c1)
     c2->>Q: pull(c2, limit=5)
-    Q-->>c2: NoPocketAvailable
-    c1->>Q: release(c1, lease)
-    Note over Q: ReleaseRequeuesPocket: p queued again
-    c2->>Q: pull(c2, limit=5)
+    Note over Q: PullClaimsFrontPocket: a lease on p,<br/>p leased and oldest records held
     Q-->>c2: Batch of p's oldest records
 ```
 
-- **Question:** is a claim that hands nothing intended? The comment above
-  `PullWithinLease` explains why an empty batch extends a held lease, but not why a
-  non-positive limit claims a new one. A consumer probing with `limit = 0` takes a pocket
-  away from every other consumer until it releases it or the lease lapses.
-- **Ruling (2026-11-24):** under finding 11, a claim that hands nothing is not intended.
-  `PullClaimsFrontPocket` gains `requires: limit >= 1`; inside a held lease a pull with
-  a limit below 1 still extends the lease with an empty batch, as today.
-  `tickets/T46-no-claim-without-records.md` lands it, and `tickets/T43-caller-contract.md`
-  settles what the pull answers.
+- **Question (answered):** is a claim that hands nothing intended? When this note was
+  written, `PullClaimsFrontPocket` had no `requires` on `limit`, so a consumer probing
+  with `limit = 0` claimed the front pocket with an empty batch and took it away from
+  every other consumer until its lease ended.
+- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07; T46 stops answered 2026-12-10), applied (2026-12-10):**
+  under finding 11 and decision 0025, a claim that hands nothing is not intended.
+  `PullClaimsFrontPocket` and `PullFindsNoPocket` gained `requires: limit >= 1`, and
+  `PullClaimsNothing` answers `NothingClaimed(consumer)` (HTTP 200
+  `{"outcome": "nothing_claimed"}`) whether or not a pocket is queued. Inside a held
+  lease, a pull with a limit below 1 still extends the lease with an empty batch.
+  `tickets/T46-no-claim-without-records.md` landed it across the specification, the Quint
+  model, the Rust crates, loadgen and the double, updating S031 and S032 and adding S110
+  and S111.
 
 ### N20: Renew's refusal is `LeaseFenced`, and an unknown lease id meets it
 
@@ -1466,7 +1487,7 @@ flowchart LR
     pub["Queue.publish<br/>(no publisher)"] --> apply["the outcome starts:<br/>the trigger's table decides"]
     pull["Queue.pull<br/>(any consumer id)"] --> apply
     act["Queue.renew, ack,<br/>nack, release<br/>(any consumer id)"] --> apply
-    apply -- "a pull by an id<br/>with no active lease" --> claim["PullClaimsFrontPocket or<br/>PullFindsNoPocket (N18)"]
+    apply -- "a pull by an id<br/>with no active lease" --> claim["PullClaimsFrontPocket,<br/>PullFindsNoPocket or<br/>PullClaimsNothing (N18)"]
     apply -- "a lease action naming a lease<br/>that is not active and the id's" --> fenced(["LeaseFenced<br/>(N18, N22)"])
     view["Queue.lease_view<br/>(any consumer id)"] --> read["a read of the committed<br/>snapshot, not an outcome:<br/>None for an id that holds<br/>no active lease (N22)"]
 ```
@@ -1541,8 +1562,9 @@ moves by 10 and the relative facts hold.
     consumer the state did not hold, which the snapshot refused as a dangling reference.
   - That was `impl-choice`, because the specification stated no such refusal.
 - **The double does:**
-  - `Queue.pull` hands any id to the Pull table. An id with no active lease claims the
-    front pocket, or is answered `NoPocketAvailable` when none is queued (S094).
+  - `Queue.pull` hands any id to the Pull table. An id with no active lease and a limit
+    of 1 or more claims the front pocket, or is answered `NoPocketAvailable` when none
+    is queued (S094); at a limit below 1 it is answered `NothingClaimed` (N19).
   - A second caller that sends the same id pulls within the first's lease: it extends
     it and is handed its batch under it, and either caller can ack or release (S095).
   - `Queue.renew` hands any id to the Renew table, whose one guard reads the lease. An

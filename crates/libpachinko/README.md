@@ -40,14 +40,15 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 | --- | --- | --- |
 | `new` | the queue | `MaxConsecutiveExpiriesZero`, `MaxPullBatchZero` |
 | `publish` | `Created`, `NewKey`, `Superseded`, `Stale` | `EqualRank` |
-| `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable` | `LeaseId` (`Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) |
+| `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable`, `NothingClaimed` | `LeaseId` (`Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) |
 | `lease_view` | `Some(view)`, its `lease_id` and held records each with its `Mark`, or `None` | none |
 | `ack`, `nack` | the new `expires_at` (`Timestamp`) | `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
 | `renew` | the new `expires_at` (`Timestamp`) | `LeaseNotActive`, `LeaseNotYours` |
 | `release` | `(Queued or Idle, lease_id)` | `LeaseNotActive`, `LeaseNotYours` |
 | `tick` | `TickReport { lapsed, decayed_superseded, decayed_dead_letters }` | none |
 
-A refusal changes nothing. `NoPocketAvailable` is an outcome, not an error.
+A refusal changes nothing. `NoPocketAvailable` and `NothingClaimed` are outcomes, not
+errors.
 `EqualRank` answers a publish at the stored rank, which the specification rejects. An
 ack or a nack marks a held record and removes nothing; ack and nack return the lease's
 new `expires_at` for a first mark and a repeat alike, and the other mark is

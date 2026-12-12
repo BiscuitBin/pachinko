@@ -82,7 +82,7 @@ pub enum PublishOutcome {
 ///
 /// ```
 /// use libpachinko::PullOutcome;
-/// assert_eq!(PullOutcome::NoPocketAvailable, PullOutcome::NoPocketAvailable);
+/// assert_ne!(PullOutcome::NoPocketAvailable, PullOutcome::NothingClaimed);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -99,9 +99,13 @@ pub enum PullOutcome {
         /// The records handed out, at their held version, smallest position first.
         records: Vec<HeldRecord>,
     },
-    /// `PullFindsNoPocket`: the consumer holds no lease and no pocket is queued.
-    /// An outcome, never an error.
+    /// `PullFindsNoPocket`: the consumer holds no lease, `limit >= 1`, and no pocket is
+    /// queued. An outcome, never an error.
     NoPocketAvailable,
+    /// `PullClaimsNothing`: the consumer holds no lease and `limit < 1`. No pocket is
+    /// claimed, no lease id is drawn and `Queue.latest` is untouched, whether or not a
+    /// pocket is queued. An outcome, never an error.
+    NothingClaimed,
 }
 
 /// The `Consuming` surface's `exposes` for one consumer's active lease: the lease

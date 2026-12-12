@@ -21,7 +21,7 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 105 scenarios in the
+of tests run. The suite holds a tagged test for each of the 109 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
 the 40 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
@@ -96,7 +96,7 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 
 | Namespace | What it is for | Names |
 | --- | --- | --- |
-| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
+| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
 | `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
@@ -308,8 +308,8 @@ leads to each rule of its table, and a dotted edge from a rule to the internal e
 emits. `Handed` goes out once per record of the batch, so zero or more times. The five
 rules that end a lease call `end_lease`, drawn as a subroutine, and it emits `Freed`.
 Dotted edges draw only internal events, not the answers rules emit back to a caller
-(`Published`, `Batch`, `NoPocketAvailable`, `Marked`, `Renewed`, `Released`): rules with
-no dotted edge out emit no internal event, while `PublishIntoNewPocket` answers
+(`Published`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `Marked`, `Renewed`,
+`Released`): rules with no dotted edge out emit no internal event, while `PublishIntoNewPocket` answers
 `Published(created)` and `DropStalePublish` answers `Published(stale)`.
 
 ```mermaid
@@ -320,7 +320,7 @@ flowchart LR
         t_touch(["PocketTouched<br/>POCKET_TOUCHED"]) --> ReviveIdlePocket & ReviveParkedPocket
     end
     subgraph pull["pull.py"]
-        t_pull(["Pull<br/>PULL"]) --> PullWithinLease & PullClaimsFrontPocket & PullFindsNoPocket
+        t_pull(["Pull<br/>PULL"]) --> PullWithinLease & PullClaimsFrontPocket & PullFindsNoPocket & PullClaimsNothing
         t_handed(["Handed<br/>HANDED"]) --> HoldRecord
     end
     subgraph settle["settle.py"]
@@ -344,7 +344,8 @@ flowchart LR
         t_dexp(["DeadLetter.expires_at<br/>DEAD_LETTER_EXPIRES_AT"]) --> DeadLetterDecays
     end
     PublishNewKey & Supersede & DeferBehindHeldVersion -.-> t_touch
-    PullWithinLease & PullClaimsFrontPocket -. "0..N" .-> t_handed
+    PullWithinLease -. "0..N" .-> t_handed
+    PullClaimsFrontPocket -. "1..N" .-> t_handed
     LeaseLapses -.-> t_lapsed
     ReleaseRequeuesPocket & ReleaseIdlesEmptyPocket & LeaseExpiryParksPocket & LeaseExpiryKeepsPocketAtFront & LeaseExpiryIdlesEmptyPocket --> end_lease
     classDef trigger fill:#e8f0fe,stroke:#1a56db,color:#000
@@ -464,7 +465,7 @@ flowchart LR
   immutable `Snapshot`. The checker and the tests read state only through `Snapshot`;
   `_apply` checks a snapshot of its working state before it commits. Every action returns
   its specification answer: `publish` a `PublishOutcome`, `pull` a `Batch` (with
-  `expires_at`) or `NoPocketAvailable`, `ack`, `nack` and `renew` the lease's
+  `expires_at`), `NoPocketAvailable` or `NothingClaimed`, `ack`, `nack` and `renew` the lease's
   `expires_at`, and `release` `(pocket, lease_id)` (`PocketFate` and the ended lease's
   id) (N13, N24, N32).
   `Queue.lease_view(consumer_id)` is the `Consuming` surface's exposure of the consumer's

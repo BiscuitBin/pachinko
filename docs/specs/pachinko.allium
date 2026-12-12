@@ -62,8 +62,8 @@
 --   Payload: the opaque bytes a record carries; pachinko never reads them.
 --     Typed String below because Allium 3 has no byte type; the
 --     implementation stores bytes.
---   Batch: what a pull hands back, the lease, the pocket key, the lease's
---     expires_at and zero or more records.
+--   Batch: what a pull that claims or holds a lease hands back, the lease,
+--     the pocket key, the lease's expires_at and zero or more records.
 --   Queue: the deployment's one queue, which owns the pocket order and
 --     hands out positions.
 --   Position: where a pocket stands in the pocket order and a record in its
@@ -425,7 +425,7 @@ config {
 -- A tick reports the leases it lapsed, in the order it lapsed them,
 -- the number of superseded records it removed and the number of dead
 -- letters it removed, and nothing else (TickReportsLeasesAndCounts).
--- A pull's rule emits its Batch; a tick's report spans the tick's
+-- A pull's rule emits its answer; a tick's report spans the tick's
 -- outcomes and no one rule does, so no rule can emit it and it is
 -- stated on the surface.
 --
@@ -656,7 +656,15 @@ rule ReviveParkedPocket {
 -- before the lease lapses (see the Lease expiry comment), and releasing
 -- it is the consumer's action. That is intended. Its acked and nacked
 -- records stay in the held set meanwhile, one per key, and are not
--- handed out again. No lease is granted on an empty pocket:
+-- handed out again. Only a pull inside a lease answers an empty batch
+-- for a limit below 1 (and reaches oldest with a count that is not
+-- positive): a pull with limit < 1 by a consumer with no active lease
+-- claims no pocket and is answered NothingClaimed by PullClaimsNothing,
+-- whether or not a pocket is queued, because claiming a pocket while
+-- handing out no record would keep its queued records from every other
+-- consumer until the lease ended. Decided by the maintainer on
+-- 2026-11-24 and 2026-12-07; the rule's name, PullClaimsNothing, on
+-- 2026-12-10. No lease is granted on an empty pocket:
 -- PullClaimsFrontPocket claims only a queued pocket, every rule that
 -- makes a pocket queued creates a record, requires one that outlasts the
 -- lease or answers a publish that leaves one, and a pocket loses records
@@ -689,6 +697,10 @@ rule PullClaimsFrontPocket {
     when: Pull(consumer, limit)
     let at = max(now, queue.latest)
     requires: not exists Lease{consumer: consumer, status: active}
+    -- A real guard, not a restatement: a pull with limit < 1 and no
+    -- active lease fails it even with a pocket queued, and is answered
+    -- by PullClaimsNothing.
+    requires: limit >= 1
     let free = Pockets where status = queued
     requires: free.count > 0
     let pocket = min_by(free, p => p.position)
@@ -739,9 +751,17 @@ rule HoldRecord {
 rule PullFindsNoPocket {
     when: Pull(consumer, limit)
     requires: not exists Lease{consumer: consumer, status: active}
+    requires: limit >= 1
     let free = Pockets where status = queued
     requires: free.count = 0
     ensures: NoPocketAvailable(consumer: consumer)
+}
+
+rule PullClaimsNothing {
+    when: Pull(consumer, limit)
+    requires: not exists Lease{consumer: consumer, status: active}
+    requires: limit < 1
+    ensures: NothingClaimed(consumer: consumer)
 }
 
 -- Ack and nack ---------------------------------------------
@@ -1488,8 +1508,10 @@ surface Consuming {
     @guarantee OldestFirst
         -- A batch holds the queued records with the smallest position,
         -- in that order, never more than max_pull_batch and never more
-        -- than limit when limit is positive; a limit that is not positive
-        -- yields an empty batch, not an error.
+        -- than limit when limit is positive. Inside a held lease a limit
+        -- below 1 yields an empty batch and extends the lease; without an
+        -- active lease a limit below 1 claims no pocket and yields
+        -- NothingClaimed, whether or not a pocket is queued, not an error.
 
     @guarantee HeldRecordsOldestFirst
         -- The held records exposed for a lease are listed in order of
