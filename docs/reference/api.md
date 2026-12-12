@@ -69,33 +69,46 @@ Every public type is `Send + Sync + 'static`, `Clone` and `Debug`, so a caller m
 a value between threads, copy it or print it. Public structs and enums are
 `#[non_exhaustive]`, so a field or variant added later breaks no caller. These are
 invariants of [the agent contract](agent-contract.md). Every refusal is a variant of a
-`thiserror` enum for its operation (`JoinError`, `PublishError`, `PullError`,
-`LeaseActionError`, `ConfigError`), and an outcome that is not a refusal, such as
-`NoPocketAvailable`, is a variant of the operation's outcome instead. A pull that
-claims a pocket can be refused with `PullError::LeaseId`, which carries a
-`LeaseIdError`: `Exhausted` is the lease-id source's refusal once it has no id it has
-not given before, and `StillActive` is the queue's refusal of an id the source
-returned that is still active.
+`thiserror` enum for its operation (`PublishError`, `PullError`, `LeaseActionError`,
+`ConfigError`), and an outcome that is not a refusal, such as
+`NoPocketAvailable` or `NothingClaimed`, is a variant of the operation's outcome instead. A pull that
+claims a pocket can fail with `PullError::LeaseId`, which carries a `LeaseIdError`
+(a source defect or claim-time boundary rather than a contract refusal): `Exhausted`
+when no version 7 UUID exists above the last granted id, `TimestampOutOfRange` when the
+claim's held time `at` is at or past `2^48` milliseconds, `NotAboveLast` when the source returns
+an id at or below the last granted id, and `NotUuidV7` when the source returns an id
+whose version is not 7 or whose variant is not `0b10`.
 
 `libpachinko`'s public API has three surfaces, and each item has one path. The crate
 root is the caller's, and one `use libpachinko::{…}` names all of it: `version`, `Config`
-and `Queue` with its joins, `publish`, `pull`, `lease_view`, the four lease actions and
-`tick`, beside every value those take, return or refuse with. The seam modules hold the
+and `Queue` with `publish`, `pull`, `lease_view`, the four lease actions and `tick`,
+beside every value those take, return or refuse with. The seam modules hold the
 effect traits `clock::Clock` and `lease_ids::LeaseIds` beside their fakes
 `clock::FakeClock` and `lease_ids::CountingLeaseIds`, and the store seam
 `records::PocketRecords` with `records::MemoryRecords`.
 [Architecture](../explanation/architecture.md#the-library) lists what each surface holds.
 `pachinko`'s public API is `run`.
 
-The lease actions each name the consumer and the `LeaseId` its pull returned, and each
-refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark the held
-record and return a `SettleOutcome`, `Acked` or `Nacked`, a repeat answering as the first
-mark did; the other mark is refused with `MarkConflict`. The record stays held, and
-`lease_view` shows each held record's `Mark` in a `MarkedRecord`, until the lease ends.
-`renew` returns the lease's new `expires_at`, a `Timestamp`. `release` returns a
-`PocketFate`, `Queued` or `Idle`, with the ended `Lease`. `tick` takes nothing, refuses
-nothing and returns a `TickReport`: the leases that lapsed and how many superseded
-records and dead letters decayed.
+`publish` takes a `Publication` and names no publisher. A `ConsumerId` is whatever the
+caller sends: nothing registers it, so `pull` accepts an id the first time it is sent,
+and `lease_view` returns `None` for any id with no active lease and refuses nothing.
+
+The lease actions each name the consumer id and the `LeaseId` its pull returned, and
+each refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark
+the held record and return the lease's new `expires_at`, a `Timestamp`, for a first
+mark and a repeat alike; the other mark is refused with `MarkConflict`. The record stays
+held, and `lease_view` exposes the active lease's `lease_id` beside its pocket key,
+expiry and each held record's `Mark` in a `MarkedRecord`, until the lease ends. `renew`
+also returns the lease's new `expires_at`, a `Timestamp`. `release` returns a pair of
+`PocketFate`, `Queued` or `Idle`, and the ended lease's `LeaseId`; the ended `Lease`
+itself is not returned there, though a lapse still puts ended `Lease`s in `TickReport`.
+`tick` advances the queue's
+latest time to `max(now, latest)`, lapses due leases earliest `expires_at` first with
+ties in grant order, decays due superseded records then dead letters earliest
+`expires_at` first then creation order, refuses nothing, and returns a `TickReport`: the
+leases that lapsed in lapse order and how many superseded records and dead letters
+decayed. `pachinko`'s `SystemClock` anchors `SystemTime::now()` once at startup and adds
+monotonic `Instant::elapsed()`.
 
 `libpachinko` has one feature, `testing`, which no normal build turns on. It adds the
 `testing` module and two `Queue` methods, `snapshot` and `tick_with_cost`, for tests, and

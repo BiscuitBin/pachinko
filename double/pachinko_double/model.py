@@ -3,8 +3,10 @@
 Each entity is a frozen dataclass with the specification's field names. A
 reference to another entity is that entity's key: `Record.pocket`,
 `Lease.pocket`, `SupersededRecord.pocket` and `DeadLetter.pocket` hold a pocket
-key, and `Lease.consumer` and `DeadLetter.nacked_by` a consumer id. `Queue`'s
-one field, `next_position`, is held by the snapshot (see inspection.py).
+key. `Lease.consumer` and `DeadLetter.nacked_by` are a consumer id, a string in
+the specification too: a consumer is the id a caller sends, and no entity here.
+`Queue`'s two fields, `next_position` and `last_lease_id`, are held by the
+snapshot (see inspection.py).
 
 A field the specification declares `when status = ...` is present exactly in
 those states, so constructing an entity that breaks that raises `ValueError`.
@@ -57,21 +59,20 @@ class LeaseStatus(StrEnum):
 
 
 @dataclass(frozen=True)
-class Publisher:
-    id: str
-
-
-@dataclass(frozen=True)
-class Consumer:
-    id: str
-
-
-@dataclass(frozen=True)
 class Pocket:
+    """One pocket. `position` is present exactly while it is queued or leased."""
+
     key: str
     status: PocketStatus
-    position: int
+    position: int | None
     consecutive_expiries: int
+
+    def __post_init__(self) -> None:
+        if self.status in (PocketStatus.QUEUED, PocketStatus.LEASED):
+            if self.position is None:
+                raise ValueError(f"a {self.status} pocket has a position: {self!r}")
+        elif self.position is not None:
+            raise ValueError(f"a {self.status} pocket has no position: {self!r}")
 
 
 @dataclass(frozen=True)
@@ -138,11 +139,12 @@ class DeadLetter:
 class Lease:
     """A consumer's claim on one pocket.
 
-    `id` is the double's, not the specification's: an action names its lease by
-    it (spec note N05). `ended_at` is present exactly once the lease has ended.
+    `id` is the specification's lease id, a 128-bit version 7 UUID held as an
+    `int` (`Integer` in the specification, spec note N05). `ended_at` is
+    present exactly once the lease has ended.
     """
 
-    id: str
+    id: int
     pocket: str
     consumer: str
     status: LeaseStatus
@@ -154,3 +156,19 @@ class Lease:
         ended = self.status is not LeaseStatus.ACTIVE
         if ended != (self.ended_at is not None):
             raise ValueError(f"a lease has ended_at exactly when it has ended: {self!r}")
+
+
+class PublishOutcome(StrEnum):
+    """The rule that answered a `Publish`: `created`, `new_key`, `superseded`, or `stale`."""
+
+    CREATED = "created"
+    NEW_KEY = "new_key"
+    SUPERSEDED = "superseded"
+    STALE = "stale"
+
+
+class PocketFate(StrEnum):
+    """Where a release left the pocket: `queued` or `idle`."""
+
+    QUEUED = "queued"
+    IDLE = "idle"

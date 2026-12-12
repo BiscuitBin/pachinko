@@ -13,6 +13,92 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: trigger answers follow decision 0025 and `tickets/T51-answers.md`.
+  `Queue::ack` and `Queue::nack` return `Result<Timestamp, LeaseActionError>`, the
+  lease's `expires_at` (`at + lease_ttl`, where `at` is the later of the clock and the
+  queue's latest time; a repeat may answer the same `expires_at` in the same millisecond
+  or with the clock behind `latest`), for a first mark and a repeat alike (`SettleOutcome`
+  is removed). `Queue::release` returns `Result<(PocketFate, LeaseId), LeaseActionError>`,
+  wrapping a private `release_lease`, leaving the ended `Lease` unreturned while
+  `TickReport::lapsed` keeps lapsed `Lease`s and `LeaseStatus::Released` stays public.
+  `docs/specs/pachinko.allium` declares `enum PublishOutcome` and `enum PocketFate`
+  (`Enumerations`, qualified as `PublishOutcome.<v>` and `PocketFate.<v>`), adds
+  `expires_at: Timestamp` to `Batch`, and states the twelve answer-carrying `ensures`
+  clauses (`PublishIntoNewPocket`, `PublishNewKey`, `Supersede`,
+  `DeferBehindHeldVersion`, `DropStalePublish`, `AckMarksRecord`, `AckRepeats`,
+  `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`,
+  `ReleaseIdlesEmptyPocket`). `quint/pachinko.qnt` (and `quint/mutants/`) carries
+  `Published` (`PublishIntoNewPocket`, `PublishNewKey`, `Supersede`, `DropStalePublish`)
+  and `Released` (`ReleaseRequeuesPocket`) for the rules it models, while `Marked`,
+  `Renewed`, `DeferBehindHeldVersion`, the idle release (`ReleaseIdlesEmptyPocket`), and
+  `Batch.expires_at` are not yet modelled (`QM06`/`QM07`/`QM09`); the Python double
+  aligns on all twelve answers and `Batch.expires_at`. Two new catalog scenarios pin
+  the revive corners, each answering `NewKey` (`S108` and `S109`; 107 scenarios total, 109 with T46's `S110` and `S111`).
+- BREAKING: a pull with `limit < 1` by a consumer with no active lease claims no pocket,
+  draws no lease id, reads no clock (leaving `Queue::latest` unchanged) and returns
+  `PullOutcome::NothingClaimed` whether or not a pocket is queued (decision 0025 and
+  `tickets/T46-no-claim-without-records.md`). Inside a held lease, `PullWithinLease` is
+  unchanged: a limit below 1 still extends the lease and returns an empty `Batch`. The
+  specification adds `requires: limit >= 1` to `PullClaimsFrontPocket` and
+  `PullFindsNoPocket`, adds `rule PullClaimsNothing` (`ensures: NothingClaimed(consumer)`),
+  rewords `OldestFirst`, updates catalog rows `S031` and `S032` and adds `S110` and
+  `S111` (109 scenarios total).
+- BREAKING: lease ids move to strictly rising RFC 9562 version 7 UUIDs (decision 0025
+  and `tickets/T50-lease-id.md`). `LeaseId` prints and parses strictly as a 36-character
+  hyphenated lower-case UUID (`8-4-4-4-12`), gains `LeaseId::is_uuid_v7`, and replaces
+  `ParseLeaseIdError::NotThirtyTwoHexDigits` with `ParseLeaseIdError::Malformed`.
+  `LeaseIds::next` becomes `fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError>`
+  (its `now` being the claim's held time `at = max(clock.now(), queue.latest)`, its `granted_at`).
+  `lease_ids::next_uuid_v7` implements the shared pure 74-bit `+1` counter and stepping
+  rule; `CountingLeaseIds` becomes a stateless zero-seeded UUIDv7 source over it.
+  `LeaseIdError` replaces `StillActive` with `NotAboveLast { given: LeaseId, last: LeaseId }`,
+  `NotUuidV7(LeaseId)` and `TimestampOutOfRange(Timestamp)` beside `Exhausted`.
+  `Queue` records `last_lease_id` (from `0`), reads the clock once on a claiming pull
+  without advancing `latest` on failure, and checks `id > last_lease_id` and
+  `ver = 7, var = 0b10` before claiming; a stepped id leaves `queue.latest` alone.
+- BREAKING: `LeaseView` exposes `lease_id: LeaseId` (and `LeaseView::new` takes it as
+  its first argument), matching the `Consuming` surface's `exposes` clause.
+- BREAKING, behind the `testing` feature: `testing::Snapshot` gains `last_lease_id: LeaseId`
+  and `latest: Timestamp`.
+- The specification adds `Lease.id`, `Queue.last_lease_id`, `new_lease_id(at, last)`,
+  `requires: lease_id > queue.last_lease_id`, `ensures: queue.last_lease_id = lease_id`,
+  `lease.id` on `Consuming`'s `exposes`, invariants `UniqueLeaseId` and
+  `LeaseIdsBelowLast` (40 invariants total), and `@guarantee LeaseIdsNeverReused`, with
+  four new catalog scenarios (`S104` to `S107`; 105 scenarios total).
+- The specification (`docs/specs/pachinko.allium`) lands decision 0026's clock model
+  and tick order (`T55`): `Queue.latest` (`Timestamp`), `Timekeeping` (`Tick()` and
+  `TickMovesTimeOn`), the four `Timekeeping` guarantees (`TimeNeverDecreases`,
+  `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), the five
+  `...NotAfterLatest` invariants, `at` on `LeaseLapsed`, and externalized temporal
+  rules (`31` rules, `17` guarantees, `38` invariants before T50).
+- Refusals and clock-free outcomes leave `Queue::latest` unchanged (`EqualRank` on
+  `publish`, `LeaseId` refusals on `pull`, `LeaseNotActive`/`LeaseNotYours`/`RecordNotHeld`/
+  `MarkConflict`, and non-superseding `PublishIntoNewPocket`/`PublishNewKey`/
+  `DeferBehindHeldVersion`). Only `Supersede`, `DropStalePublish`, `pull`, `ack`,
+  `nack`, `renew`, `release`, and `tick` advance `latest` to `max(now, latest)`.
+- `Queue::tick` orders equal-`expires_at` lapses in monotonic grant order (keyed by
+  checked `u128` grant sequence before `LeaseId`), independent of the `LeaseIds` source.
+- BREAKING: `Queue::publish` takes a `Publication` and no publisher, as
+  `publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>`.
+  Nothing registers a publisher, and `PublishError` is left with `EqualRank`.
+- BREAKING: `Queue::lease_view` returns `Option<LeaseView>` and refuses nothing: `None`
+  for any consumer id with no active lease, whether or not the id was ever sent before.
+  A `ConsumerId` is whatever the caller sends with a pull, ack, nack, renew or release,
+  and it is accepted on first use: `Queue::pull` by an id never seen before claims a
+  pocket when its `limit` is 1 or more and one is queued, and a lease action by one is answered by the lease refusals alone,
+  `LeaseNotActive` and then `LeaseNotYours`, with no check of the id. `PullError` is
+  left with `LeaseId`. One id holds at most one active lease, so callers that send the
+  same id share it, and nothing detects that. The queue's index from a consumer id to
+  its lease holds an id only while that id has an active lease, and an ended lease is
+  not kept. A dead letter still names the consumer that nacked it, in
+  `nacked_by`, until it decays.
+- The specification drops joining, by decision 0027. The rules `PublisherJoins` and
+  `ConsumerJoins`, `entity Publisher`, the publisher argument of `Publish` and the
+  invariants `UniquePublisherId` and `UniqueConsumerId` are gone, which leaves 30 rules
+  and 33 invariants. `Consumer` is an external entity named by the id it sends,
+  `OneActiveLeasePerConsumer` is stated over pairs of leases, and a new `Consuming`
+  guarantee, `ConsumerIdAcceptedOnFirstUse`, says that an id is accepted the first time
+  it is sent and that two workers sending one id share one lease undetected.
 - The specification closes open questions 3, 4, 5 and 7 and keeps two, questions 2 and
   6. `lease_ttl` stays one fixed value; only a publish revives a parked pocket; worker
   pools and priority classes run as separate deployments; and when space must be
@@ -27,6 +113,12 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   first. A comment on `SupersededRecord` says `shed_at` does not order a key's versions.
   The `requires` lines that restate a selection or an invariant are labelled as such.
   The rulings that do change behaviour are tickets T40 to T47.
+- BREAKING, behind the `testing` feature: `testing::PocketView::position` is
+  `Option<Position>`, `Some` while the pocket is queued or leased and `None` while it is
+  idle or parked. The specification declares `Pocket.position` as
+  `Integer when status = queued | leased` by decision 0023, and the release or lapse that
+  idles or parks a pocket clears it, where the pocket used to keep a stale position no
+  rule read. The order pockets are claimed in and every record's position are unchanged.
 - The crate root is the caller's interface, and one `use libpachinko::{…}` names it:
   `Queue`, `Config`, the names and values, `Timestamp`, `LeaseId`, `ParseLeaseIdError`,
   `HeldRecord`, every outcome and every error enum moved there, and `ids`, `config`,
@@ -61,10 +153,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   with `StillActive` rather than draw again, so a refused claim changes nothing; a pull
   within a lease and a pull that finds no pocket never draw. `CountingLeaseIds` issues
   `u64::MAX` once and then answers `Exhausted` instead of wrapping.
-- An ack or a nack marks its held record and removes nothing. `SettleOutcome` is `Acked`
-  or `Nacked`, replacing `Settled` and `Deferred`; a repeat of the first mark answers as
-  the first did and extends the lease, and the other mark is refused with the new
-  `LeaseActionError::MarkConflict`, checked after `RecordNotHeld`. The record stays in
+- An ack or a nack marks its held record and removes nothing, replacing `Settled` and
+  `Deferred`; ack and nack return the lease's new `expires_at`, a repeat of the first
+  mark extending the lease and answering the new `expires_at` too, and the other mark is
+  refused with the new `LeaseActionError::MarkConflict`, checked after `RecordNotHeld`. The record stays in
   the lease's held set, at the version handed out, until the lease ends, and
   `LeaseView::records` lists each held record as a new `MarkedRecord` with its new
   `Mark`. A release or a lapse reconciles every held record by its mark: an unsettled
@@ -98,10 +190,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   tick, each at 10, 1,000 and 100,000 pockets in ops per second, one op a library call;
   `just bench` runs them by hand, never in CI or the gate.
 - The invariant walk: a seeded proptest walk over every queue trigger that predicts each
-  step's outcome and post-state from the rules, checks all 35 invariants and every
+  step's outcome and post-state from the rules, checks all 33 invariants and every
   declared transition after every step, and proves its generator reaches every state
   and outcome; and the scenario catalog in the testing reference, mapping each of the
-  93 scenarios to the test that pins it.
+  95 scenarios to the test that pins it.
 - Lease expiry and decay: `Queue::tick` lapses every active lease whose `expires_at`
   has passed, in the time of the leases due rather than active, and reports them in
   `TickReport` with the superseded records and dead letters it decayed. A lapse keeps a
@@ -110,15 +202,14 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   until a publish that adds or raises a record revives it.
 - The lease actions: `Queue::ack`, `Queue::nack`, `Queue::renew` and `Queue::release`,
   each fenced to the lease it names and refusing, in rule order, with
-  `LeaseActionError` (`UnknownConsumer`, `LeaseNotActive`, `LeaseNotYours`,
-  `RecordNotHeld`, `MarkConflict`); `SettleOutcome` for an acked or nacked record,
-  `PocketFate` for a requeued or idled pocket, and `DeadLetter` for a nacked version
-  kept beside the superseded records once its lease ends. An ended lease leaves the
-  registry, and a publish revives an idle pocket at the back.
+  `LeaseActionError` (`LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`,
+  `MarkConflict`); `PocketFate` for a requeued or idled pocket beside the ended
+  `LeaseId` from `release`, and `DeadLetter` for a nacked version kept beside the
+  superseded records once its lease ends. An ended lease leaves the registry, and a
+  publish revives an idle pocket at the back.
 - The library tracer: `Queue` over a record store, a clock and a lease-id source, with
-  publisher and consumer joins, publish (new pocket, new key, supersede, stale shed),
-  pull (claim the front pocket, pull within a lease, no pocket available) and the lease
-  view; the `Clock` and `LeaseIds` effect traits with `FakeClock` and
+  publish (new pocket, new key, supersede, stale shed), pull (claim the front pocket,
+  pull within a lease, no pocket available) and the lease view; the `Clock` and `LeaseIds` effect traits with `FakeClock` and
   `CountingLeaseIds`; the `PocketRecords` store seam with `MemoryRecords`; `Config` with
   the specification's defaults and load checks; one `thiserror` error enum per
   operation; and a `testing` feature with the records contract and the queue snapshot.
@@ -139,14 +230,26 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - Renovate configuration over the repository's pins, each update held for approval on its dashboard
   except vulnerability fixes, with the pins that stay manual named in the handbook.
 
+### Removed
+
+- BREAKING: `SettleOutcome` is removed (decision 0025 and `tickets/T51-answers.md`);
+  `Queue::ack` and `Queue::nack` return `Result<Timestamp, LeaseActionError>`.
+- BREAKING: joining, by decision 0027. `Queue::publisher_joins` and
+  `Queue::consumer_joins` are removed with their error enum `JoinError`
+  (`PublisherExists`, `ConsumerExists`); `PublisherId` is removed, since no call names a
+  publisher; and the refusals of an id that had not joined are removed,
+  `PublishError::UnknownPublisher`, `PullError::UnknownConsumer` and
+  `LeaseActionError::UnknownConsumer`.
+- BREAKING, behind the `testing` feature: `testing::Snapshot` loses its `publishers`
+  and `consumers` fields.
+
 ## pachinko [Unreleased][pachinko-unreleased]
 
 ### Added
 
 - An Apache-2.0 service, `pachinko`, that writes its name and the library version.
 - `pachinko serve`: an HTTP/1.1 JSON API over one owner task holding the queue, with
-  the publisher and consumer joins, single-record publish, pull and the lease read, and
-  `GET /healthz`; six flags for the listen address and the specification's five config
+  single-record publish, pull and the lease read, and `GET /healthz`; six flags for the listen address and the specification's five config
   values; the real `SystemClock` and `EpochSerialLeaseIds`; and a clean shutdown on
   SIGTERM or SIGINT (decision 0019).
 - The tick lane: a ticker sweeps every `--sweep-ms` (default 1000), on a lane the
@@ -155,9 +258,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - The four lease routes, `POST /leases/{lease_id}/ack`, `/nack`, `/renew` and
   `/release`, with the error codes `lease_not_active` (409), `lease_not_yours` (403)
   and `record_not_held` (404), and a 400 `bad_request` for a malformed lease id.
-- Batch publish, `POST /publishers/{publisher_id}/publish`: one owner command per
-  request answering one outcome per row in row order, an equal rank answered for its row
-  alone; and the request-shape limits `--max-batch-rows` (1000), `--max-payload-bytes`
+- Batch publish, `POST /records`: one owner command per request answering one outcome
+  per row in row order, an equal rank answered for its row alone; and the request-shape limits `--max-batch-rows` (1000), `--max-payload-bytes`
   (1 MiB) and `--max-body-bytes` (16 MiB, replacing axum's 2 MiB default on every route),
   refused as 413 `too_many_rows`, `payload_too_large` and `body_too_large` before any
   row applies, never for want of room.
@@ -178,6 +280,52 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: ack, nack and release wire replies follow decision 0025 and
+  `tickets/T51-answers.md`. `POST /leases/{lease_id}/ack` and
+  `POST /leases/{lease_id}/nack` answer `200 {"expires_at": <ms>}` for a first mark
+  and a repeat alike (`{"outcome": "acked" | "nacked"}` is removed), and
+  `POST /leases/{lease_id}/release` answers
+  `200 {"pocket": "queued" | "idle", "lease_id": "<uuidv7>"}`, carrying the ended lease's
+  id beside the pocket's fate; `loadgen` parses both updated shapes.
+- BREAKING: `POST /consumers/{consumer_id}/pull` with `limit` below 1 by a consumer id
+  with no active lease claims no pocket and answers 200 `{"outcome": "nothing_claimed"}`
+  whether or not a pocket is queued (decision 0025 and
+  `tickets/T46-no-claim-without-records.md`). Inside a held lease, it still extends the
+  lease and returns an empty batch.
+- BREAKING: `lease_id` on HTTP batches and the four lease paths is a 36-character
+  hyphenated lower-case RFC 9562 version 7 UUID (`8-4-4-4-12`), replacing the 32-digit
+  hex form (decision 0025). Upper case, mixed case, unhyphenated or any other shape
+  answers 400 `bad_request`; a well-formed non-v7 UUID passes parsing and answers 409
+  `lease_not_active` unconditionally.
+- BREAKING: `GET /consumers/{consumer_id}/lease` includes `lease_id` in its JSON body.
+- `UuidV7LeaseIds` replaces `EpochSerialLeaseIds`, drawing 64 random bits once at start
+  from the operating system's RNG for layout L4 (`r = 64, z = 9`: one zero guard bit,
+  64 random bits, 9 zero low bits) and delegating to `libpachinko::lease_ids::next_uuid_v7`;
+  the service still refuses to start if the RNG fails. `ServeError::LeaseId` replaces
+  `ServeError::LeaseIdsExhausted`, stopping the owner on any `LeaseIdError` while
+  leaving that pull unanswered.
+- BREAKING: every JSON request body now refuses any field its route does not read with
+  400 `bad_request`, naming the unknown field and, on a batch row, serde's 0-based
+  `records[n]` path, and applying nothing. A publish or batch that still sends
+  `publisher_id` is therefore refused rather than accepted with the field ignored.
+- `SystemClock` anchors `SystemTime::now()` once at startup and adds monotonic
+  `Instant::elapsed()`, leaving `Queue::latest` to hold any clock reading behind it and
+  removing wall-clock jumps after startup (decision 0026, T55).
+- BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
+  `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
+  and an empty `records` is still 400 `bad_request`.
+- BREAKING: a publish names no publisher. The body of
+  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`.
+- A consumer id is accepted on first use, by decision 0027.
+  `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket
+  when its `limit` is 1 or more and one is queued.
+  `GET /consumers/{consumer_id}/lease` answers 204 for every id that holds no lease,
+  where it answered 404 for an id that had not joined. The four lease routes check no
+  consumer id: they answer 409 `lease_not_active` and then 403 `lease_not_yours`, as
+  they did after the removed check. Two workers that send one consumer id share one
+  lease, and nothing detects it.
+- The load generator joins nothing, publishes its batches at `POST /records` and sends
+  no `publisher_id`.
 - Once the lease-id serial is exhausted, the owner stops with `LeaseIdsExhausted` only
   at a pull that needs a new lease id, leaving that pull unanswered; a pull within a
   lease and a pull that finds no pocket are still answered.
@@ -191,15 +339,29 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - CI runs the load generator's unit tests in a `loadgen` job, one of `check`'s `needs`.
 - An ack or a nack over HTTP resets the pocket's count of consecutive lapses that
   `--max-consecutive-expiries` measures.
-- An ack answers 200 `{"outcome": "acked"}` and a nack `{"outcome": "nacked"}`, replacing
-  `settled` and `deferred`; a repeat of the first mark answers the same, and the other
-  mark is refused with 409 `mark_conflict`. Each record on the lease read,
+- An ack or a nack marks its held record (replacing `settled` and `deferred`), sets
+  `expires_at` to `at + lease_ttl` (`at` the later of the clock and the queue's latest
+  time) and answers 200 `{"expires_at": <ms>}`; a repeat of the first mark sets and
+  answers `at + lease_ttl` the same way (so it may answer the same `expires_at` in the
+  same millisecond or when the clock sits behind `latest`), and the other mark is
+  refused with 409 `mark_conflict`. Each record on the lease read,
   `GET /consumers/{consumer_id}/lease`, carries its `mark`, `unsettled`, `acked` or
   `nacked`, and an acked or nacked record stays there until the lease ends. A nacked
   record becomes a dead letter only when its lease is released or lapses. A publish onto
   a held key answers `superseded` while the version the consumer holds stays held.
 - A stale publish leaves a parked pocket parked with its count, and the `equal_rank`
   message no longer calls the refusal a placeholder.
+
+### Removed
+
+- BREAKING: `SettleReply` and the `{"outcome": "acked"}` / `{"outcome": "nacked"}`
+  reply fields on ack and nack, replaced by `{"expires_at": <ms>}`.
+- BREAKING: the join routes, `POST /publishers/{publisher_id}` and
+  `POST /consumers/{consumer_id}`, by decision 0027. Each now answers 404 with no body,
+  as any path the router does not know does, and so does the batch route's old path.
+- BREAKING: the error codes `publisher_exists` (409), `consumer_exists` (409),
+  `unknown_publisher` (404) and `unknown_consumer` (404). Every other code keeps its
+  name, its status and its place in the order of checks.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

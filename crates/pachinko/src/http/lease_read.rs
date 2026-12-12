@@ -45,9 +45,10 @@ impl TryFrom<MarkedRecord> for LeaseRecordReply {
     }
 }
 
-/// The lease read's reply: the lease's pocket, `expires_at` and held records.
+/// The lease read's reply: the lease's id, pocket, `expires_at` and held records.
 #[derive(Debug, Serialize)]
 struct LeaseReply {
+    lease_id: String,
     pocket_key: String,
     expires_at: u64,
     records: Vec<LeaseRecordReply>,
@@ -58,6 +59,7 @@ impl TryFrom<LeaseView> for LeaseReply {
 
     fn try_from(view: LeaseView) -> Result<Self, Refusal> {
         Ok(Self {
+            lease_id: view.lease_id.to_string(),
             pocket_key: view.pocket_key.as_str().to_owned(),
             expires_at: view.expires_at.as_millis(),
             records: view
@@ -70,13 +72,13 @@ impl TryFrom<LeaseView> for LeaseReply {
 }
 
 /// `GET /consumers/{consumer_id}/lease`: 200 with the lease, or 204 when the
-/// consumer holds none.
+/// consumer id holds none, whether or not it has ever been sent before.
 pub(super) async fn lease(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
 ) -> Result<Response, Refusal> {
     let Path(id) = path?;
-    let view = state.queue.lease_view(ConsumerId::new(id)).await??;
+    let view = state.queue.lease_view(ConsumerId::new(id)).await?;
     match view {
         Some(view) => Ok(Json(LeaseReply::try_from(view)?).into_response()),
         None => Ok(StatusCode::NO_CONTENT.into_response()),

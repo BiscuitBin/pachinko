@@ -10,6 +10,24 @@ set shell := ["sh", "-eu", "-c"]
 # first for the compiler (check-toolchain proves it).
 export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + env("PATH")
 
+# Quint would download its Rust evaluator (`run`, `test`, the REPL, and
+# `verify` when it reports a violation or an observation) and Apalache (`verify`, `compile
+# --target tlaplus`) on first use, unchecked, into QUINT_HOME, which defaults
+# to ~/.quint. Instead `install-quint-evaluator` and `install-apalache` put the
+# copies tools/quint/evaluator.txt (per platform) and tools/quint/apalache.txt
+# pin by SHA-256 where Quint looks first, and the `quint` recipe refuses those
+# commands without them; only a guarded run racing either installer, or a CLI
+# that looks for the evaluator through lines the guard does not check, can
+# still make Quint download one itself. Every recipe points QUINT_HOME into the
+# gitignored .quint/, so the installs stay in the worktree like every other tool
+# (decision 0021). Relative, because every recipe runs from this directory and
+# Quint 0.34.0 pastes the path unquoted into shell `tar` and `chmod` commands,
+# which a checkout path with a space would break. It must stay `.quint`: the
+# installer and the guard refuse any other value, so `just QUINT_HOME=x ...` is
+# not supported. Apalache runs on the openjdk pyproject.toml pins, which the
+# `quint` recipe alone puts on PATH.
+export QUINT_HOME := ".quint"
+
 # Line-coverage floor over crates/*/src/**. Lower the complexity, not the
 # number.
 coverage_floor := "90"
@@ -58,7 +76,72 @@ install-tools:
 install-allium:
     bg-install-allium
 
-# All four lockfiles, exactly as committed. Never rewrites any.
+# The Quint CLI from tools/quint/package-lock.json into the gitignored
+# tools/quint/node_modules (network), through the environment's npm. Not in
+# `sync`: the setup action runs that in every CI job, and only two callers need
+# Quint, for gate 21, `just check-quint`: the `documents` job and the release
+# workflow, which each install it as a step of their own (decisions 0021 and
+# 0022).
+install-quint:
+    npm ci --prefix tools/quint
+
+# Apalache from the archive tools/quint/apalache.txt pins by SHA-256, into
+# .quint/apalache-dist-<v>/, where Quint looks before it downloads one itself
+# (network, unless the stamped install is already in place, when it skips).
+# Refuses a pin the installed CLI's Apalache version disagrees with, so it runs
+# after `install-quint`, and replaces a tree directory its stamp does not
+# match, Quint's own download included; a symlink or non-directory at .quint,
+# the dist directory or the tree is refused, not replaced (decision 0021).
+install-apalache:
+    sh scripts/install-apalache.sh
+
+# The Rust evaluator from the archive tools/quint/evaluator.txt pins by SHA-256
+# for this platform (pixi's node names it, as it names it to the CLI), into
+# .quint/rust-evaluator-<v>/, where Quint looks before it downloads one itself
+# (network, unless the stamped install is already in place, when it skips).
+# Refuses a pin the installed CLI's QUINT_EVALUATOR_VERSION disagrees with, so
+# it runs after `install-quint`, and replaces a directory its stamp does not
+# match, Quint's own download included; a symlink or non-directory at .quint or
+# the evaluator's directory is refused, not replaced (decision 0021).
+install-quint-evaluator:
+    sh scripts/install-quint-evaluator.sh
+
+# The installer's archive member check alone, offline and read-only, on an
+# evaluator archive downloaded by hand when the pin moves: it must hold exactly
+# one regular file, quint_evaluator (docs/how-to/maintain-dependencies.md,
+# "Moving the evaluator pin"). A relative path is read from this directory.
+check-quint-evaluator-archive file:
+    sh scripts/install-quint-evaluator.sh --check-archive "$1"
+
+# The four smolvm script lines (here, lock-check's, smolvm, smolvm-purge) clear
+# SHELLOPTS, BASH_ENV, ENV and PS4 so none can make the script's /bin/sh skip or
+# trace it; the recipe's own sh has read them already, which this cannot undo.
+# smolvm, the microVM that runs Quint Studio, from the release tarball
+# tools/smolvm/smolvm.txt pins by SHA-256, into the gitignored .tools/smolvm/
+# (network, unless the stamped install is already in place, when it skips).
+# macOS on arm64 only. Replaces a tree its stamp does not match, after checking
+# the download's hash, its members, its own checksums.txt and the binary's
+# signature and Hypervisor entitlement; a symlink or non-directory at .tools or
+# .tools/smolvm is refused, not replaced, and so is a run while another holds
+# the install lock, .tools/smolvm.lock (decision 0024). It never runs smolvm.
+install-smolvm:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-smolvm.sh
+
+# Quint Studio's Linux AppImage, from stable/latest, installed into the
+# gitignored .tools/quint-studio/ only if its SHA-256 is the one
+# tools/quint-studio/studio.txt pins (network, unless the stamped install is
+# already in place, when it skips). macOS on arm64 only. On a mismatch it
+# prints both hashes and the re-pin procedure and installs nothing; a symlink
+# or non-directory at .tools or .tools/quint-studio, a symlink or non-regular
+# file at the AppImage or its stamp, and a run while another holds
+# .tools/quint-studio.lock are refused (decision 0024). It never runs Studio.
+# Its env -u clears what the smolvm lines clear, for the same purpose and with
+# the same limit.
+install-quint-studio:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-quint-studio.sh
+
+# The four Cargo and pixi lockfiles, exactly as committed. Never rewrites any.
+# The fifth, tools/quint/package-lock.json, is `install-quint`'s.
 sync:
     cargo fetch --locked
     cargo fetch --locked --manifest-path fuzz/Cargo.toml
@@ -70,6 +153,7 @@ lock:
     cargo update --workspace --manifest-path fuzz/Cargo.toml
     cargo update --workspace --manifest-path loadgen/Cargo.toml
     pixi lock
+    npm install --package-lock-only --prefix tools/quint
 
 # Within the manifest's constraints only; every direct pin is exact, so this
 # moves transitives (openssl, libcxx, the Python patch level). `pixi upgrade`
@@ -79,16 +163,40 @@ lock-upgrade:
     cargo update --manifest-path fuzz/Cargo.toml
     cargo update --manifest-path loadgen/Cargo.toml
     pixi update
+    npm update --package-lock-only --prefix tools/quint
 
 # Offline, like every gate recipe: a cold Cargo cache fails rather than
 # fetching the registry index (`just sync` fills it), and an offline solve on a
 # stale lock still fails, which is the right answer. --dry-run because pixi
-# would otherwise rewrite a stale lock from that restricted solve.
+# would otherwise rewrite a stale lock from that restricted solve. npm's
+# --dry-run installs nothing and --offline fetches nothing: a manifest the lock
+# does not satisfy fails, on a warm cache as out of sync and on a cold one as
+# not cached. The sixth line checks tools/quint/apalache.txt, the Apalache pin,
+# reading it and the two npm files as they are in the checkout, never
+# node_modules/: its quint= must be the Quint CLI version both
+# npm files pin, so a move of that pin fails here until the Apalache pin is
+# reviewed against the new CLI. It checks that quint= was edited, not that
+# apalache= is the new CLI's; `install-apalache` checks that. The seventh line
+# does the same for tools/quint/evaluator.txt, the Rust evaluator's pin, and
+# also requires one sha256.<platform>= line for each platform pyproject.toml
+# lists, reading pyproject.toml too; `install-quint-evaluator` checks that
+# evaluator= is the new CLI's QUINT_EVALUATOR_VERSION. The line after it checks
+# the form of tools/smolvm/smolvm.txt, the smolvm pin, from the file alone
+# (decision 0024); `install-smolvm` checks the download against it. The last
+# checks the form of tools/quint-studio/studio.txt, Quint Studio's pin, from the
+# file alone and never against the clock; `install-quint-studio` checks the
+# download against it. Its env -u clears what the smolvm lines clear, for the
+# same reason and with the same limit.
 lock-check:
     cargo update --workspace --locked --offline
     cargo update --workspace --locked --offline --manifest-path fuzz/Cargo.toml
     cargo update --workspace --locked --offline --manifest-path loadgen/Cargo.toml
     pixi lock --check --offline --dry-run
+    npm ci --dry-run --offline --prefix tools/quint
+    sh scripts/check-apalache-pin.sh
+    sh scripts/check-quint-evaluator-pin.sh
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-smolvm-pin.sh
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/check-quint-studio-pin.sh
 
 # The shim, then every hook environment (seven clones; Go under prek's cache;
 # the ripsecrets build with the machine's rustup and the pinned toolchain), so
@@ -407,6 +515,53 @@ check-specs:
 analyse-specs:
     bg-run-allium analyse
 
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
+# (decision 0022). The script first holds the installed CLI to the version
+# tools/quint/package.json pins, and fails when quint/ holds no .qnt file.
+# Offline and read-only. It runs no `verify`, so a green gate says nothing about
+# what the model checks. A fresh worktree needs `just install-quint` first.
+check-quint:
+    sh scripts/check-quint.sh
+
+# The model verified (decision 0022): for each instance in <dir>/verify.txt,
+# at its bound, the canary run, the pass over every property, in as many runs
+# as its pass-shards line says (one without a line), refused unless each
+# property is in exactly one, and one run per witness, then each mutant under
+# <dir>/mutants/ caught by the property it names; then writes whole.receipt in
+# its temporary directory and ends in the same join over it. Each `verify` runs
+# on a free port the OS assigns, never 8822. The `@` keeps every printed line
+# starting `verify-quint:`. A <dir> other than quint is a scratch copy, and only
+# a run on quint is evidence. Offline; in the worktree it writes only Apalache's
+# ignored _apalache-out/, and its scratch copies go in a temporary directory
+# under $TMPDIR that it removes. Slow, so not a gate in `just check`: in CI,
+# `quint-part` runs each part and `quint` joins their receipts.
+# Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
+verify-quint dir="quint":
+    @sh scripts/verify-quint.sh --whole "$1"
+
+# One part of `verify-quint` in its own process (decision 0022): a pass shard
+# `<instance>.pass-<k>of<N>` (whole canary first, then shard k), `<instance>.witnesses`,
+# or `<instance>.mutants-1of1` (every patch naming that instance, with static checks
+# on every patch in `<dir>/mutants/`). Writes `<receipts>/<part>.receipt` atomically
+# only if every run passes, never overwriting an existing file, and ends
+# `a receipt, not a verdict`. Each `verify` runs on a free port the OS assigns,
+# never 8822. Offline; `<receipts>` is a directory outside the tracked tree.
+# CI's `quint-part` matrix job runs one leg per part and uploads each receipt.
+# Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
+verify-quint-part part receipts dir="quint":
+    @sh scripts/verify-quint.sh --part "$1" "$2" "$3"
+
+# The join over receipts written by `verify-quint-part` (decision 0022): runs
+# static checks of the model, `<dir>/verify.txt` and each patch's header,
+# derives every expected part and run from them (never from a receipt), and
+# prints `verified in` only if `<receipts>` proves every property, witness and
+# mutant ran once and each pass receipt ran its instance's whole canary first,
+# on this tree, bounds and scripts. Runs no `verify`.
+# CI's `quint` job downloads the receipts from `quint-part` and runs this join.
+# Offline; needs `just install-quint` alone (neither Apalache nor the evaluator).
+verify-quint-join receipts dir="quint":
+    @sh scripts/verify-quint.sh --join "$1" "$2"
+
 # The test obligations allium derives from one module, as JSON: what each
 # rule, invariant, transition and surface clause would have a test for. A
 # suggestion list for a test list, not a gate: nothing asserts on it and it
@@ -416,6 +571,98 @@ analyse-specs:
 # on PATH.
 plan-spec module:
     .tools/bin/allium plan "docs/specs/$1.allium"
+
+# The pinned Quint CLI, by path, so that a worktree without `just
+# install-quint` fails here rather than falling through to a quint on PATH.
+# The path is the package's own entry point, in the package the guard reads,
+# not the node_modules/.bin shim, which could name another CLI.
+# `typecheck` is offline; `run`, `test`, the REPL and a `verify` that reports a
+# violation or an observation run the Rust evaluator, which the CLI would download unchecked
+# when .quint/ lacks it. Not a gate (decision 0021). The first line is the
+# guard, offline and read-only (scripts/install-apalache.sh --check). It
+# refuses any option whose name contains `apalache`, except --apalache-config,
+# since --apalache-version would make Quint download that Apalache unchecked.
+# Unless there are no arguments
+# (the REPL), the first is parse, typecheck, run, test, repl or docs, or the
+# only one is --help or --version, it refuses to go on unless the stamped
+# install `install-apalache` made is in place and matches its stamp, and pixi's
+# java is executable. So `verify` and every `compile`, whatever its target, need
+# both, and Quint never downloads Apalache through this recipe unless
+# `install-apalache` is replacing the tree at the same time.
+# Apalache, which `verify` and `compile --target tlaplus` run, runs the first
+# `java` on PATH and never reads JAVA_HOME. conda-forge's openjdk, which
+# pyproject.toml pins, keeps its `java` in lib/jvm/bin rather than bin/, so this
+# recipe alone puts that directory first; no other recipe sees a Java. Quint
+# uses any Apalache server already listening on localhost:8822, or the one
+# --server-endpoint names, before it starts its own, and the guard cannot see
+# which Apalache that is. APALACHE_JAR is unset, since the launcher would run
+# that jar in place of the one in .quint/; BASH_ENV, since the launcher's
+# bash would source that file and could change PATH; and CDPATH, since the
+# launcher finds its jar with `cd` on the relative path Quint passes it, which
+# CDPATH could send to another checkout's .quint/. JVM_ARGS and JVM_GC_ARGS,
+# which the launcher passes to java, and JAVA_TOOL_OPTIONS, JDK_JAVA_OPTIONS and
+# _JAVA_OPTIONS, which the JVM reads, are unset too, since any of them can load
+# an agent; the guard refuses an exported bash function. TMPDIR defaults to /tmp,
+# since an unset one makes the launcher create tmp/ in this directory.
+# The second line is the evaluator's guard, offline and read-only too
+# (scripts/install-quint-evaluator.sh --check). Unless the first argument is
+# parse, typecheck, compile or docs, or the only one is --help or --version, it
+# refuses to go on unless the stamped install `install-quint-evaluator` made for
+# this platform is in place and matches its stamp. So `run`, `test`, `verify`,
+# the REPL, a leading option and an unknown word need it; the guard never reads
+# --backend, so `run --backend typescript` needs it too, and Quint never
+# downloads the evaluator through this recipe unless `install-quint-evaluator`
+# is replacing the directory at the same time, or the installed CLI looks
+# elsewhere through a change, a release's or an in-place edit, outside the
+# lines of its text the guard checks, which name the evaluator, its asset and
+# its directory; the guard does not check what node loads. NODE_OPTIONS is
+# unset, since a --require preload could change what the CLI reads after both
+# guards passed.
+# The proxy variables are unset as well: the CLI's gRPC client would send even
+# its loopback connection to the Apalache server on localhost:8822 through the
+# proxy grpc_proxy, https_proxy or http_proxy names, and no `just quint`
+# command needs a proxy, since Apalache and the evaluator come from their own
+# recipes; the upper-case forms go too, although that client reads none of them.
+quint *args:
+    sh scripts/install-apalache.sh --check -- "$@"
+    sh scripts/install-quint-evaluator.sh --check -- "$@"
+    env -u APALACHE_JAR -u NODE_OPTIONS -u grpc_proxy -u http_proxy -u https_proxy -u GRPC_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u BASH_ENV -u CDPATH -u JVM_ARGS -u JVM_GC_ARGS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS TMPDIR="${TMPDIR:-/tmp}" PATH={{ quote(justfile_directory() / ".pixi" / "envs" / "default" / "lib" / "jvm" / "bin") }}:"$PATH" tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js "$@"
+
+# The stamped smolvm, run by path in a cleared environment with its machine
+# state outside the worktree (decision 0024): the state directory
+# ~/Library/Caches/pachinko/smolvm/<worktree>-<hash>/, reached through the state
+# link /tmp/pachinko-smolvm-<hash>, which is made again after a restart. One
+# process checks the install under .tools/smolvm.lock, refuses a caller's
+# SMOLVM_*, DYLD_*, XDG_*_HOME or DOCKER_CONFIG and --state-dir, takes the state
+# lock beside the state directory, checks the state, then runs smolvm, holding
+# both locks until smolvm ends; a second smolvm command for this worktree is
+# refused meanwhile. Network: smolvm pulls images and its guests reach out.
+smolvm *args:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/smolvm.sh run "$@"
+
+# Removes this worktree's smolvm state, the state link and the state directory,
+# and nothing else; it refuses while smolvm lists any machine there, or when the
+# listing fails. The lock entry, the parents and .tools/smolvm-state-id stay.
+# `--orphan <name>` does the same for the state of a worktree that is gone, and
+# `--orphan <name> --delete <machine>` deletes one machine left in it.
+smolvm-purge *args:
+    /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/smolvm.sh purge "$@"
+
+# Quint Studio's `serve` in this worktree's own smolvm machine, on host loopback
+# only (decision 0024): `up` makes, provisions, checks and starts the machine and
+# prints the URL with its token and the port; `status` confirms it and prints the
+# same, changing nothing; `stop` stops it; `down` deletes it, keeps Studio's data
+# directory and prints the command that would delete that; `mcp` is the command of
+# Studio's MCP server on standard input and output, which refuses in one line unless
+# the machine runs as `up` left it (QS05). Every smolvm command goes through
+# scripts/smolvm.sh. Network: the first `up` pulls the image and installs packages
+# from the snapshot.debian.org timestamp tools/quint-studio/snapshot.txt fixes, and
+# the guest reaches out. Its env -u clears what the smolvm lines clear, for the same
+# purpose and with the same limit. The line is quiet and the recipe has no exit
+# message, so `just` adds nothing to `mcp`'s standard error.
+[no-exit-message]
+studio *args:
+    @/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/studio.sh "$@"
 
 # Redraw the SVG diagrams a decision record embeds, from scripts/diagrams.py,
 # which owns their layout and words: edit the script, never an SVG. It writes

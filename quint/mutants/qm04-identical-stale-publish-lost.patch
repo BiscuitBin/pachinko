@@ -1,0 +1,14 @@
+# mutant: a stale publish appends only an entry the superseded queue does not already hold
+# instance: pachinko_walk
+# property: effect_DropStalePublish
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -396,7 +396,7 @@
+         reason: ReasonStale,
+       }
+       all {
+-        state' = { ...state, superseded: state.superseded.append(stale) },
++        state' = { ...state, superseded: if (state.superseded.indices().exists(i => state.superseded[i] == stale)) state.superseded else state.superseded.append(stale) },
+         fired' = Set(DropStalePublish),
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
+       }

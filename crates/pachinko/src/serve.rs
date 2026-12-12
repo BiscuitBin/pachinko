@@ -41,7 +41,7 @@ use tokio::time::timeout;
 
 use crate::actor::{self, QueueHandle, Readiness, ServiceQueue, Tick};
 use crate::http::{Limits, router};
-use crate::{EpochSerialLeaseIds, ServeConfig, ServeError, SystemClock};
+use crate::{ServeConfig, ServeError, SystemClock, UuidV7LeaseIds};
 
 /// What each task of the scope ends with.
 type TaskResult = Result<(), ServeError>;
@@ -148,7 +148,7 @@ pub(crate) fn run(config: &ServeConfig, out: &mut impl Write) -> Result<(), Serv
 /// Serves the HTTP API on `listener` over a fresh, empty queue until SIGTERM or
 /// SIGINT arrives, `stop`'s sender sends or is dropped, or a task fails.
 ///
-/// The queue reads [`SystemClock`] and draws [`EpochSerialLeaseIds`]; either failing
+/// The queue reads [`SystemClock`] and draws [`UuidV7LeaseIds`]; either failing
 /// to start ends `serve` before it answers anything.
 ///
 /// # Errors
@@ -191,7 +191,7 @@ pub async fn serve(
 /// The service's queue over the real clock and lease ids.
 fn service_queue(config: &ServeConfig) -> Result<ServiceQueue, ServeError> {
     let clock = SystemClock::new()?;
-    let lease_ids = EpochSerialLeaseIds::new()?;
+    let lease_ids = UuidV7LeaseIds::new()?;
     let queue = Queue::new(config.queue().clone(), clock, lease_ids)?;
     Ok(queue)
 }
@@ -426,7 +426,7 @@ mod tests {
     const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
 
     /// A whole publish body.
-    const PUBLISH: &[u8] = br#"{"publisher_id": "p", "rank": 1, "payload": ""}"#;
+    const PUBLISH: &[u8] = br#"{"rank": 1, "payload": ""}"#;
 
     /// A head promising [`PUBLISH`], asking to be told when the handler starts reading
     /// it. The body is the caller's to send, or to withhold. It does not ask for the
@@ -758,7 +758,7 @@ expect: 100-continue\r\n\r\n",
                 let mut stream = TcpStream::connect(address).unwrap();
                 stream.set_read_timeout(Some(BOUND)).unwrap();
                 stream
-                    .write_all(b"POST /publishers/p HTTP/1.1\r\nhost: test\r\n\r\n")
+                    .write_all(b"GET /consumers/c/lease HTTP/1.1\r\nhost: test\r\n\r\n")
                     .unwrap();
                 let reply = read_reply(&mut stream);
                 drop(stop);

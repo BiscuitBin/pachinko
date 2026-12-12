@@ -1,4 +1,4 @@
-"""Draw the SVG diagrams under docs/ that a decision record embeds.
+"""Draw the SVG diagrams embedded in the handbook.
 
 Run it through `just diagrams`. The script owns each diagram's layout and words:
 edit it and rerun the recipe, never the SVG. Standard library only. Every SVG
@@ -6,8 +6,8 @@ carries its own light and dark colours, chosen by `prefers-color-scheme`, and an
 opaque background, so it stays legible when the page's theme and the reader's
 system theme differ.
 
-Each diagram restates rules from docs/specs/pachinko.allium; where a drawing and
-the specification differ, the specification wins.
+Decision diagrams illustrate rules from docs/specs/pachinko.allium. The tick
+diagrams illustrate the implementation observations in docs/explanation/tick-order.md.
 """
 
 import math
@@ -15,7 +15,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "docs" / "decisions" / "0020"
+DECISION_0020 = ROOT / "docs" / "decisions" / "0020"
+TICK_ORDER = ROOT / "docs" / "explanation" / "tick-order"
 
 LIGHT = {
     "bg": "#ffffff", "fg": "#1f2328", "muted": "#59636e", "line": "#d1d9e0",
@@ -316,7 +317,189 @@ def positions():
     )
 
 
-DIAGRAMS = {
+def tick_flow(title, description, steps):
+    width, height = 760, 136
+    body = [text(16, 22, title, size=15, bold=True)]
+    for i, (label, fill) in enumerate(steps):
+        x = 16 + i * 188
+        if i:
+            body.append(arrow([(x - 16, 81), (x, 81)]))
+        body.append(box(x, 45, 164, 72, label, fill=fill, size=12))
+    return svg(width, height, title, description, body)
+
+
+def tick_timeline(title, description, columns, rows):
+    """Lay ordered events out in columns of equal width, with one row per case."""
+    width = 760
+    label_width = 116
+    column_width = (width - label_width - 16) / len(columns)
+    card_height = 60
+    row_stride = card_height + 12
+    body = [text(16, 22, title, size=15, bold=True)]
+    for i, label in enumerate(columns):
+        x = label_width + i * column_width
+        body.append(text(x + column_width / 2, 49, label, size=12, muted=True, anchor="middle"))
+    for j, (row_label, fill, cells) in enumerate(rows):
+        y = 66 + j * row_stride
+        body.append(text(16, y + card_height / 2, row_label, size=12, bold=True, middle=True))
+        for i, cell in enumerate(cells):
+            x = label_width + i * column_width
+            body.append(box(x + 4, y, column_width - 8, card_height, cell, fill=fill, size=12))
+    return svg(width, 66 + len(rows) * row_stride, title, description, body)
+
+
+TICK_FLOWS = {
+    "python-tick.svg": (
+        "One Python tick",
+        "Read one effective time max(now, latest) and commit TickMovesTimeOn. Check and commit "
+        "each due lapse by expiry then grant order, then each due superseded record by expiry "
+        "then creation order, then each due dead letter by expiry then creation order.",
+        [
+            ("Read effective time\nmax(now, latest);\nTickMovesTimeOn", "info"),
+            ("Check and commit\ndue lapses\nExpiry, then grant", "ok"),
+            ("Check and commit\ndue superseded records\nExpiry, then creation", "warn"),
+            ("Check and commit\ndue dead letters\nExpiry, then creation", "bad"),
+        ],
+    ),
+    "rust-tick.svg": (
+        "One Rust tick",
+        "Read one effective time max(now, latest) and advance latest (TickMovesTimeOn). Lapse "
+        "the due prefix by expiry then grant order. Remove due superseded prefix then due "
+        "dead-letter prefix, each by expiry then arrival.",
+        [
+            ("Read effective time\nmax(now, latest);\nTickMovesTimeOn", "info"),
+            ("Lapse the due prefix\nExpiry, then grant", "ok"),
+            ("Remove due\nsuperseded prefix\nExpiry, then arrival", "warn"),
+            ("Remove due\ndead-letter prefix\nExpiry, then arrival", "bad"),
+        ],
+    ),
+}
+
+TICK_TIMELINES = {
+    "distinct-expiries.svg": (
+        "Different lease deadlines",
+        "Pull A at 0 and B at 1, renew A at 2, then tick at 12. "
+        "Both implementations lapse B due at 11 before A due at 12.",
+        ("Time 0", "Time 1", "Time 2", "Tick at 12"),
+        [
+            ("Both", "info", ("Pull A\nDue at 10", "Pull B\nDue at 11",
+                              "Renew A\nDue at 12", "Lapse B, then A")),
+        ],
+    ),
+    "tied-expiries.svg": (
+        "Equal deadlines after reclaim and renewal",
+        "Pull A at 0 and B at 1. At 10 lapse and reclaim A, then renew A before B. "
+        "At 20 both Python and Rust lapse B then A in grant order, even when Rust "
+        "is given scripted ids 20 for B and 10 for A.",
+        ("Times 0 and 1", "Tick and pull at 10", "Renewals at 10", "Tick at 20"),
+        [
+            (
+                "Both\n(ascending ids)", "info",
+                (
+                    "Pull A, then B", "Lapse original A\nand reclaim it",
+                    "Renew A, then B\nBoth due at 20", "Lapse B, then A",
+                ),
+            ),
+            (
+                "Rust with\nscripted ids", "ok",
+                (
+                    "Pull A, then B (20)", "Reclaim A (10)",
+                    "Renew A, then B\nBoth due at 20", "Lapse B, then A",
+                ),
+            ),
+        ],
+    ),
+    "paired-shed.svg": (
+        "Two lapses add to both shed queues",
+        "At 0 prepare two records per pocket, defer a newer s and nack d. Tick at 10 in "
+        "grant order A then B to give both lists A then B. Reversing the due set gives both "
+        "lists B then A. The four entries are due at 30. Both implementations report no lapsed "
+        "leases and two counts of two.",
+        ("Prepare at 0", "Lapse at 10", "Both lists after 10", "All due at 30"),
+        [
+            (
+                "Ordinary order", "info",
+                (
+                    "Defer a newer s\nand nack d", "A, then B", "A, then B",
+                    "Both count\n2 and 2",
+                ),
+            ),
+            ("Reversed control", "ok", ("Same setup", "B, then A", "B, then A", "Same deadlines")),
+        ],
+    ),
+    "zero-ttl.svg": (
+        "Zero TTLs drain in one tick",
+        "Before the deadline a newer s is deferred and d is nacked. At the deadline "
+        "the lapse queues the newer s and creates both shed entries with zero TTL. "
+        "Both decay in that same tick.",
+        ("Before the deadline", "Lapse at the deadline", "Decay at the same time"),
+        [
+            (
+                "Both", "info",
+                (
+                    "Newer s deferred\nd nacked\nShed queues empty",
+                    "Newer s queued\nOne entry per shed queue\nBoth TTLs zero",
+                    "Both entries decay\nNewer s stays queued",
+                ),
+            ),
+        ],
+    ),
+    "backward-clock.svg": (
+        "Shed entries after a backward clock step",
+        "Release A at 30, then release B with the clock set to 20. Both implementations hold "
+        "effective time at 30, so both entries in each queue are stamped 30 and due at 50; "
+        "tick at 40 is empty and tick at 50 removes two per category.",
+        ("Release A at 30", "Release B at raw 20", "Tick at 40", "Tick at 50"),
+        [
+            (
+                "Both", "info",
+                ("A due at 50", "A50 then B50\nin both lists", "Empty\n(due at 50)", "Two per category"),
+            ),
+        ],
+    ),
+    "cross-queue.svg": (
+        "Category priority can run against deadlines",
+        "At 53 Python removes the superseded entry due at 53 then the dead letters "
+        "due at 13 in order y then a. At 52 Rust removes the superseded entries due "
+        "at 51 and 52 before the dead letters due at 11 and 12.",
+        ("Tick", "Superseded first", "Then dead letters"),
+        [
+            ("Python", "info", ("Tick at 53", "s due at 53", "y, then a\nBoth due at 13")),
+            ("Rust", "ok", ("Tick at 52", "A due at 51\nB due at 52", "A due at 11\nB due at 12")),
+        ],
+    ),
+    "partial-tick.svg": (
+        "Backward clock holds at 20; partial stops only on corrupted state",
+        "With the clock backward at renewal and tick 15, both Python and Rust hold time at 20: "
+        "both lapse A at 20, decay the stale entry, renew B to 30, and lapse and decay B at 30. "
+        "On a hand-built corrupted state where B is leased at max_consecutive_expiries, Python "
+        "commits TickMovesTimeOn and A before rejecting B on ExpiriesWithinLimit.",
+        ("Before tick", "Tick at raw 15", "State after tick", "At tick 30"),
+        [
+            (
+                "Both\n(backward clock)", "ok",
+                (
+                    "A and stale due\nB due at 30",
+                    "A lapsed at 20\nOne superseded decay",
+                    "A queued, B leased",
+                    "B lapsed at 30\nOne dead-letter decay",
+                ),
+            ),
+            (
+                "Python on\ncorrupted state", "warn",
+                (
+                    "A due, B at cap\nStale entry due",
+                    "TickMovesTimeOn, A\nreject B before decay",
+                    "A queued, B leased\nStale entry remains",
+                    "—",
+                ),
+            ),
+        ],
+    ),
+}
+
+
+DECISION_DIAGRAMS = {
     "defect.svg": defect,
     "held-record.svg": held_record,
     "lease-end.svg": lease_end,
@@ -324,11 +507,19 @@ DIAGRAMS = {
 }
 
 
+def diagrams():
+    for name, draw in DECISION_DIAGRAMS.items():
+        yield DECISION_0020 / name, draw()
+    for name, flow in TICK_FLOWS.items():
+        yield TICK_ORDER / name, tick_flow(*flow)
+    for name, timeline in TICK_TIMELINES.items():
+        yield TICK_ORDER / name, tick_timeline(*timeline)
+
+
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    for name, draw in DIAGRAMS.items():
-        path = OUT / name
-        path.write_text(draw(), encoding="utf-8")
+    for path, content in diagrams():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
         print(path.relative_to(ROOT))
     return 0
 

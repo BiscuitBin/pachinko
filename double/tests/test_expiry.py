@@ -18,21 +18,26 @@ same deterministic setup twice: two queues with the same history.
 
 import unittest
 from collections.abc import Callable
+from dataclasses import replace
+from unittest.mock import patch
 
-from pachinko_double import decay
-from pachinko_double.effects import FakeClock
-from pachinko_double.expiry import LEASE_EXPIRES_AT, LEASE_LAPSED, LeaseExpiresAt, LeaseLapsed
+from pachinko_double import decay, expiry
+from pachinko_double.config import Config
+from pachinko_double.effects import FakeClock, SequentialLeaseIds, is_uuid_v7
+from pachinko_double.expiry import LEASE_EXPIRES_AT, LEASE_LAPSED, TICK, LeaseExpiresAt, LeaseLapsed, Tick
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.invariants import check
+from pachinko_double.invariants import InvariantsBroken, check
 from pachinko_double.lease_end import Freed
 from pachinko_double.model import (
-    Consumer,
     DeadLetter,
+    Duration,
     Lease,
     LeaseStatus,
     Mark,
     Pocket,
+    PocketFate,
     PocketStatus,
+    PublishOutcome,
     Record,
     RecordStatus,
     ShedReason,
@@ -46,12 +51,11 @@ from pachinko_double.rules import Registry, Table, dispatch
 from . import fixtures
 from .fixtures import (
     DEAD_LETTER_TTL,
-    PUBLISHER,
     SUPERSEDED_TTL,
     T0,
     batch,
     keys,
-    publish_answers_nothing,
+    new_queue,
     refused,
     scenario_queue,
 )
@@ -68,7 +72,7 @@ def at(millis: int) -> int:
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
+    queue.publish(pocket_key, record_key, rank, payload)
 
 
 def record(queue: Queue, pocket_key: str, record_key: str) -> Record:
@@ -121,7 +125,9 @@ class LapseTest(unittest.TestCase):
         clock.set(at(9))
         before = queue.snapshot()
         self.assertEqual(queue.tick().lapsed, ())
-        self.assertEqual(queue.snapshot(), before, "a tick before expiry changed the queue")
+        self.assertEqual(
+            queue.snapshot(), replace(before, latest=at(9)), "a tick before expiry moves only the latest time"
+        )
         clock.set(at(10))
         report = queue.tick()
         self.assertEqual(len(report.lapsed), 1)
@@ -141,8 +147,8 @@ class LapseTest(unittest.TestCase):
         for later in (10, 20, 1_000):
             clock.set(at(later))
             self.assertEqual(queue.tick().lapsed, (), "a lease lapsed twice")
-        self.assertEqual(queue.snapshot(), after)
-        (pocket,) = after.pockets_keyed("a")
+            self.assertEqual(queue.snapshot(), replace(after, latest=at(later)))
+        (pocket,) = queue.snapshot().pockets_keyed("a")
         self.assertEqual(pocket.consecutive_expiries, 1)
 
 
@@ -205,7 +211,9 @@ class BranchATest(unittest.TestCase):
         self.tick_then_refused(first, lease_id, lambda: first.release("c1", lease_id))
         second, _, lease_id = late()
         fresh = second.snapshot().next_position
-        second.release("c1", lease_id)
+        released = second.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, lease_id))
         (ended,) = second.snapshot().leases
         self.assertEqual((ended.id, ended.status, ended.ended_at), (lease_id, LeaseStatus.RELEASED, at(11)))
         self.assertEqual(second.snapshot().active_leases_by_pocket["a"], ())
@@ -219,24 +227,25 @@ class BranchATest(unittest.TestCase):
         first, _, lease_id = late()
         self.tick_then_refused(first, lease_id, lambda: first.ack("c1", lease_id, "k"))
         second, _, lease_id = late()
-        second.ack("c1", lease_id, "k")
+        self.assertEqual(second.ack("c1", lease_id, "k"), at(21))
         self.assertEqual(record(second, "a", "k").mark, Mark.ACKED)
         self.extended_and_survives(second, lease_id)
 
-    # The pull half of S067. The Rust's batch carries `expires_at`; the double
-    # reads it from the snapshot's lease (spec note N13).
+    # The pull half of S067: both the Rust and the double's batch answer
+    # `expires_at`, checked alongside the snapshot's lease.
     # scenario: S067
     def test_a_pull_after_expires_at_but_before_the_lapse_extends_the_lease(self) -> None:
         first, _, lease_id = late()
         first.tick()
         again = batch(first, "c1", 10)
         self.assertEqual(again.pocket, "a")
+        self.assertEqual(again.expires_at, at(21))
         self.assertNotEqual(again.lease, lease_id, "a new lease")
         self.assertEqual(keys(again), ["k"], "the record is handed out again")
         self.assertEqual(check(first.snapshot()), ())
         second, _, lease_id = late()
         within = batch(second, "c1", 10)
-        self.assertEqual(within.lease, lease_id)
+        self.assertEqual((within.lease, within.expires_at), (lease_id, at(21)))
         self.assertEqual(within.records, (), "the record is still held")
         self.extended_and_survives(second, lease_id)
 
@@ -246,7 +255,7 @@ class BranchATest(unittest.TestCase):
         first, _, lease_id = late()
         self.tick_then_refused(first, lease_id, lambda: first.nack("c1", lease_id, "k"))
         second, _, lease_id = late()
-        second.nack("c1", lease_id, "k")
+        self.assertEqual(second.nack("c1", lease_id, "k"), at(21))
         nacked = record(second, "a", "k")
         self.assertEqual((nacked.mark, nacked.nacked_at), (Mark.NACKED, at(11)))
         self.extended_and_survives(second, lease_id)
@@ -290,7 +299,7 @@ class ExpiryRulesTest(unittest.TestCase):
         for later in (10, 11, 1_000):
             clock.set(at(later))
             self.assertEqual(queue.tick().lapsed, (), "a released lease lapsed")
-        self.assertEqual(queue.snapshot(), after)
+            self.assertEqual(queue.snapshot(), replace(after, latest=at(later)))
         self.assertEqual(pocket(queue, "a").consecutive_expiries, 0)
 
     # scenario: S060
@@ -300,6 +309,7 @@ class ExpiryRulesTest(unittest.TestCase):
         position = pocket(queue, "a").position
         first = batch(queue, "c1", 10)
         self.assertEqual(keys(first), ["a1", "a2"])
+        self.assertEqual(pocket(queue, "a").position, position, "a claim leaves the position")
         lapse(self, queue, clock)
         found = pocket(queue, "a")
         self.assertEqual(
@@ -314,6 +324,26 @@ class ExpiryRulesTest(unittest.TestCase):
         self.assertNotEqual(second.lease, first.lease)
         self.assertEqual(keys(second), ["a1", "a2"])
 
+    def test_two_lapsed_pockets_are_claimed_in_their_old_order_whichever_lapses_first(self) -> None:
+        # No catalog row covers two lapses, so it is untagged.
+        for first, lapses in (("a", (10, 11)), ("b", (11, 12))):
+            with self.subTest(first=first):
+                queue, clock = two_pockets()
+                publish(queue, "c", "c1", 1, b"c1")
+                lease_id = batch(queue, "c1", 10).lease
+                clock.set(at(1))
+                self.assertEqual(batch(queue, "c2", 10).pocket, "b")
+                if first == "b":
+                    # Renewed at 2, a's lease outlives b's by 1 ms.
+                    clock.set(at(2))
+                    queue.renew("c1", lease_id)
+                for later, order in zip(lapses, ([first, "c"], ["a", "b", "c"])):
+                    clock.set(at(later))
+                    self.assertEqual(len(queue.tick().lapsed), 1)
+                    self.assertEqual(pocket_order(queue.snapshot()), order)
+                claims = [batch(queue, consumer, 10).pocket for consumer in ("c1", "c2", "c3")]
+                self.assertEqual(claims, ["a", "b", "c"])
+
     # scenario: S061
     def test_a_lapse_with_no_records_idles_the_pocket(self) -> None:
         queue, clock = two_pockets()
@@ -323,7 +353,7 @@ class ExpiryRulesTest(unittest.TestCase):
         report = lapse(self, queue, clock)
         self.assertEqual((report.lapsed[0].status, report.lapsed[0].ended_at), (LeaseStatus.EXPIRED, at(10)))
         found = pocket(queue, "a")
-        self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.IDLE, 1))
+        self.assertEqual((found.status, found.position, found.consecutive_expiries), (PocketStatus.IDLE, None, 1))
         self.assertEqual(pocket_order(queue.snapshot()), ["b"])
 
     # scenario: S062
@@ -336,11 +366,11 @@ class ExpiryRulesTest(unittest.TestCase):
         report = claim_and_lapse(self, queue, clock, "a")
         self.assertEqual(report.lapsed[0].status, LeaseStatus.EXPIRED)
         found = pocket(queue, "a")
-        self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.PARKED, 3))
+        self.assertEqual((found.status, found.position, found.consecutive_expiries), (PocketStatus.PARKED, None, 3))
         self.assertEqual(record(queue, "a", "a1").status, RecordStatus.QUEUED)
         self.assertEqual(batch(queue, "c2", 10).pocket, "b")
         fresh = queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "a", "a3", 1, b"a3")
+        self.assertIs(queue.publish("a", "a3", 1, b"a3"), PublishOutcome.NEW_KEY)
         self.assertEqual(record(queue, "a", "a3").position, fresh)
         found = pocket(queue, "a")
         self.assertEqual(
@@ -467,18 +497,17 @@ class ExpiryCountTest(unittest.TestCase):
         self.assertEqual(count(), (PocketStatus.LEASED, 1))
         refused(self, queue, RecordNotHeld, lambda: queue.ack("c1", lease_id, "b1"))
         self.assertEqual(count(), (PocketStatus.LEASED, 1), "a refused ack")
-        queue.ack("c1", lease_id, "a1")
+        self.assertEqual(queue.ack("c1", lease_id, "a1"), at(20))
         self.assertEqual(count(), (PocketStatus.LEASED, 0), "an ack")
         lapse(self, queue, clock)
         self.assertEqual(count(), (PocketStatus.QUEUED, 1))
         self.assertEqual(pocket_order(queue.snapshot()), ["a", "b"], "kept at the front")
         # An ack of a record with a newer version deferred behind it resets the
-        # count too. The Rust's publish answers Superseded; the double's
-        # answers nothing, which the test asserts, and defers (spec note N32).
+        # count too.
         lease_id = batch(queue, "c1", 10).lease
-        publish_answers_nothing(self, queue, "a", "a2", 2, b"newer")
+        self.assertIs(queue.publish("a", "a2", 2, b"newer"), PublishOutcome.SUPERSEDED)
         self.assertIsNotNone(record(queue, "a", "a2").deferred_position)
-        queue.ack("c1", lease_id, "a2")
+        self.assertEqual(queue.ack("c1", lease_id, "a2"), at(30))
         self.assertEqual(count(), (PocketStatus.LEASED, 0), "an ack with a version deferred")
         # From there it parks on the third lapse, not the second.
         lapse(self, queue, clock)
@@ -518,7 +547,7 @@ class ParkedTest(unittest.TestCase):
     def test_a_supersede_revives_a_parked_pocket(self) -> None:
         queue, _ = parked(self)
         fresh = queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "a", "a1", 2, b"x")
+        self.assertIs(queue.publish("a", "a1", 2, b"x"), PublishOutcome.SUPERSEDED)
         self.assertEqual(record(queue, "a", "a1").rank, 2)
         found = pocket(queue, "a")
         self.assertEqual(
@@ -530,21 +559,20 @@ class ParkedTest(unittest.TestCase):
         self.assertEqual(check(queue.snapshot()), ())
         # A publish into a pocket that does not exist creates it; nothing is revived.
         other, _ = parked(self)
-        publish_answers_nothing(self, other, "z", "z1", 1, b"z")
+        self.assertIs(other.publish("z", "z1", 1, b"z"), PublishOutcome.CREATED)
         self.assertEqual(pocket(other, "a").status, PocketStatus.PARKED)
 
     # scenario: S092
     def test_a_stale_publish_into_a_parked_pocket_leaves_it_parked_with_its_count(self) -> None:
         queue, clock = parked(self)
         before = queue.snapshot()
-        position = pocket(queue, "a").position
         now = at(3 * TTL)
         self.assertEqual(clock.now(), now)
-        publish_answers_nothing(self, queue, "a", "a1", 0, b"x")
+        self.assertIs(queue.publish("a", "a1", 0, b"x"), PublishOutcome.STALE)
         found = pocket(queue, "a")
         self.assertEqual(
             (found.status, found.position, found.consecutive_expiries),
-            (PocketStatus.PARKED, position, 3),
+            (PocketStatus.PARKED, None, 3),
             "a stale publish touches nothing",
         )
         state = queue.snapshot()
@@ -570,7 +598,7 @@ class ParkedTest(unittest.TestCase):
         lease_id = batch(queue, "c2", 10).lease
         self.assertEqual(pocket(queue, "b").status, PocketStatus.LEASED)
         # A publish into a pocket that is not parked leaves it where it is.
-        publish_answers_nothing(self, queue, "b", "b2", 1, b"b2")
+        self.assertIs(queue.publish("b", "b2", 1, b"b2"), PublishOutcome.NEW_KEY)
         self.assertEqual(pocket(queue, "b").status, PocketStatus.LEASED)
         queue.release("c2", lease_id)
         for later in (1_000, 1_000_000):
@@ -596,14 +624,13 @@ class ParkedTest(unittest.TestCase):
         self.assertEqual(batch(queue, "c2", 10).pocket, "c")
         # Now a is parked, b idle and c leased: only d is claimable.
         self.assertEqual(batch(queue, "c3", 10).pocket, "d")
-        queue.consumer_joins("c4")
         self.assertIsInstance(queue.pull("c4", 10), NoPocketAvailable)
         self.assertEqual(check(queue.snapshot()), ())
 
 
 class OneStrictOrderTest(unittest.TestCase):
-    # The Rust's step is its one_strict_order: the pocket positions and the
-    # record positions are each distinct and below next_position (the four
+    # The Rust's step is its one_strict_order: the positions of the queued and
+    # leased pockets and the record positions are each distinct and below next_position (the four
     # position invariants), the records of each pocket have distinct
     # positions, and its stored pocket order is the queued pockets sorted by
     # position. The double stores no pocket order, since it is the queued
@@ -615,7 +642,8 @@ class OneStrictOrderTest(unittest.TestCase):
 
         def step() -> None:
             state = queue.snapshot()
-            pockets = [p.position for p in state.pockets]
+            active = (PocketStatus.QUEUED, PocketStatus.LEASED)
+            pockets = [p.position for p in state.pockets if p.status in active]
             records = [r.position for r in state.records]
             self.assertEqual(len(pockets), len(set(pockets)), "UniquePocketPosition")
             self.assertEqual(len(records), len(set(records)), "UniqueRecordPosition")
@@ -672,10 +700,9 @@ class LapseTablesTest(unittest.TestCase):
         ended_at = None if lease_status is LeaseStatus.ACTIVE else T0 + 5
         return fixtures.snapshot(
             config=fixtures.config(max_consecutive_expiries=3),
-            consumers=(Consumer("c1"),),
             pockets=(fixtures.pocket("p", pocket_status, position=0, consecutive_expiries=count),),
             records=(fixtures.held("p", "k", position=1, mark=mark, nacked_at=T0 if mark is Mark.NACKED else None),),
-            leases=(fixtures.lease("lease-1", "p", "c1", lease_status, T0, expires_at, ended_at),),
+            leases=(fixtures.lease(fixtures.v7(0, 1), "p", "c1", lease_status, T0, expires_at, ended_at),),
         )
 
     def run_table(self, table: Table, state: Snapshot, trigger: object) -> tuple[str | None, RecordingOutcome]:
@@ -692,13 +719,15 @@ class LapseTablesTest(unittest.TestCase):
             (1, Mark.NACKED): "LeaseExpiryIdlesEmptyPocket",
             (2, Mark.ACKED): "LeaseExpiryParksPocket",
         }
+        event_at = self.NOW - 3
         for (count, mark), expected in cases.items():
             with self.subTest(count=count, mark=mark.value):
-                name, outcome = self.run_table(LEASE_LAPSED, self.state(count, mark=mark), LeaseLapsed("lease-1"))
+                state = self.state(count, mark=mark, expires_at=event_at)
+                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed(fixtures.v7(0, 1), event_at))
                 self.assertEqual(name, expected)
                 (ended,) = (e for kind, e in outcome.writes if kind == "replace" and isinstance(e, Lease))
-                self.assertEqual((ended.status, ended.ended_at), (LeaseStatus.EXPIRED, self.NOW))
-                self.assertIn(("emit", Freed("lease-1", "k", self.NOW)), outcome.writes)
+                self.assertEqual((ended.status, ended.ended_at), (LeaseStatus.EXPIRED, event_at))
+                self.assertIn(("emit", Freed(fixtures.v7(0, 1), "k", event_at)), outcome.writes)
                 self.assertEqual(outcome.allotted, 0, "no expiry rule allots a position")
 
     def test_the_lapse_answers_nothing_when_its_guards_fail(self) -> None:
@@ -710,23 +739,23 @@ class LapseTablesTest(unittest.TestCase):
         }
         for case, state in cases.items():
             with self.subTest(case=case):
-                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed("lease-1"))
+                name, outcome = self.run_table(LEASE_LAPSED, state, LeaseLapsed(fixtures.v7(0, 1), self.NOW))
                 self.assertEqual((name, outcome.writes, outcome.answers), (None, [], []))
 
     def test_lease_lapses_emits_the_lapse_only_for_an_active_lease(self) -> None:
-        name, outcome = self.run_table(LEASE_EXPIRES_AT, self.state(), LeaseExpiresAt("lease-1"))
-        self.assertEqual((name, outcome.writes), ("LeaseLapses", [("emit", LeaseLapsed("lease-1"))]))
+        name, outcome = self.run_table(LEASE_EXPIRES_AT, self.state(), LeaseExpiresAt(fixtures.v7(0, 1)))
+        self.assertEqual((name, outcome.writes), ("LeaseLapses", [("emit", LeaseLapsed(fixtures.v7(0, 1), self.NOW))]))
         for status in (LeaseStatus.RELEASED, LeaseStatus.EXPIRED):
             with self.subTest(status=status.value):
                 state = self.state(lease_status=status, pocket_status=PocketStatus.QUEUED)
-                name, outcome = self.run_table(LEASE_EXPIRES_AT, state, LeaseExpiresAt("lease-1"))
+                name, outcome = self.run_table(LEASE_EXPIRES_AT, state, LeaseExpiresAt(fixtures.v7(0, 1)))
                 self.assertEqual((name, outcome.writes), (None, []))
 
     def test_a_decay_answers_nothing_for_an_entry_no_longer_in_its_queue(self) -> None:
         kept, gone = fixtures.shed(rank=1), fixtures.shed(rank=2)
         letter, other = fixtures.letter(rank=1), fixtures.letter(rank=2)
         state = fixtures.snapshot(
-            consumers=(Consumer("c"),), pockets=(fixtures.pocket("p"),), superseded=(kept,), dead_letters=(letter,)
+            pockets=(fixtures.pocket("p"),), superseded=(kept,), dead_letters=(letter,)
         )
         for table, present, absent in (
             (
@@ -743,3 +772,249 @@ class LapseTablesTest(unittest.TestCase):
                 self.assertIsNotNone(name)
                 name, outcome = self.run_table(table, state, absent)
                 self.assertEqual((name, outcome.writes, outcome.answers), (None, [], []))
+
+
+class LatestTimeAndTickOrderTest(unittest.TestCase):
+    # scenario: S101
+    def test_a_tick_with_nothing_due_moves_latest_and_every_clock_rule_holds_a_backward_clock(self) -> None:
+        queue, clock = short(superseded_ttl=10, dead_letter_ttl=10)
+        self.assertIsNone(queue.snapshot().latest)
+        self.assertEqual(clock.reads, 0)
+
+        clock.set(at(50))
+        self.assertEqual(queue.tick(), TickReport())
+        self.assertEqual(clock.reads, 1)
+        self.assertEqual(queue.snapshot().latest, at(50))
+
+        clock.set(at(20))
+        self.assertEqual(queue.tick(), TickReport())
+        self.assertEqual(clock.reads, 2)
+        self.assertEqual(queue.snapshot().latest, at(50))
+
+        publish(queue, "pk", "k", 2, b"k2")
+        publish(queue, "pk", "k", 1, b"k-stale")
+        publish(queue, "pk", "k", 3, b"k3")
+        publish(queue, "pk", "q", 1, b"q1")
+        self.assertEqual(queue.snapshot().latest, at(50))
+
+        first_batch = batch(queue, "c1", 10)
+        lease_id = first_batch.lease
+        self.assertEqual(lease_id, fixtures.v7(at(50), 0))
+        self.assertEqual(first_batch.expires_at, at(60))
+        (granted,) = queue.snapshot().leases
+        self.assertEqual((granted.granted_at, granted.expires_at), (at(50), at(60)))
+        within = batch(queue, "c1", 0)
+        self.assertEqual((within.lease, within.expires_at), (lease_id, at(60)))
+
+        self.assertEqual(queue.ack("c1", lease_id, "k"), at(60))
+        k_view = record(queue, "pk", "k")
+        self.assertEqual(
+            (k_view.mark, k_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.ACKED, None, at(60), at(50)),
+        )
+        self.assertEqual(queue.ack("c1", lease_id, "k"), at(60))
+        k_repeat = record(queue, "pk", "k")
+        self.assertEqual(
+            (k_repeat.mark, k_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.ACKED, None, at(60), at(50)),
+        )
+        self.assertEqual(queue.nack("c1", lease_id, "q"), at(60))
+        q_view = record(queue, "pk", "q")
+        self.assertEqual(
+            (q_view.mark, q_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.NACKED, at(50), at(60), at(50)),
+        )
+        self.assertEqual(queue.nack("c1", lease_id, "q"), at(60))
+        q_repeat = record(queue, "pk", "q")
+        self.assertEqual(
+            (q_repeat.mark, q_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
+            (Mark.NACKED, at(50), at(60), at(50)),
+        )
+        self.assertEqual(queue.renew("c1", lease_id), at(60))
+        (renewed,) = queue.snapshot().leases
+        self.assertEqual(renewed.expires_at, at(60))
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.IDLE)
+        self.assertEqual(released, (PocketFate.IDLE, lease_id))
+        self.assertEqual(queue.snapshot().leases[-1].ended_at, at(50))
+        self.assertEqual(queue.snapshot().superseded[0].shed_at, at(50))
+        self.assertEqual(queue.snapshot().dead_letters[0].nacked_at, at(50))
+        self.assertEqual(queue.snapshot().dead_letters[0].expires_at, at(60))
+
+        publish(queue, "pk", "q", 1, b"q-empty")
+        empty_lease = batch(queue, "c1", 10).lease
+        self.assertEqual(queue.ack("c1", empty_lease, "q"), at(60))
+        released_empty = queue.release("c1", empty_lease)
+        self.assertIs(released_empty[0], PocketFate.IDLE)
+        self.assertEqual(released_empty, (PocketFate.IDLE, empty_lease))
+        self.assertEqual(queue.snapshot().leases[-1].ended_at, at(50))
+
+        publish(queue, "pk", "m", 1, b"m")
+        expiring_lease = batch(queue, "c1", 10).lease
+        clock.set(at(59))
+        queue.tick()
+        self.assertEqual(queue.snapshot().latest, at(59))
+        clock.set(at(60))
+        report = queue.tick()
+        self.assertEqual([lease.id for lease in report.lapsed], [expiring_lease])
+        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (2, 1))
+        self.assertEqual(queue.snapshot().latest, at(60))
+        self.assertEqual(check(queue.snapshot()), ())
+
+    # scenario: S102
+    def test_a_tick_judges_due_lapses_and_decays_at_latest_not_a_backward_clock_reading(self) -> None:
+        cfg = Config(lease_ttl=10, superseded_ttl=20, dead_letter_ttl=30)
+        clock = FakeClock(0)
+        queue = Queue(cfg, clock=clock, lease_ids=SequentialLeaseIds())
+
+        publish(queue, "dl", "d", 1, b"d")
+        clock.set(60)
+        dl = batch(queue, "c_dl", 10).lease
+        queue.nack("c_dl", dl, "d")
+        clock.set(65)
+        queue.release("c_dl", dl)  # expires at 95
+
+        publish(queue, "sh", "s", 2, b"s2")
+        clock.set(75)
+        publish(queue, "sh", "s", 1, b"s1")  # expires at 95
+
+        publish(queue, "lp", "l", 1, b"l")
+        clock.set(85)
+        l1 = batch(queue, "c_lp", 10).lease  # expires at 95
+
+        publish(queue, "other", "o", 1, b"o")
+        other = batch(queue, "c_other", 10).lease
+        clock.set(100)
+        queue.renew("c_other", other)
+        self.assertEqual(queue.snapshot().latest, 100)
+
+        clock.set(90)
+        reads = clock.reads
+        report = queue.tick()
+        self.assertEqual(clock.reads, reads + 1, "one clock read for the tick")
+        self.assertEqual([(lease.id, lease.status, lease.ended_at) for lease in report.lapsed], [(l1, LeaseStatus.EXPIRED, 100)])
+        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (1, 1))
+        after = queue.snapshot()
+        self.assertEqual((after.superseded, after.dead_letters, after.latest), ((), (), 100))
+
+        # Zero TTLs: entries created when the lapse runs decay in the same tick, still at latest 100.
+        zclock = FakeClock(0)
+        zqueue = Queue(
+            Config(lease_ttl=10, superseded_ttl=0, dead_letter_ttl=0),
+            clock=zclock,
+            lease_ids=SequentialLeaseIds(),
+        )
+        publish(zqueue, "z", "u", 1, b"u1")
+        publish(zqueue, "z", "n", 1, b"n1")
+        zclock.set(90)
+        zl = batch(zqueue, "c1", 10).lease
+        publish(zqueue, "z", "u", 2, b"u2")
+        zqueue.nack("c1", zl, "n")
+        publish(zqueue, "aux", "x", 1, b"x")
+        aux = batch(zqueue, "c2", 10).lease
+        zclock.set(100)
+        zqueue.renew("c2", aux)
+        zclock.set(90)
+        zreads = zclock.reads
+        zreport = zqueue.tick()
+        self.assertEqual(zclock.reads, zreads + 1)
+        self.assertEqual([lease.id for lease in zreport.lapsed], [zl])
+        self.assertEqual((zreport.decayed_superseded, zreport.decayed_dead_letters), (1, 1))
+        self.assertEqual((zqueue.snapshot().superseded, zqueue.snapshot().dead_letters), ((), ()))
+
+    # scenario: S103
+    def test_equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts(self) -> None:
+        cfg = Config(lease_ttl=10, superseded_ttl=10, dead_letter_ttl=10)
+        clock = FakeClock(T0)
+        queue = Queue(cfg, clock=clock, lease_ids=SequentialLeaseIds())
+
+        for pk in ("first", "second"):
+            for key in ("u", "n"):
+                publish(queue, pk, key, 1, pk.encode())
+        first = batch(queue, "c1", 10).lease
+        second = batch(queue, "c2", 10).lease
+        self.assertTrue(is_uuid_v7(first) and is_uuid_v7(second) and second > first)
+
+        for pk in ("first", "second"):
+            publish(queue, pk, "u", 2, b"next")
+        clock.set(at(5))
+        # Extend in the reverse of grant order so renewal order ([second, first])
+        # differs from grant order ([first, second]) while both share the same expiry.
+        queue.nack("c2", second, "n")
+        queue.nack("c1", first, "n")
+
+        clock.set(at(15))
+        report = queue.tick()
+        self.assertEqual([lease.id for lease in report.lapsed], [first, second])
+        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (0, 0))
+        snap = queue.snapshot()
+        self.assertEqual(
+            [(s.pocket, s.key, s.shed_at, s.expires_at) for s in snap.superseded],
+            [("first", "u", at(15), at(25)), ("second", "u", at(15), at(25))],
+        )
+        self.assertEqual(
+            [(d.pocket, d.key, d.nacked_at, d.expires_at) for d in snap.dead_letters],
+            [("first", "n", at(5), at(25)), ("second", "n", at(5), at(25))],
+        )
+
+        clock.set(at(25))
+        decay_report = queue.tick()
+        self.assertEqual(decay_report, TickReport(lapsed=(), decayed_superseded=2, decayed_dead_letters=2))
+        after = queue.snapshot()
+        self.assertEqual((after.superseded, after.dead_letters), ((), ()))
+
+    def test_due_lapses_break_equal_expiries_by_grant_order_not_lease_id(self) -> None:
+        # Through a Queue each id is above the last (T50), so S103 cannot tell grant
+        # order from id order. This pins the key on a hand-built Snapshot, as the
+        # Rust's `Leases` unit test does on its due index: the snapshot lists leases
+        # in grant order, and here their ids descend.
+        pockets = tuple(
+            fixtures.pocket(key, PocketStatus.LEASED, position=position)
+            for position, key in enumerate(("a", "b", "c"))
+        )
+        first = fixtures.lease(fixtures.v7(0, 20), "a", "c1", expires_at=10)
+        second = fixtures.lease(fixtures.v7(0, 10), "b", "c2", expires_at=10)
+        earlier = fixtures.lease(fixtures.v7(0, 30), "c", "c3", expires_at=5)
+        state = fixtures.snapshot(pockets=pockets, leases=(first, second, earlier))
+        self.assertEqual(expiry.due_lapses(state, 10), (earlier, first, second))
+
+
+class PartialTickTest(unittest.TestCase):
+    def _corrupted_queue(self) -> tuple[Queue, FakeClock]:
+        cfg = Config(lease_ttl=10, superseded_ttl=10, dead_letter_ttl=10, max_consecutive_expiries=2)
+        clock = FakeClock(0)
+        queue = Queue(cfg, clock=clock, lease_ids=SequentialLeaseIds())
+        queue.publish("a", "k", 1, b"a")
+        queue.publish("b", "k", 1, b"b")
+        queue.publish("stale", "s", 2, b"s2")
+        queue.publish("stale", "s", 1, b"s1")
+        batch(queue, "c1", 10)  # due at 10
+        clock.set(1)
+        batch(queue, "c2", 10)  # due at 11
+        # Corrupt b's pocket to sit at max_consecutive_expiries while leased; pre-tick state satisfies every invariant.
+        queue._state.pockets["b"] = replace(queue._state.pockets["b"], consecutive_expiries=2)
+        self.assertEqual(check(queue.snapshot()), ())
+        return queue, clock
+
+    def test_a_tick_commits_valid_outcomes_before_an_invariant_failure_stops_it(self) -> None:
+        natural, c_natural = self._corrupted_queue()
+        c_natural.set(15)
+        with self.assertRaisesRegex(InvariantsBroken, "ExpiriesWithinLimit"):
+            natural.tick()
+        after_natural = natural.snapshot()
+        self.assertEqual(after_natural.latest, 15)
+        self.assertEqual(after_natural.pockets_keyed("a")[0].status, PocketStatus.QUEUED)
+        self.assertEqual(after_natural.pockets_keyed("b")[0].status, PocketStatus.LEASED)
+        self.assertEqual(len(after_natural.superseded), 1)
+
+        reversed_q, c_reversed = self._corrupted_queue()
+        c_reversed.set(15)
+        original = expiry.due_lapses
+        with patch.object(expiry, "due_lapses", lambda state, at: original(state, at)[::-1]):
+            with self.assertRaisesRegex(InvariantsBroken, "ExpiriesWithinLimit"):
+                reversed_q.tick()
+        after_reversed = reversed_q.snapshot()
+        self.assertEqual(after_reversed.latest, 15)
+        self.assertEqual(after_reversed.pockets_keyed("a")[0].status, PocketStatus.LEASED)
+        self.assertEqual(after_reversed.pockets_keyed("b")[0].status, PocketStatus.LEASED)
+        self.assertEqual(len(after_reversed.superseded), 1)

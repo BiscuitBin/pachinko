@@ -1,11 +1,14 @@
 //! The closed-loop workloads: `publish`, `batch`, `consume` and `mix`.
 //!
 //! Each client is a std thread with its own [`Client`], so its own keep-alive
-//! connection. A thread joins its publisher or consumer, then waits at the ready
-//! barrier; the clock starts when every thread has reached it, before any thread
-//! passes the go barrier, so the joins and any fill are outside the timed window
-//! and no unit is counted before the clock starts. Each thread then sends, reads the whole
-//! reply, checks it and counts it, and sends the next, until the window closes.
+//! connection. A thread builds its client, then waits at the ready barrier; the
+//! clock starts when every thread has reached it, before any thread passes the go
+//! barrier, so any fill is outside the timed window and no unit is counted before
+//! the clock starts. Nothing joins: a publish names no publisher, and the service
+//! accepts a consumer id the first time it is sent. So a client's first timed
+//! request also opens its connection, and those connects are inside the window.
+//! Each thread then sends, reads the whole reply, checks it and counts it, and
+//! sends the next, until the window closes.
 //! The first error stops the whole run: a run with any error has no rate.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -180,20 +183,12 @@ fn outcome(
     }
 }
 
-/// A publisher's client: joined under `{prefix}-t{thread}`.
-fn publisher(options: &Options, run: usize, thread: usize) -> Result<(Client, String), String> {
-    let client = Client::new(&options.base_url);
-    let id = format!("{}-t{thread}", prefix(run));
-    client.join_publisher(&id)?;
-    Ok((client, id))
-}
-
-/// A consumer's client: joined under `{prefix}-c{thread}`.
-fn consumer(options: &Options, run: usize, thread: usize) -> Result<(Client, String), String> {
+/// A consumer's client and the id it sends, `{prefix}-c{thread}`: its own per run
+/// and thread, so no two consumers share a lease.
+fn consumer(options: &Options, run: usize, thread: usize) -> (Client, String) {
     let client = Client::new(&options.base_url);
     let id = format!("{}-c{thread}", prefix(run));
-    client.join_consumer(&id)?;
-    Ok((client, id))
+    (client, id)
 }
 
 /// A step publishing one fresh record by `PUT`, counted under `role`.
@@ -202,17 +197,17 @@ fn single_publisher(
     run: usize,
     thread: usize,
     role: usize,
-) -> Result<impl FnMut() -> Result<Step, String>, String> {
-    let (client, id) = publisher(options, run, thread)?;
+) -> impl FnMut() -> Result<Step, String> {
+    let client = Client::new(&options.base_url);
     let payload = zero_payload(options.payload_bytes);
     let pockets = options.pockets;
     let mut sequence = 0_u64;
-    Ok(move || {
+    move || {
         sequence += 1;
         let key = format!("r{run}-t{thread}-{sequence}");
-        client.publish(&id, &next_pocket(pockets), &key, &payload)?;
+        client.publish(&next_pocket(pockets), &key, &payload)?;
         Ok(Step::Counted { role, count: 1 })
-    })
+    }
 }
 
 /// A step publishing one batch of `rows` fresh rows, counted in rows the reply
@@ -223,12 +218,12 @@ pub(crate) fn batch_publisher(
     run: usize,
     thread: usize,
     tag: &'static str,
-) -> Result<impl FnMut() -> Result<Step, String>, String> {
-    let (client, id) = publisher(options, run, thread)?;
+) -> impl FnMut() -> Result<Step, String> {
+    let client = Client::new(&options.base_url);
     let payload = zero_payload(options.payload_bytes);
     let (pockets, rows) = (options.pockets, options.rows);
     let mut sequence = 0_u64;
-    Ok(move || {
+    move || {
         let batch: Vec<(String, String)> = (0..rows)
             .map(|_| {
                 sequence += 1;
@@ -238,12 +233,12 @@ pub(crate) fn batch_publisher(
                 )
             })
             .collect();
-        let applied = client.publish_batch(&id, &batch, &payload)?;
+        let applied = client.publish_batch(&batch, &payload)?;
         Ok(Step::Counted {
             role: 0,
             count: u64::try_from(applied).unwrap_or(0),
         })
-    })
+    }
 }
 
 /// What a consumer does when a pull finds no pocket queued.
@@ -263,11 +258,14 @@ pub(crate) fn consuming(
     thread: usize,
     role: usize,
     when_empty: WhenEmpty,
-) -> Result<impl FnMut() -> Result<Step, String>, String> {
-    let (client, id) = consumer(options, run, thread)?;
+) -> impl FnMut() -> Result<Step, String> {
+    let (client, id) = consumer(options, run, thread);
     let limit = options.rows;
-    Ok(move || match client.pull(&id, limit)? {
+    move || match client.pull(&id, limit)? {
         Pull::NoPocket => Ok(empty(when_empty, role)),
+        Pull::NothingClaimed => Err(format!(
+            "pull with limit {limit} was answered nothing_claimed"
+        )),
         Pull::Batch {
             lease_id,
             record_keys,
@@ -282,7 +280,7 @@ pub(crate) fn consuming(
                 count: u64::try_from(record_keys.len()).unwrap_or(0),
             })
         }
-    })
+    }
 }
 
 /// The step a `no_pocket` reply makes under `when_empty`.
@@ -302,7 +300,7 @@ pub(crate) fn publish(options: &Options, run: usize) -> Outcome {
     outcome(
         &["records"],
         timed(options.clients, window, |thread| {
-            single_publisher(options, run, thread, 0)
+            Ok(single_publisher(options, run, thread, 0))
         }),
     )
 }
@@ -313,7 +311,7 @@ pub(crate) fn batch(options: &Options, run: usize) -> Outcome {
     outcome(
         &["rows"],
         timed(options.clients, window, |thread| {
-            batch_publisher(options, run, thread, "r")
+            Ok(batch_publisher(options, run, thread, "r"))
         }),
     )
 }
@@ -353,9 +351,9 @@ fn fill(options: &Options, run: usize) -> Result<(), Vec<String>> {
     }
 }
 
-/// One fill thread: `batches` batches from its own publisher.
+/// One fill thread: `batches` batches from its own client.
 fn fill_thread(filler: &Options, run: usize, thread: usize, batches: usize) -> Result<(), String> {
-    let mut next = batch_publisher(filler, run, thread, "f")?;
+    let mut next = batch_publisher(filler, run, thread, "f");
     for _ in 0..batches {
         next()?;
     }
@@ -378,7 +376,7 @@ pub(crate) fn consume(options: &Options, run: usize) -> Outcome {
     outcome(
         &["acked"],
         timed(options.clients, window, |thread| {
-            consuming(options, run, thread, 0, WhenEmpty::Finish)
+            Ok(consuming(options, run, thread, 0, WhenEmpty::Finish))
         }),
     )
 }
@@ -389,12 +387,12 @@ pub(crate) fn mix(options: &Options, run: usize) -> Outcome {
     let window = Duration::from_secs(options.seconds);
     let measured = timed(options.clients, window, |thread| {
         let mut publish = if thread % 2 == 0 {
-            Some(single_publisher(options, run, thread, 0)?)
+            Some(single_publisher(options, run, thread, 0))
         } else {
             None
         };
         let mut consume = if thread % 2 == 1 {
-            Some(consuming(options, run, thread, 1, WhenEmpty::Wait)?)
+            Some(consuming(options, run, thread, 1, WhenEmpty::Wait))
         } else {
             None
         };

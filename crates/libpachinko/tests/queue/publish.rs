@@ -8,7 +8,7 @@ use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{Mark, Payload, PublishError, PublishOutcome, Rank, RecordKey, Timestamp};
 
 use crate::fixture::{
-    Fixture, SUPERSEDED_TTL, ShedRow, T0, held_as, invariants, keys, letter_rows, shed_rows,
+    Fixture, SUPERSEDED_TTL, ShedRow, T0, config, held_as, invariants, keys, letter_rows, shed_rows,
 };
 
 /// `T0` plus `millis`.
@@ -33,6 +33,7 @@ fn rank_and_payload(fixture: &Fixture, pocket: &str, key: &str) -> (i64, Vec<u8>
 #[test]
 fn a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record() {
     let mut fixture = Fixture::new();
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
     assert_eq!(fixture.snapshot().next_position, Position::new(0));
     assert_eq!(
         fixture.publish("pk", "a", 3, "x"),
@@ -40,13 +41,14 @@ fn a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record() {
     );
     let pocket = fixture.pocket("pk");
     assert_eq!(pocket.status, PocketStatus::Queued);
-    assert_eq!(pocket.position, Position::new(0));
+    assert_eq!(pocket.position, Some(Position::new(0)));
     assert_eq!(pocket.consecutive_expiries, 0);
     let record = fixture.record("pk", "a");
     assert_eq!(record.position, Position::new(1));
     assert_eq!(record.status, RecordStatus::Queued);
     assert_eq!(rank_and_payload(&fixture, "pk", "a"), (3, b"x".to_vec()));
     assert_eq!(fixture.snapshot().next_position, Position::new(2));
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
     assert_eq!(fixture.order(), ["pk"]);
 }
 
@@ -65,7 +67,7 @@ fn a_publish_of_a_new_key_appends_to_an_existing_pocket() {
     );
     let snapshot = fixture.snapshot();
     assert_eq!(snapshot.pockets.len(), 1);
-    assert_eq!(fixture.pocket("pk").position, Position::new(0));
+    assert_eq!(fixture.pocket("pk").position, Some(Position::new(0)));
     let record = fixture.record("pk", "b");
     assert_eq!(
         (record.position, record.status),
@@ -288,10 +290,7 @@ fn payload_bytes_and_keys_round_trip_unchanged() {
         Rank::new(1),
         Payload::new(every_byte.clone()),
     );
-    fixture
-        .queue
-        .publish(&crate::fixture::publisher(), publication)
-        .unwrap();
+    fixture.queue.publish(publication).unwrap();
     let batch = fixture.pull("c1", 1);
     assert_eq!(batch.pocket_key.as_str(), pocket);
     assert_eq!(batch.records[0].key.as_str(), key);
@@ -355,11 +354,11 @@ fn publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order() {
     fixture.publish("first", "b", 1, "b").unwrap();
     fixture.publish("first", "a", 2, "a2").unwrap();
     fixture.publish("first", "a", 0, "a0").unwrap();
-    assert_eq!(fixture.pocket("first").position, Position::new(0));
+    assert_eq!(fixture.pocket("first").position, Some(Position::new(0)));
     assert_eq!(fixture.pocket("first").status, PocketStatus::Queued);
     assert_eq!(fixture.order(), ["first", "second"]);
     invariants::order_is_the_queued_pockets(&fixture.snapshot());
-    assert_eq!(fixture.pull("c1", 0).pocket_key.as_str(), "first");
+    assert_eq!(fixture.pull("c1", 1).pocket_key.as_str(), "first");
 }
 
 /// A publish storm over three pockets and three keys, every publish rule taken.
@@ -582,4 +581,244 @@ fn publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferr
     );
     assert_eq!(shed_rows(&fixture.snapshot()), [stale]);
     assert_eq!(fixture.record("pk", "k").status, deferred);
+}
+
+// scenario: S098
+// obligation: rule-failure.Supersede.3
+// obligation: rule-failure.DropStalePublish.3
+#[test]
+fn an_equal_rank_publish_leaves_the_latest_time_alone() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "q", 2, "q1").unwrap();
+    fixture.at(10);
+    // Advance `latest` to at(10) via a stale publish on another key.
+    fixture.publish("pk", "mark", 2, "m").unwrap();
+    fixture.publish("pk", "mark", 1, "stale").unwrap();
+    assert_eq!(fixture.snapshot().latest, at(10));
+
+    // Equal rank against a queued record leaves `latest` at 10 when clock is 500.
+    fixture.at(500);
+    let before = fixture.snapshot();
+    assert_eq!(
+        fixture.publish("pk", "q", 2, "q2"),
+        Err(PublishError::EqualRank {
+            key: RecordKey::new("q"),
+            rank: Rank::new(2),
+        })
+    );
+    assert_eq!(fixture.snapshot().latest, at(10));
+    assert_eq!(fixture.snapshot(), before);
+
+    // Equal rank against a held record (with other bytes) leaves `latest` at 20.
+    fixture.at(20);
+    let lease = fixture.pull("c1", 10).lease;
+    assert_eq!(fixture.snapshot().latest, at(20));
+    fixture.at(500);
+    let before = fixture.snapshot();
+    assert_eq!(
+        fixture.publish("pk", "q", 2, "other-bytes"),
+        Err(PublishError::EqualRank {
+            key: RecordKey::new("q"),
+            rank: Rank::new(2),
+        })
+    );
+    assert_eq!(fixture.snapshot().latest, at(20));
+    assert_eq!(fixture.snapshot(), before);
+
+    // Equal rank against a deferred rank leaves `latest` alone as well.
+    fixture.at(30);
+    fixture.publish("pk", "q", 5, "v5").unwrap();
+    assert_eq!(fixture.snapshot().latest, at(20));
+    fixture.at(500);
+    let before = fixture.snapshot();
+    assert_eq!(
+        fixture.publish("pk", "q", 5, "v5-other"),
+        Err(PublishError::EqualRank {
+            key: RecordKey::new("q"),
+            rank: Rank::new(5),
+        })
+    );
+    assert_eq!(fixture.snapshot().latest, at(20));
+    assert_eq!(fixture.snapshot(), before);
+    fixture.at(600);
+    fixture.release("c1", lease).unwrap();
+}
+
+// scenario: S099
+// obligation: rule-success.PublishIntoNewPocket
+// obligation: rule-success.PublishNewKey
+// obligation: rule-success.DeferBehindHeldVersion
+// obligation: rule-success.Supersede
+// obligation: rule-success.DropStalePublish
+#[test]
+fn only_supersede_and_drop_stale_publish_advance_the_latest_time() {
+    let mut fixture = Fixture::new();
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
+
+    assert_eq!(
+        fixture.publish("pk", "a", 2, "a1"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
+
+    fixture.at(10);
+    assert_eq!(
+        fixture.publish("pk", "b", 2, "b1"),
+        Ok(PublishOutcome::NewKey)
+    );
+    assert_eq!(fixture.snapshot().latest, Timestamp::default());
+
+    fixture.at(20);
+    assert_eq!(
+        fixture.publish("pk", "a", 1, "a-stale"),
+        Ok(PublishOutcome::Stale)
+    );
+    assert_eq!(fixture.snapshot().latest, at(20));
+
+    fixture.at(30);
+    fixture.pull("c1", 10);
+    assert_eq!(fixture.snapshot().latest, at(30));
+
+    fixture.at(40);
+    assert_eq!(
+        fixture.publish("pk", "a", 4, "a4"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(
+        fixture.snapshot().latest,
+        at(30),
+        "DeferBehindHeldVersion reads no clock"
+    );
+
+    fixture.at(50);
+    assert_eq!(
+        fixture.publish("pk", "a", 6, "a6"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(
+        fixture.snapshot().latest,
+        at(50),
+        "Supersede over a deferred version advances latest"
+    );
+    assert_latest_shed(
+        &fixture,
+        ("pk", "a", 4, "a4", ShedReason::Superseded, at(50)),
+    );
+
+    check_backward_clock_publishes(&mut fixture);
+    invariants::all(&fixture.snapshot());
+}
+
+fn assert_latest_shed(
+    fixture: &Fixture,
+    (pocket, key, rank, payload, reason, stamped): (&str, &str, i64, &str, ShedReason, Timestamp),
+) {
+    assert_eq!(
+        shed_rows(&fixture.snapshot()).last().copied(),
+        Some((
+            pocket,
+            key,
+            rank,
+            payload,
+            reason,
+            stamped,
+            stamped + SUPERSEDED_TTL
+        ))
+    );
+}
+
+fn check_backward_clock_publishes(fixture: &mut Fixture) {
+    fixture.at(60);
+    assert_eq!(
+        fixture.publish("other", "x", 2, "x1"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(fixture.snapshot().latest, at(50));
+
+    fixture.at(25);
+    assert_eq!(
+        fixture.publish("other", "x", 3, "x3"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(fixture.snapshot().latest, at(50));
+    assert_latest_shed(
+        fixture,
+        ("other", "x", 2, "x1", ShedReason::Superseded, at(50)),
+    );
+
+    assert_eq!(
+        fixture.publish("other", "x", 1, "x-stale"),
+        Ok(PublishOutcome::Stale)
+    );
+    assert_eq!(fixture.snapshot().latest, at(50));
+    assert_latest_shed(
+        fixture,
+        ("other", "x", 1, "x-stale", ShedReason::Stale, at(50)),
+    );
+
+    fixture.at(70);
+    assert_eq!(
+        fixture.publish("other", "x", 4, "x4"),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(fixture.snapshot().latest, at(70));
+    assert_latest_shed(
+        fixture,
+        ("other", "x", 3, "x3", ShedReason::Superseded, at(70)),
+    );
+}
+
+// obligation: enum-comparable.PublishOutcome
+#[test]
+fn every_publish_outcome_is_distinct() {
+    assert_ne!(PublishOutcome::Created, PublishOutcome::NewKey);
+    assert_ne!(PublishOutcome::Created, PublishOutcome::Superseded);
+    assert_ne!(PublishOutcome::Created, PublishOutcome::Stale);
+    assert_ne!(PublishOutcome::NewKey, PublishOutcome::Superseded);
+    assert_ne!(PublishOutcome::NewKey, PublishOutcome::Stale);
+    assert_ne!(PublishOutcome::Superseded, PublishOutcome::Stale);
+}
+
+// scenario: S108
+// obligation: rule-success.PublishNewKey
+// obligation: rule-success.ReviveParkedPocket
+#[test]
+fn a_publish_into_a_parked_pocket_with_no_records_revives_it() {
+    let mut cfg = config();
+    cfg.lease_ttl = std::time::Duration::from_millis(10);
+    cfg.max_consecutive_expiries = 1;
+    let mut fixture = Fixture::with_config(cfg);
+    fixture.publish("p", "k1", 1, "v1").unwrap();
+    fixture.publish("other", "o1", 1, "o1").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.ack("c1", lease, "k1").unwrap();
+    fixture.advance(10);
+    fixture.tick();
+    let parked = fixture.pocket("p");
+    assert_eq!(
+        (
+            parked.status,
+            parked.position,
+            parked.consecutive_expiries,
+            parked.records.len()
+        ),
+        (PocketStatus::Parked, None, 1, 0)
+    );
+    let next = fixture.snapshot().next_position;
+    assert_eq!(
+        fixture.publish("p", "k1", 1, "v1"),
+        Ok(PublishOutcome::NewKey),
+        "a publish into a parked pocket with no records answers NewKey and revives it"
+    );
+    let revived = fixture.pocket("p");
+    assert_eq!(
+        (
+            revived.status,
+            revived.position,
+            revived.consecutive_expiries
+        ),
+        (PocketStatus::Queued, Some(next.next()), 0)
+    );
+    assert_eq!(fixture.order(), ["other", "p"]);
+    invariants::all(&fixture.snapshot());
 }

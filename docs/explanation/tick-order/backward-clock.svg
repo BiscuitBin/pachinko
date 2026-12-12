@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 138" width="760" height="138" role="img" aria-labelledby="title desc">
+<title id="title">Shed entries after a backward clock step</title>
+<desc id="desc">Release A at 30, then release B with the clock set to 20. Both implementations hold effective time at 30, so both entries in each queue are stamped 30 and due at 50; tick at 40 is empty and tick at 50 removes two per category.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="138" rx="8" class="bg"/>
+<text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Shed entries after a backward clock step</tspan></text>
+<text x="194.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="194.5" dy="0">Release A at 30</tspan></text>
+<text x="351.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="351.5" dy="0">Release B at raw 20</tspan></text>
+<text x="508.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="508.5" dy="0">Tick at 40</tspan></text>
+<text x="665.5" y="49" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="665.5" dy="0">Tick at 50</tspan></text>
+<text x="16" y="96" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Both</tspan></text>
+<rect x="120" y="66" width="149" height="60" rx="6" class="box info"/>
+<text x="194.5" y="96" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">A due at 50</tspan></text>
+<rect x="277" y="66" width="149" height="60" rx="6" class="box info"/>
+<text x="351.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">A50 then B50</tspan><tspan x="351.5" dy="15.6">in both lists</tspan></text>
+<rect x="434" y="66" width="149" height="60" rx="6" class="box info"/>
+<text x="508.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">Empty</tspan><tspan x="508.5" dy="15.6">(due at 50)</tspan></text>
+<rect x="591" y="66" width="149" height="60" rx="6" class="box info"/>
+<text x="665.5" y="96" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="665.5" dy="0">Two per category</tspan></text>
+</svg>

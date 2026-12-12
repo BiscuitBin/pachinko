@@ -8,6 +8,9 @@
 //! `Snapshot` and asserts it equals the prediction; a step that should change
 //! nothing must leave the snapshot equal, `Vec` for `Vec`. The model is built
 //! afresh from each pre-state, so an error in it never carries to a later step.
+//! No snapshot shows the queue's index from consumer id to active lease, so after
+//! every step each consumer id's lease read is checked against the snapshot's
+//! leases too.
 //!
 //! Every function here is generic over the queue's store, clock and lease-id
 //! source, and moves the clock only through the closure it is given, so another
@@ -22,22 +25,26 @@ use libpachinko::records::{PocketRecords, RecordStatus};
 use libpachinko::testing::{InspectRecords, PocketStatus, PocketView, Snapshot};
 use libpachinko::{
     Config, ConsumerId, Lease, LeaseActionError, LeaseId, Mark, Payload, PocketKey, Publication,
-    PublishError, PublishOutcome, PublisherId, PullOutcome, Queue, Rank, RecordKey, Timestamp,
+    PublishError, PublishOutcome, PullOutcome, Queue, Rank, RecordKey, Timestamp,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{Config as RunnerConfig, RngAlgorithm, TestRng, TestRunner};
 
+use super::fixture::lease_reads_agree;
 use super::invariants;
 
 mod model;
 
 use model::{Ended, Model, ended};
 
-/// The publishers a step may name; `p0` joins before the walk, `p1` only if a step
-/// says so, so `UnknownPublisher` is reachable.
-const PUBLISHERS: [&str; 2] = ["p0", "p1"];
-/// The consumers a step may name; `c0` and `c1` join before the walk, `c2` only if
-/// a step says so.
+/// The payload tags a publish may carry: the tag is the publish's own input and
+/// goes into the payload beside the pocket, key and rank, so two publishes of one
+/// pocket, key and rank can still differ in their payloads. The reach test wants
+/// an equal-rank publish whose bytes differ from the stored ones, which only a
+/// second tag gives.
+const PAYLOAD_TAGS: [&str; 2] = ["v0", "v1"];
+/// The consumer ids a step may send. Nothing registers one: each is accepted the
+/// first time a step sends it.
 const CONSUMERS: [&str; 3] = ["c0", "c1", "c2"];
 const POCKETS: [&str; 3] = ["a", "b", "c"];
 const KEYS: [&str; 3] = ["k0", "k1", "k2"];
@@ -80,10 +87,8 @@ pub(crate) enum LeaseChoice {
 /// One step of the walk; the indices pick from the small domains above.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum WalkStep {
-    PublisherJoins(u8),
-    ConsumerJoins(u8),
     Publish {
-        publisher: u8,
+        tag: u8,
         pocket: u8,
         key: u8,
         rank: i64,
@@ -126,10 +131,8 @@ fn lease_choice() -> impl Strategy<Value = LeaseChoice> {
 
 fn step() -> impl Strategy<Value = WalkStep> {
     prop_oneof![
-        1 => (0..2_u8).prop_map(WalkStep::PublisherJoins),
-        1 => (0..3_u8).prop_map(WalkStep::ConsumerJoins),
-        10 => (0..2_u8, 0..3_u8, 0..3_u8, 0..4_i64).prop_map(|(publisher, pocket, key, rank)| {
-            WalkStep::Publish { publisher, pocket, key, rank }
+        10 => (0..2_u8, 0..3_u8, 0..3_u8, 0..4_i64).prop_map(|(tag, pocket, key, rank)| {
+            WalkStep::Publish { tag, pocket, key, rank }
         }),
         7 => (0..3_u8, -1..=3_i64).prop_map(|(consumer, limit)| WalkStep::Pull { consumer, limit }),
         5 => (0..3_u8, lease_choice(), 0..3_u8)
@@ -165,17 +168,17 @@ pub(crate) fn runner(cases: u32) -> TestRunner {
 pub(crate) struct Walk {
     /// The instant the walk last set the clock to.
     clock: Timestamp,
-    /// The queue's `now`: the latest clock reading it has taken (decision 0019's
-    /// monotonic clamp). The queue reads its clock in an accepted step and in a
-    /// publish by a joined publisher, never in a refused lease action, a
-    /// `NoPocketAvailable` pull, a join or an `Advance`; the walk moves this only
-    /// at those steps, so a later backward clock is measured against it.
+    /// The queue's `latest`: the latest clock reading kept (decision 0026). The
+    /// queue reads its clock in `Supersede`, `DropStalePublish`, accepted pulls
+    /// and claims, accepted lease actions and ticks, never in
+    /// `PublishIntoNewPocket`, `PublishNewKey`, `DeferBehindHeldVersion`,
+    /// `PullFindsNoPocket`, any refusal or an `Advance`; the walk moves this
+    /// only at those steps, so a later backward clock is measured against it.
     now: Timestamp,
     /// Every lease id a pull has handed out, in order.
     issued: Vec<LeaseId>,
-    /// Every lease that has ended, as the release or the tick that ended it
-    /// returned it.
-    pub(crate) ended: BTreeMap<LeaseId, Lease>,
+    /// Every lease id that has ended, by release or lapse.
+    pub(crate) ended: BTreeSet<LeaseId>,
     /// The `(pocket, record)` keys each lease has handed out. A key stays until the
     /// lease ends, acked, nacked or neither, so it is never handed out twice under
     /// one lease.
@@ -194,11 +197,13 @@ struct Turn<'w> {
     config: Config,
     reads: bool,
     lapsed: Vec<Lease>,
+    released: Option<LeaseId>,
     walk: &'w mut Walk,
 }
 
 impl<'w> Turn<'w> {
     fn new(pre: Snapshot, config: Config, walk: &'w mut Walk) -> Self {
+        assert_eq!(pre.latest, walk.now, "queue.latest agrees with walk.now");
         Self {
             expected: Model::of(&pre),
             pre,
@@ -207,6 +212,7 @@ impl<'w> Turn<'w> {
             config,
             reads: false,
             lapsed: Vec::new(),
+            released: None,
             walk,
         }
     }
@@ -253,7 +259,6 @@ fn publish_label(got: &Result<PublishOutcome, PublishError>) -> String {
     match got {
         Ok(outcome) => format!("{outcome:?}"),
         Err(PublishError::EqualRank { .. }) => "EqualRank".to_owned(),
-        Err(PublishError::UnknownPublisher(_)) => "UnknownPublisher".to_owned(),
         Err(other) => format!("{other:?}"),
     }
 }
@@ -261,7 +266,6 @@ fn publish_label(got: &Result<PublishOutcome, PublishError>) -> String {
 fn action_label<T: std::fmt::Debug>(got: &Result<T, LeaseActionError>) -> String {
     match got {
         Ok(outcome) => format!("{outcome:?}"),
-        Err(LeaseActionError::UnknownConsumer(_)) => "UnknownConsumer".to_owned(),
         Err(LeaseActionError::LeaseNotActive(_)) => "LeaseNotActive".to_owned(),
         Err(LeaseActionError::LeaseNotYours(_)) => "LeaseNotYours".to_owned(),
         Err(LeaseActionError::RecordNotHeld(_)) => "RecordNotHeld".to_owned(),
@@ -270,52 +274,37 @@ fn action_label<T: std::fmt::Debug>(got: &Result<T, LeaseActionError>) -> String
     }
 }
 
-fn publisher_joins<R: PocketRecords, C: Clock, L: LeaseIds>(
-    queue: &mut Queue<R, C, L>,
-    turn: &mut Turn<'_>,
-    n: u8,
-) {
-    let id = PublisherId::new(PUBLISHERS[usize::from(n)]);
-    let expected = turn.expected.publisher_joins(&id);
-    let got = queue.publisher_joins(id);
-    assert_eq!(got, expected, "PublisherJoins");
-    turn.reach(format!("publisher joins {}", got.is_ok()));
-}
-
-fn consumer_joins<R: PocketRecords, C: Clock, L: LeaseIds>(
-    queue: &mut Queue<R, C, L>,
-    turn: &mut Turn<'_>,
-    n: u8,
-) {
-    let id = ConsumerId::new(CONSUMERS[usize::from(n)]);
-    let expected = turn.expected.consumer_joins(&id);
-    let got = queue.consumer_joins(id);
-    assert_eq!(got, expected, "ConsumerJoins");
-    turn.reach(format!("consumer joins {}", got.is_ok()));
-}
-
 fn publish<R: PocketRecords, C: Clock, L: LeaseIds>(
     queue: &mut Queue<R, C, L>,
     turn: &mut Turn<'_>,
-    (publisher, pocket, key, rank): (u8, u8, u8, i64),
+    (tag, pocket, key, rank): (u8, u8, u8, i64),
 ) {
-    let id = PublisherId::new(PUBLISHERS[usize::from(publisher)]);
+    let tag = PAYLOAD_TAGS[usize::from(tag)];
     let publication = Publication::new(
         PocketKey::new(POCKETS[usize::from(pocket)]),
         RecordKey::new(KEYS[usize::from(key)]),
         Rank::new(rank),
-        Payload::from(format!("{publisher}{pocket}{key}{rank}").into_bytes()),
+        Payload::from(format!("{tag}{pocket}{key}{rank}").into_bytes()),
     );
     let pocket = find_pocket(&turn.pre, &publication.pocket_key);
     let parked = pocket.is_some_and(|p| p.status == PocketStatus::Parked);
     let held = pocket.and_then(|p| held_status(p, &publication.record_key));
     let deferred = held.map(|(_, deferred)| deferred);
+    let other_bytes = pocket
+        .and_then(|p| p.records.iter().find(|r| r.key == publication.record_key))
+        .is_some_and(|stored| stored.payload != publication.payload);
     let (now, ttl) = (turn.now, turn.config.superseded_ttl);
-    let (expected, revived) = turn.expected.publish(&id, &publication, now, ttl);
-    let got = queue.publish(&id, publication);
+    let (expected, revived) = turn.expected.publish(&publication, now, ttl);
+    let got = queue.publish(publication);
     assert_eq!(got, expected, "publish");
-    turn.reads = turn.pre.publishers.contains(&id);
+    turn.reads = matches!(
+        (&got, deferred),
+        (Ok(PublishOutcome::Stale), _) | (Ok(PublishOutcome::Superseded), None | Some(true))
+    );
     turn.reach(format!("publish {}", publish_label(&got)));
+    if other_bytes && matches!(got, Err(PublishError::EqualRank { .. })) {
+        turn.reach("publish EqualRank with other bytes");
+    }
     match (&got, deferred) {
         (Ok(PublishOutcome::Superseded), Some(false)) => {
             turn.reach("publish defers behind a held version");
@@ -365,10 +354,26 @@ fn pull<R: PocketRecords, C: Clock, L: LeaseIds>(
     let (now, config) = (turn.now, turn.config.clone());
     let mut expected = turn.expected.pull(&consumer, limit, now, &config);
     let got = queue.pull(&consumer, limit);
-    if let (Ok(PullOutcome::Batch { lease: fresh, .. }), Ok(PullOutcome::Batch { lease, .. })) =
+    if let (PullOutcome::Batch { lease: fresh, .. }, Ok(PullOutcome::Batch { lease, .. })) =
         (&mut expected, &got)
         && turn.expected.pending.is_some()
     {
+        assert!(
+            lease.is_uuid_v7(),
+            "a claim grants a version 7 UUID: {lease}"
+        );
+        assert!(
+            *lease > turn.pre.last_lease_id,
+            "LeaseIdsNeverReused: claimed {lease} is not above last {}",
+            turn.pre.last_lease_id
+        );
+        let id_ts = u64::try_from(lease.as_u128() >> 80).unwrap();
+        let last_ts = u64::try_from(turn.pre.last_lease_id.as_u128() >> 80).unwrap();
+        assert!(
+            id_ts == now.as_millis() || id_ts == last_ts || id_ts == last_ts.saturating_add(1),
+            "claimed id timestamp {id_ts} is neither now ({}) nor stepped from last ({last_ts})",
+            now.as_millis()
+        );
         assert!(
             !turn.walk.issued.contains(lease),
             "a claim draws a lease id never issued before"
@@ -377,7 +382,7 @@ fn pull<R: PocketRecords, C: Clock, L: LeaseIds>(
         turn.expected.adopt(*lease);
         turn.walk.issued.push(*lease);
     }
-    assert_eq!(got, expected, "pull");
+    assert_eq!(got, Ok(expected), "pull");
     match &got {
         Ok(batch @ PullOutcome::Batch { records, .. }) => {
             let size = usize::try_from(limit.clamp(0, i64::from(config.max_pull_batch))).unwrap();
@@ -390,8 +395,10 @@ fn pull<R: PocketRecords, C: Clock, L: LeaseIds>(
             });
             turn.reach(batch_label(records.len()));
         }
-        Ok(_) => turn.reach("pull NoPocketAvailable"),
-        Err(_) => turn.reach("pull UnknownConsumer"),
+        Ok(PullOutcome::NoPocketAvailable) => turn.reach("pull NoPocketAvailable"),
+        Ok(PullOutcome::NothingClaimed) => turn.reach("pull NothingClaimed"),
+        Ok(other) => turn.reach(format!("pull {other:?}")),
+        Err(refusal) => turn.reach(format!("pull {refusal:?}")),
     }
     if late && turn.reads {
         turn.reach("branch A pull");
@@ -483,21 +490,18 @@ fn release<R: PocketRecords, C: Clock, L: LeaseIds>(
     let config = turn.config.clone();
     let (expected, rows) = turn.expected.release(&consumer, lease, turn.now, &config);
     let got = queue.release(&consumer, lease);
-    let fields = got
-        .as_ref()
-        .map(|(fate, lease)| (*fate, ended(lease)))
-        .map_err(Clone::clone);
-    assert_eq!(fields, expected, "release");
+    assert_eq!(got, expected, "release");
     turn.reads = got.is_ok();
     turn.reach(format!(
         "release {}",
-        action_label(&fields.map(|(fate, _)| fate))
+        action_label(&got.as_ref().map(|(fate, _)| *fate).map_err(Clone::clone))
     ));
     for row in rows {
         turn.reach(format!("release {row}"));
     }
-    if let Ok((_, lease)) = got {
-        turn.lapsed.push(lease);
+    if let Ok((_, id)) = got {
+        assert_eq!(id, lease);
+        turn.released = Some(id);
     }
     late_or_behind(turn, "release", late);
 }
@@ -513,17 +517,26 @@ fn late_or_behind(turn: &mut Turn<'_>, name: &str, late: bool) {
 
 fn tick<R: PocketRecords, C: Clock, L: LeaseIds>(queue: &mut Queue<R, C, L>, turn: &mut Turn<'_>) {
     let config = turn.config.clone();
-    let (lapses, shed, letters) = turn.expected.tick(turn.now, &config);
+    let (lapses, shed, letters) = turn.expected.tick(turn.now, &turn.walk.issued, &config);
     let report = queue.tick();
     let got: Vec<Ended> = report.lapsed.iter().map(ended).collect();
     let expected: Vec<Ended> = lapses.iter().map(|(lease, _, _)| lease.clone()).collect();
-    assert_eq!(got, expected, "the lapses, in (expires_at, lease id) order");
+    assert_eq!(
+        got, expected,
+        "the lapses, in (expires_at, grant order) order"
+    );
     assert_eq!(
         (report.decayed_superseded, report.decayed_dead_letters),
         (shed, letters),
         "the decays"
     );
     turn.reads = true;
+    if lapses.is_empty() && shed == 0 && letters == 0 {
+        turn.reach("tick idle");
+    }
+    if turn.behind {
+        turn.reach("tick with the clock behind");
+    }
     for (_, fate, rows) in &lapses {
         turn.reach(format!("lapse {fate:?}"));
         for row in rows {
@@ -556,15 +569,13 @@ fn run<R: InspectRecords, C: Clock, L: LeaseIds>(
     let pre = queue.snapshot();
     let mut turn = Turn::new(pre.clone(), queue.config().clone(), walk);
     match step {
-        WalkStep::PublisherJoins(n) => publisher_joins(queue, &mut turn, n),
-        WalkStep::ConsumerJoins(n) => consumer_joins(queue, &mut turn, n),
         WalkStep::Publish {
-            publisher,
+            tag,
             pocket,
             key,
             rank,
         } => {
-            publish(queue, &mut turn, (publisher, pocket, key, rank));
+            publish(queue, &mut turn, (tag, pocket, key, rank));
         }
         WalkStep::Pull { consumer, limit } => pull(queue, &mut turn, (consumer, limit)),
         WalkStep::Ack {
@@ -588,6 +599,7 @@ fn run<R: InspectRecords, C: Clock, L: LeaseIds>(
     }
     let post = queue.snapshot();
     finish(turn, &post, queue.config());
+    lease_reads_agree(queue, &post, CONSUMERS.map(ConsumerId::new));
 }
 
 /// The checks after a step, and what the walk carries to the next.
@@ -598,6 +610,7 @@ fn finish(turn: Turn<'_>, post: &Snapshot, config: &Config) {
         now,
         reads,
         lapsed,
+        released,
         walk,
         ..
     } = turn;
@@ -611,11 +624,17 @@ fn finish(turn: Turn<'_>, post: &Snapshot, config: &Config) {
     if reads {
         walk.now = now;
     }
+    assert!(post.latest >= pre.latest, "TimeNeverDecreases");
+    assert_eq!(walk.now, post.latest, "walk.now agrees with queue.latest");
     invariants::check_invariants(post, config);
-    invariants::check_transitions(&pre, post, &lapsed, &walk.ended);
+    invariants::check_transitions(&pre, post, &lapsed, released, &walk.ended);
     for lease in lapsed {
         invariants::ended_after_grant(&lease);
-        walk.ended.insert(lease.id, lease);
+        invariants::ended_not_after_latest(&lease, post.latest);
+        walk.ended.insert(lease.id);
+    }
+    if let Some(id) = released {
+        walk.ended.insert(id);
     }
     note_states(post, walk);
 }
@@ -637,8 +656,8 @@ fn note_states(snapshot: &Snapshot, walk: &mut Walk) {
     }
 }
 
-/// Runs `steps` over `queue`, which must be new and empty, after `p0`, `c0` and
-/// `c1` join, with the clock set through `set_clock` from [`START`].
+/// Runs `steps` over `queue`, which must be new and empty, with the clock set
+/// through `set_clock` from [`START`].
 pub(crate) fn walk<R: InspectRecords, C: Clock, L: LeaseIds>(
     queue: &mut Queue<R, C, L>,
     set_clock: &impl Fn(Timestamp),
@@ -649,14 +668,7 @@ pub(crate) fn walk<R: InspectRecords, C: Clock, L: LeaseIds>(
         clock: START,
         ..Walk::default()
     };
-    for step in [
-        WalkStep::PublisherJoins(0),
-        WalkStep::ConsumerJoins(0),
-        WalkStep::ConsumerJoins(1),
-    ]
-    .iter()
-    .chain(steps)
-    {
+    for step in steps {
         run(queue, set_clock, &mut walk, *step);
     }
     walk

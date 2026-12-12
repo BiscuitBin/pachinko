@@ -41,13 +41,24 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0018](0018-renovate.md) | Dependency updates through Renovate |
 | [0019](0019-service-runtime-tokio-and-http.md) | The service runtime: tokio, one owner task and HTTP/JSON |
 | [0020](0020-held-set-until-lease-ends.md) | A held record stays held until its lease ends |
+| [0021](0021-project-managed-quint-cli.md) | A project-managed Quint CLI |
+| [0022](0022-quint-model-of-the-queue.md) | A Quint model of the queue |
+| [0023](0023-pocket-order.md) | Where the pocket order lives |
+| [0024](0024-quint-studio-machine.md) | A project-managed machine for Quint Studio |
+| [0025](0025-caller-contract.md) | The caller contract |
+| [0026](0026-clock-model.md) | The clock model |
+| [0027](0027-no-joining.md) | No joining: a consumer is the id it sends |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
 which replaces its deferral with the runtime the prototypes chose; 0014's consequences
-on the effects boundary stand. Two recipes in the gate list decision 0009
-records have records of their own: decision 0012 holds gate 7, `just metrics`, and
-decision 0008 holds gate 8, `just effects`.
+on the effects boundary stand. Decision 0024 reverses decision 0021's sentence that
+Quint Studio stays outside the repository; the rest of 0021 stands. Decision 0019 is superseded in part by decision 0027, which removes the two join routes
+and moves the batch publish route, and by decision 0025, which replaces the
+epoch-and-serial lease-id source and 32-digit form with strictly rising RFC 9562
+version 7 UUIDs exposed on the lease read; the rest of 0019 stands. Two recipes in the
+gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
+`just metrics`, and decision 0008 holds gate 8, `just effects`.
 
 ## The numbering
 
@@ -63,7 +74,25 @@ for the container image (T13), 0016 for the release process (T14), 0017 for muta
 testing, benchmarks and fuzzing (T15 and T16) and 0018 for dependency updates through
 Renovate (T17). Each added its file, its manifest entry and its row above. Decision
 0020 is about what the queue does, which the specification already states; the
-maintainer asked for a record of why (T35). The next decision is 0021.
+maintainer asked for a record of why (T35). Decision 0021 records how the Quint CLI is
+pinned and installed. Decision 0022 records what the Quint model of the queue is for, what
+it may not decide, and what a green run of it does and does not show.
+Decision 0023 records where the pocket order lives (T40): `Pocket.position` stays on
+`Pocket` as a lifecycle-scoped field (`Integer when status = queued | leased`), cleared
+to `null` on idling and parking while `Queue.next_position` remains shared with records.
+Decision 0024 records the smolvm machine that runs Quint Studio, whose state lives
+outside the worktree.
+Decision 0025 sets out the caller contract (T43): what each action answers, the lease's id,
+and the named refusals and their order. The maintainer ruled on its points on 2026-12-07.
+Decision 0026 records the clock model put to the maintainer (T42). It is accepted, ruled
+on 2026-12-07 and 2026-12-08: the queue keeps its latest time and holds a clock reading
+behind it there, the tick that applies the lapses and the decays is stated on a surface
+with a rule of its own, and anchored monotonic is the service's clock source.
+`tickets/T55-land-clock-model.md` lands it (landed on 2026-12-09).
+Decision 0027 records that joining is dropped (T45): a consumer is the id it sends,
+accepted on first use, and a publisher sends no id. The maintainer ruled on 2026-11-24 and
+answered its open points on 2026-12-07 and 2026-12-08.
+The next decision is 0028.
 
 ## Writing a new one
 

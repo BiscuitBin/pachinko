@@ -1,0 +1,14 @@
+# mutant: a stale publish appends nothing to the superseded queue
+# instance: pachinko_walk
+# property: ShedVersionIsQueued
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -396,7 +396,7 @@
+         reason: ReasonStale,
+       }
+       all {
+-        state' = { ...state, superseded: state.superseded.append(stale) },
++        state' = state,
+         fired' = Set(DropStalePublish),
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
+       }

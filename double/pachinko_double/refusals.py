@@ -22,22 +22,6 @@ class ConfigRefused(Refusal):
         self.invariants = invariants
 
 
-class PublisherAlreadyJoined(Refusal):
-    """PublisherJoins named an id a publisher already holds."""
-
-
-class ConsumerAlreadyJoined(Refusal):
-    """ConsumerJoins named an id a consumer already holds."""
-
-
-class UnknownPublisher(Refusal):
-    """A publish named a publisher id that never joined (spec note N10)."""
-
-    def __init__(self, publisher_id: str) -> None:
-        super().__init__(f"no publisher with id {publisher_id!r} has joined")
-        self.publisher_id = publisher_id
-
-
 class EqualRankRefused(Refusal):
     """A publish at the stored rank of its key: no Publish rule covers it (N11)."""
 
@@ -51,21 +35,13 @@ class EqualRankRefused(Refusal):
 class PullRefused(Refusal):
     """A pull no Pull rule answers (spec note N14).
 
-    The three Pull rules leave no gap in any state that holds the invariants,
+    The four Pull rules leave no gap in any state that holds the invariants,
     so `Queue` never raises this; it is the Pull table's answer when no guard
     holds, as shared rule 4 asks of every action's table.
     """
 
     def __init__(self, consumer_id: str) -> None:
         super().__init__(f"no Pull rule answers a pull by {consumer_id!r}")
-        self.consumer_id = consumer_id
-
-
-class UnknownConsumer(Refusal):
-    """A consumer action or read named a consumer id that never joined (N18, N22)."""
-
-    def __init__(self, consumer_id: str) -> None:
-        super().__init__(f"no consumer with id {consumer_id!r} has joined")
         self.consumer_id = consumer_id
 
 
@@ -78,7 +54,7 @@ class LeaseFenced(Refusal):
     no lease, no rule answers, and the action is refused.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: str) -> None:
+    def __init__(self, action: str, consumer_id: str, lease_id: int) -> None:
         super().__init__(f"{action} by {consumer_id!r}: lease {lease_id!r} is not active and theirs")
         self.action = action
         self.consumer_id = consumer_id
@@ -93,7 +69,7 @@ class RecordNotHeld(Refusal):
     answers. A key held in another pocket meets the same refusal.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: str, record_key: str) -> None:
+    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str) -> None:
         super().__init__(f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is not held")
         self.action = action
         self.consumer_id = consumer_id
@@ -108,7 +84,7 @@ class MarkConflict(Refusal):
     action is refused. `mark` is the mark that stands.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: str, record_key: str, mark: str) -> None:
+    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str, mark: str) -> None:
         super().__init__(f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is already {mark}")
         self.action = action
         self.consumer_id = consumer_id
@@ -126,7 +102,7 @@ class ReleaseRefused(Refusal):
     not fenced, as `PullRefused` is the Pull table's.
     """
 
-    def __init__(self, consumer_id: str, lease_id: str) -> None:
+    def __init__(self, consumer_id: str, lease_id: int) -> None:
         super().__init__(f"no Release rule answers a release of {lease_id!r} by {consumer_id!r}")
         self.consumer_id = consumer_id
         self.lease_id = lease_id

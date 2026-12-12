@@ -24,8 +24,7 @@
 //! A batch publish is one `PublishBatch` command, so no other command runs between
 //! two of its rows. Its rows apply in order and independently: an equal rank refuses
 //! its row alone, and any other refusal ends the batch where it stands, leaving the
-//! rows before it applied. The only such refusal the library has, an unknown
-//! publisher, comes at the first row, before any row lands.
+//! rows before it applied. The library has no other publish refusal today.
 //!
 //! The owner reports [`Readiness::Serving`] as its first act, before it takes any
 //! command or tick, and leaves its loop between them once the scope tells it to
@@ -35,19 +34,19 @@
 
 use std::time::Duration;
 
+use libpachinko::clock::Clock;
+use libpachinko::lease_ids::LeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
-    ConsumerId, JoinError, Lease, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication,
-    PublishError, PublishOutcome, PublisherId, PullError, PullOutcome, Queue, RecordKey,
-    SettleOutcome, Timestamp,
+    ConsumerId, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication, PublishError,
+    PublishOutcome, PullError, PullOutcome, Queue, RecordKey, Timestamp,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::{EpochSerialLeaseIds, ServeError, SystemClock};
+use crate::{ServeError, SystemClock, UuidV7LeaseIds};
 
-/// The service's queue: records in memory, the system clock and the epoch-serial
-/// lease ids.
-pub(crate) type ServiceQueue = Queue<MemoryRecords, SystemClock, EpochSerialLeaseIds>;
+/// The service's queue: records in memory, the system clock and `UUIDv7` lease ids.
+pub(crate) type ServiceQueue = Queue<MemoryRecords, SystemClock, UuidV7LeaseIds>;
 
 /// How many commands may wait for the owner before a sender waits too.
 pub(crate) const COMMAND_CAPACITY: usize = 1024;
@@ -59,54 +58,42 @@ pub(crate) type Reply<T> = oneshot::Sender<T>;
 /// travels on the tick lane instead, as a [`Tick`].
 #[derive(Debug)]
 pub(crate) enum Command {
-    /// `PublisherJoins`.
-    PublisherJoins {
-        publisher_id: PublisherId,
-        reply: Reply<Result<(), JoinError>>,
-    },
-    /// `ConsumerJoins`.
-    ConsumerJoins {
-        consumer_id: ConsumerId,
-        reply: Reply<Result<(), JoinError>>,
-    },
     /// `Publish` of one record.
     Publish {
-        publisher_id: PublisherId,
         publication: Publication,
         reply: Reply<Result<PublishOutcome, PublishError>>,
     },
     /// `Publish` of each row in order, as one command (T27).
     PublishBatch {
-        publisher_id: PublisherId,
         rows: Vec<Publication>,
         reply: Reply<Result<Vec<RowOutcome>, PublishError>>,
     },
-    /// `Pull` of up to `limit` records; a `limit` of zero or less claims a pocket and
-    /// hands out none.
+    /// `Pull` of up to `limit` records; a `limit` below 1 extends a held lease
+    /// with an empty batch, and without an active lease answers `NothingClaimed`.
     Pull {
         consumer_id: ConsumerId,
         limit: i64,
         reply: Reply<Result<PullOutcome, PullError>>,
     },
-    /// The `Consuming` surface's `exposes` for one consumer: `None` when it holds no
-    /// lease.
+    /// The `Consuming` surface's `exposes` for one consumer id: `None` when it holds
+    /// no lease.
     LeaseView {
         consumer_id: ConsumerId,
-        reply: Reply<Result<Option<LeaseView>, PullError>>,
+        reply: Reply<Option<LeaseView>>,
     },
-    /// `Ack` of `record_key` under `lease`.
+    /// `Ack` of `record_key` under `lease`: the answer is the new `expires_at`.
     Ack {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-        reply: Reply<Result<SettleOutcome, LeaseActionError>>,
+        reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
-    /// `Nack` of `record_key` under `lease`.
+    /// `Nack` of `record_key` under `lease`: the answer is the new `expires_at`.
     Nack {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-        reply: Reply<Result<SettleOutcome, LeaseActionError>>,
+        reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
     /// `Renew` of `lease`: the answer is the new `expires_at`.
     Renew {
@@ -114,12 +101,12 @@ pub(crate) enum Command {
         lease: LeaseId,
         reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
-    /// `Release` of `lease`: the answer is where the pocket went and the lease as
-    /// it ended.
+    /// `Release` of `lease`: the answer is where the pocket went and the ended
+    /// lease's id.
     Release {
         consumer_id: ConsumerId,
         lease: LeaseId,
-        reply: Reply<Result<(PocketFate, Lease), LeaseActionError>>,
+        reply: Reply<Result<(PocketFate, LeaseId), LeaseActionError>>,
     },
 }
 
@@ -232,53 +219,22 @@ impl QueueHandle {
         (Self { commands }, inbox)
     }
 
-    /// `PublisherJoins` for `publisher_id`.
-    pub(crate) async fn publisher_joins(
+    /// `Publish` of `publication`.
+    pub(crate) async fn publish(
         &self,
-        publisher_id: PublisherId,
-    ) -> Result<Result<(), JoinError>, Stopped> {
-        self.ask(|reply| Command::PublisherJoins {
-            publisher_id,
-            reply,
-        })
-        .await
-    }
-
-    /// `ConsumerJoins` for `consumer_id`.
-    pub(crate) async fn consumer_joins(
-        &self,
-        consumer_id: ConsumerId,
-    ) -> Result<Result<(), JoinError>, Stopped> {
-        self.ask(|reply| Command::ConsumerJoins { consumer_id, reply })
+        publication: Publication,
+    ) -> Result<Result<PublishOutcome, PublishError>, Stopped> {
+        self.ask(|reply| Command::Publish { publication, reply })
             .await
     }
 
-    /// `Publish` of `publication` by `publisher_id`.
-    pub(crate) async fn publish(
-        &self,
-        publisher_id: PublisherId,
-        publication: Publication,
-    ) -> Result<Result<PublishOutcome, PublishError>, Stopped> {
-        self.ask(|reply| Command::Publish {
-            publisher_id,
-            publication,
-            reply,
-        })
-        .await
-    }
-
-    /// `Publish` of each of `rows` by `publisher_id`, in order, as one command.
+    /// `Publish` of each of `rows`, in order, as one command.
     pub(crate) async fn publish_batch(
         &self,
-        publisher_id: PublisherId,
         rows: Vec<Publication>,
     ) -> Result<Result<Vec<RowOutcome>, PublishError>, Stopped> {
-        self.ask(|reply| Command::PublishBatch {
-            publisher_id,
-            rows,
-            reply,
-        })
-        .await
+        self.ask(|reply| Command::PublishBatch { rows, reply })
+            .await
     }
 
     /// `Pull` for `consumer_id`, up to `limit` records.
@@ -295,11 +251,11 @@ impl QueueHandle {
         .await
     }
 
-    /// The lease `consumer_id` holds, if any.
+    /// The lease `consumer_id` holds, if any. No id is refused.
     pub(crate) async fn lease_view(
         &self,
         consumer_id: ConsumerId,
-    ) -> Result<Result<Option<LeaseView>, PullError>, Stopped> {
+    ) -> Result<Option<LeaseView>, Stopped> {
         self.ask(|reply| Command::LeaseView { consumer_id, reply })
             .await
     }
@@ -310,7 +266,7 @@ impl QueueHandle {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-    ) -> Result<Result<SettleOutcome, LeaseActionError>, Stopped> {
+    ) -> Result<Result<Timestamp, LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Ack {
             consumer_id,
             lease,
@@ -326,7 +282,7 @@ impl QueueHandle {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-    ) -> Result<Result<SettleOutcome, LeaseActionError>, Stopped> {
+    ) -> Result<Result<Timestamp, LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Nack {
             consumer_id,
             lease,
@@ -355,7 +311,7 @@ impl QueueHandle {
         &self,
         consumer_id: ConsumerId,
         lease: LeaseId,
-    ) -> Result<Result<(PocketFate, Lease), LeaseActionError>, Stopped> {
+    ) -> Result<Result<(PocketFate, LeaseId), LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Release {
             consumer_id,
             lease,
@@ -373,11 +329,10 @@ impl QueueHandle {
 /// The owner sets `readiness` from [`Readiness::Starting`] to
 /// [`Readiness::Serving`] as its first act, and ends with `Ok` once every handle is
 /// dropped or `stop` turns true (or its sender is dropped), and with
-/// [`ServeError::LeaseIdsExhausted`] at the first `Pull` that needs a lease id and
-/// gets none the queue can grant, rather than reissue an id: the source is
-/// exhausted, or it broke its contract and returned an id still active. A pull
-/// within a lease, or one that finds no pocket, needs no new id, so an exhausted
-/// source still answers it.
+/// [`ServeError::LeaseId`] at the first `Pull` that needs a lease id and gets none
+/// the queue can grant, rather than reissue or accept an invalid id. A pull within
+/// a lease, or one that finds no pocket, needs no new id, so an exhausted source
+/// still answers it.
 pub(crate) fn start(
     queue: ServiceQueue,
     readiness: watch::Sender<Readiness>,
@@ -414,8 +369,8 @@ pub(crate) fn start(
 /// time proportional to its size: the shutdown's bound is two grace periods plus the
 /// one command or tick the owner was applying, and releasing the queue's state when
 /// the owner ends.
-async fn own(
-    mut queue: ServiceQueue,
+async fn own<C: Clock, L: LeaseIds>(
+    mut queue: Queue<MemoryRecords, C, L>,
     mut inbox: mpsc::Receiver<Command>,
     mut ticks: mpsc::Receiver<Tick>,
     mut stop: watch::Receiver<bool>,
@@ -440,7 +395,7 @@ async fn own(
 
 /// Applies one tick and answers it. A tick that lapsed or decayed anything logs
 /// one `info` line with the three counts, never one line per lease.
-fn sweep(queue: &mut ServiceQueue, Tick { done }: Tick) {
+fn sweep<C: Clock, L: LeaseIds>(queue: &mut Queue<MemoryRecords, C, L>, Tick { done }: Tick) {
     let report = queue.tick();
     if !report.is_empty() {
         tracing::info!(
@@ -454,25 +409,13 @@ fn sweep(queue: &mut ServiceQueue, Tick { done }: Tick) {
 }
 
 /// Runs one command against the queue and sends its answer.
-fn apply(queue: &mut ServiceQueue, command: Command) -> Result<(), ServeError> {
+fn apply<C: Clock, L: LeaseIds>(
+    queue: &mut Queue<MemoryRecords, C, L>,
+    command: Command,
+) -> Result<(), ServeError> {
     match command {
-        Command::PublisherJoins {
-            publisher_id,
-            reply,
-        } => answer(reply, queue.publisher_joins(publisher_id)),
-        Command::ConsumerJoins { consumer_id, reply } => {
-            answer(reply, queue.consumer_joins(consumer_id));
-        }
-        Command::Publish {
-            publisher_id,
-            publication,
-            reply,
-        } => answer(reply, queue.publish(&publisher_id, publication)),
-        Command::PublishBatch {
-            publisher_id,
-            rows,
-            reply,
-        } => answer(reply, publish_each(queue, &publisher_id, rows)),
+        Command::Publish { publication, reply } => answer(reply, queue.publish(publication)),
+        Command::PublishBatch { rows, reply } => answer(reply, publish_each(queue, rows)),
         Command::Pull {
             consumer_id,
             limit,
@@ -512,13 +455,12 @@ fn apply(queue: &mut ServiceQueue, command: Command) -> Result<(), ServeError> {
 ///
 /// # Errors
 ///
-/// [`ServeError::LeaseIdsExhausted`] when the pull needed a new lease id and the
-/// source could not give a fresh one ([`PullError::LeaseId`]): the queue refused
-/// the claim and changed nothing, and the owner stops rather than grant a lease
-/// under an id it already issued. That pull is never answered, so its requester
-/// sees the owner stop.
-fn pull(
-    queue: &mut ServiceQueue,
+/// [`ServeError::LeaseId`] when the pull needed a new lease id and could not obtain
+/// a valid rising version 7 UUID ([`PullError::LeaseId`]): the queue failed the
+/// claim and changed nothing, and the owner stops rather than grant a lease under a
+/// defective id. That pull is never answered, so its requester sees the owner stop.
+fn pull<C: Clock, L: LeaseIds>(
+    queue: &mut Queue<MemoryRecords, C, L>,
     consumer_id: &ConsumerId,
     limit: i64,
     reply: Reply<Result<PullOutcome, PullError>>,
@@ -528,7 +470,7 @@ fn pull(
         return Ok(());
     }
     match queue.pull(consumer_id, limit) {
-        Err(PullError::LeaseId(_)) => Err(ServeError::LeaseIdsExhausted),
+        Err(PullError::LeaseId(error)) => Err(ServeError::LeaseId(error)),
         pulled => {
             answer(reply, pulled);
             Ok(())
@@ -538,15 +480,14 @@ fn pull(
 
 /// Publishes each of `rows` in order. An equal rank refuses its row alone; any other
 /// refusal ends the batch, leaving the rows before it applied, as PR 38's
-/// `publish_each` did. An unknown publisher is refused at the first row, before any
-/// row has landed.
-fn publish_each(
-    queue: &mut ServiceQueue,
-    publisher_id: &PublisherId,
+/// `publish_each` did. The library has no other publish refusal today, so the arm
+/// is the one `#[non_exhaustive]` forces.
+fn publish_each<C: Clock, L: LeaseIds>(
+    queue: &mut Queue<MemoryRecords, C, L>,
     rows: Vec<Publication>,
 ) -> Result<Vec<RowOutcome>, PublishError> {
     rows.into_iter()
-        .map(|row| match queue.publish(publisher_id, row) {
+        .map(|row| match queue.publish(row) {
             Ok(outcome) => Ok(RowOutcome::Applied(outcome)),
             Err(PublishError::EqualRank { .. }) => Ok(RowOutcome::EqualRank),
             Err(error) => Err(error),
@@ -564,13 +505,16 @@ fn answer<T>(reply: Reply<T>, value: T) {
 mod tests {
     use std::future::{Future, poll_fn};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::task::Poll;
     use std::time::Duration;
 
+    use libpachinko::clock::{Clock, FakeClock};
+    use libpachinko::lease_ids::{CountingLeaseIds, LeaseIds, next_uuid_v7};
+    use libpachinko::records::MemoryRecords;
     use libpachinko::{
-        Config, ConsumerId, JoinError, Payload, PocketKey, Publication, PublishError,
-        PublishOutcome, PublisherId, PullError, PullOutcome, Queue, Rank, RecordKey,
+        Config, ConsumerId, LeaseId, LeaseIdError, Payload, PocketKey, Publication, PublishError,
+        PublishOutcome, PullError, PullOutcome, Queue, Rank, RecordKey, Timestamp,
     };
     use tokio::sync::mpsc::error::TrySendError;
     use tokio::sync::{mpsc, oneshot, watch};
@@ -579,12 +523,12 @@ mod tests {
         Command, QueueHandle, Readiness, RowOutcome, ServiceQueue, Stopped, Tick, own,
         publish_each, start, tick_lane, ticker,
     };
-    use crate::{EpochSerialLeaseIds, ServeError, SystemClock};
+    use crate::{ServeError, SystemClock, UuidV7LeaseIds};
 
     /// How long a test waits for the owner before it fails.
     const BOUND: Duration = Duration::from_secs(5);
 
-    fn queue(lease_ids: EpochSerialLeaseIds) -> ServiceQueue {
+    fn queue(lease_ids: UuidV7LeaseIds) -> ServiceQueue {
         Queue::new(Config::default(), SystemClock::new().unwrap(), lease_ids).unwrap()
     }
 
@@ -604,43 +548,63 @@ mod tests {
 
     /// Queues `commands` on a channel, closes it, and runs the owner over them to its
     /// end, so the order the owner sees them in is the order given.
-    async fn run_owner(
-        lease_ids: EpochSerialLeaseIds,
+    async fn run_owner_over<C: Clock, L: LeaseIds>(
+        clock: C,
+        lease_ids: L,
         commands: Vec<Command>,
     ) -> Result<(), ServeError> {
+        let queue: Queue<MemoryRecords, C, L> =
+            Queue::new(Config::default(), clock, lease_ids).unwrap();
         let (sender, inbox) = mpsc::channel(commands.len().max(1));
         for command in commands {
             sender.try_send(command).unwrap();
         }
         drop(sender);
         let (_stop, never) = watch::channel(false);
-        let owner = own(queue(lease_ids), inbox, no_ticks(), never);
+        let owner = own(queue, inbox, no_ticks(), never);
         tokio::time::timeout(BOUND, owner).await.unwrap()
     }
 
-    /// The setup commands: publisher `p`, consumers `c1` and `c2`, and one record
-    /// published into each of `pockets`.
+    async fn run_owner(
+        lease_ids: UuidV7LeaseIds,
+        commands: Vec<Command>,
+    ) -> Result<(), ServeError> {
+        run_owner_over(SystemClock::new().unwrap(), lease_ids, commands).await
+    }
+
+    /// A source that grants one valid `UUIDv7` and then returns `Err(LeaseIdError::Exhausted)`.
+    #[derive(Clone, Debug, Default)]
+    struct OneThenExhausted(Arc<AtomicBool>);
+
+    impl LeaseIds for OneThenExhausted {
+        fn next(&self, now: Timestamp, last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+            if self.0.swap(true, Ordering::SeqCst) {
+                Err(LeaseIdError::Exhausted)
+            } else {
+                next_uuid_v7(now, last, 0)
+            }
+        }
+    }
+
+    /// A faulty source that returns a fixed id on every call.
+    #[derive(Clone, Copy, Debug)]
+    struct FixedId(LeaseId);
+
+    impl LeaseIds for FixedId {
+        fn next(&self, _now: Timestamp, _last: LeaseId) -> Result<LeaseId, LeaseIdError> {
+            Ok(self.0)
+        }
+    }
+
+    /// The setup commands: one record published into each of `pockets`.
     fn setup(pockets: &[&str]) -> Vec<Command> {
-        let mut commands = vec![
-            Command::PublisherJoins {
-                publisher_id: PublisherId::new("p"),
+        pockets
+            .iter()
+            .map(|pocket| Command::Publish {
+                publication: publication(pocket),
                 reply: oneshot::channel().0,
-            },
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c1"),
-                reply: oneshot::channel().0,
-            },
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c2"),
-                reply: oneshot::channel().0,
-            },
-        ];
-        commands.extend(pockets.iter().map(|pocket| Command::Publish {
-            publisher_id: PublisherId::new("p"),
-            publication: publication(pocket),
-            reply: oneshot::channel().0,
-        }));
-        commands
+            })
+            .collect()
     }
 
     fn pull(consumer: &str) -> (Command, oneshot::Receiver<Result<PullOutcome, PullError>>) {
@@ -667,45 +631,48 @@ mod tests {
         drop(answer);
         let (second, second_answer) = pull("c2");
         commands.extend([gone, second]);
-        run_owner(EpochSerialLeaseIds::starting_at(1), commands)
+        run_owner(UuidV7LeaseIds::seeded(1), commands)
             .await
             .unwrap();
         assert_eq!(pocket_of(second_answer.await.unwrap()), "pk");
     }
 
+    // Each answer is the one only its place in the order gives: the pull before the
+    // publish finds no pocket and the one after it claims, and the first publish
+    // creates the record the second, at the same rank, is refused for.
     #[tokio::test]
     async fn the_owner_applies_commands_in_arrival_order() {
         let (early, early_answer) = pull("c");
-        let (join, join_answer) = oneshot::channel();
+        let (publish, publish_answer) = oneshot::channel();
         let (late, late_answer) = pull("c");
         let (again, again_answer) = oneshot::channel();
         let commands = vec![
             early,
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c"),
-                reply: join,
+            Command::Publish {
+                publication: publication("pk"),
+                reply: publish,
             },
             late,
-            Command::ConsumerJoins {
-                consumer_id: ConsumerId::new("c"),
+            Command::Publish {
+                publication: publication("pk"),
                 reply: again,
             },
         ];
-        run_owner(EpochSerialLeaseIds::starting_at(1), commands)
+        run_owner(UuidV7LeaseIds::seeded(1), commands)
             .await
             .unwrap();
         assert_eq!(
             early_answer.await.unwrap(),
-            Err(PullError::UnknownConsumer(ConsumerId::new("c")))
-        );
-        assert_eq!(join_answer.await.unwrap(), Ok(()));
-        assert_eq!(
-            late_answer.await.unwrap(),
             Ok(PullOutcome::NoPocketAvailable)
         );
+        assert_eq!(publish_answer.await.unwrap(), Ok(PublishOutcome::Created));
+        assert_eq!(pocket_of(late_answer.await.unwrap()), "pk");
         assert_eq!(
             again_answer.await.unwrap(),
-            Err(JoinError::ConsumerExists(ConsumerId::new("c")))
+            Err(PublishError::EqualRank {
+                key: RecordKey::new("k"),
+                rank: Rank::new(1),
+            })
         );
     }
 
@@ -715,8 +682,13 @@ mod tests {
         let (first, first_answer) = pull("c1");
         let (second, second_answer) = pull("c2");
         commands.extend([first, second]);
-        let ended = run_owner(EpochSerialLeaseIds::starting_at(u64::MAX), commands).await;
-        assert_eq!(ended, Err(ServeError::LeaseIdsExhausted));
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            OneThenExhausted::default(),
+            commands,
+        )
+        .await;
+        assert_eq!(ended, Err(ServeError::LeaseId(LeaseIdError::Exhausted)));
         assert_eq!(pocket_of(first_answer.await.unwrap()), "a");
         assert!(
             second_answer.await.is_err(),
@@ -725,12 +697,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn broken_or_out_of_range_sources_stop_the_owner_and_leave_pull_unanswered() {
+        // NotAboveLast (repeating the first valid UUIDv7)
+        let first_id =
+            next_uuid_v7(Timestamp::from_millis(1_000), LeaseId::from_u128(0), 0).unwrap();
+        let mut commands = setup(&["a", "b"]);
+        let (first, first_answer) = pull("c1");
+        let (second, second_answer) = pull("c2");
+        commands.extend([first, second]);
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            FixedId(first_id),
+            commands,
+        )
+        .await;
+        assert_eq!(
+            ended,
+            Err(ServeError::LeaseId(LeaseIdError::NotAboveLast {
+                given: first_id,
+                last: first_id,
+            }))
+        );
+        assert_eq!(pocket_of(first_answer.await.unwrap()), "a");
+        assert!(second_answer.await.is_err());
+
+        // NotUuidV7 (rising non-v7 id: ver = 4)
+        let non_v7 = LeaseId::from_u128(0x0123_4567_89ab_4def_8123_4567_89ab_cdef);
+        let mut commands = setup(&["a"]);
+        let (claim, claim_answer) = pull("c1");
+        commands.push(claim);
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            FixedId(non_v7),
+            commands,
+        )
+        .await;
+        assert_eq!(
+            ended,
+            Err(ServeError::LeaseId(LeaseIdError::NotUuidV7(non_v7)))
+        );
+        assert!(claim_answer.await.is_err());
+
+        // TimestampOutOfRange (now >= 2^48)
+        let over = Timestamp::from_millis(1u64 << 48);
+        let mut commands = setup(&["a"]);
+        let (claim, claim_answer) = pull("c1");
+        commands.push(claim);
+        let ended =
+            run_owner_over(FakeClock::new(over), CountingLeaseIds::default(), commands).await;
+        assert_eq!(
+            ended,
+            Err(ServeError::LeaseId(LeaseIdError::TimestampOutOfRange(over)))
+        );
+        assert!(claim_answer.await.is_err());
+    }
+
+    #[tokio::test]
     async fn an_exhausted_source_still_answers_a_pull_within_a_lease() {
         let mut commands = setup(&["a"]);
         let (first, first_answer) = pull("c1");
         let (again, again_answer) = pull("c1");
         commands.extend([first, again]);
-        let ended = run_owner(EpochSerialLeaseIds::starting_at(u64::MAX), commands).await;
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            OneThenExhausted::default(),
+            commands,
+        )
+        .await;
         let first = first_answer.await.unwrap();
         let again = again_answer
             .await
@@ -751,7 +784,12 @@ mod tests {
         let (first, first_answer) = pull("c1");
         let (second, second_answer) = pull("c2");
         commands.extend([first, second]);
-        let ended = run_owner(EpochSerialLeaseIds::starting_at(u64::MAX), commands).await;
+        let ended = run_owner_over(
+            FakeClock::new(Timestamp::from_millis(1_000)),
+            OneThenExhausted::default(),
+            commands,
+        )
+        .await;
         assert_eq!(pocket_of(first_answer.await.unwrap()), "a");
         assert_eq!(
             second_answer
@@ -768,7 +806,7 @@ mod tests {
         drop(inbox);
         let handle = QueueHandle { commands };
         assert_eq!(
-            handle.consumer_joins(ConsumerId::new("c")).await,
+            handle.lease_view(ConsumerId::new("c")).await,
             Err(Stopped::Owner)
         );
     }
@@ -777,7 +815,7 @@ mod tests {
     async fn a_command_the_owner_drops_unanswered_is_stopped() {
         let (commands, mut inbox) = mpsc::channel(1);
         let handle = QueueHandle { commands };
-        let (answered, ()) = tokio::join!(handle.publisher_joins(PublisherId::new("p")), async {
+        let (answered, ()) = tokio::join!(handle.lease_view(ConsumerId::new("c")), async {
             drop(inbox.recv().await);
         });
         assert_eq!(answered, Err(Stopped::Owner));
@@ -791,8 +829,8 @@ mod tests {
         drop(handle);
         let mut both = std::pin::pin!(async move {
             tokio::join!(
-                first.consumer_joins(ConsumerId::new("c1")),
-                second.consumer_joins(ConsumerId::new("c2"))
+                first.lease_view(ConsumerId::new("c1")),
+                second.lease_view(ConsumerId::new("c2"))
             )
         });
         // With no owner, the first waits for its answer and the second for room in
@@ -802,10 +840,10 @@ mod tests {
             assert!(waiting.await, "a sender finished with no owner running");
         }
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let owner = tokio::spawn(own(queue, inbox, no_ticks(), never));
         let answers = tokio::time::timeout(BOUND, both).await.unwrap();
-        assert_eq!(answers, (Ok(Ok(())), Ok(Ok(()))));
+        assert_eq!(answers, (Ok(None), Ok(None)));
         let ended = tokio::time::timeout(BOUND, owner).await.unwrap();
         assert_eq!(ended.unwrap(), Ok(()));
     }
@@ -821,8 +859,7 @@ mod tests {
 
     #[test]
     fn each_row_applies_in_order_and_an_equal_rank_refuses_its_row_alone() {
-        let mut queue = queue(EpochSerialLeaseIds::starting_at(1));
-        queue.publisher_joins(PublisherId::new("p")).unwrap();
+        let mut queue = queue(UuidV7LeaseIds::seeded(1));
         let rows = vec![
             row("a", "k1", 1),
             row("a", "k2", 1),
@@ -831,7 +868,7 @@ mod tests {
             row("a", "k1", 2),
             row("b", "k1", 1),
         ];
-        let outcomes = publish_each(&mut queue, &PublisherId::new("p"), rows).unwrap();
+        let outcomes = publish_each(&mut queue, rows).unwrap();
         assert_eq!(
             outcomes,
             [
@@ -845,60 +882,35 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_unjoined_publisher_is_refused_at_the_first_row_with_nothing_landed() {
-        let mut queue = queue(EpochSerialLeaseIds::starting_at(1));
-        let rows = vec![row("a", "k1", 1), row("b", "k1", 1)];
-        assert_eq!(
-            publish_each(&mut queue, &PublisherId::new("p"), rows),
-            Err(PublishError::UnknownPublisher(PublisherId::new("p")))
-        );
-        queue.consumer_joins(ConsumerId::new("c")).unwrap();
-        assert_eq!(
-            queue.pull(&ConsumerId::new("c"), 10),
-            Ok(PullOutcome::NoPocketAvailable)
-        );
-    }
-
     // guarantee: NeverRefusedForCapacity
     #[tokio::test]
     async fn a_full_channel_makes_a_batch_publish_wait_then_succeed() {
         let (handle, inbox) = QueueHandle::unowned(4);
         // Every filler's reply depends on the order the owner runs them in, and the
         // batch's outcomes depend on the fillers having run before it.
-        let (reply, mut joined) = oneshot::channel();
-        let join = Command::PublisherJoins {
-            publisher_id: PublisherId::new("p0"),
-            reply,
-        };
-        handle.commands.try_send(join).unwrap();
+        let (first, mut pulled) = pull("c0");
+        handle.commands.try_send(first).unwrap();
         let mut published = Vec::new();
         for rank in [1, 2, 1] {
             let (reply, answer) = oneshot::channel();
             let publish = Command::Publish {
-                publisher_id: PublisherId::new("p0"),
                 publication: row("a", "k1", rank),
                 reply,
             };
             handle.commands.try_send(publish).unwrap();
             published.push(answer);
         }
-        let (reply, _) = oneshot::channel();
-        let extra = Command::PublisherJoins {
-            publisher_id: PublisherId::new("p4"),
-            reply,
-        };
+        let (extra, _) = pull("c4");
         assert!(
             matches!(handle.commands.try_send(extra), Err(TrySendError::Full(_))),
             "the channel filled at its capacity"
         );
         let rows = vec![row("a", "k1", 3), row("a", "k2", 1)];
-        let mut batch =
-            std::pin::pin!(async move { handle.publish_batch(PublisherId::new("p0"), rows).await });
+        let mut batch = std::pin::pin!(async move { handle.publish_batch(rows).await });
         let waited = tokio::time::timeout(Duration::from_millis(50), batch.as_mut()).await;
         assert!(waited.is_err(), "the batch finished with no owner running");
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let owner = tokio::spawn(own(queue, inbox, no_ticks(), never));
         let outcomes = tokio::time::timeout(BOUND, batch).await.unwrap();
         assert_eq!(
@@ -908,7 +920,11 @@ mod tests {
                 RowOutcome::Applied(PublishOutcome::NewKey),
             ]))
         );
-        assert_eq!(joined.try_recv(), Ok(Ok(())), "filler 0 ran first");
+        assert_eq!(
+            pulled.try_recv(),
+            Ok(Ok(PullOutcome::NoPocketAvailable)),
+            "filler 0 ran first, before any publish"
+        );
         let expected = [
             PublishOutcome::Created,
             PublishOutcome::Superseded,
@@ -929,20 +945,17 @@ mod tests {
     async fn the_owner_ends_once_every_handle_is_dropped() {
         let (readiness, _) = watch::channel(Readiness::Starting);
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let (handle, owner) = start(queue, readiness, never, no_ticks());
         let owner = tokio::spawn(owner);
         let copy = handle.clone();
         assert_eq!(
-            copy.publisher_joins(PublisherId::new("p")).await,
-            Ok(Ok(()))
+            copy.pull(ConsumerId::new("c"), 10).await,
+            Ok(Ok(PullOutcome::NoPocketAvailable))
         );
-        let published = handle.publish(PublisherId::new("p"), publication("pk"));
+        let published = handle.publish(publication("pk"));
         assert!(published.await.unwrap().is_ok());
-        assert_eq!(
-            handle.lease_view(ConsumerId::new("c")).await,
-            Ok(Err(PullError::UnknownConsumer(ConsumerId::new("c"))))
-        );
+        assert_eq!(handle.lease_view(ConsumerId::new("c")).await, Ok(None));
         drop((handle, copy));
         assert_eq!(
             tokio::time::timeout(BOUND, owner).await.unwrap().unwrap(),
@@ -954,7 +967,7 @@ mod tests {
     async fn the_owner_reports_serving_then_stops_when_told_and_drops_its_inbox() {
         let (readiness, mut watching) = watch::channel(Readiness::Starting);
         let (stop, stopping) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let (handle, owner) = start(queue, readiness, stopping, no_ticks());
         assert_eq!(*watching.borrow_and_update(), Readiness::Starting);
         let owner = tokio::spawn(owner);
@@ -965,10 +978,7 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
-        assert_eq!(
-            handle.publisher_joins(PublisherId::new("p")).await,
-            Ok(Ok(()))
-        );
+        assert_eq!(handle.lease_view(ConsumerId::new("c")).await, Ok(None));
         stop.send_replace(true);
         let ended = tokio::time::timeout(BOUND, owner).await.unwrap().unwrap();
         assert_eq!(
@@ -977,7 +987,7 @@ mod tests {
             "the owner ended while a handle is still held"
         );
         assert_eq!(
-            handle.consumer_joins(ConsumerId::new("c")).await,
+            handle.lease_view(ConsumerId::new("c")).await,
             Err(Stopped::Owner)
         );
     }
@@ -986,7 +996,7 @@ mod tests {
     async fn the_owner_never_turns_stopping_back_to_serving() {
         let (readiness, watching) = watch::channel(Readiness::Stopping);
         let (stop, stopping) = watch::channel(true);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let (_handle, owner) = start(queue, readiness, stopping, no_ticks());
         assert_eq!(tokio::time::timeout(BOUND, owner).await.unwrap(), Ok(()));
         assert_eq!(*watching.borrow(), Readiness::Stopping);
@@ -1028,7 +1038,7 @@ mod tests {
         let (handle, inbox) = QueueHandle::unowned(CAPACITY);
         let (lane, ticks) = tick_lane();
         let (_stop, never) = watch::channel(false);
-        let queue = queue(EpochSerialLeaseIds::starting_at(1));
+        let queue = queue(UuidV7LeaseIds::seeded(1));
         let owner = tokio::spawn(own(queue, inbox, ticks, never));
         let answered = Arc::new(AtomicUsize::new(0));
         let ticker = tokio::spawn(counting_ticker(lane, Arc::clone(&answered)));
@@ -1071,8 +1081,8 @@ mod tests {
         }
     }
 
-    /// One sender of the backlog: joins consumer after consumer, each answered
-    /// within the bound, until `done` turns true.
+    /// One sender of the backlog: reads the lease of consumer id after consumer id,
+    /// each answered within the bound, until `done` turns true.
     struct Sender {
         id: usize,
         handle: QueueHandle,
@@ -1085,10 +1095,10 @@ mod tests {
             let mut serial = 0_usize;
             while !*self.done.borrow() {
                 let consumer = ConsumerId::new(format!("c{}-{serial}", self.id));
-                let reply = tokio::time::timeout(BOUND, self.handle.consumer_joins(consumer))
+                let reply = tokio::time::timeout(BOUND, self.handle.lease_view(consumer))
                     .await
                     .expect("a command waited past the bound behind the ticks");
-                assert_eq!(reply, Ok(Ok(())));
+                assert_eq!(reply, Ok(None));
                 self.answered.fetch_add(1, Ordering::SeqCst);
                 serial += 1;
             }
@@ -1097,7 +1107,7 @@ mod tests {
 
     /// Asks for `consumer`'s lease until it holds none.
     async fn until_no_lease(handle: &QueueHandle, consumer: &str) {
-        while handle.lease_view(ConsumerId::new(consumer)).await != Ok(Ok(None)) {
+        while handle.lease_view(ConsumerId::new(consumer)).await != Ok(None) {
             tokio::time::sleep(SMALLEST_SLEEP).await;
         }
     }
@@ -1162,7 +1172,7 @@ mod tests {
     // tick after the pull, and the record is pulled again.
     #[tokio::test]
     async fn the_owner_applies_the_tickers_ticks_and_a_lease_lapses() {
-        let lease_ids = EpochSerialLeaseIds::starting_at(1);
+        let lease_ids = UuidV7LeaseIds::seeded(1);
         let mut config = Config::default();
         config.lease_ttl = Duration::ZERO;
         let queue = Queue::new(config, SystemClock::new().unwrap(), lease_ids).unwrap();
@@ -1172,23 +1182,7 @@ mod tests {
         let (handle, owner) = start(queue, readiness, stopping.clone(), ticks);
         let owner = tokio::spawn(owner);
         let ticker = tokio::spawn(ticker(lane, SMALLEST_SLEEP, stopping));
-        handle
-            .publisher_joins(PublisherId::new("p"))
-            .await
-            .unwrap()
-            .unwrap();
-        for consumer in ["c1", "c2"] {
-            handle
-                .consumer_joins(ConsumerId::new(consumer))
-                .await
-                .unwrap()
-                .unwrap();
-        }
-        handle
-            .publish(PublisherId::new("p"), publication("pk"))
-            .await
-            .unwrap()
-            .unwrap();
+        handle.publish(publication("pk")).await.unwrap().unwrap();
         let first = handle.pull(ConsumerId::new("c1"), 10).await.unwrap();
         assert_eq!(pocket_of(first), "pk");
         let lapsed = until_no_lease(&handle, "c1");

@@ -1,8 +1,8 @@
 ---
 id: T39
 title: "Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled"
-status: todo
-depends_on: [T35, T40]
+status: deferred
+depends_on: [T35, T40, T49]
 parallel_with: []
 branch: ticket/t39-decide-q2-q6
 estimated_size: L
@@ -11,6 +11,9 @@ estimated_size: L
 # T39: Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled
 
 ## Context
+
+**Deferred (2026-12-04).** Deferred until after the MVP by the maintainer. The ticket
+stays as written so it can be picked up once the MVP lands.
 
 `docs/specs/pachinko.allium` ends with two `open question` lines, questions 2 and 6 in
 the module's numbering, which never compacts:
@@ -95,10 +98,14 @@ On 2026-11-24 the maintainer ruled on the findings of `double/SPEC-NOTES.md`, an
 tickets T40 to T47 carry the rulings that add behaviour. Four of them touch this one.
 Re-read what each has merged at step 3:
 
-- **T40** (`tickets/T40-pocket-order-model.md`) decides whether the pocket order
-  belongs on the Pocket or on the Queue. This ticket depends on it, so that
-  `new_pocket_first` is designed once, on the model that wins. The suggested model above
-  assumes pocket positions as they are today.
+- **T40** (`tickets/T40-pocket-order-model.md`) and **T49**
+  (`tickets/T49-pocket-position-when-active.md`): on 2026-12-05 and 2026-12-06 the
+  maintainer ruled Model B1 (`Pocket.position: Integer when status = queued | leased`,
+  recorded in `docs/decisions/0023-pocket-order.md`) and directed that T39 wait on T49 as
+  well as T40 so it starts from the updated specification. Because `Pocket.position` stays
+  on `Pocket` while queued or leased and `Queue.next_position` stays one rising counter
+  shared with records, the suggested `new_pocket_first` Boolean-on-`Pocket` model above
+  remains compatible with the winning pocket-order model once T49 lands.
 - **T42** (`tickets/T42-clock-model.md`) owns the Lease expiry comment and may change
   what a lapse does. This ticket's rewording of that comment and of
   `ExpiryRecoversWithinTtl`, and its "a lapse keeps the pocket's standing", start from
@@ -206,6 +213,7 @@ changes nothing.
 | `docs/how-to/work-with-the-specs.md`, `docs/explanation/specifications.md`, `docs/explanation/prior-art.md`, `docs/explanation/security-model.md`, `docs/project/purpose-and-scope.md`, `docs/project/terminology.md` | shared, own lines | The open-question counts and lists, which fall to none; the closures; the operator route's exposure; any new term |
 | `README.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | "who reads them is an open question"; the signatures; both Unreleased sections |
 | `double/**` | shared, own lines, if the base holds it | The double's config, rules, tests, guide and `double/SPEC-NOTES.md`, whose "Open questions left untouched" section then lists none |
+| `quint/pachinko.qnt`, `quint/verify.txt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt`, at the base or after the closing merge or rebase, and each path only where that tree holds it | `new_pocket_first` in the configuration, with an instance that sets it and its line in `quint/verify.txt`; the standing step 1 ruled for a new pocket, in `PublishIntoNewPocket`, in the claim's choice of pocket and in each rule that clears it; the properties that transcribe the reworded Lease expiry comment and `ExpiryRecoversWithinTtl`, where the model has them; each mutant patch the edit breaks, re-cut, and one new mutant on the claim of a new pocket; the trace fixtures, regenerated if they exist, with their generator and the two replays that read them |
 | `tickets/README.md` | shared, own lines | T39's Status cell |
 | `tickets/T39-decide-q2-q6.md` | ticket | `status:` and hand-back notes |
 
@@ -250,6 +258,58 @@ changes nothing.
    `just semver` as the change needs them.
 7. **The double**, if the base holds it: the same rules, its tests, its guide and its
    notes, with `just python-double` green.
+
+   **The Quint model**, if the tree this ticket lands on holds `quint/pachinko.qnt`, at
+   the base or after the closing merge or rebase onto `main`: that model is derived
+   from this specification, so the same change updates it wherever it models what this
+   ticket changes. Read the condition again after that merge: if it brought in the
+   model, `quint/traces/` or a replay the base did not hold, or changed
+   `quint/pachinko.qnt` or a patch under `quint/mutants/`, the rest of this step is
+   done then, against the merged tree, before any gate runs, each stop in it
+   included. The rule is the same-change
+   rule in `AGENTS.md` and the decision record under `docs/decisions/` that introduced
+   the model; both exist wherever the model does.
+   Here that is more than the publish: `new_pocket_first` in the
+   configuration; the standing step 1 ruled for a new pocket, where
+   `PublishIntoNewPocket` gives it, where the claim prefers it and where a release,
+   idling and a revival clear it; and, where the model already has them, the properties
+   that transcribe the Lease expiry comment and `ExpiryRecoversWithinTtl`, reworded as
+   step 4 rewords the module. The operator's listing reads state and changes none.
+
+   Both values of the switch are checked, or the model has not followed the ruling: a
+   model that carries the field and still claims by position alone must not pass. So
+   `just verify-quint` covers an instance with `new_pocket_first` on beside the one
+   with it off, a run on that instance reaches a new pocket claimed ahead of an older
+   one, and one new mutant on that path (the claim ignores the standing) is caught by
+   the property the patch names. If a second instance does not fit the verify job's
+   timeout, **stop and ask**; never drop an instance or shrink a domain.
+
+   That check is owed only where the model has `PublishIntoNewPocket`. An earlier
+   model has the claim and no publish, so no rule gives a pocket the standing and no
+   run can reach a new pocket: there, change only what a rule the model already has
+   reads, leave the rest to the model's own ticket for publish, which reads this
+   specification at its base, and say in the hand-back that the check of both values
+   was not owed and why. If the model has `PublishIntoNewPocket` and the tree has no
+   `just verify-quint` recipe, **stop and ask** how the check is to be shown. Which
+   case holds is read of the tree this ticket lands on, not of the base alone: a
+   closing merge or rebase that brings `PublishIntoNewPocket` into a model that
+   lacked it makes the check of both values owed then, with the instance, the run
+   and the mutant above, before any gate runs.
+
+   In this order: edit the model; re-cut each mutant patch under `quint/mutants/` that
+   the edit breaks, keeping its mutation and the property it names, and list each in
+   the hand-back; if `quint/traces/` exists, run `just quint-traces` to regenerate it,
+   changing `scripts/quint-traces.py` where a witness or the start changes, and keep
+   each replay that exists green, the Rust test under
+   `crates/libpachinko/tests/queue/walk/` in `just test` and
+   `double/tests/test_replay.py` in `just python-double`, where a field or a step the
+   model gained is either mapped or added to that replay's own list of what it does not
+   compare, with the ticket that will map it, and a step only with the maintainer's
+   answer on which ticket that is; then run `just check-quint`, and
+   `just verify-quint` if the recipe exists. The fixtures come before the two gates
+   because both fail on a model whose hash the fixtures do not record. Where the
+   model's header lists the behaviour under "Not yet modelled", change nothing there
+   and say so in the hand-back.
 8. **The handbook.** Use the `review-docs` skill for every page in Files touched. Run
    `just check-docs`.
 9. **Close.** Set `status: done` here and in `tickets/README.md`, and write the
@@ -300,7 +360,7 @@ follows a positive control over the same files. The searches span lines (`-U`) a
 since the prose wraps. At step 2, before any edit, the stale-question search is run once and
 must match, in `crates/libpachinko/src/testing.rs` among others: that shows it can.
 
-```sh
+```bash
 set -o pipefail
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
@@ -325,7 +385,7 @@ git status --short; echo "exit $?"
 
 ## Hand-back notes
 
-None yet.
+Deferred until after the MVP on 2026-12-04 by the maintainer.
 
 ## Open points
 

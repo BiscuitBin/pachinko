@@ -1,24 +1,25 @@
-//! The batch publish route (T27): `POST /publishers/{publisher_id}/publish`, its
-//! bodies and its whole-request checks. Every check runs over every row before the
+//! The batch publish route (T27): `POST /records`, its bodies and its
+//! whole-request checks. Every check runs over every row before the
 //! rows reach the owner, which applies them in order as one command.
 
 use axum::Json;
-use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
-use libpachinko::{PocketKey, Publication, PublisherId, Rank, RecordKey};
+use axum::extract::State;
+use libpachinko::{PocketKey, Publication, Rank, RecordKey};
 use serde::{Deserialize, Serialize};
 
-use super::{AppState, BoundedJson, Limits, Refusal, payload, publish_outcome, within};
+use super::{AppState, BoundedJson, Limits, Refusal, payload, publish_outcome, unmapped, within};
 use crate::actor::RowOutcome;
 
-/// The body of `POST /publishers/{publisher_id}/publish`.
+/// The body of `POST /records`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct BatchBody {
     records: Vec<BatchRow>,
 }
 
 /// One row of a batch publish.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BatchRow {
     pocket_key: String,
     record_key: String,
@@ -80,23 +81,20 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
         .collect()
 }
 
-/// `POST /publishers/{publisher_id}/publish`: 200 with one outcome per row, in row
-/// order. Every whole-request refusal is decided before the rows reach the owner,
-/// which applies them as one command.
+/// `POST /records`: 200 with one outcome per row, in row order. Every
+/// whole-request refusal is decided before the rows reach the owner, which applies
+/// them as one command. The owner keeps an equal rank to its row, and the library
+/// has no other publish refusal, so one that ends a batch is the forced arm's.
 pub(super) async fn publish_batch(
     State(state): State<AppState>,
-    path: Result<Path<String>, PathRejection>,
     BoundedJson(body): BoundedJson<BatchBody>,
 ) -> Result<Json<BatchReply>, Refusal> {
-    let Path(id) = path?;
     let rows = batch_rows(body.records, state.limits)?;
-    // `batch_rows` refuses an empty batch, so the first row exists.
-    let first_pocket = rows[0].pocket_key.clone();
     let outcomes = state
         .queue
-        .publish_batch(PublisherId::new(id), rows)
+        .publish_batch(rows)
         .await?
-        .map_err(|error| Refusal::from_publish(error, &first_pocket))?;
+        .map_err(|error| unmapped(&error))?;
     Ok(Json(BatchReply {
         outcomes: outcomes
             .into_iter()

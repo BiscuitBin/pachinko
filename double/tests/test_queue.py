@@ -30,9 +30,10 @@ class Open:
 
 @dataclass(frozen=True)
 class Settle:
-    """A scratch event: make pocket `key` queued."""
+    """A scratch event: make pocket `key` queued at `position`."""
 
     key: str
+    position: int
 
 
 @dataclass(frozen=True)
@@ -47,14 +48,16 @@ class ScratchRefused(Refusal):
 def open_pocket(view: View, outcome: Outcome, trigger: Open) -> None:
     pocket_position = outcome.allot_position()
     record_position = outcome.allot_position()
-    outcome.create(Pocket(trigger.key, trigger.status, pocket_position, 0))
+    # An idle pocket has no position, so Settle carries the one allotted.
+    position = None if trigger.status is PocketStatus.IDLE else pocket_position
+    outcome.create(Pocket(trigger.key, trigger.status, position, 0))
     outcome.create(Record(trigger.key, "k", 1, b"v", record_position, RecordStatus.QUEUED))
-    outcome.emit(Settle(trigger.key))
+    outcome.emit(Settle(trigger.key, pocket_position))
 
 
 def settle(view: View, outcome: Outcome, event: Settle) -> None:
     (pocket,) = view.state.pockets_keyed(event.key)
-    outcome.replace(Pocket(pocket.key, PocketStatus.QUEUED, pocket.position, pocket.consecutive_expiries))
+    outcome.replace(Pocket(pocket.key, PocketStatus.QUEUED, event.position, pocket.consecutive_expiries))
 
 
 def open_and_answer(view: View, outcome: Outcome, trigger: Open) -> None:
@@ -76,7 +79,8 @@ REFUSE = Table("Open", (), NoGuardHolds.REFUSAL, lambda view, trigger: ScratchRe
 class NewQueueTest(unittest.TestCase):
     def test_a_new_queue_is_empty_and_holds_its_config(self) -> None:
         queue, clock, lease_ids = new_queue()
-        self.assertEqual(queue.snapshot(), Snapshot(config=DEFAULT_CONFIG, next_position=0))
+        self.assertEqual(queue.snapshot(), Snapshot(config=DEFAULT_CONFIG, next_position=0, latest=None))
+        self.assertIsNone(queue.snapshot().latest)
         self.assertEqual(clock.reads, 0)
         self.assertEqual(lease_ids.drawn, 0)
 
@@ -191,8 +195,8 @@ class ApplyStepTest(unittest.TestCase):
 
     def test_creating_an_entity_twice_is_a_defect(self) -> None:
         def twice(view: View, outcome: Outcome, trigger: Open) -> None:
-            outcome.create(Pocket(trigger.key, PocketStatus.IDLE, outcome.allot_position(), 0))
-            outcome.create(Pocket(trigger.key, PocketStatus.IDLE, outcome.allot_position(), 0))
+            outcome.create(Pocket(trigger.key, PocketStatus.IDLE, None, 0))
+            outcome.create(Pocket(trigger.key, PocketStatus.IDLE, None, 1))
 
         doubles = Table("Open", (Rule("Twice", lambda view, t: True, twice),), NoGuardHolds.NOTHING)
         queue, _, _ = new_queue()

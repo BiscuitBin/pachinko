@@ -1,0 +1,14 @@
+# mutant: a claim reuses the last id granted once one lease exists
+# instance: pachinko_walk
+# property: UniqueLeaseId
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -514,7 +514,7 @@
+     if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
+       val pocket = frontPocket(state)
+       val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
+-      val lease_id = new_lease_id(state.last_lease_id)
++      val lease_id = if (state.last_lease_id == 0) new_lease_id(state.last_lease_id) else state.last_lease_id
+       val claimed = {
+         ...state,
+         last_lease_id: lease_id,

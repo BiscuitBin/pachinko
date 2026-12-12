@@ -1,8 +1,9 @@
 """The `Consuming` surface's exposure: what a consumer reads of its lease.
 
-    let leases = Leases where consumer = consumer and status = active
+    let leases = Leases where consumer = party.id and status = active
     exposes:
         for lease in leases:
+            lease.id
             lease.pocket.key
             lease.expires_at
             for record in lease.pocket.held_records:
@@ -40,11 +41,11 @@ class HeldRecordView:
 class LeaseView:
     """The consumer's active lease as the surface exposes it.
 
-    `pocket` is the pocket's key. The surface exposes no lease identity, so
-    neither does the view; a consumer names its lease by the id its batch
-    carried (spec note N05).
+    `lease_id` is the lease's id (`lease.id`, spec notes N05 and N23) and
+    `pocket` is the pocket's key.
     """
 
+    lease_id: int
     pocket: str
     expires_at: Timestamp
     records: tuple[HeldRecordView, ...]
@@ -61,4 +62,4 @@ def lease_view(state: Snapshot, consumer_id: str) -> LeaseView | None:
     for record in held:
         assert record.held_rank is not None and record.held_payload is not None and record.mark is not None
         records.append(HeldRecordView(record.key, record.held_rank, record.held_payload, record.mark))
-    return LeaseView(lease.pocket, lease.expires_at, tuple(records))
+    return LeaseView(lease.id, lease.pocket, lease.expires_at, tuple(records))

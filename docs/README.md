@@ -33,6 +33,7 @@ Specifications, under Understand, to see how the two relate.
 ## How to
 
 - [Develop locally](how-to/develop-locally.md)
+- [Run Quint Studio](how-to/run-quint-studio.md)
 - [Test and debug](how-to/test-and-debug.md)
 - [Work with the specifications](how-to/work-with-the-specs.md)
 - [Maintain dependencies](how-to/maintain-dependencies.md)
@@ -42,6 +43,7 @@ Specifications, under Understand, to see how the two relate.
 ## Understand
 
 - [Architecture](explanation/architecture.md) — how a library and the service around it are put together, and where effects live.
+- [Tick order](explanation/tick-order.md) — how one tick processes leases and shed entries, and what callers can see.
 - [Layering and dependency direction](explanation/layering.md) — which crate and module may depend on which.
 - [Specifications](explanation/specifications.md) — why behaviour is written down before it is built.
 - [Prior art](explanation/prior-art.md) — what comparable queues and databases do, as evidence for the open questions.
@@ -72,3 +74,4 @@ Specifications, under Understand, to see how the two relate.
 - [Decision 0017: Mutation testing, benchmarks and fuzzing](decisions/0017-mutation-bench-and-fuzz.md)
 - [Decision 0018: Dependency updates through Renovate](decisions/0018-renovate.md)
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](decisions/0019-service-runtime-tokio-and-http.md)
+- [Decision 0026: The clock model](decisions/0026-clock-model.md)

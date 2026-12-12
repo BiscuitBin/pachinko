@@ -23,15 +23,13 @@ flowchart LR
 ```rust
 impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     fn new(config: Config, clock: C, lease_ids: L) -> Result<Self, ConfigError>;
-    fn publisher_joins(&mut self, publisher_id: PublisherId) -> Result<(), JoinError>;
-    fn consumer_joins(&mut self, consumer_id: ConsumerId) -> Result<(), JoinError>;
-    fn publish(&mut self, publisher_id: &PublisherId, publication: Publication) -> Result<PublishOutcome, PublishError>;
+    fn publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>;
     fn pull(&mut self, consumer_id: &ConsumerId, limit: i64) -> Result<PullOutcome, PullError>;
-    fn lease_view(&self, consumer_id: &ConsumerId) -> Result<Option<LeaseView>, PullError>;
-    fn ack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, record_key: &RecordKey) -> Result<SettleOutcome, LeaseActionError>;
-    fn nack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, record_key: &RecordKey) -> Result<SettleOutcome, LeaseActionError>;
+    fn lease_view(&self, consumer_id: &ConsumerId) -> Option<LeaseView>;
+    fn ack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, record_key: &RecordKey) -> Result<Timestamp, LeaseActionError>;
+    fn nack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, record_key: &RecordKey) -> Result<Timestamp, LeaseActionError>;
     fn renew(&mut self, consumer_id: &ConsumerId, lease: LeaseId) -> Result<Timestamp, LeaseActionError>;
-    fn release(&mut self, consumer_id: &ConsumerId, lease: LeaseId) -> Result<(PocketFate, Lease), LeaseActionError>;
+    fn release(&mut self, consumer_id: &ConsumerId, lease: LeaseId) -> Result<(PocketFate, LeaseId), LeaseActionError>;
     fn tick(&mut self) -> TickReport;
 }
 ```
@@ -41,20 +39,25 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 | Call | `Ok` | Refusals, in guard order |
 | --- | --- | --- |
 | `new` | the queue | `MaxConsecutiveExpiriesZero`, `MaxPullBatchZero` |
-| `*_joins` | `()` | `PublisherExists`, `ConsumerExists` |
-| `publish` | `Created`, `NewKey`, `Superseded`, `Stale` | `UnknownPublisher`, `EqualRank` |
-| `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable` | `UnknownConsumer`, `LeaseId` (`Exhausted`, `StillActive`) |
-| `lease_view` | `Some(view)`, its held records each with its `Mark`, or `None` | `UnknownConsumer` |
-| `ack`, `nack` | `Acked`, `Nacked` | `UnknownConsumer`, `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
-| `renew` | the new `expires_at` | `UnknownConsumer`, `LeaseNotActive`, `LeaseNotYours` |
-| `release` | `(Queued or Idle, the ended lease)` | `UnknownConsumer`, `LeaseNotActive`, `LeaseNotYours` |
+| `publish` | `Created`, `NewKey`, `Superseded`, `Stale` | `EqualRank` |
+| `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable`, `NothingClaimed` | `LeaseId` (`Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) |
+| `lease_view` | `Some(view)`, its `lease_id` and held records each with its `Mark`, or `None` | none |
+| `ack`, `nack` | the new `expires_at` (`Timestamp`) | `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
+| `renew` | the new `expires_at` (`Timestamp`) | `LeaseNotActive`, `LeaseNotYours` |
+| `release` | `(Queued or Idle, lease_id)` | `LeaseNotActive`, `LeaseNotYours` |
 | `tick` | `TickReport { lapsed, decayed_superseded, decayed_dead_letters }` | none |
 
-A refusal changes nothing. `NoPocketAvailable` is an outcome, not an error.
+A refusal changes nothing. `NoPocketAvailable` and `NothingClaimed` are outcomes, not
+errors.
 `EqualRank` answers a publish at the stored rank, which the specification rejects. An
-ack or a nack marks a held record and removes nothing; a repeat of the first mark
-answers as the first did, and the other mark is `MarkConflict`. The lease's end, by
-release or lapse, acts on every mark.
+ack or a nack marks a held record and removes nothing; ack and nack return the lease's
+new `expires_at` for a first mark and a repeat alike, and the other mark is
+`MarkConflict`. The lease's end, by release or lapse, acts on every mark.
+
+A publish names no publisher. A consumer id is whatever the caller sends: nothing
+registers it, a pull is accepted from an id the first time it is sent, and an id with
+no active lease reads `None`. One id holds at most one active lease, so two callers
+that send the same id share that lease and nothing detects it.
 
 ## Lifecycles
 
@@ -85,7 +88,11 @@ its position; an acked version is consumed and a nacked one becomes a dead lette
 a version deferred behind either is queued at its arrival position.
 
 A lease is `Active`, then `Released` or `Expired`. Only `tick` expires a lease, so an
-action the queue processes before that tick still succeeds, even past `expires_at`.
+action the queue processes before that tick still succeeds, even past `expires_at`. The
+queue keeps its `latest` time, holds each clock reading behind it (`max(now, latest)`),
+moves `latest` on every `tick` and clock-reading transition (refusals leave `latest`
+unchanged), and on `tick` runs due lapses by earliest `expires_at` then grant order
+before due superseded records and then dead letters.
 
 ## Example
 
@@ -100,9 +107,9 @@ sequenceDiagram
     Publisher->>Queue: publish orders/o-1 rank 3
     Queue-->>Publisher: Superseded, rank 3 is deferred behind the held rank 2
     Consumer->>Queue: ack o-1 under L
-    Queue-->>Consumer: Acked, o-1 stays held at rank 2
+    Queue-->>Consumer: new expires_at, o-1 stays held at rank 2
     Consumer->>Queue: release L
-    Queue-->>Consumer: Queued, rank 2 is consumed and o-1 is pullable at rank 3
+    Queue-->>Consumer: (Queued, L), rank 2 is consumed and o-1 is pullable at rank 3
 ```
 
 ## Usage
@@ -114,27 +121,27 @@ use libpachinko::clock::FakeClock;
 use libpachinko::lease_ids::CountingLeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
-    Config, ConsumerId, Payload, PocketFate, PocketKey, Publication, PublishOutcome, PublisherId,
-    Mark, PullOutcome, Queue, Rank, RecordKey, SettleOutcome, Timestamp,
+    Config, ConsumerId, Mark, Payload, PocketFate, PocketKey, Publication, PublishOutcome,
+    PullOutcome, Queue, Rank, RecordKey, Timestamp,
 };
 
+let config = Config::default();
+let expected = Timestamp::from_millis(0) + config.lease_ttl;
 let clock = FakeClock::new(Timestamp::from_millis(0));
 let mut queue: Queue<MemoryRecords, _, _> =
-    Queue::new(Config::default(), clock, CountingLeaseIds::default()).unwrap();
-let (p, c) = (PublisherId::new("p"), ConsumerId::new("c"));
-queue.publisher_joins(p.clone()).unwrap();
-queue.consumer_joins(c.clone()).unwrap();
+    Queue::new(config, clock, CountingLeaseIds::default()).unwrap();
+let c = ConsumerId::new("c");
 let o1 = |rank| Publication::new(PocketKey::new("orders"), RecordKey::new("o-1"), Rank::new(rank), Payload::default());
-assert_eq!(queue.publish(&p, o1(1)), Ok(PublishOutcome::Created));
-assert_eq!(queue.publish(&p, o1(2)), Ok(PublishOutcome::Superseded));
+assert_eq!(queue.publish(o1(1)), Ok(PublishOutcome::Created));
+assert_eq!(queue.publish(o1(2)), Ok(PublishOutcome::Superseded));
 let Ok(PullOutcome::Batch { lease, records, .. }) = queue.pull(&c, 10) else { panic!() };
 assert_eq!(records[0].rank, Rank::new(2));
-assert_eq!(queue.publish(&p, o1(3)), Ok(PublishOutcome::Superseded));
-assert_eq!(queue.ack(&c, lease, &RecordKey::new("o-1")), Ok(SettleOutcome::Acked));
-let view = queue.lease_view(&c).unwrap().unwrap();
+assert_eq!(queue.publish(o1(3)), Ok(PublishOutcome::Superseded));
+assert_eq!(queue.ack(&c, lease, &RecordKey::new("o-1")), Ok(expected));
+let view = queue.lease_view(&c).unwrap();
+assert_eq!(view.lease_id, lease);
 assert_eq!((view.records[0].rank, view.records[0].mark), (Rank::new(2), Mark::Acked));
-let (fate, _ended) = queue.release(&c, lease).unwrap();
-assert_eq!(fate, PocketFate::Queued);
+assert_eq!(queue.release(&c, lease), Ok((PocketFate::Queued, lease)));
 ```
 
 ## Effects boundary
@@ -142,7 +149,7 @@ assert_eq!(fate, PocketFate::Queued);
 ```text
 trait (libpachinko)       fake (libpachinko)    real (pachinko)
 clock::Clock              FakeClock             SystemClock
-lease_ids::LeaseIds       CountingLeaseIds      EpochSerialLeaseIds
+lease_ids::LeaseIds       CountingLeaseIds      UuidV7LeaseIds
 
 store seam (libpachinko)  implementation
 records::PocketRecords    MemoryRecords, the only one

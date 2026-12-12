@@ -13,13 +13,11 @@ use libpachinko::lease_ids::CountingLeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::testing::ShedReason;
 use libpachinko::{
-    Lease, LeaseId, LeaseStatus, Payload, PocketKey, Publication, PullOutcome, Queue, Rank,
+    LeaseId, LeaseStatus, Payload, PocketFate, PocketKey, Publication, PullOutcome, Queue, Rank,
     RecordKey, Timestamp,
 };
 
-use crate::fixture::{
-    DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, config, consumer, letter_rows, publisher,
-};
+use crate::fixture::{DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, config, consumer, letter_rows};
 
 /// Milliseconds of a TTL.
 fn millis(ttl: Duration) -> u64 {
@@ -61,7 +59,6 @@ fn zero_superseded_and_dead_letter_ttls_decay_at_once() {
 
 // scenario: S073
 // obligation: rule-success.SupersededRecordDecays
-// obligation: temporal.SupersededRecordDecays
 #[test]
 fn superseded_entries_decay_at_shed_at_plus_superseded_ttl() {
     let mut fixture = Fixture::new();
@@ -90,7 +87,6 @@ fn superseded_entries_decay_at_shed_at_plus_superseded_ttl() {
 
 // scenario: S074
 // obligation: rule-success.DeadLetterDecays
-// obligation: temporal.DeadLetterDecays
 // obligation: rule-success.DeadLetterNackedRecord
 // obligation: invariant.DeadLetter.NackedBeforeExpiry
 #[test]
@@ -176,6 +172,12 @@ fn with_zero_ttls_a_lapses_entries_decay_in_the_tick_that_made_them() {
 #[derive(Clone, Debug)]
 struct SteppingClock(Arc<AtomicU64>);
 
+impl SteppingClock {
+    fn peek(&self) -> Timestamp {
+        Timestamp::from_millis(self.0.load(Ordering::SeqCst))
+    }
+}
+
 impl Clock for SteppingClock {
     fn now(&self) -> Timestamp {
         Timestamp::from_millis(self.0.fetch_add(1, Ordering::SeqCst))
@@ -187,13 +189,11 @@ type SteppingQueue = Queue<MemoryRecords, SteppingClock, CountingLeaseIds>;
 /// A queue over a stepping clock whose pocket `a` is leased by `c1`, holding `a1`
 /// unsettled with a newer version deferred behind it and `a2` nacked, so its
 /// lease's end makes one superseded record and one dead letter.
-fn stepping(lease_ttl: Duration) -> (SteppingQueue, LeaseId) {
+fn stepping(lease_ttl: Duration) -> (SteppingQueue, SteppingClock, LeaseId) {
     let mut settings = config();
     settings.lease_ttl = lease_ttl;
     let clock = SteppingClock(Arc::new(AtomicU64::new(1_000)));
-    let mut queue = Queue::new(settings, clock, CountingLeaseIds::default()).unwrap();
-    queue.publisher_joins(publisher()).unwrap();
-    queue.consumer_joins(consumer("c1")).unwrap();
+    let mut queue = Queue::new(settings, clock.clone(), CountingLeaseIds::default()).unwrap();
     let publish = |key: &str, rank| {
         Publication::new(
             PocketKey::new("a"),
@@ -202,25 +202,22 @@ fn stepping(lease_ttl: Duration) -> (SteppingQueue, LeaseId) {
             Payload::from(key.as_bytes()),
         )
     };
-    queue.publish(&publisher(), publish("a1", 1)).unwrap();
-    queue.publish(&publisher(), publish("a2", 1)).unwrap();
+    queue.publish(publish("a1", 1)).unwrap();
+    queue.publish(publish("a2", 1)).unwrap();
     let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&consumer("c1"), 10) else {
         panic!("expected a batch")
     };
-    queue.publish(&publisher(), publish("a1", 2)).unwrap();
+    queue.publish(publish("a1", 2)).unwrap();
     queue
         .nack(&consumer("c1"), lease, &RecordKey::new("a2"))
         .unwrap();
-    (queue, lease)
+    (queue, clock, lease)
 }
 
-/// Every stamp the lease's end made is measured from the lease's `ended_at`.
-fn stamped_from_the_end(queue: &SteppingQueue, ended: &Lease) {
-    let (LeaseStatus::Released { ended_at } | LeaseStatus::Expired { ended_at }) = ended.status
-    else {
-        panic!("the lease has not ended: {ended:?}")
-    };
+/// Every stamp the lease's end made is measured from the lease's one `ended_at`.
+fn stamped_from_the_end(queue: &SteppingQueue, ended_at: Timestamp) {
     let snapshot = queue.snapshot();
+    assert_eq!(snapshot.latest, ended_at);
     let shed = &snapshot.superseded;
     assert_eq!(shed.len(), 1);
     assert_eq!(
@@ -247,11 +244,96 @@ fn stamped_from_the_end(queue: &SteppingQueue, ended: &Lease) {
 // obligation: rule-success.DeadLetterNackedRecord
 #[test]
 fn a_lease_ends_entries_are_stamped_from_its_one_ended_at() {
-    let (mut released, lease) = stepping(Duration::from_millis(1_000));
-    let (_, ended) = released.release(&consumer("c1"), lease).unwrap();
-    stamped_from_the_end(&released, &ended);
-    let (mut lapsed, _) = stepping(Duration::ZERO);
+    let (mut released, release_clock, lease) = stepping(Duration::from_millis(1_000));
+    let release_ended_at = release_clock.peek();
+    let (fate, ended_id) = released.release(&consumer("c1"), lease).unwrap();
+    assert_eq!(fate, PocketFate::Queued);
+    assert_eq!(ended_id, lease);
+    assert_eq!(
+        release_clock.peek(),
+        Timestamp::from_millis(release_ended_at.as_millis() + 1)
+    );
+    stamped_from_the_end(&released, release_ended_at);
+    let (mut lapsed, lapse_clock, _) = stepping(Duration::ZERO);
+    let expected_lapse_ended_at = lapse_clock.peek();
     let report = lapsed.tick();
     assert_eq!(report.lapsed.len(), 1, "the lease lapsed");
-    stamped_from_the_end(&lapsed, &report.lapsed[0]);
+    assert_eq!(
+        lapse_clock.peek(),
+        Timestamp::from_millis(expected_lapse_ended_at.as_millis() + 1)
+    );
+    assert_eq!(
+        report.lapsed[0].status,
+        LeaseStatus::Expired {
+            ended_at: expected_lapse_ended_at,
+        }
+    );
+    stamped_from_the_end(&lapsed, expected_lapse_ended_at);
+}
+
+// With a clock that steps by 1 ms on every read, a tick held at 100 removes only
+// entries due at or before 100 and leaves entries due at 101 in both shed queues.
+// obligation: guarantee.TickDrains
+// obligation: guarantee.TimeNeverDecreases
+#[test]
+fn a_tick_with_a_stepping_clock_uses_one_held_time_for_all_decays() {
+    let mut settings = config();
+    settings.lease_ttl = Duration::from_millis(100);
+    settings.superseded_ttl = Duration::from_millis(3);
+    settings.dead_letter_ttl = Duration::from_millis(5);
+    let clock = SteppingClock(Arc::new(AtomicU64::new(91)));
+    let mut queue = Queue::new(settings, clock, CountingLeaseIds::default()).unwrap();
+    let publish = |pocket: &str, key: &str, rank| {
+        Publication::new(
+            PocketKey::new(pocket),
+            RecordKey::new(key),
+            Rank::new(rank),
+            Payload::from(key.as_bytes()),
+        )
+    };
+    let pull = |queue: &mut SteppingQueue, who: &str| {
+        let PullOutcome::Batch { lease, .. } = queue.pull(&consumer(who), 10).unwrap() else {
+            panic!("expected a batch")
+        };
+        lease
+    };
+    queue.publish(publish("d1", "k", 1)).unwrap();
+    let l1 = pull(&mut queue, "c1"); // read 91
+    queue
+        .nack(&consumer("c1"), l1, &RecordKey::new("k"))
+        .unwrap(); // read 92
+    queue.publish(publish("d2", "k", 1)).unwrap();
+    let l2 = pull(&mut queue, "c2"); // read 93
+    queue
+        .nack(&consumer("c2"), l2, &RecordKey::new("k"))
+        .unwrap(); // read 94
+    queue.release(&consumer("c1"), l1).unwrap(); // read 95 -> dead letter d1 expires at 100
+    queue.release(&consumer("c2"), l2).unwrap(); // read 96 -> dead letter d2 expires at 101
+    queue.publish(publish("s", "k1", 2)).unwrap();
+    queue.publish(publish("s", "k1", 1)).unwrap(); // read 97 -> superseded k1 expires at 100
+    queue.publish(publish("s", "k2", 2)).unwrap();
+    queue.publish(publish("s", "k2", 1)).unwrap(); // read 98 -> superseded k2 expires at 101
+
+    assert!(queue.tick().is_empty()); // read 99 -> latest = 99
+    let report = queue.tick(); // read 100 -> latest = 100 (a second read would read 101)
+    assert_eq!(report.lapsed.len(), 0);
+    assert_eq!(
+        (report.decayed_superseded, report.decayed_dead_letters),
+        (1, 1),
+        "only the entries due at 100 decay"
+    );
+    let snapshot = queue.snapshot();
+    assert_eq!(snapshot.latest, Timestamp::from_millis(100));
+    assert_eq!(snapshot.superseded.len(), 1);
+    assert_eq!(snapshot.superseded[0].key.as_str(), "k2");
+    assert_eq!(
+        snapshot.superseded[0].expires_at,
+        Timestamp::from_millis(101)
+    );
+    assert_eq!(snapshot.dead_letters.len(), 1);
+    assert_eq!(snapshot.dead_letters[0].pocket_key.as_str(), "d2");
+    assert_eq!(
+        snapshot.dead_letters[0].expires_at,
+        Timestamp::from_millis(101)
+    );
 }

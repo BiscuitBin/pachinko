@@ -1,4 +1,4 @@
-"""The invariant checker: a positive control for each of the 35 invariants.
+"""The invariant checker: a positive control for each of the 40 invariants.
 
 Each control takes BASE, a hand-built snapshot that breaks no invariant, makes
 one change, and asserts the exact set of invariants `check` names. Asserting
@@ -12,9 +12,9 @@ from dataclasses import replace
 
 from pachinko_double.inspection import Snapshot
 from pachinko_double.invariants import REGISTRY, check
-from pachinko_double.model import Consumer, LeaseStatus, Mark, PocketStatus, Publisher
+from pachinko_double.model import LeaseStatus, Mark, PocketStatus
 
-from .fixtures import config, held, lease, letter, pocket, queued, shed, snapshot
+from .fixtures import config, held, lease, letter, pocket, queued, shed, snapshot, v7
 
 UNSETTLED = held("p", "u", position=1)
 ACKED = held("p", "a", position=2, mark=Mark.ACKED)
@@ -28,16 +28,15 @@ IN_PARKED = queued("k", "y", position=31)
 
 LEASED = pocket("p", PocketStatus.LEASED, position=0)
 QUEUED = pocket("q", PocketStatus.QUEUED, position=10)
-IDLE = pocket("i", PocketStatus.IDLE, position=20)
-PARKED = pocket("k", PocketStatus.PARKED, position=30, consecutive_expiries=3)
+IDLE = pocket("i", PocketStatus.IDLE, position=None)
+PARKED = pocket("k", PocketStatus.PARKED, position=None, consecutive_expiries=3)
 
-ACTIVE = lease("lease-2", "p", "c", granted_at=0, expires_at=300)
-RELEASED = lease("lease-1", "q", "d", LeaseStatus.RELEASED, granted_at=0, expires_at=300, ended_at=10)
+ACTIVE = lease(v7(0, 2), "p", "c", granted_at=0, expires_at=300)
+RELEASED = lease(v7(0, 1), "q", "d", LeaseStatus.RELEASED, granted_at=0, expires_at=300, ended_at=10)
 
 BASE = snapshot(
     next_position=100,
-    publishers=(Publisher("pub"),),
-    consumers=(Consumer("c"), Consumer("d")),
+    latest=10,
     pockets=(LEASED, QUEUED, IDLE, PARKED),
     records=(UNSETTLED, ACKED, NACKED, DEFERRED, WAITING, IN_QUEUED, IN_PARKED),
     leases=(RELEASED, ACTIVE),
@@ -63,13 +62,14 @@ class CleanStatesTest(CheckerTestCase):
 
     def test_an_empty_queue_breaks_nothing(self) -> None:
         self.assertEqual(check(snapshot(next_position=0)), ())
+        self.assertEqual(check(snapshot(next_position=0, latest=-1)), ())
 
     def test_zero_ttls_and_a_limit_of_one_are_admitted(self) -> None:
         edge = config(lease_ttl=0, superseded_ttl=0, dead_letter_ttl=0, max_consecutive_expiries=1, max_pull_batch=1)
         self.assertEqual(check(snapshot(config=edge)), ())
 
-    def test_the_registry_holds_35_invariants(self) -> None:
-        self.assertEqual(len(REGISTRY), 35)
+    def test_the_registry_holds_40_invariants(self) -> None:
+        self.assertEqual(len(REGISTRY), 40)
 
     def test_check_names_every_violation_with_a_witness_each(self) -> None:
         state = replace(BASE, records=swap(swap(BASE.records, UNSETTLED, replace(UNSETTLED, nacked_at=1)), ACKED, replace(ACKED, nacked_at=2)))
@@ -87,8 +87,10 @@ class PocketControlsTest(CheckerTestCase):
 
     # invariant-control: UnleasedHasNoActiveLease
     def test_a_queued_pocket_with_an_active_lease(self) -> None:
-        extra = lease("lease-3", "q", "d")
-        self.assert_names(replace(BASE, leases=(*BASE.leases, extra)), {"UnleasedHasNoActiveLease"})
+        extra = lease(v7(0, 3), "q", "d")
+        self.assert_names(
+            replace(BASE, last_lease_id=extra.id, leases=(*BASE.leases, extra)), {"UnleasedHasNoActiveLease"}
+        )
 
     # invariant-control: IdleHasNoRecords
     def test_an_idle_pocket_with_a_record(self) -> None:
@@ -156,6 +158,36 @@ class TimestampControlsTest(CheckerTestCase):
         early = replace(RELEASED, granted_at=10, ended_at=5)
         self.assert_names(replace(BASE, leases=swap(BASE.leases, RELEASED, early)), {"EndedAfterGrant"})
 
+    # invariant-control: GrantedNotAfterLatest
+    def test_a_lease_granted_after_latest(self) -> None:
+        late = replace(ACTIVE, granted_at=11)
+        self.assert_names(replace(BASE, leases=swap(BASE.leases, ACTIVE, late)), {"GrantedNotAfterLatest"})
+
+    # invariant-control: EndedNotAfterLatest
+    def test_a_lease_ended_after_latest(self) -> None:
+        late = replace(RELEASED, ended_at=11)
+        self.assert_names(replace(BASE, leases=swap(BASE.leases, RELEASED, late)), {"EndedNotAfterLatest"})
+
+    # invariant-control: ShedNotAfterLatest
+    def test_a_superseded_record_shed_after_latest(self) -> None:
+        self.assert_names(
+            replace(BASE, superseded=(shed("p", "u", shed_at=11, expires_at=20),)),
+            {"ShedNotAfterLatest"},
+        )
+
+    # invariant-control: HeldNackNotAfterLatest
+    def test_a_held_record_nacked_after_latest(self) -> None:
+        late = replace(NACKED, nacked_at=11)
+        self.assert_names(replace(BASE, records=swap(BASE.records, NACKED, late)), {"HeldNackNotAfterLatest"})
+
+    # invariant-control: DeadLetterNackNotAfterLatest
+    def test_a_dead_letter_nacked_after_latest(self) -> None:
+        late = letter("q", "z", nacked_by="d", nacked_at=11, expires_at=20)
+        self.assert_names(replace(BASE, dead_letters=(late,)), {"DeadLetterNackNotAfterLatest"})
+
+    def test_a_stamped_entity_without_latest_breaks_its_not_after_latest_invariant(self) -> None:
+        self.assert_names(snapshot(pockets=(LEASED,), leases=(ACTIVE,)), {"GrantedNotAfterLatest"})
+
 
 class ConfigControlsTest(CheckerTestCase):
     # invariant-control: ExpiryLimitPositive
@@ -180,19 +212,28 @@ class ConfigControlsTest(CheckerTestCase):
 
 
 class UniquenessControlsTest(CheckerTestCase):
-    # invariant-control: UniquePublisherId
-    def test_two_publishers_with_one_id(self) -> None:
-        # Value-equal twins: the check must count them as two publishers.
-        self.assert_names(replace(BASE, publishers=(Publisher("pub"), Publisher("pub"))), {"UniquePublisherId"})
+    # invariant-control: UniqueLeaseId
+    def test_two_leases_with_one_id(self) -> None:
+        twin = lease(RELEASED.id, "q", "e", LeaseStatus.RELEASED, granted_at=0, expires_at=300, ended_at=9)
+        self.assert_names(replace(BASE, leases=(*BASE.leases, twin)), {"UniqueLeaseId"})
 
-    # invariant-control: UniqueConsumerId
-    def test_two_consumers_with_one_id(self) -> None:
-        self.assert_names(replace(BASE, consumers=(*BASE.consumers, Consumer("c"))), {"UniqueConsumerId"})
+    def test_two_value_equal_leases_count_as_two(self) -> None:
+        self.assert_names(replace(BASE, leases=(*BASE.leases, RELEASED)), {"UniqueLeaseId"})
+
+    # invariant-control: LeaseIdsBelowLast
+    def test_a_lease_with_id_above_last_lease_id(self) -> None:
+        self.assert_names(replace(BASE, last_lease_id=RELEASED.id), {"LeaseIdsBelowLast"})
 
     # invariant-control: OnePocketPerKey
     def test_two_pockets_with_one_key(self) -> None:
         twin = pocket("q", PocketStatus.QUEUED, position=12)
         self.assert_names(replace(BASE, pockets=(*BASE.pockets, twin)), {"OnePocketPerKey"})
+
+    def test_two_value_equal_pockets_count_as_two(self) -> None:
+        # Value-equal twins (spec note N07): `a != b` is two members of the
+        # collection, so the check must count them as two pockets. An idle
+        # pocket has no position, record or lease for a second invariant to read.
+        self.assert_names(replace(BASE, pockets=(*BASE.pockets, IDLE)), {"OnePocketPerKey"})
 
     # invariant-control: OneRecordPerKeyPerPocket
     def test_two_records_with_one_key_in_one_pocket(self) -> None:
@@ -204,16 +245,23 @@ class UniquenessControlsTest(CheckerTestCase):
         # A leased pocket with two active leases also breaks
         # LeasedHasOneActiveLease, and an unleased one UnleasedHasNoActiveLease:
         # no state breaks OneActiveLeasePerPocket alone.
-        second = lease("lease-3", "p", "d")
+        second = lease(v7(0, 3), "p", "d")
         self.assert_names(
-            replace(BASE, leases=(*BASE.leases, second)), {"OneActiveLeasePerPocket", "LeasedHasOneActiveLease"}
+            replace(BASE, last_lease_id=second.id, leases=(*BASE.leases, second)),
+            {"OneActiveLeasePerPocket", "LeasedHasOneActiveLease"},
         )
 
+    # The invariant is pairwise over the leases: no list of consumers is read.
     # invariant-control: OneActiveLeasePerConsumer
     def test_a_consumer_with_two_active_leases(self) -> None:
         leased = replace(QUEUED, status=PocketStatus.LEASED)
-        second = lease("lease-3", "q", "c")
-        state = replace(BASE, pockets=swap(BASE.pockets, QUEUED, leased), leases=(*BASE.leases, second))
+        second = lease(v7(0, 3), "q", "c")
+        state = replace(
+            BASE,
+            last_lease_id=second.id,
+            pockets=swap(BASE.pockets, QUEUED, leased),
+            leases=(*BASE.leases, second),
+        )
         self.assert_names(state, {"OneActiveLeasePerConsumer"})
 
     # invariant-control: OutstandingOnlyWhileLeased
@@ -240,8 +288,15 @@ class PositionControlsTest(CheckerTestCase):
 
     # invariant-control: PocketPositionsBelowNext
     def test_a_pocket_at_next_position(self) -> None:
-        moved = replace(PARKED, position=BASE.next_position)
-        self.assert_names(replace(BASE, pockets=swap(BASE.pockets, PARKED, moved)), {"PocketPositionsBelowNext"})
+        for active in (QUEUED, LEASED):
+            moved = replace(active, position=BASE.next_position)
+            with self.subTest(status=active.status):
+                self.assert_names(replace(BASE, pockets=swap(BASE.pockets, active, moved)), {"PocketPositionsBelowNext"})
+
+    # BASE has one idle and one parked pocket; a second of each is still clean.
+    def test_pockets_with_no_position_do_not_share_one(self) -> None:
+        more = (pocket("i2", PocketStatus.IDLE, position=None), pocket("k2", PocketStatus.PARKED, position=None))
+        self.assertEqual(check(replace(BASE, pockets=BASE.pockets + more)), ())
 
     # invariant-control: RecordPositionsBelowNext
     def test_a_record_at_next_position(self) -> None:
@@ -270,3 +325,19 @@ class PositionControlsTest(CheckerTestCase):
     def test_an_arrival_position_at_next_position(self) -> None:
         late = replace(DEFERRED, deferred_position=BASE.next_position)
         self.assert_names(replace(BASE, records=swap(BASE.records, DEFERRED, late)), {"ArrivalPositionsBelowNext"})
+
+
+class PocketPositionShapeTest(unittest.TestCase):
+    """`position: Integer when status = queued | leased`."""
+
+    def test_a_queued_or_leased_pocket_has_a_position(self) -> None:
+        for status in (PocketStatus.QUEUED, PocketStatus.LEASED):
+            self.assertEqual(pocket("x", status, position=0).position, 0)
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                pocket("x", status, position=None)
+
+    def test_an_idle_or_parked_pocket_has_none(self) -> None:
+        for status in (PocketStatus.IDLE, PocketStatus.PARKED):
+            self.assertIsNone(pocket("x", status, position=None).position)
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                pocket("x", status, position=0)

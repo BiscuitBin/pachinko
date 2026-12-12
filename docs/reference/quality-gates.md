@@ -17,7 +17,7 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | Order | Gate | Runs | Proves |
 | --- | --- | --- | --- |
 | 1 | `check-toolchain` | `rustup show active-toolchain` | `cargo` is rustup's proxy, and the active toolchain is `rust-toolchain.toml`'s channel, selected by that file rather than by `RUSTUP_TOOLCHAIN` or a `rustup override`; the run log names it. A `+toolchain` on a direct cargo call is out of the recipe's sight, and no recipe passes one. |
-| 2 | `lock-check` | `cargo update --workspace --locked --offline`, the same over `fuzz/Cargo.toml` and `loadgen/Cargo.toml`, `pixi lock --check --offline --dry-run` | `Cargo.toml` agrees with `Cargo.lock`, `fuzz/Cargo.toml` with `fuzz/Cargo.lock`, `loadgen/Cargo.toml` with `loadgen/Cargo.lock`, and `pyproject.toml` with `pixi.lock`. |
+| 2 | `lock-check` | `cargo update --workspace --locked --offline`, the same over `fuzz/Cargo.toml` and `loadgen/Cargo.toml`, `pixi lock --check --offline --dry-run`, `npm ci --dry-run --offline --prefix tools/quint`, `scripts/check-apalache-pin.sh`, `scripts/check-quint-evaluator-pin.sh`, `scripts/check-smolvm-pin.sh`, `scripts/check-quint-studio-pin.sh` | `Cargo.toml` agrees with `Cargo.lock`, `fuzz/Cargo.toml` with `fuzz/Cargo.lock`, `loadgen/Cargo.toml` with `loadgen/Cargo.lock`, `pyproject.toml` with `pixi.lock`, and `tools/quint/package.json` with `tools/quint/package-lock.json`; and the `quint=` line of `tools/quint/apalache.txt`, the Apalache pin, is the Quint CLI version both npm files pin, and so is the `quint=` line of `tools/quint/evaluator.txt`, the Rust evaluator's pin, which also holds one `sha256.<platform>=` for each platform `pyproject.toml` lists and no other; each records that the pin was reviewed against that CLI, not that the review happened or was right. npm's check needs no cache, installs no package, fetches nothing and rewrites no lockfile; it does create npm's cache and log directories if they are missing and writes its log there, wherever npm's configuration puts them (by default `~/.npm`, outside the worktree). The Quint pin checks read those files, and `pyproject.toml`, as they are in the checkout, never `node_modules/` or `.quint/`, and write nothing. And `tools/smolvm/smolvm.txt`, the smolvm pin, holds exactly a `version=` of the form `x.y.z`, an `asset=` naming that version's darwin-arm64 tarball and a `sha256=` of 64 lowercase hex digits; that check reads the pin file alone, so it fires in CI, where nothing is installed, and proves the pin's form, not that the hash is the release's, which `just install-smolvm` checks. And `tools/quint-studio/studio.txt`, Quint Studio's pin, holds no byte but printable ASCII, tabs and newlines, and exactly a `url=` of `https://` with no whitespace, control character, `[`, `]`, `{` or `}`, a `version=` of the form `x.y.z`, a `sha256=` of 64 lowercase hex digits and a `reviewed=` that is a calendar date, `YYYY-MM-DD`; that check too reads the pin file alone, never the clock, so its answer does not change from day to day, and proves the pin's form, not that the hash is any build's, which `just install-quint-studio` checks against the download. |
 | 3 | `lint` | `prek run --all-files`, then `prek run --files` over every untracked file Git does not ignore | The whole hook gate passes over every tracked file, and every hook that reads the files it is given passes over every untracked file Git does not ignore. |
 | 4 | `fmt-check` | `cargo fmt --all --check`, and the same over `fuzz/Cargo.toml` and `loadgen/Cargo.toml` | Every Rust file, the fuzz and loadgen crates' included, is as rustfmt would write it. |
 | 5 | `toml-check` | `taplo fmt --check`, `taplo lint` | Every TOML file is as taplo would write it, and passes taplo's lint. |
@@ -36,7 +36,8 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | 18 | `analyse-specs` | `bg-run-allium analyse` | Every specification reports an empty `findings` array too. |
 | 19 | `snapshots-check` | `cargo insta test --check` | Every snapshot matches, and no `.snap` file is unreferenced. Runs `lock-check` first, then all tests through cargo-insta and nextest, offline, with every feature, without writing snapshots or pending files. |
 | 20 | `test-doc-default` | `cargo tree --edges features` per package, then `cargo test --doc` with default features, once per package | Every doc example compiles and passes without the `testing` feature, the build a user of the crate gets. |
-| 21 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
+| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; and every module in each of those files typechecks, an instance module at a file's foot included. It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
+| 22 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
 
 The table leaves out `--locked`, which the recipes
 [decision 0007](../decisions/0007-dependency-policy.md) names pass; `deps-unused` does
@@ -68,9 +69,9 @@ ignores diagnostics entirely, so a module that does not parse passes it with the
 sitting in the JSON it has just printed. `bg-run-allium` runs the subcommand,
 prints its output whole, and asserts what the contract actually says: every module reports
 an empty `diagnostics` array and an empty `findings` array. A diagnostic may be waived
-only where the checker itself is wrong, on the terms in
-[Work with the specifications](../how-to/work-with-the-specs.md); a finding cannot be
-waived at all.
+only on the terms in
+[Work with the specifications](../how-to/work-with-the-specs.md), which also names the one
+waiver the modules carry; a finding cannot be waived at all.
 
 Gate 7 does not trust a green run either. rustqual skips its architecture section without
 a word when the section is switched off or misconfigured, and exits 0 over a directory that
@@ -88,6 +89,24 @@ Nothing proves the complexity, cohesion and coupling sections are running with t
 written, and [Decision 0012](../decisions/0012-metrics-gate.md) records that as a risk it
 accepted. Like gates 17 and 18, gate 7 needs a per-worktree binary: `just install-tools`
 builds `.tools/bin/rustqual` from source, and a worktree without it fails the gate.
+
+Gate 21 costs what gates 17 and 18 cost. The Quint CLI is an npm package in the gitignored
+`tools/quint/node_modules/`, a per-worktree install that `just sync` leaves alone, so a
+worktree that has never run `just initialize`, or last ran it before it installed the
+CLI, fails `just check` until `just install-quint` puts the CLI there. `just lint` is
+not affected, because gate 21 is no hook. The gate does not trust the install either.
+Neither guard of the `quint` recipe checks the CLI for a `typecheck`, so
+`scripts/check-quint.sh` does it first: it holds the version the installed package
+records to the pin in `tools/quint/package.json`, and refuses a symlink at any of six
+paths, from `tools/quint/node_modules` down to the entry point the recipe runs. It reads
+that recorded version and does not hash the installed files. It also fails when `quint/`
+holds no `.qnt` file, because a gate over zero files asserts nothing. What it proves
+stops at the types. No gate in `just check` runs `quint verify`, so a green `just check`
+says nothing about what the Quint model verifies; in CI, the `quint-part` matrix runs
+`just verify-quint-part` per part and `quint` runs `just verify-quint-join`, below:
+[decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what the model is for
+and what a green run of that recipe shows, and
+[decision 0021](../decisions/0021-project-managed-quint-cli.md) how the CLI is pinned.
 
 ## Gate 8: the effects bans
 
@@ -137,7 +156,7 @@ choice on 2026-10-24, so a test that needs a real effect belongs under
 ## Outside the gate
 
 `test`, `build`, `audit`, `mutants`, `bench`, `loadgen`, `test-loadgen`, `fuzz`, `semver`,
-`image`, `site`, `plan-spec` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
+`image`, `site`, `plan-spec`, `verify-quint`, `verify-quint-part`, `verify-quint-join` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
 and the doctests in one go, which `coverage` and `test-doc` already cover between them;
 `test-loadgen` runs the excluded crate's unit tests in CI's `loadgen` job, which keeps
 the local gate's length;
@@ -152,8 +171,14 @@ workspace and survivors require judgement; there is no score threshold. Benchmar
 load generator run by hand, because machine load makes a timing no gate, and fuzzing runs weekly in a
 workflow of its own ([decision 0017](../decisions/0017-mutation-bench-and-fuzz.md));
 `semver` is advisory before 1.0 ([decision 0016](../decisions/0016-release-process.md));
-and `image` needs Docker, which the source gate does not, so CI's `image` job builds the
-image instead ([decision 0015](../decisions/0015-container-image.md)).
+`image` needs Docker, which the source gate does not, so CI's `image` job builds the
+image instead ([decision 0015](../decisions/0015-container-image.md)); and
+`verify-quint` and `verify-quint-part` take minutes and need Apalache and the Rust
+evaluator, whose installs reach the network, while `verify-quint-join` needs the Quint
+CLI alone to verify receipts that `verify-quint-part` wrote, so CI runs each part in
+`quint-part` and the join in `quint` and the local gate keeps its length and needs no
+further install
+([decision 0022](../decisions/0022-quint-model-of-the-queue.md)).
 [Commands](commands.md) lists every recipe.
 
 ## When a gate fails
@@ -168,7 +193,7 @@ suppression is one lint on one line, as
 | Gate | First move |
 | --- | --- |
 | `check-toolchain` | Put rustup's cargo first on `PATH`; `just install-toolchain` installs the pinned toolchain; unset `RUSTUP_TOOLCHAIN` or run `rustup override unset`. |
-| `lock-check` | A manifest changed without its lockfile: `just lock`, then commit both. A cold Cargo cache fails too: `just sync` fills it. |
+| `lock-check` | A manifest changed without its lockfile: `just lock`, then commit both. A moved Quint CLI also needs the Apalache pin and the evaluator pin reviewed and each `quint=` edited, as [Moving the Apalache pin](../how-to/maintain-dependencies.md#moving-the-apalache-pin) and [Moving the evaluator pin](../how-to/maintain-dependencies.md#moving-the-evaluator-pin) describe; a platform added to pixi needs its evaluator hash, and the installer a mapping from that platform's `node` platform and architecture to its asset. A line naming `tools/smolvm/smolvm.txt` names the key to fix, as [Moving the smolvm pin](../how-to/maintain-dependencies.md#moving-the-smolvm-pin) writes it, and a line naming `tools/quint-studio/studio.txt` the same, as [Quint Studio](../how-to/maintain-dependencies.md#quint-studio) writes it. A cold Cargo cache fails too: `just sync` fills it. |
 | `lint` | Read which hook failed. `just fix` repairs what the mutating configuration can. |
 | `fmt-check`, `toml-check` | `just fix`, or `just format` for these two alone. |
 | `clippy` | Fix the code. `just fix` applies clippy's own suggestions, then the rest is by hand. |
@@ -183,11 +208,15 @@ suppression is one lint on one line, as
 | `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule. |
 | `check-specs`, `analyse-specs` | `just install-allium` if the binary is missing; otherwise fix the module. |
 | `snapshots-check` | `just snapshots-review`, or `just snapshots-accept` and read the diff before committing. |
+| `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. |
 | `check-clean` | Find the recipe that wrote the file. A recipe that changes the worktree is a defect in that recipe. |
 
-`just lock`, `just sync`, `just install-toolchain`, `just install-tools` and
-`just install-allium` reach the network, and an agent runs them only when its task
-authorises it.
+`just lock`, `just sync`, `just install-toolchain`, `just install-tools`,
+`just install-allium`, `just install-quint`, `just install-apalache`,
+`just install-quint-evaluator`, `just install-smolvm`, `just install-quint-studio`,
+`just smolvm` and `just studio` reach the network, and an agent runs them only when its
+task authorises it. No gate runs smolvm or its installer, or Studio or its installer; of
+Studio, gate 2 reads only its pin file.
 
 ## What the hook gate contains
 
@@ -217,9 +246,10 @@ untracked file, so the second run never happens there.
 | `check-specs`, `analyse-specs` | The specifications, through `allium`. Needs the pinned binary; see above. |
 | `editorconfig-checker` | Whitespace, line endings, final newlines. |
 | `markdownlint-cli2` | Markdown structure. |
-| `typos` | Spelling, excluding the lockfiles. |
+| `typos` | Spelling, excluding the lockfiles and commit ids (lowercase hex tokens containing a digit). |
 | `lychee` | Link targets, offline. |
 | `shellcheck` | The shell scripts under `scripts/`. |
+| `shell-fences` | The `sh` and `bash` fences (taking the first word of the info string as the language, failing closed on unknown or untagged fences) in `tickets/CONVENTIONS.md`, `tickets/README.md` and every ticket whose frontmatter `status:` is not `done`, through `scripts/shell_fences.py` using the `shellcheck` hook's pinned binary with `-o check-extra-masked-returns`. |
 | `actionlint` | Every GitHub Actions workflow, its structure only — see below. |
 | `ripsecrets` | Credential material, with its output suppressed so a match is never logged. |
 | Builtin `check-*` | Large files, case conflicts, merge markers, JSON, TOML, YAML, private keys, shebangs. |
@@ -235,7 +265,7 @@ Third-party hooks are pinned to commit SHAs with a version comment beside each.
 One gap is worth knowing about rather than being surprised by. `actionlint` analyses a
 `run:` block by handing it to `shellcheck`, and it reports nothing at all when it cannot
 find `shellcheck` on its own `PATH`. Under `prek` each hook gets its own environment, so
-the `shellcheck` hook one row up is not the one `actionlint` can see, and the shell
+the `shellcheck` hook above is not the one `actionlint` can see, and the shell
 embedded in a workflow goes unread. Every `run:` in this repository's workflows and its
 setup action is a single line, nearly all of them one `just` recipe, except the two blocks
 in `release.yml`: its `verify` job's tag check and its `publish` job's recheck. Both
@@ -259,7 +289,7 @@ dirty tree, so it is a line in the `fix` recipe itself.
 
 ## In continuous integration
 
-`.github/workflows/ci.yml` runs the same recipes in five gate jobs, each on Ubuntu and
+`.github/workflows/ci.yml` runs the same recipes in seven gate jobs, each on Ubuntu and
 each starting with the repository's composite setup action, which installs the pixi
 environment, the toolchain, the tools `tools.txt` and `tools-source.txt` pin, and the hook
 environments.
@@ -269,15 +299,19 @@ environments.
 | `rust` | `check-toolchain`, `lock-check`, `fmt-check`, `toml-check`, `clippy`, `metrics`, `effects`, `features`, `test`, `test-doc-default`, `snapshots-check`, `doc`, `deps-unused` |
 | `coverage` | `coverage`, then uploads `lcov.info` as an artifact kept for seven days |
 | `deny` | `deny` |
-| `documents` | `install-allium`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs` |
+| `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
+| `quint-part` | matrix listing every part `quint/verify.txt` gives, one leg each (today 12 legs: 10 pass shards, the witnesses and the mutants), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
+| `quint` | needs `quint-part`, thirty-minute timeout: `install-quint` alone (runs no `verify` and installs neither Apalache nor the evaluator), downloads the `quint-receipt-*` artifacts into one directory, then runs `verify-quint-join` and `check-clean` |
 
-A sixth gate job, `image`, runs no recipe and no setup action: it builds the container
+An eighth gate job, `image`, runs no recipe and no setup action: it builds the container
 image with Docker, loads it without pushing it, and runs it once
-([decision 0015](../decisions/0015-container-image.md)). A seventh job, `check`, needs all
-six and runs no recipe: it fails when any of them failed, was cancelled or was skipped.
+([decision 0015](../decisions/0015-container-image.md)). A ninth job, `check`, needs all
+eight and runs no recipe: it fails when any of them failed, was cancelled or was skipped.
+A leg left out of `quint-part`'s matrix has no result in `needs`, so it is caught by
+`quint` (the join) failing for the missing receipt, not by `check`'s `needs`.
 It exists so that branch protection can name one check that never changes. A gate job
-added later joins its `needs`, and protection stays as it is. An eighth, `semver`, runs
+added later joins its `needs`, and protection stays as it is. A tenth, `semver`, runs
 `just semver` on pull requests only; it is advisory before 1.0 and is not among `check`'s
 `needs` ([decision 0016](../decisions/0016-release-process.md)).
 
@@ -286,8 +320,10 @@ a branch, by the maintainer's choice on 2026-10-24.
 
 The mapping is not one to one. `rust` runs `test`, where the gate runs `test-doc` and
 `coverage`, and runs `test-doc-default` as the gate does; `lint` runs in `documents`;
-`loadgen` runs `test-loadgen`, which the gate does not; and each gate job that runs recipes ends with
-`check-clean`, so a recipe that rewrites a tracked file or leaves an untracked one fails
+`loadgen` runs `test-loadgen`, `quint-part` runs `verify-quint-part` (running `verify`)
+and `quint` runs `verify-quint-join` (running no `verify`), none of which the gate
+runs; and each gate job that runs recipes runs `check-clean` after them (a `quint-part`
+leg then uploads its receipt), so a recipe that rewrites a tracked file or leaves an untracked one fails
 in CI as it does in `just check`. Past the composite setup action and `image`'s Docker
 steps, nothing in `ci.yml` runs a command that does not exist in the `Justfile`.
 `fuzz.yml` is described in [Testing](testing.md#fuzzing), and `release.yml`, whose jobs
@@ -315,7 +351,8 @@ deployment that fails blocks no merge.
 
 `main` is protected, and one check, `check`, must pass before a branch merges into it.
 That is the aggregate job above, which fails unless `rust`, `coverage`, `deny`,
-`documents`, `image` and `loadgen` all succeeded, so a gate job is added by joining its `needs` and
+`documents`, `image`, `loadgen`, `quint-part` and `quint` all succeeded, so a gate job is
+added by joining its `needs` and
 the protection itself never changes. `audit`, `mutants` and `semver` are never required.
 
 The branch is not required to be up to date with `main` first, and no review is required —

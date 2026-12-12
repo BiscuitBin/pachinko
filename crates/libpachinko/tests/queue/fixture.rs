@@ -1,20 +1,20 @@
 //! A queue over `MemoryRecords`, a `FakeClock` the test keeps a handle on and
-//! `CountingLeaseIds`, with one publisher, `p`, and three consumers, `c1`, `c2` and
-//! `c3`, already joined; helpers that publish and pull by literal keys; and the
-//! state invariants this ticket owns, each checked by name over a `Snapshot`.
+//! `CountingLeaseIds`; helpers that publish and pull by literal keys, a consumer
+//! named by whatever id the test sends; the state invariants this ticket owns,
+//! each checked by name over a `Snapshot`; and the lease read checked against the
+//! snapshot's leases, for the consumer index no snapshot shows.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use libpachinko::clock::FakeClock;
-use libpachinko::lease_ids::CountingLeaseIds;
-use libpachinko::records::{MemoryRecords, Position, RecordStatus, RecordView};
+use libpachinko::clock::{Clock, FakeClock};
+use libpachinko::lease_ids::{CountingLeaseIds, LeaseIds};
+use libpachinko::records::{MemoryRecords, PocketRecords, Position, RecordStatus, RecordView};
 use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
     Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, LeaseView, Mark,
     MarkedRecord, Payload, PocketFate, PocketKey, Publication, PublishError, PublishOutcome,
-    PublisherId, PullError, PullOutcome, Queue, Rank, RecordKey, SettleOutcome, TickReport,
-    Timestamp,
+    PullError, PullOutcome, Queue, Rank, RecordKey, TickReport, Timestamp,
 };
 
 /// The instant every fixture starts at.
@@ -43,6 +43,9 @@ pub(crate) struct Batch {
 pub(crate) struct Fixture {
     pub(crate) queue: TestQueue,
     pub(crate) clock: FakeClock,
+    /// Every consumer id a helper here has sent: the ids [`Fixture::check`] reads
+    /// the lease of.
+    pub(crate) sent: BTreeSet<ConsumerId>,
 }
 
 /// The fixture's configuration: short TTLs, the specification's limits.
@@ -62,12 +65,40 @@ pub(crate) fn short_lease(millis: u64) -> Config {
     config
 }
 
-pub(crate) fn publisher() -> PublisherId {
-    PublisherId::new("p")
-}
-
 pub(crate) fn consumer(id: &str) -> ConsumerId {
     ConsumerId::new(id)
+}
+
+/// The lease read agrees with the snapshot's leases, for each of `ids` and for
+/// every id a lease in the snapshot carries: an id with an active lease reads that
+/// lease's pocket and `expires_at`, and any other id reads `None`.
+///
+/// The snapshot does not show the queue's index from consumer id to active lease;
+/// the lease read goes through it. So an active lease whose id the index has lost,
+/// or an index entry that leads to another id's lease, fails here. An entry left
+/// behind by a lease that ended does not: the read finds no active lease behind it
+/// and answers `None` all the same. That one shows at the id's next pull, which
+/// finds no pocket where one is queued.
+pub(crate) fn lease_reads_agree<R: PocketRecords, C: Clock, L: LeaseIds>(
+    queue: &Queue<R, C, L>,
+    s: &Snapshot,
+    ids: impl IntoIterator<Item = ConsumerId>,
+) {
+    let holders = s.leases.iter().map(|lease| lease.consumer_id.clone());
+    let ids: BTreeSet<ConsumerId> = ids.into_iter().chain(holders).collect();
+    for id in ids {
+        let active: Vec<(LeaseId, PocketKey, Timestamp)> = (s.leases.iter())
+            .filter(|lease| lease.consumer_id == id && lease.status == LeaseStatus::Active)
+            .map(|lease| (lease.id, lease.pocket_key.clone(), lease.expires_at))
+            .collect();
+        let read: Vec<(LeaseId, PocketKey, Timestamp)> = (queue.lease_view(&id).into_iter())
+            .map(|view| (view.lease_id, view.pocket_key, view.expires_at))
+            .collect();
+        assert_eq!(
+            read, active,
+            "the lease read of {id} and the snapshot's active leases agree"
+        );
+    }
 }
 
 impl Fixture {
@@ -77,12 +108,19 @@ impl Fixture {
 
     pub(crate) fn with_config(config: Config) -> Self {
         let clock = FakeClock::new(T0);
-        let mut queue = Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
-        queue.publisher_joins(publisher()).unwrap();
-        for id in ["c1", "c2", "c3"] {
-            queue.consumer_joins(consumer(id)).unwrap();
+        let queue = Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
+        Self {
+            queue,
+            clock,
+            sent: BTreeSet::new(),
         }
-        Self { queue, clock }
+    }
+
+    /// The consumer id `id` names, noted as sent.
+    fn sends(&mut self, id: &str) -> ConsumerId {
+        let id = consumer(id);
+        self.sent.insert(id.clone());
+        id
     }
 
     pub(crate) fn advance(&self, millis: u64) {
@@ -102,7 +140,7 @@ impl Fixture {
             Rank::new(rank),
             Payload::from(payload.as_bytes()),
         );
-        self.queue.publish(&publisher(), publication)
+        self.queue.publish(publication)
     }
 
     pub(crate) fn try_pull(
@@ -110,7 +148,8 @@ impl Fixture {
         consumer_id: &str,
         limit: i64,
     ) -> Result<PullOutcome, PullError> {
-        self.queue.pull(&consumer(consumer_id), limit)
+        let consumer = self.sends(consumer_id);
+        self.queue.pull(&consumer, limit)
     }
 
     /// A pull that must return a batch.
@@ -132,7 +171,7 @@ impl Fixture {
     }
 
     pub(crate) fn lease_view(&self, consumer_id: &str) -> Option<LeaseView> {
-        self.queue.lease_view(&consumer(consumer_id)).unwrap()
+        self.queue.lease_view(&consumer(consumer_id))
     }
 
     pub(crate) fn snapshot(&self) -> Snapshot {
@@ -160,9 +199,10 @@ impl Fixture {
         consumer_id: &str,
         lease: LeaseId,
         record_key: &str,
-    ) -> Result<SettleOutcome, LeaseActionError> {
+    ) -> Result<Timestamp, LeaseActionError> {
+        let consumer = self.sends(consumer_id);
         self.queue
-            .ack(&consumer(consumer_id), lease, &RecordKey::new(record_key))
+            .ack(&consumer, lease, &RecordKey::new(record_key))
     }
 
     pub(crate) fn nack(
@@ -170,9 +210,10 @@ impl Fixture {
         consumer_id: &str,
         lease: LeaseId,
         record_key: &str,
-    ) -> Result<SettleOutcome, LeaseActionError> {
+    ) -> Result<Timestamp, LeaseActionError> {
+        let consumer = self.sends(consumer_id);
         self.queue
-            .nack(&consumer(consumer_id), lease, &RecordKey::new(record_key))
+            .nack(&consumer, lease, &RecordKey::new(record_key))
     }
 
     pub(crate) fn renew(
@@ -180,15 +221,17 @@ impl Fixture {
         consumer_id: &str,
         lease: LeaseId,
     ) -> Result<Timestamp, LeaseActionError> {
-        self.queue.renew(&consumer(consumer_id), lease)
+        let consumer = self.sends(consumer_id);
+        self.queue.renew(&consumer, lease)
     }
 
     pub(crate) fn release(
         &mut self,
         consumer_id: &str,
         lease: LeaseId,
-    ) -> Result<(PocketFate, Lease), LeaseActionError> {
-        self.queue.release(&consumer(consumer_id), lease)
+    ) -> Result<(PocketFate, LeaseId), LeaseActionError> {
+        let consumer = self.sends(consumer_id);
+        self.queue.release(&consumer, lease)
     }
 
     /// Runs `action`, which must be refused with `expected`, and checks that the
@@ -213,8 +256,8 @@ impl Fixture {
         self.clock.set(T0.saturating_add_millis(millis));
     }
 
-    /// One tick, after which every state invariant and `ExpiriesWithinLimit`
-    /// are checked.
+    /// One tick, after which every state invariant, `ExpiriesWithinLimit` and the
+    /// lease reads are checked.
     pub(crate) fn tick(&mut self) -> TickReport {
         let report = self.queue.tick();
         self.check();
@@ -222,11 +265,13 @@ impl Fixture {
     }
 
     /// Every state invariant and `ExpiriesWithinLimit` at the queue's limit, over
-    /// a fresh snapshot.
+    /// a fresh snapshot, and the lease read of every consumer id sent so far
+    /// against that snapshot's leases.
     pub(crate) fn check(&self) {
         let snapshot = self.snapshot();
         invariants::all(&snapshot);
         invariants::expiries_within_limit(&snapshot, self.queue.config().max_consecutive_expiries);
+        lease_reads_agree(&self.queue, &snapshot, self.sent.iter().cloned());
     }
 
     /// The pocket keys in the pocket order, front first.
@@ -363,8 +408,8 @@ fn distinct<T: Ord>(items: impl IntoIterator<Item = T>) -> bool {
 /// Every state invariant this ticket owns, each by its specification name.
 pub(crate) mod invariants {
     use super::{
-        BTreeSet, Lease, LeaseStatus, Mark, Payload, PocketStatus, PocketView, Position, Rank,
-        RecordKey, RecordStatus, RecordView, Snapshot, Timestamp, distinct,
+        Lease, LeaseStatus, Mark, Payload, PocketStatus, PocketView, Position, Rank, RecordKey,
+        RecordStatus, RecordView, Snapshot, Timestamp, distinct,
     };
 
     /// A held record's held version and what sits beside it.
@@ -374,17 +419,6 @@ pub(crate) mod invariants {
         mark: Mark,
         nacked_at: Option<Timestamp>,
         deferred_position: Option<Position>,
-    }
-
-    pub(crate) fn unique_publisher_id(s: &Snapshot) {
-        assert!(distinct(s.publishers.iter()), "UniquePublisherId");
-    }
-
-    pub(crate) fn unique_consumer_id(s: &Snapshot) {
-        assert!(
-            distinct(s.consumers.iter().map(|(id, _)| id)),
-            "UniqueConsumerId"
-        );
     }
 
     pub(crate) fn one_pocket_per_key(s: &Snapshot) {
@@ -405,10 +439,11 @@ pub(crate) mod invariants {
     }
 
     pub(crate) fn unique_pocket_position(s: &Snapshot) {
-        assert!(
-            distinct(s.pockets.iter().map(|p| p.position)),
-            "UniquePocketPosition"
-        );
+        let active = s
+            .pockets
+            .iter()
+            .filter(|p| matches!(p.status, PocketStatus::Queued | PocketStatus::Leased));
+        assert!(distinct(active.map(|p| p.position)), "UniquePocketPosition");
     }
 
     pub(crate) fn unique_record_position(s: &Snapshot) {
@@ -419,13 +454,22 @@ pub(crate) mod invariants {
         assert!(distinct(positions), "UniqueRecordPosition");
     }
 
+    /// With the invariant, the field's `when status = queued | leased`: a queued or
+    /// leased pocket has a position, and an idle or parked one has none.
     pub(crate) fn pocket_positions_below_next(s: &Snapshot) {
         for pocket in &s.pockets {
-            assert!(
-                pocket.position < s.next_position,
-                "PocketPositionsBelowNext: {}",
-                pocket.key
-            );
+            match (pocket.status, pocket.position) {
+                (PocketStatus::Queued | PocketStatus::Leased, Some(position)) => assert!(
+                    position < s.next_position,
+                    "PocketPositionsBelowNext: {}",
+                    pocket.key
+                ),
+                (PocketStatus::Idle | PocketStatus::Parked, None) => {}
+                (status, position) => panic!(
+                    "Pocket.position when queued or leased: {} is {status:?} at {position:?}",
+                    pocket.key
+                ),
+            }
         }
     }
 
@@ -491,19 +535,6 @@ pub(crate) mod invariants {
             distinct(active.map(|l| &l.consumer_id)),
             "OneActiveLeasePerConsumer"
         );
-        for (id, lease) in &s.consumers {
-            let registered: BTreeSet<_> = s
-                .leases
-                .iter()
-                .filter(|l| &l.consumer_id == id && l.status == LeaseStatus::Active)
-                .map(|l| l.id)
-                .collect();
-            assert_eq!(
-                registered,
-                lease.iter().copied().collect(),
-                "OneActiveLeasePerConsumer: {id}'s lease and the registry agree"
-            );
-        }
     }
 
     pub(crate) fn granted_before_expiry(s: &Snapshot) {
@@ -705,7 +736,10 @@ pub(crate) mod invariants {
             .pockets
             .iter()
             .filter(|p| p.status == PocketStatus::Queued)
-            .map(|p| (p.position, p.key.clone()))
+            .map(|p| {
+                let position = p.position.expect("a queued pocket has a position");
+                (position, p.key.clone())
+            })
             .collect();
         queued.sort();
         assert_eq!(
@@ -749,6 +783,59 @@ pub(crate) mod invariants {
         }
     }
 
+    /// `GrantedNotAfterLatest` over `s.leases`.
+    pub(crate) fn granted_not_after_latest(s: &Snapshot) {
+        for lease in &s.leases {
+            assert!(
+                lease.granted_at <= s.latest,
+                "GrantedNotAfterLatest: {}",
+                lease.id
+            );
+        }
+    }
+
+    /// `EndedNotAfterLatest` over a lease as it ended against the queue's
+    /// latest time.
+    pub(crate) fn ended_not_after_latest(lease: &Lease, latest: Timestamp) {
+        match lease.status {
+            LeaseStatus::Released { ended_at } | LeaseStatus::Expired { ended_at } => {
+                assert!(ended_at <= latest, "EndedNotAfterLatest: {}", lease.id);
+            }
+            _ => panic!("EndedNotAfterLatest: {} has not ended", lease.id),
+        }
+    }
+
+    /// `ShedNotAfterLatest` over `s.superseded`.
+    pub(crate) fn shed_not_after_latest(s: &Snapshot) {
+        for shed in &s.superseded {
+            assert!(shed.shed_at <= s.latest, "ShedNotAfterLatest: {}", shed.key);
+        }
+    }
+
+    /// `HeldNackNotAfterLatest` over held records.
+    pub(crate) fn held_nack_not_after_latest(s: &Snapshot) {
+        for (_, record, held) in held(s) {
+            if let Some(nacked_at) = held.nacked_at {
+                assert!(
+                    nacked_at <= s.latest,
+                    "HeldNackNotAfterLatest: {}",
+                    record.key
+                );
+            }
+        }
+    }
+
+    /// `DeadLetterNackNotAfterLatest` over `s.dead_letters`.
+    pub(crate) fn dead_letter_nack_not_after_latest(s: &Snapshot) {
+        for letter in &s.dead_letters {
+            assert!(
+                letter.nacked_at <= s.latest,
+                "DeadLetterNackNotAfterLatest: {}",
+                letter.key
+            );
+        }
+    }
+
     /// `ExpiriesWithinLimit`, at the queue's `max_consecutive_expiries`, which the
     /// snapshot does not carry.
     pub(crate) fn expiries_within_limit(s: &Snapshot, limit: u32) {
@@ -761,7 +848,7 @@ pub(crate) mod invariants {
         }
     }
 
-    /// One strict, deterministic order: the pocket positions and the record
+    /// One strict, deterministic order: the active pockets' positions and the record
     /// positions are each distinct and below `next_position`, and the pocket order
     /// is the queued pockets sorted by position.
     pub(crate) fn one_strict_order(s: &Snapshot) {
@@ -779,28 +866,50 @@ pub(crate) mod invariants {
         order_is_the_queued_pockets(s);
     }
 
+    pub(crate) fn unique_lease_id(s: &Snapshot) {
+        assert!(
+            distinct(s.leases.iter().map(|lease| lease.id)),
+            "UniqueLeaseId"
+        );
+    }
+
+    pub(crate) fn lease_ids_below_last(s: &Snapshot) {
+        for lease in &s.leases {
+            assert!(
+                lease.id <= s.last_lease_id,
+                "LeaseIdsBelowLast: {} exceeds last_lease_id {}",
+                lease.id,
+                s.last_lease_id
+            );
+        }
+    }
+
     /// Every state invariant, for a test that wants them all after its steps.
     pub(crate) fn all(s: &Snapshot) {
-        unique_publisher_id(s);
-        unique_consumer_id(s);
         one_pocket_per_key(s);
         one_record_per_key_per_pocket(s);
         unique_pocket_position(s);
         unique_record_position(s);
         pocket_positions_below_next(s);
         record_positions_below_next(s);
+        unique_lease_id(s);
+        lease_ids_below_last(s);
         leased_has_one_active_lease(s);
         unleased_has_no_active_lease(s);
         one_active_lease_per_pocket(s);
         one_active_lease_per_consumer(s);
         granted_before_expiry(s);
+        granted_not_after_latest(s);
         held_version_not_newer(s);
         outstanding_only_while_leased(s);
         shed_before_expiry(s);
+        shed_not_after_latest(s);
         order_is_the_queued_pockets(s);
         idle_has_no_records(s);
         nacked_before_expiry(s);
+        dead_letter_nack_not_after_latest(s);
         held_records(s);
+        held_nack_not_after_latest(s);
     }
 
     /// The eight invariants over a held record's mark, nack time and arrival

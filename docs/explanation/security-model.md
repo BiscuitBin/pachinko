@@ -13,8 +13,10 @@ performs no effect itself, and the service keeps its queue in memory, writes not
 disk and listens on loopback unless told otherwise. That removes much of the attack
 surface software usually has, and it is worth being precise about what remains rather
 than claiming the problem away: the supply chain that builds both crates, the code
-handed to whoever consumes the library, and the service's unauthenticated HTTP surface,
-described under [The network surface](#the-network-surface).
+handed to whoever consumes the library, the service's unauthenticated HTTP surface,
+described under [The network surface](#the-network-surface), and, on a developer's Mac,
+the machine Quint Studio runs in, described under
+[The development machine](#the-development-machine).
 
 ## What there is to protect
 
@@ -66,7 +68,52 @@ for tests are never a source to use where unpredictability matters.
   published would not be taken: that pass disables cargo-binstall's `crate-meta-data`
   strategy, so nothing unsigned arrives by it
   ([decision 0012](../decisions/0012-metrics-gate.md)). It also runs with the GitHub
-  token unset, so the build scripts it compiles cannot read the token.
+  token unset, so the build scripts it compiles cannot read the token. The Quint CLI is
+  the third exception: npm installs it from a lock that holds every package's integrity
+  hash, and the CLI would download its Rust evaluator and Apalache itself on first use,
+  checked against no checksum
+  ([decision 0021](../decisions/0021-project-managed-quint-cli.md)). Both are checked
+  instead. `just install-quint-evaluator` installs the evaluator, for `run`, `test`, the
+  REPL and a `verify` that reports a violation or an observation, from the archive whose SHA-256
+  `tools/quint/evaluator.txt` pins for the machine's platform; upstream publishes no
+  checksum for it, so each hash rests on one download over TLS. `just install-apalache`
+  installs Apalache, for `verify` and TLA+ compilation, from the archive whose SHA-256
+  `tools/quint/apalache.txt` pins. The `quint` recipe refuses those commands without the
+  install each needs, deciding before Quint starts and so failing closed: every
+  `verify` needs both installs, a passing one included, and `run`, `test` and the REPL
+  need the evaluator's whatever `--backend` says. Gate 2 fails a move of the CLI until both pins record a review
+  against it, which shows that the review was recorded, not that it was right. Each
+  check holds for non-concurrent use, since a run that starts while an installer is
+  replacing its directory can make Quint download that tool unchecked; the evaluator's
+  check reads the lines of the CLI's text that say where it looks, so a change to the
+  lookup elsewhere in the CLI is not seen; each stamp
+  detects a local change, not a rewrite of directory and stamp together; and the
+  Apalache check cannot see which Apalache a server already on `localhost:8822`, or one
+  `--server-endpoint` names, runs. The Java Apalache runs on comes from conda-forge
+  through `pixi.lock`, like pixi's other tools. No gate in `just check` runs those
+  commands. `just verify-quint` (by hand) and `just verify-quint-part` (by hand and in
+  CI's `quint-part` matrix, whose receipts CI's `quint` job joins with
+  `just verify-quint-join` without running `verify`; the required `check` job needs both)
+  run `verify` and never use 8822: each run takes a free loopback port the OS assigns, checks
+  it is free before the run, fails immediately if the run's log reports that the launched
+  server could not bind, failed while starting, or exited early, and otherwise checks the
+  port is free afterward and requires the log to show Quint starting its own
+  server there and Apalache's start-up line for that port. Apalache prints that line
+  before it binds, and Quint's connection is not tied to the process it spawned, so the
+  recipe does not show which process answered: a listener that took the port in
+  between could have. [Decision 0021](../decisions/0021-project-managed-quint-cli.md)
+  lists what stays open.
+  smolvm, the microVM that runs the Quint Studio machine, is checked the same way:
+  `just install-smolvm` installs the release tarball whose SHA-256
+  `tools/smolvm/smolvm.txt` pins, after checking its members, the release's own
+  checksums and the binary's signature and Hypervisor entitlement, and `just smolvm`
+  runs only that stamped install, by path. The signature is ad hoc, so it shows the
+  binary intact and says nothing of who built it: the release's checksum is the only
+  provenance. The stamp detects drift and damage in a tree the installer wrote, not a
+  stamp rewritten by hand, and does not vouch for the two templates smolvm expands
+  beside its binary on first use
+  ([decision 0024](../decisions/0024-quint-studio-machine.md)). No gate or CI job runs
+  smolvm.
 - **Dependency updates.** Renovate proposes pin moves through the Mend-hosted Renovate
   app, installed on 2026-10-24 for every repository in the `BiscuitBin` organisation, not
   this one alone, and the one party outside the maintainer and GitHub Actions that holds
@@ -109,13 +156,80 @@ for tests are never a source to use where unpredictability matters.
 - **Credential leakage.** `ripsecrets` scans every commit, and its output is redacted so
   a match never copies the matched value into a log.
 
+## The development machine
+
+`just studio` runs Quint Studio in a smolvm machine, a Linux guest on the developer's
+Mac, which [decision 0024](../decisions/0024-quint-studio-machine.md) records in full and
+[Run Quint Studio](../how-to/run-quint-studio.md#what-the-guest-can-read-write-and-reach)
+lists path by path. Of the host's files, the guest writes only in one subdirectory of
+the worktree, `quint-specs/` (a tracked file there included), and in Studio's data
+directory: not the `Justfile`, the
+scripts, `.git`, the common git directory or any ignored tree the host runs or loads.
+It can read the whole worktree but `ai_tmp/`, `.claude/` and `.codex/`, which are hidden,
+and the primary checkout's whole `.git`, every worktree's index, stash and objects
+included, so anything private staged, committed or stashed in any worktree reaches it.
+Its egress is open over IPv4, with the host's loopback and private, internal and
+link-local ranges refused, so what it can read it can send out. The machine's settings
+also deny every IPv6 destination, which smolvm accepted but whose effect was not
+observable on a network that gave the guest no IPv6 route, so `up` also refuses a guest
+with an IPv6 default route or a global or unique-local IPv6 address. `up` refuses while a `.env` or `.env.*` other than `.env.example`, or a
+`.cache`, sits at the worktree's root, but one made while Studio runs is readable at
+once. `just smolvm` passes its arguments through, so a directory a developer mounts by
+hand is open to the guest as mounted, and changing a Studio machine that way is
+unsupported.
+
+Studio's data directory, `~/Library/Caches/pachinko/studio/<worktree>-<hash>/data/`,
+mode 0700 and outside the worktree, holds credentials once you sign in: the Quint
+session and the AI provider's keys, beside the executable `bin/quint-loops` Studio
+downloads and its telemetry salt. It outlives the machine, so `just studio down` keeps
+the sign-in, and it is mounted only for the worktree its identity record names. The
+token that opens the UI is new at every start of `serve`. On the host it is printed on
+standard output alone, never written to a file or passed as an argument, and the browser
+keeps it as the cookie `quint_studio_token` for `127.0.0.1`, shared by every port there.
+In the guest it lives only on tmpfs, in `serve`'s log and in Studio's instance record,
+which a tmpfs over the data directory's `instances/` keeps off the host's disk. The UI
+is published on host loopback alone and answers 401 without the token. Studio's code
+graph cache stays on the guest's own disk, and `down` loses it.
+
+Studio's MCP tools reach an agent through `just studio mcp`, which a Claude Code session
+started with `--mcp-config` runs on standard input and output, and which runs Studio's
+own MCP command in the guest through the launcher, so no port is published for it.
+[Decision 0024](../decisions/0024-quint-studio-machine.md#consequences) records who can
+call the tools, as which account, what the calls reach, and what stays open.
+
+The machine's state, its images, disks, database and the registry tokens smolvm caches,
+lives outside the worktree, in a directory of its own for each worktree under
+`~/Library/Caches/pachinko/smolvm/`, reached through a short link in `/tmp`. The recipe
+refuses it unless no one but its owner can write it and every directory above it, and
+`just smolvm-purge` removes it;
+[Develop locally](../how-to/develop-locally.md#where-the-machines-state-lives) lists
+every path.
+
+Studio itself is checked by its observed hash: `just install-quint-studio` installs the
+AppImage from upstream's moving `stable/latest` URL only when its SHA-256 is the one
+`tools/quint-studio/studio.txt` pins, the hash of the build the maintainer reviewed, and
+upstream publishes no checksum to compare it with. That detects a changed build; it does
+not make installs reproducible, and once `stable/latest` has moved the installer cannot
+rely on fetching the pinned build again, so a worktree without the install waits for the
+pin to move. The pin's version is the one the redirect's final URL named when the pin
+was made, recorded and never checked against the build, which prints none. The pin
+covers nothing Studio downloads or sends once it runs. QS01's Open point 7, observed on
+0.2.11 and not observed again on the pinned build, lists what that leaves open: Studio
+downloads an executable into its data directory, checks for updates, has an `upgrade`
+command, queues telemetry and carries a crash-report client
+([decision 0024](../decisions/0024-quint-studio-machine.md#studios-pin-and-what-it-does-not-cover)).
+No gate or CI job installs or runs Studio, and `just check` never starts a machine.
+
 ## The network surface
 
 `pachinko serve` listens for HTTP/1.1 on `--listen`, which is `127.0.0.1:8080` unless
 set, so by default only the host itself can reach it
 ([decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)). There is no
-authentication, no TLS and no rate limiting: anyone who can reach the address can join
-under any id, publish into any pocket and pull any record. `--listen 0.0.0.0:<port>`
+authentication, no TLS and no rate limiting: anyone who can reach the address can
+publish into any pocket, pull any record and use any consumer id. Nothing registers an
+id, and two clients that send the same one share its lease: either can read it, extend
+it, ack or nack under it and release it, and nothing detects that
+([decision 0027](../decisions/0027-no-joining.md)). `--listen 0.0.0.0:<port>`
 opens that to the network, and the service does not warn; put it behind a proxy or a
 firewall that decides who reaches it. [HTTP API](../reference/http-api.md) lists every
 route.
@@ -164,4 +278,6 @@ See `SECURITY.md` at the repository root.
 - [Quality gates](../reference/quality-gates.md)
 - [Decision 0007](../decisions/0007-dependency-policy.md)
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)
+- [Decision 0024](../decisions/0024-quint-studio-machine.md)
+- [Run Quint Studio](../how-to/run-quint-studio.md)
 - [HTTP API](../reference/http-api.md)

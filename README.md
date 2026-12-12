@@ -41,14 +41,12 @@ sequenceDiagram
     participant P as Publisher
     participant Q as pachinko
     participant C1 as Consumer c1
-    P->>Q: join as p1
-    C1->>Q: join as c1
     P->>Q: PUT tenant-a/k1 at rank 1
     Q-->>P: created
     C1->>Q: pull
     Q-->>C1: batch [k1 rank 1] and a lease on tenant-a
     C1->>Q: ack k1
-    Q-->>C1: acked
+    Q-->>C1: new expires_at
 ```
 
 One pocket has one consumer at a time. A second consumer gets a different pocket, and a
@@ -65,12 +63,12 @@ sequenceDiagram
     C2->>Q: pull
     Q-->>C2: lease on tenant-b, never tenant-a
     C2->>Q: ack k1
-    Q-->>C2: acked
+    Q-->>C2: new expires_at
     Note over C1: goes quiet
     Note over Q: the lease timer lapses c1's lease
     Note over Q: tenant-a keeps its place at the front
     C2->>Q: release
-    Q-->>C2: idle, tenant-b has no records left
+    Q-->>C2: idle and lease id, tenant-b has no records left
     C2->>Q: pull
     Q-->>C2: lease on tenant-a
 ```
@@ -97,10 +95,10 @@ sequenceDiagram
     Note over Q: c1 still holds rank 2
     Note over Q: rank 3 waits for the lease
     C1->>Q: ack k1
-    Q-->>C1: acked
+    Q-->>C1: new expires_at
     Note over Q: k1 stays held at rank 2 until the lease ends
     C1->>Q: release
-    Q-->>C1: queued
+    Q-->>C1: queued and lease id
     Note over Q: rank 2 is consumed and rank 3 is queued
     C1->>Q: pull
     Q-->>C1: lease on tenant-a, batch [k1 rank 3]
@@ -122,17 +120,13 @@ apply
 ```console
 $ cargo run -p pachinko --locked -- serve
 listening on 127.0.0.1:8080
-$ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/publishers/p1
-201
-$ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/consumers/c1
-201
 $ curl -s -X PUT http://127.0.0.1:8080/pockets/tenant-a/records/k1 \
     -H 'content-type: application/json' \
-    -d '{"publisher_id": "p1", "rank": 1, "payload": "aGVsbG8="}'
+    -d '{"rank": 1, "payload": "aGVsbG8="}'
 {"outcome":"created"}
 $ curl -s -X POST http://127.0.0.1:8080/consumers/c1/pull \
     -H 'content-type: application/json' -d '{"limit": 10}'
-{"outcome":"batch","lease_id":"d8fb1ffb1bd779af0000000000000001","pocket_key":"tenant-a","expires_at":1794468160610,"records":[{"record_key":"k1","rank":1,"payload":"aGVsbG8="}]}
+{"outcome":"batch","lease_id":"019a5d3b-6c40-74c3-98c4-dc0c0c073800","pocket_key":"tenant-a","expires_at":1762501066784,"records":[{"record_key":"k1","rank":1,"payload":"aGVsbG8="}]}
 ```
 
 Run the curl calls from a second terminal; if port 8080 is taken, `--listen 127.0.0.1:0`

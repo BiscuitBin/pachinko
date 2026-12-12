@@ -10,10 +10,11 @@ use super::Queue;
 use super::expiry::TickReport;
 use super::types::{DeadLetter, Lease, LeaseStatus, PocketStatus, SupersededRecord};
 use crate::clock::Clock;
-use crate::ids::{ConsumerId, LeaseId, PocketKey, PublisherId};
+use crate::ids::{LeaseId, PocketKey};
 use crate::lease_ids::LeaseIds;
 use crate::records::contract::InspectRecords;
 use crate::records::{PocketRecords, Position, RecordView};
+use crate::timestamp::Timestamp;
 
 /// One pocket and its records.
 ///
@@ -22,16 +23,14 @@ use crate::records::{PocketRecords, Position, RecordView};
 /// use libpachinko::testing::PocketStatus;
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, Payload, PocketKey, Publication, PublisherId, Queue, Rank, RecordKey,
+/// #     Config, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
 /// # };
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
 /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-/// # let publisher = PublisherId::new("p");
-/// # queue.publisher_joins(publisher.clone()).unwrap();
 /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
-/// queue.publish(&publisher, publication).unwrap();
+/// queue.publish(publication).unwrap();
 /// let pocket = &queue.snapshot().pockets[0];
-/// assert_eq!((pocket.status, pocket.position), (PocketStatus::Queued, Position::new(0)));
+/// assert_eq!((pocket.status, pocket.position), (PocketStatus::Queued, Some(Position::new(0))));
 /// assert_eq!(pocket.records[0].position, Position::new(1));
 /// assert_eq!(queue.snapshot().pocket_order, vec![(Position::new(0), PocketKey::new("pk"))]);
 /// ```
@@ -42,8 +41,11 @@ pub struct PocketView {
     pub key: PocketKey,
     /// Queued, leased, idle or parked.
     pub status: PocketStatus,
-    /// Its position in the pocket order, or where it last stood there.
-    pub position: Position,
+    /// Its position, while it is queued or leased; `None` while it is idle or parked.
+    /// A leased pocket is out of the pocket order and keeps the position it was
+    /// claimed from, where a lapse below the expiry limit puts it back if it still
+    /// has records.
+    pub position: Option<Position>,
     /// How many of its leases have lapsed since the last ack, nack, release or revive.
     pub consecutive_expiries: u32,
     /// Its records, by key.
@@ -54,15 +56,16 @@ pub struct PocketView {
 ///
 /// ```
 /// use libpachinko::records::Position;
-/// use libpachinko::ConsumerId;
+/// use libpachinko::LeaseId;
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-/// # use libpachinko::{Config, Queue};
+/// # use libpachinko::{Config, Queue, Timestamp};
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
-/// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-/// queue.consumer_joins(ConsumerId::new("c")).unwrap();
+/// # let queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
 /// let snapshot = queue.snapshot();
 /// assert_eq!(snapshot.next_position, Position::new(0));
-/// assert_eq!(snapshot.consumers, vec![(ConsumerId::new("c"), None)]);
+/// assert_eq!(snapshot.latest, Timestamp::default());
+/// assert_eq!(snapshot.last_lease_id, LeaseId::from_u128(0));
+/// assert!(snapshot.leases.is_empty());
 /// assert!(snapshot.pocket_order.is_empty());
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -70,10 +73,10 @@ pub struct PocketView {
 pub struct Snapshot {
     /// The specification's `Queue.next_position`.
     pub next_position: Position,
-    /// The publishers' ids, in order.
-    pub publishers: Vec<PublisherId>,
-    /// The consumers' ids, in order, each with its active lease.
-    pub consumers: Vec<(ConsumerId, Option<LeaseId>)>,
+    /// The specification's `Queue.latest`: the latest clock reading a rule has taken.
+    pub latest: Timestamp,
+    /// The specification's `Queue.last_lease_id`: `0` before the first grant.
+    pub last_lease_id: LeaseId,
     /// The pockets, by key.
     pub pockets: Vec<PocketView>,
     /// The pocket order as the queue holds it, front first: the index a claim
@@ -95,15 +98,12 @@ pub struct Snapshot {
 /// use libpachinko::clock::FakeClock;
 /// use libpachinko::testing::TickCost;
 /// # use libpachinko::{lease_ids::CountingLeaseIds, records::MemoryRecords};
-/// # use libpachinko::{Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank, RecordKey};
+/// # use libpachinko::{Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey};
 /// let clock = FakeClock::default();
 /// # let ids = CountingLeaseIds::default();
 /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock.clone(), ids).unwrap();
-/// # let p = PublisherId::new("p");
-/// # queue.publisher_joins(p.clone()).unwrap();
 /// # let c = ConsumerId::new("c");
-/// # queue.consumer_joins(c.clone()).unwrap();
-/// # queue.publish(&p, Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+/// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
 /// queue.pull(&c, 1).unwrap();
 /// clock.advance(Duration::from_secs(1));
 /// let (report, cost): (_, TickCost) = queue.tick_with_cost();
@@ -128,17 +128,14 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use std::time::Duration;
     /// use libpachinko::clock::FakeClock;
     /// # use libpachinko::{lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, ConsumerId, Payload, PocketKey, Publication, PublisherId, Queue, Rank, RecordKey};
+    /// # use libpachinko::{Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey};
     /// let clock = FakeClock::default();
     /// let mut config = Config::default();
     /// config.lease_ttl = Duration::from_millis(10);
     /// # let ids = CountingLeaseIds::default();
     /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
-    /// # let p = PublisherId::new("p");
-    /// # queue.publisher_joins(p.clone()).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.consumer_joins(c.clone()).unwrap();
-    /// # queue.publish(&p, Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
     /// queue.pull(&c, 1).unwrap();
     /// clock.advance(Duration::from_millis(10));
     /// let (report, cost) = queue.tick_with_cost();
@@ -172,12 +169,8 @@ impl<R: InspectRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             next_position: self.pockets.next_position(),
-            publishers: self.publishers.iter().cloned().collect(),
-            consumers: self
-                .consumers
-                .iter()
-                .map(|(id, lease)| (id.clone(), *lease))
-                .collect(),
+            latest: self.latest,
+            last_lease_id: self.last_lease_id,
             pockets: self
                 .pockets
                 .all()

@@ -1,7 +1,7 @@
 ---
 id: T40
 title: "Decide where the pocket order lives: a position on the Pocket, or an order the Queue owns"
-status: todo
+status: done
 depends_on: [T35]
 parallel_with: []
 branch: ticket/t40-pocket-order-model
@@ -271,7 +271,7 @@ crates and the double are byte-for-byte what they were.
 | `docs/decisions/README.md` | shared, own lines | The record's row, and the "next decision is" sentence |
 | `docs/manifest.yml` | shared, own lines | The record's entry, shaped as decision 0020's |
 | `docs/README.md` | shared, own lines | Only if `just check-docs` requires the record to be linked there; decision 0020 is reached through `docs/decisions/README.md` alone |
-| `tickets/T<nn>-<slug>.md`, one per follow-up | new | The update tickets step 7 writes, at the next free ids |
+| `tickets/T<nn>-<slug>.md`, one per follow-up | new | The update tickets step 7 writes, at the next free ids; each that changes the specification carries the Quint model's conditional row and step, written out in full as step 7 says, whether or not this ticket's base holds `quint/pachinko.qnt` |
 | `tickets/README.md` | shared, own lines | T40's Status cell; the follow-up tickets' rows and their place in the graph |
 | `tickets/T39-decide-q2-q6.md`, `tickets/T47-start-rule-and-config-bounds.md` | shared, own lines | Only as step 6 authorises: `depends_on`, and a dated note on what the ruling means for each |
 | `tickets/T40-pocket-order-model.md` | ticket | `status:` and hand-back notes |
@@ -417,6 +417,37 @@ crates and the double are byte-for-byte what they were.
    ticket's row to `tickets/README.md` and place it in the graph. Edit T39 and T47 only
    as step 6 authorised.
 
+   **The Quint model.** A Quint model derived from the specification,
+   `quint/pachinko.qnt`, may exist when a follow-up runs, whether or not this ticket's
+   base holds it. So each follow-up ticket that changes `docs/specs/pachinko.allium`
+   carries the model's obligation, written out in full and conditional on the tree it
+   lands on, at its base or after its closing merge or rebase, which its closing step
+   reads again, doing the model's step again there if the merge brought in or
+   changed the model, a mutant patch, the fixtures or a replay: a follow-up never
+   cites a scratch path or this ticket for it. Its Files
+   touched has one row, classed
+   `shared, own lines, if the tree this ticket lands on holds quint/pachinko.qnt`, for
+   `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`,
+   `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`,
+   `crates/libpachinko/tests/queue/walk/model/trace.rs` and
+   `double/tests/test_replay.py`, each only where that tree holds it. Its steps have
+   one, under the same condition, that says all of this in its own words: the model
+   moves in the same change wherever it models what the ticket changes (the same-change
+   rule in `AGENTS.md`, and the decision record under `docs/decisions/` that introduced
+   the model); each mutant patch the edit breaks is re-cut, keeping its mutation and the
+   property it names, and listed in the hand-back; if `quint/traces/` exists,
+   `just quint-traces` regenerates it, and each replay that exists stays green, the
+   Rust test in `just test` and `double/tests/test_replay.py` in `just python-double`,
+   with a field or a step the model gained either mapped or added to that replay's own
+   list of what it does not compare, beside the ticket that will map it, and a step
+   only with the maintainer's answer on which ticket that is; then
+   `just check-quint` runs, and
+   `just verify-quint` if the recipe exists, the fixtures first because both gates fail
+   on a model whose hash the fixtures do not record. The step names what the ticket
+   touches in the model: the section that holds the pocket order, the effects that
+   state a position (a claim's, a release's and a revival's), the two pocket-position
+   invariants, and `pocket_order` in each replay's list of what it does not compare.
+
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T40-3, over the new tickets
    and the amended record. Ask: can each ticket be run by an agent with no context; does
    any cite a chat, a scratch path or this ticket's hand-back for a fact it needs; does
@@ -516,16 +547,243 @@ Each is put to the maintainer at step 6 and none is assumed.
 
 ### Baseline
 
+- **Authorised base (step 0, 2026-12-04):** `origin/quint-spec` (`d9c32ea`,
+  `Merge build-python-double (35268ec) into quint-spec`), chosen because `origin/main`
+  (`611a86e`) did not hold `double/` (`git ls-tree --name-only origin/main double/`
+  printed nothing).
+- **`just initialize` at `d9c32ea`:** exit 0 (with `PATH="$HOME/.cargo/bin:$PATH"` per
+  `CONVENTIONS.md` §2).
+- **Baseline `just check` at `d9c32ea` (untouched worktree):** exit 0; final line:
+  `All checks passed and the worktree is unchanged.`
+
 ### Context re-verified (step 2)
+
+Checked against `origin/quint-spec` at `d9c32ea`:
+
+- **Held:**
+  - `docs/specs/pachinko.allium`: `entity Pocket` declares unconditional
+    `position: Integer`; `entity Queue` holds `next_position: Integer` shared with
+    records; only `PullClaimsFrontPocket` reads `p.position` (`min_by(free, p => p.position)`);
+    four rules allot pocket positions (`PublishIntoNewPocket`, `ReviveIdlePocket`,
+    `ReviveParkedPocket`, `ReleaseRequeuesPocket`); `LeaseExpiryKeepsPocketAtFront` keeps
+    `position`; `ReleaseIdlesEmptyPocket`, `LeaseExpiryParksPocket`, and
+    `LeaseExpiryIdlesEmptyPocket` leave `position` stale; `UniquePocketPosition` and
+    `PocketPositionsBelowNext` range over every pocket; finding 6 comment sits in
+    `PullClaimsFrontPocket`; `Record` and `Lease` already use `when` clauses.
+  - `crates/libpachinko/`: `Pocket<R>.position: Position` and
+    `Pockets<R>.order: BTreeSet<(Position, PocketKey)>` in `src/queue/pockets.rs`;
+    `Position(u64)` in `src/records.rs`; `PocketView.position` and `Snapshot.pocket_order`
+    in `src/queue/inspect.rs`; `unique_pocket_position`, `pocket_positions_below_next`,
+    and `order_is_the_queued_pockets` in `tests/queue/fixture.rs`; walk model in
+    `tests/queue/walk/model.rs`; `S055` (`tests/queue/lease.rs`) and `S092`
+    (`tests/queue/expiry.rs`) assert unchanged positions on idle/parked pockets.
+  - `crates/pachinko/`: `grep -rn -i 'position' crates/pachinko` exited 1 (zero matches),
+    with positive control `grep -rn -i 'pocket' crates/pachinko` exiting 0.
+  - `double/`: `Pocket.position: int` in `model.py`; `_front_pocket` in `pull.py`;
+    unfiltered pocket-position invariants in `invariants.py`; `N27` comments in
+    `settle.py` and `expiry.py`; `S055` in `test_settle.py`.
+  - Handbook: `docs/project/terminology.md`, `docs/reference/testing.md`, and
+    `docs/explanation/architecture.md` match Context (minor detail: `architecture.md`
+    mentions `Snapshot` and `PocketView` without naming `Snapshot.pocket_order` directly).
+  - Allium 3 language reference (`allium-skill-reference/allium/language-reference.md`):
+    `when` clauses are statically checked (validation rules 7f–7m); `T?` is reserved for
+    genuinely optional fields; ordered relationships (`Sequence`) await a follow-up ALP;
+    `List<T>` mutations require black-box functions (rules 14a, 58–60).
+- **Moved since ticket was written:**
+  - `double/` and `quint/pachinko.qnt` are merged on `origin/quint-spec` (`d9c32ea`, and
+    later `fc239f2` after closing merge), not `origin/main` (`611a86e`).
+  - Decisions `0021` and `0022` were already taken, so this ticket's record is
+    `docs/decisions/0023-pocket-order.md` (next free is `0024`).
+  - `T39`, `T42`, `T43`, `T46`, and `T47` remain `status: todo` on `origin/quint-spec`.
 
 ### The comparison (step 3) and T40-1
 
+Compared eight concrete variants across four families (full comparison carried into
+`docs/decisions/0023-pocket-order.md` and scratch `ai_tmp/t40/comparison.md`):
+
+- **A (today):** unconditional `Pocket.position: Integer`; stale on idle and parked;
+  baseline order across Cases 1–7.
+- **B1 (recommended, adopted):** `Pocket.position: Integer when status = queued | leased`;
+  cleared to `null` on idle and park; statically checked by Allium rules 7h–7k; preserves
+  Cases 1–7 identically and keeps `Queue.next_position` shared (zero record-position shift).
+- **B2 (literal pre-widening leaning):** `when status = queued | leased | parked`; clears
+  idle only and leaves parked stale; preserves Cases 1–7.
+- **C1 (`Queue.pocket_order: List<Pocket>`, queued only):** prepends on lapse; **diverges
+  in Case 6a (`[B, A, C]` instead of `[A, B, C]`)** and shifts record positions down.
+- **C2 (`Queue.pocket_order: List<Pocket>`, queued + leased — strongest Queue-owned alt):**
+  preserves Cases 1–7, drops `Pocket.position`, and makes `Queue.next_position`
+  record-only, at the cost of black boxes (`append`, `without`) across 7 rules, record
+  position shifts, and choosing in Rust between hidden monotonic tickets or a custom
+  augmented balanced sequence tree for O(log N) at 100k pockets.
+- **D1 (Queue-owned `PocketOrderEntry`, queued + leased):** preserves Cases 1–7, adds a
+  synthetic entity and 3 linkage invariants, loses Allium `when` checking.
+- **D2-on-lease (queued `PocketOrderEntry` + `Lease.pocket_position: Integer when status = active`):**
+  preserves Cases 1–7, splits pocket order across two entities, 8 invariants.
+- **D2-no-save (back-insertion / decreasing front counter):** back-insertion **diverges in
+  Cases 4–7**; front counter **diverges in Case 6a (`[B, A, C]`)** and conflicts with
+  Rust's unsigned `Position(u64)`.
+
+**Adversarial review T40-1 (`CONVENTIONS.md` §14):** ran `codex exec -m gpt-6-astra -s read-only`
+(both `conformance` and `breakage` lenses in parallel) over the Step 3 comparison at
+`d9c32ea`. Conformance found 3 (2 medium, 1 low; 0 high); Breakage found 6 (4 medium, 2
+low; 0 high) — 7 distinct issues after deduplication (`C2`/`B1`, `C3`/`B2`). Independent
+triage subagent verified all 9 findings **VALID** and fixed all 7 issues in
+`ai_tmp/t40/comparison.md` (expanding D2 variants to all dimensions, fixing D2-no-save
+Case 4 and front-counter Rust `Position(u64)` analysis, committing D2-on-lease to
+`when status = active` on `Lease`, fixing Python `Pocket.position: int | None` no-default
+field ordering, distinguishing caller-observable order from `testing::PocketView`, and
+qualifying WAL/recovery replay across all models). Zero high findings; no second round
+required.
+
 ### The draft and the checker's output (step 4)
+
+At commit `d9c32ea`, applied both Model B1 (`+14/-6` lines, saved to
+`ai_tmp/t40/draft.patch`) and comparison baseline Model C2 (`+56/-58` lines, saved to
+`ai_tmp/t40/draft-c2.patch`) in turn to `docs/specs/pachinko.allium`, ran both Allium
+gates (pinned Allium 3.6.1), verified `git apply --check -R` exited 0, and reversed each
+patch cleanly (`git status --short` empty afterwards):
+
+- **Model B1 (`ai_tmp/t40/draft.patch`, applied uncommitted atop `d9c32ea`):**
+  - `just check-specs`: exit 0 (`"diagnostics": []`, `"findings": []`).
+  - `just analyse-specs`: exit 0 (`"diagnostics": []`, `"findings": []`).
+- **Model C2 (`ai_tmp/t40/draft-c2.patch`, applied uncommitted atop `d9c32ea`):**
+  - `just check-specs`: exit 0 (`"diagnostics": []`, `"findings": []`).
+  - `just analyse-specs`: exit 0 (`"diagnostics": []`, `"findings": []`).
+
+Every declaration and comment of the Model B1 draft is reproduced whole in
+`docs/decisions/0023-pocket-order.md`.
 
 ### The decision record (step 5) and T40-2
 
+- Created `docs/decisions/0023-pocket-order.md` (initially marked **proposed, not yet
+  ruled**, carrying the pre-widening leaning explicitly as a leaning for the
+  position-on-`Pocket` branch only), added row 0023 to `docs/decisions/README.md`, and
+  registered it in `docs/manifest.yml` (commit `c5c62e5`; `just check-docs` exit 0:
+  `Validated 51 pages and 52 canonical topics.`).
+- **Adversarial review T40-2 (`CONVENTIONS.md` §14):** ran `codex exec -m gpt-6-astra -s read-only`
+  (both lenses) over `docs/decisions/0023-pocket-order.md` and the draft patches at
+  `c5c62e5`. Conformance reported `No findings.`; Breakage reported 1 medium finding
+  (`T40-2-B1`: overstating that C2 strictly requires an internal ticket `BTreeSet` in
+  Rust, when an augmented balanced sequence tree with stable handles and subtree queued
+  counts is another O(log N) option). Zero high findings; independent triage subagent
+  verified `T40-2-B1` **VALID** and fixed `docs/decisions/0023-pocket-order.md` (and
+  `ai_tmp/t40/comparison.md`), committed at `d5f1de7` (`just check-docs` exit 0).
+
 ### The maintainer's ruling (step 6)
+
+Nothing before step 6 chose an option. The maintainer's verbatim answers (each dated):
+
+- **Open point 7 — Base branch (2026-12-04, step 0):** `origin/quint-spec` (`d9c32ea`),
+  because `origin/main` (`611a86e`) did not hold `double/`.
+- **Open point 5 — Inspection seam (2026-12-05):** `"the implementation should follow the specification's model."`
+- **Open point 6 — Downstream tickets `T39` and `T47` (2026-12-05):** `"Both T39 and T47 also wait on the spec-updating follow-up ticket; T40 may edit their depends_on and add a dated note to each."`
+- **Follow-up ticket split (2026-12-05):** `"One ticket (T48): spec first + Quint model (same-change rule), then crates/libpachinko + tests, double/ + SPEC-NOTES.md, and catalog/handbook."` (Renumbered to `T49` after PR 71 claimed `T48` for `tickets/T48-bound-rank-to-signed-64-bit.md` on `origin/quint-spec`.)
+- **Open point 1 — Which model (2026-12-06):** `"(Recommended) Model B1 — Pocket.position: Integer when status = queued | leased (clears on idle and park; zero order/record shift)"`
+- **Open point 2 — Parked pockets (2026-12-06):** `"(Recommended) Clear parked pockets' position to null alongside idle pockets (Model B1)"`
+- **Open point 3 — Claim-order differences (2026-12-06):** `"(Recommended) Preserve today's claim order in all seven worked cases (fits B1, B2, C2, D1, D2-on-lease, A)"`
+- **Open point 4 — Shared counter (2026-12-06):** `"(Recommended) Keep Queue.next_position shared between pockets and records (no record position shifts; T47 unchanged)"`
 
 ### The follow-up tickets (step 7) and T40-3
 
+- Amended `docs/decisions/0023-pocket-order.md` and `docs/decisions/README.md` to replace
+  "proposed" with the accepted ruling, verbatim answers, dates, and reasons.
+- Created one self-contained follow-up ticket, `tickets/T49-pocket-position-when-active.md`
+  (originally drafted as `T48` at `956c9e3` and renumbered to `T49` when merging
+  `origin/quint-spec` at `c31a33b`, where PR 71 claimed `T48` for T44), covering
+  `docs/specs/pachinko.allium`, the full conditional Quint obligation (base or closing
+  merge), `crates/libpachinko/` and `testing::PocketView.position: Option<Position>`,
+  `double/` and `double/SPEC-NOTES.md` (closing finding 12 and `N27`), and the catalog
+  and handbook (`crates/pachinko/` unchanged).
+- Added `T49` to `tickets/README.md` (Index, Dependency graph, Findings wave narrative),
+  and edited `tickets/T39-decide-q2-q6.md` and `tickets/T47-start-rule-and-config-bounds.md`
+  as authorised (`depends_on` + dated note in each). Originally committed at `956c9e3`.
+- **Adversarial review T40-3 (`CONVENTIONS.md` §14):** ran `codex exec -m gpt-6-astra -s read-only`
+  (both lenses) at `956c9e3`. Conformance found 3 (1 medium, 2 low; 0 high); Breakage
+  found 2 (1 medium, 1 low; 0 high). Independent triage subagent verified:
+  - Conformance #1 & Breakage #1 (medium, duplicate, `T48:355`): **VALID** — replaced
+    fail-open `if just --summary | ...` discovery with fail-closed `recipes=$(just --summary); rc=$?`,
+    quoted exit status, `check-quint` positive control, and POSIX `case` matching.
+  - Conformance #2 (low, `T47:310`): **VALID** — reverted unauthorised edit to `T47`
+    Step 0 so `T47` edits stay strictly within `depends_on` + dated note.
+  - Conformance #3 (low, `T48:33`): **VALID** — added the 2026-12-04 T40 base-branch
+    ruling and reason to `T48`'s rulings list, distinct from `T48`'s own step 1 base check.
+  - Breakage #2 (low, `T47:577`): **PARTIAL** — strengthened the authorised dated note in
+    `T47` Context to explicitly supersede the pre-ruling Open points bullet and Step 0
+    dependency text; handed back cosmetic wording cleanup of `T47` Step 0 (`:310`) and
+    Open points (`:577`) as out-of-scope for T40 under `CONVENTIONS.md` §14.
+  Committed at `7974324` (`just check-docs` exit 0). Zero high findings; no second round
+  required.
+
 ### Verification
+
+Fetched `origin` and merged `origin/quint-spec` (`3490ef5`, including PR 71 for T44's
+`T48` and the 60-minute CI quint timeout, PR 70 for T41, and PR 75 updating `serde_json`
+to `1.0.157`) into `ticket/t40-pocket-order-model` at merge commit `7cc9473`, keeping
+T40's follow-up ticket as `T49` (`tickets/T49-pocket-position-when-active.md`).
+
+Ran the Verification block at commit `7cc9473` with `base=origin/quint-spec`:
+
+```text
+# commit 7cc9473 (base=origin/quint-spec)
+$ rg -n 'min_by\(free, p => p\.position\)' docs/specs/pachinko.allium; echo "exit $? (must be 0)"
+532:    let pocket = min_by(free, p => p.position)
+exit 0 (must be 0)
+
+$ git diff --name-only "${base}...HEAD"; echo "exit $?"
+docs/decisions/0023-pocket-order.md
+docs/decisions/README.md
+docs/manifest.yml
+tickets/README.md
+tickets/T39-decide-q2-q6.md
+tickets/T40-pocket-order-model.md
+tickets/T47-start-rule-and-config-bounds.md
+tickets/T49-pocket-position-when-active.md
+exit 0
+
+$ git diff --stat "${base}...HEAD" -- docs/specs crates double; echo "exit $?"
+exit 0
+
+$ git status --short -- docs/specs crates double; echo "exit $? (must print nothing)"
+exit 0 (must print nothing)
+
+$ ls docs/decisions/*-pocket-order.md; echo "exit $?"
+docs/decisions/0023-pocket-order.md
+exit 0
+
+$ rg -n 'pocket-order\.md' docs/manifest.yml docs/decisions/README.md; echo "exit $?"
+docs/decisions/README.md
+46:| [0023](0023-pocket-order.md) | Where the pocket order lives |
+
+docs/manifest.yml
+62:    {"path": "decisions/0023-pocket-order.md", "title": "Decision 0023: Where the pocket order lives", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_order"], "requires": []}
+exit 0
+
+$ git check-ignore -v ai_tmp/t40; echo "exit $? (must be 0)"
+.gitignore:13:ai_tmp/    ai_tmp/t40
+exit 0 (must be 0)
+
+$ just check-docs; echo "exit $?"
+prek run --all-files markdownlint-cli2 typos lychee
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+bg-validate-docs
+Validated 52 pages and 53 canonical topics.
+exit 0
+
+$ just check; echo "exit $?"
+...
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+==> just check-clean
+bg-project-check clean "$1"
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+Out-of-scope cosmetic follow-up handed back from T40-3 (not edited by T40 per step 6's
+authorisation): `tickets/T47-start-rule-and-config-bounds.md` Step 0 (`after T40 and T43
+have merged`) and Open points (`Whether this ticket waits for a T40 follow-up...`) still
+carry pre-ruling prose superseded by `depends_on: [T40, T43, T49]` and the 2026-12-06
+dated note in Context.

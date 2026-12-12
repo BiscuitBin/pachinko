@@ -59,17 +59,27 @@ snapshot.
 | T34 | Gate gaps: default-features doctests, untracked files, quoted evidence, loadgen in CI | `T34-gate-gaps.md` | T31 | T32, T33 | todo |
 | T35 | Land the held set that lasts until the lease ends (Q1), the nack reset and no touch on stale (Q2), all decided | `T35-decide-q1-q2.md` | T32 | none | done |
 | T36 | Diagram drift: a check that the committed SVGs match the script that draws them, and where that script lives | `T36-diagram-drift-check.md` | T35 | T33 | todo |
-| T37 | Review and ticket hygiene: §14's Codex command, triage at size S, a shell lint over ticket fences, and short shas in typos | `T37-review-command-and-ticket-shell.md` | T35 | T33, T36 | todo |
-| T38 | Slow-client spike: the unbounded connection, and existing ways to bound it | `T38-slow-client-spike.md` | T33 | none | todo |
-| T39 | Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled | `T39-decide-q2-q6.md` | T35, T40 | none | todo |
-| T40 | Decide where the pocket order lives: a position on the Pocket, or an order the Queue owns | `T40-pocket-order-model.md` | T35 | none | todo |
-| T41 | Tick order: what one tick does first in the double and in the Rust, and what each order lets a caller or an operator see | `T41-tick-order-investigation.md` | none | none | todo |
-| T42 | Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it | `T42-clock-model.md` | T41 | none | todo |
-| T43 | Decide the caller contract: what each action answers, the lease's id, and the named refusals and their order | `T43-caller-contract.md` | none | none | todo |
-| T44 | Research the width of a rank against primary sources, and put the options to the maintainer | `T44-rank-width-research.md` | none | none | todo |
-| T45 | Drop joining for publishers and consumers; a caller-supplied consumer id stays, accepted on first use | `T45-drop-joining.md` | none | none | todo |
-| T46 | No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket (finding 11, ruled) | `T46-no-claim-without-records.md` | T43 | none | todo |
-| T47 | State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position | `T47-start-rule-and-config-bounds.md` | T40, T43 | none | todo |
+| T37 | Review and ticket hygiene: §14's Codex command, triage at size S, a shell lint over ticket fences, and short shas in typos | `T37-review-command-and-ticket-shell.md` | T35 | T33, T36 | done |
+| T38 | Slow-client spike: the unbounded connection, and existing ways to bound it | `T38-slow-client-spike.md` | T33 | none | deferred |
+| T39 | Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled | `T39-decide-q2-q6.md` | T35, T40, T49 | none | deferred |
+| T40 | Decide where the pocket order lives: a position on the Pocket, or an order the Queue owns | `T40-pocket-order-model.md` | T35 | none | done |
+| T41 | Tick order: what one tick does first in the double and in the Rust, and what each order lets a caller or an operator see | `T41-tick-order-investigation.md` | none | none | done |
+| T42 | Explore the clock model (findings 9, 10 and 13c, and finding 6's N37), have it ruled, then create the tickets that land it | `T42-clock-model.md` | T41 | none | done |
+| T43 | Decide the caller contract: what each action answers, the lease's id, and the named refusals and their order | `T43-caller-contract.md` | none | none | done |
+| T44 | Research the width of a rank against primary sources, and put the options to the maintainer | `T44-rank-width-research.md` | none | none | done |
+| T45 | Drop joining for publishers and consumers; a caller-supplied consumer id stays, accepted on first use | `T45-drop-joining.md` | none | none | done |
+| T46 | No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket (finding 11, ruled) | `T46-no-claim-without-records.md` | T43 | none | done |
+| T47 | State the start of a deployment as a rule that requires the config bounds and creates the Queue, and settle the Queue's first position | `T47-start-rule-and-config-bounds.md` | T40, T43, T49 | none | todo |
+| T48 | Bound rank to signed 64-bit integers in the specification, double and tests | `T48-bound-rank-to-signed-64-bit.md` | T43, T44 | none | todo |
+| T49 | Scope `Pocket.position` to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled) | `T49-pocket-position-when-active.md` | T40 | none | done |
+| T50 | Land the lease's id through every layer: a UUIDv7 whose ids only rise, behind LeaseIds handed now, hyphenated lower case on the wire (decision 0025, ruled) | `T50-lease-id.md` | T43 | none | done |
+| T51 | Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled) | `T51-answers.md` | T43, T50 | none | done |
+| T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | todo |
+| T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | done |
+| T54 | Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row | `T54-reject-unknown-fields.md` | T45 | none | done |
+| T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | done |
+| T56 | CI runs only what a pull request touches: no Quint job for a pull request that changes nothing the Quint jobs read, and a finding on the timed-out part (decision 0028) | `T56-ci-run-what-changed.md` | none | none | todo |
+| T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
@@ -90,20 +100,27 @@ T00 ─┬─ T01 ────────────┐
 The MVP wave, after T19:
 
 ```text
-T22 ─ T23 ─ T24 ─┬─ T25 ─ T26 ─┬─ T28 ─┬─ T31 ─┬─ T32 ── T35 ── T40 ─┬─ T39
-                 ├─ T27 ───────┴─ T30 ─┤       ├─ T33 ── T38        └─ T47
+T22 ─ T23 ─ T24 ─┬─ T25 ─ T26 ─┬─ T28 ─┬─ T31 ─┬─ T32 ── T35 ── T40 ── T49 ─┬─ T39
+                 ├─ T27 ───────┴─ T30 ─┤       ├─ T33 ── T38                └─ T47
                  └─ T29 ───────────────┘       └─ T34
 ```
 
 The tickets from the rulings of 2026-11-24 on the Python double's findings. T40 hangs
-from T35 above, and T39 and T47 wait on it; T44 and T45 depend on no ticket:
+from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait on T40
+and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
+0025, T43's ruled record, one after the other; T53 explores a note of the
+maintainer's that T43 set apart, and T60 lands T53's ruling of 2026-12-10 (decision
+0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record:
 
 ```text
-T41 ── T42
+T41 ── T42 ── T55
 T43 ─┬─ T46
-     └─ T47
-T44
-T45
+     ├─ T47
+     ├─ T48 ──────────────┐
+     ├─ T50 ── T51 ── T52 ┼─ T60
+     └─ T53 ──────────────┘
+T44 ── T48
+T45 ── T54
 ```
 
 The graph was acyclic: T00, then six wave-1 lanes, then T11, then wave 2, then T19 and
@@ -215,21 +232,41 @@ the MVP wave.
   maintainer decides on. T39 lands the two rulings of 2026-11-23 and
   2026-11-24 that add behaviour: an operator's read-only listing of the shed queues
   (the module's question 2) and the `new_pocket_first` switch (question 6). The same
-  rulings closed questions 3, 4, 5 and 7 in the module's wording alone.
-- **The findings wave, T40 to T47.** `double/SPEC-NOTES.md` on the branch
+  rulings closed questions 3, 4, 5 and 7 in the module's wording alone. On 2026-12-04
+  the maintainer deferred both T38 and T39 until after the MVP.
+- **The findings wave, T40 to T49.** `double/SPEC-NOTES.md` on the branch
   `build-python-double` put fifteen findings about the module to the maintainer, who
   ruled on the last fourteen on 2026-11-24. Four rulings changed no behaviour and went
-  into the module with that commit. The rest are these eight tickets. Three explore a
+  into the module with that commit. The rest are these tickets. Three explore a
   model, stop for a ruling and then write the tickets that land it: T40 (where the
-  pocket order lives), T42 (the clock, fed by T41's investigation of the order of work
+  pocket order lives, ruled on 2026-12-05 and 2026-12-06 in decision 0023 and landed by
+  T49), T42 (the clock, fed by T41's investigation of the order of work
   within one tick) and T43 (what each action answers, the lease's id and the named
-  refusals). T44 researches a rank's width against primary sources. Three implement a
-  ruling: T45 drops joining, T46 stops a pull that hands nothing from claiming a pocket,
-  and T47 states the start of a deployment as a rule. T39 now waits on T40, so that
-  `new_pocket_first` is designed once on the pocket-order model that wins. T42, T43's
-  follow-up and T45 each revise decision 0019. The tickets were drafted by one subagent
-  each and reviewed once by two Codex `gpt-6-astra` lenses before the commit; they have
-  not had the two-round review the follow-up set had.
+  refusals). T44 researched a rank's width against primary sources (landed by T48). Three
+  implement a ruling directly: T45 drops joining, T46 stops a pull that hands nothing from
+  claiming a pocket, and T47 states the start of a deployment as a rule. T39 and T47 now
+  wait on T40 and T49, so that `new_pocket_first` and the start rule land on the updated
+  specification. T42, T43's follow-up and T45 each revise decision 0019. T40 to T47 were
+  drafted by one subagent each and reviewed once by two Codex `gpt-6-astra` lenses before
+  the commit; T48 was drafted under T44; T49 was drafted and reviewed under T40's §14
+  checkpoint T40-3 (originally drafted as T48 and renumbered to T49 after PR 71 merged
+  T44's T48 on `origin/quint-spec`). T55 lands the clock model the maintainer ruled on
+  2026-12-07 and 2026-12-08 under T42 (decision 0026), the specification first and then
+  the library, the service and the double, and revises the note T42 added to decision
+  0019; it was drafted at T42's step 7 and reviewed
+  at T42's §14 checkpoint T42-2, with the first of the ids the maintainer allotted
+  to T42's follow-ups, T50 to T54 being held for T43's.
+- **T43's follow-up set, T50 to T53.** On 2026-12-07 the maintainer ruled on every point
+  of decision 0025 and cut the work that lands it in three by theme, each through the
+  specification, the Quint model, the library, the double, the service and the catalog:
+  T50 the lease's id, T51 what each action answers, T52 the named refusals and their
+  order. T51 starts from T50's merged text and T52 from T51's. T46, T47 and T48 each land
+  a piece of the same contract and read the record for the answer they waited on. T53
+  explores the maintainer's note on referring to pockets as an object store refers to
+  objects, and rules nothing; T60 lands the ruling the maintainer gave on 2026-12-10 at
+  T53's step 7 (decision 0030), after T48, T52 and T53. T54 was held for this set, which
+  left it unused; T45 took it. The four (T50 to T53) were
+  drafted by one subagent each under T43's step 6 and reviewed at its closing checkpoint.
 - **Review of the follow-up set.** The four tickets were reviewed on 2026-11-07 before
   they were committed, on the same §14 procedure, from a baseline `just check` ending
   `All checks passed and the worktree is unchanged.` at `4daf9df`: two Codex
@@ -246,18 +283,24 @@ the MVP wave.
 ## How to pick up a ticket
 
 1. Create a worktree on the branch the ticket's `branch:` field names, from `main`,
-   after every ticket it depends on has merged. `<branch>` is that field
-   (`ticket/t05-agent-contract`) and `<id>` the ticket id (`T05`):
+   after every ticket it depends on has merged:
 
    ```sh
-   supacode repo worktree-new --branch <branch> --base main --name <id>
+   branch=ticket/t05-agent-contract
+   id=T05
+   supacode repo worktree-new --branch "$branch" --base main --name "$id"
    ```
 
    Outside a Supacode terminal:
 
    ```sh
-   git worktree add ../<id> -b <branch> main
+   branch=ticket/t05-agent-contract
+   id=T05
+   git worktree add ../"$id" -b "$branch" main
    ```
+
+   `branch` is the ticket's `branch:` field (`ticket/t05-agent-contract`) and `id` is
+   the ticket id (`T05`).
 
    Then run `just initialize` in the new worktree (network, authorised), except in T00,
    which creates the `Justfile`. The `Justfile` puts the worktree's own gitignored

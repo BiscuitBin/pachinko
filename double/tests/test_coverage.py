@@ -55,11 +55,14 @@ SPEC_RULE = re.compile(r"^rule (\w+) \{", re.MULTILINE)
 SPEC_INVARIANT = re.compile(r"^\s*invariant (\w+) \{", re.MULTILINE)
 # A rule's first `when:` names its trigger: an event, or for a clock trigger
 # the `Entity.field` it waits on, which is the name of that trigger's table.
-SPEC_WHEN = re.compile(r"^\s*when: (?:(?P<event>\w+)\(|\w+: (?P<clock>\w+\.\w+) <= now$)", re.MULTILINE)
+SPEC_WHEN = re.compile(
+    r"^\s*when: (?:(?P<event>\w+)\(|\w+: (?P<clock>\w+\.\w+) <= (?:now|max\(now, queue\.latest\))$)",
+    re.MULTILINE,
+)
 
-SCENARIO_COUNT = 93
+SCENARIO_COUNT = 109
 RULE_COUNT = 32
-INVARIANT_COUNT = 35
+INVARIANT_COUNT = 40
 
 # Any comment line that looks like a tag, however misspelt, then the one form
 # a tag may take. A line the first matches and the second does not is a typo.
@@ -132,7 +135,7 @@ def defined_tests() -> list[tuple[str, tuple[str, int]]]:
 class SourcesTest(unittest.TestCase):
     """The three lists parse to their known counts, each name once."""
 
-    def test_the_catalog_holds_93_scenarios(self) -> None:
+    def test_the_catalog_holds_109_scenarios(self) -> None:
         ids = parse(CATALOG_ROW, CATALOG)
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)
@@ -142,7 +145,7 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(len(names), RULE_COUNT)
         self.assertEqual(len(set(names)), RULE_COUNT)
 
-    def test_the_specification_holds_35_invariants(self) -> None:
+    def test_the_specification_holds_40_invariants(self) -> None:
         names = parse(SPEC_INVARIANT, SPECIFICATION)
         self.assertEqual(len(names), INVARIANT_COUNT)
         self.assertEqual(len(set(names)), INVARIANT_COUNT)

@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 class Freed:
     """The event `Freed(lease, record_key, ended_at)`; `lease` is the lease's id (N05)."""
 
-    lease: str
+    lease: int
     record_key: str
     ended_at: Timestamp
 

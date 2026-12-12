@@ -32,14 +32,97 @@ find or define its owner before proceeding.
    A test already green may be covered already or may prove nothing.
 4. Implement until the tests pass without weakening them.
 5. Run `just check-specs`, then `just analyse-specs`. Fix diagnostics and findings
-   at their root; the narrow waiver terms below apply only to checker errors.
-6. Run `just test`, then `just check`.
+   at their root; the narrow waiver terms below apply only to checker errors and to
+   the one party case they name.
+6. If the change touches a rule, an invariant or a guarantee the Quint model has, update
+   `quint/pachinko.qnt` in the same change, then run `just check-quint` and
+   `just verify-quint` ([Verify the Quint model](#verify-the-quint-model)). The model
+   follows the specification and never leads it, and its header lists what it does not
+   model yet; [decision 0022](../decisions/0022-quint-model-of-the-queue.md) holds the
+   rules.
+7. Run `just test`, then `just check`.
 
 Run `just plan-spec <module>` for an initial list of test obligations as raw JSON.
 It plans that module alone and does not read imports; plan each imported module
 separately. Treat the output as suggestions, outside the gate: an obligation for
 excluded storage or unobservable behaviour can be struck with a reason, but a
 clause the planner misses is still owed a test.
+
+## Verify the Quint model
+
+Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
+or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
+`just install-quint-evaluator` first, each of which reaches the network; the recipe
+itself runs offline. On the current five-step bound with ten pass shards it takes forty
+minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
+<seconds> s: 1 instance, 40 properties, 11 witnesses, 23 mutants, 45 runs, 1 receipt`. In
+CI, the `quint-part` matrix runs each of the 12 parts on its own runner (10 pass shards,
+the witnesses and the mutants) and `quint` joins their receipts (`54 runs, 12 receipts`),
+and `check` needs both.
+[Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
+shows and does not, and [Commands](../reference/commands.md) has the recipe.
+
+To run one part of the verification in its own process — one pass shard with the whole
+canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
+(`<instance>.witnesses`), or its mutants (`<instance>.mutants-1of1`) — pass the part name
+and a receipts directory outside the tracked tree (for example under `ai_tmp/`):
+
+```console
+mkdir -p ai_tmp/receipts
+for k in 1 2 3 4 5 6 7 8 9 10; do
+    just verify-quint-part "pachinko_walk.pass-${k}of10" ai_tmp/receipts
+done
+just verify-quint-part pachinko_walk.witnesses ai_tmp/receipts
+just verify-quint-part pachinko_walk.mutants-1of1 ai_tmp/receipts
+just verify-quint-join ai_tmp/receipts
+```
+
+A receipt is the plain-text record a part writes atomically at
+`<receipts>/<part>.receipt` only after every run of that part passes, holding the SHA-256
+digests of `pachinko.qnt`, `verify.txt`, `scripts/verify-quint.sh` and
+`scripts/verify-quint-model.py`, the runs the part made (with each patch's SHA-256) and
+its elapsed seconds. A failed or interrupted part writes no receipt, and a green part
+ends `a receipt, not a verdict`: only `just verify-quint-join` — or `just verify-quint`,
+which writes `whole.receipt` in its temporary directory and ends in the same join — gives
+a verdict (`verified in`). `just verify-quint-join` runs no `verify`, so it needs
+`just install-quint` alone.
+
+Each `verify` that `just verify-quint` or `just verify-quint-part` makes runs on a free
+port the OS assigns for that run, never 8822, so two worktrees or parts can run at once
+without sharing a fixed port. Two concurrent runs can still be assigned the same port;
+when they overlap, one can fail its probe, its launched server can fail to bind
+(`did not start: the Apalache server Quint launched on localhost:<P> could not bind` —
+run it again), or, in a narrow race, it can be answered by the other's server. A
+`just quint verify` by hand uses Apalache's port 8822, and a second one would use the
+first one's server, so never run two at once, in one worktree or across worktrees.
+[Decision 0021](../decisions/0021-project-managed-quint-cli.md) says what stays open.
+
+A mutant is a patch under `quint/mutants/` that breaks one action and names the one
+property that must catch it. Cut it from two copies of the model under `ai_tmp/`, the
+unchanged one and the one with the mutation, with three lines of context and the
+model's own path as both labels:
+
+```console
+diff -u --label a/quint/pachinko.qnt --label b/quint/pachinko.qnt ai_tmp/<dir>/base.qnt ai_tmp/<dir>/mutant.qnt
+```
+
+Save the output as `quint/mutants/<slug>.patch`, the slug in lower case, digits and
+hyphens, with this header above its first `---` line and no other line there:
+
+```text
+# mutant: what the edit breaks, in a sentence
+# instance: pachinko_walk
+# property: OneActiveLeasePerPocket
+```
+
+The property is one the recipe checks on that instance, never `Canary`. The directory
+holds mutants alone: any other entry, a note or a patch under another extension
+included, fails the recipe. Edit module
+`pachinko`, or the values an instance gives its constants, and nothing else, and leave
+the named property's definition alone. Never edit a patch's hunks by hand: the editor
+and the fixer leave its whitespace alone, and the recipe applies it with exact context.
+When the model moves under a patch, the recipe fails with `does not apply`: re-cut it
+the same way against the current model, keeping its mutation and its property.
 
 ## Add a module
 
@@ -110,9 +193,11 @@ contradictory guards, such as two numeric bounds that cannot both be true, pass,
 green `just analyse-specs` is not proof that every guard is satisfiable. Read the rule
 and its tests for that. Use these recipes so the project's pin and report checks apply.
 
-The following section is carried verbatim from libpawdoku at `ccdd001`. Its
-historical module examples describe that repository; this repository has only the
-root module listed above.
+The following section is carried from libpawdoku at `ccdd001`, verbatim except for the
+party waiver: the one further case its terms admit and the waiver the root module
+carries, both added on 2026-12-08 by
+[decision 0027](../decisions/0027-no-joining.md). Its historical module examples describe
+that repository; this repository has only the root module listed above.
 
 ### Diagnostics and waivers
 
@@ -141,13 +226,22 @@ resolve — and then it is waived in place:
 -- allium-ignore allium.reference.unknownName
 ```
 
+One further case is admitted, and it is one waiver, not a class of them:
+`allium.externalEntity.missingSourceHint` on `external entity Consumer`, the party the
+`Consuming` surface faces ([decision 0027](../decisions/0027-no-joining.md)). The reminder
+asks for the governing specification to import, and a consumer is governed by no
+specification. The diagnostic is not wrong there; it has nothing to name. A second
+external party needs a ruling of its own before its diagnostic is waived.
+
 The directive is a whole-line comment holding the full diagnostic code and nothing else —
 prose on the directive line disables it, which is why the reason sits on its own line
 above — and it covers only the line directly beneath it. One rule, one line, one stated
 reason. Upstream documents none of this: the directive was found in the binary and
 re-verified against 3.6.1, so every waiver must be re-verified whenever the pinned version
-moves — see [Maintain dependencies](maintain-dependencies.md). No waiver is currently in
-the modules.
+moves — see [Maintain dependencies](maintain-dependencies.md). The modules carry exactly
+one waiver: `allium.externalEntity.missingSourceHint` on `external entity Consumer` in
+`pachinko.allium`, the party the `Consuming` surface faces, with the reason "The reminder
+asks for a governing import; such a party has none."
 
 Where a shape can be retired rather than waived, that is the better route. A `related:`
 clause that names a surface through a module alias is one the checker cannot resolve, and
