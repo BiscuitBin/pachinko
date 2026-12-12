@@ -35,7 +35,9 @@ Drafted by T48 on 2026-12-11 at the maintainer's request (T48's Stop 2). Facts a
     alone on one Mac at `23c0935`, from 40 to 291 s ("STOP 2 rulings").
   - The maintainer ruled `pass-shards=16`. After T46 added a property and widened the
     step, a 16-shard leg took 1228 s (20.5 minutes) on run `48904092337`, and the
-    maintainer ruled a re-shard from fresh solo times: `pass-shards=22` ("STOP 3").
+    maintainer ruled to re-time every property and re-shard. T48's manager, an agent,
+    picked `pass-shards=22` from those times: 397 s for the slowest shard, against 374 s
+    at 26 for four more legs ("STOP 3").
 - The base was already close. On run `48709424095` (`docs/t53-after-t50`), `pass-2of10`
   took 1048 s and `pass-3of10` 1038 s. T56 records #89's `pass-2of10` cancelled at 30
   minutes.
