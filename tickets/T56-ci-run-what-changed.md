@@ -142,16 +142,19 @@ pull request that changes anything the Quint jobs read runs every leg and the jo
 
 ## Goal
 
-- A pull request that changes none of the paths the Quint jobs read runs neither
-  `quint-part` nor `quint`, and `check` is green when every other job passes.
-- A pull request that changes any of them runs every leg of the matrix and the join, as
-  today, and `check` stays red on any failed, cancelled or skipped leg or join.
+- A pull request whose every changed path is on the exempt list
+  (`scripts/quint-exempt-paths.txt`) runs neither `quint-part` nor `quint`, and `check` is
+  green when every other gate job passes.
+- A pull request that changes any path off the exempt list runs every leg of the 26-leg
+  matrix (22 pass shards, witnesses, and 3 mutant shards per Stop 1 and Stop 2) and the
+  join, and `check` stays red on any failed, cancelled or skipped leg or join.
 - A push to `main` and a `workflow_dispatch` always run every gate job.
-- Where it is unclear whether a path counts, or whether the change set was read at all,
-  the Quint jobs run. When `changes` itself fails or is skipped, the Quint jobs are
-  skipped by their `needs`, and `check` is red.
+- Where it is unclear whether a path is exempt, or whether the change set or exempt list
+  was read cleanly, the Quint jobs run. When `changes` itself fails or is skipped, the
+  Quint jobs are skipped by their `needs`, and `check` is red.
 - The timeout of #89's part 2 has a measured finding and a ruling. Running only the parts
-  a change affects has an assessment, and a drafted follow-up if it is worth doing.
+  a change affects has an assessment, and a drafted follow-up under Open points if it is
+  worth doing.
 
 ## Non-goals
 
@@ -187,15 +190,15 @@ The builder confirms each path in step 0, and hands back any path this list lack
 | `scripts/ci_quint_exempt.py` and `scripts/quint-exempt-paths.txt` | new | Part B: the exempt-list classifier, standard library only, and the exempt directories and root files in one file |
 | `scripts/tests/test_ci_quint_exempt.py` | new | Part B: the classifier's unit tests (`unittest`, run explicitly with `python -B`) |
 | `pyproject.toml` | shared, own lines | Part B: the test recipe in `just check`'s recipe list |
-| `docs/decisions/0028-*.md` | new | Part B: decision 0028 |
-| `docs/decisions/README.md` | shared, own lines | Part B: decision 0028's row, numbering note, and "The next decision is 0036." listing reservations and noting 0032 is free |
+| `docs/decisions/0028-ci-quint-exempt-paths.md` | new | Part B: decision 0028 |
+| `docs/decisions/README.md` | shared, own lines | Part B: decision 0028's row, numbering note, and "The next decision is 0036" listing reservations and noting 0032 is free |
 | `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | Part A: dated note of 2026-12-12 and live recipe text for mutant shards; Part B: dated note pointing at decision 0028 |
 | `docs/manifest.yml` | shared, own lines | Part B: decision 0028's entry |
 | `docs/reference/quality-gates.md` | shared, own lines | Part A: `quint-part` 26 legs (3 mutant shards); Part B: `changes` job, Quint jobs' condition, `pixi-only` setup, `edited` trigger, `check`'s rule, test recipe in `just check` and `documents`, "On `main`" sentence |
-| `docs/reference/commands.md` | shared, own lines | Part A: `verify-quint*` rows for mutant shards; Part B: new recipes' rows |
-| `docs/reference/configuration.md` | shared, own lines | Part A: `quint/verify.txt` and `scripts/verify-quint-model.py` rows for mutant shards; Part B: exempt-list file row if added |
+| `docs/reference/commands.md` | shared, own lines | Part A: `verify-quint*` rows for mutant shards; Part B: new recipes' rows and gate count |
+| `docs/reference/configuration.md` | shared, own lines | Part A: `quint/verify.txt` and `scripts/verify-quint-model.py` rows for mutant shards; Part B: `scripts/quint-exempt-paths.txt` and `scripts/ci_quint_exempt.py` rows |
 | `docs/how-to/work-with-the-specs.md` | shared, own lines | Part A: 26 parts, 26 receipts, `<instance>.mutants-<k>of<M>` and 3-shard loop |
-| `docs/project/repository-map.md` | shared, own lines | Part A: `quint/verify.txt` and `scripts/verify-quint-model.py` descriptions for mutant shards |
+| `docs/project/repository-map.md` | shared, own lines | Part A: `quint/verify.txt` and `scripts/verify-quint-model.py` descriptions for mutant shards; Part B: `scripts/` row updated with `ci_quint_exempt.py`, `quint-exempt-paths.txt` and `tests/test_ci_quint_exempt.py` |
 | `.scratch/quint-model/QM17-mutant-shards.md`, `.scratch/quint-model/README.md` | shared, own lines | Part A: QM17 `status: done` and README row pointing at T56 |
 | `tickets/CONVENTIONS.md` | shared, own lines | Part B: §10: `check`, skipped Quint jobs, and adding a new gate job to both `needs` and `check`'s expression |
 | `tickets/README.md` | shared, own lines | T56's Status cell (at completion), and a follow-up's row only if the maintainer asks for that ticket |
@@ -308,97 +311,121 @@ are authorised by the steps that name them.
    go to the maintainer, over the trigger set with its evidence and the skip rule. The
    lens: can any path, or any failure of the `changes` job, leave `check` green while a
    change the Quint jobs read goes unverified?
-5. **Decision 0028.** Write `docs/decisions/0028-*.md` in the form the other records use.
-   - It rules that on a pull request the Quint jobs run only when the change set touches
-     the trigger set, and that `main`, `workflow_dispatch` and any doubt run everything.
-   - It lists the trigger set, or names the one file that holds it.
-   - It amends decision 0022's CI paragraph, with a dated sentence in 0022 pointing here.
-   - It records the reversal of QM18's non-goal, and states plainly that a green `check`
-     on a pull request that ran no Quint job says nothing about the model. At `0cfb2db`
-     the base's join never ran.
-   - It states the maintenance rule: a change that makes a Quint job read a new path adds
-     that path to the trigger set in the same change.
-   - Register it in `docs/decisions/README.md` and `docs/manifest.yml`.
+5. **Decision 0028.** Write `docs/decisions/0028-ci-quint-exempt-paths.md` in the form
+   the other records use.
+   - It rules that on a pull request the Quint jobs skip only when every changed path is
+     on the exempt list (`scripts/quint-exempt-paths.txt`), why it is an exempt list and
+     not a trigger list, and that `main`, `workflow_dispatch` and any doubt run
+     everything.
+   - It states that the filter guards against mistakes and not a hostile pull request
+     (since editing `ci.yml` can rewrite any gate), and that a green `check` on an exempt
+     pull request says nothing about the model or its base.
+   - It amends decision 0022's CI paragraph, with a dated sentence in 0022 pointing here,
+     records the reversal of QM18's non-goal, and states the exact facts on pull request
+     #54 and on the verified base (`555c4ed`, `f965553`).
+   - It states the maintenance rule turned round: a path joins
+     `scripts/quint-exempt-paths.txt` only with evidence that no Quint job or its
+     `pixi-only` setup reads it, and a change that makes a Quint job read an exempt path
+     removes it in the same change.
+   - Register it in `docs/decisions/README.md` (with next decision `0036`, listing
+     reservations `0029` to `0031` and `0033` to `0035`, and noting `0032` is free) and
+     `docs/manifest.yml`.
 6. **Implement it, test first.** Write the tests red, then make them green.
-   - **The script and its recipe**, such as
-     `just ci-changes <event> <base> <head> [patterns]`, where `patterns` is the pattern
-     file and defaults to the worktree's copy. It prints exactly one line on stdout,
-     `quint=true` or `quint=false`, and exits 0. It prints `quint=true`:
-     - for any event other than `pull_request`;
-     - when either commit is missing;
-     - when the pattern file is missing or cannot be read;
-     - when the diff fails or its output cannot be read;
-     - when any changed path matches the trigger set.
+   - **The script and its recipe**, `just ci-changes <event> <base> <head> [list]`, where
+     `list` is the exempt list file (`scripts/quint-exempt-paths.txt` by default) and the
+     script is `scripts/ci_quint_exempt.py` (standard library only, run with `python -B`).
+     Each non-blank, non-`#` line in `list` is an exact repository path or `dir/**`
+     matching by whole path components. It prints strictly one line on stdout,
+     `quint=true` or `quint=false`, and exits 0. It prints `quint=false` only when:
+     - `<event>` is `pull_request`;
+     - both commits resolve;
+     - `list` is readable, valid and non-empty;
+     - `git diff -z --no-renames --name-only <base> <head>` succeeds and lists at least
+       one path (an empty diff is a fallback to `quint=true`);
+     - every changed path is exempt.
 
-     It prints `quint=false` only when the diff succeeded and no changed path matches.
-     It reads the change set with `git diff -z --no-renames --name-only <base> <head>`,
-     split on NUL, so that a quoted spelling of an unusual name or a rename's lost source
-     path cannot miss the set. It prints one reason line on stderr, such as
-     `ci-changes: match quint/pachinko.qnt`, `ci-changes: no match (N paths)` or
-     `ci-changes: fallback: <why>`, so that a run shows why it said `true`. It takes no
-     `${{ }}`; the workflow passes values through `env:`. The patterns live in one file.
-   - **The tests** cover:
-     - each `true` case above, and a `false` case;
-     - a rename into and out of the set, and a deleted file in the set;
-     - a non-ASCII name and a name with a tab under `quint/`;
-     - a pin of the pattern list against the trigger set Stop 2 ruled, so that a pull
-       request that drops a pattern fails its own tests unless it also edits the pin;
+     Any other form, unreadable/empty/comments-only list, missing commit, empty diff or
+     git failure falls back to `quint=true`. It prints one reason line on stderr:
+     `ci-changes: not exempt <path>`, `ci-changes: all <N> paths exempt`, or
+     `ci-changes: fallback: <why>`. It takes no `${{ }}`; the workflow passes values
+     through `env:`.
+   - **The tests** (`scripts/tests/test_ci_quint_exempt.py`, `unittest`, run explicitly by
+     `just test-ci-changes` with `python -B -m unittest scripts/tests/test_ci_quint_exempt.py`)
+     cover:
+     - every `true` fallback case above (non-`pull_request` event, missing/option-like
+       commits, empty diff, git failure outside a repo, missing/empty/comments-only/malformed
+       lists) and `false` exempt cases;
+     - unlisted new top-level paths and `scripts/.gitattributes` (`true`);
+     - every non-exempt root/config path staying off the list (`true`);
+     - a rename from an exempt directory into `quint/` and out of `quint/`, and a deleted
+       file in `quint/` (`true`);
+     - prefix near-misses such as `docs-x/a` and `docsfoo` (`true`);
+     - a non-ASCII name and a name with a tab under `quint/` (`true`) and under `docs/`
+       (`false`);
+     - an exact pin of `scripts/quint-exempt-paths.txt` against the exempt list Stop 2
+       ruled;
      - a merge commit cloned with `--depth 2` over `file://`, in which the base renamed a
-       file into `quint/mutants/` and the pull request edited its old path. The verdict
-       compares the merge with its first parent and must be `true`.
+       file into `quint/mutants/` and the pull request edited its old path, evaluated from
+       inside a detached worktree of `HEAD^1`: must be `true` with
+       `ci-changes: not exempt quint/mutants/...` and not a fallback.
 
-     They build their own repositories in a temporary directory, because CI's checkout
-     is shallow. Whatever Stop 2 rules on their location, they run in CI's unconditional
-     `documents` job and in `just check`.
-   - **A `changes` job.** It gets `just` as Stop 2 ruled, checks out at
-     `fetch-depth: 2`, and passes `HEAD^1` and `HEAD` of the merge checkout to the
-     recipe, never `github.event.pull_request.base.sha` or `head.sha`. It prints both
-     SHAs to the log. It passes the pattern file from where Stop 2 ruled: under the
-     recommended ruling, the base's copy, written by `git show HEAD^1:<file>` to a file
-     under `$RUNNER_TEMP`, or a path that does not exist when the base has none.
-     Confirm on the day that a `pull_request` checkout is the merge commit with the
-     base's tip as its first parent, quoting GitHub's `pull_request` event page or the
-     pinned `actions/checkout` README (network, authorised by this step). It checks the
-     recipe's exit status and that stdout is exactly `quint=true` or `quint=false`, with
-     a shell `case`, before it writes `$GITHUB_OUTPUT`, and fails otherwise. It ends
-     with `just check-clean` (`CONVENTIONS.md` §10). Time its setup, which is the risk
-     Context names.
-   - **The Quint jobs.** `quint-part` and `quint` gain `changes` in `needs` and an `if:`
-     that runs them unless the event is `pull_request` and the output is `false`. An
-     empty or missing output runs them. Expression comparisons ignore case (as
-     `.github/workflows/pages.yml` notes), which is why the job validates its output
-     before publishing it. `quint` keeps the implicit `success()`, so a failed or
-     cancelled leg still skips it.
-   - **`check`** gains `changes` in its `needs`. It stays red on any `failure` or
-     `cancelled` in `needs`, `changes` included, and on any `skipped` job except one
-     case: on a `pull_request`, `quint-part` or `quint` skipped while `changes` is
-     `success` with output `false`. A skipped `changes` is red. The rule stays in `if:`
-     expressions, with no `${{ }}` inside a shell line.
-   - **The comments in `ci.yml`** that this change makes false, before any CI run: "No
-     `if:`" on both Quint jobs, and "fails if any of them failed, was cancelled or was
-     skipped" on `check`.
-   - Run `just lint` (actionlint), the new test recipe and `just check`.
+     They build their own repositories in a temporary directory, because CI's checkout is
+     shallow. `test-ci-changes` runs in CI's unconditional `documents` job and in
+     `just check` (gate 22).
+   - **Setup `pixi-only` mode.** `.github/actions/setup/action.yml` gains a string input
+     `pixi-only` (default `'false'`), guarding every step after `prefix-dev/setup-pixi`,
+     including `PREK_HOME`. `changes`, `quint-part` and `quint` pass `pixi-only: 'true'`.
+   - **A `changes` job.** Checks out at `fetch-depth: 2`, runs setup with
+     `cache-key: changes` and `pixi-only: 'true'`. On `pull_request`, requires
+     `git rev-parse HEAD` to equal `GITHUB_SHA` and `HEAD` to have two parents, else
+     publishes `quint=true` with a fallback reason. Prints both SHAs, creates a detached
+     git worktree of `HEAD^1` under `$RUNNER_TEMP`, and runs `HEAD^1`'s own
+     `just ci-changes`, script and exempt list from inside it on the two SHAs (falling back to
+     `quint=true` if `HEAD^1` lacks the recipe or script), then removes the worktree. On
+     any other event, publishes `quint=true` through `just ci-changes` in the checkout.
+     Captures stdout to a file, requires exit 0, compares the exact bytes against
+     `quint=true\n` or `quint=false\n` with `cmp` before writing `$GITHUB_OUTPUT` (failing
+     otherwise), and ends with `just check-clean` (`CONVENTIONS.md` §10).
+   - **Retargeting.** `on.pull_request.types: [opened, synchronize, reopened, edited]`
+     with a comment saying why.
+   - **The Quint jobs.** `quint-part` (`needs: [changes]`) and `quint`
+     (`needs: [changes, quint-part]`) carry
+     `if: ${{ !(github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false') }}`,
+     keeping the implicit `success()` over `needs`.
+   - **`check`** gains `changes` in its `needs`. It fails unless `changes`, `rust`,
+     `coverage`, `deny`, `documents`, `image` and `loadgen` each have `result == 'success'`
+     AND either (`quint-part` and `quint` both have `result == 'success'`) or (`event_name`
+     is `pull_request`, `needs.changes.outputs.quint == 'false'`, and both `quint-part`
+     and `quint` are `skipped`). `check`'s comment and `CONVENTIONS.md` §10 state that a
+     new gate job both joins `needs` and adds its own `!= 'success'` line here.
+   - **The comments in `ci.yml`** that this change makes false, updated before any CI run.
+   - Run `just lint` (actionlint), `just test-ci-changes` and `just check`.
 
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T56-2, over the
    implementation as Stop 2 ruled it, before step 7's first push. The lens: can any path,
    any event, any output spelling or any failure of `changes` leave `check` green while a
-   change the Quint jobs read goes unverified?
-7. **Prove it in CI.** Ask for each action separately, by name, before it starts: each
-   push, each draft pull request, each `workflow_dispatch`, and each clean-up (closing a
-   pull request, deleting a branch). A push to a branch other than `main` starts no CI by
-   itself.
+   change off the exempt list goes unverified?
+7. **Prove it in CI (`MANAGER TO RUN`).** Ask for each action separately, by name, before
+   it starts: each push, each draft pull request, each `workflow_dispatch`, and each
+   clean-up (closing a pull request, deleting a branch). A push to a branch other than
+   `main` starts no CI by itself (except pushes to `quint-spec` while pull request #54 is
+   open).
    - **The true path.** Push the ticket branch and open its pull request into
-     `quint-spec`. `changes` prints `quint=true`, and every leg of the matrix and `quint`
-     run. Its reason is a fallback if `quint-spec` holds no pattern file yet, under Stop
-     2's recommended ruling, or a `match` on `ci.yml` otherwise.
+     `quint-spec`. `changes` prints `quint=true`, and all 26 legs of the matrix and
+     `quint` run. Its reason is a fallback because `quint-spec` holds no `ci-changes`
+     recipe yet (`HEAD^1` lacks it).
    - **The false path.** A throwaway draft pull request whose base is this ticket's
      branch, not `quint-spec`, and whose one commit edits one line of a handbook page.
-     Against `quint-spec` its diff would include `ci.yml` and read `true`. `changes`
-     prints `quint=false`, both Quint jobs are `skipped`, and `check` is green.
+     `changes` runs this branch's recipe and exempt list from `HEAD^1`, prints
+     `quint=false` with `ci-changes: all 1 paths exempt`, both Quint jobs are `skipped`,
+     and `check` is green.
    - **A red leg.** On a throwaway branch, run by `gh workflow run ci.yml --ref <branch>`,
-     which `changes` reads as `quint=true`: a leg forced to fail in QM18's pattern, such
-     as a foreign part `pachinko_walk.pass-11of10` added to the matrix. `quint` is
-     skipped and `check` is red.
+     which `changes` reads as `quint=true` (fallback: event is `workflow_dispatch`): a
+     leg forced to fail in QM18's pattern, with a foreign part `pachinko_walk.pass-23of22`
+     added to the matrix. `quint` is skipped and `check` is red.
+   - **A missing mutant shard leg.** On a throwaway branch, run the same way, the matrix
+     without `pachinko_walk.mutants-3of3`: every listed leg passes, `quint` fails for the
+     missing part (`no receipt for pachinko_walk.mutants-3of3`), and `check` is red.
    - **`changes` fails.** On a throwaway branch, run the same way, `changes` forced to
      fail with `exit 1`. `check` is red.
    - **A skipped `changes`.** On a throwaway branch, run the same way, `changes` given
@@ -406,12 +433,13 @@ are authorised by the steps that name them.
      `check` is red.
    - **A Quint skip that is not exempt.** A throwaway draft pull request whose base is
      this ticket's branch and whose one commit gives `quint-part` `if: false`. `changes`
-     reads the ticket branch's pattern file and prints `quint=true` with a `match` on
-     `ci.yml`, so `quint-part` and `quint` are skipped with no failure anywhere.
-     `check` is red. With the skipped-`changes` control, these are the only runs in which
-     a skip is the sole cause of red, and this one is the only one that shows the
-     exemption is narrower than "any skipped Quint job". It is also the CI run that shows
-     a `match` reason. The match on `quint/` alone is shown locally, on #89's range.
+     runs `HEAD^1`'s exempt list and prints `quint=true` with
+     `ci-changes: not exempt .github/workflows/ci.yml`, so `quint-part` and `quint` are
+     skipped with no failure anywhere. `check` is red. With the skipped-`changes` control,
+     these are the only runs in which a skip is the sole cause of red, and this one shows
+     the exemption is narrower than "any skipped Quint job". It is also the CI run that
+     shows a `not exempt` reason. The `not exempt` verdict on `quint/` alone is shown
+     locally, on #89's range.
 
    Close each throwaway pull request unmerged and delete each throwaway branch. Quote
    each run by its URL and attempt number, with the merge commit it tested (from the
@@ -419,20 +447,23 @@ are authorised by the steps that name them.
    conclusion. If any leg or `quint` takes 20 minutes or more, or times out, stop and put
    it to the maintainer with step 1's table. Do not rerun it in a loop.
 8. **The stretch: run only the parts a change affects.** Assess, with step 1's figures:
-   - the mutants leg only when `quint/mutants/**` or the model changes;
+   - the mutants legs only when `quint/mutants/**` or the model changes;
    - the witnesses leg separately from the passes;
    - per-property selection. This is likely infeasible, since every property reads the
      whole state machine; say why, or show otherwise.
 
-   Write a finding with a recommendation. If it is worth doing, draft T57 under Open
-   points, and write `tickets/T57-*.md` with its row in `tickets/README.md` only if the
-   maintainer asks for the ticket. Do not implement it here.
+   Write a finding with a recommendation. If it is worth doing, draft a follow-up under
+   Open points (numbered `T74` or `T75`, never `T57`), and write a ticket file with its
+   row in `tickets/README.md` only if the maintainer asks for it. Do not implement it here.
 9. **The handbook.**
-   - `docs/reference/quality-gates.md`'s CI section, with the `changes` job, the Quint
-     jobs' condition and `check`'s rule, and its "On `main`" section's sentence on what
-     `check` fails on.
-   - `docs/reference/commands.md`'s rows for the new recipes.
-   - `tickets/CONVENTIONS.md` §10, on `check` and skipped jobs.
+   - `docs/reference/quality-gates.md`'s gate table, CI section (`changes`, `quint-part`,
+     `quint`, `pixi-only`, `edited`, `check`), and "On `main`" section.
+   - `docs/reference/commands.md`'s rows for `ci-changes`, `test-ci-changes`, and the
+     updated `verify-quint*` rows.
+   - `docs/reference/configuration.md` and `docs/project/repository-map.md` for
+     `scripts/quint-exempt-paths.txt`, `scripts/ci_quint_exempt.py` and mutant shards.
+   - `tickets/CONVENTIONS.md` §10, on `check`, skipped Quint jobs, and adding a new gate
+     job to both `needs` and `check`'s expression.
 
    Run `just check-docs`.
 10. **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T56-3, before the final
@@ -440,32 +471,41 @@ are authorised by the steps that name them.
     `check` green while a change that affects the Quint jobs goes unverified? Also: is
     every claim in decision 0028 and the handbook true of the code?
 11. **Hand-back.** Fetch `origin/quint-spec` and merge it, then rerun `just check` and
-    the Verification commands, and requote each one under the resulting commit. If
-    `ci.yml`, the setup action, the classifier or its patterns changed after step 7's
-    runs, the base merge included, ask for the true-path run again on the final head and
+    the Verification commands, and requote each one under the resulting commit. If any
+    path off the exempt list (`scripts/quint-exempt-paths.txt`) moved after step 7's runs,
+    the base merge included, ask for the true-path run again on the final head and
     requote it. Set `status: done` and write the hand-back notes, each quoted output
     headed by its commit, and stop with `git status --short` printing nothing. Pushing
     the final commits to the open pull request is separately authorised: stop and ask.
 
 ## Acceptance criteria
 
-- The script's tests pass, and each case step 6 lists has a test.
+- The script's tests pass (`just test-ci-changes`), and every case step 6 lists has a test.
 - Run against this repository's history, the recipe prints:
-  - `quint=false` for #86's range, `b35537a` to `ddb3de0` (T54, no Quint path);
-  - `quint=true` for #89's range, `947fa52` to `0cfb2db`, which changes `quint/`;
-  - `quint=true` for `13d172b^` to `13d172b`, which changes only `ci.yml`;
-  - `quint=true` for #86's range under an event other than `pull_request`;
-  - `quint=true` for a base that does not exist.
-- `ci.yml` matches step 6. `changes` publishes only a validated `quint=true` or
-  `quint=false`. `quint-part` and `quint` skip only on a `pull_request` whose output is
-  `false`, and `check` is red on every skip except that one.
-- The six CI runs of step 7 are quoted by URL and attempt, each with its tested merge
+  - `quint=false` (`ci-changes: all 10 paths exempt`) for #86's range, `b35537a` to
+    `ddb3de0` (T54, all paths exempt);
+  - `quint=true` (`ci-changes: not exempt quint/...`) for #89's range, `947fa52` to
+    `0cfb2db`, which changes `quint/`;
+  - `quint=true` (`ci-changes: not exempt .github/workflows/ci.yml`) for `13d172b^` to
+    `13d172b`, which changes only `ci.yml`;
+  - `quint=true` (`ci-changes: fallback: ...`) for #86's range under an event other than
+    `pull_request`;
+  - `quint=true` (`ci-changes: fallback: ...`) for a base that does not exist.
+- `ci.yml` and `.github/actions/setup/action.yml` match step 6. `changes` runs `HEAD^1`'s
+  detached worktree recipe, script and exempt list on `pull_request` and publishes only
+  `cmp`-validated `quint=true\n` or `quint=false\n`. `quint-part` and `quint` skip only
+  on a `pull_request` whose output is `false`, and `check` is red on every skip except
+  when both Quint jobs are skipped on an exempt `pull_request`.
+- Part A's mutant shards (`pachinko_walk mutant-shards=3`, 26 legs, 26 receipts) pass
+  `just verify-quint`, all 26 parts, `just verify-quint-join` and the recomputed QM17 red
+  controls.
+- The seven CI runs of step 7 are quoted by URL and attempt, each with its tested merge
   commit, `changes`'s verdict and reason, and each job's conclusion, and each ended as
   step 7 says.
-- Decision 0028 is registered, and 0022, `CONVENTIONS.md` §10 and both reference pages
-  say what the code does.
+- Decision 0028 is registered (next decision `0036`, noting `0032` is free), and 0022,
+  `CONVENTIONS.md` §10, QM17 and the handbook pages say what the code does.
 - Stop 1's and Stop 2's rulings are quoted.
-- The stretch has a written finding.
+- The stretch has a written finding with step 1's figures and a recommendation.
 - `just check` ends with `All checks passed and the worktree is unchanged.`, and
   `git status --short` prints nothing.
 
@@ -473,23 +513,25 @@ are authorised by the steps that name them.
 
 Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed"). The
 history ranges are run in this worktree, which has the full history, never in CI's
-shallow checkout. Rename the recipes if step 6 named them otherwise, and say so in the
-hand-back. #89's range is the positive control for #86's: it must print `true` with a
-`match` reason, not a fallback, with the same recipe and event. Each recipe line merges
-stderr, so the reason line is quoted beside the verdict.
+shallow checkout. #89's range is the positive control for #86's: it must print
+`quint=true` with a `not exempt` reason under `quint/`, not a fallback, with the same
+recipe and event. Each recipe line merges stderr, so the reason line is quoted beside the
+verdict.
+
+### Part B: change filter and full gate (`MANAGER TO RUN` for `just` recipes)
 
 ```bash
 set -o pipefail
 just test-ci-changes; echo "exit $?"
-# positive control: prints quint=true and a match under quint/ (exit 0)
+# positive control: prints quint=true and `ci-changes: not exempt quint/...` (exit 0)
 just ci-changes pull_request 947fa52 0cfb2db 2>&1; echo "exit $?"
-# no Quint path: prints quint=false and a no-match reason (exit 0)
+# all exempt paths: prints quint=false and `ci-changes: all 10 paths exempt` (exit 0)
 just ci-changes pull_request b35537a ddb3de0 2>&1; echo "exit $?"
-# ci.yml alone: prints quint=true and a match on ci.yml (exit 0)
+# ci.yml alone: prints quint=true and `ci-changes: not exempt .github/workflows/ci.yml` (exit 0)
 just ci-changes pull_request 13d172b^ 13d172b 2>&1; echo "exit $?"
-# any other event: prints quint=true and a fallback reason naming the event (exit 0)
+# any other event: prints quint=true and `ci-changes: fallback: event is push, not pull_request` (exit 0)
 just ci-changes push b35537a ddb3de0 2>&1; echo "exit $?"
-# a base that does not exist: prints quint=true and a fallback reason (exit 0)
+# a base that does not exist: prints quint=true and `ci-changes: fallback: ...` (exit 0)
 just ci-changes pull_request 0000000000000000000000000000000000000000 ddb3de0 2>&1; echo "exit $?"
 just lint; echo "exit $?"
 just check-docs; echo "exit $?"
@@ -1120,6 +1162,37 @@ Confirmed by reading the `Justfile`, `scripts/verify-quint.sh`,
   and never read by `changes`, `quint-part` or `quint`. Stop 2 asks whether to leave it out
   under the strict rule or include it alongside `scripts/ci_changes.py`.
 
+#### Result after Stop 2: the exempt list
+
+Stop 2 ruled an **exempt list** (`scripts/quint-exempt-paths.txt`) instead of a trigger
+list, together with `pixi-only: 'true'` on `.github/actions/setup/action.yml` for
+`changes`, `quint-part` and `quint`. Re-reading `.github/actions/setup/action.yml`,
+`.github/workflows/ci.yml`, `Justfile` (`install-quint`, `install-apalache`,
+`install-quint-evaluator`, `verify-quint-part`, `verify-quint-join`, `quint`,
+`ci-changes`, `check-clean`), `scripts/verify-quint.sh`, `scripts/verify-quint-model.py`,
+`scripts/install-apalache.sh`, `scripts/install-quint-evaluator.sh`,
+`scripts/check-apalache-pin.sh`, `scripts/check-quint-evaluator-pin.sh`,
+`scripts/ci_quint_exempt.py` and `tools/quint/**` confirms that none of those three jobs
+or their `pixi-only` setup reads `.tools`, `cargo`, `rustup`, `prek`, or any of the 12
+exempt directories or 19 exempt root files (`just check-clean` runs
+`bg-project-check clean` from `.pixi/envs/default/bin` and reads `pyproject.toml`,
+`.gitignore` and `.gitattributes`, all non-exempt). None of the ruled exempt entries needs
+removal.
+
+- **Exempt directories (`dir/**`, 12):** `.agents/**`, `.claude/**`, `.codex/**`,
+  `.scratch/**`, `allium-skill-reference/**`, `crates/**`, `docs/**`, `double/**`,
+  `fuzz/**`, `loadgen/**`, `tests/**`, `tickets/**`.
+- **Exempt root files (exact path, 19):** `.dockerignore`, `.markdownlint-cli2.jsonc`,
+  `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `Cargo.lock`, `Cargo.toml`, `Dockerfile`,
+  `LICENSE`, `README.md`, `SECURITY.md`, `_typos.toml`, `clippy.toml`, `deny.toml`,
+  `lychee.toml`, `renovate.json`, `rustfmt.toml`, `rustqual.toml`, `taplo.toml`.
+- **Tracked top-level entries that stay OFF the list (non-exempt, run Quint):**
+  directories `.config/`, `.github/`, `quint/`, `scripts/`, `tools/`; root files
+  `.editorconfig`, `.gitattributes`, `.gitignore`, `.pre-commit-config.yaml`,
+  `.pre-commit-fix.yaml`, `Justfile`, `pixi.lock`, `pyproject.toml`, `rust-toolchain.toml`,
+  `tools-source.txt`, `tools.txt`; plus any unlisted or newly added top-level file or
+  directory (such as `.apalache.json`, `.quint`, or `scripts/.gitattributes`).
+
 ### Stop 2's ruling (step 4)
 
 Ruled by the maintainer on 2026-12-12, through the question dialog, after checkpoint T56-1.
@@ -1147,13 +1220,162 @@ disputed by any reviewer and stands as the ticket recommends.
 
 ### Decision 0028 (step 5)
 
+Landed at `bfe9fbb`:
+
+- `docs/decisions/0028-ci-quint-exempt-paths.md` records the exempt-list rule, why it is an
+  exempt list and not a trigger list, the `changes` job and `HEAD^1` worktree execution,
+  `on.pull_request.types` including `edited`, `pixi-only: 'true'` setup, the `check`
+  expression and `CONVENTIONS.md` §10 rule, the reversal of QM18's non-goal, the
+  maintenance rule turned round, that the filter guards against mistakes and not a hostile
+  pull request, that a green `check` on an exempt pull request says nothing about the model
+  or its base, the verified base runs (`555c4ed`, `f965553`), and the exact facts on pull
+  request #54.
+- `docs/decisions/0022-quint-model-of-the-queue.md` carries a dated `2026-12-12` note in
+  its CI paragraph, an exemption note in its consequences and a Related pages link pointing
+  at decision 0028.
+- `docs/decisions/README.md` adds row `0028`, notes the amendment to `0022`, and sets the
+  next decision to `0036` (`0029` reserved by T47, `0030` by T60, `0031` by T67, `0033` by
+  T69, `0034` by T52, `0035` by T36; `0032` is free; T47 merged at `5d4b9fb` without
+  landing `0029`).
+- `docs/manifest.yml` registers `decisions/0028-ci-quint-exempt-paths.md` with
+  `canonical_for: [decision_ci_quint_exempt]`, matching its frontmatter in the same field
+  order.
+
 ### Red tests, then green (step 6)
+
+**Red run** at `8d17657` (with uncommitted `scripts/tests/test_ci_quint_exempt.py` before
+creating `scripts/ci_quint_exempt.py` and `scripts/quint-exempt-paths.txt`), builder
+sandbox (`Python 3.12.16`):
+
+```text
+$ python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py
+FFFFFFFFFFFFFFFFFFF
+======================================================================
+...
+Ran 19 tests in 4.060s
+
+FAILED (failures=49)
+exit 1
+```
+
+Zero errors; all 49 subtest/test failures were missing `scripts/ci_quint_exempt.py` or
+missing `scripts/quint-exempt-paths.txt`.
+
+**Green run and history checks** at `bfe9fbb`, builder sandbox (`Python 3.12.16`):
+
+```text
+Python 3.12.16
+...................
+----------------------------------------------------------------------
+Ran 19 tests in 7.786s
+
+OK
+EXIT=0
+=== pull_request 947fa52 0cfb2db ===
+ci-changes: not exempt quint/mutants/qm03-claim-ignores-held-lease.patch
+quint=true
+EXIT=0
+=== pull_request b35537a ddb3de0 ===
+ci-changes: all 10 paths exempt
+quint=false
+EXIT=0
+=== pull_request 13d172b^ 13d172b ===
+ci-changes: not exempt .github/workflows/ci.yml
+quint=true
+EXIT=0
+=== push b35537a ddb3de0 ===
+ci-changes: fallback: event is push, not pull_request
+quint=true
+EXIT=0
+=== pull_request 0000000000000000000000000000000000000000 ddb3de0 ===
+ci-changes: fallback: base commit 0000000000000000000000000000000000000000 does not resolve
+quint=true
+EXIT=0
+```
+
+`MANAGER TO RUN`: `just test-ci-changes`, `just ci-changes` on the five history cases,
+`just lint`, `just check-docs`, and `just check` (sandbox lacks `just`, `pixi`, `prek`,
+`actionlint` and `shellcheck`).
 
 ### The CI runs (step 7)
 
+`MANAGER TO RUN` (each push, pull request and dispatch authorised by the maintainer):
+
+1. **The `true` path** (pull request touching a non-exempt path, including `quint/` or
+   `.github/workflows/ci.yml`): `changes` outputs `quint=true`, all 26 `quint-part` legs
+   and `quint` run and pass, `check` is green.
+2. **The `false` path** (throwaway pull request touching only an exempt path, against a
+   base that already carries T56's `ci-changes` recipe, script and exempt list): `changes`
+   outputs `quint=false`, every `quint-part` leg and `quint` are `skipped`, every other
+   gate job succeeds, `check` is green.
+3. **A red leg (`pachinko_walk.pass-23of22`)**: foreign part fails its leg, `quint` is
+   skipped, `check` is red.
+4. **Missing mutant shard leg (matrix without `pachinko_walk.mutants-3of3`)**: every
+   listed leg passes, `quint` fails for the missing part, `check` is red.
+5. **`changes` fails**: `quint-part` and `quint` are skipped, `check` is red.
+6. **`changes` skipped**: `quint-part` and `quint` are skipped, `check` is red.
+7. **A non-exempt Quint skip** (temporary break making `quint-part` and `quint` skip while
+   `changes` outputs `quint=true` or on `workflow_dispatch`): `check` is red.
+
 ### The stretch (step 8)
 
+Assessed from step 1's CI measurements and the repository's verification architecture:
+
+- **Mutants only when `quint/mutants/**` or `quint/pachinko.qnt` changes.**
+  - *What it saves:* On the 22-pass-shard runs in step 1 (`49025380247`, `49023755298`,
+    `49021297117`, `48918015677`), the slowest pass leg took up to 903 s and the 28
+    mutants took 23 to 50 s each in `49023755298`. After Part A splits the mutants into 3
+    shards (`10`, `9`, `9` patches), each mutant shard takes roughly 250 to 500 s, well
+    below the slowest pass shard. Therefore skipping the 3 mutant shards on a non-exempt
+    infrastructure pull request (`Justfile`, `pixi.lock`, `tools/quint/**`,
+    `scripts/verify-quint*`) saves **0 s of wall time** (the 22 pass shards still dominate)
+    and only 3 of 26 legs (~11.5% of Quint runner count), while risking silent mutant
+    regressions if a runner, pin or Apalache change alters mutant execution. Conversely,
+    skipping the 22 pass shards and witnesses on a `quint/mutants/**`-only pull request
+    would save 23 of 26 legs and cut wall time from ~900 s to ~500 s, but pure
+    mutants-only pull requests are rare (almost every mutant change lands alongside a
+    model change in `quint/pachinko.qnt`), and `verify-quint-join` requires every part's
+    receipt to come from the same tree digests. Skipping passes would force the join to
+    accept a partial-tree run or reuse an older commit's pass receipts, breaking decision
+    0022's single-tree join guarantee.
+- **Witnesses separately.**
+  - *What it saves:* In step 1 (`947fa52` to `0cfb2db`), `pachinko_walk.witnesses` took
+    235 to 355 s (median 290 s) — 1 of 26 legs (~3.8% of runner count) and **0 s of wall
+    time** in parallel with the 22 pass shards. Any edit to `quint/pachinko.qnt` can make
+    a rule unreachable and break a witness, so witnesses cannot safely be skipped on model
+    changes either.
+- **Per-property selection.**
+  - *Feasibility:* Infeasible for this model. Every property in `quint/pachinko.qnt` is
+    checked over the whole shared `init`/`step` state machine of module `pachinko`: editing
+    any guard, rule, ghost (`prev`/`last`) or helper can violate any invariant, not only
+    invariants syntactically mentioning one identifier. Furthermore, `verify-quint-join`
+    Check 2 and Check 7 require the pass receipts to partition all 44 properties in source
+    order.
+
+**Recommendation:** Do **not** implement per-part or per-property selection, and do not
+open a follow-up ticket now. The exempt-list skip already removes all 26 legs on non-Quint
+pull requests, and Part A's 3 mutant shards already bring mutants well under the pass
+ceiling. If mutants-only pull requests ever become frequent enough to justify a separate
+partial-join mode, a narrow follow-up outline is held under Open points (as T74).
+
 ### The handbook (step 9)
+
+Landed at `bfe9fbb` (Part B) and `8d17657` (Part A):
+
+- `docs/decisions/0028-ci-quint-exempt-paths.md`, `docs/decisions/README.md`,
+  `docs/manifest.yml`, `docs/decisions/0022-quint-model-of-the-queue.md`.
+- `docs/reference/quality-gates.md` (gate 22 `test-ci-changes`, gate 23 `check-clean`,
+  failure table row, full CI table with `changes`, `pixi-only`, `quint-part`, `quint` and
+  `check`, `On main`, Related pages).
+- `docs/reference/commands.md` (`just ci-changes`, `just test-ci-changes`, updated
+  `just check` gate count from twenty-one to twenty-two, plus Part A's mutant-shards rows).
+- `docs/reference/configuration.md` (`scripts/quint-exempt-paths.txt`,
+  `scripts/ci_quint_exempt.py`, plus Part A's `quint/verify.txt` and helper descriptions).
+- `docs/project/repository-map.md` (`scripts/` row).
+- `tickets/CONVENTIONS.md` §10 (`check`'s skip rule and two-line requirement for new gate
+  jobs).
+
+`MANAGER TO RUN`: `just check-docs` and `just lint`.
 
 ### Adversarial reviews (T56-1, T56-2, T56-3)
 
@@ -1177,6 +1399,8 @@ who wrote neither the plan nor a review, triaged the findings.
   commit and no run would cancel the one before it; and a patch edited while a run reads it
   (MS-01), which predates this ticket and needs a second writer in the checkout.
 
+**T56-2** and **T56-3**: `MANAGER TO RUN`.
+
 ### Verification output (step 11)
 
 - **Part A (mutant shards):** `MANAGER TO RUN` — run the Part A script under Verification
@@ -1186,6 +1410,15 @@ who wrote neither the plan nor a review, triaged the findings.
   green, swapped `part` labels, duplicate mutant, missing `mutants-3of3`, missing
   `pass-22of22`, 0-patch instance explicit count) and `sh -n` / `dash -n` / `bash -n` on
   `scripts/verify-quint.sh` passed in the builder sandbox.
+- **Part B (exempt-list filter, `pixi-only` setup, CI and docs):** `MANAGER TO RUN` — run
+  the Part B Verification block (`just test-ci-changes`, the five `just ci-changes` history
+  cases, `just lint`, `just check-docs`, `just check`), `git status --short`, and step 7's
+  CI runs. In the builder sandbox at `bfe9fbb`,
+  `python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py` passed
+  (`Ran 19 tests in 7.786s`, `OK`), the five `python3 -B scripts/ci_quint_exempt.py`
+  history checks matched expected verdicts and stderr lines, `bash -n` passed on the
+  `changes` job script, `ast.parse` passed on both Python files, `docs/manifest.yml` parsed as JSON matching `0028`'s frontmatter, and
+  relative Markdown links and EditorConfig indentation rules passed.
 
 ### Handed back
 
@@ -1207,15 +1440,38 @@ Stale sentences in `todo` tickets (not edited here, per convention):
     shards) joined by `quint`.
 - `tickets/T67-quint-leg-ceiling.md`:
   - Line 171 says `The mutants-1of1 leg took 977 s on T48's run, against 709 s at the base, and grows` — the single `mutants-1of1` leg is now split into `pachinko_walk.mutants-1of3`, `2of3` and `3of3` (26 legs total).
+- `tickets/T68-quint-verify-only-for-quint-work.md`:
+  - Written for T56's earlier trigger-list design (`scripts/ci_changes.py`, a trigger pattern
+    file with a `local` tag on a subset of CI triggers — lines 20, 125–136, 177–178,
+    195–196, 214–216, 245–249, 252, 344–346, 374–375). T56 landed an **exempt list**
+    instead: `scripts/quint-exempt-paths.txt`, `scripts/ci_quint_exempt.py`,
+    `scripts/tests/test_ci_quint_exempt.py` and `docs/decisions/0028-ci-quint-exempt-paths.md`.
+  - T68 must invert its design to match the exempt list: either express the local skip set
+    as a local-exempt list proved by test to be a superset of CI's exempt list (so CI runs
+    whenever local runs), or keep a narrow local-trigger list proved by test to be disjoint
+    from CI's exempt list (`scripts/quint-exempt-paths.txt`). It must also update its file
+    references (`scripts/ci_quint_exempt.py`, `scripts/quint-exempt-paths.txt`,
+    `scripts/tests/test_ci_quint_exempt.py`, `docs/decisions/0028-ci-quint-exempt-paths.md`)
+    and note that `T46` and `T47` (listed at lines 102–103, 228, 393) are now `done`.
 
 ## Open points
 
-- **Part 2's timeout.** Stop 1 rules on it. Until then, the model at `0cfb2db` has no
-  green `quint` job.
-- **Gating the other jobs.** Whether `rust`, `coverage`, `deny`, `documents`, `image`
-  and `loadgen` get the same treatment, as a follow-up numbered when the maintainer asks
-  for it, or not at all. Step 1's figures inform it.
-- **Push CI on `quint-spec`.** Today a pull request's run is the only CI verification
-  that branch gets. Whether it should also run on push is the maintainer's call.
-- **Running only the affected parts.** Step 8's finding, and T57's draft if it is worth
-  doing.
+- **Part 2's timeout (resolved).** Step 1 showed #89's timeout (`48697478673`) was a runner
+  stall rather than a proof regression, and the same `quint/` tree passed in five later
+  runs (`555c4ed`, `f965553`). Stop 1 and Stop 2 kept `pass-shards=22` and
+  `timeout-minutes: 30` and split the mutants into `pachinko_walk mutant-shards=3` (QM17)
+  inside this ticket.
+- **Gating the other jobs.** Whether `rust` (median 185 s), `coverage` (110 s),
+  `documents` (99 s), `image` (94 s), `loadgen` (43 s) and `deny` (36 s) get an exempt
+  list too, as a follow-up numbered `T74` or `T75` if the maintainer asks, or not at all.
+- **Push CI on `quint-spec`.** `.github/workflows/ci.yml` triggers `on.push` only for
+  `main`. While pull request #54 (`quint-spec` into `build-python-double`) remains open,
+  every push to `quint-spec` still runs CI as a `pull_request` event over `quint-spec`'s
+  whole diff (which touches `quint/`). Once pull request #54 closes, pushes to `quint-spec`
+  will run no CI unless `quint-spec` is added to `on.push` or merged into `main`.
+- **Running only the affected parts (draft outline if ever reopened, `T74`).** Step 8
+  recommends **not** doing per-part or per-property selection: skipping mutants or
+  witnesses saves 0 s of wall time while passes run, and per-property selection is unsound
+  over a shared `init`/`step` model. Only if pure `quint/mutants/**`-only pull requests
+  later become frequent should a follow-up (`T74`, never `T57`) design a narrow
+  mutants-only CI mode with an explicit decision amending 0022's single-tree join rule.
