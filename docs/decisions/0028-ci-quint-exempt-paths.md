@@ -112,13 +112,17 @@ unconditionally.
 
 **Retargeted pull requests (`edited`).** `.github/workflows/ci.yml` sets
 `on.pull_request.types: [opened, synchronize, reopened, edited]`, so a change of base
-branch starts a run. That run cannot give a verdict on the new base: GitHub hands it the
-merge commit from before the change, seen on 2026-12-13 in run `49080264677`, where a pull
-request moved to `quint-spec` was still tested as merge `039a828` into its old base and read
-as exempt. So the first step of `changes` fails when the event carries a base change, which
-turns `check` red and leaves no stale green from the old base. A push, or closing and
+branch starts a run. That run cannot be trusted with a verdict on the new base, because
+GitHub may hand it the merge commit from before the change. On 2026-12-13 it did so in one
+of two trials: in run `49080264677` a pull request moved to `quint-spec` was still tested as
+merge `039a828` into its old base and read as exempt, while run `49100566173` was given the
+new merge, `06bcecc`. So the first step of `changes` fails whenever the event carries a base
+change, whichever merge the run has, which turns `check` red. A push, or closing and
 reopening the pull request, starts a run on the new merge. Running the failed run again does
-not, since it keeps its event and its commit.
+not, since it keeps its event and its commit. Three cases stay open, each needing an unusual
+act: a title edit in the seconds before GitHub's next event carries the new merge, a person
+running an older green run again, and a pull request whose old base still has a workflow
+without this step.
 
 **Pixi-only setup.** `.github/actions/setup/action.yml` gains a string input `pixi-only`
 (default `'false'`), guarding every step after `prefix-dev/setup-pixi` — `install-toolchain`,

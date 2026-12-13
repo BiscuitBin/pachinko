@@ -405,7 +405,7 @@ are authorised by the steps that name them.
      (`CONVENTIONS.md` §10).
    - **Retargeting.** `on.pull_request.types: [opened, synchronize, reopened, edited]`
      with a comment saying why. The first step of `changes` fails a run that a change of
-     base branch started, since GitHub gives it the merge with the old base (ruled on
+     base branch started, since GitHub may give it the merge with the old base (ruled on
      2026-12-13 after control 8).
    - **The Quint jobs.** `quint-part` (`needs: [changes]`) and `quint`
      (`needs: [changes, quint-part]`) carry
@@ -1260,7 +1260,7 @@ The quoted words are the options chosen.
 - **The classifier.** "All from the base". `changes` runs the base commit's own recipe,
   script and list. A base that has none runs the Quint jobs.
 - **A retargeted pull request.** "Run on edited". Ruled again on 2026-12-13, when control 8
-  showed the run tests the merge with the old base: "Turn check red on a retarget".
+  showed the run can test the merge with the old base: "Turn check red on a retarget".
 - **Setup.** "changes and Quint jobs": the setup action gains a pixi-only mode, which
   `changes`, `quint-part` and `quint` use.
 - **`check`.** "Both skipped or both green", with each gate job named.
@@ -1374,19 +1374,23 @@ manager ran the recipes locally: see "Verification output".
 ### The CI runs (step 7)
 
 The maintainer approved each push, pull request, dispatch and clean-up by name on
-2026-12-12, before the first one. All runs tested `b3d2888` or a throwaway commit on it.
+2026-12-12 and 2026-12-13, before it started. Controls 1 to 7 tested `b3d2888` or a
+throwaway commit on it.
 
 | Control | Run | Attempt | Commit tested | `changes` | Quint jobs | `check` |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1. True path, pull request #97 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066014486` | 1 | merge `78f2491` into `5d4b9fb` | `quint=true`, `fallback: base commit 5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915 has no ci-changes recipe or script` | 26 legs and `quint` success | success |
 | 2. Docs only, pull request #98 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066123569` | 1 | merge `58a0145` into `b3d2888` | `quint=false`, `all 1 paths exempt` | both skipped | success |
-| 3. Foreign part `pachinko_walk.pass-23of22` | `https://github.com/BiscuitBin/pachinko/actions/runs/49067259730` | 1 | `7a88ae0` | `quint=true`, event fallback | the foreign leg failure, 26 legs success, `quint` skipped | failure |
-| 4. No `pachinko_walk.mutants-3of3` | `https://github.com/BiscuitBin/pachinko/actions/runs/49068277573` | 1 | `e0ef70b` | `quint=true`, event fallback | 25 legs success, `quint` failure (`no receipt for pachinko_walk.mutants-3of3`) | failure |
+| 3. Foreign part `pachinko_walk.pass-23of22` | `https://github.com/BiscuitBin/pachinko/actions/runs/49067259730` | 1 | `7a88ae0` | `quint=true`, `fallback: event is workflow_dispatch, not pull_request` | the foreign leg failure, 26 legs success, `quint` skipped | failure |
+| 4. No `pachinko_walk.mutants-3of3` | `https://github.com/BiscuitBin/pachinko/actions/runs/49068277573` | 1 | `e0ef70b` | `quint=true`, `fallback: event is workflow_dispatch, not pull_request` | 25 legs success, `quint` failure (`no receipt for pachinko_walk.mutants-3of3`) | failure |
 | 5. `changes` exits 1 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066123596` | 1 | `fc83b17` | failure | both skipped | failure |
 | 6. `changes` skipped | `https://github.com/BiscuitBin/pachinko/actions/runs/49066125615` | 1 | `c40d74d` | skipped | both skipped | failure |
 | 7. `quint-part` skipped, own list loosened, pull request #99 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066126142` | 2 | merge `c20fe0a` into `b3d2888` | `quint=true`, `not exempt .github/workflows/ci.yml` | both skipped | failure |
+| 8, before the fix. Base changed, pull request #100 | `https://github.com/BiscuitBin/pachinko/actions/runs/49079926159`, then `https://github.com/BiscuitBin/pachinko/actions/runs/49080264677` | 1, 1 | merge `039a828` into `f2302d0`, both times | `quint=false`, `all 1 paths exempt`, both times | skipped, then none started | success, then cancelled by the manager |
+| 8, with the fix. Base changed, pull request #102 | `https://github.com/BiscuitBin/pachinko/actions/runs/49100175632`, then `https://github.com/BiscuitBin/pachinko/actions/runs/49100566173` | 1, 1 | merge `7c273e9` into `4a99bad`, then merge `06bcecc` into `5d4b9fb` | `quint=false`, then failure (`The base branch changed, ...`) | both skipped, both times | success, then failure |
+| 1 again, on `4a99bad`, pull request #97 | `https://github.com/BiscuitBin/pachinko/actions/runs/49100169023` | 1 | merge `e8c1cc8` into `5d4b9fb` | `quint=true`, the fallback of control 1 | 26 legs and `quint` success | success |
 
-- In every run, each gate job the table does not name succeeded, so controls 6 and 7 are red
+- In every completed run, each gate job the table does not name succeeded, so controls 6 and 7 are red
   by a skip alone.
 - Control 7's first attempt also failed `documents`: GitHub's API answered 403 (rate limit)
   while prek installed lychee. Only the failed jobs were run again.
@@ -1397,8 +1401,17 @@ The maintainer approved each push, pull request, dispatch and clean-up by name o
 - Times in control 1: `changes` 8 s, the slowest leg 814 s (`pass-17of22`), the mutant
   shards 379, 258 and 201 s (one leg took up to 1028 s before), `quint` 16 s. Every job is
   under decision 0022's 20 minutes.
-- The throwaway pull requests #98 and #99 were closed unmerged, and the six `t56-ctl-*`
-  branches deleted.
+- Control 8 was added because decision 0028 claimed what no control had shown. It found that
+  the run a base change starts may still test the old merge (it did for #100 and did not for
+  #102), so `edited` alone could turn
+  `check` green again. The maintainer ruled "Turn check red on a retarget".
+- `Justfile`, `scripts/verify-quint.sh` (comments) and `.github/workflows/ci.yml` changed
+  after control 1, so the true path ran again on `4a99bad` (the last row; its slowest leg
+  took 724 s, `pass-22of22`). Run `49069784853` had passed the same way on `f2302d0`. The
+  only later commit touches `docs/`, `tickets/`, and the words of one comment and one
+  message in `ci.yml`.
+- The throwaway pull requests #98, #99, #100 and #102 were closed unmerged, and the
+  `t56-ctl-*` branches deleted.
 
 ### The stretch (step 8)
 
@@ -1513,7 +1526,10 @@ mutant-shard count is checked, what `check-clean` sees in CI, and a push that le
 conflict. `origin/quint-spec` had not moved since the merge at `6121ae2`.
 
 All three used the model `CONVENTIONS.md` §14 prints. The manager did the triage, having
-written neither the change nor a review at that point. The fixes after T56-2 were the builder's; those after T56-3
+written neither the change nor a review at that point. After control 8, one more Codex run read `f2302d0..4a99bad` alone. It confirmed the step's
+condition for every event and the red `check`. Its narrow cases are stated as limits in
+decision 0028. T56-1's C06, which asked for a retarget control, is answered by control 8;
+it had been left without a verdict. The fixes after T56-2 were the builder's; those after T56-3
 were the manager's.
 
 ### Verification output (step 11)
@@ -1555,51 +1571,30 @@ Each red control exited 1 with the message named:
   (`two receipts`), `other-patch` (`was made on another`), `patch-dropped` (`is not a patch
   of`), `swapped` (`belongs to another part`) and `join-no-patch` (`more shards than`).
 
-**Part B**, at `b3d2888`:
+**Part B**, the block under Verification run as written, at `f2302d0` (exit 0):
 
 ```text
-$ just test-ci-changes
-Ran 22 tests in 11.253s
+Ran 22 tests in 10.072s
 OK
-$ just ci-changes pull_request 947fa52 0cfb2db
-ci-changes: not exempt quint/mutants/qm03-claim-ignores-held-lease.patch
-quint=true
-exit 0
-$ just ci-changes pull_request b35537a ddb3de0
-ci-changes: all 10 paths exempt
-quint=false
-exit 0
-$ just ci-changes pull_request 13d172b^ 13d172b
-ci-changes: not exempt .github/workflows/ci.yml
-quint=true
-exit 0
-$ just ci-changes push b35537a ddb3de0
-ci-changes: fallback: event is push, not pull_request
-quint=true
-exit 0
-$ just ci-changes pull_request 0000000000000000000000000000000000000000 ddb3de0
-ci-changes: fallback: base commit 0000000000000000000000000000000000000000 does not resolve
-quint=true
-exit 0
-$ just check
+case pr-quint: quint=true | ci-changes: not exempt quint/mutants/qm03-claim-ignores-held-lease.patch
+case pr-exempt: quint=false | ci-changes: all 10 paths exempt
+case pr-ciyml: quint=true | ci-changes: not exempt .github/workflows/ci.yml
+case push-event: quint=true | ci-changes: fallback: event is push, not pull_request
+case missing-base: quint=true | ci-changes: fallback: base commit 0000000000000000000000000000000000000000 does not resolve
+Validated 58 pages and 59 canonical topics.
 All checks passed and the worktree is unchanged.
-exit 0
+block exit 0
 ```
 
-The commits after `b3d2888` change only wording. `just check` at `7aec4a7`, the head before
-this line was written:
-
-```text
-All checks passed and the worktree is unchanged.
-exit 0
-```
+`just check` ended the same way at `4a99bad`, with `git status --short` printing nothing.
 
 ### Handed back
 
 For the maintainer:
 
 - `.github/workflows/ci.yml` now starts a run when a pull request's title or description is
-  edited, and that cancels one in progress.
+  edited, and that cancels one in progress. A change of its base branch turns `check` red
+  until a push, or until it is closed and reopened.
 - A `documents` job can fail on GitHub's API rate limit while prek downloads lychee
   (control 7, attempt 1). Running the failed job again cleared it. It predates this ticket.
 - Whether `main` should require a branch to be up to date is open in the light of decision

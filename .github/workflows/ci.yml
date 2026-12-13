@@ -202,13 +202,13 @@ jobs:
     outputs:
       quint: ${{ steps.classify.outputs.quint }}
     steps:
-      # The run a base change starts is given the merge commit from before the
-      # change, so every job in it tests the old base. Fail it: a push, or
-      # closing and reopening, starts a run on the new merge. Running this one
-      # again does not.
+      # GitHub may give the run a base change starts the merge commit from
+      # before the change, and then its jobs test the old base (decision 0028).
+      # Fail every such run: a push, or closing and reopening, starts one on
+      # the new merge. Running this one again does not.
       - if: github.event.action == 'edited' && github.event.changes.base.ref.from != ''
         run: |
-          echo '::error::The base branch changed, and this run still tests the merge with the old one. Push a commit, or close and reopen the pull request, to test against the new base.'
+          echo '::error::The base branch changed, and this run may still test the merge with the old one. Push a commit, or close and reopen the pull request, to test against the new base.'
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
