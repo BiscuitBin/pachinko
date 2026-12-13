@@ -161,10 +161,10 @@ record** (the primary candidate weighed, adopted on 2026-12-12 in
 | Rule in [`pachinko.allium`](../specs/pachinko.allium) | One version of a record *(adopted, Decision 0033)* | Record slot *(single context field on `Record`)* |
 | --- | --- | --- |
 | `PublishIntoNewPocket`, `PublishNewKey` | Stores the publish's origin context on the queued version | Same: stores the publish's origin context on the record |
-| `Supersede` (unheld queued version) | Queued version takes the new publish's context; superseded version keeps the old context if shed retention keeps it | Record slot takes the new publish's context; old context is lost unless copied to `SupersededRecord` before overwrite |
-| `Supersede` (held version A with deferred version B, new publish C) | Deferred B is shed at once to `SupersededRecord`, keeping `O_B` if shed retention keeps it; the deferred version becomes C with `O_C`; held A keeps `O_A` | Follows the `DeferBehindHeldVersion` choice: if the slot kept `O_A`, `O_B` is already lost and `O_C` must either overwrite `O_A` while A is held or be dropped; if the slot holds `O_B`, it can be copied to B's shed entry before `O_C` overwrites the slot |
+| `Supersede` (unheld queued version) | Queued version takes the new publish's context; superseded version keeps both `traceparent` and `tracestate` on `SupersededRecord` until decay or early reclaim | Record slot takes the new publish's context; old context is lost unless copied to `SupersededRecord` before overwrite |
+| `Supersede` (held version A with deferred version B, new publish C) | Deferred B is shed at once to `SupersededRecord`, keeping `O_B` (both `traceparent` and `tracestate`) until decay or early reclaim; the deferred version becomes C with `O_C`; held A keeps `O_A` | Follows the `DeferBehindHeldVersion` choice: if the slot kept `O_A`, `O_B` is already lost and `O_C` must either overwrite `O_A` while A is held or be dropped; if the slot holds `O_B`, it can be copied to B's shed entry before `O_C` overwrites the slot |
 | `DeferBehindHeldVersion` | Held version A keeps `O_A`; deferred version B stores `O_B` separately. Two versions coexist cleanly while the lease lasts | **Structural conflict.** Either B overwrites `O_A` (corrupting A's lease view, settle attribution and dead-letter attribution while A is still held) or A keeps `O_A` and drops `O_B` (losing B's origin when B is later delivered) |
-| `DropStalePublish` | The incoming lower-ranked version is shed at once to `SupersededRecord` (reason `stale`); that shed entry keeps the incoming context if shed retention keeps it, and the stored version keeps its own | Same for the shed entry; the record slot keeps the stored version's context |
+| `DropStalePublish` | The incoming lower-ranked version is shed at once to `SupersededRecord` (reason `stale`); that shed entry keeps the incoming context (both `traceparent` and `tracestate`) until decay or early reclaim, and the stored version keeps its own | Same for the shed entry; the record slot keeps the stored version's context |
 | Equal-rank rejection | No state changes; incoming context is discarded | Same: no state changes; incoming context is discarded |
 | `RequeueUnsettledRecord` | Unsettled version A returns to queued with `O_A` intact | Same when no deferred version exists |
 | `SupersedeUnsettledHeldVersion`, `ConsumeAckedVersionQueueDeferred`, `DeadLetterNackedVersionQueueDeferred` | Held version A retires with `O_A` (to `SupersededRecord`, consumed or `DeadLetter`), and deferred version B becomes queued with `O_B` | Fails whenever Case 1 above occurred: either A retired under B's context, or B is now queued under A's context, or (if the slot kept `O_A` and is cleared when B is promoted) B is queued with no context, which is loss without false attribution |
@@ -187,13 +187,14 @@ decay or early reclaim
 choices weighed were:
 
 - **Retain trace context on `SupersededRecord` and `DeadLetter` (adopted, both fields).**
-  Each shed entry keeps the bounded trace context of the version that was superseded or
-  dead-lettered, and clears it when `SupersededRecordDecays` / `DeadLetterDecays` expires the
-  entry or when `NeverRefusedForCapacity` reclaims shed entries early. Because an operator
-  inspects shed queues read-only to diagnose why work was dead-lettered or overtaken,
-  retaining the version's `traceparent` (55 bytes) lets the operator jump directly into
-  the publishing trace without replaying or consuming the record. Retaining context on
-  shed entries does not settle the deferred shed reader's wire interface.
+  Once implemented in T70 (shed retention was not exercised by T69), each shed entry is
+  expected to keep the bounded trace context of the version that was superseded or
+  dead-lettered, and clear it when `SupersededRecordDecays` / `DeadLetterDecays` expires
+  the entry or when `NeverRefusedForCapacity` reclaims shed entries early. Because an
+  operator inspects shed queues read-only to diagnose why work was dead-lettered or
+  overtaken, retaining the version's `traceparent` (55 bytes) lets the operator jump
+  directly into the publishing trace without replaying or consuming the record. Retaining
+  context on shed entries does not settle the deferred shed reader's wire interface.
 - **Drop trace context on shed (not taken).** Shed entries hold only key, rank, payload and shed
   metadata, keeping zero trace bytes in `SupersededRecord` and `DeadLetter`.
   - **Strongest case for dropping:** per-version caps plus TTL decay do **not** bound
@@ -410,8 +411,8 @@ active, Publisher 2 publishes `(p1, k1, rank = 2)` with origin `O_B`, triggering
 
 Lease 1 ends by release or lapse, firing `SupersedeUnsettledHeldVersion`,
 `ConsumeAckedVersionQueueDeferred` or `DeadLetterNackedVersionQueueDeferred`. Version A
-retires (to `SupersededRecord`, consumed, or `DeadLetter`, retaining `O_A` if shed
-retention is chosen), and deferred version B becomes queued. Consumer 2 later pulls B.
+retires (to `SupersededRecord`, consumed, or `DeadLetter`, retaining `O_A` until decay or
+early reclaim), and deferred version B becomes queued. Consumer 2 later pulls B.
 
 - **Publisher's origin context:** B's winning publish origin `O_B` wins and is returned on
   Consumer 2's pull. `O_A` is **not** carried onto B, because B is a distinct state
@@ -435,9 +436,9 @@ on `POST /records`).
 - **Publisher's origin context:** the stored version keeps `O_B` under both attachments,
   and neither `O_stale` nor `O_eq` overwrites it. The two arrivals differ:
   `DropStalePublish` sheds the incoming `rank = 1` version at once as a `SupersededRecord`
-  (reason `stale`) and advances `queue.latest`, so under shed retention that shed entry
-  carries `O_stale`; the equal-rank publish is rejected, creates no shed entry and changes
-  nothing, so `O_eq` is discarded.
+  (reason `stale`) and advances `queue.latest`, so that shed entry retains `O_stale` until
+  decay or early reclaim; the equal-rank publish is rejected, creates no shed entry and
+  changes nothing, so `O_eq` is discarded.
 - **Consumer's processing attempt:** unchanged; any consumer pulling B still links to
   `O_B`.
 - **HTTP and settle spans:** Publisher 3's HTTP `CLIENT` span (and pachinko's HTTP
@@ -598,9 +599,11 @@ emission in `crates/pachinko`, D1 by construction) are:
 **Comparison conclusion:** if pachinko ever emits service-side spans, **D1 (service-only
 instrumentation driven by richer pure `libpachinko` outcomes)** is strictly better aligned
 with decisions 0003, 0008 and 0019 than D2. A throwaway spike proves trace shape and API
-ergonomics, not production throughput or memory overhead; any future adoption of D1 must
-be gated by a benchmark comparing disabled and enabled tracing against decision 0019's
-baseline.
+ergonomics, not production throughput or memory overhead; as an input to any future Option
+E1 decision (not settled by
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)), adopting
+service-side spans should be gated by a benchmark comparing disabled and enabled tracing
+against decision 0019's baseline.
 
 ## Wire format, validation, limits, sampling and baggage (Question 7)
 
@@ -659,9 +662,10 @@ weighed and not taken), a map would have needed to reserve:
 - **HTTP request headers:** per W3C Trace Context Section 3.3.1.1, multiple `tracestate`
   headers are combined in order with `,` before parsing; W3C Trace Context says nothing
   about multiple `traceparent` headers. Under Option C, HTTP trace headers are never
-  stored and invalid or duplicate HTTP trace headers are ignored; any future Option E1
-  transport-span reader would likewise treat duplicate `traceparent` headers as invalid
-  and ignore them.
+  stored and invalid or duplicate HTTP trace headers are ignored; how any future Option E1
+  transport-span reader handles duplicate `traceparent` headers (for example treating them
+  as invalid and ignoring them) is an input to that future decision, not settled by
+  [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md).
 
 ### 4. HTTP-valid header with W3C-invalid value vs HTTP parser rejection
 
@@ -715,10 +719,12 @@ domain refusal alongside T52's refusals.
   `02`, empty `tracestate` members and optional whitespace), bounded by three local policy
   caps (not W3C validity limits) with `400 bad_request` above any cap:
   - a version `00` `traceparent` is exactly **55 ASCII bytes**;
-  - a future-version `traceparent` (`01`–`fe`) is accepted under W3C Section 3.2.4
-    forward-compatible parsing and capped at **128 bytes** (the alternative weighed —
-    normalising later versions to 55-byte version `00`, giving up byte-for-byte
-    preservation — was not taken);
+  - a future-version `traceparent` (`01`–`fe`, version `ff` forbidden) is accepted under
+    W3C Section 3.2.4 forward-compatible parsing — a valid 55-byte four-field prefix
+    ending either immediately at byte 55 (end of string) or followed optionally by `-` and
+    trailing non-whitespace ASCII extension characters — and capped at **128 bytes** (the
+    alternative weighed — normalising later versions to 55-byte version `00`, giving up
+    byte-for-byte preservation — was not taken);
   - `tracestate` is capped at **512 bytes** (W3C's minimum recommended propagation length)
     and **32 list-members counting empties**, refusing values over either cap with
     `400 bad_request` (the alternative weighed — silent whole-entry truncation — was not
@@ -771,12 +777,14 @@ domain refusal alongside T52's refusals.
   warns explicitly that naively continuing any incoming `sampled=1` trace on a public API
   (which OpenTelemetry's default `ParentBased(root=AlwaysOn)` sampler does) lets an
   unauthenticated caller force 100% span recording, exhaust CPU/memory, forge trace-id
-  collisions or run up tracing-backend bills. Any future Option E1 implementation must
-  therefore keep tracing **off by default**, and when enabled apply a local rate-capped
-  sampler (a fixed ratio bounds the share recorded, not the absolute export volume, which
-  still grows with request rate) that treats the remote `sampled` flag as a hint rather
-  than an unconditional command, while still preserving each stored version's
-  `traceparent` unchanged.
+  collisions or run up tracing-backend bills. As inputs to any future Option E1 decision
+  (not settled by
+  [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)),
+  service-side tracing would therefore stay **off by default**, and when enabled would
+  apply a local rate-capped sampler (a fixed ratio bounds the share recorded, not the
+  absolute export volume, which still grows with request rate) treating the remote
+  `sampled` flag as a hint rather than an unconditional command, while still preserving
+  each stored version's `traceparent` unchanged.
 
 ### 8. W3C Baggage policy
 

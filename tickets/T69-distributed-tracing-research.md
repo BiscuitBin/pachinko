@@ -1476,9 +1476,11 @@ exit "$fail"
   `T71` are drafted for Stop 5 approval:** settled at Stop 4 (step 11) and Stop 5
   (step 12), each fetching `origin/quint-spec` first to confirm each number is still free
   and reporting any collision without renumbering.
-- **Ordering against in-flight tickets `T48`, `T51`, `T52` and `T60`:** none has merged on
-  `origin/quint-spec` at `6778e9b`; any follow-up ticket orders itself against whichever
-  are still open at Stop 4 / Stop 5.
+- **Ordering against in-flight tickets `T48`, `T51`, `T52` and `T60` (closed 2026-12-12 at
+  Stop 4):** `T48` and `T51` (plus `T46` and `T47`) have merged onto `origin/quint-spec`
+  at `5d4b9fb`; `T52` and `T60` remain open. Stop 4 ruled one vertical follow-up ticket
+  `T70` ordered after `T60` (which carries `T52` transitively) and `T69`, with `T71`
+  unused.
 - **OpenTelemetry messaging attribute inventory (T69-1 round 2):** step 4 asked for the
   required and recommended messaging attributes; the survey did not record them, so
   Options D and E are put to Stop 4 without that inventory. Read them from the
@@ -2711,31 +2713,44 @@ test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     carrying each held record's context. **No new refusal** in `Publishing` or
     `Consuming` (Decision `0033` keeps wire validation on the transport side).
   - **Quint model (`quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/verify.txt`,
-    `docs/decisions/0022-quint-model-of-the-queue.md`, plus any trace/replay files if
-    landed on `T70`'s base):** small finite domain of optional trace-context tags per
-    version on `Record`, `Held`, `SupersededRecord` and `Batch`; extend `HeldCopiesAgree`
-    and publish/supersede/stale/release/shed transitions; add targeted mutant patch(es)
-    catching context drop or wrong-version inheritance; keep `quint/verify.txt`'s bound
-    unweakened.
-  - **Rust library (`crates/libpachinko/`):** `src/lib.rs`, `src/ids.rs` (or new
-    `src/trace_context.rs`), `src/queue/types.rs`, `src/records.rs`,
-    `src/records/memory.rs`, `src/records/contract.rs`, `src/queue/publish.rs`,
-    `src/queue/pull.rs`, `src/queue/pockets.rs`, `src/queue/shed.rs`,
-    `src/queue/expiry.rs`, `src/queue/inspect.rs`. Add pure `#[non_exhaustive]` value
-    types (`Send + Sync + 'static`, `Clone`, `Debug`, `PartialEq`, `Eq`, `Hash`) with
-    asserting doctests on every new public item (`K16`): `TraceContext` and a pure
-    `Version` value struct (replacing wide positional parameter lists on `PocketRecords`
-    with **no context-dropping default methods**, addressing `K15`); carry
-    `Option<TraceContext>` through `Publication`, `HeldRecord`, `MarkedRecord`,
-    `RecordView`, `EndedVersion`, `SupersededRecord` and `DeadLetter`. Zero changes to
-    `crates/libpachinko/Cargo.toml`, `scripts/check-effects.sh` or
-    `crates/libpachinko/clippy.toml` (`just effects` stays green with zero new deps).
-    Update `crates/libpachinko/tests/` (`records_contract.rs`, `queue/publish.rs`,
-    `pull.rs`, `lease.rs`, `settle.rs`, `expiry.rs`, `decay.rs`, `invariants.rs`,
-    `fixture.rs`, `walk.rs`, `walk/model.rs`), adding explicit tests for shed and
-    dead-letter context retention (`K12`), superseding an already deferred version while A
-    is held (`K14`), and an untraced winner overwriting a traced loser without inheriting
-    context (`K14`).
+    `docs/decisions/0022-quint-model-of-the-queue.md`, `.github/workflows/ci.yml`
+    [conditional if `quint/verify.txt`'s `pass-shards` changes], plus any trace/replay
+    files if landed on `T70`'s base):** at `origin/quint-spec` (`5d4b9fb`),
+    `quint/pachinko.qnt` lacks dead letters (`QM06`), deferral (`QM07`), held supersede
+    (`QM07`), lapse (`QM08`) and decay (`QM09`); at `T70` Stop 1 state what is modelled,
+    which trace properties and mutants cover the reachable transitions (putting origin on
+    each `HandedRecord`, modelling both absence and distinguishable origins), and which
+    missing transitions would need a scope decision. Keep `quint/verify.txt`'s bound
+    unweakened; any shard-count change updates `.github/workflows/ci.yml` in the same
+    ticket with per-job timing evidence under Decision `0022`'s 20-minute ceiling, and
+    re-checks `T67` / `T68` if either has landed.
+  - **Rust library (`crates/libpachinko/`):** `src/lib.rs`, `src/ids.rs` (required:
+    defines `HeldRecord` and `MarkedRecord`, beside optional new `src/trace_context.rs`),
+    `src/queue.rs` (required: its `RcRecords` `compile_fail` doctest implements
+    `PocketRecords` and must still fail for its intended `Send + Sync` reason),
+    `src/queue/types.rs`, `src/queue/renew.rs` (required: `keep_ended` constructs both
+    `SupersededRecord` and `DeadLetter` on release and lapse, and `Queue::release` at
+    `5d4b9fb` returns `Result<(PocketFate, LeaseId), LeaseActionError>`),
+    `src/records.rs`, `src/records/memory.rs`, `src/records/contract.rs`,
+    `src/queue/publish.rs`, `src/queue/pull.rs`, `src/queue/pockets.rs`,
+    `src/queue/shed.rs`, `src/queue/expiry.rs`, `src/queue/inspect.rs`. Add pure
+    `#[non_exhaustive]` value types (`Send + Sync + 'static`, `Clone`, `Debug`,
+    `PartialEq`, `Eq`, `Hash`) with asserting doctests on every new public item (`K16`):
+    `TraceContext` and a pure `Version` value struct (replacing wide positional parameter
+    lists on `PocketRecords` with **no context-dropping default methods**, addressing
+    `K15`, and updating `PocketRecords::supersede` to return the full loser `Version`,
+    context included, rather than only rank and payload); carry `Option<TraceContext>`
+    through `Publication`, `HeldRecord`, `MarkedRecord`, `RecordView`, `EndedVersion`,
+    `SupersededRecord` and `DeadLetter` (shed trace retention is expected `T70` behaviour;
+    `T69` did not exercise it). Zero changes to `crates/libpachinko/Cargo.toml`,
+    `scripts/check-effects.sh` or `crates/libpachinko/clippy.toml` (`just effects` stays
+    green with zero new deps). Update `crates/libpachinko/tests/` (`records_contract.rs`,
+    `queue/counting.rs` [the `Counting` store], `queue/publish.rs`, `pull.rs`, `lease.rs`,
+    `settle.rs`, `expiry.rs`, `decay.rs`, `invariants.rs`, `fixture.rs`, `walk.rs`,
+    `walk/model.rs`), adding explicit tests for shed and dead-letter context retention
+    (`K12`), superseding an already deferred version while A is held (`K14`), and an
+    untraced winner tested separately for queued replacement, deferred replacement and
+    first deferral (`K14`).
   - **Python double (`double/`):** `double/pachinko_double/model.py`, `publish.py`,
     `pull.py`, `lease_end.py`, `consuming.py`, `queue.py`, `invariants.py`,
     `inspection.py`, `__init__.py`; tests in `double/tests/test_publish.py`,
@@ -2745,34 +2760,137 @@ test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
   - **HTTP service (`crates/pachinko/`):** new `src/trace_context.rs` (wired from
     `src/lib.rs`) with a `thiserror` validation error enum (`K17`, invariant 10)
     enforcing Decision `0033`'s exact W3C syntax and local caps (version `00` `55` bytes,
-    future versions `01`–`fe` capped at `128` bytes, `tracestate` empty/OWS accepted and
-    capped at `512` bytes and `32` list-members counting empties, verbatim storage
-    including flags above `02` and empty/OWS members [`K05`]); updates to `src/http.rs`,
-    `src/http/batch.rs`, `src/http/lease_read.rs`, `src/actor.rs` (JSON-only origin on
-    `T60`'s `PUT /records/{*name}` and `POST /records`, derived serde struct with
-    `#[serde(deny_unknown_fields)]`, route validation after `413 payload_too_large`
-    answering plain `400 bad_request` with 1-based `row N:` on batch before any row
-    applies, HTTP `traceparent`/`tracestate`/`baggage` headers ignored with no fallback
-    or merge, `trace_context` omitted when absent on pull and uncapped lease read). Zero
-    changes to root `Cargo.toml`, `crates/pachinko/Cargo.toml` or `Cargo.lock` (no
-    OpenTelemetry crate added). Tests in `crates/pachinko/tests/http.rs` and
-    `tests/batch_publish.rs` (plus unit tests in `src/trace_context.rs`).
-  - **Load generator (`loadgen/`):** no code change expected (`loadgen/src/client.rs`
-    omits optional `trace_context` on publish and reads `record_key` from pull JSON
-    objects); confirmed via `just test-loadgen`.
+    future versions `01`–`fe` with optional `-` extension capped at `128` bytes,
+    `tracestate` empty/OWS accepted and capped at `512` bytes and `32` list-members
+    counting empties, verbatim storage including flags above `02` and empty/OWS members
+    [`K05`]); updates to `src/http.rs`, `src/http/batch.rs`, `src/http/lease_read.rs`,
+    `src/actor.rs` (JSON-only origin on `T60`'s `PUT /records/{*name}` and
+    `POST /records`, derived serde struct with `#[serde(deny_unknown_fields)]`, route
+    validation after `413 payload_too_large` answering plain `400 bad_request` with
+    1-based `row N:` on batch before any row applies, HTTP
+    `traceparent`/`tracestate`/`baggage` headers ignored with no fallback or merge,
+    `trace_context` omitted when absent on pull and uncapped lease read). Zero changes to
+    root `Cargo.toml`, `crates/pachinko/Cargo.toml` or `Cargo.lock` (no OpenTelemetry
+    crate added). Tests in `crates/pachinko/tests/http.rs` and `tests/batch_publish.rs`
+    (plus unit tests in `src/trace_context.rs`).
+  - **Load generator (`loadgen/`):** compatibility without code changes is expected `T70`
+    behaviour (not exercised by `T69`; `loadgen/src/client.rs` omits optional
+    `trace_context` on publish and reads `record_key` from pull JSON objects), to be
+    verified by `just test-loadgen` in `T70`.
   - **Documentation, catalog and changelog:** `docs/reference/http-api.md`,
     `docs/explanation/security-model.md`, `docs/reference/configuration.md` (note fixed
     source constants and zero new CLI flags; `BATCH_ENVELOPE_BYTES` unchanged because
     `trace_context` is optional), `docs/reference/testing.md` (new `SNNN` catalog rows
-    taken from the next free IDs after `T52` and `T60` merge), `docs/reference/api.md`,
-    `crates/libpachinko/README.md`, `docs/explanation/architecture.md`,
-    `docs/decisions/0033-distributed-tracing-context-propagation.md` (`Landed` note),
+    taken from the next free IDs after `T52` and `T60` merge, each with both a Rust owner
+    and a Python double mirror), `docs/reference/api.md`, `crates/libpachinko/README.md`,
+    `docs/explanation/architecture.md`,
+    `docs/decisions/0033-distributed-tracing-context-propagation.md` (updated Status line),
+    `docs/decisions/README.md` (updated Decision `0033` status text),
     `docs/explanation/distributed-tracing.md` (implemented note) and `CHANGELOG.md`
     (both `Unreleased` sections, noting breaking `libpachinko` public API changes).
 - **Stop 5 draft status:** drafted `tickets/T70-trace-context-propagation.md` and its
   `tickets/README.md` Index row and dependency-graph lines in `ai_tmp/` only (uncommitted)
   and pasted in the Stop 5 chat message. Neither `tickets/T70-*.md` nor
   `tickets/README.md` is edited or committed until the maintainer approves at Stop 5.
-- **MANAGER TO RUN (on Step 12 hand-back commit):**
+- **Manager gate at `bc60991` (2026-12-12):**
+  - `just check-docs` exited `0`: `"Validated 59 pages and 60 canonical topics."`
+  - `just check` exited `0`: `"All checks passed and the worktree is unchanged."`
+  - `git status --short --untracked-files=all`: empty.
+
+#### Pre-Stop-5 adversarial review (2026-12-12, over `1aefbb7..bc60991` and drafted `T70`)
+
+- **Harness, models and scope:** manager-run read-only review on 2026-12-12 by **Codex Sol**
+  (`gpt-6.2-sol`) and **Codex Astra** (`gpt-6-astra`), checked against `origin/quint-spec`
+  (`5d4b9fb`), covering `1aefbb7..bc60991` (`docs/decisions/0033-distributed-tracing-context-propagation.md`,
+  `docs/explanation/distributed-tracing.md`, `tickets/T69-distributed-tracing-research.md`)
+  and the uncommitted `ai_tmp/T70-trace-context-propagation.md` draft. The maintainer has
+  not answered Stop 5 yet.
+- **Counts:** `19` findings (`A1`–`A7` on branch files; `B1`–`B12` on `T70` draft), all
+  `19` **valid**, including **`4` valid HIGH** (`A1`, `B1`, `B2`, `B8`).
+- **Verdicts and actions (branch files — `A1`–`A7` and `B2` impact list):**
+  - `A1` (**HIGH**, valid, both reviewers, R1): made the W3C Section 3.2.4 future-version
+    `traceparent` extension suffix optional everywhere (`01`–`fe` may end at byte `55` or
+    be followed by `-` and extension characters up to `128` bytes) in Decision `0033`,
+    `docs/explanation/distributed-tracing.md` and `ai_tmp/T70-trace-context-propagation.md`.
+  - `A2` (valid): narrowed Decision `0033`'s refusal-order section to state only the two
+    new transport stages (deserialisation shape check; route W3C/cap check after
+    `413 payload_too_large` and before any batch row applies) relative to each endpoint's
+    own landed order, noting `T60` settles `PUT /records/{*name}`'s own order.
+  - `A3` (valid): removed remaining shed-retention conditionals (`"if shed retention keeps it"`,
+    `"if shed retention is chosen"`, `"under shed retention"`) from
+    `docs/explanation/distributed-tracing.md` (attachment table, Cases 2 and 3) and closed
+    `T69`'s `## Open points` follow-up ordering entry (`T70` after `T60`, `T71` unused).
+  - `A4` (valid): labelled every future Option E1 detail (feature/flag wiring, duplicate
+    HTTP `traceparent` header handling, rate-capped sampling, Decision `0019` benchmark
+    gate) in Decision `0033` and `docs/explanation/distributed-tracing.md` as an input to a
+    future decision, not settled by Decision `0033`.
+  - `A5` (valid): explicitly described shed trace retention and `loadgen` compatibility as
+    expected `T70` behaviour (neither exercised by `T69`) in Decision `0033`,
+    `docs/explanation/distributed-tracing.md`, `T69`'s Step 12 impact list and the `T70`
+    draft.
+  - `A6` (valid, R5): changed Decision `0033` to say `libpachinko` adds no new tracing
+    effect trait (keeping its existing `Clock` and `LeaseIds` traits); per manager
+    instruction, left the Question 6 comparison table row in
+    `docs/explanation/distributed-tracing.md` (`Queue::release` returns
+    `(PocketFate, Lease)`) for Step 13's merge with `origin/quint-spec` (`5d4b9fb`), and
+    used `5d4b9fb`'s `(PocketFate, LeaseId)` signature in `T69`'s impact list and `T70`.
+  - `A7` (valid): separated the two `opentelemetry_sdk 0.31.0` extraction losses in
+    Decision `0033` and `T70` (version `00` flags above `02` reject the entire context and
+    drop the origin link; empty or spaced `tracestate` members drop only vendor state while
+    `trace_id` and `span_id` survive).
+- **Verdicts and actions (uncommitted `ai_tmp/T70-trace-context-propagation.md` draft —
+  `B1`–`B12`):**
+  - `B1` (**HIGH**, valid): strengthened refusal-precedence tests to pair the same
+    conflicting rows (W3C-invalid `trace_context` and oversized payload) in both row orders,
+    kept batch atomicity as a separate case, and added a malformed-JSON-shape + oversized-payload
+    pair pinning `400 bad_request` and its `records[n]` path.
+  - `B2` (**HIGH**, valid, both reviewers, R2): updated both `T69`'s Step 12 impact list
+    and `T70` with required `crates/libpachinko` paths at `5d4b9fb` (`src/ids.rs`,
+    `src/queue/renew.rs`, `src/queue.rs` `RcRecords` `compile_fail` doctest,
+    `tests/queue/counting.rs`), required `PocketRecords::supersede` to return the full
+    loser `Version` (context included), and required testing untraced winners separately
+    for queued replacement, deferred replacement and first deferral.
+  - `B3` (valid): recorded in `T70` (and `T69`'s impact list) that at `5d4b9fb`
+    `quint/pachinko.qnt` lacks dead letters, deferral, held supersede, lapse and decay;
+    required Stop 1 to state what is modelled, which properties and mutants cover reachable
+    transitions, and which missing transitions need a scope decision, with origin on each
+    `HandedRecord` modelling absence and distinguishable origins.
+  - `B4` (valid): required any change to `quint/verify.txt`'s shard count to update
+    `.github/workflows/ci.yml` in the same ticket with per-job timing evidence under the
+    20-minute ceiling, and required re-checking `T67` and `T68` at Step 1 if landed.
+  - `B5` (valid): required evidence of held-context projection in both `PullWithinLease`
+    and `PullClaimsFrontPocket`, reconciliation of every new or shifted
+    `just plan-spec pachinko` obligation with an executed test (with a seeded break where
+    practical) plus a closing `plan-spec` run, and both a Rust owner and a Python double
+    mirror for every new catalog row.
+  - `B6` (valid): added raw JSON fixtures on both `PUT` and batch rows (omitted, `null`,
+    duplicate outer `trace_context` key, duplicate inner keys, wrong types), exact-boundary
+    round trips (`512`B / `32` members) with one-over failing controls, and `traceparent`
+    vectors at exact `55`B (version `00` and future version `01` with no suffix), `128`B
+    and `129`B.
+  - `B7` (valid): specified the lease-read test (`--max-pull-batch 1`, multiple pulls with
+    distinct origins and one absent origin asserting the whole marked held set) and a
+    separate batch test with more than `128` distinct origins asserting every wire record
+    keeps its own.
+  - `B8` (**HIGH**, valid, both reviewers, R3 and R4): hardened `T70`'s Verification spike
+    guard to fail closed by resolving full commit IDs across `b750c55..46b28f1`
+    (`adf467009fe18c58e84822478acb07619cb423c5` and
+    `46b28f1a0420888a6dcb4c06c725b4b7120fc622`), treating any object-read error as failure
+    rather than absence, verifying no commit in the range is an ancestor of `HEAD` or the
+    base, adding a provenance review at `T70-3` diffing against the spike, and keeping the
+    zero-OpenTelemetry-dependency check.
+  - `B9` (valid): named the base as the branch the maintainer names at pickup
+    (`origin/quint-spec` today, as for `T60` and `T69`, with `origin/main` as the default
+    under `CONVENTIONS.md` §11) and verified `T60` and `T69` on that exact ref at pickup
+    and at close.
+  - `B10` (valid): placed the closing §14 review (`T70-3`) over the closing candidate
+    before the final commit, followed by applying fixes, committing and requoting
+    Verification at the resulting final `HEAD`.
+  - `B11` (valid): required `T70` to update both Decision `0033`'s Status callout line and
+    its status text in `docs/decisions/README.md`, with Verification checking the actual
+    updated status text in both files rather than a bare `Landed` token.
+  - `B12` (valid): placed `just check-toolchain` before the baseline `just check` at Step 0
+    (and in Verification) with the `CONVENTIONS.md` §13 `PATH` note.
+- **MANAGER TO RUN (on Pre-Stop-5 fix commit):**
   - `just check-docs`
   - `just check`
