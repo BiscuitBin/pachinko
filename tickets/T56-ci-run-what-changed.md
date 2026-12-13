@@ -179,22 +179,27 @@ The builder confirms each path in step 0, and hands back any path this list lack
 
 | Path | Owner | Change |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | shared, own lines | A `changes` job; `needs: changes` and an `if:` on `quint-part` and `quint`; `changes` in `check`'s `needs` and the new skip rule; the classifier's test step in `documents`; the comments on all four; the matrix, only if Stop 1 rules a new shard count |
-| `Justfile` | shared, own lines | The recipe that prints the change set's verdict, and the recipe that runs its tests |
-| `scripts/ci_changes.py` and its pattern file (names settled in step 6) | new | The change-set script, standard library only, and the trigger set's patterns in one file |
-| `scripts/tests/test_ci_changes.py` (location settled in step 6) | new | The script's unit tests |
-| `pyproject.toml` | shared, own lines | The test recipe in `just check`'s recipe list |
-| `quint/verify.txt`, `docs/reference/configuration.md` | shared, own lines, only if Stop 1 rules a new shard count | The `pass-shards` line, and the page's record of it |
-| `docs/decisions/0028-*.md` | new | Decision 0028 |
-| `docs/decisions/README.md` | shared, own lines | Decision 0028's row, and "The next decision is 0029." |
-| `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | One dated sentence in its CI paragraph, pointing at decision 0028; its shard-count sentence, only if Stop 1 rules a new count |
-| `docs/manifest.yml` | shared, own lines | Decision 0028's entry |
-| `docs/reference/quality-gates.md` | shared, own lines | The CI section: the `changes` job's row, the Quint jobs' rows, `check`'s row, and the list of recipes `just check` does not run; the "On `main`" section's sentence on what `check` fails on |
-| `docs/reference/commands.md` | shared, own lines | The new recipes' rows |
-| `tickets/CONVENTIONS.md` | shared, own lines | §10: `check` and the skipped Quint jobs |
-| `tickets/README.md` | shared, own lines | T56's Status cell, and a follow-up's row only if the maintainer asks for that ticket |
-| `tickets/T57-*.md` | new, only if the maintainer asks for step 8's follow-up as a ticket | The drafted follow-up |
-| `tickets/T56-ci-run-what-changed.md` | ticket | `status:` and hand-back notes |
+| `scripts/verify-quint.sh`, `scripts/verify-quint-model.py` | shared, own lines | Part A (Stop 1 & Stop 2, QM17): `<module> mutant-shards=<n>` parsing and pre-cut patch-count checks in whole, part and join modes; `--slugs` on `cut` and `partition`; `<instance>.mutants-<k>of<M>` parts, shared header/NUL checks and shard-only patch checks; join Check 7 per mutant shard |
+| `quint/verify.txt` | shared, own lines | Part A: `pachinko_walk mutant-shards=3` with rationale comment |
+| `.github/workflows/ci.yml` | shared, own lines | Part A: replace `mutants-1of1` with `mutants-1of3`..`3of3` (26 legs) and update comment; Part B: `on.pull_request.types` (`edited`), `changes` job running `HEAD^1`'s detached worktree recipe/script/list, `pixi-only: 'true'` on `changes`/`quint-part`/`quint`, `needs: changes` and `if:` on Quint jobs, `changes` and updated skip rule on `check`, classifier test step in `documents`, comments on all four |
+| `.github/actions/setup/action.yml` | shared, own lines | Part B: `pixi-only` input (string, default `'false'`), guarding every step after `setup-pixi` |
+| `Justfile` | shared, own lines | Part A: `verify-quint*` comments for mutant shards; Part B: `ci-changes` recipe and its test recipe |
+| `scripts/ci_quint_exempt.py` and `scripts/quint-exempt-paths.txt` | new | Part B: the exempt-list classifier, standard library only, and the exempt directories and root files in one file |
+| `scripts/tests/test_ci_quint_exempt.py` | new | Part B: the classifier's unit tests (`unittest`, run explicitly with `python -B`) |
+| `pyproject.toml` | shared, own lines | Part B: the test recipe in `just check`'s recipe list |
+| `docs/decisions/0028-*.md` | new | Part B: decision 0028 |
+| `docs/decisions/README.md` | shared, own lines | Part B: decision 0028's row, numbering note, and "The next decision is 0036." listing reservations and noting 0032 is free |
+| `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | Part A: dated note of 2026-12-12 and live recipe text for mutant shards; Part B: dated note pointing at decision 0028 |
+| `docs/manifest.yml` | shared, own lines | Part B: decision 0028's entry |
+| `docs/reference/quality-gates.md` | shared, own lines | Part A: `quint-part` 26 legs (3 mutant shards); Part B: `changes` job, Quint jobs' condition, `pixi-only` setup, `edited` trigger, `check`'s rule, test recipe in `just check` and `documents`, "On `main`" sentence |
+| `docs/reference/commands.md` | shared, own lines | Part A: `verify-quint*` rows for mutant shards; Part B: new recipes' rows |
+| `docs/reference/configuration.md` | shared, own lines | Part A: `quint/verify.txt` and `scripts/verify-quint-model.py` rows for mutant shards; Part B: exempt-list file row if added |
+| `docs/how-to/work-with-the-specs.md` | shared, own lines | Part A: 26 parts, 26 receipts, `<instance>.mutants-<k>of<M>` and 3-shard loop |
+| `docs/project/repository-map.md` | shared, own lines | Part A: `quint/verify.txt` and `scripts/verify-quint-model.py` descriptions for mutant shards |
+| `.scratch/quint-model/QM17-mutant-shards.md`, `.scratch/quint-model/README.md` | shared, own lines | Part A: QM17 `status: done` and README row pointing at T56 |
+| `tickets/CONVENTIONS.md` | shared, own lines | Part B: §10: `check`, skipped Quint jobs, and adding a new gate job to both `needs` and `check`'s expression |
+| `tickets/README.md` | shared, own lines | T56's Status cell (at completion), and a follow-up's row only if the maintainer asks for that ticket |
+| `tickets/T56-ci-run-what-changed.md` | ticket | `status:`, recast for Stop 1 and Stop 2 rulings, Verification controls, and hand-back notes |
 
 ## Steps
 
@@ -490,6 +495,318 @@ just lint; echo "exit $?"
 just check-docs; echo "exit $?"
 just check; echo "exit $?"
 git status --short; echo "exit $? (must print nothing)"
+```
+
+### Part A: mutant shards (QM17 controls, MANAGER TO RUN)
+
+Recounted on the merged model (`5d4b9fb` / `7dfb09d`): `1 instance, 44 properties, 11 witnesses, 28 mutants`; `pachinko_walk max-steps=5`, `pass-shards=22`, `mutant-shards=3` (10, 9 and 9 patches); whole run `62 runs, 1 receipt`; parts and join `83 runs, 26 receipts`. Run locally on a Mac with `.pixi/envs/default/bin` first on `PATH`, the Quint tools installed and port 8822 free (`MANAGER TO RUN`):
+
+```sh
+set -eu
+git rev-parse HEAD
+status=$(git status --short)
+test -z "$status"
+out=ai_tmp/t56/verify-part-a
+r=$out/receipts
+controls=$out/controls
+mkdir -p "$out"
+rm -rf "${r:?}" "${controls:?}"
+mkdir "$r" "$controls"
+run='\([0-9]+ s, port [0-9]+\)'
+counts='1 instance, 44 properties, 11 witnesses, 28 mutants'
+mutant_parts='pachinko_walk.mutants-1of3 pachinko_walk.mutants-2of3 pachinko_walk.mutants-3of3'
+parts=''
+k=1
+while [ "$k" -le 22 ]; do
+    parts="$parts${parts:+ }pachinko_walk.pass-${k}of22"
+    k=$((k + 1))
+done
+parts="$parts pachinko_walk.witnesses $mutant_parts"
+grep -Fx 'pachinko_walk mutant-shards=3' quint/verify.txt
+
+# caught <log> <out>: the log's `caught by` lines, less seconds and port, sorted.
+caught() {
+    grep -E ": caught by [A-Za-z0-9_]+ $run\$" "$1" >| "$2.lines"
+    sed 's/ ([0-9][0-9]* s, port [0-9][0-9]*)$//' "$2.lines" >| "$2.cut"
+    sort "$2.cut" >| "$2"
+}
+
+# absent <grep-flag> <pattern> <file>: fails unless grep finds 0 matches (status 1).
+absent() {
+    ab_st=0
+    grep "$1" -e "$2" -- "$3" || ab_st=$?
+    test "$ab_st" -eq 1
+}
+
+# Green, whole: one process, 62 runs, 1 receipt.
+just check-quint
+st=0
+just verify-quint >| "$out/whole.log" 2>&1 || st=$?
+echo "whole: exit $st"
+test "$st" -eq 0
+head -n 1 "$out/whole.log" >| "$out/whole.head"
+grep -Fx "verify-quint: quint: $counts" "$out/whole.head"
+c=$(grep -Ec "^verify-quint: pachinko_walk: Canary violated $run\$" "$out/whole.log")
+test "$c" -eq 1
+c=$(grep -Ec " reached $run\$" "$out/whole.log")
+test "$c" -eq 11
+c=$(grep -Ec ", port [0-9]+\)\$" "$out/whole.log")
+test "$c" -eq 62
+absent -F ', port 8822)' "$out/whole.log"
+tail -n 1 "$out/whole.log" >| "$out/whole.tail"
+grep -Ex "verify-quint: quint: verified in [0-9]+ s: $counts, 62 runs, 1 receipt" "$out/whole.tail"
+grep '^verify-quint: pachinko_walk: max-steps 5; properties: ' "$out/whole.log" >| "$out/roster.whole"
+c=$(wc -l < "$out/roster.whole")
+test "$c" -eq 1
+grep '^verify-quint: not mutation-tested: ' "$out/whole.log" >| "$out/untested.whole"
+c=$(wc -l < "$out/untested.whole")
+test "$c" -eq 1
+caught "$out/whole.log" "$out/caught.whole"
+c=$(wc -l < "$out/caught.whole")
+test "$c" -eq 28
+
+# Green, in parts: 26 parts, then join -> 83 runs, 26 receipts.
+for p in $parts; do
+    st=0
+    just verify-quint-part "$p" "$r" >| "$out/$p.log" 2>&1 || st=$?
+    echo "$p: exit $st"
+    test "$st" -eq 0
+    test -s "$r/$p.receipt"
+    case $p in
+        *.witnesses) made=11 ;;
+        *.mutants-1of3) made=10 ;;
+        *.mutants-2of3 | *.mutants-3of3) made=9 ;;
+        *) made=2 ;;
+    esac
+    tail -n 1 "$out/$p.log" >| "$out/$p.tail"
+    grep -E "^verify-quint: quint: part $p done in [0-9]+ s: $made runs; a receipt, not a verdict\$" "$out/$p.tail"
+    c=$(grep -Ec ", port [0-9]+\)\$" "$out/$p.log")
+    test "$c" -eq "$made"
+    absent -F ', port 8822)' "$out/$p.log"
+    absent -F 'verified in' "$out/$p.log"
+done
+grep -E '^(canary|pass) ' "$r/pachinko_walk.pass-1of22.receipt"
+for p in $mutant_parts; do
+    case $p in
+        *.mutants-1of3) want_m=10 ;;
+        *) want_m=9 ;;
+    esac
+    c=$(grep -c '^mutant ' "$r/$p.receipt")
+    test "$c" -eq "$want_m"
+    absent -E '^(canary|pass|witness) ' "$r/$p.receipt"
+    sed -n 's/^mutant \([a-z0-9-]*\) .*/\1/p' "$r/$p.receipt" >| "$out/$p.slugs"
+    sort "$out/$p.slugs" >| "$out/$p.sorted"
+done
+printf '%s\n' \
+    qm03-claim-ignores-held-lease \
+    qm04-higher-rank-on-leased-pocket-shed-as-stale \
+    qm04-new-pocket-counter-short \
+    qm05-batch-exceeds-cap \
+    qm05-held-key-handed-again \
+    qm05-second-consumer-handed-leased-pocket \
+    t46-pull-below-one-claims-pocket \
+    t48-held-record-keeps-out-of-range-rank \
+    t48-valid-rank-refuses-lower-endpoint \
+    t50-claim-skips-last-lease-id >| "$out/shard1.expected"
+printf '%s\n' \
+    qm03-claim-leaves-pocket-queued \
+    qm04-identical-stale-publish-lost \
+    qm04-stale-publish-dropped-silently \
+    qm05-batch-skips-oldest \
+    qm05-lease-holder-told-no-pocket \
+    qm05-stale-publish-requeues-held-record \
+    t46-pull-claims-nothing-answers-no-pocket \
+    t48-publish-accepts-out-of-range-rank \
+    t50-claim-gives-lower-lease-id >| "$out/shard2.expected"
+printf '%s\n' \
+    qm04-equal-rank-publish-replaces-payload \
+    qm04-new-key-reuses-position \
+    qm04-supersede-moves-position \
+    qm05-empty-batch-not-answered \
+    qm05-release-leaves-record-held \
+    qm05-zero-pull-batch \
+    t48-drop-stale-accepts-out-of-range-rank \
+    t48-supersede-accepts-out-of-range-rank \
+    t50-claim-reuses-last-lease-id >| "$out/shard3.expected"
+cmp "$out/shard1.expected" "$out/pachinko_walk.mutants-1of3.sorted"
+cmp "$out/shard2.expected" "$out/pachinko_walk.mutants-2of3.sorted"
+cmp "$out/shard3.expected" "$out/pachinko_walk.mutants-3of3.sorted"
+cat "$out/pachinko_walk.mutants-1of3.log" \
+    "$out/pachinko_walk.mutants-2of3.log" \
+    "$out/pachinko_walk.mutants-3of3.log" >| "$out/mutants.log"
+caught "$out/mutants.log" "$out/caught.parts"
+cmp "$out/caught.whole" "$out/caught.parts"
+
+st=0
+just verify-quint-join "$r" >| "$out/join.log" 2>&1 || st=$?
+echo "join: exit $st"
+test "$st" -eq 0
+tail -n 1 "$out/join.log" >| "$out/join.tail"
+grep -Ex "verify-quint: quint: verified in [0-9]+ s: $counts, 83 runs, 26 receipts" "$out/join.tail"
+grep '^verify-quint: pachinko_walk: max-steps 5; properties: ' "$out/join.log" >| "$out/roster.join"
+cmp "$out/roster.whole" "$out/roster.join"
+grep '^verify-quint: not mutation-tested: ' "$out/join.log" >| "$out/untested.join"
+cmp "$out/untested.whole" "$out/untested.join"
+absent -F ', port ' "$out/join.log"
+
+# Guard control: partition --slugs passes untouched and fails on a dropped slug.
+python -I -B scripts/verify-quint-model.py mutants quint/mutants "$out/all.slugs"
+python -I -B scripts/verify-quint-model.py partition --slugs "$out/all.slugs" \
+    "$out/shard1.expected" "$out/shard2.expected" "$out/shard3.expected"
+tail -n +2 "$out/shard1.expected" >| "$out/shard1.dropped"
+st=0
+python -I -B scripts/verify-quint-model.py partition --slugs "$out/all.slugs" \
+    "$out/shard1.dropped" "$out/shard2.expected" "$out/shard3.expected" \
+    >| "$controls/partition-drop.log" 2>&1 || st=$?
+echo "partition-drop: exit $st"
+test "$st" -eq 1
+grep -F 'is in no shard' "$controls/partition-drop.log"
+grep -F 'qm03-claim-ignores-held-lease' "$controls/partition-drop.log"
+
+# Red, the join.
+refuses_join() {
+    st=0
+    just verify-quint-join "$controls/$1" ${3:+"$3"} >| "$controls/$1.log" 2>&1 || st=$?
+    printf '%s: exit %s\n' "$1" "$st"
+    test "$st" -eq 1
+    grep '^verify-quint: FAILED:' "$controls/$1.log" >| "$controls/$1.failed"
+    grep -F -- "$2" "$controls/$1.failed"
+}
+differs() {
+    st=0
+    cmp -s "$r/$2" "$controls/$1/$2" || st=$?
+    test "$st" -eq 1
+}
+one=pachinko_walk.mutants-1of3.receipt
+two=pachinko_walk.mutants-2of3.receipt
+tail -n 1 "$out/pachinko_walk.mutants-2of3.slugs" >| "$out/slug"
+IFS= read -r slug < "$out/slug"
+grep "^mutant $slug " "$r/$two" >| "$out/mutant.line"
+c=$(wc -l < "$out/mutant.line")
+test "$c" -eq 1
+IFS= read -r line < "$out/mutant.line"
+
+cp -R "$r" "$controls/no-pass"
+rm "$controls/no-pass/pachinko_walk.pass-22of22.receipt"
+refuses_join no-pass 'no receipt for pachinko_walk.pass-22of22'
+
+cp -R "$r" "$controls/no-mutants-3"
+rm "$controls/no-mutants-3/pachinko_walk.mutants-3of3.receipt"
+refuses_join no-mutants-3 'no receipt for pachinko_walk.mutants-3of3'
+
+cp -R "$r" "$controls/mutant-twice"
+awk -v line="$line" '/^seconds / { print line } { print }' "$r/$one" >| "$controls/mutant-twice/$one"
+differs mutant-twice "$one"
+refuses_join mutant-twice 'two receipts'
+grep -F -- "$slug" "$controls/mutant-twice.failed"
+
+cp -R "$r" "$controls/other-patch"
+zeros=0000000000000000000000000000000000000000000000000000000000000000
+sed "/^mutant $slug /s/ [0-9a-f]*\$/ $zeros/" "$r/$two" >| "$controls/other-patch/$two"
+differs other-patch "$two"
+refuses_join other-patch 'was made on another'
+grep -F -- "$slug" "$controls/other-patch.failed"
+
+cp -R "$r" "$controls/patch-dropped"
+cp -R quint "$controls/quint-dropped"
+rm "$controls/quint-dropped/mutants/$slug.patch"
+refuses_join patch-dropped 'is not a patch of' "$controls/quint-dropped"
+grep -F -- "$slug" "$controls/patch-dropped.failed"
+
+# Swap the part labels of mutants-1of3 and mutants-2of3; only Check 7 catches it.
+cp -R "$r" "$controls/swapped"
+sed 's/^part pachinko_walk\.mutants-1of3$/part pachinko_walk.mutants-2of3/' "$r/$one" >| "$controls/swapped/$one"
+sed 's/^part pachinko_walk\.mutants-2of3$/part pachinko_walk.mutants-1of3/' "$r/$two" >| "$controls/swapped/$two"
+differs swapped "$one"
+differs swapped "$two"
+refuses_join swapped 'belongs to another part'
+grep -E 'pachinko_walk\.mutants-[12]of3' "$controls/swapped.failed"
+
+# Red, the whole run on a copy (before any run).
+refuses() {
+    st=0
+    just verify-quint "$controls/$1" >| "$controls/$1.log" 2>&1 || st=$?
+    printf '%s: exit %s\n' "$1" "$st"
+    test "$st" -eq 1
+    grep '^verify-quint: FAILED:' "$controls/$1.log" >| "$controls/$1.failed"
+    grep -F -- "$2" "$controls/$1.failed"
+    absent -F ', port ' "$controls/$1.log"
+}
+for name in count-zero count-twice count-none count-twenty-nine; do
+    cp -R quint "$controls/$name"
+done
+sed 's/^pachinko_walk mutant-shards=3$/pachinko_walk mutant-shards=0/' quint/verify.txt >| "$controls/count-zero/verify.txt"
+refuses count-zero 'mutant-shards=0'
+printf 'pachinko_walk mutant-shards=4\n' >> "$controls/count-twice/verify.txt"
+refuses count-twice 'mutant-shards=4'
+printf 'pachinko_none mutant-shards=3\n' >> "$controls/count-none/verify.txt"
+refuses count-none 'which the model does not have'
+sed 's/^pachinko_walk mutant-shards=3$/pachinko_walk mutant-shards=29/' quint/verify.txt >| "$controls/count-twenty-nine/verify.txt"
+refuses count-twenty-nine 'more shards than'
+
+# Explicit mutant-shards for an instance with 0 patches fails in whole, part and join.
+cp -R quint "$controls/count-no-patch"
+grep -c -Fx 'module pachinko_walk {' quint/pachinko.qnt
+sed -n '/^module pachinko_walk {$/,$p' quint/pachinko.qnt >| "$controls/scratch.qnt"
+sed '1s/pachinko_walk/pachinko_scratch/' "$controls/scratch.qnt" >> "$controls/count-no-patch/pachinko.qnt"
+grep -Fx 'module pachinko_scratch {' "$controls/count-no-patch/pachinko.qnt"
+printf 'pachinko_scratch max-steps=5\npachinko_scratch mutant-shards=1\n' >> "$controls/count-no-patch/verify.txt"
+refuses count-no-patch 'more shards than'
+cp -R "$r" "$controls/join-no-patch"
+refuses_join join-no-patch 'more shards than' "$controls/count-no-patch"
+
+# Red, through a part (no receipt written, no port).
+refuses_part() {
+    mkdir "$controls/$1.receipts"
+    st=0
+    just verify-quint-part "$2" "$controls/$1.receipts" ${4:+"$4"} >| "$controls/$1.log" 2>&1 || st=$?
+    printf '%s: exit %s\n' "$1" "$st"
+    test "$st" -eq 1
+    grep '^verify-quint: FAILED:' "$controls/$1.log" >| "$controls/$1.failed"
+    grep -F -- "$3" "$controls/$1.failed"
+    /bin/ls -A "$controls/$1.receipts" >| "$controls/$1.ls"
+    test ! -s "$controls/$1.ls"
+    absent -F ', port ' "$controls/$1.log"
+}
+refuses_part part-no-patch pachinko_scratch.mutants-1of1 'more shards than' "$controls/count-no-patch"
+refuses_part part-4of3 pachinko_walk.mutants-4of3 'is not a part of'
+refuses_part part-1of2 pachinko_walk.mutants-1of2 'is not a part of'
+refuses_part part-1of1 pachinko_walk.mutants-1of1 'is not a part of'
+
+broken=qm03-claim-ignores-held-lease
+cp -R quint "$controls/broken-patch"
+awk '!done && /^ / { print " a line no model holds"; done = 1; next } { print }' \
+    "quint/mutants/$broken.patch" >| "$controls/broken-patch/mutants/$broken.patch"
+st=0
+cmp -s "quint/mutants/$broken.patch" "$controls/broken-patch/mutants/$broken.patch" || st=$?
+test "$st" -eq 1
+refuses_part broken-1 pachinko_walk.mutants-1of3 'does not apply' "$controls/broken-patch"
+grep -F -- "$broken" "$controls/broken-1.failed"
+for other in pachinko_walk.mutants-2of3 pachinko_walk.mutants-3of3; do
+    mkdir "$controls/broken-$other.receipts"
+    st=0
+    just verify-quint-part "$other" "$controls/broken-$other.receipts" "$controls/broken-patch" \
+        >| "$controls/broken-$other.log" 2>&1 || st=$?
+    echo "broken-$other: exit $st"
+    test "$st" -eq 0
+    test -s "$controls/broken-$other.receipts/$other.receipt"
+done
+refuses broken-patch 'does not apply'
+grep -F -- "$broken" "$controls/broken-patch.failed"
+
+cp -R quint "$controls/broken-header"
+awk 'NR == 1 { print "# colour: red" } { print }' \
+    "quint/mutants/$broken.patch" >| "$controls/broken-header/mutants/$broken.patch"
+refuses_part header-1 pachinko_walk.mutants-1of3 'is of a kind this recipe does not know' "$controls/broken-header"
+refuses_part header-2 pachinko_walk.mutants-2of3 'is of a kind this recipe does not know' "$controls/broken-header"
+refuses_part header-3 pachinko_walk.mutants-3of3 'is of a kind this recipe does not know' "$controls/broken-header"
+
+# Shared NUL check in read_mutant_headers fails every mutants part.
+cp -R quint "$controls/nul-patch"
+printf '\000' >> "$controls/nul-patch/mutants/$broken.patch"
+refuses_part nul-1 pachinko_walk.mutants-1of3 'holds a NUL byte' "$controls/nul-patch"
+refuses_part nul-2 pachinko_walk.mutants-2of3 'holds a NUL byte' "$controls/nul-patch"
+refuses_part nul-3 pachinko_walk.mutants-3of3 'holds a NUL byte' "$controls/nul-patch"
 ```
 
 ## Hand-back notes
@@ -862,7 +1179,34 @@ who wrote neither the plan nor a review, triaged the findings.
 
 ### Verification output (step 11)
 
+- **Part A (mutant shards):** `MANAGER TO RUN` — run the Part A script under Verification
+  (`just verify-quint`, all 26 `just verify-quint-part` runs, `just verify-quint-join`, and
+  the QM17 red controls) plus `just check` and `just check-docs` locally on a Mac. Helper
+  unit checks (`cut --slugs`, `partition --slugs`, `join` 26-receipt green, 1-receipt whole
+  green, swapped `part` labels, duplicate mutant, missing `mutants-3of3`, missing
+  `pass-22of22`, 0-patch instance explicit count) and `sh -n` / `dash -n` / `bash -n` on
+  `scripts/verify-quint.sh` passed in the builder sandbox.
+
 ### Handed back
+
+Stale sentences in `todo` tickets (not edited here, per convention):
+
+- `.scratch/quint-model/QM23-two-lease-mutant-on-walk.md`:
+  - Lines 27, 95, 134, 211–224, 457, 470, 497, 506, 511–513, 540–541, 551, 563–564,
+    615–624, 706, 737–738 still describe every mutant as one part
+    `pachinko_walk.mutants-1of1` (and count 18/19 mutants); with
+    `pachinko_walk mutant-shards=3` landed in T56, mutants split across
+    `pachinko_walk.mutants-1of3`, `2of3` and `3of3` (28 patches today, 29 once QM23 adds
+    its patch, and inserting a patch moves later ones to other shards).
+  - Lines 126, 223–224, 263, 500, 738 still treat `QM17` as deferred or as a choice for
+    QM23's Stop; QM17 is now `done` inside T56.
+- `tickets/T52-refusals.md`:
+  - Line 380 says `quint/mutants/` holds 19 patches (now 28, across 3 mutant shards).
+  - Lines 461–462 and 749–751 speak of `just verify-quint` fitting "its CI job" as one job
+    rather than `quint-part`'s 26 sharded legs (`22` pass shards, witnesses, `3` mutant
+    shards) joined by `quint`.
+- `tickets/T67-quint-leg-ceiling.md`:
+  - Line 171 says `The mutants-1of1 leg took 977 s on T48's run, against 709 s at the base, and grows` — the single `mutants-1of1` leg is now split into `pachinko_walk.mutants-1of3`, `2of3` and `3of3` (26 legs total).
 
 ## Open points
 

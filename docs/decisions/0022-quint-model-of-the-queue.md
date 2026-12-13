@@ -93,6 +93,19 @@ requires: []
 > sets `next_position: 0` directly). Counts stay as T48 left them, 11 rules, 44 properties,
 > 11 witnesses and 28 mutants; see the dated notes under "Which properties it checks" and "Where the
 > Allium is silent".
+>
+> **Note of 2026-12-12.** Under T56 (Stop 1 and Stop 2, implementing QM17), the mutants part
+> is cut into shards by `<module> mutant-shards=<n>` in `quint/verify.txt`, defaulting to 1
+> only for an instance that has patches (an explicit count for an instance with no patch
+> fails before cutting as more shards than patches). Each shard is its own part,
+> `<instance>.mutants-<k>of<M>`, cut by position (`((j - 1) mod M) + 1`) over the instance's
+> sorted mutant slugs; inserting a patch moves later ones to other shards while keeping the
+> full roster unchanged. Every mutants part reads every patch's header and runs the NUL-byte
+> check across `mutants/`, then applies, compares, typechecks and runs only its own shard's
+> patches. With 28 mutants taking 23 to 50 s each in CI (582 to 1028 s in one leg), the
+> maintainer ruled `pachinko_walk mutant-shards=3` (10, 9 and 9 patches), bringing the
+> `quint-part` matrix to 26 legs (22 pass shards, the witnesses and 3 mutant shards) and the
+> join to 83 runs across 26 receipts (62 runs and 1 receipt whole).
 
 ## Context
 
@@ -214,8 +227,9 @@ the script's header states its rules in full. It reads the parsed model through
 and fails on any that breaks it, and lists the instances, the rules, the witnesses and
 the properties in source order. `quint/verify.txt` gives each instance its bound, one
 line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
-instance, fails, and so does a `verify.txt` that is a symbolic link. A second kind of
-line, `<module> pass-shards=<n>`, is optional and is below, under the pass. Today the
+instance, fails, and so does a `verify.txt` that is a symbolic link. Two further kinds of
+line, `<module> pass-shards=<n>` and `<module> mutant-shards=<n>`, are optional and are
+below, under the pass and the parts. Today the
 bound is `pachinko_walk max-steps=5` (the note on the bound, above). QM03 set 8, the
 largest measured bound that fitted the job's time while the model started from a seed
 and had three rules: on one arm64 Mac the pass took 22 s at six steps, 111 s at eight
@@ -303,9 +317,14 @@ with its seconds and a last line with the counts.
 - **Parts, receipts and the join.** Every run the recipe makes belongs to a part of an
   instance: `<instance>.pass-<k>of<N>` (one pass shard, with the whole canary run before
   the first pass run of that instance in the process), `<instance>.witnesses` (every
-  witness of the instance, with no canary), or `<instance>.mutants-1of1` (every patch
-  whose header names the instance, with no canary and no pass; an instance no patch
-  names has no mutants part). `just verify-quint-part <part> <receipts> [dir]` runs one
+  witness of the instance, with no canary), or `<instance>.mutants-<k>of<M>` (one mutant
+  shard, cut by position over the sorted slugs whose header names the instance, as many
+  shards as its `mutant-shards` line says or 1 without a line for an instance that has
+  patches, with no canary and no pass; an instance no patch names has no mutants part, and
+  an explicit `mutant-shards` line for it fails before cutting as more shards than patches).
+  Every mutants part reads every patch's header and runs the NUL-byte check across
+  `mutants/`, then applies, compares, typechecks and runs only its own shard's patches.
+  `just verify-quint-part <part> <receipts> [dir]` runs one
   part in a process of its own and writes `<receipts>/<part>.receipt` atomically only
   when every run of that part passes, never overwriting an existing receipt; a failed or
   stopped process leaves none, and a green part ends `a receipt, not a verdict`. Each
@@ -313,7 +332,8 @@ with its seconds and a last line with the counts.
   `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, each part its process
   ran with its `canary`, `pass`, `witness` and `mutant` lines (each `mutant` carrying its
   patch's SHA-256), and its elapsed seconds. `just verify-quint-join <receipts> [dir]`
-  runs the static checks of the model, the bounds and each patch's header itself — using
+  runs the static checks of the model, the bounds and each patch's header and NUL check
+  itself — using
   the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
   part and run from them and never from a receipt, and prints the closing lines and the
   `verified in` line only if the receipts prove in fixed order: no unknown line kind;
@@ -322,9 +342,11 @@ with its seconds and a last line with the counts.
   property; every receipt holding a pass line for an instance holding its whole canary
   with `p + 1` invariants checked; every witness of every instance once and every patch
   in `mutants/` once with matching instance, property and SHA-256; every result standing
-  under its own part (pass names in shard order, and a receipt's canary for an instance
-  under its first pass part before its pass line); and the total run count matching.
-  `just verify-quint` runs every part in one process in sequence, writes `whole.receipt`
+  under its own part (pass names in shard order, a receipt's canary for an instance
+  under its first pass part before its pass line, and each mutants part holding its own
+  shard's slugs); and the total run count matching.
+  `just verify-quint` runs every part in one process in sequence (the mutants shard by
+  shard after checking every patch before the first run), writes `whole.receipt`
   in its temporary directory, and ends in the same join over that one receipt, so the
   local command and a join over separate part receipts share one check.
 
@@ -335,7 +357,7 @@ named property; that `Canary` was violated through each instance in every proces
 ran a pass for it; that each rule's witness is reached; and that each mutant is caught by
 the property it names, which the unchanged model's pass shows to hold at the same bound.
 In CI, `quint-part` runs one part per runner (each pass shard with its own whole canary
-before it, the witnesses, and the mutants) and uploads its receipt; `quint` downloads the
+before it, the witnesses, and each mutant shard) and uploads its receipt; `quint` downloads the
 receipts and runs `just verify-quint-join` with the Quint CLI alone, so a green `quint`
 job shows the same thing across several runners from one tree, joined by the receipts,
 failing closed if any part was left out of the matrix, failed, was cancelled or produced a
