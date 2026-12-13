@@ -123,7 +123,8 @@ inputs and keeps `changes` fast on the critical path.
 
 **`quint-part`, `quint` and `check` (reversing QM18's non-goal).** `quint-part`
 (`needs: [changes]`) and `quint` (`needs: [changes, quint-part]`) carry
-`if: ${{ !(github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false') }}`.
+an `if:` on the expression
+`!(github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false')`.
 Because neither calls `always()` or `failure()`, GitHub Actions keeps its implicit
 `success()` check over `needs`, so a failed, cancelled or skipped `changes` or
 `quint-part` still skips downstream jobs and fails `check`. `check` adds `changes` to
