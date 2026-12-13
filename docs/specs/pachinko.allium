@@ -1659,10 +1659,10 @@ surface Consuming {
         -- record for the key in its held set. MarkConflict, of an ack or
         -- a nack: the record is held and carries the other mark. A
         -- refusal tells the caller its name and the arguments that
-        -- identify what it refused, and nothing else of a lease. Decided
-        -- by the maintainer on 2026-11-24 and 2026-12-07 (decision 0025);
-        -- the wording of the last sentence on 2026-12-10
-        -- (tickets/T51-answers.md, Q9).
+        -- identify what it refused, and nothing else. Decided by the
+        -- maintainer on 2026-11-24 and 2026-12-07 (decision 0025); the
+        -- wording of the last sentence on 2026-12-10
+        -- (tickets/T51-answers.md, Q9) and its ending on 2026-12-12.
 
     @guarantee OldestFirst
         -- A batch holds the queued records with the smallest position,

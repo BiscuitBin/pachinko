@@ -347,6 +347,7 @@ class FencingTest(unittest.TestCase):
         for name, consumer_id, action in [
             *((name, "c2", act) for name, act in others(mine).items()),
             ("Ack", "c3", lambda: queue.ack("c3", mine, "absent")),
+            ("Nack", "c3", lambda: queue.nack("c3", mine, "absent")),
         ]:
             with self.subTest(active=name, consumer=consumer_id):
                 not_yours = refused(self, queue, LeaseNotYours, action)

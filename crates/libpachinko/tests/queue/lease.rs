@@ -357,6 +357,7 @@ fn a_consumer_cannot_act_on_another_consumers_lease() {
     fixture.refused(&not_yours, |f| f.renew("c2", mine));
     fixture.refused(&not_yours, |f| f.release("c2", mine));
     fixture.refused(&not_yours, |f| f.ack("c3", mine, "absent"));
+    fixture.refused(&not_yours, |f| f.nack("c3", mine, "absent"));
     fixture.release("c1", mine).unwrap();
     let ended = LeaseActionError::LeaseNotActive(mine);
     fixture.refused(&ended, |f| f.ack("c2", mine, "a1"));

@@ -25,8 +25,9 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   each carrying only its name and the arguments that identify what it refused).
   `quint/pachinko.qnt` (and `quint/mutants/`) moves `Batch`, `Released` and `release` to
   `lease_id`, adds `RankOutOfRange`, `EqualRank`, `LeaseNotActive` and `LeaseNotYours` to
-  `Answer` with four new refusal properties and a narrowed `UnansweredStepChangesNothing`,
-  and adds four refusal mutants beside two re-cut mutants (`46` properties, `32` mutants;
+  `Answer` with three new refusal properties, one strengthened
+  (`PublishRefusals_RankOutOfRange`) and a narrowed `UnansweredStepChangesNothing`, and
+  adds four refusal mutants beside two re-cut mutants (`47` properties, `32` mutants;
   decision 0022). The Python double (`double/`) splits `LeaseFenced` into `LeaseNotActive`
   and `LeaseNotYours`, renames `EqualRankRefused` to `EqualRank`, and removes the standing
   mark from `MarkConflict`'s fields and message. Library doc comments cite

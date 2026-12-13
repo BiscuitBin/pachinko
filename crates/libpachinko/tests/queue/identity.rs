@@ -330,7 +330,6 @@ fn the_lease_read_by_an_id_never_seen_before_answers_no_lease() {
 // scenario: S097
 // obligation: guarantee.ConsumerIdAcceptedOnFirstUse
 // obligation: guarantee.ActionsNameTheirLease
-// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusals() {
     let mut fixture = Fixture::new();

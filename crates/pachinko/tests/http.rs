@@ -555,10 +555,11 @@ async fn a_nack_marks_a_held_record_without_redelivery_over_http() {
     serve_while(nack_marks).await;
 }
 
-// A mark never changes under a lease: an ack of a nacked record and a nack of an
-// acked one are refused 409 `mark_conflict`, and the refusal changes nothing,
-// not even the lease's expiry. The first marks are checked by status only, so
-// that this test fails on the refusal and S040 and S047 own the reply body.
+// Under the caller's own active lease, an unheld key is refused 404
+// `record_not_held`, and a mark never changes: an ack of a nacked record and a
+// nack of an acked one are refused 409 `mark_conflict`; each refusal changes
+// nothing, not even the lease's expiry. The first marks are checked by status
+// only, so that this test fails on the refusal and S040 and S047 own the reply body.
 // obligation: rule-failure.AckMarksRecord.6
 // obligation: rule-failure.AckRepeats.6
 // obligation: rule-failure.NackMarksRecord.6
@@ -576,14 +577,14 @@ fn changed_mark_refused(client: &Client) {
     // The server reads a real millisecond clock: step past the marks' millisecond,
     // so a refusal that extended the lease would show.
     std::thread::sleep(Duration::from_millis(5));
-    assert_eq!(
-        refused(client.ack("c1", &lease, "k1"), 409),
-        "mark_conflict"
-    );
-    assert_eq!(
-        refused(client.nack("c1", &lease, "k2"), 409),
-        "mark_conflict"
-    );
+    for (reply, status, code) in [
+        (client.ack("c1", &lease, "absent"), 404, "record_not_held"),
+        (client.nack("c1", &lease, "absent"), 404, "record_not_held"),
+        (client.ack("c1", &lease, "k1"), 409, "mark_conflict"),
+        (client.nack("c1", &lease, "k2"), 409, "mark_conflict"),
+    ] {
+        assert_eq!(refused(reply, status), code);
+    }
     assert_eq!(
         client.lease("c1"),
         (200, before),
@@ -839,16 +840,18 @@ fn first_use_lease_actions(client: &Client) {
     let mut answers = Vec::new();
     for lease in [UNKNOWN_LEASE, theirs.as_str()] {
         answers.push(answer(client.ack("stranger", lease, "k")));
+        answers.push(answer(client.ack("stranger", lease, "absent")));
         answers.push(answer(client.nack("stranger", lease, "k")));
+        answers.push(answer(client.nack("stranger", lease, "absent")));
         answers.push(answer(client.renew("stranger", lease)));
         answers.push(answer(client.release("stranger", lease)));
     }
     let expected = [
-        vec![(409, json!("lease_not_active")); 4],
-        vec![(403, json!("lease_not_yours")); 4],
+        vec![(409, json!("lease_not_active")); 6],
+        vec![(403, json!("lease_not_yours")); 6],
     ]
     .concat();
-    assert_eq!(answers, expected, "ack, nack, renew, release per lease");
+    assert_eq!(answers, expected, "ack, nack (held/absent), renew, release");
     assert_eq!(client.lease("c1"), before, "the refusals change nothing");
     assert_eq!(client.lease("stranger"), (204, Value::Null));
 }
@@ -861,7 +864,7 @@ async fn each_lease_action_by_a_consumer_id_never_seen_before_is_answered_by_the
 // A consumer holding its own active lease sends a well-formed lease id never
 // issued across every lease route, including ack and nack on both a held key and
 // an unheld key: every request is refused 409 `lease_not_active`, and the
-// consumer's own lease and held record stay unchanged.
+// consumer's own lease and held record stay unchanged after each request.
 // scenario: S115 (exercised over HTTP; the library test owns it)
 // obligation: guarantee.LeaseActionRefusals
 fn never_issued_lease_id(client: &Client) {
@@ -871,17 +874,18 @@ fn never_issued_lease_id(client: &Client) {
     assert_eq!(before.0, 200, "{before:?}");
     // Step past the pull's millisecond so a request that extended the lease would show.
     std::thread::sleep(Duration::from_millis(5));
-    for reply in [
-        client.ack("c1", UNKNOWN_LEASE, "k"),
-        client.ack("c1", UNKNOWN_LEASE, "absent"),
-        client.nack("c1", UNKNOWN_LEASE, "k"),
-        client.nack("c1", UNKNOWN_LEASE, "absent"),
-        client.renew("c1", UNKNOWN_LEASE),
-        client.release("c1", UNKNOWN_LEASE),
-    ] {
-        assert_eq!(refused(reply, 409), "lease_not_active");
+    let calls: [fn(&Client) -> (u16, Value); 6] = [
+        |c| c.ack("c1", UNKNOWN_LEASE, "k"),
+        |c| c.ack("c1", UNKNOWN_LEASE, "absent"),
+        |c| c.nack("c1", UNKNOWN_LEASE, "k"),
+        |c| c.nack("c1", UNKNOWN_LEASE, "absent"),
+        |c| c.renew("c1", UNKNOWN_LEASE),
+        |c| c.release("c1", UNKNOWN_LEASE),
+    ];
+    for call in calls {
+        assert_eq!(refused(call(client), 409), "lease_not_active");
+        assert_eq!(client.lease("c1"), before, "the refusal changes nothing");
     }
-    assert_eq!(client.lease("c1"), before, "the refusals change nothing");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

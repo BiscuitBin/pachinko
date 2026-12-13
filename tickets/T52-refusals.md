@@ -594,7 +594,7 @@ id `just plan-spec pachinko` prints for it.
 | `crates/pachinko/tests/http.rs` | shared, own lines | Its four `rule-failure` tags, moved up one; a wire test of a well-formed id never issued, sent by a consumer that has joined, for each of the four routes, unless T50's merged test already is that driver |
 | `docs/reference/http-api.md` | shared, own lines | The paragraph on a lease route's check order: the same checks and codes, with the guarantee as the basis and the path's parse marked as the transport's; the Errors table only where a "When" cell says other than the contract |
 | `docs/reference/testing.md` | shared, own lines | The rows that read a refusal, where a description or a test name is made false; the row for an id never issued and the counts, if step 2 adds one; the tag convention's sentence if a guarantee tag needs one |
-| `docs/explanation/architecture.md`, `docs/reference/api.md` | shared, own lines | "in the order of the rules' `requires`", and any other sentence step 1 finds made false |
+| `docs/explanation/architecture.md`, `docs/reference/api.md`, `docs/project/terminology.md` (added at T52-3, 2026-12-12) | shared, own lines | "in the order of the rules' `requires`", any other sentence step 1 finds made false, and the `Lease` row of `docs/project/terminology.md` (C07 ruling) |
 | `CHANGELOG.md` | shared, own lines | Both Unreleased sections |
 | `double/pachinko_double/refusals.py`, `exceptions.py`, `settle.py`, `publish.py` | shared, own lines, if the base holds `double/` | `LeaseFenced` split into `LeaseNotActive` and `LeaseNotYours`; `EqualRankRefused` renamed `EqualRank`; `MarkConflict` without the mark that stands, in its fields and its message; the triggers' and guards' transcribed comments, by id |
 | `double/tests/test_settle.py`, `test_ack_nack.py`, `test_expiry.py`, `test_deferral.py`, `test_publish.py`, `test_interface.py`, `test_coverage.py`, `test_pull.py` (added at Stop 1, 2026-12-12) | shared, own lines, if the base holds `double/` | Every assertion that names `LeaseFenced` or `EqualRankRefused` (`test_pull.py` S095 included); S085's assertion on `conflict.mark`; the tests of an id never issued, for all four actions; the exported names; `SCENARIO_COUNT` |
@@ -969,7 +969,7 @@ step 4 gave a guarantee another name, use that name below and say so.
 
 ```bash
 set -o pipefail
-base=origin/main
+base=origin/quint-spec
 rules='AckMarksRecord|AckRepeats|NackMarksRecord|NackRepeats|Renew|ReleaseRequeuesPocket|ReleaseIdlesEmptyPocket'
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
@@ -985,7 +985,8 @@ rg -c -U 'let lease = Lease\{id: lease_id\}\n\s+requires: exists lease\n' \
 # positive control: the surface the next search reads is found (exit 0)
 rg -c '^surface Consuming' docs/specs/pachinko.allium; echo "exit $?"
 # must match at step 0. No lease action binds a Lease any more: rg must exit 1
-rg -n '(Ack|Nack|Renew|Release)\(consumer, lease[,)]' docs/specs/pachinko.allium
+# (corrected after T47 merged to match the leading `queue` argument and `party.id`)
+rg -n '(Ack|Nack|Renew|Release)\((queue, )?(consumer|party\.id), lease[,)]' docs/specs/pachinko.allium
 [ "$?" -eq 1 ]; echo "exit $?"
 # both guarantees are in the module (prints 2, exit 0)
 rg -c '@guarantee (PublishRefusals|LeaseActionRefusals)' docs/specs/pachinko.allium
@@ -1085,7 +1086,7 @@ Verified at `f965553` against `docs/decisions/0025-caller-contract.md` and every
 
 - **Q3, which arguments an answer or refusal names** (`tickets/T51-answers.md:1738-1746`): `"Reading B (Recommended)"` — identifying arguments only (`Published(pocket_key, record_key, outcome)`, `Batch(consumer, lease, pocket, expires_at, records)`), not every argument of the trigger (no payload on `Published` or refusals).
 - **Q8, how `Renewed`, `Marked`, and `Released` name the lease once T52 lands** (`tickets/T51-answers.md:1786-1793`): `"Keep lease: lease (Recommended)"` — keep the looked-up `lease: lease`; T52 does not change those emissions.
-- **Q9, T52's refusal closing sentence under Reading B** (`tickets/T51-answers.md:1795-1803`): `"Reword to identifying args (Recommended)"` — T52 lands the closing sentence as `"…tells the caller its name and the arguments that identify what it refused."` (`PublishRefusals` already carries `"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else."` at `docs/specs/pachinko.allium:1469-1470`; `LeaseActionRefusals` adapts it to `"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else of a lease."`).
+- **Q9, T52's refusal closing sentence under Reading B** (`tickets/T51-answers.md:1795-1803`): `"Reword to identifying args (Recommended)"` — T52 lands the closing sentence as `"…tells the caller its name and the arguments that identify what it refused."` (`PublishRefusals` already carries `"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else."` at `docs/specs/pachinko.allium:1469-1470`; `LeaseActionRefusals` initially adapted it with `"of a lease"` and, by the maintainer's ruling of 2026-12-12 at T52-3, ends identically with `"…and nothing else."`).
 - Because T51's hand-back holds all three answers, step 1's conditional stop on T51's answer and closing sentence does not fire.
 
 #### Status of related tickets on `f965553`
@@ -1370,7 +1371,7 @@ Recommendation for Question 3: **Option 3A (add both to `Files touched`).** `dou
 Landed alone at `ffcfce5` in `docs/specs/pachinko.allium`:
 
 - **Step 3 (lookup by id):** All seven lease rules (`AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`) now take `lease_id`, bind `let lease = Lease{id: lease_id}`, and check `requires: exists lease` directly after it before any clause reading `lease`. Per T51 Q8 (`2026-12-10`), `Marked`, `Renewed`, and `Released` keep `lease: lease`. In `surface Consuming`, `Ack(party.id, lease_id, record_key)`, `Nack(party.id, lease_id, record_key)`, `Renew(party.id, lease_id)`, and `Release(party.id, lease_id)` moved outside `for lease in leases:`. Vocabulary `Lease`, `entity Lease` comment, and `ActionsNameTheirLease` were re-read against the lookup.
-- **Step 4 (guarantees and comments):** Step 4 took its second case because T48 already merged `@guarantee PublishRefusals` on `Publishing`; inserted only the `EqualRank` sentence directly after `RankOutOfRange` in `PublishRefusals` (keeping the guarantee name `PublishRefusals`, T51 Q9's closing sentence, and no second guarantee). Added `@guarantee LeaseActionRefusals` to `Consuming` naming `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, and `MarkConflict` in that order, closing with T51 Q9's wording adapted for a lease (`"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else of a lease."`). Re-read the Publish comment, the comment above `PublishNewKey`, the Ack and nack comment, `MarksStandHoweverLeaseEnds`, and the Open Questions comment against the guarantees without losing any decision date or closure.
+- **Step 4 (guarantees and comments):** Step 4 took its second case because T48 already merged `@guarantee PublishRefusals` on `Publishing`; inserted only the `EqualRank` sentence directly after `RankOutOfRange` in `PublishRefusals` (keeping the guarantee name `PublishRefusals`, T51 Q9's closing sentence, and no second guarantee). Added `@guarantee LeaseActionRefusals` to `Consuming` naming `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, and `MarkConflict` in that order, closing at `ffcfce5` with T51 Q9's wording adapted for a lease (`"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else of a lease."`; ending updated at T52-3 on `2026-12-12` per `B305` to `"…and nothing else."`). Re-read the Publish comment, the comment above `PublishNewKey`, the Ack and nack comment, `MarksStandHoweverLeaseEnds`, and the Open Questions comment against the guarantees without losing any decision date or closure.
 - **Manual reading checks at `ffcfce5`:** No clause reads `lease` above `requires: exists lease` (only `let at = max(now, queue.latest)` precedes the lookup); `record.mark` stays behind `requires: record.status = held` in all four mark rules; paired rule guards (`AckMarksRecord`/`AckRepeats`, `NackMarksRecord`/`NackRepeats`, `ReleaseRequeuesPocket`/`ReleaseIdlesEmptyPocket`) remain disjoint; local `rg` confirmed 7 lookups, 7 adjacent `requires: exists lease`, 0 matches for `(consumer, lease[,)]` or `(party.id, lease[,)]`, 2 guarantees (`PublishRefusals` and `LeaseActionRefusals`), and 0 matches for `carry/carries that lease`.
 - **Manager gate output at `ffcfce5`:**
   - `just check-specs`: `exit 0` (`allium check: 1 specifications, no diagnostics and no findings.`).
@@ -1688,6 +1689,33 @@ double exit 0
 - `MANAGER TO RUN:` `just check-docs`, `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` diff against the 37 tagged ids, `just check-quint`, `just python-double` (Python 3.14+), `just semver`, `just coverage`, `just effects`, `just doc`, `just check`.
 
 ### The closing merge, adversarial review T52-3 and Verification (step 10)
+
+#### T52-3 (full branch diff, at `c7bce7e`)
+
+- Reviewer: Codex (`gpt-6.2-sol`), both lenses, nothing high, triage by the manager, with two maintainer rulings of `2026-12-12` (`B305`, `C07`).
+- `C01` (valid and applied): added cases for another consumer's active lease with an unheld key (`"absent"`) to HTTP `first_use_lease_actions` (`crates/pachinko/tests/http.rs`, ack and nack -> 403 `lease_not_yours`), double S070 (`double/tests/test_settle.py`, nack -> `LeaseNotYours`), and Rust S070 (`crates/libpachinko/tests/queue/lease.rs`, nack -> `LeaseNotYours`); also added HTTP ack and nack cases on `"absent"` under the caller's own active lease in `changed_mark_refused` (404 `record_not_held`), keeping `crates/pachinko/tests/http.rs` at `998` code lines (`<= 1000`).
+- `C02` (not applied): no refusal has a subclass, and the helper is outside `Files touched`.
+- `C03` (valid; manager handles): the manager writes the behavioural red evidence and Break A/B/C outputs into step 7 after this push; existing `MANAGER TO RUN:` lines in step 7 are left in place.
+- `C04` (valid and applied): set `base=origin/quint-spec` in `## Verification`, updated the lease-action search to `(Ack|Nack|Renew|Release)\((queue, )?(consumer|party\.id), lease[,)]`, and added a comment noting the correction after T47 merged (`bash -n` exit 0).
+- `C05` (valid and applied): updated `CHANGELOG.md` to `47` properties, three new refusal properties and one strengthened (`PublishRefusals_RankOutOfRange`).
+- `C06` (valid and applied): removed `// obligation: guarantee.LeaseActionRefusals` from `crates/libpachinko/tests/queue/identity.rs`, leaving the file unchanged against `origin/quint-spec` (`5d4b9fb`).
+- `C07` (valid, maintainer ruling `2026-12-12`, applied): updated only the `Lease` row of `docs/project/terminology.md` so ack, nack, renew and release carry the lease's id and an ended lease and an id never issued are refused as `LeaseNotActive`, and added `docs/project/terminology.md` to `Files touched`.
+- `C08` (valid and applied): updated `double/SPEC-NOTES.md` so the porting summary no longer calls N21 ambiguous, N22 states that `"nobody"` acting on `c1`'s active lease meets `LeaseNotYours` and `c1` sending a never-issued id meets `LeaseNotActive`, and finding 5's opening is in the past tense.
+- `B301` (valid and applied): changed `never_issued_lease_id` in `crates/pachinko/tests/http.rs` to iterate `[fn(&Client) -> (u16, Value); 6]` and compare `client.lease("c1") == before` after every request rather than once at the end.
+- `B302` (valid and applied): covered by the same HTTP, Rust S070 and double S070 additions as `C01`.
+- `B303` (not applied): would require a `str` subclass whose `__eq__` and `__ne__` disagree.
+- `B304` (valid and applied): covered by the same `## Verification` `base` and lease-action search update as `C04`.
+- `B305` (valid, maintainer ruling `2026-12-12`, applied): dropped `"of a lease"` from `@guarantee LeaseActionRefusals` in `docs/specs/pachinko.allium` so it ends `"…identify what it refused, and nothing else."`, added `"and its ending on 2026-12-12"` to its dated lines, and updated the hand-back quotes of that ending so no text quotes the old ending as current.
+- `B306` (valid and applied): covered by the same `double/SPEC-NOTES.md` updates as `C08`.
+- `B307` (valid and applied): covered by the same `CHANGELOG.md` property count and breakdown fix as `C05`.
+- `quint/` was not touched (a `verify-quint` run is in progress).
+- Local verification after T52-3 fixes (run on this tree before committing):
+  - `/opt/cargo/bin/rustfmt --edition 2024 --config-path rustfmt.toml --check crates/libpachinko/tests/queue/identity.rs crates/libpachinko/tests/queue/lease.rs crates/pachinko/tests/http.rs`: `exit 0`.
+  - Code-line counts: `crates/pachinko/tests/http.rs` `998` (`<= 1000`); `crates/libpachinko/tests/queue/lease.rs` `820` (`<= 1000`).
+  - `git diff 5d4b9fb -- crates/libpachinko/tests/queue/identity.rs`: empty (`exit 0`); `git diff --stat -- quint/`: empty (`exit 0`).
+  - `bash -n` on `## Verification`'s bash fence: `exit 0`.
+  - `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `Ran 325 tests`, `OK` (`exit 0`).
+- `MANAGER TO RUN:` `just check-specs`, `just analyse-specs`, `just check-docs`, `just clippy`, `just test`, `just metrics`, `just python-double`, `just check`, plus the step 7 behavioural red evidence and Break A/B/C outputs (`C03`).
 
 ### Handed back
 

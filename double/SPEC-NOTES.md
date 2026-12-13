@@ -227,13 +227,13 @@ The matrix shows which notes each finding rests on.
      nothing of those. The double's two join refusals, its `UnknownPublisher` and its
      `UnknownConsumer` are gone.
 5. **Should the specification name its refusals, and the order in which an action's
-   `requires` are checked?** The specification names none of its rejections, so the
-   double's `EqualRankRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict` and the
-   rest are its own; decision 0020 names `MarkConflict` for the Rust. S070's ack by another consumer of
-   a key its lease does not hold is fenced, not "not held", only because the double checks
-   the lease first (N11, N20, N21). And should a second join with a taken id be refused,
-   as the double and the Rust did, or succeed and change nothing, which the words also
-   allowed (N12)?
+   `requires` are checked?** *(As asked before `T52` answered it:)* the specification
+   named none of its rejections, so the double's `EqualRankRefused`, `LeaseFenced`,
+   `RecordNotHeld`, `MarkConflict` and the rest were its own; decision 0020 named
+   `MarkConflict` for the Rust. S070's ack by another consumer of a key its lease did not
+   hold was fenced, not "not held", only because the double checked the lease first
+   (N11, N20, N21). And should a second join with a taken id be refused, as the double
+   and the Rust did, or succeed and change nothing, which the words also allowed (N12)?
    - **Ruled (2026-11-24):** yes. The specification names its refusals and fixes the order
      in which they are checked. The second join (N12) is moot once joining is dropped
      (finding 4).
@@ -461,10 +461,11 @@ A note sits here when a ported Rust test asserts a fact the specification does n
 so that its literal assertion fails against a double that follows the specification: an
 ended lease gone from the state, a listing order, a stored pocket order, or a value in an
 answer the specification's rules do not give. The double ports the specification's facts
-instead. A row whose port only names a refusal or a report the specification left
-unnamed sits with the ambiguity or silence its note records: N21, where the double held
-one lease refusal against the Rust's two until T52, is ambiguous, and N33, the Rust's
-tick report, is silent.
+instead. A row whose port only named a refusal or a report the specification originally left
+unnamed kept its place under the heading it was written under: N21 (where the double
+held one lease refusal against the Rust's two until T52 landed `LeaseActionRefusals`)
+sits under Ambiguous, and N33 (until T55 landed `TickReportsLeasesAndCounts`) sits under
+Silent.
 
 ### N13: Batch expiry and Renew answers (before T51, a batch carried no expiry)
 
@@ -1724,8 +1725,9 @@ The figure under [N10](#n10-a-publish-names-no-publisher) draws it.
     refuse in `LeaseActionRefusals` order (N21, landed in `tickets/T52-refusals.md`):
     `LeaseNotActive` when no active lease has the id and `LeaseNotYours` when another
     consumer holds it (formerly the double's single `LeaseFenced` until `T52`). S097
-    asserts both for each action, and the `"nobody"` case of S042 and S049 meets those
-    same refusals.
+    asserts both for each action; in S042 and S049, `"nobody"` acting on `c1`'s active
+    lease meets `LeaseNotYours`, and `c1` sending a never-issued id meets
+    `LeaseNotActive`.
   - `Queue.lease_view` answers None for an id that holds no active lease, whether or
     not it was ever sent before (S096).
   - No such refusal reads the clock or changes the snapshot (N28).
