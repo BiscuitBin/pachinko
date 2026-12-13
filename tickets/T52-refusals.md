@@ -1544,11 +1544,63 @@ Each of the eight changed test modules run individually at `868d6d5` (`PYTHONPAT
   - Code-line counts (against `rustqual.toml`'s `[tests] file_length = 1000`): `lease.rs` `819`, `settle.rs` `481`, `http.rs` `995`.
   - Distinct tagged `rule-failure` ids of the seven lease rules: still `37` (every `.1` id count rose by +1 from `S115`).
 
-#### Rust deliberate breaks (offline crates.io cache absent in builder sandbox)
+#### The double's red run past the imports (run by the manager, for review T52-3 `C03`)
 
-- `MANAGER TO RUN:` `just test`, `just clippy`, `just metrics` on this commit, plus the three temporary deliberate breaks below (revert each after quoting the failure, then re-run `just test` to confirm the restored pass):
+The run at `868d6d5` above stops at `ImportError`, which would look the same if a test
+asserted nothing. So the manager exported `868d6d5` to a scratch directory, added
+`EqualRank`, `LeaseNotActive` and `LeaseNotYours` to its `refusals.py` as subclasses of
+`Refusal` that nothing raises, and ran the suite with the worktree's Python: `exit 1`,
+`Ran 325 tests`, `FAILED (failures=9, errors=50)`. Every changed behavioural test fails on
+the refusal the old double raises in place of the named one:
 
-##### Break A (`MANAGER TO RUN:`)
+```text
+test_a_lease_action_naming_an_id_never_issued_... (action='Ack', case='held')
+pachinko_double.refusals.LeaseFenced: Ack by 'c1': lease 528914269453437118710759 is not active and theirs
+test_an_equal_rank_publish_is_rejected
+pachinko_double.refusals.EqualRankRefused: 'pk'/'k' already stores rank 5
+test_a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing
+AssertionError: True is not false : MarkConflict carries no mark
+```
+
+S115 fails in all six of its cases. S017, S025, S042, S046, S049, S052, S057, S068 to S070,
+S075, S082, S083, S085, S095, S097, S098 and S100 fail too, with the export lists.
+
+#### The Rust deliberate breaks, run by the manager
+
+At `518bd63` with the clippy fix to `crates/pachinko/tests/http.rs` uncommitted (committed
+with this note). `cargo nextest run --workspace --all-features --locked --no-fail-fast`:
+
+| Tree | Exit | Summary | Among the failures |
+| --- | --- | --- | --- |
+| unbroken | 0 | 337 passed | none |
+| Break A | 100 | 313 passed, 24 failed | S115 in the library and over HTTP, S070, S097 over HTTP, both walks |
+| Break B | 100 | 330 passed, 7 failed | S115 in the library and over HTTP, S042, S049, S070, both walks |
+| Break C | 100 | 330 passed, 7 failed | S042, S049, S085 over HTTP, both walks |
+| restored | 0 | 337 passed | none |
+
+```text
+Break A, S115 over HTTP:
+assertion `left == right` failed: {"error":"lease_not_yours","message":"lease 017f22e2-79b0-7cc3-98c4-dc0c0c07398f is not this consumer's"}
+  left: 403
+ right: 409
+Break B, S115 over HTTP:
+assertion `left == right` failed: {"error":"record_not_held","message":"record absent is not held under this lease"}
+  left: 404
+ right: 409
+Break C, the unheld key over HTTP:
+assertion `left == right` failed: {"error":"mark_conflict","message":"record absent is already marked the other way under this lease"}
+  left: 409
+ right: 404
+```
+
+Before the T52-3 fixes, Break C passed over HTTP (6 failures, none of them HTTP): the
+`record_not_held` cases close that gap.
+
+#### The three breaks as diffs
+
+- Run by the manager, with the results above.
+
+##### Break A
 
 Return `LeaseNotYours` instead of `LeaseNotActive` when an id is not in the active registry (`crates/libpachinko/src/queue/leases.rs`), showing both `S115` library (`lease.rs`) and `S115` wire (`http.rs`) fail:
 
@@ -1576,7 +1628,7 @@ diff --git a/crates/libpachinko/src/queue/leases.rs b/crates/libpachinko/src/que
              return Err(LeaseActionError::LeaseNotYours(id));
 ```
 
-##### Break B (`MANAGER TO RUN:`)
+##### Break B
 
 Check the consumer's held records before the lease refusal on an unheld key (`crates/libpachinko/src/queue/settle.rs`), showing `S115`'s unheld-key (`"absent"`) ack/nack case bites in both `lease.rs` and `http.rs` while the held-key case alone would pass:
 
@@ -1605,7 +1657,7 @@ diff --git a/crates/libpachinko/src/queue/settle.rs b/crates/libpachinko/src/que
              .mark_of(&pocket_key, record_key)
 ```
 
-##### Break C (`MANAGER TO RUN:`)
+##### Break C
 
 Report `MarkConflict` instead of `RecordNotHeld` when `mark_of` finds no held record (`crates/libpachinko/src/queue/settle.rs`), showing `S042` and `S049` bite on `RecordNotHeld` before `MarkConflict`:
 

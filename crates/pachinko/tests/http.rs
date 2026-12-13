@@ -874,18 +874,16 @@ fn never_issued_lease_id(client: &Client) {
     assert_eq!(before.0, 200, "{before:?}");
     // Step past the pull's millisecond so a request that extended the lease would show.
     std::thread::sleep(Duration::from_millis(5));
-    let calls: [fn(&Client) -> (u16, Value); 6] = [
-        |c| c.ack("c1", UNKNOWN_LEASE, "k"),
-        |c| c.ack("c1", UNKNOWN_LEASE, "absent"),
-        |c| c.nack("c1", UNKNOWN_LEASE, "k"),
-        |c| c.nack("c1", UNKNOWN_LEASE, "absent"),
-        |c| c.renew("c1", UNKNOWN_LEASE),
-        |c| c.release("c1", UNKNOWN_LEASE),
-    ];
-    for call in calls {
-        assert_eq!(refused(call(client), 409), "lease_not_active");
+    let refused_alone = |reply| {
+        assert_eq!(refused(reply, 409), "lease_not_active");
         assert_eq!(client.lease("c1"), before, "the refusal changes nothing");
-    }
+    };
+    refused_alone(client.ack("c1", UNKNOWN_LEASE, "k"));
+    refused_alone(client.ack("c1", UNKNOWN_LEASE, "absent"));
+    refused_alone(client.nack("c1", UNKNOWN_LEASE, "k"));
+    refused_alone(client.nack("c1", UNKNOWN_LEASE, "absent"));
+    refused_alone(client.renew("c1", UNKNOWN_LEASE));
+    refused_alone(client.release("c1", UNKNOWN_LEASE));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
