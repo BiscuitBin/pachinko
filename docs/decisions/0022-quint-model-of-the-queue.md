@@ -338,10 +338,11 @@ with its seconds and a last line with the counts.
   patch's SHA-256), and its elapsed seconds. The four fixed files are hashed before
   `quint parse` and before `verify.txt` is read, and every patch is hashed before
   `read_mutant_headers` reads it (pass and witnesses parts still read no patch). Right
-  before every `write-receipt` (part and whole), the runner re-computes the four fixed
-  digests and, in the whole run and in a mutants part, the digests of the patches that
-  process used and the listing of `mutants/`, failing naming the file or directory and
-  writing no receipt if any changed while the recipe ran. An edit made and undone during
+  before every `write-receipt` (part and whole) and before the join prints its verdict,
+  the runner re-computes the four fixed digests and — in the whole run, in a mutants part
+  and in the join — the digests of the patches that process used and (last) the listing of
+  `mutants/`, failing naming the file or directory and writing no receipt or verdict if
+  any changed while the recipe ran. An edit made and undone during
   a run stays accepted, by ruling. `just verify-quint-join <receipts> [dir]`
   runs the static checks of the model, the bounds, the mutant shards and each patch's
   header itself — using
