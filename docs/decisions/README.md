@@ -48,6 +48,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0025](0025-caller-contract.md) | The caller contract |
 | [0026](0026-clock-model.md) | The clock model |
 | [0027](0027-no-joining.md) | No joining: a consumer is the id it sends |
+| [0033](0033-distributed-tracing-context-propagation.md) | Distributed tracing: per-version W3C trace context, no service spans |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -92,7 +93,13 @@ with a rule of its own, and anchored monotonic is the service's clock source.
 Decision 0027 records that joining is dropped (T45): a consumer is the id it sends,
 accepted on first use, and a publisher sends no id. The maintainer ruled on 2026-11-24 and
 answered its open points on 2026-12-07 and 2026-12-08.
-The next decision is 0028.
+Decision 0033 records the distributed tracing ruling of 2026-12-12 (T69): Option C, a
+first-class optional W3C `trace_context` field per record version retained on
+`SupersededRecord` and `DeadLetter`, carried only in JSON publish bodies and returned on
+pull and lease reads, with no service-side spans and no OpenTelemetry dependency, accepted
+and not yet implemented (landed by T70 after T60). Numbers 0028 to 0032 remain allotted to
+earlier or parallel tickets (for example 0028 for T56 and 0030 for T60); the next
+unallotted decision number after 0033 is 0034.
 
 ## Writing a new one
 

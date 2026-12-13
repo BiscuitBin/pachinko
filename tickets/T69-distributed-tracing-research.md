@@ -2602,8 +2602,85 @@ test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 - **`K10`:** if exact, diffable stdout is wanted in tests, a deterministic `IdGenerator`
   would provide it.
 
-#### Gate before Stop 4
+#### Gate and local spike repro before Stop 4 (2026-12-12, manager-run locally)
 
-- **MANAGER TO RUN:**
+- **Gate at `1aefbb7` (2026-12-12):** `just check-docs` exited `0`; `just check` exited
+  `0`, ending `All checks passed and the worktree is unchanged.`;
+  `git status --short --untracked-files=all` empty.
+- **Manager local repro of `spike/t69-trace-propagation` at `46b28f1`
+  (`2026-12-12T00:35:01Z`, separate worktree):** `git status --short --untracked-files=all`
+  clean before and after; Command 1 exited `0` (`1 passed`), Command 2 exited `0`
+  (`37 passed`), Command 3 exited `0` (`15` and `29 passed`). The changed lines of
+  `adf4670..46b28f1` equal the triage patch exactly.
+- **Outside read before Stop 4 (2026-12-12):** Codex Astra (`gpt-6-astra`) read on fit
+  with encoded intent; it agreed with options and policies `1` to `8` as ruled below.
+
+### Stop 4 — Maintainer's ruling and Decision `0033` (step 11, 2026-12-12)
+
+- **Authorised exact-ref fetch of `quint-spec` (2026-12-12):**
+  `git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec'` exited `0`,
+  advancing `origin/quint-spec` from `6778e9b` to `5d4b9fb`. `origin/quint-spec` is
+  **not** merged into `ticket/t69-distributed-tracing-research` yet (step 13 merges it).
+  Four pull requests merged onto `origin/quint-spec` since `6778e9b`:
+  - PR `#93` (`2df967e`): `ticket/t51-answers` (`T51`, action answers and batch
+    `expires_at`);
+  - PR `#95` (`6229110`): `ticket/t46-no-claim-without-records` (`T46`,
+    `PullClaimsNothing` and `limit >= 1` to claim);
+  - PR `#96` (`f965553`): `ticket/t48-bound-rank-to-signed-64-bit` (`T48`, signed 64-bit
+    rank bound; also drafted `T67` and `T68`);
+  - PR `#94` (`5d4b9fb`): `ticket/t47-start-rule-and-config-bounds` (`T47`,
+    `StartDeployment`, `ConfigRefused` and config bounds).
+- **Number check on `origin/quint-spec` (`5d4b9fb`):**
+  - `0033` is **free** (no file `docs/decisions/0033-*.md`, no entry in
+    `docs/manifest.yml`, no row in `docs/decisions/README.md`; highest decision on
+    `origin/quint-spec` is `0027-no-joining.md`).
+  - `T70` is **free** (no file `tickets/T70-*.md`, no row in `tickets/README.md`; highest
+    tickets on `origin/quint-spec` are `T60`, `T67` and `T68`).
+- **Maintainer's Stop 4 rulings (2026-12-12, question dialog — rulings, not
+  recommendations; `"(Recommended)"` marks the option suggested in the dialog):**
+  1. **Option:** `"C now (Recommended)"` — A first-class W3C `trace_context` field.
+     Pachinko emits no spans and takes no OpenTelemetry dependency. Service spans would
+     be a later, separate decision (`E1` shape, driven by pure outcomes, never a
+     `libpachinko` effect trait, if ever adopted).
+  2. **Attachment and shed:** `"Version; retain both fields (Recommended)"` — One context
+     per version. `SupersededRecord` and `DeadLetter` keep `traceparent` and `tracestate`
+     until decay or early reclaim.
+  3. **Semantics:** `"Adopt as written (Recommended)"` — The six worked cases and the
+     batch link and truncation policy in `docs/explanation/distributed-tracing.md`, as
+     written.
+  4. **Wire:** `"JSON only, 400, no baggage (Recommended)"` — Origin travels only in the
+     JSON body, on single `PUT` and on each batch row. HTTP `traceparent` and `tracestate`
+     describe the hop and are never stored, with no fallback or merge. Malformed
+     `trace_context` is refused `400`, including a missing `traceparent` and duplicate or
+     unknown keys. Invalid HTTP trace headers are ignored. Flags are preserved and the
+     consumer samples. Baggage is never stored, returned or exported.
+  5. **Values:** `"Verbatim, caps, 400 over (Recommended)"` — W3C-valid values are stored
+     byte for byte, including flags above `02`, empty `tracestate` members and optional
+     whitespace. Version `00` is exactly `55` bytes; a future version is accepted by W3C's
+     forward-compatible parsing, capped at `128` bytes. `tracestate` is capped at `512`
+     bytes and `32` members, counting empties; above either, `400`. These caps are local
+     policy, not W3C validity limits.
+  6. **Refusals:** `"Route 400, lease read uncapped (Recommended)"` — Shape is checked at
+     deserialisation. W3C and byte checks are a route check after `413 payload_too_large`
+     and before any batch row is applied. The answer is a plain `400 bad_request`, with
+     the row path in a batch. No new refusal in the specification. The lease read returns
+     the whole held set, uncapped.
+  7. **Record:** `"Write 0033 now (Recommended)"` — Decision `0033` in `T69`, accepted and
+     not yet implemented.
+  8. **Follow-ups:** `"One T70 after T60 (Recommended)"` — One vertical `T70`, depending
+     on `T60`, landing Option C end to end. `T71` is unused.
+- **Decision `0033` and handbook update (step 11 remainder):**
+  - Wrote `docs/decisions/0033-distributed-tracing-context-propagation.md` (house format
+    of `0025`, `0026` and `0027`, strictly inward-only with zero outward links, accepted
+    and not yet implemented).
+  - Registered `0033` in `docs/manifest.yml`
+    (`canonical_for: ["decision_distributed_tracing"]`, `59` pages and `60` canonical
+    topics), `docs/decisions/README.md` (table row and `The numbering` paragraph), and
+    `docs/README.md` (under `Decisions`).
+  - Updated `docs/explanation/distributed-tracing.md` (still strictly inward-only) to
+    state the `2026-12-12` Option C ruling owned by Decision `0033`, keep the options
+    analysis as what was weighed, label the recommendation as the one that was put, and
+    align every previously undecided passage with Decision `0033`.
+- **MANAGER TO RUN (on Step 11 commit):**
   - `just check-docs`
   - `just check`

@@ -8,13 +8,19 @@ requires: []
 
 # Distributed tracing
 
-This page evaluates how distributed trace context should travel from a publishing service,
+This page evaluates how distributed trace context travels from a publishing service,
 through pachinko, to a consuming service, and whether pachinko itself should emit spans.
-It is an analysis for the maintainer's ruling, not a decision record: nothing here is
-adopted until the maintainer rules, and the recommendation below is the executor's
-recommendation alone. Every external specification, queue and broker cited here is sourced
-in [Prior art](prior-art.md#evidence-for-distributed-tracing-across-queues-and-brokers);
-this page links inward only.
+On 2026-12-12 the maintainer ruled **Option C** (a first-class optional W3C
+`trace_context` field per record version, retained on shed entries, JSON-only origin,
+verbatim storage within local caps, plain `400 bad_request` route validation, no
+service-side spans and no OpenTelemetry dependency):
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) owns that
+ruling (accepted, not yet implemented). This page stays as the record of the options,
+worked cases and trade-offs that were weighed, and labels the recommendation below as the
+one that was put to the maintainer. Every external specification, queue and broker cited
+here is sourced in
+[Prior art](prior-art.md#evidence-for-distributed-tracing-across-queues-and-brokers); this
+page links inward only.
 
 This page uses the project's words for this queue: pocket, record, rank, supersede, lease,
 consumer, publisher and dead letter ([Terminology](../project/terminology.md)). Words from
@@ -146,12 +152,13 @@ must not be conflated:
 
 Per the maintainer's 2026-12-11 clarification, the 2026-12-10 request's phrase "stored
 with the pocket" meant the record. Accordingly, this section compares **one version of a
-record** (the primary candidate) against **the record slot**, and does not study
-pocket-level attachment.
+record** (the primary candidate weighed, adopted on 2026-12-12 in
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)) against
+**the record slot**, and does not study pocket-level attachment.
 
 ### Per-version vs record-slot attachment
 
-| Rule in [`pachinko.allium`](../specs/pachinko.allium) | One version of a record *(primary candidate)* | Record slot *(single context field on `Record`)* |
+| Rule in [`pachinko.allium`](../specs/pachinko.allium) | One version of a record *(adopted, Decision 0033)* | Record slot *(single context field on `Record`)* |
 | --- | --- | --- |
 | `PublishIntoNewPocket`, `PublishNewKey` | Stores the publish's origin context on the queued version | Same: stores the publish's origin context on the record |
 | `Supersede` (unheld queued version) | Queued version takes the new publish's context; superseded version keeps the old context if shed retention keeps it | Record slot takes the new publish's context; old context is lost unless copied to `SupersededRecord` before overwrite |
@@ -173,9 +180,13 @@ corrupting attribution during `DeferBehindHeldVersion`.
 On 2026-11-24 the maintainer ruled on shed-queue reading: *"An operator lists both shed
 queues, read-only. There is no replay and no consuming."* (recorded in the deferred shed
 ticket; the shed reader itself remains an open question in
-[`pachinko.allium`](../specs/pachinko.allium)). Comparing the two choices:
+[`pachinko.allium`](../specs/pachinko.allium)). On 2026-12-12 the maintainer ruled
+retaining both `traceparent` and `tracestate` on `SupersededRecord` and `DeadLetter` until
+decay or early reclaim
+([Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)). The
+choices weighed were:
 
-- **Retain trace context on `SupersededRecord` and `DeadLetter` (primary candidate).**
+- **Retain trace context on `SupersededRecord` and `DeadLetter` (adopted, both fields).**
   Each shed entry keeps the bounded trace context of the version that was superseded or
   dead-lettered, and clears it when `SupersededRecordDecays` / `DeadLetterDecays` expires the
   entry or when `NeverRefusedForCapacity` reclaims shed entries early. Because an operator
@@ -183,7 +194,7 @@ ticket; the shed reader itself remains an open question in
   retaining the version's `traceparent` (55 bytes) lets the operator jump directly into
   the publishing trace without replaying or consuming the record. Retaining context on
   shed entries does not settle the deferred shed reader's wire interface.
-- **Drop trace context on shed.** Shed entries hold only key, rank, payload and shed
+- **Drop trace context on shed (not taken).** Shed entries hold only key, rank, payload and shed
   metadata, keeping zero trace bytes in `SupersededRecord` and `DeadLetter`.
   - **Strongest case for dropping:** per-version caps plus TTL decay do **not** bound
     aggregate retained memory under `NeverRefusedForCapacity`, because live records
@@ -192,7 +203,7 @@ ticket; the shed reader itself remains an open question in
     is not yet implemented in `crates/pachinko`). Moreover, because shed entries are never
     replayed or consumed, vendor-specific `tracestate` (up to 512 bytes) has little value
     on a dead letter or superseded record compared with the fixed 55-byte `traceparent`.
-- **Hybrid variant under retention:** retain only the 55-byte `traceparent` on
+- **Hybrid variant under retention (not taken):** retain only the 55-byte `traceparent` on
   `SupersededRecord` and `DeadLetter` and drop `tracestate` on shed, cutting worst-case
   per-shed-entry trace overhead by roughly 90% while preserving direct trace lookup.
 
@@ -326,17 +337,20 @@ one implementation. Choosing E means choosing E1 or E2.
 - **Repository impact:** Option C first; D1 added later behind a feature flag and runtime
   flag in `crates/pachinko` alone.
 
-### Executor's recommendation
+### Recommendation put to the maintainer
 
-**Status:** this is the executor's recommendation, not a ruling. The maintainer decides at
-Stop 4.
+**Status:** the recommendation below was put by the executor before Stop 4. On 2026-12-12
+the maintainer adopted **Option C** with **per-version attachment** and **shed retention
+of both `traceparent` and `tracestate`** in
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) (which owns
+the ruling; accepted, not yet implemented).
 
-The executor recommends **Option C** with **per-version attachment** and **bounded shed
-retention** (retaining `traceparent` — or `traceparent` plus capped `tracestate` — on
-`SupersededRecord` and `DeadLetter`, cleared on decay), staged so **Option D1 / Option E**
-(service-only opt-in spans in `crates/pachinko` driven by pure outcomes, never a
-`libpachinko` effect trait) can be layered later if operators ask for pachinko-internal
-spans.
+The recommendation put to the maintainer was **Option C** with **per-version attachment**
+and **bounded shed retention** (retaining `traceparent` — or `traceparent` plus capped
+`tracestate` — on `SupersededRecord` and `DeadLetter`, cleared on decay), staged so
+**Option D1 / Option E** (service-only opt-in spans in `crates/pachinko` driven by pure
+outcomes, never a `libpachinko` effect trait) could be layered later if operators ask for
+pachinko-internal spans.
 
 Why Option C first:
 
@@ -367,8 +381,9 @@ acked or nacked held version, `SupersedeUnsettledHeldVersion` after an unsettled
 
 Every worked case below names three things separately — **(i) the publisher's origin
 context**, **(ii) the consumer's processing attempt**, and **(iii) the HTTP or settle
-spans** — under **per-version attachment** (primary candidate), and shows what breaks
-under **record-slot attachment**.
+spans** — under **per-version attachment** (adopted on 2026-12-12 in
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)), and shows
+what breaks under **record-slot attachment**.
 
 ### Case 1 — Version A held while newer version B is deferred (`DeferBehindHeldVersion`)
 
@@ -539,7 +554,8 @@ links and logging at most once per span while incrementing `DroppedLinksCount`
 defaults to **1,000** (nearly eight times `128`), and `--max-pull-batch` defaults to
 **100** (within `128` by default, but operator-configurable above `128`).
 
-Recommended link-truncation policy:
+Link-truncation policy (adopted as written on 2026-12-12 in
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):
 
 1. **Never drop stored wire or queue context due to span limits.** Every row in a
    1,000-row publish and every record in a pull or lease reply keeps its full stored
@@ -564,9 +580,12 @@ Recommended link-truncation policy:
 
 ## Service-side spans and the effects boundary (Question 6)
 
-If the maintainer chooses Option D over Option C (Option E keeps emission in
-`crates/pachinko`, so it is D1 by construction), two
-architectures exist for emitting spans from pachinko:
+On 2026-12-12 the maintainer adopted Option C without service-side spans and ruled that
+any future service-side spans would require a separate decision taking the E1 shape
+(driven by pure outcomes, never a `libpachinko` effect trait;
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)). The two
+architectures weighed for emitting spans from pachinko (Option D, with Option E keeping
+emission in `crates/pachinko`, D1 by construction) are:
 
 | Dimension | Architecture D1: service-only in `crates/pachinko` driven by pure outcomes | Architecture D2: a new `libpachinko` effect trait |
 | --- | --- | --- |
@@ -585,35 +604,38 @@ baseline.
 
 ## Wire format, validation, limits, sampling and baggage (Question 7)
 
-The eight points below complete the wire and runtime contract for Options B, C and D.
+The eight points below set out the wire and runtime contract weighed for Options B, C and
+D; the 2026-12-12 ruling for Option C is owned by
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md).
 
 ### 1. Precedence when both an HTTP header and a JSON field are present
 
 The JSON field is the **origin context**; the HTTP `traceparent`/`tracestate` header is
 the **per-hop transport context**.
 
-- **Recommended rule:** when both are present, the explicit JSON `trace_context` field
-  always wins for stored origin context (matching AWS SQS's verified rule that
-  `AWSTraceHeader` overrides HTTP `X-Amzn-Trace-Id`, and CloudEvents' `ce-traceparent`
+- **Ruled ([Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):**
+  origin travels **only** in the JSON `trace_context` field, uniformly on single `PUT` and
+  on each `POST /records` row. HTTP `traceparent` and `tracestate` headers describe the
+  hop only and are never stored, with no fallback and no merge (matching AWS SQS's
+  separation of `AWSTraceHeader` from the HTTP header and CloudEvents' `ce-traceparent`
   separation).
-- **Single publish (`PUT`) vs batch publish (`POST /records`) when JSON omits `trace_context`:**
-  on `POST /records`, never fall back from a missing row `trace_context` to the HTTP
-  request header (doing so would silently stamp a transport hop onto rows that explicitly
-  sent no origin context, breaking Case 4 and mixed batches). On single `PUT`, compare two
-  clean choices at Stop 4: **(i) uniform JSON-only origin** (recommended: single `PUT` and
-  `POST /records` obey the exact same rule, with zero proxy-rewrite ambiguity) vs
-  **(ii) optional HTTP header fallback on single `PUT` only** when JSON omits
-  `trace_context` (ergonomic for `curl` or auto-instrumented HTTP clients, but risks
-  storing a reverse proxy's rewritten hop span instead of the publisher's creation span).
+- **Alternative weighed and not taken:** on `POST /records`, falling back to the HTTP
+  request header was rejected from the outset because it would silently stamp a transport
+  hop onto rows that sent no origin context (breaking Case 4 and mixed batches). On single
+  `PUT`, an optional HTTP header fallback when JSON omits `trace_context` (ergonomic for
+  `curl` or auto-instrumented HTTP clients, but risking storage of a reverse proxy's
+  rewritten hop span instead of the publisher's creation span) was weighed and not taken.
 
-### 2. Reserved keys in a metadata map (Option B)
+### 2. Reserved keys in a metadata map (Option B, not taken)
 
-Option C avoids a general key-value namespace altogether. If the maintainer instead picks
-Option B (`metadata: map<string, string>`), reserve:
+Option C (adopted in
+[Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)) avoids a
+general key-value namespace altogether. Under Option B (`metadata: map<string, string>`,
+weighed and not taken), a map would have needed to reserve:
 
 - the lowercase W3C names `traceparent` and `tracestate`, either left opaque (keeping
   Option B's no-parsing upside) or validated if present (giving that upside up for these
-  two keys); Stop 4 chooses which;
+  two keys);
 - `baggage`, refused with `400 bad_request` if a caller writes it, consistent with point 8
   (merely discouraging it would still let a caller store baggage and get it back within
   the map's caps);
@@ -624,19 +646,22 @@ Option B (`metadata: map<string, string>`), reserve:
 
 ### 3. Duplicate or missing fields and repeated headers
 
-- **JSON body (`Option C`):** if `trace_context` is omitted or `null`, the version carries
-  no origin context (Case 4). If `trace_context` is an object, `traceparent` is required;
-  an object carrying `tracestate` without `traceparent` is invalid and refused with
-  `400 bad_request` (matching W3C Trace Context's rule that a lone `tracestate` is invalid
-  and must be discarded). A duplicate key in one JSON object is refused if `trace_context`
-  is a derived struct, as every existing request body is (`#[derive(Deserialize)]` with
-  `deny_unknown_fields`): serde's derived `duplicate_field` error answers `400 bad_request`
-  at deserialization. Only a map or `serde_json::Value` would keep the last value, so a
-  derived struct is recommended.
+- **JSON body (`Option C`, ruled in [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):**
+  if `trace_context` is omitted or `null`, the version carries no origin context (Case 4).
+  If `trace_context` is an object, `traceparent` is required; an object carrying
+  `tracestate` without `traceparent` is invalid and refused with `400 bad_request`
+  (matching W3C Trace Context's rule that a lone `tracestate` is invalid and must be
+  discarded). A duplicate key or unknown field in one JSON object is refused with
+  `400 bad_request` at deserialization using a derived struct (`#[derive(Deserialize)]`
+  with `deny_unknown_fields`, as every existing request body uses; serde's derived
+  `duplicate_field` rejects duplicate keys where a map or `serde_json::Value` would keep
+  the last value).
 - **HTTP request headers:** per W3C Trace Context Section 3.3.1.1, multiple `tracestate`
   headers are combined in order with `,` before parsing; W3C Trace Context says nothing
-  about multiple `traceparent` headers; pachinko's proposed local policy is to treat them
-  as invalid and ignore them for HTTP transport tracing.
+  about multiple `traceparent` headers. Under Option C, HTTP trace headers are never
+  stored and invalid or duplicate HTTP trace headers are ignored; any future Option E1
+  transport-span reader would likewise treat duplicate `traceparent` headers as invalid
+  and ignore them.
 
 ### 4. HTTP-valid header with W3C-invalid value vs HTTP parser rejection
 
@@ -647,17 +672,19 @@ Step 2's live probe separated two distinct failure layers:
   routing; more than 100 headers fail with empty-body `431 Request Header Fields Too Large`.
   Pachinko's JSON error envelope never runs for these.
 - **HTTP-valid, W3C-invalid value:** reaches `axum` intact.
-  - On an **HTTP transport header** (used for Option D's HTTP `SERVER` span), W3C Trace
-    Context Sections 3.2.2.3 and 3.2.2.4 require **ignoring** an invalid `traceparent`
-    (and not parsing `tracestate`), and Section 4.3 describes the vendor creating a new
-    `traceparent` — never failing the business HTTP request because an upstream proxy
-    mangled a trace header.
-  - On a **JSON `trace_context` field** (stored data in Option C), strict
-    **`400 bad_request` refusal** is recommended (consistent with T54's strict JSON input
+  - On an **HTTP transport header**, W3C Trace Context Sections 3.2.2.3 and 3.2.2.4
+    require **ignoring** an invalid `traceparent` (and not parsing `tracestate`), and
+    Section 4.3 describes the vendor creating a new `traceparent` — never failing the
+    business HTTP request because an upstream proxy mangled a trace header.
+    [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) rules that
+    invalid HTTP trace headers are ignored.
+  - On a **JSON `trace_context` field** (stored data in Option C),
+    [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) rules
+    strict **`400 bad_request` refusal** (consistent with T54's strict JSON input
     contract and base64 validation), rejecting malformed hex, uppercase letters, version
     `ff`, all-zero `trace-id`/`parent-id`, invalid `tracestate` characters, or `tracestate`
-    without `traceparent` before any row applies. (An alternative is silent drop-to-none,
-    which hides caller bugs.)
+    without `traceparent` before any row applies. (The alternative weighed — silent
+    drop-to-none, which hides caller bugs — was not taken.)
 
 ### 5. Refusal order at transport against the domain
 
@@ -669,28 +696,35 @@ checks run in order: `413 body_too_large` -> JSON deserialization
 base64 decode (`400 bad_request`, `row N:`) -> `413 payload_too_large` (`row N`)
 ([HTTP API](../reference/http-api.md#batch-publish)).
 
-The executor's recommended placement, for Stop 4: the shape of `trace_context` (absent,
-`null`, or an object with a string `traceparent` and an optional string `tracestate`) is
-checked by deserialization (`400 bad_request` with its `records[n]` path). W3C syntax and
-byte caps are a new route check after `413 payload_too_large`, refusing the first failing
-row with `400 bad_request` naming the row (`row N:`), so every existing refusal keeps its
-precedence. The alternative, checking syntax inside deserialization with a custom
-deserializer, would make a W3C-invalid value outrank `413 too_many_rows` and the base64
-checks. Either way the check runs before anything reaches the owner task, which keeps
-domain refusals clean and matches decision 0025.
-If the maintainer instead wants a specification-level refusal (mirroring `RankOutOfRange`
-from T48), it becomes a named domain refusal ordered alongside T52's refusals.
+Ruled in [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md):
+the shape of `trace_context` (absent, `null`, or an object with a string `traceparent` and
+an optional string `tracestate`) is checked at deserialization (`400 bad_request` with its
+`records[n]` path). W3C syntax and local byte/member caps are a route check **after**
+`413 payload_too_large` and before any batch row is applied, refusing the first failing
+row with plain `400 bad_request` naming the row (`row N:`), so every existing refusal
+keeps its precedence and there is **no new refusal in
+[`pachinko.allium`](../specs/pachinko.allium)**. Two alternatives were weighed and not
+taken: checking syntax inside a custom deserializer (which would make a W3C-invalid value
+outrank `413 too_many_rows` and the base64 checks) and adding a specification-level named
+domain refusal alongside T52's refusals.
 
 ### 6. Byte limits per version, per reply and aggregate memory under `NeverRefusedForCapacity`
 
-- **Per stored version (Option C):** a version `00` `traceparent` is **55 ASCII bytes**.
-  If later versions are accepted per W3C Section 3.2.4, either normalise them to the
-  55-byte version `00` form (giving up byte-for-byte preservation, see point 7) or store
-  the raw string capped at 128 bytes. `tracestate` is capped at **512 bytes** (W3C's
-  minimum recommended propagation length), either refusing longer JSON values with
-  `400 bad_request` or truncating whole entries, those over 128 characters first and then
-  from the right. Maximum stored trace bytes per version: **567** with a 55-byte
-  `traceparent`, **640** with a raw 128-byte one (or `0` when omitted).
+- **Per stored version (Option C, ruled in [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):**
+  W3C-valid values are stored **verbatim byte for byte** (including `trace-flags` above
+  `02`, empty `tracestate` members and optional whitespace), bounded by three local policy
+  caps (not W3C validity limits) with `400 bad_request` above any cap:
+  - a version `00` `traceparent` is exactly **55 ASCII bytes**;
+  - a future-version `traceparent` (`01`–`fe`) is accepted under W3C Section 3.2.4
+    forward-compatible parsing and capped at **128 bytes** (the alternative weighed —
+    normalising later versions to 55-byte version `00`, giving up byte-for-byte
+    preservation — was not taken);
+  - `tracestate` is capped at **512 bytes** (W3C's minimum recommended propagation length)
+    and **32 list-members counting empties**, refusing values over either cap with
+    `400 bad_request` (the alternative weighed — silent whole-entry truncation — was not
+    taken).
+  - Maximum stored trace bytes per version: **567** with a 55-byte `traceparent`, **640**
+    with a raw 128-byte future-version one (or `0` when omitted).
 - **Per reply, encoded:** `tracestate` values may contain `"` and `\`, which JSON escapes
   to two bytes each, so a 512-byte `tracestate` can encode to about 1 KiB; with field
   names and `traceparent`, allow about 1.1 KiB per record. A pull reply holds at most
@@ -701,7 +735,9 @@ from T48), it becomes a named domain refusal ordered alongside T52's refusals.
   because acked and nacked records stay held until the lease ends, so its trace JSON grows
   with it (four pulls of 100 give 400 records, about 440 KiB in the worst case) and has no
   cap today. Recovery needs the complete held set, so capping the lease read like a pull
-  would drop records Case 6 promises to return. Stop 4 needs a separate policy for each.
+  would drop records Case 6 promises to return;
+  [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) rules that
+  the lease read returns the whole held set, uncapped.
   On publish, `--max-batch-rows` (1,000) rows of trace JSON with ordinary escaping add
   about 1.1 MiB inside the 16 MiB `--max-body-bytes` default; a client may escape any
   character as `\uXXXX` (six bytes), so the encoded size of the same stored trace bytes is
@@ -712,14 +748,14 @@ from T48), it becomes a named domain refusal ordered alongside T52's refusals.
   ([Security model](security-model.md#request-shape-limits)). At 1,000,000 live records
   carrying full 567-byte trace contexts, stored trace strings add about 541 MiB of raw
   data (about 52 MiB for a 55-byte `traceparent` alone, or 0 bytes when callers omit it),
-  before allocation overhead. Keeping `tracestate` tightly capped at 512 bytes (and
-  considering `traceparent`-only or drop on shed) limits the multiplier per record, while
-  aggregate RAM remains bounded only by deployment limits.
+  before allocation overhead. Keeping `tracestate` tightly capped at 512 bytes limits the
+  multiplier per record, while aggregate RAM remains bounded only by deployment limits.
 
 ### 7. Sampling and whether a remote `sampled` flag drives local export
 
-- **Under Option C:** pachinko emits no spans and preserves `traceparent` (including its
-  `trace-flags` byte) as stored, so the publisher's sampled flag reaches the consumer.
+- **Under Option C (ruled in [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):**
+  pachinko emits no spans and preserves `traceparent` (including its `trace-flags` byte)
+  as stored, so the publisher's sampled flag reaches the consumer.
   Preserving the flag does not coordinate sampling across a span link: a consumer's
   `process` span is a root, or a child of the consumer's own context, so the consumer's
   sampler decides. With the default `ParentBased(root=AlwaysOn)`, a root `process` span is
@@ -729,12 +765,13 @@ from T48), it becomes a named domain refusal ordered alongside T52's refusals.
   follow the publisher's decision must read the stored flag itself (for example in a
   custom sampler), so sampling stays the publishing and consuming services'
   responsibility.
-- **Under Option D (service-side spans):** pachinko is an unauthenticated service
+- **Under Option D / future Option E1 (service-side spans, not adopted):** pachinko is an
+  unauthenticated service
   ([Security model](security-model.md#the-network-surface)). W3C Trace Context Section 7.2
   warns explicitly that naively continuing any incoming `sampled=1` trace on a public API
   (which OpenTelemetry's default `ParentBased(root=AlwaysOn)` sampler does) lets an
   unauthenticated caller force 100% span recording, exhaust CPU/memory, forge trace-id
-  collisions or run up tracing-backend bills. Any future Option D implementation must
+  collisions or run up tracing-backend bills. Any future Option E1 implementation must
   therefore keep tracing **off by default**, and when enabled apply a local rate-capped
   sampler (a fixed ratio bounds the share recorded, not the absolute export volume, which
   still grows with request rate) that treats the remote `sampled` flag as a hint rather
@@ -743,8 +780,9 @@ from T48), it becomes a named domain refusal ordered alongside T52's refusals.
 
 ### 8. W3C Baggage policy
 
-**Recommended policy: do not store, return or export W3C `baggage` in pachinko.** Ignore
-inbound `baggage` HTTP headers and include no `baggage` field in Option C.
+**Ruled policy ([Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):
+do not store, return or export W3C `baggage` in pachinko.** Ignore inbound `baggage` HTTP
+headers and include no `baggage` field in Option C.
 
 Four primary-source facts back this choice:
 
@@ -766,6 +804,8 @@ Four primary-source facts back this choice:
 
 ## Related pages
 
+- [Decision 0033: Distributed tracing: per-version W3C trace context, no service spans](../decisions/0033-distributed-tracing-context-propagation.md),
+  the accepted ruling (not yet implemented) owned by this work
 - [Prior art](prior-art.md#evidence-for-distributed-tracing-across-queues-and-brokers),
   which holds the primary-source citations for every standard, queue and broker discussed
   here

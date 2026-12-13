@@ -76,3 +76,4 @@ Specifications, under Understand, to see how the two relate.
 - [Decision 0018: Dependency updates through Renovate](decisions/0018-renovate.md)
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0026: The clock model](decisions/0026-clock-model.md)
+- [Decision 0033: Distributed tracing: per-version W3C trace context, no service spans](decisions/0033-distributed-tracing-context-propagation.md)
