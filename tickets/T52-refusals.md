@@ -1,7 +1,7 @@
 ---
 id: T52
 title: "Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled)"
-status: todo
+status: done
 depends_on: [T43, T50, T51]
 parallel_with: []
 branch: ticket/t52-refusals
@@ -1076,7 +1076,7 @@ Run by the manager at `f965553` (base `origin/quint-spec`, before any edit):
 - `just plan-spec pachinko` (`exit 0`, the "before" list): 255 obligations, no diagnostics, every id printed verbatim; 30 distinct `rule-failure` ids for the seven lease rules (`.1` to `.5` for `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`; `.1` and `.2` for `Renew`; `.1` to `.4` for `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`).
 - Lines carrying a `rule-failure` id of the seven lease rules at `f965553`: `crates/libpachinko/tests/queue/settle.rs` 24, `crates/libpachinko/tests/queue/lease.rs` 16, `crates/libpachinko/tests/queue/invariants.rs` 3 (2 tag lines plus `//!` line 12 naming 2 ids, 4 occurrences in all), `crates/libpachinko/tests/queue/expiry.rs` 1, `crates/pachinko/tests/http.rs` 4 (48 lines, 49 occurrences total; plus `docs/decisions/0025-caller-contract.md:1549`, historical record, not edited).
 
-Builder sandbox note (at `f965553`): `just`, `pixi`, pinned `allium`, `prek`, `typos`, `markdownlint` / `markdownlint-cli2`, `shellcheck`, and `quint` are not installed in this remote sandbox (`rustc 1.99.1`, `cargo 1.99.1`, and `python3 3.12.16` are present; `PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double` exited `0`, `Ran 319 tests in 0.924s`, `OK`). Every check requiring missing tools or Apalache is marked `MANAGER TO RUN:`.
+Builder sandbox note (at `f965553`): `just`, `pixi`, pinned `allium`, `prek`, `typos`, `markdownlint` / `markdownlint-cli2`, `shellcheck`, and `quint` are not installed in this remote sandbox (`rustc 1.99.1`, `cargo 1.99.1`, and `python3 3.12.16` are present; `PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double` exited `0`, `Ran 319 tests in 0.924s`, `OK`). The manager ran every check that needs a missing tool or Apalache; each later section names its result or points at "Verification at the close" (step 10).
 
 ### The merged state and the plan (step 1)
 
@@ -1409,7 +1409,7 @@ Landed alone at `ffcfce5` in `docs/specs/pachinko.allium`:
   - `just plan-spec pachinko` at `3bb59dd`: `exit 0`, 272 obligations, still 37 `rule-failure` ids for the seven lease rules.
   - `just check-quint` at `3bb59dd`: `exit 0` (`1 .qnt file(s) typecheck with Quint 0.34.0`).
   - `just check` at `3bb59dd`: `exit 0` (`All checks passed and the worktree is unchanged.`).
-  - `MANAGER TO RUN:` `just check-specs`, `just analyse-specs`, `just check-quint`, `just verify-quint`, and `just check-docs` after applying the T52-2 fixes below.
+  - After the T52-2 fixes (`55b75a9`) the manager ran all of these again: see "Verification at the close" and "`just verify-quint`" under step 10.
 
 #### T52-2 (spec and Quint model diff, at `3bb59dd`)
 
@@ -1491,7 +1491,7 @@ Checks at step 6:
 
 - Local `rg` distinct tagged `rule-failure` ids of the seven lease rules: `37` (matching the 37 planned ids from `just plan-spec pachinko` at `3bb59dd`; 60 occurrences across 59 lines in 5 files: `expiry.rs` 1, `invariants.rs` 3, `lease.rs` 27, `settle.rs` 24, `http.rs` 4).
 - Local `rustfmt --edition 2024 --config-path rustfmt.toml --check` on all five touched Rust files: `exit 0`.
-- `MANAGER TO RUN:` Verification's `diff tagged.txt planned.txt` and `just check` (or after step 7).
+- Run by the manager at `1d46a5f`: Verification's `diff tagged.txt planned.txt` prints nothing (`exit 0`, 37 and 37 ids), and `just check` passes; see step 10. The table counts distinct tests as they stood at step 6. Step 7's S115 then added one tag to each of the seven `.1` ids, so at `1d46a5f` the four mark rules' `.1` ids are tagged `3` times each and the `.1` ids of `Renew`, `ReleaseRequeuesPocket` and `ReleaseIdlesEmptyPocket` `2` times each. Every other count is the table's.
 
 ### Red tests and deliberate breaks (step 7)
 
@@ -1691,7 +1691,7 @@ diff --git a/crates/libpachinko/src/queue/settle.rs b/crates/libpachinko/src/que
   - `/opt/cargo/bin/rustfmt --edition 2024 --config-path rustfmt.toml --check` on all eight edited Rust files: `exit 0`.
   - `ruff check --select F,W,B` on all five edited double files: `exit 0`.
   - `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `Ran 325 tests in 0.956s`, `FAILED (failures=2)` — all 323 non-catalog tests passed, with only `test_coverage.py`'s two expected catalog checks (`['S115'] != []` and `112 != 113`) waiting on step 9's `docs/reference/testing.md`.
-- `MANAGER TO RUN:` `just fmt-check`, `just clippy`, `just test`, `just test-doc`, `just test-doc-default`, `just coverage`, `just doc`, `just effects`, `just semver`, and `just python-double` (Python 3.14+).
+- The `just` recipes were run by the manager on the closing tree: see "Verification at the close" (step 10).
 
 #### Step 9 (notes, figures, handbook, and changelog)
 
@@ -1738,7 +1738,7 @@ double exit 0
   - `git diff --stat origin/quint-spec...HEAD -- loadgen`: empty (`exit 0`)
   - `git diff origin/quint-spec...HEAD -- crates/libpachinko/src/queue/publish.rs`: `# Errors` doc comment only, no code line moved (`exit 0`)
   - `python3 -B scripts/verify-quint-model.py files quint`: `exit 0`
-- `MANAGER TO RUN:` `just check-docs`, `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` diff against the 37 tagged ids, `just check-quint`, `just python-double` (Python 3.14+), `just semver`, `just coverage`, `just effects`, `just doc`, `just check`.
+- The `just` recipes were run by the manager at `c7bce7e` (`just check`: `exit 0`) and again on the closing tree: see "Verification at the close" (step 10).
 
 ### The closing merge, adversarial review T52-3 and Verification (step 10)
 
@@ -1747,7 +1747,7 @@ double exit 0
 - Reviewer: Codex (`gpt-6.2-sol`), both lenses, nothing high, triage by the manager, with two maintainer rulings of `2026-12-12` (`B305`, `C07`).
 - `C01` (valid and applied): added cases for another consumer's active lease with an unheld key (`"absent"`) to HTTP `first_use_lease_actions` (`crates/pachinko/tests/http.rs`, ack and nack -> 403 `lease_not_yours`), double S070 (`double/tests/test_settle.py`, nack -> `LeaseNotYours`), and Rust S070 (`crates/libpachinko/tests/queue/lease.rs`, nack -> `LeaseNotYours`); also added HTTP ack and nack cases on `"absent"` under the caller's own active lease in `changed_mark_refused` (404 `record_not_held`), keeping `crates/pachinko/tests/http.rs` at `998` code lines (`<= 1000`).
 - `C02` (not applied): no refusal has a subclass, and the helper is outside `Files touched`.
-- `C03` (valid; manager handles): the manager writes the behavioural red evidence and Break A/B/C outputs into step 7 after this push; existing `MANAGER TO RUN:` lines in step 7 are left in place.
+- `C03` (valid; manager handles): the manager writes the behavioural red evidence and Break A/B/C outputs into step 7 after this push; done at `1d46a5f`.
 - `C04` (valid and applied): set `base=origin/quint-spec` in `## Verification`, updated the lease-action search to `(Ack|Nack|Renew|Release)\((queue, )?(consumer|party\.id), lease[,)]`, and added a comment noting the correction after T47 merged (`bash -n` exit 0).
 - `C05` (valid and applied): updated `CHANGELOG.md` to `47` properties, three new refusal properties and one strengthened (`PublishRefusals_RankOutOfRange`).
 - `C06` (valid and applied): removed `// obligation: guarantee.LeaseActionRefusals` from `crates/libpachinko/tests/queue/identity.rs`, leaving the file unchanged against `origin/quint-spec` (`5d4b9fb`).
@@ -1767,35 +1767,123 @@ double exit 0
   - `git diff 5d4b9fb -- crates/libpachinko/tests/queue/identity.rs`: empty (`exit 0`); `git diff --stat -- quint/`: empty (`exit 0`).
   - `bash -n` on `## Verification`'s bash fence: `exit 0`.
   - `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `Ran 325 tests`, `OK` (`exit 0`).
-- `MANAGER TO RUN:` `just check-specs`, `just analyse-specs`, `just check-docs`, `just clippy`, `just test`, `just metrics`, `just python-double`, `just check`, plus the step 7 behavioural red evidence and Break A/B/C outputs (`C03`).
+- Run by the manager after this push: the red evidence and the breaks stand under step 7, and the recipes under "Verification at the close" below. `just clippy` refused the S115 driver's type (`type_complexity`), which `1d46a5f` replaces with a closure that still compares the lease after each of the six requests.
+
+#### The closing merge
+
+`origin/quint-spec` moved once while this ticket ran, to `5d4b9fb` (T47), and was merged at
+`3bb59dd`, before T52-2 and T52-3. At the close (2026-12-13) it still stands at `5d4b9fb`,
+so there was nothing more to merge. T36, T56 and QM23 had not landed.
+
+#### Verification at the close (`1d46a5f`)
+
+Run by the manager, the block under "Verification" above with `just verify-quint` apart.
+Every line exits 0, and each search that must find nothing finds nothing.
+
+```text
+just check-specs      allium check: 1 specifications, no diagnostics and no findings.
+just analyse-specs    allium analyse: 1 specifications, no diagnostics and no findings.
+lookups / lookup then existence test / guarantees            7 / 7 / 2
+tagged.txt, planned.txt, diff                                37, 37, empty
+just python-double    Ran 325 tests    OK
+just check-quint      check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+just test             337 tests run: 337 passed, 0 skipped
+just coverage         TOTAL  98.40% regions  99.26% functions  99.05% lines
+just semver           202 checks: 202 pass, 58 skip
+                      Summary no semver update required
+just check            All checks passed and the worktree is unchanged.
+```
+
+- `crates/pachinko/src/http.rs` and `loadgen/` are unchanged against `origin/quint-spec`;
+  `crates/libpachinko/src/queue/publish.rs` changes in one doc comment.
+- Every `// obligation:` id in `crates/` is one of the 272 `just plan-spec pachinko` prints
+  or names a `@guarantee` of the module (checked by the manager with `comm`).
+- "rejected" still stands in the module where step 1 left it: an outcome in general, the
+  clock's comments and "never rejected because the deployment is full". None is a refusal
+  that these guarantees name.
+
+#### `just verify-quint` (`c7bce7e`, quint tree `c9677bc`)
+
+`quint/` is the same tree at `c7bce7e`, `1d46a5f` and the closing commit. The first run ended
+`exit 1` on `Failed to bind to address 0.0.0.0/0.0.0.0:64272: Address already in use`, a port
+another process took, after every witness was reached. The second ran whole, `exit 0`:
+
+```text
+verify-quint: pachinko_walk: 47 properties hold for 5 steps, in 22 pass runs
+verify-quint: quint: verified in 4955 s: 1 instance, 47 properties, 11 witnesses, 32 mutants, 66 runs, 1 receipt
+```
+
+All 32 mutants are caught, the four new ones by the properties they name:
+
+| Mutant | Caught by |
+| --- | --- |
+| `t52-rank-out-of-range-answers-no-answer` | `PublishRefusals_RankOutOfRange` |
+| `t52-equal-rank-answers-no-answer` | `PublishRefusals_EqualRank` |
+| `t52-ended-foreign-lease-answers-not-yours` | `LeaseActionRefusals_LeaseNotActive` |
+| `t52-foreign-active-lease-answers-no-answer` | `LeaseActionRefusals_LeaseNotYours` |
+
+Properties timed alone on the same tree, each `exit 0`: `PublishRefusals_RankOutOfRange` 97 s,
+`PublishRefusals_EqualRank` 140 s, `LeaseActionRefusals_LeaseNotActive` 75 s,
+`LeaseActionRefusals_LeaseNotYours` 69 s, `HeldSetStableUntilLeaseEnds` 286 s.
+
+**The CI ceiling.** No CI job has run on this model: the figures below are projected, from the
+28 mutants both models share, which took 804 s in CI's run on `5d4b9fb` and 398 s here (2.02
+times).
+
+- The pass shards have room. The dearest here took 376 s (shard 22), about 760 s at that ratio,
+  and QM23's run of the base's properties took 841 s for the same shard.
+- **The mutants leg has little.** On the base `mutants-1of1` took 859 s, 1009 s and 1028 s in
+  its last three runs read. With 32 mutants (459 s here) it projects to about 1125 s, and to
+  about 1160 s on the slowest of those runners, against a ceiling of 1200 s. That is under the
+  ceiling, by less than one runner's spread from the next.
+- T56 (pull request 97) cuts that leg in three and QM23's branch in four. Either removes the
+  risk, so the manager recommends that one of them lands first. `.github/workflows/ci.yml` is
+  not this ticket's to change (Stop 1).
+
+#### Departures from the ticket's text
+
+- The base is `quint-spec`, wherever the ticket or `CONVENTIONS.md` says `main`.
+- A remote Gemini agent (`gemini-4-neon-xhigh`) built steps 0 to 9 and applied the review
+  fixes; the manager (Claude) ran the gates, triaged the reviews and wrote this section.
+- The three adversarial reviews ran with Codex Sol (`gpt-6.2-sol`, high effort) in place of the
+  model `CONVENTIONS.md` §14 prints. Both lenses finished each time.
+- The catalog row ruled as S113 landed as S115, since T47 took S113 and S114.
+- Files added to "Files touched": three at Stop 1 and `docs/project/terminology.md` at T52-3,
+  each ruled on 2026-12-12.
+- No reserved number was taken: decision 0034 and tickets T72 and T73 are free.
 
 ### Handed back
 
-- Other pre-T47 trigger comments in `quint/pachinko.qnt` (outside `guard_ReleaseRequeuesPocket`, updated per T52-2 `C01`) still omit `queue` from their `when:` comments.
+- **T56 and QM23:** each conflicts with this branch in two files only, decision 0022 and
+  `docs/how-to/work-with-the-specs.md` (`git merge-tree`, 2026-12-13), where all three restate
+  the counts. Whichever lands later restates them and runs `just verify-quint` again.
+- **QM23:** its `qm23-release-frees-other-leases.patch` applies cleanly to this ticket's model
+  (`git apply --check`, `exit 0`). It has not been run against it.
+- **QM07** models the deferral, and then removes the one publish that
+  `UnansweredStepChangesNothing` still lets answer `NoAnswer`.
+- **QM09:** the model's lease ids are dense, so no reachable state has a gap between them
+  (T52-2 `B02`). Timestamps bring gaps.
+- **QM10 and QM12** compare the refusals' names, as ruled at Stop 1. QM10 skips `RankOutOfRange`,
+  which the Rust `Rank` cannot hold, and both need a fixture that reaches each refusal.
+- **T60** waited on this ticket and places `InvalidRecordName` in `PublishRefusals`, between
+  `RankOutOfRange` and `EqualRank`.
+- **`quint/pachinko.qnt`:** trigger comments older than T47, outside
+  `guard_ReleaseRequeuesPocket`, still omit `queue` from their `when:` (T52-2 `C01`).
 
 ## Open points
 
-- **How the Quint model carries a refusal's name** is step 2's to put and the
-  maintainer's to answer. This ticket assumes none of the three options.
-- **Which ticket maps a refusal's name in a replay**, if no replay exists when this
-  ticket lands or the answer leaves the name out of the model: asked at step 2.
-- **The base branch.** If `main` does not hold `double/` or `quint/pachinko.qnt` when
-  this ticket starts, step 0 stops and asks.
-- **The order of this ticket and T48** is not fixed. Step 4 has a case for each, and
-  the second to land adds the `RankOutOfRange` line.
-- **The order of this ticket and T45** is not fixed. Until T45 lands, both
-  implementations answer a consumer that never joined before any lease refusal of this
-  contract, and a publisher that never joined before `EqualRank`. The rank refusal is
-  the exception: it comes before the unknown-publisher check (wire row 6), and
-  `tickets/T48-bound-rank-to-signed-64-bit.md` lands it. The module says nothing of a
-  caller that never joined.
-- **The guarantees' names**, `PublishRefusals` and `LeaseActionRefusals`, are the
-  draft's. This ticket lands them unless T48's merged text or the maintainer gives
-  another.
-- **A refusal and the clock.** The drafted guarantees say a refusal "changes nothing"
-  and do not speak of the clock. Whether a refusal may read the clock is T42's to
-  state, and the Rust's `EqualRank` reads it until T42's follow-up lands.
-- **Whether an id never issued gets a catalog row**, and its title, is asked at step
-  2.
-- **Who draws `double/diagrams/unreachable-answers.svg`.** Step 1 finds out, as T46
-  also has to; if no script draws it, the hand-back says how its text was edited.
+None is left open. How each one the ticket started with was settled:
+
+- **How the Quint model carries a refusal's name:** the model names it (Stop 1, Q1).
+- **Which ticket maps the name in a replay:** QM10 and QM12 (Stop 1, Q1b).
+- **The base branch:** `quint-spec`, which holds `double/` and `quint/pachinko.qnt`.
+- **The order of this ticket and T48:** T48 landed first, so `PublishRefusals` names
+  `RankOutOfRange` before `EqualRank`.
+- **The order of this ticket and T45:** T45 landed first. No action is refused for a caller
+  that never joined.
+- **The guarantees' names:** `PublishRefusals` and `LeaseActionRefusals`, as drafted.
+- **A refusal and the clock:** T55 landed it. A refusal stamps nothing and leaves the latest
+  time alone, and this ticket moves no clock read.
+- **Whether an id never issued gets a catalog row:** it does, S115 (Stop 1, Q2).
+- **Who draws `double/diagrams/unreachable-answers.svg`:** no script does. Its text was edited
+  by hand, and step 9 says what changed.
