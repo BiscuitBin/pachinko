@@ -1198,6 +1198,71 @@ Verified at `f965553` against `docs/decisions/0025-caller-contract.md` and every
 
 ### Adversarial review T52-1 and the maintainer's answers (step 2)
 
+#### The maintainer's answers at Stop 1 (2026-12-12)
+
+Put by the manager through the question dialog, after T52-1 and an alignment read by
+`gemini-4-neon-high` (Antigravity, file reads only). The question text replaced the
+builder's draft below, which is kept as history; where the two differ, this section holds.
+
+- **Q1, how the Quint model carries a refusal's name.** Options: "A: the model names it
+  (Recommended)", "B: each replay derives it", "C: nothing carries it yet". **Answer: "A: the
+  model names it (Recommended)".** Shown with it: `Answer` gains one variant per refusal in
+  reach (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`), carrying the
+  arguments that identify it; Apalache checks each name and that "not active" comes before
+  "not yours"; three properties and three or four mutants are added; the ticket stops and
+  asks if a CI job would reach 20 minutes.
+- **Q1a, a step no rule answers that is not a refusal.** Options: "NoAnswer, as today
+  (Recommended)", "A NotYetModelled variant". **Answer: "NoAnswer, as today
+  (Recommended)".** Shown with it: each name's property is stated both ways ("this name
+  exactly when..."), so a deferral step given a refusal's name fails the check.
+- **Q1b, who compares the name in the replays.** Options: "QM10 and QM12 (Recommended)",
+  "A new ticket, T72". **Answer: "QM10 and QM12 (Recommended)".** Shown with it: each
+  compares names when it is built; the Rust library's rank is a signed 64-bit integer, so
+  QM10 skips `RankOutOfRange`, which the HTTP tests hold; T52 records this and the need for
+  a fixture that reaches each refusal in decision 0022 and here, and does not edit the QM
+  tickets (`.scratch/quint-model/README.md:757`: "A T ticket that lands between two QM
+  tickets changes the model and not the text of the QM tickets still to run").
+- **Q2 and Q3, the catalog row and the files outside Files touched.** Options: "Row S113 and
+  all files (Recommended)", "All files, no new row", "Row S113, test_pull.py only".
+  **Answer: "Row S113 and all files (Recommended)".** The row: "A lease action naming an id
+  never issued is refused as not active and changes nothing" (`edge`, `wire`,
+  `decision:0025`). The files added to Files touched: `double/tests/test_pull.py`,
+  `double/diagrams/findings-notes.svg` and `docs/how-to/work-with-the-specs.md` (the counts
+  it prints). `.github/workflows/ci.yml` is not among them: a re-shard is a new stop.
+
+#### T52-1 (the Stop 1 draft, at `f63f89f`)
+
+- Harness: Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only`,
+  as the delta at the head of Steps says; both lenses exited `0` with no usage limit. Triage
+  by the manager, who wrote neither the draft nor the reviews. Verdicts:
+  `ai_tmp/review/T52-1/verdicts.md` (not committed). Every finding is valid.
+- `C01`, `B02` (high): the draft recommended B on CI cost and left out that the Quint series
+  expects named refusals in the model. Applied: the recommendation became A, with the series'
+  words quoted.
+- `C02` = `B01` (high): the Rust library cannot be sent an out-of-range rank. Applied in Q1b.
+- `B07` (high), `C03`: no option gave the replays an owner who could do the work. Applied:
+  Q1b was asked whatever the option, and QM06 is no longer offered.
+- `C04`, `B04`: properties must be read through no `guard_` definition, and a mutant must
+  change the answer alone. For step 5. `B04`'s other way, folding the names into existing
+  properties, is not taken: the option as this ticket states it has one property per name.
+- `C05` = `B05`: the CI cost was argued and not measured. Applied: timed on a scratch draft,
+  recorded under step 5.
+- `C06` = `B03`: no planned fixture is sure to reach a refusal. Applied in Q1b.
+- `C07`, `B09`: Q1a is limited to the model, and the two-way properties pin the deferral gap.
+- `C08`: the guarantee tags belong on S017, S070, S085 and the order tests too, not only on
+  the new tests; the whole snapshot is compared in the library and the double, while the wire
+  asserts replies. For step 7.
+- `C09` = `B10`: S097 and S100 already send ids never issued; extend and do not repeat them.
+  For step 7.
+- `B06`: "never granted" is membership in `prev.leases`, and the value chosen must be argued
+  safe. For step 5.
+- `B08`: the scope question now names the how-to page.
+- `C10`, `C11`: citations, and "What exists today" facts now superseded by the step 1 notes.
+  For the builder to correct in those notes.
+
+One round: the question text was rewritten after the review and read by Neon, which agreed
+on every recommendation but the editing of the QM tickets, dropped for that reason.
+
 #### Stop 1 draft (at `f965553`, pending Review T52-1 before relay to maintainer)
 
 ##### Question 1: How the Quint model (`quint/pachinko.qnt`) carries a refusal's name
