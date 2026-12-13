@@ -1,0 +1,54 @@
+# Repository paths exempt from CI's Quint verification jobs (`quint-part` and
+# `quint`), read by `scripts/ci_quint_exempt.py` through `just ci-changes`
+# (decision 0028).
+#
+# Format: one entry per line; blank lines and `#` comment lines are ignored.
+# Every entry is either:
+# - an exact repository-relative path (for example `README.md`), or
+# - `dir/**`, matching everything under `dir` by whole path components.
+# Any other form, an unreadable file or an empty list falls back to quint=true.
+#
+# Maintenance rule (decision 0028): a path joins this list only with evidence
+# that neither `changes`, `quint-part`, `quint` nor their `pixi-only` setup
+# reads it; a change that makes a Quint job read an exempt path removes it here
+# in the same change. Any path not listed here (including any new top-level
+# file or directory, `.config/`, `.github/`, `quint/`, `scripts/`, `tools/`,
+# `Justfile`, `pyproject.toml`, `pixi.lock`, `.gitignore`, `.gitattributes`,
+# `.editorconfig`, `rust-toolchain.toml`, `.pre-commit-config.yaml`,
+# `.pre-commit-fix.yaml`, `tools.txt` and `tools-source.txt`) runs the Quint
+# jobs.
+
+# Exempt directories
+.agents/**
+.claude/**
+.codex/**
+.scratch/**
+allium-skill-reference/**
+crates/**
+docs/**
+double/**
+fuzz/**
+loadgen/**
+tests/**
+tickets/**
+
+# Exempt root files
+.dockerignore
+.markdownlint-cli2.jsonc
+AGENTS.md
+CHANGELOG.md
+CLAUDE.md
+Cargo.lock
+Cargo.toml
+Dockerfile
+LICENSE
+README.md
+SECURITY.md
+_typos.toml
+clippy.toml
+deny.toml
+lychee.toml
+renovate.json
+rustfmt.toml
+rustqual.toml
+taplo.toml

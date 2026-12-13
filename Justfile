@@ -684,6 +684,19 @@ python-double:
     python -B -c 'import sys; v = sys.version.split()[0]; print("python-double: Python", v); sys.exit(0 if sys.version_info >= (3, 14) else "python-double: needs Python 3.14 or newer, found " + v)'
     PACHINKO_DOUBLE_SUITE=recipe python -B -m unittest discover -s double/tests -t double -p 'test*.py'
 
+# Classify whether a diff must run CI's Quint verification jobs (decision 0028):
+# prints `quint=true` or `quint=false` on stdout and one reason line on stderr,
+# failing closed to `quint=true` on any non-pull_request event, missing commit,
+# invalid/empty exempt list, empty diff or path outside the exempt list.
+ci-changes event base head list="scripts/quint-exempt-paths.txt":
+    @python -B scripts/ci_quint_exempt.py "$1" "$2" "$3" "$4"
+
+# Gate 22: unit tests for CI's Quint exempt-list classifier and pinned list
+# (decision 0028). Names the file explicitly with `-B` (no `__pycache__`, no
+# discovery). Offline and read-only.
+test-ci-changes:
+    python -B -m unittest scripts/tests/test_ci_quint_exempt.py
+
 check-links-online:
     prek run --all-files --hook-stage manual lychee-online
 

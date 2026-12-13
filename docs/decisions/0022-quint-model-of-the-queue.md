@@ -361,7 +361,11 @@ before it, the witnesses, and each mutant shard) and uploads its receipt; `quint
 receipts and runs `just verify-quint-join` with the Quint CLI alone, so a green `quint`
 job shows the same thing across several runners from one tree, joined by the receipts,
 failing closed if any part was left out of the matrix, failed, was cancelled or produced a
-missing, repeated, foreign or stale receipt.
+missing, repeated, foreign or stale receipt. Note of 2026-12-12 (T56): on a pull request
+where every changed path is on `scripts/quint-exempt-paths.txt`, CI's `changes` job
+publishes `quint=false` and skips both `quint-part` and `quint`
+([decision 0028](0028-ci-quint-exempt-paths.md)); a green `check` on such a pull request
+says nothing about the model or its base.
 It does not show safety beyond the bound or at other domains; liveness; that a property
 no mutant aims at would notice a wrong model, which today is nineteen of the forty-four;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
@@ -616,7 +620,9 @@ entry point; it does not hash the installed files. `just verify-quint` and `just
 `just install-quint-evaluator` as well, which CI's `quint-part` matrix legs install and
 run, while CI's `quint` join job installs the Quint CLI alone and runs
 `just verify-quint-join`; both `quint-part` and `quint` are among the `needs` of the
-required `check` job, so a branch whose model fails, cancels or omits a part fails `check`.
+required `check` job, so a branch whose model fails, cancels or omits a part fails `check`
+(on a pull request where every changed path is exempt, `changes` skips both under
+[decision 0028](0028-ci-quint-exempt-paths.md)).
 
 The model starts from an empty deployment. The properties it has and the lines under
 "Not yet modelled" move as the model grows. This record states the rules they move under,
@@ -633,6 +639,7 @@ which would make the transcription unnecessary.
 
 - [Decision 0002: Specifications decide behaviour](0002-specs-are-the-source-of-truth.md)
 - [Decision 0021: A project-managed Quint CLI](0021-project-managed-quint-cli.md)
+- [Decision 0028: Skip CI's Quint jobs only when every changed path is exempt](0028-ci-quint-exempt-paths.md)
 - [Specifications](../explanation/specifications.md)
 - [Work with the specifications](../how-to/work-with-the-specs.md)
 - [Quality gates](../reference/quality-gates.md)
