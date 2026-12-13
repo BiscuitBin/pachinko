@@ -395,6 +395,7 @@ fn refused(reply: (u16, Value), status: u16) -> String {
     body["error"].as_str().unwrap().to_owned()
 }
 
+// obligation: guarantee.PublishRefusals
 fn equal_rank_refused(client: &Client) {
     assert_eq!(client.send("GET", "/healthz", None), (200, json!("ok")));
     assert_eq!(client.lease("c1"), (204, Value::Null));
@@ -562,6 +563,7 @@ async fn a_nack_marks_a_held_record_without_redelivery_over_http() {
 // obligation: rule-failure.AckRepeats.6
 // obligation: rule-failure.NackMarksRecord.6
 // obligation: rule-failure.NackRepeats.6
+// obligation: guarantee.LeaseActionRefusals
 fn changed_mark_refused(client: &Client) {
     for key in ["k1", "k2"] {
         assert_eq!(client.publish("pk", key, 1, key.as_bytes()).0, 200);
@@ -655,6 +657,7 @@ async fn a_release_requeues_or_idles_the_pocket_over_http() {
 
 // scenario: S068 (exercised over HTTP; the library test owns it)
 // obligation: guarantee.ActionsNameTheirLease
+// obligation: guarantee.LeaseActionRefusals
 fn old_lease_fenced(client: &Client) {
     assert_eq!(client.publish("pk", "k", 1, b"v1").0, 200);
     let old = lease_of(&client.pull("c1", 10).1);
@@ -824,6 +827,7 @@ async fn the_lease_read_by_a_consumer_id_never_seen_before_answers_204() {
 // scenario: S097 (exercised over HTTP; the library test owns it)
 // obligation: guarantee.ConsumerIdAcceptedOnFirstUse
 // obligation: guarantee.ActionsNameTheirLease
+// obligation: guarantee.LeaseActionRefusals
 fn first_use_lease_actions(client: &Client) {
     assert_eq!(client.publish("pk", "k", 1, b"v").0, 200);
     let theirs = lease_of(&client.pull("c1", 10).1);
@@ -852,6 +856,37 @@ fn first_use_lease_actions(client: &Client) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_lease_action_by_a_consumer_id_never_seen_before_is_answered_by_the_lease_refusals() {
     serve_while(first_use_lease_actions).await;
+}
+
+// A consumer holding its own active lease sends a well-formed lease id never
+// issued across every lease route, including ack and nack on both a held key and
+// an unheld key: every request is refused 409 `lease_not_active`, and the
+// consumer's own lease and held record stay unchanged.
+// scenario: S115 (exercised over HTTP; the library test owns it)
+// obligation: guarantee.LeaseActionRefusals
+fn never_issued_lease_id(client: &Client) {
+    assert_eq!(client.publish("pk", "k", 1, b"v").0, 200);
+    assert_ne!(lease_of(&client.pull("c1", 10).1), UNKNOWN_LEASE);
+    let before = client.lease("c1");
+    assert_eq!(before.0, 200, "{before:?}");
+    // Step past the pull's millisecond so a request that extended the lease would show.
+    std::thread::sleep(Duration::from_millis(5));
+    for reply in [
+        client.ack("c1", UNKNOWN_LEASE, "k"),
+        client.ack("c1", UNKNOWN_LEASE, "absent"),
+        client.nack("c1", UNKNOWN_LEASE, "k"),
+        client.nack("c1", UNKNOWN_LEASE, "absent"),
+        client.renew("c1", UNKNOWN_LEASE),
+        client.release("c1", UNKNOWN_LEASE),
+    ] {
+        assert_eq!(refused(reply, 409), "lease_not_active");
+    }
+    assert_eq!(client.lease("c1"), before, "the refusals change nothing");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_over_http() {
+    serve_while(never_issued_lease_id).await;
 }
 
 /// Asserts `reply` is the refusal `status` with code `code`, its message

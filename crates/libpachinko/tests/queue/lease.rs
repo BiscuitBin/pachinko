@@ -174,6 +174,7 @@ fn renewals_do_not_stack() {
 // scenario: S052
 // obligation: rule-failure.Renew.2
 // obligation: transition-terminal.Lease.status
+// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn a_renew_of_an_ended_lease_is_rejected_and_moves_nothing() {
     let (mut fixture, lease) = short_lease();
@@ -295,6 +296,7 @@ fn a_release_idles_an_empty_pocket() {
 // obligation: rule-failure.ReleaseRequeuesPocket.2
 // obligation: rule-failure.ReleaseIdlesEmptyPocket.2
 // obligation: transition-terminal.Lease.status
+// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn a_second_release_is_rejected_and_a_release_at_the_grant_instant_is_legal() {
     let (mut fixture, lease) = short_lease();
@@ -306,6 +308,7 @@ fn a_second_release_is_rejected_and_a_release_at_the_grant_instant_is_legal() {
 
 // scenario: S068
 // obligation: guarantee.ActionsNameTheirLease
+// obligation: guarantee.LeaseActionRefusals
 // obligation: rule-failure.AckMarksRecord.2
 // obligation: rule-failure.AckRepeats.2
 // obligation: rule-failure.NackMarksRecord.2
@@ -342,6 +345,7 @@ fn a_consumer_that_re_claims_the_same_pocket_cannot_use_its_old_lease() {
 // obligation: rule-failure.ReleaseRequeuesPocket.3
 // obligation: rule-failure.ReleaseIdlesEmptyPocket.3
 // obligation: guarantee.ExclusivePocket
+// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn a_consumer_cannot_act_on_another_consumers_lease() {
     let mut fixture = two_pockets();
@@ -976,6 +980,7 @@ fn check_claim_id_refusals() {
 // obligation: rule-failure.Renew.1
 // obligation: rule-failure.ReleaseRequeuesPocket.1
 // obligation: rule-failure.ReleaseIdlesEmptyPocket.1
+// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn every_remaining_lease_action_and_claim_id_refusal_leaves_the_latest_time_alone() {
     let mut fixture = Fixture::new();
@@ -990,6 +995,34 @@ fn every_remaining_lease_action_and_claim_id_refusal_leaves_the_latest_time_alon
     check_active_lease_refusals(&mut fixture, lease, theirs);
     check_ended_lease_refusals(&mut fixture, lease);
     check_claim_id_refusals();
+}
+
+// scenario: S115
+// obligation: rule-failure.AckMarksRecord.1
+// obligation: rule-failure.AckRepeats.1
+// obligation: rule-failure.NackMarksRecord.1
+// obligation: rule-failure.NackRepeats.1
+// obligation: rule-failure.Renew.1
+// obligation: rule-failure.ReleaseRequeuesPocket.1
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.1
+// obligation: guarantee.LeaseActionRefusals
+#[test]
+fn a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes_nothing() {
+    let (mut fixture, own) = short_lease();
+    fixture.advance(3);
+    let never = next_uuid_v7(T0, own, 99).unwrap();
+    assert!(never.is_uuid_v7());
+    assert_ne!(never, own);
+    let not_active = LeaseActionError::LeaseNotActive(never);
+    // Key held by c1's own lease: the never-issued id is not passed over for `own`.
+    fixture.refused(&not_active, |f| f.ack("c1", never, "k"));
+    fixture.refused(&not_active, |f| f.nack("c1", never, "k"));
+    // Key no lease holds: `LeaseNotActive`, not `RecordNotHeld` (lease before record).
+    fixture.refused(&not_active, |f| f.ack("c1", never, "absent"));
+    fixture.refused(&not_active, |f| f.nack("c1", never, "absent"));
+    fixture.refused(&not_active, |f| f.renew("c1", never));
+    fixture.refused(&not_active, |f| f.release("c1", never));
+    assert_eq!(fixture.lease_view("c1").unwrap().lease_id, own);
 }
 
 // obligation: enum-comparable.PocketFate

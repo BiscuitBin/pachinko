@@ -103,6 +103,7 @@ fn an_ack_extends_the_lease() {
 // obligation: rule-failure.AckRepeats.3
 // obligation: rule-failure.AckRepeats.4
 // obligation: rule-failure.AckRepeats.5
+// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
     let mut fixture = Fixture::new();
@@ -111,6 +112,9 @@ fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
     fixture.publish("other", "x", 1, "x").unwrap();
     let lease = fixture.pull("c1", 1).lease;
     let theirs = fixture.pull("c2", 1).lease;
+    // Mark `x` in `other` with the opposing mark so `c1` acking `x` under `lease`
+    // (and under `theirs`) pins `RecordNotHeld` (and `LeaseNotYours`) before `MarkConflict`.
+    fixture.nack("c2", theirs, "x").unwrap();
     fixture.advance(500);
     // An id never seen before is judged by the lease it names, and `lease` is
     // `c1`'s (`ConsumerIdAcceptedOnFirstUse`).
@@ -352,6 +356,7 @@ fn a_nack_marks_the_held_version_without_redelivery_and_dead_letters_it_at_the_l
 // obligation: rule-failure.NackRepeats.3
 // obligation: rule-failure.NackRepeats.4
 // obligation: rule-failure.NackRepeats.5
+// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn rejected_nacks_change_nothing_and_create_no_dead_letter() {
     let mut fixture = Fixture::new();
@@ -360,6 +365,9 @@ fn rejected_nacks_change_nothing_and_create_no_dead_letter() {
     fixture.publish("other", "x", 1, "x").unwrap();
     let lease = fixture.pull("c1", 1).lease;
     let theirs = fixture.pull("c2", 1).lease;
+    // Mark `x` in `other` with the opposing mark so `c1` nacking `x` under `lease`
+    // (and under `theirs`) pins `RecordNotHeld` (and `LeaseNotYours`) before `MarkConflict`.
+    fixture.ack("c2", theirs, "x").unwrap();
     fixture.advance(500);
     // An id never seen before is judged by the lease it names, and `lease` is
     // `c1`'s (`ConsumerIdAcceptedOnFirstUse`).
@@ -450,6 +458,7 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
 // obligation: rule-failure.NackMarksRecord.6
 // obligation: rule-failure.NackRepeats.6
 // obligation: guarantee.MarksStandHoweverLeaseEnds
+// obligation: guarantee.LeaseActionRefusals
 #[test]
 fn a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing() {
     let (mut fixture, lease) = marked_both_ways();

@@ -1480,6 +1480,135 @@ Checks at step 6:
 
 ### Red tests and deliberate breaks (step 7)
 
+#### Double tests (red first at `868d6d5`, before any double code change)
+
+Committed alone at `868d6d5` across `double/tests/{test_ack_nack,test_coverage,test_deferral,test_expiry,test_interface,test_publish,test_pull,test_settle}.py`:
+
+- Split every `LeaseFenced` assertion into `LeaseNotActive` (ended lease or never-issued id) vs `LeaseNotYours` (other consumer's active lease), including `double/tests/test_pull.py` (`S095`, approved at Stop 1).
+- Renamed `EqualRankRefused` to `EqualRank` across `test_publish.py`, `test_deferral.py`, `test_expiry.py`, and `test_interface.py`.
+- Updated `S085` (`test_ack_nack.py`) to assert `MarkConflict` carries `(action, consumer_id, lease_id, record_key)`, has no `mark` attribute, and names neither `"acked"` nor `"nacked"` in its message; added opposing-mark setup in `S042` (`c2` nacks `"x"`) and `S049` (`c2` acks `"x"`) so `"x"` under `c1`'s lease pins `RecordNotHeld` before `MarkConflict` (and under `theirs` pins `LeaseNotYours` before `MarkConflict`).
+- Replaced the untagged `RenewRefusalTest` in `test_settle.py` with `NeverIssuedLeaseIdTest` (`# scenario: S115`) covering a consumer holding its own active lease sending `v7(0, 999)` across all six calls (`ack` held, `ack` absent, `nack` held, `nack` absent, `renew`, `release`), each asserting `LeaseNotActive` and whole-snapshot equality without duplicating `S097` or `S100` (T52-1 C09). Bumped `SCENARIO_COUNT` in `test_coverage.py` from `112` to `113` (and `test_interface.py` exception count from `12` to `13`).
+- `S098` (`double/tests/test_publish.py:422-461`) already asserts `clock.reads == reads` and `latest` unchanged on equal-rank refusals for queued, held, and deferred keys, so no duplicate equal-rank clock-read test was added.
+- Local `rg -n 'LeaseFenced|EqualRankRefused' double/tests` at `868d6d5`: `exit 1` (zero matches).
+
+Quoted real failures at `868d6d5` against the unchanged double (`PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`, `exit 1`):
+
+```text
+ERROR: tests (unittest.loader._FailedTest.tests)
+  File "/home/antigravity/BiscuitBin/pachinko/double/tests/test_ack_nack.py", line 17, in <module>
+    from pachinko_double.refusals import LeaseNotActive, LeaseNotYours, MarkConflict, RecordNotHeld
+ImportError: cannot import name 'LeaseNotActive' from 'pachinko_double.refusals'
+Ran 1 test in 0.002s
+FAILED (errors=1)
+```
+
+Each of the eight changed test modules run individually at `868d6d5` (`PYTHONPATH=double python3 -B -m unittest tests.<mod>`):
+
+- `tests.test_ack_nack` (`exit 1`): `ImportError: cannot import name 'LeaseNotActive' from 'pachinko_double.refusals'`
+- `tests.test_deferral` (`exit 1`): `ImportError: cannot import name 'EqualRank' from 'pachinko_double.refusals'`
+- `tests.test_expiry` (`exit 1`): `ImportError: cannot import name 'EqualRank' from 'pachinko_double.refusals'`
+- `tests.test_publish` (`exit 1`): `ImportError: cannot import name 'EqualRank' from 'pachinko_double.refusals'`
+- `tests.test_pull` (`exit 1`): `ImportError: cannot import name 'LeaseNotActive' from 'pachinko_double.refusals'`
+- `tests.test_settle` (`exit 1`): `ImportError: cannot import name 'LeaseNotActive' from 'pachinko_double.refusals'`
+- `tests.test_interface` (`exit 1`, `Ran 5 tests in 0.099s`, `FAILED (failures=3, errors=3)`):
+  - `AttributeError: module 'pachinko_double.exceptions' has no attribute 'EqualRank'` / `'LeaseNotActive'` / `'LeaseNotYours'`
+  - `AssertionError: Lists differ: [11, 7, 12] != [11, 7, 13]` (`test_the_lists_hold_11_7_and_13_names`)
+  - `AssertionError` in `test_each_namespace_lists_exactly_its_names_in_order` and `test_each_namespace_binds_no_public_name_it_does_not_list` (`EqualRankRefused` vs `EqualRank`, `LeaseFenced` vs `LeaseNotActive`/`LeaseNotYours`)
+- `tests.test_coverage` (`exit 1`, `Ran 20 tests in 0.160s`, `FAILED (failures=2, skipped=3)`):
+  - `test_every_scenario_tag_names_a_catalog_row`: `AssertionError: Lists differ: ['S115'] != []` (until step 9 adds `S115` to `docs/reference/testing.md`)
+  - `test_the_catalog_holds_113_scenarios`: `AssertionError: 112 != 113` (until step 9 updates `docs/reference/testing.md`)
+
+#### Rust library and HTTP tests (step 7b)
+
+- Added `S115` in `crates/libpachinko/tests/queue/lease.rs` (`a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes_nothing`, tagged with `// scenario: S115`, all seven `.1` `rule-failure` ids, and `// obligation: guarantee.LeaseActionRefusals`): consumer `"c1"` holding its own active lease `own` sends a well-formed UUIDv7 never issued (`next_uuid_v7(T0, own, 99).unwrap()`) across `ack` (held `"k"` and unheld `"absent"`), `nack` (held `"k"` and unheld `"absent"`), `renew`, and `release`, asserting `LeaseActionError::LeaseNotActive(never)` and whole `fixture.snapshot() == before` on each call without duplicating `S097` or `S100`.
+- Added `S115` wire driver and test in `crates/pachinko/tests/http.rs` (`never_issued_lease_id` / `a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_over_http`, tagged `// scenario: S115 (exercised over HTTP; the library test owns it)` and `// obligation: guarantee.LeaseActionRefusals`): consumer `"c1"` holding its own active lease sends `UNKNOWN_LEASE` across all six routes (`ack`/`nack` on `"k"` and `"absent"`, `renew`, `release`), asserting 409 `lease_not_active` with non-empty message and unchanged `client.lease("c1")` reply after a 5 ms sleep.
+- Added opposing-mark setup in `S042` (`fixture.nack("c2", theirs, "x").unwrap()`) and `S049` (`fixture.ack("c2", theirs, "x").unwrap()`) in `crates/libpachinko/tests/queue/settle.rs` so `"x"` under `c1`'s lease pins `RecordNotHeld` before `MarkConflict` (and under `theirs` pins `LeaseNotYours` before `MarkConflict`).
+- Placed `// obligation: guarantee.PublishRefusals` on `publish.rs` (`S017`, `S083`, `S098`) and `http.rs` (`equal_rank_refused`), and `// obligation: guarantee.LeaseActionRefusals` on `settle.rs` (`S042`, `S049`, `S085`), `lease.rs` (`S052`, `S057`, `S068`, `S070`, `S100`, `S115`), `expiry.rs` (`S069`), `identity.rs` (`S097`), and `http.rs` (`changed_mark_refused`, `old_lease_fenced`, `first_use_lease_actions`, `never_issued_lease_id`) per T52-1 C08. Asserted nothing about the clock of a Rust publish refused for an equal rank.
+- Local checks at step 7b:
+  - `rustfmt --edition 2024 --config-path rustfmt.toml --check` on all six touched Rust test files: `exit 0`.
+  - Code-line counts (against `rustqual.toml`'s `[tests] file_length = 1000`): `lease.rs` `819`, `settle.rs` `481`, `http.rs` `995`.
+  - Distinct tagged `rule-failure` ids of the seven lease rules: still `37` (every `.1` id count rose by +1 from `S115`).
+
+#### Rust deliberate breaks (offline crates.io cache absent in builder sandbox)
+
+- `MANAGER TO RUN:` `just test`, `just clippy`, `just metrics` on this commit, plus the three temporary deliberate breaks below (revert each after quoting the failure, then re-run `just test` to confirm the restored pass):
+
+##### Break A (`MANAGER TO RUN:`)
+
+Return `LeaseNotYours` instead of `LeaseNotActive` when an id is not in the active registry (`crates/libpachinko/src/queue/leases.rs`), showing both `S115` library (`lease.rs`) and `S115` wire (`http.rs`) fail:
+
+```diff
+diff --git a/crates/libpachinko/src/queue/leases.rs b/crates/libpachinko/src/queue/leases.rs
+--- a/crates/libpachinko/src/queue/leases.rs
++++ b/crates/libpachinko/src/queue/leases.rs
+@@ -138,7 +138,7 @@ impl LeaseRegistry {
+         let lease = self
+             .active
+             .get(&id)
+-            .ok_or(LeaseActionError::LeaseNotActive(id))?;
++            .ok_or(LeaseActionError::LeaseNotYours(id))?;
+         if &lease.consumer_id != consumer_id {
+             return Err(LeaseActionError::LeaseNotYours(id));
+         }
+@@ -155,7 +155,7 @@ impl LeaseRegistry {
+         at: impl FnOnce() -> Timestamp,
+     ) -> Result<(Lease, Timestamp), LeaseActionError> {
+         let Entry::Occupied(entry) = self.active.entry(id) else {
+-            return Err(LeaseActionError::LeaseNotActive(id));
++            return Err(LeaseActionError::LeaseNotYours(id));
+         };
+         if &entry.get().consumer_id != consumer_id {
+             return Err(LeaseActionError::LeaseNotYours(id));
+```
+
+##### Break B (`MANAGER TO RUN:`)
+
+Check the consumer's held records before the lease refusal on an unheld key (`crates/libpachinko/src/queue/settle.rs`), showing `S115`'s unheld-key (`"absent"`) ack/nack case bites in both `lease.rs` and `http.rs` while the held-key case alone would pass:
+
+```diff
+diff --git a/crates/libpachinko/src/queue/settle.rs b/crates/libpachinko/src/queue/settle.rs
+--- a/crates/libpachinko/src/queue/settle.rs
++++ b/crates/libpachinko/src/queue/settle.rs
+@@ -121,7 +121,17 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
+         record_key: &RecordKey,
+         mark: Mark,
+     ) -> Result<Timestamp, LeaseActionError> {
+-        let pocket_key = self.authorise(consumer_id, lease)?;
++        let pocket_key = match self.authorise(consumer_id, lease) {
++            Ok(pocket_key) => pocket_key,
++            Err(err) => {
++                if let Some(view) = self.lease_view(consumer_id)
++                    && !view.records.iter().any(|r| &r.key == record_key)
++                {
++                    return Err(LeaseActionError::RecordNotHeld(record_key.clone()));
++                }
++                return Err(err);
++            }
++        };
+         let stored = self
+             .pockets
+             .mark_of(&pocket_key, record_key)
+```
+
+##### Break C (`MANAGER TO RUN:`)
+
+Report `MarkConflict` instead of `RecordNotHeld` when `mark_of` finds no held record (`crates/libpachinko/src/queue/settle.rs`), showing `S042` and `S049` bite on `RecordNotHeld` before `MarkConflict`:
+
+```diff
+diff --git a/crates/libpachinko/src/queue/settle.rs b/crates/libpachinko/src/queue/settle.rs
+--- a/crates/libpachinko/src/queue/settle.rs
++++ b/crates/libpachinko/src/queue/settle.rs
+@@ -125,7 +125,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
+         let stored = self
+             .pockets
+             .mark_of(&pocket_key, record_key)
+-            .ok_or_else(|| LeaseActionError::RecordNotHeld(record_key.clone()))?;
++            .ok_or_else(|| LeaseActionError::MarkConflict(record_key.clone()))?;
+         let first = stored == Mark::Unsettled;
+         if !first && stored != mark {
+             return Err(LeaseActionError::MarkConflict(record_key.clone()));
+```
+
 ### The code, the notes and the handbook (steps 8 and 9)
 
 ### The closing merge, adversarial review T52-3 and Verification (step 10)
