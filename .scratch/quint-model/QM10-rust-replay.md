@@ -19,6 +19,14 @@ join, a joined set or a publisher id speaks of a model that no longer has one. T
 recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
 (`quint/verify.txt`).
 
+**Note of 2026-12-12.** T47 landed `StartDeployment`, which creates the Queue with
+`next_position: 0`, so the specification now fixes the first position. The model's
+`emptyDeployment` sets it to 0 and `firstPosition` is gone. No property of the model
+reads an absolute position, and no mutant changes the first one, so nothing in
+`just verify-quint` fixes that value. The comparison of `next_position` in a fixture's
+first state with the Rust's, which this ticket owns, is the check on that value. It
+stays, and so does the control in Verification that sets the field to 99.
+
 **Note of 2026-12-08.** After QM18 CI no longer runs `just verify-quint` whole. It runs the
 recipe's parts, one job each, and joins their receipts. A step
 added only at the end of `scripts/verify-quint.sh`, as `just quint-traces diff` is below,
