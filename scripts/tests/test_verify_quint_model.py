@@ -130,10 +130,20 @@ def make_receipt(path, part_blocks, seconds=1):
 
 
 class CutAndPartitionTests(unittest.TestCase):
-    def test_helper_cli_subprocess_entry_point(self):
-        res = run_helper_subprocess("not-a-subcommand")
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("verify-quint: FAILED: usage:", res.stdout)
+    def test_helper_cli_subprocess_refused_usage_and_cut(self):
+        bad_usage = run_helper_subprocess("not-a-subcommand")
+        self.assertEqual(bad_usage.returncode, 1)
+        self.assertIn("verify-quint: FAILED: usage:", bad_usage.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "slugs")
+            out_dir = os.path.join(tmp, "mcut")
+            os.mkdir(out_dir)
+            write_lines(src, SAMPLE_SLUGS_29[:3])
+            bad_cut = run_helper_subprocess("cut", src, "4", out_dir)
+            self.assertEqual(bad_cut.returncode, 1)
+            self.assertIn("verify-quint: FAILED:", bad_cut.stdout)
+            self.assertIn("more shards than", bad_cut.stdout)
 
     def test_cut_and_partition_plain_names(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -373,7 +383,7 @@ class JoinMutantShardsTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertEqual(read_lines(out), ["runs 10", "receipts 4", "seconds 11"])
 
-    def test_join_refuses_swapped_mutant_parts(self):
+    def test_join_refuses_swapped_mutant_parts_and_subprocess_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             args, rdir, _out, _mshards, _mfile = self.build_fixture(
                 tmp,
@@ -389,8 +399,9 @@ class JoinMutantShardsTests(unittest.TestCase):
             write_lines(r1, ["part pachinko_walk.mutants-2of4" if l == "part pachinko_walk.mutants-1of4" else l for l in t1])
             write_lines(r2, ["part pachinko_walk.mutants-1of4" if l == "part pachinko_walk.mutants-2of4" else l for l in t2])
 
-            res = run_helper(*args)
+            res = run_helper_subprocess(*args)
             self.assertEqual(res.returncode, 1)
+            self.assertIn("verify-quint: FAILED:", res.stdout)
             self.assertIn("belongs to another part", res.stdout)
             self.assertIn("pachinko_walk.mutants-2of4", res.stdout)
 
@@ -406,7 +417,6 @@ class JoinMutantShardsTests(unittest.TestCase):
             mcut_dir = args[8]
             slugs_path = os.path.join(mcut_dir, "pachinko_walk.slugs")
             slugs = read_lines(slugs_path)
-            # Reorder slugs in pachinko_walk.slugs so it disagrees with mutants.expected
             write_lines(slugs_path, list(reversed(slugs)))
 
             res = run_helper(*args)
@@ -523,7 +533,7 @@ class JoinMutantShardsTests(unittest.TestCase):
 
 
 class Gate21UnittestGuardTests(unittest.TestCase):
-    """Verifies scripts/check-quint.sh step 4 refuses skips, expected failures, and unexpected successes."""
+    """Verifies scripts/check-quint.sh step 4 guards against silent test skips and bad counts."""
 
     def extract_check_quint_snippet(self):
         with open(CHECK_QUINT, encoding="utf-8") as handle:
@@ -536,13 +546,27 @@ class Gate21UnittestGuardTests(unittest.TestCase):
         self.assertIsNotNone(match, "could not locate step 4 python snippet in scripts/check-quint.sh")
         return match.group(1)
 
-    def run_gate_snippet(self, test_body):
+    def extract_count_guard(self):
+        with open(CHECK_QUINT, encoding="utf-8") as handle:
+            text = handle.read()
+        match = re.search(
+            r"(case \$helper_tests in.*?esac)",
+            text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "could not locate helper_tests count guard in scripts/check-quint.sh")
+        return match.group(1)
+
+    def run_gate_snippet(self, files_map):
         snippet = self.extract_check_quint_snippet()
         with tempfile.TemporaryDirectory() as tmp:
             tests_dir = os.path.join(tmp, "scripts", "tests")
             os.makedirs(tests_dir)
-            with open(os.path.join(tests_dir, "test_sample.py"), "w", encoding="utf-8") as handle:
-                handle.write(test_body)
+            for rel_name, body in files_map.items():
+                path = os.path.join(tests_dir, rel_name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(body)
             return subprocess.run(
                 [sys.executable, "-I", "-B", "-c", snippet],
                 cwd=tmp,
@@ -551,47 +575,81 @@ class Gate21UnittestGuardTests(unittest.TestCase):
                 check=False,
             )
 
-    def test_gate21_accepts_passing_and_refuses_skip_xfail_xpass(self):
-        ok = self.run_gate_snippet(
+    def test_gate21_accepts_passing_and_refuses_skip_xfail_xpass_and_bad_module_name(self):
+        passing_body = (
             "import unittest\n"
             "class T(unittest.TestCase):\n"
             "    def test_ok(self):\n"
             "        self.assertTrue(True)\n"
         )
+        ok = self.run_gate_snippet({"test_sample.py": passing_body})
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertEqual(ok.stdout.strip(), "1")
 
         skipped = self.run_gate_snippet(
-            "import unittest\n"
-            "class T(unittest.TestCase):\n"
-            "    def test_ok(self):\n"
-            "        self.assertTrue(True)\n"
-            "    @unittest.skip('not now')\n"
-            "    def test_skip(self):\n"
-            "        pass\n"
+            {
+                "test_sample.py": (
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_ok(self):\n"
+                    "        self.assertTrue(True)\n"
+                    "    @unittest.skip('not now')\n"
+                    "    def test_skip(self):\n"
+                    "        pass\n"
+                )
+            }
         )
         self.assertEqual(skipped.returncode, 1)
         self.assertEqual(skipped.stdout.strip(), "")
 
         xfail = self.run_gate_snippet(
-            "import unittest\n"
-            "class T(unittest.TestCase):\n"
-            "    @unittest.expectedFailure\n"
-            "    def test_xfail(self):\n"
-            "        self.fail('expected')\n"
+            {
+                "test_sample.py": (
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    @unittest.expectedFailure\n"
+                    "    def test_xfail(self):\n"
+                    "        self.fail('expected')\n"
+                )
+            }
         )
         self.assertEqual(xfail.returncode, 1)
         self.assertEqual(xfail.stdout.strip(), "")
 
         xpass = self.run_gate_snippet(
-            "import unittest\n"
-            "class T(unittest.TestCase):\n"
-            "    @unittest.expectedFailure\n"
-            "    def test_xpass(self):\n"
-            "        pass\n"
+            {
+                "test_sample.py": (
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    @unittest.expectedFailure\n"
+                    "    def test_xpass(self):\n"
+                    "        pass\n"
+                )
+            }
         )
         self.assertEqual(xpass.returncode, 1)
         self.assertEqual(xpass.stdout.strip(), "")
+
+        bad_name = self.run_gate_snippet(
+            {
+                "test_sample.py": passing_body,
+                "test_bad-name.py": passing_body,
+            }
+        )
+        self.assertEqual(bad_name.returncode, 1)
+        self.assertIn("test_bad-name.py", bad_name.stderr)
+        self.assertIn("not a Python module name", bad_name.stderr)
+        self.assertEqual(bad_name.stdout.strip(), "")
+
+    def test_gate21_count_guard_requires_positive_whole_number(self):
+        guard = self.extract_count_guard()
+        script = f'fail() {{ printf "FAIL: %s\\n" "$*" >&2; exit 1; }}\nhelper_tests=$1\n{guard}\n'
+        for good in ("1", "20", "105"):
+            res = subprocess.run(["sh", "-c", script, "sh", good], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, f"expected {good!r} accepted: {res.stderr}")
+        for bad in ("", "0", "01", "-1", "1\n2", "abc", "1 "):
+            res = subprocess.run(["sh", "-c", script, "sh", bad], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 1, f"expected {bad!r} refused")
 
 
 def build_synthetic_ast(instances):
@@ -737,33 +795,14 @@ if sub == "verify":
             break
         i += 1
 
-    expected_bounds = json.loads(os.environ["FAKE_EXPECTED_BOUNDS"])
-    if main_inst not in expected_bounds:
-        sys.stderr.write(f"fake verify: unexpected --main={main_inst!r}\\n")
-        sys.exit(2)
-    if max_steps != str(expected_bounds[main_inst]):
-        sys.stderr.write(
-            f"fake verify: --max-steps={max_steps!r} != expected {expected_bounds[main_inst]!r} for {main_inst}\\n"
-        )
-        sys.exit(2)
-
-    with open(model_path, "r", encoding="utf-8") as handle:
-        content = handle.read()
-
-    is_mutant = (os.sep + "m" + os.sep) in model_path
-    if is_mutant:
-        slug = os.path.basename(os.path.dirname(os.path.dirname(model_path)))
+    mutated_lines = None
+    if os.path.isfile(model_path):
+        with open(model_path, "r", encoding="utf-8") as handle:
+            content = handle.read()
         mutated_lines = [line for line in content.splitlines() if line.startswith("mutated ")]
-        if mutated_lines != [f"mutated {slug}"]:
-            sys.stderr.write(
-                f"fake verify: {model_path} has mutated lines {mutated_lines!r}, expected ['mutated {slug}']\\n"
-            )
-            sys.exit(2)
-    else:
-        if any(line.startswith("mutated ") for line in content.splitlines()):
-            sys.stderr.write(f"fake verify: unpatched run received mutated model {model_path}\\n")
-            sys.exit(2)
 
+    # Log the call FIRST, before any check, so pre-run refusal tests and
+    # call-by-call assertions observe every verify invocation unconditionally.
     log_path = os.environ.get("FAKE_VERIFY_LOG")
     if log_path:
         with open(log_path, "a", encoding="utf-8") as handle:
@@ -775,10 +814,37 @@ if sub == "verify":
                         "max_steps": max_steps,
                         "invariants": invariants,
                         "observation": observation,
+                        "mutated_lines": mutated_lines,
                     }
                 )
                 + "\\n"
             )
+
+    expected_bounds = json.loads(os.environ["FAKE_EXPECTED_BOUNDS"])
+    if main_inst not in expected_bounds:
+        sys.stderr.write(f"fake verify: unexpected --main={main_inst!r}\\n")
+        sys.exit(2)
+    if max_steps != str(expected_bounds[main_inst]):
+        sys.stderr.write(
+            f"fake verify: --max-steps={max_steps!r} != expected {expected_bounds[main_inst]!r} for {main_inst}\\n"
+        )
+        sys.exit(2)
+    if mutated_lines is None:
+        sys.stderr.write(f"fake verify: model file missing: {model_path}\\n")
+        sys.exit(2)
+
+    is_mutant = (os.sep + "m" + os.sep) in model_path
+    if is_mutant:
+        slug = os.path.basename(os.path.dirname(os.path.dirname(model_path)))
+        if mutated_lines != [f"mutated {slug}"]:
+            sys.stderr.write(
+                f"fake verify: {model_path} has mutated lines {mutated_lines!r}, expected ['mutated {slug}']\\n"
+            )
+            sys.exit(2)
+    else:
+        if mutated_lines:
+            sys.stderr.write(f"fake verify: unpatched run received mutated model {model_path}\\n")
+            sys.exit(2)
 
     target = fire_once("FAKE_MUTATE_ON_VERIFY")
     if target:
@@ -789,6 +855,10 @@ if sub == "verify":
     if add_patch:
         with open(add_patch, "w", encoding="utf-8", newline="\\n") as handle:
             handle.write(os.environ["FAKE_ADD_PATCH_CONTENT"])
+
+    del_target = fire_once("FAKE_DELETE_ON_VERIFY")
+    if del_target and os.path.exists(del_target):
+        os.unlink(del_target)
 
     print("No running Apalache server found, launching...")
     print(f"Launching Apalache server on localhost:{port}")
@@ -851,6 +921,7 @@ def reset_hooks(tmp, env):
         "FAKE_MUTATE_ON_VERIFY",
         "FAKE_ADD_PATCH_ON_VERIFY",
         "FAKE_ADD_PATCH_CONTENT",
+        "FAKE_DELETE_ON_VERIFY",
     ):
         env.pop(key, None)
     for entry in os.listdir(tmp):
@@ -927,56 +998,104 @@ class RunnerHarnessMixin:
         self.assertEqual(read_verify_calls(verify_log), [], "pre-run refusal must make zero verify calls")
         self.assertEqual(os.listdir(receipts_dir), [], "pre-run refusal must leave receipts empty")
 
+    def assert_verify_log_matches(self, calls, expected_calls):
+        """Compares the logged verify calls call by call against expected tuples:
+        (file_suffix, main_inst, max_steps, mutated_lines, invariants, observation).
+        """
+        self.assertEqual(len(calls), len(expected_calls), f"got {len(calls)} verify calls, expected {len(expected_calls)}: {calls!r}")
+        for idx, (got, want) in enumerate(zip(calls, expected_calls)):
+            suffix, want_main, want_steps, want_mutated, want_invs, want_obs = want
+            self.assertTrue(
+                got["file"].endswith(suffix),
+                f"call {idx}: file {got['file']!r} does not end with {suffix!r}",
+            )
+            self.assertEqual(got["main"], want_main, f"call {idx}: wrong --main")
+            self.assertEqual(got["max_steps"], str(want_steps), f"call {idx}: wrong --max-steps")
+            self.assertEqual(got["mutated_lines"], want_mutated, f"call {idx}: wrong patched copy contents")
+            self.assertEqual(got["invariants"], want_invs, f"call {idx}: wrong invariants")
+            self.assertEqual(got["observation"], want_obs, f"call {idx}: wrong observation")
+
 
 class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
     def test_runner_parts_join_and_whole_across_shells(self):
+        # Use another instance name (pachinko_alt) and a bound other than 5 (3),
+        # with 2 pass shards and 2 mutant shards, and run --whole under every shell.
+        inst = "pachinko_alt"
+        bound = 3
         patches = [
-            ("qm01-first", "pachinko_walk", "Alpha"),
-            ("qm02-second", "pachinko_walk", "Alpha"),
-            ("qm03-third", "pachinko_walk", "Alpha"),
+            ("qm01-first", inst, "Alpha"),
+            ("qm02-second", inst, "Alpha"),
+            ("qm03-third", inst, "Alpha"),
         ]
+        all_props = ["effect_StepOne", "FiredMatchesGuards", "UnansweredStepChangesNothing", "Alpha"]
+        shard1_props = ["effect_StepOne", "UnansweredStepChangesNothing"]
+        shard2_props = ["FiredMatchesGuards", "Alpha"]
         shells = self.available_shells()
         sh_a = shells[0]
         sh_b = shells[-1]
+
         with tempfile.TemporaryDirectory() as tmp:
             root, model_dir, receipts_dir, verify_log, env = self.make_workspace(
                 tmp,
-                ["pachinko_walk"],
-                {"pachinko_walk": 5},
-                ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"],
+                [inst],
+                {inst: bound},
+                [f"{inst} max-steps={bound}", f"{inst} pass-shards=2", f"{inst} mutant-shards=2"],
                 patches,
             )
-            # Whole mode (dash): 1 canary + 1 pass + 1 witness + 3 mutants = 6 runs, 1 receipt
-            whole = self.run_runner(sh_a, env, "--whole", model_dir)
-            self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
-            self.assertIn("6 runs, 1 receipt", whole.stdout)
-            caught = [
-                line.split(": caught by ", 1)[0].replace("verify-quint: ", "")
-                for line in whole.stdout.splitlines()
-                if ": caught by " in line
+            expected_whole_calls = [
+                ("model/pachinko.qnt", inst, bound, [], all_props + ["Canary"], None),
+                ("model/pachinko.qnt", inst, bound, [], shard1_props, None),
+                ("model/pachinko.qnt", inst, bound, [], shard2_props, None),
+                ("model/pachinko.qnt", inst, bound, [], [], "witness_StepOne"),
+                ("m/qm01-first/quint/pachinko.qnt", inst, bound, ["mutated qm01-first"], ["Alpha"], None),
+                ("m/qm03-third/quint/pachinko.qnt", inst, bound, ["mutated qm03-third"], ["Alpha"], None),
+                ("m/qm02-second/quint/pachinko.qnt", inst, bound, ["mutated qm02-second"], ["Alpha"], None),
             ]
-            self.assertEqual(caught, ["qm01-first", "qm03-third", "qm02-second"])
-            whole_calls = read_verify_calls(verify_log)
-            self.assertEqual(len(whole_calls), 6)
-            self.assertTrue(all(c["main"] == "pachinko_walk" and c["max_steps"] == "5" for c in whole_calls))
+            # Whole mode under EACH available shell: 1 canary + 2 pass + 1 witness + 3 mutants = 7 runs
+            for shell in shells:
+                reset_hooks(root, env)
+                whole = self.run_runner(shell, env, "--whole", model_dir)
+                self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
+                self.assertIn("7 runs, 1 receipt", whole.stdout)
+                caught = [
+                    line.split(": caught by ", 1)[0].replace("verify-quint: ", "")
+                    for line in whole.stdout.splitlines()
+                    if ": caught by " in line
+                ]
+                self.assertEqual(caught, ["qm01-first", "qm03-third", "qm02-second"])
+                self.assert_verify_log_matches(read_verify_calls(verify_log), expected_whole_calls)
 
-            # Parts split across both shells into one receipts directory, then joined under sh_b:
-            # 1*(1+1) + 1 + 3 = 6 runs, 4 receipts
+            # Parts (2 pass shards + witnesses + 2 mutant shards) across shells, then --join:
+            # 2*(1+1) + 1 + 3 = 8 runs, 5 receipts
             reset_hooks(root, env)
             for shell, part in (
-                (sh_a, "pachinko_walk.pass-1of1"),
-                (sh_a, "pachinko_walk.witnesses"),
-                (sh_a, "pachinko_walk.mutants-1of2"),
-                (sh_b, "pachinko_walk.mutants-2of2"),
+                (sh_a, f"{inst}.pass-1of2"),
+                (sh_b, f"{inst}.pass-2of2"),
+                (sh_a, f"{inst}.witnesses"),
+                (sh_a, f"{inst}.mutants-1of2"),
+                (sh_b, f"{inst}.mutants-2of2"),
             ):
                 res = self.run_runner(shell, env, "--part", part, receipts_dir, model_dir)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            expected_parts_calls = [
+                ("model/pachinko.qnt", inst, bound, [], all_props + ["Canary"], None),
+                ("model/pachinko.qnt", inst, bound, [], shard1_props, None),
+                ("model/pachinko.qnt", inst, bound, [], all_props + ["Canary"], None),
+                ("model/pachinko.qnt", inst, bound, [], shard2_props, None),
+                ("model/pachinko.qnt", inst, bound, [], [], "witness_StepOne"),
+                ("m/qm01-first/quint/pachinko.qnt", inst, bound, ["mutated qm01-first"], ["Alpha"], None),
+                ("m/qm03-third/quint/pachinko.qnt", inst, bound, ["mutated qm03-third"], ["Alpha"], None),
+                ("m/qm02-second/quint/pachinko.qnt", inst, bound, ["mutated qm02-second"], ["Alpha"], None),
+            ]
+            self.assert_verify_log_matches(read_verify_calls(verify_log), expected_parts_calls)
+
             joined = self.run_runner(sh_b, env, "--join", receipts_dir, model_dir)
             self.assertEqual(joined.returncode, 0, joined.stdout + joined.stderr)
-            self.assertIn("6 runs, 4 receipts", joined.stdout)
+            self.assertIn("8 runs, 5 receipts", joined.stdout)
 
     def test_runner_second_instance_without_patches_and_default_1of1(self):
-        # Review finding (a): dispatch counts patches of requested instance, not the loop's last
+        # Review finding (a): dispatch counts patches of requested instance, not the loop's last,
+        # and explicit mutant-shards for a patchless instance fails in BOTH instance orders.
         patches = [("qm01-first", "pachinko_walk", "Alpha")]
         shells = self.available_shells()
         for idx, instances in enumerate((
@@ -993,22 +1112,24 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
                     [f"{inst} max-steps={5 if inst == 'pachinko_walk' else 4}" for inst in instances],
                     patches,
                 )
-                # Without mutant-shards line, pachinko_walk.mutants-1of1 succeeds
                 ok = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of1", receipts_dir, model_dir)
                 self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
                 self.assertIn("1 runs; a receipt, not a verdict", ok.stdout)
+                self.assert_verify_log_matches(
+                    read_verify_calls(verify_log),
+                    [("m/qm01-first/quint/pachinko.qnt", "pachinko_walk", 5, ["mutated qm01-first"], ["Alpha"], None)],
+                )
 
-                # Fresh receipts dir and verify log for pre-run refusals
                 clear_dir(receipts_dir)
                 reset_hooks(root, env)
                 bad = self.run_runner(shell, env, "--part", f"{empty_inst}.mutants-1of1", receipts_dir, model_dir)
                 self.assert_pre_run_refusal(bad, verify_log, receipts_dir, "is not a part of")
 
-                if idx == 0:
-                    verify_txt = os.path.join(model_dir, "verify.txt")
-                    write_lines(verify_txt, read_lines(verify_txt) + [f"{empty_inst} mutant-shards=1"])
-                    bad_cfg = self.run_runner(shell, env, "--join", receipts_dir, model_dir)
-                    self.assert_pre_run_refusal(bad_cfg, verify_log, receipts_dir, "more shards than")
+                verify_txt = os.path.join(model_dir, "verify.txt")
+                write_lines(verify_txt, read_lines(verify_txt) + [f"{empty_inst} mutant-shards=1"])
+                reset_hooks(root, env)
+                bad_cfg = self.run_runner(shell, env, "--join", receipts_dir, model_dir)
+                self.assert_pre_run_refusal(bad_cfg, verify_log, receipts_dir, "more shards than")
 
     def test_runner_mutant_shards_validation_and_per_shard_checks(self):
         patches = [
@@ -1028,7 +1149,6 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
             p2 = os.path.join(model_dir, "mutants", "qm02-second.patch")
             good_p2 = make_patch_text("qm02-second", "pachinko_walk", "Alpha", 4)
 
-            # verify.txt validation failures (all pre-run: 0 verify calls, empty receipts)
             for lines, mode_args, expected in (
                 (["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=0"], ("--join", receipts_dir, model_dir), "count of 0 mutant shards"),
                 (["pachinko_walk max-steps=5", "pachinko_other mutant-shards=1"], ("--join", receipts_dir, model_dir), "which the model does not have"),
@@ -1040,7 +1160,6 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
                 res = self.run_runner(shell, env, *mode_args)
                 self.assert_pre_run_refusal(res, verify_log, receipts_dir, expected)
 
-            # Wrong count / out-of-range part names
             write_lines(verify_txt, ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"])
             for bad_part in (
                 "pachinko_walk.mutants-1of1",
@@ -1051,7 +1170,6 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
                 res = self.run_runner(shell, env, "--part", bad_part, receipts_dir, model_dir)
                 self.assert_pre_run_refusal(res, verify_log, receipts_dir, "is not a part of")
 
-            # Broken hunk in shard 2: shard 1 succeeds, shard 2 and whole fail before any verify
             with open(p2, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(
                     "# mutant: broken\n# instance: pachinko_walk\n# property: Alpha\n"
@@ -1061,7 +1179,10 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
             reset_hooks(root, env)
             ok1 = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
             self.assertEqual(ok1.returncode, 0, ok1.stdout + ok1.stderr)
-            self.assertEqual(len(read_verify_calls(verify_log)), 1)
+            self.assert_verify_log_matches(
+                read_verify_calls(verify_log),
+                [("m/qm01-first/quint/pachinko.qnt", "pachinko_walk", 5, ["mutated qm01-first"], ["Alpha"], None)],
+            )
 
             clear_dir(receipts_dir)
             reset_hooks(root, env)
@@ -1072,7 +1193,6 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
             fail_whole = self.run_runner(shell, env, "--whole", model_dir)
             self.assert_pre_run_refusal(fail_whole, verify_log, receipts_dir, "does not apply")
 
-            # Unknown header kind in shard 2 fails BOTH mutants parts before any verify
             with open(p2, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write("# owner: nobody\n" + good_p2)
             for part_name in ("pachinko_walk.mutants-1of2", "pachinko_walk.mutants-2of2"):
@@ -1080,7 +1200,6 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
                 bad_hdr = self.run_runner(shell, env, "--part", part_name, receipts_dir, model_dir)
                 self.assert_pre_run_refusal(bad_hdr, verify_log, receipts_dir, "is of a kind this recipe does not know")
 
-            # Review finding (b): NUL byte in another shard's hunk fails every mutants part
             with open(p2, "wb") as handle:
                 handle.write(good_p2.encode("utf-8") + b"\x00")
             reset_hooks(root, env)
@@ -1169,6 +1288,7 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             ("qm02-second", "pachinko_walk", "Alpha"),
         ]
         good_model = [f"line {i}" for i in range(1, 30)]
+        good_verify = ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"]
         good_p1 = make_patch_text("qm01-first", "pachinko_walk", "Alpha", 1)
         good_p2 = make_patch_text("qm02-second", "pachinko_walk", "Alpha", 4)
         extra_patch_text = make_patch_text("qm03-added", "pachinko_walk", "Alpha", 7)
@@ -1178,7 +1298,7 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
                 tmp,
                 ["pachinko_walk"],
                 {"pachinko_walk": 5},
-                ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"],
+                good_verify,
                 patches,
             )
             model_path = os.path.join(model_dir, "pachinko.qnt")
@@ -1187,8 +1307,7 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             p2 = os.path.join(model_dir, "mutants", "qm02-second.patch")
             p3 = os.path.join(model_dir, "mutants", "qm03-added.patch")
 
-            # 1. Lasting edit of the model during `quint parse` (before first run):
-            #    caught because digests are taken BEFORE `quint parse`.
+            # 1. Model edited during `quint parse` in --part pass-1of1.
             reset_hooks(root, env)
             env["FAKE_MUTATE_ON_PARSE"] = model_path
             res = self.run_runner(shell, env, "--part", "pachinko_walk.pass-1of1", receipts_dir, model_dir)
@@ -1198,9 +1317,17 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             self.assertEqual(os.listdir(receipts_dir), [])
             write_lines(model_path, good_model)
 
-            # 2. Lasting edit of a used patch's header during `typecheck` (in
-            #    check_mutant_patches): caught because patches are hashed BEFORE
-            #    read_mutant_headers (leaving no window between first read and hash).
+            # 2. Model edited during `verify` in --part pass-1of1.
+            reset_hooks(root, env)
+            env["FAKE_MUTATE_ON_VERIFY"] = model_path
+            res = self.run_runner(shell, env, "--part", "pachinko_walk.pass-1of1", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("pachinko.qnt", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+            write_lines(model_path, good_model)
+
+            # 3. Owned patch header edited during `typecheck` in --part mutants-1of2.
             reset_hooks(root, env)
             env["FAKE_MUTATE_ON_TYPECHECK"] = p1
             res = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
@@ -1211,17 +1338,40 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             with open(p1, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(good_p1)
 
-            # 3. Other shard's patch changed during --part mutants-1of2 verify: succeeds.
+            # 4. Owned patch edited or deleted during `verify` in --part mutants-1of2.
+            # Deleting p1 must name qm01-first.patch (proving patch digests run before
+            # the mutants/ listing, which is read last).
+            reset_hooks(root, env)
+            env["FAKE_MUTATE_ON_VERIFY"] = p1
+            res = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("qm01-first.patch", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+            with open(p1, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(good_p1)
+
+            reset_hooks(root, env)
+            env["FAKE_DELETE_ON_VERIFY"] = p1
+            res = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("qm01-first.patch", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+            with open(p1, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(good_p1)
+
+            # 5. Other shard's patch edited during `verify` in --part mutants-1of2: succeeds.
             reset_hooks(root, env)
             env["FAKE_MUTATE_ON_VERIFY"] = p2
             res = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertEqual(os.listdir(receipts_dir), ["pachinko_walk.mutants-1of2.receipt"])
-            clear_dir(receipts_dir)
             with open(p2, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(good_p2)
 
-            # 4. Patch added to mutants/ during --part mutants-1of2 verify: refused naming mutants/.
+            # 6. Patch added during `verify` in --part mutants-1of2 (fresh receipts dir): refused naming mutants/.
+            clear_dir(receipts_dir)
             reset_hooks(root, env)
             env["FAKE_ADD_PATCH_ON_VERIFY"] = p3
             env["FAKE_ADD_PATCH_CONTENT"] = extra_patch_text
@@ -1232,27 +1382,44 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             self.assertEqual(os.listdir(receipts_dir), [])
             os.unlink(p3)
 
-            # 5. Whole mode (trimmed to 1 patch for speed): bounds edit, patch edit,
-            #    and patch addition during verify are each refused before write-receipt.
-            os.unlink(p2)
-            write_lines(verify_txt, ["pachinko_walk max-steps=5"])
+            # 7. Standalone --join with model edited during `quint parse`: must exit 1 with no `verified in` line.
+            for part in (
+                "pachinko_walk.pass-1of1",
+                "pachinko_walk.witnesses",
+                "pachinko_walk.mutants-1of2",
+                "pachinko_walk.mutants-2of2",
+            ):
+                reset_hooks(root, env)
+                ok_part = self.run_runner(shell, env, "--part", part, receipts_dir, model_dir)
+                self.assertEqual(ok_part.returncode, 0, ok_part.stdout + ok_part.stderr)
+            reset_hooks(root, env)
+            env["FAKE_MUTATE_ON_PARSE"] = model_path
+            bad_join = self.run_runner(shell, env, "--join", receipts_dir, model_dir)
+            self.assertEqual(bad_join.returncode, 1)
+            self.assertIn("pachinko.qnt", bad_join.stdout)
+            self.assertIn("changed while the recipe ran", bad_join.stdout)
+            self.assertNotIn("verified in", bad_join.stdout)
+            write_lines(model_path, good_model)
 
+            # 8. Whole mode with BOTH patches: verify.txt edit, second-patch edit, and added patch each fail.
             reset_hooks(root, env)
             env["FAKE_MUTATE_ON_VERIFY"] = verify_txt
             res = self.run_runner(shell, env, "--whole", model_dir)
             self.assertEqual(res.returncode, 1)
             self.assertIn("verify.txt", res.stdout)
             self.assertIn("changed while the recipe ran", res.stdout)
-            write_lines(verify_txt, ["pachinko_walk max-steps=5"])
+            self.assertNotIn("verified in", res.stdout)
+            write_lines(verify_txt, good_verify)
 
             reset_hooks(root, env)
-            env["FAKE_MUTATE_ON_VERIFY"] = p1
+            env["FAKE_MUTATE_ON_VERIFY"] = p2
             res = self.run_runner(shell, env, "--whole", model_dir)
             self.assertEqual(res.returncode, 1)
-            self.assertIn("qm01-first.patch", res.stdout)
+            self.assertIn("qm02-second.patch", res.stdout)
             self.assertIn("changed while the recipe ran", res.stdout)
-            with open(p1, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(good_p1)
+            self.assertNotIn("verified in", res.stdout)
+            with open(p2, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(good_p2)
 
             reset_hooks(root, env)
             env["FAKE_ADD_PATCH_ON_VERIFY"] = p3
@@ -1261,6 +1428,7 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             self.assertEqual(res.returncode, 1)
             self.assertIn(os.path.join(model_dir, "mutants"), res.stdout)
             self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertNotIn("verified in", res.stdout)
 
 
 if __name__ == "__main__":

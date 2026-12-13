@@ -18,10 +18,12 @@
 # line says why. The same walk counts the typechecks that passed, and the gate
 # fails when there was none. (4) The offline standard-library unit tests under
 # scripts/tests/ run with `python -I -B`, failing if scripts/tests/ holds a
-# symlink or non-regular test file, if zero tests run, if any test fails or
-# errors, or if any test is skipped, expected to fail, or unexpectedly passes
-# (never counting skipped tests as passed). (5) Summary lines with the
-# typecheck count, the version, and the test count.
+# symlink, a non-regular test file, or a `test_*.py` whose name is not a Python
+# module name (which discovery would skip in silence), if the test count is not
+# a whole number from 1 up, if any test fails or errors, or if any test is
+# skipped, expected to fail, or unexpectedly passes (never counting skipped
+# tests as passed). (5) Summary lines with the typecheck count, the version,
+# and the test count.
 #
 # No file's name passes through a pipe or an unquoted expansion: find hands
 # the names to a child shell as arguments. JSON and the helper tests run with
@@ -94,7 +96,15 @@ odd_tests=$(find scripts/tests \( -type l -o \( -name 'test_*.py' ! -type f \) \
 [ -f scripts/tests/test_verify_quint_model.py ] ||
     fail "scripts/tests/test_verify_quint_model.py is missing"
 helper_tests=$(python -I -B -c '
-import sys, unittest
+import os, re, sys, unittest
+for root, _, files in os.walk("scripts/tests"):
+    for name in sorted(files):
+        if name.startswith("test_") and name.endswith(".py"):
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name[:-3]):
+                sys.stderr.write(
+                    f"check-quint: {os.path.join(root, name)} is not a Python module name\n"
+                )
+                sys.exit(1)
 suite = unittest.defaultTestLoader.discover(
     "scripts/tests", pattern="test_*.py", top_level_dir="scripts/tests"
 )
@@ -111,6 +121,11 @@ if result.skipped or result.expectedFailures or result.unexpectedSuccesses:
     sys.exit(1)
 print(result.testsRun)
 ') || fail "helper unit tests under scripts/tests/ failed"
+case $helper_tests in
+    '' | 0* | *[!0-9]*)
+        fail "helper unit tests returned an invalid test count: '$helper_tests'"
+        ;;
+esac
 
 # 5. What ran.
 printf 'check-quint: %s .qnt file(s) typecheck with Quint %s\n' "$count" "$installed"
