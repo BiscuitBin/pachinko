@@ -68,9 +68,9 @@ Beyond the fields:
 - Nothing under `docs/` may exist unregistered, and nothing registered may be absent.
 
 Only `docs/**/*.md` is in scope. The Allium specifications and SVG diagrams are not
-Markdown, so the contract does not see them; they are still valid link targets, and
-`scripts/diagrams.py --check` checks every SVG under `docs/` in `just check-docs` and the
-`diagrams` hook.
+Markdown, so the contract does not see them; they are still valid link targets. The SVGs
+have their own check: `scripts/diagrams.py --check`, which `just check-docs` and the
+`diagrams` hook run.
 
 ## Links that leave the repository
 

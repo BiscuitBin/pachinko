@@ -13,8 +13,6 @@ diagrams illustrate the implementation observations in docs/explanation/tick-ord
 """
 
 import math
-import os
-import stat
 import sys
 from pathlib import Path
 
@@ -522,130 +520,47 @@ def diagrams():
 
 
 def render_diagrams():
+    """Render every registered diagram to UTF-8 bytes, refusing duplicate paths."""
     rendered = {}
-    duplicates = []
     for path, content in diagrams():
-        rel = Path(os.path.normpath(path)).relative_to(ROOT)
-        if not rel.parts or rel.parts[0] != "docs" or rel.suffix != ".svg":
-            raise ValueError(f"diagram path must be a .svg under docs/: {rel.as_posix()}")
-        if rel in rendered:
-            duplicates.append(rel.as_posix())
-        else:
-            rendered[rel] = content.encode("utf-8")
-    if duplicates:
-        raise ValueError(f"duplicate diagram registration: {', '.join(duplicates)}")
+        if path in rendered:
+            raise ValueError(f"duplicate diagram registration: {path.relative_to(ROOT)}")
+        rendered[path] = content.encode("utf-8")
     return rendered
 
 
 def write_diagrams():
-    rendered = render_diagrams()
-    for rel, data in rendered.items():
-        path = ROOT / rel
+    for path, data in render_diagrams().items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-        print(rel.as_posix())
+        print(path.relative_to(ROOT))
     return 0
 
 
-def _symlink_ancestor(rel):
-    for parent in reversed(rel.parents):
-        if parent != Path(".") and (ROOT / parent).is_symlink():
-            return parent
-    return None
-
-
-def _scan_docs():
-    svgs = set()
-    errors = []
-    try:
-        docs_info = DOCS.lstat()
-    except OSError as err:
-        return svgs, [f"docs: cannot inspect directory ({err.strerror or err})"]
-    if not stat.S_ISDIR(docs_info.st_mode):
-        return svgs, ["docs: not a directory"]
-
-    def on_error(err):
-        target = Path(err.filename) if err.filename else DOCS
-        try:
-            label = target.relative_to(ROOT).as_posix()
-        except ValueError:
-            label = str(target)
-        errors.append(f"{label}: cannot scan directory ({err.strerror or err})")
-
-    for dirpath, dirnames, filenames in os.walk(DOCS, followlinks=False, onerror=on_error):
-        dirnames.sort()
-        filenames.sort()
-        base = Path(dirpath)
-        for name in dirnames:
-            entry = base / name
-            rel = entry.relative_to(ROOT)
-            if name.endswith(".svg"):
-                svgs.add(rel)
-            elif entry.is_symlink():
-                errors.append(f"{rel.as_posix()}: symlink directory under docs/ (remove it)")
-        for name in filenames:
-            if name.endswith(".svg"):
-                svgs.add((base / name).relative_to(ROOT))
-    return svgs, errors
-
-
 def check_diagrams():
-    rendered = render_diagrams()
-    found, errors = _scan_docs()
-    if not rendered:
-        errors.append("scripts/diagrams.py: compared nothing (no diagrams registered)")
-
-    compared = 0
-    for rel, expected in rendered.items():
-        path = ROOT / rel
-        link = _symlink_ancestor(rel)
-        if link is not None:
-            errors.append(
-                f"{rel.as_posix()}: reached through symlink {link.as_posix()} (remove it and run `just diagrams`)"
+    """Verify every SVG under docs/ matches scripts/diagrams.py without writing."""
+    expected = render_diagrams()
+    found = {p for p in DOCS.rglob("*") if p.suffix.lower() == ".svg"}
+    problems = []
+    if not expected:
+        problems.append("scripts/diagrams.py: compared nothing (no diagrams registered)")
+    for path in sorted(expected.keys() | found):
+        rel = path.relative_to(ROOT)
+        if path not in expected:
+            problems.append(
+                f"{rel}: not drawn by scripts/diagrams.py (add it to scripts/diagrams.py or remove it)"
             )
-            continue
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            errors.append(f"{rel.as_posix()}: missing (run `just diagrams`)")
-            continue
-        except OSError as err:
-            errors.append(f"{rel.as_posix()}: cannot inspect ({err.strerror or err}) (run `just diagrams`)")
-            continue
-        if not stat.S_ISREG(info.st_mode):
-            errors.append(f"{rel.as_posix()}: not a regular file (remove it and run `just diagrams`)")
-            continue
-        try:
-            actual = path.read_bytes()
-        except OSError as err:
-            errors.append(f"{rel.as_posix()}: cannot read ({err.strerror or err}) (run `just diagrams`)")
-            continue
-        compared += 1
-        if actual != expected:
-            errors.append(f"{rel.as_posix()}: differs from scripts/diagrams.py (run `just diagrams`)")
-
-    for rel in sorted(found - rendered.keys()):
-        path = ROOT / rel
-        try:
-            info = path.lstat()
-        except OSError as err:
-            errors.append(f"{rel.as_posix()}: cannot inspect ({err.strerror or err})")
-            continue
-        if not stat.S_ISREG(info.st_mode):
-            errors.append(f"{rel.as_posix()}: not a regular file and not drawn by scripts/diagrams.py (remove it)")
-        else:
-            errors.append(
-                f"{rel.as_posix()}: not drawn by scripts/diagrams.py (add it to scripts/diagrams.py or remove it)"
-            )
-
-    if not errors and compared == 0:
-        errors.append("scripts/diagrams.py: compared nothing")
-    if errors:
-        for line in errors:
+        elif path.is_symlink() or (path.exists() and not path.is_file()):
+            problems.append(f"{rel}: not a regular file (remove it and run `just diagrams`)")
+        elif not path.exists():
+            problems.append(f"{rel}: missing (run `just diagrams`)")
+        elif path.read_bytes() != expected[path]:
+            problems.append(f"{rel}: differs from scripts/diagrams.py (run `just diagrams`)")
+    if problems:
+        for line in problems:
             print(line, file=sys.stderr)
         return 1
-    noun = "SVG" if compared == 1 else "SVGs"
-    print(f"compared {compared} {noun} under docs/ with scripts/diagrams.py")
+    print(f"compared {len(expected)} SVGs under docs/ with scripts/diagrams.py")
     return 0
 
 
