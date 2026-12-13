@@ -97,14 +97,15 @@ requires: []
 > **Note of 2026-12-12.** QM23 (folding in QM17) added
 > `quint/mutants/qm23-release-frees-other-leases.patch`, naming
 > `HeldSetStableUntilLeaseEnds` on `pachinko_walk`: 11 rules, 44 properties, 11
-> witnesses and 29 mutants (19 of 44 still untested). In CI run 49023755298 at
+> witnesses and 29 mutants (19 of the 44 still have no mutant). In CI run 49023755298 at
 > `f965553`, the 28-mutant leg took 991 s of recipe time (1028 s with setup; 582 s and
 > 766 s in two other runs) before QM23's mutant (345 s alone on an arm64 Mac), so the
 > maintainer ruled `pachinko_walk mutant-shards=4` (27 `quint-part` legs: 22 pass
 > shards, the witnesses and 4 mutant shards; 84 runs / 27 receipts joined, 63 / 1 whole)
-> and no patch or follow-up ticket for the cap within a lease. See "The recipe" (mutant
-> shards, input digest rechecks, and gate 21's helper tests) and "It is bounds, not
-> proof."
+> and no patch or follow-up ticket for the cap within a lease. In two CI runs of the
+> branch the job that holds the new mutant took 998 s and 845 s with setup, the slowest of
+> the 27 in each. See "The recipe" (mutant shards, input digest rechecks, and gate 21's
+> helper tests) and "It is bounds, not proof."
 
 ## Context
 
@@ -630,7 +631,7 @@ On the current model (`max-steps=5`, three record keys, `max_pull_batch = 2`):
   catch, and no gate repeats the others):** at `5d4b9fb`,
   `HeldSetStableUntilLeaseEnds` alone on that patched copy was reported at five steps
   (345 s) and held at four steps (37 s), while the unchanged model held it at five steps
-  (302 s); all 44 properties at four steps on the patched copy: MANAGER TO RUN. At
+  (302 s); each of the 44 properties, run alone at four steps on the patched copy, held. At
   `f965553`, `effect_ReleaseRequeuesPocket` also reported the same mutation on the model
   at that commit at five steps, and `FiredMatchesGuards` held at five. For the cap within
   a lease (the second

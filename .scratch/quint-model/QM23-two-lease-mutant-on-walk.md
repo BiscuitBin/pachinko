@@ -1,7 +1,7 @@
 ---
 id: QM23
 title: "A mutant only two leases catch, from the empty start: a release that frees another lease's records"
-status: todo
+status: done
 depends_on: [QM18]
 parallel_with: []
 branch: ticket/qm23-two-lease-mutant-on-walk
@@ -708,25 +708,237 @@ runs of the Context and have not been run as one script.
 
 ## Hand-back notes
 
+Managed and gated in one session; a remote Gemini agent (`gemini-4-neon-high`) built it.
+The raw files named here are under the gitignored `ai_tmp/qm23/` and
+`ai_tmp/review/QM23-<n>/` and are not tracked.
+
 ### Base and branch
+
+The worktree started from `quint-spec` at `f9655532c86f47209eb876d6725dc285e395dec5`. T47
+merged during checkpoint 1, before any commit here, so the branch was fast-forwarded and
+`base` is `5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915`. The code is final at
+`9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`.
+Against `1fe682d` the base has 11 rules, 44 properties, 11 witnesses, 28 mutants, 22 pass
+shards and T46's `limit >= 1`. `freed`, `held_records`, `RequeueUnsettledRecord`'s guard and
+write and `HeldSetStableUntilLeaseEnds` did not change, so design point 1's patch was cut
+with another hunk header alone.
 
 ### Baseline
 
+At `5d4b9fb`, untouched: `just check` exit 0, `All checks passed and the worktree is
+unchanged.` At `f965553`, untouched: `just verify-quint-part pachinko_walk.mutants-1of1`
+exit 0, 28 mutants caught in 418 s; on a copy with the new patch, 29 in 703 s, the new one
+in 280 s.
+
 ### Claims
+
+| # | Outcome |
+| --- | --- |
+| 12 | Failed as the ticket had it, and ruled on. One job of 29 was estimated at 25.3, 20.6 and 21.3 minutes from three CI runs (28 mutants in 1028, 582 and 766 s with setup). With 4 shards every job is under 20 minutes ("In CI") |
+| F | Held. Reported at 5 steps, held at 4, and at 4 all 44 properties hold on the patched copy. `FiredMatchesGuards` no longer reports the fault at 5: T46 took the claim that held nothing. `effect_ReleaseRequeuesPocket` still does |
+| L | Changed by T46, as step 2 foresaw. The hunk alone holds at 5 steps: a pocket has three keys, a claim holds one at least, and the cap is 2, so no depth shows it. With `max_pull_batch` cut to 1 on a scratch copy it is reported at 5, holds at 4, and the copy without the hunk holds at 5 |
+| M | Held, through the recipe |
+| N | Held: `qm23-widened-fold-only: survives: HeldSetStableUntilLeaseEnds held for 5 steps`, exit 1 |
+
+Step 2's probes, each property alone on a free port of its own:
+
+```text
+== HEAD 5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915
+just check exit=0: All checks passed and the worktree is unchanged.
+ai_tmp/qm23/cap1-unchanged.qnt:1
+ai_tmp/qm23/cap1-patched.qnt:1
+new5 steps=5 HeldSetStableUntilLeaseEnds exit=1 345s [violation] Found an issue (342066ms). error: found a counterexample [State 5: Checking 1 state invariants]
+new4 steps=4 HeldSetStableUntilLeaseEnds exit=0 37s [ok] No violation found (34826ms). [State 4: Checking 1 state invariants]
+green5 steps=5 HeldSetStableUntilLeaseEnds exit=0 302s [ok] No violation found (299700ms). [State 5: Checking 1 state invariants]
+cap5 steps=5 OldestFirst exit=0 106s [ok] No violation found (103250ms). [State 5: Checking 1 state invariants]
+cap1-patched-5 steps=5 OldestFirst exit=1 140s [violation] Found an issue (136879ms). error: found a counterexample [State 5: Checking 1 state invariants]
+cap1-patched-4 steps=4 OldestFirst exit=0 23s [ok] No violation found (20989ms). [State 4: Checking 1 state invariants]
+cap1-unchanged-5 steps=5 OldestFirst exit=0 135s [ok] No violation found (128481ms). [State 5: Checking 1 state invariants]
+```
+
+Every property alone at 4 steps on the patched copy: 44 of 44 held, 18 to 41 s
+each. 43 were checked in every state to state 4; `PullBatchPositive` reads a constant and no
+state, so Apalache checked it once, at state 0.
 
 ### Design rulings
 
+The maintainer ruled on 2026-12-12 in three dialogs, the first before checkpoint 1.
+
+| Point | Ruling |
+| --- | --- |
+| 4, CI time | QM17 is folded into this ticket: one branch, one pull request. Against the recommendation, which was QM17 first |
+| 1, the property | `HeldSetStableUntilLeaseEnds`, as recommended |
+| QM17, the count | `pachinko_walk mutant-shards=4` |
+| QM17, its other points | as recommended there: a part checks its own shard's patches, the whole run goes shard by shard, no line means one part |
+| 3, the cap | The hand run at a cap of 1 is recorded in decision 0022. No patch and no follow-up ticket |
+| The stale digest (checkpoint 1) | Fixed here: inputs hashed before they are read and again before a receipt. An edit made and undone during a run stays accepted |
+| The helper's tests | Committed under `scripts/tests/` and run by gate 21 |
+| The CI run | A dispatch on this branch, and its receipts for the join's controls |
+| QM17's record | `done`, built here |
+
 ### Checkpoint 1: the plan
+
+Codex Sol (`gpt-6.2-sol`), lenses `conformance`, `breakage` and `design`, each exit 0, over
+`ai_tmp/qm23/plan.md`. Triage inline (size S), none rejected:
+`ai_tmp/review/QM23-1/verdicts.md`. No finding against the patch. The plan gained a full set
+of receipts for the join's controls, the sibling of a broken patch, the swap of two shards of
+equal size, the count of the requested instance, and the digest fix. Neon
+(`gemini-4-neon-high`) gave the maintainer a second read of the open points.
 
 ### Checkpoint 2: the diff
 
+Codex Sol, `conformance` and `breakage`, then one round over the fixes, each exit 0. Triage
+inline, none rejected: `ai_tmp/review/QM23-2/verdicts.md`. Round 1 led to hashing every input
+before its first read, a second listing of `mutants/`, a gate that refuses skipped tests, and
+tests that check which copy, instance and bound each run got. Round 2 found that the join no
+longer saw an edit made while it ran, and cases lost when the tests were rewritten; both are
+fixed, and the builder reports each new test red before its fix. §14 allows two rounds, so the fixes of round 2
+(`88842c0` to `9c64f1f`) were read by the manager and not by Sol.
+
 ### Time budget
+
+| Part, on one arm64 Mac | Seconds |
+| --- | --- |
+| `pachinko_walk.mutants-1of4` | 120 |
+| `pachinko_walk.mutants-2of4` | 100 |
+| `pachinko_walk.mutants-3of4` | 396 |
+| `pachinko_walk.mutants-4of4` | 116 |
+
+`just check` takes 64 to 67 s here, about 20 of it the new helper tests.
 
 ### In CI
 
+Run `https://github.com/BiscuitBin/pachinko/actions/runs/49068013076`, dispatched on the
+branch, tested `9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`: green. The
+slowest job was `mutants-3of4`, which holds the new mutant, at 845 s (14.1 minutes); the other mutants jobs took 254, 273 and 176 s, and the
+slowest pass job 841 s. An earlier run at `88842c0` gave 998 s for `mutants-3of4`. All are
+under decision 0022's 20 minutes. The join's last line:
+
+```text
+verify-quint: quint: verified in 9065 s: 1 instance, 44 properties, 11 witnesses, 29 mutants, 84 runs, 27 receipts
+```
+
 ### Departures
 
+1. QM17's work is in this branch, so `quint/verify.txt`, the two scripts, `ci.yml`, the
+   `Justfile`, `scripts/check-quint.sh`, `scripts/tests/`, six handbook pages and decision 0022 changed,
+   against this ticket's Non-goals and Files touched.
+2. The cap control left Verification (claim L).
+3. Two skills, `fix-quality` and `spec-change`, gained a clause each on gate 21's tests. No
+   ruling named them; their sentences on the gate were incomplete without it.
+4. Verification ran as `ai_tmp/qm23/verify.sh`: this ticket's script and QM17's, recounted
+   for 29 mutants in 4 shards. The scripts printed in both tickets hold the old counts and
+   fail on this branch.
+5. The join's controls ran on the receipts CI made, not on 27 parts run here.
+6. The builder ran no Quint and no `just`; every quoted run is the manager's.
+
+### Handed back
+
+Sentences of `todo` tickets this change makes false, not edited: T56 lines 51 to 64 (the
+matrix and `mutants-1of1`) and T67 lines 171 and 172 (whether the mutants need shards: they
+have four); T68 lines 29 to 53 and T52 line 769 (gate 21 also runs tests); QM10 lines 291 to
+293; QM13 line 604. Checkpoint 1 also found three lines missing from the model's "Not yet
+modelled": a lease named by its index and an out-of-range publish answered with `NoAnswer`,
+both T52's, and a payload that always differs between ranks.
+
 ### Verification
+
+At `9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`, each stage of
+`ai_tmp/qm23/verify.sh` exit 0. Statics and QM17's controls that need no `verify`:
+
+```text
+9c64f1f4e652c3e3c91a36f4ae578450a40cfea8
+1
+# instance: pachinko_walk
+# property: HeldSetStableUntilLeaseEnds
+A quint/mutants/qm23-release-frees-other-leases.patch
++pachinko_walk mutant-shards=4
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+check-quint: 21 helper test(s) passed
+count-zero: exit 1
+verify-quint: FAILED: c0/verify.txt line 40 gives pachinko_walk a count of 0 mutant shards: 'pachinko_walk mutant-shards=0'
+count-twice: exit 1
+verify-quint: FAILED: c2/verify.txt line 41 gives pachinko_walk a second count of mutant shards: 'pachinko_walk mutant-shards=3'
+count-none: exit 1
+verify-quint: FAILED: cn/verify.txt line 41 names pachinko_none, which the model does not have
+count-thirty: exit 1
+verify-quint: FAILED: 30 is more shards than the 29 names in verify-quint.eQ6waG/mcut/pachinko_walk.slugs
+module pachinko_scratch {
+count-no-patch: exit 1
+verify-quint: FAILED: 1 is more shards than the 0 patches naming pachinko_scratch
+part-5of4: exit 1
+verify-quint: FAILED: pachinko_walk.mutants-5of4 is not a part of quint
+part-1of3: exit 1
+verify-quint: FAILED: pachinko_walk.mutants-1of3 is not a part of quint
+part-1of1: exit 1
+verify-quint: FAILED: pachinko_walk.mutants-1of1 is not a part of quint
+broken-1: exit 1
+verify-quint: FAILED: broken/mutants/qm03-claim-ignores-held-lease.patch does not apply
+verify-quint: FAILED: broken/mutants/qm03-claim-ignores-held-lease.patch does not apply
+broken-whole: exit 1
+verify-quint: FAILED: broken/mutants/qm03-claim-ignores-held-lease.patch does not apply
+header-1: exit 1
+verify-quint: FAILED: header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+header-2: exit 1
+verify-quint: FAILED: header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+header-3: exit 1
+verify-quint: FAILED: header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+header-4: exit 1
+verify-quint: FAILED: header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+stage static: green
+```
+
+The four mutants parts, the new mutant's line, and the sibling of a broken patch's shard:
+
+```text
+pachinko_walk.mutants-1of4: exit 0 120 s
+verify-quint: quint: part pachinko_walk.mutants-1of4 done in 120 s: 8 runs; a receipt, not a verdict
+pachinko_walk.mutants-2of4: exit 0 100 s
+verify-quint: quint: part pachinko_walk.mutants-2of4 done in 100 s: 7 runs; a receipt, not a verdict
+pachinko_walk.mutants-3of4: exit 0 396 s
+verify-quint: quint: part pachinko_walk.mutants-3of4 done in 396 s: 7 runs; a receipt, not a verdict
+pachinko_walk.mutants-4of4: exit 0 116 s
+verify-quint: quint: part pachinko_walk.mutants-4of4 done in 116 s: 7 runs; a receipt, not a verdict
+broken-2: exit 0
+verify-quint: qm23-release-frees-other-leases: caught by HeldSetStableUntilLeaseEnds (304 s)
+```
+
+By hand (`own` is `OutstandingOnlyWhileLeased`, whose positive control is the header of
+`qm05-release-leaves-record-held`):
+
+```text
+red steps=5 HeldSetStableUntilLeaseEnds exit=1 289s [violation] Found an issue (286372ms). error: found a counterexample [State 5: Checking 1 state invariants]
+short steps=4 HeldSetStableUntilLeaseEnds exit=0 32s [ok] No violation found (30439ms). [State 4: Checking 1 state invariants]
+own steps=4 OutstandingOnlyWhileLeased exit=0 22s [ok] No violation found (20067ms). [State 4: Checking 1 state invariants]
+green steps=5 HeldSetStableUntilLeaseEnds exit=0 245s [ok] No violation found (242385ms). [State 5: Checking 1 state invariants]
+```
+
+The whole run:
+
+```text
+verify-quint: quint: verified in 4411 s: 1 instance, 44 properties, 11 witnesses, 29 mutants, 63 runs, 1 receipt
+```
+
+The join over CI's 27 receipts, and its controls:
+
+```text
+9c64f1f4e652c3e3c91a36f4ae578450a40cfea8
+join: exit 0
+verify-quint: quint: verified in 9065 s: 1 instance, 44 properties, 11 witnesses, 29 mutants, 84 runs, 27 receipts
+no-pass: exit 1
+verify-quint: FAILED: no receipt for pachinko_walk.pass-22of22
+no-mutants: exit 1
+verify-quint: FAILED: no receipt for pachinko_walk.mutants-3of4
+twice: exit 1
+verify-quint: FAILED: two receipts for mutant qm23-release-frees-other-leases: twice/pachinko_walk.mutants-2of4.receipt and twice/pachinko_walk.mutants-3of4.receipt
+other: exit 1
+verify-quint: FAILED: qm23-release-frees-other-leases (in other/pachinko_walk.mutants-3of4.receipt) was made on another patch (got pachinko_walk HeldSetStableUntilLeaseEnds 0000000000000000000000000000000000000000000000000000000000000000, expected pachinko_walk HeldSetStableUntilLeaseEnds f2441304c3640aeb445b6908bf5d5f5f4a6b5ea6412d5faf5f0fb1dec53baaa0)
+dropped: exit 1
+verify-quint: FAILED: qm23-release-frees-other-leases (in dropped/pachinko_walk.mutants-3of4.receipt) is not a patch of qd
+swapped: exit 1
+verify-quint: FAILED: under pachinko_walk.mutants-3of4 (in swapped/pachinko_walk.mutants-2of4.receipt), qm03-claim-leaves-pocket-queued belongs to another part
+stage join: green
+```
 
 ## Open points
 
@@ -743,3 +955,6 @@ runs of the Context and have not been run as one script.
 - **A second consumer claiming a released pocket.** Four steps from the empty start: a
   publish, a claim, a release, a claim by another consumer. No fault found for QM22 or
   this ticket shows only there. It stays counted, and decision 0022 says so.
+- **What round 2 left.** The runner hashes itself after it has started, and a patch added in
+  the moment between the last listing and the receipt is not seen. T67 edits the same
+  scripts and could close both by running from private copies.

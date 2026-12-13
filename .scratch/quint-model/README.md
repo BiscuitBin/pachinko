@@ -282,7 +282,7 @@ snapshot.
 | QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM18 | S | closed |
 | QM21 | `pachinko_joined` beside the empty start, with the seed shown reachable | `QM21-joined-instance.md` | QM18, QM20 | L | closed |
 | QM22 | A mutant only two leases catch: a release that frees another lease's records | `QM22-two-lease-mutant.md` | QM21 | M | closed |
-| QM23 | A mutant only two leases catch, from the empty start | `QM23-two-lease-mutant-on-walk.md` | QM18 | S | todo |
+| QM23 | A mutant only two leases catch, from the empty start | `QM23-two-lease-mutant-on-walk.md` | QM18 | S | done |
 
 ## Dependencies
 
