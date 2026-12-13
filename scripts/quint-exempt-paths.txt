@@ -23,6 +23,7 @@
 .agents/**
 .claude/**
 .codex/**
+.github/**
 .scratch/**
 allium-skill-reference/**
 crates/**

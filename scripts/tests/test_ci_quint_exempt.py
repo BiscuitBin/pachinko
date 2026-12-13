@@ -28,6 +28,7 @@ PINNED_EXEMPT_ENTRIES = (
     ".agents/**",
     ".claude/**",
     ".codex/**",
+    ".github/**",
     ".scratch/**",
     "allium-skill-reference/**",
     "crates/**",
@@ -269,7 +270,6 @@ class ClassifierTests(unittest.TestCase):
             "tools-source.txt",
             "scripts/verify-quint.sh",
             "tools/quint/package.json",
-            ".github/workflows/ci.yml",
             "quint/pachinko.qnt",
         )
         for idx, path in enumerate(non_exempt):
