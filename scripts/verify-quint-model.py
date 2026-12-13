@@ -1403,14 +1403,15 @@ def main(argv):
         raise Refused(USAGE)
 
 
-try:
-    main(sys.argv[1:])
-except Refused as refusal:
-    print(f"{PREFIX} FAILED: {refusal.message}")
-    for detail in refusal.details:
-        for line in str(detail).splitlines():
-            print(f"{PREFIX}   {line}")
-    sys.exit(1)
-except Exception as error:  # every error is a refusal, never a traceback
-    print(f"{PREFIX} FAILED: the model helper failed: {type(error).__name__}: {error}")
-    sys.exit(1)
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refused as refusal:
+        print(f"{PREFIX} FAILED: {refusal.message}")
+        for detail in refusal.details:
+            for line in str(detail).splitlines():
+                print(f"{PREFIX}   {line}")
+        sys.exit(1)
+    except Exception as error:  # every error is a refusal, never a traceback
+        print(f"{PREFIX} FAILED: the model helper failed: {type(error).__name__}: {error}")
+        sys.exit(1)

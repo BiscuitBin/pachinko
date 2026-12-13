@@ -18,8 +18,10 @@
 # line says why. The same walk counts the typechecks that passed, and the gate
 # fails when there was none. (4) The offline standard-library unit tests under
 # scripts/tests/ run with `python -I -B`, failing if scripts/tests/ holds a
-# symlink or non-regular test file, if zero tests run, or if any test fails.
-# (5) Summary lines with the typecheck count, the version, and the test count.
+# symlink or non-regular test file, if zero tests run, if any test fails or
+# errors, or if any test is skipped, expected to fail, or unexpectedly passes
+# (never counting skipped tests as passed). (5) Summary lines with the
+# typecheck count, the version, and the test count.
 #
 # No file's name passes through a pipe or an unquoted expansion: find hands
 # the names to a child shell as arguments. JSON and the helper tests run with
@@ -98,6 +100,14 @@ suite = unittest.defaultTestLoader.discover(
 )
 result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
 if result.testsRun == 0 or not result.wasSuccessful():
+    sys.exit(1)
+if result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+    sys.stderr.write(
+        "check-quint: refused non-passing helper tests: "
+        f"skipped={len(result.skipped)}, "
+        f"expectedFailures={len(result.expectedFailures)}, "
+        f"unexpectedSuccesses={len(result.unexpectedSuccesses)}\n"
+    )
     sys.exit(1)
 print(result.testsRun)
 ') || fail "helper unit tests under scripts/tests/ failed"
