@@ -202,7 +202,6 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(answer.records[0].rank, high)
         self.assertEqual(record(queue.snapshot(), "pk", "a").held_rank, high)
 
-    # scenario: S112
     def test_a_rank_with_more_digits_than_str_allows_is_refused_too(self) -> None:
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", 5, b"a5")

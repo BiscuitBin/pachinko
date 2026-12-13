@@ -31,7 +31,11 @@ T47 also gave `Queue.latest` its first value, `earliest_timestamp()`, a floor at
 before every clock reading, taken with no clock read. The double holds it as `None` and
 the Rust as 0 ms. Where the text below says `latest` is "unset per T47", read that: the
 specification does not leave it unset, and the double's `None` is its form of the floor.
-The comparison before the first clock-reading rule stands as written.
+The comparison before the first clock-reading rule stands, with one thing made plain: the
+model's "initial value" there is the constant QM09 landed, written in the test, and never
+the value the fixture's first state holds. Read from the fixture, a wrong first `latest`
+would be compared with itself, and the first clock reading would then hide it. The test
+also shows this: a fixture whose first `latest` is edited fails.
 
 After QM10, `quint/traces/` holds trace fixtures generated from the model's `replayStep`,
 and a Rust test replays them against the real queue. Each state of a fixture carries the
