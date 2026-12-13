@@ -1,7 +1,7 @@
 ---
 id: T36
 title: "Diagram drift: a check that the committed SVGs match the script that draws them, and where that script lives"
-status: todo
+status: done
 depends_on: [T35]
 parallel_with: [T33]
 branch: ticket/t36-diagram-drift-check
@@ -137,6 +137,8 @@ Under every option, the method is the same:
 | `.github/workflows/ci.yml` | shared, own lines | Under (2), a step in the `documents` job; under (4), if the maintainer rewrites the Goal, the CI step |
 | `docs/reference/commands.md` | shared, own lines | The `diagrams` row (line 100) loses "nothing checks"; the row of the recipe that runs the check; under (2), the count at line 112 |
 | `docs/reference/quality-gates.md` | shared, own lines | What the check proves, in the row of the gate that runs it; under (2), a row 21 and `check-clean` as row 22 |
+| `docs/project/repository-map.md` | shared, own lines | Added 2026-12-12: `diagrams.py` in the `scripts/` rows, which list every other script |
+| `.agents/skills/fix-quality/SKILL.md` | shared, own lines | Added 2026-12-12: the `diagrams` hook and how to repair a mismatch |
 | `tickets/README.md` | shared, own lines | T36's Status cell |
 | `tickets/T36-diagram-drift-check.md` | ticket | `status:` and hand-back notes |
 
@@ -244,4 +246,323 @@ just check-clean
 
 ## Hand-back notes
 
+Managed by Claude Code (Opus 5.5), built by a remote Gemini agent (`gemini-4-neon-high`) on
+the ticket branch. Base: `origin/quint-spec` at `f965553`; read `quint-spec` wherever the
+ticket says `main`.
+
+### Step 1: baseline
+
+At `f965553`, `just check` exited 0 and ended:
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+`just diagrams` then left `git status --short` empty, so no committed SVG was stale.
+
+### Step 2: what had moved, and the ruling
+
+At `f965553` the facts in Context had changed:
+
+- `scripts/diagrams.py` drew 13 SVGs into two folders, not four into one: T41 added nine
+  under `docs/explanation/tick-order/`. All 13 share its helpers.
+- So option (b) no longer worked as written, and option (c)'s objection, that a second user
+  did not exist, no longer held. The Goal and the discovery named `docs/decisions/` only.
+- `just check` ran 21 gates, so a new one would have been gate 22.
+- `double/diagrams/` held four SVGs that are edited by hand and that no script draws.
+
+The moved premise and the two choices went to the maintainer as three questions, with
+advice from Codex (`gpt-6.2-sol`) and the builder. The maintainer's answers, 2026-12-12:
+
+| Question | Answer |
+| --- | --- |
+| Which SVGs the check covers | "All of docs/ (Recommended)" |
+| Where the drawing source lives | "Stay in scripts/ (Recommended)" |
+| Where the check runs | "check-docs plus a hook (Recommended)" |
+
+The second went against the builder's advice, which was option (c). The choices are options
+(a) and (1) with (3). Step 3, the move, therefore did not apply, and the script's own list of
+diagrams is the one discovery.
+
+### Step 4: red first
+
+At `f965553` with uncommitted changes (one label in `scripts/diagrams.py`, "both" changed to
+"two", not redrawn), `just check` exited 0 and ended:
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+### Step 5: the probes
+
+At `7355d29`, each probe with its own scratch break, reverted before the next. Probes 4, 8, 9
+and 14 to 18 are beyond the ticket's list. Probe 10 stands for "a second decision": under
+option (a) that is an entry in the script's list, and no recipe changed.
+
+```text
+## 1 stale, decision folder: a label changed, not redrawn
+docs/decisions/0020/defect.svg: differs from scripts/diagrams.py (run `just diagrams`)
+exit 1
+still broken:
+ M scripts/diagrams.py
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+## 2 stale, tick-order folder: a label changed, not redrawn
+docs/explanation/tick-order/python-tick.svg: differs from scripts/diagrams.py (run `just diagrams`)
+exit 1
+still broken:
+ M scripts/diagrams.py
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+## 3 hand edit: one colour value in one SVG
+docs/decisions/0020/positions.svg: differs from scripts/diagrams.py (run `just diagrams`)
+exit 1
+still broken:
+ M docs/decisions/0020/positions.svg
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+## 4 hand edit: one newline turned to CRLF
+docs/explanation/tick-order/zero-ttl.svg: differs from scripts/diagrams.py (run `just diagrams`)
+exit 1
+still broken:
+ M docs/explanation/tick-order/zero-ttl.svg
+warning: in the working copy of 'docs/explanation/tick-order/zero-ttl.svg', CRLF will be replaced by LF the next time Git touches it
+
+## 5 extra file
+docs/decisions/0020/extra.svg: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)
+exit 1
+still broken:
+?? docs/decisions/0020/extra.svg
+
+## 6 missing file
+docs/decisions/0020/lease-end.svg: missing (run `just diagrams`)
+exit 1
+still broken:
+ D docs/decisions/0020/lease-end.svg
+ 1 file changed, 54 deletions(-)
+
+## 7 orphan in a new decision folder
+docs/decisions/9999/defect.svg: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)
+exit 1
+still broken:
+?? docs/decisions/9999/
+
+## 8 a symlink in place of a drawn SVG, its target's bytes correct
+docs/decisions/0020/defect.svg: not a regular file (remove it and run `just diagrams`)
+exit 1
+still broken:
+ T docs/decisions/0020/defect.svg
+ 1 file changed, 1 insertion(+), 86 deletions(-)
+
+## 9 three faults at once are all named
+docs/decisions/0020/extra.svg: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)
+docs/decisions/0020/positions.svg: differs from scripts/diagrams.py (run `just diagrams`)
+docs/explanation/tick-order/rust-tick.svg: missing (run `just diagrams`)
+exit 1
+still broken:
+ M docs/decisions/0020/positions.svg
+ D docs/explanation/tick-order/rust-tick.svg
+?? docs/decisions/0020/extra.svg
+ 2 files changed, 1 insertion(+), 39 deletions(-)
+
+## 10 a later decision, registered in the script, drawn, then hand-edited: no recipe edited
+docs/decisions/9999/later.svg
+compared 14 SVGs under docs/ with scripts/diagrams.py
+exit 0
+docs/decisions/9999/later.svg: differs from scripts/diagrams.py (run `just diagrams`)
+exit 1
+still broken:
+ M scripts/diagrams.py
+?? docs/decisions/9999/
+ 1 file changed, 1 insertion(+)
+
+## 11 no script: moved out of reach, run as check-docs runs it
+python scripts/diagrams.py --check
+python: can't open file 'scripts/diagrams.py': [Errno 2] No such file or directory
+error: recipe `check-docs` failed on line 505 with exit code 2
+just check-docs exit 2
+
+## 12 nothing drawn, SVGs present: the registry emptied
+scripts/diagrams.py: compared nothing (no diagrams registered)
+docs/decisions/0020/defect.svg: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)
+docs/decisions/0020/held-record.svg: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)
+[11 more lines, one per remaining SVG]
+exit 1
+still broken:
+ M scripts/diagrams.py
+ 1 file changed, 1 insertion(+)
+## 13 nothing drawn and no SVG under docs/
+scripts/diagrams.py: compared nothing (no diagrams registered)
+exit 1
+still broken:
+ D docs/decisions/0020/defect.svg
+[12 more deletions]
+ M scripts/diagrams.py
+ 14 files changed, 1 insertion(+), 617 deletions(-)
+
+## 14 one path registered twice
+diagrams: duplicate diagram registration: docs/decisions/0020/defect.svg
+exit 1
+
+## 15 a mistyped flag on a stale tree writes nothing
+usage: python scripts/diagrams.py [--check]
+[--checks] exit 2
+usage: python scripts/diagrams.py [--check]
+[-check] exit 2
+usage: python scripts/diagrams.py [--check]
+[check] exit 2
+usage: python scripts/diagrams.py [--check]
+[--check extra] exit 2
+still broken:
+ M docs/decisions/0020/positions.svg
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+## 16 an extra SVG in a folder that can be searched but not listed
+Traceback (most recent call last): [frames elided]
+PermissionError: [Errno 13] Permission denied: 'docs/decisions/0020'
+exit 1
+still broken:
+?? docs/decisions/0020/extra.svg
+
+## 17 a registered name in the wrong case
+docs/decisions/0020/Defect.svg: missing (run `just diagrams`)
+docs/decisions/0020/defect.svg: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)
+exit 1
+still broken:
+ M scripts/diagrams.py
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+## 18 a file named only .svg
+docs/decisions/0020/.svg: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)
+exit 1
+still broken:
+?? docs/decisions/0020/.svg
+
+## 19 the clean tree, SVGs and folders read-only
+control: touch in docs/decisions/0020 refused
+compared 13 SVGs under docs/ with scripts/diagrams.py
+exit 0
+git status unchanged
+modes restored
+```
+
+The hook on its own, at `7355d29`, on a commit that only deletes an SVG:
+
+```text
+## deletion-only change, staged
+D  docs/decisions/0020/defect.svg
+Handbook diagrams........................................................Failed
+- hook id: diagrams
+- exit code: 1
+
+  docs/decisions/0020/defect.svg: missing (run `just diagrams`)
+exit 1
+after: []
+```
+
+The check mode opens files only with `read_bytes`; `write_bytes` and `mkdir` are in
+`write_diagrams` alone, which `--check` never calls.
+
+```python
+def check_diagrams():
+    """Verify every SVG under docs/ matches scripts/diagrams.py without writing."""
+    expected = render_diagrams()
+
+    def fail(err):
+        raise err
+
+    found = set()
+    for dirpath, dirnames, filenames in os.walk(DOCS, onerror=fail):
+        base = Path(dirpath)
+        for name in (*dirnames, *filenames):
+            if name.lower().endswith(".svg"):
+                found.add(base / name)
+    problems = []
+    if not expected:
+        problems.append("scripts/diagrams.py: compared nothing (no diagrams registered)")
+    for path in sorted(expected.keys() | found):
+        rel = path.relative_to(ROOT)
+        if path not in expected:
+            problems.append(
+                f"{rel}: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)"
+            )
+        elif path not in found:
+            problems.append(f"{rel}: missing (run `just diagrams`)")
+        elif path.is_symlink() or not path.is_file():
+            problems.append(f"{rel}: not a regular file (remove it and run `just diagrams`)")
+        elif path.read_bytes() != expected[path]:
+            problems.append(f"{rel}: differs from scripts/diagrams.py (run `just diagrams`)")
+    if problems:
+        for line in problems:
+            print(line, file=sys.stderr)
+        return 1
+    print(f"compared {len(expected)} SVGs under docs/ with scripts/diagrams.py")
+    return 0
+```
+
+### Step 7: adversarial reviews
+
+Codex CLI 0.175.0 with `-m gpt-6.2-sol`, read-only. Verdicts for both rounds:
+`ai_tmp/review/T36-1/verdicts.md`. Triage was inline, except that the four findings the
+manager doubted went to a separate subagent
+(`ai_tmp/review/T36-1/triage-subagent.md`).
+
+Round 1, two lenses, at `3254ebf`:
+
+| Finding | Verdict | Outcome |
+| --- | --- | --- |
+| An extra SVG in a folder that cannot be listed passes (C02, B02) | valid, medium | Fixed: the scan raises |
+| A registered name in the wrong case passes on a case-insensitive disk (B03) | valid, medium | Fixed: the listing decides what is missing |
+| An `always_run` hook through `pixi run` can start an install on any commit (B04) | valid, low to medium | Fixed: the environment's Python by path, as `ripsecrets` does |
+| The hook reads the worktree, not the index (B01, claimed high) | valid, low | Documented in the hook's row: `validate-docs` behaves the same, and a checkout without the file fails |
+| A file named `.svg` is not seen (B06) | valid, low | Fixed |
+| The line for an undrawn SVG omits `just diagrams` (C03) | valid in part, low | Fixed |
+| Files outside Files touched (C05) | valid, low | `docs/reference/documentation-contract.md` restored; the other two listed in Files touched |
+| A missing script exits 2, not 1 (C01, B07) | valid, low | Recorded below |
+| "a regression names itself in the list of gates" is false (C04) | valid, pre-existing | Open point |
+| Python may write bytecode (B05) | invalid | It lands only under the ignored `.pixi/` |
+
+Round 2, over the fixes, at `73b3c01`: no high finding. One wording fix applied at
+`7355d29`, the two unlisted files added to Files touched, and three low findings left as Open
+points. It raised B05 again, and the verdict stands.
+
+### Step 8: merge and Verification
+
+`origin/quint-spec` at `5d4b9fb` (T47) merged at `73b3c01`, with no conflict. This ticket
+changes nothing under `quint/`, `docs/specs/`, `crates/`, `loadgen/` or `double/`, which
+are identical to the base's, so `just verify-quint` was not run. `origin/main` was already
+contained in the branch.
+
+The Verification block, run whole at `7355d29`, printed these lines among the gates' output:
+
+```text
+compared 13 SVGs under docs/ with scripts/diagrams.py
+compared 13 SVGs under docs/ with scripts/diagrams.py
+The worktree matches the check baseline.
+All checks passed and the worktree is unchanged.
+verification exit 0
+```
+
+### Deviations from the ticket
+
+- The acceptance criteria ask for exit 1 when no script is found. With one script at a fixed
+  path, Python cannot open it and exits 2, and `just check-docs` fails with 2 (probe 11).
+  The failure names the path, and no caller tells 1 from 2.
+- The hook runs `.pixi/envs/default/bin/python` rather than the `pixi run --frozen` that
+  option (3) expected, for the reason in round 1.
+- The ticket's "compared 4" is "compared 13".
+
 ## Open points
+
+- `docs/reference/quality-gates.md`, under the gate table, and the comment on the
+  `documents` job in `.github/workflows/ci.yml` say that repeating a hook as a gate makes a
+  regression name itself in the list of gates. `lint` is gate 3 and the run stops at the
+  first failure, so it is reported under `lint`. That was so for every repeated gate before
+  this ticket, and T56 edits `ci.yml`, so neither was changed.
+- Two faults can pass locally and fail in CI: `docs/` itself renamed in case only, on a
+  case-insensitive disk, and a disk error while the scan classifies one directory entry,
+  which hides what is inside it.
+- A folder of SVGs renamed in case only is reported as missing and undrawn files, and the
+  advice to run `just diagrams` does not repair the folder's name.
+- A hand-drawn SVG under `docs/` now fails. Adding one means drawing it in
+  `scripts/diagrams.py` or changing the rule.
