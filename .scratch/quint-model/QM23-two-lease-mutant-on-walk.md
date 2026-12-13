@@ -802,7 +802,8 @@ and found two faults, both in gate 21 and both reproduced and fixed by the manag
 now names the directory and stops. With a directory named `m` above the temporary
 directory, the tests' fake took an unpatched run for a mutant's and 2 failed; it now knows
 the runner's own layout alone, and the join test runs under such a directory, red with the
-old fake. `just verify-quint` reads neither file, so the runs below stand.
+old fake. No reviewer has read these two fixes. `just verify-quint` reads neither file, so
+the runs below stand.
 
 ### Time budget
 
@@ -819,9 +820,10 @@ old fake. `just verify-quint` reads neither file, so the runs below stand.
 
 Run `https://github.com/BiscuitBin/pachinko/actions/runs/49068013076`, dispatched on the
 branch, tested `9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`: green. The
-slowest job was `mutants-3of4`, which holds the new mutant, at 845 s (14.1 minutes); the other mutants jobs took 254, 273 and 176 s, and the
-slowest pass job 841 s. An earlier run at `88842c0` gave 998 s for `mutants-3of4`. All are
-under decision 0022's 20 minutes. The join's last line:
+slowest job was `mutants-3of4`, which holds the new mutant, at 845 s (14.1 minutes); the
+other mutants jobs took 254, 273 and 176 s, and the slowest pass job 841 s. An earlier run
+at `88842c0` gave 998 s for `mutants-3of4`. All are under decision 0022's 20 minutes. No CI
+run covers the later change to gate 21. The join's last line:
 
 ```text
 verify-quint: quint: verified in 9065 s: 1 instance, 44 properties, 11 witnesses, 29 mutants, 84 runs, 27 receipts
@@ -850,13 +852,28 @@ have four); T68 lines 29 to 53 and T52 line 769 (gate 21 also runs tests); QM10 
 modelled": a lease named by its index and an out-of-range publish answered with `NoAnswer`,
 both T52's, and a payload that always differs between ranks.
 
-### Verification
+### The gate
 
-At `9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`, each stage of
-`ai_tmp/qm23/verify.sh` exit 0. Statics and QM17's controls that need no `verify`:
+At `b7e0d0675a20d57566b0cb9be0cd55fb507e3853`, `just check` exit 0 and `git status --short`
+empty:
 
 ```text
-9c64f1f4e652c3e3c91a36f4ae578450a40cfea8
+All checks passed and the worktree is unchanged.
+```
+
+### Verification
+
+Each stage of `ai_tmp/qm23/verify.sh` exit 0. The stages that run or join a `verify` ran
+at `9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`. What they read is the same at
+`b7e0d0675a20d57566b0cb9be0cd55fb507e3853`:
+`git diff --stat 9c64f1f b7e0d06 -- quint scripts/verify-quint.sh
+scripts/verify-quint-model.py .github/workflows/ci.yml Justfile` prints nothing.
+
+At `b7e0d0675a20d57566b0cb9be0cd55fb507e3853`, the statics and QM17's controls that need no
+`verify`:
+
+```text
+b7e0d0675a20d57566b0cb9be0cd55fb507e3853
 1
 # instance: pachinko_walk
 # property: HeldSetStableUntilLeaseEnds
@@ -897,7 +914,16 @@ verify-quint: FAILED: header/mutants/qm03-claim-ignores-held-lease.patch: header
 stage static: green
 ```
 
-The four mutants parts, the new mutant's line, and the sibling of a broken patch's shard:
+At the same commit, `just check-quint` with `TMPDIR` in this worktree (exit 1), then with
+`TMPDIR` under a directory named `m` (exit 0):
+
+```text
+check-quint: the temporary directory <worktree>/ai_tmp/tmpdir-probe is inside a Git worktree, where the helper tests cannot run; set TMPDIR to a directory outside any worktree
+check-quint: 21 helper test(s) passed
+```
+
+At `9c64f1f`, the four mutants parts, the new mutant's line, and the sibling of a broken
+patch's shard:
 
 ```text
 pachinko_walk.mutants-1of4: exit 0 120 s
@@ -912,8 +938,8 @@ broken-2: exit 0
 verify-quint: qm23-release-frees-other-leases: caught by HeldSetStableUntilLeaseEnds (304 s)
 ```
 
-By hand (`own` is `OutstandingOnlyWhileLeased`, whose positive control is the header of
-`qm05-release-leaves-record-held`):
+At `9c64f1f`, by hand (`own` is `OutstandingOnlyWhileLeased`, whose positive control is the
+header of `qm05-release-leaves-record-held`):
 
 ```text
 red steps=5 HeldSetStableUntilLeaseEnds exit=1 289s [violation] Found an issue (286372ms). error: found a counterexample [State 5: Checking 1 state invariants]
@@ -922,13 +948,13 @@ own steps=4 OutstandingOnlyWhileLeased exit=0 22s [ok] No violation found (20067
 green steps=5 HeldSetStableUntilLeaseEnds exit=0 245s [ok] No violation found (242385ms). [State 5: Checking 1 state invariants]
 ```
 
-The whole run:
+The whole run, at `9c64f1f`:
 
 ```text
 verify-quint: quint: verified in 4411 s: 1 instance, 44 properties, 11 witnesses, 29 mutants, 63 runs, 1 receipt
 ```
 
-The join over CI's 27 receipts, and its controls:
+The join over CI's 27 receipts, and its controls, at `9c64f1f`:
 
 ```text
 9c64f1f4e652c3e3c91a36f4ae578450a40cfea8
@@ -951,16 +977,14 @@ stage join: green
 
 ## Open points
 
-- **Which property the patch names.** Design point 1 names the guarantee,
-  `HeldSetStableUntilLeaseEnds`; `effect_ReleaseRequeuesPocket` and
-  `FiredMatchesGuards` report the same step and are named by no mutant. The maintainer
-  rules.
-- **The mutants part's time.** Design point 4. If the part's CI estimate is over the
-  line, QM17 comes first; that is the maintainer's.
-- **T46 and the cap control.** Once T46 requires `limit >= 1` of a claim, the control's
-  trace is gone and, by an inference that was not run, nothing reaches three queued
-  records within a lease at these domains. Whether the cap within a lease then needs
-  another control is T46's to say.
+The ticket's four, with what became of each, and one new:
+
+- **Which property the patch names.** Ruled: `HeldSetStableUntilLeaseEnds` (Design
+  rulings). `effect_ReleaseRequeuesPocket` reports the same step and is named by no
+  mutant; `FiredMatchesGuards` no longer reports it (claim F).
+- **The mutants part's time.** Ruled: QM17 is folded in, with four shards (Design rulings).
+- **T46 and the cap control.** T46 landed and took the control's trace, as foreseen (claim
+  L). Ruled: the hand run at a cap of 1 is recorded, with no patch and no follow-up ticket.
 - **A second consumer claiming a released pocket.** Four steps from the empty start: a
   publish, a claim, a release, a claim by another consumer. No fault found for QM22 or
   this ticket shows only there. It stays counted, and decision 0022 says so.
