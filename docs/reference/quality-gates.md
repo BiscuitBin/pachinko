@@ -243,7 +243,7 @@ untracked file, so the second run never happens there.
 | --- | --- |
 | `fmt-check`, `toml-check`, `deps-unused` | Gates 4, 5 and 14, when a Rust file, a TOML file or a manifest is among the files. Each runs through its `just` recipe: a git hook does not inherit the `Justfile`'s `PATH`, so routing through the recipe is what lets it find the environment's tools, and it keeps each tool's arguments in one place. |
 | `validate-docs`, `validate-agents` | The two contracts, so a hook catches them before the aggregate does. |
-| `diagrams` | The SVG half of gate 15. Runs on every commit (`always_run`) because a commit that only deletes an SVG passes a `files` filter nothing; it reads the worktree, not the index, so an SVG left out of the commit but still on disk passes here and fails in CI. |
+| `diagrams` | The SVG half of gate 15. Runs on every commit (`always_run`) because a commit that only deletes an SVG passes a `files` filter nothing; it reads the worktree, not the index, so an up-to-date SVG left out of the commit but still on disk passes here and fails in CI. |
 | `check-specs`, `analyse-specs` | The specifications, through `allium`. Needs the pinned binary; see above. |
 | `editorconfig-checker` | Whitespace, line endings, final newlines. |
 | `markdownlint-cli2` | Markdown structure. |
