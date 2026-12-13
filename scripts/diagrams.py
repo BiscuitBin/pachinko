@@ -1,22 +1,27 @@
-"""Draw the SVG diagrams embedded in the handbook.
+"""Draw and check the SVG diagrams embedded in the handbook.
 
-Run it through `just diagrams`. The script owns each diagram's layout and words:
-edit it and rerun the recipe, never the SVG. Standard library only. Every SVG
-carries its own light and dark colours, chosen by `prefers-color-scheme`, and an
-opaque background, so it stays legible when the page's theme and the reader's
-system theme differ.
+Run it through `just diagrams` to redraw, or with `--check` (run by `just
+check-docs` and the `diagrams` pre-commit hook) to verify every SVG under
+`docs/` matches this script byte for byte without writing anything. The script
+owns each diagram's layout and words: edit it and rerun `just diagrams`, never
+the SVG. Standard library only. Every SVG carries its own light and dark
+colours, chosen by `prefers-color-scheme`, and an opaque background, so it
+stays legible when the page's theme and the reader's system theme differ.
 
 Decision diagrams illustrate rules from docs/specs/pachinko.allium. The tick
 diagrams illustrate the implementation observations in docs/explanation/tick-order.md.
 """
 
 import math
+import os
+import stat
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DECISION_0020 = ROOT / "docs" / "decisions" / "0020"
-TICK_ORDER = ROOT / "docs" / "explanation" / "tick-order"
+DOCS = ROOT / "docs"
+DECISION_0020 = DOCS / "decisions" / "0020"
+TICK_ORDER = DOCS / "explanation" / "tick-order"
 
 LIGHT = {
     "bg": "#ffffff", "fg": "#1f2328", "muted": "#59636e", "line": "#d1d9e0",
@@ -516,12 +521,146 @@ def diagrams():
         yield TICK_ORDER / name, tick_timeline(*timeline)
 
 
-def main():
+def render_diagrams():
+    rendered = {}
+    duplicates = []
     for path, content in diagrams():
+        rel = Path(os.path.normpath(path)).relative_to(ROOT)
+        if not rel.parts or rel.parts[0] != "docs" or rel.suffix != ".svg":
+            raise ValueError(f"diagram path must be a .svg under docs/: {rel.as_posix()}")
+        if rel in rendered:
+            duplicates.append(rel.as_posix())
+        else:
+            rendered[rel] = content.encode("utf-8")
+    if duplicates:
+        raise ValueError(f"duplicate diagram registration: {', '.join(duplicates)}")
+    return rendered
+
+
+def write_diagrams():
+    rendered = render_diagrams()
+    for rel, data in rendered.items():
+        path = ROOT / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        print(path.relative_to(ROOT))
+        path.write_bytes(data)
+        print(rel.as_posix())
     return 0
+
+
+def _symlink_ancestor(rel):
+    for parent in reversed(rel.parents):
+        if parent != Path(".") and (ROOT / parent).is_symlink():
+            return parent
+    return None
+
+
+def _scan_docs():
+    svgs = set()
+    errors = []
+    try:
+        docs_info = DOCS.lstat()
+    except OSError as err:
+        return svgs, [f"docs: cannot inspect directory ({err.strerror or err})"]
+    if not stat.S_ISDIR(docs_info.st_mode):
+        return svgs, ["docs: not a directory"]
+
+    def on_error(err):
+        target = Path(err.filename) if err.filename else DOCS
+        try:
+            label = target.relative_to(ROOT).as_posix()
+        except ValueError:
+            label = str(target)
+        errors.append(f"{label}: cannot scan directory ({err.strerror or err})")
+
+    for dirpath, dirnames, filenames in os.walk(DOCS, followlinks=False, onerror=on_error):
+        dirnames.sort()
+        filenames.sort()
+        base = Path(dirpath)
+        for name in dirnames:
+            entry = base / name
+            rel = entry.relative_to(ROOT)
+            if name.endswith(".svg"):
+                svgs.add(rel)
+            elif entry.is_symlink():
+                errors.append(f"{rel.as_posix()}: symlink directory under docs/ (remove it)")
+        for name in filenames:
+            if name.endswith(".svg"):
+                svgs.add((base / name).relative_to(ROOT))
+    return svgs, errors
+
+
+def check_diagrams():
+    rendered = render_diagrams()
+    found, errors = _scan_docs()
+    if not rendered:
+        errors.append("scripts/diagrams.py: compared nothing (no diagrams registered)")
+
+    compared = 0
+    for rel, expected in rendered.items():
+        path = ROOT / rel
+        link = _symlink_ancestor(rel)
+        if link is not None:
+            errors.append(
+                f"{rel.as_posix()}: reached through symlink {link.as_posix()} (remove it and run `just diagrams`)"
+            )
+            continue
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            errors.append(f"{rel.as_posix()}: missing (run `just diagrams`)")
+            continue
+        except OSError as err:
+            errors.append(f"{rel.as_posix()}: cannot inspect ({err.strerror or err}) (run `just diagrams`)")
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            errors.append(f"{rel.as_posix()}: not a regular file (remove it and run `just diagrams`)")
+            continue
+        try:
+            actual = path.read_bytes()
+        except OSError as err:
+            errors.append(f"{rel.as_posix()}: cannot read ({err.strerror or err}) (run `just diagrams`)")
+            continue
+        compared += 1
+        if actual != expected:
+            errors.append(f"{rel.as_posix()}: differs from scripts/diagrams.py (run `just diagrams`)")
+
+    for rel in sorted(found - rendered.keys()):
+        path = ROOT / rel
+        try:
+            info = path.lstat()
+        except OSError as err:
+            errors.append(f"{rel.as_posix()}: cannot inspect ({err.strerror or err})")
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            errors.append(f"{rel.as_posix()}: not a regular file and not drawn by scripts/diagrams.py (remove it)")
+        else:
+            errors.append(
+                f"{rel.as_posix()}: not drawn by scripts/diagrams.py (add it to scripts/diagrams.py or remove it)"
+            )
+
+    if not errors and compared == 0:
+        errors.append("scripts/diagrams.py: compared nothing")
+    if errors:
+        for line in errors:
+            print(line, file=sys.stderr)
+        return 1
+    noun = "SVG" if compared == 1 else "SVGs"
+    print(f"compared {compared} {noun} under docs/ with scripts/diagrams.py")
+    return 0
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    try:
+        if not args:
+            return write_diagrams()
+        if args == ["--check"]:
+            return check_diagrams()
+    except ValueError as err:
+        print(f"diagrams: {err}", file=sys.stderr)
+        return 1
+    print("usage: python scripts/diagrams.py [--check]", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":
