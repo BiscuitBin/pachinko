@@ -45,7 +45,7 @@ from pachinko_double.model import (
 )
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue, TickReport
-from pachinko_double.refusals import EqualRankRefused, LeaseFenced, RecordNotHeld
+from pachinko_double.refusals import EqualRank, LeaseNotActive, RecordNotHeld
 from pachinko_double.rules import Registry, Table, dispatch
 
 from . import fixtures
@@ -178,7 +178,7 @@ class BranchATest(unittest.TestCase):
         self.assertEqual(pocket.status, PocketStatus.QUEUED)
         self.assertEqual(pocket_order(first.snapshot()), ["a", "b"])
         self.assertEqual(record(first, "a", "k").status, RecordStatus.QUEUED)
-        fenced = refused(self, first, LeaseFenced, action)
+        fenced = refused(self, first, LeaseNotActive, action)
         self.assertEqual(fenced.lease_id, lease_id)
 
     def extended_and_survives(self, second: Queue, lease_id: str) -> None:
@@ -456,7 +456,7 @@ class ExpiryRulesTest(unittest.TestCase):
             lambda: queue.renew("c1", old),
             lambda: queue.release("c1", old),
         ):
-            fenced = refused(self, queue, LeaseFenced, action)
+            fenced = refused(self, queue, LeaseNotActive, action)
             self.assertEqual(fenced.lease_id, old)
 
 
@@ -585,7 +585,7 @@ class ParkedTest(unittest.TestCase):
     # scenario: S025
     def test_an_equal_rank_publish_does_not_revive_a_parked_pocket(self) -> None:
         queue, _ = parked(self)
-        refused(self, queue, EqualRankRefused, lambda: publish(queue, "a", "a1", 1, b"x"))
+        refused(self, queue, EqualRank, lambda: publish(queue, "a", "a1", 1, b"x"))
         self.assertEqual(pocket(queue, "a").status, PocketStatus.PARKED)
 
     # Only a publish that touches the pocket revives it. Neither time, nor a
@@ -656,7 +656,7 @@ class OneStrictOrderTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 1).lease
         step()
         queue.ack("c1", lease_id, "a1")
-        refused(self, queue, EqualRankRefused, lambda: publish(queue, "a", "a1", 1, b"again"))
+        refused(self, queue, EqualRank, lambda: publish(queue, "a", "a1", 1, b"again"))
         publish(queue, "a", "a1", 2, b"again")
         handed = batch(queue, "c1", 10)
         step()

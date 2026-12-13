@@ -39,7 +39,7 @@ from pachinko_double.model import (
 )
 from pachinko_double.pull import HANDED, PULL, Batch, Handed, NoPocketAvailable, NothingClaimed, Pull, oldest
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import LeaseFenced, PullRefused
+from pachinko_double.refusals import LeaseNotActive, PullRefused
 from pachinko_double.rules import Defect, Registry, dispatch
 
 from .fixtures import (
@@ -146,8 +146,11 @@ class FirstUseTest(unittest.TestCase):
         self.assertEqual((ended.id, ended.status), (first.lease, LeaseStatus.RELEASED))
         self.assertEqual(after.pockets_keyed("a")[0].status, PocketStatus.QUEUED)
         self.assertIsNone(queue.lease_view("shared"), "a release by one ends the lease for both")
-        fenced = refused(self, queue, LeaseFenced, lambda: queue.renew("shared", first.lease))
-        self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), ("Renew", "shared", first.lease))
+        ended_refusal = refused(self, queue, LeaseNotActive, lambda: queue.renew("shared", first.lease))
+        self.assertEqual(
+            (ended_refusal.action, ended_refusal.consumer_id, ended_refusal.lease_id),
+            ("Renew", "shared", first.lease),
+        )
         self.assertEqual(check(queue.snapshot()), ())
 
 

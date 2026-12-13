@@ -4,9 +4,9 @@ Renew answers the lease's new `expires_at` and release answers the pocket's
 fate and the ended lease's id; a test checks that answer alongside the state in
 the snapshot. A release's `Freed` rows are the lease-end module's (test_lease_end.py for its
 rows on hand-built states). Every refusal compares the complete snapshot
-before and after: a renew naming a lease id never issued, a second release,
-and fencing, an action on an ended lease or another consumer's (S052, S057,
-S068, S070).
+before and after: lease actions naming a lease id never issued (S115), a second
+release, and fencing, an action on an ended lease or another consumer's (S052,
+S057, S068, S070).
 """
 
 import unittest
@@ -17,7 +17,7 @@ from pachinko_double.inspection import Snapshot, View
 from pachinko_double.model import Lease, LeaseStatus, Mark, Pocket, PocketFate, PocketStatus, Record, RecordStatus
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import LeaseFenced, RecordNotHeld
+from pachinko_double.refusals import LeaseNotActive, LeaseNotYours, RecordNotHeld
 from pachinko_double.rules import Registry, Table, dispatch
 from pachinko_double.settle import ACK, NACK, RELEASE, RENEW, Ack, Nack, Release, Renew
 
@@ -86,20 +86,25 @@ class RenewGuardTest(unittest.TestCase):
         self.assertEqual({case: row.guard(view, Renew(*case)) for case in cases}, cases)
 
 
-class RenewRefusalTest(unittest.TestCase):
-    # The Renew table's refusal (spec note N20) on the one input that needs no
-    # ended lease and no second consumer: a lease id the source never issued.
-    # The ended-lease and other-consumer cases are PD03's S052 and S070.
-    def test_a_renew_naming_a_lease_id_never_issued_is_refused_and_changes_nothing(self) -> None:
-        queue, clock, lease_id = short_lease()
+class NeverIssuedLeaseIdTest(unittest.TestCase):
+    # scenario: S115
+    def test_a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes_nothing(self) -> None:
+        queue, clock, own = short_lease()
         clock.advance(3)
-        before = queue.snapshot()
-        with self.assertRaises(LeaseFenced) as raised:
-            queue.renew("c1", v7(0, 999))
-        refused = raised.exception
-        self.assertEqual((refused.action, refused.consumer_id, refused.lease_id), ("Renew", "c1", v7(0, 999)))
-        self.assertEqual(queue.snapshot(), before)
-        self.assertEqual([lease.id for lease in before.leases], [lease_id])
+        never = v7(0, 999)
+        cases: tuple[tuple[str, str, Callable[[], object]], ...] = (
+            ("Ack", "held", lambda: queue.ack("c1", never, "k")),
+            ("Ack", "unheld", lambda: queue.ack("c1", never, "absent")),
+            ("Nack", "held", lambda: queue.nack("c1", never, "k")),
+            ("Nack", "unheld", lambda: queue.nack("c1", never, "absent")),
+            ("Renew", "lease", lambda: queue.renew("c1", never)),
+            ("Release", "lease", lambda: queue.release("c1", never)),
+        )
+        for action, case, call in cases:
+            with self.subTest(action=action, case=case):
+                err = refused(self, queue, LeaseNotActive, call)
+                self.assertEqual((err.action, err.consumer_id, err.lease_id), (action, "c1", never))
+        self.assertEqual([lease.id for lease in queue.snapshot().leases], [own])
 
 
 def records_of(state: Snapshot, pocket_key: str) -> dict[str, Record]:
@@ -181,7 +186,7 @@ class ReleaseTest(unittest.TestCase):
         ended = ended_lease(queue.snapshot(), lease_id)
         self.assertEqual((ended.granted_at, ended.status, ended.ended_at), (T0, LeaseStatus.RELEASED, T0))
         self.assertGreaterEqual(ended.ended_at, ended.granted_at, "EndedAfterGrant")
-        again = refused(self, queue, LeaseFenced, lambda: queue.release("c1", lease_id))
+        again = refused(self, queue, LeaseNotActive, lambda: queue.release("c1", lease_id))
         self.assertEqual((again.action, again.consumer_id, again.lease_id), ("Release", "c1", lease_id))
 
     # scenario: S035
@@ -204,13 +209,14 @@ class ReleaseTest(unittest.TestCase):
 
 
 class FencingTest(unittest.TestCase):
-    """Ack, nack, renew and release each require their lease to be active and
-    the consumer's; the refusal is `LeaseFenced`, and it changes nothing."""
+    """Ack, nack, renew and release each require their lease to exist, be
+    active and be the consumer's; the refusal is `LeaseNotActive` when no
+    active lease has the id and `LeaseNotYours` when another consumer holds
+    it, and each changes nothing."""
 
     # guarantee: ConsumerIdAcceptedOnFirstUse (spec notes N18 and N22): no rule
     # asks whether an id was sent before, so each action is judged by the
-    # lease it names. The double has one lease refusal, `LeaseFenced`, for a
-    # lease that is not active and for another id's active lease (N20, N21).
+    # lease it names (`LeaseActionRefusals`: `LeaseNotActive` then `LeaseNotYours`).
     # scenario: S097
     def test_each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusal(self) -> None:
         queue, clock, theirs = short_lease()
@@ -222,13 +228,11 @@ class FencingTest(unittest.TestCase):
             "Renew": lambda lease_id: queue.renew("stranger", lease_id),
             "Release": lambda lease_id: queue.release("stranger", lease_id),
         }
-        for lease_id in (v7(0, 999), theirs):
+        for lease_id, expected in ((v7(0, 999), LeaseNotActive), (theirs, LeaseNotYours)):
             for action, act in actions.items():
                 with self.subTest(lease=lease_id, action=action):
-                    fenced = refused(self, queue, LeaseFenced, lambda: act(lease_id))
-                    self.assertEqual(
-                        (fenced.action, fenced.consumer_id, fenced.lease_id), (action, "stranger", lease_id)
-                    )
+                    err = refused(self, queue, expected, lambda: act(lease_id))
+                    self.assertEqual((err.action, err.consumer_id, err.lease_id), (action, "stranger", lease_id))
         self.assertEqual(clock.reads, reads, "no refusal read the clock")
         self.assertEqual(queue.snapshot().latest, T0, "no refusal moved latest")
 
@@ -248,14 +252,14 @@ class FencingTest(unittest.TestCase):
                 self.assertEqual((err.lease_id, err.record_key), (lease_id, key))
                 self.assertEqual(queue.snapshot().latest, T0 + 100)
 
-        for action, target_lease in (
-            (lambda: queue.ack("c2", lease_id, "k"), lease_id),
-            (lambda: queue.nack("c2", lease_id, "k"), lease_id),
-            (lambda: queue.renew("c2", lease_id), lease_id),
-            (lambda: queue.release("c2", lease_id), lease_id),
-            (lambda: queue.renew("c1", v7(0, 999)), v7(0, 999)),
+        for action, refusal_cls, target_lease in (
+            (lambda: queue.ack("c2", lease_id, "k"), LeaseNotYours, lease_id),
+            (lambda: queue.nack("c2", lease_id, "k"), LeaseNotYours, lease_id),
+            (lambda: queue.renew("c2", lease_id), LeaseNotYours, lease_id),
+            (lambda: queue.release("c2", lease_id), LeaseNotYours, lease_id),
+            (lambda: queue.renew("c1", v7(0, 999)), LeaseNotActive, v7(0, 999)),
         ):
-            err = refused(self, queue, LeaseFenced, action)
+            err = refused(self, queue, refusal_cls, action)
             self.assertEqual(err.lease_id, target_lease)
             self.assertEqual(queue.snapshot().latest, T0 + 100)
 
@@ -273,7 +277,7 @@ class FencingTest(unittest.TestCase):
             lambda: queue.renew("c1", lease_id),
             lambda: queue.release("c1", lease_id),
         ):
-            refused(self, queue, LeaseFenced, action)
+            refused(self, queue, LeaseNotActive, action)
             self.assertEqual(queue.snapshot().latest, T0 + 500)
         self.assertEqual((reads, ended_reads), (clock.reads - 1, clock.reads))
 
@@ -298,10 +302,10 @@ class FencingTest(unittest.TestCase):
         queue, clock, lease_id = short_lease()
         queue.release("c1", lease_id)
         clock.advance(3)
-        ended = refused(self, queue, LeaseFenced, lambda: queue.renew("c1", lease_id))
+        ended = refused(self, queue, LeaseNotActive, lambda: queue.renew("c1", lease_id))
         self.assertEqual((ended.action, ended.lease_id), ("Renew", lease_id))
         batch(queue, "c1", 10)
-        refused(self, queue, LeaseFenced, lambda: queue.renew("c1", lease_id))
+        refused(self, queue, LeaseNotActive, lambda: queue.renew("c1", lease_id))
 
     # scenario: S068
     def test_a_consumer_that_re_claims_the_same_pocket_cannot_use_its_old_lease(self) -> None:
@@ -322,8 +326,8 @@ class FencingTest(unittest.TestCase):
         }
         for name, action in actions.items():
             with self.subTest(action=name):
-                fenced = refused(self, queue, LeaseFenced, action)
-                self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), (name, "c1", old))
+                ended = refused(self, queue, LeaseNotActive, action)
+                self.assertEqual((ended.action, ended.consumer_id, ended.lease_id), (name, "c1", old))
         self.assertEqual(queue.ack("c1", new.lease, "k"), T0 + 5 + LEASE_TTL)
 
     # scenario: S070
@@ -340,14 +344,18 @@ class FencingTest(unittest.TestCase):
                 "Release": lambda: queue.release("c2", lease_id),
             }
 
-        for name, action in [*others(mine).items(), ("Ack", lambda: queue.ack("c3", mine, "absent"))]:
-            with self.subTest(active=name):
-                fenced = refused(self, queue, LeaseFenced, action)
-                self.assertEqual((fenced.action, fenced.lease_id), (name, mine))
+        for name, consumer_id, action in [
+            *((name, "c2", act) for name, act in others(mine).items()),
+            ("Ack", "c3", lambda: queue.ack("c3", mine, "absent")),
+        ]:
+            with self.subTest(active=name, consumer=consumer_id):
+                not_yours = refused(self, queue, LeaseNotYours, action)
+                self.assertEqual((not_yours.action, not_yours.consumer_id, not_yours.lease_id), (name, consumer_id, mine))
         queue.release("c1", mine)
         for name, action in others(mine).items():
             with self.subTest(ended=name):
-                refused(self, queue, LeaseFenced, action)
+                ended = refused(self, queue, LeaseNotActive, action)
+                self.assertEqual((ended.action, ended.consumer_id, ended.lease_id), (name, "c2", mine))
 
 
 def only_lease(queue: Queue, consumer_id: str = "c1") -> Lease:

@@ -60,7 +60,7 @@ SPEC_WHEN = re.compile(
     re.MULTILINE,
 )
 
-SCENARIO_COUNT = 112
+SCENARIO_COUNT = 113
 RULE_COUNT = 33
 INVARIANT_COUNT = 44
 
@@ -135,7 +135,7 @@ def defined_tests() -> list[tuple[str, tuple[str, int]]]:
 class SourcesTest(unittest.TestCase):
     """The three lists parse to their known counts, each name once."""
 
-    def test_the_catalog_holds_112_scenarios(self) -> None:
+    def test_the_catalog_holds_113_scenarios(self) -> None:
         ids = parse(CATALOG_ROW, CATALOG)
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)
