@@ -2,10 +2,10 @@
 //! values, each with its default; then T27's request-shape limits and T29's log
 //! level, request timeout and shutdown grace; and T26's sweep interval.
 
-use std::num::NonZeroUsize;
+use std::num::{IntErrorKind, NonZeroUsize};
 use std::time::Duration;
 
-use libpachinko::Config;
+use libpachinko::{Config, ConfigBound, ConfigBuilder};
 use tracing::Level;
 
 use crate::ServeError;
@@ -80,24 +80,37 @@ impl ServeConfig {
     /// # Errors
     ///
     /// [`ServeError::Usage`], naming the flag, for an unknown flag, a flag without a
-    /// value, a value that is not an unsigned integer, a limit of 0, a
+    /// value, a malformed or unrepresentable value, a service limit of 0, a
     /// `--max-body-bytes` below the base64 size of one maximum payload plus the batch
     /// envelope, a log level that is not one of `error`, `warn`, `info`, `debug` and
     /// `trace`, a request timeout of zero, which would time every request out, or a
     /// sweep of zero, which would tick without pause;
-    /// [`ServeError::Config`] when the library's config check refuses the values.
+    /// [`ServeError::Config`] (`ConfigRefused`) when any of the five specification
+    /// flags breaks a `StartDeployment` bound (zero or negative limits, or negative
+    /// TTLs), listing every broken bound in `docs/specs/pachinko.allium`'s declared
+    /// order.
     ///
     /// ```
+    /// use libpachinko::{ConfigBound, ConfigError};
     /// use pachinko::{ServeConfig, ServeError};
     ///
     /// assert!(matches!(ServeConfig::parse(["--bogus", "1"]), Err(ServeError::Usage(_))));
-    /// assert!(matches!(ServeConfig::parse(["--max-pull-batch", "0"]), Err(ServeError::Config(_))));
+    /// let Err(ServeError::Config(ConfigError::ConfigRefused(violations))) =
+    ///     ServeConfig::parse(["--max-pull-batch", "0", "--lease-ttl-ms", "-1"])
+    /// else {
+    ///     panic!();
+    /// };
+    /// assert_eq!(
+    ///     violations.bounds(),
+    ///     &[ConfigBound::PullBatchPositive, ConfigBound::LeaseTtlNonNegative]
+    /// );
     /// ```
     pub fn parse<I>(args: I) -> Result<Self, ServeError>
     where
         I: IntoIterator,
         I::Item: AsRef<str>,
     {
+        let mut queue = ConfigBuilder::new();
         let mut config = Self {
             listen: String::from(DEFAULT_LISTEN),
             queue: Config::default(),
@@ -114,9 +127,9 @@ impl ServeConfig {
             let value = args
                 .next()
                 .ok_or_else(|| ServeError::Usage(format!("{} needs a value", name.as_ref())))?;
-            config.set(name.as_ref(), value.as_ref())?;
+            config.set(&mut queue, name.as_ref(), value.as_ref())?;
         }
-        config.queue.check()?;
+        config.queue = queue.build()?;
         config.check_body_limit()?;
         Ok(config)
     }
@@ -262,15 +275,45 @@ impl ServeConfig {
     }
 
     /// Sets the flag `name` to `value`.
-    fn set(&mut self, name: &str, value: &str) -> Result<(), ServeError> {
-        let queue = &mut self.queue;
+    fn set(
+        &mut self,
+        queue: &mut ConfigBuilder,
+        name: &str,
+        value: &str,
+    ) -> Result<(), ServeError> {
+        let flag = (name, value);
         match name {
             "--listen" => value.clone_into(&mut self.listen),
-            "--lease-ttl-ms" => queue.lease_ttl = millis(name, value)?,
-            "--max-consecutive-expiries" => queue.max_consecutive_expiries = count(name, value)?,
-            "--max-pull-batch" => queue.max_pull_batch = count(name, value)?,
-            "--superseded-ttl-ms" => queue.superseded_ttl = millis(name, value)?,
-            "--dead-letter-ttl-ms" => queue.dead_letter_ttl = millis(name, value)?,
+            "--lease-ttl-ms" => set_spec_ttl(
+                queue,
+                flag,
+                ConfigBound::LeaseTtlNonNegative,
+                ConfigBuilder::lease_ttl,
+            )?,
+            "--max-consecutive-expiries" => set_spec_limit(
+                queue,
+                flag,
+                ConfigBound::ExpiryLimitPositive,
+                ConfigBuilder::max_consecutive_expiries,
+            )?,
+            "--max-pull-batch" => set_spec_limit(
+                queue,
+                flag,
+                ConfigBound::PullBatchPositive,
+                ConfigBuilder::max_pull_batch,
+            )?,
+            "--superseded-ttl-ms" => set_spec_ttl(
+                queue,
+                flag,
+                ConfigBound::SupersededTtlNonNegative,
+                ConfigBuilder::superseded_ttl,
+            )?,
+            "--dead-letter-ttl-ms" => set_spec_ttl(
+                queue,
+                flag,
+                ConfigBound::DeadLetterTtlNonNegative,
+                ConfigBuilder::dead_letter_ttl,
+            )?,
             _ => self.set_service(name, value)?,
         }
         Ok(())
@@ -290,6 +333,93 @@ impl ServeConfig {
             _ => return Err(ServeError::Usage(format!("unknown flag {name}"))),
         }
         Ok(())
+    }
+}
+
+/// One parsed specification flag value: either a representable non-negative
+/// value, or a well-formed negative integer that `StartDeployment` refuses.
+enum SignedValue<T> {
+    NonNegative(T),
+    Negative,
+}
+
+/// Applies one specification millisecond flag to `queue`, turning well-formed
+/// negatives into a bound marker rather than a usage error.
+fn set_spec_ttl(
+    queue: &mut ConfigBuilder,
+    (name, value): (&str, &str),
+    bound: ConfigBound,
+    apply: fn(&mut ConfigBuilder, Duration),
+) -> Result<(), ServeError> {
+    match signed_millis(name, value)? {
+        SignedValue::NonNegative(duration) => apply(queue, duration),
+        SignedValue::Negative => queue.negative(bound),
+    }
+    Ok(())
+}
+
+/// Applies one specification count flag to `queue`, turning well-formed
+/// negatives into a bound marker rather than a usage error.
+fn set_spec_limit(
+    queue: &mut ConfigBuilder,
+    (name, value): (&str, &str),
+    bound: ConfigBound,
+    apply: fn(&mut ConfigBuilder, u32),
+) -> Result<(), ServeError> {
+    match signed_count(name, value)? {
+        SignedValue::NonNegative(n) => apply(queue, n),
+        SignedValue::Negative => queue.negative(bound),
+    }
+    Ok(())
+}
+
+/// Whether `value` is a `-` followed by one or more ASCII digits.
+///
+/// `i128::from_str` returns `NegOverflow` as soon as the accumulator overflows,
+/// before scanning trailing characters; guarding the overflow arm with this keeps
+/// malformed inputs such as `"-170141183460469231731687303715884105729x"` as
+/// usage errors rather than negative integers.
+fn is_negative_integer(value: &str) -> bool {
+    value
+        .strip_prefix('-')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `value` as a signed millisecond specification flag: `0..=u64::MAX` is
+/// non-negative, any well-formed negative integer (`"-"` followed by one or more
+/// ASCII digits, of any size) is `Negative`, and anything malformed or above
+/// `u64::MAX` is a usage error naming `name`.
+fn signed_millis(name: &str, value: &str) -> Result<SignedValue<Duration>, ServeError> {
+    match value.parse::<i128>() {
+        Ok(n) if n < 0 => Ok(SignedValue::Negative),
+        Ok(n) => u64::try_from(n)
+            .map(|ms| SignedValue::NonNegative(Duration::from_millis(ms)))
+            .map_err(|_| ServeError::Usage(format!("{name} takes milliseconds, not {value:?}"))),
+        Err(err) if *err.kind() == IntErrorKind::NegOverflow && is_negative_integer(value) => {
+            Ok(SignedValue::Negative)
+        }
+        Err(_) => Err(ServeError::Usage(format!(
+            "{name} takes milliseconds, not {value:?}"
+        ))),
+    }
+}
+
+/// `value` as a signed count specification flag: `0..=u32::MAX` is non-negative,
+/// any well-formed negative integer (`"-"` followed by one or more ASCII digits,
+/// of any size) is `Negative`, and anything malformed or above `u32::MAX` is a
+/// usage error naming `name`.
+fn signed_count(name: &str, value: &str) -> Result<SignedValue<u32>, ServeError> {
+    match value.parse::<i128>() {
+        Ok(n) if n < 0 => Ok(SignedValue::Negative),
+        Ok(n) => u32::try_from(n)
+            .map(SignedValue::NonNegative)
+            .map_err(|_| ServeError::Usage(format!("{name} takes a count, not {value:?}"))),
+        Err(err) if *err.kind() == IntErrorKind::NegOverflow && is_negative_integer(value) => {
+            Ok(SignedValue::Negative)
+        }
+        Err(_) => Err(ServeError::Usage(format!(
+            "{name} takes a count, not {value:?}"
+        ))),
     }
 }
 
@@ -325,13 +455,6 @@ fn level(name: &str, value: &str) -> Result<Level, ServeError> {
     }
 }
 
-/// `value` as a count.
-fn count(name: &str, value: &str) -> Result<u32, ServeError> {
-    value
-        .parse()
-        .map_err(|_| ServeError::Usage(format!("{name} takes a count, not {value:?}")))
-}
-
 /// `value` as a limit of at least 1.
 fn at_least_one(name: &str, value: &str) -> Result<usize, ServeError> {
     value.parse().map(NonZeroUsize::get).map_err(|_| {
@@ -353,11 +476,20 @@ fn min_body_bytes(max_payload_bytes: usize) -> Option<usize> {
 mod tests {
     use std::time::Duration;
 
-    use libpachinko::{Config, ConfigError};
+    use libpachinko::{Config, ConfigBound, ConfigError};
     use tracing::Level;
 
     use super::ServeConfig;
     use crate::ServeError;
+
+    fn refused(args: &[&str]) -> Vec<ConfigBound> {
+        match ServeConfig::parse(args) {
+            Err(ServeError::Config(ConfigError::ConfigRefused(violations))) => {
+                violations.bounds().to_vec()
+            }
+            other => panic!("{args:?} gave {other:?}"),
+        }
+    }
 
     #[test]
     fn no_flags_give_the_defaults() {
@@ -510,20 +642,20 @@ mod tests {
         assert_eq!(usage(&["--bogus", "1"]), "unknown flag --bogus");
         assert_eq!(usage(&["--listen"]), "--listen needs a value");
         assert_eq!(
-            usage(&["--lease-ttl-ms", "-1"]),
-            "--lease-ttl-ms takes milliseconds, not \"-1\""
-        );
-        assert_eq!(
             usage(&["--dead-letter-ttl-ms", "x"]),
             "--dead-letter-ttl-ms takes milliseconds, not \"x\""
+        );
+        assert_eq!(
+            usage(&["--lease-ttl-ms", "18446744073709551616"]),
+            "--lease-ttl-ms takes milliseconds, not \"18446744073709551616\""
         );
         assert_eq!(
             usage(&["--max-pull-batch", "x"]),
             "--max-pull-batch takes a count, not \"x\""
         );
         assert_eq!(
-            usage(&["--max-consecutive-expiries", "-1"]),
-            "--max-consecutive-expiries takes a count, not \"-1\""
+            usage(&["--max-consecutive-expiries", "4294967296"]),
+            "--max-consecutive-expiries takes a count, not \"4294967296\""
         );
         let levels = "takes one of error, warn, info, debug and trace";
         for bad in ["bogus", "INFO", "2", ""] {
@@ -552,14 +684,138 @@ mod tests {
     }
 
     #[test]
-    fn the_library_refuses_a_zero_limit() {
+    fn each_out_of_bound_spec_flag_is_a_config_refusal() {
+        let huge_neg = "-170141183460469231731687303715884105729";
+        let cases = [
+            (
+                ["--max-consecutive-expiries", "0"],
+                ConfigBound::ExpiryLimitPositive,
+            ),
+            (
+                ["--max-consecutive-expiries", "-0"],
+                ConfigBound::ExpiryLimitPositive,
+            ),
+            (
+                ["--max-consecutive-expiries", "-1"],
+                ConfigBound::ExpiryLimitPositive,
+            ),
+            (
+                ["--max-consecutive-expiries", huge_neg],
+                ConfigBound::ExpiryLimitPositive,
+            ),
+            (["--max-pull-batch", "0"], ConfigBound::PullBatchPositive),
+            (["--max-pull-batch", "-1"], ConfigBound::PullBatchPositive),
+            (["--lease-ttl-ms", "-1"], ConfigBound::LeaseTtlNonNegative),
+            (
+                ["--lease-ttl-ms", huge_neg],
+                ConfigBound::LeaseTtlNonNegative,
+            ),
+            (
+                ["--superseded-ttl-ms", "-1"],
+                ConfigBound::SupersededTtlNonNegative,
+            ),
+            (
+                ["--dead-letter-ttl-ms", "-1"],
+                ConfigBound::DeadLetterTtlNonNegative,
+            ),
+        ];
+        for (args, bound) in cases {
+            assert_eq!(refused(&args), [bound], "{args:?}");
+        }
+    }
+
+    #[test]
+    fn several_broken_spec_flags_report_every_bound_in_declared_order() {
         assert_eq!(
-            ServeConfig::parse(["--max-consecutive-expiries", "0"]),
-            Err(ServeError::Config(ConfigError::MaxConsecutiveExpiriesZero))
+            refused(&[
+                "--max-pull-batch",
+                "0",
+                "--lease-ttl-ms",
+                "-1",
+                "--max-consecutive-expiries",
+                "-2",
+            ]),
+            [
+                ConfigBound::ExpiryLimitPositive,
+                ConfigBound::PullBatchPositive,
+                ConfigBound::LeaseTtlNonNegative,
+            ]
         );
         assert_eq!(
-            ServeConfig::parse(["--max-pull-batch", "0"]),
-            Err(ServeError::Config(ConfigError::MaxPullBatchZero))
+            refused(&[
+                "--dead-letter-ttl-ms",
+                "-1",
+                "--superseded-ttl-ms",
+                "-2",
+                "--lease-ttl-ms",
+                "-3",
+                "--max-pull-batch",
+                "-4",
+                "--max-consecutive-expiries",
+                "0",
+            ]),
+            [
+                ConfigBound::ExpiryLimitPositive,
+                ConfigBound::PullBatchPositive,
+                ConfigBound::LeaseTtlNonNegative,
+                ConfigBound::SupersededTtlNonNegative,
+                ConfigBound::DeadLetterTtlNonNegative,
+            ]
         );
+    }
+
+    #[test]
+    fn boundary_values_and_last_flag_wins_succeed() {
+        let boundaries = ServeConfig::parse([
+            "--lease-ttl-ms",
+            "-1",
+            "--lease-ttl-ms",
+            "-0",
+            "--max-consecutive-expiries",
+            "-5",
+            "--max-consecutive-expiries",
+            "1",
+            "--max-pull-batch",
+            "0",
+            "--max-pull-batch",
+            "1",
+            "--superseded-ttl-ms",
+            "0",
+            "--dead-letter-ttl-ms",
+            "0",
+        ])
+        .unwrap();
+        let queue = boundaries.queue();
+        assert_eq!(queue.lease_ttl, Duration::ZERO);
+        assert_eq!(queue.max_consecutive_expiries, 1);
+        assert_eq!(queue.max_pull_batch, 1);
+        assert_eq!(queue.superseded_ttl, Duration::ZERO);
+        assert_eq!(queue.dead_letter_ttl, Duration::ZERO);
+
+        assert_eq!(
+            refused(&["--lease-ttl-ms", "10", "--lease-ttl-ms", "-1"]),
+            [ConfigBound::LeaseTtlNonNegative]
+        );
+        let max_ttl = u64::MAX.to_string();
+        let max_count = u32::MAX.to_string();
+        let max_ok =
+            ServeConfig::parse(["--lease-ttl-ms", &max_ttl, "--max-pull-batch", &max_count])
+                .unwrap();
+        assert_eq!(max_ok.queue().lease_ttl, Duration::from_millis(u64::MAX));
+        assert_eq!(max_ok.queue().max_pull_batch, u32::MAX);
+    }
+
+    #[test]
+    fn malformed_overflowing_negative_spec_flag_is_usage_even_when_overridden() {
+        let bad_ttl = "-170141183460469231731687303715884105729x";
+        assert!(matches!(
+            ServeConfig::parse(["--lease-ttl-ms", bad_ttl, "--lease-ttl-ms", "0"]),
+            Err(ServeError::Usage(_))
+        ));
+        let bad_batch = "-170141183460469231731687303715884105729 ";
+        assert!(matches!(
+            ServeConfig::parse(["--max-pull-batch", bad_batch, "--max-pull-batch", "1"]),
+            Err(ServeError::Usage(_))
+        ));
     }
 }

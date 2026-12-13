@@ -38,7 +38,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 
 | Call | `Ok` | Refusals, in guard order |
 | --- | --- | --- |
-| `new` | the queue | `MaxConsecutiveExpiriesZero`, `MaxPullBatchZero` |
+| `new` | the queue | `ConfigRefused(ConfigViolations)` naming every broken `ConfigBound` in declared order |
 | `publish` | `Created`, `NewKey`, `Superseded`, `Stale` | `EqualRank` |
 | `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable`, `NothingClaimed` | `LeaseId` (`Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) |
 | `lease_view` | `Some(view)`, its `lease_id` and held records each with its `Mark`, or `None` | none |
