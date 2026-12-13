@@ -13,6 +13,7 @@ diagrams illustrate the implementation observations in docs/explanation/tick-ord
 """
 
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -540,7 +541,16 @@ def write_diagrams():
 def check_diagrams():
     """Verify every SVG under docs/ matches scripts/diagrams.py without writing."""
     expected = render_diagrams()
-    found = {p for p in DOCS.rglob("*") if p.suffix.lower() == ".svg"}
+
+    def fail(err):
+        raise err
+
+    found = set()
+    for dirpath, dirnames, filenames in os.walk(DOCS, onerror=fail):
+        base = Path(dirpath)
+        for name in (*dirnames, *filenames):
+            if name.lower().endswith(".svg"):
+                found.add(base / name)
     problems = []
     if not expected:
         problems.append("scripts/diagrams.py: compared nothing (no diagrams registered)")
@@ -548,12 +558,12 @@ def check_diagrams():
         rel = path.relative_to(ROOT)
         if path not in expected:
             problems.append(
-                f"{rel}: not drawn by scripts/diagrams.py (add it to scripts/diagrams.py or remove it)"
+                f"{rel}: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)"
             )
-        elif path.is_symlink() or (path.exists() and not path.is_file()):
-            problems.append(f"{rel}: not a regular file (remove it and run `just diagrams`)")
-        elif not path.exists():
+        elif path not in found:
             problems.append(f"{rel}: missing (run `just diagrams`)")
+        elif path.is_symlink() or not path.is_file():
+            problems.append(f"{rel}: not a regular file (remove it and run `just diagrams`)")
         elif path.read_bytes() != expected[path]:
             problems.append(f"{rel}: differs from scripts/diagrams.py (run `just diagrams`)")
     if problems:

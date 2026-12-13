@@ -243,7 +243,7 @@ untracked file, so the second run never happens there.
 | --- | --- |
 | `fmt-check`, `toml-check`, `deps-unused` | Gates 4, 5 and 14, when a Rust file, a TOML file or a manifest is among the files. Each runs through its `just` recipe: a git hook does not inherit the `Justfile`'s `PATH`, so routing through the recipe is what lets it find the environment's tools, and it keeps each tool's arguments in one place. |
 | `validate-docs`, `validate-agents` | The two contracts, so a hook catches them before the aggregate does. |
-| `diagrams` | `scripts/diagrams.py --check`: every SVG under `docs/` is a regular file byte for byte what the script draws, none is missing and none is extra; it does not prove that a drawing is true. Uses `always_run` because a commit that only deletes an SVG passes a `files` filter nothing. |
+| `diagrams` | The SVG half of gate 15. Runs on every commit (`always_run`) because a commit that only deletes an SVG passes a `files` filter nothing; it reads the worktree, not the index, so an SVG left out of the commit but still on disk passes here and fails in CI. |
 | `check-specs`, `analyse-specs` | The specifications, through `allium`. Needs the pinned binary; see above. |
 | `editorconfig-checker` | Whitespace, line endings, final newlines. |
 | `markdownlint-cli2` | Markdown structure. |
@@ -255,7 +255,7 @@ untracked file, so the second run never happens there.
 | `ripsecrets` | Credential material, with its output suppressed so a match is never logged. |
 | Builtin `check-*` | Large files, case conflicts, merge markers, JSON, TOML, YAML, private keys, shebangs. |
 
-The five contract, diagram and specification hooks run through
+The four contract and specification hooks run their `bg-*` scripts through
 `pixi run --frozen`, because a git hook does not inherit the `Justfile`'s `PATH`, and a
 bare `pixi run` could rewrite `pixi.lock` from inside a commit. Clippy is deliberately not
 a hook: a cold build over every target blocks a commit for minutes, so it is gate 6 and a
