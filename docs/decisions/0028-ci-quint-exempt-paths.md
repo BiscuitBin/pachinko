@@ -34,16 +34,18 @@ Two base-branch facts were verified at T56's base rather than assumed:
   `quint/` tree `bdee4c1`) left without a green `quint` job passed `quint` in run
   `48704182110` (head `555c4ed`, merge `8dbc2ef`, same `quint/` tree `bdee4c1`, with an
   empty diff from `e92e934` to `6778e9b` over `quint/`, `scripts/`, `tools/`, `Justfile`,
-  `.github/`, `pixi.lock` and `pyproject.toml`), and T56's base passed `check` with its
-  join in run `49023755298` (head `f965553`, merge `6090551`, `quint/` tree `01403f2`).
+  `.github/`, `pixi.lock` and `pyproject.toml`). The base this change merges into,
+  `5d4b9fb`, has `quint/` tree `0bf44a2`, which passed `check` with its join in run
+  `49025380247` (head `5732a76`, merge `3b9deab`, with an empty diff from `5732a76` to
+  `5d4b9fb` over the same paths).
   The lost runner on #89 (`48697478673`) is an inference from its missing log and step
   timestamps rather than a direct observation.
 - **Pushes to `quint-spec` while pull request #54 is open (as of 2026-12-12).**
   `.github/workflows/ci.yml` triggers `on.push` only for `main`, not `quint-spec`.
   However, while pull request #54 (`quint-spec` into `build-python-double`) remains open,
-  every push to `quint-spec` runs CI as a `pull_request` event over `quint-spec`'s whole
-  diff against `build-python-double`, which touches `quint/` and therefore runs the Quint
-  jobs. Once pull request #54 closes, pushes to `quint-spec` will run no CI at all unless
+  a push to `quint-spec` runs CI as that pull request's `synchronize` event, over
+  `quint-spec`'s whole diff against `build-python-double`, which touches `quint/` and
+  therefore runs the Quint jobs. A push that leaves #54 in conflict runs none. Once pull request #54 closes, pushes to `quint-spec` will run no CI at all unless
   `quint-spec` is added to `on.push` (merging `quint-spec` into `main` is a `main` push
   once, not a fix for pushes to `quint-spec`).
 
@@ -138,8 +140,7 @@ to `check`'s expression (`tickets/CONVENTIONS.md` §10).
 **Maintenance rule.** A path joins `scripts/quint-exempt-paths.txt` only with evidence
 from reading the workflow, setup action, `Justfile` and scripts that neither `changes`,
 `quint-part`, `quint` nor their `pixi-only` setup reads it in a way that can change the
-job's result (`just check-clean` hashes every tracked file to prove the run wrote nothing,
-so "reads it" without that qualification would hold for no tracked file), together with an
+job's result (`just check-clean` opens every tracked file, so "reads it" without that qualification would hold for no tracked file), together with an
 update to the exact-pin test in `scripts/tests/test_ci_quint_exempt.py`. Conversely, any
 change that makes `changes`, `quint-part`, `quint` or their `pixi-only` setup read an
 exempt path in a way that can change the job's result removes that path from
@@ -160,6 +161,12 @@ exempt path in a way that can change the job's result removes that path from
   typechecking and `just test-ci-changes` in `documents`) and that every changed path was
   exempt. It does not re-verify the Quint model and does not prove that the base branch's
   model is green.
+- **A green `check` is about the merge it tested.** When the base branch moves on, GitHub
+  starts no new run, and `main`'s protection does not require a branch to be up to date
+  ([Quality gates](../reference/quality-gates.md#on-main)). A verdict of "exempt" can
+  therefore be old: a base that has since moved a file into `quint/` can make the same pull
+  request change a Quint input. That was already true of every other gate job. Merging the
+  base into the branch, or requiring branches to be up to date, gives a fresh verdict.
 - **Exempt pull requests finish in a few minutes instead of waiting on Apalache.** On
   `push` to `main` and `workflow_dispatch`, and on any pull request touching a non-exempt
   path, all 26 `quint-part` legs and `quint` still run in full.

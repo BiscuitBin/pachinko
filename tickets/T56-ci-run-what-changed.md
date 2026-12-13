@@ -1,7 +1,7 @@
 ---
 id: T56
 title: "CI runs only what a pull request touches: no Quint job for a pull request that changes nothing the Quint jobs read, and a finding on the timed-out part (decision 0028)"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t56-ci-run-what-changed
@@ -422,7 +422,7 @@ are authorised by the steps that name them.
    implementation as Stop 2 ruled it, before step 7's first push. The lens: can any path,
    any event, any output spelling or any failure of `changes` leave `check` green while a
    change off the exempt list goes unverified?
-7. **Prove it in CI (`MANAGER TO RUN`).** Ask for each action separately, by name, before
+7. **Prove it in CI (run by the manager).** Ask for each action separately, by name, before
    it starts: each push, each draft pull request, each `workflow_dispatch`, and each
    clean-up (closing a pull request, deleting a branch). A push to a branch other than
    `main` starts no CI by itself (except pushes to `quint-spec` while pull request #54 is
@@ -450,11 +450,12 @@ are authorised by the steps that name them.
      forced to fail with `exit 1`. `quint-part` and `quint` are skipped, and `check` is
      red.
    - **Control 6: a skipped `changes`.** On a throwaway branch, run the same way, `changes`
-     given `if: false`, so that `changes` and both Quint jobs are skipped and nothing
+     given a condition that is never true (`github.event_name == 'never'`; actionlint
+     refuses a bare `if: false`, which would turn `documents` red), so that `changes` and both Quint jobs are skipped and nothing
      fails. `check` is red.
    - **Control 7: a Quint skip that is not exempt (pull request, not dispatch).** A
      throwaway draft pull request whose base is this ticket's branch and whose one commit
-     BOTH gives `quint-part` `if: false` AND loosens the pull request's own
+     BOTH gives `quint-part` that same never-true condition AND loosens the pull request's own
      `scripts/quint-exempt-paths.txt` with `.github/**` and `scripts/**`, editing
      `scripts/tests/test_ci_quint_exempt.py`'s pin test to match so `documents` stays
      green. `changes` runs `HEAD^1`'s exempt list (not the pull request's loosened list)
@@ -541,7 +542,7 @@ history, never in CI's shallow checkout. #89's range is the positive control for
 it must print `quint=true` with a `not exempt` reason under `quint/`, not a fallback,
 with the same recipe and event.
 
-### Part B: change filter and full gate (`MANAGER TO RUN` for `just` recipes)
+### Part B: change filter and full gate (run by the manager)
 
 ```bash
 set -euo pipefail
@@ -580,7 +581,7 @@ status=$(git status --short)
 test -z "$status"
 ```
 
-### Part A: mutant shards (QM17 controls, MANAGER TO RUN)
+### Part A: mutant shards (QM17 controls, run by the manager)
 
 Recounted on the merged model (`5d4b9fb` / `7dfb09d`): `1 instance, 44 properties, 11 witnesses, 28 mutants`; `pachinko_walk max-steps=5`, `pass-shards=22`, `mutant-shards=3` (10, 9 and 9 patches); whole run `62 runs, 1 receipt`; parts and join `83 runs, 26 receipts`. Run locally on a Mac with `.pixi/envs/default/bin` first on `PATH`, the Quint tools installed and port 8822 free (`MANAGER TO RUN`):
 
@@ -827,7 +828,7 @@ refuses count-none 'which the model does not have'
 sed 's/^pachinko_walk mutant-shards=3$/pachinko_walk mutant-shards=29/' quint/verify.txt >| "$controls/count-twenty-nine/verify.txt"
 refuses count-twenty-nine 'more shards than'
 
-# Explicit mutant-shards for an instance with 0 patches fails in whole, part and join.
+# Explicit mutant-shards for an instance with 0 patches fails in whole, mutants part and join.
 cp -R quint "$controls/count-no-patch"
 grep -c -Fx 'module pachinko_walk {' quint/pachinko.qnt
 sed -n '/^module pachinko_walk {$/,$p' quint/pachinko.qnt >| "$controls/scratch.qnt"
@@ -1360,35 +1361,37 @@ quint=true
 EXIT=0
 ```
 
-`MANAGER TO RUN`: `just test-ci-changes`, `just ci-changes` on the five history cases,
-`just lint`, `just check-docs`, and `just check` (sandbox lacks `just`, `pixi`, `prek`,
-`actionlint` and `shellcheck`).
+The builder's sandbox had no `just`, `pixi`, `prek`, `actionlint` or `shellcheck`, so the
+manager ran the recipes locally: see "Verification output".
 
 ### The CI runs (step 7)
 
-`MANAGER TO RUN` (each push, pull request and dispatch authorised by the maintainer):
+The maintainer approved each push, pull request, dispatch and clean-up by name on
+2026-12-12, before the first one. All runs tested `b3d2888` or a throwaway commit on it.
 
-1. **Control 1: missing-base-recipe fallback (the `true` path)** — pull request from this
-   branch into `quint-spec` (whose `HEAD^1` lacks `ci-changes`): `changes` takes the
-   missing-base-recipe fallback and outputs `quint=true`, all 26 `quint-part` legs and
-   `quint` run and pass, `check` is green.
-2. **Control 2: the `false` path** — throwaway pull request touching only an exempt path,
-   against this branch as base (which carries `ci-changes`, script and exempt list):
-   `changes` outputs `quint=false`, every `quint-part` leg and `quint` are `skipped`,
-   every other gate job succeeds, `check` is green.
-3. **Control 3: a red leg (`pachinko_walk.pass-23of22`)** — foreign part fails its leg,
-   `quint` is skipped, `check` is red.
-4. **Control 4: missing mutant shard leg (matrix without `pachinko_walk.mutants-3of3`)**
-   — every listed leg passes, `quint` fails for the missing part, `check` is red.
-5. **Control 5: `changes` fails** — `quint-part` and `quint` are skipped, `check` is red.
-6. **Control 6: `changes` skipped** — `quint-part` and `quint` are skipped, `check` is red.
-7. **Control 7: non-exempt Quint skip (pull request, not dispatch)** — throwaway draft
-   pull request against this branch whose one commit sets `quint-part` `if: false` AND
-   loosens the pull request's own `scripts/quint-exempt-paths.txt` with `.github/**` and
-   `scripts/**` (editing the pin test in `scripts/tests/test_ci_quint_exempt.py` to match
-   so `documents` stays green): `changes` still outputs `quint=true` with
-   `ci-changes: not exempt .github/workflows/ci.yml` (proving the base's list ran), every
-   unconditional job passes, and `check` is red by the skip alone.
+| Control | Run | Attempt | Commit tested | `changes` | Quint jobs | `check` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1. True path, pull request #97 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066014486` | 1 | merge `78f2491` into `5d4b9fb` | `quint=true`, `fallback: base commit 5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915 has no ci-changes recipe or script` | 26 legs and `quint` success | success |
+| 2. Docs only, pull request #98 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066123569` | 1 | merge `58a0145` into `b3d2888` | `quint=false`, `all 1 paths exempt` | both skipped | success |
+| 3. Foreign part `pachinko_walk.pass-23of22` | `https://github.com/BiscuitBin/pachinko/actions/runs/49067259730` | 1 | `7a88ae0` | `quint=true`, event fallback | the foreign leg failure, 26 legs success, `quint` skipped | failure |
+| 4. No `pachinko_walk.mutants-3of3` | `https://github.com/BiscuitBin/pachinko/actions/runs/49068277573` | 1 | `e0ef70b` | `quint=true`, event fallback | 25 legs success, `quint` failure (`no receipt for pachinko_walk.mutants-3of3`) | failure |
+| 5. `changes` exits 1 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066123596` | 1 | `fc83b17` | failure | both skipped | failure |
+| 6. `changes` skipped | `https://github.com/BiscuitBin/pachinko/actions/runs/49066125615` | 1 | `c40d74d` | skipped | both skipped | failure |
+| 7. `quint-part` skipped, own list loosened, pull request #99 | `https://github.com/BiscuitBin/pachinko/actions/runs/49066126142` | 2 | merge `c20fe0a` into `b3d2888` | `quint=true`, `not exempt .github/workflows/ci.yml` | both skipped | failure |
+
+- In every run, each gate job the table does not name succeeded, so controls 6 and 7 are red
+  by a skip alone.
+- Control 7's first attempt also failed `documents`: GitHub's API answered 403 (rate limit)
+  while prek installed lychee. Only the failed jobs were run again.
+- Control 7 loosened the pull request's list with `.github/**` alone. Its classifier tests
+  passed against that list, so the reason line shows the base's list decided.
+- Controls 6 and 7 use `if: github.event_name == 'never'`, since actionlint refuses a bare
+  `if: false`.
+- Times in control 1: `changes` 8 s, the slowest leg 814 s (`pass-17of22`), the mutant
+  shards 379, 258 and 201 s (one leg took up to 1028 s before), `quint` 16 s. Every job is
+  under decision 0022's 20 minutes.
+- The throwaway pull requests #98 and #99 were closed unmerged, and the six `t56-ctl-*`
+  branches deleted.
 
 ### The stretch (step 8)
 
@@ -1451,7 +1454,7 @@ Landed at `a49b438`, `bfe9fbb` (Part B) and `8d17657` (Part A):
 - `tickets/CONVENTIONS.md` §10 (`check`'s skip rule and two-line requirement for new gate
   jobs).
 
-`MANAGER TO RUN`: `just check-docs` and `just lint`.
+`just check-docs` and `just lint` pass inside `just check`: see "Verification output".
 
 ### Adversarial reviews (T56-1, T56-2, T56-3)
 
@@ -1475,29 +1478,125 @@ who wrote neither the plan nor a review, triaged the findings.
   commit and no run would cancel the one before it; and a patch edited while a run reads it
   (MS-01), which predates this ticket and needs a second writer in the checkout.
 
-**T56-2** (re-review after fixes at `a49b438`) and **T56-3**: `MANAGER TO RUN`.
+**T56-2**, over the filter at `1f22e54`, before the first push to a pull request. Two Codex
+runs with `-m gpt-6.2-sol`, conformance and breakage. The builder fixed the valid findings
+at `a49b438` and `b8b1e25`:
+
+- a control character in the exempt list could turn the rest of a comment into an entry
+  (B02, C01), the one real hole;
+- the failed-diff test never reached the diff (C02), and the reason could span two lines
+  (C06);
+- submodule changes a Git setting could hide (B04), and a `JUST_*` variable that could pick
+  another `Justfile` (B01);
+- the Part B verification block passed when every command failed (C03);
+- control 7 also loosens the pull request's own list, so it proves the base's list decides
+  (C04, C05);
+- wording, counts and citations (B05, C07 to C15).
+
+Rejected: a Git graft that fakes a second parent (B03), since nothing in the workflow writes
+one.
+
+**T56-3**, the closing review, over `5d4b9fb...b3d2888` and the CI runs, by one Codex run
+with `-m gpt-6.2-sol`, both questions in one brief. It found no way for a fresh run to pass
+wrongly. The manager triaged its seven findings and applied them as wording: a green
+`check` can be older than its base (stated in decision 0028, and already the ruling in
+`docs/reference/quality-gates.md`), the run that proves the base's model, the never-true
+condition of controls 6 and 7, what a receipt ties to the tree, where an explicit
+mutant-shard count is checked, what `check-clean` sees in CI, and a push that leaves #54 in
+conflict. `origin/quint-spec` had not moved since the merge at `6121ae2`.
+
+All three used the model `CONVENTIONS.md` §14 prints. The manager did the triage, having
+written neither the change nor a review at that point. The fixes after T56-2 were the builder's; those after T56-3
+were the manager's.
 
 ### Verification output (step 11)
 
-- **Part A (mutant shards):** `MANAGER TO RUN` — run the Part A script under Verification
-  (`just verify-quint`, all 26 `just verify-quint-part` runs, `just verify-quint-join`, and
-  the QM17 red controls) plus `just check` and `just check-docs` locally on a Mac. Helper
-  unit checks (`cut --slugs`, `partition --slugs`, `join` 26-receipt green, 1-receipt whole
-  green, swapped `part` labels, duplicate mutant, missing `mutants-3of3`, missing
-  `pass-22of22`, 0-patch instance explicit count) and `sh -n` / `dash -n` / `bash -n` on
-  `scripts/verify-quint.sh` passed in the builder sandbox.
-- **Part B (exempt-list filter, `pixi-only` setup, CI and docs):** `MANAGER TO RUN` — run
-  the Part B Verification block (`just test-ci-changes`, the five `just ci-changes` history
-  cases, `just lint`, `just check-docs`, `just check`), `git status --short`, and step 7's
-  CI runs. In the builder sandbox at `a49b438`,
-  `python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py` passed
-  (`Ran 22 tests in 9.302s`, `OK`), the five `python3 -B scripts/ci_quint_exempt.py`
-  history checks matched expected verdicts and stderr lines, `bash -n` passed on the
-  `changes` job script, `ast.parse` passed on both Python files, `docs/manifest.yml` parsed
-  as JSON matching `0028`'s frontmatter, and relative Markdown links and EditorConfig
-  indentation rules passed.
+By the manager, on an arm64 Mac.
+
+**Part A, the whole run**, at `8d17657`. Later commits change only comments in
+`scripts/verify-quint.sh` and `quint/verify.txt`, and nothing else the verifier reads.
+
+```text
+whole: exit 0
+verify-quint: quint: verified in 4442 s: 1 instance, 44 properties, 11 witnesses, 28 mutants, 62 runs, 1 receipt
+verify-quint: quint: part pachinko_walk.mutants-1of3 done in 181 s: 10 runs; a receipt, not a verdict
+verify-quint: quint: part pachinko_walk.mutants-2of3 done in 131 s: 9 runs; a receipt, not a verdict
+verify-quint: quint: part pachinko_walk.mutants-3of3 done in 131 s: 9 runs; a receipt, not a verdict
+```
+
+A departure from the Part A script: the other 23 parts were not run locally, to leave the
+machine to the other tickets. CI ran all 26 at `78f2491` (control 1), and the join and its
+controls ran locally over those 26 receipts, at `b3d2888`:
+
+```text
+join: exit 0
+verify-quint: quint: verified in 8331 s: 1 instance, 44 properties, 11 witnesses, 28 mutants, 83 runs, 26 receipts
+```
+
+The order of each shard's slugs matches the lists written by hand in the Part A script, and
+the mutants caught in the whole run are those caught in the three shards.
+
+Each red control exited 1 with the message named:
+
+- At `8d17657`, before any run: `count-zero`, `count-twice` (a second count), `count-none`
+  (`which the model does not have`), `count-twenty-nine` and `count-no-patch` (`more shards
+  than`), `part-no-patch`, `part-4of3`, `part-1of2` and `part-1of1` (`is not a part of`),
+  `broken-patch` (`does not apply`, whole and shard 1), `header-1` to `header-3`, `nul-1` to
+  `nul-3`, and `partition-drop` (`is in no shard`). With shard 1's patch broken, shards 2
+  and 3 still wrote their receipts.
+- At `b3d2888`, the join: `no-pass`, `no-mutants-3` (`no receipt for`), `mutant-twice`
+  (`two receipts`), `other-patch` (`was made on another`), `patch-dropped` (`is not a patch
+  of`), `swapped` (`belongs to another part`) and `join-no-patch` (`more shards than`).
+
+**Part B**, at `b3d2888`:
+
+```text
+$ just test-ci-changes
+Ran 22 tests in 11.253s
+OK
+$ just ci-changes pull_request 947fa52 0cfb2db
+ci-changes: not exempt quint/mutants/qm03-claim-ignores-held-lease.patch
+quint=true
+exit 0
+$ just ci-changes pull_request b35537a ddb3de0
+ci-changes: all 10 paths exempt
+quint=false
+exit 0
+$ just ci-changes pull_request 13d172b^ 13d172b
+ci-changes: not exempt .github/workflows/ci.yml
+quint=true
+exit 0
+$ just ci-changes push b35537a ddb3de0
+ci-changes: fallback: event is push, not pull_request
+quint=true
+exit 0
+$ just ci-changes pull_request 0000000000000000000000000000000000000000 ddb3de0
+ci-changes: fallback: base commit 0000000000000000000000000000000000000000 does not resolve
+quint=true
+exit 0
+$ just check
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+The commits after `b3d2888` change only wording. `just check` at @FINAL@, the head before
+this line was written:
+
+```text
+All checks passed and the worktree is unchanged.
+exit 0
+```
 
 ### Handed back
+
+For the maintainer:
+
+- `.github/workflows/ci.yml` now starts a run when a pull request's title or description is
+  edited, and that cancels one in progress.
+- A `documents` job can fail on GitHub's API rate limit while prek downloads lychee
+  (control 7, attempt 1). Running the failed job again cleared it. It predates this ticket.
+- Whether `main` should require a branch to be up to date is open in the light of decision
+  0028's stale-verdict consequence. The handbook's ruling is that it need not be.
 
 Stale sentences in `todo` tickets and earlier records (not edited here, per convention):
 
@@ -1553,7 +1652,7 @@ Stale sentences in `todo` tickets and earlier records (not edited here, per conv
   list too, as a follow-up numbered `T74` or `T75` if the maintainer asks, or not at all.
 - **Push CI on `quint-spec` (as of 2026-12-12).** `.github/workflows/ci.yml` triggers
   `on.push` only for `main`. While pull request #54 (`quint-spec` into
-  `build-python-double`) remains open, every push to `quint-spec` still runs CI as a
+  `build-python-double`) remains open, a push to `quint-spec` that leaves #54 mergeable still runs CI as a
   `pull_request` event over `quint-spec`'s whole diff (which touches `quint/`). Once pull
   request #54 closes, pushes to `quint-spec` will run no CI at all unless `quint-spec` is
   added to `on.push` (merging `quint-spec` into `main` is a `main` push once, not a fix

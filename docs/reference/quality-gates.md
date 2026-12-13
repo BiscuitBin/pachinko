@@ -335,8 +335,8 @@ in `documents`; `changes` runs `ci-changes`,
 `loadgen` runs `test-loadgen`, `quint-part` runs `verify-quint-part` (running `verify`)
 and `quint` runs `verify-quint-join` (running no `verify`), none of which `just check`
 runs; and each gate job that runs recipes runs `check-clean` after them (a `quint-part`
-leg then uploads its receipt), so a recipe that rewrites a tracked file or leaves an untracked one fails
-in CI as it does in `just check`. Past the composite setup action, `changes`'s git worktree
+leg then uploads its receipt), so a recipe that leaves a change `git status` shows, or an untracked file, fails
+in CI; `just check` also compares each file's bytes before and after. Past the composite setup action, `changes`'s git worktree
 and `cmp` check, and `image`'s Docker
 steps, nothing in `ci.yml` runs a command that does not exist in the `Justfile`.
 `fuzz.yml` is described in [Testing](testing.md#fuzzing), and `release.yml`, whose jobs

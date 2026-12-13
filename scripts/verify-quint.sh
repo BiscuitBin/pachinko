@@ -34,7 +34,7 @@
 # without a line; `<module> mutant-shards=<n>` is its mutant shard count,
 # defaulting to 1 only for an instance that has patches (an explicit
 # `mutant-shards` line for an instance with no patch fails as more shards than
-# patches, checked before cutting in whole, part and join modes). Changing
+# patches, checked before cutting in the whole run, a mutants part and the join). Changing
 # either shard count changes time and never the full roster checked. The
 # helper's `cut` deals the property list (or, with `--slugs`, an instance's
 # sorted mutant slugs) into `<n>` files by position, so no shard is listed by

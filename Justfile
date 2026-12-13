@@ -560,7 +560,9 @@ verify-quint-part part receipts dir="quint":
 # check, derives every expected part and run from them (never from a receipt),
 # and prints `verified in` only if `<receipts>` proves every property, witness
 # and mutant ran once under its own shard and each pass receipt ran its
-# instance's whole canary first, on this tree, bounds and scripts. Runs no `verify`.
+# instance's whole canary first, on this model, bounds, scripts and patches. A
+# receipt does not record the Apalache or evaluator pin, so in CI it is the one
+# checkout all jobs share that ties them to it. Runs no `verify`.
 # CI's `quint` job downloads the receipts from `quint-part` and runs this join.
 # Offline; needs `just install-quint` alone (neither Apalache nor the evaluator).
 verify-quint-join receipts dir="quint":
