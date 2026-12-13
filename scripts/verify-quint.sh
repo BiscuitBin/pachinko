@@ -71,11 +71,16 @@
 #   `runner <sha256>`, `helper <sha256>`, then one or more `part <name>`
 #   sections (`canary`, `pass`, `witness`, `mutant` lines under the part that
 #   ran them; a `pass` line carries the exact names given to its run), and
-#   `seconds <n>` last. Digests are taken in static checks before the first
-#   run. A failed or interrupted process leaves no receipt: if a part fails or
-#   is signaled after publishing, it removes its own receipt and reports if
-#   removal fails, without touching a pre-existing receipt. A receipt is the
-#   recipe's own statement, not proof against hand-forging.
+#   `seconds <n>` last. The four fixed digests are taken in static checks before
+#   the first run, and every patch is hashed before `check_mutant_patches` reads
+#   it. Just before every `write-receipt` (part and whole), the four fixed
+#   digests and the digests of the patches this process used are computed again;
+#   if any file changed, disappeared or stopped being a regular file, the recipe
+#   fails naming that file and writes no receipt. A failed or interrupted
+#   process leaves no receipt: if a part fails or is signaled after publishing,
+#   it removes its own receipt and reports if removal fails, without touching a
+#   pre-existing receipt. A receipt is the recipe's own statement, not proof
+#   against hand-forging.
 # - Join (point 1): runs the static checks of the model, the bounds, the mutant
 #   shards and each patch's header itself, derives every expected part and run
 #   from them (never from a receipt), and checks in fixed order: (0) directory
@@ -1450,8 +1455,8 @@ if [ "$mode" = part ]; then
         fail "$receipts already holds $part.receipt"
 
     if [ "$part_kind" = mutants ]; then
-        check_mutant_patches "$tmp/mcut/$part_inst/$part_k"
         build_mutants_expected
+        check_mutant_patches "$tmp/mcut/$part_inst/$part_k"
     fi
 
     bound_of "$part_inst"
@@ -1482,6 +1487,10 @@ if [ "$mode" = part ]; then
         fail "$part: made $runs runs, not the $expected_part_runs that this part needs"
     t_end=$(date +%s) || fail "cannot read the clock"
     part_secs=$((t_end - t_start))
+    helper check-digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
+    if [ "$part_kind" = mutants ]; then
+        helper check-patch-digests "$dir/mutants" "$tmp/mcut/$part_inst/$part_k" "$tmp/mutants.digests"
+    fi
     publish_sig=''
     trap 'publish_sig=yes' HUP INT TERM PIPE
     [ -z "$publish_sig" ] || fail "stopped by signal before writing $part.receipt"
@@ -1501,8 +1510,8 @@ fi
 
 read_mutant_headers
 cut_mutant_shards
-check_mutant_patches ''
 build_mutants_expected
+check_mutant_patches ''
 
 say "$dir: $counts"
 : >"$tmp/receipt.body"
@@ -1566,6 +1575,8 @@ expected=$((i * (1 + w) + pass_runs + m))
 [ "$runs" -eq "$expected" ] || fail "made $runs runs, not the $expected that $counts and $pass_runs pass shards need"
 t_end=$(date +%s) || fail "cannot read the clock"
 whole_secs=$((t_end - t_start))
+helper check-digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
+helper check-patch-digests "$dir/mutants" "$tmp/mutants.list" "$tmp/mutants.digests"
 mkdir "$tmp/receipts" || fail "cannot make $tmp/receipts"
 helper write-receipt "$tmp/receipts/whole.receipt" "$tmp/digests" "$tmp/receipt.body" "$whole_secs"
 finish_join "$tmp/receipts"

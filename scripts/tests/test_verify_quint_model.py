@@ -531,6 +531,10 @@ if len(args) < 2 or args[0] != "quint":
 
 sub = args[1]
 if sub == "typecheck":
+    target = os.environ.get("FAKE_MUTATE_ON_TYPECHECK")
+    if target:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write("\\n# mutated during typecheck\\n")
     sys.exit(0)
 if sub == "parse":
     out_path = None
@@ -545,6 +549,10 @@ if sub == "parse":
         dst.write(data)
     sys.exit(0)
 if sub == "verify":
+    target = os.environ.get("FAKE_MUTATE_ON_VERIFY")
+    if target:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write("\\n# mutated during verify\\n")
     model_path = args[2]
     port = None
     observation = None
@@ -816,6 +824,170 @@ class RunnerMutantShardTests(unittest.TestCase):
             nul1 = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", rdir2, model_dir)
             self.assertEqual(nul1.returncode, 1)
             self.assertIn("holds a NUL byte", nul1.stdout)
+
+
+class DigestRecheckTests(unittest.TestCase):
+    def test_check_digests_passes_and_fails_on_changed_or_missing_fixed_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {
+                "model": os.path.join(tmp, "pachinko.qnt"),
+                "bounds": os.path.join(tmp, "verify.txt"),
+                "runner": os.path.join(tmp, "verify-quint.sh"),
+                "helper": os.path.join(tmp, "verify-quint-model.py"),
+            }
+            for key, path in paths.items():
+                write_lines(path, [f"initial {key}"])
+            digests = os.path.join(tmp, "digests")
+            pair_args = [
+                "model", paths["model"],
+                "bounds", paths["bounds"],
+                "runner", paths["runner"],
+                "helper", paths["helper"],
+            ]
+            res = run_helper("digests", digests, *pair_args)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            ok = run_helper("check-digests", digests, *pair_args)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+            for key, path in paths.items():
+                write_lines(path, [f"modified {key}"])
+                bad = run_helper("check-digests", digests, *pair_args)
+                self.assertEqual(bad.returncode, 1)
+                self.assertIn(path, bad.stdout)
+                self.assertIn("changed while the recipe ran", bad.stdout)
+                write_lines(path, [f"initial {key}"])
+
+            os.unlink(paths["model"])
+            missing = run_helper("check-digests", digests, *pair_args)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn(paths["model"], missing.stdout)
+            self.assertIn("changed while the recipe ran", missing.stdout)
+
+    def test_check_patch_digests_passes_and_fails_only_for_used_patches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mutants_dir = os.path.join(tmp, "mutants")
+            os.mkdir(mutants_dir)
+            p1 = os.path.join(mutants_dir, "qm01-first.patch")
+            p2 = os.path.join(mutants_dir, "qm02-second.patch")
+            write_lines(p1, ["patch one"])
+            write_lines(p2, ["patch two"])
+            all_slugs = os.path.join(tmp, "all.slugs")
+            shard1_slugs = os.path.join(tmp, "shard1.slugs")
+            write_lines(all_slugs, ["qm01-first", "qm02-second"])
+            write_lines(shard1_slugs, ["qm01-first"])
+            expected = os.path.join(tmp, "mutants.digests")
+
+            res = run_helper("patch-digests", mutants_dir, all_slugs, expected)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            ok = run_helper("check-patch-digests", mutants_dir, shard1_slugs, expected)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+            # Mutating an unused shard's patch does not fail shard 1's check
+            write_lines(p2, ["patch two changed"])
+            still_ok = run_helper("check-patch-digests", mutants_dir, shard1_slugs, expected)
+            self.assertEqual(still_ok.returncode, 0, still_ok.stdout + still_ok.stderr)
+
+            # Mutating a used patch fails naming the file
+            write_lines(p1, ["patch one changed"])
+            bad = run_helper("check-patch-digests", mutants_dir, shard1_slugs, expected)
+            self.assertEqual(bad.returncode, 1)
+            self.assertIn(p1, bad.stdout)
+            self.assertIn("changed while the recipe ran", bad.stdout)
+
+            # Removing a used patch fails naming the file
+            os.unlink(p1)
+            missing = run_helper("check-patch-digests", mutants_dir, shard1_slugs, expected)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn(p1, missing.stdout)
+            self.assertIn("changed while the recipe ran", missing.stdout)
+
+    def test_runner_refuses_mid_run_change_and_writes_no_receipt(self):
+        helper_case = RunnerMutantShardTests()
+        shell = helper_case.available_shells()[0]
+        patches = [
+            ("qm01-first", "pachinko_walk", "Alpha"),
+            ("qm02-second", "pachinko_walk", "Alpha"),
+        ]
+
+        # 1. Patch changed during check_mutant_patches (typecheck): caught because
+        #    patches were hashed BEFORE check_mutant_patches read them.
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir, receipts_dir, env = helper_case.make_workspace(
+                tmp,
+                ["pachinko_walk"],
+                ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"],
+                patches,
+            )
+            p1 = os.path.join(model_dir, "mutants", "qm01-first.patch")
+            env["FAKE_MUTATE_ON_TYPECHECK"] = p1
+            res = helper_case.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("qm01-first.patch", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+
+        # 2. Model changed during --part pass verify: fails before write-receipt, no receipt.
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir, receipts_dir, env = helper_case.make_workspace(
+                tmp,
+                ["pachinko_walk"],
+                ["pachinko_walk max-steps=5", "pachinko_walk pass-shards=2"],
+                patches,
+            )
+            env["FAKE_MUTATE_ON_VERIFY"] = os.path.join(model_dir, "pachinko.qnt")
+            res = helper_case.run_runner(shell, env, "--part", "pachinko_walk.pass-1of2", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("pachinko.qnt", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+
+        # 3. Used patch changed during --part mutants-1of2 verify: fails, no receipt.
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir, receipts_dir, env = helper_case.make_workspace(
+                tmp,
+                ["pachinko_walk"],
+                ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"],
+                patches,
+            )
+            env["FAKE_MUTATE_ON_VERIFY"] = os.path.join(model_dir, "mutants", "qm01-first.patch")
+            res = helper_case.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("qm01-first.patch", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+
+        # 4. Other shard's patch changed during --part mutants-1of2 verify: succeeds.
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir, receipts_dir, env = helper_case.make_workspace(
+                tmp,
+                ["pachinko_walk"],
+                ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"],
+                patches,
+            )
+            env["FAKE_MUTATE_ON_VERIFY"] = os.path.join(model_dir, "mutants", "qm02-second.patch")
+            res = helper_case.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(os.listdir(receipts_dir), ["pachinko_walk.mutants-1of2.receipt"])
+
+        # 5. Bounds or patch changed during --whole verify: fails before write-receipt.
+        for changed_rel, expected_name in (
+            ("verify.txt", "verify.txt"),
+            (os.path.join("mutants", "qm02-second.patch"), "qm02-second.patch"),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                model_dir, _receipts_dir, env = helper_case.make_workspace(
+                    tmp,
+                    ["pachinko_walk"],
+                    ["pachinko_walk max-steps=5", "pachinko_walk mutant-shards=2"],
+                    patches,
+                )
+                env["FAKE_MUTATE_ON_VERIFY"] = os.path.join(model_dir, changed_rel)
+                res = helper_case.run_runner(shell, env, "--whole", model_dir)
+                self.assertEqual(res.returncode, 1)
+                self.assertIn(expected_name, res.stdout)
+                self.assertIn("changed while the recipe ran", res.stdout)
 
 
 if __name__ == "__main__":
