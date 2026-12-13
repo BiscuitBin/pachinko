@@ -12,41 +12,50 @@
 # The runs (point 7 of QM03). Static checks first, so a broken list or patch
 # fails in seconds: scripts/verify-quint-model.py reads the parsed model and
 # lists its instances, rules, witnesses and properties; quint/verify.txt gives
-# each instance its bound and its count of pass shards; the properties are cut
-# into that many shards; each mutant's header, files, apply, cmp, typecheck
-# and the property it names are checked (in the whole run and in a mutants
-# part; a pass part and a witnesses part read no patch; the join checks the
-# model, the bounds and each patch's header). Then, for each instance at its
-# bound: the canary run (every property and Canary, which must be the one
-# violated), the pass (one run per shard, its properties, `[ok]`) and one run
-# per witness (`[observed]`). Then each instance's mutants on their patched
-# copies. Every run is
+# each instance its bound, its count of pass shards and its count of mutant
+# shards; the properties and each instance's mutants are cut into their shards;
+# each mutant's header (with a NUL-byte check shared by the whole run, the join
+# and every mutants part), files, apply, cmp, typecheck and the property it
+# names are checked (every patch in the whole run before the first run, and
+# only the shard's own patches in a mutants part; a pass part and a witnesses
+# part read no patch; the join checks the model, the bounds, each patch's
+# header and NUL check, and hashes each patch without applying any). Then, for
+# each instance at its bound: the canary run (every property and Canary, which
+# must be the one violated), the pass (one run per shard, its properties, `[ok]`)
+# and one run per witness (`[observed]`). Then each instance's mutants on their
+# patched copies, shard by shard. Every run is
 #   FORCE_COLOR=0 just quint verify <file> --main=<instance> --init=init
 #     --step=step --max-steps=<n> --verbosity=4
 #     --server-endpoint=localhost:<P> <property flags>
 # with the model first, since --invariants takes every word after it.
 #
-# The pass shards (QM15). `<module> pass-shards=<n>` in verify.txt is the
-# instance's count, 1 without a line; it changes time and never what is
-# checked. The helper's `cut` deals the property list it wrote into <n> files
-# by position, so no shard is listed by hand, and its `partition` then refuses
-# the files unless every property is in exactly one. Both run in the static
-# checks, once per instance. Each shard's line of the roster and the arguments
-# of its run are read from its file, the one `partition` read, and from nowhere
-# else. Apalache must check as many state invariants as each run names: a
-# shard's own count, and every property and Canary for the canary run. The
-# shards as run must add up to the property list. Each pass run that holds
-# leaves the names it was given, from its own arguments, in a file, and in the
-# whole run `partition` reads those files after the instance's last shard:
-# every property was named in exactly one run that held. The canary run is
-# never cut: it names every property.
+# The pass shards (QM15) and mutant shards (QM17, landed in T56).
+# `<module> pass-shards=<n>` in verify.txt is the instance's pass count, 1
+# without a line; `<module> mutant-shards=<n>` is its mutant shard count,
+# defaulting to 1 only for an instance that has patches (an explicit
+# `mutant-shards` line for an instance with no patch fails as more shards than
+# patches, checked before cutting in whole, part and join modes). Both counts
+# change time and never the full roster checked. The helper's `cut` deals the
+# property list (or, with `--slugs`, an instance's sorted mutant slugs) into
+# `<n>` files by position, so no shard is listed by hand; inserting a patch
+# moves later ones to other shards while keeping the full roster unchanged.
+# Its `partition` then refuses the files unless every item is in exactly one.
+# Both run in the static checks, once per instance. Each pass shard's line of
+# the roster and the arguments of its run are read from its file, the one
+# `partition` read, and from nowhere else. Apalache must check as many state
+# invariants as each run names: a shard's own count, and every property and
+# Canary for the canary run. The pass shards as run must add up to the property
+# list. Each pass run that holds leaves the names it was given, from its own
+# arguments, in a file, and in the whole run `partition` reads those files after
+# the instance's last shard: every property was named in exactly one run that
+# held. The canary run is never cut: it names every property.
 #
-# Parts, receipts and the join (QM16, points 1, 2, 3 and 7).
+# Parts, receipts and the join (QM16, points 1, 2, 3 and 7; QM17).
 # - Parts: for each instance, `<instance>.pass-<k>of<N>` (whole canary first
 #   if this process has not yet run it for that instance, then pass shard k of
 #   N), `<instance>.witnesses` (every witness of the instance, no canary), and
-#   `<instance>.mutants-1of1` (every patch whose header names the instance, in
-#   sorted slug order, no canary and no pass; an instance no patch names has no
+#   `<instance>.mutants-<k>of<M>` (shard k of M of the sorted slugs whose header
+#   names the instance, no canary and no pass; an instance no patch names has no
 #   mutants part).
 # - Canary (point 2): runs once per process before the first pass run of each
 #   instance in that process, so no pass is trusted on an install that never
@@ -70,22 +79,24 @@
 #   removal fails, without touching a pre-existing receipt. A receipt is the
 #   recipe's own statement, not proof against hand-forging.
 # - Join (point 1): runs the static checks of the model, the bounds and each
-#   patch's header itself, derives every expected part and run from them (never
-#   from a receipt), and checks in fixed order: (0) directory and receipt
-#   syntax, failing first on any unknown line kind; (1) model, bounds, runner
-#   and helper digests and each run's instance bound; (5) parts: no foreign
-#   part, none missing, none twice; (2) pass lines partition the properties per
-#   instance; (3) every receipt with a pass line for an instance holds its
-#   canary with p + 1 checked; (4) every witness of every instance once, and
-#   every patch of mutants/ once with matching instance, property and SHA-256;
-#   (7) each part holds only its own results (pass names in exact shard order;
-#   a receipt's canary for an instance under its first pass part and before its
-#   pass line); (6) total run count equals one canary per receipt with a pass
-#   line per instance, plus pass shards, witnesses and mutants.
+#   patch's header (and NUL check) itself, derives every expected part and run
+#   from them (never from a receipt), and checks in fixed order: (0) directory
+#   and receipt syntax, failing first on any unknown line kind; (1) model,
+#   bounds, runner and helper digests and each run's instance bound; (5) parts:
+#   no foreign part, none missing, none twice; (2) pass lines partition the
+#   properties per instance; (3) every receipt with a pass line for an instance
+#   holds its canary with p + 1 checked; (4) every witness of every instance
+#   once, and every patch of mutants/ once with matching instance, property and
+#   SHA-256; (7) each part holds only its own results (pass names in exact shard
+#   order; a receipt's canary for an instance under its first pass part and
+#   before its pass line; each mutants part holds only its own shard's slugs);
+#   (6) total run count equals one canary per receipt with a pass line per
+#   instance, plus pass shards, witnesses and mutants.
 #
 # The directory is refused if it is itself a symbolic link, and so is
-# verify.txt; a patch is refused if it holds a NUL byte; mutants/ may hold no
-# entry that is not a regular *.patch file.
+# verify.txt; a patch is refused if it holds a NUL byte (checked across all
+# patches in read_mutant_headers, shared by every mutants part, the whole run
+# and the join); mutants/ may hold no entry that is not a regular *.patch file.
 #
 # A mutant is caught by its named property (point 2 of QM03) only if: its
 # header names one instance the model has and one property it checks, never
@@ -783,6 +794,120 @@ read_mutant_headers() {
     done 3<"$tmp/mutants.list"
 }
 
+# explicit_mutant_shard_count <instance>: sets m_shards to the explicit count
+# in verify.txt (status 0), or leaves m_shards empty (status 1) if none was given.
+explicit_mutant_shard_count() {
+    m_shards=''
+    while IFS= read -r ems_line <&5; do
+        if [ "${ems_line%% *}" = "$1" ]; then
+            m_shards=${ems_line#* }
+            return 0
+        fi
+    done 5<"$tmp/mutant-shards.explicit"
+    return 1
+}
+
+# mutant_shard_count <instance>: sets m_shards to the resolved shard count for
+# an instance that has patches (status 0), or returns 1 if it has no patches.
+mutant_shard_count() {
+    m_shards=''
+    while IFS= read -r msc_line <&5; do
+        if [ "${msc_line%% *}" = "$1" ]; then
+            m_shards=${msc_line#* }
+            return 0
+        fi
+    done 5<"$tmp/mutant-shards"
+    return 1
+}
+
+# prepare_mutant_shards: checks every explicit mutant-shards count against its
+# instance's patch count before cutting (including instances with 0 patches),
+# defaults to 1 only for instances with patches, cuts each instance's sorted
+# slugs into shards, and verifies each cut with `partition --slugs`.
+prepare_mutant_shards() {
+    : >"$tmp/mutant-shards"
+    mkdir -p "$tmp/mutant-lists" "$tmp/mutant-cut" ||
+        fail "cannot make $tmp/mutant-lists and $tmp/mutant-cut"
+    while IFS= read -r pms_inst <&3; do
+        : >"$tmp/mutant-lists/$pms_inst"
+        pms_count=0
+        while IFS= read -r pms_line <&4; do
+            pms_slug=${pms_line%% *}
+            pms_rest=${pms_line#* }
+            if [ "${pms_rest%% *}" = "$pms_inst" ]; then
+                printf '%s\n' "$pms_slug" >>"$tmp/mutant-lists/$pms_inst" ||
+                    fail "cannot write $tmp/mutant-lists/$pms_inst"
+                pms_count=$((pms_count + 1))
+            fi
+        done 4<"$tmp/mutants.headers"
+
+        if explicit_mutant_shard_count "$pms_inst"; then
+            if [ "${#m_shards}" -gt "${#pms_count}" ] || [ "$m_shards" -gt "$pms_count" ]; then
+                fail "$m_shards is more shards than the $pms_count patches for $pms_inst (in $bounds)"
+            fi
+        else
+            if has_match -E "^$pms_inst mutant-shards=" "$tmp/bounds.lines"; then
+                fail "$bounds gives $pms_inst a count of mutant shards, which was not read"
+            fi
+            if [ "$pms_count" -eq 0 ]; then
+                continue
+            fi
+            m_shards=1
+        fi
+
+        printf '%s %s\n' "$pms_inst" "$m_shards" >>"$tmp/mutant-shards" ||
+            fail "cannot write $tmp/mutant-shards"
+        mkdir "$tmp/mutant-cut/$pms_inst" || fail "cannot make $tmp/mutant-cut/$pms_inst"
+        if python -I -B "$helper" cut --slugs "$tmp/mutant-lists/$pms_inst" "$m_shards" "$tmp/mutant-cut/$pms_inst"; then
+            :
+        else
+            cu_st=$?
+            [ "$cu_st" -eq 1 ] || fail "the model helper exited $cu_st"
+            reported=yes
+            say "  while cutting the mutants for $pms_inst; mutant shards: $m_shards, as $bounds says, or 1 if it does not"
+            exit 1
+        fi
+        set --
+        pms_k=1
+        while [ "$pms_k" -le "$m_shards" ]; do
+            set -- "$@" "$tmp/mutant-cut/$pms_inst/$pms_k"
+            pms_k=$((pms_k + 1))
+        done
+        helper partition --slugs "$tmp/mutant-lists/$pms_inst" "$@"
+    done 3<"$tmp/instances"
+}
+
+# mutant_header_of <slug>: sets h_property from $tmp/mutants.headers.
+mutant_header_of() {
+    h_property=''
+    while IFS= read -r mho_line <&5; do
+        if [ "${mho_line%% *}" = "$1" ]; then
+            mho_rest=${mho_line#* }
+            h_property=${mho_rest#* }
+            return 0
+        fi
+    done 5<"$tmp/mutants.headers"
+    fail "found no header for mutant $1 in $tmp/mutants.headers"
+}
+
+# mutant_expected_of <slug>: sets m_inst, prop and m_sha from $tmp/mutants.expected.
+mutant_expected_of() {
+    m_inst=''
+    prop=''
+    m_sha=''
+    while IFS= read -r meo_line <&5; do
+        if [ "${meo_line%% *}" = "$1" ]; then
+            meo_rest=${meo_line#* }
+            m_inst=${meo_rest%% *}
+            meo_rest=${meo_rest#* }
+            prop=${meo_rest%% *}
+            m_sha=${meo_rest#* }
+            return 0
+        fi
+    done 5<"$tmp/mutants.expected"
+    fail "found no expectation for mutant $1 in $tmp/mutants.expected"
+}
+
 # build_mutants_expected: hashes every patch and writes `<slug> <inst> <prop> <sha256>`
 # to $tmp/mutants.expected.
 build_mutants_expected() {
@@ -800,14 +925,13 @@ build_mutants_expected() {
     [ "$n" -eq "$m" ] || fail "built $n mutant expectations for $m patches"
 }
 
-# check_mutant_patches: runs the files, apply, cmp, typecheck, parse and same
-# static checks on every patch in $tmp/mutants.headers.
+# check_mutant_patches <slugs-file>: runs the files, apply, cmp, typecheck,
+# parse and same static checks on every patch listed in <slugs-file>.
 check_mutant_patches() {
+    cmp_slugs=$1
     printf 'quint/pachinko.qnt\n' >"$tmp/numstat.expected"
-    while IFS= read -r mp_line <&3; do
-        slug=${mp_line%% *}
-        mp_rest=${mp_line#* }
-        h_property=${mp_rest#* }
+    while IFS= read -r slug <&3; do
+        mutant_header_of "$slug"
         patch=$dir/mutants/$slug.patch
         patch_abs=$dir_abs/mutants/$slug.patch
         # The files: every file header outside a hunk names quint/pachinko.qnt.
@@ -881,16 +1005,7 @@ check_mutant_patches() {
             say "  in $patch"
             exit 1
         fi
-    done 3<"$tmp/mutants.headers"
-}
-
-# instance_mutant_count <instance>: sets n to the number of patches naming <instance>.
-instance_mutant_count() {
-    n=0
-    while IFS= read -r imc_line <&5; do
-        imc_rest=${imc_line#* }
-        [ "${imc_rest%% *}" != "$1" ] || n=$((n + 1))
-    done 5<"$tmp/mutants.headers"
+    done 3<"$cmp_slugs"
 }
 
 # print_instance_roster <instance> <bound>: prints the instance's property line.
@@ -1021,19 +1136,17 @@ run_witnesses() {
     done 4<"$tmp/witnesses"
 }
 
-# run_mutants_for_instance <instance> <bound>: runs every patch whose header
-# names <instance> in sorted slug order and appends each receipt line.
-run_mutants_for_instance() {
+# run_mutants_shard <instance> <bound> <k>: runs every patch in shard <k> of
+# <instance> in shard order and appends each receipt line.
+run_mutants_shard() {
     rm_inst=$1
     rm_bound=$2
-    while IFS= read -r rm_line <&6; do
-        slug=${rm_line%% *}
-        rm_rest=${rm_line#* }
-        m_inst=${rm_rest%% *}
-        rm_rest=${rm_rest#* }
-        prop=${rm_rest%% *}
-        m_sha=${rm_rest#* }
-        [ "$m_inst" = "$rm_inst" ] || continue
+    rm_k=$3
+    rm_shard=$tmp/mutant-cut/$rm_inst/$rm_k
+    while IFS= read -r slug <&6; do
+        mutant_expected_of "$slug"
+        [ "$m_inst" = "$rm_inst" ] ||
+            fail "mutant $slug in shard $rm_k of $rm_inst names $m_inst"
         rm_log=$tmp/m/$slug.verify.log
         run_verify "$slug" "$rm_log" "$tmp/m/$slug/quint/pachinko.qnt" "$rm_inst" "$rm_bound" --invariants "$prop"
         if [ "$st" -eq 1 ] && is_cex "$rm_log" "$prop"; then
@@ -1050,7 +1163,7 @@ run_mutants_for_instance() {
         fi
         printf 'mutant %s %s %s %s %s\n' "$slug" "$rm_inst" "$rm_bound" "$prop" "$m_sha" >>"$tmp/receipt.body" ||
             fail "cannot write $tmp/receipt.body"
-    done 6<"$tmp/mutants.expected"
+    done 6<"$rm_shard"
 }
 
 # finish_join <receipts-dir>: runs the join check, prints the closing lines,
@@ -1058,7 +1171,8 @@ run_mutants_for_instance() {
 finish_join() {
     fj_receipts=$1
     helper join "$fj_receipts" "$dir" "$tmp/digests" "$tmp/bounds" "$tmp/shards" \
-        "$tmp/cut" "$tmp/properties" "$tmp/witnesses" "$tmp/mutants.expected" "$tmp/join.out"
+        "$tmp/cut" "$tmp/mutant-shards" "$tmp/mutant-cut" "$tmp/properties" \
+        "$tmp/witnesses" "$tmp/mutants.expected" "$tmp/join.out"
     join_runs=''
     join_receipts=''
     join_secs=''
@@ -1154,37 +1268,41 @@ sed -n '/^#/d; /^[[:space:]]*$/d; =; p' "$bounds" >"$tmp/bounds.lines" || fail "
 : >"$tmp/bound.names"
 : >"$tmp/shards"
 : >"$tmp/shard.names"
+: >"$tmp/mutant-shards.explicit"
+: >"$tmp/mutant-shard.names"
 while IFS= read -r num <&3 && { IFS= read -r line <&3 || [ -n "$line" ]; }; do
     case $line in
         *' '*) ;;
-        *) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
+        *) fail "$bounds line $num is not '<module> max-steps=<n>', '<module> pass-shards=<n>' or '<module> mutant-shards=<n>': '$line'" ;;
     esac
     name=${line%% *}
     rest=${line#* }
     case $rest in
         *=*) ;;
-        *) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
+        *) fail "$bounds line $num is not '<module> max-steps=<n>', '<module> pass-shards=<n>' or '<module> mutant-shards=<n>': '$line'" ;;
     esac
     key=${rest%%=*}
     value=${rest#*=}
     case $key in
-        max-steps | pass-shards) ;;
-        *[!a-z-]* | '') fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
+        max-steps | pass-shards | mutant-shards) ;;
+        *[!a-z-]* | '') fail "$bounds line $num is not '<module> max-steps=<n>', '<module> pass-shards=<n>' or '<module> mutant-shards=<n>': '$line'" ;;
         *) fail "$bounds line $num is of a kind this recipe does not know, '$key': '$line'" ;;
     esac
     case $name in
-        '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
+        '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) fail "$bounds line $num is not '<module> max-steps=<n>', '<module> pass-shards=<n>' or '<module> mutant-shards=<n>': '$line'" ;;
     esac
     case $key=$value in
         max-steps=0) fail "$bounds line $num gives $name a bound of 0: '$line'" ;;
         pass-shards=0) fail "$bounds line $num gives $name a count of 0 pass shards: '$line'" ;;
+        mutant-shards=0) fail "$bounds line $num gives $name a count of 0 mutant shards: '$line'" ;;
     esac
     case $value in
-        '' | 0* | *[!0-9]*) fail "$bounds line $num is not '<module> max-steps=<n>' or '<module> pass-shards=<n>': '$line'" ;;
+        '' | 0* | *[!0-9]*) fail "$bounds line $num is not '<module> max-steps=<n>', '<module> pass-shards=<n>' or '<module> mutant-shards=<n>': '$line'" ;;
     esac
     case $key in
         max-steps) row=bound rows=$tmp/bounds what='bound' ;;
         pass-shards) row=shard rows=$tmp/shards what='count of pass shards' ;;
+        mutant-shards) row=mutant-shard rows=$tmp/mutant-shards.explicit what='count of mutant shards' ;;
     esac
     if has_line "$tmp/$row.names" "$name"; then
         fail "$bounds line $num gives $name a second $what: '$line'"
@@ -1237,6 +1355,17 @@ helper mutants "$dir/mutants" "$tmp/mutants.list"
 lines "$tmp/mutants.list"
 m=$n
 
+# Coarse guard without reading patch files: no instance can have more mutant
+# shards than the whole directory holds patches. Per-instance counts (including
+# 0-patch instances) are checked before cutting in prepare_mutant_shards.
+while IFS= read -r ms_line <&3; do
+    ms_inst=${ms_line%% *}
+    ms_val=${ms_line#* }
+    if [ "${#ms_val}" -gt "${#m}" ] || [ "$ms_val" -gt "$m" ]; then
+        fail "$ms_val is more shards than the $m patches in $dir/mutants (for $ms_inst in $bounds)"
+    fi
+done 3<"$tmp/mutant-shards.explicit"
+
 # Compute the four fixed digests in the static checks, before any run.
 helper digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
 
@@ -1251,6 +1380,7 @@ counts="$i $instances_word, $p properties, $w witnesses, $m mutants"
 
 if [ "$mode" = join ]; then
     read_mutant_headers
+    prepare_mutant_shards
     build_mutants_expected
     say "$dir: $counts"
     while IFS= read -r line <&3; do
@@ -1298,10 +1428,18 @@ if [ "$mode" = part ]; then
                 fi
             fi
             ;;
-        *.mutants-1of1)
-            part_inst=${part%.mutants-1of1}
-            if has_line "$tmp/instances" "$part_inst"; then
-                part_kind=mutants
+        *.mutants-*of*)
+            part_inst=${part%%.mutants-*}
+            part_rest=${part#"$part_inst".mutants-}
+            part_k=${part_rest%%of*}
+            part_n=${part_rest#*of}
+            if [ "$part" = "$part_inst.mutants-${part_k}of${part_n}" ] && has_line "$tmp/instances" "$part_inst"; then
+                part_nums=yes
+                case $part_k in '' | 0* | *[!0-9]*) part_nums=no ;; esac
+                case $part_n in '' | 0* | *[!0-9]*) part_nums=no ;; esac
+                if [ "$part_nums" = yes ]; then
+                    part_kind=mutants
+                fi
             fi
             ;;
     esac
@@ -1309,9 +1447,12 @@ if [ "$mode" = part ]; then
 
     if [ "$part_kind" = mutants ]; then
         read_mutant_headers
-        instance_mutant_count "$part_inst"
-        inst_m=$n
-        [ "$inst_m" -gt 0 ] || fail "$part is not a part of $dir"
+        prepare_mutant_shards
+        if ! mutant_shard_count "$part_inst" ||
+            [ "${#part_k}" -gt "${#m_shards}" ] || [ "${#part_n}" -gt "${#m_shards}" ] ||
+            [ "$part_n" -ne "$m_shards" ] || [ "$part_k" -lt 1 ] || [ "$part_k" -gt "$m_shards" ]; then
+            fail "$part is not a part of $dir"
+        fi
     fi
 
     [ -n "$receipts" ] || fail "no receipts directory given"
@@ -1329,7 +1470,7 @@ if [ "$mode" = part ]; then
         fail "$receipts already holds $part.receipt"
 
     if [ "$part_kind" = mutants ]; then
-        check_mutant_patches
+        check_mutant_patches "$tmp/mutant-cut/$part_inst/$part_k"
         build_mutants_expected
     fi
 
@@ -1351,8 +1492,9 @@ if [ "$mode" = part ]; then
             expected_part_runs=$w
             ;;
         mutants)
-            run_mutants_for_instance "$part_inst" "$bound"
-            expected_part_runs=$inst_m
+            run_mutants_shard "$part_inst" "$bound" "$part_k"
+            lines "$tmp/mutant-cut/$part_inst/$part_k"
+            expected_part_runs=$n
             ;;
     esac
 
@@ -1378,7 +1520,8 @@ fi
 # --- whole mode ---------------------------------------------------------------
 
 read_mutant_headers
-check_mutant_patches
+prepare_mutant_shards
+check_mutant_patches "$tmp/mutants.list"
 build_mutants_expected
 
 say "$dir: $counts"
@@ -1423,15 +1566,20 @@ while IFS= read -r line <&3; do
     run_witnesses "$inst" "$bound"
 done 3<"$tmp/bounds"
 
-# Each instance that has patches: its mutants part.
+# Each instance that has patches: its mutants parts, shard by shard.
 while IFS= read -r line <&3; do
     inst=${line%% *}
     bound=${line#* }
-    instance_mutant_count "$inst"
-    [ "$n" -gt 0 ] || continue
-    printf 'part %s.mutants-1of1\n' "$inst" >>"$tmp/receipt.body" ||
-        fail "cannot write $tmp/receipt.body"
-    run_mutants_for_instance "$inst" "$bound"
+    if ! mutant_shard_count "$inst"; then
+        continue
+    fi
+    k=1
+    while [ "$k" -le "$m_shards" ]; do
+        printf 'part %s.mutants-%sof%s\n' "$inst" "$k" "$m_shards" >>"$tmp/receipt.body" ||
+            fail "cannot write $tmp/receipt.body"
+        run_mutants_shard "$inst" "$bound" "$k"
+        k=$((k + 1))
+    done
 done 3<"$tmp/bounds"
 
 expected=$((i * (1 + w) + pass_runs + m))

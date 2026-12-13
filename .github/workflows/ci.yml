@@ -182,7 +182,7 @@ jobs:
 
   # The Quint model verified across one job per part (decision 0022): each leg
   # runs `just verify-quint-part` for its entry in the matrix (a pass shard
-  # with the whole canary before it, the witnesses, or the mutants), checks
+  # with the whole canary before it, the witnesses, or a mutant shard), checks
   # the tree is clean, and uploads its receipt. A leg left out of the matrix
   # has no receipt and fails `quint`; an entry quint/verify.txt does not give
   # fails its own leg. Each install checks what it downloads against its pin;
@@ -220,7 +220,9 @@ jobs:
           - pachinko_walk.pass-21of22
           - pachinko_walk.pass-22of22
           - pachinko_walk.witnesses
-          - pachinko_walk.mutants-1of1
+          - pachinko_walk.mutants-1of3
+          - pachinko_walk.mutants-2of3
+          - pachinko_walk.mutants-3of3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
