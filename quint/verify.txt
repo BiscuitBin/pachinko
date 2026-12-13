@@ -31,9 +31,10 @@ pachinko_walk pass-shards=22
 # mutant-shards=<n>. Optional, and 1 without a line where the instance has patches.
 # The recipe cuts each instance's sorted patch slugs by position, so this changes
 # time and never what is checked. Set to 4 on 2026-12-12 (QM23, folding in QM17):
-# the 28-mutant CI leg took 991 s before QM23's mutant (345 s alone on an arm64
-# Mac), and at 3 shards QM23's mutant landed in the 10-mutant first shard while
-# 4 puts it in a 7-mutant third shard with headroom for further mutants (decision
-# 0022). Moving this count moves the `quint-part` matrix in
-# `.github/workflows/ci.yml` with it.
+# the 28-mutant CI leg took 991 s of recipe time in CI run 49023755298 at f965553
+# (1028 s with setup; 582 s and 766 s in two other runs) before QM23's mutant
+# (345 s alone on an arm64 Mac), and at 3 shards QM23's mutant landed in the
+# 10-mutant first shard while 4 puts it in a 7-mutant third shard with headroom
+# for further mutants (decision 0022). Moving this count moves the `quint-part`
+# matrix in `.github/workflows/ci.yml` with it.
 pachinko_walk mutant-shards=4

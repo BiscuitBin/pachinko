@@ -897,8 +897,9 @@ were written without being run, against a join that is not built yet; they passe
 
 Folded into [QM23](QM23-two-lease-mutant-on-walk.md) on 2026-12-12 (base
 `5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915` on `quint-spec`, branch
-`ticket/qm23-two-lease-mutant-on-walk`), once the 28-mutant CI leg reached 991 s before
-QM23's mutant was added.
+`ticket/qm23-two-lease-mutant-on-walk`), once the 28-mutant CI leg reached 991 s of
+recipe time (CI run 49023755298 at `f965553`, 1028 s with setup) before QM23's mutant
+was added.
 
 - **Landed in QM23:** `<module> mutant-shards=<n>` in `quint/verify.txt` (set to
   `pachinko_walk mutant-shards=4`, default 1 without a line where patches name the
@@ -908,7 +909,7 @@ QM23's mutant was added.
   for NUL bytes), four mutant legs (`pachinko_walk.mutants-1of4` to `4of4`) in
   `.github/workflows/ci.yml`, offline `unittest` coverage in
   `scripts/tests/test_verify_quint_model.py` run by gate 21 (`scripts/check-quint.sh`),
-  and the pre-check patch hashing and pre-receipt digest re-checks.
+  and hash-first input digests with pre-receipt digest and `mutants/` listing rechecks.
 - **Verification and reviews:** recorded in QM23's hand-back notes.
 
 ## Open points

@@ -530,9 +530,11 @@ check-quint:
 # property is in exactly one, and one run per witness, then each instance's
 # mutants under <dir>/mutants/ shard by shard (as many shards as its
 # mutant-shards line says, one without a line where patches name the instance),
-# each caught by the property it names; hashes every patch before checking it,
-# re-checks fixed and patch digests right before writing whole.receipt in its
-# temporary directory, and ends in the same join over it. Each `verify` runs
+# each caught by the property it names; hashes the four fixed inputs before
+# `quint parse` and before reading `<dir>/verify.txt` and every patch before
+# reading its header, re-checks fixed digests, patch digests and the
+# `<dir>/mutants/` listing right before writing whole.receipt in its temporary
+# directory, and ends in the same join over it. Each `verify` runs
 # on a free port the OS assigns, never 8822. The `@` keeps every printed line
 # starting `verify-quint:`. A <dir> other than quint is a scratch copy, and only
 # a run on quint is evidence. Offline; in the worktree it writes only Apalache's
@@ -546,14 +548,16 @@ verify-quint dir="quint":
 # One part of `verify-quint` in its own process (decision 0022): a pass shard
 # `<instance>.pass-<k>of<N>` (whole canary first, then shard k), `<instance>.witnesses`,
 # or a mutant shard `<instance>.mutants-<k>of<M>` (`mutants-1of1` without a
-# `mutant-shards` line; headers checked on every patch, remaining static checks on
-# that shard's patches alone, patches hashed before checking). Re-checks fixed
-# digests (and that shard's patch digests for a mutants part) right before writing
-# `<receipts>/<part>.receipt` atomically only if every run passes, never overwriting
-# an existing file, and ends `a receipt, not a verdict`. Each `verify` runs on a
-# free port the OS assigns, never 8822. Offline; `<receipts>` is a directory
-# outside the tracked tree. CI's `quint-part` matrix job runs one leg per part
-# and uploads each receipt.
+# `mutant-shards` line; patches hashed before reading headers, headers checked
+# on every patch, remaining static checks on that shard's patches alone). Hashes
+# the four fixed inputs before `quint parse` and before reading `<dir>/verify.txt`,
+# and re-checks them (plus the `<dir>/mutants/` listing and that shard's patch
+# digests for a mutants part) right before writing `<receipts>/<part>.receipt`
+# atomically only if every run passes, never overwriting an existing file, and
+# ends `a receipt, not a verdict`. Each `verify` runs on a free port the OS
+# assigns, never 8822. Offline; `<receipts>` is a directory outside the tracked
+# tree. CI's `quint-part` matrix job runs one leg per part and uploads each
+# receipt.
 # Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
 verify-quint-part part receipts dir="quint":
     @sh scripts/verify-quint.sh --part "$1" "$2" "$3"

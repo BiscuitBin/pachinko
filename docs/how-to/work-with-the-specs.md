@@ -90,10 +90,12 @@ A receipt is the plain-text record a part writes atomically at
 `<receipts>/<part>.receipt` only after every run of that part passes, holding the SHA-256
 digests of `pachinko.qnt`, `verify.txt`, `scripts/verify-quint.sh` and
 `scripts/verify-quint-model.py`, the runs the part made (with each patch's SHA-256) and
-its elapsed seconds. Every patch is hashed before the static patch checks read it, and
-right before writing a receipt (in a part or in the whole run) the runner re-computes the
-four fixed digests and the digests of the patches that process used, failing naming the
-file and writing no receipt if any changed while the recipe ran. A failed or interrupted
+its elapsed seconds. The four fixed files are hashed before `quint parse` and before
+`verify.txt` is read, and every patch is hashed before its header is read; right before
+writing a receipt (in a part or in the whole run) the runner re-computes the four fixed
+digests and, in the whole run and in a mutants part, the digests of the patches that
+process used and the listing of `mutants/`, failing naming the file or directory and
+writing no receipt if any changed while the recipe ran. A failed or interrupted
 part writes no receipt, and a green part ends `a receipt, not a verdict`: only
 `just verify-quint-join` — or `just verify-quint`, which writes `whole.receipt` in its
 temporary directory and ends in the same join — gives a verdict (`verified in`).

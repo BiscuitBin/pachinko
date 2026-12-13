@@ -315,7 +315,8 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
   - QM17 is deferred until the mutants outgrow one job. QM19 is closed: its sizing is
     QM18's, and the branch it was to rebase has merged.
 
-  Note of 2026-12-12: with the 28-mutant CI leg at 991 s before QM23's mutant, the
+  Note of 2026-12-12: with the 28-mutant CI leg at 991 s of recipe time (CI run
+  49023755298 at `f965553`, 1028 s with setup) before QM23's mutant, the
   maintainer folded QM17 into QM23 (`pachinko_walk mutant-shards=4` and four mutant legs
   in `.github/workflows/ci.yml`); QM17 is `done` with its hand-back pointing to QM23.
 - **QM06 waits for QM23.** On 2026-12-03 the maintainer ruled "QM06 after QM22", and
@@ -374,7 +375,7 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
 | QM14 | A run whose Apalache server could not bind fails with one `did not start` line, whichever caller made the run; nothing is retried | The logs of the two bind failures on record each give the new line; on the untouched script the same smoke fails |
 | QM15 | The pass as one `verify` run per shard, cut by the helper by position; `<module> pass-shards=<n>` in `quint/verify.txt`; the partition guard; each run's own count of state invariants | A dropped, a repeated and a foreign name are each refused by the guard; a property that yields two state invariants fails the count; a failed shard fails the recipe |
 | QM16 | Parts, each in a process of its own: a pass shard with the whole canary, the witnesses, the mutants of an instance; a receipt per part; the join; `just verify-quint-part` and `just verify-quint-join` | A dropped property and a mutant with no receipt each fail the join; a property Apalache splits in two fails every pass part at the canary's count; a failed shard writes no receipt and fails the whole |
-| QM17 | Folded into QM23 on 2026-12-12: the mutants of an instance cut into shards, each a part; `<module> mutant-shards=<n>` in `quint/verify.txt`; the patch checks per shard | A patch in two receipts, a patch changed since its receipt, a patch dropped from the directory and swapped mutant parts each fail the join; a broken patch fails only its own part |
+| QM17 | Folded into QM23 on 2026-12-12: the mutants of an instance cut into shards, each a part; `<module> mutant-shards=<n>` in `quint/verify.txt`; the patch checks per shard | A patch in two receipts, a patch changed since its receipt, a patch dropped from the directory and swapped mutant parts each fail the join; a broken patch fails only its own part, except a NUL byte or a bad header, which fail every mutants part |
 | QM18 | The CI matrix job `quint-part`, one part a runner, each uploading its receipt; `quint` as the join; `check` needs both; the count of pass shards, from measured times; each job under 20 minutes, its limit 30 | A CI run with a leg taken out of the matrix is red; a CI run with a failed leg is red; the matrix read from `ci.yml` and run locally gives the whole run's counts |
 | QM19 | Closed on 2026-12-08, not built | none |
 | QM20 | Closed on 2026-12-09, not built | none |

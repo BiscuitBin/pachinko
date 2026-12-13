@@ -36,7 +36,7 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | 18 | `analyse-specs` | `bg-run-allium analyse` | Every specification reports an empty `findings` array too. |
 | 19 | `snapshots-check` | `cargo insta test --check` | Every snapshot matches, and no `.snap` file is unreferenced. Runs `lock-check` first, then all tests through cargo-insta and nextest, offline, with every feature, without writing snapshots or pending files. |
 | 20 | `test-doc-default` | `cargo tree --edges features` per package, then `cargo test --doc` with default features, once per package | Every doc example compiles and passes without the `testing` feature, the build a user of the crate gets. |
-| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file and `scripts/tests/test_verify_quint_model.py` with `python -I -B` | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; every module in each of those files typechecks, an instance module at a file's foot included; and the offline unit tests for `scripts/verify-quint-model.py` and `scripts/verify-quint.sh` under `scripts/tests/` pass (with no symlink or non-regular test file and at least one test run). It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
+| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file and `scripts/tests/test_verify_quint_model.py` with `python -I -B` | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; every module in each of those files typechecks, an instance module at a file's foot included; and the offline unit tests for `scripts/verify-quint-model.py` and `scripts/verify-quint.sh` under `scripts/tests/` pass (with no symlink or non-regular test file, at least one test run, and no skipped, expected-failure or unexpected-success test). It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
 | 22 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
 
 The table leaves out `--locked`, which the recipes
@@ -102,7 +102,8 @@ paths, from `tools/quint/node_modules` down to the entry point the recipe runs. 
 that recorded version and does not hash the installed files. It also fails when `quint/`
 holds no `.qnt` file, because a gate over zero files asserts nothing, and runs the offline
 standard-library unit tests in `scripts/tests/test_verify_quint_model.py` (failing on a
-symlink, a non-regular test file, zero tests, or a failing test). What it proves
+symlink, a non-regular test file, zero tests, or any failing, errored, skipped,
+expected-failure or unexpected-success test). What it proves
 stops at the types and those helper tests. No gate in `just check` runs `quint verify`, so a green `just check`
 says nothing about what the Quint model verifies; in CI, the `quint-part` matrix runs
 `just verify-quint-part` per part and `quint` runs `just verify-quint-join`, below:

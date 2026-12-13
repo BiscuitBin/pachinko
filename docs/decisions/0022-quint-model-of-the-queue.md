@@ -95,21 +95,16 @@ requires: []
 > Allium is silent".
 >
 > **Note of 2026-12-12.** QM23 (folding in QM17) added
-> `quint/mutants/qm23-release-frees-other-leases.patch`, a two-lease mutant naming
-> `HeldSetStableUntilLeaseEnds` on `pachinko_walk`, bringing the counts to 11 rules, 44
-> properties, 11 witnesses and 29 mutants (25 distinct properties tested; 19 of 44 still
-> have no mutant, since `qm05-stale-publish-requeues-held-record` already targets
-> `HeldSetStableUntilLeaseEnds`). Because the 28-mutant CI leg took 991 s before the new
-> mutant (345 s alone on an arm64 Mac), the maintainer folded QM17 into QM23 and ruled
-> `pachinko_walk mutant-shards=4` in `quint/verify.txt`, setting the `quint-part` matrix at
-> 27 legs (22 pass shards, the witnesses and 4 mutant shards) and the join at 84 runs and
-> 27 receipts (63 runs and 1 receipt whole). `scripts/verify-quint.sh` now hashes every
-> patch before `check_mutant_patches` reads it and re-computes the four fixed digests and
-> the digests of the patches that process used right before every `write-receipt`, failing
-> naming the file if any changed while the recipe ran. Gate 21 (`just check-quint`) now
-> also runs the offline standard-library unit tests in
-> `scripts/tests/test_verify_quint_model.py`. The cap within a lease was checked by hand
-> and left with no committed patch and no follow-up ticket; see "It is bounds, not proof."
+> `quint/mutants/qm23-release-frees-other-leases.patch`, naming
+> `HeldSetStableUntilLeaseEnds` on `pachinko_walk`: 11 rules, 44 properties, 11
+> witnesses and 29 mutants (19 of 44 still untested). In CI run 49023755298 at
+> `f965553`, the 28-mutant leg took 991 s of recipe time (1028 s with setup; 582 s and
+> 766 s in two other runs) before QM23's mutant (345 s alone on an arm64 Mac), so the
+> maintainer ruled `pachinko_walk mutant-shards=4` (27 `quint-part` legs: 22 pass
+> shards, the witnesses and 4 mutant shards; 84 runs / 27 receipts joined, 63 / 1 whole)
+> and no patch or follow-up ticket for the cap within a lease. See "The recipe" (mutant
+> shards, input digest rechecks, and gate 21's helper tests) and "It is bounds, not
+> proof."
 
 ## Context
 
@@ -340,11 +335,14 @@ with its seconds and a last line with the counts.
   receipt records the SHA-256 digests of `pachinko.qnt`, `verify.txt`,
   `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, each part its process
   ran with its `canary`, `pass`, `witness` and `mutant` lines (each `mutant` carrying its
-  patch's SHA-256), and its elapsed seconds. Every patch is hashed before
-  `check_mutant_patches` reads it, and right before every `write-receipt` (part and
-  whole) the runner re-computes the four fixed digests and the digests of the patches
-  that process used, failing naming the file and writing no receipt if any changed while
-  the recipe ran. `just verify-quint-join <receipts> [dir]`
+  patch's SHA-256), and its elapsed seconds. The four fixed files are hashed before
+  `quint parse` and before `verify.txt` is read, and every patch is hashed before
+  `read_mutant_headers` reads it (pass and witnesses parts still read no patch). Right
+  before every `write-receipt` (part and whole), the runner re-computes the four fixed
+  digests and, in the whole run and in a mutants part, the digests of the patches that
+  process used and the listing of `mutants/`, failing naming the file or directory and
+  writing no receipt if any changed while the recipe ran. An edit made and undone during
+  a run stays accepted, by ruling. `just verify-quint-join <receipts> [dir]`
   runs the static checks of the model, the bounds, the mutant shards and each patch's
   header itself — using
   the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
@@ -627,12 +625,14 @@ On the current model (`max-steps=5`, three record keys, `max_pull_batch = 2`):
 - **What the recipe shows:** `quint/mutants/qm23-release-frees-other-leases.patch` (a
   release freeing every active lease's held records) is caught by
   `HeldSetStableUntilLeaseEnds` on `pachinko_walk` at five steps.
-- **What runs by hand showed (on one arm64 Mac; no gate repeats them):** at `5d4b9fb`,
+- **What runs by hand showed (on one arm64 Mac; the recipe itself repeats the five-step
+  catch, and no gate repeats the others):** at `5d4b9fb`,
   `HeldSetStableUntilLeaseEnds` alone on that patched copy was reported at five steps
   (345 s) and held at four steps (37 s), while the unchanged model held it at five steps
   (302 s); all 44 properties at four steps on the patched copy: MANAGER TO RUN. At
-  `f965553`, `effect_ReleaseRequeuesPocket` also reported the same patched copy at five
-  steps, and `FiredMatchesGuards` held at five. For the cap within a lease (the second
+  `f965553`, `effect_ReleaseRequeuesPocket` also reported the same mutation on the model
+  at that commit at five steps, and `FiredMatchesGuards` held at five. For the cap within
+  a lease (the second
   hunk of `qm05-batch-exceeds-cap` alone, at `5d4b9fb`), `OldestFirst` held for five steps
   at `max_pull_batch = 2` (106 s); on a scratch copy with `max_pull_batch = 1`, the same
   hunk was reported by `OldestFirst` at five steps (140 s) and held at four steps (23 s),
