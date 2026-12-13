@@ -2681,6 +2681,98 @@ test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     state the `2026-12-12` Option C ruling owned by Decision `0033`, keep the options
     analysis as what was weighed, label the recommendation as the one that was put, and
     align every previously undecided passage with Decision `0033`.
-- **MANAGER TO RUN (on Step 11 commit):**
+- **MANAGER TO RUN (on Step 11 commit `57226aa`):**
+  - `just check-docs`
+  - `just check`
+
+### Step 12 — Follow-up impact list and Stop 5 draft (`T70`, 2026-12-12)
+
+- **Authorised exact-ref fetch of `quint-spec` (step 12, 2026-12-12):**
+  `git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec'` exited `0`;
+  `origin/quint-spec` remains at `5d4b9fb`. Confirmed on `origin/quint-spec` (`5d4b9fb`)
+  that `T70` (and `T71`, unused per Stop 4) are **free** (no `tickets/T70-*.md` or
+  `tickets/T71-*.md` file, no `T70` or `T71` row in `tickets/README.md`).
+- **Re-read impact list for `T70` (under Decision `0033`, Option C end to end, depending
+  on `T60` and `T69`, with `T71` unused):**
+  - **Specification (`docs/specs/pachinko.allium`):** Vocabulary entry for trace context
+    (pure per-version W3C origin data, keeping `Never message` and adding no borrowed
+    domain term); `TraceContext` value type (`traceparent` and optional `tracestate`,
+    exact Allium 3.6.1 syntax trialled at `T70` step 1); optional `trace_context` on
+    `Record`, `held_trace_context` (`when status = held`) on `Record` with
+    `HeldCopiesAgree` extended to cover `held_trace_context = trace_context` when
+    `deferred_position = null`; optional `trace_context` on `SupersededRecord` and
+    `DeadLetter`; `Publish` and its five rules (`PublishIntoNewPocket`, `PublishNewKey`,
+    `Supersede`, `DeferBehindHeldVersion`, `DropStalePublish`) carrying and shedding
+    `trace_context` (with an absent winning publish clearing it, never inheriting the
+    replaced version's context); `HoldRecord` copying `trace_context` to
+    `held_trace_context`; the six lease-end `Freed` rules preserving `held_trace_context`
+    onto `SupersededRecord` and `DeadLetter` and promoting deferred `trace_context`;
+    `Consuming` surface `exposes` exposing `record.held_trace_context` and `Batch`
+    carrying each held record's context. **No new refusal** in `Publishing` or
+    `Consuming` (Decision `0033` keeps wire validation on the transport side).
+  - **Quint model (`quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/verify.txt`,
+    `docs/decisions/0022-quint-model-of-the-queue.md`, plus any trace/replay files if
+    landed on `T70`'s base):** small finite domain of optional trace-context tags per
+    version on `Record`, `Held`, `SupersededRecord` and `Batch`; extend `HeldCopiesAgree`
+    and publish/supersede/stale/release/shed transitions; add targeted mutant patch(es)
+    catching context drop or wrong-version inheritance; keep `quint/verify.txt`'s bound
+    unweakened.
+  - **Rust library (`crates/libpachinko/`):** `src/lib.rs`, `src/ids.rs` (or new
+    `src/trace_context.rs`), `src/queue/types.rs`, `src/records.rs`,
+    `src/records/memory.rs`, `src/records/contract.rs`, `src/queue/publish.rs`,
+    `src/queue/pull.rs`, `src/queue/pockets.rs`, `src/queue/shed.rs`,
+    `src/queue/expiry.rs`, `src/queue/inspect.rs`. Add pure `#[non_exhaustive]` value
+    types (`Send + Sync + 'static`, `Clone`, `Debug`, `PartialEq`, `Eq`, `Hash`) with
+    asserting doctests on every new public item (`K16`): `TraceContext` and a pure
+    `Version` value struct (replacing wide positional parameter lists on `PocketRecords`
+    with **no context-dropping default methods**, addressing `K15`); carry
+    `Option<TraceContext>` through `Publication`, `HeldRecord`, `MarkedRecord`,
+    `RecordView`, `EndedVersion`, `SupersededRecord` and `DeadLetter`. Zero changes to
+    `crates/libpachinko/Cargo.toml`, `scripts/check-effects.sh` or
+    `crates/libpachinko/clippy.toml` (`just effects` stays green with zero new deps).
+    Update `crates/libpachinko/tests/` (`records_contract.rs`, `queue/publish.rs`,
+    `pull.rs`, `lease.rs`, `settle.rs`, `expiry.rs`, `decay.rs`, `invariants.rs`,
+    `fixture.rs`, `walk.rs`, `walk/model.rs`), adding explicit tests for shed and
+    dead-letter context retention (`K12`), superseding an already deferred version while A
+    is held (`K14`), and an untraced winner overwriting a traced loser without inheriting
+    context (`K14`).
+  - **Python double (`double/`):** `double/pachinko_double/model.py`, `publish.py`,
+    `pull.py`, `lease_end.py`, `consuming.py`, `queue.py`, `invariants.py`,
+    `inspection.py`, `__init__.py`; tests in `double/tests/test_publish.py`,
+    `test_pull.py`, `test_deferral.py`, `test_lease_end.py`, `test_endings.py`,
+    `test_expiry.py`, `test_invariants.py`, `test_interface.py`, `test_coverage.py`
+    (`SCENARIO_COUNT`), plus `double/README.md` and `double/SPEC-NOTES.md`.
+  - **HTTP service (`crates/pachinko/`):** new `src/trace_context.rs` (wired from
+    `src/lib.rs`) with a `thiserror` validation error enum (`K17`, invariant 10)
+    enforcing Decision `0033`'s exact W3C syntax and local caps (version `00` `55` bytes,
+    future versions `01`–`fe` capped at `128` bytes, `tracestate` empty/OWS accepted and
+    capped at `512` bytes and `32` list-members counting empties, verbatim storage
+    including flags above `02` and empty/OWS members [`K05`]); updates to `src/http.rs`,
+    `src/http/batch.rs`, `src/http/lease_read.rs`, `src/actor.rs` (JSON-only origin on
+    `T60`'s `PUT /records/{*name}` and `POST /records`, derived serde struct with
+    `#[serde(deny_unknown_fields)]`, route validation after `413 payload_too_large`
+    answering plain `400 bad_request` with 1-based `row N:` on batch before any row
+    applies, HTTP `traceparent`/`tracestate`/`baggage` headers ignored with no fallback
+    or merge, `trace_context` omitted when absent on pull and uncapped lease read). Zero
+    changes to root `Cargo.toml`, `crates/pachinko/Cargo.toml` or `Cargo.lock` (no
+    OpenTelemetry crate added). Tests in `crates/pachinko/tests/http.rs` and
+    `tests/batch_publish.rs` (plus unit tests in `src/trace_context.rs`).
+  - **Load generator (`loadgen/`):** no code change expected (`loadgen/src/client.rs`
+    omits optional `trace_context` on publish and reads `record_key` from pull JSON
+    objects); confirmed via `just test-loadgen`.
+  - **Documentation, catalog and changelog:** `docs/reference/http-api.md`,
+    `docs/explanation/security-model.md`, `docs/reference/configuration.md` (note fixed
+    source constants and zero new CLI flags; `BATCH_ENVELOPE_BYTES` unchanged because
+    `trace_context` is optional), `docs/reference/testing.md` (new `SNNN` catalog rows
+    taken from the next free IDs after `T52` and `T60` merge), `docs/reference/api.md`,
+    `crates/libpachinko/README.md`, `docs/explanation/architecture.md`,
+    `docs/decisions/0033-distributed-tracing-context-propagation.md` (`Landed` note),
+    `docs/explanation/distributed-tracing.md` (implemented note) and `CHANGELOG.md`
+    (both `Unreleased` sections, noting breaking `libpachinko` public API changes).
+- **Stop 5 draft status:** drafted `tickets/T70-trace-context-propagation.md` and its
+  `tickets/README.md` Index row and dependency-graph lines in `ai_tmp/` only (uncommitted)
+  and pasted in the Stop 5 chat message. Neither `tickets/T70-*.md` nor
+  `tickets/README.md` is edited or committed until the maintainer approves at Stop 5.
+- **MANAGER TO RUN (on Step 12 hand-back commit):**
   - `just check-docs`
   - `just check`
