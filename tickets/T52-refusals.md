@@ -1408,7 +1408,21 @@ Landed alone at `ffcfce5` in `docs/specs/pachinko.allium`:
   - `just plan-spec pachinko` at `3bb59dd`: `exit 0`, 272 obligations, still 37 `rule-failure` ids for the seven lease rules.
   - `just check-quint` at `3bb59dd`: `exit 0` (`1 .qnt file(s) typecheck with Quint 0.34.0`).
   - `just check` at `3bb59dd`: `exit 0` (`All checks passed and the worktree is unchanged.`).
-  - `MANAGER TO RUN:` `just verify-quint` and adversarial review T52-2 (in progress by manager on `3bb59dd`).
+  - `MANAGER TO RUN:` `just check-specs`, `just analyse-specs`, `just check-quint`, `just verify-quint`, and `just check-docs` after applying the T52-2 fixes below.
+
+#### T52-2 (spec and Quint model diff, at `3bb59dd`)
+
+- Reviewer: Codex (`gpt-6.2-sol`), both lenses, nothing high, triage by the manager, one round.
+- `C01` (valid in part): updated `guard_ReleaseRequeuesPocket`'s trigger comment in `quint/pachinko.qnt` to `when: Release(queue, consumer, lease_id)`; left the other pre-T47 trigger comments unchanged and handed back.
+- `C02` (valid and applied): qualified the Ack and nack comment and `MarksStandHoweverLeaseEnds` in `docs/specs/pachinko.allium` with "under the caller's own active lease" so another consumer's nack/ack is plainly `LeaseNotYours`.
+- `C03` (valid and applied): reworded `UnansweredStepChangesNothing` under "Which properties it checks" (and the 2026-12-12 note) in `docs/decisions/0022-quint-model-of-the-queue.md` to match the updated property.
+- `B01` (valid and applied): tightened `UnansweredStepChangesNothing`'s `NoAnswer` arm in `quint/pachinko.qnt` to hold only when `last` is `StepInit`, or `last` is `StepPublish` and `awaitsDeferBehindHeldVersion(prev, taken.pocket, taken.key, taken.rank)` holds (`false` for `StepPull` and `StepRelease`); kept its exact position in the property list (moving `awaitsDeferBehindHeldVersion` above it) and noted in its comment that `QM07` removes the deferral case.
+- `B06` (valid and applied): updated `quint/mutants/qm04-equal-rank-publish-replaces-payload.patch` to keep `answer' = publishRefusal(state, pocket, key, rank)` so it mutates the payload alone; re-checked that `qm05-empty-batch-not-answered.patch` and all four `t52-*.patch` mutants apply cleanly and still break the property each names.
+- `B02` (true, not changed): the model's ids are dense without a clock, so no reachable state has a gap; `QM09` brings timestamps.
+- `B03` (not changed): true only of one property run alone; `UniqueLeaseId` holds in the whole pass.
+- `B04` (not changed): the two publish conditions never overlap, so the order cannot show.
+- `B05` (not changed): known; `QM10` and `QM12` compare names.
+- Local verification after T52-2 fixes: `verify-quint-model.py files quint` (`exit 0`), `verify-quint-model.py mutants quint/mutants` (`exit 0`, 32 mutants), all 32 patches apply cleanly via `git apply` with non-empty diffs, `val` property list order identical to `3bb59dd` (`diff` exit 0), and delimiters balanced.
 
 ### The obligation tags, before and after (step 6)
 
@@ -1614,6 +1628,8 @@ diff --git a/crates/libpachinko/src/queue/settle.rs b/crates/libpachinko/src/que
 ### The closing merge, adversarial review T52-3 and Verification (step 10)
 
 ### Handed back
+
+- Other pre-T47 trigger comments in `quint/pachinko.qnt` (outside `guard_ReleaseRequeuesPocket`, updated per T52-2 `C01`) still omit `queue` from their `when:` comments.
 
 ## Open points
 

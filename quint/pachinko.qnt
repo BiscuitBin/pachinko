@@ -655,7 +655,7 @@ module pachinko {
       if (s.leases[i].id == lease_id and (found == -1 or i < found)) i else found)
 
   pure def guard_ReleaseRequeuesPocket(s: State, consumer: str, lease_id: int): bool = {
-    // when: Release(consumer, lease_id)
+    // when: Release(queue, consumer, lease_id)
     // let lease = Lease{id: lease_id}
     val lease = leaseById(s, lease_id)
     // requires: exists lease
@@ -1417,13 +1417,36 @@ module pachinko {
   val FiredMatchesGuards =
     if (fired.subseteq(rules)) rules.forall(rule => fired.contains(rule) iff (answers(rule, prev, last) or chained(rule))) else false
 
-  // A step no rule answers changes nothing and hands back either `NoAnswer` or
-  // one of the four refusals in reach (never a success answer).
+  // The publish DeferBehindHeldVersion answers: valid_rank, above the stored
+  // rank, onto a held record with nothing deferred. The model has no rule for
+  // it yet, so no rule answers that publish. QM07 adds the rule and deletes
+  // this definition.
+  pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    valid_rank(rank),
+    s.records.keys().contains((pocket_key, record_key)),
+    rank > s.records.get((pocket_key, record_key)).rank,
+    match s.records.get((pocket_key, record_key)).status {
+      | RecordHeld(held) => held.deferred_position == NothingDeferred
+      | RecordQueued => false
+    },
+  }
+
+  // A step no rule answers changes nothing and hands back either one of the
+  // four refusals in reach, or `NoAnswer` only on `StepInit` or a
+  // `StepPublish` waiting for `DeferBehindHeldVersion` (never on `StepPull`
+  // or `StepRelease`, and never a success answer). QM07 removes the deferral
+  // case.
   val UnansweredStepChangesNothing =
     fired == Set() implies and {
       state == prev,
       match answer {
-        | NoAnswer => true
+        | NoAnswer =>
+            match last {
+              | StepInit => true
+              | StepPublish(taken) => awaitsDeferBehindHeldVersion(prev, taken.pocket, taken.key, taken.rank)
+              | StepPull(taken) => false
+              | StepRelease(taken) => false
+            }
         | RankOutOfRange(r) => true
         | EqualRank(r) => true
         | LeaseNotActive(r) => true
@@ -1496,20 +1519,6 @@ module pachinko {
             | _ => true
           }
     }
-
-  // The publish DeferBehindHeldVersion answers: valid_rank, above the stored
-  // rank, onto a held record with nothing deferred. The model has no rule for
-  // it yet, so no rule answers that publish. QM07 adds the rule and deletes
-  // this definition.
-  pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-    valid_rank(rank),
-    s.records.keys().contains((pocket_key, record_key)),
-    rank > s.records.get((pocket_key, record_key)).rank,
-    match s.records.get((pocket_key, record_key)).status {
-      | RecordHeld(held) => held.deferred_position == NothingDeferred
-      | RecordQueued => false
-    },
-  }
 
   // Part of NeverRefusedForCapacity. In any state, a publish with a rank in
   // range is answered by exactly one publish rule, unless the pocket has a

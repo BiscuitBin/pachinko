@@ -106,8 +106,11 @@ requires: []
 > `answer'` from pure defs `publishRefusal` and `releaseRefusal`, returning a refusal
 > variant or `NoAnswer` (leaving `NoAnswer` for unanswered steps that are not refusals of
 > this contract, notably `awaitsDeferBehindHeldVersion` before QM07 and unreachable
-> restatement fallbacks). `UnansweredStepChangesNothing` accepts `NoAnswer` or one of
-> those four refusal variants when `fired` is empty. `PublishRefusals_RankOutOfRange` is
+> restatement fallbacks). `UnansweredStepChangesNothing` accepts `NoAnswer` only on
+> `StepInit` or a `StepPublish` where `awaitsDeferBehindHeldVersion` holds (which `QM07`
+> removes), and one of those four refusal variants on any other unanswered step (never
+> `NoAnswer` on `StepPull` or `StepRelease`, and never a success answer).
+> `PublishRefusals_RankOutOfRange` is
 > stated both ways, and three two-way properties (`PublishRefusals_EqualRank`,
 > `LeaseActionRefusals_LeaseNotActive`, `LeaseActionRefusals_LeaseNotYours`) are appended
 > at the end of the property list so the existing 44 properties keep their shard
@@ -189,7 +192,10 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   its trigger is, and its guard held in `prev` for one of the records the trigger
   names.
 - `UnansweredStepChangesNothing`: when `fired` is empty the state equals `prev` and
-  nothing was handed back.
+  `answer` is never a success answer: either one of the four named refusals in reach
+  (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`), or `NoAnswer`
+  only on `StepInit` or a `StepPublish` waiting for `DeferBehindHeldVersion` (which
+  `QM07` removes; `StepPull` and `StepRelease` never hand back `NoAnswer`).
 - A ruling where the Allium is silent, as a property under a name of its own. The one
   such is `AnsweredStepIsByJoinedParty`, below.
 - A bound the Allium puts on the configuration, as a property over the constants under

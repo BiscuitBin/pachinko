@@ -848,11 +848,11 @@ rule PullClaimsNothing {
 -- An ack or a nack marks the held record and removes nothing. The record
 -- stays in the held set, at the rank and payload it was handed out with,
 -- until the lease ends, and the rules under "Lease end" act on the mark
--- then. The first mark stands: a repeat of it succeeds and changes
--- nothing but the lease's expires_at, and no rule covers an ack of a
--- nacked record or a nack of an acked one, so that action is refused as
--- MarkConflict (LeaseActionRefusals). Decided by the maintainer on
--- 2026-11-13.
+-- then. The first mark stands: under the caller's own active lease, a
+-- repeat of it succeeds and changes nothing but the lease's expires_at,
+-- and no rule covers an ack of a nacked record or a nack of an acked one,
+-- so that action is refused as MarkConflict (LeaseActionRefusals).
+-- Decided by the maintainer on 2026-11-13.
 --
 -- An ack or a nack is progress: AckMarksRecord and NackMarksRecord reset
 -- the pocket's consecutive_expiries to 0 when they are processed, so
@@ -1698,11 +1698,12 @@ surface Consuming {
 
     @guarantee MarksStandHoweverLeaseEnds
         -- An ack or a nack is committed when it is processed. The first
-        -- on a record stands: a repeat succeeds, extends the lease and
-        -- changes nothing else, and the other of the two is refused as
-        -- MarkConflict (LeaseActionRefusals). A release and a lapse act
-        -- on the marks alike: an acked version is consumed and a nacked
-        -- version becomes a DeadLetter whichever way the lease ends.
+        -- on a record stands: under the caller's own active lease, a
+        -- repeat succeeds, extends the lease and changes nothing else,
+        -- and the other of the two is refused as MarkConflict
+        -- (LeaseActionRefusals). A release and a lapse act on the marks
+        -- alike: an acked version is consumed and a nacked version
+        -- becomes a DeadLetter whichever way the lease ends.
 
     @guarantee NothingLostWhileHeld
         -- A newer version published while a key is held, its rank in
