@@ -136,8 +136,9 @@ jobs:
       - run: just check-specs
       - run: just analyse-specs
       # Gate 21 (decision 0022): every module under quint/ typechecks with
-      # the pinned CLI. Not a hook, so the hook gate above has not run it.
-      # It runs no `verify`.
+      # the pinned CLI and the offline helper unit tests under scripts/tests/
+      # pass. Not a hook, so the hook gate above has not run it. It runs no
+      # `verify`.
       - run: just check-quint
       - run: just check-clean
 
@@ -182,7 +183,7 @@ jobs:
 
   # The Quint model verified across one job per part (decision 0022): each leg
   # runs `just verify-quint-part` for its entry in the matrix (a pass shard
-  # with the whole canary before it, the witnesses, or the mutants), checks
+  # with the whole canary before it, the witnesses, or a mutant shard), checks
   # the tree is clean, and uploads its receipt. A leg left out of the matrix
   # has no receipt and fails `quint`; an entry quint/verify.txt does not give
   # fails its own leg. Each install checks what it downloads against its pin;

@@ -36,7 +36,7 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | 18 | `analyse-specs` | `bg-run-allium analyse` | Every specification reports an empty `findings` array too. |
 | 19 | `snapshots-check` | `cargo insta test --check` | Every snapshot matches, and no `.snap` file is unreferenced. Runs `lock-check` first, then all tests through cargo-insta and nextest, offline, with every feature, without writing snapshots or pending files. |
 | 20 | `test-doc-default` | `cargo tree --edges features` per package, then `cargo test --doc` with default features, once per package | Every doc example compiles and passes without the `testing` feature, the build a user of the crate gets. |
-| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; and every module in each of those files typechecks, an instance module at a file's foot included. It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
+| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file and `scripts/tests/test_verify_quint_model.py` with `python -I -B` | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; every module in each of those files typechecks, an instance module at a file's foot included; and the offline unit tests for `scripts/verify-quint-model.py` and `scripts/verify-quint.sh` under `scripts/tests/` pass (with no symlink or non-regular test file and at least one test run). It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
 | 22 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
 
 The table leaves out `--locked`, which the recipes
@@ -100,8 +100,10 @@ Neither guard of the `quint` recipe checks the CLI for a `typecheck`, so
 records to the pin in `tools/quint/package.json`, and refuses a symlink at any of six
 paths, from `tools/quint/node_modules` down to the entry point the recipe runs. It reads
 that recorded version and does not hash the installed files. It also fails when `quint/`
-holds no `.qnt` file, because a gate over zero files asserts nothing. What it proves
-stops at the types. No gate in `just check` runs `quint verify`, so a green `just check`
+holds no `.qnt` file, because a gate over zero files asserts nothing, and runs the offline
+standard-library unit tests in `scripts/tests/test_verify_quint_model.py` (failing on a
+symlink, a non-regular test file, zero tests, or a failing test). What it proves
+stops at the types and those helper tests. No gate in `just check` runs `quint verify`, so a green `just check`
 says nothing about what the Quint model verifies; in CI, the `quint-part` matrix runs
 `just verify-quint-part` per part and `quint` runs `just verify-quint-join`, below:
 [decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what the model is for
@@ -208,7 +210,7 @@ suppression is one lint on one line, as
 | `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule. |
 | `check-specs`, `analyse-specs` | `just install-allium` if the binary is missing; otherwise fix the module. |
 | `snapshots-check` | `just snapshots-review`, or `just snapshots-accept` and read the diff before committing. |
-| `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. |
+| `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. `helper unit tests under scripts/tests/ failed`: read the `unittest` output above the line and fix `scripts/verify-quint-model.py`, `scripts/verify-quint.sh` or the test. |
 | `check-clean` | Find the recipe that wrote the file. A recipe that changes the worktree is a defect in that recipe. |
 
 `just lock`, `just sync`, `just install-toolchain`, `just install-tools`,
@@ -301,7 +303,7 @@ environments.
 | `deny` | `deny` |
 | `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
-| `quint-part` | matrix listing every part `quint/verify.txt` gives, one leg each (today 24 legs: 22 pass shards, the witnesses and the mutants), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
+| `quint-part` | matrix listing every part `quint/verify.txt` gives, one leg each (today 27 legs: 22 pass shards, the witnesses and 4 mutant shards), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
 | `quint` | needs `quint-part`, thirty-minute timeout: `install-quint` alone (runs no `verify` and installs neither Apalache nor the evaluator), downloads the `quint-receipt-*` artifacts into one directory, then runs `verify-quint-join` and `check-clean` |
 
 An eighth gate job, `image`, runs no recipe and no setup action: it builds the container

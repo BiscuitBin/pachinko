@@ -515,7 +515,8 @@ check-specs:
 analyse-specs:
     bg-run-allium analyse
 
-# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI and
+# the offline unit tests in scripts/tests/test_verify_quint_model.py pass
 # (decision 0022). The script first holds the installed CLI to the version
 # tools/quint/package.json pins, and fails when quint/ holds no .qnt file.
 # Offline and read-only. It runs no `verify`, so a green gate says nothing about
@@ -526,9 +527,12 @@ check-quint:
 # The model verified (decision 0022): for each instance in <dir>/verify.txt,
 # at its bound, the canary run, the pass over every property, in as many runs
 # as its pass-shards line says (one without a line), refused unless each
-# property is in exactly one, and one run per witness, then each mutant under
-# <dir>/mutants/ caught by the property it names; then writes whole.receipt in
-# its temporary directory and ends in the same join over it. Each `verify` runs
+# property is in exactly one, and one run per witness, then each instance's
+# mutants under <dir>/mutants/ shard by shard (as many shards as its
+# mutant-shards line says, one without a line where patches name the instance),
+# each caught by the property it names; hashes every patch before checking it,
+# re-checks fixed and patch digests right before writing whole.receipt in its
+# temporary directory, and ends in the same join over it. Each `verify` runs
 # on a free port the OS assigns, never 8822. The `@` keeps every printed line
 # starting `verify-quint:`. A <dir> other than quint is a scratch copy, and only
 # a run on quint is evidence. Offline; in the worktree it writes only Apalache's
@@ -541,22 +545,25 @@ verify-quint dir="quint":
 
 # One part of `verify-quint` in its own process (decision 0022): a pass shard
 # `<instance>.pass-<k>of<N>` (whole canary first, then shard k), `<instance>.witnesses`,
-# or `<instance>.mutants-1of1` (every patch naming that instance, with static checks
-# on every patch in `<dir>/mutants/`). Writes `<receipts>/<part>.receipt` atomically
-# only if every run passes, never overwriting an existing file, and ends
-# `a receipt, not a verdict`. Each `verify` runs on a free port the OS assigns,
-# never 8822. Offline; `<receipts>` is a directory outside the tracked tree.
-# CI's `quint-part` matrix job runs one leg per part and uploads each receipt.
+# or a mutant shard `<instance>.mutants-<k>of<M>` (`mutants-1of1` without a
+# `mutant-shards` line; headers checked on every patch, remaining static checks on
+# that shard's patches alone, patches hashed before checking). Re-checks fixed
+# digests (and that shard's patch digests for a mutants part) right before writing
+# `<receipts>/<part>.receipt` atomically only if every run passes, never overwriting
+# an existing file, and ends `a receipt, not a verdict`. Each `verify` runs on a
+# free port the OS assigns, never 8822. Offline; `<receipts>` is a directory
+# outside the tracked tree. CI's `quint-part` matrix job runs one leg per part
+# and uploads each receipt.
 # Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
 verify-quint-part part receipts dir="quint":
     @sh scripts/verify-quint.sh --part "$1" "$2" "$3"
 
 # The join over receipts written by `verify-quint-part` (decision 0022): runs
-# static checks of the model, `<dir>/verify.txt` and each patch's header,
-# derives every expected part and run from them (never from a receipt), and
-# prints `verified in` only if `<receipts>` proves every property, witness and
-# mutant ran once and each pass receipt ran its instance's whole canary first,
-# on this tree, bounds and scripts. Runs no `verify`.
+# static checks of the model, `<dir>/verify.txt`, the mutant shards and each
+# patch's header, derives every expected part and run from them (never from a
+# receipt), and prints `verified in` only if `<receipts>` proves every property,
+# witness and mutant ran once under its own part and each pass receipt ran its
+# instance's whole canary first, on this tree, bounds and scripts. Runs no `verify`.
 # CI's `quint` job downloads the receipts from `quint-part` and runs this join.
 # Offline; needs `just install-quint` alone (neither Apalache nor the evaluator).
 verify-quint-join receipts dir="quint":

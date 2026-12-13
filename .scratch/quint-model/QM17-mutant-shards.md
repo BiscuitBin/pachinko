@@ -1,7 +1,7 @@
 ---
 id: QM17
 title: "Mutants as parts, in shards"
-status: deferred
+status: done
 depends_on: [QM16]
 parallel_with: []
 branch: ticket/qm17-mutant-shards
@@ -895,25 +895,21 @@ were written without being run, against a join that is not built yet; they passe
 
 ## Hand-back notes
 
-### Base and branch
+Folded into [QM23](QM23-two-lease-mutant-on-walk.md) on 2026-12-12 (base
+`5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915` on `quint-spec`, branch
+`ticket/qm23-two-lease-mutant-on-walk`), once the 28-mutant CI leg reached 991 s before
+QM23's mutant was added.
 
-### Baseline
-
-### Claims
-
-### Design rulings
-
-### Checkpoint 1: the plan
-
-### Checkpoint 2: the diff
-
-### Time budget
-
-### Departures
-
-### Handed back
-
-### Verification
+- **Landed in QM23:** `<module> mutant-shards=<n>` in `quint/verify.txt` (set to
+  `pachinko_walk mutant-shards=4`, default 1 without a line where patches name the
+  instance), positional `cut` / `partition` reuse and mutant-shard Check 7 in
+  `scripts/verify-quint-model.py`, per-shard patch checks and shard-by-shard whole runs in
+  `scripts/verify-quint.sh` (with `read_mutant_headers` still reading every patch whole
+  for NUL bytes), four mutant legs (`pachinko_walk.mutants-1of4` to `4of4`) in
+  `.github/workflows/ci.yml`, offline `unittest` coverage in
+  `scripts/tests/test_verify_quint_model.py` run by gate 21 (`scripts/check-quint.sh`),
+  and the pre-check patch hashing and pre-receipt digest re-checks.
+- **Verification and reviews:** recorded in QM23's hand-back notes.
 
 ## Open points
 
