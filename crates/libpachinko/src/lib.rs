@@ -18,7 +18,7 @@
 //!
 //! | Surface | Call | Takes | `Ok` | Refusals, in guard order |
 //! | --- | --- | --- | --- | --- |
-//! | build | [`Queue::new`] | a [`Config`], a clock, a lease-id source | the queue | [`ConfigError`]: `MaxConsecutiveExpiriesZero`, `MaxPullBatchZero` |
+//! | `Deployment` | [`Queue::new`] | a [`Config`], a clock, a lease-id source | the queue | [`ConfigError::ConfigRefused`] ([`ConfigViolations`] of [`ConfigBound`]) |
 //! | `Publishing` | [`Queue::publish`] | a [`Publication`] | [`PublishOutcome`]: `Created`, `NewKey`, `Superseded`, `Stale` | [`PublishError`]: `EqualRank` |
 //! | `Consuming` | [`Queue::pull`] | the consumer id and a limit | [`PullOutcome`]: `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable`, `NothingClaimed` | none in the contract; [`PullError::LeaseId`] ([`LeaseIdError`]: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) reports a deployment or source defect |
 //! | `Consuming` | [`Queue::lease_view`] | the consumer id | `Some` [`LeaseView`] (`lease_id`, `pocket_key`, `expires_at`, `records`) or `None` | none |
@@ -54,7 +54,8 @@
 //! a batch carries it ([`HeldRecord`]), and as the lease read shows it, with its
 //! [`Mark`] ([`MarkedRecord`]). [`Config`] is the specification's
 //! `config` block: five values a deployment sets, with the specification's
-//! defaults, checked once at load against the config invariants.
+//! defaults, checked once at start against `StartDeployment`'s five bounds
+//! (shared with [`ConfigBuilder`]).
 //!
 //! `Queue` is plain data with `&mut self` methods, and it has one owner. Whoever
 //! owns it applies one operation at a time, so a lapse, which [`Queue::tick`]
@@ -138,8 +139,11 @@ pub mod testing;
 // Each re-export is written from `crate::`, never relative: rustqual counts a module's
 // importers by `crate::` paths alone, so `pub use queue::…` would hide this file's edge
 // to `queue` and `just metrics` would report `queue` over the instability cap.
-pub use crate::config::Config;
-pub use crate::error::{ConfigError, LeaseActionError, LeaseIdError, PublishError, PullError};
+pub use crate::config::{Config, ConfigBuilder};
+pub use crate::error::{
+    ConfigBound, ConfigError, ConfigViolations, LeaseActionError, LeaseIdError, PublishError,
+    PullError,
+};
 pub use crate::ids::{
     ConsumerId, HeldRecord, LeaseId, Mark, MarkedRecord, ParseLeaseIdError, Payload, PocketKey,
     Rank, RecordKey,
