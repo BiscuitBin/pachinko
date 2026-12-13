@@ -3,7 +3,7 @@
 # property: UnansweredStepChangesNothing
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -400,6 +400,10 @@
+@@ -453,6 +453,10 @@
          fired' = Set(DropStalePublish),
          answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
        }
@@ -11,6 +11,6 @@
 +      state' = { ...state, records: state.records.setBy((pocket, key), r => { ...r, payload: payloadOf(tag, pocket, key, rank) }) },
 +      fired' = Set(),
 +      answer' = NoAnswer,
-     } else unanswered
- 
-   // ---------------------------------------------------------------------------
+     } else all {
+       state' = state,
+       fired' = Set(),
