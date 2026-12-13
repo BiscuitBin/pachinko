@@ -17,9 +17,9 @@ use crate::timestamp::Timestamp;
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum PublishError {
-    /// The rank equals the stored record's, whatever its payload. No publish rule
-    /// covers it, so the publish is rejected and changes nothing: the maintainer's
-    /// decision, which closed the specification's question on an equal rank.
+    /// The rank equals the stored record's, whatever its payload (`PublishRefusals`
+    /// on `Publishing`). No publish rule covers it, so the publish is refused and
+    /// changes nothing.
     ///
     /// ```
     /// use libpachinko::{PublishError, Rank, RecordKey};
@@ -135,9 +135,9 @@ pub enum LeaseIdError {
 }
 
 /// A refused ack, nack, renew or release. The guards are checked in this order,
-/// the order of the rules' `requires`, and a refused action changes nothing, the
-/// lease's `expires_at` included. No guard asks whether the consumer id was sent
-/// before: an action is judged by the lease it names.
+/// the `LeaseActionRefusals` order (decision 0025), and a refused action changes
+/// nothing, the lease's `expires_at` included. No guard asks whether the consumer
+/// id was sent before: an action is judged by the lease it names.
 ///
 /// ```
 /// use libpachinko::{LeaseActionError, LeaseId};

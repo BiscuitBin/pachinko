@@ -2,11 +2,15 @@
 actions a consumer takes on its lease.
 
 Each action names its lease by id (spec note N05), and each table's rows
-require the lease to be active and the consumer's. With that false, as for
-an ended lease, another consumer's lease or an id that names no lease, no row
-holds and the action is refused with `LeaseFenced` (spec note N20). An action
-naming an ended lease is refused even when the same consumer holds the same
-pocket again under a new lease (S068): leases are compared by id.
+look the lease up (`let lease = Lease{id: lease_id}`) and require
+`exists lease`, `lease.status = active` and `lease.consumer = consumer`.
+When no row holds, the action is refused in `LeaseActionRefusals` order
+(decision 0025; spec notes N20 and N21): `LeaseNotActive` when no active
+lease has the id (whether ended or never issued), then `LeaseNotYours`
+when another consumer holds it, and for a mark `RecordNotHeld` then
+`MarkConflict`. An action naming an ended lease is refused even when the
+same consumer holds the same pocket again under a new lease (S068): leases
+are compared by id.
 """
 
 from dataclasses import dataclass, replace
@@ -15,7 +19,7 @@ from typing import TYPE_CHECKING
 from . import lease_end
 from .inspection import View
 from .model import Lease, LeaseStatus, Mark, Pocket, PocketFate, PocketStatus, Record, RecordStatus, Timestamp
-from .refusals import LeaseFenced, MarkConflict, RecordNotHeld, Refusal, ReleaseRefused
+from .refusals import LeaseNotActive, LeaseNotYours, MarkConflict, RecordNotHeld, Refusal, ReleaseRefused
 from .rules import SPECIFICATION, NoGuardHolds, RefusalFor, Rule, Table
 
 if TYPE_CHECKING:
@@ -24,7 +28,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Ack:
-    """The trigger `Ack(consumer, lease, record_key)`: the consumer id the caller sent and a lease id."""
+    """The trigger `Ack(queue, consumer, lease_id, record_key)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: int
@@ -33,7 +37,7 @@ class Ack:
 
 @dataclass(frozen=True)
 class Nack:
-    """The trigger `Nack(consumer, lease, record_key)`: the consumer id the caller sent and a lease id."""
+    """The trigger `Nack(queue, consumer, lease_id, record_key)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: int
@@ -45,7 +49,7 @@ type Marking = Ack | Nack
 
 @dataclass(frozen=True)
 class Renew:
-    """The trigger `Renew(consumer, lease)`: the consumer id the caller sent and a lease id."""
+    """The trigger `Renew(queue, consumer, lease_id)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: int
@@ -53,7 +57,7 @@ class Renew:
 
 @dataclass(frozen=True)
 class Release:
-    """The trigger `Release(consumer, lease)`: the consumer id the caller sent and a lease id."""
+    """The trigger `Release(queue, consumer, lease_id)`: the consumer id the caller sent and a lease id."""
 
     consumer: str
     lease: int
@@ -68,8 +72,10 @@ def _lease(view: View, lease_id: int) -> Lease | None:
 
 
 def _acting_lease(view: View, consumer: str, lease_id: int) -> Lease | None:
-    """The lease an action names, when it is active and the consumer's."""
+    """The lease an action names, when it exists, is active and is the consumer's."""
+    # let lease = Lease{id: lease_id}
     lease = _lease(view, lease_id)
+    # requires: exists lease
     # requires: lease.status = active
     # requires: lease.consumer = consumer
     if lease is None or lease.status is not LeaseStatus.ACTIVE or lease.consumer != consumer:
@@ -77,11 +83,26 @@ def _acting_lease(view: View, consumer: str, lease_id: int) -> Lease | None:
     return lease
 
 
+def _lease_refusal(action: str, view: View, consumer: str, lease_id: int) -> Refusal | None:
+    """The lease refusal in `LeaseActionRefusals` order, or None when the lease passes.
+
+    `LeaseNotActive` covers an id never issued and an ended lease alike;
+    nothing here distinguishes them. `LeaseNotYours` follows only when an
+    active lease with the id is held by another consumer.
+    """
+    lease = _lease(view, lease_id)
+    if lease is None or lease.status is not LeaseStatus.ACTIVE:
+        return LeaseNotActive(action, consumer, lease_id)
+    if lease.consumer != consumer:
+        return LeaseNotYours(action, consumer, lease_id)
+    return None
+
+
 def _held_record(view: View, trigger: Marking) -> tuple[Lease, Pocket, Record] | None:
     """The lease, its pocket and the held record a mark names, or None.
 
-    The shared head of the four mark rules: the lease is active and the
-    consumer's, and `Record{pocket: lease.pocket, key: record_key}` exists
+    The shared head of the four mark rules: the lease exists, is active and is
+    the consumer's, and `Record{pocket: lease.pocket, key: record_key}` exists
     and is held.
     """
     lease = _acting_lease(view, trigger.consumer, trigger.lease)
@@ -106,26 +127,23 @@ def _marked(view: View, trigger: Marking, mark: Mark) -> tuple[Lease, Pocket, Re
 
 
 def _mark_refusal(action: str) -> RefusalFor:
-    """The refusal of an Ack or a Nack no row answers, naming the first `requires` that fails.
+    """The refusal of an Ack or a Nack no row answers, in `LeaseActionRefusals` order.
 
-    The lease is checked before the record, so an action on a lease that is
-    not active and the consumer's is `LeaseFenced` whatever key it names
-    (S070). With the lease good, a key its pocket does not hold is
-    `RecordNotHeld`, and a held record with the other mark is `MarkConflict`.
-    The names are the double's (spec note N21).
+    `LeaseNotActive` first, then `LeaseNotYours`, then `RecordNotHeld`, then
+    `MarkConflict` (decision 0025; spec notes N20 and N21). The lease is
+    checked before the record (S070), and `MarkConflict` carries only what
+    the caller sent.
     """
 
     def refusal(view: View, trigger: Marking) -> Refusal:
-        if _acting_lease(view, trigger.consumer, trigger.lease) is None:
-            return LeaseFenced(action, trigger.consumer, trigger.lease)
-        found = _held_record(view, trigger)
-        if found is None:
+        lease_refusal = _lease_refusal(action, view, trigger.consumer, trigger.lease)
+        if lease_refusal is not None:
+            return lease_refusal
+        if _held_record(view, trigger) is None:
             return RecordNotHeld(action, trigger.consumer, trigger.lease, trigger.record_key)
-        # The record is held under the lease, so its mark is the other one:
-        # the first mark stands, and no rule covers changing it.
-        mark = found[2].mark
-        assert mark is not None
-        return MarkConflict(action, trigger.consumer, trigger.lease, trigger.record_key, mark)
+        # The record is held under the caller's own active lease, so its mark
+        # is the other one: the first mark stands, and no rule covers changing it.
+        return MarkConflict(action, trigger.consumer, trigger.lease, trigger.record_key)
 
     return refusal
 
@@ -223,14 +241,15 @@ def _releasing(view: View, trigger: Release) -> tuple[Lease, Pocket] | None:
 
 
 def _release_refusal(view: View, trigger: Release) -> Refusal:
-    """`LeaseFenced` when the lease is not active and the consumer's.
+    """`LeaseNotActive` then `LeaseNotYours` (`LeaseActionRefusals`, decision 0025).
 
     Otherwise the pocket is not leased, which no state that holds the
     invariants allows (`UnleasedHasNoActiveLease`), so `Queue` never raises
     `ReleaseRefused` (spec note N26).
     """
-    if _acting_lease(view, trigger.consumer, trigger.lease) is None:
-        return LeaseFenced("Release", trigger.consumer, trigger.lease)
+    lease_refusal = _lease_refusal("Release", view, trigger.consumer, trigger.lease)
+    if lease_refusal is not None:
+        return lease_refusal
     return ReleaseRefused(trigger.consumer, trigger.lease)
 
 
@@ -285,7 +304,9 @@ def _release_idles_empty_pocket(view: View, outcome: "Outcome", trigger: Release
 
 
 def _renew_guard(view: View, trigger: Renew) -> bool:
+    # let lease = Lease{id: lease_id}
     lease = _lease(view, trigger.lease)
+    # requires: exists lease
     # requires: lease.status = active
     # requires: lease.consumer = consumer
     return lease is not None and lease.status is LeaseStatus.ACTIVE and lease.consumer == trigger.consumer
@@ -297,6 +318,13 @@ def _renew(view: View, outcome: "Outcome", trigger: Renew) -> None:
     # ensures: lease.expires_at = now + config.lease_ttl
     # ensures: Renewed(consumer, lease, expires_at)
     outcome.answer(_extend(view, outcome, lease))
+
+
+def _renew_refusal(view: View, trigger: Renew) -> Refusal:
+    """`LeaseNotActive` then `LeaseNotYours` (`LeaseActionRefusals`, decision 0025)."""
+    lease_refusal = _lease_refusal("Renew", view, trigger.consumer, trigger.lease)
+    assert lease_refusal is not None
+    return lease_refusal
 
 
 ACK = SPECIFICATION.register(
@@ -316,7 +344,7 @@ RENEW = SPECIFICATION.register(
         "Renew",
         (Rule("Renew", _renew_guard, _renew),),
         NoGuardHolds.REFUSAL,
-        lambda view, trigger: LeaseFenced("Renew", trigger.consumer, trigger.lease),
+        _renew_refusal,
     )
 )
 

@@ -16,7 +16,7 @@
 //! specification's `Queue` entity with its pockets, records, leases and shed queue,
 //! and one method per trigger:
 //!
-//! | Surface | Call | Takes | `Ok` | Refusals, in guard order |
+//! | Surface | Call | Takes | `Ok` | Refusals, in contract order |
 //! | --- | --- | --- | --- | --- |
 //! | `Deployment` | [`Queue::new`] | a [`Config`], a clock, a lease-id source | the queue | [`ConfigError::ConfigRefused`] ([`ConfigViolations`] of [`ConfigBound`]) |
 //! | `Publishing` | [`Queue::publish`] | a [`Publication`] | [`PublishOutcome`]: `Created`, `NewKey`, `Superseded`, `Stale` | [`PublishError`]: `EqualRank` |
@@ -33,10 +33,11 @@
 //! are outcomes, not errors, and `Pull` has no named refusal in the contract (decision 0025):
 //! [`PullError::LeaseId`] reports a defect of the deployment or lease-id source and
 //! leaves the queue and its held time unchanged. `EqualRank` answers a publish at
-//! the stored rank, which no rule covers: the specification rejects it. An ack or a
-//! nack marks a held record and removes nothing; the lease's end, by release or
-//! lapse, acts on the mark. A repeat extends the lease too and answers the new
-//! `expires_at`; the other mark is `MarkConflict`.
+//! the stored rank, which no rule covers (`PublishRefusals`). An ack or a nack
+//! marks a held record and removes nothing; the lease's end, by release or lapse,
+//! acts on the mark. Under the caller's own active lease, a repeat extends the
+//! lease too and answers the new `expires_at`, and the other mark is
+//! `MarkConflict` (`LeaseActionRefusals`).
 //!
 //! A publish names no publisher. A consumer id is the caller's: it is sent with
 //! each pull, ack, nack, renew and release, nothing registers it, and a pull is

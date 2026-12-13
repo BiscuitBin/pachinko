@@ -29,8 +29,9 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     ///
     /// # Errors
     ///
-    /// [`PublishError::EqualRank`] when the rank equals the stored one: no rule
-    /// covers it, so the specification rejects it, and nothing changes.
+    /// [`PublishError::EqualRank`] when the rank equals the stored one
+    /// (`PublishRefusals` on `Publishing`): no rule covers it, so the publish is
+    /// refused and nothing changes.
     ///
     /// ```
     /// use libpachinko::{PublishError, PublishOutcome, PullOutcome};
