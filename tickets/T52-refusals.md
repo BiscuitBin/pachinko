@@ -1760,7 +1760,7 @@ double exit 0
 - `B305` (valid, maintainer ruling `2026-12-12`, applied): dropped `"of a lease"` from `@guarantee LeaseActionRefusals` in `docs/specs/pachinko.allium` so it ends `"…identify what it refused, and nothing else."`, added `"and its ending on 2026-12-12"` to its dated lines, and updated the hand-back quotes of that ending so no text quotes the old ending as current.
 - `B306` (valid and applied): covered by the same `double/SPEC-NOTES.md` updates as `C08`.
 - `B307` (valid and applied): covered by the same `CHANGELOG.md` property count and breakdown fix as `C05`.
-- `quint/` was not touched (a `verify-quint` run is in progress).
+- `quint/` was not touched, so the tree `just verify-quint` runs on is T52-2's.
 - Local verification after T52-3 fixes (run on this tree before committing):
   - `/opt/cargo/bin/rustfmt --edition 2024 --config-path rustfmt.toml --check crates/libpachinko/tests/queue/identity.rs crates/libpachinko/tests/queue/lease.rs crates/pachinko/tests/http.rs`: `exit 0`.
   - Code-line counts: `crates/pachinko/tests/http.rs` `998` (`<= 1000`); `crates/libpachinko/tests/queue/lease.rs` `820` (`<= 1000`).
@@ -1802,11 +1802,12 @@ just check            All checks passed and the worktree is unchanged.
   clock's comments and "never rejected because the deployment is full". None is a refusal
   that these guarantees name.
 
-#### `just verify-quint` (`c7bce7e`, quint tree `c9677bc`)
+#### `just verify-quint` (`1d46a5f`, quint tree `c9677bc`)
 
-`quint/` is the same tree at `c7bce7e`, `1d46a5f` and the closing commit. The first run ended
-`exit 1` on `Failed to bind to address 0.0.0.0/0.0.0.0:64272: Address already in use`, a port
-another process took, after every witness was reached. The second ran whole, `exit 0`:
+`quint/` is the same tree at `c7bce7e`, `1d46a5f` and the closing commit. The first run, at `c7bce7e`,
+ended `exit 1` on `Failed to bind to address 0.0.0.0/0.0.0.0:64272: Address already in use`, a port
+another process took, after every witness was reached. The second, started at
+`1d46a5f` and so after the last change to the specification, ran whole, `exit 0`:
 
 ```text
 verify-quint: pachinko_walk: 47 properties hold for 5 steps, in 22 pass runs
@@ -1826,14 +1827,17 @@ Properties timed alone on the same tree, each `exit 0`: `PublishRefusals_RankOut
 `PublishRefusals_EqualRank` 140 s, `LeaseActionRefusals_LeaseNotActive` 75 s,
 `LeaseActionRefusals_LeaseNotYours` 69 s, `HeldSetStableUntilLeaseEnds` 286 s.
 
-**The CI ceiling.** No CI job has run on this model: the figures below are projected, from the
-28 mutants both models share, which took 804 s in CI's run on `5d4b9fb` and 398 s here (2.02
-times).
+**The CI ceiling.** No CI job has run on this model: the figures below are projected.
 
-- The pass shards have room. The dearest here took 376 s (shard 22), about 760 s at that ratio,
-  and QM23's run of the base's properties took 841 s for the same shard.
+- **The pass shards project under the ceiling.** Across five CI runs of the base's 44
+  properties (T47, QM23 and `quint-spec`) the dearest were shard 17 (671 to 892 s), shard 3
+  (590 to 858 s) and shard 22 (538 to 841 s). Of the three, this ticket adds a property only to
+  shard 3: `LeaseActionRefusals_LeaseNotYours`, 69 s of the 362 s the shard took here. Scaled
+  by 362/293, shard 3 projects to between 730 and 1060 s. That leaves out what the wider
+  `Answer` costs the other properties, which was about 10% in one run under equal load.
 - **The mutants leg has little.** On the base `mutants-1of1` took 859 s, 1009 s and 1028 s in
-  its last three runs read. With 32 mutants (459 s here) it projects to about 1125 s, and to
+  its last three runs read. The 28 mutants both models share took 804 s in
+  CI's run on `5d4b9fb` and 398 s here, 2.02 times. With 32 mutants (459 s here) the leg projects to about 1125 s, and to
   about 1160 s on the slowest of those runners, against a ceiling of 1200 s. That is under the
   ceiling, by less than one runner's spread from the next.
 - T56 (pull request 97) cuts that leg in three and QM23's branch in four. Either removes the
