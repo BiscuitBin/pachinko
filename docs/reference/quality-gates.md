@@ -102,6 +102,7 @@ paths, from `tools/quint/node_modules` down to the entry point the recipe runs. 
 that recorded version and does not hash the installed files. It also fails when `quint/`
 holds no `.qnt` file, because a gate over zero files asserts nothing, and runs the offline
 standard-library unit tests in `scripts/tests/test_verify_quint_model.py` (failing on a
+temporary directory inside a Git worktree, where the runner they start refuses to work, a
 symlink, a non-regular test file, a `test_*.py` whose name is not a Python module name, a
 test count that is not a whole number from 1 up, or any failing, errored, skipped,
 expected-failure or unexpected-success test). What it proves
@@ -212,7 +213,7 @@ suppression is one lint on one line, as
 | `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule. |
 | `check-specs`, `analyse-specs` | `just install-allium` if the binary is missing; otherwise fix the module. |
 | `snapshots-check` | `just snapshots-review`, or `just snapshots-accept` and read the diff before committing. |
-| `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. `helper unit tests under scripts/tests/ failed`: read the `unittest` output above the line and fix `scripts/verify-quint-model.py`, `scripts/verify-quint.sh` or the test. |
+| `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. `the temporary directory <dir> is inside a Git worktree`: set `TMPDIR` to a directory outside any worktree. `helper unit tests under scripts/tests/ failed`: read the `unittest` output above the line and fix `scripts/verify-quint-model.py`, `scripts/verify-quint.sh` or the test. |
 | `check-clean` | Find the recipe that wrote the file. A recipe that changes the worktree is a defect in that recipe. |
 
 `just lock`, `just sync`, `just install-toolchain`, `just install-tools`,

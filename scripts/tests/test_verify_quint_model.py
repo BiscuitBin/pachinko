@@ -833,7 +833,9 @@ if sub == "verify":
         sys.stderr.write(f"fake verify: model file missing: {model_path}\\n")
         sys.exit(2)
 
-    is_mutant = (os.sep + "m" + os.sep) in model_path
+    # The runner's own layout, m/<slug>/quint/pachinko.qnt, and not any "m" above it.
+    parts = model_path.split(os.sep)
+    is_mutant = parts[-4:-3] == ["m"] and parts[-2:] == ["quint", "pachinko.qnt"]
     if is_mutant:
         slug = os.path.basename(os.path.dirname(os.path.dirname(model_path)))
         if mutated_lines != [f"mutated {slug}"]:
@@ -1035,8 +1037,11 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
         sh_b = shells[-1]
 
         with tempfile.TemporaryDirectory() as tmp:
+            # A directory named "m" above the workspace must not read as a mutant's copy.
+            above = os.path.join(tmp, "m", "t")
+            os.makedirs(above)
             root, model_dir, receipts_dir, verify_log, env = self.make_workspace(
-                tmp,
+                above,
                 [inst],
                 {inst: bound},
                 [f"{inst} max-steps={bound}", f"{inst} pass-shards=2", f"{inst} mutant-shards=2"],

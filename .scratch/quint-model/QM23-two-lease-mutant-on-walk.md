@@ -716,8 +716,9 @@ The raw files named here are under the gitignored `ai_tmp/qm23/` and
 
 The worktree started from `quint-spec` at `f9655532c86f47209eb876d6725dc285e395dec5`. T47
 merged during checkpoint 1, before any commit here, so the branch was fast-forwarded and
-`base` is `5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915`. The code is final at
-`9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`.
+`base` is `5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915`. The model, the
+mutants and the two `verify-quint` scripts are final at
+`9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`; only gate 21 and its tests changed after it.
 Against `1fe682d` the base has 11 rules, 44 properties, 11 witnesses, 28 mutants, 22 pass
 shards and T46's `limit >= 1`. `freed`, `held_records`, `RequeueUnsettledRecord`'s guard and
 write and `HeldSetStableUntilLeaseEnds` did not change, so design point 1's patch was cut
@@ -794,6 +795,14 @@ tests that check which copy, instance and bound each run got. Round 2 found that
 longer saw an edit made while it ran, and cases lost when the tests were rewritten; both are
 fixed, and the builder reports each new test red before its fix. §14 allows two rounds, so the fixes of round 2
 (`88842c0` to `9c64f1f`) were read by the manager and not by Sol.
+
+A last read of `origin/quint-spec...3573126` with Claude Code's `code-review` covered them
+and found two faults, both in gate 21 and both reproduced and fixed by the manager. With
+`TMPDIR` inside a Git worktree, 4 of the 21 tests failed and the gate blamed the tests; it
+now names the directory and stops. With a directory named `m` above the temporary
+directory, the tests' fake took an unpatched run for a mutant's and 2 failed; it now knows
+the runner's own layout alone, and the join test runs under such a directory, red with the
+old fake. `just verify-quint` reads neither file, so the runs below stand.
 
 ### Time budget
 
