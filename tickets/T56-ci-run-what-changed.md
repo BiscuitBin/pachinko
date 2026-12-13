@@ -605,9 +605,19 @@ finished runs on the base's model, under decision 0022's 1200 s. `mutants-1of1` 
 slowest in two of them, and more pass shards cannot shorten it. Its 28 mutants took 23 to
 50 s each in run `49023755298`.
 
-**The two local runs** (`pass-2of10` at `0cfb2db` and at `947fa52`) wait for the machine to
-be free of other Apalache runs. The maintainer ruled on 2026-12-12 that they still run:
-"Run when the Mac is free".
+**The two local runs**, on an arm64 Mac on 2026-12-12, today's runner (the branch at
+`77b4c80`) over an export of each commit's `quint/`, so timing evidence and not
+verification evidence. The maintainer ruled that they still run: "Run when the Mac is
+free". `pgrep -x java` printed nothing and exited 1 before each.
+
+| Model | Part | Canary (s) | Pass (s) | Part (s) |
+| --- | --- | --- | --- | --- |
+| `0cfb2db` | `pass-2of10` | 24 | 451 | 476 |
+| `947fa52` | `pass-2of10` | 17 | 305 | 323 |
+
+The receipts name the same four properties as the table above. T50's cut gave part 2 about
+47% more work. At the 1.9 times CI ratio decision 0022 records, 476 s is about 15 minutes,
+which agrees with the five later runs and not with a 30-minute timeout.
 
 ### Stop 1's ruling (step 2)
 
@@ -795,6 +805,29 @@ Confirmed by reading the `Justfile`, `scripts/verify-quint.sh`,
 
 ### Stop 2's ruling (step 4)
 
+Ruled by the maintainer on 2026-12-12, through the question dialog, after checkpoint T56-1.
+The quoted words are the options chosen.
+
+- **The list.** "Safe directories skip". The trigger set becomes an exempt list: the Quint
+  jobs are skipped only when every changed path is in a listed safe directory or is a listed
+  safe root file. A path nobody listed runs them. The first dialog offered it by path; the
+  maintainer asked "can't you just trigger based on the directory?", and chose this
+  directory form over "Quint directories trigger" and "Only quint/ triggers". Over the 30
+  first-parent merges of `quint-spec` ending at `5d4b9fb`, the first two run Quint on the
+  same 17, and `quint/` alone on 12. `docs/specs/` is exempt with the rest of `docs/`.
+- **The classifier.** "All from the base". `changes` runs the base commit's own recipe,
+  script and list. A base that has none runs the Quint jobs.
+- **A retargeted pull request.** "Run on edited".
+- **Setup.** "changes and Quint jobs": the setup action gains a pixi-only mode, which
+  `changes`, `quint-part` and `quint` use.
+- **`check`.** "Both skipped or both green", with each gate job named.
+- **The mutant shards.** "QM17's design, 3 shards": `pachinko_walk mutant-shards=3`, so 26
+  legs.
+- **The decision index.** "0036, noting 0032 is free".
+
+Where the tests live (`scripts/tests/`, `unittest`, the file named in the recipe) was not
+disputed by any reviewer and stands as the ticket recommends.
+
 ### Decision 0028 (step 5)
 
 ### Red tests, then green (step 6)
@@ -806,6 +839,26 @@ Confirmed by reading the `Justfile`, `scripts/verify-quint.sh`,
 ### The handbook (step 9)
 
 ### Adversarial reviews (T56-1, T56-2, T56-3)
+
+**T56-1**, over the plan at `77b4c80`, before Stop 2. Three Codex runs with
+`-m gpt-6.2-sol`, read-only: conformance, breakage, and the mutant shards. The builder is a
+remote Gemini agent, so the reviewers share neither its harness nor its model. The manager,
+who wrote neither the plan nor a review, triaged the findings.
+
+- Valid, and answered by a ruling: the trigger list missed `scripts/.gitattributes`, a
+  tracked `.quint`, entries under `.tools/` and `.apalache.json` (B01, B02, B03, C01); the
+  recipe still came from the pull request (B06, C02, MS-08); hooks, Cargo configuration and
+  the shared `.tools` cache reached the Quint jobs through full setup (B04, B05).
+- Valid, for the implementation: the checkout's identity (B07, C03), the meaning of a
+  pattern and an empty list (B08, C04), exact output bytes (B09, C05), a gate job added
+  later (B10, C07), unittest discovery (B14, C08), the composite action's inputs (B15, C09),
+  QM17's old counts and missing files (B16, C12, MS-03, MS-06, MS-07), shard wording (C13,
+  MS-02, MS-04, MS-05), and the rerun rule of step 11 (B13, C14).
+- Valid as a limit that decision 0028 states: an exempt pull request says nothing about its
+  base (B12).
+- Rejected: the merge SHA in the concurrency group (B11), since each push makes a new merge
+  commit and no run would cancel the one before it; and a patch edited while a run reads it
+  (MS-01), which predates this ticket and needs a second writer in the checkout.
 
 ### Verification output (step 11)
 
