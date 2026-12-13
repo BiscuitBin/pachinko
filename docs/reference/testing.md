@@ -502,6 +502,8 @@ be promoted to regression tests when domain targets arrive. See
 | `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 44 invariants, `TimeNeverDecreases`, the declared transitions and the `Consuming` guarantees on batches, the held set, marks and lease ids (`LeaseIdsNeverReused`) hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, an idle tick, and a renew, a release and a tick with the clock behind the queue's `latest` time. |
 | `crates/pachinko/tests/binary.rs` | `the_binary_prints_its_line_and_exits_zero`: the built binary exits zero, prints that line on standard output and writes nothing to standard error. |
 
+This line is a throwaway control for ticket T56.
+
 ## Related pages
 
 - [Test and debug](../how-to/test-and-debug.md)
