@@ -10,8 +10,9 @@
 #
 # Maintenance rule (decision 0028): a path joins this list only with evidence
 # that neither `changes`, `quint-part`, `quint` nor their `pixi-only` setup
-# reads it; a change that makes a Quint job read an exempt path removes it here
-# in the same change. Any path not listed here (including any new top-level
+# reads it in a way that can change the job's result; a change that makes a
+# Quint job read an exempt path in a way that can change its result removes it
+# here in the same change. Any path not listed here (including any new top-level
 # file or directory, `.config/`, `.github/`, `quint/`, `scripts/`, `tools/`,
 # `Justfile`, `pyproject.toml`, `pixi.lock`, `.gitignore`, `.gitattributes`,
 # `.editorconfig`, `rust-toolchain.toml`, `.pre-commit-config.yaml`,

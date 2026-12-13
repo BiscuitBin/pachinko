@@ -78,10 +78,10 @@ install-allium:
 
 # The Quint CLI from tools/quint/package-lock.json into the gitignored
 # tools/quint/node_modules (network), through the environment's npm. Not in
-# `sync`: the setup action runs that in every CI job, and only two callers need
-# Quint, for gate 21, `just check-quint`: the `documents` job and the release
-# workflow, which each install it as a step of their own (decisions 0021 and
-# 0022).
+# `sync`: the setup action runs that in full-setup CI jobs (`pixi-only` jobs
+# skip `sync`), and the callers that need Quint (`documents`, `quint-part`,
+# `quint` and the release workflow) install it as a step of their own
+# (decisions 0021, 0022 and 0028).
 install-quint:
     npm ci --prefix tools/quint
 

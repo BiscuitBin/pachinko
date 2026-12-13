@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -94,12 +97,16 @@ def run_classifier(
     event: str,
     base: str,
     head: str,
-    exempt_list: Path = EXEMPT_LIST,
+    exempt_list: Path | str = EXEMPT_LIST,
+    env_overrides: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    env = neutral_git_env()
+    if env_overrides:
+        env.update(env_overrides)
     return subprocess.run(
         [sys.executable, "-B", str(SCRIPT), event, base, head, str(exempt_list)],
         cwd=cwd,
-        env=neutral_git_env(),
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -132,11 +139,17 @@ class ExemptListPinTests(unittest.TestCase):
     def test_exempt_list_exact_pin(self) -> None:
         self.assertTrue(EXEMPT_LIST.is_file(), f"missing {EXEMPT_LIST}")
         raw = EXEMPT_LIST.read_bytes()
-        self.assertNotIn(b"\r", raw)
-        self.assertNotIn(b"\x00", raw)
         self.assertTrue(raw.endswith(b"\n"))
+        text = raw.decode("utf-8")
+        for ch in text:
+            if ch != "\n":
+                self.assertNotIn(
+                    unicodedata.category(ch),
+                    ("Cc", "Zl", "Zp"),
+                    f"forbidden control or separator character {ch!r}",
+                )
         entries = []
-        for line in raw.decode("utf-8").splitlines():
+        for line in text.split("\n"):
             if not line.strip() or line.startswith("#"):
                 continue
             entries.append(line)
@@ -161,6 +174,8 @@ class ClassifierTests(unittest.TestCase):
     ) -> None:
         self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
         self.assertEqual(proc.stdout, f"quint={want_quint}\n")
+        self.assertTrue(proc.stderr.endswith("\n"), f"missing trailing LF: {proc.stderr!r}")
+        self.assertEqual(proc.stderr.count("\n"), 1, f"expected 1 LF, got {proc.stderr!r}")
         stderr_lines = proc.stderr.splitlines()
         self.assertEqual(len(stderr_lines), 1, f"expected 1 stderr line, got {proc.stderr!r}")
         self.assertTrue(
@@ -418,6 +433,79 @@ class ClassifierTests(unittest.TestCase):
             "ci-changes: not exempt quint/mutants/renamed.patch",
         )
         self.assertNotIn("fallback", proc.stderr)
+
+    def test_exempt_list_rejects_control_chars_and_line_separators(self) -> None:
+        head = write_and_commit(self.repo, {"quint/pachinko.qnt": "module m {}\n"}, "edit model")
+        cases: dict[str, bytes] = {
+            "comment_vt_injects_quint": b"# comment\x0bquint/**\n",
+            "comment_ff_injects_quint": b"# comment\x0cquint/**\n",
+            "comment_fs_injects_quint": b"# comment\x1cquint/**\n",
+            "comment_gs_injects_quint": b"# comment\x1dquint/**\n",
+            "comment_rs_injects_quint": b"# comment\x1equint/**\n",
+            "comment_nel_injects_quint": "# comment\u0085quint/**\n".encode("utf-8"),
+            "comment_ls_injects_quint": "# comment\u2028quint/**\n".encode("utf-8"),
+            "comment_ps_injects_quint": "# comment\u2029quint/**\n".encode("utf-8"),
+            "comment_tab": b"# comment\twith tab\ndocs/**\n",
+            "comment_del": b"# comment\x7fdel\ndocs/**\n",
+            "comment_c1": "# comment\u0090c1\ndocs/**\n".encode("utf-8"),
+            "entry_vt": b"docs/**\x0bquint/**\n",
+        }
+        for name, content in cases.items():
+            with self.subTest(case=name):
+                bad_file = self.tmp / f"ctrl_{name}.txt"
+                bad_file.write_bytes(content)
+                proc = run_classifier(self.repo, "pull_request", self.base, head, bad_file)
+                self.assert_verdict(proc, "true", "ci-changes: fallback: ")
+
+    def test_git_diff_nonzero_exit_after_commits_resolve(self) -> None:
+        head = write_and_commit(self.repo, {"docs/a.md": "doc\n"}, "doc")
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
+        stub_dir = self.tmp / "stub-bin"
+        stub_dir.mkdir()
+        diff_args_log = self.tmp / "diff-args.txt"
+        stub_git = stub_dir / "git"
+        stub_git.write_text(
+            "#!/bin/sh\n"
+            "for arg in \"$@\"; do\n"
+            "  if [ \"$arg\" = \"diff\" ]; then\n"
+            f"    printf '%s\\n' \"$@\" > '{diff_args_log}'\n"
+            "    exit 2\n"
+            "  fi\n"
+            "done\n"
+            f"exec '{real_git}' \"$@\"\n",
+            encoding="utf-8",
+        )
+        stub_git.chmod(stub_git.stat().st_mode | stat.S_IXUSR)
+
+        orig_path = os.environ.get("PATH", "")
+        proc = run_classifier(
+            self.repo,
+            "pull_request",
+            self.base,
+            head,
+            env_overrides={"PATH": f"{stub_dir}:{orig_path}"},
+        )
+        self.assert_verdict(proc, "true", "ci-changes: fallback: git diff failed (exit 2)")
+        logged_args = diff_args_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("--ignore-submodules=none", logged_args)
+
+    def test_emit_escapes_line_separators_in_stderr(self) -> None:
+        head = write_and_commit(self.repo, {"docs/a.md": "doc\n"}, "doc")
+        cases = (
+            ("event_lf", "push\nquint=false", self.base, head, EXEMPT_LIST),
+            ("event_ls", "push\u2028extra", self.base, head, EXEMPT_LIST),
+            ("base_lf", "pull_request", "bad\nbase", head, EXEMPT_LIST),
+            ("base_vt", "pull_request", "bad\x0bbase", head, EXEMPT_LIST),
+            ("head_nel", "pull_request", self.base, "bad\u0085head", EXEMPT_LIST),
+            ("head_ps", "pull_request", self.base, "bad\u2029head", EXEMPT_LIST),
+            ("list_lf", "pull_request", self.base, head, "missing\nlist.txt"),
+            ("list_ff", "pull_request", self.base, head, "missing\x0clist.txt"),
+        )
+        for name, event, base_rev, head_rev, list_arg in cases:
+            with self.subTest(case=name):
+                proc = run_classifier(self.repo, event, base_rev, head_rev, list_arg)
+                self.assert_verdict(proc, "true", "ci-changes: fallback: ")
 
 
 if __name__ == "__main__":

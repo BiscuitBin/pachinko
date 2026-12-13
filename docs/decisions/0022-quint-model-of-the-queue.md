@@ -99,10 +99,12 @@ requires: []
 > only for an instance that has patches (an explicit count for an instance with no patch
 > fails before cutting as more shards than patches). Each shard is its own part,
 > `<instance>.mutants-<k>of<M>`, cut by position (`((j - 1) mod M) + 1`) over the instance's
-> sorted mutant slugs; inserting a patch moves later ones to other shards while keeping the
-> full roster unchanged. Every mutants part reads every patch's header and runs the NUL-byte
-> check across `mutants/`, then applies, compares, typechecks and runs only its own shard's
-> patches. With 28 mutants taking 23 to 50 s each in CI (582 to 1028 s in one leg), the
+> sorted mutant slugs: changing the shard count keeps the full roster unchanged, while
+> adding a patch extends the roster and moves later ones to other shards. Every mutants
+> part reads every patch's header and runs the NUL-byte check across `mutants/`, then
+> applies, compares, typechecks and runs only its own shard's patches. With 28 mutants
+> taking 23 to 50 s each in CI (up to 1028 s in one leg, the slowest leg in runs
+> `49025380247`, `49023755298` and `48918015677` at 896, 1028 and 766 s), the
 > maintainer ruled `pachinko_walk mutant-shards=3` (10, 9 and 9 patches), bringing the
 > `quint-part` matrix to 26 legs (22 pass shards, the witnesses and 3 mutant shards) and the
 > join to 83 runs across 26 receipts (62 runs and 1 receipt whole).
@@ -359,11 +361,12 @@ the property it names, which the unchanged model's pass shows to hold at the sam
 In CI, `quint-part` runs one part per runner (each pass shard with its own whole canary
 before it, the witnesses, and each mutant shard) and uploads its receipt; `quint` downloads the
 receipts and runs `just verify-quint-join` with the Quint CLI alone, so a green `quint`
-job shows the same thing across several runners from one tree, joined by the receipts,
-failing closed if any part was left out of the matrix, failed, was cancelled or produced a
-missing, repeated, foreign or stale receipt. Note of 2026-12-12 (T56): on a pull request
-where every changed path is on `scripts/quint-exempt-paths.txt`, CI's `changes` job
-publishes `quint=false` and skips both `quint-part` and `quint`
+job shows the same thing across several runners from one tree, joined by the receipts:
+`quint` fails closed on a missing, repeated, foreign or stale receipt (including any part
+left out of the matrix), while a failed or cancelled `quint-part` leg (or a failed,
+cancelled or skipped `changes` job) skips `quint` and fails `check`. Note of 2026-12-12
+(T56): on a pull request where `changes` succeeds with `quint=false` (every changed path
+is on `scripts/quint-exempt-paths.txt`), both `quint-part` and `quint` are skipped cleanly
 ([decision 0028](0028-ci-quint-exempt-paths.md)); a green `check` on such a pull request
 says nothing about the model or its base.
 It does not show safety beyond the bound or at other domains; liveness; that a property
@@ -621,8 +624,9 @@ entry point; it does not hash the installed files. `just verify-quint` and `just
 run, while CI's `quint` join job installs the Quint CLI alone and runs
 `just verify-quint-join`; both `quint-part` and `quint` are among the `needs` of the
 required `check` job, so a branch whose model fails, cancels or omits a part fails `check`
-(on a pull request where every changed path is exempt, `changes` skips both under
-[decision 0028](0028-ci-quint-exempt-paths.md)).
+(on a pull request where `changes` succeeds with `quint=false`, both `quint-part` and
+`quint` are skipped cleanly under [decision 0028](0028-ci-quint-exempt-paths.md); a
+failed, cancelled or skipped `changes` job also skips both Quint jobs and fails `check`).
 
 The model starts from an empty deployment. The properties it has and the lines under
 "Not yet modelled" move as the model grows. This record states the rules they move under,

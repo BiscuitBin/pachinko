@@ -125,9 +125,10 @@ jobs:
       # downloads only when the binary is missing or stale.
       - run: just install-allium
       # Over the network, into the gitignored tools/quint/node_modules, for
-      # gate 21 below. Not in `sync`, which the setup action runs in every
-      # job: this is the only job of this workflow that runs a Quint gate.
-      # No cache holds it, so `npm ci` runs every time.
+      # gate 21 below. Not in `sync`, which the setup action runs in full-setup
+      # jobs (`pixi-only` jobs skip `sync`); this job runs gate 21
+      # (`check-quint`), while `quint-part` and `quint` install the CLI
+      # themselves. No cache holds it, so `npm ci` runs every time.
       - run: just install-quint
       - run: just lint
       - run: just check-docs
@@ -241,8 +242,9 @@ jobs:
               base_sha=${parents[1]}
               printf 'ci-changes: base=%s head=%s\n' "$base_sha" "$head_sha"
               git worktree add --detach "$wt" "$base_sha"
-              if (cd "$wt" && just --show ci-changes >/dev/null 2>&1) && [ -f "$wt/scripts/ci_quint_exempt.py" ]; then
-                (cd "$wt" && just ci-changes pull_request "$base_sha" "$head_sha") > "$out"
+              if [ -f "$wt/Justfile" ] && [ -f "$wt/scripts/ci_quint_exempt.py" ] \
+                && just --justfile "$wt/Justfile" --working-directory "$wt" --show ci-changes >/dev/null 2>&1; then
+                just --justfile "$wt/Justfile" --working-directory "$wt" ci-changes pull_request "$base_sha" "$head_sha" > "$out"
               else
                 printf 'ci-changes: fallback: base commit %s has no ci-changes recipe or script\n' "$base_sha" >&2
                 printf 'quint=true\n' > "$out"
@@ -270,11 +272,12 @@ jobs:
   # checks the tree is clean, and uploads its receipt. A leg left out of the
   # matrix has no receipt and fails `quint`; an entry quint/verify.txt does not
   # give fails its own leg. Each install checks what it downloads against its
-  # pin; no cache holds them yet. Skipped only on a pull_request where `changes`
-  # succeeded with `quint=false` (decision 0028); no `exclude` and no
-  # `continue-on-error`. `fail-fast: false` lets every leg report and a failed
-  # leg be re-run alone. 30 minutes per job, ruled on 2026-12-08, with each
-  # finishing under 20.
+  # pin; no cache holds them yet. Skipped cleanly on a pull_request where
+  # `changes` succeeded with `quint=false` (decision 0028), and also skipped
+  # (turning `check` red) when `changes` fails, is cancelled or is skipped; no
+  # `exclude` and no `continue-on-error`. `fail-fast: false` lets every leg
+  # report and a failed leg be re-run alone. 30 minutes per job, ruled on
+  # 2026-12-08, with each finishing under 20.
   quint-part:
     name: quint-${{ matrix.part }}
     needs: [changes]
@@ -341,10 +344,10 @@ jobs:
   # nor the evaluator): it parses the model again, derives every expected part
   # and run from the tree and refuses unless every property, witness and mutant
   # is proved once on this tree, with each pass receipt carrying its canary.
-  # Keeps the implicit `success()` over `needs`, so a failed or cancelled
-  # `changes` or `quint-part` leg still skips this job (which `check` reads as
-  # a failure), and skips cleanly on an exempt pull_request (`quint=false`).
-  # 30 minutes, ruled on 2026-12-08.
+  # Keeps the implicit `success()` over `needs`, so a failed, cancelled or
+  # skipped `changes` or `quint-part` leg still skips this job (which `check`
+  # reads as a failure), and skips cleanly on an exempt pull_request
+  # (`quint=false`). 30 minutes, ruled on 2026-12-08.
   quint:
     name: quint
     needs: [changes, quint-part]
@@ -392,8 +395,8 @@ jobs:
   # `check` alone and never changes when a job is added, renamed or moved into
   # a reusable workflow: a new gate job both joins `needs` here and adds its
   # own `!= 'success'` line below. `if: always()` makes it report on a failure
-  # instead of being skipped, so the step reads `needs.*.result` itself. No
-  # checkout, no setup action, and no `${{ }}` inside a shell line.
+  # instead of being skipped, so the step checks each needed job's result by
+  # name. No checkout, no setup action, and no `${{ }}` inside a shell line.
   check:
     name: check
     needs: [changes, rust, coverage, deny, documents, image, loadgen, quint-part, quint]

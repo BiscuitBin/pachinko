@@ -15,8 +15,9 @@ Returns `quint=false` only when:
   2. `<list>` is readable, non-empty and holds only valid exact paths or
     `dir/**` rules (plus blank lines and `#` comments),
   3. `<base>` and `<head>` both resolve as commits,
-  4. `git diff -z --no-renames --name-only <base> <head>` succeeds and lists
-    at least one path (an empty diff is a fallback to `quint=true`), and
+  4. `git diff -z --no-renames --ignore-submodules=none --name-only <base> <head>`
+    succeeds and lists at least one path (an empty diff is a fallback to `quint=true`),
+    and
   5. every changed path matches the exempt list by exact path or whole leading
     path components.
 
@@ -29,26 +30,26 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import unicodedata
 
 DEFAULT_LIST = "scripts/quint-exempt-paths.txt"
 FORBIDDEN_CHARS = frozenset("*?[]\\\t\r\n\x00")
+LINE_SEPARATORS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029\x00")
 
 
 class FallbackError(Exception):
     """Any condition that forces `quint=true` with a fallback reason."""
 
 
+def escape_line_separators(text: str) -> str:
+    return "".join(repr(ch)[1:-1] if ch in LINE_SEPARATORS else ch for ch in text)
+
+
 def emit(quint: bool, reason: str) -> int:
     verdict = "true" if quint else "false"
     sys.stdout.write(f"quint={verdict}\n")
-    sys.stderr.write(f"ci-changes: {reason}\n")
+    sys.stderr.write(f"ci-changes: {escape_line_separators(reason)}\n")
     return 0
-
-
-def safe_reason_path(path: str) -> str:
-    if "\n" in path or "\r" in path or "\x00" in path:
-        return repr(path)
-    return path
 
 
 def validate_component(component: str, lineno: int) -> None:
@@ -66,17 +67,21 @@ def load_exempt_list(path_str: str) -> tuple[frozenset[str], tuple[tuple[str, ..
         raise FallbackError(f"cannot read exempt list {path_str}: {exc.strerror or exc}") from exc
     if b"\x00" in raw:
         raise FallbackError(f"exempt list {path_str} holds a NUL byte")
-    if b"\r" in raw:
-        raise FallbackError(f"exempt list {path_str} holds a carriage return")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise FallbackError(f"exempt list {path_str} is not valid UTF-8") from exc
 
+    for ch in text:
+        if ch != "\n" and unicodedata.category(ch) in ("Cc", "Zl", "Zp"):
+            raise FallbackError(
+                f"exempt list {path_str} holds forbidden control or line separator {ch!r}"
+            )
+
     exact: set[str] = set()
     dir_prefixes: list[tuple[str, ...]] = []
 
-    for lineno, line in enumerate(text.splitlines(), 1):
+    for lineno, line in enumerate(text.split("\n"), 1):
         if not line.strip() or line.startswith("#"):
             continue
         if line != line.strip():
@@ -136,6 +141,7 @@ def diff_paths(base_sha: str, head_sha: str) -> list[str]:
                 "diff",
                 "-z",
                 "--no-renames",
+                "--ignore-submodules=none",
                 "--name-only",
                 base_sha,
                 head_sha,
@@ -198,7 +204,7 @@ def classify(argv: list[str]) -> int:
 
     for path in paths:
         if not is_exempt(path, exact, dir_prefixes):
-            return emit(True, f"not exempt {safe_reason_path(path)}")
+            return emit(True, f"not exempt {path}")
 
     return emit(False, f"all {len(paths)} paths exempt")
 
