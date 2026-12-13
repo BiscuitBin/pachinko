@@ -297,7 +297,8 @@ All checks passed and the worktree is unchanged.
 
 At `7355d29`, each probe with its own scratch break, reverted before the next. Probes 4, 8, 9
 and 14 to 18 are beyond the ticket's list. Probe 10 stands for "a second decision": under
-option (a) that is an entry in the script's list, and no recipe changed.
+option (a) that is an entry in the script's list, and no recipe changed. Absolute paths are
+shortened and repeated lines elided in brackets.
 
 ```text
 ## 1 stale, decision folder: a label changed, not redrawn
@@ -524,7 +525,8 @@ Round 1, two lenses, at `3254ebf`:
 
 Round 2, over the fixes, at `73b3c01`: no high finding. One wording fix applied at
 `7355d29`, the two unlisted files added to Files touched, and three low findings left as Open
-points. It raised B05 again, and the verdict stands.
+points. It raised B05 again with a new argument, which no separate triage has judged; it is
+an Open point.
 
 ### Step 8: merge and Verification
 
@@ -551,6 +553,9 @@ verification exit 0
 - The hook runs `.pixi/envs/default/bin/python` rather than the `pixi run --frozen` that
   option (3) expected, for the reason in round 1.
 - The ticket's "compared 4" is "compared 13".
+- CI has not run on this branch: it runs on a pull request, a push to `main` or by hand. That
+  the `documents` job runs the check was read from the workflow, which runs `just lint` and
+  `just check-docs`.
 
 ## Open points
 
@@ -564,5 +569,9 @@ verification exit 0
   which hides what is inside it.
 - A folder of SVGs renamed in case only is reported as missing and undrawn files, and the
   advice to run `just diagrams` does not repair the folder's name.
+- Disputed (B05): Python may write bytecode for its own standard library on a cold cache.
+  That lands under the ignored `.pixi/`, which round 1's separate triage ruled outside "the
+  check writes nothing". Round 2 answered that `PYTHONPYCACHEPREFIX` can send it elsewhere
+  and asked for `python -B` in both places the check runs.
 - A hand-drawn SVG under `docs/` now fails. Adding one means drawing it in
   `scripts/diagrams.py` or changing the rule.
