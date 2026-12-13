@@ -59,7 +59,7 @@
 --     under ends and kept visible until it decays.
 --   Lease: a consumer's exclusive, renewable claim on one pocket. A batch
 --     names the lease it was pulled under; ack, nack, renew and release
---     carry that lease and act only while it is active.
+--     carry the lease's id and act only while that lease is active.
 --   Consumer: the party that pulls, acks, nacks, renews and releases,
 --     named by the consumer id it sends with each of them. Nothing
 --     registers an id. Never holder, subscriber or worker.
@@ -322,8 +322,9 @@ entity DeadLetter {
 -- ends it and the rules that answer its Freed are one outcome, and those
 -- rules read its pocket and its consumer. Outside that outcome every rule
 -- that acts under a lease requires it to be active, so an id that names
--- no active lease is refused whether or not its lease is still kept.
--- Decided by the maintainer on 2026-11-24 and 2026-12-07.
+-- no active lease is refused as LeaseNotActive whether or not its lease
+-- is still kept (LeaseActionRefusals). Decided by the maintainer on
+-- 2026-11-24 and 2026-12-07.
 entity Lease {
     id: Integer
     pocket: Pocket
@@ -456,9 +457,10 @@ config {
 
 -- Publish --------------------------------------------------
 -- Five rules share the trigger with disjoint guards. No rule covers
--- rank = stored rank, so that publish is rejected and changes nothing,
--- whatever its payload. Decided by the maintainer on 2026-11-16, closing
--- open question 1: an equal rank stays rejected.
+-- rank = stored rank, so that publish is refused as EqualRank and
+-- changes nothing, whatever its payload (PublishRefusals). Decided by
+-- the maintainer on 2026-11-16, closing open question 1: an equal rank
+-- stays refused (named EqualRank by decision 0025).
 --
 -- Every Publish rule requires valid_rank(rank) (defined under Vocabulary),
 -- so a publish with a rank outside the signed 64-bit range matches no rule
@@ -469,16 +471,16 @@ config {
 -- The stored rank is record.rank whatever the record's state: queued, or
 -- held and unsettled, acked or nacked. A key acked or nacked under a lease
 -- keeps its record until that lease ends, so a publish of that key, its
--- rank in range (valid_rank), is
--- judged against the kept record like any other: a higher rank is
--- deferred behind the held version, an equal rank is rejected, and a
--- lower rank is stale. The key is therefore not pullable again under that
--- lease. Decided by the maintainer on 2026-11-13, closing open question 9.
+-- rank in range (valid_rank), is judged against the kept record like any
+-- other: a higher rank is deferred behind the held version, an equal rank
+-- is refused as EqualRank (PublishRefusals), and a lower rank is stale.
+-- The key is therefore not pullable again under that lease. Decided by
+-- the maintainer on 2026-11-13, closing open question 9.
 --
 -- The stored rank is the newest version's, not the held one's. Publishing
--- again at the held rank is therefore rejected when nothing is deferred
--- behind the held version, since it equals the stored rank, and stale
--- when a newer version is deferred, since it is below it.
+-- again at the held rank is therefore refused as EqualRank when nothing
+-- is deferred behind the held version, since it equals the stored rank,
+-- and stale when a newer version is deferred, since it is below it.
 
 rule PublishIntoNewPocket {
     when: Publish(pocket_key, record_key, rank, payload)
@@ -514,8 +516,8 @@ rule PublishIntoNewPocket {
 -- parked. A stale publish changes no record and does not touch the
 -- pocket, so a parked pocket stays parked and keeps its
 -- consecutive_expiries, as it does when a publish at the stored rank is
--- rejected. Decided by the maintainer on 2026-11-16, closing open
--- question 11.
+-- refused as EqualRank (PublishRefusals). Decided by the maintainer on
+-- 2026-11-16, closing open question 11.
 
 rule PublishNewKey {
     when: Publish(pocket_key, record_key, rank, payload)
@@ -798,18 +800,22 @@ rule PullClaimsNothing {
 }
 
 -- Ack and nack ---------------------------------------------
--- Ack, nack, renew and release name the lease they act under and require
--- it to be active and the consumer's. An action meant for a lease that has
--- ended is rejected, even when the same consumer holds the same pocket
--- again under a new lease and the same key at a newer rank.
+-- Ack, nack, renew and release carry the id of the lease they act under,
+-- look it up and require it to exist, to be active and to be the
+-- consumer's. An action naming an ended lease or an id never issued is
+-- refused as LeaseNotActive, even when the same consumer holds the same
+-- pocket again under a new lease and the same key at a newer rank, and an
+-- action naming another consumer's active lease is refused as
+-- LeaseNotYours (LeaseActionRefusals).
 --
 -- An ack or a nack marks the held record and removes nothing. The record
 -- stays in the held set, at the rank and payload it was handed out with,
 -- until the lease ends, and the rules under "Lease end" act on the mark
 -- then. The first mark stands: a repeat of it succeeds and changes
 -- nothing but the lease's expires_at, and no rule covers an ack of a
--- nacked record or a nack of an acked one, so that action is rejected.
--- Decided by the maintainer on 2026-11-13.
+-- nacked record or a nack of an acked one, so that action is refused as
+-- MarkConflict (LeaseActionRefusals). Decided by the maintainer on
+-- 2026-11-13.
 --
 -- An ack or a nack is progress: AckMarksRecord and NackMarksRecord reset
 -- the pocket's consecutive_expiries to 0 when they are processed, so
@@ -822,8 +828,10 @@ rule PullClaimsNothing {
 -- for the ack in T32 and for the nack in T32's close-out.
 
 rule AckMarksRecord {
-    when: Ack(consumer, lease, record_key)
+    when: Ack(consumer, lease_id, record_key)
     let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
@@ -844,8 +852,10 @@ rule AckMarksRecord {
 }
 
 rule AckRepeats {
-    when: Ack(consumer, lease, record_key)
+    when: Ack(consumer, lease_id, record_key)
     let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
@@ -864,8 +874,10 @@ rule AckRepeats {
 }
 
 rule NackMarksRecord {
-    when: Nack(consumer, lease, record_key)
+    when: Nack(consumer, lease_id, record_key)
     let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
@@ -887,8 +899,10 @@ rule NackMarksRecord {
 }
 
 rule NackRepeats {
-    when: Nack(consumer, lease, record_key)
+    when: Nack(consumer, lease_id, record_key)
     let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
@@ -914,8 +928,10 @@ rule NackRepeats {
 -- pocket's ending_records.
 
 rule Renew {
-    when: Renew(consumer, lease)
+    when: Renew(consumer, lease_id)
     let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     ensures: lease.expires_at = at + config.lease_ttl
@@ -928,8 +944,10 @@ rule Renew {
 }
 
 rule ReleaseRequeuesPocket {
-    when: Release(consumer, lease)
+    when: Release(consumer, lease_id)
     let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
@@ -955,8 +973,10 @@ rule ReleaseRequeuesPocket {
 -- acked or nacked, with no newer version deferred behind it, and the
 -- Freed each one is sent removes it.
 rule ReleaseIdlesEmptyPocket {
-    when: Release(consumer, lease)
+    when: Release(consumer, lease_id)
     let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
@@ -1466,10 +1486,11 @@ surface Publishing {
         -- refusals are checked in this order and the first that applies
         -- is the one the caller is told. RankOutOfRange: the publish's
         -- rank is outside the range a rank may take (valid_rank(rank)
-        -- does not hold). A refusal tells the caller its name and the
-        -- arguments that identify what it refused, and nothing else.
-        -- Decided by the maintainer on 2026-12-05 and 2026-12-07
-        -- (decision 0025); the wording of the last sentence on
+        -- does not hold). EqualRank: the pocket has a record for the key
+        -- and the publish's rank equals its rank. A refusal tells the
+        -- caller its name and the arguments that identify what it refused,
+        -- and nothing else. Decided by the maintainer on 2026-12-05 and
+        -- 2026-12-07 (decision 0025); the wording of the last sentence on
         -- 2026-12-10 (tickets/T51-answers.md, Q9).
 
     @guarantee EveryDropIsVisible
@@ -1516,11 +1537,10 @@ surface Consuming {
 
     provides:
         Pull(party.id, limit)
-        for lease in leases:
-            Ack(party.id, lease, record_key)
-            Nack(party.id, lease, record_key)
-            Renew(party.id, lease)
-            Release(party.id, lease)
+        Ack(party.id, lease_id, record_key)
+        Nack(party.id, lease_id, record_key)
+        Renew(party.id, lease_id)
+        Release(party.id, lease_id)
 
     @guarantee ConsumerIdAcceptedOnFirstUse
         -- A consumer id is sent with every pull, ack, nack, renew and
@@ -1540,15 +1560,32 @@ surface Consuming {
 
     @guarantee ActionsNameTheirLease
         -- A batch names the lease it was pulled under. An ack, nack, renew
-        -- or release carries that lease and succeeds only while it is
-        -- active and the consumer's; one naming an ended lease is rejected
-        -- rather than landing on a successor lease over the same pocket.
+        -- or release carries the lease's id and succeeds only while that
+        -- lease is active and the consumer's; one naming an ended lease or
+        -- an id never issued is refused as LeaseNotActive rather than
+        -- landing on a successor lease over the same pocket
+        -- (LeaseActionRefusals).
 
     @guarantee LeaseIdsNeverReused
         -- A lease's id is given to no other lease for the deployment's
         -- life, whether the first lease is active, ended or forgotten.
         -- Ids only rise: each lease's id is above the id of the lease
         -- granted before it.
+
+    @guarantee LeaseActionRefusals
+        -- An ack, nack, renew or release no rule accepts is refused and
+        -- changes nothing. The refusals are checked in this order and
+        -- the first that applies is the one the caller is told.
+        -- LeaseNotActive: no active lease has the id. LeaseNotYours: an
+        -- active lease has the id and it is another consumer's.
+        -- RecordNotHeld, of an ack or a nack: the lease's pocket holds no
+        -- record for the key in its held set. MarkConflict, of an ack or
+        -- a nack: the record is held and carries the other mark. A
+        -- refusal tells the caller its name and the arguments that
+        -- identify what it refused, and nothing else of a lease. Decided
+        -- by the maintainer on 2026-11-24 and 2026-12-07 (decision 0025);
+        -- the wording of the last sentence on 2026-12-10
+        -- (tickets/T51-answers.md, Q9).
 
     @guarantee OldestFirst
         -- A batch holds the queued records with the smallest position,
@@ -1585,10 +1622,10 @@ surface Consuming {
     @guarantee MarksStandHoweverLeaseEnds
         -- An ack or a nack is committed when it is processed. The first
         -- on a record stands: a repeat succeeds, extends the lease and
-        -- changes nothing else, and the other of the two is rejected. A
-        -- release and a lapse act on the marks alike: an acked version is
-        -- consumed and a nacked version becomes a DeadLetter whichever
-        -- way the lease ends.
+        -- changes nothing else, and the other of the two is refused as
+        -- MarkConflict (LeaseActionRefusals). A release and a lapse act
+        -- on the marks alike: an acked version is consumed and a nacked
+        -- version becomes a DeadLetter whichever way the lease ends.
 
     @guarantee NothingLostWhileHeld
         -- A newer version published while a key is held, its rank in
@@ -1675,8 +1712,9 @@ surface Timekeeping {
 -- question 11, a stale publish touching its pocket, on 2026-11-16: it
 -- does not (see the comment above PublishNewKey). On 2026-11-16 the
 -- maintainer also closed question 1, equal rank with a different
--- payload: the publish is rejected (see the Publish comment). On
--- 2026-11-23 the maintainer closed questions 5 and 7. Question 5, an
+-- payload: the publish is refused as EqualRank (see the Publish
+-- comment and PublishRefusals). On 2026-11-23 the maintainer closed
+-- questions 5 and 7. Question 5, an
 -- adaptive lease TTL: lease_ttl stays one fixed config value (see the
 -- Config comment). Question 7, reviving a parked pocket other than by a
 -- publish: nothing else revives one (see the comment above
