@@ -13,6 +13,27 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- Refusals follow decision 0025 and `tickets/T52-refusals.md` (no public API, variant,
+  field, message or behaviour changes in `libpachinko`). `docs/specs/pachinko.allium`
+  changes the seven lease rules (`AckMarksRecord`, `AckRepeats`, `NackMarksRecord`,
+  `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`) to take
+  `lease_id: Integer` with `let lease = Lease{id: lease_id}` followed directly by
+  `requires: exists lease`, moves the four actions in `surface Consuming`'s `provides`
+  block outside the active-leases loop, adds `EqualRank` after `RankOutOfRange` in
+  `@guarantee PublishRefusals` on `Publishing`, and adds `@guarantee LeaseActionRefusals`
+  on `Consuming` (`LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`,
+  each carrying only its name and the arguments that identify what it refused).
+  `quint/pachinko.qnt` (and `quint/mutants/`) moves `Batch`, `Released` and `release` to
+  `lease_id`, adds `RankOutOfRange`, `EqualRank`, `LeaseNotActive` and `LeaseNotYours` to
+  `Answer` with four new refusal properties and a narrowed `UnansweredStepChangesNothing`,
+  and adds four refusal mutants beside two re-cut mutants (`46` properties, `32` mutants;
+  decision 0022). The Python double (`double/`) splits `LeaseFenced` into `LeaseNotActive`
+  and `LeaseNotYours`, renames `EqualRankRefused` to `EqualRank`, and removes the standing
+  mark from `MarkConflict`'s fields and message. Library doc comments cite
+  `PublishRefusals` and `LeaseActionRefusals` instead of "the order of the rules'
+  `requires`", `rule-failure` obligation tags for the seven lease rules move to the 37 ids
+  `just plan-spec pachinko` prints, and new catalog row `S115` pins an id never issued
+  across all four lease actions (`113` catalog scenarios total).
 - BREAKING: trigger answers follow decision 0025 and `tickets/T51-answers.md`.
   `Queue::ack` and `Queue::nack` return `Result<Timestamp, LeaseActionError>`, the
   lease's `expires_at` (`at + lease_ttl`, where `at` is the later of the clock and the
@@ -301,6 +322,14 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- Refusals follow decision 0025 and `tickets/T52-refusals.md` with no wire status, error
+  code, JSON shape or route behaviour changes (`crates/pachinko/src/http.rs` and
+  `loadgen/` untouched). `crates/pachinko/src/http/leases.rs` and
+  `docs/reference/http-api.md` cite `LeaseActionRefusals` as the basis for the queue-side
+  refusal order past the transport checks, `crates/pachinko/tests/http.rs` shifts its
+  four lease `rule-failure` obligation tags, and new wire scenario `S115` pins 409
+  `lease_not_active` for a well-formed lease id never issued across ack, nack, renew and
+  release (`19` wire scenarios).
 - BREAKING: ack, nack and release wire replies follow decision 0025 and
   `tickets/T51-answers.md`. `POST /leases/{lease_id}/ack` and
   `POST /leases/{lease_id}/nack` answer `200 {"expires_at": <ms>}` for a first mark

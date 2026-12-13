@@ -1625,6 +1625,68 @@ diff --git a/crates/libpachinko/src/queue/settle.rs b/crates/libpachinko/src/que
 
 ### The code, the notes and the handbook (steps 8 and 9)
 
+#### Step 8 (`10f74d7`)
+
+- **Rust doc comments only** across `crates/libpachinko/src/error.rs`, `crates/libpachinko/src/lib.rs`, `crates/libpachinko/src/queue/leases.rs`, `crates/libpachinko/src/queue/publish.rs`, `crates/libpachinko/src/queue/renew.rs`, `crates/libpachinko/src/queue/settle.rs`, `crates/libpachinko/tests/queue/walk/model.rs`, and `crates/pachinko/src/http/leases.rs`: replaced `"the order of the rules' requires"` / `"guard order"` / `"rule order"` / `"rejected"` doc prose with `PublishRefusals` and `LeaseActionRefusals` (decision 0025). Zero variant, field, `#[error(...)]` message, doctest, or behaviour changes; `crates/pachinko/src/http.rs` and `loadgen/` untouched; `crates/libpachinko/src/queue/publish.rs` changed in its `# Errors` doc comment only (no code or clock read moved).
+- **Python double** across `double/pachinko_double/refusals.py`, `exceptions.py`, `publish.py`, `settle.py`, and `rules.py`:
+  - Renamed `EqualRankRefused` to `EqualRank`, keeping `(pocket_key, record_key, rank)` (identifying arguments per T51 step 3 Q3/Q9; no payload, no publisher).
+  - Split `LeaseFenced` into `LeaseNotActive(action, consumer_id, lease_id)` (`"is not active"`) and `LeaseNotYours(action, consumer_id, lease_id)` (`"is not theirs"`). `_lease` keeps searching every lease in `view.state.leases`, and nothing depends on telling an ended lease from an id never issued.
+  - Dropped `mark`, `self.mark`, and `{mark}` from `MarkConflict` (`"is already marked the other way"`), leaving `(action, consumer_id, lease_id, record_key)`.
+  - Left `ConfigRefused`, `RankOutOfRange`, `PullRefused`, and `ReleaseRefused` unchanged.
+  - Updated `exceptions.py` (`9` refusal subclasses, `13` total names), `publish.py`, `settle.py` (transcribed `when:`/`let`/`requires` comments, `_lease_refusal`, `_renew_refusal`), and `rules.py`.
+- **Local checks at `10f74d7`:**
+  - `/opt/cargo/bin/rustfmt --edition 2024 --config-path rustfmt.toml --check` on all eight edited Rust files: `exit 0`.
+  - `ruff check --select F,W,B` on all five edited double files: `exit 0`.
+  - `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `Ran 325 tests in 0.956s`, `FAILED (failures=2)` — all 323 non-catalog tests passed, with only `test_coverage.py`'s two expected catalog checks (`['S115'] != []` and `112 != 113`) waiting on step 9's `docs/reference/testing.md`.
+- `MANAGER TO RUN:` `just fmt-check`, `just clippy`, `just test`, `just test-doc`, `just test-doc-default`, `just coverage`, `just doc`, `just effects`, `just semver`, and `just python-double` (Python 3.14+).
+
+#### Step 9 (notes, figures, handbook, and changelog)
+
+- **`double/SPEC-NOTES.md`:** marked finding 5 answered and landed (decision 0025, T51 step 3 Q3/Q8/Q9, T52 Stop 1); added node `r15` to the rulings flowchart and the `2026-12-12` row to the rulings table; updated the `findings-notes.svg` and `unreachable-answers.svg` alt texts; updated N11 (and its Publish flowchart), N20, N21 (and its flowchart with two lease refusals and a no-mark `MarkConflict`), N24, and N26, plus collateral current-tense mentions in finding 4, N10's flowchart, N18, N22, and N36, keeping past-tense historical records as the past and letting nothing depend on telling an ended lease from an id never issued.
+- **`double/README.md`:** updated `112` to `113` scenarios and updated the `pachinko_double.exceptions` row (`EqualRank`, `LeaseNotActive`, `LeaseNotYours`).
+- **SVG figures (hand-edited, validated as well-formed XML via `xml.etree.ElementTree.parse`):**
+  - `double/diagrams/unreachable-answers.svg`: updated `<desc>` and Release column text from `LeaseFenced` to `LeaseNotActive / LeaseNotYours`.
+  - `double/diagrams/findings-notes.svg`: updated `<desc>` to `Finding 5 (answered)`, added the green `box ok` badge to row `5.`, and updated the footer to `"All 15 findings are answered."`.
+- **Handbook (`review-docs` skill):**
+  - `docs/reference/http-api.md`: distinguished the transport checks (body size, JSON shape, `lease_id` UUID parse -> 400 `bad_request`) from the queue-side `LeaseActionRefusals` order (decision 0025), and cited `PublishRefusals` / `LeaseActionRefusals` in Batch publish and the Errors table with no wire status, code, or JSON shape changed.
+  - `docs/explanation/architecture.md`: replaced `"in the order of the rules' requires"` with `LeaseActionRefusals` order (decision 0025).
+  - `docs/reference/testing.md`: updated counts to `113` scenarios and `nineteen` wire scenarios, aligned refusal row descriptions while keeping every owning and wire test name exact, and added row `S115` (`crates/libpachinko/tests/queue/lease.rs`, `a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes_nothing`; wire `crates/pachinko/tests/http.rs`, `a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_over_http`, driver `never_issued_lease_id`).
+  - `docs/reference/api.md`: audited in full; no sentence made false; untouched.
+  - `docs/decisions/0025-caller-contract.md`: read-only audit; untouched. It is T43's historical accepted decision record dated `2026-12-07` (`"**Nothing has moved yet.** Until the follow-ups land..."`, unedited by T46, T47, T48, T50, and T51). Read literally as a statement of today rather than T43's pre-landing snapshot, its `"What exists today"` and `"Consequences"` sections (lines 111–172, 1754–1756, 1790, 1831–1841 describing `LeaseFenced`, `EqualRankRefused`, `MarkConflict`'s standing mark, and the Quint model carrying no refusal names, plus line 1549's historical `rule-failure` id quote) reflect pre-landing state and are left untouched as a record.
+- **`CHANGELOG.md`:** recorded T52 under `### Changed` in both `## libpachinko [Unreleased]` and `## pachinko [Unreleased]`.
+
+#### Local checks on the step 9 tree (non-`just` Verification and double suite)
+
+Full Python double suite (`PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`):
+
+```text
+Ran 325 tests in 0.909s
+
+OK
+double exit 0
+```
+
+- SVG XML parse (`unreachable-answers.svg`, `findings-notes.svg`), `double/SPEC-NOTES.md` internal `#anchor` validation, and relative-link checks across all five edited docs: `exit 0` (`SPEC-NOTES bad anchors: []`, `All SPEC-NOTES anchors and relative links OK`).
+- Non-`just` Verification searches (`base=origin/quint-spec`, `rules='AckMarksRecord|AckRepeats|NackMarksRecord|NackRepeats|Renew|ReleaseRequeuesPocket|ReleaseIdlesEmptyPocket'`):
+  - `rg -c 'let lease = Lease\{id: lease_id\}' docs/specs/pachinko.allium`: `7` (`exit 0`)
+  - `rg -c -U 'let lease = Lease\{id: lease_id\}\n\s+requires: exists lease\n' docs/specs/pachinko.allium`: `7` (`exit 0`)
+  - Positive control `rg -c '^surface Consuming' docs/specs/pachinko.allium`: `1` (`exit 0`)
+  - `rg -n '(Ack|Nack|Renew|Release)\((queue, )?(consumer|party\.id), lease[,)]' docs/specs/pachinko.allium`: `rg exit 1` (`[ "$rc" -eq 1 ]`: `exit 0`)
+  - `rg -c '@guarantee (PublishRefusals|LeaseActionRefusals)' docs/specs/pachinko.allium`: `2` (`exit 0`)
+  - Distinct tagged `rule-failure` ids of the seven lease rules in `crates`: `37` (`exit 0`)
+  - Positive control `rg -c -i 'requires' crates docs/reference docs/explanation | head -3`: `docs/reference/agent-contract.md:2`, `docs/explanation/tick-order.md:3`, `docs/reference/api.md:1` (`exit 0`)
+  - `rg -n -U "order(\s|//[/!]?)+of(\s|//[/!]?)+the(\s|//[/!]?)+rules'" crates docs/reference docs/explanation`: `rg exit 1` (`[ "$rc" -eq 1 ]`: `exit 0`)
+  - Positive control `rg -c 'class (LeaseNotActive|LeaseNotYours|EqualRank)\(' double/pachinko_double/refusals.py`: `3` (`exit 0`)
+  - `rg -n 'LeaseFenced|EqualRankRefused' double/pachinko_double double/tests double/README.md`: `rg exit 1` (`[ "$rc" -eq 1 ]`: `exit 0`); also `rg -n 'LeaseFenced|EqualRankRefused' double/diagrams/`: `exit 1`; `rg -n 'T52' double/diagrams/`: `exit 1`
+  - Positive control `rg -c 'class MarkConflict' double/pachinko_double/refusals.py`: `1` (`exit 0`)
+  - `rg -n -U 'class MarkConflict[\s\S]*?self\.mark\b' double/pachinko_double/refusals.py`: `rg exit 1` (`[ "$rc" -eq 1 ]`: `exit 0`)
+  - Positive control `rg -c '"lease_not_active"' crates/pachinko/src/http.rs`: `2` (`exit 0`)
+  - `git diff --stat origin/quint-spec...HEAD -- crates/pachinko/src/http.rs`: empty (`exit 0`)
+  - `git diff --stat origin/quint-spec...HEAD -- loadgen`: empty (`exit 0`)
+  - `git diff origin/quint-spec...HEAD -- crates/libpachinko/src/queue/publish.rs`: `# Errors` doc comment only, no code line moved (`exit 0`)
+  - `python3 -B scripts/verify-quint-model.py files quint`: `exit 0`
+- `MANAGER TO RUN:` `just check-docs`, `just check-specs`, `just analyse-specs`, `just plan-spec pachinko` diff against the 37 tagged ids, `just check-quint`, `just python-double` (Python 3.14+), `just semver`, `just coverage`, `just effects`, `just doc`, `just check`.
+
 ### The closing merge, adversarial review T52-3 and Verification (step 10)
 
 ### Handed back
