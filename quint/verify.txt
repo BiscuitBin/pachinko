@@ -27,3 +27,13 @@ pachinko_walk max-steps=5
 # wider step a 16-shard CI job took 20.5 minutes. Each property timed alone again
 # put the slowest shard at 22 lowest of the counts from 17 to 25 (decision 0022).
 pachinko_walk pass-shards=22
+# The runs an instance's mutants are cut into: the module's name, one space,
+# mutant-shards=<n>. Optional, and 1 without a line where the instance has patches.
+# The recipe cuts each instance's sorted patch slugs by position, so this changes
+# time and never what is checked. Set to 4 on 2026-12-12 (QM23, folding in QM17):
+# the 28-mutant CI leg took 991 s before QM23's mutant (345 s alone on an arm64
+# Mac), and at 3 shards QM23's mutant landed in the 10-mutant first shard while
+# 4 puts it in a 7-mutant third shard with headroom for further mutants (decision
+# 0022). Moving this count moves the `quint-part` matrix in
+# `.github/workflows/ci.yml` with it.
+pachinko_walk mutant-shards=4

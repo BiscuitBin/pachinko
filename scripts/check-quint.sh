@@ -1,7 +1,8 @@
 #!/bin/sh
-# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
-# (decision 0022). Offline and read-only. It proves that and nothing more: no
-# `verify` runs here, so a green gate says nothing about what the model checks.
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI, and
+# the offline unit tests for scripts/verify-quint-model.py under scripts/tests/
+# pass (decision 0022). Offline and read-only. No `verify` runs here, so a green
+# gate says nothing about what the model checks.
 #
 # In order: (1) the CLI the `quint` recipe would run is the installed one and
 # is the version tools/quint/package.json pins. None of the six paths
@@ -15,11 +16,14 @@
 # `just quint typecheck <file>` a file, that command's output let through. The
 # gate fails at the first file that fails and names it; the output above that
 # line says why. The same walk counts the typechecks that passed, and the gate
-# fails when there was none. (4) One line with that count and the version.
+# fails when there was none. (4) The offline standard-library unit tests under
+# scripts/tests/ run with `python -I -B`, failing if scripts/tests/ holds a
+# symlink or non-regular test file, if zero tests run, or if any test fails.
+# (5) Summary lines with the typecheck count, the version, and the test count.
 #
 # No file's name passes through a pipe or an unquoted expansion: find hands
-# the names to a child shell as arguments. JSON is read with pixi's python,
-# first on the Justfile's PATH.
+# the names to a child shell as arguments. JSON and the helper tests run with
+# pixi's python, first on the Justfile's PATH.
 set -eu
 
 project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -78,5 +82,26 @@ exec 3>&-
 count=${#marks}
 [ "$count" -gt 0 ] || fail "no .qnt file under quint/"
 
-# 4. What ran.
+# 4. Offline unit tests for scripts/verify-quint-model.py.
+[ -d scripts/tests ] && [ ! -L scripts/tests ] ||
+    fail "scripts/tests is missing or a symlink"
+odd_tests=$(find scripts/tests \( -type l -o \( -name 'test_*.py' ! -type f \) \) -print) ||
+    fail "cannot list scripts/tests/"
+[ -z "$odd_tests" ] ||
+    fail "scripts/tests/ holds a symlink or non-regular test file: $odd_tests"
+[ -f scripts/tests/test_verify_quint_model.py ] ||
+    fail "scripts/tests/test_verify_quint_model.py is missing"
+helper_tests=$(python -I -B -c '
+import sys, unittest
+suite = unittest.defaultTestLoader.discover(
+    "scripts/tests", pattern="test_*.py", top_level_dir="scripts/tests"
+)
+result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
+if result.testsRun == 0 or not result.wasSuccessful():
+    sys.exit(1)
+print(result.testsRun)
+') || fail "helper unit tests under scripts/tests/ failed"
+
+# 5. What ran.
 printf 'check-quint: %s .qnt file(s) typecheck with Quint %s\n' "$count" "$installed"
+printf 'check-quint: %s helper test(s) passed\n' "$helper_tests"
