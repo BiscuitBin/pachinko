@@ -404,7 +404,9 @@ are authorised by the steps that name them.
      writing `$GITHUB_OUTPUT` (failing otherwise), and ends with `just check-clean`
      (`CONVENTIONS.md` §10).
    - **Retargeting.** `on.pull_request.types: [opened, synchronize, reopened, edited]`
-     with a comment saying why.
+     with a comment saying why. The first step of `changes` fails a run that a change of
+     base branch started, since GitHub gives it the merge with the old base (ruled on
+     2026-12-13 after control 8).
    - **The Quint jobs.** `quint-part` (`needs: [changes]`) and `quint`
      (`needs: [changes, quint-part]`) carry
      `if: ${{ !(github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false') }}`,
@@ -464,6 +466,10 @@ are authorised by the steps that name them.
      `documents`) green, and `check` is red by the skip alone. This proves both that
      `HEAD^1`'s list was used and that the exemption is narrower than "any skipped Quint
      job". The `not exempt` verdict on `quint/` alone is shown locally, on #89's range.
+   - **Control 8: a retargeted pull request (added on 2026-12-13).** A throwaway draft pull
+     request with one handbook line, opened into this branch, so Quint is skipped and
+     `check` is green. Its base is then changed to `quint-spec`. The run that starts fails
+     in `changes`, and `check` is red.
 
    Close each throwaway pull request unmerged and delete each throwaway branch. Quote
    each run by its URL and attempt number, with the merge commit it tested (from the
@@ -1253,7 +1259,8 @@ The quoted words are the options chosen.
   same 17, and `quint/` alone on 12. `docs/specs/` is exempt with the rest of `docs/`.
 - **The classifier.** "All from the base". `changes` runs the base commit's own recipe,
   script and list. A base that has none runs the Quint jobs.
-- **A retargeted pull request.** "Run on edited".
+- **A retargeted pull request.** "Run on edited". Ruled again on 2026-12-13, when control 8
+  showed the run tests the merge with the old base: "Turn check red on a retarget".
 - **Setup.** "changes and Quint jobs": the setup action gains a pixi-only mode, which
   `changes`, `quint-part` and `quint` use.
 - **`check`.** "Both skipped or both green", with each gate job named.

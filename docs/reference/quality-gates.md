@@ -292,8 +292,8 @@ dirty tree, so it is a line in the `fix` recipe itself.
 ## In continuous integration
 
 `.github/workflows/ci.yml` runs the same recipes in eight gate jobs on Ubuntu, on pull
-requests (`opened`, `synchronize`, `reopened` and `edited`, so retargeting a pull
-request's base branch re-runs `changes` and the gate), pushes to `main` and
+requests (`opened`, `synchronize`, `reopened` and `edited`, so that a change of
+a pull request's base branch turns `check` red until a push), pushes to `main` and
 `workflow_dispatch`. Each starts with the repository's composite setup action, which
 installs the pixi environment and, unless passed `pixi-only: 'true'`, the toolchain, the
 tools `tools.txt` and `tools-source.txt` pin, the cargo caches, `just sync` and the hook
@@ -302,7 +302,7 @@ needs Rust, `.tools` or `prek` ([decision 0028](../decisions/0028-ci-quint-exemp
 
 | Job | Runs |
 | --- | --- |
-| `changes` | `fetch-depth: 2`, `pixi-only: 'true'`: on `pull_request`, requires `HEAD == GITHUB_SHA` with two parents, adds a detached git worktree of `HEAD^1` under `$RUNNER_TEMP`, and runs `HEAD^1`'s `just ci-changes` (`scripts/ci_quint_exempt.py` and `scripts/quint-exempt-paths.txt`) via `just --justfile "$wt/Justfile" --working-directory "$wt"` on `HEAD^1` and `HEAD`, falling back to `quint=true` if `HEAD^1` lacks the `Justfile`, recipe or script; on any other event, runs `just ci-changes` in the checkout (`quint=true`); checks exact output bytes with `cmp` before writing `$GITHUB_OUTPUT`, removes the worktree, and runs `check-clean` |
+| `changes` | `fetch-depth: 2`, `pixi-only: 'true'`: fails a run that a change of base branch started, since GitHub gives it the merge with the old base (push, or close and reopen, for a run on the new one); on `pull_request`, requires `HEAD == GITHUB_SHA` with two parents, adds a detached git worktree of `HEAD^1` under `$RUNNER_TEMP`, and runs `HEAD^1`'s `just ci-changes` (`scripts/ci_quint_exempt.py` and `scripts/quint-exempt-paths.txt`) via `just --justfile "$wt/Justfile" --working-directory "$wt"` on `HEAD^1` and `HEAD`, falling back to `quint=true` if `HEAD^1` lacks the `Justfile`, recipe or script; on any other event, runs `just ci-changes` in the checkout (`quint=true`); checks exact output bytes with `cmp` before writing `$GITHUB_OUTPUT`, removes the worktree, and runs `check-clean` |
 | `rust` | `check-toolchain`, `lock-check`, `fmt-check`, `toml-check`, `clippy`, `metrics`, `effects`, `features`, `test`, `test-doc-default`, `snapshots-check`, `doc`, `deps-unused` |
 | `coverage` | `coverage`, then uploads `lcov.info` as an artifact kept for seven days |
 | `deny` | `deny` |

@@ -98,8 +98,8 @@ answered its open points on 2026-12-07 and 2026-12-08.
 Decision 0028 records that CI skips `quint-part` and `quint` on a pull request only when
 every changed path is on `scripts/quint-exempt-paths.txt`, classified from `HEAD^1` by the
 `changes` job under `pixi-only` setup (T56, ruled 2026-12-12).
-The next decision is 0036 (0029 is reserved by T47, 0030 by T60, 0031 by T67, 0033 by T69,
-0034 by T52 and 0035 by T36; 0032 is free).
+The next decision is 0036 (0030 is reserved by T60, 0031 by T67, 0033 by T69, 0034 by T52
+and 0035 by T36; 0032 is free, and so is 0029, held for T47, which merged without a record).
 
 ## Writing a new one
 

@@ -111,9 +111,14 @@ unconditionally.
   the job otherwise, and ends with `just check-clean`.
 
 **Retargeted pull requests (`edited`).** `.github/workflows/ci.yml` sets
-`on.pull_request.types: [opened, synchronize, reopened, edited]` so that retargeting a
-pull request onto a different base branch re-runs `changes` and the gate against the new
-merge commit instead of leaving a stale green `check` from the old base.
+`on.pull_request.types: [opened, synchronize, reopened, edited]`, so a change of base
+branch starts a run. That run cannot give a verdict on the new base: GitHub hands it the
+merge commit from before the change, seen on 2026-12-13 in run `49080264677`, where a pull
+request moved to `quint-spec` was still tested as merge `039a828` into its old base and read
+as exempt. So the first step of `changes` fails when the event carries a base change, which
+turns `check` red and leaves no stale green from the old base. A push, or closing and
+reopening the pull request, starts a run on the new merge. Running the failed run again does
+not, since it keeps its event and its commit.
 
 **Pixi-only setup.** `.github/actions/setup/action.yml` gains a string input `pixi-only`
 (default `'false'`), guarding every step after `prefix-dev/setup-pixi` — `install-toolchain`,
@@ -179,6 +184,7 @@ exempt path in a way that can change the job's result removes that path from
   `if:` expression.
 - **`edited` re-runs CI on pull-request title or body edits.** On exempt pull requests
   those runs still skip Quint.
+- **A retargeted pull request is red until it is pushed to, or closed and reopened.**
 
 ## What would reopen this
 

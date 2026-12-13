@@ -2,8 +2,9 @@ name: CI
 
 on:
   pull_request:
-    # Include `edited` so retargeting a pull request's base branch re-runs
-    # `changes` and the gate against the new merge commit (decision 0028).
+    # `edited` is here for one case: a pull request whose base branch changes.
+    # `changes` fails that run, so a green `check` from the old base does not
+    # stand (decision 0028).
     types: [opened, synchronize, reopened, edited]
   push:
     # Quoted because a branch named `true`, `false`, `null`, `on`, or `1.0` is
@@ -201,6 +202,14 @@ jobs:
     outputs:
       quint: ${{ steps.classify.outputs.quint }}
     steps:
+      # The run a base change starts is given the merge commit from before the
+      # change, so every job in it tests the old base. Fail it: a push, or
+      # closing and reopening, starts a run on the new merge. Running this one
+      # again does not.
+      - if: github.event.action == 'edited' && github.event.changes.base.ref.from != ''
+        run: |
+          echo '::error::The base branch changed, and this run still tests the merge with the old one. Push a commit, or close and reopen the pull request, to test against the new base.'
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
