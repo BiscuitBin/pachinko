@@ -172,7 +172,7 @@ fn renewals_do_not_stack() {
 }
 
 // scenario: S052
-// obligation: rule-failure.Renew.1
+// obligation: rule-failure.Renew.2
 // obligation: transition-terminal.Lease.status
 #[test]
 fn a_renew_of_an_ended_lease_is_rejected_and_moves_nothing() {
@@ -189,7 +189,7 @@ fn a_renew_of_an_ended_lease_is_rejected_and_moves_nothing() {
 // obligation: rule-success.ReleaseRequeuesPocket
 // obligation: rule-success.RequeueUnsettledRecord
 // obligation: rule-success.ConsumeAckedRecord
-// obligation: rule-failure.ReleaseIdlesEmptyPocket.4
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.5
 // obligation: transition-edge.Pocket.leased.queued
 // obligation: transition-edge.Record.held.queued
 #[test]
@@ -228,7 +228,7 @@ fn a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place() {
 // scenario: S054
 // obligation: rule-success.ReleaseRequeuesPocket
 // obligation: rule-success.ConsumeAckedVersionQueueDeferred
-// obligation: rule-failure.ReleaseIdlesEmptyPocket.4
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.5
 // obligation: projection.Pocket.ending_records
 #[test]
 fn a_release_with_only_an_acked_record_and_its_deferred_version_requeues_the_pocket() {
@@ -253,7 +253,7 @@ fn a_release_with_only_an_acked_record_and_its_deferred_version_requeues_the_poc
 
 // scenario: S055
 // obligation: rule-success.ReleaseIdlesEmptyPocket
-// obligation: rule-failure.ReleaseRequeuesPocket.4
+// obligation: rule-failure.ReleaseRequeuesPocket.5
 // obligation: transition-edge.Pocket.leased.idle
 // obligation: when-presence.Pocket.position
 // obligation: invariant.Pocket.IdleHasNoRecords
@@ -292,8 +292,8 @@ fn a_release_idles_an_empty_pocket() {
 }
 
 // scenario: S057
-// obligation: rule-failure.ReleaseRequeuesPocket.1
-// obligation: rule-failure.ReleaseIdlesEmptyPocket.1
+// obligation: rule-failure.ReleaseRequeuesPocket.2
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.2
 // obligation: transition-terminal.Lease.status
 #[test]
 fn a_second_release_is_rejected_and_a_release_at_the_grant_instant_is_legal() {
@@ -306,9 +306,13 @@ fn a_second_release_is_rejected_and_a_release_at_the_grant_instant_is_legal() {
 
 // scenario: S068
 // obligation: guarantee.ActionsNameTheirLease
-// obligation: rule-failure.AckMarksRecord.1
-// obligation: rule-failure.Renew.1
-// obligation: rule-failure.ReleaseRequeuesPocket.1
+// obligation: rule-failure.AckMarksRecord.2
+// obligation: rule-failure.AckRepeats.2
+// obligation: rule-failure.NackMarksRecord.2
+// obligation: rule-failure.NackRepeats.2
+// obligation: rule-failure.Renew.2
+// obligation: rule-failure.ReleaseRequeuesPocket.2
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.2
 #[test]
 fn a_consumer_that_re_claims_the_same_pocket_cannot_use_its_old_lease() {
     let mut fixture = Fixture::new();
@@ -332,11 +336,11 @@ fn a_consumer_that_re_claims_the_same_pocket_cannot_use_its_old_lease() {
 }
 
 // scenario: S070
-// obligation: rule-failure.AckMarksRecord.2
-// obligation: rule-failure.NackMarksRecord.2
-// obligation: rule-failure.Renew.2
-// obligation: rule-failure.ReleaseRequeuesPocket.2
-// obligation: rule-failure.ReleaseIdlesEmptyPocket.2
+// obligation: rule-failure.AckMarksRecord.3
+// obligation: rule-failure.NackMarksRecord.3
+// obligation: rule-failure.Renew.3
+// obligation: rule-failure.ReleaseRequeuesPocket.3
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.3
 // obligation: guarantee.ExclusivePocket
 #[test]
 fn a_consumer_cannot_act_on_another_consumers_lease() {
@@ -598,7 +602,7 @@ fn scenario_d_an_unsettled_version_is_superseded_at_the_end_and_v3_takes_its_pos
 // obligation: rule-success.LeaseExpiryIdlesEmptyPocket
 // obligation: rule-success.ConsumeAckedRecord
 // obligation: rule-success.DeadLetterNackedRecord
-// obligation: rule-failure.ReleaseRequeuesPocket.4
+// obligation: rule-failure.ReleaseRequeuesPocket.5
 // obligation: rule-failure.LeaseExpiryKeepsPocketAtFront.5
 // obligation: projection.Pocket.ending_records
 #[test]
@@ -633,7 +637,7 @@ fn a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse
 // obligation: rule-success.LeaseExpiryKeepsPocketAtFront
 // obligation: rule-success.ConsumeAckedRecord
 // obligation: rule-success.ConsumeAckedVersionQueueDeferred
-// obligation: rule-failure.ReleaseIdlesEmptyPocket.4
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.5
 // obligation: rule-failure.LeaseExpiryIdlesEmptyPocket.5
 #[test]
 fn a_pocket_whose_records_were_all_acked_with_one_deferred_version_is_queued() {
@@ -965,6 +969,13 @@ fn check_claim_id_refusals() {
 }
 
 // scenario: S100
+// obligation: rule-failure.AckMarksRecord.1
+// obligation: rule-failure.AckRepeats.1
+// obligation: rule-failure.NackMarksRecord.1
+// obligation: rule-failure.NackRepeats.1
+// obligation: rule-failure.Renew.1
+// obligation: rule-failure.ReleaseRequeuesPocket.1
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.1
 #[test]
 fn every_remaining_lease_action_and_claim_id_refusal_leaves_the_latest_time_alone() {
     let mut fixture = Fixture::new();

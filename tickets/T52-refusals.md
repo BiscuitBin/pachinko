@@ -1400,13 +1400,83 @@ Landed alone at `ffcfce5` in `docs/specs/pachinko.allium`:
     - `quint/mutants/t52-ended-foreign-lease-answers-not-yours.patch` -> `LeaseActionRefusals_LeaseNotActive` (swaps ownership check before active-status check in `releaseRefusal` to test the ended-foreign-lease order)
     - `quint/mutants/t52-foreign-active-lease-answers-no-answer.patch` -> `LeaseActionRefusals_LeaseNotYours`
 - **Decision record and how-to counts:** Recorded the model changes, counts (11 rules, 47 properties, 11 witnesses, 32 mutants; 28 distinct properties targeted, 19 without a mutant), and Stop 1 Q1b (`QM10` and `QM12` compare refusal names, `QM10` skips `RankOutOfRange` since Rust `Rank` is `i64`, both need trace fixtures reaching each refusal, QM tickets left unedited) in `docs/decisions/0022-quint-model-of-the-queue.md`. Updated `docs/how-to/work-with-the-specs.md` counts to `47 properties, 11 witnesses, 32 mutants, 66 runs, 1 receipt` and `87 runs, 24 receipts`. Left `quint/verify.txt` and `.github/workflows/ci.yml` untouched.
-- **Checks pending manager run (Quint CLI / Apalache / `just` not installed in builder sandbox):**
-  - `MANAGER TO RUN:` `just check-quint`
-  - `MANAGER TO RUN:` time each new/changed property individually and run `just verify-quint` (stop if any CI leg would reach 20 minutes)
-  - `MANAGER TO RUN:` `just check-docs` and `just check`
-  - `MANAGER TO RUN:` adversarial review T52-2 (spec diff + model diff against decision 0025 and Stop 1 answers)
+- **Manager gate output after T47 merge (`3bb59dd`, merging `origin/quint-spec` at `5d4b9fb`):**
+  - T47 landed on `origin/quint-spec` and merged into this branch at `3bb59dd`. Every trigger in `docs/specs/pachinko.allium` now takes `queue` first (`Ack(queue, consumer, lease_id, record_key)` and `Ack(queue, party.id, lease_id, record_key)` on `Consuming`). T47 took catalog ids `S113` and `S114` (`112` scenarios today, `SCENARIO_COUNT = 112`), so this ticket's approved catalog row shifts from `S113` to **`S115`** (`112 -> 113` scenarios, `18 -> 19` `wire`).
+  - Equal-load timing correction from manager: the earlier scratch jump (`297 s` to `436 s`) was mostly load from parallel worktrees; under equal load, the base took `368 s` and the lean pure-def form took `406 s`.
+  - `just check-specs` at `3bb59dd`: `exit 0` (no diagnostics and no findings).
+  - `just analyse-specs` at `3bb59dd`: `exit 0` (no diagnostics and no findings).
+  - `just plan-spec pachinko` at `3bb59dd`: `exit 0`, 272 obligations, still 37 `rule-failure` ids for the seven lease rules.
+  - `just check-quint` at `3bb59dd`: `exit 0` (`1 .qnt file(s) typecheck with Quint 0.34.0`).
+  - `just check` at `3bb59dd`: `exit 0` (`All checks passed and the worktree is unchanged.`).
+  - `MANAGER TO RUN:` `just verify-quint` and adversarial review T52-2 (in progress by manager on `3bb59dd`).
 
 ### The obligation tags, before and after (step 6)
+
+#### Old-to-new mapping for the seven lease rules
+
+Adding `requires: exists lease` as clause `.1` in all seven lease rules shifts every existing `rule-failure` id up by 1:
+
+- `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`: new `.1` (`exists lease`); old `.1..5` -> `.2..6` (`lease.status = active`, `lease.consumer = consumer`, `exists record`, `record.status = held`, `record.mark = ...`).
+- `Renew`: new `.1` (`exists lease`); old `.1..2` -> `.2..3` (`lease.status = active`, `lease.consumer = consumer`).
+- `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`: new `.1` (`exists lease`); old `.1..4` -> `.2..5` (`lease.status = active`, `lease.consumer = consumer`, `pocket.status = leased`, `pocket.records.count > / = pocket.ending_records.count`).
+
+#### Pass 1 verification (pure +1 shift before `.1`/`.2` audit)
+
+Shifting every existing occurrence up by 1 (including the `//!` header at `crates/libpachinko/tests/queue/invariants.rs:12`) preserved every count 1-to-1: 49 occurrences across 48 lines in 5 files (`expiry.rs` 1, `invariants.rs` 3, `lease.rs` 16, `settle.rs` 24, `http.rs` 4).
+
+#### Pass 2 audit (every `.2` rests on an ended lease; every `.1` rests on an id never issued)
+
+- `S052` (`lease.rs:175`), `S057` (`lease.rs:295-296`), `S068` (`lease.rs:307-315`), and `S069` (`expiry.rs:734`) all exercise ended (released or lapsed) leases and keep their moved `.2` tags. `S068` already runs `renew`, `ack`, `nack`, and `release` against released lease `old`, so it gains `AckRepeats.2`, `NackMarksRecord.2`, `NackRepeats.2`, and `ReleaseIdlesEmptyPocket.2` beside its existing `AckMarksRecord.2`, `Renew.2`, and `ReleaseRequeuesPocket.2`.
+- `S042` (`settle.rs:97-105`) and `S049` (`settle.rs:346-354`) only exercise a never-issued id (`LeaseId::from_u128(99)`), not an ended lease; since `S068` carries all four ack/nack `.2` ids on an ended lease, `S042` replaces `AckMarksRecord.2`/`AckRepeats.2` with `.1`, and `S049` replaces `NackMarksRecord.2`/`NackRepeats.2` with `.1`.
+- `S100` (`lease.rs:971-978`, helper `check_active_lease_refusals`) already sends never-issued `LeaseId::from_u128(99)` across all four actions (`ack`, `nack`, `renew`, `release`) by `"c1"` holding its own active lease, so it gains all seven `.1` tags (and step 7's `S115` also carries all seven `.1` tags on a well-formed UUIDv7 never issued).
+
+#### Counts and cases by id (30 before at `f965553` / `3bb59dd` -> 37 after at step 6)
+
+| Id (after) | Clause | Before -> After | Tests carrying it and the case each rests on |
+| --- | --- | --- | --- |
+| `rule-failure.AckMarksRecord.1` | `exists lease` | `0 -> 2` | `settle.rs` S042 (`never`), `lease.rs` S100 (`unknown`) |
+| `rule-failure.AckMarksRecord.2` | `lease.status = active` | `2 -> 1` | `lease.rs` S068 (released `old`) |
+| `rule-failure.AckMarksRecord.3` | `lease.consumer = consumer` | `2 -> 2` | `settle.rs` S042 (`nobody`/`theirs`), `lease.rs` S070 (`c2`/`c3` on `mine`) |
+| `rule-failure.AckMarksRecord.4` | `exists record` | `1 -> 1` | `settle.rs` S042 (`absent`, `x`) |
+| `rule-failure.AckMarksRecord.5` | `record.status = held` | `1 -> 1` | `settle.rs` S042 (`queued`) |
+| `rule-failure.AckMarksRecord.6` | `record.mark = unsettled` | `3 -> 3` | `settle.rs` S084 (repeat ack), `settle.rs` S085 (nacked `k1`), `http.rs` `changed_mark_refused` (nacked `k1`) |
+| `rule-failure.AckRepeats.1` | `exists lease` | `0 -> 2` | `settle.rs` S042 (`never`), `lease.rs` S100 (`unknown`) |
+| `rule-failure.AckRepeats.2` | `lease.status = active` | `1 -> 1` | `lease.rs` S068 (released `old`) |
+| `rule-failure.AckRepeats.3` | `lease.consumer = consumer` | `1 -> 1` | `settle.rs` S042 (`nobody`/`theirs`) |
+| `rule-failure.AckRepeats.4` | `exists record` | `1 -> 1` | `settle.rs` S042 (`absent`, `x`) |
+| `rule-failure.AckRepeats.5` | `record.status = held` | `1 -> 1` | `settle.rs` S042 (`queued`) |
+| `rule-failure.AckRepeats.6` | `record.mark = acked` | `3 -> 3` | `settle.rs` S040 (unsettled `k`), `settle.rs` S085 (nacked `k1`), `http.rs` `changed_mark_refused` (nacked `k1`) |
+| `rule-failure.NackMarksRecord.1` | `exists lease` | `0 -> 2` | `settle.rs` S049 (`never`), `lease.rs` S100 (`unknown`) |
+| `rule-failure.NackMarksRecord.2` | `lease.status = active` | `1 -> 1` | `lease.rs` S068 (released `old`) |
+| `rule-failure.NackMarksRecord.3` | `lease.consumer = consumer` | `2 -> 2` | `settle.rs` S049 (`nobody`/`theirs`), `lease.rs` S070 (`c2` on `mine`) |
+| `rule-failure.NackMarksRecord.4` | `exists record` | `1 -> 1` | `settle.rs` S049 (`absent`, `x`) |
+| `rule-failure.NackMarksRecord.5` | `record.status = held` | `1 -> 1` | `settle.rs` S049 (`queued`) |
+| `rule-failure.NackMarksRecord.6` | `record.mark = unsettled` | `3 -> 3` | `settle.rs` S084 (repeat nack), `settle.rs` S085 (acked `k2`), `http.rs` `changed_mark_refused` (acked `k2`) |
+| `rule-failure.NackRepeats.1` | `exists lease` | `0 -> 2` | `settle.rs` S049 (`never`), `lease.rs` S100 (`unknown`) |
+| `rule-failure.NackRepeats.2` | `lease.status = active` | `1 -> 1` | `lease.rs` S068 (released `old`) |
+| `rule-failure.NackRepeats.3` | `lease.consumer = consumer` | `1 -> 1` | `settle.rs` S049 (`nobody`/`theirs`) |
+| `rule-failure.NackRepeats.4` | `exists record` | `1 -> 1` | `settle.rs` S049 (`absent`, `x`) |
+| `rule-failure.NackRepeats.5` | `record.status = held` | `1 -> 1` | `settle.rs` S049 (`queued`) |
+| `rule-failure.NackRepeats.6` | `record.mark = nacked` | `3 -> 3` | `settle.rs` S047 (unsettled `k`), `settle.rs` S085 (acked `k2`), `http.rs` `changed_mark_refused` (acked `k2`) |
+| `rule-failure.Renew.1` | `exists lease` | `0 -> 1` | `lease.rs` S100 (`unknown`) |
+| `rule-failure.Renew.2` | `lease.status = active` | `3 -> 3` | `lease.rs` S052 (released `lease`), `lease.rs` S068 (released `old`), `expiry.rs` S069 (lapsed `old`) |
+| `rule-failure.Renew.3` | `lease.consumer = consumer` | `1 -> 1` | `lease.rs` S070 (`c2` on `mine`) |
+| `rule-failure.ReleaseRequeuesPocket.1` | `exists lease` | `0 -> 1` | `lease.rs` S100 (`unknown`) |
+| `rule-failure.ReleaseRequeuesPocket.2` | `lease.status = active` | `2 -> 2` | `lease.rs` S057 (released `lease`), `lease.rs` S068 (released `old`) |
+| `rule-failure.ReleaseRequeuesPocket.3` | `lease.consumer = consumer` | `1 -> 1` | `lease.rs` S070 (`c2` on `mine`) |
+| `rule-failure.ReleaseRequeuesPocket.4` | `pocket.status = leased` | `2 -> 2` | `invariants.rs` header line 12 + line 491 (implied by `UnleasedHasNoActiveLease`) |
+| `rule-failure.ReleaseRequeuesPocket.5` | `records.count > ending_records.count` | `2 -> 2` | `lease.rs` S055 (all acked), `lease.rs` S087 (all acked/nacked) |
+| `rule-failure.ReleaseIdlesEmptyPocket.1` | `exists lease` | `0 -> 1` | `lease.rs` S100 (`unknown`) |
+| `rule-failure.ReleaseIdlesEmptyPocket.2` | `lease.status = active` | `1 -> 2` | `lease.rs` S057 (released `lease`), `lease.rs` S068 (released `old`) |
+| `rule-failure.ReleaseIdlesEmptyPocket.3` | `lease.consumer = consumer` | `1 -> 1` | `lease.rs` S070 (`c2` on `mine`) |
+| `rule-failure.ReleaseIdlesEmptyPocket.4` | `pocket.status = leased` | `2 -> 2` | `invariants.rs` header line 12 + line 492 (implied by `UnleasedHasNoActiveLease`) |
+| `rule-failure.ReleaseIdlesEmptyPocket.5` | `records.count = ending_records.count` | `3 -> 3` | `lease.rs` S053 (unsettled `a2`), `lease.rs` S054 (deferred `v2`), `lease.rs` S088 (deferred `a2`) |
+
+Checks at step 6:
+
+- Local `rg` distinct tagged `rule-failure` ids of the seven lease rules: `37` (matching the 37 planned ids from `just plan-spec pachinko` at `3bb59dd`; 60 occurrences across 59 lines in 5 files: `expiry.rs` 1, `invariants.rs` 3, `lease.rs` 27, `settle.rs` 24, `http.rs` 4).
+- Local `rustfmt --edition 2024 --config-path rustfmt.toml --check` on all five touched Rust files: `exit 0`.
+- `MANAGER TO RUN:` Verification's `diff tagged.txt planned.txt` and `just check` (or after step 7).
 
 ### Red tests and deliberate breaks (step 7)
 
