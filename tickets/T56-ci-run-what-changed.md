@@ -1579,7 +1579,7 @@ All checks passed and the worktree is unchanged.
 exit 0
 ```
 
-The commits after `b3d2888` change only wording. `just check` at @FINAL@, the head before
+The commits after `b3d2888` change only wording. `just check` at `7aec4a7`, the head before
 this line was written:
 
 ```text
