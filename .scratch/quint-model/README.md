@@ -276,7 +276,7 @@ snapshot.
 | QM14 | A server that could not bind is reported as "did not start" | `QM14-bind-failure-report.md` | QM04 | S | done |
 | QM15 | The pass runs as shards the helper cuts, with the partition guard | `QM15-pass-shards.md` | QM14 | M | done |
 | QM16 | Parts, receipts and the join | `QM16-parts-receipts-join.md` | QM15 | L | done |
-| QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | deferred |
+| QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | done (in T56) |
 | QM18 | CI: one job per part, and `quint` is the join | `QM18-ci-one-job-per-part.md` | QM16 | M | done |
 | QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | closed |
 | QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM18 | S | closed |
@@ -295,7 +295,7 @@ T41 ─> T42 ─> T55 ─> QM09
 T41 ─────────────> QM09
 
 QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
-                              └─> QM17 (deferred)
+                              └─> QM17 (done, in T56)
 ```
 
 - **QM01 goes first** so that no later ticket sees a counterexample, a witness or a
@@ -312,7 +312,8 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
   - The recommended answers of QM16 and QM18 stand. Each is reviewed once, by Codex Sol, on
     its finished pull request. Each builder pushes its own branch and opens one pull
     request into `quint-spec`, and the maintainer merges it.
-  - QM17 is deferred until the mutants outgrow one job. QM19 is closed: its sizing is
+  - QM17 was deferred on 2026-12-08 and landed in `tickets/T56-ci-run-what-changed.md`
+    on 2026-12-12 (`pachinko_walk mutant-shards=3`, 26 legs). QM19 is closed: its sizing is
     QM18's, and the branch it was to rebase has merged.
 - **QM06 waits for QM23.** On 2026-12-03 the maintainer ruled "QM06 after QM22", and
   on 2026-12-09 QM23 took QM22's place, so QM06's `depends_on` is `[QM05, QM23]`. QM23

@@ -64,6 +64,7 @@
     {"path": "decisions/0024-quint-studio-machine.md", "title": "Decision 0024: A project-managed machine for Quint Studio", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_quint_studio_machine"], "requires": []},
     {"path": "decisions/0025-caller-contract.md", "title": "Decision 0025: The caller contract", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_caller_contract"], "requires": []},
     {"path": "decisions/0026-clock-model.md", "title": "Decision 0026: The clock model", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_clock_model"], "requires": []},
-    {"path": "decisions/0027-no-joining.md", "title": "Decision 0027: No joining: a consumer is the id it sends", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_no_joining"], "requires": []}
+    {"path": "decisions/0027-no-joining.md", "title": "Decision 0027: No joining: a consumer is the id it sends", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_no_joining"], "requires": []},
+    {"path": "decisions/0028-ci-quint-exempt-paths.md", "title": "Decision 0028: Skip CI's Quint jobs only when every changed path is exempt", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_ci_quint_exempt"], "requires": []}
   ]
 }

@@ -78,10 +78,10 @@ install-allium:
 
 # The Quint CLI from tools/quint/package-lock.json into the gitignored
 # tools/quint/node_modules (network), through the environment's npm. Not in
-# `sync`: the setup action runs that in every CI job, and only two callers need
-# Quint, for gate 21, `just check-quint`: the `documents` job and the release
-# workflow, which each install it as a step of their own (decisions 0021 and
-# 0022).
+# `sync`: the setup action runs that in full-setup CI jobs (`pixi-only` jobs
+# skip `sync`), and the callers that need Quint (`documents`, `quint-part`,
+# `quint` and the release workflow) install it as a step of their own
+# (decisions 0021, 0022 and 0028).
 install-quint:
     npm ci --prefix tools/quint
 
@@ -527,23 +527,27 @@ check-quint:
 # at its bound, the canary run, the pass over every property, in as many runs
 # as its pass-shards line says (one without a line), refused unless each
 # property is in exactly one, and one run per witness, then each mutant under
-# <dir>/mutants/ caught by the property it names; then writes whole.receipt in
-# its temporary directory and ends in the same join over it. Each `verify` runs
-# on a free port the OS assigns, never 8822. The `@` keeps every printed line
-# starting `verify-quint:`. A <dir> other than quint is a scratch copy, and only
-# a run on quint is evidence. Offline; in the worktree it writes only Apalache's
-# ignored _apalache-out/, and its scratch copies go in a temporary directory
-# under $TMPDIR that it removes. Slow, so not a gate in `just check`: in CI,
-# `quint-part` runs each part and `quint` joins their receipts.
+# <dir>/mutants/ caught by the property it names, shard by shard as its
+# mutant-shards line says (one without a line for an instance with patches);
+# then writes whole.receipt in its temporary directory and ends in the same
+# join over it. Each `verify` runs on a free port the OS assigns, never 8822.
+# The `@` keeps every printed line starting `verify-quint:`. A <dir> other than
+# quint is a scratch copy, and only a run on quint is evidence. Offline; in the
+# worktree it writes only Apalache's ignored _apalache-out/, and its scratch
+# copies go in a temporary directory under $TMPDIR that it removes. Slow, so
+# not a gate in `just check`: in CI, `quint-part` runs each part and `quint`
+# joins their receipts.
 # Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
 verify-quint dir="quint":
     @sh scripts/verify-quint.sh --whole "$1"
 
 # One part of `verify-quint` in its own process (decision 0022): a pass shard
 # `<instance>.pass-<k>of<N>` (whole canary first, then shard k), `<instance>.witnesses`,
-# or `<instance>.mutants-1of1` (every patch naming that instance, with static checks
-# on every patch in `<dir>/mutants/`). Writes `<receipts>/<part>.receipt` atomically
-# only if every run passes, never overwriting an existing file, and ends
+# or a mutant shard `<instance>.mutants-<k>of<M>` (shard k of M of the sorted
+# slugs naming that instance; reads every patch's header and runs the NUL check
+# across `<dir>/mutants/`, then applies, compares, typechecks and runs only its
+# own shard's patches). Writes `<receipts>/<part>.receipt` atomically only if
+# every run passes, never overwriting an existing file, and ends
 # `a receipt, not a verdict`. Each `verify` runs on a free port the OS assigns,
 # never 8822. Offline; `<receipts>` is a directory outside the tracked tree.
 # CI's `quint-part` matrix job runs one leg per part and uploads each receipt.
@@ -552,11 +556,13 @@ verify-quint-part part receipts dir="quint":
     @sh scripts/verify-quint.sh --part "$1" "$2" "$3"
 
 # The join over receipts written by `verify-quint-part` (decision 0022): runs
-# static checks of the model, `<dir>/verify.txt` and each patch's header,
-# derives every expected part and run from them (never from a receipt), and
-# prints `verified in` only if `<receipts>` proves every property, witness and
-# mutant ran once and each pass receipt ran its instance's whole canary first,
-# on this tree, bounds and scripts. Runs no `verify`.
+# static checks of the model, `<dir>/verify.txt` and each patch's header and NUL
+# check, derives every expected part and run from them (never from a receipt),
+# and prints `verified in` only if `<receipts>` proves every property, witness
+# and mutant ran once under its own shard and each pass receipt ran its
+# instance's whole canary first, on this model, bounds, scripts and patches. A
+# receipt does not record the Apalache or evaluator pin, so in CI it is the one
+# checkout all jobs share that ties them to it. Runs no `verify`.
 # CI's `quint` job downloads the receipts from `quint-part` and runs this join.
 # Offline; needs `just install-quint` alone (neither Apalache nor the evaluator).
 verify-quint-join receipts dir="quint":
@@ -679,6 +685,19 @@ diagrams:
 python-double:
     python -B -c 'import sys; v = sys.version.split()[0]; print("python-double: Python", v); sys.exit(0 if sys.version_info >= (3, 14) else "python-double: needs Python 3.14 or newer, found " + v)'
     PACHINKO_DOUBLE_SUITE=recipe python -B -m unittest discover -s double/tests -t double -p 'test*.py'
+
+# Classify whether a diff must run CI's Quint verification jobs (decision 0028):
+# prints `quint=true` or `quint=false` on stdout and one reason line on stderr,
+# failing closed to `quint=true` on any non-pull_request event, missing commit,
+# invalid/empty exempt list, empty diff or path outside the exempt list.
+ci-changes event base head list="scripts/quint-exempt-paths.txt":
+    @python -B scripts/ci_quint_exempt.py "$1" "$2" "$3" "$4"
+
+# Gate 22: unit tests for CI's Quint exempt-list classifier and pinned list
+# (decision 0028). Names the file explicitly with `-B` (no `__pycache__`, no
+# discovery). Offline and read-only.
+test-ci-changes:
+    python -B -m unittest scripts/tests/test_ci_quint_exempt.py
 
 check-links-online:
     prek run --all-files --hook-stage manual lychee-online
