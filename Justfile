@@ -502,6 +502,7 @@ deps-unused:
 check-docs:
     prek run --all-files markdownlint-cli2 typos lychee
     bg-validate-docs
+    python scripts/diagrams.py --check
 
 check-agents:
     bg-validate-agents
@@ -670,9 +671,11 @@ smolvm-purge *args:
 studio *args:
     @/usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/studio.sh "$@"
 
-# Redraw the SVG diagrams a decision record embeds, from scripts/diagrams.py,
+# Redraw the SVG diagrams embedded in the handbook from scripts/diagrams.py,
 # which owns their layout and words: edit the script, never an SVG. It writes
-# under docs/decisions/, so it is not a check and is outside `just check`.
+# under docs/, so it is outside `just check`; `just check-docs` and the
+# `diagrams` pre-commit hook check every SVG under docs/ against the script
+# with `--check`.
 diagrams:
     python scripts/diagrams.py
 

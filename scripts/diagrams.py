@@ -1,22 +1,26 @@
-"""Draw the SVG diagrams embedded in the handbook.
+"""Draw and check the SVG diagrams embedded in the handbook.
 
-Run it through `just diagrams`. The script owns each diagram's layout and words:
-edit it and rerun the recipe, never the SVG. Standard library only. Every SVG
-carries its own light and dark colours, chosen by `prefers-color-scheme`, and an
-opaque background, so it stays legible when the page's theme and the reader's
-system theme differ.
+Run it through `just diagrams` to redraw, or with `--check` (run by `just
+check-docs` and the `diagrams` pre-commit hook) to verify every SVG under
+`docs/` matches this script byte for byte without writing anything. The script
+owns each diagram's layout and words: edit it and rerun `just diagrams`, never
+the SVG. Standard library only. Every SVG carries its own light and dark
+colours, chosen by `prefers-color-scheme`, and an opaque background, so it
+stays legible when the page's theme and the reader's system theme differ.
 
 Decision diagrams illustrate rules from docs/specs/pachinko.allium. The tick
 diagrams illustrate the implementation observations in docs/explanation/tick-order.md.
 """
 
 import math
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DECISION_0020 = ROOT / "docs" / "decisions" / "0020"
-TICK_ORDER = ROOT / "docs" / "explanation" / "tick-order"
+DOCS = ROOT / "docs"
+DECISION_0020 = DOCS / "decisions" / "0020"
+TICK_ORDER = DOCS / "explanation" / "tick-order"
 
 LIGHT = {
     "bg": "#ffffff", "fg": "#1f2328", "muted": "#59636e", "line": "#d1d9e0",
@@ -516,12 +520,72 @@ def diagrams():
         yield TICK_ORDER / name, tick_timeline(*timeline)
 
 
-def main():
+def render_diagrams():
+    """Render every registered diagram to UTF-8 bytes, refusing duplicate paths."""
+    rendered = {}
     for path, content in diagrams():
+        if path in rendered:
+            raise ValueError(f"duplicate diagram registration: {path.relative_to(ROOT)}")
+        rendered[path] = content.encode("utf-8")
+    return rendered
+
+
+def write_diagrams():
+    for path, data in render_diagrams().items():
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        path.write_bytes(data)
         print(path.relative_to(ROOT))
     return 0
+
+
+def check_diagrams():
+    """Verify every SVG under docs/ matches scripts/diagrams.py without writing."""
+    expected = render_diagrams()
+
+    def fail(err):
+        raise err
+
+    found = set()
+    for dirpath, dirnames, filenames in os.walk(DOCS, onerror=fail):
+        base = Path(dirpath)
+        for name in (*dirnames, *filenames):
+            if name.lower().endswith(".svg"):
+                found.add(base / name)
+    problems = []
+    if not expected:
+        problems.append("scripts/diagrams.py: compared nothing (no diagrams registered)")
+    for path in sorted(expected.keys() | found):
+        rel = path.relative_to(ROOT)
+        if path not in expected:
+            problems.append(
+                f"{rel}: not drawn by scripts/diagrams.py (draw it there and run `just diagrams`, or remove it)"
+            )
+        elif path not in found:
+            problems.append(f"{rel}: missing (run `just diagrams`)")
+        elif path.is_symlink() or not path.is_file():
+            problems.append(f"{rel}: not a regular file (remove it and run `just diagrams`)")
+        elif path.read_bytes() != expected[path]:
+            problems.append(f"{rel}: differs from scripts/diagrams.py (run `just diagrams`)")
+    if problems:
+        for line in problems:
+            print(line, file=sys.stderr)
+        return 1
+    print(f"compared {len(expected)} SVGs under docs/ with scripts/diagrams.py")
+    return 0
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    try:
+        if not args:
+            return write_diagrams()
+        if args == ["--check"]:
+            return check_diagrams()
+    except ValueError as err:
+        print(f"diagrams: {err}", file=sys.stderr)
+        return 1
+    print("usage: python scripts/diagrams.py [--check]", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

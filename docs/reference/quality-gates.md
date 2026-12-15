@@ -30,7 +30,7 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | 12 | `doc` | `cargo doc` with `-D warnings --cfg docsrs` | rustdoc is warning-free under `--cfg docsrs`, intra-doc links and missing docs included. |
 | 13 | `deny` | `cargo deny check licenses bans sources` | Every dependency that ships has an allowed licence, no banned crate is in that graph, and every source is crates.io. Development dependencies are outside the graph. |
 | 14 | `deps-unused` | `cargo shear` | No crate declares a dependency it does not use. |
-| 15 | `check-docs` | markdownlint, typos, lychee, `bg-validate-docs` | The documentation contract holds. |
+| 15 | `check-docs` | markdownlint, typos, lychee, `bg-validate-docs`, `scripts/diagrams.py --check` | The documentation contract holds, and every SVG under `docs/` is a regular file byte for byte what `scripts/diagrams.py` draws, none is missing and none is extra; it does not prove that a drawing is true. |
 | 16 | `check-agents` | `bg-validate-agents` | The agent contract holds. |
 | 17 | `check-specs` | `bg-run-allium check` | Every specification reports an empty `diagnostics` array. |
 | 18 | `analyse-specs` | `bg-run-allium analyse` | Every specification reports an empty `findings` array too. |
@@ -206,7 +206,7 @@ suppression is one lint on one line, as
 | `doc` | Document the item, or repair the link rustdoc names. |
 | `deny` | Replace the dependency whose licence, source or name is refused. |
 | `deps-unused` | Remove the dependency; `just fix` runs `cargo shear --fix`. |
-| `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule. |
+| `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule; a diagram mismatch or missing SVG is fixed by `just diagrams`, and an extra SVG under `docs/` by adding it to `scripts/diagrams.py` or removing it. |
 | `check-specs`, `analyse-specs` | `just install-allium` if the binary is missing; otherwise fix the module. |
 | `snapshots-check` | `just snapshots-review`, or `just snapshots-accept` and read the diff before committing. |
 | `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. |
@@ -245,6 +245,7 @@ untracked file, so the second run never happens there.
 | --- | --- |
 | `fmt-check`, `toml-check`, `deps-unused` | Gates 4, 5 and 14, when a Rust file, a TOML file or a manifest is among the files. Each runs through its `just` recipe: a git hook does not inherit the `Justfile`'s `PATH`, so routing through the recipe is what lets it find the environment's tools, and it keeps each tool's arguments in one place. |
 | `validate-docs`, `validate-agents` | The two contracts, so a hook catches them before the aggregate does. |
+| `diagrams` | The SVG half of gate 15. Runs on every commit (`always_run`) because a commit that only deletes an SVG passes a `files` filter nothing; it reads the worktree, not the index, so an up-to-date SVG left out of the commit but still on disk passes here and fails in CI. |
 | `check-specs`, `analyse-specs` | The specifications, through `allium`. Needs the pinned binary; see above. |
 | `editorconfig-checker` | Whitespace, line endings, final newlines. |
 | `markdownlint-cli2` | Markdown structure. |
