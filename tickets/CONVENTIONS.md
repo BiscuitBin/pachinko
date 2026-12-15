@@ -698,8 +698,13 @@ at `ccdd001`, with these changes:
   in-progress run on `main`, as L's does, by the maintainer's choice of the same day.
 
 The required check is `check`, the aggregate job, from T01 onward and never anything
-else. A new gate job joins `check`'s `needs` and nothing else moves. In wave 2, T13's
-`image` job joined `needs`, because a Dockerfile that no longer builds is a broken
+else. Every unconditional gate job (`changes`, `rust`, `coverage`, `deny`, `documents`,
+`image`, `loadgen`) must succeed; under decision 0028, `quint-part` and `quint` may both
+be skipped only on a `pull_request` where `changes` succeeded with output `quint=false`,
+and any other skip (including a skipped `changes` or only one Quint job skipped) fails
+`check`. A new gate job must both join `check`'s `needs` and add its own `!= 'success'`
+line to `check`'s `if:` expression, and branch protection stays unchanged. In wave 2,
+T13's `image` job joined `needs`, because a Dockerfile that no longer builds is a broken
 service; T14's `semver` job (a report on pull requests, as L's draft argues), the
 scheduled `mutants.yml` and `fuzz.yml`, and the tag-triggered `release.yml` never do.
 `audit` is never in `needs`.

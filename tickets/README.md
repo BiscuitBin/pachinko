@@ -78,7 +78,7 @@ snapshot.
 | T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | done |
 | T54 | Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row | `T54-reject-unknown-fields.md` | T45 | none | done |
 | T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | done |
-| T56 | CI runs only what a pull request touches: no Quint job for a pull request that changes nothing the Quint jobs read, and a finding on the timed-out part (decision 0028) | `T56-ci-run-what-changed.md` | none | none | todo |
+| T56 | CI runs only what a pull request touches: no Quint job for a pull request that changes nothing the Quint jobs read, and a finding on the timed-out part (decision 0028) | `T56-ci-run-what-changed.md` | none | none | done |
 | T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
 | T67 | Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check (drafted by T48 at its Stop 2) | `T67-quint-leg-ceiling.md` | T56 | none | todo |
 | T68 | Run the Quint verification locally only for Quint work: one recipe decides, and the agent rules and tickets use it (decision 0028 amended) | `T68-quint-verify-only-for-quint-work.md` | T56 | none | todo |
