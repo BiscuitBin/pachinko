@@ -48,6 +48,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0025](0025-caller-contract.md) | The caller contract |
 | [0026](0026-clock-model.md) | The clock model |
 | [0027](0027-no-joining.md) | No joining: a consumer is the id it sends |
+| [0028](0028-ci-quint-exempt-paths.md) | Skip CI's Quint jobs only when every changed path is exempt |
 | [0033](0033-distributed-tracing-context-propagation.md) | Distributed tracing: per-version W3C trace context, no service spans |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
@@ -57,7 +58,9 @@ on the effects boundary stand. Decision 0024 reverses decision 0021's sentence t
 Quint Studio stays outside the repository; the rest of 0021 stands. Decision 0019 is superseded in part by decision 0027, which removes the two join routes
 and moves the batch publish route, and by decision 0025, which replaces the
 epoch-and-serial lease-id source and 32-digit form with strictly rising RFC 9562
-version 7 UUIDs exposed on the lease read; the rest of 0019 stands. Two recipes in the
+version 7 UUIDs exposed on the lease read; the rest of 0019 stands. Decision 0028 amends
+decision 0022's CI paragraph so exempt pull requests skip `quint-part` and `quint`,
+reversing QM18's non-goal. Two recipes in the
 gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
 `just metrics`, and decision 0008 holds gate 8, `just effects`.
 
@@ -93,13 +96,17 @@ with a rule of its own, and anchored monotonic is the service's clock source.
 Decision 0027 records that joining is dropped (T45): a consumer is the id it sends,
 accepted on first use, and a publisher sends no id. The maintainer ruled on 2026-11-24 and
 answered its open points on 2026-12-07 and 2026-12-08.
-Decision 0033 records the distributed tracing ruling of 2026-12-12 (T69): Option C, a
-first-class optional W3C `trace_context` field per record version retained on
-`SupersededRecord` and `DeadLetter`, carried only in JSON publish bodies and returned on
-pull and lease reads, with no service-side spans and no OpenTelemetry dependency, accepted
-and not yet implemented (landed by T70 after T60). Numbers 0028 to 0032 remain allotted to
-earlier or parallel tickets (for example 0028 for T56 and 0030 for T60); the next
-unallotted decision number after 0033 is 0034.
+Decision 0028 records that CI skips `quint-part` and `quint` on a pull request only when
+every changed path is on `scripts/quint-exempt-paths.txt`, classified from `HEAD^1` by the
+`changes` job under `pixi-only` setup (T56, ruled 2026-12-12).
+Decision 0033 records the distributed tracing ruling of 2026-12-12 (T69, with follow-up
+wire rulings on 2026-12-15): Option C, a first-class optional W3C `trace_context` field
+per record version retained on `SupersededRecord` and `DeadLetter`, carried only in JSON
+publish bodies and returned on pull and lease reads, with no service-side spans and no
+OpenTelemetry dependency, accepted and not yet implemented (landed by T70 after T60).
+The next decision is 0036 (0030 is reserved by T60, 0031 by T67, 0034 by T52 and 0035 by
+T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing
+one).
 
 ## Writing a new one
 

@@ -19,6 +19,24 @@ join, a joined set or a publisher id speaks of a model that no longer has one. T
 recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
 (`quint/verify.txt`).
 
+**Note of 2026-12-12.** T47 landed and gave `Queue.latest` its first value:
+`StartDeployment` sets it to `earliest_timestamp()`, a floor at or before every clock
+reading, taken with no clock read. The Rust holds it as `Timestamp::default()`, 0 ms,
+and the double as `None`. The recommendation below, a model that starts `latest` at 0,
+agrees with the Rust and is still this ticket's to settle.
+
+The control for a config-bound mutant is ruled (T47, stop 3, 2026-12-11): `init`
+requires the bound, as it requires `max_pull_batch >= 1` today, and the patch both sets
+the constant out of its bound and drops that conjunct from `init`. It models a start
+rule that forgets the bound, and the property over the constant catches it in state 0.
+`quint/mutants/qm05-zero-pull-batch.patch` is the pattern. The three TTL mutants here
+take it, each with its own `init` conjunct (`lease_ttl >= 0` and its two siblings). The
+probe need not be run again: T47's hand-back quotes its four runs
+(`tickets/T47-start-rule-and-config-bounds.md`, step 7). With the constant broken and
+the conjunct kept, Apalache ends in `error: reached a deadlock` at an empty `[State 0]`
+and exits 1, and the recipe refuses that as a catch, even beside a cross mark on the
+property's name.
+
 **`T55` has replaced `T42` in `depends_on` (`[QM08, T41, T55]`).** `T55` landed the ruled
 clock model and tick order (`docs/decisions/0026-clock-model.md`) across
 `docs/specs/pachinko.allium`, the Rust crates, and the Python double, and updated

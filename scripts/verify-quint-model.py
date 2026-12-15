@@ -21,14 +21,16 @@ Python, by the runner alone. Standard library only. Ten subcommands:
   <dir>, less `.patch`, sorted, one per line; any entry that is not a regular
   file, a subdirectory included, is refused, and so is any that is not a
   `*.patch` file.
-- `cut <list> <n> <dir>`: cuts the names in <list>, one per line, into <n>
-  shards by position, and writes them to <dir>/1 to <dir>/<n>: the name at
-  position j, counting from 1, goes to shard ((j - 1) mod n) + 1. <dir> must be
-  empty, and <n> no more than the names, so no shard is empty. If a write fails
-  it removes the shards it wrote, as far as it can, and refuses.
-- `partition <list> <shard>...`: refuses unless the shard files hold every name
-  of <list> once each between them, and nothing else. It writes nothing. It is
-  apart from `cut`, and reads only the files it is given.
+- `cut [--slugs] <list> <n> <dir>`: cuts the names (or, with `--slugs`, mutant
+  slugs) in <list>, one per line, into <n> shards by position, and writes them
+  to <dir>/1 to <dir>/<n>: the item at position j, counting from 1, goes to
+  shard ((j - 1) mod n) + 1. <dir> must be empty, and <n> no more than the
+  items, so no shard is empty. If a write fails it removes the shards it wrote,
+  as far as it can, and refuses.
+- `partition [--slugs] <list> <shard>...`: refuses unless the shard files hold
+  every name (or, with `--slugs`, mutant slug) of <list> once each between
+  them, and nothing else. It writes nothing. It is apart from `cut`, and reads
+  only the files it is given.
 - `digests <out> <key> <path>...`: hashes each regular file <path> with SHA-256
   and writes `<key> <sha256>` lines to <out>.
 - `patch-digests <mutants-dir> <slugs> <out>`: hashes `<mutants-dir>/<slug>.patch`
@@ -36,11 +38,12 @@ Python, by the runner alone. Standard library only. Ten subcommands:
 - `write-receipt <dest> <digests> <body> <seconds>`: writes one complete receipt
   atomically to <dest> without overwriting an existing entry; refuses with
   `already holds` if <dest> already exists.
-- `join <receipts> <dir> <digests> <bounds> <shards> <cut> <properties>
-  <witnesses> <mutants> <out>`: reads every `*.receipt` file in <receipts> and
-  refuses unless every part, pass shard, canary, witness, mutant, digest and run
-  count derived from the model, bounds and patches is present exactly once, in
-  the join's fixed check order; writes `runs`, `receipts` and `seconds` to <out>.
+- `join <receipts> <dir> <digests> <bounds> <shards> <cut> <mutant-shards>
+  <mutant-cut> <properties> <witnesses> <mutants> <out>`: reads every
+  `*.receipt` file in <receipts> and refuses unless every part, pass shard,
+  canary, witness, mutant shard, digest and run count derived from the model,
+  bounds and patches is present exactly once, in the join's fixed check order;
+  writes `runs`, `receipts` and `seconds` to <out>.
 
 Every subcommand writes its result only on success, `cut` after a failed write
 apart, to the path given, and prints nothing on stdout but a refusal: one
@@ -85,11 +88,11 @@ RECEIPT_KINDS = frozenset({
 USAGE = (
     "usage: verify-quint-model.py lists <model.json> <out> | files <dir> | "
     "same <a.json> <b.json> <name>... | mutants <dir> <out> | "
-    "cut <list> <n> <dir> | partition <list> <shard>... | "
+    "cut [--slugs] <list> <n> <dir> | partition [--slugs] <list> <shard>... | "
     "digests <out> <key> <path>... | patch-digests <mutants-dir> <slugs> <out> | "
     "write-receipt <dest> <digests> <body> <seconds> | "
-    "join <receipts> <dir> <digests> <bounds> <shards> <cut> <properties> "
-    "<witnesses> <mutants> <out>"
+    "join <receipts> <dir> <digests> <bounds> <shards> <cut> <mutant-shards> "
+    "<mutant-cut> <properties> <witnesses> <mutants> <out>"
 )
 
 
@@ -428,8 +431,8 @@ def read_text_lines(path, label):
     return text[:-1].split("\n")
 
 
-def read_names(path):
-    """The names in a file, one per line, every line a plain name."""
+def read_names(path, pattern=NAME, kind_label="plain name"):
+    """The items in a file, one per line, each matching `pattern`."""
     try:
         with open(path, encoding="utf-8", newline="") as handle:
             text = handle.read()
@@ -441,14 +444,14 @@ def read_names(path):
         raise Refused(f"{path} does not end with a newline")
     names = text[:-1].split("\n")
     for number, name in enumerate(names, 1):
-        if not NAME.fullmatch(name):
-            raise Refused(f"{path} line {number} is not a plain name: {name!r}")
+        if not pattern.fullmatch(name):
+            raise Refused(f"{path} line {number} is not a {kind_label}: {name!r}")
     return names
 
 
-def read_list(path):
+def read_list(path, pattern=NAME, kind_label="plain name"):
     """The list a cut is made from, which names nothing twice."""
-    names = read_names(path)
+    names = read_names(path, pattern=pattern, kind_label=kind_label)
     seen = set()
     for name in names:
         if name in seen:
@@ -457,13 +460,16 @@ def read_list(path):
     return names
 
 
-def cmd_cut(source, count, directory):
-    names = read_list(source)
+def cmd_cut(source, count, directory, slugs=False):
+    pattern = SLUG if slugs else NAME
+    kind_label = "mutant slug" if slugs else "plain name"
+    plural = "slugs" if slugs else "names"
+    names = read_list(source, pattern=pattern, kind_label=kind_label)
     if not COUNT.fullmatch(count):
         raise Refused(f"the shard count {count!r} is not a whole number from 1 up")
     # By length first: int() refuses a string of thousands of digits.
     if len(count) > len(str(len(names))) or int(count) > len(names):
-        raise Refused(f"{count} is more shards than the {len(names)} names in {source}")
+        raise Refused(f"{count} is more shards than the {len(names)} {plural} in {source}")
     shards = int(count)
     written = []
     try:
@@ -484,12 +490,11 @@ def cmd_cut(source, count, directory):
         raise Refused(f"cannot write the shards to {directory}: {error}") from error
 
 
-def cmd_partition(source, paths):
-    names = read_list(source)
+def check_partition_items(names, source, paths, pattern=NAME, kind_label="plain name"):
     listed = set(names)
     holder = {}
     for path in paths:
-        for name in read_names(path):
+        for name in read_names(path, pattern=pattern, kind_label=kind_label):
             if name not in listed:
                 raise Refused(f"{name}, in the shard {path}, is not in the list {source}")
             if holder.get(name) == path:
@@ -503,6 +508,13 @@ def cmd_partition(source, paths):
             f"{missing[0]} is in no shard, of the list {source}",
             *(f"nor is {name}" for name in missing[1:]),
         )
+
+
+def cmd_partition(source, paths, slugs=False):
+    pattern = SLUG if slugs else NAME
+    kind_label = "mutant slug" if slugs else "plain name"
+    names = read_list(source, pattern=pattern, kind_label=kind_label)
+    check_partition_items(names, source, paths, pattern=pattern, kind_label=kind_label)
 
 
 def sha256_file(path):
@@ -1014,7 +1026,7 @@ def check_join_part_ownership(
     expected_shard_names,
     expected_witnesses,
     witnesses_set,
-    instance_mutants,
+    expected_mutant_shard_slugs,
 ):
     """Check 7: each part holds what is its own, and nothing else."""
     for receipt in receipts:
@@ -1126,8 +1138,8 @@ def check_join_part_ownership(
                         "(belongs to another part)"
                     )
             elif info[0] == "mutants":
-                _tag, inst = info
-                want_slugs = instance_mutants[inst]
+                _tag, inst, k, _m = info
+                want_slugs = expected_mutant_shard_slugs[(inst, k)]
                 want_slug_set = set(want_slugs)
                 found_m = []
                 for item in items:
@@ -1153,7 +1165,7 @@ def check_join_part_ownership(
                         )
                 if len(found_m) != len(want_slugs) or set(found_m) != want_slug_set:
                     raise Refused(
-                        f"under {part_name} (in {path}), mutants do not match {inst} "
+                        f"under {part_name} (in {path}), mutants do not match {inst} shard {k} "
                         "(belongs to another part)"
                     )
 
@@ -1165,6 +1177,8 @@ def cmd_join(
     bounds_file,
     shards_file,
     cut_dir,
+    mutant_shards_file,
+    mutant_cut_dir,
     properties_file,
     witnesses_file,
     mutants_file,
@@ -1175,6 +1189,9 @@ def cmd_join(
     shard_instances, shards_map = read_instance_ints(shards_file, "shards")
     if set(shard_instances) != set(instances):
         raise Refused(f"{shards_file} does not list the same instances as {bounds_file}")
+    mutant_shard_instances, mutant_shards_map = read_instance_ints(
+        mutant_shards_file, "mutant-shards"
+    )
     expected_properties = read_list(properties_file)
     properties_set = set(expected_properties)
     expected_witnesses = read_list(witnesses_file)
@@ -1196,6 +1213,44 @@ def cmd_join(
             raise Refused(f"{slug} names {m_inst}, which is not in {bounds_file}")
         instance_mutants[m_inst].append(slug)
 
+    for inst in mutant_shard_instances:
+        if inst not in bounds_map:
+            raise Refused(f"{mutant_shards_file} names {inst}, which is not in {bounds_file}")
+        if not instance_mutants[inst]:
+            raise Refused(
+                f"{mutant_shards_map[inst]} is more shards than the 0 patches for {inst}"
+            )
+
+    expected_mutant_shard_slugs = {}
+    for inst in instances:
+        if not instance_mutants[inst]:
+            continue
+        if inst not in mutant_shards_map:
+            raise Refused(f"{mutant_shards_file} does not list {inst}")
+        m_shards = mutant_shards_map[inst]
+        if m_shards > len(instance_mutants[inst]):
+            raise Refused(
+                f"{m_shards} is more shards than the {len(instance_mutants[inst])} patches "
+                f"for {inst}"
+            )
+        m_shard_paths = [
+            os.path.join(mutant_cut_dir, inst, str(k)) for k in range(1, m_shards + 1)
+        ]
+        check_partition_items(
+            instance_mutants[inst],
+            mutants_file,
+            m_shard_paths,
+            pattern=SLUG,
+            kind_label="mutant slug",
+        )
+        for k, m_shard_path in enumerate(m_shard_paths, 1):
+            shard_slugs = tuple(read_list(m_shard_path, pattern=SLUG, kind_label="mutant slug"))
+            if shard_slugs != tuple(instance_mutants[inst][k - 1 :: m_shards]):
+                raise Refused(
+                    f"{m_shard_path} does not match the positional cut of {inst}'s mutants"
+                )
+            expected_mutant_shard_slugs[(inst, k)] = shard_slugs
+
     expected_parts = []
     part_info = {}
     for inst in instances:
@@ -1209,9 +1264,11 @@ def cmd_join(
         part_info[w_part] = ("witnesses", inst)
     for inst in instances:
         if instance_mutants[inst]:
-            m_part = f"{inst}.mutants-1of1"
-            expected_parts.append(m_part)
-            part_info[m_part] = ("mutants", inst)
+            m_shards = mutant_shards_map[inst]
+            for k in range(1, m_shards + 1):
+                m_part = f"{inst}.mutants-{k}of{m_shards}"
+                expected_parts.append(m_part)
+                part_info[m_part] = ("mutants", inst, k, m_shards)
 
     # Stage 0: list and parse every receipt (unknown kinds fail first).
     receipt_paths = list_receipt_paths(receipts_dir)
@@ -1242,7 +1299,7 @@ def cmd_join(
         expected_shard_names,
         expected_witnesses,
         witnesses_set,
-        instance_mutants,
+        expected_mutant_shard_slugs,
     )
 
     # Stage 8 (Check 6): total run count across all receipts.
@@ -1294,15 +1351,19 @@ def main(argv):
         cmd_mutants(argv[1], argv[2])
     elif len(argv) == 4 and argv[0] == "cut":
         cmd_cut(argv[1], argv[2], argv[3])
-    elif len(argv) >= 3 and argv[0] == "partition":
+    elif len(argv) == 5 and argv[0] == "cut" and argv[1] == "--slugs":
+        cmd_cut(argv[2], argv[3], argv[4], slugs=True)
+    elif len(argv) >= 3 and argv[0] == "partition" and argv[1] != "--slugs":
         cmd_partition(argv[1], argv[2:])
+    elif len(argv) >= 4 and argv[0] == "partition" and argv[1] == "--slugs":
+        cmd_partition(argv[2], argv[3:], slugs=True)
     elif len(argv) >= 4 and argv[0] == "digests":
         cmd_digests(argv[1], argv[2:])
     elif len(argv) == 4 and argv[0] == "patch-digests":
         cmd_patch_digests(argv[1], argv[2], argv[3])
     elif len(argv) == 5 and argv[0] == "write-receipt":
         cmd_write_receipt(argv[1], argv[2], argv[3], argv[4])
-    elif len(argv) == 11 and argv[0] == "join":
+    elif len(argv) == 13 and argv[0] == "join":
         cmd_join(*argv[1:])
     else:
         raise Refused(USAGE)
