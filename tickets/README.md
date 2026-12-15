@@ -82,7 +82,7 @@ snapshot.
 | T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
 | T67 | Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check (drafted by T48 at its Stop 2) | `T67-quint-leg-ceiling.md` | T56 | none | todo |
 | T68 | Run the Quint verification locally only for Quint work: one recipe decides, and the agent rules and tickets use it (decision 0028 amended) | `T68-quint-verify-only-for-quint-work.md` | T56 | none | todo |
-| T69 | Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer | `T69-distributed-tracing-research.md` | none | none | todo |
+| T69 | Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer | `T69-distributed-tracing-research.md` | none | none | done |
 | T70 | Land per-version W3C trace_context propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (decision 0033, ruled) | `T70-trace-context-propagation.md` | T60, T69 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04

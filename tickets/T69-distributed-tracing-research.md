@@ -1,7 +1,7 @@
 ---
 id: T69
 title: "Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t69-distributed-tracing-research
@@ -3248,3 +3248,28 @@ Quoted verbatim from the maintainer's Stop 5 answers on 2026-12-15:
   - Once the manager returns the passing outputs, quote them under their commit, set
     `status: done` in `tickets/T69-distributed-tracing-research.md` and `tickets/README.md`,
     and push the final commit.
+
+### Final gate (at `742cbfc`, 2026-12-15; `status: done`)
+
+Manager-run locally on 2026-12-15 at `742cbfc` (`origin/quint-spec` = `23f2ebb` is an
+ancestor):
+
+- `prek run shell-fences --files tickets/T69-distributed-tracing-research.md tickets/T70-trace-context-propagation.md tickets/README.md --verbose`:
+  exit `0`, `"shell-fences: checked 4 fences across 3 in-scope files (0 done skipped)"`.
+- `just check-docs`: exit `0`, `"Validated 60 pages and 61 canonical topics."`.
+- `just check`: exit `0`, last line `"All checks passed and the worktree is unchanged."`.
+- `git status --short --untracked-files=all`: empty.
+- `git diff --no-renames --name-only origin/quint-spec...HEAD`: lists exactly the nine
+  allowed files (`docs/README.md`,
+  `docs/decisions/0033-distributed-tracing-context-propagation.md`,
+  `docs/decisions/README.md`, `docs/explanation/distributed-tracing.md`,
+  `docs/explanation/prior-art.md`, `docs/manifest.yml`, `tickets/README.md`,
+  `tickets/T69-distributed-tracing-research.md`,
+  `tickets/T70-trace-context-propagation.md`).
+- **Running-service confirmation of positional JSON arrays (manager, 2026-12-15,
+  `target/debug/pachinko`):** confirmed on the running service that `POST /records`
+  accepts positional JSON arrays — for example, body `[[["p","k3",1,"YQ=="]]]` answers
+  `200 {"outcomes":["new_key"]}`. This predates `T69` and is out of its scope; it goes to
+  the maintainer as a possible separate ticket.
+- **Closure:** set `status: done` in `tickets/T69-distributed-tracing-research.md` and
+  `tickets/README.md` with no other change.
