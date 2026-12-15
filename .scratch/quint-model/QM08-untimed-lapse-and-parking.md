@@ -19,6 +19,18 @@ join, a joined set or a publisher id speaks of a model that no longer has one. T
 recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
 (`quint/verify.txt`).
 
+**Note of 2026-12-12.** T47 landed. The control for a config-bound mutant is ruled (T47,
+stop 3, 2026-12-11): `init` requires the bound, as it requires `max_pull_batch >= 1`
+today, and the patch both sets the constant out of its bound and drops that conjunct
+from `init`. It models a start rule that forgets the bound, and the property over the
+constant catches it in state 0. `quint/mutants/qm05-zero-pull-batch.patch` is the
+pattern. `qm08-zero-expiry-limit` takes it, with `max_consecutive_expiries >= 1` as its
+`init` conjunct. The probe need not be run again: T47's hand-back quotes its four runs
+(`tickets/T47-start-rule-and-config-bounds.md`, step 7). With the constant broken and
+the conjunct kept, Apalache ends in `error: reached a deadlock` at an empty `[State 0]`
+and exits 1, and the recipe refuses that as a catch, even beside a cross mark on the
+property's name.
+
 After QM07 the model in `quint/pachinko.qnt` (created by QM02) holds 25 of the Allium's
 32 rules. A lease ends in one way only, by a release, and a pocket is queued, leased or
 idle. Nothing lapses, so no pocket parks, `consecutive_expiries` is not in the state, and

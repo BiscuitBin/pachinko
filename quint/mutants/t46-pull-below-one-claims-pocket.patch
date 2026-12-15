@@ -4,7 +4,7 @@
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
 @@ -430,8 +430,6 @@
-     // when: Pull(consumer, limit)
+     // when: Pull(queue, consumer, limit)
      // requires: not exists Lease{consumer: consumer, status: active}
      consumer_active_leases(s, consumer).size() == 0,
 -    // requires: limit >= 1

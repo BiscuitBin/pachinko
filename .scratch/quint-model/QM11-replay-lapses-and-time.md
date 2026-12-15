@@ -19,6 +19,13 @@ join, a joined set or a publisher id speaks of a model that no longer has one. T
 recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
 (`quint/verify.txt`).
 
+**Note of 2026-12-12.** T47 landed and gave `Queue.latest` its first value:
+`StartDeployment` sets it to `earliest_timestamp()`, a floor at or before every clock
+reading, taken with no clock read. The Rust holds it as `Timestamp::default()`, 0 ms,
+and the double as `None`. So the specification does not leave `latest` unset, and the
+first value is no longer T47's to choose: where the text below allows for a `none` or
+`unset` value "per T47", only the model's own choice in QM09 can bring one in.
+
 Two tickets come before this one. QM09 gave the model in `quint/pachinko.qnt` the clock:
 `now`, every timestamp, the three TTLs, both decay rules, and the actions
 `advance(millis)` and `tick` in `step`. Depending on QM09's Open point (`T55-1` finding B3)
