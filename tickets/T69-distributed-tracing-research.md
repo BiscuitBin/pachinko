@@ -2891,6 +2891,34 @@ test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
     updated status text in both files rather than a bare `Landed` token.
   - `B12` (valid): placed `just check-toolchain` before the baseline `just check` at Step 0
     (and in Verification) with the `CONVENTIONS.md` §13 `PATH` note.
-- **MANAGER TO RUN (on Pre-Stop-5 fix commit):**
-  - `just check-docs`
-  - `just check`
+- **Manager gate at `02ee7b2` (2026-12-15):**
+  - `just check-docs` exited `0`.
+  - `just check` exited `0`: `"All checks passed and the worktree is unchanged."`
+  - `git status --short --untracked-files=all`: empty.
+
+#### Stop 5 answers from the maintainer (2026-12-15, question dialog)
+
+Quoted verbatim from the maintainer's Stop 5 answers on 2026-12-15:
+
+1. **Follow-up ticket `T70` text and `tickets/README.md` additions (`T71` unused):**
+   `"Approve and commit (Recommended)"` — commit `tickets/T70-trace-context-propagation.md`
+   exactly as last pasted (real Markdown), plus its `tickets/README.md` Index row and
+   dependency-graph prose and lines; `T71` remains unused.
+2. **Proceed to Step 13 (close out):**
+   `"Yes, close it out (Recommended)"` — perform Step 13: fetch `quint-spec` and the spike
+   branch by exact ref, merge `origin/quint-spec`, resolve conflicts keeping both sides'
+   rows, reconcile every page and fact the merge moved, complete the hand-back while
+   leaving `status: todo`, and hand back for `prek run shell-fences` before setting `done`.
+
+- **Fresh exact-ref collision check before committing `T70` (2026-12-15):**
+  - `git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec'` exited `0`;
+    `origin/quint-spec` is at `5d4b9fb` (`5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915`).
+  - `git fetch origin '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'`
+    exited `0`; `origin/spike/t69-trace-propagation` is at `46b28f1`
+    (`46b28f1a0420888a6dcb4c06c725b4b7120fc622`).
+  - Confirmed on `origin/quint-spec` (`5d4b9fb`) that `0033`, `T70` and `T71` are still
+    **free** (zero matching files in `docs/decisions/` or `tickets/`, zero `0033` row in
+    `docs/decisions/README.md`, zero `T70` or `T71` row in `tickets/README.md`).
+- **Committed follow-up ticket:** wrote `tickets/T70-trace-context-propagation.md`
+  verbatim from the approved Stop 5 draft and added its Index row and dependency-graph
+  prose and lines to `tickets/README.md` (`T71` unused).

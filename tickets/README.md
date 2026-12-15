@@ -81,6 +81,7 @@ snapshot.
 | T56 | CI runs only what a pull request touches: no Quint job for a pull request that changes nothing the Quint jobs read, and a finding on the timed-out part (decision 0028) | `T56-ci-run-what-changed.md` | none | none | todo |
 | T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
 | T69 | Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer | `T69-distributed-tracing-research.md` | none | none | todo |
+| T70 | Land per-version W3C trace_context propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (decision 0033, ruled) | `T70-trace-context-propagation.md` | T60, T69 | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
@@ -111,17 +112,20 @@ from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait 
 and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
 0025, T43's ruled record, one after the other; T53 explores a note of the
 maintainer's that T43 set apart, and T60 lands T53's ruling of 2026-12-10 (decision
-0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record:
+0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record. T69 researches
+distributed tracing and records the 2026-12-12 Option C ruling (decision 0033), and T70
+lands it end to end after T60 and T69 (T71 is unused):
 
 ```text
 T41 ── T42 ── T55
 T43 ─┬─ T46
      ├─ T47
      ├─ T48 ──────────────┐
-     ├─ T50 ── T51 ── T52 ┼─ T60
-     └─ T53 ──────────────┘
-T44 ── T48
-T45 ── T54
+     ├─ T50 ── T51 ── T52 ┼─ T60 ─┬─ T70
+     └─ T53 ──────────────┘       │
+T44 ── T48                        │
+T45 ── T54                        │
+T69 ──────────────────────────────┘
 ```
 
 The graph was acyclic: T00, then six wave-1 lanes, then T11, then wave 2, then T19 and
