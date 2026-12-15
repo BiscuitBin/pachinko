@@ -2919,6 +2919,72 @@ Quoted verbatim from the maintainer's Stop 5 answers on 2026-12-15:
   - Confirmed on `origin/quint-spec` (`5d4b9fb`) that `0033`, `T70` and `T71` are still
     **free** (zero matching files in `docs/decisions/` or `tickets/`, zero `0033` row in
     `docs/decisions/README.md`, zero `T70` or `T71` row in `tickets/README.md`).
-- **Committed follow-up ticket:** wrote `tickets/T70-trace-context-propagation.md`
-  verbatim from the approved Stop 5 draft and added its Index row and dependency-graph
-  prose and lines to `tickets/README.md` (`T71` unused).
+- **Committed follow-up ticket (`bec5885`):** wrote
+  `tickets/T70-trace-context-propagation.md` verbatim from the approved Stop 5 draft and
+  added its Index row and dependency-graph prose and lines to `tickets/README.md` (`T71`
+  unused).
+
+### Step 13 — Closing merge of `origin/quint-spec`, reconciliation and fence-lint hand-back (2026-12-15; `status: todo`)
+
+- **Authorised exact-ref fetches (2026-12-15):**
+  - `git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec'` exited `0`
+    (`origin/quint-spec` at `5d4b9fb` / `5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915`).
+  - `git fetch origin '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'`
+    exited `0` (`origin/spike/t69-trace-propagation` at `46b28f1` /
+    `46b28f1a0420888a6dcb4c06c725b4b7120fc622`).
+- **Merge commit `8bce2b8` (`origin/quint-spec` `5d4b9fb` into
+  `ticket/t69-distributed-tracing-research`; no rebase, no force-push):**
+  - `docs/explanation/prior-art.md` auto-merged cleanly, preserving upstream's `T48`
+    Option A ruling paragraph, `T46` `PullClaimsNothing` / `nothing_claimed` table update
+    and `T51` landed-answers note alongside `T69`'s distributed-tracing section.
+  - `tickets/README.md` merge conflict resolved keeping both sides' rows: `T46`, `T47`,
+    `T48` and `T51` as `done`, `T67` and `T68` from `origin/quint-spec`, and `T69` and
+    `T70` in numerical order, plus the updated dependency-graph prose and ASCII graph.
+  - Protected paths match `origin/quint-spec` exactly
+    (`git diff --cached --quiet origin/quint-spec -- docs/specs crates quint double Cargo.toml Cargo.lock`
+    exited `0`), and `git diff --no-renames --name-only origin/quint-spec...HEAD` lists
+    only the 9 allowed files.
+- **Moved facts from `6778e9b..5d4b9fb` (`T51` `2df967e`, `T46` `6229110`, `T48` `f965553`,
+  `T47` `5d4b9fb`) reconciled:**
+  - **`T51` (action answers, now `done`):** `Queue::release` now returns
+    `Result<(PocketFate, LeaseId), LeaseActionError>` instead of `(PocketFate, Lease)`
+    (updated in `docs/explanation/distributed-tracing.md` Question 6 comparison table;
+    already reflected in `T69` Step 12 impact list and `T70`). `Queue::ack` and
+    `Queue::nack` now return `Result<Timestamp, LeaseActionError>` (`SettleOutcome`
+    removed); `PullOutcome::Batch` carries `expires_at`; HTTP `/ack` and `/nack` answer
+    `{"expires_at": ...}`, `/release` answers `{"pocket": ..., "lease_id": ...}`, and
+    `/pull` batches carry `"expires_at"`.
+  - **`T46` (`PullClaimsNothing`, now `done`):** `Pull` without a lease and `limit < 1`
+    fires `PullClaimsNothing` (`PullOutcome::NothingClaimed`, HTTP
+    `200 {"outcome": "nothing_claimed"}`), while `PullClaimsFrontPocket` requires
+    `limit >= 1`. Under an active lease (`PullWithinLease`), `limit <= 0` still extends
+    the lease and returns an empty batch, so `docs/explanation/distributed-tracing.md`'s
+    lease-read note on `limit: 0` under a held lease stays accurate.
+  - **`T48` (signed 64-bit rank bound, now `done`):** `docs/specs/pachinko.allium` adds
+    `valid_rank` (`-2^63` to `2^63 - 1`) and `RankOutOfRange`; HTTP `PUT` and
+    `POST /records` refuse out-of-range or non-integer ranks at JSON deserialisation with
+    `400 bad_request` before reaching the owner task (`S112`, reflected in
+    `docs/explanation/distributed-tracing.md` Question 7 item 5). `quint/verify.txt`
+    raised `pachinko_walk pass-shards` from `10` to `22` (`.github/workflows/ci.yml`
+    updated to 22 shards) and drafted `T67` and `T68` (already reflected in `T70`).
+  - **`T47` (`StartDeployment` config bounds, now `done`):** `docs/specs/pachinko.allium`
+    adds `StartDeployment` and `ConfigRefused`, `crates/libpachinko/src/config.rs` and
+    `crates/pachinko/src/config.rs` validate the five spec config bounds together, and
+    `double/pachinko_double/start.py` mirrors it (`S113`, `S114`; already reflected in
+    `T70`).
+  - Updated `docs/explanation/distributed-tracing.md` (`Current state`) to state that
+    `T51`, `T48`, `T46` and `T47` have landed while `T60`, `T52` and deferred `T39` remain
+    pending or deferred.
+  - Confirmed `docs/decisions/0033-distributed-tracing-context-propagation.md` and
+    `tickets/T70-trace-context-propagation.md` match the merged `5d4b9fb` tree without
+    alteration (`T70` stays verbatim as approved at Stop 5).
+  - Confirmed zero outward URLs in `docs/explanation/prior-art.md` changed since `58b2f27`
+    (the commit covered by Stop 2's passing `just check-links-online` run).
+- **Clean-worktree and status discipline:** no scratch or probe file is tracked (`ai_tmp/`
+  is gitignored). `status:` remains **`todo`** in both
+  `tickets/T69-distributed-tracing-research.md` and `tickets/README.md` until the manager
+  runs the shell-fence lint below.
+- **MANAGER TO RUN (before setting `status: done` and before `T69-2`):**
+  - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md tickets/T70-trace-context-propagation.md`
+  - `just check-docs`
+  - `just check`

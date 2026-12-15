@@ -64,10 +64,12 @@ Four facts about today's specification and service bound every option below:
   despite `hyper`'s 417,792-byte `DEFAULT_MAX_BUFFER_SIZE` constant; that interaction was
   not explained from local source and stays noted as observed behaviour.
 
-Any change to publish, pull, lease view or settle bodies also intersects pending tickets:
-record-name and single-publish route changes (`PUT /records/{*name}` and `pocket_key` on
-`ack`/`nack`), action answer shapes, decision 0025's named refusal ordering, the signed
-64-bit rank bound, and the deferred read-only shed-queue listing ruling discussed under
+Action answer shapes (`T51`), the signed 64-bit rank bound (`T48`), `PullClaimsNothing`
+(`T46`) and `StartDeployment` config bounds (`T47`) have landed; any change to publish,
+pull, lease view or settle bodies still intersects pending or deferred tickets:
+record-name and single-publish route changes (`T60`: `PUT /records/{*name}` and
+`pocket_key` on `ack`/`nack`), decision 0025's named refusal ordering (`T52`), and the
+deferred read-only shed-queue listing ruling (`T39`) discussed under
 [Shed retention](#shed-retention).
 
 ## Best-practice synthesis (Question 1)
@@ -592,7 +594,7 @@ emission in `crates/pachinko`, D1 by construction) are:
 | --- | --- | --- |
 | `libpachinko` purity and gates | Zero new crates, zero new effect traits, zero changes to `scripts/check-effects.sh` or `crates/libpachinko/clippy.toml` | Requires a new decision record first ([Decision 0003](../decisions/0003-effects-behind-traits.md)), a spec-named trait in `pachinko.allium`, a deterministic fake, a service adapter, and a mechanical ban in `libpachinko` (either a `clippy.toml` `disallowed-*` entry or a crate ban in `scripts/check-effects.sh`) **plus** a proving fixture line in `tests/fixtures/effects-violation/` ([Decision 0008](../decisions/0008-std-library.md)) |
 | Coupling and specification impact | Keeps tracing out of `pachinko.allium` and `quint/pachinko.qnt`, and keeps `libpachinko`'s module graph inside gate 7's coupling limits ([Architecture](architecture.md#the-library)); but richer pure outcomes that change a settled result are a specification change: `TickReport` is fixed by `@guarantee TickReportsLeasesAndCounts` (the lapsed leases and two decay counts, "and nothing else"), so per-record lapse links need either a separate pure observation value or a ruling to change that guarantee | Pulls observability concerns into `pachinko.allium` and adds another seam module / generic parameter to `Queue<R, C, L, ...>` |
-| Outcome granularity today | `crates/pachinko/src/actor.rs` already logs from `TickReport`; however, `PublishOutcome::Superseded` currently folds `Supersede` and `DeferBehindHeldVersion` into one variant; `Queue::release` returns `(PocketFate, Lease)` and `TickReport` returns the lapsed leases plus counts of decayed superseded records and dead letters; neither names the records each lease end freed (the per-record `Freed` transitions). Rule-level spans or per-record lapse links need richer pure outcome data returned by `libpachinko` (still plain values, no effect) | Can emit callbacks inline during `Queue` rules without widening return types, at the cost of mixing side-effect hooks into every state transition |
+| Outcome granularity today | `crates/pachinko/src/actor.rs` already logs from `TickReport`; however, `PublishOutcome::Superseded` currently folds `Supersede` and `DeferBehindHeldVersion` into one variant; `Queue::release` returns `(PocketFate, LeaseId)` and `TickReport` returns the lapsed leases plus counts of decayed superseded records and dead letters; neither names the records each lease end freed (the per-record `Freed` transitions). Rule-level spans or per-record lapse links need richer pure outcome data returned by `libpachinko` (still plain values, no effect) | Can emit callbacks inline during `Queue` rules without widening return types, at the cost of mixing side-effect hooks into every state transition |
 | Owner-task channel crossing | HTTP handlers send a `Command` + `oneshot` across `actor.rs`'s bounded 1,024-slot tokio `mpsc` channel. Carrying the handler's span/context on `Command` lets the owner task link HTTP receive time to queue application without holding a lock | Still requires threading the caller's span/context into every `Queue` method call across the same `mpsc` channel |
 | Throughput sensitivity ([Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)) | Decision 0019 measured that one per-request `INFO` log line cut publish throughput by roughly a third. That measured a log line; it does not measure span allocation or export cost under either architecture. Under D1, span emission can stay completely disabled by default (zero allocation on the owner task) and run exporter I/O asynchronously off the owner task | Passing a trait object or generic observer into every `Queue` operation still touches the serialized owner task on every rule, and whatever the observer does runs inside the serialized owner task; whether it allocates (a counter or a preallocated buffer need not) and what it costs are benchmark questions for the chosen implementation |
 
@@ -695,9 +697,10 @@ Step 2's live probe separated two distinct failure layers:
 [Decision 0025](../decisions/0025-caller-contract.md) draws a sharp line between
 **transport/wire-shape refusals** (checked before the owner task runs) and **domain
 refusals** (checked by `libpachinko` in rule order). On `POST /records` today, transport
-checks run in order: `413 body_too_large` -> JSON deserialization
-(`400 bad_request`, `records[n]` path) and non-empty `records` -> `413 too_many_rows` ->
-base64 decode (`400 bad_request`, `row N:`) -> `413 payload_too_large` (`row N`)
+checks run in order: `413 body_too_large` -> JSON deserialization (`400 bad_request`,
+including unknown fields and out-of-range or non-integer ranks, `records[n]` path) and
+non-empty `records` -> `413 too_many_rows` -> base64 decode (`400 bad_request`,
+`row N:`) -> `413 payload_too_large` (`row N`)
 ([HTTP API](../reference/http-api.md#batch-publish)).
 
 Ruled in [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md):
