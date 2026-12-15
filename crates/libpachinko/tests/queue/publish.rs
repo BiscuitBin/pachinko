@@ -203,6 +203,7 @@ fn a_stale_publish_is_shed_not_applied_and_not_an_error() {
 
 // scenario: S017
 // obligation: rule-failure.DropStalePublish.4
+// obligation: guarantee.PublishRefusals
 // No rule covers an equal rank, so the publish is refused with `EqualRank` and
 // changes nothing, whatever its payload: decided on 2026-11-16, closing open
 // question 1.
@@ -548,6 +549,7 @@ fn a_publish_onto_a_held_record_is_judged_alike_whether_it_is_unsettled_acked_or
 // obligation: rule-failure.Supersede.4
 // obligation: rule-failure.DeferBehindHeldVersion.4
 // obligation: rule-failure.DropStalePublish.4
+// obligation: guarantee.PublishRefusals
 #[test]
 fn publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferred_then_stale() {
     let (mut fixture, _) = held_and_marked(Mark::Unsettled);
@@ -585,6 +587,7 @@ fn publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferr
 // scenario: S098
 // obligation: rule-failure.Supersede.4
 // obligation: rule-failure.DropStalePublish.4
+// obligation: guarantee.PublishRefusals
 #[test]
 fn an_equal_rank_publish_leaves_the_latest_time_alone() {
     let mut fixture = Fixture::new();

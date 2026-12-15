@@ -5,7 +5,7 @@ The rules that share the `Publish` trigger have disjoint guards. Each answers a
 rule requires `valid_rank(rank)` (`-2^63 <= rank <= 2^63 - 1`), and no rule
 covers a rank equal to the stored rank, so either publish reaches the table's
 answer when no guard holds: `RankOutOfRange` is checked first (`PublishRefusals`,
-decision 0025), then `EqualRankRefused` (spec note N11). The stored rank is
+decision 0025), then `EqualRank` (spec note N11). The stored rank is
 `record.rank` whatever the record's state: on a held record it is the newest
 version's, not the held one's.
 
@@ -40,7 +40,7 @@ from .model import (
     SupersededRecord,
     valid_rank,
 )
-from .refusals import EqualRankRefused, RankOutOfRange, Refusal
+from .refusals import EqualRank, RankOutOfRange, Refusal
 from .rules import SPECIFICATION, NoGuardHolds, Rule, Table
 
 if TYPE_CHECKING:
@@ -315,10 +315,10 @@ def _revive_parked_pocket(view: View, outcome: "Outcome", event: PocketTouched) 
 
 
 def _publish_refusal(view: View, trigger: Publish) -> Refusal:
-    """`RankOutOfRange` first (`PublishRefusals`), then `EqualRankRefused` (spec note N11)."""
+    """`RankOutOfRange` first, then `EqualRank` (`PublishRefusals`, decision 0025; N11)."""
     if not valid_rank(trigger.rank):
         return RankOutOfRange(trigger.pocket_key, trigger.record_key, trigger.rank)
-    return EqualRankRefused(trigger.pocket_key, trigger.record_key, trigger.rank)
+    return EqualRank(trigger.pocket_key, trigger.record_key, trigger.rank)
 
 
 PUBLISH = SPECIFICATION.register(

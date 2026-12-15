@@ -153,10 +153,11 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         }
     }
 
-    /// The guards every lease action shares, in the order of the rules'
-    /// `requires`: the lease is active, and it is the consumer's. No guard asks
-    /// whether the consumer id was sent before. Reads nothing but the registry,
-    /// never the clock. Returns the lease's pocket key.
+    /// The guards every lease action shares, in `LeaseActionRefusals` order
+    /// (decision 0025): an active lease has the id (`LeaseNotActive`), then it is
+    /// the consumer's (`LeaseNotYours`). No guard asks whether the consumer id
+    /// was sent before. Reads nothing but the registry, never the clock. Returns
+    /// the lease's pocket key.
     pub(super) fn authorise(
         &self,
         consumer_id: &ConsumerId,

@@ -1,0 +1,14 @@
+# mutant: publishRefusal answers NoAnswer instead of RankOutOfRange when a publish's rank is out of range
+# instance: pachinko_walk
+# property: PublishRefusals_RankOutOfRange
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -380,7 +380,7 @@
+   // before QM07).
+   pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+     if (not(valid_rank(rank)))
+-      RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
++      NoAnswer
+     else if (s.records.keys().contains((pocket_key, record_key))) {
+       if (s.records.get((pocket_key, record_key)).rank == rank)
+         EqualRank({ pocket_key: pocket_key, record_key: record_key, rank: rank })

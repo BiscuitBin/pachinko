@@ -430,8 +430,8 @@ impl Model {
         }
     }
 
-    /// The guards every lease action shares, in the rules' order: the lease is
-    /// active, then it is the consumer's.
+    /// The guards every lease action shares, in `LeaseActionRefusals` order: an
+    /// active lease has the id, then it is the consumer's.
     fn authorise(
         &self,
         consumer: &ConsumerId,
@@ -454,12 +454,12 @@ impl Model {
     }
 
     /// `AckMarksRecord` and `AckRepeats`, or with `Mark::Nacked` the two nack
-    /// rules. The guards come first and read no clock: the lease is the consumer's
-    /// and active, the record is held, and it is not marked the other way. A first
-    /// `AckMarksRecord`, `AckRepeats`, `NackMarksRecord` or `NackRepeats`: a first
-    /// mark extends the lease, sets the mark, stamps `nacked_at` for a nack and
-    /// resets the pocket's `consecutive_expiries`; a repeat only extends the lease.
-    /// Nothing is removed and no entry is made.
+    /// rules. The guards come first in `LeaseActionRefusals` order and read no
+    /// clock: an active lease has the id, it is the consumer's, the record is
+    /// held, and it is not marked the other way. A first mark extends the lease,
+    /// sets the mark, stamps `nacked_at` for a nack and resets the pocket's
+    /// `consecutive_expiries`; a repeat only extends the lease. Nothing is
+    /// removed and no entry is made.
     pub(super) fn mark(
         &mut self,
         (mark, consumer, lease, key): (Mark, &ConsumerId, LeaseId, &RecordKey),
