@@ -325,7 +325,7 @@ module pachinko {
     if (minRank <= r) r <= maxRank else false
 
   pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(pocket_key, record_key, rank, payload)
+    // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
     // requires: not exists Pocket{key: pocket_key}
@@ -333,7 +333,7 @@ module pachinko {
   }
 
   pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(pocket_key, record_key, rank, payload)
+    // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
@@ -344,7 +344,7 @@ module pachinko {
   }
 
   pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(pocket_key, record_key, rank, payload)
+    // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
@@ -361,7 +361,7 @@ module pachinko {
   }
 
   pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-    // when: Publish(pocket_key, record_key, rank, payload)
+    // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
@@ -478,7 +478,7 @@ module pachinko {
   }
 
   pure def guard_PullWithinLease(s: State, consumer: str, limit: int): bool = and {
-    // when: Pull(consumer, limit)
+    // when: Pull(queue, consumer, limit)
     // let lease = Lease{consumer: consumer, status: active}
     // requires: exists lease
     consumer_active_leases(s, consumer).size() > 0,
@@ -497,7 +497,7 @@ module pachinko {
     last_id + 1
 
   pure def guard_PullClaimsFrontPocket(s: State, consumer: str, limit: int): bool = and {
-    // when: Pull(consumer, limit)
+    // when: Pull(queue, consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
     // requires: limit >= 1
@@ -523,7 +523,7 @@ module pachinko {
   }
 
   pure def guard_PullFindsNoPocket(s: State, consumer: str, limit: int): bool = and {
-    // when: Pull(consumer, limit)
+    // when: Pull(queue, consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
     // requires: limit >= 1
@@ -534,7 +534,7 @@ module pachinko {
   }
 
   pure def guard_PullClaimsNothing(s: State, consumer: str, limit: int): bool = and {
-    // when: Pull(consumer, limit)
+    // when: Pull(queue, consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
     // requires: limit < 1
@@ -961,7 +961,7 @@ module pachinko {
           }),
           // ensures: queue.next_position = position + 1
           state.next_position == prev.next_position + 1,
-          // ensures: PocketTouched(pocket_key: pocket_key)
+          // ensures: PocketTouched(queue: queue, pocket_key: pocket_key)
           // No rule answers it yet: no pocket is idle or parked.
           // Frame.
           state.last_lease_id == prev.last_lease_id,
@@ -1003,7 +1003,7 @@ module pachinko {
             position: prev.records.get((taken.pocket, taken.key)).position,
             status: prev.records.get((taken.pocket, taken.key)).status,
           }),
-          // ensures: PocketTouched(pocket_key: pocket_key)
+          // ensures: PocketTouched(queue: queue, pocket_key: pocket_key)
           // No rule answers it yet: no pocket is idle or parked.
           // Frame.
           state.next_position == prev.next_position,
