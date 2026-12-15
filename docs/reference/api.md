@@ -71,7 +71,13 @@ a value between threads, copy it or print it. Public structs and enums are
 invariants of [the agent contract](agent-contract.md). Every refusal is a variant of a
 `thiserror` enum for its operation (`PublishError`, `PullError`, `LeaseActionError`,
 `ConfigError`), and an outcome that is not a refusal, such as
-`NoPocketAvailable`, is a variant of the operation's outcome instead. A pull that
+`NoPocketAvailable` or `NothingClaimed`, is a variant of the operation's outcome instead. A start whose config
+breaks one or more specification bounds fails with
+`ConfigError::ConfigRefused(ConfigViolations)`, whose `bounds()` lists every broken
+`ConfigBound` in the specification's declared order; `ConfigBuilder` and `Config::check`
+share that one checked construction path, and a successful `Queue::new` starts at
+`next_position = 0`, `latest = Timestamp::from_millis(0)` (`earliest_timestamp()`, with
+no clock read) and `last_lease_id = 0`. A pull that
 claims a pocket can fail with `PullError::LeaseId`, which carries a `LeaseIdError`
 (a source defect or claim-time boundary rather than a contract refusal): `Exhausted`
 when no version 7 UUID exists above the last granted id, `TimestampOutOfRange` when the
@@ -80,7 +86,8 @@ an id at or below the last granted id, and `NotUuidV7` when the source returns a
 whose version is not 7 or whose variant is not `0b10`.
 
 `libpachinko`'s public API has three surfaces, and each item has one path. The crate
-root is the caller's, and one `use libpachinko::{…}` names all of it: `version`, `Config`
+root is the caller's, and one `use libpachinko::{…}` names all of it: `version`, `Config`,
+`ConfigBuilder`, `ConfigBound`, `ConfigViolations`,
 and `Queue` with `publish`, `pull`, `lease_view`, the four lease actions and `tick`,
 beside every value those take, return or refuse with. The seam modules hold the
 effect traits `clock::Clock` and `lease_ids::LeaseIds` beside their fakes
@@ -94,13 +101,15 @@ caller sends: nothing registers it, so `pull` accepts an id the first time it is
 and `lease_view` returns `None` for any id with no active lease and refuses nothing.
 
 The lease actions each name the consumer id and the `LeaseId` its pull returned, and
-each refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark the held record and return a
-`SettleOutcome`, `Acked` or `Nacked`, a repeat answering as the first mark did; the
-other mark is refused with `MarkConflict`. The record stays held, and
-`lease_view` exposes the active lease's `lease_id` beside its pocket key, expiry and
-each held record's `Mark` in a `MarkedRecord`, until the lease ends.
-`renew` returns the lease's new `expires_at`, a `Timestamp`. `release` returns a
-`PocketFate`, `Queued` or `Idle`, with the ended `Lease`. `tick` advances the queue's
+each refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark
+the held record and return the lease's new `expires_at`, a `Timestamp`, for a first
+mark and a repeat alike; the other mark is refused with `MarkConflict`. The record stays
+held, and `lease_view` exposes the active lease's `lease_id` beside its pocket key,
+expiry and each held record's `Mark` in a `MarkedRecord`, until the lease ends. `renew`
+also returns the lease's new `expires_at`, a `Timestamp`. `release` returns a pair of
+`PocketFate`, `Queued` or `Idle`, and the ended lease's `LeaseId`; the ended `Lease`
+itself is not returned there, though a lapse still puts ended `Lease`s in `TickReport`.
+`tick` advances the queue's
 latest time to `max(now, latest)`, lapses due leases earliest `expires_at` first with
 ties in grant order, decays due superseded records then dead letters earliest
 `expires_at` first then creation order, refuses nothing, and returns a `TickReport`: the

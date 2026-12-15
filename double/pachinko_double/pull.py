@@ -2,23 +2,25 @@
 
 A pull is one outcome. Its rule computes the batch from the state before the
 pull, emits `Handed` for each record of the batch, and answers `Batch` (or
-`NoPocketAvailable`) through `Outcome.answer`. `HoldRecord` answers each
-`Handed` and moves that record to held. The checker runs once, after every
-`Handed` has been answered (queue.py).
+`NoPocketAvailable`, or `NothingClaimed`) through `Outcome.answer`. `HoldRecord`
+answers each `Handed` and moves that record to held. The checker runs once,
+after every `Handed` has been answered (queue.py).
 
 The batch is `oldest(pocket.queued_records, r => r.position,
 min(limit, config.max_pull_batch))`: the queued records with the smallest
 position, in that order, all of them when the size exceeds their count and
-none when it is not positive.
+none when it is not positive. Only `PullWithinLease` reaches `oldest` with a
+limit below 1; a consumer with no active lease and `limit < 1` is answered
+`NothingClaimed` by `PullClaimsNothing` and claims no pocket.
 
-The three Pull rules have disjoint guards. In a state that holds the
+The four Pull rules have disjoint guards. In a state that holds the
 invariants one of them always holds, so the Pull table's refusal,
 `PullRefused`, is unreachable through `Queue` (spec note N14). `Handed` with
 no guard holding is a defect.
 
 A lease id is drawn only by `PullClaimsFrontPocket`'s effect, which runs only
-once its guard holds, so a refused pull, a pull within a lease and a pull
-that finds no pocket draw none (spec note N15).
+once its guard holds, so a refused pull, a pull within a lease, a pull that
+finds no pocket and a pull that claims nothing draw none (spec note N15).
 """
 
 from collections.abc import Iterable
@@ -26,7 +28,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .inspection import View
-from .model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
+from .model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus, Timestamp
 from .refusals import PullRefused
 from .rules import SPECIFICATION, NoGuardHolds, Rule, Table
 
@@ -52,24 +54,33 @@ class Handed:
 
 @dataclass(frozen=True)
 class Batch:
-    """What a pull hands back: `Batch(consumer, lease, pocket, records)`.
+    """What a pull hands back: `Batch(consumer, lease, pocket, expires_at, records)`.
 
     `consumer` is the consumer's id, `lease` the lease's id (spec note N05),
-    `pocket` the pocket's key, and `records` the batch's records, oldest
-    first, as they stood before the pull: the records `HoldRecord` then
-    moves to held. Their key, rank and payload are what the consumer was
-    handed; their status is the one they had before the pull (spec note N13).
+    `pocket` the pocket's key, `expires_at` the lease's expiry as the pull left
+    it, and `records` the batch's records, oldest first, as they stood before
+    the pull: the records `HoldRecord` then moves to held. Their key, rank and
+    payload are what the consumer was handed; their status is the one they had
+    before the pull (spec note N13).
     """
 
     consumer: str
     lease: int
     pocket: str
+    expires_at: Timestamp
     records: tuple[Record, ...]
 
 
 @dataclass(frozen=True)
 class NoPocketAvailable:
     """The answer `NoPocketAvailable(consumer)`: an answer, not a refusal."""
+
+    consumer: str
+
+
+@dataclass(frozen=True)
+class NothingClaimed:
+    """The answer `NothingClaimed(consumer)`: an answer, not a refusal."""
 
     consumer: str
 
@@ -132,10 +143,12 @@ def _pull_within_lease(view: View, outcome: "Outcome", trigger: Pull) -> None:
     records = _batch(view, pocket, trigger.limit)
     # ensures: lease.expires_at = at + config.lease_ttl
     # ensures: queue.latest = at
-    outcome.replace(replace(lease, expires_at=view.now + view.config.lease_ttl))
+    expires_at = view.now + view.config.lease_ttl
+    outcome.replace(replace(lease, expires_at=expires_at))
     _hand(outcome, pocket, records)
-    # ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
-    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, records))
+    # ensures: Batch(consumer: consumer, lease: lease, pocket: pocket,
+    #     expires_at: at + config.lease_ttl, records: batch)
+    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, expires_at, records))
 
 
 # rule PullClaimsFrontPocket -----------------------------------------------
@@ -158,6 +171,9 @@ def _pull_claims_front_pocket_guard(view: View, trigger: Pull) -> bool:
     # requires: not exists Lease{consumer: consumer, status: active}
     if _has_active_lease(view, trigger.consumer):
         return False
+    # requires: limit >= 1
+    if trigger.limit < 1:
+        return False
     # requires: free.count > 0
     pocket = _front_pocket(view)
     # requires: pocket.status = queued
@@ -179,20 +195,21 @@ def _pull_claims_front_pocket(view: View, outcome: "Outcome", trigger: Pull) -> 
     # Only PullClaimsFrontPocket draws a lease id (spec note N15).
     at = view.now
     lease_id = outcome.draw_lease_id(at)
+    expires_at = at + view.config.lease_ttl
     lease = Lease(
         id=lease_id,
         pocket=pocket.key,
         consumer=trigger.consumer,
         status=LeaseStatus.ACTIVE,
         granted_at=at,
-        expires_at=at + view.config.lease_ttl,
+        expires_at=expires_at,
     )
     outcome.create(lease)
     # ensures: pocket.status = leased
     outcome.replace(replace(pocket, status=PocketStatus.LEASED))
     _hand(outcome, pocket, records)
-    # ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, records: batch)
-    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, records))
+    # ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, expires_at: at + config.lease_ttl, records: batch)
+    outcome.answer(Batch(trigger.consumer, lease.id, pocket.key, expires_at, records))
 
 
 # rule HoldRecord ----------------------------------------------------------
@@ -233,14 +250,33 @@ def _hold_record(view: View, outcome: "Outcome", event: Handed) -> None:
 
 def _pull_finds_no_pocket_guard(view: View, trigger: Pull) -> bool:
     # requires: not exists Lease{consumer: consumer, status: active}
+    # requires: limit >= 1
     # let free = Pockets where status = queued
     # requires: free.count = 0
-    return not _has_active_lease(view, trigger.consumer) and not _queued_pockets(view)
+    return (
+        not _has_active_lease(view, trigger.consumer)
+        and trigger.limit >= 1
+        and not _queued_pockets(view)
+    )
 
 
 def _pull_finds_no_pocket(view: View, outcome: "Outcome", trigger: Pull) -> None:
     # ensures: NoPocketAvailable(consumer: consumer)
     outcome.answer(NoPocketAvailable(trigger.consumer))
+
+
+# rule PullClaimsNothing ---------------------------------------------------
+
+
+def _pull_claims_nothing_guard(view: View, trigger: Pull) -> bool:
+    # requires: not exists Lease{consumer: consumer, status: active}
+    # requires: limit < 1
+    return not _has_active_lease(view, trigger.consumer) and trigger.limit < 1
+
+
+def _pull_claims_nothing(view: View, outcome: "Outcome", trigger: Pull) -> None:
+    # ensures: NothingClaimed(consumer: consumer)
+    outcome.answer(NothingClaimed(trigger.consumer))
 
 
 PULL = SPECIFICATION.register(
@@ -250,6 +286,7 @@ PULL = SPECIFICATION.register(
             Rule("PullWithinLease", _pull_within_lease_guard, _pull_within_lease),
             Rule("PullClaimsFrontPocket", _pull_claims_front_pocket_guard, _pull_claims_front_pocket),
             Rule("PullFindsNoPocket", _pull_finds_no_pocket_guard, _pull_finds_no_pocket),
+            Rule("PullClaimsNothing", _pull_claims_nothing_guard, _pull_claims_nothing),
         ),
         NoGuardHolds.REFUSAL,
         lambda view, trigger: PullRefused(trigger.consumer),

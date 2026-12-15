@@ -13,8 +13,11 @@
 // `effect_<Rule>`; no definition uses the `invariant` qualifier, so a `verify`
 // checks only the properties named on its command line.
 //
-// The start is an empty deployment: there is no pocket, no record, no lease and
-// no superseded record. The publish rules build every later state.
+// The start (`init`) is a successful `StartDeployment` (the zero-queue pre-state
+// is implicit, so every reachable state is a started deployment): `init` requires
+// the modelled config bound (`max_pull_batch >= 1`) and creates an empty queue
+// with `next_position` 0 and `last_lease_id` 0 — no pocket, no record, no lease
+// and no superseded record. The publish rules build every later state.
 //
 // The four publish rules read no size: no guard below counts the pockets, the
 // records or the superseded queue, so none refuses a publish for capacity. That
@@ -25,17 +28,18 @@
 // One line for each behaviour the Allium allows and the model lacks, with the
 // ticket that adds it. That ticket deletes the line.
 //
-// - Ack, nack and renew, the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
-// - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, and no pocket is idle (QM06)
+// - Ack, nack and renew, their answers `Marked` and `Renewed` (see QM09 for `expires_at`), the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
+// - `DeadLetterRankInRange` (DeadLetter: `valid_rank(rank)`): the model has no dead-letter queue, so no property checks a dead letter's rank (QM06)
+// - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, no step answers `Released` with `FateIdle`, and no pocket is idle (QM06)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveIdlePocket: no pocket is idle, so no publish revives one (QM06)
 // - What `ending_records` holds: it is empty, so every release that a rule answers requeues its pocket (QM06 and QM07)
-// - DeferBehindHeldVersion: a publish above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing; the model drops that version where the Allium defers it (QM07)
+// - DeferBehindHeldVersion: a publish in range above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `PublishOutcome.superseded` (QM07)
 // - The held case of Supersede, a held record with a version already deferred: nothing is deferred, so Supersede has its queued case only (QM07)
 // - Deferral behind a held version, with SupersedeUnsettledHeldVersion, ConsumeAckedVersionQueueDeferred and DeadLetterNackedVersionQueueDeferred, which answer `Freed` where a newer version is deferred (QM07)
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveParkedPocket: no pocket is parked, so no publish revives one (QM08)
 // - The order of a lease's held records, smallest position first: `held_records` is a set, so nothing lists them in order and a lease end's `Freed` is sent in no stated order; no rule that answers `Freed` creates an entry yet, so the order shows nowhere (QM06)
-// - The clock, `Queue.latest`, every timestamp, the TTLs and decay (`SupersededRecordDecays` and `DeadLetterDecays`); beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at` and `queue.latest`, which the model does not write, so a pull within a lease extends nothing and moves no clock yet and no mutant can catch a broken extension (QM09)
+// - The clock, `Queue.latest`, every timestamp, the TTLs and decay (`SupersededRecordDecays` and `DeadLetterDecays`); `Batch` carries no `expires_at` (`Marked` and `Renewed` wait for ack, nack and renew under QM06 as well), and beside its batch and the batch's `Handed`, PullWithinLease writes only `lease.expires_at` and `queue.latest`, which the model does not write, so a pull within a lease extends nothing and moves no clock yet and no mutant can catch a broken extension (QM09)
 // - `TickMovesTimeOn`, `ensures: queue.latest = at` on the modelled rules that read the clock (`Supersede`, `DropStalePublish`, `PullWithinLease`, `PullClaimsFrontPocket` and `ReleaseRequeuesPocket`), the time `at` carried by `LeaseLapsed`, the five latest-time invariants (`GrantedNotAfterLatest`, `EndedNotAfterLatest`, `ShedNotAfterLatest`, `HeldNackNotAfterLatest`, `DeadLetterNackNotAfterLatest`), the four `Timekeeping` guarantees (`TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), and `ExpiryRecoversWithinTtl` (QM09; untimed `LeaseLapses` and parking wait for QM08)
 // - The lease id's UUIDv7 timestamp, its relation to `at` (`max(now, queue.latest)`), and its stepping where no id stamped `at` would be above `last_lease_id`: without a clock the model takes the next integer above `last_lease_id` and checks uniqueness and monotonicity only (QM09)
 module pachinko {
@@ -52,13 +56,9 @@ module pachinko {
   const ranks: Set[int]
   const pullLimits: Set[int]
 
-  // config.max_pull_batch. PullBatchPositive bounds it.
+  // config.max_pull_batch. StartDeployment (`init`) requires `max_pull_batch >= 1`,
+  // and PullBatchPositive restates it for every started state (decision 0022).
   const max_pull_batch: int
-
-  // The Queue's `next_position` at the start. The Allium declares the Queue in
-  // a `given` block and states no first value; no property reads an absolute
-  // position.
-  const firstPosition: int
 
   // ---------------------------------------------------------------------------
   // Entities
@@ -126,6 +126,7 @@ module pachinko {
     | PullClaimsFrontPocket
     | HoldRecord
     | PullFindsNoPocket
+    | PullClaimsNothing
     | ReleaseRequeuesPocket
     | RequeueUnsettledRecord
 
@@ -140,12 +141,24 @@ module pachinko {
   // with: what the Consuming surface exposes of a held record, less its mark.
   type HandedRecord = { key: str, held_rank: int, held_payload: Payload }
 
-  // What a step handed back. A batch names its lease and its pocket, with its
-  // records in the order they were handed out.
+  // What a publish answers (`PublishOutcome` in the Allium) and what becomes of
+  // a released lease's pocket (`PocketFate` in the Allium; `FateIdle` waits
+  // for `ReleaseIdlesEmptyPocket`, QM06).
+  type PublishOutcome = OutcomeCreated | OutcomeNewKey | OutcomeSuperseded | OutcomeStale
+  type PocketFate = FateQueued | FateIdle
+
+  // What a step handed back. `Published` carries the outcome of a publish rule;
+  // `Batch` names its lease and its pocket, with its records in the order they
+  // were handed out (`expires_at` waits for the clock, QM09);
+  // `NoPocketAvailable` and `NothingClaimed` name the consumer; `Released`
+  // carries the consumer, the lease and the pocket's fate.
   type Answer =
     | NoAnswer
+    | Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })
     | Batch({ consumer: str, lease: int, pocket: str, records: List[HandedRecord] })
     | NoPocketAvailable({ consumer: str })
+    | NothingClaimed({ consumer: str })
+    | Released({ consumer: str, lease: int, pocket: PocketFate })
 
   var state: State
 
@@ -244,10 +257,11 @@ module pachinko {
   // Start
   // ---------------------------------------------------------------------------
 
-  // An empty deployment: nothing has been published, and no lease was granted.
-  // Consequence 3 of decision 0025: `last_lease_id` starts at 0.
+  // An empty deployment created by StartDeployment: `next_position` is 0,
+  // `last_lease_id` is 0 (decision 0025 consequence 3), nothing has been
+  // published, and no lease was granted.
   pure val emptyDeployment: State = {
-    next_position: firstPosition,
+    next_position: 0,
     last_lease_id: 0,
     pockets: Map(),
     records: Map(),
@@ -255,7 +269,12 @@ module pachinko {
     leases: List(),
   }
 
+  // A successful StartDeployment: requires the modelled config bound before
+  // creating the Queue; the zero-queue pre-state is implicit (decision 0022).
+  // `qm05-zero-pull-batch.patch` sets `max_pull_batch = 0` and drops
+  // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
   action init = all {
+    max_pull_batch >= 1,
     state' = emptyDeployment,
     fired' = Set(),
     last' = StepInit,
@@ -274,19 +293,35 @@ module pachinko {
   // Publish
   // ---------------------------------------------------------------------------
 
-  // Four of the five rules that share the trigger, with disjoint guards. No
-  // rule covers rank = stored rank, so that publish "is rejected and changes
-  // nothing, whatever its payload". No guard reads the payload, so none takes
-  // the tag.
+  // Four of the five rules that share the trigger, with disjoint guards. Every
+  // Publish rule requires `valid_rank(rank)`, so a publish with a rank outside
+  // the signed 64-bit range (`-2^63` to `2^63 - 1`) is unanswered and changes
+  // nothing (`PublishRefusals`). No rule covers rank = stored rank, so that
+  // publish "is rejected and changes nothing, whatever its payload". No guard
+  // reads the payload, so none takes the tag.
+
+  // The signed 64-bit integer rank bound (`valid_rank` in
+  // docs/specs/pachinko.allium): -2^63 to 2^63 - 1.
+  pure val minRank: int = -9223372036854775808
+  pure val maxRank: int = 9223372036854775807
+
+  // An `if`, not a conjunction, so Apalache counts one state invariant when a
+  // property calls `valid_rank` under `forall`.
+  pure def valid_rank(r: int): bool =
+    if (minRank <= r) r <= maxRank else false
 
   pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // requires: not exists Pocket{key: pocket_key}
     not(s.pockets.keys().contains(pocket_key)),
   }
 
   pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -296,6 +331,8 @@ module pachinko {
 
   pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -311,6 +348,8 @@ module pachinko {
 
   pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(pocket_key, record_key, rank, payload)
+    // requires: valid_rank(rank)
+    valid_rank(rank),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -341,7 +380,7 @@ module pachinko {
           next_position: entered.next_position + 1,
         },
         fired' = Set(PublishIntoNewPocket),
-        answer' = NoAnswer,
+        answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeCreated }),
       }
     } else if (guard_PublishNewKey(state, pocket, key, rank)) all {
       state' = {
@@ -355,7 +394,7 @@ module pachinko {
         next_position: state.next_position + 1,
       },
       fired' = Set(PublishNewKey),
-      answer' = NoAnswer,
+      answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeNewKey }),
     } else if (guard_Supersede(state, pocket, key, rank)) {
       val record = state.records.get((pocket, key))
       all {
@@ -375,7 +414,7 @@ module pachinko {
           }),
         },
         fired' = Set(Supersede),
-        answer' = NoAnswer,
+        answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeSuperseded }),
       }
     } else if (guard_DropStalePublish(state, pocket, key, rank)) {
       val stale = {
@@ -388,7 +427,7 @@ module pachinko {
       all {
         state' = { ...state, superseded: state.superseded.append(stale) },
         fired' = Set(DropStalePublish),
-        answer' = NoAnswer,
+        answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
       }
     } else unanswered
 
@@ -428,6 +467,8 @@ module pachinko {
     // when: Pull(consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
+    // requires: limit >= 1
+    limit >= 1,
     // let free = Pockets where status = queued
     // requires: free.count > 0
     queued_pockets(s).size() > 0,
@@ -452,9 +493,19 @@ module pachinko {
     // when: Pull(consumer, limit)
     // requires: not exists Lease{consumer: consumer, status: active}
     consumer_active_leases(s, consumer).size() == 0,
+    // requires: limit >= 1
+    limit >= 1,
     // let free = Pockets where status = queued
     // requires: free.count = 0
     queued_pockets(s).size() == 0,
+  }
+
+  pure def guard_PullClaimsNothing(s: State, consumer: str, limit: int): bool = and {
+    // when: Pull(consumer, limit)
+    // requires: not exists Lease{consumer: consumer, status: active}
+    consumer_active_leases(s, consumer).size() == 0,
+    // requires: limit < 1
+    limit < 1,
   }
 
   // min(a, b): the smaller of two integers.
@@ -509,7 +560,7 @@ module pachinko {
       held_payload: s.records.get((pocket, record_key)).payload,
     }))
 
-  // The three pull rules have disjoint guards, so the order they are tried in
+  // The four pull rules have disjoint guards, so the order they are tried in
   // says nothing.
   action pull(consumer: str, limit: int): bool =
     if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
@@ -537,6 +588,10 @@ module pachinko {
       state' = state,
       fired' = Set(PullFindsNoPocket),
       answer' = NoPocketAvailable({ consumer: consumer }),
+    } else if (guard_PullClaimsNothing(state, consumer, limit)) all {
+      state' = state,
+      fired' = Set(PullClaimsNothing),
+      answer' = NothingClaimed({ consumer: consumer }),
     } else if (guard_PullWithinLease(state, consumer, limit)) {
       val lease = activeLease(state, consumer)
       val pocket = state.leases[lease].pocket
@@ -588,7 +643,7 @@ module pachinko {
       all {
         state' = chain.reached,
         fired' = Set(ReleaseRequeuesPocket).union(if (chain.answered) Set(RequeueUnsettledRecord) else Set()),
-        answer' = NoAnswer,
+        answer' = Released({ consumer: consumer, lease: lease, pocket: FateQueued }),
       }
     } else unanswered
 
@@ -668,6 +723,18 @@ module pachinko {
     state.pockets.keys().forall(p =>
       state.pockets.get(p).status != PocketLeased implies pocket_active_leases(state, p).size() == 0)
 
+  // Record: valid_rank(rank)
+  val RecordRankInRange =
+    state.records.keys().forall(r => valid_rank(state.records.get(r).rank))
+
+  // Record: status = held implies valid_rank(held_rank)
+  val HeldRankInRange =
+    state.records.keys().forall(r =>
+      match state.records.get(r).status {
+        | RecordHeld(held) => valid_rank(held.held_rank)
+        | RecordQueued => true
+      })
+
   // Record: status = held implies held_rank <= rank
   val HeldVersionNotNewer =
     state.records.keys().forall(r =>
@@ -684,9 +751,16 @@ module pachinko {
         | RecordQueued => true
       })
 
-  // config.max_pull_batch >= 1
-  // A bound on the configuration is an invariant over the constants, and an
-  // instance that breaks it fails in its first state (decision 0022).
+  // SupersededRecord: valid_rank(rank)
+  // DeadLetterRankInRange is not modelled yet: the model has no dead-letter
+  // queue (see "Not yet modelled").
+  val SupersededRankInRange =
+    state.superseded.indices().forall(i => valid_rank(state.superseded[i].rank))
+
+  // Queues.count > 0 implies config.max_pull_batch >= 1
+  // Every reachable state of the model is a started deployment (`init` is a
+  // successful `StartDeployment`), so the implication holds over the constant
+  // in every state (decision 0022).
   val PullBatchPositive =
     max_pull_batch >= 1
 
@@ -797,7 +871,8 @@ module pachinko {
           state.last_lease_id == prev.last_lease_id,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.created)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeCreated }),
         }
       | _ => false
     }
@@ -827,7 +902,8 @@ module pachinko {
           state.pockets == prev.pockets,
           state.superseded == prev.superseded,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.new_key)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeNewKey }),
         }
       | _ => false
     }
@@ -868,7 +944,8 @@ module pachinko {
           state.last_lease_id == prev.last_lease_id,
           state.pockets == prev.pockets,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeSuperseded }),
         }
       | _ => false
     }
@@ -895,7 +972,8 @@ module pachinko {
           // Frame.
           state.last_lease_id == prev.last_lease_id,
           state.leases == prev.leases,
-          answer == NoAnswer,
+          // ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.stale)
+          answer == Published({ pocket_key: taken.pocket, record_key: taken.key, outcome: OutcomeStale }),
         }
       | _ => false
     }
@@ -920,7 +998,7 @@ module pachinko {
     val queued = before.records.keys().filter(r => r._1 == pocket and before.records.get(r).status == RecordQueued)
     val chosen = queued.filter(r => records.indices().exists(i => records[i].key == r._2))
     if (limit <= 0)
-      // "a limit that is not positive yields an empty batch, not an error"
+      // Inside a held lease a limit below 1 yields an empty batch.
       records.length() == 0
     else and {
       // "never more than max_pull_batch and never more than limit", and "all
@@ -963,8 +1041,9 @@ module pachinko {
     match last {
       | StepPull(taken) =>
           match answer {
-            // ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
-            // Whatever the batch holds, an empty one included.
+            // ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, expires_at, records: batch)
+            // Whatever the batch holds, an empty one included; `expires_at` is
+            // not carried yet (no clock, QM09).
             | Batch(batch) => and {
                 batch.consumer == taken.consumer,
                 // let lease = Lease{consumer: consumer, status: active}
@@ -1001,12 +1080,14 @@ module pachinko {
     match last {
       | StepPull(taken) =>
           match answer {
-            // ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, records: batch)
-            // Whatever the batch holds, an empty one included.
+            // ensures: Batch(consumer, lease: Lease{id: lease_id}, pocket, expires_at, records: batch)
+            // `expires_at` is not carried yet (no clock, QM09).
             | Batch(batch) => {
                 // let free = Pockets where status = queued
                 val free = prev.pockets.keys().filter(p => prev.pockets.get(p).status == PocketQueued)
                 and {
+                  // requires: limit >= 1
+                  taken.limit >= 1,
                   // let pocket = min_by(free, p => p.position)
                   free.contains(batch.pocket),
                   match prev.pockets.get(batch.pocket).position {
@@ -1087,12 +1168,31 @@ module pachinko {
   val effect_PullFindsNoPocket = fired.contains(PullFindsNoPocket) implies
     match last {
       | StepPull(taken) => and {
+          // requires: limit >= 1
+          taken.limit >= 1,
           // let free = Pockets where status = queued
           // requires: free.count = 0
           // Read from `prev`, through no definition the pull reads.
           prev.pockets.keys().forall(p => prev.pockets.get(p).status != PocketQueued),
           // ensures: NoPocketAvailable(consumer: consumer)
           answer == NoPocketAvailable({ consumer: taken.consumer }),
+          // Frame: the rule writes nothing.
+          state == prev,
+        }
+      | _ => false
+    }
+
+  val effect_PullClaimsNothing = fired.contains(PullClaimsNothing) implies
+    match last {
+      | StepPull(taken) => and {
+          // requires: not exists Lease{consumer: consumer, status: active}
+          // requires: limit < 1
+          // Read from `prev` and `taken`, through no definition the pull reads.
+          prev.leases.indices().forall(l =>
+            not(prev.leases[l].consumer == taken.consumer and prev.leases[l].status == LeaseActive)),
+          taken.limit < 1,
+          // ensures: NothingClaimed(consumer: consumer)
+          answer == NothingClaimed({ consumer: taken.consumer }),
           // Frame: the rule writes nothing.
           state == prev,
         }
@@ -1140,7 +1240,8 @@ module pachinko {
           // Frame.
           state.last_lease_id == prev.last_lease_id,
           state.superseded == prev.superseded,
-          answer == NoAnswer,
+          // ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
+          answer == Released({ consumer: taken.consumer, lease: taken.lease, pocket: FateQueued }),
         }
       | _ => false
     }
@@ -1196,6 +1297,7 @@ module pachinko {
           rule == PullWithinLease and guard_PullWithinLease(s, p.consumer, p.limit),
           rule == PullClaimsFrontPocket and guard_PullClaimsFrontPocket(s, p.consumer, p.limit),
           rule == PullFindsNoPocket and guard_PullFindsNoPocket(s, p.consumer, p.limit),
+          rule == PullClaimsNothing and guard_PullClaimsNothing(s, p.consumer, p.limit),
         }
       | StepRelease(r) =>
           rule == ReleaseRequeuesPocket and guard_ReleaseRequeuesPocket(s, r.consumer, r.lease)
@@ -1206,7 +1308,7 @@ module pachinko {
   pure val rules: Set[Rule] = Set(
     PublishIntoNewPocket, PublishNewKey, Supersede, DropStalePublish,
     PullWithinLease, PullClaimsFrontPocket, HoldRecord, PullFindsNoPocket,
-    ReleaseRequeuesPocket, RequeueUnsettledRecord
+    PullClaimsNothing, ReleaseRequeuesPocket, RequeueUnsettledRecord
   )
 
   // Whether `rule` answered a trigger that a rule of the step emitted. Such a
@@ -1265,17 +1367,17 @@ module pachinko {
       | _ => true
     }
 
-  // A pull by a consumer that holds a lease fires PullWithinLease, and neither
-  // PullClaimsFrontPocket nor PullFindsNoPocket: each of those two requires
-  // `not exists Lease{consumer: consumer, status: active}`. Read from `prev`,
-  // through no `guard_` definition.
+  // A pull by a consumer that holds a lease fires PullWithinLease, and none of
+  // PullClaimsFrontPocket, PullFindsNoPocket or PullClaimsNothing: each of
+  // those three requires `not exists Lease{consumer: consumer, status: active}`.
+  // Read from `prev`, through no `guard_` definition.
   val LeaseHolderPullsWithinLease =
     match last {
       | StepPull(taken) =>
           prev.leases.indices().exists(l => prev.leases[l].consumer == taken.consumer and prev.leases[l].status == LeaseActive)
             implies and {
               fired.contains(PullWithinLease),
-              not(fired.contains(PullClaimsFrontPocket) or fired.contains(PullFindsNoPocket)),
+              not(fired.contains(PullClaimsFrontPocket) or fired.contains(PullFindsNoPocket) or fired.contains(PullClaimsNothing)),
             }
       | _ => true
     }
@@ -1284,18 +1386,29 @@ module pachinko {
   // Parts of the publish guarantees
   // ---------------------------------------------------------------------------
 
-  // Three parts of guarantees whose owner states them whole later, each named
+  // Four parts of guarantees whose owner states them whole later, each named
   // for what it says. The two that speak of a record speak only of one that is
   // queued before the step, so they stay true now that records are held. The
   // count carries one exception: it counts the four publish rules the model
   // has, and a higher rank onto a held record is answered by the fifth,
   // DeferBehindHeldVersion.
 
-  // The publish DeferBehindHeldVersion answers: above the stored rank, onto a
-  // held record with nothing deferred. The model has no rule for it yet, so
-  // no rule answers that publish. QM07 adds the rule and deletes this
-  // definition.
+  // PublishRefusals, for RankOutOfRange: a publish whose rank is outside the
+  // signed 64-bit range is answered by no rule (and by
+  // UnansweredStepChangesNothing, changes nothing). Read from `last` and
+  // `fired`, through no `guard_` definition.
+  val PublishRefusals_RankOutOfRange =
+    match last {
+      | StepPublish(taken) => not(valid_rank(taken.rank)) implies fired == Set()
+      | _ => true
+    }
+
+  // The publish DeferBehindHeldVersion answers: valid_rank, above the stored
+  // rank, onto a held record with nothing deferred. The model has no rule for
+  // it yet, so no rule answers that publish. QM07 adds the rule and deletes
+  // this definition.
   pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    valid_rank(rank),
     s.records.keys().contains((pocket_key, record_key)),
     rank > s.records.get((pocket_key, record_key)).rank,
     match s.records.get((pocket_key, record_key)).status {
@@ -1304,12 +1417,13 @@ module pachinko {
     },
   }
 
-  // Part of NeverRefusedForCapacity. In any state, a publish is answered by
-  // exactly one publish rule, unless the pocket has a record of that key at
-  // that rank, or DeferBehindHeldVersion would answer it: then by none. It
-  // counts guards in the state, whatever step was taken, and reads no ghost.
-  // No guard reads the payload, so the count is taken over the pocket key, the
-  // record key and the rank.
+  // Part of NeverRefusedForCapacity. In any state, a publish with a rank in
+  // range is answered by exactly one publish rule, unless the pocket has a
+  // record of that key at that rank, or DeferBehindHeldVersion would answer
+  // it: then by none; a publish whose rank is out of range is answered by
+  // none. It counts guards in the state, whatever step was taken, and reads no
+  // ghost. No guard reads the payload, so the count is taken over the pocket
+  // key, the record key and the rank.
   val PublishAnsweredByOneRule =
     pocketKeys.forall(pocket_key => recordKeys.forall(record_key => ranks.forall(rank => {
       val answering =
@@ -1321,7 +1435,11 @@ module pachinko {
         state.records.keys().contains((pocket_key, record_key)),
         state.records.get((pocket_key, record_key)).rank == rank,
       }
-      answering == (if (atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
+      // Stated directly by the signed 64-bit decimal bounds, through no
+      // `valid_rank`, `minRank` or `maxRank`, so a mutant on `valid_rank`
+      // (such as refusing an endpoint) is caught here.
+      val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
+      answering == (if (outOfRange or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
     })))
 
   // Part of OldestSlotNewestPayload. A record that is queued before a step and
@@ -1337,10 +1455,10 @@ module pachinko {
   // Part of EveryDropIsVisible. For a record that is queued before a step: if
   // its rank or its payload differs after it, the version it had before is
   // among the entries the step appended to the superseded queue, with reason
-  // superseded; if the step is a publish of its key below the rank it had, the
-  // published version is among them with reason stale; and if that publish is
-  // above the rank it had, the version it had before is among them with reason
-  // superseded.
+  // superseded; if the step is an in-range publish of its key below the rank
+  // it had, the published version is among them with reason stale; and if that
+  // in-range publish is above the rank it had, the version it had before is
+  // among them with reason superseded.
   val ShedVersionIsQueued =
     prev.records.keys().forall(r => prev.records.get(r).status == RecordQueued implies {
       val before = prev.records.get(r)
@@ -1359,6 +1477,7 @@ module pachinko {
         match last {
           | StepPublish(taken) =>
               (and {
+                valid_rank(taken.rank),
                 taken.pocket == r._1,
                 taken.key == r._2,
                 taken.rank < before.rank,
@@ -1374,6 +1493,7 @@ module pachinko {
         match last {
           | StepPublish(taken) =>
               (and {
+                valid_rank(taken.rank),
                 taken.pocket == r._1,
                 taken.key == r._2,
                 taken.rank > before.rank,
@@ -1401,32 +1521,34 @@ module pachinko {
   // steps and never edits one of the four.
 
   // The first part of ConsumerIdAcceptedOnFirstUse, below: where the step is a
-  // pull, exactly one of the three rules that answer the trigger is in
-  // `fired`; HoldRecord may be there beside it. Read from the ghosts, through
-  // no `guard_` definition. It speaks only of the ids that pulled.
+  // pull, exactly one of the four rules that answer the trigger is in `fired`;
+  // HoldRecord may be there beside it. Read from the ghosts, through no
+  // `guard_` definition. It speaks only of the ids that pulled.
   val pullFiredOneRule =
     match last {
       | StepPull(taken) =>
           ((if (fired.contains(PullWithinLease)) 1 else 0) +
             (if (fired.contains(PullClaimsFrontPocket)) 1 else 0) +
-            (if (fired.contains(PullFindsNoPocket)) 1 else 0)) == 1
+            (if (fired.contains(PullFindsNoPocket)) 1 else 0) +
+            (if (fired.contains(PullClaimsNothing)) 1 else 0)) == 1
       | _ => true
     }
 
-  // The second part: in any state, for every id in `consumerIds`, exactly one
-  // of the three pull guards holds. It counts guards in the state, whatever
-  // step was taken, and reads no ghost, as PublishAnsweredByOneRule does. No
-  // pull guard reads the limit, so the count is taken at one limit, 0, which
-  // stands for every limit. T46 changes the count when it adds its rule for a
-  // pull that claims nothing.
+  // The second part: in any state, for every id in `consumerIds`, at a limit
+  // below 1 (0) and at one at least 1 (1), exactly one of the four pull guards
+  // holds. Every pull guard depends on `limit` only through `limit >= 1` or
+  // `limit < 1`, so those two limits stand for every limit. It counts guards
+  // in the state, whatever step was taken, and reads no ghost, as
+  // PublishAnsweredByOneRule does.
   val everyIdAnsweredByOneRule =
-    consumerIds.forall(consumer => {
+    consumerIds.forall(consumer => Set(0, 1).forall(limit => {
       val answering =
-        (if (guard_PullWithinLease(state, consumer, 0)) 1 else 0) +
-        (if (guard_PullClaimsFrontPocket(state, consumer, 0)) 1 else 0) +
-        (if (guard_PullFindsNoPocket(state, consumer, 0)) 1 else 0)
+        (if (guard_PullWithinLease(state, consumer, limit)) 1 else 0) +
+        (if (guard_PullClaimsFrontPocket(state, consumer, limit)) 1 else 0) +
+        (if (guard_PullFindsNoPocket(state, consumer, limit)) 1 else 0) +
+        (if (guard_PullClaimsNothing(state, consumer, limit)) 1 else 0)
       answering == 1
-    })
+    }))
 
   // ConsumerIdAcceptedOnFirstUse: "A consumer id is sent with every pull, ack,
   // nack, renew and release. Nothing registers one: a pull is accepted from
@@ -1493,16 +1615,34 @@ module pachinko {
 
   // OldestFirst: "A batch holds the queued records with the smallest
   // position, in that order, never more than max_pull_batch and never more
-  // than limit when limit is positive; a limit that is not positive yields an
-  // empty batch, not an error."
+  // than limit when limit is positive. Inside a held lease a limit below 1
+  // yields an empty batch and extends the lease; without an active lease a
+  // limit below 1 claims no pocket and yields NothingClaimed, whether or not
+  // a pocket is queued, not an error."
   val OldestFirst =
-    match answer {
-      | Batch(batch) =>
-          match last {
-            | StepPull(taken) => isOldestBatch(prev, batch.pocket, taken.limit, batch.records)
-            | _ => false
+    match last {
+      | StepPull(taken) =>
+          if (taken.limit < 1 and prev.leases.indices().forall(l =>
+            not(prev.leases[l].consumer == taken.consumer and prev.leases[l].status == LeaseActive)))
+            and {
+              answer == NothingClaimed({ consumer: taken.consumer }),
+              state == prev,
+            }
+          else if (taken.limit < 1)
+            match answer {
+              | Batch(batch) => batch.records.length() == 0
+              | _ => false
+            }
+          else
+            match answer {
+              | Batch(batch) => isOldestBatch(prev, batch.pocket, taken.limit, batch.records)
+              | _ => true
+            }
+      | _ =>
+          match answer {
+            | Batch(batch) => false
+            | _ => true
           }
-      | _ => true
     }
 
   // OneVisitPerKeyPerLease: "A key handed out under a lease is not handed out
@@ -1606,6 +1746,7 @@ module pachinko {
   val witness_PullClaimsFrontPocket = fired.contains(PullClaimsFrontPocket)
   val witness_HoldRecord = fired.contains(HoldRecord)
   val witness_PullFindsNoPocket = fired.contains(PullFindsNoPocket)
+  val witness_PullClaimsNothing = fired.contains(PullClaimsNothing)
   val witness_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket)
   val witness_RequeueUnsettledRecord = fired.contains(RequeueUnsettledRecord)
 
@@ -1637,17 +1778,18 @@ module pachinko {
 }
 
 // The walk's domains and configuration (crates/libpachinko/tests/queue/walk.rs),
-// for the constants the model has so far. Where a domain here is narrower than
-// the walk's, "Not yet modelled" says so.
+// for the constants the model has so far, with `ranks` carrying four valid
+// values (both signed 64-bit endpoints plus 0 and 1) and both out-of-range
+// neighbours (-2^63 - 1 and 2^63). Where a domain here is narrower than the
+// walk's, "Not yet modelled" says so.
 module pachinko_walk {
   import pachinko(
     payloadTags = Set("v0", "v1"),
     consumerIds = Set("c0", "c1", "c2"),
     pocketKeys = Set("a", "b", "c"),
     recordKeys = Set("k0", "k1", "k2"),
-    ranks = Set(0, 1, 2, 3),
+    ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
     pullLimits = Set(-1, 0, 1, 2, 3),
-    max_pull_batch = 2,
-    firstPosition = 0
+    max_pull_batch = 2
   ).*
 }

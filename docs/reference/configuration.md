@@ -19,12 +19,22 @@ workspace.
 ## Service flags
 
 `pachinko serve` reads `--name value` pairs. An unknown flag, a flag without a value, a
-value that is not an unsigned integer, a log level that is not one of the five names, or
-a request timeout of 0 is a usage error naming the flag, and the binary exits 1 with
-`pachinko: usage: <reason>` on standard error. The five specification values
-then go through the library's config check, which refuses a zero
-`--max-consecutive-expiries` or `--max-pull-batch` the same way, as
-`pachinko: invalid configuration: <reason>`. The three request-shape limits must each be
+malformed integer or a positive overflow past the flag's target type maximum, a
+non-unsigned integer for a service-own flag, a log level that is not one of the five
+names, or a zero request timeout or sweep interval is a usage error naming the flag, and
+the binary exits 1 with `pachinko: usage: <reason>` on standard error. The five
+specification flags (`--lease-ttl-ms`, `--max-consecutive-expiries`, `--max-pull-batch`,
+`--superseded-ttl-ms` and `--dead-letter-ttl-ms`) are parsed as signed integers into
+`libpachinko::ConfigBuilder` and checked together through the library's start-bound
+check: any well-formed value outside its bound — a zero limit, or a negative TTL or limit
+written as `-` followed by ASCII digits of any size — exits 1 with
+`pachinko: invalid configuration: the config breaks <bounds>`, listing every broken bound
+in the specification's declared order (`ExpiryLimitPositive`, `PullBatchPositive`,
+`LeaseTtlNonNegative`, `SupersededTtlNonNegative`, `DeadLetterTtlNonNegative`). Malformed
+values, a negative with any non-digit after the sign, and positive overflow past
+`u64::MAX` or `u32::MAX` stay usage errors. A flag given more than once takes its last
+value, so `--lease-ttl-ms -1 --lease-ttl-ms 0` starts. The three request-shape limits
+must each be
 at least 1, and `--max-body-bytes` must be at least the base64 size of one maximum payload
 plus the shortest batch envelope around it, `ceil(max_payload_bytes / 3) * 4 + 88`
 (1,398,192 bytes with the defaults); a smaller body cap is a usage error naming that
@@ -35,11 +45,11 @@ less its payload, which also covers the single `PUT`'s shorter envelope.
 | Flag | Default | What it sets |
 | --- | --- | --- |
 | `--listen` | `127.0.0.1:8080` | The address the HTTP listener binds; loopback unless set. Port 0 picks a free port, which the `listening on <address>` line names. |
-| `--lease-ttl-ms` | `300000` (5 minutes) | `lease_ttl`: how long a lease lasts after its claim or its consumer's last pull. |
+| `--lease-ttl-ms` | `300000` (5 minutes) | `lease_ttl`: how long a lease lasts after its claim or its consumer's last pull; at least 0. |
 | `--max-consecutive-expiries` | `3` | `max_consecutive_expiries`: how many lease expiries, with no ack, nack, release or revive between them, park a pocket; at least 1. |
 | `--max-pull-batch` | `100` | `max_pull_batch`: the most records one pull hands out; at least 1. |
-| `--superseded-ttl-ms` | `43200000` (12 hours) | `superseded_ttl`: how long a superseded or stale payload is kept. |
-| `--dead-letter-ttl-ms` | `43200000` (12 hours) | `dead_letter_ttl`: how long a dead letter is kept, from the end of the lease that nacked it. |
+| `--superseded-ttl-ms` | `43200000` (12 hours) | `superseded_ttl`: how long a superseded or stale payload is kept; at least 0. |
+| `--dead-letter-ttl-ms` | `43200000` (12 hours) | `dead_letter_ttl`: how long a dead letter is kept, from the end of the lease that nacked it; at least 0. |
 | `--max-batch-rows` | `1000` | The most rows one batch publish carries; more is 413 `too_many_rows`. |
 | `--max-payload-bytes` | `1048576` (1 MiB) | The largest decoded payload of a single publish or a batch row; more is 413 `payload_too_large`. |
 | `--max-body-bytes` | `16777216` (16 MiB) | The largest request body any route reads; more is 413 `body_too_large`. At least the minimum above. |
@@ -110,7 +120,7 @@ constants belong in source where they can be reviewed.
 | `tools-source.txt` | The second exception list: tools conda-forge lacks that also have no release binary, one `name@version` per line, which `just install-tools` builds from crates.io source with `--locked` unless cargo-quickinstall has a signed build of the pin. Today one line, rustqual. |
 | `rustqual.toml` | rustqual, for the `metrics` gate: the dimensions it runs (complexity, SRP, coupling, architecture, and IOSP, which cannot be switched off) and their thresholds, with duplicates, boilerplate, test quality and structural checks switched off. Architecture is enabled but holds no `[[architecture.pattern]]` rule yet: the rules that hold module direction wait for there to be several specification modules, as [Layering](../explanation/layering.md) says. Its globs resolve against the crate directory, so the recipe runs it from the root with `--config`, once per crate. |
 | `scripts/check-effects.sh` | The `effects` gate, below. |
-| `quint/verify.txt` | The bound `just verify-quint` checks each instance module of `quint/pachinko.qnt` at, and the number of runs it cuts the instance's pass into: comment lines, blank lines, one line per instance, `<module> max-steps=<n>`, today `pachinko_walk max-steps=5`, and at most one more per instance, `<module> pass-shards=<n>`, today `pachinko_walk pass-shards=10`. Every instance needs a `max-steps` line and every line an instance. Without a `pass-shards` line the count is 1, and a count of 0, or above the number of properties, fails; it changes the time and never what is checked. The recipe reads the file with `sed`, never sources it, and refuses a symbolic link in its place. A later change may raise a bound and never lowers one; the maintainer lowered this one twice, from 8 to 6 on 2026-12-01 and to 5 on 2026-12-08, each time because the pass would not fit the job's time ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
+| `quint/verify.txt` | The bound `just verify-quint` checks each instance module of `quint/pachinko.qnt` at, and the number of runs it cuts the instance's pass into: comment lines, blank lines, one line per instance, `<module> max-steps=<n>`, today `pachinko_walk max-steps=5`, and at most one more per instance, `<module> pass-shards=<n>`, today `pachinko_walk pass-shards=22`. Every instance needs a `max-steps` line and every line an instance. Without a `pass-shards` line the count is 1, and a count of 0, or above the number of properties, fails; it changes the time and never what is checked. The recipe reads the file with `sed`, never sources it, and refuses a symbolic link in its place. A later change may raise a bound and never lowers one; the maintainer lowered this one twice, from 8 to 6 on 2026-12-01 and to 5 on 2026-12-08, each time because the pass would not fit the job's time ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
 | `scripts/verify-quint.sh` | The POSIX `sh` runner `just verify-quint`, `just verify-quint-part` and `just verify-quint-join` run; its header comment states what a run checks, what counts as a mutant caught, how parts write receipts and how the join checks them, and what it does about the Apalache server and its port. |
 | `scripts/verify-quint-model.py` | The helper `scripts/verify-quint.sh` runs on pixi's Python as `python -I -B`: it reads the model `just quint parse` writes, refuses a definition that breaks [decision 0022](../decisions/0022-quint-model-of-the-queue.md)'s naming, lists the instances, rules, witnesses and properties, cuts the properties into the pass's shards, refuses shards that do not hold every property exactly once, checks each mutant leaves its named property and the instances as the model has them (but for the values an instance's import gives its constants), hashes the model, bounds, scripts and patches, writes receipts atomically without overwriting, and checks receipts for the join. |
 | `crates/libpachinko/clippy.toml` | The root `clippy.toml` restated for libpachinko, plus the `effects` gate's std-API bans, below. |

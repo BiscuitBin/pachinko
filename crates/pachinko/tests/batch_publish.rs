@@ -1,8 +1,9 @@
-//! The batch publish route and the request-shape limits end to end: `serve` started
-//! in-process on port 0 with the flags each test names, driven by a blocking HTTP
-//! client, then stopped. Every assertion reads a reply the server wrote; every wait
-//! is bounded. The client here duplicates the one in `tests/http.rs` on purpose, so
-//! the two lanes that wrote them stay apart (T27, Open points).
+//! The batch publish route, the request-shape limits and the rank's signed 64-bit
+//! range end to end: `serve` started in-process on port 0 with the flags each test
+//! names, driven by a blocking HTTP client, then stopped. Every assertion reads a
+//! reply the server wrote; every wait is bounded. The client here duplicates the one
+//! in `tests/http.rs` on purpose, so the two lanes that wrote them stay apart (T27,
+//! Open points).
 
 // Test-only from the root, so clippy treats the helpers here as test code, as it
 // treats the tests: the unwrap, expect and panic allowances of clippy.toml cover them.
@@ -575,4 +576,82 @@ fn lease_body_limit(client: &Client) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lease_action_body_over_the_cap_is_body_too_large() {
     serve_while(&LIMITS, lease_body_limit).await;
+}
+
+/// Asserts that a raw publish with an invalid rank is refused with 400 `bad_request`.
+fn assert_bad_rank(reply: &(u16, Value)) {
+    assert_eq!((reply.0, &reply.1["error"]), (400, &json!("bad_request")));
+}
+
+/// Invalid JSON rank tokens: outside signed 64-bit range, quoted, fractional,
+/// exponent, and `-0`, which `serde_json` reads as a float.
+const BAD_RANKS: [&str; 6] = [
+    "9223372036854775808",
+    "-9223372036854775809",
+    "\"9223372036854775807\"",
+    "1.5",
+    "1e3",
+    "-0",
+];
+
+// scenario: S112
+// obligation: guarantee.PublishRefusals
+fn out_of_range_ranks(client: &Client) {
+    // Fresh pocket: every invalid rank is refused and creates nothing.
+    for raw in BAD_RANKS {
+        let body = format!(r#"{{"rank": {raw}, "payload": "b2s="}}"#);
+        assert_bad_rank(&client.send("PUT", "/pockets/a/records/k", Some(&body)));
+    }
+    assert_nothing_landed(client);
+
+    // Batch publish: one invalid rank refuses the whole batch; valid first row does not land.
+    for raw in BAD_RANKS {
+        let body = format!(
+            r#"{{"records": [
+                {{"pocket_key": "bp", "record_key": "good", "rank": 1, "payload": "b2s="}},
+                {{"pocket_key": "bp", "record_key": "bad", "rank": {raw}, "payload": "b2s="}}
+            ]}}"#
+        );
+        assert_bad_rank(&client.batch_raw(&body));
+    }
+    assert_nothing_landed(client);
+
+    // Precedence: rank deserialization runs before base64 validation on both routes.
+    let put_prec = client.send(
+        "PUT",
+        "/pockets/a/records/k",
+        Some(r#"{"rank": 9223372036854775808, "payload": "not-base64!!!"}"#),
+    );
+    assert_bad_rank(&put_prec);
+    assert!(
+        put_prec.1["message"].as_str().unwrap().contains("i64"),
+        "{put_prec:?}"
+    );
+    let batch_prec = client.batch_raw(
+        r#"{"records": [
+            {"pocket_key": "bp", "record_key": "k1", "rank": 1, "payload": "not-base64!!!"},
+            {"pocket_key": "bp", "record_key": "k2", "rank": 9223372036854775808, "payload": "b2s="}
+        ]}"#,
+    );
+    assert_bad_rank(&batch_prec);
+    let msg = batch_prec.1["message"].as_str().unwrap();
+    assert!(msg.contains("records[1]") && msg.contains("i64"), "{msg:?}");
+
+    // Existing record: out-of-range ranks neither supersede nor drop as stale.
+    assert_eq!(
+        client.publish("k", b"kept").1,
+        json!({"outcome": "created"})
+    );
+    for raw in BAD_RANKS {
+        let body = format!(r#"{{"rank": {raw}, "payload": "bmV3"}}"#);
+        assert_bad_rank(&client.send("PUT", "/pockets/a/records/k", Some(&body)));
+    }
+    let (status, batch) = client.pull("c1");
+    assert_eq!(status, 200);
+    assert_eq!(records(&batch), [("k".to_owned(), 1, b"kept".to_vec())]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn out_of_range_and_non_integer_ranks_are_refused_with_bad_request() {
+    serve_while(&[], out_of_range_ranks).await;
 }

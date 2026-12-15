@@ -1,6 +1,6 @@
 //! The invariant walk: every trigger in any order, refused ones included, with
 //! each step's outcome and post-state predicted from the snapshot before it (in
-//! `walk`), and after every step all 40 invariants, every declared transition and
+//! `walk`), and after every step all 44 invariants, every declared transition and
 //! the `Consuming` guarantees checked by name.
 //!
 //! Six guards no direct test can make fail, because an invariant the walk checks
@@ -13,6 +13,13 @@
 //! - `rule-failure.LeaseExpiryParksPocket.3`,
 //!   `rule-failure.LeaseExpiryKeepsPocketAtFront.3` and
 //!   `rule-failure.LeaseExpiryIdlesEmptyPocket.3`.
+//!
+//! One structural deployment guard is enforced by Rust's constructor boundary
+//! (`@guarantee StartRefusals`):
+//!
+//! - `rule-failure.StartDeployment.1` (`Queues.count = 0`): `Queue::new` creates
+//!   a fresh `Queue` once and `Queue` exposes no restart or second-start method,
+//!   so no caller can invoke `Start` on an existing deployment.
 //!
 //! Guards whose trigger is only ever emitted for an entity the guard then finds,
 //! so the rejection is unreachable; the walk's post-state prediction is what
@@ -112,6 +119,8 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::unleased_has_no_active_lease(s);
     invariants::idle_has_no_records(s);
     invariants::expiries_within_limit(s, config.max_consecutive_expiries);
+    invariants::record_rank_in_range(s);
+    invariants::held_rank_in_range(s);
     invariants::held_version_not_newer(s);
     invariants::nacked_has_its_time(s);
     invariants::only_nacked_has_nack_time(s);
@@ -120,8 +129,10 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::only_deferred_has_arrival_position(s);
     invariants::deferred_arrived_after_held(s);
     invariants::held_copies_agree(s);
+    invariants::superseded_rank_in_range(s);
     invariants::shed_before_expiry(s);
     invariants::shed_not_after_latest(s);
+    invariants::dead_letter_rank_in_range(s);
     invariants::nacked_before_expiry(s);
     invariants::dead_letter_nack_not_after_latest(s);
     invariants::granted_before_expiry(s);
@@ -280,15 +291,56 @@ fn check_held(before: &RecordView, after: &RecordView) {
     }
 }
 
+fn check_lease_transitions(
+    pre: &Snapshot,
+    post: &Snapshot,
+    lapsed: &[Lease],
+    released: Option<LeaseId>,
+    before: &BTreeSet<LeaseId>,
+) {
+    for lease in &post.leases {
+        assert_eq!(
+            lease.status,
+            LeaseStatus::Active,
+            "the registry holds only active leases"
+        );
+        assert!(
+            !before.contains(&lease.id)
+                && find(lapsed, |e| e.id == lease.id).is_none()
+                && released != Some(lease.id),
+            "transition-terminal.Lease.status: ended lease {} is active again",
+            lease.id
+        );
+    }
+    for lease in &pre.leases {
+        if find(&post.leases, |l| l.id == lease.id).is_some() {
+            continue;
+        }
+        if released == Some(lease.id) {
+            assert_eq!(lease_state(lease.status), "active");
+            continue;
+        }
+        let end =
+            find(lapsed, |e| e.id == lease.id).expect("an active lease leaves only by ending");
+        let edge = (lease_state(lease.status), lease_state(end.status));
+        assert!(
+            LEASE_EDGES.contains(&edge),
+            "transition-rejected.Lease.status: {} {edge:?}",
+            lease.id
+        );
+    }
+}
+
 /// Every change of status across a step is an edge its entity declares. A pocket
 /// is created queued and never removed; a lease is created active and ends only
 /// as released or expired, both terminal: an ended lease never shows as active
-/// again. `ended` is what this step ended, `before` what earlier steps did.
+/// again. `lapsed` and `released` are what this step ended, `before` what earlier steps did.
 pub(crate) fn check_transitions(
     pre: &Snapshot,
     post: &Snapshot,
-    ended: &[Lease],
-    before: &BTreeMap<LeaseId, Lease>,
+    lapsed: &[Lease],
+    released: Option<LeaseId>,
+    before: &BTreeSet<LeaseId>,
 ) {
     for pocket in &pre.pockets {
         let after =
@@ -299,7 +351,11 @@ pub(crate) fn check_transitions(
             "transition-rejected.Pocket.status: {} {edge:?}",
             pocket.key
         );
-        let lease_ended = ended.iter().any(|lease| lease.pocket_key == pocket.key);
+        let lease_ended = lapsed.iter().any(|lease| lease.pocket_key == pocket.key)
+            || pre
+                .leases
+                .iter()
+                .any(|lease| Some(lease.id) == released && lease.pocket_key == pocket.key);
         check_records(&pocket.records, &after.records, lease_ended);
     }
     for pocket in post
@@ -313,30 +369,7 @@ pub(crate) fn check_transitions(
             "a pocket is created queued"
         );
     }
-    for lease in &post.leases {
-        assert_eq!(
-            lease.status,
-            LeaseStatus::Active,
-            "the registry holds only active leases"
-        );
-        assert!(
-            !before.contains_key(&lease.id) && find(ended, |e| e.id == lease.id).is_none(),
-            "transition-terminal.Lease.status: ended lease {} is active again",
-            lease.id
-        );
-    }
-    for lease in &pre.leases {
-        if find(&post.leases, |l| l.id == lease.id).is_some() {
-            continue;
-        }
-        let end = find(ended, |e| e.id == lease.id).expect("an active lease leaves only by ending");
-        let edge = (lease_state(lease.status), lease_state(end.status));
-        assert!(
-            LEASE_EDGES.contains(&edge),
-            "transition-rejected.Lease.status: {} {edge:?}",
-            lease.id
-        );
-    }
+    check_lease_transitions(pre, post, lapsed, released, before);
     assert!(
         post.last_lease_id >= pre.last_lease_id,
         "LeaseIdsNeverReused: last_lease_id moved backwards from {} to {}",
@@ -347,7 +380,7 @@ pub(crate) fn check_transitions(
 
 /// `OldestFirst`, `ExclusivePocket` and `OneVisitPerKeyPerLease` for one batch,
 /// against the snapshot before the pull. `size` is `min(limit, max_pull_batch)`,
-/// none for a limit that is not positive. A key stays in `handed` until its lease
+/// none for a limit that is not positive inside a held lease. A key stays in `handed` until its lease
 /// ends, acked, nacked or neither, so a key handed out twice under one lease fails
 /// `OneVisitPerKeyPerLease`.
 pub(crate) fn check_batch(
@@ -408,6 +441,8 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: invariant.Pocket.UnleasedHasNoActiveLease
 // obligation: invariant.Pocket.IdleHasNoRecords
 // obligation: invariant.Pocket.ExpiriesWithinLimit
+// obligation: invariant.Record.RecordRankInRange
+// obligation: invariant.Record.HeldRankInRange
 // obligation: invariant.Record.HeldVersionNotNewer
 // obligation: invariant.Record.NackedHasItsTime
 // obligation: invariant.Record.OnlyNackedHasNackTime
@@ -415,7 +450,9 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: invariant.Record.OnlyDeferredHasArrivalPosition
 // obligation: invariant.Record.DeferredArrivedAfterHeld
 // obligation: invariant.Record.HeldCopiesAgree
+// obligation: invariant.SupersededRecord.SupersededRankInRange
 // obligation: invariant.SupersededRecord.ShedBeforeExpiry
+// obligation: invariant.DeadLetter.DeadLetterRankInRange
 // obligation: invariant.DeadLetter.NackedBeforeExpiry
 // obligation: invariant.Lease.GrantedBeforeExpiry
 // obligation: invariant.Lease.EndedAfterGrant
@@ -449,6 +486,7 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: transition-rejected.Record.status
 // obligation: transition-rejected.Lease.status
 // obligation: transition-terminal.Lease.status
+// obligation: rule-failure.StartDeployment.1
 // obligation: rule-failure.PullWithinLease.2
 // obligation: rule-failure.ReleaseRequeuesPocket.3
 // obligation: rule-failure.ReleaseIdlesEmptyPocket.3
@@ -513,6 +551,7 @@ const WANTED: &[&str] = &[
     "revive Idle",
     "revive Parked",
     "pull NoPocketAvailable",
+    "pull NothingClaimed",
     "pull claims",
     "pull within lease",
     "empty batch",
@@ -619,11 +658,13 @@ fn granted_not_after_latest_rejects_a_lease_granted_in_the_future() {
 #[test]
 #[should_panic(expected = "EndedNotAfterLatest")]
 fn ended_not_after_latest_rejects_a_lease_ended_in_the_future() {
-    let mut fixture = Fixture::new();
+    let mut short = crate::fixture::config();
+    short.lease_ttl = std::time::Duration::from_millis(10);
+    let mut fixture = Fixture::with_config(short);
     fixture.publish("pk", "k", 1, "v").unwrap();
-    let lease = fixture.pull("c1", 10).lease;
+    fixture.pull("c1", 10);
     fixture.at(10);
-    let (_, ended) = fixture.release("c1", lease).unwrap();
+    let ended = fixture.tick().lapsed.into_iter().next().unwrap();
     ended_not_after_latest(&ended, T0);
 }
 

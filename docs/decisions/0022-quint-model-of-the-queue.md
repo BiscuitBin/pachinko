@@ -38,6 +38,61 @@ requires: []
 > ([decision 0025](0025-caller-contract.md)), bringing the model to 10 rules, 39
 > properties, 10 witnesses and 21 mutants; see the dated note under "What is true by
 > representation".
+>
+> **Note of 2026-12-10.** T46 added `limit >= 1` to `guard_PullClaimsFrontPocket` and
+> `guard_PullFindsNoPocket` and added `PullClaimsNothing` (`NothingClaimed`)
+> ([decision 0025](0025-caller-contract.md)), bringing the model to 11 rules, 40
+> properties, 11 witnesses and 23 mutants; see the dated note under "What is true by
+> representation".
+>
+> **Note of 2026-12-10.** T48 bounded ranks to signed 64-bit integers (`-2^63` to
+> `2^63 - 1`, via `minRank`, `maxRank` and `valid_rank`), gated all four modelled publish
+> guards plus `awaitsDeferBehindHeldVersion` and `ShedVersionIsQueued`, stated the bound
+> by its literals in `PublishAnsweredByOneRule` (through no `valid_rank`, `minRank` or
+> `maxRank`, with one mutant on `valid_rank` aimed at it), and set `pachinko_walk`'s
+> `ranks` to four valid values (both endpoints `-9223372036854775808` and
+> `9223372036854775807`, plus `0` and `1`) and both out-of-range neighbours
+> (`-9223372036854775809` and `9223372036854775808`). Adding `RecordRankInRange`,
+> `HeldRankInRange`, `SupersededRankInRange` and `PublishRefusals_RankOutOfRange` with
+> one mutant each brings the model to 10 rules, 43 properties, 10 witnesses and 26
+> mutants (26 mutants aiming at 24 distinct properties, so 19 of the 43 have none).
+> `DeadLetterRankInRange` waits for the dead-letter queue. Merged with T46's note above,
+> the model has 11 rules, 44 properties, 11 witnesses and 28 mutants.
+>
+> **Note of 2026-12-11.** Before T46's merge, at 10 pass shards T48's cut put `HeldVersionNotNewer`,
+> `OutstandingOnlyWhileLeased`, `effect_PullClaimsFrontPocket` and
+> `PublishAnsweredByOneRule` in one shard. Its CI job took 1663 s (27.7 minutes: 88 s of
+> setup and 1558 s of `just verify-quint-part`), so T48 stopped and reported. The ten pass
+> jobs together took 17% longer than at the base. Each of the 43 properties timed alone
+> on one arm64 Mac took 40 to 291 s, 4173 s in all. At 16 shards the slowest shard's
+> properties sum to 427 s alone, the lowest of the counts from 11 to 20, against 625 s at 10. The
+> maintainer ruled `pachinko_walk pass-shards=16`, with the `quint-part` matrix at 18
+> legs (16 pass shards, the witnesses and the mutants). The cut stays by position, so a
+> later change that adds a property moves the shards again.
+>
+> **Note of 2026-12-11, after T46's merge.** It did: with T46's `PullClaimsNothing`
+> the model has 44 properties and a wider step, and at 16 shards the job for the shard
+> holding `HeldCopiesAgree`, `effect_Supersede` and `ShedVersionIsQueued` took 1228 s
+> (20.5 minutes: 31 s of setup and 1183 s of `just verify-quint-part`), so T48 stopped
+> and reported again. Each of the 44 properties timed alone on the merged model, on one
+> arm64 Mac with another worktree's Apalache running, took 56 to 298 s, 5197 s in all.
+> At 22 shards the slowest shard's properties sum to 397 s alone, the lowest of the
+> counts from 17 to 25, against 520 s at 16. The maintainer ruled to re-time and
+> re-shard, and `pachinko_walk pass-shards=22` sets the `quint-part` matrix at 24 legs
+> (22 pass shards, the witnesses and the mutants).
+>
+> **Note of 2026-12-11.** T47 added `StartDeployment` and scoped the five config
+> invariants to a started deployment (`Queues.count > 0 implies config.<bound>`). In the
+> model, `init` transcribes a successful `StartDeployment` (the zero-queue pre-state is
+> implicit, so every reachable state is a started deployment), `StartDeployment`'s
+> config-bound `requires` are `init` conjuncts (`max_pull_batch >= 1` for the one config
+> constant modelled so far), and `PullBatchPositive` stays `max_pull_batch >= 1` over
+> the constant; `quint/mutants/qm05-zero-pull-batch.patch` both sets `max_pull_batch = 0`
+> and drops `max_pull_batch >= 1` from `init` to model a start rule that forgets a bound,
+> with `scripts/verify-quint.sh` unchanged. `firstPosition` is gone (`emptyDeployment`
+> sets `next_position: 0` directly). Counts stay as T48 left them, 11 rules, 44 properties,
+> 11 witnesses and 28 mutants; see the dated notes under "Which properties it checks" and "Where the
+> Allium is silent".
 
 ## Context
 
@@ -114,6 +169,21 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   a property that was false on purpose was still reported and a true one still passed,
   so a `verify` neither selects an `assume` nor is stopped by one, and naming one as an
   invariant is an internal error of the CLI.
+
+  Note of 2026-12-11 (T47): `StartDeployment` now states the five config bounds as
+  `requires`, and the five config invariants stay scoped to a started deployment
+  (`Queues.count > 0 implies config.<bound>`). In the model, `init` transcribes a
+  successful `StartDeployment` (the zero-queue pre-state is implicit, so every reachable
+  state is a started deployment), each modelled config-bound `requires` is an `init`
+  conjunct (`max_pull_batch >= 1` so far), and `PullBatchPositive` stays
+  `max_pull_batch >= 1` over the constant. When `init` requires `max_pull_batch >= 1`,
+  setting `max_pull_batch = 0` alone leaves no start state, which Apalache reports as a
+  deadlock at an empty `[State 0]` (`error: reached a deadlock`) that
+  `scripts/verify-quint.sh` (`is_cex`) refuses. On 2026-12-11 the maintainer ruled that
+  `init` keeps the conjunct and `quint/mutants/qm05-zero-pull-batch.patch` both sets
+  `max_pull_batch = 0` in `pachinko_walk` and drops `max_pull_batch >= 1` from `init`,
+  modelling a start rule that forgets a bound so `PullBatchPositive` catches the invalid
+  start in state 0 with `scripts/verify-quint.sh` unchanged.
 - `Canary`, which is false on purpose after any step.
 
 No definition uses Quint's `invariant` qualifier, so a `verify` checks only the
@@ -271,7 +341,7 @@ job shows the same thing across several runners from one tree, joined by the rec
 failing closed if any part was left out of the matrix, failed, was cancelled or produced a
 missing, repeated, foreign or stale receipt.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is twenty of the thirty-nine;
+no mutant aims at would notice a wrong model, which today is nineteen of the forty-four;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or
@@ -342,6 +412,16 @@ has 10 rules, 39 properties, 10 witnesses and 21 mutants. Its 21 mutants aim at 
 distinct properties, so 20 of the 39 have none; the count of twenty-three of the forty
 under "Consequences" dated from QM05.
 
+Note of 2026-12-10: T46 added `limit >= 1` to `guard_PullClaimsFrontPocket` and
+`guard_PullFindsNoPocket` and added `PullClaimsNothing` (`NothingClaimed`)
+([decision 0025](0025-caller-contract.md)). Counted from the parsed model, it now has
+11 rules, 40 properties, 11 witnesses and 23 mutants, with `t46-pull-below-one-claims-pocket`
+aimed at `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` aimed at
+`effect_PullClaimsNothing` (20 distinct properties targeted by the 23 mutants). With a
+fourth pull rule, the pull rules under "Consequences" are four: `LeaseHolderPullsWithinLease`
+says that a pull by a consumer with an active lease in `prev` fires none of the other
+three, where that section says "neither other pull rule".
+
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under
 the Allium's name, read from the ghosts and from no history. `OldestFirst` and the
@@ -361,7 +441,8 @@ lease. No batch holds a key twice: `isOldestBatch` asks positions to rise strict
 along the batch. A batch is answered only by `PullWithinLease` or
 `PullClaimsFrontPocket`. Beside an empty `fired` it fails
 `UnansweredStepChangesNothing`. Beside any other rule that answers a step it fails that
-rule's effect, which asks for no answer or for `NoPocketAvailable`. Beside `HoldRecord`
+rule's effect, which asks for no answer, for `Published`, for `Released`, for
+`NoPocketAvailable`, or for `NothingClaimed`. Beside `HoldRecord`
 or `RequeueUnsettledRecord` without the rule that sends its trigger it fails
 `FiredMatchesGuards`. A batch under a lease names a lease that was active, or that the
 step created,
@@ -435,6 +516,11 @@ The maintainer ruled on each on 2026-12-01, and each stays open in the specifica
   gives `next_position` no first value. The model reads it from a constant,
   `firstPosition`, which `pachinko_walk` sets to 0, and no property reads an absolute
   position. T47 settles it in the Allium.
+
+  Note of 2026-12-11: done (T47). `StartDeployment` gives `Queue.next_position` the
+  first value `0` and drops `given`, so `const firstPosition: int` and
+  `firstPosition = 0` are gone and `emptyDeployment` sets `next_position: 0` directly.
+  Neither silence remains in the model.
 
 ## Consequences
 

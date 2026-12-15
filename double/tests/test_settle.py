@@ -1,8 +1,8 @@
 """The Renew and release section: renew, release and fencing.
 
-Renew and release answer nothing (spec note N13), so a test reads the lease's
-new `expires_at`, its end and the pocket's fate through the snapshot. A
-release's `Freed` rows are the lease-end module's (test_lease_end.py for its
+Renew answers the lease's new `expires_at` and release answers the pocket's
+fate and the ended lease's id; a test checks that answer alongside the state in
+the snapshot. A release's `Freed` rows are the lease-end module's (test_lease_end.py for its
 rows on hand-built states). Every refusal compares the complete snapshot
 before and after: a renew naming a lease id never issued, a second release,
 and fencing, an action on an ended lease or another consumer's (S052, S057,
@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
+from pachinko_double.model import Lease, LeaseStatus, Mark, Pocket, PocketFate, PocketStatus, Record, RecordStatus
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue
 from pachinko_double.refusals import LeaseFenced, RecordNotHeld
@@ -22,6 +22,7 @@ from pachinko_double.rules import Registry, Table, dispatch
 from pachinko_double.settle import ACK, NACK, RELEASE, RENEW, Ack, Nack, Release, Renew
 
 from .fixtures import (
+    LEASE_TTL,
     T0,
     batch,
     config,
@@ -52,7 +53,7 @@ class RenewTest(unittest.TestCase):
     def test_a_renew_extends_the_lease_to_now_plus_lease_ttl(self) -> None:
         queue, clock, lease_id = short_lease()
         clock.advance(6)
-        self.assertIsNone(queue.renew("c1", lease_id))
+        self.assertEqual(queue.renew("c1", lease_id), T0 + 16)
         (lease,) = queue.snapshot().leases
         self.assertEqual((lease.id, lease.status), (lease_id, LeaseStatus.ACTIVE))
         self.assertEqual(lease.expires_at, T0 + 16)
@@ -125,7 +126,9 @@ class ReleaseTest(unittest.TestCase):
         )
         clock.advance(7)
         next_position = queue.snapshot().next_position
-        self.assertIsNone(queue.release("c1", lease_id))
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, lease_id))
         state = queue.snapshot()
         ended = ended_lease(state, lease_id)
         self.assertEqual(
@@ -151,7 +154,9 @@ class ReleaseTest(unittest.TestCase):
         (leased,) = before.pockets_keyed("a")
         self.assertEqual(leased.status, PocketStatus.LEASED)
         self.assertIsNotNone(leased.position, "a leased pocket has a position")
-        queue.release("c1", lease_id)
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.IDLE)
+        self.assertEqual(released, (PocketFate.IDLE, lease_id))
         state = queue.snapshot()
         ended = ended_lease(state, lease_id)
         self.assertEqual((ended.status, ended.ended_at), (LeaseStatus.RELEASED, T0))
@@ -170,7 +175,9 @@ class ReleaseTest(unittest.TestCase):
     # scenario: S057
     def test_a_second_release_is_rejected_and_a_release_at_the_grant_instant_is_legal(self) -> None:
         queue, _, lease_id = short_lease()
-        queue.release("c1", lease_id)
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, lease_id))
         ended = ended_lease(queue.snapshot(), lease_id)
         self.assertEqual((ended.granted_at, ended.status, ended.ended_at), (T0, LeaseStatus.RELEASED, T0))
         self.assertGreaterEqual(ended.ended_at, ended.granted_at, "EndedAfterGrant")
@@ -317,7 +324,7 @@ class FencingTest(unittest.TestCase):
             with self.subTest(action=name):
                 fenced = refused(self, queue, LeaseFenced, action)
                 self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), (name, "c1", old))
-        self.assertIsNone(queue.ack("c1", new.lease, "k"))
+        self.assertEqual(queue.ack("c1", new.lease, "k"), T0 + 5 + LEASE_TTL)
 
     # scenario: S070
     def test_a_consumer_cannot_act_on_another_consumers_lease(self) -> None:

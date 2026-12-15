@@ -195,6 +195,10 @@ fn large_ranks(client: &Client) {
         json!({"outcome": "created"})
     );
     assert_eq!(
+        client.publish("big", "k", min + 1, b"min+1").1,
+        json!({"outcome": "superseded"})
+    );
+    assert_eq!(
         client.publish("big", "k", max, b"max").1,
         json!({"outcome": "superseded"})
     );
@@ -210,13 +214,57 @@ fn large_ranks(client: &Client) {
         client.publish("big", "j", max, b"j2").1,
         json!({"outcome": "superseded"})
     );
+    assert_eq!(
+        client.publish("big", "m", min, b"floor").1,
+        json!({"outcome": "new_key"})
+    );
+    // The neighbours stay live until the pull, so the pull reads their exact ranks.
+    assert_eq!(
+        client.publish("big", "lo1", min + 1, b"lo1").1,
+        json!({"outcome": "new_key"})
+    );
+    assert_eq!(
+        client.publish("big", "hi1", max - 1, b"hi1").1,
+        json!({"outcome": "new_key"})
+    );
     let (status, batch) = client.pull("c1", 10);
     assert_eq!(status, 200);
     assert_eq!(
         records(&batch),
-        [record("k", max, b"max"), record("j", max, b"j2")]
+        [
+            record("k", max, b"max"),
+            record("j", max, b"j2"),
+            record("m", min, b"floor"),
+            record("lo1", min + 1, b"lo1"),
+            record("hi1", max - 1, b"hi1"),
+        ]
     );
-    assert!(batch.to_string().contains("9223372036854775807"), "{batch}");
+    let text = batch.to_string();
+    assert!(text.contains("9223372036854775807"), "{batch}");
+    assert!(text.contains("-9223372036854775808"), "{batch}");
+    batch_endpoints(client);
+}
+
+/// The batch route accepts both endpoints too (S019's wire half on `POST /records`).
+fn batch_endpoints(client: &Client) {
+    let (max, min) = (i64::MAX, i64::MIN);
+    let edges = client.send(
+        "POST",
+        "/records",
+        Some(
+            r#"{"records": [
+                {"pocket_key": "edge", "record_key": "lo", "rank": -9223372036854775808, "payload": "bG8="},
+                {"pocket_key": "edge", "record_key": "hi", "rank": 9223372036854775807, "payload": "aGk="}
+            ]}"#,
+        ),
+    );
+    assert_eq!(edges, (200, json!({"outcomes": ["created", "new_key"]})));
+    let (status, batch) = client.pull("c2", 10);
+    assert_eq!(status, 200);
+    assert_eq!(
+        records(&batch),
+        [record("lo", min, b"lo"), record("hi", max, b"hi")]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -245,6 +293,7 @@ async fn payload_bytes_and_keys_round_trip_unchanged() {
 }
 
 // scenario: S028
+// obligation: rule-success.PullClaimsFrontPocket
 // obligation: guarantee.OldestFirst
 fn limit_pages(client: &Client) {
     for (key, payload) in [("k1", b"1st"), ("k2", b"2nd"), ("k3", b"3rd")] {
@@ -277,23 +326,45 @@ async fn a_positive_limit_returns_at_most_that_many_oldest_first_and_later_pulls
 }
 
 // scenario: S031
-// obligation: rule-success.PullClaimsFrontPocket
-fn zero_limit(client: &Client) {
+// obligation: rule-success.PullClaimsNothing
+fn limit_zero_no_lease(client: &Client) {
     assert_eq!(client.publish("pk", "k1", 1, b"x").0, 200);
-    let (status, batch) = client.pull("c1", 0);
+    assert_eq!(
+        client.pull("c1", 0),
+        (200, json!({"outcome": "nothing_claimed"}))
+    );
+    assert_eq!(client.lease("c1"), (204, Value::Null));
+    let (status, batch) = client.pull("c2", 1);
     assert_eq!((status, &batch["outcome"]), (200, &json!("batch")));
-    assert_eq!(batch["records"], json!([]));
-    let (status, lease) = client.lease("c1");
-    assert_eq!(status, 200);
-    assert_eq!(lease["lease_id"], batch["lease_id"]);
-    assert_eq!(lease["pocket_key"], json!("pk"));
-    assert_eq!(lease["expires_at"], batch["expires_at"]);
-    assert_eq!(lease["records"], json!([]));
+    assert_eq!(batch["pocket_key"], json!("pk"));
+    assert_eq!(records(&batch), [record("k1", 1, b"x")]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_zero_limit_pull_claims_a_pocket_and_returns_an_empty_batch() {
-    serve_while(zero_limit).await;
+async fn a_pull_with_limit_zero_and_no_lease_answers_nothing_claimed_over_http() {
+    serve_while(limit_zero_no_lease).await;
+}
+
+/// A negative limit with no lease claims nothing over the wire as well. S032 pins it in
+/// the library; this driver is untagged because S032 is not a wire scenario.
+fn negative_limit_no_lease(client: &Client) {
+    assert_eq!(client.publish("pk", "k1", 1, b"x").0, 200);
+    for limit in [-1, i64::MIN] {
+        assert_eq!(
+            client.pull("c1", limit),
+            (200, json!({"outcome": "nothing_claimed"})),
+            "limit {limit}"
+        );
+        assert_eq!(client.lease("c1"), (204, Value::Null), "limit {limit}");
+    }
+    let (status, batch) = client.pull("c2", 1);
+    assert_eq!((status, &batch["outcome"]), (200, &json!("batch")));
+    assert_eq!(batch["pocket_key"], json!("pk"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pull_with_a_negative_limit_and_no_lease_answers_nothing_claimed_over_http() {
+    serve_while(negative_limit_no_lease).await;
 }
 
 // scenario: S033
@@ -414,15 +485,24 @@ fn ack_marks(client: &Client) {
         json!([{"record_key": "k", "rank": 1, "payload": "dg==", "mark": "unsettled"}]),
         "the lease read shows each held record's mark"
     );
-    assert_eq!(
-        client.ack("c1", &lease, "k"),
-        (200, json!({"outcome": "acked"}))
-    );
+    let first = client.ack("c1", &lease, "k");
+    assert_eq!(first.0, 200, "{}", first.1);
+    let first_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
+    assert_eq!(first, (200, json!({"expires_at": first_expiry})));
     let acked = json!([{"record_key": "k", "rank": 1, "payload": "dg==", "mark": "acked"}]);
     assert_eq!(client.lease("c1").1["records"], acked, "held until the end");
+    // Step past the first ack's millisecond so a stale cached expiry would fail.
+    std::thread::sleep(Duration::from_millis(5));
+    let repeat = client.ack("c1", &lease, "k");
+    assert_eq!(repeat.0, 200, "{}", repeat.1);
+    let repeat_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
+    assert!(
+        repeat_expiry > first_expiry,
+        "the repeat advances expires_at: {first_expiry} -> {repeat_expiry}"
+    );
     assert_eq!(
-        client.ack("c1", &lease, "k"),
-        (200, json!({"outcome": "acked"})),
+        repeat,
+        (200, json!({"expires_at": repeat_expiry})),
         "a repeat answers as the first ack did"
     );
     assert_eq!(client.lease("c1").1["records"], acked);
@@ -442,17 +522,28 @@ fn nack_marks(client: &Client) {
     assert_eq!(client.publish("pk", "k", 1, b"v").0, 200);
     let lease = lease_of(&client.pull("c1", 10).1);
     assert_eq!(marks(client, "c1"), [marked("k", "unsettled")]);
-    assert_eq!(
-        client.nack("c1", &lease, "k"),
-        (200, json!({"outcome": "nacked"}))
-    );
+    let first = client.nack("c1", &lease, "k");
+    assert_eq!(first.0, 200, "{}", first.1);
+    let first_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
+    assert_eq!(first, (200, json!({"expires_at": first_expiry})));
     let (status, again) = client.pull("c1", 10);
     assert_eq!((status, lease_of(&again)), (200, lease.clone()));
     assert_eq!(again["records"], json!([]), "no redelivery");
+    let after_pull_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
+    assert_eq!(again["expires_at"].as_u64().unwrap(), after_pull_expiry);
+    assert!(after_pull_expiry >= first_expiry);
     assert_eq!(marks(client, "c1"), [marked("k", "nacked")]);
+    std::thread::sleep(Duration::from_millis(5));
+    let repeat = client.nack("c1", &lease, "k");
+    assert_eq!(repeat.0, 200, "{}", repeat.1);
+    let repeat_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
+    assert!(
+        repeat_expiry > after_pull_expiry,
+        "the repeat advances expires_at: {after_pull_expiry} -> {repeat_expiry}"
+    );
     assert_eq!(
-        client.nack("c1", &lease, "k"),
-        (200, json!({"outcome": "nacked"})),
+        repeat,
+        (200, json!({"expires_at": repeat_expiry})),
         "a repeat answers as the first nack did"
     );
     assert_eq!(marks(client, "c1"), [marked("k", "nacked")]);
@@ -466,7 +557,7 @@ async fn a_nack_marks_a_held_record_without_redelivery_over_http() {
 // A mark never changes under a lease: an ack of a nacked record and a nack of an
 // acked one are refused 409 `mark_conflict`, and the refusal changes nothing,
 // not even the lease's expiry. The first marks are checked by status only, so
-// that this test fails on the refusal and S040 and S047 own the outcome names.
+// that this test fails on the refusal and S040 and S047 own the reply body.
 // obligation: rule-failure.AckMarksRecord.5
 // obligation: rule-failure.AckRepeats.5
 // obligation: rule-failure.NackMarksRecord.5
@@ -541,14 +632,17 @@ fn release_requeues(client: &Client) {
     assert_eq!(client.ack("c1", &lease, "a1").0, 200);
     assert_eq!(
         client.release("c1", &lease),
-        (200, json!({"pocket": "queued"}))
+        (200, json!({"pocket": "queued", "lease_id": lease}))
     );
     assert_eq!(client.lease("c1"), (204, Value::Null));
     let (_, next) = client.pull("c1", 10);
     assert_eq!(next["pocket_key"], json!("b"));
     let b = lease_of(&next);
     assert_eq!(client.ack("c1", &b, "b1").0, 200);
-    assert_eq!(client.release("c1", &b), (200, json!({"pocket": "idle"})));
+    assert_eq!(
+        client.release("c1", &b),
+        (200, json!({"pocket": "idle", "lease_id": b}))
+    );
     let (_, again) = client.pull("c1", 10);
     assert_eq!(again["pocket_key"], json!("a"));
     assert_eq!(records(&again), [record("a2", 1, b"a2")]);
@@ -578,9 +672,13 @@ fn old_lease_fenced(client: &Client) {
     assert_eq!(refused(client.renew("c1", &old), 409), "lease_not_active");
     assert_eq!(refused(client.release("c1", &old), 409), "lease_not_active");
     assert_eq!(refused(client.ack("c2", &new, "k"), 403), "lease_not_yours");
+    let acked = client.ack("c1", &new, "k");
     assert_eq!(
-        client.ack("c1", &new, "k"),
-        (200, json!({"outcome": "acked"}))
+        acked,
+        (
+            200,
+            json!({"expires_at": client.lease("c1").1["expires_at"]})
+        )
     );
 }
 
@@ -669,12 +767,15 @@ fn shared_id(client: &Client) {
     let lease = lease_of(&first);
     assert_eq!(
         other.ack("shared", &lease, "a1"),
-        (200, json!({"outcome": "acked"})),
+        (
+            200,
+            json!({"expires_at": client.lease("shared").1["expires_at"]})
+        ),
         "either caller acks what the other was handed"
     );
     assert_eq!(
         client.release("shared", &lease),
-        (200, json!({"pocket": "queued"}))
+        (200, json!({"pocket": "queued", "lease_id": lease}))
     );
     let after = vec![
         answer(other.ack("shared", &lease, "a2")),
@@ -1070,7 +1171,10 @@ fn ack_resets_count(client: &Client) {
     let lease = claimed_after_one_lapse(client);
     assert_eq!(
         client.ack("c1", &lease, "k1"),
-        (200, json!({"outcome": "acked"}))
+        (
+            200,
+            json!({"expires_at": client.lease("c1").1["expires_at"]})
+        )
     );
     wait_for_lapse(client, "c1");
     let (status, batch) = client.pull("c1", 10);
@@ -1092,7 +1196,7 @@ async fn an_ack_resets_the_expiry_count_over_http() {
 // a limit of 2 the second lapse leaves the pocket queued, where a count left at
 // 1 would park it, so the next pull claims it again and receives the record the
 // nack left. The nack is checked by status only, so that this test fails on the
-// reset and S047 owns the outcome name.
+// reset and S047 owns the reply body.
 // scenario: S064 (exercised over HTTP; the library test owns it)
 // obligation: rule-success.NackMarksRecord
 // obligation: rule-success.LeaseExpiryKeepsPocketAtFront

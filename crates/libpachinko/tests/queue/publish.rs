@@ -8,7 +8,7 @@ use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{Mark, Payload, PublishError, PublishOutcome, Rank, RecordKey, Timestamp};
 
 use crate::fixture::{
-    Fixture, SUPERSEDED_TTL, ShedRow, T0, held_as, invariants, keys, letter_rows, shed_rows,
+    Fixture, SUPERSEDED_TTL, ShedRow, T0, config, held_as, invariants, keys, letter_rows, shed_rows,
 };
 
 /// `T0` plus `millis`.
@@ -55,7 +55,7 @@ fn a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record() {
 // scenario: S012
 // obligation: rule-success.PublishNewKey
 // obligation: rule-entity-creation.PublishNewKey.1
-// obligation: rule-failure.PublishIntoNewPocket.1
+// obligation: rule-failure.PublishIntoNewPocket.2
 // obligation: projection.Pocket.queued_records
 #[test]
 fn a_publish_of_a_new_key_appends_to_an_existing_pocket() {
@@ -78,8 +78,7 @@ fn a_publish_of_a_new_key_appends_to_an_existing_pocket() {
 }
 
 // scenario: S013
-// obligation: rule-failure.PublishIntoNewPocket.1
-// obligation: rule-failure.PublishNewKey.1
+// obligation: rule-failure.PublishNewKey.2
 #[test]
 fn the_same_record_key_in_two_pockets_is_two_records() {
     let mut fixture = Fixture::new();
@@ -103,8 +102,8 @@ fn the_same_record_key_in_two_pockets_is_two_records() {
 // scenario: S014
 // obligation: rule-success.Supersede
 // obligation: rule-entity-creation.Supersede.1
-// obligation: rule-failure.PublishNewKey.2
-// obligation: rule-failure.DeferBehindHeldVersion.4
+// obligation: rule-failure.PublishNewKey.3
+// obligation: rule-failure.DeferBehindHeldVersion.5
 // obligation: entity-fields.SupersededRecord
 // obligation: invariant.SupersededRecord.ShedBeforeExpiry
 // obligation: guarantee.EveryDropIsVisible
@@ -179,7 +178,7 @@ fn repeated_supersede_keeps_the_first_slot_and_sheds_every_loser() {
 // scenario: S016
 // obligation: rule-success.DropStalePublish
 // obligation: rule-entity-creation.DropStalePublish.1
-// obligation: rule-failure.Supersede.3
+// obligation: rule-failure.Supersede.4
 // obligation: guarantee.EveryDropIsVisible
 #[test]
 fn a_stale_publish_is_shed_not_applied_and_not_an_error() {
@@ -203,7 +202,7 @@ fn a_stale_publish_is_shed_not_applied_and_not_an_error() {
 }
 
 // scenario: S017
-// obligation: rule-failure.DropStalePublish.3
+// obligation: rule-failure.DropStalePublish.4
 // No rule covers an equal rank, so the publish is refused with `EqualRank` and
 // changes nothing, whatever its payload: decided on 2026-11-16, closing open
 // question 1.
@@ -223,7 +222,7 @@ fn an_equal_rank_publish_is_rejected() {
 }
 
 // scenario: S018
-// obligation: rule-failure.DropStalePublish.3
+// obligation: rule-failure.DropStalePublish.4
 #[test]
 fn negative_and_zero_ranks_order_like_integers() {
     let mut fixture = Fixture::new();
@@ -358,7 +357,7 @@ fn publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order() {
     assert_eq!(fixture.pocket("first").status, PocketStatus::Queued);
     assert_eq!(fixture.order(), ["first", "second"]);
     invariants::order_is_the_queued_pockets(&fixture.snapshot());
-    assert_eq!(fixture.pull("c1", 0).pocket_key.as_str(), "first");
+    assert_eq!(fixture.pull("c1", 1).pocket_key.as_str(), "first");
 }
 
 /// A publish storm over three pockets and three keys, every publish rule taken.
@@ -378,9 +377,9 @@ fn publish_storm() -> Fixture {
 }
 
 // obligation: invariant.OnePocketPerKey
-// obligation: rule-failure.Supersede.1
-// obligation: rule-failure.DeferBehindHeldVersion.1
-// obligation: rule-failure.DropStalePublish.1
+// obligation: rule-failure.Supersede.2
+// obligation: rule-failure.DeferBehindHeldVersion.2
+// obligation: rule-failure.DropStalePublish.2
 #[test]
 fn one_pocket_per_key_holds_after_publishes_into_new_and_existing_pockets() {
     let snapshot = publish_storm().snapshot();
@@ -389,9 +388,9 @@ fn one_pocket_per_key_holds_after_publishes_into_new_and_existing_pockets() {
 }
 
 // obligation: invariant.OneRecordPerKeyPerPocket
-// obligation: rule-failure.Supersede.2
-// obligation: rule-failure.DeferBehindHeldVersion.2
-// obligation: rule-failure.DropStalePublish.2
+// obligation: rule-failure.Supersede.3
+// obligation: rule-failure.DeferBehindHeldVersion.3
+// obligation: rule-failure.DropStalePublish.3
 #[test]
 fn one_record_per_key_per_pocket_holds_after_new_keys_supersedes_and_stale_publishes() {
     let snapshot = publish_storm().snapshot();
@@ -531,9 +530,9 @@ fn equal_then_lower(fixture: &mut Fixture, mark: Mark, deferred: RecordStatus) {
 
 // scenario: S082
 // obligation: rule-success.DeferBehindHeldVersion
-// obligation: rule-failure.DeferBehindHeldVersion.3
-// obligation: rule-failure.DeferBehindHeldVersion.5
-// obligation: rule-failure.Supersede.4
+// obligation: rule-failure.DeferBehindHeldVersion.4
+// obligation: rule-failure.DeferBehindHeldVersion.6
+// obligation: rule-failure.Supersede.5
 // obligation: rule-success.Supersede
 // obligation: rule-success.DropStalePublish
 // obligation: guarantee.OneVisitPerKeyPerLease
@@ -546,9 +545,9 @@ fn a_publish_onto_a_held_record_is_judged_alike_whether_it_is_unsettled_acked_or
 }
 
 // scenario: S083
-// obligation: rule-failure.Supersede.3
-// obligation: rule-failure.DeferBehindHeldVersion.3
-// obligation: rule-failure.DropStalePublish.3
+// obligation: rule-failure.Supersede.4
+// obligation: rule-failure.DeferBehindHeldVersion.4
+// obligation: rule-failure.DropStalePublish.4
 #[test]
 fn publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferred_then_stale() {
     let (mut fixture, _) = held_and_marked(Mark::Unsettled);
@@ -584,8 +583,8 @@ fn publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferr
 }
 
 // scenario: S098
-// obligation: rule-failure.Supersede.3
-// obligation: rule-failure.DropStalePublish.3
+// obligation: rule-failure.Supersede.4
+// obligation: rule-failure.DropStalePublish.4
 #[test]
 fn an_equal_rank_publish_leaves_the_latest_time_alone() {
     let mut fixture = Fixture::new();
@@ -766,4 +765,59 @@ fn check_backward_clock_publishes(fixture: &mut Fixture) {
         fixture,
         ("other", "x", 3, "x3", ShedReason::Superseded, at(70)),
     );
+}
+
+// obligation: enum-comparable.PublishOutcome
+#[test]
+fn every_publish_outcome_is_distinct() {
+    assert_ne!(PublishOutcome::Created, PublishOutcome::NewKey);
+    assert_ne!(PublishOutcome::Created, PublishOutcome::Superseded);
+    assert_ne!(PublishOutcome::Created, PublishOutcome::Stale);
+    assert_ne!(PublishOutcome::NewKey, PublishOutcome::Superseded);
+    assert_ne!(PublishOutcome::NewKey, PublishOutcome::Stale);
+    assert_ne!(PublishOutcome::Superseded, PublishOutcome::Stale);
+}
+
+// scenario: S108
+// obligation: rule-success.PublishNewKey
+// obligation: rule-success.ReviveParkedPocket
+#[test]
+fn a_publish_into_a_parked_pocket_with_no_records_revives_it() {
+    let mut cfg = config();
+    cfg.lease_ttl = std::time::Duration::from_millis(10);
+    cfg.max_consecutive_expiries = 1;
+    let mut fixture = Fixture::with_config(cfg);
+    fixture.publish("p", "k1", 1, "v1").unwrap();
+    fixture.publish("other", "o1", 1, "o1").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.ack("c1", lease, "k1").unwrap();
+    fixture.advance(10);
+    fixture.tick();
+    let parked = fixture.pocket("p");
+    assert_eq!(
+        (
+            parked.status,
+            parked.position,
+            parked.consecutive_expiries,
+            parked.records.len()
+        ),
+        (PocketStatus::Parked, None, 1, 0)
+    );
+    let next = fixture.snapshot().next_position;
+    assert_eq!(
+        fixture.publish("p", "k1", 1, "v1"),
+        Ok(PublishOutcome::NewKey),
+        "a publish into a parked pocket with no records answers NewKey and revives it"
+    );
+    let revived = fixture.pocket("p");
+    assert_eq!(
+        (
+            revived.status,
+            revived.position,
+            revived.consecutive_expiries
+        ),
+        (PocketStatus::Queued, Some(next.next()), 0)
+    );
+    assert_eq!(fixture.order(), ["other", "p"]);
+    invariants::all(&fixture.snapshot());
 }

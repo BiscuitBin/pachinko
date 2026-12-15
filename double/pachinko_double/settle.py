@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from . import lease_end
 from .inspection import View
-from .model import Lease, LeaseStatus, Mark, Pocket, PocketStatus, Record, RecordStatus
+from .model import Lease, LeaseStatus, Mark, Pocket, PocketFate, PocketStatus, Record, RecordStatus, Timestamp
 from .refusals import LeaseFenced, MarkConflict, RecordNotHeld, Refusal, ReleaseRefused
 from .rules import SPECIFICATION, NoGuardHolds, RefusalFor, Rule, Table
 
@@ -130,9 +130,11 @@ def _mark_refusal(action: str) -> RefusalFor:
     return refusal
 
 
-def _extend(view: View, outcome: "Outcome", lease: Lease) -> None:
+def _extend(view: View, outcome: "Outcome", lease: Lease) -> Timestamp:
     # ensures: lease.expires_at = now + config.lease_ttl
-    outcome.replace(replace(lease, expires_at=view.now + view.config.lease_ttl))
+    expires_at = view.now + view.config.lease_ttl
+    outcome.replace(replace(lease, expires_at=expires_at))
+    return expires_at
 
 
 # rule AckMarksRecord ------------------------------------------------------
@@ -146,11 +148,13 @@ def _ack_marks_record(view: View, outcome: "Outcome", trigger: Ack) -> None:
     found = _marked(view, trigger, Mark.UNSETTLED)
     assert found is not None
     lease, pocket, record = found
-    _extend(view, outcome, lease)
+    expires_at = _extend(view, outcome, lease)
     # ensures: pocket.consecutive_expiries = 0
     outcome.replace(replace(pocket, consecutive_expiries=0))
     # ensures: record.mark = acked
     outcome.replace(replace(record, mark=Mark.ACKED))
+    # ensures: Marked(consumer, lease, record_key, expires_at)
+    outcome.answer(expires_at)
 
 
 # rule AckRepeats ----------------------------------------------------------
@@ -164,7 +168,8 @@ def _ack_repeats(view: View, outcome: "Outcome", trigger: Ack) -> None:
     found = _marked(view, trigger, Mark.ACKED)
     assert found is not None
     # The first mark stands: the repeat changes nothing but the lease's expiry.
-    _extend(view, outcome, found[0])
+    # ensures: Marked(consumer, lease, record_key, expires_at)
+    outcome.answer(_extend(view, outcome, found[0]))
 
 
 # rule NackMarksRecord -----------------------------------------------------
@@ -178,12 +183,14 @@ def _nack_marks_record(view: View, outcome: "Outcome", trigger: Nack) -> None:
     found = _marked(view, trigger, Mark.UNSETTLED)
     assert found is not None
     lease, pocket, record = found
-    _extend(view, outcome, lease)
+    expires_at = _extend(view, outcome, lease)
     # ensures: pocket.consecutive_expiries = 0
     outcome.replace(replace(pocket, consecutive_expiries=0))
     # ensures: record.mark = nacked
     # ensures: record.nacked_at = now
     outcome.replace(replace(record, mark=Mark.NACKED, nacked_at=view.now))
+    # ensures: Marked(consumer, lease, record_key, expires_at)
+    outcome.answer(expires_at)
 
 
 # rule NackRepeats ---------------------------------------------------------
@@ -197,7 +204,8 @@ def _nack_repeats(view: View, outcome: "Outcome", trigger: Nack) -> None:
     found = _marked(view, trigger, Mark.NACKED)
     assert found is not None
     # The first mark stands, its nacked_at with it (S086): only the expiry moves.
-    _extend(view, outcome, found[0])
+    # ensures: Marked(consumer, lease, record_key, expires_at)
+    outcome.answer(_extend(view, outcome, found[0]))
 
 
 # The release rules ---------------------------------------------------------
@@ -247,6 +255,8 @@ def _release_requeues_pocket(view: View, outcome: "Outcome", trigger: Release) -
     # ensures: pocket.position = position
     # ensures: pocket.consecutive_expiries = 0
     outcome.replace(replace(pocket, status=PocketStatus.QUEUED, position=position, consecutive_expiries=0))
+    # ensures: Released(consumer, lease, pocket: PocketFate.queued)
+    outcome.answer((PocketFate.QUEUED, lease.id))
 
 
 # rule ReleaseIdlesEmptyPocket ---------------------------------------------
@@ -267,6 +277,8 @@ def _release_idles_empty_pocket(view: View, outcome: "Outcome", trigger: Release
     # ensures: pocket.position = null
     # ensures: pocket.consecutive_expiries = 0
     outcome.replace(replace(pocket, status=PocketStatus.IDLE, position=None, consecutive_expiries=0))
+    # ensures: Released(consumer, lease, pocket: PocketFate.idle)
+    outcome.answer((PocketFate.IDLE, lease.id))
 
 
 # rule Renew ---------------------------------------------------------------
@@ -283,7 +295,8 @@ def _renew(view: View, outcome: "Outcome", trigger: Renew) -> None:
     lease = _lease(view, trigger.lease)
     assert lease is not None
     # ensures: lease.expires_at = now + config.lease_ttl
-    outcome.replace(replace(lease, expires_at=view.now + view.config.lease_ttl))
+    # ensures: Renewed(consumer, lease, expires_at)
+    outcome.answer(_extend(view, outcome, lease))
 
 
 ACK = SPECIFICATION.register(

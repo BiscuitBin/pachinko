@@ -35,7 +35,9 @@ from pachinko_double.model import (
     LeaseStatus,
     Mark,
     Pocket,
+    PocketFate,
     PocketStatus,
+    PublishOutcome,
     Record,
     RecordStatus,
     ShedReason,
@@ -54,7 +56,6 @@ from .fixtures import (
     batch,
     keys,
     new_queue,
-    publish_answers_nothing,
     refused,
     scenario_queue,
 )
@@ -210,7 +211,9 @@ class BranchATest(unittest.TestCase):
         self.tick_then_refused(first, lease_id, lambda: first.release("c1", lease_id))
         second, _, lease_id = late()
         fresh = second.snapshot().next_position
-        second.release("c1", lease_id)
+        released = second.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.QUEUED)
+        self.assertEqual(released, (PocketFate.QUEUED, lease_id))
         (ended,) = second.snapshot().leases
         self.assertEqual((ended.id, ended.status, ended.ended_at), (lease_id, LeaseStatus.RELEASED, at(11)))
         self.assertEqual(second.snapshot().active_leases_by_pocket["a"], ())
@@ -224,24 +227,25 @@ class BranchATest(unittest.TestCase):
         first, _, lease_id = late()
         self.tick_then_refused(first, lease_id, lambda: first.ack("c1", lease_id, "k"))
         second, _, lease_id = late()
-        second.ack("c1", lease_id, "k")
+        self.assertEqual(second.ack("c1", lease_id, "k"), at(21))
         self.assertEqual(record(second, "a", "k").mark, Mark.ACKED)
         self.extended_and_survives(second, lease_id)
 
-    # The pull half of S067. The Rust's batch carries `expires_at`; the double
-    # reads it from the snapshot's lease (spec note N13).
+    # The pull half of S067: both the Rust and the double's batch answer
+    # `expires_at`, checked alongside the snapshot's lease.
     # scenario: S067
     def test_a_pull_after_expires_at_but_before_the_lapse_extends_the_lease(self) -> None:
         first, _, lease_id = late()
         first.tick()
         again = batch(first, "c1", 10)
         self.assertEqual(again.pocket, "a")
+        self.assertEqual(again.expires_at, at(21))
         self.assertNotEqual(again.lease, lease_id, "a new lease")
         self.assertEqual(keys(again), ["k"], "the record is handed out again")
         self.assertEqual(check(first.snapshot()), ())
         second, _, lease_id = late()
         within = batch(second, "c1", 10)
-        self.assertEqual(within.lease, lease_id)
+        self.assertEqual((within.lease, within.expires_at), (lease_id, at(21)))
         self.assertEqual(within.records, (), "the record is still held")
         self.extended_and_survives(second, lease_id)
 
@@ -251,7 +255,7 @@ class BranchATest(unittest.TestCase):
         first, _, lease_id = late()
         self.tick_then_refused(first, lease_id, lambda: first.nack("c1", lease_id, "k"))
         second, _, lease_id = late()
-        second.nack("c1", lease_id, "k")
+        self.assertEqual(second.nack("c1", lease_id, "k"), at(21))
         nacked = record(second, "a", "k")
         self.assertEqual((nacked.mark, nacked.nacked_at), (Mark.NACKED, at(11)))
         self.extended_and_survives(second, lease_id)
@@ -366,7 +370,7 @@ class ExpiryRulesTest(unittest.TestCase):
         self.assertEqual(record(queue, "a", "a1").status, RecordStatus.QUEUED)
         self.assertEqual(batch(queue, "c2", 10).pocket, "b")
         fresh = queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "a", "a3", 1, b"a3")
+        self.assertIs(queue.publish("a", "a3", 1, b"a3"), PublishOutcome.NEW_KEY)
         self.assertEqual(record(queue, "a", "a3").position, fresh)
         found = pocket(queue, "a")
         self.assertEqual(
@@ -493,18 +497,17 @@ class ExpiryCountTest(unittest.TestCase):
         self.assertEqual(count(), (PocketStatus.LEASED, 1))
         refused(self, queue, RecordNotHeld, lambda: queue.ack("c1", lease_id, "b1"))
         self.assertEqual(count(), (PocketStatus.LEASED, 1), "a refused ack")
-        queue.ack("c1", lease_id, "a1")
+        self.assertEqual(queue.ack("c1", lease_id, "a1"), at(20))
         self.assertEqual(count(), (PocketStatus.LEASED, 0), "an ack")
         lapse(self, queue, clock)
         self.assertEqual(count(), (PocketStatus.QUEUED, 1))
         self.assertEqual(pocket_order(queue.snapshot()), ["a", "b"], "kept at the front")
         # An ack of a record with a newer version deferred behind it resets the
-        # count too. The Rust's publish answers Superseded; the double's
-        # answers nothing, which the test asserts, and defers (spec note N32).
+        # count too.
         lease_id = batch(queue, "c1", 10).lease
-        publish_answers_nothing(self, queue, "a", "a2", 2, b"newer")
+        self.assertIs(queue.publish("a", "a2", 2, b"newer"), PublishOutcome.SUPERSEDED)
         self.assertIsNotNone(record(queue, "a", "a2").deferred_position)
-        queue.ack("c1", lease_id, "a2")
+        self.assertEqual(queue.ack("c1", lease_id, "a2"), at(30))
         self.assertEqual(count(), (PocketStatus.LEASED, 0), "an ack with a version deferred")
         # From there it parks on the third lapse, not the second.
         lapse(self, queue, clock)
@@ -544,7 +547,7 @@ class ParkedTest(unittest.TestCase):
     def test_a_supersede_revives_a_parked_pocket(self) -> None:
         queue, _ = parked(self)
         fresh = queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "a", "a1", 2, b"x")
+        self.assertIs(queue.publish("a", "a1", 2, b"x"), PublishOutcome.SUPERSEDED)
         self.assertEqual(record(queue, "a", "a1").rank, 2)
         found = pocket(queue, "a")
         self.assertEqual(
@@ -556,7 +559,7 @@ class ParkedTest(unittest.TestCase):
         self.assertEqual(check(queue.snapshot()), ())
         # A publish into a pocket that does not exist creates it; nothing is revived.
         other, _ = parked(self)
-        publish_answers_nothing(self, other, "z", "z1", 1, b"z")
+        self.assertIs(other.publish("z", "z1", 1, b"z"), PublishOutcome.CREATED)
         self.assertEqual(pocket(other, "a").status, PocketStatus.PARKED)
 
     # scenario: S092
@@ -565,7 +568,7 @@ class ParkedTest(unittest.TestCase):
         before = queue.snapshot()
         now = at(3 * TTL)
         self.assertEqual(clock.now(), now)
-        publish_answers_nothing(self, queue, "a", "a1", 0, b"x")
+        self.assertIs(queue.publish("a", "a1", 0, b"x"), PublishOutcome.STALE)
         found = pocket(queue, "a")
         self.assertEqual(
             (found.status, found.position, found.consecutive_expiries),
@@ -595,7 +598,7 @@ class ParkedTest(unittest.TestCase):
         lease_id = batch(queue, "c2", 10).lease
         self.assertEqual(pocket(queue, "b").status, PocketStatus.LEASED)
         # A publish into a pocket that is not parked leaves it where it is.
-        publish_answers_nothing(self, queue, "b", "b2", 1, b"b2")
+        self.assertIs(queue.publish("b", "b2", 1, b"b2"), PublishOutcome.NEW_KEY)
         self.assertEqual(pocket(queue, "b").status, PocketStatus.LEASED)
         queue.release("c2", lease_id)
         for later in (1_000, 1_000_000):
@@ -794,40 +797,45 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         publish(queue, "pk", "q", 1, b"q1")
         self.assertEqual(queue.snapshot().latest, at(50))
 
-        lease_id = batch(queue, "c1", 10).lease
+        first_batch = batch(queue, "c1", 10)
+        lease_id = first_batch.lease
         self.assertEqual(lease_id, fixtures.v7(at(50), 0))
+        self.assertEqual(first_batch.expires_at, at(60))
         (granted,) = queue.snapshot().leases
         self.assertEqual((granted.granted_at, granted.expires_at), (at(50), at(60)))
-        self.assertEqual(batch(queue, "c1", 0).lease, lease_id)
+        within = batch(queue, "c1", 0)
+        self.assertEqual((within.lease, within.expires_at), (lease_id, at(60)))
 
-        queue.ack("c1", lease_id, "k")
+        self.assertEqual(queue.ack("c1", lease_id, "k"), at(60))
         k_view = record(queue, "pk", "k")
         self.assertEqual(
             (k_view.mark, k_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
             (Mark.ACKED, None, at(60), at(50)),
         )
-        queue.ack("c1", lease_id, "k")
+        self.assertEqual(queue.ack("c1", lease_id, "k"), at(60))
         k_repeat = record(queue, "pk", "k")
         self.assertEqual(
             (k_repeat.mark, k_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
             (Mark.ACKED, None, at(60), at(50)),
         )
-        queue.nack("c1", lease_id, "q")
+        self.assertEqual(queue.nack("c1", lease_id, "q"), at(60))
         q_view = record(queue, "pk", "q")
         self.assertEqual(
             (q_view.mark, q_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
             (Mark.NACKED, at(50), at(60), at(50)),
         )
-        queue.nack("c1", lease_id, "q")
+        self.assertEqual(queue.nack("c1", lease_id, "q"), at(60))
         q_repeat = record(queue, "pk", "q")
         self.assertEqual(
             (q_repeat.mark, q_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
             (Mark.NACKED, at(50), at(60), at(50)),
         )
-        queue.renew("c1", lease_id)
+        self.assertEqual(queue.renew("c1", lease_id), at(60))
         (renewed,) = queue.snapshot().leases
         self.assertEqual(renewed.expires_at, at(60))
-        queue.release("c1", lease_id)
+        released = queue.release("c1", lease_id)
+        self.assertIs(released[0], PocketFate.IDLE)
+        self.assertEqual(released, (PocketFate.IDLE, lease_id))
         self.assertEqual(queue.snapshot().leases[-1].ended_at, at(50))
         self.assertEqual(queue.snapshot().superseded[0].shed_at, at(50))
         self.assertEqual(queue.snapshot().dead_letters[0].nacked_at, at(50))
@@ -835,8 +843,10 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
 
         publish(queue, "pk", "q", 1, b"q-empty")
         empty_lease = batch(queue, "c1", 10).lease
-        queue.ack("c1", empty_lease, "q")
-        queue.release("c1", empty_lease)
+        self.assertEqual(queue.ack("c1", empty_lease, "q"), at(60))
+        released_empty = queue.release("c1", empty_lease)
+        self.assertIs(released_empty[0], PocketFate.IDLE)
+        self.assertEqual(released_empty, (PocketFate.IDLE, empty_lease))
         self.assertEqual(queue.snapshot().leases[-1].ended_at, at(50))
 
         publish(queue, "pk", "m", 1, b"m")

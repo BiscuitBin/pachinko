@@ -1,19 +1,27 @@
-"""The Publish section: the four Publish rules PD01 lands, the equal-rank
-refusal.
+"""The Publish section: the five Publish rules and the publish refusals
+(`RankOutOfRange` and `EqualRankRefused`).
 
-Each test drives `Queue.publish` and reads the outcome through the snapshot,
-and where the Rust asserts a `PublishOutcome` it asserts that the publish
-answers nothing (spec note N32), except PublishGuardsTest, which asks the registered Publish table's guards
-directly whether the specification's disjoint-guards claim holds.
+Each test drives `Queue.publish`, checks the `PublishOutcome` value it answers,
+and reads the resulting state through the snapshot, except PublishGuardsTest,
+which asks the registered Publish table's guards directly whether the
+specification's disjoint-guards claim holds.
 """
 
 import unittest
 
+from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
-from pachinko_double.model import PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
+from pachinko_double.model import (
+    PocketStatus,
+    PublishOutcome,
+    Record,
+    RecordStatus,
+    ShedReason,
+    SupersededRecord,
+)
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRankRefused
+from pachinko_double.refusals import EqualRankRefused, RankOutOfRange
 
 from .fixtures import (
     SUPERSEDED_TTL,
@@ -21,7 +29,6 @@ from .fixtures import (
     batch,
     keys,
     new_queue,
-    publish_answers_nothing,
     refused,
     scenario_queue,
     two_pockets,
@@ -45,14 +52,11 @@ def pocket_order(state: Snapshot) -> list[str]:
 
 
 class NewPocketTest(unittest.TestCase):
-    # impl-choice (spec note N04): the absolute positions 0, 1 and 2 rest on the
-    # double's first position, 0, which the specification leaves unstated; the
-    # pocket-before-record order and the step of two are the specification's.
     # scenario: S011
     def test_a_publish_into_a_new_pocket_creates_a_queued_pocket_and_record(self) -> None:
         queue, _ = scenario_queue()
         self.assertEqual(queue.snapshot().next_position, 0)
-        publish_answers_nothing(self, queue, "pk", "a", 3, b"x")
+        self.assertIs(queue.publish("pk", "a", 3, b"x"), PublishOutcome.CREATED)
         state = queue.snapshot()
         (pocket,) = state.pockets_keyed("pk")
         self.assertEqual((pocket.status, pocket.position, pocket.consecutive_expiries), (PocketStatus.QUEUED, 0, 0))
@@ -65,8 +69,8 @@ class NewPocketTest(unittest.TestCase):
     # scenario: S013
     def test_the_same_record_key_in_two_pockets_is_two_records(self) -> None:
         queue, _ = scenario_queue()
-        publish_answers_nothing(self, queue, "one", "k", 1, b"x")
-        publish_answers_nothing(self, queue, "two", "k", 1, b"y")
+        self.assertIs(queue.publish("one", "k", 1, b"x"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("two", "k", 1, b"y"), PublishOutcome.CREATED)
         state = queue.snapshot()
         one, two = record(state, "one", "k"), record(state, "two", "k")
         self.assertEqual((one.rank, one.payload), (1, b"x"))
@@ -76,16 +80,13 @@ class NewPocketTest(unittest.TestCase):
 
 
 class ExistingKeyTest(unittest.TestCase):
-    # impl-choice (spec note N04): position 1 and next_position 3 rest on the
-    # double's first position, 0; that the kept record keeps its position is
-    # the specification's.
     # scenario: S014
     def test_a_supersede_replaces_rank_and_payload_in_place_and_sheds_the_loser(self) -> None:
         queue, clock = scenario_queue()
         publish(queue, "pk", "a", 1, b"old")
         publish(queue, "pk", "b", 1, b"b")
         clock.advance(7)
-        publish_answers_nothing(self, queue, "pk", "a", 2, b"new")
+        self.assertIs(queue.publish("pk", "a", 2, b"new"), PublishOutcome.SUPERSEDED)
         state = queue.snapshot()
         kept = record(state, "pk", "a")
         self.assertEqual((kept.position, kept.status), (1, RecordStatus.QUEUED))
@@ -97,15 +98,13 @@ class ExistingKeyTest(unittest.TestCase):
             (SupersededRecord("pk", "a", 1, b"old", ShedReason.SUPERSEDED, now, now + SUPERSEDED_TTL),),
         )
 
-    # impl-choice (spec note N04): next_position 2 rests on the double's first
-    # position, 0; that a stale publish allots nothing is the specification's.
     # scenario: S016
     def test_a_stale_publish_is_shed_not_applied_and_not_an_error(self) -> None:
         queue, clock = scenario_queue()
         publish(queue, "pk", "a", 5, b"kept")
         clock.advance(3)
         pocket_before = queue.snapshot().pockets
-        publish_answers_nothing(self, queue, "pk", "a", 4, b"late")
+        self.assertIs(queue.publish("pk", "a", 4, b"late"), PublishOutcome.STALE)
         state = queue.snapshot()
         kept = record(state, "pk", "a")
         self.assertEqual((kept.rank, kept.payload), (5, b"kept"))
@@ -132,9 +131,9 @@ class ExistingKeyTest(unittest.TestCase):
     def test_negative_and_zero_ranks_order_like_integers(self) -> None:
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", -5, b"m5")
-        publish_answers_nothing(self, queue, "pk", "a", -1, b"m1")
-        publish_answers_nothing(self, queue, "pk", "a", 0, b"z")
-        publish_answers_nothing(self, queue, "pk", "a", -2, b"m2")
+        self.assertIs(queue.publish("pk", "a", -1, b"m1"), PublishOutcome.SUPERSEDED)
+        self.assertIs(queue.publish("pk", "a", 0, b"z"), PublishOutcome.SUPERSEDED)
+        self.assertIs(queue.publish("pk", "a", -2, b"m2"), PublishOutcome.STALE)
         state = queue.snapshot()
         kept = record(state, "pk", "a")
         self.assertEqual((kept.rank, kept.payload), (0, b"z"))
@@ -148,14 +147,11 @@ class PublishThenPullTest(unittest.TestCase):
     """Publish rows whose Rust tests finish with a pull: what was published is
     what the pull hands out."""
 
-    # impl-choice (spec note N16): positions 0 and 2 and next_position 3 rest on
-    # the double's first position, 0 (N04); that the new key takes the next
-    # position and the pocket keeps its own is the specification's.
     # scenario: S012
     def test_a_publish_of_a_new_key_appends_to_an_existing_pocket(self) -> None:
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", 1, b"x")
-        publish_answers_nothing(self, queue, "pk", "b", 7, b"y")
+        self.assertIs(queue.publish("pk", "b", 7, b"y"), PublishOutcome.NEW_KEY)
         state = queue.snapshot()
         self.assertEqual(len(state.pockets), 1)
         self.assertEqual(state.pockets_keyed("pk")[0].position, 0)
@@ -164,15 +160,13 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(state.next_position, 3)
         self.assertEqual(keys(batch(queue, "c1", 10)), ["a", "b"])
 
-    # impl-choice (spec note N16): position 1 rests on the double's first
-    # position, 0 (N04); that the key keeps its first slot is the specification's.
     # scenario: S015
     def test_repeated_supersede_keeps_the_first_slot_and_sheds_every_loser(self) -> None:
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", 1, b"v1")
         publish(queue, "pk", "b", 1, b"b")
         for rank, payload in ((2, b"v2"), (3, b"v3"), (4, b"v4")):
-            publish_answers_nothing(self, queue, "pk", "a", rank, payload)
+            self.assertIs(queue.publish("pk", "a", rank, payload), PublishOutcome.SUPERSEDED)
         state = queue.snapshot()
         kept = record(state, "pk", "a")
         self.assertEqual((kept.position, kept.rank, kept.payload), (1, 4, b"v4"))
@@ -184,16 +178,14 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(keys(answer), ["a", "b"])
         self.assertEqual((answer.records[0].rank, answer.records[0].payload), (4, b"v4"))
 
-    # The ranks are the Rust test's, a 64-bit integer's extremes; the double's
-    # ranks are unbounded, so they are not its extremes (spec notes N03, N17).
     # scenario: S019
     def test_large_ranks_keep_full_precision_across_supersede_and_stale(self) -> None:
         low, high = -(2**63), 2**63 - 1
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", low, b"min")
         for rank, payload in ((low + 1, b"min+1"), (high - 1, b"max-1"), (high, b"max")):
-            publish_answers_nothing(self, queue, "pk", "a", rank, payload)
-        publish_answers_nothing(self, queue, "pk", "a", high - 1, b"late")
+            self.assertIs(queue.publish("pk", "a", rank, payload), PublishOutcome.SUPERSEDED)
+        self.assertIs(queue.publish("pk", "a", high - 1, b"late"), PublishOutcome.STALE)
         state = queue.snapshot()
         kept = record(state, "pk", "a")
         self.assertEqual((kept.rank, kept.payload), (high, b"max"))
@@ -210,6 +202,78 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(answer.records[0].rank, high)
         self.assertEqual(record(queue.snapshot(), "pk", "a").held_rank, high)
 
+    # scenario: S112
+    def test_a_rank_with_more_digits_than_str_allows_is_refused_too(self) -> None:
+        queue, _ = scenario_queue()
+        publish(queue, "pk", "a", 5, b"a5")
+        before = queue.snapshot()
+        for bad in (10**4300, -(10**4300)):
+            for key in ("a", "b"):
+                with self.subTest(key=key, sign=bad > 0):
+                    err = refused(self, queue, RankOutOfRange, lambda bad=bad, key=key: queue.publish("pk", key, bad, b"x"))
+                    self.assertTrue(err.rank == bad, "the refusal does not carry the rank sent")
+                    self.assertTrue(queue.snapshot() == before, "a refused publish changed the queue")
+
+    def test_a_rank_that_is_not_an_int_is_refused_as_out_of_range(self) -> None:
+        queue, _ = scenario_queue()
+        publish(queue, "pk", "a", 5, b"a5")
+        before = queue.snapshot()
+        for bad in (1.5, 5.0, "5", None):
+            with self.subTest(rank=bad):
+                err = refused(self, queue, RankOutOfRange, lambda bad=bad: queue.publish("pk", "a", bad, b"x"))
+                self.assertEqual(err.rank, bad)
+                self.assertEqual(queue.snapshot(), before)
+
+    # scenario: S112
+    def test_a_rank_outside_signed_64_bit_range_is_refused_and_changes_nothing(self) -> None:
+        out_of_range = (-(2**63) - 1, 2**63)
+
+        def assert_refused(queue: Queue, clock: FakeClock, pocket_key: str, record_key: str) -> None:
+            before = queue.snapshot()
+            latest_before = before.latest
+            clock.set(T0 + 500)
+            reads = clock.reads
+            for bad in out_of_range:
+                with self.subTest(pocket=pocket_key, key=record_key, rank=bad):
+                    err = refused(
+                        self,
+                        queue,
+                        RankOutOfRange,
+                        lambda bad=bad: queue.publish(pocket_key, record_key, bad, b"ignored"),
+                    )
+                    self.assertEqual((err.pocket_key, err.record_key, err.rank), (pocket_key, record_key, bad))
+                    self.assertEqual(clock.reads, reads)
+                    self.assertEqual(queue.snapshot().latest, latest_before)
+                    self.assertEqual(queue.snapshot(), before)
+
+        # Fresh pocket.
+        fresh, fresh_clock = scenario_queue()
+        assert_refused(fresh, fresh_clock, "pk", "a")
+
+        # Existing pocket: fresh key, queued key, held unsettled key, held deferred key.
+        queue, clock = scenario_queue()
+        publish(queue, "pk", "a", 5, b"a5")
+        assert_refused(queue, clock, "pk", "b")
+        assert_refused(queue, clock, "pk", "a")
+
+        clock.set(T0 + 10)
+        lease_id = batch(queue, "c1", 10).lease
+        assert_refused(queue, clock, "pk", "a")
+        publish(queue, "pk", "a", 6, b"a6")
+        assert_refused(queue, clock, "pk", "a")
+        queue.release("c1", lease_id)
+
+        # Parked pocket stays parked with its expiry count intact.
+        parked, parked_clock = scenario_queue(max_consecutive_expiries=1, lease_ttl=10)
+        publish(parked, "pk", "a", 1, b"v1")
+        batch(parked, "c1", 1)
+        parked_clock.set(T0 + 10)
+        parked.tick()
+        (pk,) = parked.snapshot().pockets_keyed("pk")
+        self.assertEqual((pk.status, pk.consecutive_expiries), (PocketStatus.PARKED, 1))
+        assert_refused(parked, parked_clock, "pk", "a")
+        assert_refused(parked, parked_clock, "pk", "b")
+
     # Payloads are bytes (spec note N02) and keys are str, compared exactly.
     # scenario: S020
     def test_payload_bytes_and_keys_round_trip_unchanged(self) -> None:
@@ -224,9 +288,6 @@ class PublishThenPullTest(unittest.TestCase):
         held = record(queue.snapshot(), pocket_key, record_key)
         self.assertEqual((held.key, held.held_payload, held.payload), (record_key, every_byte, every_byte))
 
-    # impl-choice (spec note N16): position 0 rests on the double's first
-    # position, 0 (N04); that the pocket's position does not move is the
-    # specification's.
     # scenario: S022
     def test_publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order(self) -> None:
         queue, _ = scenario_queue()
@@ -239,7 +300,7 @@ class PublishThenPullTest(unittest.TestCase):
         (first,) = state.pockets_keyed("first")
         self.assertEqual((first.position, first.status), (0, PocketStatus.QUEUED))
         self.assertEqual(pocket_order(state), ["first", "second"])
-        self.assertEqual(batch(queue, "c1", 0).pocket, "first")
+        self.assertEqual(batch(queue, "c1", 1).pocket, "first")
 
 
 class RevivalTest(unittest.TestCase):
@@ -254,7 +315,7 @@ class RevivalTest(unittest.TestCase):
         self.assertEqual((a.status, a.position), (PocketStatus.IDLE, None))
         publish(queue, "c", "c1", 1, b"c")
         next_position = queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "a", "a3", 1, b"a3")
+        self.assertIs(queue.publish("a", "a3", 1, b"a3"), PublishOutcome.NEW_KEY)
         state = queue.snapshot()
         (a,) = state.pockets_keyed("a")
         self.assertEqual(a.status, PocketStatus.QUEUED)
@@ -267,11 +328,51 @@ class RevivalTest(unittest.TestCase):
         (a,) = queue.snapshot().pockets_keyed("a")
         self.assertEqual(a.position, next_position + 1, "a queued pocket stays put")
 
+    # Revive corner 1: publishing a key an idle pocket held and lost answers new_key and revives it.
+    # scenario: S109
+    def test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it(self) -> None:
+        queue, _ = two_pockets()
+        a_lease = batch(queue, "c1", 10).lease
+        queue.ack("c1", a_lease, "a1")
+        queue.ack("c1", a_lease, "a2")
+        queue.release("c1", a_lease)
+        self.assertEqual(queue.snapshot().pockets_keyed("a")[0].status, PocketStatus.IDLE)
+        self.assertIs(queue.publish("a", "a1", 1, b"a1"), PublishOutcome.NEW_KEY)
+        self.assertEqual(queue.snapshot().pockets_keyed("a")[0].status, PocketStatus.QUEUED)
+        self.assertEqual(pocket_order(queue.snapshot()), ["b", "a"])
+
+    # scenario: S108
+    def test_a_publish_into_a_parked_pocket_with_no_records_revives_it(self) -> None:
+        queue, clock = scenario_queue(lease_ttl=10, max_consecutive_expiries=1)
+        publish(queue, "p", "k1", 1, b"v1")
+        publish(queue, "other", "o1", 1, b"o1")
+        lease_id = batch(queue, "c1", 10).lease
+        queue.ack("c1", lease_id, "k1")
+        clock.advance(10)
+        queue.tick()
+        (parked,) = queue.snapshot().pockets_keyed("p")
+        self.assertEqual((parked.status, parked.position, parked.consecutive_expiries), (PocketStatus.PARKED, None, 1))
+        self.assertEqual(queue.snapshot().records_by_pocket["p"], ())
+        next_position = queue.snapshot().next_position
+        self.assertIs(
+            queue.publish("p", "k1", 1, b"v1"),
+            PublishOutcome.NEW_KEY,
+            "a publish into a parked pocket with no records answers new_key and revives it",
+        )
+        state = queue.snapshot()
+        (revived,) = state.pockets_keyed("p")
+        self.assertEqual(
+            (revived.status, revived.position, revived.consecutive_expiries),
+            (PocketStatus.QUEUED, next_position + 1, 0),
+        )
+        self.assertEqual(pocket_order(state), ["other", "p"])
+
 
 class PublishGuardsTest(unittest.TestCase):
-    """The specification's claim that the Publish guards are disjoint, over the
-    states PD01 can reach: no pocket, a pocket without the key, and a queued
-    record below, at and above the published rank."""
+    """The specification's claim that the Publish guards are disjoint, over
+    every state Publish can meet: no pocket, a pocket without the key, a queued
+    record, a held record with nothing deferred and one with a deferred version,
+    for both in-range and out-of-range ranks."""
 
     def holding(self, queue: Queue, rank: int) -> list[str]:
         view = View(queue.snapshot(), T0)
@@ -281,14 +382,40 @@ class PublishGuardsTest(unittest.TestCase):
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
         empty, _ = scenario_queue()
         self.assertEqual(self.holding(empty, 1), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, -(2**63)), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, 2**63 - 1), ["PublishIntoNewPocket"])
+        self.assertEqual(self.holding(empty, -(2**63) - 1), [])
+        self.assertEqual(self.holding(empty, 2**63), [])
+
         other_key, _ = scenario_queue()
         publish(other_key, "pk", "b", 1, b"v")
         self.assertEqual(self.holding(other_key, 1), ["PublishNewKey"])
+        self.assertEqual(self.holding(other_key, -(2**63) - 1), [])
+        self.assertEqual(self.holding(other_key, 2**63), [])
+
         stored, _ = scenario_queue()
         publish(stored, "pk", "a", 5, b"v")
         self.assertEqual(self.holding(stored, 6), ["Supersede"])
         self.assertEqual(self.holding(stored, 4), ["DropStalePublish"])
         self.assertEqual(self.holding(stored, 5), [])
+        self.assertEqual(self.holding(stored, -(2**63) - 1), [])
+        self.assertEqual(self.holding(stored, 2**63), [])
+
+        held_only, _ = scenario_queue()
+        publish(held_only, "pk", "a", 5, b"v")
+        batch(held_only, "c1", 1)
+        self.assertEqual(self.holding(held_only, 6), ["DeferBehindHeldVersion"])
+        self.assertEqual(self.holding(held_only, 4), ["DropStalePublish"])
+        self.assertEqual(self.holding(held_only, 5), [])
+        self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
+        self.assertEqual(self.holding(held_only, 2**63), [])
+
+        publish(held_only, "pk", "a", 6, b"v2")
+        self.assertEqual(self.holding(held_only, 7), ["Supersede"])
+        self.assertEqual(self.holding(held_only, 5), ["DropStalePublish"])
+        self.assertEqual(self.holding(held_only, 6), [])
+        self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
+        self.assertEqual(self.holding(held_only, 2**63), [])
 
 
 class LatestTimeTest(unittest.TestCase):
@@ -342,23 +469,23 @@ class LatestTimeTest(unittest.TestCase):
         self.assertIsNone(queue.snapshot().latest)
         self.assertEqual(clock.reads, 0)
 
-        publish_answers_nothing(self, queue, "pk", "a", 2, b"a1")
+        self.assertIs(queue.publish("pk", "a", 2, b"a1"), PublishOutcome.CREATED)
         self.assertIsNone(queue.snapshot().latest)
         self.assertEqual(clock.reads, 0, "PublishIntoNewPocket reads no clock")
 
         clock.set(10)
-        publish_answers_nothing(self, queue, "pk", "b", 2, b"b1")
+        self.assertIs(queue.publish("pk", "b", 2, b"b1"), PublishOutcome.NEW_KEY)
         self.assertIsNone(queue.snapshot().latest)
         self.assertEqual(clock.reads, 0, "PublishNewKey reads no clock")
 
         clock.set(-50)
-        publish_answers_nothing(self, queue, "pk", "a", 1, b"a-stale")
+        self.assertIs(queue.publish("pk", "a", 1, b"a-stale"), PublishOutcome.STALE)
         self.assertEqual(clock.reads, 1)
         self.assertEqual(queue.snapshot().latest, -50, "DropStalePublish stamps the negative reading")
         self.assertEqual(queue.snapshot().superseded[0].shed_at, -50)
 
         clock.set(-100)
-        publish_answers_nothing(self, queue, "pk", "b", 1, b"b-stale")
+        self.assertIs(queue.publish("pk", "b", 1, b"b-stale"), PublishOutcome.STALE)
         self.assertEqual(queue.snapshot().latest, -50, "a reading behind latest holds at latest")
         self.assertEqual(queue.snapshot().superseded[-1].shed_at, -50)
 
@@ -371,12 +498,12 @@ class LatestTimeTest(unittest.TestCase):
 
         clock.set(40)
         reads = clock.reads
-        publish_answers_nothing(self, queue, "pk", "a", 4, b"a4")
+        self.assertIs(queue.publish("pk", "a", 4, b"a4"), PublishOutcome.SUPERSEDED)
         self.assertEqual(clock.reads, reads, "DeferBehindHeldVersion reads no clock")
         self.assertEqual(queue.snapshot().latest, 20)
 
         clock.set(60)
-        publish_answers_nothing(self, queue, "pk", "a", 5, b"a5")
+        self.assertIs(queue.publish("pk", "a", 5, b"a5"), PublishOutcome.SUPERSEDED)
         self.assertEqual(queue.snapshot().latest, 60, "Supersede advances latest")
         self.assertEqual(queue.snapshot().superseded[-1].shed_at, 60)
         queue.release("c1", lease_id)

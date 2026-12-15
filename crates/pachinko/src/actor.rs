@@ -38,8 +38,8 @@ use libpachinko::clock::Clock;
 use libpachinko::lease_ids::LeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
-    ConsumerId, Lease, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication, PublishError,
-    PublishOutcome, PullError, PullOutcome, Queue, RecordKey, SettleOutcome, Timestamp,
+    ConsumerId, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication, PublishError,
+    PublishOutcome, PullError, PullOutcome, Queue, RecordKey, Timestamp,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -68,8 +68,8 @@ pub(crate) enum Command {
         rows: Vec<Publication>,
         reply: Reply<Result<Vec<RowOutcome>, PublishError>>,
     },
-    /// `Pull` of up to `limit` records; a `limit` of zero or less claims a pocket and
-    /// hands out none.
+    /// `Pull` of up to `limit` records; a `limit` below 1 extends a held lease
+    /// with an empty batch, and without an active lease answers `NothingClaimed`.
     Pull {
         consumer_id: ConsumerId,
         limit: i64,
@@ -81,19 +81,19 @@ pub(crate) enum Command {
         consumer_id: ConsumerId,
         reply: Reply<Option<LeaseView>>,
     },
-    /// `Ack` of `record_key` under `lease`.
+    /// `Ack` of `record_key` under `lease`: the answer is the new `expires_at`.
     Ack {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-        reply: Reply<Result<SettleOutcome, LeaseActionError>>,
+        reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
-    /// `Nack` of `record_key` under `lease`.
+    /// `Nack` of `record_key` under `lease`: the answer is the new `expires_at`.
     Nack {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-        reply: Reply<Result<SettleOutcome, LeaseActionError>>,
+        reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
     /// `Renew` of `lease`: the answer is the new `expires_at`.
     Renew {
@@ -101,12 +101,12 @@ pub(crate) enum Command {
         lease: LeaseId,
         reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
-    /// `Release` of `lease`: the answer is where the pocket went and the lease as
-    /// it ended.
+    /// `Release` of `lease`: the answer is where the pocket went and the ended
+    /// lease's id.
     Release {
         consumer_id: ConsumerId,
         lease: LeaseId,
-        reply: Reply<Result<(PocketFate, Lease), LeaseActionError>>,
+        reply: Reply<Result<(PocketFate, LeaseId), LeaseActionError>>,
     },
 }
 
@@ -266,7 +266,7 @@ impl QueueHandle {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-    ) -> Result<Result<SettleOutcome, LeaseActionError>, Stopped> {
+    ) -> Result<Result<Timestamp, LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Ack {
             consumer_id,
             lease,
@@ -282,7 +282,7 @@ impl QueueHandle {
         consumer_id: ConsumerId,
         lease: LeaseId,
         record_key: RecordKey,
-    ) -> Result<Result<SettleOutcome, LeaseActionError>, Stopped> {
+    ) -> Result<Result<Timestamp, LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Nack {
             consumer_id,
             lease,
@@ -311,7 +311,7 @@ impl QueueHandle {
         &self,
         consumer_id: ConsumerId,
         lease: LeaseId,
-    ) -> Result<Result<(PocketFate, Lease), LeaseActionError>, Stopped> {
+    ) -> Result<Result<(PocketFate, LeaseId), LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Release {
             consumer_id,
             lease,

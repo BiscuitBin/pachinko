@@ -13,7 +13,7 @@ use libpachinko::lease_ids::CountingLeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::testing::ShedReason;
 use libpachinko::{
-    Lease, LeaseId, LeaseStatus, Payload, PocketKey, Publication, PullOutcome, Queue, Rank,
+    LeaseId, LeaseStatus, Payload, PocketFate, PocketKey, Publication, PullOutcome, Queue, Rank,
     RecordKey, Timestamp,
 };
 
@@ -172,6 +172,12 @@ fn with_zero_ttls_a_lapses_entries_decay_in_the_tick_that_made_them() {
 #[derive(Clone, Debug)]
 struct SteppingClock(Arc<AtomicU64>);
 
+impl SteppingClock {
+    fn peek(&self) -> Timestamp {
+        Timestamp::from_millis(self.0.load(Ordering::SeqCst))
+    }
+}
+
 impl Clock for SteppingClock {
     fn now(&self) -> Timestamp {
         Timestamp::from_millis(self.0.fetch_add(1, Ordering::SeqCst))
@@ -183,11 +189,11 @@ type SteppingQueue = Queue<MemoryRecords, SteppingClock, CountingLeaseIds>;
 /// A queue over a stepping clock whose pocket `a` is leased by `c1`, holding `a1`
 /// unsettled with a newer version deferred behind it and `a2` nacked, so its
 /// lease's end makes one superseded record and one dead letter.
-fn stepping(lease_ttl: Duration) -> (SteppingQueue, LeaseId) {
+fn stepping(lease_ttl: Duration) -> (SteppingQueue, SteppingClock, LeaseId) {
     let mut settings = config();
     settings.lease_ttl = lease_ttl;
     let clock = SteppingClock(Arc::new(AtomicU64::new(1_000)));
-    let mut queue = Queue::new(settings, clock, CountingLeaseIds::default()).unwrap();
+    let mut queue = Queue::new(settings, clock.clone(), CountingLeaseIds::default()).unwrap();
     let publish = |key: &str, rank| {
         Publication::new(
             PocketKey::new("a"),
@@ -205,16 +211,13 @@ fn stepping(lease_ttl: Duration) -> (SteppingQueue, LeaseId) {
     queue
         .nack(&consumer("c1"), lease, &RecordKey::new("a2"))
         .unwrap();
-    (queue, lease)
+    (queue, clock, lease)
 }
 
-/// Every stamp the lease's end made is measured from the lease's `ended_at`.
-fn stamped_from_the_end(queue: &SteppingQueue, ended: &Lease) {
-    let (LeaseStatus::Released { ended_at } | LeaseStatus::Expired { ended_at }) = ended.status
-    else {
-        panic!("the lease has not ended: {ended:?}")
-    };
+/// Every stamp the lease's end made is measured from the lease's one `ended_at`.
+fn stamped_from_the_end(queue: &SteppingQueue, ended_at: Timestamp) {
     let snapshot = queue.snapshot();
+    assert_eq!(snapshot.latest, ended_at);
     let shed = &snapshot.superseded;
     assert_eq!(shed.len(), 1);
     assert_eq!(
@@ -241,13 +244,31 @@ fn stamped_from_the_end(queue: &SteppingQueue, ended: &Lease) {
 // obligation: rule-success.DeadLetterNackedRecord
 #[test]
 fn a_lease_ends_entries_are_stamped_from_its_one_ended_at() {
-    let (mut released, lease) = stepping(Duration::from_millis(1_000));
-    let (_, ended) = released.release(&consumer("c1"), lease).unwrap();
-    stamped_from_the_end(&released, &ended);
-    let (mut lapsed, _) = stepping(Duration::ZERO);
+    let (mut released, release_clock, lease) = stepping(Duration::from_millis(1_000));
+    let release_ended_at = release_clock.peek();
+    let (fate, ended_id) = released.release(&consumer("c1"), lease).unwrap();
+    assert_eq!(fate, PocketFate::Queued);
+    assert_eq!(ended_id, lease);
+    assert_eq!(
+        release_clock.peek(),
+        Timestamp::from_millis(release_ended_at.as_millis() + 1)
+    );
+    stamped_from_the_end(&released, release_ended_at);
+    let (mut lapsed, lapse_clock, _) = stepping(Duration::ZERO);
+    let expected_lapse_ended_at = lapse_clock.peek();
     let report = lapsed.tick();
     assert_eq!(report.lapsed.len(), 1, "the lease lapsed");
-    stamped_from_the_end(&lapsed, &report.lapsed[0]);
+    assert_eq!(
+        lapse_clock.peek(),
+        Timestamp::from_millis(expected_lapse_ended_at.as_millis() + 1)
+    );
+    assert_eq!(
+        report.lapsed[0].status,
+        LeaseStatus::Expired {
+            ended_at: expected_lapse_ended_at,
+        }
+    );
+    stamped_from_the_end(&lapsed, expected_lapse_ended_at);
 }
 
 // With a clock that steps by 1 ms on every read, a tick held at 100 removes only

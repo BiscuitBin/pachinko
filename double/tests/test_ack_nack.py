@@ -2,9 +2,9 @@
 refusals, the dead letter a nack becomes when its lease ends, and the lease
 view of the `Consuming` surface, which shows the marks.
 
-Ack and nack answer nothing (spec note N13), so a test reads the mark, the
-lease's new `expires_at` and everything else through the snapshot or the
-lease view. Every refusal compares the complete snapshot before and after.
+Ack and nack answer the lease's new `expires_at`; a test checks that answer
+alongside the mark and everything else through the snapshot or the lease view.
+Every refusal compares the complete snapshot before and after.
 """
 
 import unittest
@@ -48,7 +48,8 @@ class AckTest(unittest.TestCase):
         queue.publish("pk", "other", 1, b"o")
         before = queue.snapshot().record("pk", "k")
         assert before is not None
-        self.assertIsNone(queue.ack("c1", lease_id, "k"))
+        expires_at = queue.ack("c1", lease_id, "k")
+        self.assertEqual(expires_at, T0 + LEASE_TTL)
         state = queue.snapshot()
         record = state.record("pk", "k")
         assert record is not None
@@ -63,6 +64,7 @@ class AckTest(unittest.TestCase):
         self.assertEqual(record_keys(queue, "pk"), ["k", "other"], "nothing is removed")
         view = queue.lease_view("c1")
         assert view is not None
+        self.assertEqual(expires_at, view.expires_at)
         self.assertEqual(view.records, (HeldRecordView("k", 1, b"v1", Mark.ACKED),))
         self.assertEqual((state.superseded, state.dead_letters), ((), ()))
 
@@ -73,7 +75,7 @@ class AckTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         self.assertEqual(only_lease(queue).expires_at, T0 + 10)
         clock.advance(4)
-        queue.ack("c1", lease_id, "k")
+        self.assertEqual(queue.ack("c1", lease_id, "k"), T0 + 14)
         self.assertEqual(only_lease(queue).expires_at, T0 + 14)
         view = queue.lease_view("c1")
         assert view is not None
@@ -102,8 +104,10 @@ class AckTest(unittest.TestCase):
                 not_held = refused(self, queue, RecordNotHeld, lambda: queue.ack("c1", mine, key))
                 self.assertEqual((not_held.action, not_held.lease_id, not_held.record_key), ("Ack", mine, key))
         self.assertEqual(only_lease(queue, "c1").expires_at, T0 + LEASE_TTL, "no refusal moved the expiry")
-        queue.ack("c1", mine, "k")
-        self.assertIsNone(queue.ack("c1", mine, "k"), "a repeat is not a refusal")
+        first = queue.ack("c1", mine, "k")
+        self.assertEqual(first, T0 + 500 + LEASE_TTL)
+        self.assertEqual(first, only_lease(queue, "c1").expires_at)
+        self.assertEqual(queue.ack("c1", mine, "k"), first, "a repeat is not a refusal")
 
 
 class NackTest(unittest.TestCase):
@@ -135,7 +139,7 @@ class NackTest(unittest.TestCase):
         # S047's first half, before the lease ends (its whole test is below).
         queue, clock, lease_id = held_k()
         clock.set(T0 + 20)
-        self.assertIsNone(queue.nack("c1", lease_id, "k"))
+        self.assertEqual(queue.nack("c1", lease_id, "k"), T0 + 20 + LEASE_TTL)
         record = queue.snapshot().record("pk", "k")
         assert record is not None
         self.assertEqual(
@@ -149,10 +153,12 @@ class NackTest(unittest.TestCase):
     def test_a_nack_marks_the_held_version_without_redelivery_and_dead_letters_it_at_the_lease_end(self) -> None:
         queue, clock, lease_id = held_k()
         clock.set(T0 + 20)
-        queue.nack("c1", lease_id, "k")
+        expires_at = queue.nack("c1", lease_id, "k")
+        self.assertEqual(expires_at, T0 + 20 + LEASE_TTL)
         view = queue.lease_view("c1")
         assert view is not None
         self.assertEqual(view.expires_at, T0 + 20 + LEASE_TTL, "the nack extended it")
+        self.assertEqual(expires_at, view.expires_at)
         self.assertEqual(view.records, (HeldRecordView("k", 1, b"v1", Mark.NACKED),))
         record = queue.snapshot().record("pk", "k")
         assert record is not None
@@ -175,9 +181,11 @@ class NackTest(unittest.TestCase):
     def test_a_repeat_nack_keeps_the_first_nacks_time(self) -> None:
         queue, clock, lease_id = held_k()
         clock.set(T0 + 10)
-        queue.nack("c1", lease_id, "k")
+        self.assertEqual(queue.nack("c1", lease_id, "k"), T0 + 10 + LEASE_TTL)
         clock.set(T0 + 30)
-        self.assertIsNone(queue.nack("c1", lease_id, "k"))
+        expires_at = queue.nack("c1", lease_id, "k")
+        self.assertEqual(expires_at, T0 + 30 + LEASE_TTL)
+        self.assertEqual(expires_at, only_lease(queue).expires_at)
         clock.set(T0 + 40)
         queue.release("c1", lease_id)
         self.assertEqual(
@@ -200,13 +208,21 @@ def marked_both_ways() -> tuple[Queue, FakeClock, str]:
 class RepeatAndConflictTest(unittest.TestCase):
     # scenario: S084
     def test_a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else(self) -> None:
-        queue, clock, lease_id = marked_both_ways()
+        queue, clock = scenario_queue()
+        queue.publish("pk", "k1", 1, b"k1")
+        queue.publish("pk", "k2", 1, b"k2")
+        lease_id = batch(queue, "c1", 10).lease
+        clock.set(T0 + 10)
+        self.assertEqual(queue.nack("c1", lease_id, "k1"), T0 + 10 + LEASE_TTL)
+        self.assertEqual(queue.ack("c1", lease_id, "k2"), T0 + 10 + LEASE_TTL)
+        self.assertEqual(only_lease(queue).expires_at, T0 + 10 + LEASE_TTL)
         clock.set(T0 + 30)
         before = queue.snapshot()
         (lease,) = before.leases
         expected = replace(before, latest=T0 + 30, leases=(replace(lease, expires_at=T0 + 30 + LEASE_TTL),))
-        self.assertIsNone(queue.ack("c1", lease_id, "k2"))
-        self.assertIsNone(queue.nack("c1", lease_id, "k1"))
+        self.assertEqual(queue.ack("c1", lease_id, "k2"), T0 + 30 + LEASE_TTL)
+        self.assertEqual(queue.nack("c1", lease_id, "k1"), T0 + 30 + LEASE_TTL)
+        self.assertEqual(only_lease(queue).expires_at, T0 + 30 + LEASE_TTL)
         self.assertEqual(queue.snapshot(), expected, "a repeat moves the lease's expiry and latest, and nothing else")
         k1 = queue.snapshot().record("pk", "k1")
         assert k1 is not None
@@ -223,7 +239,7 @@ class RepeatAndConflictTest(unittest.TestCase):
                 before = queue.snapshot()
                 (lease,) = before.leases
                 expected = replace(before, latest=at, leases=(replace(lease, expires_at=at + LEASE_TTL),))
-                self.assertIsNone(action("c1", lease_id, key))
+                self.assertEqual(action("c1", lease_id, key), at + LEASE_TTL)
                 self.assertEqual(queue.snapshot(), expected, "this repeat alone moves the expiry and latest, and nothing else")
 
     # scenario: S085

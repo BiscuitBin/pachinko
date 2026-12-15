@@ -6,20 +6,32 @@ never a defect. Defects, which say the double or the specification is wrong,
 are `rules.GuardOverlap`, `rules.Defect` and `invariants.InvariantsBroken`.
 """
 
+from .model import rank_text
+
 
 class Refusal(Exception):
     """A trigger the specification's rules do not accept; nothing changed."""
 
 
 class ConfigRefused(Refusal):
-    """A config that breaks one or more config invariants; no queue is made.
+    """A start whose config breaks one or more bounds (`StartRefusals`); no queue is made.
 
-    `invariants` names each one it breaks, in the specification's order.
+    `invariants` names every broken bound, in the specification's declared order.
     """
 
     def __init__(self, invariants: tuple[str, ...]) -> None:
         super().__init__(f"the config breaks {', '.join(invariants)}")
         self.invariants = invariants
+
+
+class RankOutOfRange(Refusal):
+    """A publish whose rank is outside the signed 64-bit range (`PublishRefusals`)."""
+
+    def __init__(self, pocket_key: str, record_key: str, rank: int) -> None:
+        super().__init__(f"{pocket_key!r}/{record_key!r}: rank {rank_text(rank)} is outside signed 64-bit range")
+        self.pocket_key = pocket_key
+        self.record_key = record_key
+        self.rank = rank
 
 
 class EqualRankRefused(Refusal):
@@ -35,7 +47,7 @@ class EqualRankRefused(Refusal):
 class PullRefused(Refusal):
     """A pull no Pull rule answers (spec note N14).
 
-    The three Pull rules leave no gap in any state that holds the invariants,
+    The four Pull rules leave no gap in any state that holds the invariants,
     so `Queue` never raises this; it is the Pull table's answer when no guard
     holds, as shared rule 4 asks of every action's table.
     """

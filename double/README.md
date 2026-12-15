@@ -21,9 +21,9 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 105 scenarios in the
+of tests run. The suite holds a tagged test for each of the 112 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
-the 40 invariants, and the walkthrough at the end of this page, which
+the 44 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
 the run if a scenario has no tagged test, a rule has no row or never fired, or an
 invariant has no checker entry or control.
@@ -48,6 +48,7 @@ it; the outcome only writes. The rule modules follow the specification's section
 
 | Section of the specification | Module |
 | --- | --- |
+| Deployment start | `start.py` |
 | Publish, and the `PocketTouched` revivals | `publish.py` |
 | Pull, and `HoldRecord` | `pull.py` |
 | Ack and nack; Renew and release | `settle.py` |
@@ -96,9 +97,9 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 
 | Namespace | What it is for | Names |
 | --- | --- | --- |
-| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `Batch`, `NoPocketAvailable`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
+| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
-| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
+| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `RankOutOfRange`, `EqualRankRefused`, `PullRefused`, `LeaseFenced`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
 | `pachinko_double.model` | The entities, their enums and the durations | `Pocket`, `Record`, `Lease`, `Mark`, `MINUTE` and the rest of `model.py` |
 
@@ -299,26 +300,33 @@ stateDiagram-v2
 ### Rules
 
 The trigger is what the rule's `when:` names: an event, or for a clock trigger the
-`Entity.field` it waits on (`Tick` for `Tick()`).
+`Entity.field` it waits on (`Tick` for `Tick(queue)`). The double's own trigger objects
+omit the specification's `queue` argument because each `Queue` method acts on its own
+queue.
 
 Each module is a box. A stadium is a trigger, blue for an action or a clock trigger and
-amber for an event a rule emits; under its name is its table, the trigger in
+amber for an internal event a rule emits; under its name is its table, the trigger in
 UPPER_SNAKE, so `Lease.expires_at` is `LEASE_EXPIRES_AT`. A solid edge from a trigger
-leads to each rule of its table, and a dotted edge from a rule to the event it emits.
-`Handed` goes out once per record of the batch, so zero or more times.
-The five rules that end a lease call `end_lease`, drawn as a subroutine, and it emits
-`Freed`. Any other rule with no dotted edge out emits nothing, `PublishIntoNewPocket`,
-`DropStalePublish` and `TickMovesTimeOn` among them.
+leads to each rule of its table, and a dotted edge from a rule to the internal event it
+emits. `Handed` goes out once per record of the batch, so zero or more times. The five
+rules that end a lease call `end_lease`, drawn as a subroutine, and it emits `Freed`.
+Dotted edges draw only internal events, not the answers rules emit back to a caller
+(`Published`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `Marked`, `Renewed`,
+`Released`): rules with no dotted edge out emit no internal event, while `PublishIntoNewPocket` answers
+`Published(created)` and `DropStalePublish` answers `Published(stale)`.
 
 ```mermaid
 flowchart LR
+    subgraph start["start.py"]
+        t_start(["Start<br/>START"]) --> StartDeployment
+    end
     subgraph publish["publish.py"]
         t_pub(["Publish<br/>PUBLISH"])
         t_pub --> PublishIntoNewPocket & PublishNewKey & Supersede & DeferBehindHeldVersion & DropStalePublish
         t_touch(["PocketTouched<br/>POCKET_TOUCHED"]) --> ReviveIdlePocket & ReviveParkedPocket
     end
     subgraph pull["pull.py"]
-        t_pull(["Pull<br/>PULL"]) --> PullWithinLease & PullClaimsFrontPocket & PullFindsNoPocket
+        t_pull(["Pull<br/>PULL"]) --> PullWithinLease & PullClaimsFrontPocket & PullFindsNoPocket & PullClaimsNothing
         t_handed(["Handed<br/>HANDED"]) --> HoldRecord
     end
     subgraph settle["settle.py"]
@@ -342,12 +350,13 @@ flowchart LR
         t_dexp(["DeadLetter.expires_at<br/>DEAD_LETTER_EXPIRES_AT"]) --> DeadLetterDecays
     end
     PublishNewKey & Supersede & DeferBehindHeldVersion -.-> t_touch
-    PullWithinLease & PullClaimsFrontPocket -. "0..N" .-> t_handed
+    PullWithinLease -. "0..N" .-> t_handed
+    PullClaimsFrontPocket -. "1..N" .-> t_handed
     LeaseLapses -.-> t_lapsed
     ReleaseRequeuesPocket & ReleaseIdlesEmptyPocket & LeaseExpiryParksPocket & LeaseExpiryKeepsPocketAtFront & LeaseExpiryIdlesEmptyPocket --> end_lease
     classDef trigger fill:#e8f0fe,stroke:#1a56db,color:#000
     classDef event fill:#fef3c7,stroke:#b45309,color:#000
-    class t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_tick,t_lexp,t_sexp,t_dexp trigger
+    class t_start,t_pub,t_pull,t_ack,t_nack,t_renew,t_release,t_tick,t_lexp,t_sexp,t_dexp trigger
     class t_touch,t_handed,t_lapsed,t_freed event
 ```
 
@@ -360,7 +369,7 @@ held record.
 
 Every invariant is checked by `invariants.check(snapshot)`, which returns a `Violation`
 for each one a state breaks. Its checker entry is `invariants.REGISTRY` under the
-invariant's name, and the function is the name in snake case. Fifteen sit inside an
+invariant's name, and the function is the name in snake case. Nineteen sit inside an
 entity in the specification; the rest are top level.
 
 | Invariant | Declared in | Checker function |
@@ -369,6 +378,8 @@ entity in the specification; the rest are top level.
 | `UnleasedHasNoActiveLease` | `Pocket` | `_unleased_has_no_active_lease` |
 | `IdleHasNoRecords` | `Pocket` | `_idle_has_no_records` |
 | `ExpiriesWithinLimit` | `Pocket` | `_expiries_within_limit` |
+| `RecordRankInRange` | `Record` | `_record_rank_in_range` |
+| `HeldRankInRange` | `Record` | `_held_rank_in_range` |
 | `HeldVersionNotNewer` | `Record` | `_held_version_not_newer` |
 | `NackedHasItsTime` | `Record` | `_nacked_has_its_time` |
 | `OnlyNackedHasNackTime` | `Record` | `_only_nacked_has_nack_time` |
@@ -376,7 +387,9 @@ entity in the specification; the rest are top level.
 | `OnlyDeferredHasArrivalPosition` | `Record` | `_only_deferred_has_arrival_position` |
 | `DeferredArrivedAfterHeld` | `Record` | `_deferred_arrived_after_held` |
 | `HeldCopiesAgree` | `Record` | `_held_copies_agree` |
+| `SupersededRankInRange` | `SupersededRecord` | `_superseded_rank_in_range` |
 | `ShedBeforeExpiry` | `SupersededRecord` | `_shed_before_expiry` |
+| `DeadLetterRankInRange` | `DeadLetter` | `_dead_letter_rank_in_range` |
 | `NackedBeforeExpiry` | `DeadLetter` | `_nacked_before_expiry` |
 | `GrantedBeforeExpiry` | `Lease` | `_granted_before_expiry` |
 | `EndedAfterGrant` | `Lease` | `_ended_after_grant` |
@@ -406,9 +419,10 @@ entity in the specification; the rest are top level.
 | `HeldNackNotAfterLatest` | top level | `_held_nack_not_after_latest` |
 | `DeadLetterNackNotAfterLatest` | top level | `_dead_letter_nack_not_after_latest` |
 
-The five config invariants are also enforced when a `Config` is made: one that breaks
-them raises `ConfigRefused` (N09). Each invariant's positive control, a hand-built state
-that breaks it, is in `tests/test_invariants.py`.
+The five config bounds are enforced by `StartDeployment` when starting a deployment
+(and by `Config` when built): a config that breaks any bound raises `ConfigRefused`
+naming every broken bound in declared order (`StartRefusals`). Each invariant's positive
+control, a hand-built state that breaks it, is in `tests/test_invariants.py`.
 
 ## What stands in for time and for the implementation
 
@@ -460,9 +474,11 @@ flowchart LR
   [Tick order](../docs/explanation/tick-order.md) compares the two implementations.
 - **The inspection seam.** `Queue.snapshot()` returns the whole committed state as one
   immutable `Snapshot`. The checker and the tests read state only through `Snapshot`;
-  `_apply` checks a snapshot of its working state before it commits. A pull answers a
-  `Batch` or `NoPocketAvailable`; the other actions answer nothing, and their effect is
-  read from the snapshot (N13, N24, N32).
+  `_apply` checks a snapshot of its working state before it commits. Every action returns
+  its specification answer: `publish` a `PublishOutcome`, `pull` a `Batch` (with
+  `expires_at`), `NoPocketAvailable` or `NothingClaimed`, `ack`, `nack` and `renew` the lease's
+  `expires_at`, and `release` `(pocket, lease_id)` (`PocketFate` and the ended lease's
+  id) (N13, N24, N32).
   `Queue.lease_view(consumer_id)` is the `Consuming` surface's exposure of the consumer's
   active lease, carrying `lease_id` beside `pocket`, `expires_at` and `records`.
 
@@ -487,10 +503,10 @@ newer rank arrives and is deferred behind it; what happens when the lease ends d
 `c1`'s mark. The tagged tests in `tests/test_endings.py` run each scenario both ways, by
 release and by lapse. Here A and C end by release and B and D by lapse.
 
-The positions printed below rest on the double's first position, 0 (N04); the lease id
-`528914269453437118709760` is the zero-seeded version 7 UUID `SequentialLeaseIds`
-produces at `now = 0` (`ver = 7`, `var = 2`, N05). Only the positions' order and the
-lease id's strict rise and UUIDv7 shape are the specification's.
+The positions printed below start from `StartDeployment`'s first position, 0; the lease
+id `528914269453437118709760` is the zero-seeded version 7 UUID `SequentialLeaseIds`
+produces at `now = 0` (`ver = 7`, `var = 2`, N05). Only the lease id's strict rise and
+UUIDv7 shape are the specification's.
 
 ### The setting
 
@@ -544,7 +560,9 @@ pocket `pk`. `PublishIntoNewPocket` allots the pocket a position and then `k` on
 ```pycon
 >>> queue, clock = setting()
 >>> queue.publish("pk", "k", 1, b"v1")
+<PublishOutcome.CREATED: 'created'>
 >>> queue.publish("pk", "early", 1, b"e")
+<PublishOutcome.NEW_KEY: 'new_key'>
 >>> show(queue, "k", "early")
 next_position: 3
 pocket: key=pk, status=queued, position=0, consecutive_expiries=0
@@ -559,8 +577,8 @@ its rank and payload into `held_rank` and `held_payload`:
 
 ```pycon
 >>> batch = queue.pull("c1", 1)
->>> batch.lease, [record.key for record in batch.records]
-(528914269453437118709760, ['k'])
+>>> batch.lease, batch.expires_at, [record.key for record in batch.records]
+(528914269453437118709760, 1000, ['k'])
 >>> show(queue, "k")
 next_position: 3
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -576,6 +594,7 @@ not change, and `deferred_position` takes the next position, where `v3` arrived:
 ```pycon
 >>> clock.set(10)
 >>> queue.publish("pk", "k", 3, b"v3")
+<PublishOutcome.SUPERSEDED: 'superseded'>
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -657,6 +676,7 @@ removed yet:
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
 >>> queue.ack("c1", lease_id, "k")
+1020
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -673,6 +693,7 @@ is consumed and recorded nowhere, and `v3` is queued at its arrival position, 3,
 ```pycon
 >>> clock.set(50)
 >>> queue.release("c1", lease_id)
+(<PocketFate.QUEUED: 'queued'>, 528914269453437118709760)
 >>> show(queue, "k")
 next_position: 5
 pocket: key=pk, status=queued, position=4, consecutive_expiries=0
@@ -725,6 +746,7 @@ lease. No dead letter appears yet:
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
 >>> queue.nack("c1", lease_id, "k")
+1020
 >>> show(queue, "k")
 next_position: 4
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -801,8 +823,10 @@ superseded queue at once, and `v5` takes its place and its arrival position. The
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(15)
 >>> queue.publish("pk", "between", 1, b"b")
+<PublishOutcome.NEW_KEY: 'new_key'>
 >>> clock.set(18)
 >>> queue.publish("pk", "k", 5, b"v5")
+<PublishOutcome.SUPERSEDED: 'superseded'>
 >>> show(queue, "k")
 next_position: 5
 pocket: key=pk, status=leased, position=0, consecutive_expiries=0
@@ -818,8 +842,10 @@ measured from the lease's end, and `v5` is queued at 3, ahead of `between` at 4:
 ```pycon
 >>> clock.set(20)
 >>> queue.nack("c1", lease_id, "k")
+1020
 >>> clock.set(50)
 >>> queue.release("c1", lease_id)
+(<PocketFate.QUEUED: 'queued'>, 528914269453437118709760)
 >>> show(queue, "k", "between")
 next_position: 6
 pocket: key=pk, status=queued, position=5, consecutive_expiries=0

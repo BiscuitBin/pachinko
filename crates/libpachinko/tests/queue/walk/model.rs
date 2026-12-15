@@ -10,7 +10,7 @@ use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
     Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload,
     PocketFate, PocketKey, Publication, PublishError, PublishOutcome, PullOutcome, Rank, RecordKey,
-    SettleOutcome, Timestamp,
+    Timestamp,
 };
 
 /// An active lease, as the rules see it.
@@ -328,9 +328,10 @@ impl Model {
         Some(status)
     }
 
-    /// `PullWithinLease`, `PullClaimsFrontPocket` or `PullFindsNoPocket`, with
-    /// `HoldRecord` for each record in the batch. A claimed lease is pending, and
-    /// the batch names a placeholder id, until the queue's answer names it.
+    /// `PullWithinLease`, `PullClaimsFrontPocket`, `PullFindsNoPocket` or
+    /// `PullClaimsNothing`, with `HoldRecord` for each record in the batch. A
+    /// claimed lease is pending, and the batch names a placeholder id, until the
+    /// queue's answer names it.
     pub(super) fn pull(
         &mut self,
         consumer: &ConsumerId,
@@ -345,6 +346,9 @@ impl Model {
             held.expires_at = expires_at;
             (lease, held.pocket_key.clone())
         } else {
+            if limit < 1 {
+                return PullOutcome::NothingClaimed;
+            }
             let Some(pocket_key) = self.front() else {
                 return PullOutcome::NoPocketAvailable;
             };
@@ -452,6 +456,7 @@ impl Model {
     /// `AckMarksRecord` and `AckRepeats`, or with `Mark::Nacked` the two nack
     /// rules. The guards come first and read no clock: the lease is the consumer's
     /// and active, the record is held, and it is not marked the other way. A first
+    /// `AckMarksRecord`, `AckRepeats`, `NackMarksRecord` or `NackRepeats`: a first
     /// mark extends the lease, sets the mark, stamps `nacked_at` for a nack and
     /// resets the pocket's `consecutive_expiries`; a repeat only extends the lease.
     /// Nothing is removed and no entry is made.
@@ -460,7 +465,7 @@ impl Model {
         (mark, consumer, lease, key): (Mark, &ConsumerId, LeaseId, &RecordKey),
         now: Timestamp,
         config: &Config,
-    ) -> Result<SettleOutcome, LeaseActionError> {
+    ) -> Result<Timestamp, LeaseActionError> {
         let pocket_key = self.authorise(consumer, lease)?;
         let current = match self.pocket(&pocket_key).records.get(key) {
             Some(RecordView {
@@ -473,7 +478,8 @@ impl Model {
             return Err(LeaseActionError::MarkConflict(key.clone()));
         }
         self.latest = now;
-        self.extend(lease, now + config.lease_ttl);
+        let expires_at = now + config.lease_ttl;
+        self.extend(lease, expires_at);
         if current == Mark::Unsettled {
             let pocket = self.pocket(&pocket_key);
             pocket.consecutive_expiries = 0;
@@ -488,11 +494,7 @@ impl Model {
                 *nacked_at = (mark == Mark::Nacked).then_some(now);
             }
         }
-        Ok(if mark == Mark::Nacked {
-            SettleOutcome::Nacked
-        } else {
-            SettleOutcome::Acked
-        })
+        Ok(expires_at)
     }
 
     /// `Renew`.
@@ -525,7 +527,7 @@ impl Model {
         lease: LeaseId,
         now: Timestamp,
         config: &Config,
-    ) -> (Result<(PocketFate, Ended), LeaseActionError>, Rows) {
+    ) -> (Result<(PocketFate, LeaseId), LeaseActionError>, Rows) {
         let pocket_key = match self.authorise(consumer, lease) {
             Ok(key) => key,
             Err(refused) => return (Err(refused), Rows::new()),
@@ -538,14 +540,14 @@ impl Model {
         if pocket.records.is_empty() {
             pocket.status = PocketStatus::Idle;
             pocket.position = None;
-            return (Ok((PocketFate::Idle, ended)), rows);
+            return (Ok((PocketFate::Idle, lease)), rows);
         }
         let position = self.take_position();
         let pocket = self.pocket(&pocket_key);
         pocket.status = PocketStatus::Queued;
         pocket.position = Some(position);
         self.enqueue(&pocket_key, position);
-        (Ok((PocketFate::Queued, ended)), rows)
+        (Ok((PocketFate::Queued, lease)), rows)
     }
 
     /// `LeaseLapses` for every active lease with `expires_at <= now`, in

@@ -18,8 +18,8 @@ makes the whole outcome of that trigger, in this order:
 - Only then does it commit the working copy. A refusal, a defect or a broken
   invariant anywhere in the chain leaves the queue as it was.
 - It returns what an effect handed back through `Outcome.answer`, the
-  trigger's answer to its caller, such as Pull's `Batch`; a trigger that
-  answers nothing returns None. An answer never leaves an outcome that is
+  trigger's answer to its caller; a trigger that answers nothing (such as
+  clock ticks) returns None. An answer never leaves an outcome that is
   refused, defective or breaks an invariant.
 
 The apply step is the only place that allots positions: an effect asks its
@@ -31,14 +31,24 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import consuming, decay, expiry, lease_end, publish, pull, settle
+from . import consuming, decay, expiry, lease_end, publish, pull, settle, start
 from .config import Config
 from .consuming import LeaseView
 from .effects import Clock, LeaseIds, is_uuid_v7
 from .inspection import ConfigValues, Snapshot, View
 from .invariants import InvariantsBroken, check
-from .model import DeadLetter, Lease, LeaseStatus, Pocket, Record, SupersededRecord, Timestamp
-from .pull import Batch, NoPocketAvailable
+from .model import (
+    DeadLetter,
+    Lease,
+    LeaseStatus,
+    Pocket,
+    PocketFate,
+    PublishOutcome,
+    Record,
+    SupersededRecord,
+    Timestamp,
+)
+from .pull import Batch, NoPocketAvailable, NothingClaimed
 from .rules import Defect, Table, dispatch
 
 # The tables of the events a rule emits, by event type.
@@ -66,8 +76,10 @@ class _State:
     """The queue's mutable state, which only the apply step changes.
 
     It holds nothing for a consumer id: an id is found only in the leases
-    and the dead letters that carry it. `latest` starts at None, strictly
-    before any integer clock reading, so the first timestamped step stamps
+    and the dead letters that carry it. `StartDeployment` initializes
+    `next_position` to 0, `last_lease_id` to 0 and `latest` to None
+    (`earliest_timestamp()`, strictly before any integer clock reading,
+    with no clock read at start), so the first timestamped step stamps
     its reading without holding it back.
     """
 
@@ -246,10 +258,23 @@ class Queue:
     """The deployment's one queue, driven one trigger at a time."""
 
     def __init__(self, config: Config = Config(), *, clock: Clock, lease_ids: LeaseIds) -> None:
-        self._config_values = ConfigValues.of(config)
+        config_values = ConfigValues.of(config)
+        outcome = start.StartOutcome()
+        dispatch(start.START, start.DeploymentView(config_values, queues_count=0), outcome, start.Start())
+        if outcome.created is None:
+            raise Defect("StartDeployment created no Queue")
+        state = _State(
+            next_position=outcome.created.next_position,
+            last_lease_id=outcome.created.last_lease_id,
+            latest=outcome.created.latest,
+        )
+        violations = check(state.snapshot(config_values))
+        if violations:
+            raise InvariantsBroken(violations)
+        self._config_values = config_values
         self._clock = clock
         self._lease_ids = lease_ids
-        self._state = _State()
+        self._state = state
 
     def snapshot(self) -> Snapshot:
         """The inspection seam: the whole committed state, immutable."""
@@ -257,9 +282,9 @@ class Queue:
 
     # Publish -------------------------------------------------------------
 
-    def publish(self, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-        """`Publish(pocket_key, record_key, rank, payload)`; it answers nothing."""
-        self._apply(publish.PUBLISH, publish.Publish(pocket_key, record_key, rank, payload))
+    def publish(self, pocket_key: str, record_key: str, rank: int, payload: bytes) -> PublishOutcome:
+        """`Publish(pocket_key, record_key, rank, payload)`: its `PublishOutcome` answer."""
+        return self._apply(publish.PUBLISH, publish.Publish(pocket_key, record_key, rank, payload))
 
     # Pull ----------------------------------------------------------------
     #
@@ -268,32 +293,32 @@ class Queue:
     # one was sent before (`ConsumerIdAcceptedOnFirstUse`): a pull is judged
     # by the Pull rules, and each lease action by the lease it names.
 
-    def pull(self, consumer_id: str, limit: int) -> Batch | NoPocketAvailable:
-        """`Pull(consumer, limit)`: the pull's answer, a `Batch` or `NoPocketAvailable`."""
+    def pull(self, consumer_id: str, limit: int) -> Batch | NoPocketAvailable | NothingClaimed:
+        """`Pull(consumer, limit)`: the pull's answer, a `Batch`, `NoPocketAvailable` or `NothingClaimed`."""
         return self._apply(pull.PULL, pull.Pull(consumer_id, limit))
 
     # Ack and nack --------------------------------------------------------
 
-    def ack(self, consumer_id: str, lease_id: int, record_key: str) -> None:
-        """`Ack(consumer, lease, record_key)`, naming the lease by its id; it answers nothing."""
-        self._apply(settle.ACK, settle.Ack(consumer_id, lease_id, record_key))
+    def ack(self, consumer_id: str, lease_id: int, record_key: str) -> Timestamp:
+        """`Ack(consumer, lease, record_key)`, naming the lease by its id; answers the new `expires_at`."""
+        return self._apply(settle.ACK, settle.Ack(consumer_id, lease_id, record_key))
 
-    def nack(self, consumer_id: str, lease_id: int, record_key: str) -> None:
-        """`Nack(consumer, lease, record_key)`, naming the lease by its id; it answers nothing."""
-        self._apply(settle.NACK, settle.Nack(consumer_id, lease_id, record_key))
+    def nack(self, consumer_id: str, lease_id: int, record_key: str) -> Timestamp:
+        """`Nack(consumer, lease, record_key)`, naming the lease by its id; answers the new `expires_at`."""
+        return self._apply(settle.NACK, settle.Nack(consumer_id, lease_id, record_key))
 
     # Renew and release ---------------------------------------------------
 
-    def renew(self, consumer_id: str, lease_id: int) -> None:
-        """`Renew(consumer, lease)`, naming the lease by its id (N05); it answers nothing."""
-        self._apply(settle.RENEW, settle.Renew(consumer_id, lease_id))
+    def renew(self, consumer_id: str, lease_id: int) -> Timestamp:
+        """`Renew(consumer, lease)`, naming the lease by its id (N05); answers the new `expires_at`."""
+        return self._apply(settle.RENEW, settle.Renew(consumer_id, lease_id))
 
-    def release(self, consumer_id: str, lease_id: int) -> None:
-        """`Release(consumer, lease)`, naming the lease by its id; it answers nothing.
+    def release(self, consumer_id: str, lease_id: int) -> tuple[PocketFate, int]:
+        """`Release(consumer, lease)`, naming the lease by its id; answers `(pocket, lease_id)`.
 
         The release and every `Freed` it sends are one outcome, checked once.
         """
-        self._apply(settle.RELEASE, settle.Release(consumer_id, lease_id))
+        return self._apply(settle.RELEASE, settle.Release(consumer_id, lease_id))
 
     # The clock -----------------------------------------------------------
 

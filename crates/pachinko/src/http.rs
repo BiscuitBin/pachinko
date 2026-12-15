@@ -396,7 +396,7 @@ impl From<HeldRecord> for RecordReply {
     }
 }
 
-/// A pull's reply: a batch under a lease, or no pocket.
+/// A pull's reply: a batch under a lease, no pocket, or nothing claimed.
 #[derive(Debug, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 enum PullReply {
@@ -409,6 +409,8 @@ enum PullReply {
     },
     /// No pocket was queued: data, not an error.
     NoPocket,
+    /// `limit < 1` with no active lease: no pocket claimed, data, not an error.
+    NothingClaimed,
 }
 
 /// The publish outcome's name on the wire.
@@ -437,6 +439,7 @@ fn pull_reply(outcome: PullOutcome) -> Result<PullReply, Refusal> {
             records: records.into_iter().map(RecordReply::from).collect(),
         }),
         PullOutcome::NoPocketAvailable => Ok(PullReply::NoPocket),
+        PullOutcome::NothingClaimed => Ok(PullReply::NothingClaimed),
         other => Err(unmapped(&other)),
     }
 }
@@ -498,9 +501,9 @@ async fn publish(
     }))
 }
 
-/// `POST /consumers/{consumer_id}/pull`: 200 with a batch or `no_pocket`. The
-/// consumer id is whatever the path carries: nothing registers one, so an id sent
-/// for the first time is accepted.
+/// `POST /consumers/{consumer_id}/pull`: 200 with a batch, `no_pocket`, or
+/// `nothing_claimed`. The consumer id is whatever the path carries: nothing
+/// registers one, so an id sent for the first time is accepted.
 async fn pull(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -719,6 +722,44 @@ mod tests {
         bounded[8] = 200;
         bounded[9] = 204;
         assert_eq!(seen, bounded);
+    }
+
+    /// S112 at the owner: a rank outside signed 64-bit range, on either publish route,
+    /// is refused before any command reaches the queue's owner. The control, a valid
+    /// rank, does reach it, and its command is never answered.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_out_of_range_rank_never_reaches_the_owner() {
+        let (readiness, _) = watch::channel(Readiness::Serving);
+        let (handle, mut inbox) = actor::QueueHandle::unowned(1);
+        let limits = Limits::from(&ServeConfig::parse(Vec::<&str>::new()).unwrap());
+        // One second: a refusal needs far less, even on a loaded runner, and the
+        // control's never-answered command answers 408 well inside the client's 5 s.
+        let bound = Duration::from_secs(1);
+        let routes = router(handle, readiness.subscribe(), bound, limits);
+        // `BATCH` with its one row's rank 1 replaced by 2^63.
+        let batch_body = BATCH.replace(": 1,", ": 9223372036854775808,");
+        let seen = serve_while(routes, |probe| {
+            let put = probe
+                .send_json(
+                    "PUT",
+                    "/pockets/a/records/k",
+                    r#"{"rank": -9223372036854775809, "payload": ""}"#,
+                )
+                .0;
+            let batch = probe.send_json("POST", "/records", &batch_body).0;
+            let reached_by_refused = inbox.try_recv().is_ok();
+            let control = probe
+                .send_json(
+                    "PUT",
+                    "/pockets/a/records/k",
+                    r#"{"rank": 1, "payload": ""}"#,
+                )
+                .0;
+            let reached_by_control = inbox.try_recv().is_ok();
+            (put, batch, reached_by_refused, control, reached_by_control)
+        })
+        .await;
+        assert_eq!(seen, (400, 400, false, 408, true));
     }
 
     /// The status and the parsed body `refusal` is answered with.

@@ -263,6 +263,9 @@ pub(crate) fn consuming(
     let limit = options.rows;
     move || match client.pull(&id, limit)? {
         Pull::NoPocket => Ok(empty(when_empty, role)),
+        Pull::NothingClaimed => Err(format!(
+            "pull with limit {limit} was answered nothing_claimed"
+        )),
         Pull::Batch {
             lease_id,
             record_keys,

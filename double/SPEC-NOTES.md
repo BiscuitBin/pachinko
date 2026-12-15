@@ -14,10 +14,10 @@ order within it, keeping the id it was written with. By the ticket that wrote it
 
 | Ticket | [A ported scenario disagreed](#where-a-ported-scenario-disagreed-with-the-specification) | [Ambiguous](#where-the-specification-is-ambiguous) | [Silent](#where-the-specification-is-silent) | [The `impl-choice` rows](#the-impl-choice-rows) |
 | --- | --- | --- | --- | --- |
-| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-an-unbounded-integer), [N05](#n05-a-lease-has-an-id-which-the-specification-declares), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice), [N09](#n09-a-config-that-breaks-a-config-invariant-is-refused-when-it-is-made-s005-is-impl-choice), [N10](#n10-a-publish-names-no-publisher) |
-| PD02 | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-a-64-bit-integers-extremes-not-the-doubles), [N19](#n19-a-pull-whose-limit-is-not-positive-still-claims-a-pocket), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-impl-choice), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
-| PD03 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-or-release-by-a-consumer-id-never-sent-before-is-judged-by-its-lease-and-the-lease-read-answers-none), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
-| PD04 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N32](#n32-a-deferral-answers-nothing-where-the-rust-answers-superseded) | — | [N30](#n30-a-deferred-version-shed-by-a-later-publish-takes-the-publishs-now) | [N29](#n29-s091-pins-the-order-of-the-entries-one-lease-end-creates) |
+| PD01 | — | [N02](#n02-a-payload-is-bytes)†, [N06](#n06-a-reference-to-an-entity-is-that-entitys-key)†, [N07](#n07-a--b-in-an-invariant-compares-entities-not-their-fields), [N08](#n08-a-field-declared-when-status---is-the-entitys-shape-not-an-invariant)†, [N12](#n12-nothing-joins-so-no-join-names-an-id-already-taken) | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N03](#n03-a-rank-is-a-signed-64-bit-integer-a-position-unbounded), [N05](#n05-a-lease-has-an-id-which-the-specification-declares), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrankrefused) | [N04](#n04-the-queues-first-position-is-0), [N09](#n09-a-config-that-breaks-a-bound-is-refused-at-start-with-configrefused), [N10](#n10-a-publish-names-no-publisher) |
+| PD02 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) | [N14](#n14-the-pull-tables-refusal-is-unreachable) | [N15](#n15-a-pull-draws-a-lease-id-only-when-it-creates-a-lease)†, [N17](#n17-s019s-large-ranks-are-the-signed-64-bit-extremes-the-doubles-too), [N19](#n19-a-pull-whose-limit-is-not-positive-claims-no-pocket-without-a-lease), [N20](#n20-renews-refusal-is-leasefenced-and-an-unknown-lease-id-meets-it) | [N16](#n16-s012-s015-and-s022-assert-absolute-positions-from-0), [N18](#n18-a-pull-by-a-consumer-id-never-sent-before-is-accepted-and-a-renew-is-judged-by-its-lease) |
+| PD03 | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) | [N21](#n21-the-refusals-of-a-mark-are-the-doubles-leasefenced-recordnotheld-markconflict), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable), [N28](#n28-a-refused-action-reads-no-clock-s085) | [N25](#n25-one-lease-end-sends-freed-smallest-held-position-first), [N27](#n27-an-idle-or-parked-pocket-has-no-position) | [N22](#n22-an-ack-nack-or-release-by-a-consumer-id-never-sent-before-is-judged-by-its-lease-and-the-lease-read-answers-none), [N23](#n23-s090s-lease-view-lists-the-held-records-smallest-position-first) |
+| PD04 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) | — | [N30](#n30-a-deferred-version-shed-by-a-later-publish-takes-the-publishs-now) | [N29](#n29-s091-pins-the-order-of-the-entries-one-lease-end-creates) |
 | PD05 | [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) | [N35](#n35-an-entry-a-lapse-creates-with-a-zero-ttl-decays-in-the-same-tick), [N37](#n37-the-expiry-rules-answer-when-no-guard-holds-is-unreachable-through-tick) | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did), [N34](#n34-one-tick-lapses-in-expires_at-order-then-decays-in-queue-order), [N36](#n36-only-a-publish-revives-a-parked-pocket-open-question-7-closed) | — |
 
 † records a reading and leaves no question of its own.
@@ -36,10 +36,19 @@ specification too. So is finding 4, with the second join of finding 5: its ticke
 landed the ruling, and decision 0027 records it. Findings 9, 10 and 13's time part, and
 the clock parts of findings 2, 6 and 7, are answered too: T41 investigated the tick's
 order, T42 designed the clock model (ruled on 2026-12-07 and 2026-12-08 in decision 0026),
-and `tickets/T55-land-clock-model.md` landed them. Every other
-ruling adds or changes behaviour, and is written up
-as a ticket, T43, T44, T46 or T47 under `tickets/`; until its ticket lands, the
-specification and the double stand as the notes describe them. None of the findings answers one of the
+and `tickets/T55-land-clock-model.md` landed them. The rest of finding 2 (what each
+action answers and `Batch`'s `expires_at`) is in the specification and the double too:
+ruled on 2026-12-07 and 2026-12-10 in decision 0025 and `tickets/T51-answers.md`. Finding
+3 is answered in `tickets/T50-lease-id.md`, and finding 11 in
+`tickets/T46-no-claim-without-records.md` (both under decision 0025). Finding 13's rank
+part is answered too: T44 researched the width, the maintainer ruled on 2026-12-05 to
+bound a rank to signed 64-bit integers (with `RankOutOfRange` in decision 0025), and
+`tickets/T48-bound-rank-to-signed-64-bit.md` landed it. So are finding 14 and the
+first-position part of finding 13: `tickets/T47-start-rule-and-config-bounds.md` landed
+`StartDeployment`, `Deployment`, `ConfigRefused` and `next_position: 0` (ruled on
+2026-12-10 and 2026-12-11). Every other ruling adds or changes behaviour, and is written
+up as a ticket, T52, under `tickets/`; until its ticket lands, the specification and
+the double stand as the notes describe them. None of the findings answers one of the
 specification's open questions. A note whose question is "none" is not a finding; it
 records a reading, and is listed at the end of this section.
 
@@ -62,11 +71,11 @@ flowchart LR
     left["left: the letter keeps<br/>every ended lease, so<br/>the Open points propose<br/>it say one may be<br/>forgotten, and that a<br/>lease's identity is<br/>never reused"]
     f3["finding 3"]
     f7["not answered then: orders that<br/>reach a caller (finding 7)"]
-    r3["2026-11-19, PD06's review<br/>a publish answers nothing<br/>(N32)"]
-    f2["finding 2 stayed open"]
+    r3["2026-11-19, PD06's review<br/>a publish answered nothing then<br/>(N32, replaced)"]
+    f2["finding 2: what triggers answer"]
     r6["2026-11-24<br/>findings 2 to 15 ruled"]
     now["in the specification:<br/>findings 15 and 8, and 6 and 7<br/>but for a tick's part"]
-    tix[["tickets T40 to T47"]]
+    tix[["tickets T40 to T55"]]
     r1 --> pd07
     r2 --> pd07
     pd07 --> r5
@@ -83,15 +92,19 @@ flowchart LR
     tix -- "T45" --> r8["2026-12-08, decision 0027<br/>finding 4 answered:<br/>nothing joins, and a consumer id<br/>is accepted on first use"]
     tix -- "T41, T42, then T55" --> r9["2026-12-08, decision 0026<br/>findings 9, 10, 13 (time), and the<br/>clock parts of 2, 6, 7 answered:<br/>held clock, Tick, order, report"]
     tix -- "T43, then T50" --> r10["2026-12-09 and 2026-12-10, decision 0025<br/>finding 3 answered:<br/>a lease has a rising UUIDv7 id,<br/>exposed in Batch and lease view"]
+    tix -- "T43, then T51" --> r11["2026-12-07 and 2026-12-10, decision 0025<br/>finding 2 answered:<br/>PublishOutcome, Batch/mark/renew expires_at,<br/>Release answers fate and lease id"]
+    tix -- "T43, then T46" --> r12["2026-12-10, decision 0025<br/>finding 11 answered:<br/>limit below 1 with no lease<br/>answers NothingClaimed"]
+    tix -- "T44, then T48" --> r13["2026-12-05 and 2026-12-10, decision 0025<br/>finding 13 (rank) answered:<br/>rank bounded to signed 64-bit,<br/>refused as RankOutOfRange"]
+    tix -- "T47" --> r14["2026-12-10 and 2026-12-11<br/>findings 14 and 13 (position) answered:<br/>StartDeployment, ConfigRefused, position 0"]
 ```
 
 | Date | Ruling | Rows | Note |
 | --- | --- | --- | --- |
-| 2026-11-18 | The Rust's empty lease registry after a release is its inspection shape. The double keeps the ended lease and ports the specification's facts. | S053 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) |
+| 2026-11-18 | The Rust's empty lease registry after a release is its inspection shape. The double keeps the ended lease and ports the specification's facts. | S053 | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) |
 | 2026-11-18 | The port that compares S091's kept positions by key is accepted for now, with further investigation asked for. | S091 | [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour) |
 | 2026-11-19 | The three ports stand as the Rust's inspection shape, and PD07's scope gains them. | S066's release half, S093, S075's stored pocket order | [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) |
-| 2026-11-19 | A publish answers nothing, as the specification states. The ported rows assert that answer and do not port the Rust's outcomes; whether the specification should name one stays open. | Every ported publish row the Rust checks for an outcome | [N32](#n32-a-deferral-answers-nothing-where-the-rust-answers-superseded) |
-| 2026-11-20 | The three inspection shapes are the implementation's, not the specification's. An implementation may keep an ended lease or forget it. A pocket's records are a set, read by key. The pocket order is only derived from positions. The ports stand. | S053, S066's release half, S075, S091, S093 | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing), [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) |
+| 2026-11-19 | **Replaced (2026-12-07, decision 0025):** a publish answered nothing, as the specification then stated. The ported rows kept asserting that answer until `tickets/T51-answers.md` landed `PublishOutcome`. | Every ported publish row the Rust checks for an outcome | [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) |
+| 2026-11-20 | The three inspection shapes are the implementation's, not the specification's. An implementation may keep an ended lease or forget it. A pocket's records are a set, read by key. The pocket order is only derived from positions. The ports stand. | S053, S066's release half, S075, S091, S093 | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing), [N31](#n31-s091s-record-order-is-the-rusts-inspection-shape-not-behaviour), [N38](#n38-pd05s-ports-of-the-rusts-inspection-shapes) |
 | 2026-11-24 | Finding 15, applied. `ArrivalPositionUnoccupied` gains `a != b`, so a record paired with itself is `DeferredArrivedAfterHeld`'s alone. | none | N07 |
 | 2026-11-24 | Finding 8, applied. A comment on `SupersededRecord` says `shed_at` does not order a key's versions and `rank` does. | S045, S082, S091 | N30 |
 | 2026-11-24 | Finding 6, applied in part. The `requires` that restate a selection or `UnleasedHasNoActiveLease` stay, each labelled as a restatement that cannot fail in a valid state. The expiry rules' guards waited on T42 and are applied below. | none | N14, N26, N37 |
@@ -100,12 +113,16 @@ flowchart LR
 | 2026-11-24 | Findings 9 and 10, and finding 13's time question. The specification is to model the clock: `now` never decreases, a refusal does not advance it, and a tick drains everything due at its `now`. T42 designs the model, applied below. | S007, S085 | N01, N28, N33, N35 |
 | 2026-11-24 | Findings 2 and 5 (ruled; finding 3 applied below). Pull, renew, ack and nack answer the lease's `expires_at`, and the specification names its refusals and fixes their order; T43 worked out the caller contract in decision 0025, and T51 and T52 land those two parts. | S053, S070 and the rows that read an answer | N11, N13, N20, N21, N24, N32 |
 | 2026-11-24 | Finding 4, and finding 5's second join, applied. Joining is dropped for publishers and consumers; a caller-supplied consumer id stays, accepted on first use. T45 landed it, with what the ruling left open answered on 2026-12-07 and 2026-12-08, and decision 0027 records it. | S009 and S010, which went; S042, S049; S094 to S097, which are new | N10, N12, N18, N22 |
-| 2026-11-24 | Finding 11. No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 lands it. | S031, S032 | N19 |
-| 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
-| 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. No bound is stated until the maintainer rules on it. | S019 | N03, N17 |
+| 2026-11-24 | Finding 11 (ruled; applied below). No claim without records: a pull with a limit below 1 by a consumer with no lease claims no pocket. T46 landed it below. | S031, S032 | N19 |
+| 2026-11-24 | Finding 14, and finding 13's first position. Starting a deployment becomes a rule whose `requires` are the config bounds. T47 lands it, and settles the first position after T40, applied below. | S003, S004, S005, S011, S012, S014, S015, S016, S022 | N04, N09, N16 |
+| 2026-11-24 | Finding 13's rank. A rank is to be bounded, after T44 researches the width against primary sources. Applied below. | S019 | N03, N17 |
 | 2026-12-06 | Finding 12, applied, by decision 0023 (ruled 2026-12-05 and 2026-12-06). `Pocket.position` is `Integer when status = queued \| leased`: an idle or parked pocket has none. The claim order and `Queue.next_position` do not change. | S055, S061, S062, S092 | N27 |
+| 2026-12-07 | Finding 2, answered and applied, by decision 0025 (`tickets/T51-answers.md`, step 3 rulings 2026-12-07 and 2026-12-10). `PublishOutcome` (`created`, `new_key`, `superseded`, `stale`) answers every `Publish` rule (`DeferBehindHeldVersion` included); `Batch` adds `expires_at: at + config.lease_ttl`; `Marked` (`Ack*`/`Nack*`) and `Renewed` answer `expires_at` (same on first mark and repeat); `Released` answers `PocketFate` (`queued` or `idle`) with the lease, returning `(PocketFate, lease_id)` in the Rust and double. Revive corners added under S108 and S109. | S011–S023, S027, S036, S040, S043–S047, S050, S053–S055, S066–S067, S077, S082, S084, S086, S095, S101, S108, S109 | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry), [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing), [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) |
 | 2026-12-08 | Findings 9, 10, 13 (time), and the clock parts of findings 2, 6 and 7, applied, by decision 0026 (ruled 2026-12-07 and 2026-12-08) in `tickets/T55-land-clock-model.md`. `Queue.latest` holds readings behind it (`at = max(now, queue.latest)`); refusals leave `latest` alone ("State only (Recommended)", 2026-12-08); `TickMovesTimeOn` advances `latest` even with nothing due; `LeaseLapses` emits `LeaseLapsed(lease, at)`; `Timekeeping` names `TimeNeverDecreases`, `TickDrains`, `TickAppliesInOrder` (grant order ties; decay order) and `TickReportsLeasesAndCounts` (lapsed leases and two counts). | S007, S058, S059, S065, S085; S098 to S103, which are new | N01, N28, N33, N34, N35, N37 |
 | 2026-12-09 | Finding 3, applied, by decision 0025 (ruled 2026-12-07; T50 stops answered 2026-12-09 and 2026-12-10). `Lease.id: Integer` and `Queue.last_lease_id: Integer` are in the specification, with `new_lease_id(at, queue.last_lease_id)` (where `at = max(now, queue.latest)`), `UniqueLeaseId`, `LeaseIdsBelowLast`, `LeaseIdsNeverReused`, `lease.id` exposed on the `Consuming` surface, and ended leases explicitly allowed to be forgotten. T50 landed it in the specification, the Quint model, the Rust crates and the double. | S027, S028, S076, S090; S104 to S107, which are new | N05, N15, N23, N24 |
+| 2026-12-10 | Finding 11, applied, by decision 0025 (ruled 2026-12-07; T46 stops answered 2026-12-10). `PullClaimsFrontPocket` and `PullFindsNoPocket` gain `requires: limit >= 1`, and a fourth Pull rule, `PullClaimsNothing`, answers `NothingClaimed(consumer)` (HTTP 200 `{"outcome": "nothing_claimed"}`) without claiming a pocket, reading a clock or drawing a lease id. Inside a held lease, `PullWithinLease` still extends the lease with an empty batch. The four Pull guards stay disjoint and cover every state, so `PullRefused` is still met only on a hand-built state. T46 landed it in the specification, the Quint model, the Rust crates, loadgen and the double. | S031, S032; S110 and S111, which are new | N14, N15, N19 |
+| 2026-12-10 | Finding 13's rank, applied, by T44's 2026-12-05 ruling and decision 0025 (T48 stop answered 2026-12-10). `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish` rules, held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and `DeadLetterRankInRange`, and refused first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded. T48 landed it in the specification, the Quint model, the Rust crates and the double. | S019; S112, which is new | N03 (rank half), N17 |
+| 2026-12-11 | Finding 14 and finding 13's first-position part, applied (ruled 2026-12-10 and 2026-12-11 in `tickets/T47-start-rule-and-config-bounds.md`). `StartDeployment` on `surface Deployment` (no `facing`) checks `Queues.count = 0` and the five config bounds in declared order, creates `Queue(next_position: 0, latest: earliest_timestamp(), last_lease_id: 0)` with no clock read and answers nothing, and `StartRefusals` refuses a broken config with `ConfigRefused` naming every broken bound in module order without creating a queue. The five config invariants stay, scoped `Queues.count > 0 implies`. Negative TTLs (`S005`) are excluded by type in the Rust library and refused with `ConfigRefused` in the service CLI and the double. `S005`, `S011`, `S012`, `S014`, `S015`, `S016` and `S022` lose `impl-choice`. | S003, S004, S005, S011, S012, S014, S015, S016, S022; S113 and S114, which are new | N04, N09, N16 |
 
 ### Questions for the maintainer
 
@@ -115,7 +132,7 @@ marks a ruling that is in the specification; "Ruled" marks one that a ticket lan
 
 The matrix shows which notes each finding rests on.
 
-![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (answered in part): N13, N24, N32, N33. Finding 3 (answered): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered): N14, N26, N37. Finding 7 (answered): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (answered): N33, N35. Finding 10 (answered): N28. Finding 11 (ruled): N19. Finding 12 (answered): N27. Finding 13 (answered in part): N01, N03, N04, N16, N17. Finding 14 (ruled): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
+![A matrix of the 15 findings against the 38 notes, grouped by heading. Finding 1 (answered): N24, N31, N38. Finding 2 (answered): N13, N24, N32, N33. Finding 3 (answered): N05, N15, N23. Finding 4 (answered): N10, N18, N22. Finding 5 (ruled): N11, N12, N20, N21. Finding 6 (answered): N14, N26, N37. Finding 7 (answered): N23, N25, N29, N34. Finding 8 (answered): N30. Finding 9 (answered): N33, N35. Finding 10 (answered): N28. Finding 11 (answered): N19. Finding 12 (answered): N27. Finding 13 (answered): N01, N03, N04, N16, N17. Finding 14 (answered): N09. Finding 15 (answered): N07. No finding cites N02, N06, N08 or N36. Every note a finding cites carries a ruling.](diagrams/findings-notes.svg)
 
 1. **Is the inspection shape part of the contract?** Five Rust tests assert facts about
    the Rust's snapshot that the specification does not state. S053's and S066's empty
@@ -135,22 +152,26 @@ The matrix shows which notes each finding rests on.
      that a lease's id is never reused.
    - **What it does not answer:** the orders that reach a caller or behaviour, which are
      finding 7's, ruled on 2026-11-24.
-2. **Should the surfaces name what each trigger answers?** The specification's rules
-   answer a pull with `Batch` or `NoPocketAvailable` and every other trigger with
-   nothing. A `Batch` carries no `expires_at`, which a consumer needs in order to renew
-   in time (N13). A publish answers nothing, where decision 0020 gives a deferral the
-   answer `superseded` (N32). A release and a mark answer nothing (N24). What a tick
-   reports is the implementation's choice (N33).
-   - **Ruled (2026-11-24), in part:** every action that works under a lease and extends it
-     answers the lease's `expires_at`: pull, renew, ack and nack. The maintainer's reason
-     for ack and nack: they operate under the lease and implicitly renew it.
-   - **Not yet ruled:** what a publish and a release answer, and whether an ack or a nack
-     tells a first mark from a repeat. T43 puts each to the maintainer with examples.
-   - **Answered (2026-12-08), for a tick's report, by decision 0026 (`tickets/T55-land-clock-model.md`):**
-     `TickReportsLeasesAndCounts` specifies that a tick reports the leases it lapsed, in
-     the order it lapsed them, the number of `SupersededRecord`s it removed and the number
-     of `DeadLetter`s it removed, and nothing else (matching the Rust).
-   - **Lands in:** `tickets/T51-answers.md` (decision 0025; the rest of finding 2).
+2. **Should the surfaces name what each trigger answers?** *(As asked before `T51`
+   answered it:)* the specification's rules then answered a pull with `Batch` or
+   `NoPocketAvailable` and every other trigger with nothing. `Batch` then carried no
+   `expires_at`, which a consumer needed in order to renew in time (N13); a publish then
+   answered nothing, where decision 0020 gave a deferral the answer `superseded` (N32);
+   and a release and a mark then answered nothing (N24). What a tick reports was the
+   implementation's choice (N33).
+   - **Answered (2026-12-07 and 2026-12-10), by decision 0025 (`tickets/T51-answers.md`):**
+     yes. Every action answers what the specification now emits: the five Publish rules
+     emit `Published(pocket_key, record_key, outcome: PublishOutcome)` (`created`,
+     `new_key`, `superseded` including deferral, `stale`); `Batch` adds
+     `expires_at: at + config.lease_ttl`; `AckMarksRecord`, `AckRepeats`,
+     `NackMarksRecord` and `NackRepeats` emit `Marked(consumer, lease, record_key, expires_at)`
+     without telling a first mark from a repeat; `Renew` emits
+     `Renewed(consumer, lease, expires_at)`; and `ReleaseRequeuesPocket` and
+     `ReleaseIdlesEmptyPocket` emit `Released(consumer, lease, pocket: PocketFate)`
+     (`queued` or `idle`), returned by the Rust and double as `(PocketFate, lease_id)`.
+     Refused actions and internal revivals/frees still answer nothing. Decision 0026
+     (`tickets/T55-land-clock-model.md`) had already answered the tick's report
+     (`TickReportsLeasesAndCounts`).
 3. **Should a lease have an identity in the specification, and should the `Consuming`
    surface expose it?** Every action names its lease, and fencing has to tell an ended
    lease from its successor over the same pocket and consumer. The double adds `Lease.id`,
@@ -301,8 +322,14 @@ The matrix shows which notes each finding rests on.
       claims no pocket and hands nothing. Inside a held lease it still extends the lease
       with an empty batch, as today. What the pull answers in the first case is settled
       with findings 2 and 5.
-    - **Lands in:** `tickets/T46-no-claim-without-records.md`. It is a behaviour change,
-      and S031 and S032 move with it.
+    - **Answered (2026-12-07 and 2026-12-10), by decision 0025 (`tickets/T46-no-claim-without-records.md`):**
+      `PullClaimsFrontPocket` and `PullFindsNoPocket` gain `requires: limit >= 1`, and a
+      fourth Pull rule, `PullClaimsNothing`, answers `NothingClaimed(consumer)` (HTTP 200
+      `{"outcome": "nothing_claimed"}`) whether or not a pocket is queued, reading no
+      clock and drawing no lease id. Inside a held lease, `PullWithinLease` still extends
+      the lease with an empty batch. Landed in the specification, the Quint model, the
+      Rust crates, loadgen and the double; S031 and S032 moved and S110 and S111 were
+      added.
 12. **Does an idle pocket's position mean anything?** An idle pocket kept the position
     it had, which no rule read and a revival replaced (N27).
     - **Not ruled as asked (2026-11-24):** the maintainer asks a wider question: should
@@ -322,12 +349,18 @@ The matrix shows which notes each finding rests on.
     64-bit extremes are every implementation's boundary (N03, N17)? Does any rule depend
     on a time resolution finer than a millisecond, or on two events never sharing a
     timestamp (N01)?
-    - **Ruled (2026-11-24), the first position:** it is settled by the start-rule ticket,
-      after the pocket-order decision. The six rows stay `impl-choice` until then. Lands
-      in `tickets/T47-start-rule-and-config-bounds.md`.
-    - **Ruled (2026-11-24), a rank:** a rank is to be bounded, and the width is researched
-      first, against primary sources. No bound is stated until the maintainer rules on the
-      options. Lands in `tickets/T44-rank-width-research.md`.
+    - **Answered (2026-12-11), the first position (`tickets/T47-start-rule-and-config-bounds.md`):**
+      `StartDeployment` gives `Queue.next_position` the fresh-start value `0` (restoring
+      the counter and `last_lease_id`, and making leases and other state durable across
+      restarts, belongs to the future write-ahead log ticket). S011, S012, S014, S015,
+      S016 and S022 are now the specification's and lose `impl-choice` (N04, N16).
+    - **Answered (2026-12-05 and 2026-12-10), a rank, by T44's ruling and decision 0025 (`tickets/T48-bound-rank-to-signed-64-bit.md`):**
+      researched in `tickets/T44-rank-width-research.md` and ruled on 2026-12-05.
+      `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`,
+      `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish`
+      rules and held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and
+      `DeadLetterRankInRange`; an out-of-range publish is refused first as `RankOutOfRange`
+      (`PublishRefusals`) and changes nothing (S019, S112). Positions stay unbounded.
     - **Answered (2026-12-07 and 2026-12-08), time, by decision 0026 (`tickets/T55-land-clock-model.md`):**
       `queue.latest` never decreases and timestamps may repeat (`<=` on every guard and
       invariant, including equal `expires_at` tie-break in `TickAppliesInOrder`); no rule
@@ -338,9 +371,15 @@ The matrix shows which notes each finding rests on.
     and S005's compile-time refusal becomes a run-time one (N09).
     - **Ruled (2026-11-24):** the refusal becomes a rule. Starting a deployment is a
       trigger whose `requires` are the five config bounds, and it creates the Queue.
-    - **Lands in:** `tickets/T47-start-rule-and-config-bounds.md`, which also settles
-      whether the Rust's compile-time refusal of a negative `Duration` satisfies a rule
-      that refuses at run time.
+    - **Answered (2026-12-10 and 2026-12-11), by `tickets/T47-start-rule-and-config-bounds.md`:**
+      `StartDeployment` on `surface Deployment` (no `facing`) requires `Queues.count = 0`
+      and the five config bounds in declared order, creates
+      `Queue(next_position: 0, latest: earliest_timestamp(), last_lease_id: 0)` with no
+      clock read and answers nothing, and `StartRefusals` refuses a broken config with
+      `ConfigRefused` naming every broken bound in module order without creating a queue.
+      The five config invariants stay, scoped `Queues.count > 0 implies`. Negative TTLs
+      (S005) are excluded by type in the Rust library and refused with `ConfigRefused` in
+      the service CLI and the double; S005 loses `impl-choice` (N09).
 15. **Is `ArrivalPositionUnoccupied` meant to range over a record paired with itself?**
     It has no `a != b`, so it overlaps `DeferredArrivedAfterHeld`. That is harmless, but
     the two then name the same state (N07).
@@ -349,18 +388,19 @@ The matrix shows which notes each finding rests on.
       checker and the Rust's test fixture changed with it; no reachable state is judged
       differently.
 
-What each trigger answers, the subject of finding 2, as the notes record it. The table
-is the state before T43 lands; the ruling of 2026-11-24 gives pull, renew, ack and nack
-the lease's `expires_at` as their answer, and decision 0026 answered the clock row:
+What each trigger answers, the subject of finding 2, as the notes record it. Decisions
+0025 (`tickets/T51-answers.md`) and 0026 (`tickets/T55-land-clock-model.md`) answered
+every row across all three columns, and T47 added start:
 
 | Trigger | The specification | The double | The Rust | Note |
 | --- | --- | --- | --- | --- |
-| publish | nothing; the surface names no outcome | nothing | `PublishOutcome::Superseded` for a deferral, from decision 0020 | [N32](#n32-a-deferral-answers-nothing-where-the-rust-answers-superseded) |
-| pull | `Batch` or `NoPocketAvailable` | `Batch` (consumer id, lease id, pocket key, records) or `NoPocketAvailable`; no expiry | the batch answers the lease's `expires_at` | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) |
-| renew | nothing; it ensures the new `expires_at` | nothing | the lease's `expires_at` | [N13](#n13-a-batch-names-its-lease-and-pocket-by-key-and-carries-no-expiry) |
-| ack, nack | nothing | nothing | `SettleOutcome` | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) |
-| release | nothing | nothing | `(PocketFate, Lease)` | [N24](#n24-an-ended-lease-stays-in-the-state-and-a-release-and-a-mark-answer-nothing) |
-| the clock | `Tick()`: `lapsed` leases in lapse order and two decay counts (`TickReportsLeasesAndCounts`) | `tick()` answers `TickReport`: the lapsed leases and two counts | the lapsed leases and two counts | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did) |
+| start | nothing; creates the Queue or refuses with `ConfigRefused` (`StartRefusals`) | nothing; `Queue(...)` runs `StartDeployment` | `Queue::new` returns `Result<Queue, ConfigError>` | [N09](#n09-a-config-that-breaks-a-bound-is-refused-at-start-with-configrefused) |
+| publish | `Published(pocket_key, record_key, outcome: PublishOutcome)` (`created`, `new_key`, `superseded` including deferral, `stale`) | `PublishOutcome` (`StrEnum`) | `PublishOutcome` | [N32](#n32-a-deferral-answers-superseded-as-the-rust-does-before-t51-answered-nothing) |
+| pull | `Batch(consumer, lease, pocket, expires_at, records)`, `NoPocketAvailable` or `NothingClaimed` | `Batch` (consumer, lease id, pocket key, `expires_at`, records), `NoPocketAvailable` or `NothingClaimed` | `PullOutcome::Batch` (lease, pocket key, `expires_at`, records), `NoPocketAvailable` or `NothingClaimed` | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) |
+| renew | `Renewed(consumer, lease, expires_at)` | `expires_at` (`Timestamp`, `at + lease_ttl`) | `Timestamp` | [N13](#n13-batch-expiry-and-renew-answers-before-t51-a-batch-carried-no-expiry) |
+| ack, nack | `Marked(consumer, lease, record_key, expires_at)` (first and repeat alike) | `expires_at` (`Timestamp`, `at + lease_ttl`) | `Timestamp` | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) |
+| release | `Released(consumer, lease, pocket: PocketFate)` (`queued` or `idle`) | `(PocketFate, lease_id)` | `(PocketFate, LeaseId)` | [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing) |
+| the clock | `Tick(queue)`: `lapsed` leases in lapse order and two decay counts (`TickReportsLeasesAndCounts`) | `TickReport`: the lapsed leases and two counts | the lapsed leases and two counts | [N33](#n33-tick-is-the-doubles-only-clock-and-it-reports-what-it-did) |
 
 ### Open questions left untouched
 
@@ -408,63 +448,59 @@ instead. A row whose port only names a refusal or a report the specification lea
 unnamed sits with the ambiguity or silence its note records: N21, the Rust's split of a
 fenced lease into two refusals, is ambiguous, and N33, the Rust's tick report, is silent.
 
-### N13: a batch names its lease and pocket by key, and carries no expiry
+### N13: Batch expiry and Renew answers (before T51, a batch carried no expiry)
 
 - **Ticket:** PD02.
 - **Concerns:** the `Batch` answer of `PullWithinLease` and `PullClaimsFrontPocket`,
   the Batch vocabulary entry, the Pull comment ("Batch names the lease the records were
   handed under"), and the `Renew` rule.
-- **The specification says:**
+- **The specification then said (before `T51`):**
   - `Batch(consumer, lease, pocket, records: batch)`, where `batch` is
     `oldest(pocket.queued_records, …)`;
   - the vocabulary calls it "the lease, the pocket key and zero or more records";
   - `PullClaimsFrontPocket` names the lease as `Lease{pocket: pocket, consumer: consumer,
     status: active}`, read in the resulting state;
   - `Renew` ensures only the new `expires_at`, and answers nothing.
-- **The double does:**
-  - `Batch` has four fields: the consumer's id, the lease's id (N05), the pocket's key,
-    and `records`, a tuple of the `Record` entities the rule read before the pull, oldest
-    first.
-  - The batch is computed before `Handed` is emitted, so its records still carry their
-    queued status. Their key, rank and payload are what the consumer was handed.
-    `HoldRecord` then copies the same rank and payload into `held_rank` and
-    `held_payload`.
-  - `PullClaimsFrontPocket` names the lease it has just created. That is the one lease
-    the specification's lookup can find, by `OneActiveLeasePerPocket`.
-  - Neither `Batch` nor `Queue.renew` carries an expiry. The Rust's batch and renew both
-    answer the lease's `expires_at`; the double's tests read it from the snapshot's lease
-    instead (S027, S036 and S050).
-  - So the acceptance criterion that a pull's batch is asserted "through the inspection
-    seam" is met for the lease and the held records, and the batch itself is asserted
-    through `Queue.pull`'s return value, since it is an answer, not state.
+- **The specification and double now do (since `T51`):**
+  - `Batch` now has five fields: `consumer`, `lease` (N05), `pocket`, `expires_at`
+    (`at + config.lease_ttl`), and `records`, a tuple of the `Record` entities read before
+    the pull, oldest first.
+  - The batch is still computed before `Handed` is emitted, so its records carry their
+    queued status (`HoldRecord` then copies rank and payload into `held_rank` and
+    `held_payload`).
+  - `PullClaimsFrontPocket` names the lease id it just drew.
+  - `Queue.renew` returns the lease's `expires_at` (`at + lease_ttl`), matching
+    `Renewed(consumer, lease, expires_at)`.
+  - S027, S036, S050, S067 and S101 assert `Batch.expires_at` and `renew`'s return value
+    directly alongside the snapshot.
 - **Question:** should `Batch` carry the lease's `expires_at`? A consumer needs it to
   know when to renew, and the `Consuming` surface exposes it only through the lease.
 - **Ruling (2026-11-24):** under finding 2, yes: a pull answers the lease's `expires_at`,
   and so do a renew, an ack and a nack, since each works under the lease and extends it.
-  `tickets/T43-caller-contract.md` lands it.
+- **Ruling (2026-12-07 and 2026-12-10), applied (`tickets/T51-answers.md`, decision 0025):**
+  landed in the specification and the double: `Batch` adds `expires_at: at + config.lease_ttl`,
+  and `Renew` emits `Renewed(consumer, lease, expires_at)` returned as that `expires_at`.
 
-### N24: an ended lease stays in the state, and a release and a mark answer nothing
+### N24: an ended lease stays in state, and release and marks answer now (before T51, answered nothing)
 
 - **Ticket:** PD03.
 - **Concerns:** the `Lease` entity's `transitions status { ... terminal: released, expired
   }`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`, the four mark rules, and
   scenarios S053, S055 and S057.
-- **The specification says:**
+- **The specification says (before `T51` on answers; updated by `T50` on identity):**
   - a lease ends `released` or `expired`, both terminal, with `ended_at`; no rule removes
     a lease;
-  - the release and mark rules ensure no answer to the caller.
-- **The double does:**
-  - An ended lease stays in the snapshot with its status and `ended_at`. Fencing looks
-    the id up among all the leases, ended ones included, and answers `LeaseFenced` alike
-    for an id that is absent, ended or another consumer's (S052, S068, S070).
-  - S053's Rust test asserts "an ended lease leaves the registry": its snapshot's lease
-    list is empty and every consumer has no lease. That is the Rust's inspection shape, not
-    the specification's. The double ports the facts the specification states instead: the
-    lease is `released` with `ended_at`, the consumer has no active lease, and its lease
-    view is None.
-  - `Queue.release`, `Queue.ack` and `Queue.nack` return None. The Rust's release answers
-    `(PocketFate, Lease)` and its marks answer `SettleOutcome`. The double's tests read
-    the pocket's fate and the ended lease from the snapshot, as N13 does for renew.
+  - before `T51`, the release and mark rules ensured no answer to the caller.
+- **The double now does (since `T50` and `T51`):**
+  - An ended lease still stays in the double's snapshot with its status and `ended_at`
+    (N24/PD07 inspection shape; an implementation may forget released leases once ended),
+    and fencing still rejects absent, ended and foreign leases with `LeaseFenced` (S052,
+    S068, S070). S053 still checks the ended lease in the double's snapshot while the Rust
+    checks that it left the active registry and verifies `Release` in private unit tests.
+  - `Queue.ack` and `Queue.nack` return the lease's `expires_at` (`at + lease_ttl`, which
+    equals `Marked` and may repeat the previous timestamp in the same millisecond or
+    behind `latest`), and `Queue.release` returns `(PocketFate, lease_id)` (`Released`,
+    `queued` or `idle` and the ended lease's id).
 - **Question:** none on the behaviour. If the specification means an ended lease to be
   forgotten, it does not say so. Fencing by lease needs a lease's identity never to be
   given to another lease; it does not need the ended lease kept.
@@ -486,6 +522,10 @@ fenced lease into two refusals, is ambiguous, and N33, the Rust's tick report, i
   specification's comment on `entity Lease` now states that an ended lease may be
   forgotten, and `LeaseIdsNeverReused`, `UniqueLeaseId` and `LeaseIdsBelowLast` state
   that a lease's id is never reused.
+- **Ruling (2026-12-07 and 2026-12-10), applied (`tickets/T51-answers.md`, decision 0025):**
+  `Marked` (`Ack*`/`Nack*`) emits `expires_at: at + config.lease_ttl` without distinguishing
+  a repeat from a first mark; `Released` emits `PocketFate` (`queued` or `idle`) with the
+  ended lease, and both the Rust and the double return `(PocketFate, lease_id)`.
 
 ### N31: S091's record order is the Rust's inspection shape, not behaviour
 
@@ -499,8 +539,9 @@ fenced lease into two refusals, is ambiguous, and N33, the Rust's tick report, i
 - **The double does:** the Rust's S091 lists the pocket's records in its own snapshot
   order, `[("b", 3), ("z", 1)]`. The double's snapshot keeps records in insertion order,
   which is not behaviour, so the test compares the kept positions as a map from key to
-  position. The positions themselves are compared relative to the state before, never as
-  the absolute values that rest on N04.
+  position. The positions themselves are compared relative to the state before rather than
+  as absolute values (written before T47 fixed the first position at 0 under N04; the
+  relative assertions stay valid and independent of setup allotments).
   - The literal list fails against the double. Records are kept in the order they were
     created, and replacing one keeps its place, so the double lists `[("z", 1), ("b", 3)]`.
   - This is the builder's reading, not a ruling. The maintainer's ruling under N24
@@ -530,34 +571,32 @@ flowchart LR
   order of the entries S091's lease end creates the specification's (N29); the positions
   its kept records hold are still read by key.
 
-### N32: a deferral answers nothing, where the Rust answers `Superseded`
+### N32: a deferral answers superseded as the Rust does (before T51, answered nothing)
 
 - **Ticket:** PD04.
 - **Concerns:** `DeferBehindHeldVersion`, `Supersede`, the Publishing surface, and
   scenarios S021, S043, S045, S071, S072 and S082.
-- **The specification says:** the Publish rules ensure state and emit `PocketTouched`.
-  No rule answers the publisher, and the surface names no outcome.
-- **The double does:** `Queue.publish` answers nothing, as in PD01. Where the Rust
-  asserts `PublishOutcome::Superseded` for a publish that the double defers, the test
-  asserts the state the deferral leaves instead: `rank`, `payload` and
-  `deferred_position` move, the held version does not, and the counter advances by
-  one.
-  - Decision 0020 records the answer outside the specification: its publish table gives
-    a deferral the answer `superseded`, "the maintainer chose `superseded` for it at
-    step 1". So the Rust follows a recorded decision. A publisher cannot tell a
-    deferral from a supersede of a queued record.
-  - The double does not port that answer, because shared rule 1 derives the double
-    from the specification alone.
-- **Question:** decision 0020 fixes the answer, but the specification does not state
-  it. Should the Publishing surface name what a publish answers, so that a double or a
-  second implementation can port it?
+- **The specification then said (before `T51`):** the Publish rules ensured state and
+  emitted `PocketTouched`; no rule answered the publisher, and the surface named no
+  outcome.
+- **The specification and double now do (since `T51`):** `Publishing` now exposes
+  `PublishOutcome` (`created`, `new_key`, `superseded`, `stale`), and all five `Publish`
+  rules emit `Published(pocket_key, record_key, outcome)`. In particular,
+  `DeferBehindHeldVersion` and `Supersede` both answer `PublishOutcome.SUPERSEDED`
+  (`superseded`). `fixtures.publish_answers_nothing` is removed, and every publish test
+  in the double asserts the `PublishOutcome` value directly.
+- **Question:** decision 0020 fixed the answer, and PD06 asked whether the Publishing
+  surface should name what a publish answers so a double or second implementation could
+  port it.
 - **Ruling (2026-11-19):** at PD06's review the maintainer chose to keep the
-  specification's behaviour. Every ported publish row that the Rust checks for an outcome
-  now asserts that the publish answers nothing, through `fixtures.publish_answers_nothing`,
-  and the Rust's outcomes are not ported. The question above stays open.
-- **Ruling (2026-11-24):** under finding 2, what a publish answers is put to the
-  maintainer by `tickets/T43-caller-contract.md`, with examples. The ruling of 2026-11-19
-  stands until then.
+  specification's behaviour then (every ported publish row asserted `None` through
+  `fixtures.publish_answers_nothing`). Replaced below.
+- **Ruling (2026-11-24):** under finding 2, what a publish answers was put to the
+  maintainer by `tickets/T43-caller-contract.md`.
+- **Ruling (2026-12-07 and 2026-12-10), applied (`tickets/T51-answers.md`, decision 0025):**
+  `PublishOutcome` (`created`, `new_key`, `superseded`, `stale`) is in `Publishing`,
+  all five Publish rules emit `Published`, and `Queue.publish` answers `PublishOutcome`
+  in both the Rust and the double.
 
 ### N38: PD05's ports of the Rust's inspection shapes
 
@@ -575,7 +614,7 @@ flowchart LR
   which no surface of the specification names; and scenarios S064, S066, S067, S075,
   S077 and S093.
 - **The specification says:** nothing of the Rust's snapshot shape or of its outcomes'
-  names.
+  internal representations.
 - **The double does:** it ports each row's behaviour and leaves the shape, under the
   existing notes and rulings:
   - S066's release half asserts that the released lease leaves the Rust's registry. The
@@ -587,12 +626,13 @@ flowchart LR
     sorted by position. The double stores no pocket order, since it is the queued pockets
     by position, so the test asserts the rest of that step: the four position invariants
     from the snapshot, distinct record positions per pocket, and an empty `check`.
-  - S067's pull half reads `expires_at` off the Rust's batch, and the double off the
-    snapshot's lease (N13). S077's publish answers `Superseded` in the Rust and defers
-    in the double, which answers nothing (N32).
+  - Since `T51`, both the Rust and the double read `expires_at` off `Batch` in S067's
+    pull half (N13) and assert `PublishOutcome::Superseded` (`superseded`) on S077's
+    deferral (N32).
   - S064 and S077 are `wire` rows. Only their library halves are ported.
   - Positions are compared with the state before the step, not as the Rust's absolute
-    values (N04): S048's and S088's arrival positions, S078 to S081's kept positions.
+    values (written before T47 settled N04 at 0; the relative assertions still hold):
+    S048's and S088's arrival positions, S078 to S081's kept positions.
 - **Question:** none beyond those notes. The list says where PD05 leaned on them.
 - **Ruling (2026-11-19):** the maintainer accepted the ports of S066's release half, S093
   and S075 as the Rust's inspection shape, and added them to the scope of
@@ -721,40 +761,44 @@ and N26 each also label one hand-built test `impl-choice`.
 
 ### N14: the Pull table's refusal is unreachable
 
-- **Ticket:** PD02.
+- **Ticket:** PD02 (updated in `tickets/T46-no-claim-without-records.md`).
 - **Concerns:** `PullWithinLease`'s `requires: pocket.status = leased`,
-  `PullClaimsFrontPocket`'s `requires: pocket.status = queued`, and the invariant
-  `UnleasedHasNoActiveLease`.
+  `PullClaimsFrontPocket`'s `requires: pocket.status = queued`, `PullClaimsNothing`, and
+  the invariant `UnleasedHasNoActiveLease`.
 - **The specification says:**
   - `PullWithinLease` needs an active lease of the consumer and its pocket leased;
-  - the other two Pull rules need no active lease, and split on whether a pocket is
-    queued;
+  - `PullClaimsFrontPocket` and `PullFindsNoPocket` need no active lease and
+    `limit >= 1`, splitting on whether a pocket is queued;
+  - `PullClaimsNothing` needs no active lease and `limit < 1`;
   - `UnleasedHasNoActiveLease`: a pocket that is not leased has no active lease.
 - **The double does:**
-  - The three guards are disjoint, and a test shows exactly one holds in each state PD02
+  - The four guards are disjoint, and a test shows exactly one holds in each state PD02
     reaches.
   - In any state that holds `UnleasedHasNoActiveLease`, an active lease's pocket is
     leased, so `PullWithinLease`'s second `requires` cannot fail once its first holds.
   - `PullClaimsFrontPocket`'s `requires: pocket.status = queued` cannot fail either,
     since `pocket` is chosen from `Pockets where status = queued`.
-  - So one of the three always holds, and the Pull table's answer when none holds is
+  - So one of the four always holds, and the Pull table's answer when none holds is
     never reached through `Queue`. Shared rule 4 still asks every action's table for a
     refusal, so the table has one, `PullRefused`.
   - One test (`impl-choice`) builds a state that breaks the invariant, an active lease
     on a queued pocket, and shows that no guard holds there and the dispatch refuses
     without writing anything.
 
-![Three answers no state reached through Queue meets: PullRefused, ReleaseRefused past fencing, and the LeaseLapsed table's nothing happens. Pull (N14): PullWithinLease needs its pocket leased, which UnleasedHasNoActiveLease gives an active lease; PullClaimsFrontPocket needs its pocket queued, and chooses it from the queued pockets; so a Pull row always holds and PullRefused is met only on a hand-built state. Release (N26): an ended, missing or foreign lease is LeaseFenced; past that, UnleasedHasNoActiveLease makes the pocket leased and the two rows' record counts cover every pocket, so ReleaseRefused is met only on a hand-built state. LeaseLapsed (N37): tick() holds at = max(now, queue.latest) and offers only active leases whose expires_at <= at, and LeaseLapses emits LeaseLapsed(lease, at) so it and its expiry rule are one outcome at one time, at; the status and expires_at guards hold by tick()'s filter and that held at, and the pocket-leased guard by UnleasedHasNoActiveLease; nothing happens is met only by a hand-built dispatch.](diagrams/unreachable-answers.svg)
+![Three answers no state reached through Queue meets: PullRefused, ReleaseRefused past fencing, and the LeaseLapsed table's nothing happens. Pull (N14): PullWithinLease needs its pocket leased, which UnleasedHasNoActiveLease gives an active lease; with no active lease, PullClaimsNothing takes limit < 1, while PullClaimsFrontPocket and PullFindsNoPocket split limit >= 1 on whether a pocket is queued (and PullClaimsFrontPocket chooses its pocket from the queued pockets); so one of the four Pull rows always holds and PullRefused is met only on a hand-built state. Release (N26): an ended, missing or foreign lease is LeaseFenced; past that, UnleasedHasNoActiveLease makes the pocket leased and the two rows' record counts cover every pocket, so ReleaseRefused is met only on a hand-built state. LeaseLapsed (N37): tick() holds at = max(now, queue.latest) and offers only active leases whose expires_at <= at, and LeaseLapses emits LeaseLapsed(lease, at) so it and its expiry rule are one outcome at one time, at; the status and expires_at guards hold by tick()'s filter and that held at, and the pocket-leased guard by UnleasedHasNoActiveLease; nothing happens is met only by a hand-built dispatch.](diagrams/unreachable-answers.svg)
 
 - **Question:** are the two `requires` meant as guards, or as restatements of what the
   invariants already give? If restatements, the specification could say so, or drop
   them.
-- **Ruling (2026-11-24):** under finding 6, the two `requires` are restatements and stay.
-  Each carries a comment in the specification that names what it restates, the selection
-  or `UnleasedHasNoActiveLease`, and says it cannot fail in a valid state. `PullRefused`
-  and its hand-built test stay. `tickets/T46-no-claim-without-records.md` adds a
-  `requires` on the limit to `PullClaimsFrontPocket`, after which a Pull rule no longer
-  always holds; it updates this note.
+- **Ruling (2026-11-24; updated 2026-12-10 in `tickets/T46-no-claim-without-records.md`):**
+  under finding 6, the two `requires` are restatements and stay. Each carries a comment
+  in the specification that names what it restates, the selection or
+  `UnleasedHasNoActiveLease`, and says it cannot fail in a valid state. Under decision
+  0025 and T46, `PullClaimsFrontPocket` and `PullFindsNoPocket` gained
+  `requires: limit >= 1`, and a fourth Pull rule, `PullClaimsNothing`, covers `limit < 1`
+  with no active lease. The four guards stay disjoint and cover every valid state, so one
+  of the four Pull rules still always holds and `PullRefused` and its hand-built test
+  stay.
 
 ### N21: the refusals of a mark are the double's: `LeaseFenced`, `RecordNotHeld`, `MarkConflict`
 
@@ -921,8 +965,8 @@ The figure under [N14](#n14-the-pull-tables-refusal-is-unreachable) sets this ta
 ## Where the specification is silent
 
 The specification says nothing about the point, and the double had to choose. N04, the
-queue's first position, is silent too, and sits under the `impl-choice` rows with the
-scenarios that rest on it.
+queue's first position, was silent until T47 settled it at 0 in `StartDeployment`, and
+keeps its place under the `impl-choice` rows with the scenarios that rested on it.
 
 ### N01: timestamps and durations are whole milliseconds
 
@@ -931,8 +975,9 @@ scenarios that rest on it.
   `config.superseded_ttl` and `config.dead_letter_ttl`; every `at + config.…` sum.
 - **The specification says:** fields are typed `Timestamp` and `Duration`, defaults
   are written `5.minutes` and `12.hours`, and the TTL invariants compare with
-  `0.seconds`. It names no resolution or first `queue.latest` value, noting only that a
-  first value at or before every reading holds nothing back.
+  `0.seconds`. It names no resolution; `StartDeployment` sets `Queue.latest` to
+  `earliest_timestamp()`, a floor at or before every clock reading, with no clock read
+  at start (ruled 2026-12-10 in T47).
 - **The double does:** both are Python `int` counts of milliseconds, with the named
   constants `MILLISECOND`, `SECOND`, `MINUTE` and `HOUR` in `model.py`. Arithmetic is
   exact, so `expires_at = at + ttl` never rounds. The fake clock starts at 0 by default,
@@ -944,20 +989,31 @@ scenarios that rest on it.
   `TickAppliesInOrder` orders ties on `expires_at`); milliseconds stays each
   implementation's choice. Closed.
 
-### N03: a rank is an unbounded integer
+### N03: a rank is a signed 64-bit integer, a position unbounded
 
 - **Ticket:** PD01.
 - **Concerns:** `Record.rank`, `Record.held_rank`, the ranks of `SupersededRecord` and
   `DeadLetter`, and the Publish rules' comparisons `rank > record.rank` and
   `rank < record.rank`.
-- **The specification says:** a rank is an `Integer`, with no bound stated.
-- **The double does:** a rank is a Python `int`, which has no bound, so negative, zero
-  and very large ranks all order as integers. Positions are unbounded `int` too.
-- **Question:** should the specification bound a rank? An implementation with a
-  fixed-width integer refuses or wraps a rank the double accepts.
-- **Ruling (2026-11-24):** under finding 13, a rank is to be bounded, once
-  `tickets/T44-rank-width-research.md` has researched the width against primary sources
-  and the maintainer has ruled on the options. No bound is stated until then.
+- **The specification said, until the ruling below:** a rank was an `Integer`, with no
+  bound stated. It now defines `valid_rank(rank)` as a signed 64-bit integer (`-2^63` to
+  `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), requires `valid_rank(rank)`
+  first on all five `Publish` rules, holds `RecordRankInRange`, `HeldRankInRange`,
+  `SupersededRankInRange` and `DeadLetterRankInRange`, and refuses an out-of-range publish
+  first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded.
+- **The double does:** `model.valid_rank` enforces `-2**63 <= rank <= 2**63 - 1` on every
+  Publish guard and on the four rank-in-range invariants; out-of-range publishes raise
+  `RankOutOfRange` and leave the state and clock alone (S112). Positions stay unbounded
+  `int`.
+- **Question (answered, for ranks):** should the specification bound a rank? Until the
+  ruling, an implementation with a fixed-width integer refused or wrapped a rank the
+  double accepted.
+- **Ruling (2026-11-24; T44 ruled 2026-12-05; decision 0025), applied (2026-12-10):**
+  under finding 13, `tickets/T44-rank-width-research.md` researched the width, the
+  maintainer ruled on 2026-12-05 to bound ranks to signed 64-bit integers, and
+  `tickets/T48-bound-rank-to-signed-64-bit.md` landed it in the specification, the Quint
+  model, the Rust crates and the double. N03's position note is outside that ruling and
+  stays open.
 
 ### N05: a lease has an id, which the specification declares
 
@@ -1055,9 +1111,10 @@ flowchart LR
     t --> w["PullWithinLease"]
     t --> c["PullClaimsFrontPocket"]
     t --> n["PullFindsNoPocket:<br/>NoPocketAvailable"]
+    t --> z["PullClaimsNothing:<br/>NothingClaimed"]
     t -- "none: hand-built<br/>state only (N14)" --> r(["PullRefused"])
     c ==> draw[["draws a lease id:<br/>outcome.draw_lease_id(at)"]]
-    w & n & r -.- nodraw["draws none"]
+    w & n & z & r -.- nodraw["draws none"]
 ```
 
 Until decision 0027 the figure began with a gate, "consumer joined?", whose "no" was
@@ -1069,38 +1126,44 @@ Until decision 0027 the figure began with a gate, "consumer joined?", whose "no"
   updated both the Rust crates (`LeaseIds::next(at, last)`) and the double
   (`LeaseIds.next_id(at, last)`).
 
-### N17: S019's large ranks are a 64-bit integer's extremes, not the double's
+### N17: S019's large ranks are the signed 64-bit extremes, the double's too
 
 - **Ticket:** PD02.
-- **Concerns:** `Record.rank`, N03, and scenario S019.
-- **The specification says:** a rank is an `Integer`, unbounded.
+- **Concerns:** `Record.rank`, N03, and scenarios S019 and S112.
+- **The specification said, until the ruling below:** a rank was an unbounded `Integer`.
+  It now bounds ranks via `valid_rank(rank)` to signed 64-bit integers (`-2^63` to
+  `2^63 - 1`), so S019's values are the specification's own extremes.
 - **The double does:**
-  - It ports S019 with the Rust test's ranks, `-(2**63)`, `-(2**63) + 1`,
-    `2**63 - 2` and `2**63 - 1`, and asserts what the Rust asserts: every supersede and
-    the stale publish order exactly, and the pull hands out `2**63 - 1`.
-  - A Python `int` is unbounded (N03), so these values are not a boundary for the
-    double: it would accept `2**63` as a rank and order it above them, where the Rust's
-    64-bit rank cannot hold it.
-  - The row is not `impl-choice`, since everything it asserts follows from the
-    specification's `Integer`.
-- **Question:** as N03: should the specification bound a rank, so that S019's values
-  become the boundary for every implementation?
-- **Ruling (2026-11-24):** as N03.
+  - It ports S019 with the signed 64-bit extremes, `MIN_RANK` (`-(2**63)`),
+    `MIN_RANK + 1`, `MAX_RANK - 1` and `MAX_RANK` (`2**63 - 1`), and asserts every
+    supersede, the stale publish, and the pull handing out `MAX_RANK`.
+  - It refuses `MIN_RANK - 1` and `MAX_RANK + 1` with `RankOutOfRange` on fresh pockets,
+    existing pockets, queued records, held records and parked pockets, leaving the state
+    and clock unchanged (S112).
+- **Question (answered):** as N03: should the specification bound a rank, so that S019's
+  values become the boundary for every implementation?
+- **Ruling (2026-11-24; T44 ruled 2026-12-05; decision 0025), applied (2026-12-10):** as N03. Closed.
 
-### N19: a pull whose limit is not positive still claims a pocket
+### N19: a pull whose limit is not positive claims no pocket without a lease
 
-- **Ticket:** PD02.
-- **Concerns:** `PullClaimsFrontPocket`, the `OldestFirst` guarantee, the
-  `PullBatchPositive` comment, and scenarios S031 and S032.
-- **The specification says:** `PullClaimsFrontPocket` has no `requires` on `limit`, and
-  `oldest` returns no record when `n` is not positive. `OldestFirst` says "a limit that
-  is not positive yields an empty batch, not an error".
+- **Ticket:** PD02 (applied in `tickets/T46-no-claim-without-records.md`).
+- **Concerns:** `PullClaimsFrontPocket`, `PullFindsNoPocket`, `PullClaimsNothing`, the
+  `OldestFirst` guarantee, the `PullBatchPositive` comment, and scenarios S031, S032,
+  S110 and S111.
+- **The specification says:** `PullClaimsFrontPocket` and `PullFindsNoPocket` both
+  require `limit >= 1`, and `PullClaimsNothing` answers `NothingClaimed(consumer)` for
+  any pull with `limit < 1` by a consumer with no active lease, whether or not a pocket
+  is queued, reading no clock and drawing no lease id. Inside a held lease,
+  `PullWithinLease` still yields an empty batch and extends the lease, and `OldestFirst`
+  states both cases.
 - **The double does:**
-  - A pull with limit 0 or below, by a consumer with no lease, claims the front pocket.
-    It creates a lease with `expires_at = now + lease_ttl`, leases the pocket, and
-    answers an empty batch; no record is handed.
-  - The pocket leaves the pocket order for the lease's life, though it still holds
-    queued records, so other consumers cannot reach them until that lease ends.
+  - A pull with limit 0 or below, by a consumer with no lease, matches
+    `PullClaimsNothing` and answers `NothingClaimed(consumer)`. It creates no lease,
+    draws no lease id, reads no clock and leaves every pocket unchanged, so another
+    consumer's pull with a positive limit claims the queued pocket.
+  - Inside a held lease, a pull with limit 0, -1 or `-(2**63)` matches
+    `PullWithinLease`, extends the lease to `at + lease_ttl` and answers an empty batch
+    naming that lease (S111).
 
 ```mermaid
 sequenceDiagram
@@ -1109,25 +1172,26 @@ sequenceDiagram
     participant c2 as consumer c2
     Note over c1,c2: neither holds a lease,<br/>and p is the only queued pocket
     c1->>Q: pull(c1, limit=0)
-    Note over Q: PullClaimsFrontPocket: a lease on p,<br/>expires_at = now + lease_ttl,<br/>p leased, its records still queued
-    Q-->>c1: Batch with no records
+    Note over Q: PullClaimsNothing: no lease,<br/>no clock read, no id drawn,<br/>p stays queued
+    Q-->>c1: NothingClaimed(c1)
     c2->>Q: pull(c2, limit=5)
-    Q-->>c2: NoPocketAvailable
-    c1->>Q: release(c1, lease)
-    Note over Q: ReleaseRequeuesPocket: p queued again
-    c2->>Q: pull(c2, limit=5)
+    Note over Q: PullClaimsFrontPocket: a lease on p,<br/>p leased and oldest records held
     Q-->>c2: Batch of p's oldest records
 ```
 
-- **Question:** is a claim that hands nothing intended? The comment above
-  `PullWithinLease` explains why an empty batch extends a held lease, but not why a
-  non-positive limit claims a new one. A consumer probing with `limit = 0` takes a pocket
-  away from every other consumer until it releases it or the lease lapses.
-- **Ruling (2026-11-24):** under finding 11, a claim that hands nothing is not intended.
-  `PullClaimsFrontPocket` gains `requires: limit >= 1`; inside a held lease a pull with
-  a limit below 1 still extends the lease with an empty batch, as today.
-  `tickets/T46-no-claim-without-records.md` lands it, and `tickets/T43-caller-contract.md`
-  settles what the pull answers.
+- **Question (answered):** is a claim that hands nothing intended? When this note was
+  written, `PullClaimsFrontPocket` had no `requires` on `limit`, so a consumer probing
+  with `limit = 0` claimed the front pocket with an empty batch and took it away from
+  every other consumer until its lease ended.
+- **Ruling (2026-11-24; decision 0025 ruled 2026-12-07; T46 stops answered 2026-12-10), applied (2026-12-10):**
+  under finding 11 and decision 0025, a claim that hands nothing is not intended.
+  `PullClaimsFrontPocket` and `PullFindsNoPocket` gained `requires: limit >= 1`, and
+  `PullClaimsNothing` answers `NothingClaimed(consumer)` (HTTP 200
+  `{"outcome": "nothing_claimed"}`) whether or not a pocket is queued. Inside a held
+  lease, a pull with a limit below 1 still extends the lease with an empty batch.
+  `tickets/T46-no-claim-without-records.md` landed it across the specification, the Quint
+  model, the Rust crates, loadgen and the double, updating S031 and S032 and adding S110
+  and S111.
 
 ### N20: Renew's refusal is `LeaseFenced`, and an unknown lease id meets it
 
@@ -1266,11 +1330,11 @@ flowchart TD
 ### N33: `tick()` is the double's only clock, and it reports what it did
 
 - **Ticket:** PD05.
-- **Concerns:** `Tick()`, `TickMovesTimeOn`, `Timekeeping`, the three clock triggers
+- **Concerns:** `Tick(queue)`, `TickMovesTimeOn`, `Timekeeping`, the three clock triggers
   (`LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`), `TimeNeverDecreases`,
   `TickDrains`, `TickReportsLeasesAndCounts`, N28, and scenarios S006, S058, S059, S065,
   S073, S074, S101, S102 and S103.
-- **The specification says:** `Timekeeping` provides `Tick()`. Each tick holds
+- **The specification says:** `Timekeeping` provides `Tick(queue)`. Each tick holds
   `at = max(now, queue.latest)` once, advances `queue.latest` to `at` even when nothing
   is due (`TickMovesTimeOn`), drains all due lapses then all due decays at `at`
   (`TickDrains`), and reports the lapsed leases in lapse order and the counts of
@@ -1333,8 +1397,9 @@ flowchart TD
   than a publish revive a parked pocket, such as an operator action or a cooldown?"), the
   comments above `PublishNewKey` and `ReviveIdlePocket`, and scenarios S024, S025, S026 and S092.
 - **The specification says:** `ReviveParkedPocket` answers `PocketTouched`, which only
-  `PublishNewKey`, `Supersede` and `DeferBehindHeldVersion` emit. A stale publish and a
-  publish at the stored rank emit nothing.
+  `PublishNewKey`, `Supersede` and `DeferBehindHeldVersion` emit. `DropStalePublish` emits
+  `Published(pocket_key, record_key, PublishOutcome.stale)` and no `PocketTouched`; a
+  publish at the stored rank is refused (`EqualRankRefused`) and emits nothing.
 - **The double does:**
   - `ReviveParkedPocket` is the second row of the `PocketTouched` table, beside
     `ReviveIdlePocket`, and nothing else emits `PocketTouched`.
@@ -1352,8 +1417,8 @@ flowchart LR
     def["DeferBehindHeldVersion"] --> pt
     pt --> ri["ReviveIdlePocket"]
     pt --> rp["ReviveParkedPocket"]
-    stale["DropStalePublish"] -. "emits nothing" .-> x["parked pocket<br/>stays parked"]
-    eq["EqualRankRefused"] -. "emits nothing" .-> x
+    stale["DropStalePublish"] -. "emits Published(stale),<br/>no PocketTouched" .-> x["parked pocket<br/>stays parked"]
+    eq["EqualRankRefused"] -. "refused,<br/>emits nothing" .-> x
     other["time, ticks, and another<br/>pocket's lease, publish<br/>or release (S026)"] -.-> x
 ```
 
@@ -1369,62 +1434,71 @@ of them until 2026-11-24, when the maintainer's ruling on finding 7 made their o
 specification's. They keep their place here and their tests lose the label. N10, N18 and
 N22 were three more, each for a refusal of an id that never joined. T45 landed the
 ruling on finding 4, the refusals are gone, and no test or note labels one `impl-choice`
-any longer. The three keep their place here too.
+any longer. N04, N09 and N16 were the last three catalog-row notes here until T47 landed
+`StartDeployment`, `ConfigRefused` and `next_position: 0`: S005, S011, S012, S014, S015,
+S016 and S022 lost the `impl-choice` label and the three notes keep their place here
+(leaving only the two hand-built unreachable-refusal tests under N14 and N26 carrying
+`impl-choice`).
 
-### N04: the queue's first position is 0 (S011, S014 and S016 are `impl-choice`)
-
-- **Ticket:** PD01.
-- **Concerns:** `Queue.next_position` and the `Position` vocabulary entry.
-- **The specification says:** every rule that allots a position takes `next_position`
-  and advances it, and the invariants keep every position below it. It gives no initial
-  value.
-- **The double does:** a new queue's `next_position` is 0, so the first pocket takes
-  position 0 and its first record position 1.
-- **`impl-choice`:** S011, S014 and S016 assert absolute positions, as their Rust tests
-  do: S011 that a new queue's `next_position` is 0, then pocket 0, record 1 and
-  `next_position` 2; S014 the kept record at position 1 and `next_position` 3; S016
-  `next_position` 2. Those values hold only because the double starts at 0. A double
-  that started at 10 would satisfy every Publish rule and fail all three. The relative
-  facts they also assert, pocket before record, a step of two for a new pocket, the
-  kept record's unchanged position and no allotment for a stale publish, are the
-  specification's.
-- **Question:** is the starting value meant to be unspecified? Only order and uniqueness
-  are observable through the rules, so any start satisfies them.
-- **Ruling (2026-11-24):** under finding 13, the first position is an open point of
-  `tickets/T47-start-rule-and-config-bounds.md`, settled after the pocket-order decision
-  of `tickets/T40-pocket-order-model.md`. The maintainer notes that the starting value may
-  matter once a write-ahead log and recovery exist. S011, S014 and S016 stay `impl-choice`
-  until then.
-
-### N09: a config that breaks a config invariant is refused when it is made (S005 is `impl-choice`)
+### N04: the queue's first position is 0
 
 - **Ticket:** PD01.
-- **Concerns:** `ExpiryLimitPositive`, `PullBatchPositive`, `LeaseTtlNonNegative`,
-  `SupersededTtlNonNegative` and `DeadLetterTtlNonNegative`; scenarios S003, S004 and
-  S005.
-- **The specification says:** the comments above these invariants say "the model is
-  defined for" `max_consecutive_expiries >= 1`, `max_pull_batch >= 1` and non-negative
-  TTLs. It does not say what happens to a deployment configured outside that range.
+- **Concerns:** `Queue.next_position`, `StartDeployment`, and the `Position` vocabulary
+  entry; scenarios S011, S014 and S016.
+- **The specification said, until the ruling below:** every rule that allots a position
+  takes `next_position` and advances it, and the invariants keep every position below it.
+  It declared `given { queue: Queue }` and gave no initial value.
+- **The specification says:** `StartDeployment` creates the `Queue` with
+  `next_position: 0` (the fresh-start value; restoring counters and making leases and
+  other state durable across restarts belongs to the future write-ahead log ticket).
+- **The double does:** `StartDeployment` (`start.START`) initializes a new queue's
+  `next_position` to 0, so the first pocket takes position 0 and its first record
+  position 1. S011, S014 and S016 assert those exact positions from the specification and
+  no longer carry `impl-choice`.
+- **Question (answered):** is the starting value meant to be unspecified? Only order and
+  uniqueness are observable through the rules, so any start satisfies them.
+- **Ruling (2026-11-24), applied (2026-12-11):** under finding 13, `tickets/T47-start-rule-and-config-bounds.md`
+  settled the fresh-start first position at `0` in `StartDeployment` (with the recovery
+  and durability note beside the rule). S011, S014 and S016 lose `impl-choice`.
+
+### N09: a config that breaks a bound is refused at start with `ConfigRefused`
+
+- **Ticket:** PD01.
+- **Concerns:** `StartDeployment`, `surface Deployment` (`StartRefusals`),
+  `ExpiryLimitPositive`, `PullBatchPositive`, `LeaseTtlNonNegative`,
+  `SupersededTtlNonNegative` and `DeadLetterTtlNonNegative`; scenarios S003, S004, S005,
+  S113 and S114.
+- **The specification said, until the ruling below:** the comments above these invariants
+  said "the model is defined for" `max_consecutive_expiries >= 1`, `max_pull_batch >= 1`
+  and non-negative TTLs, and did not say what happened to a deployment configured outside
+  that range.
+- **The specification says:** `StartDeployment` on `surface Deployment` (no `facing`)
+  requires `Queues.count = 0` and then the five config bounds in declared order before
+  creating `Queue(next_position: 0, latest: earliest_timestamp(), last_lease_id: 0)`,
+  and answers nothing. `StartRefusals` refuses a broken config with `ConfigRefused`,
+  listing every broken bound in declared order and creating no `Queue`. The five config
+  invariants stay, scoped `Queues.count > 0 implies`.
 - **The double does:**
-  - `Config(...)` raises `ConfigRefused`, naming every config invariant the values break,
-    so no queue is ever made from such a config. The checker still reads the same five
-    invariants from every snapshot.
-  - The boundary values, 1 for the two limits and 0 for each TTL, are admitted.
-  - Because no queue exists before the refusal, these three refusal tests cannot compare
-    a snapshot before and after. Each one shows that the construction raised and named
-    the invariant. They are the one exception to PD01's rule that each refusal test
-    compares the complete snapshot, which its step 5 applies to them by name.
-  - S005 is `impl-choice`. Its owning Rust test is a `compile_fail` doctest: a Rust
-    `Duration` cannot be negative, so the refusal happens at compile time. In the
-    double, a TTL is an `int`, so it is refused at run time. The double's test refuses
-    all three TTLs, where the Rust tags only `lease_ttl`'s doctest with S005.
-- **Question:** is "refused at configuration" the intended reading of "the model is
-  defined for", or should the specification state the refusal itself?
-- **Ruling (2026-11-24):** under finding 14, the specification is to state the refusal as
-  a rule: starting a deployment is a trigger whose `requires` are the five config bounds,
-  and it creates the Queue. `tickets/T47-start-rule-and-config-bounds.md` lands it and
-  settles whether the Rust's compile-time refusal of a negative `Duration` satisfies it.
-  S005 stays `impl-choice` until then.
+  - `Config(...)` and `start.START` (`StartDeployment`) share `broken_bounds` and raise
+    `ConfigRefused` naming every broken bound in declared order, so no queue is made from
+    an invalid config. `Queue(...)` dispatches `start.START` without reading the clock or
+    drawing a lease id, and checks the 44 invariants on the initial snapshot.
+  - The boundary values, 1 for the two limits and 0 for each TTL, are admitted together
+    and individually (S113).
+  - Because no queue exists before a refused start, the config refusal tests assert the
+    refusal and its bound list (`ConfigRefused.invariants`) and that the boundary value
+    starts a queue (plus `start.START` creating no queue on refusal).
+  - S005 is no longer `impl-choice`: on 2026-12-11 the maintainer ruled that the Rust
+    library excludes negative TTLs by type (`Duration` / `u32` `compile_fail` doctests)
+    while the service CLI and the double refuse them at start with `ConfigRefused`.
+- **Question (answered):** is "refused at configuration" the intended reading of "the
+  model is defined for", or should the specification state the refusal itself?
+- **Ruling (2026-11-24), applied (2026-12-11):** under finding 14,
+  `tickets/T47-start-rule-and-config-bounds.md` landed `StartDeployment`, `Deployment`,
+  `ConfigRefused` (`ConfigError::ConfigRefused(ConfigViolations)` in `libpachinko`,
+  signed spec-flag parsing in `pachinko`, and `start.START` in the double) and settled
+  S005 (by type in the Rust library, `ConfigRefused` in the CLI and double). S005 loses
+  `impl-choice`.
 
 ### N10: a publish names no publisher
 
@@ -1435,7 +1509,7 @@ any longer. The three keep their place here too.
 - **The specification said, until the ruling below:** `Publish` took a `Publisher`
   entity, and only `PublisherJoins` created one. No rule's guard read the publisher, and
   nothing said what a publish naming an id that never joined did.
-- **The specification says:** `Publish(pocket_key, record_key, rank, payload)` takes no
+- **The specification says:** `Publish(queue, pocket_key, record_key, rank, payload)` takes no
   publisher. There is no `Publisher` entity and no join, and the `Publishing` surface has
   no `facing` clause.
 - **The double did, until then:**
@@ -1459,7 +1533,7 @@ flowchart LR
     pub["Queue.publish<br/>(no publisher)"] --> apply["the outcome starts:<br/>the trigger's table decides"]
     pull["Queue.pull<br/>(any consumer id)"] --> apply
     act["Queue.renew, ack,<br/>nack, release<br/>(any consumer id)"] --> apply
-    apply -- "a pull by an id<br/>with no active lease" --> claim["PullClaimsFrontPocket or<br/>PullFindsNoPocket (N18)"]
+    apply -- "a pull by an id<br/>with no active lease" --> claim["PullClaimsFrontPocket,<br/>PullFindsNoPocket or<br/>PullClaimsNothing (N18)"]
     apply -- "a lease action naming a lease<br/>that is not active and the id's" --> fenced(["LeaseFenced<br/>(N18, N22)"])
     view["Queue.lease_view<br/>(any consumer id)"] --> read["a read of the committed<br/>snapshot, not an outcome:<br/>None for an id that holds<br/>no active lease (N22)"]
 ```
@@ -1478,40 +1552,42 @@ unchanged.
   argument of `Publish` go. `tickets/T45-drop-joining.md` applied it, and decision 0027
   records it.
 
-### N16: S012, S015 and S022 assert absolute positions (`impl-choice`)
+### N16: S012, S015 and S022 assert absolute positions from 0
 
 - **Ticket:** PD02.
-- **Concerns:** `Queue.next_position`, N04, and scenarios S012, S015 and S022.
-- **The specification says:** no initial value for `next_position` (N04).
-- **The double does:** it ports the Rust tests' absolute positions, which hold only
-  because the double starts at 0:
+- **Concerns:** `Queue.next_position`, `StartDeployment`, N04, and scenarios S012, S015
+  and S022.
+- **The specification said, until the ruling below:** no initial value for
+  `next_position` (N04).
+- **The specification says:** `StartDeployment` initializes `Queue.next_position` to 0
+  (N04).
+- **The double does:** its tests assert the exact positions from `next_position: 0`,
+  matching the specification and the Rust tests, and no longer carry `impl-choice`:
   - S012: the pocket at 0, the new key's record at 2, and `next_position` 3;
   - S015: the superseded key keeps position 1;
   - S022: the pocket stays at 0.
-  The relative facts these rows also assert are the specification's: a new key takes
-  the next position, a supersede keeps the record's position, and a publish into a
-  queued pocket leaves its position alone.
 
-The six rows that assert absolute positions, with N04's, and what a start of 10 would
-give instead: every allotment takes `next_position` and advances it by one, so each value
-moves by 10 and the relative facts hold.
+The six rows that assert absolute positions, with N04's, all now follow from
+`StartDeployment`'s `next_position: 0` (kept below with the historical 10-start column
+from when `next_position` was unspecified):
 
-| Row | Asserts, starting at 0 | Starting at 10 | Note |
+| Row | Asserts, starting at 0 | Starting at 10 (historical) | Note |
 | --- | --- | --- | --- |
-| S011 | `next_position` 0, then pocket 0, record 1, `next_position` 2 | 10, then 10, 11, 12 | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice) |
-| S014 | the kept record at 1, `next_position` 3 | 11, 13 | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice) |
-| S016 | `next_position` 2 | 12 | [N04](#n04-the-queues-first-position-is-0-s011-s014-and-s016-are-impl-choice) |
+| S011 | `next_position` 0, then pocket 0, record 1, `next_position` 2 | 10, then 10, 11, 12 | [N04](#n04-the-queues-first-position-is-0) |
+| S014 | the kept record at 1, `next_position` 3 | 11, 13 | [N04](#n04-the-queues-first-position-is-0) |
+| S016 | `next_position` 2 | 12 | [N04](#n04-the-queues-first-position-is-0) |
 | S012 | pocket 0, the new key's record 2, `next_position` 3 | 10, 12, 13 | N16 |
 | S015 | the superseded key keeps 1 | 11 | N16 |
 | S022 | the pocket stays at 0 | 10 | N16 |
 
-- **Question:** as N04.
-- **Ruling (2026-11-24):** as N04.
+- **Question (answered):** as N04.
+- **Ruling (2026-11-24), applied (2026-12-11):** as N04. S012, S015 and S022 lose
+  `impl-choice`.
 
 ### N18: a pull by a consumer id never sent before is accepted, and a renew is judged by its lease
 
 - **Ticket:** PD02.
-- **Concerns:** the `Pull(consumer, limit)` and `Renew(consumer, lease)` triggers, the
+- **Concerns:** the `Pull(queue, consumer, limit)` and `Renew(queue, consumer, lease)` triggers, the
   `Consuming` surface and its `ConsumerIdAcceptedOnFirstUse` guarantee,
   `OneActiveLeasePerConsumer`, and scenarios S094, S095 and S097. When this note was
   written: the surface's `facing consumer: Consumer`, and `ConsumerJoins`.
@@ -1534,8 +1610,9 @@ moves by 10 and the relative facts hold.
     consumer the state did not hold, which the snapshot refused as a dangling reference.
   - That was `impl-choice`, because the specification stated no such refusal.
 - **The double does:**
-  - `Queue.pull` hands any id to the Pull table. An id with no active lease claims the
-    front pocket, or is answered `NoPocketAvailable` when none is queued (S094).
+  - `Queue.pull` hands any id to the Pull table. An id with no active lease and a limit
+    of 1 or more claims the front pocket, or is answered `NoPocketAvailable` when none
+    is queued (S094); at a limit below 1 it is answered `NothingClaimed` (N19).
   - A second caller that sends the same id pulls within the first's lease: it extends
     it and is handed its batch under it, and either caller can ack or release (S095).
   - `Queue.renew` hands any id to the Renew table, whose one guard reads the lease. An

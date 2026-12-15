@@ -1,7 +1,7 @@
 ---
 id: T51
 title: "Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled)"
-status: todo
+status: done
 depends_on: [T43, T50]
 parallel_with: []
 branch: ticket/t51-answers
@@ -669,13 +669,15 @@ finding 2 is answered. The handbook, the catalog and the load generator agree.
 | `docs/specs/pachinko.allium` | shared, own lines | The six values in the form steps 2 and 3 settle; `Published` in the five Publish rules; `expires_at` in the two `Batch` emissions; `Marked` in the four mark rules; `Renewed` in `Renew`; `Released` in the two Release rules; the Vocabulary entry for a batch; the arguments of each of those emissions as step 3's answer leaves them, and of `NothingClaimed` only if T46 has merged and that answer changes them; the publisher in `Published`, only while `Publish` takes one |
 | `quint/pachinko.qnt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt` | Only where that tree holds each path: what a step hands back, the model's `Answer` and `answer`, for the publish and release rules the model has, and for the `Batch` and `NothingClaimed` where step 3's answer changed their lists, with the effects and properties that read it; each mutant patch the edit breaks, re-cut; the trace fixtures, regenerated if they exist, with their generator; and in each replay that exists, what it compares of an answer |
 | `crates/libpachinko/src/queue/settle.rs`, `queue/renew.rs`, `queue/types.rs`, `queue.rs`, `lib.rs` | shared, own lines | `ack` and `nack` return the lease's `expires_at`; `SettleOutcome` removed; `release` returns the fate and the lease's id; the doc comments, the doctests, the table in `lib.rs` and the exports |
-| `crates/libpachinko/tests/queue/settle.rs`, `lease.rs`, `expiry.rs`, `decay.rs`, `fixture.rs`, `invariants.rs`, `walk.rs`, `walk/model.rs` | shared, own lines | The answers of S040, S042, S047, S063, S067, S068, S077, S084 and S086; the releases of S053, S055, S057, S066, `Ending::end` and the stamping test; the two revive corners; the walk's model and what it reads of a release; the new obligations' tags |
+| `crates/libpachinko/tests/queue/settle.rs`, `lease.rs`, `expiry.rs`, `decay.rs`, `fixture.rs`, `invariants.rs`, `walk.rs`, `walk/model.rs`, `identity.rs` | shared, own lines | The answers of S040, S042, S047, S063, S067, S068, S077, S084, S086 and S095; the releases of S053, S055, S057, S066, S095, S101, `Ending::end` and the stamping test; the two revive corners; the walk's model and what it reads of a release; the new obligations' tags |
+| `crates/libpachinko/tests/queue/publish.rs` | shared, own lines (ruled into scope 2026-12-11, `T51-3` `C07`) | The `enum-comparable.PublishOutcome` test and the `S108` revive corner |
 | `crates/libpachinko/src/queue/leases.rs` | shared, own lines, only if step 3's answer asks for it | A unit test of a release's ended lease, in the module that ends it |
 | `crates/libpachinko/benches/workloads.rs`, `crates/libpachinko/README.md` | shared, own lines | Only where a signature, a table or an example is made false |
 | `crates/pachinko/src/http/leases.rs`, `actor.rs`, `http.rs` | shared, own lines | The ack and nack replies as `{"expires_at": ...}`; `settle_outcome` and its test removed; the release reply with `lease_id`; the commands' reply types |
-| `crates/pachinko/tests/http.rs` | shared, own lines | The whole bodies of the ack, nack and release replies in `ack_marks`, `nack_marks`, `release_requeues`, `old_lease_fenced` and `ack_resets_count`; the comments on `changed_mark_refused` and `nack_resets_count` |
+| `crates/pachinko/tests/http.rs` | shared, own lines | The whole bodies of the ack, nack and release replies in `ack_marks`, `nack_marks`, `release_requeues`, `old_lease_fenced`, `ack_resets_count` and `shared_id`; the comments on `changed_mark_refused` and `nack_resets_count` |
 | `loadgen/src/client.rs`, `loadgen/src/workloads.rs` | shared, own lines | `ack` reads the reply wire row 1 gives, with a unit test of that parse; `release` as wire row 9 gives it |
 | `docs/reference/http-api.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/project/terminology.md` | shared, own lines | The ack, nack and release rows and the prose on what each answers; the lease actions' return values; the sentence that an ended lease is returned to the caller; the Batch row |
+| `README.md` | shared, own lines (ruled into scope 2026-12-11, `T51-3` `C07`) | The ack, nack and release answers in its three sequence diagrams |
 | `docs/reference/testing.md` | shared, own lines | Each row whose test is renamed or whose description is made false; any new row for a revive corner; the counts |
 | `CHANGELOG.md` | shared, own lines | Both Unreleased sections |
 | `double/pachinko_double/queue.py`, `publish.py`, `settle.py`, `pull.py`, `model.py`, `__init__.py` | shared, own lines, if the base holds `double/` | The answers of publish, renew, ack, nack and release; `expires_at` in `Batch`; the six values, beside the enums `model.py` holds, if they are declared as types; the exports; the docstrings that say an action answers nothing |
@@ -981,9 +983,8 @@ with `--help` on the day.
      hands back through `Outcome.answer`, as step 2 wrote it down: each of the five
      Publish effects answers its outcome, each of the four mark effects and `Renew`'s
      the lease's `expires_at`, and each Release effect its fate with the lease's id.
-     The id in the double's release is this ticket's reading and no ruling (Context,
-     Open points): if the maintainer has said the double answers the fate alone, it
-     carries none, and its tests assert none.
+     Step 3 Q7 ruled that the double's release answers `(PocketFate, lease_id)`, the same
+     fate and lease id as the Rust (`release` tests assert the full pair).
      `Batch` gains `expires_at`. Where step 3's answer changed an emission's list in
      the module, the `Batch`'s or, if T46 has merged, `NothingClaimed`'s, the
      double's value for that answer gains the argument only if that answer says the
@@ -1090,7 +1091,7 @@ with `--help` on the day.
   defines it.
 - In `docs/specs/pachinko.allium`: each of the five Publish rules emits `Published`
   with the outcome its row of the contract gives; both `Batch` emissions carry
-  `expires_at: now + config.lease_ttl`; `Renew` emits `Renewed`; each of the four mark
+  `expires_at: at + config.lease_ttl`; `Renew` emits `Renewed`; each of the four mark
   rules emits `Marked` with the same arguments; each Release rule emits `Released` with
   its fate; and the Vocabulary entry for a batch names `expires_at`. No rule gained a
   `requires`, and no `when` changed. `just check-specs` and `just analyse-specs` pass
@@ -1099,21 +1100,24 @@ with `--help` on the day.
   output, and no `rule-failure` id moved.
 - Where the tree holds `quint/pachinko.qnt`: every Publish and Release rule the model
   has hands back its answer, `Published` with the publisher while the model's publish
-  step carries one; the model's `Batch`, and its `NothingClaimed` if it has one, carry
-  each argument step 4 added to their emissions in the module; a refused or
+  step carries one; the model's `Batch` (noting the not-yet-modelled `QM09` exception
+  for `Batch.expires_at`), and its `NothingClaimed` if it has one, carry each argument
+  step 4 added to their emissions in the module; a refused or
   unanswered step hands back nothing, each
   re-cut mutant is listed with the property it still breaks, and `just check-quint`
   passes, with `just verify-quint` where the recipe exists. The hand-back says what
   that tree's gates check of the fixtures.
 - If step 6 gave a revive corner a catalog row, its id is tagged in both suites and the
   counts in `docs/reference/testing.md` and `double/tests/test_coverage.py` match.
-- In the library and in the double, an ack and a nack answer the lease's `expires_at`,
-  equal to `now + lease_ttl` and to the lease read's value, for a first mark and for a
-  repeat, with the clock moved between them. Nothing in the answer tells the two apart.
+- In the library and in the double, an ack and a nack set and answer the lease's
+  `expires_at`, equal to `at + lease_ttl` (`at` the later of the clock and the queue's
+  latest time) and to the lease read's value, for a first mark and for a repeat (a repeat
+  may answer the same `expires_at` in the same millisecond or with the clock behind
+  `latest`). Nothing in the answer tells the two apart.
 - In the library, `SettleOutcome` is gone and `Queue::release` returns the fate and the
-  id the pull handed out, for a requeued pocket and for an idled one. In the double,
-  `release` answers the same fate and, by this ticket's reading unless the maintainer
-  has said otherwise, the same id; the hand-back names it as a reading.
+  id the pull handed out, for a requeued pocket and for an idled one (`(PocketFate,
+  LeaseId)` by this ticket's reading). In the double, `release` answers the same fate
+  and the same id (`(PocketFate, int)`, ruled at Step 3 Q7).
 - In the double, a publish answers `created`, `new_key`, `superseded` or `stale` as the
   contract's table gives, a deferral `superseded` among them, and `Batch` carries the
   lease's `expires_at`.
@@ -1167,75 +1171,280 @@ narrow the pattern and say so in the hand-back.
 
 ```bash
 set -o pipefail
-base=origin/main
-just check-specs; echo "exit $?"
-just analyse-specs; echo "exit $?"
-just plan-spec pachinko; echo "exit $?"
+base=origin/quint-spec
+# a gate that exits non-zero stops the block (exit 1), so the block cannot end 0
+# after a failed gate
+must() {
+  "$@"; rc=$?
+  echo "$* exit $rc"
+  if [ "$rc" -ne 0 ]; then echo "FAIL: $* (exit $rc)" >&2; exit 1; fi
+}
+# each emission count is exact
+must_count() {
+  c=$(rg -c "$2" docs/specs/pachinko.allium); rc=$?
+  echo "$2: ${c:-0} (rg exit $rc)"
+  if [ "$rc" -ne 0 ] || [ "${c:-0}" -ne "$1" ]; then
+    echo "FAIL: expected $1" >&2; exit 1
+  fi
+}
+must just check-specs
+must just analyse-specs
+must just plan-spec pachinko
+if [ ! -r docs/specs/pachinko.allium ]; then
+  echo "FAIL: docs/specs/pachinko.allium not readable" >&2
+  exit 1
+fi
 # the four answers are emitted: these print 5, 1, 4 and 2 (exit 0 each)
-rg -c 'ensures: Published\(' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'ensures: Renewed\(' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'ensures: Marked\(' docs/specs/pachinko.allium; echo "exit $?"
-rg -c 'ensures: Released\(' docs/specs/pachinko.allium; echo "exit $?"
+must_count 5 'ensures: Published\('
+must_count 1 'ensures: Renewed\('
+must_count 4 'ensures: Marked\('
+must_count 2 'ensures: Released\('
+# distinct PublishOutcome.<v> and PocketFate.<v> values in the module are exact (B04, fail closed)
+mkdir -p ai_tmp
+if ! rg -o 'PublishOutcome\.[A-Za-z0-9_]+' docs/specs/pachinko.allium >| ai_tmp/t51-publish-outcomes.raw; then
+  echo "FAIL: cannot read PublishOutcome values in docs/specs/pachinko.allium" >&2
+  exit 1
+fi
+if ! LC_ALL=C sort -u ai_tmp/t51-publish-outcomes.raw >| ai_tmp/t51-publish-outcomes.uniq; then
+  echo "FAIL: sort failed on PublishOutcome values" >&2
+  exit 1
+fi
+printf '%s\n' \
+  PublishOutcome.created \
+  PublishOutcome.new_key \
+  PublishOutcome.stale \
+  PublishOutcome.superseded >| ai_tmp/t51-publish-outcomes.want
+if ! diff -u ai_tmp/t51-publish-outcomes.want ai_tmp/t51-publish-outcomes.uniq; then
+  echo "FAIL: PublishOutcome.<v> values differ from created, new_key, stale, superseded" >&2
+  exit 1
+fi
+echo "PublishOutcome distinct values: exit 0"
+if ! rg -o 'PocketFate\.[A-Za-z0-9_]+' docs/specs/pachinko.allium >| ai_tmp/t51-pocket-fates.raw; then
+  echo "FAIL: cannot read PocketFate values in docs/specs/pachinko.allium" >&2
+  exit 1
+fi
+if ! LC_ALL=C sort -u ai_tmp/t51-pocket-fates.raw >| ai_tmp/t51-pocket-fates.uniq; then
+  echo "FAIL: sort failed on PocketFate values" >&2
+  exit 1
+fi
+printf '%s\n' PocketFate.idle PocketFate.queued >| ai_tmp/t51-pocket-fates.want
+if ! diff -u ai_tmp/t51-pocket-fates.want ai_tmp/t51-pocket-fates.uniq; then
+  echo "FAIL: PocketFate.<v> values differ from idle, queued" >&2
+  exit 1
+fi
+echo "PocketFate distinct values: exit 0"
 # Published names the publisher exactly while Publish binds one: the two counts are
 # equal, 5 and 5 on a tree without T45 and 0 and 0 on one with it, and neither
 # search failed (exit 0). The count of 5 emissions above is the positive control
-t=$(rg -c 'when: Publish\(publisher,' docs/specs/pachinko.allium); rt=$?
-p=$(rg -U --count-matches 'ensures: Published\([^)]*publisher' docs/specs/pachinko.allium); rp=$?
-echo "triggers that bind a publisher: ${t:-0} (rg exit $rt); emissions that name one: ${p:-0} (rg exit $rp)"
-[ "$rt" -le 1 ] && [ "$rp" -le 1 ] && [ "${t:-0}" -eq "${p:-0}" ]; echo "exit $?"
-# both Batch emissions carry the lease's expires_at: prints 2 (exit 0)
-rg -U --count-matches 'ensures: Batch\([^)]*expires_at: now \+ config\.lease_ttl\s*\)' \
-  docs/specs/pachinko.allium; echo "exit $?"
+if t=$(rg -c 'when: Publish\(publisher,' docs/specs/pachinko.allium); then
+  rt=0
+else
+  rt=$?
+  if [ "$rt" -ne 1 ]; then
+    echo "FAIL: Publish trigger search failed ($rt)" >&2
+    exit 1
+  fi
+  t=0
+fi
+if p=$(rg -U --count-matches 'ensures: Published\([^)]*publisher' docs/specs/pachinko.allium); then
+  rp=0
+else
+  rp=$?
+  if [ "$rp" -ne 1 ]; then
+    echo "FAIL: Published publisher search failed ($rp)" >&2
+    exit 1
+  fi
+  p=0
+fi
+echo "triggers that bind a publisher: ${t} (rg exit $rt); emissions that name one: ${p} (rg exit $rp)"
+if [ "$t" -ne "$p" ]; then
+  echo "FAIL: publisher trigger count ($t) != emission count ($p)" >&2
+  exit 1
+fi
+# both Pull rules' Batch emissions carry the lease's expires_at: 1 per rule (exit 0 each)
+for rule in PullWithinLease PullClaimsFrontPocket; do
+  if ! sed -n "/^rule ${rule} {/,/^}/p" docs/specs/pachinko.allium >| "ai_tmp/t51-${rule}.allium" \
+    || [ ! -s "ai_tmp/t51-${rule}.allium" ]; then
+    echo "FAIL: failed to extract rule ${rule}" >&2
+    exit 1
+  fi
+  if ! c=$(rg -U --count-matches 'ensures: Batch\([^)]*expires_at: at \+ config\.lease_ttl,\s*records:' \
+    "ai_tmp/t51-${rule}.allium"); then
+    echo "FAIL: Batch expires_at missing in ${rule}" >&2
+    exit 1
+  fi
+  echo "${rule}: ${c}"
+  if [ "$c" -ne 1 ]; then
+    echo "FAIL: expected 1 Batch expires_at in ${rule}, got ${c}" >&2
+    exit 1
+  fi
+done
 # no rule gained or lost a requires, and no when changed. The diff is read into a
-# file first, so a failed git read cannot pass as "no match"
-mkdir -p ai_tmp
-git diff -U0 "${base}...HEAD" -- docs/specs/pachinko.allium >| ai_tmp/t51-spec.diff
-echo "git diff: exit $?"
-# positive control: the file holds the twelve added answers (prints 12, exit 0)
-rg -c '^\+\s*ensures: (Published|Renewed|Marked|Released)\(' ai_tmp/t51-spec.diff
-echo "exit $?"
-rg -n '^[+-]\s*(requires|when):' ai_tmp/t51-spec.diff
-[ "$?" -eq 1 ]; echo "exit $?"
-# positive control: the trees are read and a kept name is found (exit 0)
-rg -c 'PocketFate' crates docs/reference docs/explanation; echo "exit $?"
-# SettleOutcome is gone from the code and the current pages: rg must exit 1
-rg -n 'SettleOutcome|settle_outcome|SettleReply' crates loadgen fuzz docs/reference \
-  docs/explanation docs/project docs/how-to README.md
-[ "$?" -eq 1 ]; echo "exit $?"
-# positive control: the wire tests and the page still carry an outcome field (exit 0)
-rg -c '"outcome"' crates/pachinko/tests docs/reference/http-api.md; echo "exit $?"
-# no reply names acked or nacked as an outcome: rg must exit 1
-rg -n '"outcome": *"(acked|nacked)"' crates loadgen docs/reference docs/how-to README.md
-[ "$?" -eq 1 ]; echo "exit $?"
-# positive control: the load generator's client is read (exit 0)
-rg -c 'expires_at' loadgen/src/client.rs; echo "exit $?"
-# the load generator no longer waits for acked: rg must exit 1
-rg -n '"acked"' loadgen/src/client.rs
-[ "$?" -eq 1 ]; echo "exit $?"
-# the release reply carries the lease's id: the reply type, then both whole bodies
-# in the wire test, which prints 2 (exit 0 each)
-rg -U -n 'struct ReleaseReply \{[^}]*lease_id' crates/pachinko/src/http/leases.rs
-echo "exit $?"
-rg -U --count-matches '"pocket": "(queued|idle)",\s*"lease_id"' \
-  crates/pachinko/tests/http.rs; echo "exit $?"
+# file first and its positive control (12 added answer ensures) must pass before
+# the absence search on requires/when runs
+if ! git diff -U0 "${base}...HEAD" -- docs/specs/pachinko.allium >| ai_tmp/t51-spec.diff \
+  || [ ! -s ai_tmp/t51-spec.diff ]; then
+  echo "FAIL: git diff on docs/specs/pachinko.allium failed or was empty" >&2
+  exit 1
+fi
+if ! pos_ensures=$(rg -c '^\+\s*ensures: (Published|Renewed|Marked|Released)\(' ai_tmp/t51-spec.diff) \
+  || [ "${pos_ensures:-0}" -ne 12 ]; then
+  echo "FAIL: spec diff positive control failed (got ${pos_ensures:-0}, expected 12)" >&2
+  exit 1
+fi
+echo "spec diff positive control: ${pos_ensures} added answer ensures (exit 0)"
+if rg -n '^[+-]\s*(requires|when):' ai_tmp/t51-spec.diff; then
+  echo "FAIL: spec diff modified requires or when" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: spec diff requires/when search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "spec requires/when unchanged: exit 0"
+# positive controls: every target tree is readable and matched before SettleOutcome absence search
+for target in crates loadgen fuzz docs/reference docs/explanation docs/project docs/how-to README.md; do
+  if [ ! -r "$target" ] || ! rg -q 'pachinko' "$target"; then
+    echo "FAIL: positive control failed on $target" >&2
+    exit 1
+  fi
+done
+if ! rg -c 'PocketFate' crates docs/reference docs/explanation; then
+  echo "FAIL: positive control PocketFate failed" >&2
+  exit 1
+fi
+if rg -n 'SettleOutcome|settle_outcome|SettleReply' crates loadgen fuzz docs/reference \
+  docs/explanation docs/project docs/how-to README.md; then
+  echo "FAIL: stale SettleOutcome/settle_outcome/SettleReply reference found" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: SettleOutcome absence search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "SettleOutcome absent: exit 0"
+# non-test slice of loadgen/src/client.rs (its #[cfg(test)] tests reject {"outcome": "acked"})
+if [ ! -r loadgen/src/client.rs ]; then
+  echo "FAIL: loadgen/src/client.rs not readable" >&2
+  exit 1
+fi
+if ! sed -n '1,/^#\[cfg(test)\]/p' loadgen/src/client.rs >| ai_tmp/t51-loadgen-client.rs \
+  || [ ! -s ai_tmp/t51-loadgen-client.rs ] \
+  || ! rg -q '^#\[cfg\(test\)\]' ai_tmp/t51-loadgen-client.rs; then
+  echo "FAIL: failed to extract non-test slice of loadgen/src/client.rs" >&2
+  exit 1
+fi
+# positive controls over every target before acked/nacked outcome absence search
+if ! rg -c '"outcome"' crates/pachinko/tests docs/reference/http-api.md; then
+  echo "FAIL: positive control \"outcome\" failed" >&2
+  exit 1
+fi
+for target in crates docs/reference docs/how-to README.md ai_tmp/t51-loadgen-client.rs \
+  loadgen/src/main.rs loadgen/src/probe.rs loadgen/src/report.rs loadgen/src/workloads.rs; do
+  if [ ! -r "$target" ] || ! rg -q 'pachinko|lease|ack|outcome|expires_at' "$target"; then
+    echo "FAIL: positive control failed on $target" >&2
+    exit 1
+  fi
+done
+if rg -n '"outcome": *"(acked|nacked)"' crates docs/reference docs/how-to README.md \
+  ai_tmp/t51-loadgen-client.rs loadgen/src/main.rs loadgen/src/probe.rs \
+  loadgen/src/report.rs loadgen/src/workloads.rs; then
+  echo "FAIL: stale acked/nacked outcome reply found" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: outcome reply absence search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "acked/nacked outcome absent: exit 0"
+# positive control on the loadgen client slice before "acked" absence search
+if ! rg -c 'expires_at' ai_tmp/t51-loadgen-client.rs; then
+  echo "FAIL: positive control expires_at failed on ai_tmp/t51-loadgen-client.rs" >&2
+  exit 1
+fi
+if rg -n '"acked"' ai_tmp/t51-loadgen-client.rs; then
+  echo "FAIL: stale \"acked\" string found in non-test loadgen/src/client.rs" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: loadgen acked absence search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "loadgen acked absent: exit 0"
+# the release reply carries the lease's id: the reply type, then all three whole
+# bodies in the wire test, which prints 3 (exit 0 each)
+if ! rg -U -n 'struct ReleaseReply \{[^}]*lease_id' crates/pachinko/src/http/leases.rs; then
+  echo "FAIL: ReleaseReply missing lease_id" >&2
+  exit 1
+fi
+if ! c=$(rg -U --count-matches '"pocket": "(queued|idle)",\s*"lease_id"' crates/pachinko/tests/http.rs) \
+  || [ "${c:-0}" -ne 3 ]; then
+  echo "FAIL: expected 3 ReleaseReply whole bodies in http.rs, got ${c:-0}" >&2
+  exit 1
+fi
+echo "ReleaseReply whole bodies: ${c} (exit 0)"
 # wire row 2's pin is still there, and the base's copy of its file is unchanged:
-# the diff prints nothing (exit 0 each)
-rg -n '"superseded", "stale", "equal_rank"' crates/pachinko/tests/batch_publish.rs
-echo "exit $?"
-git diff --stat "${base}...HEAD" -- crates/pachinko/tests/batch_publish.rs
-echo "exit $? (must print nothing)"
-# positive control: the double's tests and guide are read (exit 0)
-rg -c 'expires_at' double/tests double/README.md; echo "exit $?"
-# the double no longer says an action answers nothing: rg must exit 1, twice
-rg -n -i 'answers? nothing|publish_answers_nothing' double/tests double/README.md
-[ "$?" -eq 1 ]; echo "exit $?"
-rg -n 'it answers nothing' double/pachinko_double/queue.py
-[ "$?" -eq 1 ]; echo "exit $?"
+# positive control first, then empty diff check
+if [ ! -r crates/pachinko/tests/batch_publish.rs ] \
+  || ! rg -n '"superseded", "stale", "equal_rank"' crates/pachinko/tests/batch_publish.rs; then
+  echo "FAIL: batch_publish.rs positive control failed" >&2
+  exit 1
+fi
+if ! batch_diff=$(git diff --stat "${base}...HEAD" -- crates/pachinko/tests/batch_publish.rs); then
+  echo "FAIL: git diff on batch_publish.rs failed" >&2
+  exit 1
+fi
+if [ -n "$batch_diff" ]; then
+  echo "FAIL: batch_publish.rs changed vs ${base}: ${batch_diff}" >&2
+  exit 1
+fi
+echo "batch_publish.rs unchanged: exit 0"
+# positive control before double absence searches
+if [ ! -d double/tests ] || [ ! -r double/README.md ] \
+  || ! rg -c 'expires_at' double/tests double/README.md; then
+  echo "FAIL: double/tests and double/README.md positive control failed" >&2
+  exit 1
+fi
+if rg -n -i 'answers? nothing|publish_answers_nothing' double/tests double/README.md; then
+  echo "FAIL: double/tests or double/README.md still says answers nothing" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: double answers-nothing search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "double tests/guide answers-nothing absent: exit 0"
+if [ ! -r double/pachinko_double/queue.py ] \
+  || ! rg -c 'class Queue|def release' double/pachinko_double/queue.py; then
+  echo "FAIL: double/pachinko_double/queue.py positive control failed" >&2
+  exit 1
+fi
+if rg -n 'it answers nothing' double/pachinko_double/queue.py; then
+  echo "FAIL: double/pachinko_double/queue.py still says it answers nothing" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL: double queue.py search errored ($rc)" >&2
+    exit 1
+  fi
+fi
+echo "double queue.py absence check: exit 0"
 # the Quint gates, where the tree holds the model. The recipe list is read, and
 # holds check-quint, before its silence on verify-quint counts: a list that was not
 # read stops the block (exit 1)
 if [ -f quint/pachinko.qnt ]; then
-  just check-quint; echo "exit $?"
+  must just check-quint
   recipes=$(just --summary); rc=$?; echo "just --summary exit $rc (must be 0)"
   if [ "$rc" -ne 0 ] || [ -z "$recipes" ]; then
     echo "verify-quint discovery failed; stop" >&2; exit 1
@@ -1245,52 +1454,837 @@ if [ -f quint/pachinko.qnt ]; then
     *) echo "verify-quint discovery control failed (check-quint missing); stop" >&2; exit 1 ;;
   esac
   case " $recipes " in
-    *" verify-quint "*) just verify-quint; echo "exit $?" ;;
+    *" verify-quint "*) must just verify-quint ;;
     *) echo "verify-quint: absent from the validated recipe list" ;;
   esac
 fi
-just python-double; echo "exit $?"
-just test; echo "exit $?"
-just test-loadgen; echo "exit $?"
-just coverage; echo "exit $?"
-just effects; echo "exit $?"
+must just python-double
+must just test
+must just test-loadgen
+must just coverage
+must just effects
 # advisory before 1.0: a non-zero status whose report names SettleOutcome is the
 # expected result; the status and the report are quoted
-just semver; echo "exit $?"
-just check-docs; echo "exit $?"
-just check; echo "exit $?"
-git status --short; echo "exit $? (must print nothing)"
+just semver "${base}" >| ai_tmp/t51-semver.txt 2>&1; rc=$?
+cat ai_tmp/t51-semver.txt; echo "just semver exit $rc"
+if [ "$rc" -ne 100 ] || ! rg -q ' 1 fail, ' ai_tmp/t51-semver.txt \
+  || ! rg -q 'enum libpachinko::SettleOutcome' ai_tmp/t51-semver.txt; then
+  echo "FAIL: just semver did not report the SettleOutcome removal alone" >&2; exit 1
+fi
+must just check-docs
+must just check
+if ! status_out=$(git status --short); then
+  echo "FAIL: git status --short failed" >&2
+  exit 1
+fi
+if [ -n "$status_out" ]; then
+  echo "FAIL: worktree not clean:" >&2
+  echo "$status_out" >&2
+  exit 1
+fi
+echo "git status --short empty: exit 0"
 ```
 
 ## Hand-back notes
 
 ### Baseline, and the searches shown matching (step 0)
 
+#### At 6778e9b
+
+Base branch: `origin/quint-spec` (`6778e9b`), work branch `ticket/t51-answers`.
+
+- `just initialize`: `exit 0` (run by the manager).
+- `just check` (baseline on untouched worktree): `All checks passed and the worktree is unchanged.` (`exit 0`, run by the manager).
+- Sandbox tooling note: `just`, `pixi`, `.tools/bin/allium`, `markdownlint-cli2`, `shellcheck`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-semver-checks`, and `rustqual` are absent from the remote sandbox, and no local Cargo crate cache is mounted. Commands that need `just` or those tools are marked `MANAGER TO RUN:`. All six baseline searches under Verification ran directly at `6778e9b` and exited `0` (matching every expected file plus the post-`2c55524` additions noted in step 1):
+  - `printf '+    requires: limit >= 1\n' | rg -n '^[+-]\s*(requires|when):'` -> `1:+    requires: limit >= 1` (`exit 0`)
+  - `rg -l 'SettleOutcome|settle_outcome|SettleReply' crates loadgen fuzz docs/reference docs/explanation docs/project docs/how-to README.md` -> `exit 0`, 15 files:
+    - `docs/reference/api.md`
+    - `docs/explanation/architecture.md`
+    - `crates/libpachinko/tests/queue/expiry.rs`
+    - `crates/libpachinko/tests/queue/walk/model.rs`
+    - `crates/libpachinko/tests/queue/fixture.rs`
+    - `crates/libpachinko/tests/queue/lease.rs`
+    - `crates/libpachinko/tests/queue/identity.rs` (added by T45; lines 13, 154)
+    - `crates/libpachinko/tests/queue/settle.rs`
+    - `crates/libpachinko/src/lib.rs`
+    - `crates/libpachinko/src/queue.rs`
+    - `crates/libpachinko/src/queue/types.rs`
+    - `crates/libpachinko/src/queue/settle.rs`
+    - `crates/libpachinko/README.md`
+    - `crates/pachinko/src/actor.rs`
+    - `crates/pachinko/src/http/leases.rs`
+  - `rg -n '"outcome": *"(acked|nacked)"' crates loadgen docs/reference docs/how-to README.md` -> `exit 0`, 9 lines across `docs/reference/http-api.md` (lines 28, 29) and `crates/pachinko/tests/http.rs` (lines 419, 425, 447, 455, 583, 672, 1073)
+  - `rg -n '"acked"' loadgen/src/client.rs` -> `212:            Some("acked") => Ok(()),` (`exit 0`)
+  - `rg -l -i 'answers? nothing|publish_answers_nothing' double/tests double/README.md` -> `exit 0`, 8 files:
+    - `double/README.md`
+    - `double/tests/test_ack_nack.py`
+    - `double/tests/test_settle.py`
+    - `double/tests/test_expiry.py`
+    - `double/tests/test_publish.py`
+    - `double/tests/test_deferral.py`
+    - `double/tests/test_endings.py`
+    - `double/tests/fixtures.py`
+  - `rg -c 'it answers nothing' double/pachinko_double/queue.py` -> `5` (`exit 0`)
+
 ### The merged state (step 1)
+
+#### Verbatim quotes from `docs/decisions/0025-caller-contract.md` (at `94efe8e`)
+
+`docs/decisions/0025-caller-contract.md` is unchanged since commit `94efe8e` (rewrite commit `1001fc2`). The passages this ticket restates (note that `0025` writes `now + config.lease_ttl` before `T55` introduced `at = max(now, queue.latest)`):
+
+- **"The rulings (all 2026-11-24, decided)" (bullet 1):**
+
+  > 1. **Actions under a lease answer its `expires_at`** (finding 2). Every action that works under a lease and extends it answers the lease's `expires_at`: pull, renew, ack and nack. The maintainer's reason for ack and nack: they operate under the lease and implicitly renew it.
+
+- **"Decision" (`2026-12-07`, bullet 1):**
+
+  > - **What each trigger answers.** A publish answers one of `created`, `new_key`, `superseded` and `stale`. A pull answers a `Batch` with its lease and the lease's `expires_at`, `NoPocketAvailable`, or `NothingClaimed` for a limit below 1 with no lease. A renew, an ack and a nack answer the lease's `expires_at`, an ack and a nack alike and a repeat like a first mark. A release answers the pocket's fate, `queued` or `idle`, and the Rust's return value and the wire's reply carry the lease's id with it.
+
+- **"The wire" (`2026-12-07`, rows 1, 2 and 9):**
+
+  - Row 1:
+
+    > The ack and nack replies become `{"expires_at": ...}`, as renew's is; today's `{"outcome": "acked" | "nacked"}` field goes.
+
+  - Row 2:
+
+    > The batch publish route keeps answering 200 with one value per row, `equal_rank` among them.
+
+  - Row 9:
+
+    > The release reply becomes `{"pocket": ..., "lease_id": ...}`.
+
+- **"Consequences" (`2026-12-07`, T51 bullets; transcription — relative link written as a code span):**
+
+  > - **The module, `docs/specs/pachinko.allium`.**
+  >   - T51: `Published`, `Renewed`, `Marked`, `Released` and the two enums, and `expires_at` in the `Batch`.
+  > - **The Quint model, `quint/pachinko.qnt`.**
+  >   - T51: what a step hands back, the model's `answer`, for the actions the model has.
+  > - **The Rust library.**
+  >   - T51: ack and nack return `expires_at` and `SettleOutcome` goes; release returns the fate and the lease's id.
+  > - **The double.**
+  >   - T51: `publish`, `renew`, `ack`, `nack` and `release` return answers, and its `Batch` carries the lease's `expires_at`; ruling 1 gives the renew's answer and the batch's `expires_at`.
+  > - **The service and [the HTTP API] (`../reference/http-api.md`).**
+  >   - T51: rows 1, 2 and 9.
+
+- **"Point 3: what an answer or a refusal carries" and "Point 5: the lease's id in other answers" (`2026-12-07`):**
+  Point 3 keeps the drafted caller-supplied arguments alongside the outcome in the module until ruled otherwise (explicitly recorded under "What the draft chose that no answer fixes"), and Point 5 ruled `"The fate and the lease's id (Recommended)"` for release in the Rust and on the wire.
+
+- **"What the draft leaves as it is" (Batch vocabulary):**
+
+  > - The Vocabulary entry for a batch says it is "the lease, the pocket key and zero or more records". It now carries the lease's `expires_at` too. The answers ticket, T51 (`tickets/T51-answers.md`), rewords it.
+
+- **"What the green run does not show" (enums):**
+
+  > - **That an enum's value is one of the enum's.** The reference ties a literal in an emission to an enum through "a declared type on the receiving rule" (line 946), and an answer to a caller has no receiving rule. A named enum that nothing references fails `just check-specs`: with the values written bare, the pinned checker reported "Value 'PublishOutcome' is declared but not referenced elsewhere." So the draft names the enum where it gives the value, as in `PublishOutcome.created`. The pinned checker accepts that spelling and counts it as the reference. The language reference does not define the spelling, and the checker does not check it: a variant that gave `Published` a value the enum does not have passed both recipes. The answers ticket, T51, lands the enums and settles the spelling against the checker pinned then.
+
+#### Status of the other tickets and moved facts (`2c55524` -> `6778e9b`)
+
+- **Ticket statuses on `origin/quint-spec` (`6778e9b`):**
+  - `done` (merged): `T37` (sh-fence hook), `T43`, `T45` (decision 0027), `T49`, `T50` (UUIDv7 lease ids, `0cfb2db`), `T53`, `T54` (unknown JSON request fields rejected), `T55` (clock model, `947fa52`).
+  - `deferred`: `T39`.
+  - `todo` (not merged): `T46`, `T47`, `T48`, `T52`, `T56` (no `NothingClaimed`, no `Start` rule, no `RankOutOfRange`, no by-id lease lookup in the spec yet; `quint/pachinko.qnt` keeps `Batch.lease: int` and `StepRelease.lease: int` as list indices for `T52`).
+- **Moved facts vs "What exists today":**
+  1. **`T55` (`947fa52`, decision 0026):** `PullWithinLease`, `PullClaimsFrontPocket`, `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats`, `Renew`, `ReleaseRequeuesPocket`, `ReleaseIdlesEmptyPocket`, `Supersede`, and `DropStalePublish` all compute `let at = max(now, queue.latest)`, write `lease.expires_at = at + config.lease_ttl` (where applicable), and ensure `queue.latest = at`. Per `T55`'s hand-back (`tickets/T55-land-clock-model.md`, lines `1805-1808`, "What T50, T51 and T52 are owed"), `now` -> `at` is a mechanical follow of `T55` requiring no ruling: `Batch`, `Marked`, and `Renewed` emit `expires_at: at + config.lease_ttl` so an outcome keeps one effective time and no bare `now` re-enters `docs/specs/pachinko.allium`. Verification's `Batch` pattern (`ensures: Batch\([^)]*expires_at: now \+ config\.lease_ttl\s*\)`) breaks once `T55` and the current `Batch` fields land (`now` -> `at`, and `records: batch` follows `expires_at: at + config.lease_ttl,` before `)`), and Acceptance's `now + config.lease_ttl` likewise moves to `at + config.lease_ttl`. As planned step 10 updates (mechanical follows of `T55`; neither Acceptance nor Verification is edited yet), the `Batch` check runs per `Pull` rule (one emission matching `expires_at: at \+ config\.lease_ttl` inside `PullWithinLease` and one inside `PullClaimsFrontPocket`, since a module-wide count of `2` would still pass if both sat in one rule) and Acceptance replaces `now + config.lease_ttl` with `at + config.lease_ttl`.
+  2. **New `SettleOutcome` and `release` callers added by `T45` and `T55`:**
+     - `crates/libpachinko/tests/queue/identity.rs` (T45): imports `SettleOutcome`, asserts `Ok(SettleOutcome::Acked)` in `S095` (line 154), and calls `let (fate, _) = fixture.release("shared", lease).unwrap();` (line 157). This file is not listed in `Files touched`, so `STOP 1` asks for authorisation to add it before editing it.
+     - `crates/libpachinko/tests/queue/expiry.rs` (`S101`, added by T55): `check_backward_clock_settle_and_lease` (line `867`) asserts `ack`, repeat `ack`, `nack`, repeat `nack`, `renew`; nacking `"q"` at line `903` (`crates/libpachinko/src/queue/settle.rs:120-124`) leaves `"q"` held and marked, and it is `release` at line `912` (`crates/libpachinko/src/queue/renew.rs:101-105`) that sheds `"q"` into a dead letter (at `at(50) + dead_letter_ttl`), asserting `released.status == LeaseStatus::Released { ended_at: at(50) }` at line `913`.
+     - `crates/libpachinko/tests/queue/invariants.rs:626` (added by T55): `ended_not_after_latest_rejects_a_lease_ended_in_the_future` binds `let (_, ended) = fixture.release("c1", lease).unwrap();` and passes `&ended` to `invariants::ended_not_after_latest` (and line 663 releases without binding `ended`).
+     - `crates/pachinko/tests/http.rs`: `shared_id` (`S095`, lines `669-677`) asserts BOTH `(200, json!({"outcome": "acked"}))` (line `672`) AND the exact release body `(200, json!({"pocket": "queued"}))` (line `677`), and `ack_resets_count` (`S077`, line `1073`) asserts `(200, json!({"outcome": "acked"}))`, in addition to the functions named in `Files touched` (`http.rs` itself is in `Files touched`). Updating `shared_id`'s release body raises Verification's whole-body release match count in `crates/pachinko/tests/http.rs` from `2` to `3` (planned step 10 update; Verification stays untouched until then).
+     - `double/tests/test_expiry.py`: lines 803, 809, 815, 821, 827, 830 (`S101`) call `queue.ack`, `queue.nack`, `queue.renew`, and `queue.release` without asserting their answers today.
+  3. **`T45` already merged:** `Publish` has no `publisher` argument and `surface Publishing` has no `facing` clause, so `Published` lands without `publisher` in both `docs/specs/pachinko.allium` and `quint/pachinko.qnt`, matching T51's drafted spec text.
+  4. **`T50` already merged:** `Batch` already emits `lease: Lease{id: lease_id}`, `Queue::release` already returns `(PocketFate, Lease)` with UUIDv7 `Lease.id`, `quint/mutants/` holds `21` patches (`3` added by `T50`), and `quint/pachinko.qnt` still holds `Batch.lease: int` and `StepRelease.lease: int` (list index) for `T52`.
+  5. **`T54` already merged:** all six JSON request body structs (`PublishBody`, `PullBody`, `BatchBody`, `BatchRow`, `SettleBody`, `LeaseBody`) already carry `#[serde(deny_unknown_fields)]` with tests in `crates/pachinko/tests/http.rs`. T51 adds or changes only response structs (`Serialize`-only).
+  6. **Catalog and double counts:** `docs/reference/testing.md` holds `105` scenarios (`S001`-`S107` minus retired `S009`-`S010`; next free id `S108`). `double/tests/test_coverage.py` holds `SCENARIO_COUNT = 105`, `RULE_COUNT = 31`, `INVARIANT_COUNT = 40`.
+  7. **`double/README.md`:** `test_guide.py` executes every `>>>` block under `double/README.md` as a doctest (`pycon` blocks at lines 546-822 call `publish`, `ack`, `nack`, and `release` assuming `None` / silent output), and prose at lines 80, 99, 310, and 463-464 describes publish/lease actions answering nothing (note lines 284-285 also carry `T55` residue noted in `T50`'s hand-back).
+  8. **Quint `Not yet modelled`:** `quint/pachinko.qnt` (lines 28-40) models only the four queued/stale publish rules, the three pull rules, and `ReleaseRequeuesPocket` — no clock, no `expires_at`, no `Ack`/`Nack`/`Renew`, no `ReleaseIdlesEmptyPocket`, and no `DeferBehindHeldVersion`. `Answer` will add `Published` and `Released`, while `Batch.expires_at`, `Marked`, and `Renewed` remain un-modelled ("not yet modelled") until `QM06`/`QM09`. Neither `QM06`, `QM23`, nor any `QM*.md` ticket is touched.
+  9. **Premise check:** No premise of T51 is broken by the merged work (`at + config.lease_ttl` is a mechanical follow of `T55`; `Published` without `publisher` is already drafted; `T54` imposes `#[serde(deny_unknown_fields)]` on request bodies only).
 
 ### The plan and the trial of the forms (step 2)
 
+#### At de0ed3c, run by the manager (and rerun at 9b4cdbc)
+
+The first pass ran at `de0ed3c` with the pinned `allium` via `just`. After review `T51-1` (`C01`, `C02`), the manager re-ran all `11` variants at `9b4cdbc` (adding `form-f` and `form-f-bogus`), restoring `docs/specs/pachinko.allium` after every single form with an equality check (`11 of 11 "module restored"`, `git status --short docs/specs` printed nothing, `exit 0`). Every shared form gave the exact same exit statuses and exact same obligation ids as at `de0ed3c`. Each script asserted that every replacement matched once and yielded `5 Published`, `4 Marked`, `1 Renewed`, `2 Released`, and `2 Batch expires_at` using `at + config.lease_ttl`.
+
+Language-reference clauses (`allium-skill-reference/allium/language-reference.md`) governing the candidate forms:
+
+- **Contracts (`line 184` and `line 1989`):** `"The surface inherits all signatures, invariants and guidance from each referenced contract."` (line `184`); `"Types in contract signatures must be declared at module level or imported via use"` (`rule 42`, line `1989`).
+- **Named enumerations (`line 506`):** `"Named enumerations define a reusable set of values. Declare them in the Enumerations section of the file. Reference them as field types: recommendation: Recommendation."` (line `506`).
+- **Trigger parameters (`lines 747-816`):** External triggers write parameters as bare binding names only (`when: AdminApprovesInterviewers(admin, suggestion, interviewers, times)`, line `751`; `when: CandidateSelectsSlot(invitation, slot)`, line `752`; optional `?`, line `757`). The reference defines no syntax to declare a type on a receiving rule's trigger parameter, so a typed receiving rule is not expressible and `line 946`'s `"declared type on the receiving rule"` has no syntax behind it; moreover, a caller's answer has no receiving rule.
+- **Trigger expression resolution (`line 946`):** `"Trigger emissions are observable outcomes, not entity creation. They have no .created() call and are referenced by other rules' when clauses. Parameter values follow normal expression resolution: bound names are resolved first, then enum literals if the parameter has a declared type on the receiving rule. Bare identifiers that resolve to neither a binding nor an enum literal are a checker warning."` (line `946`).
+- **Value types and curly-brace `{field: value}` lookup (`lines 275` and `1023`, governing `form-e1`):** `"Value types have no identity, are immutable and are embedded within entities."` (line `275`); `"Curly braces with field names look up the specific instance where those fields match."` and `"If no entity matches, the binding is null."` (both at line `1023`).
+- **`Defaults` and `default` object literals (`line 1557` and `rule 24b`, `line 1963`, governing `form-f`):** In the `Defaults` section, `"Default declarations create named entity instances"` (line `1557`), leaving default declarations on `value` types only partly defined. In Validation (`rule 24b`, line `1963`), `"Every field set by a default object literal must be a field declared on the named entity or value type; a field the type does not declare is an error. This applies recursively to nested object literals (validated against the nested field's type), so renaming or removing a field surfaces as a drift error at check time"` checks declared field names rather than enum member values. `surface exposes:` (`rule 29`, line `1972`) requires fields reachable from surface bindings, and `config` parameters (`rule 25`, line `1966`) govern configuration, not answers.
+
+Forms tested (`11` runs: untouched `base` with none of the new emissions, plus `10` variants all sharing `Batch` in `Vocabulary`, `expires_at: at + config.lease_ttl` on both `Batch` emissions, `Marked` on all four mark rules, and `Renewed` on `Renew`):
+
+- `base`: untouched `de0ed3c` / `9b4cdbc`.
+- `form-a` (Decision 0025 draft): `-- Enumerations` before `-- Entities` declaring `enum PublishOutcome { created | new_key | superseded | stale }` and `enum PocketFate { queued | idle }`; emissions carry `PublishOutcome.<v>` and `PocketFate.<v>`.
+- `form-a-bogus`: `form-a` with `outcome: PublishOutcome.bogus` in `PublishIntoNewPocket` and `pocket: PocketFate.bogus` in `ReleaseRequeuesPocket`.
+- `form-b` (Decision 0025 negative control): `form-a`'s two `enum` declarations with bare `outcome: created` / `new_key` / `superseded` / `stale` and `pocket: queued` / `idle`.
+- `form-c` (no-enum bare literals): omits both `enum` declarations; writes bare `outcome: created` / `new_key` / `superseded` / `stale` and `pocket: queued` / `idle` directly on `Published` and `Released`.
+- `form-d1` (`contract` signatures, bare values): `form-b` plus `contract PublishingAnswers { outcome_of_publish: (pocket_key: String, record_key: String, rank: Integer, payload: String) -> PublishOutcome }` on `surface Publishing` (`contracts: fulfils PublishingAnswers`) and `contract ConsumingAnswers { fate_of_release: (consumer: String, lease: Lease) -> PocketFate }` on `surface Consuming` (`contracts: fulfils ConsumingAnswers`). Every surface that `fulfils` them inherits their signatures `outcome_of_publish` and `fate_of_release` (line `184`), while no contract signature types an emission and `form-d1` tests whether naming the enums in a contract signature counts as referencing them.
+- `form-d2` (`contract` signatures, qualified values): `form-a` plus `form-d1`'s two `contract` blocks and `contracts:` clauses (each surface inherits `outcome_of_publish` and `fate_of_release`, line `184`; no signature types an emission).
+- `form-e1` (`value` field typing via lookup, lines `275`, `506`, and `1023`): `form-a`'s two `enum` declarations plus `value PublishAnswer { outcome: PublishOutcome }` and `value ReleaseAnswer { pocket: PocketFate }`, emitting `outcome: PublishAnswer{outcome: created}` / ... and `pocket: ReleaseAnswer{pocket: queued}` / `idle`. The emitted `PublishAnswer{outcome: created}` (etc.) is a lookup (line `1023`) of a `value` type, which has no identity (line `275`), evaluating to `null` on a miss: it passes the recipes (`0`/`0`/`0`) but is not a way to land the answer.
+- `form-e1-bogus`: `form-e1` with `PublishAnswer{outcome: bogus}` in `PublishIntoNewPocket` and `ReleaseAnswer{pocket: bogus}` in `ReleaseRequeuesPocket`.
+- `form-f` (`value` field typing via `Defaults`, lines `275`, `506`, `1557`, and `1963`): `form-e1`'s two enums and two `value` types plus a `Defaults` section (before Rules, per the language reference's section order) declaring six default instances (`default PublishAnswer publish_created = { outcome: created }`, `publish_new_key`, `publish_superseded`, `publish_stale`, `default ReleaseAnswer release_queued = { pocket: queued }`, `release_idle`), emitting `outcome: publish_created.outcome` / ... and `pocket: release_queued.pocket` / `release_idle.pocket` — a field read of a declared default instance rather than just a spelling; because the reference's `Defaults` section says `"Default declarations create named entity instances"` (line `1557`), `form-f`'s spelling is only partly defined for `value` types (`line 275`).
+- `form-f-bogus`: `form-f` with `{ outcome: bogus }` in `publish_created` and `{ pocket: bogus }` in `release_queued`.
+
+Observed exit statuses, diagnostics, findings, and obligations:
+
+| Form | `check-specs` | `analyse-specs` | `plan-spec` | Obligations vs base (`239`) | Diagnostics and findings |
+| --- | --- | --- | --- | --- | --- |
+| `base` | `0` | `0` | `0` | `239` (`+0`) | Clean (`"diagnostics": []`, `"findings": []`) |
+| `form-a` | `0` | `0` | `0` | `241` (`+2`: `enum-comparable.PocketFate`, `enum-comparable.PublishOutcome`) | Clean (`[]` / `[]`) |
+| `form-a-bogus` | `0` | `0` | `0` | `241` (`+2`, same as `form-a`) | Clean (`[]` / `[]`; undeclared `.bogus` accepted) |
+| `form-b` | `1` | `1` | `0` | `241` (`+2`, same as `form-a`) | 2 warnings `allium.definition.unused`: `"Value 'PublishOutcome' is declared but not referenced elsewhere."` (line 118, col 6), `"Value 'PocketFate' is declared but not referenced elsewhere."` (line 122, col 6); `"findings": []` |
+| `form-c` | `0` | `0` | `0` | `239` (`+0`, no `enum-comparable.*`) | Clean (`[]` / `[]`; bare names accepted with no enum declared and no warning) |
+| `form-d1` | `1` | `1` | `0` | `243` (`+4`: the two `enum-comparable.*`, `contract-signature.ConsumingAnswers.fate_of_release`, `contract-signature.PublishingAnswers.outcome_of_publish`) | Same 2 `allium.definition.unused` warnings (`line 118, col 6`, `line 122, col 6`); `"findings": []` (contract signatures do not count as referencing the enums) |
+| `form-d2` | `0` | `0` | `0` | `243` (`+4`, same as `form-d1`) | Clean (`[]` / `[]`) |
+| `form-e1` | `0` | `0` | `0` | `245` (`+6`: the two `enum-comparable.*`, `entity-fields.PublishAnswer`, `entity-fields.ReleaseAnswer`, `value-equality.PublishAnswer`, `value-equality.ReleaseAnswer`) | Clean (`[]` / `[]`) |
+| `form-e1-bogus` | `0` | `0` | `0` | `245` (`+6`, same as `form-e1`) | Clean (`[]` / `[]`; undeclared `{...: bogus}` accepted) |
+| `form-f` | `0` | `0` | `0` | `245` (`+6`, same as `form-e1`) | Clean (`[]` / `[]`) |
+| `form-f-bogus` | `0` | `0` | `0` | `245` (`+6`, same as `form-e1`) | Clean (`[]` / `[]`; invalid enum member `bogus` accepted in default literal — rule `24b`, line `1963`, checks field names rather than values) |
+
+Conclusions from the trial:
+
+- Every exit-0 `check-specs` / `analyse-specs` run printed `"allium check: 1 specifications, no diagnostics and no findings."` (and `"allium analyse: ..."` likewise). No obligation was removed and no id moved in any form; the manager kept the base `plan-spec` JSON locally for the step 4 comparison.
+- `form-b` confirms the positive/negative control holds (`allium.definition.unused`), and `form-d1` shows that naming an enum in a `contract` signature does not count as referencing it (`allium.definition.unused`, `exit 1`).
+- Skip condition evaluation (step 2, three clauses): no passing form simultaneously (1) declares `PublishOutcome` and `PocketFate`, (2) is spelled as the language reference defines, and (3) adds no declaration beyond them (`form-a` uses qualified `Enum.member` outside the reference; `form-b` and `form-d1` fail `allium.definition.unused`; `form-d2` adds two contracts plus qualified names; `form-e1` adds two `value` types, which have no identity per line `275`, and turns emissions into null lookups — passing the recipes, but not a way to land the answer; `form-f` adds two `value` types and six `default` instances whose spelling for `value` types is only partly defined per line `1557`). Step 3 (`STOP 1`) therefore asks Question 1.
+- Static membership evidence across every passing form: Allium `3.6.1` does not check enum value membership in unconsumed emissions (`form-a-bogus` passes `0`/`0`), in `{field: val}` lookups (`form-e1-bogus` passes `0`/`0`), or in `default` object literals (`form-f-bogus` passes `0`/`0`; `rule 24b` at line `1963` checks field names rather than values, so `form-f-bogus` shows only that an invalid enum member is accepted, not a contradiction of `rule 24b`), and gave no warning on unresolved bare names (`form-c` passes `0`/`0`, despite line `946`).
+
+#### Implementation plan across layers (Steps 4-10, after Step 3 rulings)
+
+- **Step 4 (`docs/specs/pachinko.allium`):** Apply the form, release shape, and trigger arguments step 3 settles on top of `T45`/`T50`/`T55` (`expires_at: at + config.lease_ttl` — mechanical `T55` follow, `Published` with no `publisher`, `Batch` with `Lease{id: lease_id}`), update `Vocabulary`, and record obligation diffs against step 2's `239`-obligation base plan.
+- **Step 5 (`quint/pachinko.qnt`, `quint/mutants/*.patch`, then `READY FOR REVIEW T51-2`):** Add `PublishOutcome` and `PocketFate` sums (if declared) and `Published` / `Released` arms to `Answer`; update the 4 modelled publish rules, `ReleaseRequeuesPocket`, and their `effect_*` properties (`Batch.expires_at`, `Marked`, and `Renewed` documented under `Not yet modelled` until `QM06`/`QM09`, and `lease: int` retained for `T52`). Re-cut all broken mutant patches (expected: the 6 patches carrying `answer' = NoAnswer` in context/body — `qm04-equal-rank-publish-replaces-payload`, `qm04-identical-stale-publish-lost`, `qm04-new-pocket-counter-short`, `qm04-stale-publish-dropped-silently`, `qm04-supersede-moves-position`, `qm05-stale-publish-requeues-held-record` — plus any patch whose offsets moved, checked across all 21 patches). Check with `just check-quint` and hand off `just verify-quint` to the manager.
+- **Step 6 (Red tests):** Update existing Rust and Python double tests before changing implementation code so they fail red against `6778e9b` (in `crates/libpachinko/tests/queue/`, `crates/pachinko/tests/http.rs`, `double/tests/`), including `S040`, `S042`, `S047`, `S067`, `S068`, `S077`, `S084`, `S086`, `S101` (`crates/libpachinko/tests/queue/expiry.rs` `check_backward_clock_settle_and_lease` at lines `867-915`: on `nack` at line `903`, `settle.rs:120-124`, `q` stays held and marked, and it is `release` at line `912`, `renew.rs:101-105`, that sheds `q` into a dead letter, so `S101` asserts that dead letter's `expires_at` after the release), `S095` on the wire (`crates/pachinko/tests/http.rs` `shared_id` at lines `669-677`, updating BOTH the ack body at line `672` and the exact release body `{"pocket": "queued"}` at line `677`, moving Verification's whole-body release count from `2` to `3`; `crates/libpachinko/tests/queue/identity.rs` only once `STOP 1` authorises adding it to `Files touched`), `Batch.expires_at` (`S027`, `S028`, `S036`), the walk model and assertions, and the release set (`S053`, `S055`, `S057`, `S066`, `S101` `expiry.rs:912-913`, `Ending::end`, `a_lease_ends_entries_are_stamped_from_its_one_ended_at`, `invariants.rs:626` `ended_not_after_latest_rejects_a_lease_ended_in_the_future`) shaped per step 3's ruling; add tests for `ReviveIdlePocket` and `ReviveParkedPocket` `Published` outcomes (pinning `S108`+ if unassigned, bumping `SCENARIO_COUNT` in `double/tests/test_coverage.py`).
+- **Step 7 (Rust + `loadgen/` + break-and-undo + `just semver`):** In `crates/libpachinko`, remove `SettleOutcome`, change `ack`/`nack` to `Result<Timestamp, LeaseActionError>`, change `release` to return `(PocketFate, LeaseId)` (per Decision 0025 Consequence 4 and Point 5; tuple per T51 reading), handle `LeaseStatus::Released` and release-witness tests as step 3 rules (extending `queue/leases.rs`'s existing `release_with` coverage and/or testing `Queue::release` inside `queue/renew.rs` as decided), update doc comments, doctests, `crates/libpachinko/benches/workloads.rs`, `crates/libpachinko/README.md`, and run targeted break-and-undo bites. In `crates/pachinko`, update `actor.rs` reply types and `http/leases.rs` (`SettleReply` / `RenewReply` -> `expires_at` JSON `{ "expires_at": ... }`, `ReleaseReply` -> `{ "pocket": ..., "lease_id": ... }`; keep all `#[serde(deny_unknown_fields)]` intact; remove `settle_outcome`). In `loadgen/src/client.rs`, parse `expires_at` on `ack` and `lease_id` beside `pocket` on `release`, with unit tests. Run `just semver origin/quint-spec` (`SettleOutcome` and `release` tuple change intentionally reported).
+- **Step 8 (Python double + `double/SPEC-NOTES.md` + `double/README.md`):** Add `PublishOutcome` / `PocketFate` (if declared) to `model.py` and `__init__.py` (updating `test_interface.py`); update `Queue`, `publish.py`, `pull.py`, `settle.py`, and remove `"it answers nothing"` docstrings; add `expires_at` to `Batch`; return answers per step 3 (`PublishOutcome`, `Timestamp`, `(PocketFate, int)`, `Batch` with `expires_at`); update `double/tests/` (replacing `publish_answers_nothing` and `assertIsNone` checks); update `double/README.md` prose and `pycon` doctest outputs tested by `test_guide.py` (preserving or noting T50's flag on lines 284-285); close Finding 2 and update `N13`, `N24`, `N32`, tables, and flowchart in `double/SPEC-NOTES.md`.
+- **Step 9 & 10 (Handbook, catalog, closing merge, Verification, `T51-3`):** Update `docs/reference/http-api.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/project/terminology.md`, `docs/reference/testing.md` (adding `"What no test can see is said"` entries if step 3 asks for any), `CHANGELOG.md` (both Unreleased sections), and `tickets/README.md`. As planned mechanical follows of `T55` (`tickets/T55-land-clock-model.md`, lines `1805-1808`, no ruling needed; Acceptance and Verification stay untouched until step 10), update Verification's `Batch` check so it runs per `Pull` rule (one emission matching `expires_at: at \+ config\.lease_ttl` inside `PullWithinLease` and one inside `PullClaimsFrontPocket`, because a module-wide count of `2` would still pass if both sat in one rule), update Acceptance's `now + config.lease_ttl` to `at + config.lease_ttl`, and raise Verification's whole-body release count in `crates/pachinko/tests/http.rs` from `2` to `3` (from `shared_id` in `S095`). Merge `origin/quint-spec` if moved, run `READY FOR REVIEW T51-3`, fix any findings, re-verify clean `just check` and `git status --short`.
+
+#### Step 3 questions prepared for `STOP 1` (held until `T51-1` returns and `T51-1` round 2 passes)
+
+The builder's draft, kept as history. The questions as put, with the answers, are under step 3; they replace this draft.
+
+1. **The form of the six values (among declared-enum forms):**
+   - *Option confirmed by the maintainer (`tickets/T43-caller-contract.md` hand-back):* `"Published, Renewed, Marked, Released, with the six lower-case values as declared enums."` (`docs/decisions/0025-caller-contract.md` drafted `enum PublishOutcome { created | new_key | superseded | stale }` and `enum PocketFate { queued | idle }`).
+   - *Skip condition (step 2, three clauses):* did not hold — no trial form simultaneously (i) declares both enums, (ii) uses only language-reference syntax, and (iii) adds no further declaration (`form-b` and `form-d1` warn `allium.definition.unused`, `exit 1`).
+   - *Membership evidence:* Allium `3.6.1` does not check enum membership in any passing form (`form-a-bogus`, `form-e1-bogus`, and `form-f-bogus` all passed `0`/`0`/`0` with `"diagnostics": []` and `"findings": []`, even where `rule 24b` at `line 1963` requires `default` fields to validate).
+   - *Passing forms that declare the two enums, each with what it lacks (no recommendation beyond what the chosen option and decision 0025 state):*
+     - **`form-a` (`PublishOutcome.<v>` and `PocketFate.<v>`):** Passes `0`/`0`/`0` (`+2` `enum-comparable.*` obligations = `241`) with no extra declaration beyond the two enums; lacks language-reference support for qualified `Enum.member` (`line 946` resolves enum literals only on a receiving rule's declared type, and no syntax types a trigger parameter across `lines 747-816`), and `.bogus` is unchecked (`form-a-bogus` `0`/`0`).
+     - **`form-d2` (`form-a` plus `contract PublishingAnswers` / `ConsumingAnswers`):** Passes `0`/`0`/`0` (`+4` = `243`), adds two `contract` declarations whose signatures (`outcome_of_publish` and `fate_of_release`) surfaces inherit (`line 184`), neither typing an emission nor counted as a reference (`form-d1` warns `allium.definition.unused`, `exit 1`), and still relies on qualified `Enum.member` (`bogus` unchecked).
+     - **`form-e1` (`value PublishAnswer` / `ReleaseAnswer`, emitting `PublishAnswer{outcome: created}`):** Passes `0`/`0`/`0` (`+6` = `245`), adds two `value` declarations no answer names, and is semantically not a spelling at all: by `line 1023`, `{field: val}` is a lookup (`null` if unmatched) of a `value` type of which no rule creates an instance, turning the emitted outcome into a lookup result while still accepting `{...: bogus}` (`form-e1-bogus` `0`/`0`).
+     - **`form-f` (`value PublishAnswer` / `ReleaseAnswer` plus six `Defaults`, emitting `publish_created.outcome` / `release_queued.pocket`):** Passes `0`/`0`/`0` (`+6` = `245`), adds two `value` types and six `default` instances no answer names, turns each emitted value into a field read of a declared default instance rather than a spelling, and still accepts `{...: bogus}` (`form-f-bogus` `0`/`0` despite `rule 24b`, `line 1963`).
+2. **Changing the confirmed answer to drop the enum declarations (`no-enum`, put apart from Question 1):**
+   - Putting `no-enum` (`form-c`: omit `enum PublishOutcome` and `enum PocketFate`; write bare `created`, `new_key`, `superseded`, `stale`, `queued`, `idle` directly on `Published` and `Released`) is a change to the maintainer's confirmed answer (`"Published, Renewed, Marked, Released, with the six lower-case values as declared enums."`), which only the maintainer can make.
+   - *Evidence:* `form-c` passes `0`/`0`/`0` (`+0` obligations = `239`, declaring no `enum-comparable.*`). `language-reference.md` `line 946` says `"Bare identifiers that resolve to neither a binding nor an enum literal are a checker warning."`, yet the pinned `3.6.1` checker emitted **no warning** (`"diagnostics": []`, `"findings": []`).
+   - *Options:* (i) Keep declared enums via the form chosen in Question 1; or (ii) Change the confirmed answer to `no-enum` (drop `enum PublishOutcome` and `enum PocketFate` and emit the six names bare).
+3. **A released lease (contents `(fate, id)` fixed by Decision 0025; only released leases leave the public surface — `TickReport.lapsed` still exposes expired leases, and returning the Rust tuple `(PocketFate, LeaseId)` is T51's reading):**
+   - *Facts in code:* `Queue::release` delegates lease ending to `Leases::release_with` (`crates/libpachinko/src/queue/renew.rs:95-105`), which **already has a unit test** asserting `LeaseStatus::Released { ended_at: Timestamp::from_millis(7) }` (`crates/libpachinko/src/queue/leases.rs:343-353`). By contrast, `Leases::end` receives `status: LeaseStatus` from its caller, so a test of `Leases::end` alone can pass even while `Queue::release` regresses. Meanwhile, stamped shed entries (`superseded` / `dead_letters`) witness `ended_at` only where a release creates an entry, and never witness `LeaseStatus::Released`.
+   - *What each witness proves, per affected test and obligation tag:*
+     - `S053` (`crates/libpachinko/tests/queue/lease.rs:190-202`: `transition-edge.Lease.active.released`, `when-set.ReleaseRequeuesPocket.Lease.ended_at`, `when-presence.Lease.ended_at`, `ended_after_grant(&ended)`): today reads `ended.status`. Dropping `Lease` removes the only integration witness of `LeaseStatus::Released` and, where `S053` acks `a1` and leaves `a2` unsettled, creates no shed entries (`ended_at` is unwitnessed externally unless shed entries are created). Observable integration checks (`PocketFate::Queued`, `lease_view == None`, `LeaseNotActive`, `tick().lapsed == []`) prove the lease left `active`, not that its terminal status became `Released` rather than `Expired`. `Leases::release_with` (`leases.rs:343-353`) plus a `#[cfg(test)]` unit test on `Queue::release` (`renew.rs`) witness `LeaseStatus::Released { ended_at }` directly.
+     - `S055` (`lease.rs:268-270`: `when-set.ReleaseIdlesEmptyPocket.Lease.ended_at`): empties the pocket after acks and creates **no** shed entries; only `release_with` / `Queue::release` unit tests witness `LeaseStatus::Released { ended_at }` (unless an empty-pocket test is documented under `"What no test can see is said"`).
+     - `S057` (`lease.rs:297-300`: `invariant.Lease.EndedAfterGrant`, `transition-terminal.Lease.status`): creates no shed entries; today reads `ended.status` and calls `ended_after_grant(&ended)`. Observable checks prove the second release is refused (`LeaseNotActive`); only `release_with` / `Queue::release` unit tests witness `LeaseStatus::Released` and `EndedAfterGrant` on the ended `Lease` directly.
+     - `S066`'s release half (`crates/libpachinko/tests/queue/expiry.rs:679-690`: `transition-edge.Lease.active.released`): creates no shed entries; only `release_with` / `Queue::release` unit tests witness `LeaseStatus::Released`, while integration checks prove `PocketFate::Queued`, empty active leases, `tick().lapsed == []`, and requeued pocket order.
+     - `S101` (`expiry.rs:912-913`, added by `T55`): today checks `released.status == LeaseStatus::Released { ended_at: at(50) }`. Its earlier `nack` on `q` (`line 903`) sheds a `DeadLetter` whose `expires_at` (`at(50) + dead_letter_ttl`) witnesses the stamped `ended_at` indirectly (never `LeaseStatus::Released`), alongside `snapshot().latest == at(50)`.
+     - `Ending::end` (`lease.rs:404-411`), `a_lease_ends_entries_are_stamped_from_its_one_ended_at` (`decay.rs:243-251`), `ended_not_after_latest_rejects_a_lease_ended_in_the_future` (`invariants.rs:621-628`, added by `T55`), and `walk` (`walk.rs:488-489`, `walk/model.rs:522-548`): `Ending::end` and `decay.rs` can read `ended_at` from `tick().lapsed` for lapse or from shed entry stamps / known clock instant for release; `invariants.rs:626` can obtain an ended `Lease` from `tick().lapsed` (expiration); and the walk drops `Lease` status/timestamp prediction on `release` (or unit tests on `Queue::release` check `ended_after_grant`, `ended_not_after_latest`, and `LeaseStatus::Released`).
+   - *Sub-question 3a — What the tests rest on for `lease.status = released` and `lease.ended_at = at` (witnesses are not mutually exclusive; any single witness or combination may be chosen):*
+     - **Witness (i) Unit coverage inside the library:** keep `Leases::release_with`'s existing unit test (`leases.rs:343-353`) and add a `#[cfg(test)]` unit test on `Queue::release` (`crates/libpachinko/src/queue/renew.rs`) proving `Queue::release` ends the lease via `release_with` with `LeaseStatus::Released { ended_at }`, `ended_after_grant`, and `ended_not_after_latest` (carrying/pairing the moved obligation tags).
+     - **Witness (ii) Stamped-entry time checks + observable release checks in integration tests:** assert `shed_at` / `expires_at` on created shed entries where a release makes one (`decay.rs`, `S101`) — witnessing time only, never `Lease.status = Released` — alongside `PocketFate`, returned `LeaseId`, `lease_view == None`, `LeaseNotActive`, and `tick().lapsed == []`.
+     - **Witness (iii) Specification-to-code clause note:** state under `"What no test can see is said"` in `docs/reference/testing.md` that `lease.status = released` and empty-pocket `lease.ended_at` are read from code.
+     - **Witness (iv) A combination of (i), (ii), and/or (iii)** (e.g. **(i) + (ii)**: unit coverage on `release_with` and `Queue::release` for `Released { ended_at }` and `EndedAfterGrant`, stamped-entry time assertions where entries exist, and observable release assertions across integration tests and the walk).
+   - *Sub-question 3b — Public visibility of `LeaseStatus::Released` (neutral; no default):*
+     - Keep `LeaseStatus::Released` public in `LeaseStatus` (beside `Active` and `Expired`), or remove / make it private because no public API returns a released `Lease` once `Queue::release` returns `(PocketFate, LeaseId)`.
+4. **Which arguments an answer names (recommend nothing beyond the evidence):**
+   - Note: `T45` already dropped `publisher`, so `Published` names no `publisher` under either reading. Under both readings, Rust return values and HTTP wire replies stay as Context specifies; in `double`, `release` returning `(PocketFate, int)`, `renew` returning `Timestamp`, and `Batch` carrying `expires_at` are this ticket's own readings (not fixed by Decision 0025).
+   - *Main reading — which arguments are in `Published`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `Marked`, `Renewed`, and `Released`:*
+     - **Reading 4A — *Every argument of the trigger*:**
+       - `Published` gains `rank` and `payload` (`Published(pocket_key, record_key, rank, payload, outcome)`), and a refused publish carries every argument too (`rank` identifies a version and `EqualRank` already carries `key` and `rank` without `payload`, whereas `payload` would be added across refusals).
+       - Changes the **existing** `Batch` and `NoPocketAvailable` emissions (each gains `limit`), as well as `NothingClaimed` (`T46` lands `NothingClaimed`; ask which ticket updates `NoPocketAvailable` if `4A` is chosen).
+     - **Reading 4B — *The arguments that tell which action is answered*:**
+       - Drafted lists stand (`Published(pocket_key, record_key, outcome)`, `Batch(consumer, lease, pocket, expires_at, records)`, `Marked(consumer, lease, record_key, expires_at)`, `Renewed(consumer, lease, expires_at)`, `Released(consumer, lease, pocket)`), keeping `NoPocketAvailable(consumer: consumer)` unchanged.
+       - A refusal carries its name and those identifying arguments (`key` and `rank` on `EqualRank`, with no `payload`); ask whether `T52`'s two guarantees close by saying `"tells the caller its name and what the caller sent"` or how that sentence reads under `4B`.
+   - *Sub-question 4(i) — Lease argument once `T52` lands by-id lookup (`when: ... (consumer, lease_id)`):*
+     - Whether `T52` keeps `lease: lease` (the looked-up `Lease` entity) in `Renewed`, `Marked`, and `Released`, or changes those emissions to name the caller-supplied `lease_id`.
+   - *Sub-question 4(ii) — If Reading 4A is chosen, whether `double` also carries the added arguments (`rank`, `payload`, `limit`, `lease_id`) on `Batch`, `NoPocketAvailable`, and the other answers.*
+5. **Scope addition for `crates/libpachinko/tests/queue/identity.rs` (`Files touched`):**
+   - `T45` added `crates/libpachinko/tests/queue/identity.rs` (`S095`), which imports `SettleOutcome`, asserts `Ok(SettleOutcome::Acked)` (line `154`), and calls `let (fate, _) = fixture.release("shared", lease).unwrap();` (line `157`), and `identity.rs` is not in `T51`'s `Files touched` table.
+   - Ask maintainer authorisation at `STOP 1` to add `crates/libpachinko/tests/queue/identity.rs` to `Files touched` so `S095` can be updated alongside the other queue tests (left untouched until answered).
+
 ### The maintainer's answers (step 3)
+
+Put by the manager on 2026-12-10, in three question dialogs, after checkpoint T51-1 (two rounds, below) and two reads by Neon (`agy`, `gemini-4-neon-high`) on alignment with what is already decided. A page of figures beside the dialogs drew each question's options side by side. Each question and option is recorded as the dialog put it; each answer is the maintainer's, dated 2026-12-10.
+
+Stated in the dialogs and not asked, being decided already: the four answer names; the six values; a release answers the fate and, in the Rust and on the wire, the lease's id; ack and nack answer `expires_at` alone; the double's renew answers the lease's `expires_at` and its `Batch` carries it (decision 0025, "The double": "ruling 1 gives the renew's answer and the batch's `expires_at`"). Moved facts that needed no ruling: T45 removed the publisher, so `Published` names none; T55's `let at = max(now, queue.latest)`, so every answer emits `expires_at: at + config.lease_ttl` (both T51-1 reviewers: a mechanical follow of "as the rules already compute it").
+
+#### Q1, the form of the six values
+
+> How are the six answer values (created|new_key|superseded|stale, queued|idle) declared in pachinko.allium? On 2026-12-07 you chose "…with the six lower-case values as declared enums." No form tried meets all three of the ticket's conditions for landing without asking (two enums declared, spelling the language reference defines, nothing else declared). In every passing form, Allium 3.6.1 also accepts a value the enum doesn't have. Form E1 (`PublishAnswer{outcome: created}`) passes but isn't offered: it is a lookup of a value type, null on a miss.
+
+- "Form A (Recommended)": enum PublishOutcome/PocketFate; emission `outcome: PublishOutcome.created`. Adds nothing else (+2 obligations). Lacks: the reference does not define Enum.member, and PublishOutcome.bogus passes. Recommended because it is decision 0025's gated draft and Neon chose it.
+- "Form D2: A + contracts": as A, plus contracts PublishingAnswers/ConsumingAnswers fulfilled by the two surfaces. Every fulfilling surface inherits their signatures outcome_of_publish/fate_of_release. They type no emission and don't count as an enum reference (D1, bare values, fails). +4 obligations. Same undefined spelling.
+- "Form F: value defaults": enums + value PublishAnswer{outcome}, ReleaseAnswer{pocket} + six `default` instances; emission `outcome: publish_created.outcome`. Spelling partly defined: the reference's Defaults section describes entity instances, not value instances. Adds 8 declarations (+6 obligations). `{outcome: bogus}` passes.
+
+**Answer (2026-12-10): "Form A (Recommended)".** The form question was put, not skipped: no form met the three conditions.
+
+#### Q2, the no-enum form
+
+> Is the no-enum form set aside? In this form no enum is declared and the emission reads a bare `outcome: created`. It passes both recipes with no warning, though the reference says such a bare identifier "is a checker warning" (line 946). It is not a spelling of what you chose on 2026-12-07: it changes that answer.
+
+- "Keep declared enums (Recommended)": your answer of 2026-12-07 and decision 0025: "The six lower-case values of Published and Released are declared as two enums." The form you chose in Q1 lands.
+- "Drop enums, bare values": changes the confirmed answer. The module declares no enum. The Quint model's and the double's types become open, and a second Stop puts them to you before the spec moves.
+
+**Answer (2026-12-10): "Keep declared enums (Recommended)".**
+
+#### Q3, which arguments an answer names
+
+> The confirmed rule is that an answer "names the caller and the arguments it answers". It doesn't say whether that means every argument of the trigger, or only those that identify the action. The Rust's return values and the wire's replies stay as decided under every reading. Marked/Renewed/Released are the same under every reading. (With T45 merged, a publish has no caller to name.)
+
+- "Reading B (Recommended)": identifying arguments; the draft's lists stand: Published(pocket_key, record_key, outcome), Batch(consumer, lease, pocket, expires_at, records). Evidence: the module's Batch and NoPocketAvailable already leave out `limit`, and so does Quint's Batch. Neon: "Choose Reading 3B". T52's refusal sentence is asked next.
+- "Reading A: every argument": Published gains rank and payload; Batch and NoPocketAvailable gain limit (changing existing emissions); a refusal carries every argument, including a refused publish's payload. Follow-ups: which ticket lands NoPocketAvailable's change, and whether the double carries the added arguments.
+- "B plus rank (review)": as B, and Published also names `rank`: a version is identified by its rank, and EqualRank carries key and rank but no payload. Not one of the ticket's two readings; Codex raised it in review.
+
+**Answer (2026-12-10): "Reading B (Recommended)".** The drafted lists land; `NothingClaimed` (T46, not merged) and `NoPocketAvailable` are unchanged. The follow-up for Reading A was not asked.
+
+#### Q4, scope
+
+> Two places the ticket didn't list break when the answers change. They were added by T45 after the ticket was written. (1) crates/libpachinko/tests/queue/identity.rs (S095) asserts Ok(SettleOutcome::Acked) and binds a release's pair. (2) The wire driver shared_id (S095) in crates/pachinko/tests/http.rs asserts the old ack body and the release body {"pocket": "queued"}. Add both to T51's scope?
+
+- "Add both (Recommended)": identity.rs joins Files touched; shared_id joins the wire drivers whose whole bodies change (Verification's release-body count goes from 2 to 3). Needed for the change to compile and pass; no answer changes.
+- "No: stop and replan": the builder leaves both, and the change cannot land as planned until the ticket is replanned.
+
+**Answer (2026-12-10): "Add both (Recommended)".** Files touched now lists `identity.rs` and `shared_id`.
+
+#### Q5, what the tests rest on for a released lease
+
+> Once Queue::release returns (PocketFate, LeaseId), no public value carries a released lease. The testing seam lists only active leases, and TickReport.lapsed only expired ones. Today the returned lease witnesses five tags: transition-edge active.released (S053, S066), when-set ended_at for both Release rules (S053, S055), when-presence ended_at (S053) and EndedAfterGrant (S057). The walk's transition check is fed it too. Leases::release_with already has a unit test asserting Released{ended_at}, but it knows neither Release rule and doesn't check ended_at >= granted_at.
+
+- "W1 private helper (Recommended)": Queue::release wraps a private fn in queue/renew.rs that returns the ended lease (as tick wraps tick_counting). Unit tests there assert Released{ended_at = at} and ended_at >= granted_at for requeue and idle, and the five tags move to them. The walk checks the departed id equals the one returned. No public or testing item. Neon: "Choose a corrected W1 … if LeaseStatus::Released stays".
+- "W2 read from code": no new code. The tags stay with what observes something nearby: release_with's unit test, the stamped entries, the refused second release. Both when-set tags, transition-edge active.released and EndedAfterGrant on a release then have no test on the release path. The hand-back lists each as read from the code.
+- "W3 testing seam": a new item behind the `testing` feature exposes ended leases, so the tests and the walk keep asserting the full lease and every tag stays observed. It lifts the Non-goal of no new testing item, and keeps state that the spec lets the queue forget (pachinko.allium ~288).
+- "W4 forget (needs Q6=remove)": LeaseStatus::Released goes. A release is observed by its removal from the registry, the refused second release, no later lapse, and the entries it stamps. The released status and an empty release's ended_at are noted under testing.md's "What no test can see is said". Neon's alternative.
+
+**Answer (2026-12-10): "W1 private helper (Recommended)".** So: `Queue::release` wraps a private function in `crates/libpachinko/src/queue/renew.rs` that returns the ended `Lease`; unit tests in that module assert `LeaseStatus::Released { ended_at }` with `ended_at` the release's time and not before `granted_at`, for a requeue and an idle release, and carry `transition-edge.Lease.active.released`, `when-set.ReleaseRequeuesPocket.Lease.ended_at`, `when-set.ReleaseIdlesEmptyPocket.Lease.ended_at`, `when-presence.Lease.ended_at` and `invariant.Lease.EndedAfterGrant`. S057 keeps `transition-terminal.Lease.status` (a second release is refused). S101 asserts the dead letter its release makes. `ended_not_after_latest_rejects_a_lease_ended_in_the_future` takes an ended lease from `tick().lapsed` (`Lease` is `#[non_exhaustive]`). The walk checks that the lease that left the registry is the id `release` returned; it no longer sees a released lease's status or times, and still does for expired leases, which the hand-back says. No public item and no `testing` item: the Non-goal stands.
+
+#### Q6, `LeaseStatus::Released`
+
+> Does LeaseStatus::Released stay in the public LeaseStatus enum? After this change no public value carries it. Rust can't make one variant private: the choice is keep or remove.
+
+- "Keep the variant (Recommended)": it mirrors the module's `status: active | released | expired`. Removing it breaks callers that match or build it, including the public doctest. This is the ticket's default ("leaves it unless told otherwise"), and Neon advised keeping it.
+- "Remove the variant": LeaseStatus keeps Active and Expired. The release path needs another internal representation of a released lease, and the public API breaks. Pairs with W4.
+
+**Answer (2026-12-10): "Keep the variant (Recommended)".**
+
+#### Q7, what the double's release answers
+
+> What does the Python double's release answer? Decision 0025 gives the Rust's and the wire's release the fate and the lease's id. For the double it says only that release "returns an answer" from which its port of S053 reads the fate. (Its renew answer and Batch.expires_at are already decided.)
+
+- "Fate and lease id (Recommended)": the same as the Rust and the wire, and the module's Released names the lease. This is the ticket's own reading (Context, Open points), not a ruling.
+- "Fate alone": the double's release answers queued or idle and nothing else, and its tests assert no id.
+
+**Answer (2026-12-10): "Fate and lease id (Recommended)".** Q7 ruled that the double's release carries the lease's id beside the fate (`(PocketFate, int)`). The Rust's pair `(PocketFate, LeaseId)` remains this ticket's reading of "the fate and the lease's id".
+
+#### Q8, how the three answers name the lease once T52 lands
+
+> Once T52 looks a lease up by id, do the module's Renewed, Marked and Released keep `lease: lease` or name the `lease_id` the caller sent? T52 lands either; T51 writes `lease: lease` now.
+
+- "Keep lease: lease (Recommended)": keep the looked-up lease, as Batch names `lease: Lease{id: lease_id}`. Neon: naming the looked-up lease "matches Batch's lease: Lease{id: lease_id}".
+- "Name the lease_id": each of the three names the id the caller sent; T52 lands it with the by-id trigger.
+
+**Answer (2026-12-10): "Keep lease: lease (Recommended)".** Nothing is left to T52 here beyond keeping the line under its lookup.
+
+#### Q9, T52's refusal sentence under Reading B
+
+> T52's two guarantees close by saying a refusal "tells the caller its name and what the caller sent". That echoes your 2026-12-07 answer "The name and what was sent (Recommended)". Under Reading B a refusal carries its name and the arguments that identify the action, and not, for example, a refused publish's payload. So the sentence read literally says more than the refusal carries. How should it read? T52 lands whatever this answer gives.
+
+- "Reword to identifying args (Recommended)": "…tells the caller its name and the arguments that identify what it refused." This matches Reading B exactly. It is also common practice for error replies: identify the request, don't echo its body (a payload can be large and pachinko never reads it).
+- "Stands as worded": keep "its name and what the caller sent", with "what was sent" read as the identifying arguments. T52 lands the sentence unchanged and says how it is read.
+- "Leave it to T52's Stop": T51 records only that Reading B was chosen. T52 puts the sentence's wording to you at its own Stop.
+
+**Answer (2026-12-10): "Reword to identifying args (Recommended)".** T52 lands the sentence as "…tells the caller its name and the arguments that identify what it refused." This ticket does not edit `tickets/T52-refusals.md`; the hand-back names it for T52's executor.
+
+#### After step 10: two paths outside Files touched (`T51-3` `C07`)
+
+> T51's closing review (C07) found that the diff edits two files that T51's "Files touched" list doesn't name. One is the root README.md: its three sequence diagrams said an ack answers "acked" and a release answers only the fate, and they now show the new expires_at and the lease id. The other is crates/libpachinko/tests/queue/publish.rs, which gains the enum-comparable test for PublishOutcome and the S108 revive-corner test that step 6 requires. Should T51 add both to Files touched and keep the edits?
+
+- "Ratify both (Recommended)": add both paths to Files touched and record the ruling.
+- "Ratify publish.rs only": keep the tests; revert the README diagrams and hand them back.
+- "Revert both, hand back": revert both edits and hand both back under §11.
+
+**Answer (2026-12-11): "Ratify both (Recommended)".** Both paths are in Files touched with that note.
 
 ### The specification and the obligations (step 4)
 
+#### At `69ec636`, run by the manager (and local regex checks)
+
+- Landed on `docs/specs/pachinko.allium` (`69ec636`) per Step 3's rulings (`Q1` Form A, `Q2` keep declared enums, `Q3` Reading B, `Q8` keep `lease: lease`, and `T55`'s `at + config.lease_ttl`): `-- Enumerations` (`PublishOutcome`, `PocketFate`), `Published` on all five Publish rules (no `publisher`, since `T45` merged), `expires_at: at + config.lease_ttl` on both `Batch` emissions, `Marked` on the four mark rules, `Renewed` on `Renew`, `Released` (`PocketFate.queued` / `PocketFate.idle`) on the two Release rules, and the `Vocabulary` entry for `Batch`.
+- Local counts at `69ec636`: `5` `Published`, `1` `Renewed`, `4` `Marked`, `2` `Released`, `2` `Batch` (`expires_at: at + config.lease_ttl`), `12` added answers in `git diff -U0 origin/quint-spec -- docs/specs/pachinko.allium`, and exit `1` for any `requires`/`when` change.
+- Manager gates at `69ec636`:
+  - `just check-specs`: `exit 0`, `"allium check: 1 specifications, no diagnostics and no findings."` with `"diagnostics": []` and `"findings": []`.
+  - `just analyse-specs`: `exit 0`, `"allium analyse: 1 specifications, no diagnostics and no findings."` with `"diagnostics": []` and `"findings": []`.
+  - `just plan-spec pachinko`: `exit 0`, `241` obligations against `239` at base (`de0ed3c`, step 2): added `enum-comparable.PocketFate` and `enum-comparable.PublishOutcome`; nothing removed and no id moved (zero `rule-failure` ids moved).
+  - Byte comparison and guard diff: `docs/specs/pachinko.allium` at `69ec636` is byte-identical to trial variant `form-a.allium` (`diff` `exit 0`), and `git diff -U0 d2c7eb1..69ec636 -- docs/specs/pachinko.allium` has no added or removed `requires` or `when` line (`rg` `exit 1`).
+
 ### The Quint model (step 5)
+
+- Added sum types `PublishOutcome = OutcomeCreated | OutcomeNewKey | OutcomeSuperseded | OutcomeStale` and `PocketFate = FateQueued | FateIdle`, plus `Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })` and `Released({ consumer: str, lease: int, pocket: PocketFate })` on `Answer` in `quint/pachinko.qnt`.
+- Updated `action publish` (`PublishIntoNewPocket`, `PublishNewKey`, `Supersede`, `DropStalePublish` set `answer' = Published(...)` with no publisher since `StepPublish` binds none after `T45`; equal stored rank and `DeferBehindHeldVersion` still fall through to `unanswered`), `action release` (`ReleaseRequeuesPocket` sets `answer' = Released({ consumer: consumer, lease: lease, pocket: FateQueued })`; refused release still falls through to `unanswered`), and all five corresponding `effect_<Rule>` properties (`effect_PublishIntoNewPocket`, `effect_PublishNewKey`, `effect_Supersede`, `effect_DropStalePublish`, `effect_ReleaseRequeuesPocket`).
+- Re-read every definition reading or matching `answer`, and each still means what it meant: `init` (`NoAnswer`), `unanswered` (`NoAnswer`), `effect_PullWithinLease` (`Batch` only), `effect_PullClaimsFrontPocket` (`Batch` only), `effect_HoldRecord` (`Batch` only), `effect_PullFindsNoPocket` (`NoPocketAvailable`), `chained` (`Batch` only, `_ => false`), `UnansweredStepChangesNothing` (`fired == Set() implies state == prev and answer == NoAnswer`, as only `init` and `unanswered` set `fired' = Set()`), `ExclusivePocket`, `OldestFirst`, `OneVisitPerKeyPerLease` (`Batch` only, `_ => true`), and `heldSetGrowsByPull` (`Batch` only, `_ => false`).
+- Per-rule mapping (T51-2 finding B03): a wrong outcome copied into both a `Publish` action and its `effect_<Rule>` would pass the Quint gates; the mapping from each `Publish` and `Release` rule to the Allium's `PublishOutcome` / `PocketFate` is held by reading (checked by both T51-2 reviewers), not by the verifier.
+- Planned step 10 updates recorded from T51-2 (C02 = B02; Acceptance and Verification left untouched until step 10): Verification's per-`Pull`-rule `Batch` check uses `at`, and the model acceptance line notes the not-yet-modelled exception for `Batch.expires_at` (`QM09`).
+- Left untouched per the `"Not yet modelled"` header (documented there beside `QM06`, `QM07`, and `QM09`): `DeferBehindHeldVersion` (`NoAnswer` instead of deferred `Published`, `QM07`), `ReleaseIdlesEmptyPocket` (`FateIdle`, `QM06`), `Ack*`/`Nack*`/`Renew` (`Marked` and `Renewed`, `QM06` and `QM09`), and every timestamp/clock (`Batch.expires_at`, `QM09`). `Batch.lease: int` and `StepRelease.lease: int` keep list indices for `T52`.
+- Re-cut the 6 mutant patches under `quint/mutants/` whose contexts carried `answer' = NoAnswer`, keeping each mutation and `# property:` intact:
+  - `qm04-new-pocket-counter-short.patch`: `RecordPositionsBelowNext`
+  - `qm04-supersede-moves-position.patch`: `QueuedRecordKeepsPosition`
+  - `qm04-identical-stale-publish-lost.patch`: `effect_DropStalePublish`
+  - `qm04-stale-publish-dropped-silently.patch`: `ShedVersionIsQueued`
+  - `qm04-equal-rank-publish-replaces-payload.patch`: `UnansweredStepChangesNothing`
+  - `qm05-stale-publish-requeues-held-record.patch`: `HeldSetStableUntilLeaseEnds`
+- Checked all `21` `*.patch` files under `quint/mutants/` using `scripts/verify-quint.sh`'s `awk` hunk validator, `git apply --numstat`, and `git -c apply.whitespace=nowarn -c apply.ignoreWhitespace=no apply --check` against the updated `quint/pachinko.qnt` (all `21/21` pass with zero stderr and non-empty diff).
+- Traces and Quint recipes: `quint/traces/`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, and `double/tests/test_replay.py` do not exist on this tree, and `Justfile` has no `quint-traces` recipe. `Justfile` / `scripts/check-quint.sh` check the pinned Quint CLI without symlinks and run `just quint typecheck` over every `*.qnt` under `quint/`; `just verify-quint` (`scripts/verify-quint.sh --whole quint`) runs `Canary`, every property across `pachinko_walk` (`max-steps=5`, `pass-shards=10`), every `witness_<Rule>`, and every `*.patch` under `quint/mutants/` against its named `# property:` (reading no trace fixtures).
+- At `97059bf`, run by the manager: `just check-quint` exited `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`, and `git apply --check` passed on `21 of 21` patches under `quint/mutants/`.
+- At `97059bf`, run by the manager: `just verify-quint` exited `0`, `"quint: verified in 4115 s: 1 instance, 39 properties, 10 witnesses, 21 mutants, 42 runs, 1 receipt"`, `"pachinko_walk: 39 properties hold for 5 steps, in 10 pass runs"`; `Canary` violated; all `10` witnesses reached; all `21` mutants caught. Because `e4cf98d` only changed a comment in `quint/pachinko.qnt`, this verification covers it.
+- At `ba9bd7b`, run by the manager: `just check-quint` exited `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`.
 
 ### Red tests (step 6)
 
+Step 6 was written without an offline Cargo registry or `just`/`pixi` environment in
+the cloud sandbox, so Rust formatting (`cargo fmt --all -- --check`) and Python syntax
+(`python3 -B -m py_compile double/tests/*.py`) were verified locally (both exit `0`),
+while compilation, test execution, and full repository gating were run or queued by the
+manager.
+
+Changes landed in Step 6:
+
+- **Revive corners and catalog:** Corner 1 (idle pocket with a previously held-and-lost
+  key) is tested under `S023` in `crates/libpachinko/tests/queue/lease.rs` and as its
+  own test in `double/tests/test_publish.py`
+  (`RevivalTest.test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`).
+  Corner 2 (parked pocket with no records) is added as `S108` across
+  `docs/reference/testing.md` (`105 -> 106` scenarios), `double/tests/test_coverage.py`
+  (`SCENARIO_COUNT = 106`, `test_the_catalog_holds_106_scenarios`),
+  `crates/libpachinko/tests/queue/publish.rs`
+  (`a_publish_into_a_parked_pocket_with_no_records_revives_it`), and
+  `double/tests/test_publish.py`
+  (`RevivalTest.test_a_publish_into_a_parked_pocket_with_no_records_revives_it`).
+- **Enum comparability tags:** Added `every_publish_outcome_is_distinct`
+  (`// obligation: enum-comparable.PublishOutcome`) in
+  `crates/libpachinko/tests/queue/publish.rs` and `every_pocket_fate_is_distinct`
+  (`// obligation: enum-comparable.PocketFate`) in
+  `crates/libpachinko/tests/queue/lease.rs`.
+- **Q5 (`W1`) lease-end tests and invariants:** Added unit tests
+  `release_lease_returns_the_ended_lease_on_requeue` and
+  `release_lease_returns_the_ended_lease_on_idle` in
+  `crates/libpachinko/src/queue/renew.rs` testing private `release_lease` for
+  `LeaseStatus::Released { ended_at }` (`ended_at >= granted_at`) with tags
+  `transition-edge.Lease.active.released`,
+  `when-set.ReleaseRequeuesPocket.Lease.ended_at`,
+  `when-set.ReleaseIdlesEmptyPocket.Lease.ended_at`, `when-presence.Lease.ended_at`,
+  and `invariant.Lease.EndedAfterGrant`. Updated `S057`
+  (`crates/libpachinko/tests/queue/lease.rs`) to keep `transition-terminal.Lease.status`,
+  `S101` (`crates/libpachinko/tests/queue/expiry.rs`) to assert the dead letter's
+  `expires_at` (`at(50) + DEAD_LETTER_TTL`) after release,
+  `crates/libpachinko/tests/queue/invariants.rs` to inspect lapsed leases from
+  `tick().lapsed` and update `ended_not_after_latest_rejects_a_lease_ended_in_the_future`
+  to draw its ended lease from `tick().lapsed`, and `crates/libpachinko/tests/queue/walk.rs`
+  plus `walk/model.rs` to track departed lease IDs matching `release`'s returned
+  `LeaseId` and check `Model::mark` (`Timestamp`) / `Model::release`
+  (`(PocketFate, LeaseId)`).
+- **Queue, fixture, and HTTP tests:** Updated `crates/libpachinko/tests/queue/fixture.rs`
+  (`Fixture::ack` / `Fixture::nack` -> `Result<Timestamp, LeaseActionError>`,
+  `Fixture::release` -> `Result<(PocketFate, LeaseId), LeaseActionError>`, removed
+  `SettleOutcome`), along with `settle.rs`, `lease.rs`, `expiry.rs`, `identity.rs`
+  (`S095`), and `decay.rs`. Updated `crates/pachinko/tests/http.rs` for `ack_marks`,
+  `nack_marks` (5 ms sleep before repeat so timestamps separate, matching `client.lease`),
+  `release_requeues`, `old_lease_fenced`, `shared_id` (`S095`, both ack and exact
+  release bodies), and `ack_resets_count`. Left `crates/pachinko/tests/batch_publish.rs`
+  untouched. Verified code-line counts stay below `rustqual.toml`'s `1000`-line test cap
+  (`expiry.rs`: `987`, `http.rs`: `907`).
+- **Python double tests:** Removed `publish_answers_nothing` from
+  `double/tests/fixtures.py` and updated `test_publish.py`, `test_deferral.py`,
+  `test_endings.py`, `test_expiry.py`, `test_ack_nack.py`, `test_settle.py`, and
+  `test_pull.py` (plus their module docstrings/comments) to check `PublishOutcome` values
+  (`"created"`, `"new_key"`, `"superseded"`, `"stale"`), `Batch.expires_at`,
+  `ack`/`nack`/`renew` expiry answers, and `(("queued" | "idle"), lease_id)` release
+  answers. Uses the `StrEnum` string values so tests import without `ImportError` until
+  Step 8 exports `PublishOutcome` and `PocketFate` alongside `test_interface.py`.
+- **Expected red state for Rust revive corners:** Rust's two revive corners (`S023`
+  corner 1 and `S108`) already return `PublishOutcome::NewKey` against the existing
+  publish code and will be proven by a deliberate break at Step 7.
+
+At `ba9bd7b`, run by the manager:
+
+- `just check-quint`: exit `0`, `"check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0"`.
+- `just check`: exit `101`, first failure: recipe `clippy`, ``"could not compile `libpachinko` (lib test) due to 2 previous errors"`` (`crates/libpachinko/src/queue/renew.rs` `release_lease`); `just check` stops at `clippy`, the expected red; later gates not reached.
+- `just test`: exit `101`:
+  - `libpachinko` library unit test target does not compile:
+    `crates/libpachinko/src/queue/renew.rs:275` and `:312` `error[E0599]` no method
+    named `release_lease` (shows private `release_lease` extraction is still missing).
+  - `queue` integration test target does not compile: `8 x error[E0308]` mismatched
+    types at `decay.rs:244`, `fixture.rs:204`, `fixture.rs:215`, `fixture.rs:234`,
+    `walk.rs:441`, `walk.rs:491`, `walk.rs:501`, and `walk.rs:502` (shows the changed
+    types, not the values).
+- `cargo test -p pachinko --test http --all-features --locked --no-fail-fast` (narrowed
+  from `just test` because the `libpachinko` suite does not compile): `23 passed, 6 failed`,
+  each on its own body assertion:
+  - `ack_marks` (`crates/pachinko/tests/http.rs:420`): `left {"outcome":"acked"}` vs
+    `right {"expires_at":...}`
+  - `nack_marks` (`crates/pachinko/tests/http.rs:457`): `left {"outcome":"nacked"}`
+  - `release_requeues` (`crates/pachinko/tests/http.rs:559`):
+    `left {"pocket":"queued"}` vs `right {"lease_id":...,"pocket":"queued"}`
+  - `old_lease_fenced` (`crates/pachinko/tests/http.rs:602`):
+    `left (200, {"outcome":"acked"})` vs `right (200, {"expires_at":...})`
+  - `shared_id` (`crates/pachinko/tests/http.rs:694`, `"either caller acks what the other was handed"`):
+    `left (200, {"outcome":"acked"})` vs `right (200, {"expires_at":...})`
+  - `ack_resets_count` (`crates/pachinko/tests/http.rs:1098`):
+    `left (200, {"outcome":"acked"})` vs `right (200, {"expires_at":...})`
+- `just python-double`: `308` tests, `failures=61`, `errors=5`, zero `ImportError`:
+  - Four errors are `AttributeError: "'Batch' object has no attribute 'expires_at'"`
+    each on its assertion line (`double/tests/test_expiry.py:238`,
+    `double/tests/test_expiry.py:799`, `double/tests/test_pull.py:156`,
+    `double/tests/test_pull.py:201`), showing the missing field red.
+  - Follow-up fix after `ba9bd7b`: imported missing `LEASE_TTL` in
+    `double/tests/test_settle.py` (`FencingTest` line `320` had raised
+    `NameError: name 'LEASE_TTL' is not defined`) and moved revive corner 1 out of
+    `test_a_publish_revives_an_idle_pocket_at_the_back` (where line `256` failed
+    `None != 'new_key'` before reaching `:273`) into its own `# scenario: S023` test
+    (`test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
+    in `double/tests/test_publish.py` so the corner fails on its own publish assertion.
+
+At `4b6d1a3`, run by the manager:
+
+- `just python-double`: exit `1`, `"Ran 309 tests"`, `"FAILED (failures=63, errors=4)"`,
+  zero `ImportError`, zero `NameError` (`63 AssertionError`, `4 AttributeError` on the
+  `Batch.expires_at` assertion lines). Revive corner 1
+  (`test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
+  is red on its own assertion (`double/tests/test_publish.py:278`,
+  `"AssertionError: None != 'new_key'"`), revive corner 2 (`S108`,
+  `test_a_publish_into_a_parked_pocket_with_no_records_revives_it`) is red on its own
+  assertion (`double/tests/test_publish.py:295`,
+  `"AssertionError: None != 'new_key' : a publish into a parked pocket with no records answers new_key and revives it"`),
+  and `FencingTest` is red at `double/tests/test_settle.py:321` (`"None != 1001005"`).
+- `just check` stops at `clippy` (the expected red at `crates/libpachinko/src/queue/renew.rs`) until Step 7 and Step 8 land.
+
 ### The code, the load generator and `just semver` (step 7)
+
+Changes landed across the library, service, and load generator (verified locally with
+`cargo fmt --all -- --check`, exit `0`):
+
+- **`crates/libpachinko`:**
+  - Removed `SettleOutcome` from `crates/libpachinko/src/queue/types.rs`,
+    `crates/libpachinko/src/queue.rs`, and `crates/libpachinko/src/lib.rs`.
+  - Updated `Queue::ack`, `Queue::nack`, and `mark_held` in
+    `crates/libpachinko/src/queue/settle.rs` to return `Result<Timestamp, LeaseActionError>`
+    (extending the lease to `at + lease_ttl` using the one clock read `at` and
+    returning that `expires_at`).
+  - Updated `Queue::release` in `crates/libpachinko/src/queue/renew.rs` to return
+    `Result<(PocketFate, LeaseId), LeaseActionError>`, wrapping private
+    `release_lease` returning `Result<(PocketFate, Lease), LeaseActionError>`.
+  - Updated the module table, crate docs, and doctests across
+    `crates/libpachinko/src/lib.rs`, `crates/libpachinko/src/queue/types.rs` (`Lease`
+    doctest takes its ended `Lease` from `Queue::tick().lapsed`; `DeadLetter` doctest
+    asserts `Timestamp` on `nack` and `(PocketFate::Idle, lease)` on `release`),
+    `crates/libpachinko/src/queue/settle.rs`, and `crates/libpachinko/src/queue/renew.rs`.
+- **`crates/pachinko`:**
+  - Updated `Command::{Ack, Nack, Release}` and `QueueHandle::{ack, nack, release}`
+    in `crates/pachinko/src/actor.rs` to carry `Timestamp` and `(PocketFate, LeaseId)`,
+    removing the unused `Lease` and `SettleOutcome` imports.
+  - Replaced `SettleReply`, `settle_outcome`, and `every_settle_outcome_has_its_name` in
+    `crates/pachinko/src/http/leases.rs` with `MarkReply { expires_at: u64 }` (for
+    `ack` and `nack`, leaving `RenewReply` untouched), added `lease_id: String` to
+    `ReleaseReply` via `ended.to_string()`, and replaced the unit test with
+    `every_pocket_fate_has_its_name`. Preserved `#[serde(deny_unknown_fields)]` on
+    `SettleBody` and `LeaseBody` (already covered by `http.rs` unknown-field tests).
+- **`loadgen/`:**
+  - Updated `Client::ack` in `loadgen/src/client.rs` via `ack_expires_at` to require
+    200 carrying integer `expires_at`, updated `Client::release` via `release_matches`
+    to require `pocket` in `{"queued", "idle"}` and `lease_id` matching the released
+    lease, and added unit tests `an_ack_reply_carries_expires_at_alone` and
+    `a_release_reply_carries_pocket_fate_and_lease_id`.
+
+At `3a57b52`, run by the manager:
+
+- `just fmt-check`: exit `0`.
+- `just doc`: exit `0`.
+- `just effects`: exit `0`,
+  `"libpachinko names none of 8 banned crates and uses none of 121 banned std APIs"`.
+- `just test-loadgen`: exit `0`, `"16 passed; 0 failed"`.
+- `just loadgen consume` (against `pachinko serve --listen 127.0.0.1:0` with
+  `--seconds 2 --runs 1 --fill 2000 --clients 4`): exit `0`,
+  `"run 1: 23244 acked/s (8000 acked) over 0.344 s, 0 errors"`.
+- `just semver origin/quint-spec`: exit `100`, `"202 checks: 201 pass, 1 fail"`, the one
+  failure `"enum_missing ... enum libpachinko::SettleOutcome"`, nothing else named
+  (`cargo-semver-checks` does not flag the changed `ack`, `nack`, and `release` return
+  types).
+- `just check`: exit `101`, stopped at recipe `clippy`
+  (`crates/libpachinko/tests/queue/expiry.rs:875` `check_backward_clock_settle_and_lease`
+  `"cognitive complexity of (19/15)"`; `crates/libpachinko/tests/queue/invariants.rs:287`
+  `check_transitions` `"too many lines (64/60)"`); `just coverage` was not reached.
+- `just test`: `94 passed, 1 failed` (`nextest` stops early): `S101`
+  (`crates/libpachinko/tests/queue/expiry.rs:921`) failed
+  `left (Idle, id) right (Queued, id)`. Releasing sheds `q` (pocket `pk`'s last
+  record) into a dead letter, so `pk` idles; Break 2 (swapped fates) made `S101` pass,
+  confirming `PocketFate::Idle`.
+
+Deliberate breaks at `3a57b52`, applied locally one at a time by the manager and
+restored afterwards (`cargo test -p <crate> --test <bin> --all-features --locked --no-fail-fast`; `S101` excluded as it failed without a break):
+
+1. **Break 1 (`ack` answers pre-action `expires_at`):** `7` failed, among them
+   `settle::a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else`
+   at `crates/libpachinko/tests/queue/settle.rs:417` `left Ok(Timestamp(1001010))`.
+   Note that `settle::an_ack_marks_a_held_record_and_removes_nothing` stays green because
+   its ack runs at the pull's instant so the old and new `expires_at` are equal;
+   `S084` bites.
+2. **Break 2 (`release` answers the other `PocketFate`):** `10` failed, among them
+   `lease::a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place` at
+   `crates/libpachinko/tests/queue/lease.rs:199` `left (Idle, id)` and
+   `lease::a_release_idles_an_empty_pocket` at
+   `crates/libpachinko/tests/queue/lease.rs:265` `left (Queued, id)`.
+3. **Break 3 (`release` answers `LeaseId(0)`):** `16` failed, among them
+   `identity::two_callers_with_one_id_share_one_lease` at
+   `crates/libpachinko/tests/queue/identity.rs:158` `left (Queued, LeaseId(0))`.
+4. **Break 4 (missing key into existing pocket answers `Created` instead of `NewKey`):**
+   `10` failed, among them
+   `publish::a_publish_into_a_parked_pocket_with_no_records_revives_it` at
+   `crates/libpachinko/tests/queue/publish.rs:808` `left Ok(Created)` (corner 2);
+   corner 1 sat behind `lease.rs:68` (`a3`) in
+   `a_publish_revives_an_idle_pocket_at_the_back` and was separated into its own test
+   below for rerun.
+5. **Break 5 (service `MarkReply` keeps `"outcome"` beside `"expires_at"`):** `5`
+   failed, among them
+   `an_ack_marks_a_held_record_and_a_repeat_answers_the_same_over_http` at
+   `crates/pachinko/tests/http.rs:420`
+   `left (200, {"expires_at":...,"outcome":"acked"})`.
+
+Fixes applied after `3a57b52`:
+
+- Split `check_backward_clock_settle_and_lease` in
+  `crates/libpachinko/tests/queue/expiry.rs` into `assert_held_mark`,
+  `check_backward_clock_marks`, and `check_backward_clock_settle_and_lease` (keeping
+  file code lines below `1000`, at `990`), and fixed `S101`'s release fate assertion to
+  `PocketFate::Idle`.
+- Split `check_lease_transitions` out of `check_transitions` in
+  `crates/libpachinko/tests/queue/invariants.rs` (keeping each helper below `60` lines,
+  no `#[expect]`).
+- Moved revive corner 1 into its own `S023` test
+  `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it` in
+  `crates/libpachinko/tests/queue/lease.rs`.
+
+At `01542fb`, run by the manager:
+
+- `just check`: exit `0`, `"All checks passed and the worktree is unchanged."`.
+- `coverage`: `TOTAL lines 98.99% (5046 lines, 51 missed)`.
+- `Break 4 rerun` (missing key answers `Created`, applied alone in the manager's worktree
+  and restored): `10` failed, `S101` no longer among them; corner 1
+  (`lease::a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`)
+  panicked at `crates/libpachinko/tests/queue/lease.rs:107` `left Ok(Created)`, its own
+  assertion.
 
 ### The double and `double/SPEC-NOTES.md` (step 8)
 
+- **`double/pachinko_double/`:**
+  - Added `PublishOutcome` (`CREATED = "created"`, `NEW_KEY = "new_key"`,
+    `SUPERSEDED = "superseded"`, `STALE = "stale"`) and `PocketFate`
+    (`QUEUED = "queued"`, `IDLE = "idle"`) as `StrEnum`s in
+    `double/pachinko_double/model.py`, exported both in
+    `double/pachinko_double/__init__.py`'s `__all__`, and updated
+    `double/tests/test_interface.py` (`test_the_lists_hold_10_7_and_11_names`).
+  - Updated `double/pachinko_double/publish.py` so every `Publish` rule answers its
+    `PublishOutcome` (`DeferBehindHeldVersion` included, `SUPERSEDED`), while
+    `ReviveIdlePocket` and `ReviveParkedPocket` answer nothing.
+  - Added `expires_at: Timestamp` to `Batch` in `double/pachinko_double/pull.py` and
+    passed `at + config.lease_ttl` from `_pull_within_lease` and
+    `_pull_claims_front_pocket`.
+  - Updated `double/pachinko_double/settle.py` so `_extend` returns `expires_at`, the
+    four mark effects and `_renew` answer `expires_at`, `_release_requeues_pocket`
+    answers `(PocketFate.QUEUED, lease.id)`, and `_release_idles_empty_pocket` answers
+    `(PocketFate.IDLE, lease.id)`.
+  - Updated `Queue.{publish, ack, nack, renew, release}` and `_apply` docstring in
+    `double/pachinko_double/queue.py` to return the answered values.
+- **Double tests and guide (`double/tests/`, `double/README.md`):**
+  - Updated `S101` (`test_a_tick_with_nothing_due_moves_latest_and_every_clock_rule_holds_a_backward_clock`)
+    in `double/tests/test_expiry.py` to assert `("idle", lease_id)` (matching the Rust
+    fix).
+  - Updated `double/README.md`'s interface table, inspection seam description, and
+    Scenarios A to D `pycon` walkthrough blocks (including `batch.expires_at` and
+    printed `PublishOutcome`, `expires_at`, and `(PocketFate, lease_id)` outputs).
+- **`double/SPEC-NOTES.md` and `double/diagrams/findings-notes.svg`:**
+  - Marked finding `2` as answered and applied by decision `0025`
+    (`tickets/T51-answers.md`, rulings `2026-12-07` and `2026-12-10`), added the
+    `2026-12-07` ruling row, marked the `2026-11-19` ruling row as replaced history,
+    updated the flowchart and matrix alt text, updated `What each trigger answers`
+    across all three columns, and updated `N13`, `N24`, `N32`, and `N38` (leaving `T50`
+    and `T52` text intact). Updated `<desc>` and footer text in
+    `double/diagrams/findings-notes.svg`.
+- **Verification:**
+  - `PACHINKO_DOUBLE_SUITE=recipe python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`
+    passed `309` tests (`OK`) locally under Python `3.12.16` (covering `GuideTest`
+    doctests, `NamespaceTest`, and `ScenarioCoverageTest`).
+  - At `b32d814`, run by the manager: `just python-double` exit `0`, `"Ran 309 tests"`,
+    `"OK"`.
+
 ### The handbook and the catalog (step 9)
+
+- **Handbook (`docs/`):**
+  - `docs/reference/http-api.md`: updated `POST /leases/{lease_id}/ack` and `/nack` replies in
+    the routes table to `200 {"expires_at": 1762500300000}`, updated `POST /leases/{lease_id}/release`
+    to `200 {"pocket": "queued", "lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800"}` or
+    `{"pocket": "idle", "lease_id": "..."}`, added release to the `lease_id`-carrying routes,
+    and updated the prose so ack and nack explain returning the lease's new `expires_at`
+    for a first mark and a repeat alike (making repeats indistinguishable from first marks)
+    and release explains `lease_id` as the ended lease's id.
+  - `docs/reference/api.md`: updated `ack` and `nack` descriptions to return `expires_at`
+    (`Timestamp`) for first and repeated marks, removed `SettleOutcome`, and updated
+    `release` to return `(PocketFate, LeaseId)` without exposing the ended `Lease` (noting
+    that `TickReport` still exposes lapsed `Lease`s).
+  - `docs/explanation/architecture.md`: removed `SettleOutcome` from the crate root
+    surfaces row and updated the lease-registry paragraph to explain that `release` returns
+    `(PocketFate, LeaseId)` without returning the ended `Lease` while `tick` returns
+    lapsed `Lease`s in `TickReport`.
+  - `docs/project/terminology.md`: updated `Lease` (`release`'s answer carries `lease_id`)
+    and `Batch` (`expires_at` carried beside `lease`, `pocket_key`, and records), and
+    added `Publish outcome` (`PublishOutcome`) and `Pocket fate` (`PocketFate`) from
+    `docs/specs/pachinko.allium`.
+  - `docs/reference/testing.md`: updated the `Tags` convention and catalog intro to note
+    `S023` corner 1 in its second tagged test, added `a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it`
+    to row `S023`, and updated row `S084` to state that a repeat ack or nack answers the
+    new `expires_at` like a first mark.
+- **READMEs and changelog (`crates/libpachinko/README.md`, `README.md`, `CHANGELOG.md`):**
+  - `crates/libpachinko/README.md`: updated `ack`, `nack`, and `release` signatures, the
+    `Outcomes` table (`Timestamp` and `(Queued or Idle, lease_id)`), summary prose,
+    sequence diagram labels, and the `Usage` snippet (`Ok(expected)` and
+    `Ok((PocketFate::Queued, lease))`, dropping `SettleOutcome`).
+  - `README.md`: updated the sequence diagrams' `ack` and `release` reply labels
+    (`new expires_at`, `idle and lease id`, `queued and lease id`).
+  - `CHANGELOG.md`: added T51 `BREAKING` entries under both `libpachinko` `[Unreleased]`
+    and `pachinko` `[Unreleased]` (`### Changed` and `### Removed`), and corrected the
+    earlier Unreleased entries that stated `SettleOutcome`, `{"outcome": "acked" | "nacked"}`,
+    or an ended `Lease` returned by `release`.
+- **Verification (at `7593992`, run by the manager):**
+  - `just python-double`: exit `0`, `"OK"` (`309` tests).
+  - `just check-docs`: exit `0`, `"Validated 57 pages and 58 canonical topics."`.
+  - `just check`: exit `0`, `"All checks passed and the worktree is unchanged."`; `git status --short` empty.
 
 ### Adversarial reviews (T51-1, T51-2, T51-3)
 
+#### T51-1 (step 2's trial and the STOP 1 questions), at `9b4cdbc`, then the fix `9b4cdbc..0bc2af2`
+
+- Harness: Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, in place of the model `CONVENTIONS.md` §14 prints, by the maintainer's instruction. Both lenses (conformance, breakage), two rounds; every run exited 0 with no usage limit. Triage by the manager (neither the reviewers nor the builder who wrote the draft); every finding was valid, so none was rejected. Verdicts: `ai_tmp/review/T51-1/verdicts.md` (not committed).
+- Round 1 (11 findings, C01 to C11; two high): the trial restored the module once, not after each form (C01, fixed: rerun at `9b4cdbc` restoring after every form, results identical); reference routes untried (C02, fixed: form F tried, the typed receiving rule shown inexpressible); the draft's recommendation led and added a fourth skip condition (C03); D2's inherited signatures unstated (C04); E1 is a lookup, not a spelling (C05, high); the no-enum form not set apart (C06); the release question's premises wrong: `release_with`, not `Leases::end`, builds the status, and `TickReport.lapsed` still shows expired leases (C07, high); the lease representation and the double not asked (C08); the Batch Verification pattern (C09); `identity.rs` outside Files touched (C10); a live link in a quote (C11). All applied to the record by the builder at `0bc2af2`.
+- Round 2 (11 and 11 findings over the fix; high: E1 still selectable, witness options that leave tags unobserved, the walk's need for the ended lease, the double's decided answers shown as readings): applied by the manager's final question text (E1 shown but not offered; the witness question rebuilt with a column per tag and the walk, after a second, narrow Neon read; Released as keep or remove; the double's release asked directly; rank apart from payload) and by the builder at `532a283` (S101's dead letter is the release's; `shared_id`; the per-rule Batch check and `at` in acceptance, planned for step 10; wording). Round 2 was the last round; nothing is left open from it.
+- Round 2, one line per finding (triage inline by the manager; verdicts in `ai_tmp/review/T51-1/verdicts.md`, not committed; every finding valid):
+  - `R2-01 = R2-B01` (high): E1 is a lookup of a value type, null on a miss, not a spelling. Applied: shown at STOP 1 as passing, not offered.
+  - `R2-02 = R2-B10`: form F over-claimed (Defaults are named instances; rule 24b checks field names, not values). Applied: F described as partly defined.
+  - `R2-03 = R2-B02` (high): witness options left tags unobserved. Applied: the question rebuilt with a column per tag and the walk.
+  - `R2-B03` (high): the walk needs the ended lease for `check_transitions`. Applied: each option said what the walk checks.
+  - `R2-B04`: S101's dead letter is the release's, not the nack's. Applied by the builder at `532a283`.
+  - `R2-04 = R2-B05`: no private variant; keep is the default. Applied: Q6 put as keep or remove.
+  - `R2-05 = R2-B06` (high): the double's renew and `Batch.expires_at` are decided; only its release id was open. Applied: Q7 asked that alone.
+  - `R2-06`: rank bundled with payload. Applied: a rank-only variant added to Q3.
+  - `R2-07`: the double's reply shapes under reading A. Applied: a conditional follow-up, not asked because Q3 chose reading B.
+  - `R2-08 = R2-B09`: the Batch check per Pull rule, and `now` to `at`. Applied at step 10.
+  - `R2-09 = R2-B07`: the no-enum form leaves downstream types open. Applied: said in Q2.
+  - `R2-10 = R2-B08`: `shared_id`, and the Verification count 2 to 3. Applied in Q4, step 6 and step 10.
+  - `R2-11 = R2-B11`: wording. Applied by the builder at `532a283`.
+- `just check` at `0bc2af2` and at `532a283`: `All checks passed and the worktree is unchanged.` (exit 0, run by the manager).
+
+#### T51-2 (step 4's spec diff and step 5's model and mutants diff), over `6778e9b...97059bf`
+
+- Harness: Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, in place of the model §14 prints, by the maintainer's instruction; both lenses (conformance, breakage), one round, both exited `0`, no usage limit; triage inline by the manager; no high finding, so one round. Verdicts: `ai_tmp/review/T51-2/verdicts.md` (not committed).
+  - `C01 = B01` (`just verify-quint` not yet run): valid. Run by the manager at `97059bf`, exit `0` (step 5 record).
+- Both lenses: no finding on scope, the twelve `ensures` and their outcomes and fates, guards, both `Batch` emissions, refused and unanswered steps (still `NoAnswer`), the model's `Answer` fields, the unmodelled list, and the six re-cut mutants (each still breaks its named property by inspection within the `5`-step bound).
+- Verdicts and resolution:
+  - `C03` (`quint/pachinko.qnt`, `"Not yet modelled"` line ~32): valid — named `OutcomeSuperseded` when referring to the Allium's answer; fixed to `PublishOutcome.superseded`.
+  - `B04` (step 5 hand-back list of definitions reading `answer`): valid — omitted `effect_PullWithinLease`, `effect_PullClaimsFrontPocket`, `effect_HoldRecord`, and `effect_PullFindsNoPocket`; added above.
+  - `B03` (step 5 hand-back verification limit): valid — recorded that a wrong outcome copied into both a `Publish` action and its `effect_<Rule>` would pass the Quint gates, so per-rule mapping to the module is held by reading.
+  - `C04` (`docs/decisions/0022-quint-model-of-the-queue.md`, ~line `363`): valid — still says other rules' effects expect no answer or `NoPocketAvailable`, now stale since publish and release effects expect `Published` or `Released`; outside `Files touched`, so untouched and handed back below.
+  - `C02 = B02` (step 10 Acceptance and Verification plan): valid — noted above for step 10 (`Batch` check with `at` per `Pull` rule, and model acceptance line noting the `QM09` exception for `Batch.expires_at`).
+
+#### T51-3 (closing review after step 10)
+
+- Harness: Codex, `codex exec -m gpt-6.2-sol -s read-only -C <worktree> -o <last-message> "<brief>" < /dev/null`, in place of the model §14 prints, by the maintainer's instruction; both lenses over `git diff 6778e9b...5f9a00c` (the whole ticket), one round, both exited `0`, no usage limit. Triage inline by the manager. No high finding, so one round. Verdicts: `ai_tmp/review/T51-3/verdicts.md` (not committed).
+- Checkpoint questions with no finding, from both lenses: no layer still answers an ack's `outcome` in the library, the service or the double; no layer answers something the module does not name, or tells a first mark from a repeat; no tag stays on a test that no longer observes its released lease; no refusal, guard, check order or lease id changed; every `// obligation:` id is in `just plan-spec pachinko`'s output (both reviewers ran it: 241 ids; of 254 distinct Rust tags, 237 are in it and the other 17 name module `@guarantee`s, as Acceptance allows).
+- Findings, one line each (C conformance, B breakage):
+  - `C01 = B01` (medium): the load generator's ack counted `{"expires_at": 5, "outcome": "acked"}` as success. Valid. Applied at `7cb6460`: it refuses a reply carrying `outcome`, with a unit test of the mixed reply.
+  - `C02` / `B07` (medium / low): the idle W1 witness granted and released at one instant, so `ended_at` could not be told from `granted_at`. Valid. Applied at `7cb6460`: the clock moves between grant and release.
+  - `C02` / `B06` (medium): the stamping test in `decay.rs` took its expected time from the shed entry it checks. Valid. Applied at `7cb6460`: the expected time comes from the fixture's clock.
+  - `C03` (medium): both `Ending::end` helpers dropped the fate. Valid. Applied at `7cb6460`: each asserts the `(fate, id)` pair.
+  - `C04 = B03` (low / medium): the double's tests passed bare strings, since a `StrEnum` equals its string. Valid. Applied at `7cb6460`: enum identity is asserted.
+  - `C05 = B02` (low / medium): S047 on the wire could credit the intervening pull for the extension. Valid. Applied at `7cb6460`: the repeat nack is compared with the pull's `expires_at`.
+  - `C06 = B05` (medium): Verification printed `exit 0` on an absence search after a failed read, and a failed gate still let the block end `0`. Valid. Applied at `108d6f7` for the absence searches: each runs only after its read and a positive control over the same input succeed, and otherwise prints FAIL and exits 1. Applied by the manager after `2222cb9` for the gates: each runs under `must` and stops the block on a non-zero exit. Both halves were shown to fail closed (step 10 record).
+  - `C07` (medium): root `README.md` and `crates/libpachinko/tests/queue/publish.rs` were outside Files touched. Valid. Put to the maintainer, ruled "Ratify both" on 2026-12-11 (recorded after Q9); both are in Files touched.
+  - `C08 = B11` (medium / low): the docs promised a strict advance and `now + lease_ttl`. Valid. Applied at `108d6f7`: the answer is `at + lease_ttl`, `at` the later of the clock and the queue's latest time, and a repeat may answer the same value.
+  - `C09 = B12`, with `B14` (low): the double's notes and guide still said an action answers nothing or a stale publish emits nothing, and the ticket still called the double's release id a reading. Valid. Applied at `108d6f7`.
+  - `C10 = B13` (low): the CHANGELOG overstated what Quint models and misnamed `Supersede` and `Renew`. Valid. Applied at `108d6f7`.
+  - `C11` (low): corner 1 was a second S023 owner, because the manager had asked for it tagged S023. Valid. Applied at `7cb6460`: a new row, S109, in both suites; the catalog is at 107 rows.
+  - `C12` (low): the step 6 record lacked some assertion output and `--locked` on one command. Valid. Applied at `108d6f7` from the manager's outputs.
+  - `C13` (low): the T51-1 round 2 and T51-2 records lacked a disposition per finding and the verdicts path. Valid. Applied in this record by the manager.
+  - `B04` (medium): Verification could pass an undeclared `PublishOutcome.bogus` or `PocketFate.bogus`, which the checker accepts (form trial, step 2). Valid. Applied at `108d6f7`: the distinct values in the module are compared with the declared sets, failing closed. The manager showed it biting on a copy with `PocketFate.bogus`: `FAIL: PocketFate.<v> values differ from idle, queued`, exit `1`; the real module gives exit `0`.
+  - `B08` (low): S084's repeat nack could skip its write. Valid. Applied at `7cb6460`: the lease is read after the repeat nack.
+  - `B09` (low): `renew_extends` reads `expires_at` by key, not the whole body. Valid, but the renew reply is not this ticket's ("the pull's and the renew's replies are not edited"). Handed back.
+  - `B10` (low): at a TTL near `u64::MAX` ms the double's mark answer exceeds the Rust's saturated `Timestamp`. Valid and pre-existing: T51 only surfaces it in the mark answers. Handed back.
+
 ### Verification output (step 10)
+
+- **Upstream check (`origin/quint-spec`):** manager fetched `origin` before step 10 and confirmed `origin/quint-spec` is still `6778e9b` (the base), so merging `origin/quint-spec` is a no-op (`T46`, `T47`, `T48` have not landed there) and step 5 is not redone.
+- **Planned `Acceptance criteria` and `Verification` edits applied at step 10:**
+  - `Acceptance criteria`: updated `expires_at: now + config.lease_ttl` to `expires_at: at + config.lease_ttl` (`T55`) and added the not-yet-modelled `QM09` exception note for `Batch.expires_at` (`T51-2` finding `C02 = B02`).
+  - `Verification`: set `base=origin/quint-spec` (`6778e9b`); replaced the single whole-module `Batch` pattern with a per-`Pull`-rule (`PullWithinLease`, `PullClaimsFrontPocket`) extraction checking `expires_at: at + config.lease_ttl` (`T51-1` `C09`, `T51-2` `C02 = B02`); updated the expected whole-body release reply count in `crates/pachinko/tests/http.rs` from `2` to `3` (`shared_id` added in step 3 `Q4`); narrowed the `"outcome": *"(acked|nacked)"` and `"acked"` searches on `loadgen/src/client.rs` to the non-`#[cfg(test)]` extract `ai_tmp/t51-loadgen-client.rs` because `an_ack_reply_carries_expires_at_alone` at `loadgen/src/client.rs:347` constructs `json!({"outcome": "acked"})` as a negative control; and passed `"${base}"` to `just semver`.
+- **Locally run non-`just` `Verification` checks (over `7593992`'s unchanged code, spec, model, double, and handbook files):**
+  - Spec emission counts (`docs/specs/pachinko.allium`): `Published` `5` (`exit 0`), `Renewed` `1` (`exit 0`), `Marked` `4` (`exit 0`), `Released` `2` (`exit 0`).
+  - Publisher check: `triggers that bind a publisher: 0 (rg exit 1); emissions that name one: 0 (rg exit 1)` -> `exit 0`.
+  - Per-rule `Batch` check: `PullWithinLease: 1 (rg exit 0)` (`exit 0`), `PullClaimsFrontPocket: 1 (rg exit 0)` (`exit 0`).
+  - Spec diff (`origin/quint-spec...HEAD -- docs/specs/pachinko.allium`): `12` added answers (`exit 0`); no added or removed `requires` or `when` line (`rg` exit `1` -> check `exit 0`).
+  - Code, loadgen, wire, and docs negative/positive checks: `PocketFate` found in `16` files (`exit 0`), zero `SettleOutcome|settle_outcome|SettleReply` (`exit 0`), `"outcome"` positive control in `http-api.md` (`3`), `http.rs` (`13`), `batch_publish.rs` (`3`) (`exit 0`), zero `"outcome": *"(acked|nacked)"` in `crates docs/reference docs/how-to README.md ai_tmp/t51-loadgen-client.rs loadgen/src/{main,probe,report,workloads}.rs` (`exit 0`), `13` `expires_at` matches and zero `"acked"` in `ai_tmp/t51-loadgen-client.rs` (`exit 0`), `ReleaseReply { ... lease_id }` found at `crates/pachinko/src/http/leases.rs:44-46` (`exit 0`), `3` whole-body `"pocket": "(queued|idle)", "lease_id"` matches in `crates/pachinko/tests/http.rs` (`exit 0`), `batch_publish.rs` positive control matched and diff against `origin/quint-spec` empty (`exit 0`), `double/tests` and `double/README.md` `expires_at` in `11` files and zero `answers? nothing|publish_answers_nothing` / `it answers nothing` (`exit 0`).
+- **Manager-verified gates before the review:** `97059bf` (`just check-quint`, `just verify-quint` exit `0`), `69ec636` (`just check-specs`, `just analyse-specs`, `just plan-spec pachinko` exit `0`), `3a57b52` (`just test-loadgen` exit `0`, `just loadgen consume` exit `0`, `just semver origin/quint-spec` exit `100` naming only `SettleOutcome`, `just effects` exit `0`), `01542fb` (`just coverage` exit `0`, `98.99%`), `7593992` and `5f9a00c` (`just check` exit `0`).
+
+#### At `108d6f7` (after the `T51-3` fixes), run by the manager
+
+The whole Verification block above, run with `bash` from the ticket's text, exit `0`, with `just verify-quint` taken out of the block and run on its own right after, at the same commit:
+
+- `just check-specs`: `allium check: 1 specifications, no diagnostics and no findings.` (exit `0`); `just analyse-specs`: `allium analyse: 1 specifications, no diagnostics and no findings.` (exit `0`); `just plan-spec pachinko` exit `0`.
+- Emission counts `5`, `1`, `4`, `2` (exit `0` each); `PublishOutcome distinct values: exit 0`; `PocketFate distinct values: exit 0`; `triggers that bind a publisher: 0 (rg exit 1); emissions that name one: 0 (rg exit 1)`, then `exit 0`; `PullWithinLease: 1`, `PullClaimsFrontPocket: 1`; `spec diff positive control: 12 added answer ensures (exit 0)`; `spec requires/when unchanged: exit 0`.
+- Every absence search on the code, the load generator, the wire tests, the double and the pages after its positive control: exit `0` each (for example `loadgen acked absent: exit 0`); three whole-body release replies in `crates/pachinko/tests/http.rs`; `batch_publish.rs` unchanged against the base.
+- `just check-quint`: `check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0` (exit `0`).
+- `just verify-quint` (exit `0`): `pachinko_walk: Canary violated`; `pachinko_walk: 39 properties hold for 5 steps, in 10 pass runs`; all 10 witnesses reached and all 21 mutants caught; `quint: verified in 2668 s: 1 instance, 39 properties, 10 witnesses, 21 mutants, 42 runs, 1 receipt`. The model has not changed since `97059bf` but for one comment.
+- `just python-double`: `Ran 309 tests`, `OK` (exit `0`).
+- `just test`: `317 tests run: 317 passed, 0 skipped`, then the doctests (exit `0`).
+- `just test-loadgen`: `test result: ok. 16 passed; 0 failed` (exit `0`).
+- `just coverage`: lines `5051`, missed `51`, `98.99%` (exit `0`).
+- `just effects`: `effects: libpachinko names none of 8 banned crates and uses none of 121 banned std APIs;` (exit `0`).
+- `just semver origin/quint-spec` exit `100`, advisory and expected: `202 checks: 201 pass, 1 fail, 0 warn, 58 skip`; the one failure is `enum_missing` for `enum libpachinko::SettleOutcome`; `Summary semver requires new major version: 1 major and 0 minor checks failed`. It names nothing else; `cargo-semver-checks` does not flag the changed return types of `ack`, `nack` and `release`.
+- `just check-docs`: `Validated 57 pages and 58 canonical topics.` (exit `0`).
+- `just check`: `All checks passed and the worktree is unchanged.` (exit `0`); `git status --short` printed nothing.
+
+#### At `2222cb9` (the manager's record commit), run by the manager
+
+- Loopback `just loadgen consume`, rerun because `7cb6460` changed `Client::ack`'s parse: the service started with `pachinko serve --listen 127.0.0.1:0`, then `just loadgen consume --base-url http://127.0.0.1:64631 --seconds 2 --runs 1 --fill 2000 --clients 4`, exit `0`: `run 1: 22132 acked/s (8000 acked) over 0.361 s, 0 errors`. The 8000 is the fill rounded up to whole batches by the load generator.
+- The assertions `T51-3` strengthened, shown to bite, each break applied alone and restored:
+  - Release answers the other fate (step 7's break 2) with `cargo test -p libpachinko --test queue --all-features --locked --no-fail-fast`: `123 passed; 17 failed`, up from 10 at `3a57b52`. The new failures are the `Ending::end` scenarios (`scenario_a` to `scenario_d`, `a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse`, `a_pocket_whose_records_were_all_acked_with_one_deferred_version_is_queued`) and S101.
+  - The load generator's `outcome` guard removed, with `cargo test --manifest-path loadgen/Cargo.toml --locked`: `15 passed; 1 failed`, `client::tests::an_ack_reply_carries_expires_at_alone` panicked at `src/client.rs:348`.
+- `C06 = B05`, shown to fail closed: the spec-diff guard run with `base=origin/no-such-branch` printed `fatal: bad revision 'origin/no-such-branch...HEAD'` and `FAIL: git diff on docs/specs/pachinko.allium failed or was empty`, exit `1`. B05's second half (a failed gate still let the block end `0`) was not yet fixed at `108d6f7`. The manager fixed it after `2222cb9`: each gate line runs under `must`, which stops the block with exit `1`; the emission counts are exact (`must_count`); and `just semver` must exit `100` with ` 1 fail, ` and `enum libpachinko::SettleOutcome` in its report. `must false` was shown to stop with `FAIL: false (exit 1)`, exit `1`.
+- The CHANGELOG's T51 entry names the two new catalog rows (`S108` and `S109`; 107 scenarios total).
+
+#### At `bdcf60b` (the fail-closed block), run by the manager
+
+The whole Verification block above, run with `bash` from the ticket's text, block exit `0`. Its verify-quint line was replaced by a note, because `just verify-quint` ran at `108d6f7` (exit `0`, above) and `quint/` and `docs/specs/` are unchanged since (`git diff 108d6f7..bdcf60b -- quint docs/specs` prints nothing):
+
+- `just check-specs exit 0`, `just analyse-specs exit 0`, `just plan-spec pachinko exit 0`.
+- `ensures: Published\(: 5 (rg exit 0)`, `ensures: Renewed\(: 1`, `ensures: Marked\(: 4`, `ensures: Released\(: 2`; `PublishOutcome distinct values: exit 0`; `PocketFate distinct values: exit 0`; `triggers that bind a publisher: 0 (rg exit 1); emissions that name one: 0 (rg exit 1)`; `spec diff positive control: 12 added answer ensures (exit 0)`; `spec requires/when unchanged: exit 0`; `batch_publish.rs unchanged: exit 0`.
+- `just check-quint exit 0`; `just python-double exit 0` (`Ran 309 tests`); `just test exit 0` (`317 tests run: 317 passed, 0 skipped`); `just test-loadgen exit 0` (`16 passed; 0 failed`); `just coverage exit 0` (lines `98.99%`); `just effects exit 0`.
+- `just semver exit 100`, accepted only with ` 1 fail, ` and `enum libpachinko::SettleOutcome` in its report.
+- `just check-docs exit 0` (`Validated 57 pages and 58 canonical topics.`); `just check exit 0` (`All checks passed and the worktree is unchanged.`); `git status --short empty: exit 0`.
 
 ### Handed back
 
+- **`docs/decisions/0022-quint-model-of-the-queue.md` (~line `363`):** stale sentence stating that other rules' effects expect no answer or `NoPocketAvailable` (since step 5's publish and release effects now expect `Published` or `Released`); outside `Files touched`, left untouched per `T51-2` finding `C04`.
+- **`tickets/T52-refusals.md` (noted from Step 3 `Q9`, not edited here):** refusal guarantee wording updates to `"…tells the caller its name and the arguments that identify what it refused."`, and `Renewed`/`Marked`/`Released` keep `lease: lease` once `T52` adds by-id lookup (Step 3 `Q8`).
+- **`crates/pachinko/tests/http.rs` `renew_extends` (`T51-3` `B09`):** it reads the renew reply's `expires_at` by key rather than asserting the whole body, so a renew reply that gained a field would pass. The renew reply is not this ticket's to edit; for the next ticket that changes it.
+- **The double's timestamp addition at the limit (`T51-3` `B10`):** with a TTL near `u64::MAX` ms the double's mark answer (`double/pachinko_double/settle.py`) exceeds what the Rust's saturating `Timestamp` addition gives (`crates/libpachinko/src/timestamp.rs`). It predates this ticket, which only surfaces it in the mark answers; whether the double saturates or the configuration bounds the TTL is the maintainer's to order.
+- **The reviewer:** every checkpoint (`T51-1`, `T51-2`, `T51-3`) ran Codex `gpt-6.2-sol` in place of the model `CONVENTIONS.md` §14 prints, by the maintainer's instruction.
+
 ## Open points
+
+Settled during the work, each recorded above: the form of the six values, the released-lease witness, `LeaseStatus::Released`, which arguments an answer names and what the double's release returns (step 3, 2026-12-10); the names `PublishOutcome` and `PocketFate` (kept, Q1 and Q2); where the revive corners are pinned (S108 and S109, step 6 and `T51-3` `C11`); the base (`quint-spec` at `6778e9b`, unmoved at step 10). The order against T46, T47 and T48 stays open: none had landed on `quint-spec` when this ticket closed, so whichever lands second re-reads this one. The points as written before the work:
 
 - **The form of the six values.** Decision 0025 leaves it to this ticket. Step 2 tries
   the forms and step 3 puts them to the maintainer unless one is a declared enum,
