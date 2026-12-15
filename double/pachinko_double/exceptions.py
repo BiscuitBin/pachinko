@@ -1,6 +1,6 @@
 """Every exception class the double defines, in two groups.
 
-What the specification refuses: `Refusal` and its eight subclasses. Each is
+What the specification refuses: `Refusal` and its nine subclasses. Each is
 an outcome the specification defines, which a caller is meant to catch; a
 refused action changes nothing.
 
@@ -16,8 +16,9 @@ This module only re-exports: each name is defined in `refusals.py`,
 from .invariants import InvariantsBroken
 from .refusals import (
     ConfigRefused,
-    EqualRankRefused,
-    LeaseFenced,
+    EqualRank,
+    LeaseNotActive,
+    LeaseNotYours,
     MarkConflict,
     PullRefused,
     RankOutOfRange,
@@ -32,9 +33,10 @@ __all__ = [
     "Refusal",
     "ConfigRefused",
     "RankOutOfRange",
-    "EqualRankRefused",
+    "EqualRank",
     "PullRefused",
-    "LeaseFenced",
+    "LeaseNotActive",
+    "LeaseNotYours",
     "RecordNotHeld",
     "MarkConflict",
     "ReleaseRefused",

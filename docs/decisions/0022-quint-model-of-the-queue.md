@@ -108,6 +108,44 @@ requires: []
 > maintainer ruled `pachinko_walk mutant-shards=3` (10, 9 and 9 patches), bringing the
 > `quint-part` matrix to 26 legs (22 pass shards, the witnesses and 3 mutant shards) and the
 > join to 83 runs across 26 receipts (62 runs and 1 receipt whole).
+>
+> **Note of 2026-12-12.** T52 ([decision 0025](0025-caller-contract.md), Stop 1 answered
+> 2026-12-12) moved `Batch.lease`, `Released.lease` and `StepRelease.lease` from list
+> indices to `Lease.id` (with `leaseById` lookup in `guard_ReleaseRequeuesPocket`,
+> `release`, `releaseRefusal` and `chained`, and `step` choosing among the ids in
+> `state.leases` plus `state.last_lease_id + 1`, which `LeaseIdsBelowLast` keeps out
+> of `state.leases`, standing for every id never granted). Under Stop 1 Q1 (option A)
+> and Q1a (`NoAnswer`), `Answer` gained the four refusal variants in reach
+> (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`) with their
+> identifying arguments; `publish` and `release` keep one unanswered branch each and set
+> `answer'` from pure defs `publishRefusal` and `releaseRefusal`, returning a refusal
+> variant or `NoAnswer` (leaving `NoAnswer` for unanswered steps that are not refusals of
+> this contract, notably `awaitsDeferBehindHeldVersion` before QM07 and unreachable
+> restatement fallbacks). `UnansweredStepChangesNothing` accepts `NoAnswer` only on
+> `StepInit` or a `StepPublish` where `awaitsDeferBehindHeldVersion` holds (which `QM07`
+> removes), and one of those four refusal variants on any other unanswered step (never
+> `NoAnswer` on `StepPull` or `StepRelease`, and never a success answer).
+> `PublishRefusals_RankOutOfRange` is
+> stated both ways, and three two-way properties (`PublishRefusals_EqualRank`,
+> `LeaseActionRefusals_LeaseNotActive`, `LeaseActionRefusals_LeaseNotYours`) are appended
+> at the end of the property list so the existing 44 properties keep their shard
+> positions; each reads `prev`, `last`, `fired` and `answer` through no `guard_`
+> definition and not through `publishRefusal` or `releaseRefusal`. Four answer-only
+> mutants were added (`t52-rank-out-of-range-answers-no-answer`,
+> `t52-equal-rank-answers-no-answer`, `t52-ended-foreign-lease-answers-not-yours`
+> checking that `LeaseNotActive` precedes `LeaseNotYours` on an ended foreign lease, and
+> `t52-foreign-active-lease-answers-no-answer`) and two existing patches were re-cut
+> (`qm04-equal-rank-publish-replaces-payload`, `qm05-empty-batch-not-answered`), bringing
+> the model to 11 rules, 47 properties, 11 witnesses and 32 mutants (32 mutants targeting
+> 28 distinct properties, so 19 of the 47 have none). Under Stop 1 Q1b, `QM10` (Rust
+> replay) and `QM12` (double replay) compare refusal names when each is built; because
+> the Rust library's `Rank` is a signed 64-bit integer, `QM10` skips `RankOutOfRange`
+> (held by the HTTP tests), and both replays need a trace fixture that reaches each
+> refusal they compare. T52 records this here without editing the QM tickets.
+>
+> **Note of 2026-12-15.** With T52's four mutants added, T56's cut gives the three mutant
+> shards 11, 11 and 10 patches, and the join counts 87 runs across 26 receipts (66 runs and
+> 1 receipt whole).
 
 ## Context
 
@@ -173,7 +211,10 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   its trigger is, and its guard held in `prev` for one of the records the trigger
   names.
 - `UnansweredStepChangesNothing`: when `fired` is empty the state equals `prev` and
-  nothing was handed back.
+  `answer` is never a success answer: either one of the four named refusals in reach
+  (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`), or `NoAnswer`
+  only on `StepInit` or a `StepPublish` waiting for `DeferBehindHeldVersion` (which
+  `QM07` removes; `StepPull` and `StepRelease` never hand back `NoAnswer`).
 - A ruling where the Allium is silent, as a property under a name of its own. The one
   such is `AnsweredStepIsByJoinedParty`, below.
 - A bound the Allium puts on the configuration, as a property over the constants under
@@ -370,7 +411,7 @@ is on `scripts/quint-exempt-paths.txt`), both `quint-part` and `quint` are skipp
 ([decision 0028](0028-ci-quint-exempt-paths.md)); a green `check` on such a pull request
 says nothing about the model or its base.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is nineteen of the forty-four;
+no mutant aims at would notice a wrong model, which today is nineteen of the forty-seven;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or
@@ -450,6 +491,15 @@ aimed at `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` aimed at
 fourth pull rule, the pull rules under "Consequences" are four: `LeaseHolderPullsWithinLease`
 says that a pull by a consumer with an active lease in `prev` fires none of the other
 three, where that section says "neither other pull rule".
+
+Note of 2026-12-12: T52 ([decision 0025](0025-caller-contract.md)) moved `Batch`,
+`Released` and `release` from list indices to `Lease.id`, added the four in-reach refusal
+variants (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`) to `Answer`,
+stated `PublishRefusals_RankOutOfRange` both ways and appended `PublishRefusals_EqualRank`,
+`LeaseActionRefusals_LeaseNotActive` and `LeaseActionRefusals_LeaseNotYours` at the end of
+the property list with four answer-only mutants. Counted from the parsed model, it now has
+11 rules, 47 properties, 11 witnesses and 32 mutants (28 distinct properties targeted by
+the 32 mutants, leaving 19 of the 47 with none).
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under

@@ -95,12 +95,13 @@ module pachinko {
 
   // Lease. `id` is the Allium's `Lease.id`, an integer above `last_lease_id`
   // when granted; without a clock the model does not form a UUIDv7 timestamp
-  // (see "Not yet modelled"). A batch and a release still name a lease by its
-  // index in `leases`, the order of granting, until T52 moves lease actions
-  // to `id`. An ended lease stays in the list, so an action can name one and
-  // properties over every granted lease can read it. Its consumer is the
-  // consumer id the pull sent: the Allium's `Lease.consumer` is a String, and
-  // nothing registers an id, so the state holds no consumer.
+  // (see "Not yet modelled"). `Batch`, `Released`, `StepRelease`,
+  // `LeaseNotActive` and `LeaseNotYours` name a lease by its `id`, and
+  // `release` looks it up in `leases` by `id`. An ended lease stays in the
+  // list, so an action can name one and properties over every granted lease
+  // can read it. Its consumer is the consumer id the pull sent: the Allium's
+  // `Lease.consumer` is a String, and nothing registers an id, so the state
+  // holds no consumer.
   type LeaseStatus = LeaseActive | LeaseReleased | LeaseExpired
   type Lease = { id: int, pocket: str, consumer: str, status: LeaseStatus }
 
@@ -130,7 +131,8 @@ module pachinko {
     | ReleaseRequeuesPocket
     | RequeueUnsettledRecord
 
-  // The step taken, with the arguments `step` chose.
+  // The step taken, with the arguments `step` chose (`StepRelease.lease` is a
+  // `Lease.id`, the Allium's `lease_id`).
   type Step =
     | StepInit
     | StepPublish({ tag: str, pocket: str, key: str, rank: int })
@@ -148,10 +150,17 @@ module pachinko {
   type PocketFate = FateQueued | FateIdle
 
   // What a step handed back. `Published` carries the outcome of a publish rule;
-  // `Batch` names its lease and its pocket, with its records in the order they
-  // were handed out (`expires_at` waits for the clock, QM09);
+  // `Batch` names its lease by id and its pocket, with its records in the order
+  // they were handed out (`expires_at` waits for the clock, QM09);
   // `NoPocketAvailable` and `NothingClaimed` name the consumer; `Released`
-  // carries the consumer, the lease and the pocket's fate.
+  // carries the consumer, the lease's id and the pocket's fate; the four
+  // refusal variants (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`,
+  // `LeaseNotYours`) carry the arguments that identify what was refused
+  // (decision 0025; `RecordNotHeld` and `MarkConflict` wait for ack and nack,
+  // QM06; `ConfigRefused` has no variant, since `init` is a successful start);
+  // `NoAnswer` answers a step no rule accepts that is not a refusal of this contract
+  // (`awaitsDeferBehindHeldVersion` before QM07 and unreachable restatement
+  // fallbacks).
   type Answer =
     | NoAnswer
     | Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })
@@ -159,6 +168,10 @@ module pachinko {
     | NoPocketAvailable({ consumer: str })
     | NothingClaimed({ consumer: str })
     | Released({ consumer: str, lease: int, pocket: PocketFate })
+    | RankOutOfRange({ pocket_key: str, record_key: str, rank: int })
+    | EqualRank({ pocket_key: str, record_key: str, rank: int })
+    | LeaseNotActive({ consumer: str, lease: int })
+    | LeaseNotYours({ consumer: str, lease: int })
 
   var state: State
 
@@ -295,10 +308,11 @@ module pachinko {
 
   // Four of the five rules that share the trigger, with disjoint guards. Every
   // Publish rule requires `valid_rank(rank)`, so a publish with a rank outside
-  // the signed 64-bit range (`-2^63` to `2^63 - 1`) is unanswered and changes
-  // nothing (`PublishRefusals`). No rule covers rank = stored rank, so that
-  // publish "is rejected and changes nothing, whatever its payload". No guard
-  // reads the payload, so none takes the tag.
+  // the signed 64-bit range (`-2^63` to `2^63 - 1`) is refused as
+  // `RankOutOfRange` and changes nothing (`PublishRefusals`). No rule covers
+  // rank = stored rank, so that publish is refused as `EqualRank` and changes
+  // nothing, whatever its payload (`PublishRefusals`). No guard reads the
+  // payload, so none takes the tag.
 
   // The signed 64-bit integer rank bound (`valid_rank` in
   // docs/specs/pachinko.allium): -2^63 to 2^63 - 1.
@@ -365,6 +379,21 @@ module pachinko {
   pure def payloadOf(tag: str, pocket: str, key: str, rank: int): Payload =
     { tag: tag, pocket: pocket, key: key, rank: rank }
 
+  // The refusal for an unanswered Publish step (`PublishRefusals`):
+  // `RankOutOfRange` first, then `EqualRank`; `NoAnswer` for a publish no rule
+  // answers that is not a refusal of this contract (`awaitsDeferBehindHeldVersion`
+  // before QM07).
+  pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+    if (not(valid_rank(rank)))
+      RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+    else if (s.records.keys().contains((pocket_key, record_key))) {
+      if (s.records.get((pocket_key, record_key)).rank == rank)
+        EqualRank({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+      else
+        NoAnswer
+    } else
+      NoAnswer
+
   action publish(tag: str, pocket: str, key: str, rank: int): bool =
     if (guard_PublishIntoNewPocket(state, pocket, key, rank)) {
       val entered = newAtBack(state, pocket)
@@ -429,7 +458,11 @@ module pachinko {
         fired' = Set(DropStalePublish),
         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeStale }),
       }
-    } else unanswered
+    } else all {
+      state' = state,
+      fired' = Set(),
+      answer' = publishRefusal(state, pocket, key, rank),
+    }
 
   // ---------------------------------------------------------------------------
   // Pull
@@ -579,7 +612,7 @@ module pachinko {
         fired' = Set(PullClaimsFrontPocket).union(if (chain.answered) Set(HoldRecord) else Set()),
         answer' = Batch({
           consumer: consumer,
-          lease: state.leases.length(),
+          lease: lease_id,
           pocket: pocket,
           records: handedOut(state, pocket, batch),
         }),
@@ -604,7 +637,7 @@ module pachinko {
         fired' = Set(PullWithinLease).union(if (chain.answered) Set(HoldRecord) else Set()),
         answer' = Batch({
           consumer: consumer,
-          lease: lease,
+          lease: state.leases[lease].id,
           pocket: pocket,
           records: handedOut(state, pocket, batch),
         }),
@@ -615,24 +648,50 @@ module pachinko {
   // Renew and release
   // ---------------------------------------------------------------------------
 
-  pure def guard_ReleaseRequeuesPocket(s: State, consumer: str, lease: int): bool = and {
-    // when: Release(queue, consumer, lease). The lease is one the state holds: an
-    // index past the list's end names a lease never issued.
-    0 <= lease,
-    lease < s.leases.length(),
-    // requires: lease.status = active
-    s.leases[lease].status == LeaseActive,
-    // requires: lease.consumer = consumer
-    s.leases[lease].consumer == consumer,
-    // let pocket = lease.pocket
-    // requires: pocket.status = leased
-    s.pockets.get(s.leases[lease].pocket).status == PocketLeased,
-    // requires: pocket.records.count > pocket.ending_records.count
-    pocket_records(s, s.leases[lease].pocket).size() > ending_records(s, s.leases[lease].pocket).size(),
+  // Lease{id: lease_id}: the index of the lease in `s.leases` with that id, or
+  // -1 when none has it. A fold, not `chooseSome` (see `frontPocket`).
+  pure def leaseById(s: State, lease_id: int): int =
+    s.leases.indices().fold(-1, (found, i) =>
+      if (s.leases[i].id == lease_id and (found == -1 or i < found)) i else found)
+
+  pure def guard_ReleaseRequeuesPocket(s: State, consumer: str, lease_id: int): bool = {
+    // when: Release(queue, consumer, lease_id)
+    // let lease = Lease{id: lease_id}
+    val lease = leaseById(s, lease_id)
+    // requires: exists lease
+    if (0 <= lease and lease < s.leases.length()) and {
+      // requires: lease.status = active
+      s.leases[lease].status == LeaseActive,
+      // requires: lease.consumer = consumer
+      s.leases[lease].consumer == consumer,
+      // let pocket = lease.pocket
+      // requires: pocket.status = leased
+      s.pockets.get(s.leases[lease].pocket).status == PocketLeased,
+      // requires: pocket.records.count > pocket.ending_records.count
+      pocket_records(s, s.leases[lease].pocket).size() > ending_records(s, s.leases[lease].pocket).size(),
+    } else false
   }
 
-  action release(consumer: str, lease: int): bool =
-    if (guard_ReleaseRequeuesPocket(state, consumer, lease)) {
+  // The refusal for an unanswered Release step (`LeaseActionRefusals`):
+  // `LeaseNotActive` first (no active lease has `lease_id`: never issued or
+  // ended), then `LeaseNotYours` (an active lease has `lease_id` and it is
+  // another consumer's); `NoAnswer` for the unreachable restatement fallbacks.
+  pure def releaseRefusal(s: State, consumer: str, lease_id: int): Answer = {
+    val lease = leaseById(s, lease_id)
+    if (0 <= lease and lease < s.leases.length()) {
+      if (s.leases[lease].status != LeaseActive)
+        LeaseNotActive({ consumer: consumer, lease: lease_id })
+      else if (s.leases[lease].consumer != consumer)
+        LeaseNotYours({ consumer: consumer, lease: lease_id })
+      else
+        NoAnswer
+    } else
+      LeaseNotActive({ consumer: consumer, lease: lease_id })
+  }
+
+  action release(consumer: str, lease_id: int): bool =
+    if (guard_ReleaseRequeuesPocket(state, consumer, lease_id)) {
+      val lease = leaseById(state, lease_id)
       val pocket = state.leases[lease].pocket
       val ended = {
         ...state,
@@ -643,9 +702,13 @@ module pachinko {
       all {
         state' = chain.reached,
         fired' = Set(ReleaseRequeuesPocket).union(if (chain.answered) Set(RequeueUnsettledRecord) else Set()),
-        answer' = Released({ consumer: consumer, lease: lease, pocket: FateQueued }),
+        answer' = Released({ consumer: consumer, lease: lease_id, pocket: FateQueued }),
       }
-    } else unanswered
+    } else all {
+      state' = state,
+      fired' = Set(),
+      answer' = releaseRefusal(state, consumer, lease_id),
+    }
 
   // ---------------------------------------------------------------------------
   // Lease end
@@ -690,10 +753,12 @@ module pachinko {
 
   // Every action over the whole of its domains, whatever the state holds, in an
   // instance that leaves no domain empty: every argument is chosen before any
-  // action, so an empty set leaves no step at all. The lease is chosen from the
-  // list's indices and the one index past its end, which stands for every lease
-  // never issued. `step` writes `last` from the arguments it chose, and `prev`;
-  // no action writes either.
+  // action, so an empty set leaves no step at all. The lease id is chosen from
+  // the ids of every lease in `state.leases` (active and ended) and one id
+  // never granted (`state.last_lease_id + 1`, guaranteed not a member of
+  // `state.leases` by `LeaseIdsBelowLast`, so it stands for every id never
+  // granted). `step` writes `last` from the arguments it chose, and `prev`; no
+  // action writes either.
   action step = {
     nondet tag = payloadTags.oneOf()
     nondet consumer = consumerIds.oneOf()
@@ -701,7 +766,8 @@ module pachinko {
     nondet key = recordKeys.oneOf()
     nondet rank = ranks.oneOf()
     nondet limit = pullLimits.oneOf()
-    nondet lease = state.leases.indices().union(Set(state.leases.length())).oneOf()
+    nondet lease_index = state.leases.indices().union(Set(state.leases.length())).oneOf()
+    val lease = if (lease_index < state.leases.length()) state.leases[lease_index].id else state.last_lease_id + 1
     any {
       all { publish(tag, pocket, key, rank), last' = StepPublish({ tag: tag, pocket: pocket, key: key, rank: rank }), prev' = state },
       all { pull(consumer, limit), last' = StepPull({ consumer: consumer, limit: limit }), prev' = state },
@@ -1047,12 +1113,13 @@ module pachinko {
             | Batch(batch) => and {
                 batch.consumer == taken.consumer,
                 // let lease = Lease{consumer: consumer, status: active}
-                0 <= batch.lease,
-                batch.lease < prev.leases.length(),
-                prev.leases[batch.lease].consumer == taken.consumer,
-                prev.leases[batch.lease].status == LeaseActive,
                 // let pocket = lease.pocket
-                batch.pocket == prev.leases[batch.lease].pocket,
+                prev.leases.indices().exists(l => and {
+                  prev.leases[l].id == batch.lease,
+                  prev.leases[l].consumer == taken.consumer,
+                  prev.leases[l].status == LeaseActive,
+                  batch.pocket == prev.leases[l].pocket,
+                }),
                 // let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
                 isOldestBatch(prev, batch.pocket, taken.limit, batch.records),
                 // ensures: for record in batch: Handed(pocket: pocket, record_key: record.key)
@@ -1110,10 +1177,8 @@ module pachinko {
                   // ensures: pocket.status = leased
                   state.pockets == prev.pockets.set(batch.pocket, { ...prev.pockets.get(batch.pocket), status: PocketLeased }),
                   batch.consumer == taken.consumer,
-                  // The lease is looked up in the resulting state.
-                  0 <= batch.lease,
-                  batch.lease < state.leases.length(),
-                  state.leases[batch.lease] == { id: state.last_lease_id, pocket: batch.pocket, consumer: taken.consumer, status: LeaseActive },
+                  // The batch names the newly created lease by its id.
+                  batch.lease == state.last_lease_id,
                   // let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
                   isOldestBatch(prev, batch.pocket, taken.limit, batch.records),
                   // ensures: for record in batch: Handed(pocket: pocket, record_key: record.key)
@@ -1201,81 +1266,83 @@ module pachinko {
 
   val effect_ReleaseRequeuesPocket = fired.contains(ReleaseRequeuesPocket) implies
     match last {
-      | StepRelease(taken) => and {
-          // The lease is one `prev` holds.
-          0 <= taken.lease,
-          taken.lease < prev.leases.length(),
-          // ensures: lease.status = released
-          // `lease.ended_at = at` and `ensures: queue.latest = at` are not
-          // written yet: the model has no clock.
-          state.leases == prev.leases.replaceAt(taken.lease, { ...prev.leases[taken.lease], status: LeaseReleased }),
-          // let pocket = lease.pocket
-          // let position = queue.next_position
-          // ensures: pocket.status = queued
-          // ensures: pocket.position = position
-          // `pocket.consecutive_expiries = 0` is not written yet: the field is not modelled.
-          state.pockets == prev.pockets.set(prev.leases[taken.lease].pocket, { status: PocketQueued, position: PositionAt(prev.next_position) }),
-          // ensures: queue.next_position = position + 1
-          state.next_position == prev.next_position + 1,
-          // ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: at)
-          // The rules that answer Freed say what becomes of a held record.
-          // Frame: no record comes or goes, and a record that was not held
-          // in the pocket is as it was.
-          state.records.keys() == prev.records.keys(),
-          prev.records.keys().forall(r => or {
-            r._1 == prev.leases[taken.lease].pocket and holds(prev, r),
-            state.records.get(r) == prev.records.get(r),
-          }),
-          // A record of the pocket that was held, unsettled and with nothing
-          // deferred has its Freed answered by RequeueUnsettledRecord: a
-          // release of such a record has that rule in `fired`. Said from
-          // `prev` and the ghosts, through no `guard_` definition.
-          prev.records.keys().exists(r => and {
-            r._1 == prev.leases[taken.lease].pocket,
-            match prev.records.get(r).status {
-              | RecordHeld(held) => and { held.mark == MarkUnsettled, held.deferred_position == NothingDeferred }
-              | RecordQueued => false
-            },
-          }) implies fired.contains(RequeueUnsettledRecord),
-          // Frame.
-          state.last_lease_id == prev.last_lease_id,
-          state.superseded == prev.superseded,
-          // ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
-          answer == Released({ consumer: taken.consumer, lease: taken.lease, pocket: FateQueued }),
-        }
+      | StepRelease(taken) =>
+          // let lease = Lease{id: lease_id}
+          // requires: exists lease
+          prev.leases.indices().exists(l => and {
+            prev.leases[l].id == taken.lease,
+            // ensures: lease.status = released
+            // `lease.ended_at = at` and `ensures: queue.latest = at` are not
+            // written yet: the model has no clock.
+            state.leases == prev.leases.replaceAt(l, { ...prev.leases[l], status: LeaseReleased }),
+            // let pocket = lease.pocket
+            // let position = queue.next_position
+            // ensures: pocket.status = queued
+            // ensures: pocket.position = position
+            // `pocket.consecutive_expiries = 0` is not written yet: the field is not modelled.
+            state.pockets == prev.pockets.set(prev.leases[l].pocket, { status: PocketQueued, position: PositionAt(prev.next_position) }),
+            // ensures: queue.next_position = position + 1
+            state.next_position == prev.next_position + 1,
+            // ensures: for record in pocket.held_records: Freed(lease: lease, record_key: record.key, ended_at: at)
+            // The rules that answer Freed say what becomes of a held record.
+            // Frame: no record comes or goes, and a record that was not held
+            // in the pocket is as it was.
+            state.records.keys() == prev.records.keys(),
+            prev.records.keys().forall(r => or {
+              r._1 == prev.leases[l].pocket and holds(prev, r),
+              state.records.get(r) == prev.records.get(r),
+            }),
+            // A record of the pocket that was held, unsettled and with nothing
+            // deferred has its Freed answered by RequeueUnsettledRecord: a
+            // release of such a record has that rule in `fired`. Said from
+            // `prev` and the ghosts, through no `guard_` definition.
+            prev.records.keys().exists(r => and {
+              r._1 == prev.leases[l].pocket,
+              match prev.records.get(r).status {
+                | RecordHeld(held) => and { held.mark == MarkUnsettled, held.deferred_position == NothingDeferred }
+                | RecordQueued => false
+              },
+            }) implies fired.contains(RequeueUnsettledRecord),
+            // Frame.
+            state.last_lease_id == prev.last_lease_id,
+            state.superseded == prev.superseded,
+            // ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
+            answer == Released({ consumer: taken.consumer, lease: taken.lease, pocket: FateQueued }),
+          })
       | _ => false
     }
 
   val effect_RequeueUnsettledRecord = fired.contains(RequeueUnsettledRecord) implies
     match last {
-      | StepRelease(taken) => and {
-          // The lease is one `prev` holds.
-          0 <= taken.lease,
-          taken.lease < prev.leases.length(),
-          // One Freed(lease, record_key, ended_at) for each record of the
-          // lease's pocket that was held, unsettled and with nothing deferred:
-          // the first row of the Allium's table, "queued, same position".
-          prev.records.keys().forall(r => r._1 == prev.leases[taken.lease].pocket implies
-            match prev.records.get(r).status {
-              | RecordHeld(held) => (held.mark == MarkUnsettled and held.deferred_position == NothingDeferred) implies
-                  (if (state.records.keys().contains(r))
-                    state.records.get(r) == {
-                      rank: prev.records.get(r).rank,
-                      payload: prev.records.get(r).payload,
-                      position: prev.records.get(r).position,
-                      // ensures: record.status = queued
-                      // ensures: record.held_rank = null
-                      // ensures: record.held_payload = null
-                      // ensures: record.mark = null
-                      // ensures: record.deferred_position = null
-                      // A queued record has none of the four.
-                      // `nacked_at = null` is not written yet: the model has no clock.
-                      status: RecordQueued,
-                    }
-                  else false)
-              | RecordQueued => true
-            }),
-        }
+      | StepRelease(taken) =>
+          // let lease = Lease{id: lease_id}
+          // requires: exists lease
+          prev.leases.indices().exists(l => and {
+            prev.leases[l].id == taken.lease,
+            // One Freed(lease, record_key, ended_at) for each record of the
+            // lease's pocket that was held, unsettled and with nothing deferred:
+            // the first row of the Allium's table, "queued, same position".
+            prev.records.keys().forall(r => r._1 == prev.leases[l].pocket implies
+              match prev.records.get(r).status {
+                | RecordHeld(held) => (held.mark == MarkUnsettled and held.deferred_position == NothingDeferred) implies
+                    (if (state.records.keys().contains(r))
+                      state.records.get(r) == {
+                        rank: prev.records.get(r).rank,
+                        payload: prev.records.get(r).payload,
+                        position: prev.records.get(r).position,
+                        // ensures: record.status = queued
+                        // ensures: record.held_rank = null
+                        // ensures: record.held_payload = null
+                        // ensures: record.mark = null
+                        // ensures: record.deferred_position = null
+                        // A queued record has none of the four.
+                        // `nacked_at = null` is not written yet: the model has no clock.
+                        status: RecordQueued,
+                      }
+                    else false)
+                | RecordQueued => true
+              }),
+          })
       | _ => false
     }
 
@@ -1334,10 +1401,11 @@ module pachinko {
       rule == RequeueUnsettledRecord,
       fired.contains(ReleaseRequeuesPocket),
       match last {
-        | StepRelease(taken) => and {
-            0 <= taken.lease,
-            taken.lease < prev.leases.length(),
-            held_records(prev, prev.leases[taken.lease].pocket).exists(r => guard_RequeueUnsettledRecord(prev, taken.lease, r._2)),
+        | StepRelease(taken) => {
+            val lease = leaseById(prev, taken.lease)
+            if (0 <= lease and lease < prev.leases.length())
+              held_records(prev, prev.leases[lease].pocket).exists(r => guard_RequeueUnsettledRecord(prev, lease, r._2))
+            else false
           }
         | _ => false
       },
@@ -1349,21 +1417,55 @@ module pachinko {
   val FiredMatchesGuards =
     if (fired.subseteq(rules)) rules.forall(rule => fired.contains(rule) iff (answers(rule, prev, last) or chained(rule))) else false
 
-  // A step no rule answers changes nothing and hands nothing back.
-  val UnansweredStepChangesNothing =
-    fired == Set() implies and { state == prev, answer == NoAnswer }
+  // The publish DeferBehindHeldVersion answers: valid_rank, above the stored
+  // rank, onto a held record with nothing deferred. The model has no rule for
+  // it yet, so no rule answers that publish. QM07 adds the rule and deletes
+  // this definition.
+  pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+    valid_rank(rank),
+    s.records.keys().contains((pocket_key, record_key)),
+    rank > s.records.get((pocket_key, record_key)).rank,
+    match s.records.get((pocket_key, record_key)).status {
+      | RecordHeld(held) => held.deferred_position == NothingDeferred
+      | RecordQueued => false
+    },
+  }
 
-  // ActionsNameTheirLease, for a release: one that names a lease never issued,
-  // or not active, or not the consumer's, is answered by no rule. Read from
-  // `prev`, through no `guard_` definition.
+  // A step no rule answers changes nothing and hands back either one of the
+  // four refusals in reach, or `NoAnswer` only on `StepInit` or a
+  // `StepPublish` waiting for `DeferBehindHeldVersion` (never on `StepPull`
+  // or `StepRelease`, and never a success answer). QM07 removes the deferral
+  // case.
+  val UnansweredStepChangesNothing =
+    fired == Set() implies and {
+      state == prev,
+      match answer {
+        | NoAnswer =>
+            match last {
+              | StepInit => true
+              | StepPublish(taken) => awaitsDeferBehindHeldVersion(prev, taken.pocket, taken.key, taken.rank)
+              | StepPull(taken) => false
+              | StepRelease(taken) => false
+            }
+        | RankOutOfRange(r) => true
+        | EqualRank(r) => true
+        | LeaseNotActive(r) => true
+        | LeaseNotYours(r) => true
+        | _ => false
+      },
+    }
+
+  // ActionsNameTheirLease, for a release: one that names a lease id never
+  // issued, or not active, or not the consumer's, is answered by no rule. Read
+  // from `prev`, through no `guard_` definition.
   val ActionsNameTheirLease_release =
     match last {
-      | StepRelease(taken) => fired != Set() implies and {
-          0 <= taken.lease,
-          taken.lease < prev.leases.length(),
-          prev.leases[taken.lease].status == LeaseActive,
-          prev.leases[taken.lease].consumer == taken.consumer,
-        }
+      | StepRelease(taken) => fired != Set() implies
+          prev.leases.indices().exists(l => and {
+            prev.leases[l].id == taken.lease,
+            prev.leases[l].status == LeaseActive,
+            prev.leases[l].consumer == taken.consumer,
+          })
       | _ => true
     }
 
@@ -1394,28 +1496,29 @@ module pachinko {
   // DeferBehindHeldVersion.
 
   // PublishRefusals, for RankOutOfRange: a publish whose rank is outside the
-  // signed 64-bit range is answered by no rule (and by
-  // UnansweredStepChangesNothing, changes nothing). Read from `last` and
-  // `fired`, through no `guard_` definition.
+  // signed 64-bit range is answered by no rule and hands back RankOutOfRange
+  // with the publish's pocket key, record key and rank, and nothing else hands
+  // back RankOutOfRange. Read from `last`, `fired` and `answer`, through no
+  // `guard_` definition and not through `publishRefusal`.
   val PublishRefusals_RankOutOfRange =
     match last {
-      | StepPublish(taken) => not(valid_rank(taken.rank)) implies fired == Set()
-      | _ => true
+      | StepPublish(taken) => {
+          val outOfRange = taken.rank < -9223372036854775808 or taken.rank > 9223372036854775807
+          match answer {
+            | RankOutOfRange(r) => and {
+                outOfRange,
+                fired == Set(),
+                r == { pocket_key: taken.pocket, record_key: taken.key, rank: taken.rank },
+              }
+            | _ => not(outOfRange)
+          }
+        }
+      | _ =>
+          match answer {
+            | RankOutOfRange(r) => false
+            | _ => true
+          }
     }
-
-  // The publish DeferBehindHeldVersion answers: valid_rank, above the stored
-  // rank, onto a held record with nothing deferred. The model has no rule for
-  // it yet, so no rule answers that publish. QM07 adds the rule and deletes
-  // this definition.
-  pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-    valid_rank(rank),
-    s.records.keys().contains((pocket_key, record_key)),
-    rank > s.records.get((pocket_key, record_key)).rank,
-    match s.records.get((pocket_key, record_key)).status {
-      | RecordHeld(held) => held.deferred_position == NothingDeferred
-      | RecordQueued => false
-    },
-  }
 
   // Part of NeverRefusedForCapacity. In any state, a publish with a rank in
   // range is answered by exactly one publish rule, unless the pocket has a
@@ -1592,11 +1695,12 @@ module pachinko {
                 prev.leases.indices().forall(l =>
                   (prev.leases[l].status == LeaseActive and prev.leases[l].pocket == batch.pocket)
                     implies prev.leases[l].consumer == taken.consumer),
-                0 <= batch.lease,
-                batch.lease < state.leases.length(),
-                state.leases[batch.lease].status == LeaseActive,
-                state.leases[batch.lease].pocket == batch.pocket,
-                state.leases[batch.lease].consumer == taken.consumer,
+                state.leases.indices().exists(l => and {
+                  state.leases[l].id == batch.lease,
+                  state.leases[l].status == LeaseActive,
+                  state.leases[l].pocket == batch.pocket,
+                  state.leases[l].consumer == taken.consumer,
+                }),
               }
             | _ => false
           }
@@ -1701,7 +1805,7 @@ module pachinko {
                   | RecordHeld(after) => and {
                       after.held_rank == before.held_rank,
                       after.held_payload == before.held_payload,
-                      ownMark(l, r._2) or after.mark == before.mark,
+                      ownMark(prev.leases[l].id, r._2) or after.mark == before.mark,
                     }
                   | RecordQueued => false
                 }
@@ -1718,7 +1822,7 @@ module pachinko {
       state.records.keys().forall(r => (and { r._1 == state.leases[l].pocket, holds(state, r), not(holds(prev, r)) }) implies
         match answer {
           | Batch(batch) => and {
-              batch.lease == l,
+              batch.lease == state.leases[l].id,
               batch.records.indices().exists(i => batch.records[i].key == r._2),
               match last {
                 | StepPull(taken) => taken.consumer == state.leases[l].consumer
@@ -1733,6 +1837,99 @@ module pachinko {
   // conjunct of a conjunction, under a `forall` too.
   val HeldSetStableUntilLeaseEnds =
     state.leases.indices().forall(l => if (heldSetKept(l)) heldSetGrowsByPull(l) else false)
+
+  // ---------------------------------------------------------------------------
+  // Named refusals (appended to keep the existing 44 properties' shard positions)
+  // ---------------------------------------------------------------------------
+
+  // PublishRefusals, for EqualRank: a publish whose rank is in the signed
+  // 64-bit range and equals the stored rank of that pocket and key is answered
+  // by no rule and hands back EqualRank with the publish's pocket key, record
+  // key and rank, and nothing else hands back EqualRank (so a deferral step
+  // awaiting QM07 cannot carry it). Read from `prev`, `last`, `fired` and
+  // `answer`, through no `guard_` definition and not through `publishRefusal`.
+  val PublishRefusals_EqualRank =
+    match last {
+      | StepPublish(taken) => {
+          val equalRank =
+            if (prev.records.keys().contains((taken.pocket, taken.key))) and {
+              -9223372036854775808 <= taken.rank,
+              taken.rank <= 9223372036854775807,
+              prev.records.get((taken.pocket, taken.key)).rank == taken.rank,
+            } else false
+          match answer {
+            | EqualRank(r) => and {
+                equalRank,
+                fired == Set(),
+                r == { pocket_key: taken.pocket, record_key: taken.key, rank: taken.rank },
+              }
+            | _ => not(equalRank)
+          }
+        }
+      | _ =>
+          match answer {
+            | EqualRank(r) => false
+            | _ => true
+          }
+    }
+
+  // LeaseActionRefusals, for LeaseNotActive (release): a release naming an id
+  // that no active lease in `prev.leases` has — whether never granted (not a
+  // member of `prev.leases`) or ended (whether the caller's or another
+  // consumer's) — is answered by no rule and hands back LeaseNotActive with
+  // the caller's consumer id and the lease id, and nothing else hands back
+  // LeaseNotActive. Read from `prev`, `last`, `fired` and `answer`, through no
+  // `guard_` definition and not through `releaseRefusal`.
+  val LeaseActionRefusals_LeaseNotActive =
+    match last {
+      | StepRelease(taken) => {
+          val notActive = not(prev.leases.indices().exists(l =>
+            prev.leases[l].id == taken.lease and prev.leases[l].status == LeaseActive))
+          match answer {
+            | LeaseNotActive(r) => and {
+                notActive,
+                fired == Set(),
+                r == { consumer: taken.consumer, lease: taken.lease },
+              }
+            | _ => not(notActive)
+          }
+        }
+      | _ =>
+          match answer {
+            | LeaseNotActive(r) => false
+            | _ => true
+          }
+    }
+
+  // LeaseActionRefusals, for LeaseNotYours (release): a release naming the id
+  // of an active lease in `prev.leases` whose consumer is not the caller is
+  // answered by no rule and hands back LeaseNotYours with the caller's
+  // consumer id and the lease id, and nothing else hands back LeaseNotYours.
+  // Read from `prev`, `last`, `fired` and `answer`, through no `guard_`
+  // definition and not through `releaseRefusal`.
+  val LeaseActionRefusals_LeaseNotYours =
+    match last {
+      | StepRelease(taken) => {
+          val notYours = prev.leases.indices().exists(l => and {
+            prev.leases[l].id == taken.lease,
+            prev.leases[l].status == LeaseActive,
+            prev.leases[l].consumer != taken.consumer,
+          })
+          match answer {
+            | LeaseNotYours(r) => and {
+                notYours,
+                fired == Set(),
+                r == { consumer: taken.consumer, lease: taken.lease },
+              }
+            | _ => not(notYours)
+          }
+        }
+      | _ =>
+          match answer {
+            | LeaseNotYours(r) => false
+            | _ => true
+          }
+    }
 
   // ---------------------------------------------------------------------------
   // Witnesses
@@ -1752,23 +1949,24 @@ module pachinko {
 
   // A release that names an ended lease of the consumer's own, while the same
   // consumer holds the same pocket again under a later, active lease (one
-  // granted after the lease named), and that no rule answered. Not a property:
-  // a run shows it reached. It reads no guard.
+  // granted after the lease named), and that is refused as LeaseNotActive.
+  // Not a property: a run shows it reached. It reads no guard.
   val staleReleaseRefused =
     match last {
-      | StepRelease(taken) => and {
-          0 <= taken.lease,
-          taken.lease < prev.leases.length(),
-          prev.leases[taken.lease].status != LeaseActive,
-          prev.leases[taken.lease].consumer == taken.consumer,
-          prev.leases.indices().exists(later => and {
-            later > taken.lease,
-            prev.leases[later].status == LeaseActive,
-            prev.leases[later].consumer == taken.consumer,
-            prev.leases[later].pocket == prev.leases[taken.lease].pocket,
-          }),
-          fired == Set(),
-        }
+      | StepRelease(taken) =>
+          prev.leases.indices().exists(old => and {
+            prev.leases[old].id == taken.lease,
+            prev.leases[old].status != LeaseActive,
+            prev.leases[old].consumer == taken.consumer,
+            prev.leases.indices().exists(later => and {
+              later > old,
+              prev.leases[later].status == LeaseActive,
+              prev.leases[later].consumer == taken.consumer,
+              prev.leases[later].pocket == prev.leases[old].pocket,
+            }),
+            fired == Set(),
+            answer == LeaseNotActive({ consumer: taken.consumer, lease: taken.lease }),
+          })
       | _ => false
     }
 

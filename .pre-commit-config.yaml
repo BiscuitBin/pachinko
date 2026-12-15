@@ -48,6 +48,17 @@ repos:
         pass_filenames: false
         files: ^(README\.md|SECURITY\.md|docs/|pyproject\.toml$)
 
+      # `always_run` because a commit that only deletes an SVG passes a `files`
+      # filter nothing, so the hook would skip instead of catching the missing
+      # file; named by path rather than through `pixi run` so an `always_run`
+      # hook cannot start an environment install on a commit.
+      - id: diagrams
+        name: Handbook diagrams
+        entry: .pixi/envs/default/bin/python scripts/diagrams.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: validate-agents
         name: Agent instruction contract
         entry: pixi run --frozen bg-validate-agents

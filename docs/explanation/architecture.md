@@ -242,7 +242,8 @@ when the lease ends, by release or by lapse. Behind `testing`,
 `TickCost`, the entries the tick read to find what was due.
 
 **The lease actions and fencing.** `ack`, `nack`, `renew` and `release` each name the
-lease they act under, and check, in the order of the rules' `requires` and before any
+lease they act under, and check, in `LeaseActionRefusals` order
+([decision 0025](../decisions/0025-caller-contract.md)) and before any
 effect, that the lease is in the active registry, that it is the consumer's, and, for
 ack and nack, that its pocket holds the record and that the
 record is not already marked the other way. A refused action changes nothing, its

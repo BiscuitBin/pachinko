@@ -1,0 +1,19 @@
+# mutant: releaseRefusal checks lease ownership before active status, so a release of an ended foreign lease answers LeaseNotYours instead of LeaseNotActive
+# instance: pachinko_walk
+# property: LeaseActionRefusals_LeaseNotActive
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -674,10 +674,10 @@
+   pure def releaseRefusal(s: State, consumer: str, lease_id: int): Answer = {
+     val lease = leaseById(s, lease_id)
+     if (0 <= lease and lease < s.leases.length()) {
+-      if (s.leases[lease].status != LeaseActive)
+-        LeaseNotActive({ consumer: consumer, lease: lease_id })
+-      else if (s.leases[lease].consumer != consumer)
++      if (s.leases[lease].consumer != consumer)
+         LeaseNotYours({ consumer: consumer, lease: lease_id })
++      else if (s.leases[lease].status != LeaseActive)
++        LeaseNotActive({ consumer: consumer, lease: lease_id })
+       else
+         NoAnswer
+     } else

@@ -37,7 +37,7 @@ from pachinko_double.model import (
 from pachinko_double.publish import PUBLISH, PocketTouched, Publish
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRankRefused
+from pachinko_double.refusals import EqualRank
 from pachinko_double.rules import Registry, dispatch
 
 from .fixtures import (
@@ -167,7 +167,7 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
         publish(queue, "pk", "k", 3, b"v3")
         self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.STALE)
         self.assertEqual(queue.snapshot().superseded, (shed_at(T0, 2, b"v2", ShedReason.STALE),))
-        refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 3, b"again"))
+        refusal = refused(self, queue, EqualRank, lambda: publish(queue, "pk", "k", 3, b"again"))
         named = (refusal.pocket_key, refusal.record_key, refusal.rank)
         self.assertEqual(named, ("pk", "k", 3), "against the latest rank")
         kept = record(queue, "pk", "k")
@@ -177,7 +177,7 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
     # scenario: S083
     def test_publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferred_then_stale(self) -> None:
         queue, _, _, _ = held_and_marked(Mark.UNSETTLED)
-        refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 1, b"again"))
+        refusal = refused(self, queue, EqualRank, lambda: publish(queue, "pk", "k", 1, b"again"))
         self.assertEqual(refusal.rank, 1, "nothing deferred: the held rank is the stored rank")
         arrival = queue.snapshot().next_position
         publish(queue, "pk", "k", 3, b"v3")
@@ -210,7 +210,7 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
         self.assertIs(queue.publish("pk", "k", 5, b"v5"), PublishOutcome.SUPERSEDED)
         v3 = shed_at(T0 + 30, 3, b"v3", ShedReason.SUPERSEDED)
         self.assertEqual(queue.snapshot().superseded, (v3,), "a second higher sheds v3 at once")
-        refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 5, b"again"))
+        refusal = refused(self, queue, EqualRank, lambda: publish(queue, "pk", "k", 5, b"again"))
         self.assertEqual(refusal.rank, 5, "equal")
         self.assertIs(queue.publish("pk", "k", 4, b"v4"), PublishOutcome.STALE)
         state = queue.snapshot()
