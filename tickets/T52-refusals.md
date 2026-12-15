@@ -1780,8 +1780,25 @@ patches change only their context lines. With comments stripped, the merged mode
 same as the tree `c9677bc` verified (`diff` prints nothing). All 32 patches still apply
 (`git apply --check`), and `just check-quint` passes. The follow-up's two new checks in
 `double/tests/test_coverage.py` pass with this ticket's S115 and its triggers by id
-(`just python-double`: `Ran 329 tests`, `OK`). `SCENARIO_COUNT` stays at 113. T36, T56 and
-QM23 had not landed.
+(`just python-double`: `Ran 329 tests`, `OK`). `SCENARIO_COUNT` stays at 113.
+
+Later on 2026-12-15 it moved to `23f2ebb`, T56 (pull request 97), which was merged at
+`c2862b7`. The conflicts were the counts in decision 0022 and
+`docs/how-to/work-with-the-specs.md`. Decision 0022 keeps both dated notes and adds what T56's
+cut gives with 32 mutants. The how-to now reads 47 properties, 32 mutants and 66 runs, and in
+CI 87 runs across 26 receipts. `quint/verify.txt` sets `pachinko_walk mutant-shards=3`, and
+the manager ran each mutant part at `c2862b7` with the merged `scripts/verify-quint.sh`. Every
+part exits 0, and all 32 mutants are caught, the four `t52-*` by the properties they name:
+
+```text
+verify-quint: quint: part pachinko_walk.mutants-1of3 done in 235 s: 11 runs; a receipt, not a verdict
+verify-quint: quint: part pachinko_walk.mutants-2of3 done in 213 s: 11 runs; a receipt, not a verdict
+verify-quint: quint: part pachinko_walk.mutants-3of3 done in 183 s: 10 runs; a receipt, not a verdict
+```
+
+The pass shards and the witnesses were not rerun locally after this merge. The CI run on
+pull request 104 runs all 26 parts and the join. `just check` at `c2862b7`: `All checks passed
+and the worktree is unchanged.` QM23 had not landed.
 
 #### Verification at the close (`1d46a5f`)
 
@@ -1849,7 +1866,8 @@ Properties timed alone on the same tree, each `exit 0`: `PublishRefusals_RankOut
   about 1160 s on the slowest of those runners, against a ceiling of 1200 s. That is under the
   ceiling, by less than one runner's spread from the next.
 - T56 (pull request 97) cuts that leg in three and QM23's branch in four. Either removes the
-  risk, so the manager recommends that one of them lands first. `.github/workflows/ci.yml` is
+  risk, so the manager recommends that one of them lands first. T56 landed first: see "The
+  closing merge". `.github/workflows/ci.yml` is
   not this ticket's to change (Stop 1).
 
 #### Departures from the ticket's text
@@ -1866,9 +1884,9 @@ Properties timed alone on the same tree, each `exit 0`: `PublishRefusals_RankOut
 
 ### Handed back
 
-- **T56 and QM23:** each conflicts with this branch in two files only, decision 0022 and
-  `docs/how-to/work-with-the-specs.md` (`git merge-tree`, 2026-12-13), where all three restate
-  the counts. Whichever lands later restates them and runs `just verify-quint` again.
+- **QM23:** its branch conflicts with this one in decision 0022 and
+  `docs/how-to/work-with-the-specs.md` (`git merge-tree`, 2026-12-13), where both restate the
+  counts. Whichever lands later restates them and runs `just verify-quint` again.
 - **QM23:** its `qm23-release-frees-other-leases.patch` applies cleanly to this ticket's model
   (`git apply --check`, `exit 0`). It has not been run against it.
 - **QM07** models the deferral, and then removes the one publish that
