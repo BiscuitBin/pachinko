@@ -1772,8 +1772,16 @@ double exit 0
 #### The closing merge
 
 `origin/quint-spec` moved once while this ticket ran, to `5d4b9fb` (T47), and was merged at
-`3bb59dd`, before T52-2 and T52-3. At the close (2026-12-13) it still stands at `5d4b9fb`,
-so there was nothing more to merge. T36, T56 and QM23 had not landed.
+`3bb59dd`, before T52-2 and T52-3. On 2026-12-15 it had moved to `8137c37`, the T47
+follow-up (pull request 101), which was merged at `5e1d6cb`. In `quint/pachinko.qnt` the
+follow-up adds `queue` to the trigger comments and changes nothing else. The one conflict was
+`guard_ReleaseRequeuesPocket`, where this branch's release by id was kept. Its five mutant
+patches change only their context lines. With comments stripped, the merged model is the
+same as the tree `c9677bc` verified (`diff` prints nothing). All 32 patches still apply
+(`git apply --check`), and `just check-quint` passes. The follow-up's two new checks in
+`double/tests/test_coverage.py` pass with this ticket's S115 and its triggers by id
+(`just python-double`: `Ran 329 tests`, `OK`). `SCENARIO_COUNT` stays at 113. T36, T56 and
+QM23 had not landed.
 
 #### Verification at the close (`1d46a5f`)
 
@@ -1871,8 +1879,8 @@ Properties timed alone on the same tree, each `exit 0`: `PublishRefusals_RankOut
   which the Rust `Rank` cannot hold, and both need a fixture that reaches each refusal.
 - **T60** waited on this ticket and places `InvalidRecordName` in `PublishRefusals`, between
   `RankOutOfRange` and `EqualRank`.
-- **`quint/pachinko.qnt`:** trigger comments older than T47, outside
-  `guard_ReleaseRequeuesPocket`, still omit `queue` from their `when:` (T52-2 `C01`).
+- **`quint/pachinko.qnt`:** the trigger comments that omitted `queue` (T52-2 `C01`) were
+  fixed by the T47 follow-up merged at `5e1d6cb`.
 
 ## Open points
 
