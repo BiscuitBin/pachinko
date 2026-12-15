@@ -304,11 +304,13 @@ What hurts and honest limits:
   `TraceContextPropagator`:
   - **Version `00` `trace-flags` above `02`:** the extractor rejects the **entire**
     context, so the origin link is lost completely.
-  - **Empty or whitespace-padded `tracestate` members:** the parser drops **only** the
-    `tracestate` vendor state, while `trace_id` and `span_id` (and therefore the origin
-    span link) survive.
-  Consumers relying on that SDK version will see those drops on non-canonical valid inputs
-  unless they upgrade or pre-normalise.
+  - **`tracestate` parse errors (for example an interior empty member or whitespace-padded
+    members):** the pinned SDK drops all `tracestate` vendor state **only** when
+    `tracestate` parsing returns an error, while `trace_id` and `span_id` (and therefore
+    the origin span link) survive; a trailing empty member (`"v=x,"`) is tolerated and
+    `v=x` is kept.
+  Consumers relying on that SDK version will see those drops on affected non-canonical
+  valid inputs unless they upgrade or pre-normalise.
 - **Uncapped lease read replies.** Because `GET /consumers/{consumer_id}/lease` returns
   the whole held set uncapped, a consumer that pulls many batches under one active lease
   receives a response whose trace JSON scales with the held set (worst case per held

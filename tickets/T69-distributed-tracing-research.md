@@ -1510,6 +1510,13 @@ exit "$fail"
   `400` in the route check) for characters after the 55-byte prefix of a future-version
   `traceparent`. Both rulings are recorded in Decision `0033`,
   `docs/explanation/distributed-tracing.md` and `T70`.
+- **Inward-only guard scope limit (`T69-2` round 2 `B06`):** `T69`'s Verification
+  inward-only guard over `docs/explanation/distributed-tracing.md` misses bare email
+  autolinks and Markdown links split across lines; the guard is intentionally not widened
+  here. Direct inspection by eye of `docs/explanation/distributed-tracing.md` confirmed
+  that no bare email autolink and no outward link split across lines exists on the page
+  today (the only `@` on the page is `@guarantee TickReportsLeasesAndCounts`, and the
+  only wrapped link label points to an inward `#` heading on the same page).
 
 ## Hand-back notes
 
@@ -3041,8 +3048,9 @@ Quoted verbatim from the maintainer's Stop 5 answers on 2026-12-15:
     stored uninterpreted, any other character refused `400` in the route check) and drop
     the question from `T70` step 2.
   - `M03` (medium, valid): Case 2 no longer says a consumed version keeps `O_A`.
-  - `M04` (medium, valid): closing lint and gate are quoted below, `tickets/README.md`
-    included.
+  - `M04` (medium, valid): the closing shell-fence lint (`tickets/README.md` included) and
+    closing gate are listed under `MANAGER TO RUN` below and will be quoted under their
+    commit once run.
   - `M05` (medium, valid): the KIP-714 attribution and the `redisotel` tag date are removed
     from `docs/explanation/prior-art.md`; no URL changed.
   - `M06` (medium, valid): the missing second round before Stop 5 is recorded below.
@@ -3067,8 +3075,8 @@ Quoted verbatim from the maintainer's Stop 5 answers on 2026-12-15:
   (`checked 2 fences across 2 in-scope files (0 done skipped)`); `just check-docs` exited
   `0` (`Validated 59 pages and 60 canonical topics.`); `just check` exited `0`, ending
   `All checks passed and the worktree is unchanged.` The command listed in step 13's entry
-  above left out `tickets/README.md`. These fixes change both fences, so the runs after
-  them, quoted below, replace these.
+  above left out `tickets/README.md`. These fixes change both fences, so the final runs
+  listed under `MANAGER TO RUN` below will replace these once quoted under their commit.
 - **R2, the review before Stop 5 had no second round (`M06`):** that review found four valid
   HIGH findings, and its fixes (`02ee7b2`, and the `T70` draft committed at `bec5885`) went
   to Stop 5 without the further review over the fix diff that `CONVENTIONS.md` §14 asks for.
@@ -3115,10 +3123,128 @@ Quoted verbatim from the maintainer's Stop 5 answers on 2026-12-15:
     still refused a missing `traceparent`, an unknown field and duplicate keys.
   - The existing batch body and row, copied field for field, accepted
     `{"records":[["p","k",1,"YQ=="]]}`. This was a decode, not a request to the service.
-- **MANAGER TO RUN (at the commit holding these fixes, while `status: todo`):**
+- **MANAGER TO RUN (at `202696c`, while `status: todo`, before round 2):**
   - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md` (its count
     is `T69`'s own)
   - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md tickets/T70-trace-context-propagation.md tickets/README.md`
   - `just check-docs`
   - `just check`
   - checkpoint `T69-2` round 2 over the fix diff (`M01` was a valid HIGH)
+
+### Merge of `origin/quint-spec` (`23f2ebb`) and Checkpoint T69-2 round 2 (2026-12-15; `status: todo`)
+
+- **Authorised exact-ref fetches and collision check (2026-12-15):**
+  - `git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec'` exited `0`
+    (`origin/quint-spec` moved from `5d4b9fb` to `23f2ebb` /
+    `23f2ebb9f2f1ea84ee41b9aebbcc610480f40e45`).
+  - `git fetch origin '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'`
+    exited `0` (`origin/spike/t69-trace-propagation` remains at `46b28f1` /
+    `46b28f1a0420888a6dcb4c06c725b4b7120fc622`).
+  - Re-checked collisions on `origin/quint-spec` (`23f2ebb`): `0033`, `T70` and `T71` stay
+    **free** (`git ls-tree` over `docs/decisions` and `tickets`, and `git show` over
+    `docs/manifest.yml`, `docs/decisions/README.md` and `tickets/README.md` return zero
+    hits for `0033`, `T70` or `T71`).
+- **Merge commit `0d205a7` (`origin/quint-spec` `23f2ebb` into
+  `ticket/t69-distributed-tracing-research`; no rebase, no force-push):**
+  - `docs/explanation/prior-art.md` and `tickets/README.md` (`T56` updated to `done`)
+    auto-merged cleanly.
+  - Resolved merge conflicts in `docs/decisions/README.md` (keeping both `Decision 0028`
+    and `Decision 0033` in the table and under `## The numbering`, with
+    `The next decision is 0036`) and `docs/manifest.yml` (keeping both `0028` and `0033`,
+    `60` pages, valid JSON).
+  - Protected paths match `origin/quint-spec` (`23f2ebb`) byte for byte
+    (`git diff --cached --quiet origin/quint-spec -- docs/specs crates quint double Cargo.toml Cargo.lock`
+    exited `0`), and `git diff --no-renames --name-only origin/quint-spec...HEAD` lists
+    only the 9 allowed files.
+- **Moved facts from `5d4b9fb..23f2ebb` (`T47` follow-up `8137c37` PR #101 and `T56`
+  `23f2ebb` PR #97) reconciled:**
+  - **`T56` (`done`, Decision `0028`):** landed
+    `docs/decisions/0028-ci-quint-exempt-paths.md`, `scripts/ci_quint_exempt.py`,
+    `scripts/quint-exempt-paths.txt`, `scripts/tests/test_ci_quint_exempt.py`,
+    `just ci-changes` and gate 22 `just test-ci-changes` (`just check` now has 23 gates).
+    CI's `changes` job skips `quint-part` and `quint` on a `pull_request` only when every
+    changed path is listed on `scripts/quint-exempt-paths.txt` (so `T69`'s PR skips
+    Quint, whereas `T70` edits `quint/` and runs all Quint legs; under Decision `0028`'s
+    maintenance rule, any change making a Quint job read an exempt path removes it from
+    `scripts/quint-exempt-paths.txt` and updates `scripts/tests/test_ci_quint_exempt.py`
+    together).
+  - **Quint mutant sharding (`QM17`, landed in `T56`):** `quint/verify.txt` now carries
+    `pachinko_walk mutant-shards=3` alongside `max-steps=5` and `pass-shards=22`, moving
+    `.github/workflows/ci.yml`'s `quint-part` matrix from `24` to `26` legs (`22` pass
+    shards, `1` witnesses, `3` mutant shards); changing either `pass-shards` or
+    `mutant-shards` updates `.github/workflows/ci.yml` in the same ticket.
+  - **`T67` and `T68` unblocked:** both (`depends_on: [T56]`, `status: todo` at `23f2ebb`)
+    are now unblocked; `T70` re-checks both at step 1 if either lands before pickup.
+  - **Decisions numbering and manifest:** `docs/decisions/README.md` adds `Decision 0028`
+    and advances the next free decision number to `0036` (`0029` and `0032` stay free);
+    `docs/manifest.yml` lists `60` pages.
+  - **`T47` follow-up (`8137c37`, PR #101):** updated trigger signatures in
+    `quint/pachinko.qnt`, five `quint/mutants/*.patch` files,
+    `double/tests/test_coverage.py` and `docs/explanation/prior-art.md` to pass `queue`
+    (`Publish(queue, pocket_key, record_key, rank, payload)`).
+  - **Pages reconciled:** updated `tickets/T70-trace-context-propagation.md` (`What exists
+    today`, `Open details` item 3, `The other tickets`, `Risks`, `Files touched`, steps
+    1–3, `Acceptance criteria` and `Open points`); confirmed
+    `docs/decisions/0033-distributed-tracing-context-propagation.md`,
+    `docs/explanation/distributed-tracing.md` and `docs/explanation/prior-art.md` (which
+    auto-merged `T47` follow-up's trigger update) hold no stale claims from
+    `5d4b9fb..23f2ebb`, and zero outward URLs in `docs/explanation/prior-art.md` changed
+    since `58b2f27`.
+- **Checkpoint `T69-2` adversarial review (round 2, at `202696c`):**
+  - **Harness, models and triage:** four read-only reviews over `202696c` by **Codex Sol**
+    (`gpt-6.2-sol`) and **Codex Astra** (`gpt-6-astra`), both lenses each; manager inline
+    triage against the tree.
+  - **Counts and status:** all four reviewers confirm **`M01` is fixed**; **`0` new HIGH**
+    findings; both `CONVENTIONS.md` §14 review rounds are now used, so no third round runs.
+    Eight inline-triage items (`M04/B08` and `B01`–`B07`), all `8` valid: `7` applied
+    directly (`M04/B08`, `B01`–`B05`, `B07`) and `1` recorded in `## Open points` (`B06`).
+  - **Maintainer rulings of 2026-12-15:** all three (`"Allow the edits (Recommended)"` for
+    Part C, `"Refuse with 400 (Recommended)"` for explicit `"tracestate": null`, and
+    `"Header-safe ASCII only (Recommended)"` for future-version `traceparent` suffix
+    characters) are quoted verbatim in the round-1 section above.
+  - **Per-item actions:**
+    - `M04/B08` (valid, applied in `T69`): rewrote the two premature `"quoted below"`
+      claims in the round-1 section so closing lint and gate results are listed only under
+      `MANAGER TO RUN` until run and quoted under their commit.
+    - `B01` (valid, applied in `T70`): Step 0 sets and exports `T70_BASE`; every shell use
+      in Step 0, Step 7, Acceptance and Verification is written `"${T70_BASE:?}"`; Step 7's
+      `T70-3` spike provenance review requires `git diff "${T70_BASE:?}...HEAD"` to be
+      non-empty before comparing against the spike range.
+    - `B02` (valid, applied in `T70`): named existing positional JSON array acceptance on
+      derived request structs (`PublishBody`, `BatchBody`, `BatchRow` and sibling request
+      structs — today's service behaviour, not `T69`'s to change) as Open detail item 5 to
+      settle with the maintainer at `T70`'s Stop 1 (Step 2), and required that a positional
+      array `PUT` body or `POST /records` batch row cannot set `trace_context` (map-only
+      decoder or explicit rejection, with rejection tests on both `PUT` and
+      `POST /records`).
+    - `B03/M10a` (valid, applied in `T70`): replaced the `"/records/{*name}"` path-string
+      grep with behavioural verification of `T60`'s `PUT` route — requiring `T60`'s own
+      multi-segment `PUT` HTTP test (`T60_PUT_TEST`) to exist on `"${T70_BASE:?}"` and pass
+      (`1 passed`) via `cargo test --locked -p pachinko --all-features --test http -- --exact "${T60_PUT_TEST:?}"`,
+      keeping the strict frontmatter `status: done` check beside it.
+    - `B04/M11` (valid, applied in `T70`): extended `T70`'s landed-docs guard (and Step 6
+      instructions) to also catch `cannot attach trace fields outside .payload.` in
+      `docs/explanation/distributed-tracing.md` and `waits on .T60.` in
+      `docs/decisions/0033-distributed-tracing-context-propagation.md`.
+    - `B05/M10b` (valid, applied in `T70`): hardened `frontmatter_status()` in `T70`
+      Verification to require line 1 `---`, a closing `---`, a single `status:` key with
+      horizontal whitespace after `:`, and a status value of exact `done`.
+    - `B06` (valid, recorded in `T69` `## Open points`; guard intentionally not widened):
+      recorded that `T69`'s Verification inward-only guard misses bare email autolinks and
+      Markdown links split across lines, and confirmed by direct inspection by eye of
+      `docs/explanation/distributed-tracing.md` that neither exists on the page today.
+    - `B07` (valid, applied in Decision `0033` and `T70`): refined the
+      `opentelemetry_sdk 0.31.0` vendor-state loss note so it states accurately that the
+      pinned SDK drops all vendor state only when `tracestate` parsing returns an error,
+      while a trailing empty member (`"v=x,"`) is tolerated and `v=x` is kept.
+- **Status and `MANAGER TO RUN` (at this commit, while `status: todo`, before setting
+  `done`):**
+  - `status:` remains **`todo`** in `tickets/T69-distributed-tracing-research.md`,
+    `tickets/T70-trace-context-propagation.md` and `tickets/README.md`.
+  - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md`
+  - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md tickets/T70-trace-context-propagation.md tickets/README.md`
+  - `just check-docs`
+  - `just check`
+  - Once the manager returns the passing outputs, quote them under their commit, set
+    `status: done` in `tickets/T69-distributed-tracing-research.md` and `tickets/README.md`,
+    and push the final commit.
