@@ -1271,7 +1271,7 @@ grep -E -c '"path":[[:space:]]*"explanation/distributed-tracing\.md"' docs/manif
 if [ "$rc" -ne 0 ]; then fail=1; fi
 grep -F -c '](explanation/distributed-tracing.md)' docs/README.md; rc=$?; echo "docs README link: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
-scheme_hits=$(grep -n -i -E '\]\([[:space:]]*<?([a-z][a-z0-9+.-]*:|//)|\]\([^)]*&(#|[a-z]+;)|^[[:space:]]{0,3}\[[^]]+\]:[[:space:]]*(<?[a-z][a-z0-9+.-]*:|<?//|[^[:space:]]*&#|$)|(href|src)[[:space:]]*=[[:space:]]*["'"'"']?([a-z][a-z0-9+.-]*:|//)|<[a-z][a-z0-9+.-]*:[^>[:space:]]*>' docs/explanation/distributed-tracing.md)
+scheme_hits=$(grep -n -i -E '\]\([[:space:]]*<?([a-z][a-z0-9+.-]*:|//)|\]\([^)]*&(#|[a-z]+;)|^[[:space:]]{0,3}\[[^]]+\]:[[:space:]]*(<?[a-z][a-z0-9+.-]*:|<?//|[^[:space:]]*&#|$)|(href|src)[[:space:]]*=[[:space:]]*["'"'"']?([a-z][a-z0-9+.-]*:|//)|<[a-z][a-z0-9+.-]*:[^>[:space:]]*>|<[^<>@[:space:]]+@[^<>@[:space:]]+>' docs/explanation/distributed-tracing.md)
 scheme_rc=$?
 printf '%s\n' "$scheme_hits"
 if [ "$scheme_rc" -eq 1 ] && [ -z "$scheme_hits" ]; then echo "inward-only URI-scheme guard: exit 0"; else echo "inward-only URI-scheme guard: exit 1 (rc=$scheme_rc)"; fail=1; fi
@@ -1381,6 +1381,16 @@ fi
 # tested_spike_sha; if spike_pushed=no (declined at Stop 3), skip remote checks and state so.
 # In both cases, every commit in fork_sha..tested_spike_sha (non-empty) must be an ancestor of
 # neither ticket HEAD nor origin/quint-spec (merge-base exits 1 for every commit; 0 or >=2 fails).
+# The spike ref is fetched before any spike object is resolved, so a single-branch clone has it.
+fetch_spike_rc=0
+if [ "$spike_pushed" = yes ]; then
+  git fetch origin '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'
+  fetch_spike_rc=$?; echo "git fetch spike ref: exit $fetch_spike_rc"
+fi
+# A shallow boundary hides ancestors, so merge-base would answer 1 for a real one: require full history.
+shallow=$(git rev-parse --is-shallow-repository)
+shallow_rc=$?; echo "shallow repository: '${shallow}' (exit $shallow_rc, want false)"
+if [ "$shallow_rc" -ne 0 ] || [ "$shallow" != false ]; then fail=1; fi
 fork_full=$(git rev-parse --verify "${fork_sha}^{commit}")
 fork_rc=$?
 tested_full=$(git rev-parse --verify "${tested_spike_sha}^{commit}")
@@ -1394,8 +1404,6 @@ if [ "$fork_rc" -eq 0 ] && [ "$tested_rc" -eq 0 ]; then
   if [ "$fork_head_rc" -eq 0 ]; then echo "fork is ancestor of ticket HEAD: exit 0"; else echo "fork is ancestor of ticket HEAD: exit 1 (rc=$fork_head_rc)"; fail=1; fi
 fi
 if [ "$spike_pushed" = yes ]; then
-  git fetch origin '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'
-  fetch_spike_rc=$?; echo "git fetch spike ref: exit $fetch_spike_rc"
   remote_line=$(git ls-remote --exit-code origin refs/heads/spike/t69-trace-propagation)
   remote_rc=$?
   remote_sha=${remote_line%%[[:space:]]*}
@@ -1491,6 +1499,17 @@ exit "$fail"
   extraction (and `v2.6.0` source for the earlier `ActivitySource`). Citing it would move
   the official-client messaging-propagation subtotal from `6 / 15` to `7 / 15`; left
   `not verified` in this round.
+- **No external fetch before Stop 1 (T69-2 `M19`):** still unproven. The cancelled
+  `rustup` sync recorded in the step 2 re-read may have reached its distribution server, so
+  this acceptance criterion is not marked as met.
+- **Two wire values the Stop 4 ruling did not name (T69-2 `M01`, `M02`; closed
+  2026-12-15):** on 2026-12-15 the maintainer ruled `"Refuse with 400 (Recommended)"` for
+  an explicit `"tracestate": null` inside `trace_context` and
+  `"Header-safe ASCII only (Recommended)"` (printable ASCII `0x20` to `0x7E`, space
+  included, and horizontal tab `0x09` stored uninterpreted; any other character refused
+  `400` in the route check) for characters after the 55-byte prefix of a future-version
+  `traceparent`. Both rulings are recorded in Decision `0033`,
+  `docs/explanation/distributed-tracing.md` and `T70`.
 
 ## Hand-back notes
 
@@ -2988,3 +3007,118 @@ Quoted verbatim from the maintainer's Stop 5 answers on 2026-12-15:
   - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md tickets/T70-trace-context-propagation.md`
   - `just check-docs`
   - `just check`
+
+### Checkpoint T69-2 adversarial review (round 1, at `30aa77c`)
+
+- **Harness, models and triage:** four read-only reviews over `5d4b9fb...30aa77c` and the
+  spike `b750c55..46b28f1` by **Codex Sol** (`gpt-6.2-sol`) and **Codex Astra**
+  (`gpt-6-astra`), both lenses each; triage by a separate subagent
+  (`ai_tmp/review/T69-2/verdicts.md` on the manager machine).
+- **Merged verdicts:** `33` reviewer ids merged to `26` findings: `24` valid (`1` HIGH,
+  `11` medium, `12` low) and `2` invalid (`M18`, `M21`).
+- **Maintainer rulings during `T69-2` round 1 (2026-12-15, question dialog):**
+  Quoted verbatim from the maintainer's answers on 2026-12-15:
+  1. **Part C edits to the approved `T70`:** `"Allow the edits (Recommended)"` — apply all
+     Part C fixes to `tickets/T70-trace-context-propagation.md`.
+  2. **Explicit `"tracestate": null` inside `trace_context`:**
+     `"Refuse with 400 (Recommended)"` — refused `400 bad_request` at deserialisation.
+  3. **Characters after the 55-byte prefix of a future-version `traceparent`:**
+     `"Header-safe ASCII only (Recommended)"` — printable ASCII (`0x20` to `0x7E`, space
+     included) and horizontal tab (`0x09`) stored uninterpreted; any other character
+     refused `400` in the route check.
+  Because items 2 and 3 are now ruled, Decision `0033`,
+  `docs/explanation/distributed-tracing.md` and `T70` record both rulings and their date
+  (`2026-12-15`), and neither is put to `T70` step 2.
+- **Verdicts and actions:**
+  - `M01` (**HIGH**, valid): the prescribed derived serde struct also accepts a JSON array
+    for `trace_context` (and a derived `Option<String>` accepts `"tracestate": null` as
+    absent); Decision `0033`, the analysis page and `T70` now require an object or `null`,
+    record the 2026-12-15 ruling refusing `"tracestate": null` with `400 bad_request`,
+    name a way to enforce object-only decoding and list array and `null` vectors.
+  - `M02` (medium, valid): "non-whitespace ASCII" for a future-version suffix was not in
+    the Stop 4 ruling; Decision `0033`, the analysis page and `T70` now record the
+    2026-12-15 ruling (`"Header-safe ASCII only (Recommended)"`: `0x20`–`0x7E` and `0x09`
+    stored uninterpreted, any other character refused `400` in the route check) and drop
+    the question from `T70` step 2.
+  - `M03` (medium, valid): Case 2 no longer says a consumed version keeps `O_A`.
+  - `M04` (medium, valid): closing lint and gate are quoted below, `tickets/README.md`
+    included.
+  - `M05` (medium, valid): the KIP-714 attribution and the `redisotel` tag date are removed
+    from `docs/explanation/prior-art.md`; no URL changed.
+  - `M06` (medium, valid): the missing second round before Stop 5 is recorded below.
+  - `M07` (medium, valid): Decision `0033` credits the span-link default to OpenTelemetry
+    alone.
+  - `M08` to `M11` (medium, valid): `T70` reviews a committed candidate, requires full
+    history, checks `T60`'s route and both tickets' frontmatter on the base, and refuses
+    leftover pending claims. The full-history check is in this ticket's fence too.
+  - `M12` (medium, valid): spike evidence qualified below.
+  - `M13` to `M17`, `M22` to `M24`, `M26` (low, valid): `PATH` before `just initialize`;
+    email autolinks in the inward-only guard; the `hyper` boundary in the header tests;
+    memory and reply figures for 128-byte future versions; the SDK losses attributed to
+    source reading; the spike ref fetched before it is resolved; `T68`'s recipe form; one
+    positive control per file.
+  - `M19`, `M20`, `M25` (low, valid): recorded in Open points and below.
+  - `M18` (low, invalid): Stop 3's ruling itself sets `<fork sha>` to `b750c55`, and using
+    `58b2f27` would make the guard fail, not pass.
+  - `M21` (low, invalid): `docs/README.md` is in Files touched and the entry was recorded
+    at step 11.
+- **R1, lint and gate at `30aa77c`, before these fixes (manager-run locally):**
+  `prek run shell-fences` over `T69` and `T70` exited `0`
+  (`checked 2 fences across 2 in-scope files (0 done skipped)`); `just check-docs` exited
+  `0` (`Validated 59 pages and 60 canonical topics.`); `just check` exited `0`, ending
+  `All checks passed and the worktree is unchanged.` The command listed in step 13's entry
+  above left out `tickets/README.md`. These fixes change both fences, so the runs after
+  them, quoted below, replace these.
+- **R2, the review before Stop 5 had no second round (`M06`):** that review found four valid
+  HIGH findings, and its fixes (`02ee7b2`, and the `T70` draft committed at `bec5885`) went
+  to Stop 5 without the further review over the fix diff that `CONVENTIONS.md` §14 asks for.
+  The ticket marks no checkpoint there, so the review was additional, but the omission is
+  recorded as a deviation. `T69-2` is the first review to cover those fixes.
+- **R3, correction to the step 13 entry (`M25`):** Decision `0033` and `T70` do not exist at
+  `5d4b9fb`. What was checked is that their statements about the base hold on that tree and
+  that both files were unchanged from `bec5885` to `30aa77c`. `T70` no longer stays verbatim
+  as approved at Stop 5: `T69-2` changed it, and the maintainer answered on 2026-12-15
+  `"Allow the edits (Recommended)"` (and ruled `"Refuse with 400 (Recommended)"` on
+  explicit `"tracestate": null` and `"Header-safe ASCII only (Recommended)"` on
+  future-version `traceparent` suffix characters).
+- **R4, correction to the step 4 readings (`M05`):** these statements above were not
+  established by a cited primary source, and `docs/explanation/prior-art.md` governs: that
+  the AMQP 1.0 Java client had observation from `v0.1.0`; the date of
+  `extra/redisotel/v9.0.0` and that it introduced the tracing; that `apache/kafka` uses
+  `io.opentelemetry.proto` for KIP-714 client metrics. Triage also noted that the
+  `nats-server` `v2.14.0` date given above is listed as not verified on that page.
+- **R5, limits of the spike's evidence (`M01`, `M12`; the branch is not changed):** at
+  `46b28f1` the batch transport hop is an unlinked `PRODUCER` span that ends before the
+  POST, and each `receive` span starts after the pull has returned. The spike shows that the
+  hop stays apart from the stored origin and that consumer spans link the right origins. It
+  does not show the batch `send` (`CLIENT`) span with links that the analysis page
+  describes, nor spans that time the transport. Its `TraceContextWire` also accepts a JSON
+  array and an explicit `"tracestate": null`.
+- **R6, collision check with its evidence (`M20`), triage-run at `30aa77c` against
+  `origin/quint-spec` `5d4b9fb`:**
+  - `git ls-tree -r --name-only origin/quint-spec docs/decisions tickets` exited `0`.
+    Positive control `grep -E -c '^(docs/decisions/00|tickets/T)'` over it: `85`, exit `0`.
+    Filter `grep -E '^(docs/decisions/0033-|tickets/T7[01]-)'`: no output, exit `1`.
+  - `git show` of `docs/manifest.yml`, `docs/decisions/README.md` and `tickets/README.md` at
+    that ref exited `0` each. Positive control `grep -c -E '0027|T68'`: `1`, `3` and `1`,
+    exit `0` each. Filter `grep -n -E '0033|T70|T71'`: no output, exit `1` each.
+  - `0033`, `T70` and `T71` are free there. The checks at Stops 4 and 5 recorded the base
+    SHA and the result, but not these commands.
+- **R7, the decoder probe behind `M01` (triage-run at `30aa77c`, a throwaway program outside
+  the tree, `serde 1.0.230`, `serde_json 1.0.157`, `serde_path_to_error 0.1.20`, exit `0`;
+  `<tp>` is a valid 55-byte `traceparent`):**
+  - The derived struct with `#[serde(deny_unknown_fields)]` accepted `["<tp>"]`,
+    `["<tp>","v=x"]` and `["<tp>",null]`, and refused `[]` (`invalid length 0`) and a
+    three-element array.
+  - A `Deserialize` whose `Visitor` has `visit_map` and no `visit_seq` refused all five with
+    `records[0].trace_context: invalid type: sequence, expected a trace_context object`, and
+    still refused a missing `traceparent`, an unknown field and duplicate keys.
+  - The existing batch body and row, copied field for field, accepted
+    `{"records":[["p","k",1,"YQ=="]]}`. This was a decode, not a request to the service.
+- **MANAGER TO RUN (at the commit holding these fixes, while `status: todo`):**
+  - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md` (its count
+    is `T69`'s own)
+  - `prek run shell-fences --files tickets/T69-distributed-tracing-research.md tickets/T70-trace-context-propagation.md tickets/README.md`
+  - `just check-docs`
+  - `just check`
+  - checkpoint `T69-2` round 2 over the fix diff (`M01` was a valid HIGH)

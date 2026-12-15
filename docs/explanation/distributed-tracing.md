@@ -194,8 +194,9 @@ choices weighed were:
   dead-lettered, and clear it when `SupersededRecordDecays` / `DeadLetterDecays` expires
   the entry or when `NeverRefusedForCapacity` reclaims shed entries early. Because an
   operator inspects shed queues read-only to diagnose why work was dead-lettered or
-  overtaken, retaining the version's `traceparent` (55 bytes) lets the operator jump
-  directly into the publishing trace without replaying or consuming the record. Retaining
+  overtaken, retaining the version's `traceparent` (55 bytes for version `00`, at most 128
+  for a future version) lets the operator jump directly into the publishing trace without
+  replaying or consuming the record. Retaining
   context on shed entries does not settle the deferred shed reader's wire interface.
 - **Drop trace context on shed (not taken).** Shed entries hold only key, rank, payload and shed
   metadata, keeping zero trace bytes in `SupersededRecord` and `DeadLetter`.
@@ -205,10 +206,12 @@ choices weighed were:
     and shed entries accumulate under high churn until reclaimed (early shed reclamation
     is not yet implemented in `crates/pachinko`). Moreover, because shed entries are never
     replayed or consumed, vendor-specific `tracestate` (up to 512 bytes) has little value
-    on a dead letter or superseded record compared with the fixed 55-byte `traceparent`.
-- **Hybrid variant under retention (not taken):** retain only the 55-byte `traceparent` on
+    on a dead letter or superseded record compared with the `traceparent` (55 bytes for
+    version `00`, at most 128 for a future version).
+- **Hybrid variant under retention (not taken):** retain only the `traceparent` on
   `SupersededRecord` and `DeadLetter` and drop `tracestate` on shed, cutting worst-case
-  per-shed-entry trace overhead by roughly 90% while preserving direct trace lookup.
+  per-shed-entry trace bytes by roughly 90% for version `00` (567 to 55) and 80% for a
+  future version (640 to 128) while preserving direct trace lookup.
 
 ## Options
 
@@ -273,8 +276,9 @@ the record slot), accepted on publish and returned on pull and
   crate dependencies and adds no span allocation or export work to the owner task, which
   decision 0019's logging measurement suggests is throughput-sensitive (0019 measured a
   log line, not spans);
-  tightly caps stored bytes per version (`55` bytes for `traceparent`, up to `512` bytes
-  for `tracestate`); matches what the survey found: Temporal is the only one of the 15
+  tightly caps stored bytes per version (`55` bytes for a version `00` `traceparent`, up to
+  `128` for a future version, and up to `512` bytes for `tracestate`); matches what the
+  survey found: Temporal is the only one of the 15
   rows found emitting server-side OpenTelemetry spans (Google Cloud Pub/Sub's managed
   service not verified, Azure Service Bus's not found on the pages read).
 - **Downsides:** trace waterfalls show publisher `send` and consumer `receive`/`process`
@@ -413,8 +417,9 @@ active, Publisher 2 publishes `(p1, k1, rank = 2)` with origin `O_B`, triggering
 
 Lease 1 ends by release or lapse, firing `SupersedeUnsettledHeldVersion`,
 `ConsumeAckedVersionQueueDeferred` or `DeadLetterNackedVersionQueueDeferred`. Version A
-retires (to `SupersededRecord`, consumed, or `DeadLetter`, retaining `O_A` until decay or
-early reclaim), and deferred version B becomes queued. Consumer 2 later pulls B.
+retires: unsettled, to `SupersededRecord`, or nacked, to `DeadLetter`, each retaining `O_A`
+until decay or early reclaim; acked, it is consumed and recorded nowhere, and `O_A` goes
+with it. Deferred version B becomes queued. Consumer 2 later pulls B.
 
 - **Publisher's origin context:** B's winning publish origin `O_B` wins and is returned on
   Consumer 2's pull. `O_A` is **not** carried onto B, because B is a distinct state
@@ -653,14 +658,20 @@ weighed and not taken), a map would have needed to reserve:
 
 - **JSON body (`Option C`, ruled in [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):**
   if `trace_context` is omitted or `null`, the version carries no origin context (Case 4).
-  If `trace_context` is an object, `traceparent` is required; an object carrying
+  Any other value must be an object; an array, string, number or boolean is refused with
+  `400 bad_request`. If `trace_context` is an object, `traceparent` is required and an
+  explicit `"tracestate": null` is refused with `400 bad_request` (ruled 2026-12-15 in
+  [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)); an
+  object carrying
   `tracestate` without `traceparent` is invalid and refused with `400 bad_request`
   (matching W3C Trace Context's rule that a lone `tracestate` is invalid and must be
   discarded). A duplicate key or unknown field in one JSON object is refused with
   `400 bad_request` at deserialization using a derived struct (`#[derive(Deserialize)]`
   with `deny_unknown_fields`, as every existing request body uses; serde's derived
   `duplicate_field` rejects duplicate keys where a map or `serde_json::Value` would keep
-  the last value).
+  the last value). The derive alone also reads a JSON array as the fields in order and
+  reads `"tracestate": null` as absent when typed `Option<String>`, so both the array
+  refusal and the `"tracestate": null` refusal need explicit checks in the deserializer.
 - **HTTP request headers:** per W3C Trace Context Section 3.3.1.1, multiple `tracestate`
   headers are combined in order with `,` before parsing; W3C Trace Context says nothing
   about multiple `traceparent` headers. Under Option C, HTTP trace headers are never
@@ -704,8 +715,9 @@ non-empty `records` -> `413 too_many_rows` -> base64 decode (`400 bad_request`,
 ([HTTP API](../reference/http-api.md#batch-publish)).
 
 Ruled in [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md):
-the shape of `trace_context` (absent, `null`, or an object with a string `traceparent` and
-an optional string `tracestate`) is checked at deserialization (`400 bad_request` with its
+the shape of `trace_context` (absent, `null`, or an object, never an array, with a string
+`traceparent` and an optional string `tracestate`, never `null`, ruled 2026-12-15) is
+checked at deserialization (`400 bad_request` with its
 `records[n]` path). W3C syntax and local byte/member caps are a route check **after**
 `413 payload_too_large` and before any batch row is applied, refusing the first failing
 row with plain `400 bad_request` naming the row (`row N:`), so every existing refusal
@@ -724,8 +736,12 @@ domain refusal alongside T52's refusals.
   - a version `00` `traceparent` is exactly **55 ASCII bytes**;
   - a future-version `traceparent` (`01`–`fe`, version `ff` forbidden) is accepted under
     W3C Section 3.2.4 forward-compatible parsing — a valid 55-byte four-field prefix
-    ending either immediately at byte 55 (end of string) or followed optionally by `-` and
-    trailing non-whitespace ASCII extension characters — and capped at **128 bytes** (the
+    ending either immediately at byte 55 (end of string) or followed by `-` and further
+    characters — ruled 2026-12-15 in
+    [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) to allow
+    only header-safe ASCII (printable ASCII `0x20`–`0x7E`, space included, and horizontal
+    tab `0x09`), stored and never interpreted, refusing any other character with
+    `400 bad_request` in the route check — and capped at **128 bytes** (the
     alternative weighed — normalising later versions to 55-byte version `00`, giving up
     byte-for-byte preservation — was not taken);
   - `tracestate` is capped at **512 bytes** (W3C's minimum recommended propagation length)
@@ -736,19 +752,25 @@ domain refusal alongside T52's refusals.
     with a raw 128-byte future-version one (or `0` when omitted).
 - **Per reply, encoded:** `tracestate` values may contain `"` and `\`, which JSON escapes
   to two bytes each, so a 512-byte `tracestate` can encode to about 1 KiB; with field
-  names and `traceparent`, allow about 1.1 KiB per record. A pull reply holds at most
-  `min(limit, --max-pull-batch)` records (default 100): about 110 KiB of trace JSON in the
-  worst case. **A lease read is not bounded by `--max-pull-batch`:**
+  names and a version `00` `traceparent`, allow about 1.1 KiB per record, or about 1.25 KiB
+  with a 128-byte future-version one whose suffix is printable ASCII that also needs
+  escaping (horizontal tab `0x09` also escapes to two bytes, and all other control
+  characters are refused `400` under the 2026-12-15 ruling). A pull reply holds at most
+  `max(0, min(limit, --max-pull-batch))` records (default cap 100): about 110 KiB of trace
+  JSON in the worst case for version `00`, or about 124 KiB for future versions.
+  **A lease read is not bounded by `--max-pull-batch`:**
   `GET /consumers/{consumer_id}/lease` returns the lease's whole held set. That set grows
   with each pull under the lease that hands out records (a `limit: 0` pull adds none),
   because acked and nacked records stay held until the lease ends, so its trace JSON grows
-  with it (four pulls of 100 give 400 records, about 440 KiB in the worst case) and has no
+  with it (four pulls of 100 give 400 records, about 440 KiB in the worst case for version
+  `00`, or about 496 KiB for future versions) and has no
   cap today. Recovery needs the complete held set, so capping the lease read like a pull
   would drop records Case 6 promises to return;
   [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) rules that
   the lease read returns the whole held set, uncapped.
   On publish, `--max-batch-rows` (1,000) rows of trace JSON with ordinary escaping add
-  about 1.1 MiB inside the 16 MiB `--max-body-bytes` default; a client may escape any
+  about 1.1 MiB (version `00`) to 1.2 MiB (future versions) inside the 16 MiB
+  `--max-body-bytes` default; a client may escape any
   character as `\uXXXX` (six bytes), so the encoded size of the same stored trace bytes is
   bounded only by `--max-body-bytes` (`413 body_too_large`).
 - **Aggregate retained memory under `NeverRefusedForCapacity`:** per-version caps and shed
@@ -798,7 +820,8 @@ headers and include no `baggage` field in Option C.
 Four primary-source facts back this choice:
 
 1. W3C Baggage requires propagating up to **8,192 bytes** and 64 entries per request —
-   over 14 times the 567-byte budget of `traceparent` + `tracestate` — amplifying
+   over 12 times the 640-byte worst-case budget of `traceparent` + `tracestate` (14 times
+   the 567-byte one for version `00`) — amplifying
    unbounded memory growth under `NeverRefusedForCapacity`.
 2. W3C Baggage Sections 4.1 and 5.1 describe baggage as meant for systems within the same
    trust boundary, note that it can carry user-identifiable data, and tell application

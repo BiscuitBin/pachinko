@@ -56,8 +56,9 @@ shaped the decision:
    slot kept apart from the application's body or arguments.
 3. OpenTelemetry's messaging conventions and CloudEvents' distributed-tracing extension
    both separate the **origin (creation) context** attached per record from the **per-hop
-   HTTP transport context**, and default to **span links** rather than parent-child edges
-   across queued, batched or retried work.
+   HTTP transport context**. OpenTelemetry's conventions alone also default to **span
+   links** rather than parent-child edges across queued or batched work; the CloudEvents
+   extension says which context is carried and sets no span topology.
 
 On 2026-12-11, at Stop 1 of `tickets/T69-distributed-tracing-research.md`, the maintainer
 clarified that the 2026-12-10 request's phrase "stored with the pocket" meant the record,
@@ -113,6 +114,16 @@ the Stop 4 question dialog; "(Recommended)" marks the option suggested in the di
 | 6. Refusals | `"Route 400, lease read uncapped (Recommended)"` | Shape at deserialisation; W3C and byte checks as a route check after `413 payload_too_large` before any batch row applies; plain `400 bad_request` (with row path in a batch); no new specification refusal; lease read returns the whole held set, uncapped. |
 | 7. Record | `"Write 0033 now (Recommended)"` | Write Decision `0033` in `T69`, accepted and not yet implemented. |
 | 8. Follow-ups | `"One T70 after T60 (Recommended)"` | One vertical follow-up ticket `T70`, depending on `T60`, landing Option C end to end; `T71` is unused. |
+
+**Follow-up wire rulings by the maintainer on 2026-12-15** (during `T69-2` review of
+`tickets/T69-distributed-tracing-research.md`, quoted verbatim from the question dialog):
+
+- **Explicit `"tracestate": null` inside `trace_context`:** `"Refuse with 400 (Recommended)"`
+  (refused `400 bad_request` at deserialisation).
+- **Characters after the 55-byte prefix of a future-version `traceparent`:**
+  `"Header-safe ASCII only (Recommended)"` — printable ASCII (`0x20` to `0x7E`, space
+  included) and horizontal tab (`0x09`) stored uninterpreted; any other character refused
+  `400 bad_request` in the route check.
 
 ### The contract as decided
 
@@ -176,9 +187,16 @@ the Stop 4 question dialog; "(Recommended)" marks the option suggested in the di
      Invalid or duplicate HTTP trace headers are ignored (never failing the HTTP request,
      beyond `hyper`'s HTTP/1.1 syntax and header-count parser rejections).
    - **Strict JSON rejection:** on publish, `trace_context` omitted or `null` stores no
-     context; a JSON object requires `traceparent` (a lone `tracestate` is refused
-     `400 bad_request`), refuses unknown fields (`#[serde(deny_unknown_fields)]`), and
-     refuses duplicate keys (`400 bad_request`, using a derived serde struct).
+     context. Any other value must be a JSON **object**: an array, string, number or
+     boolean is refused `400 bad_request`. The object requires a string `traceparent` (a
+     lone `tracestate` is refused `400 bad_request`), refuses an explicit
+     `"tracestate": null` with `400 bad_request` (ruled 2026-12-15:
+     `"Refuse with 400 (Recommended)"`; a derived `Option<String>` reads `null` as absent,
+     so the deserializer must refuse it explicitly), and refuses unknown fields and
+     duplicate keys (`400 bad_request`). A derived serde struct with
+     `#[serde(deny_unknown_fields)]` gives the missing-field, unknown-field and
+     duplicate-key refusals but is not enough alone: serde's derive also reads a JSON
+     array as the fields in order, so the implementation must refuse an array explicitly.
    - **Sampling:** pachinko preserves `traceparent` (including its `trace-flags` byte)
      verbatim and emits no spans; the consumer's sampler decides local export.
    - **No W3C Baggage:** pachinko never stores, returns or exports W3C `baggage`. Inbound
@@ -195,8 +213,11 @@ the Stop 4 question dialog; "(Recommended)" marks the option suggested in the di
    - **Future `traceparent` versions (`01`–`fe`, version `ff` forbidden):** accepted under
      W3C Trace Context Section 3.2.4 forward-compatible parsing — a valid `55`-byte
      four-field prefix ending either immediately at byte `55` (end of string) or followed
-     optionally by `-` and trailing non-whitespace ASCII extension characters — capped at
-     **`128` bytes**.
+     by `-` and further characters, which pachinko stores and never interprets — capped at
+     **`128` bytes**. Ruled 2026-12-15 (`"Header-safe ASCII only (Recommended)"`): after
+     the `-`, only printable ASCII (`0x20` to `0x7E`, space included) and horizontal tab
+     (`0x09`) are accepted and stored uninterpreted; any other character is refused
+     `400 bad_request` in the route check.
    - **`tracestate`:** empty or whitespace-only values are accepted; capped at **`512`
      bytes** (matching W3C's minimum recommended propagation length) and **`32`
      list-members**, **counting empty members**
@@ -204,8 +225,9 @@ the Stop 4 question dialog; "(Recommended)" marks the option suggested in the di
      syntax and no duplicate keys.
    - **Why these caps:** worst-case stored raw trace bytes per version are `567` bytes
      (version `00`) or `640` bytes (future version), keeping per-record encoded trace JSON
-     near `1.1 KiB` without opening an unbounded string field or silently altering caller
-     trace data.
+     near `1.1 KiB` (version `00`) or `1.25 KiB` (a 128-byte future version whose suffix
+     is printable ASCII that JSON must escape) without opening an unbounded string field
+     or silently altering caller trace data.
 6. **Refusal order against [Decision 0025](0025-caller-contract.md) and uncapped lease
    read.**
    - **Transport vs domain boundary:** [Decision 0025](0025-caller-contract.md) puts
@@ -216,9 +238,10 @@ the Stop 4 question dialog; "(Recommended)" marks the option suggested in the di
    - **Placement of the two new transport checks (relative to each endpoint's own landed
      order):**
      1. **Shape check at JSON deserialisation:** `trace_context` absent, `null`, or a
-        JSON object with required string `traceparent`, optional string `tracestate`, and
-        no unknown or duplicate keys is checked at each route's deserialisation stage
-        (`400 bad_request`, naming serde's 0-based `records[n]` path on `POST /records`).
+        JSON object (never an array) with required string `traceparent`, optional string
+        `tracestate` (never `null`, ruled 2026-12-15), and no unknown or duplicate keys is
+        checked at each route's deserialisation stage (`400 bad_request`, naming serde's
+        0-based `records[n]` path on `POST /records`).
      2. **W3C syntax and local byte/member-cap check:** runs as a route check **after
         `413 payload_too_large`** and before any batch row is applied, answering plain
         `400 bad_request` (naming the row path on `POST /records`, refusing the whole
@@ -275,8 +298,10 @@ What hurts and honest limits:
   inspection seam rather than an HTTP route (`T69` did not exercise shed retention).
 - **Pinned `opentelemetry_sdk 0.31.0` cannot read every verbatim value stored.** Storing
   W3C-valid values verbatim means pachinko stores and returns `trace-flags` above `02`
-  and empty or whitespace-padded `tracestate` members byte for byte. The spike observed
-  two distinct extraction losses in `opentelemetry_sdk 0.31.0`'s `TraceContextPropagator`:
+  and empty or whitespace-padded `tracestate` members byte for byte. Reading the pinned
+  source during the spike's review (the spike's scenarios send neither kind of value)
+  found two distinct extraction losses in `opentelemetry_sdk 0.31.0`'s
+  `TraceContextPropagator`:
   - **Version `00` `trace-flags` above `02`:** the extractor rejects the **entire**
     context, so the origin link is lost completely.
   - **Empty or whitespace-padded `tracestate` members:** the parser drops **only** the
@@ -286,8 +311,9 @@ What hurts and honest limits:
   unless they upgrade or pre-normalise.
 - **Uncapped lease read replies.** Because `GET /consumers/{consumer_id}/lease` returns
   the whole held set uncapped, a consumer that pulls many batches under one active lease
-  receives a response whose trace JSON scales with the held set (~1.1 KiB worst case per
-  held record).
+  receives a response whose trace JSON scales with the held set (worst case per held
+  record about 1.1 KiB for version `00` and 1.25 KiB for a future version whose suffix is
+  printable ASCII).
 - **No pachinko-internal server spans.** Trace waterfalls connect publisher `send` to
   consumer `receive`/`process` via span links without showing owner-task queue wait,
   deferral dwell or tick lapses as pachinko spans.
