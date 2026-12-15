@@ -1,7 +1,7 @@
 ---
 id: QM17
 title: "Mutants as parts, in shards"
-status: deferred
+status: done
 depends_on: [QM16]
 parallel_with: []
 branch: ticket/qm17-mutant-shards
@@ -11,6 +11,11 @@ estimated_size: S
 # QM17: Mutants as parts, in shards
 
 ## Context
+
+**Completed in T56 (2026-12-12).** Under T56 Stop 1 and Stop 2 (`tickets/T56-ci-run-what-changed.md`),
+the maintainer ruled to implement this design inside T56 with `pachinko_walk mutant-shards=3`
+(26 legs and 26 receipts in CI, 10/9/9 patches across the 28 mutants). See T56's hand-back
+notes for the rulings, implementation, verification controls and review record.
 
 **Deferred (2026-12-08).** The maintainer deferred this ticket: the 18 mutants fit one CI
 job, so QM18 runs them as one part. Pick it up when that job passes 20 minutes. Its counts
@@ -894,6 +899,11 @@ were written without being run, against a join that is not built yet; they passe
 `sh -n`. If one does not hold, correct it and record the correction under Departures.
 
 ## Hand-back notes
+
+Implemented inside T56 (`tickets/T56-ci-run-what-changed.md`) on 2026-12-12 under Stop 1 and
+Stop 2's rulings (`pachinko_walk mutant-shards=3`, 26 legs and 26 receipts). The rulings,
+recounted shards, recomputed controls, verification output, review record and handed-back
+sentences live in T56's hand-back notes.
 
 ### Base and branch
 

@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+    # `edited` is here for one case: a pull request whose base branch changes.
+    # `changes` fails that run, so a green `check` from the old base does not
+    # stand (decision 0028).
+    types: [opened, synchronize, reopened, edited]
   push:
     # Quoted because a branch named `true`, `false`, `null`, `on`, or `1.0` is
     # valid to Git but is not a string to a YAML 1.1 parser.
@@ -122,9 +126,10 @@ jobs:
       # downloads only when the binary is missing or stale.
       - run: just install-allium
       # Over the network, into the gitignored tools/quint/node_modules, for
-      # gate 21 below. Not in `sync`, which the setup action runs in every
-      # job: this is the only job of this workflow that runs a Quint gate.
-      # No cache holds it, so `npm ci` runs every time.
+      # gate 21 below. Not in `sync`, which the setup action runs in full-setup
+      # jobs (`pixi-only` jobs skip `sync`); this job runs gate 21
+      # (`check-quint`), while `quint-part` and `quint` install the CLI
+      # themselves. No cache holds it, so `npm ci` runs every time.
       - run: just install-quint
       - run: just lint
       - run: just check-docs
@@ -139,6 +144,9 @@ jobs:
       # the pinned CLI. Not a hook, so the hook gate above has not run it.
       # It runs no `verify`.
       - run: just check-quint
+      # Gate 22 (decision 0028): unit tests for CI's Quint exempt-list
+      # classifier and its pinned exempt-paths file.
+      - run: just test-ci-changes
       - run: just check-clean
 
   image:
@@ -180,17 +188,109 @@ jobs:
       - run: just test-loadgen
       - run: just check-clean
 
-  # The Quint model verified across one job per part (decision 0022): each leg
-  # runs `just verify-quint-part` for its entry in the matrix (a pass shard
-  # with the whole canary before it, the witnesses, or the mutants), checks
-  # the tree is clean, and uploads its receipt. A leg left out of the matrix
-  # has no receipt and fails `quint`; an entry quint/verify.txt does not give
-  # fails its own leg. Each install checks what it downloads against its pin;
-  # no cache holds them yet. No `if:`, no `exclude` and no `continue-on-error`.
-  # `fail-fast: false` lets every leg report and a failed leg be re-run alone.
-  # 30 minutes per job, ruled on 2026-12-08, with each finishing under 20.
+  # Classify whether this run may skip CI's Quint jobs (decision 0028).
+  # Checks out at fetch-depth: 2 so the pull_request merge commit and its
+  # first parent (HEAD^1, the base branch) are both present. On pull_request,
+  # runs HEAD^1's own recipe, script and exempt list inside a detached
+  # worktree under $RUNNER_TEMP; any missing recipe/script, unexpected HEAD
+  # shape or non-pull_request event falls back to quint=true. Output bytes
+  # are checked strictly with cmp before writing $GITHUB_OUTPUT.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      quint: ${{ steps.classify.outputs.quint }}
+    steps:
+      # GitHub may give the run a base change starts the merge commit from
+      # before the change, and then its jobs test the old base (decision 0028).
+      # Fail every such run: a push, or closing and reopening, starts one on
+      # the new merge. Running this one again does not.
+      - if: github.event.action == 'edited' && github.event.changes.base.ref.from != ''
+        run: |
+          echo '::error::The base branch changed, and this run may still test the merge with the old one. Push a commit, or close and reopen the pull request, to test against the new base.'
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: changes
+          pixi-only: 'true'
+      - id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ci-changes.out"
+          want_true="$RUNNER_TEMP/ci-changes.true"
+          want_false="$RUNNER_TEMP/ci-changes.false"
+          wt="$RUNNER_TEMP/changes-base"
+          cleanup() {
+            if [ -e "$wt" ]; then
+              git worktree remove --force "$wt" >/dev/null 2>&1 || true
+            fi
+            rm -f "$out" "$want_true" "$want_false"
+          }
+          trap cleanup EXIT
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            head_sha=$(git rev-parse HEAD)
+            parents_line=$(git rev-list --parents -n 1 HEAD)
+            read -r -a parents <<< "$parents_line"
+            if [ "$head_sha" != "$EXPECTED_SHA" ]; then
+              printf 'ci-changes: fallback: HEAD (%s) does not match GITHUB_SHA (%s)\n' "$head_sha" "$EXPECTED_SHA" >&2
+              printf 'quint=true\n' > "$out"
+            elif [ "${#parents[@]}" -ne 3 ]; then
+              printf 'ci-changes: fallback: HEAD (%s) has %s parents, not 2\n' "$head_sha" "$((${#parents[@]} - 1))" >&2
+              printf 'quint=true\n' > "$out"
+            else
+              base_sha=${parents[1]}
+              printf 'ci-changes: base=%s head=%s\n' "$base_sha" "$head_sha"
+              git worktree add --detach "$wt" "$base_sha"
+              if [ -f "$wt/Justfile" ] && [ -f "$wt/scripts/ci_quint_exempt.py" ] \
+                && just --justfile "$wt/Justfile" --working-directory "$wt" --show ci-changes >/dev/null 2>&1; then
+                just --justfile "$wt/Justfile" --working-directory "$wt" ci-changes pull_request "$base_sha" "$head_sha" > "$out"
+              else
+                printf 'ci-changes: fallback: base commit %s has no ci-changes recipe or script\n' "$base_sha" >&2
+                printf 'quint=true\n' > "$out"
+              fi
+              git worktree remove --force "$wt"
+            fi
+          else
+            just ci-changes "$EVENT_NAME" HEAD HEAD > "$out"
+          fi
+
+          printf 'quint=true\n' > "$want_true"
+          printf 'quint=false\n' > "$want_false"
+          if cmp -s "$out" "$want_true" || cmp -s "$out" "$want_false"; then
+            cat "$out"
+            cat "$out" >> "$GITHUB_OUTPUT"
+          else
+            printf 'ci-changes: unexpected classifier output bytes\n' >&2
+            exit 1
+          fi
+      - run: just check-clean
+
+  # The Quint model verified across one job per part (decisions 0022 and 0028):
+  # each leg runs `just verify-quint-part` for its entry in the matrix (a pass
+  # shard with the whole canary before it, the witnesses, or a mutant shard),
+  # checks the tree is clean, and uploads its receipt. A leg left out of the
+  # matrix has no receipt and fails `quint`; an entry quint/verify.txt does not
+  # give fails its own leg. Each install checks what it downloads against its
+  # pin; no cache holds them yet. Skipped cleanly on a pull_request where
+  # `changes` succeeded with `quint=false` (decision 0028), and also skipped
+  # (turning `check` red) when `changes` fails, is cancelled or is skipped; no
+  # `exclude` and no `continue-on-error`. `fail-fast: false` lets every leg
+  # report and a failed leg be re-run alone. 30 minutes per job, ruled on
+  # 2026-12-08, with each finishing under 20.
   quint-part:
     name: quint-${{ matrix.part }}
+    needs: [changes]
+    if: ${{ !(github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -220,7 +320,9 @@ jobs:
           - pachinko_walk.pass-21of22
           - pachinko_walk.pass-22of22
           - pachinko_walk.witnesses
-          - pachinko_walk.mutants-1of1
+          - pachinko_walk.mutants-1of3
+          - pachinko_walk.mutants-2of3
+          - pachinko_walk.mutants-3of3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,6 +330,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: quint
+          pixi-only: 'true'
       - run: just install-quint
       - run: just install-apalache
       - run: just install-quint-evaluator
@@ -245,16 +348,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The join over the receipts each `quint-part` leg uploaded (decision 0022).
-  # Runs no `verify` and needs only the Quint CLI (neither Apalache nor the
-  # evaluator): it parses the model again, derives every expected part and run
-  # from the tree and refuses unless every property, witness and mutant is
-  # proved once on this tree, with each pass receipt carrying its canary. No
-  # `if:`, so a failed or cancelled leg skips this job, which `check` reads as
-  # a failure. 30 minutes, ruled on 2026-12-08.
+  # The join over the receipts each `quint-part` leg uploaded (decisions 0022
+  # and 0028). Runs no `verify` and needs only the Quint CLI (neither Apalache
+  # nor the evaluator): it parses the model again, derives every expected part
+  # and run from the tree and refuses unless every property, witness and mutant
+  # is proved once on this tree, with each pass receipt carrying its canary.
+  # Keeps the implicit `success()` over `needs`, so a failed, cancelled or
+  # skipped `changes` or `quint-part` leg still skips this job (which `check`
+  # reads as a failure), and skips cleanly on an exempt pull_request
+  # (`quint=false`). 30 minutes, ruled on 2026-12-08.
   quint:
     name: quint
-    needs: [quint-part]
+    needs: [changes, quint-part]
+    if: ${{ !(github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -264,6 +370,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: quint
+          pixi-only: 'true'
       - run: just install-quint
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -289,19 +396,33 @@ jobs:
           cache-key: semver
       - run: just semver
 
-  # The one required check (CONVENTIONS.md §10). It needs every gate job and
-  # fails if any of them failed, was cancelled or was skipped, so protection
-  # names `check` alone and never changes when a job is added, renamed or
-  # moved into a reusable workflow: a new gate job joins `needs` here.
-  # `if: always()` is what makes it report on a failure instead of being
-  # skipped, which is why the step reads `needs.*.result` itself. No checkout,
-  # no setup action, and no `${{ }}` inside a shell line.
+  # The one required check (CONVENTIONS.md §10, decision 0028). It needs every
+  # gate job and fails unless every unconditional gate job (`changes`, `rust`,
+  # `coverage`, `deny`, `documents`, `image`, `loadgen`) succeeded AND either
+  # both `quint-part` and `quint` succeeded or, on a `pull_request` where
+  # `changes` output `quint=false`, both were skipped. Branch protection names
+  # `check` alone and never changes when a job is added, renamed or moved into
+  # a reusable workflow: a new gate job both joins `needs` here and adds its
+  # own `!= 'success'` line below. `if: always()` makes it report on a failure
+  # instead of being skipped, so the step checks each needed job's result by
+  # name. No checkout, no setup action, and no `${{ }}` inside a shell line.
   check:
     name: check
-    needs: [rust, coverage, deny, documents, image, loadgen, quint-part, quint]
+    needs: [changes, rust, coverage, deny, documents, image, loadgen, quint-part, quint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+      - if: >-
+          ${{
+          needs.changes.result != 'success' ||
+          needs.rust.result != 'success' ||
+          needs.coverage.result != 'success' ||
+          needs.deny.result != 'success' ||
+          needs.documents.result != 'success' ||
+          needs.image.result != 'success' ||
+          needs.loadgen.result != 'success' ||
+          !((needs.quint-part.result == 'success' && needs.quint.result == 'success') ||
+          (github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false' && needs.quint-part.result == 'skipped' && needs.quint.result == 'skipped'))
+          }}
         run: exit 1

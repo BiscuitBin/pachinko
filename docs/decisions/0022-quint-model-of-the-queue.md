@@ -94,6 +94,21 @@ requires: []
 > 11 witnesses and 28 mutants; see the dated notes under "Which properties it checks" and "Where the
 > Allium is silent".
 >
+> **Note of 2026-12-12.** Under T56 (Stop 1 and Stop 2, implementing QM17), the mutants part
+> is cut into shards by `<module> mutant-shards=<n>` in `quint/verify.txt`, defaulting to 1
+> only for an instance that has patches (an explicit count for an instance with no patch
+> fails before cutting as more shards than patches). Each shard is its own part,
+> `<instance>.mutants-<k>of<M>`, cut by position (`((j - 1) mod M) + 1`) over the instance's
+> sorted mutant slugs: changing the shard count keeps the full roster unchanged, while
+> adding a patch extends the roster and moves later ones to other shards. Every mutants
+> part reads every patch's header and runs the NUL-byte check across `mutants/`, then
+> applies, compares, typechecks and runs only its own shard's patches. With 28 mutants
+> taking 23 to 50 s each in CI (up to 1028 s in one leg, the slowest leg in runs
+> `49025380247`, `49023755298` and `48918015677` at 896, 1028 and 766 s), the
+> maintainer ruled `pachinko_walk mutant-shards=3` (10, 9 and 9 patches), bringing the
+> `quint-part` matrix to 26 legs (22 pass shards, the witnesses and 3 mutant shards) and the
+> join to 83 runs across 26 receipts (62 runs and 1 receipt whole).
+>
 > **Note of 2026-12-12.** T52 ([decision 0025](0025-caller-contract.md), Stop 1 answered
 > 2026-12-12) moved `Batch.lease`, `Released.lease` and `StepRelease.lease` from list
 > indices to `Lease.id` (with `leaseById` lookup in `guard_ReleaseRequeuesPocket`,
@@ -127,6 +142,10 @@ requires: []
 > the Rust library's `Rank` is a signed 64-bit integer, `QM10` skips `RankOutOfRange`
 > (held by the HTTP tests), and both replays need a trace fixture that reaches each
 > refusal they compare. T52 records this here without editing the QM tickets.
+>
+> **Note of 2026-12-15.** With T52's four mutants added, T56's cut gives the three mutant
+> shards 11, 11 and 10 patches, and the join counts 87 runs across 26 receipts (66 runs and
+> 1 receipt whole).
 
 ## Context
 
@@ -251,8 +270,9 @@ the script's header states its rules in full. It reads the parsed model through
 and fails on any that breaks it, and lists the instances, the rules, the witnesses and
 the properties in source order. `quint/verify.txt` gives each instance its bound, one
 line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
-instance, fails, and so does a `verify.txt` that is a symbolic link. A second kind of
-line, `<module> pass-shards=<n>`, is optional and is below, under the pass. Today the
+instance, fails, and so does a `verify.txt` that is a symbolic link. Two further kinds of
+line, `<module> pass-shards=<n>` and `<module> mutant-shards=<n>`, are optional and are
+below, under the pass and the parts. Today the
 bound is `pachinko_walk max-steps=5` (the note on the bound, above). QM03 set 8, the
 largest measured bound that fitted the job's time while the model started from a seed
 and had three rules: on one arm64 Mac the pass took 22 s at six steps, 111 s at eight
@@ -340,9 +360,14 @@ with its seconds and a last line with the counts.
 - **Parts, receipts and the join.** Every run the recipe makes belongs to a part of an
   instance: `<instance>.pass-<k>of<N>` (one pass shard, with the whole canary run before
   the first pass run of that instance in the process), `<instance>.witnesses` (every
-  witness of the instance, with no canary), or `<instance>.mutants-1of1` (every patch
-  whose header names the instance, with no canary and no pass; an instance no patch
-  names has no mutants part). `just verify-quint-part <part> <receipts> [dir]` runs one
+  witness of the instance, with no canary), or `<instance>.mutants-<k>of<M>` (one mutant
+  shard, cut by position over the sorted slugs whose header names the instance, as many
+  shards as its `mutant-shards` line says or 1 without a line for an instance that has
+  patches, with no canary and no pass; an instance no patch names has no mutants part, and
+  an explicit `mutant-shards` line for it fails before cutting as more shards than patches).
+  Every mutants part reads every patch's header and runs the NUL-byte check across
+  `mutants/`, then applies, compares, typechecks and runs only its own shard's patches.
+  `just verify-quint-part <part> <receipts> [dir]` runs one
   part in a process of its own and writes `<receipts>/<part>.receipt` atomically only
   when every run of that part passes, never overwriting an existing receipt; a failed or
   stopped process leaves none, and a green part ends `a receipt, not a verdict`. Each
@@ -350,7 +375,8 @@ with its seconds and a last line with the counts.
   `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, each part its process
   ran with its `canary`, `pass`, `witness` and `mutant` lines (each `mutant` carrying its
   patch's SHA-256), and its elapsed seconds. `just verify-quint-join <receipts> [dir]`
-  runs the static checks of the model, the bounds and each patch's header itself — using
+  runs the static checks of the model, the bounds and each patch's header and NUL check
+  itself — using
   the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
   part and run from them and never from a receipt, and prints the closing lines and the
   `verified in` line only if the receipts prove in fixed order: no unknown line kind;
@@ -359,9 +385,11 @@ with its seconds and a last line with the counts.
   property; every receipt holding a pass line for an instance holding its whole canary
   with `p + 1` invariants checked; every witness of every instance once and every patch
   in `mutants/` once with matching instance, property and SHA-256; every result standing
-  under its own part (pass names in shard order, and a receipt's canary for an instance
-  under its first pass part before its pass line); and the total run count matching.
-  `just verify-quint` runs every part in one process in sequence, writes `whole.receipt`
+  under its own part (pass names in shard order, a receipt's canary for an instance
+  under its first pass part before its pass line, and each mutants part holding its own
+  shard's slugs); and the total run count matching.
+  `just verify-quint` runs every part in one process in sequence (the mutants shard by
+  shard after checking every patch before the first run), writes `whole.receipt`
   in its temporary directory, and ends in the same join over that one receipt, so the
   local command and a join over separate part receipts share one check.
 
@@ -372,11 +400,16 @@ named property; that `Canary` was violated through each instance in every proces
 ran a pass for it; that each rule's witness is reached; and that each mutant is caught by
 the property it names, which the unchanged model's pass shows to hold at the same bound.
 In CI, `quint-part` runs one part per runner (each pass shard with its own whole canary
-before it, the witnesses, and the mutants) and uploads its receipt; `quint` downloads the
+before it, the witnesses, and each mutant shard) and uploads its receipt; `quint` downloads the
 receipts and runs `just verify-quint-join` with the Quint CLI alone, so a green `quint`
-job shows the same thing across several runners from one tree, joined by the receipts,
-failing closed if any part was left out of the matrix, failed, was cancelled or produced a
-missing, repeated, foreign or stale receipt.
+job shows the same thing across several runners from one tree, joined by the receipts:
+`quint` fails closed on a missing, repeated, foreign or stale receipt (including any part
+left out of the matrix), while a failed or cancelled `quint-part` leg (or a failed,
+cancelled or skipped `changes` job) skips `quint` and fails `check`. Note of 2026-12-12
+(T56): on a pull request where `changes` succeeds with `quint=false` (every changed path
+is on `scripts/quint-exempt-paths.txt`), both `quint-part` and `quint` are skipped cleanly
+([decision 0028](0028-ci-quint-exempt-paths.md)); a green `check` on such a pull request
+says nothing about the model or its base.
 It does not show safety beyond the bound or at other domains; liveness; that a property
 no mutant aims at would notice a wrong model, which today is nineteen of the forty-seven;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
@@ -640,7 +673,10 @@ entry point; it does not hash the installed files. `just verify-quint` and `just
 `just install-quint-evaluator` as well, which CI's `quint-part` matrix legs install and
 run, while CI's `quint` join job installs the Quint CLI alone and runs
 `just verify-quint-join`; both `quint-part` and `quint` are among the `needs` of the
-required `check` job, so a branch whose model fails, cancels or omits a part fails `check`.
+required `check` job, so a branch whose model fails, cancels or omits a part fails `check`
+(on a pull request where `changes` succeeds with `quint=false`, both `quint-part` and
+`quint` are skipped cleanly under [decision 0028](0028-ci-quint-exempt-paths.md); a
+failed, cancelled or skipped `changes` job also skips both Quint jobs and fails `check`).
 
 The model starts from an empty deployment. The properties it has and the lines under
 "Not yet modelled" move as the model grows. This record states the rules they move under,
@@ -657,6 +693,7 @@ which would make the transcription unnecessary.
 
 - [Decision 0002: Specifications decide behaviour](0002-specs-are-the-source-of-truth.md)
 - [Decision 0021: A project-managed Quint CLI](0021-project-managed-quint-cli.md)
+- [Decision 0028: Skip CI's Quint jobs only when every changed path is exempt](0028-ci-quint-exempt-paths.md)
 - [Specifications](../explanation/specifications.md)
 - [Work with the specifications](../how-to/work-with-the-specs.md)
 - [Quality gates](../reference/quality-gates.md)
