@@ -545,6 +545,21 @@ All checks passed and the worktree is unchanged.
 verification exit 0
 ```
 
+`origin/quint-spec` then moved to `23f2ebb` (T56) and merged at `c206632`. Two rows
+conflicted and both sides were kept: the `scripts/` row of the repository map and the
+`just diagrams` row of `docs/reference/commands.md`. `just check` now runs 22 gates; the
+check is still gate 15, in `check-docs`, and CI's `documents` job still runs `just lint` and
+`just check-docs`.
+
+At `c206632`, `just check` printed:
+
+```text
+compared 13 SVGs under docs/ with scripts/diagrams.py
+The worktree matches the check baseline.
+
+All checks passed and the worktree is unchanged.
+```
+
 ### Deviations from the ticket
 
 - The acceptance criteria ask for exit 1 when no script is found. With one script at a fixed
@@ -563,7 +578,7 @@ verification exit 0
   `documents` job in `.github/workflows/ci.yml` say that repeating a hook as a gate makes a
   regression name itself in the list of gates. `lint` is gate 3 and the run stops at the
   first failure, so it is reported under `lint`. That was so for every repeated gate before
-  this ticket, and T56 edits `ci.yml`, so neither was changed.
+  this ticket, so neither was changed here; T56 has since merged and left both as they were.
 - Two faults can pass locally and fail in CI: `docs/` itself renamed in case only, on a
   case-insensitive disk, and a disk error while the scan classifies one directory entry,
   which hides what is inside it.
