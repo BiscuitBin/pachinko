@@ -1223,6 +1223,39 @@ Run in the builder sandbox at `b72032fbb9ba947ba53f3fe7198fc01880ce1af2` (coveri
 - `just plan-spec pachinko` (confirm final obligation IDs against `docs/specs/pachinko.allium` after Review T60-2's `b13a585` edits).
 - Q8 ruling for `quint/` (and `docs/how-to/work-with-the-specs.md` counts) before Step 4's Quint half and Step 8 / Review T60-3.
 
+### Step 4 Quint half and bounded service error messages (at `5f02bce`)
+
+Landed after pulling `b232e19` (`Q8 = Name pairs` ruling):
+
+- `3775d6f` (`quint/pachinko.qnt`): added `const invalidRecordNames: Set[(str, str)]`, replaced `"c"` with `"a/b"` in `pachinko_walk`'s `pocketKeys`, set `invalidRecordNames = Set(("", "k0"), ("a", "bad/key"), ("a/b", "long"))`, added `valid_pocket_key`, `valid_record_name` and `publishNames` with comments stating the sets stand for the grammar and what is abstracted, added `// requires: valid_record_name(pocket_key, record_key)` to all four modelled publish guards, added `InvalidRecordName({ pocket_key, record_key })` to `Answer`, `UnansweredStepChangesNothing` and `publishRefusal` between `RankOutOfRange` and `EqualRank`, kept `PublishAnsweredByOneRule` and `ShedVersionIsQueued` free of `valid_record_name`, appended `PublishRefusals_InvalidRecordName` (two-way, through no `guard_` and not `publishRefusal`), `PocketKeyValid`, `RecordNameValid` and `SupersededRecordNameValid` after property 47 (the last three stating direct membership in `pocketKeys`, `recordKeys` and outside `invalidRecordNames` using nested `if` so Apalache counts one state invariant per property, with no call to `valid_pocket_key` or `valid_record_name`), noted `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack` under `"Not yet modelled"` for `QM06`, and avoided claiming the model proves `InvalidRecordName` before `EqualRank`.
+- `2676cba` (`quint/mutants/`): added `t60-publish-accepts-invalid-record-name.patch` (`RecordNameValid`), `t60-invalid-record-name-answers-no-answer.patch` (`PublishRefusals_InvalidRecordName`) and `t60-invalid-name-checked-before-rank.patch` (`PublishRefusals_RankOutOfRange`), and re-cut seven existing patches whose context moved (`qm05-zero-pull-batch`, `t48-drop-stale-accepts-out-of-range-rank`, `t48-publish-accepts-out-of-range-rank`, `t48-supersede-accepts-out-of-range-rank`, `t48-valid-rank-refuses-lower-endpoint`, `t52-equal-rank-answers-no-answer`, `t52-rank-out-of-range-answers-no-answer`).
+- `8b7e62b`: updated `docs/how-to/work-with-the-specs.md` (`51 properties`, `35 mutants`, `69 runs, 1 receipt` whole, `90 runs, 26 receipts` in CI join), added the dated `2026-12-15 (T60)` note to `docs/decisions/0022-quint-model-of-the-queue.md` (including `QM10`/`QM12` comparing `InvalidRecordName`, `30` distinct targeted properties and `21` of `51` untargeted), marked `docs/decisions/0030-record-names-and-put-route.md` accepted in full with the Q8 ruling, removed `Q8 pending` from `docs/decisions/README.md`, added the Quint summary to `CHANGELOG.md`, and deleted the timed Quint draft diff from this ticket while keeping the Q8 ruling and timing table. `quint/verify.txt` and `.github/workflows/ci.yml` are untouched.
+- `5f02bce`: added `BoundedKey` / `bounded_key` (`MAX_QUOTED_KEY_CHARS = 128`, truncating on UTF-8 char boundaries with `... (<n> bytes)`) and `invalid_record_name_message` in `crates/pachinko/src/http/record_name.rs`, bounded quoted keys in service error messages for bad-name (`PUT /records/{*name}`, `POST /records`, `Refusal::from_publish`), `equal_rank`, `record_not_held` and `mark_conflict` while keeping `crates/libpachinko`'s refusals carrying the full keys, updated `docs/reference/http-api.md` and `CHANGELOG.md`, and added unit tests plus wire test `long_keys_in_service_error_messages_are_bounded_over_http` in `crates/pachinko/tests/record_names.rs` (failed red before the implementation with `expected bounded error message, got 200115 bytes`).
+
+Local verification in the builder sandbox at `5f02bce` (`5f02bce` full checks):
+
+- `cargo fmt --all --check`, `--manifest-path loadgen/Cargo.toml`, `--manifest-path fuzz/Cargo.toml`: `exit 0`.
+- `cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings` and `--manifest-path loadgen/Cargo.toml`: `exit 0`.
+- `cargo check --workspace --no-default-features --locked --offline` and `--all-features --locked --offline`: `exit 0`.
+- `cargo test --workspace --all-features --locked --offline`: `exit 0` (`libpachinko` unit `51 passed`, `tests/queue` `151 passed`, `tests/records_contract` `1 passed`; `pachinko` unit `90 passed`, `tests/batch_publish` `26 passed`, `tests/binary` `12 passed`, `tests/http` `31 passed`, `tests/record_names` `6 passed`; `libpachinko` doctests `124 passed` + `6 compile_fail passed`; `pachinko` doctests `26 passed`).
+- `cargo test --workspace --doc --no-default-features --locked --offline` (`116` + `6` + `26` passed) and `--all-features` (`124` + `6` + `26` passed): `exit 0`.
+- `cargo test --manifest-path loadgen/Cargo.toml --locked --offline`: `exit 0` (`19 passed`).
+- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked --offline`: `exit 0`.
+- `sh scripts/check-effects.sh`: `exit 0`.
+- `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `exit 0` (`Ran 335 tests in 1.546s`, `OK`).
+- `python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py`: `exit 0` (`Ran 22 tests in 16.402s`, `OK`).
+- `python3 -B scripts/diagrams.py --check`: `exit 0` (`compared 13 SVGs under docs/ with scripts/diagrams.py`).
+- Static mutant verification (`scripts/verify-quint-model.py mutants`, `cut --slugs` into 3 shards, `partition --slugs`, `patch-digests`, NUL-byte check, neutral `git apply --numstat`, neutral `git apply`, `cmp`): `35/35` patches apply cleanly with shard sizes `12/12/11`.
+- Code-line counts: `crates/pachinko/src/http.rs` `467/500`, `crates/pachinko/src/http/record_name.rs` `100/500`, `crates/pachinko/src/http/batch.rs` `97/500`, `crates/pachinko/tests/record_names.rs` `483/1000`, `crates/pachinko/tests/http.rs` `990/1000`.
+- `git diff origin/quint-spec..HEAD -- quint/verify.txt .github/workflows/ci.yml`: empty (`exit 0`).
+
+**MANAGER TO RUN** (tools not installed in builder sandbox):
+
+- `just check` (including `check-quint`, `check-docs`, `check-specs`, `analyse-specs`, `lint`, `metrics`, `coverage`, `features`, `deny`, `deps-unused`, `check-clean`).
+- `just verify-quint` (or sharded `just verify-quint-part` across 26 parts + `just verify-quint-join`, verifying 51 properties, 11 witnesses, 35 mutants, 90 runs / 26 receipts in CI join or 69 runs / 1 receipt whole).
+- `just test-loadgen` and `just python-double`.
+- Adversarial review `T60-2` (Quint).
+
 ## Open points
 
 - **Allium 3.6.1 guard form for string segment and UTF-8 byte-length rules** (such as a
