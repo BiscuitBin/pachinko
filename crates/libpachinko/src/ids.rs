@@ -717,6 +717,168 @@ mod tests {
         assert_ne!(over_one.to_string(), "");
     }
 
+    fn key_alphabet_char() -> impl proptest::strategy::Strategy<Value = char> {
+        proptest::sample::select(vec![
+            'a',
+            'x',
+            '0',
+            '-',
+            '_',
+            '.',
+            '/',
+            '\0',
+            '\r',
+            '\n',
+            ' ',
+            '\u{00e9}',
+            '\u{4e2d}',
+            '\u{1f600}',
+        ])
+    }
+
+    fn valid_segment_strategy() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::prelude::*;
+        let safe_char = proptest::sample::select(vec![
+            'a',
+            'b',
+            'x',
+            '0',
+            '-',
+            '_',
+            '.',
+            ' ',
+            '\u{00e9}',
+            '\u{4e2d}',
+            '\u{1f600}',
+        ]);
+        proptest::collection::vec(safe_char, 1..=16)
+            .prop_map(|chars| chars.into_iter().collect::<String>())
+            .prop_map(|seg| {
+                if seg == "." || seg == ".." {
+                    format!("{seg}a")
+                } else {
+                    seg
+                }
+            })
+    }
+
+    fn near_cap_pair_strategy() -> impl proptest::strategy::Strategy<Value = (String, String)> {
+        use proptest::prelude::*;
+        let units = proptest::sample::select(vec![
+            "a",
+            "b/",
+            "x",
+            ".h",
+            "\u{00e9}",
+            "\u{4e2d}",
+            "\u{1f600}",
+        ]);
+        let key_units =
+            proptest::sample::select(vec!["a", "x", ".k", "\u{00e9}", "\u{4e2d}", "\u{1f600}"]);
+        (
+            proptest::collection::vec(units, 250..=520),
+            proptest::collection::vec(key_units, 1..=12),
+            0usize..=140,
+        )
+            .prop_map(|(pocket_parts, key_parts, trim)| {
+                let raw_pocket: String = pocket_parts.concat();
+                let target = MAX_RECORD_NAME_BYTES
+                    .saturating_sub(trim)
+                    .min(raw_pocket.len());
+                let cut = raw_pocket.floor_char_boundary(target);
+                let pocket = raw_pocket
+                    .get(..cut)
+                    .unwrap_or("")
+                    .trim_end_matches('/')
+                    .to_owned();
+                (pocket, key_parts.concat())
+            })
+    }
+
+    fn record_name_pair_strategy() -> impl proptest::strategy::Strategy<Value = (String, String)> {
+        use proptest::prelude::*;
+        let arbitrary = (
+            proptest::collection::vec(key_alphabet_char(), 0..=40)
+                .prop_map(|chars| chars.into_iter().collect::<String>()),
+            proptest::collection::vec(key_alphabet_char(), 0..=20)
+                .prop_map(|chars| chars.into_iter().collect::<String>()),
+        );
+        let structured = (
+            proptest::collection::vec(valid_segment_strategy(), 1..=8)
+                .prop_map(|segs| segs.join("/")),
+            valid_segment_strategy(),
+        );
+        prop_oneof![1 => arbitrary, 2 => structured, 2 => near_cap_pair_strategy()]
+    }
+
+    #[derive(Default)]
+    struct NamePropertyCounts {
+        valid: std::cell::Cell<usize>,
+        long_valid: std::cell::Cell<usize>,
+        multibyte_valid: std::cell::Cell<usize>,
+        invalid: std::cell::Cell<usize>,
+    }
+
+    fn check_valid_with_x(p: &str, k: &str, counts: &NamePropertyCounts) {
+        if validate_record_name(p, k).is_err() {
+            counts.invalid.set(counts.invalid.get() + 1);
+            return;
+        }
+        counts.valid.set(counts.valid.get() + 1);
+        counts
+            .long_valid
+            .set(counts.long_valid.get() + usize::from(p.len() + 1 + k.len() >= 900));
+        counts
+            .multibyte_valid
+            .set(counts.multibyte_valid.get() + usize::from(!p.is_ascii() || !k.is_ascii()));
+        assert_eq!(validate_record_name(p, "x"), Ok(()), "({p:?}, {k:?})");
+        assert_eq!(validate_pocket_key(p), Ok(()), "({p:?}, {k:?})");
+    }
+
+    /// Property test for the assumption `PocketKeyValid` rests on in the
+    /// specification and Quint model: whenever `(p, k)` is a valid record name,
+    /// `(p, "x")` (and thus `validate_pocket_key(p)`) is also valid, including
+    /// for long near-1,024-byte and multi-byte UTF-8 keys.
+    #[test]
+    fn valid_record_name_implies_valid_with_x_property() {
+        use proptest::test_runner::{Config as RunnerConfig, RngAlgorithm, TestRng, TestRunner};
+        let mut runner = TestRunner::new_with_rng(
+            RunnerConfig {
+                cases: 600,
+                failure_persistence: None,
+                ..RunnerConfig::default()
+            },
+            TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+        );
+        let counts = NamePropertyCounts::default();
+        runner
+            .run(&record_name_pair_strategy(), |(p, k)| {
+                check_valid_with_x(&p, &k, &counts);
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            counts.valid.get() >= 100,
+            "too few valid: {}",
+            counts.valid.get()
+        );
+        assert!(
+            counts.long_valid.get() >= 20,
+            "too few long valid: {}",
+            counts.long_valid.get()
+        );
+        assert!(
+            counts.multibyte_valid.get() >= 50,
+            "too few multi-byte valid: {}",
+            counts.multibyte_valid.get()
+        );
+        assert!(
+            counts.invalid.get() >= 50,
+            "too few invalid: {}",
+            counts.invalid.get()
+        );
+    }
+
     #[test]
     fn ranks_order_by_value() {
         assert!(Rank::new(i64::MIN) < Rank::new(i64::MAX));

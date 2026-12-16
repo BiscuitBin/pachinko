@@ -7,17 +7,21 @@ which asks the registered Publish table's guards directly whether the
 specification's disjoint-guards claim holds.
 """
 
+import random
 import unittest
 
 from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
 from pachinko_double.model import (
+    MAX_RECORD_NAME_BYTES,
     PocketStatus,
     PublishOutcome,
     Record,
     RecordStatus,
     ShedReason,
     SupersededRecord,
+    valid_pocket_key,
+    valid_record_name,
 )
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
@@ -344,6 +348,61 @@ class PublishThenPullTest(unittest.TestCase):
         e1 = InvalidRecordName("a/b", "c")
         e2 = InvalidRecordName("a", "b/c")
         self.assertNotEqual(str(e1), str(e2))
+
+    def test_valid_record_name_implies_valid_with_x_property(self) -> None:
+        """Property test for the assumption PocketKeyValid rests on: whenever
+        valid_record_name(p, k) holds, valid_record_name(p, "x") and
+        valid_pocket_key(p) also hold, including for long and multi-byte keys."""
+        rng = random.Random(20261215)
+        all_chars = ["a", "x", "0", "-", "_", ".", "/", "\0", "\r", "\n", " ", "é", "中", "\U0001f600", "\ud800"]
+        safe_chars = ["a", "b", "x", "0", "-", "_", ".", " ", "é", "中", "\U0001f600"]
+        near_units = ["a", "b/", "x", ".h", "é", "中", "\U0001f600"]
+        key_units = ["a", "x", ".k", "é", "中", "\U0001f600"]
+
+        def safe_seg() -> str:
+            seg = "".join(rng.choices(safe_chars, k=rng.randint(1, 16)))
+            return f"{seg}a" if seg in (".", "..") else seg
+
+        valid = long_valid = multibyte_valid = invalid = 0
+        for case in range(900):
+            kind = case % 3
+            if kind == 0:
+                p = "".join(rng.choices(all_chars, k=rng.randint(0, 40)))
+                k = "".join(rng.choices(all_chars, k=rng.randint(0, 20)))
+            elif kind == 1:
+                p = "/".join(safe_seg() for _ in range(rng.randint(1, 8)))
+                k = safe_seg()
+            else:
+                target = MAX_RECORD_NAME_BYTES - rng.randint(0, 140)
+                parts: list[str] = []
+                total = 0
+                while total < target:
+                    piece = rng.choice(near_units)
+                    piece_len = len(piece.encode("utf-8"))
+                    if total + piece_len > target:
+                        break
+                    parts.append(piece)
+                    total += piece_len
+                p = "".join(parts).rstrip("/")
+                k = "".join(rng.choices(key_units, k=rng.randint(1, 10)))
+
+            if valid_record_name(p, k):
+                valid += 1
+                p_bytes = len(p.encode("utf-8"))
+                k_bytes = len(k.encode("utf-8"))
+                if p_bytes + 1 + k_bytes >= 900:
+                    long_valid += 1
+                if p_bytes > len(p) or k_bytes > len(k):
+                    multibyte_valid += 1
+                self.assertTrue(valid_record_name(p, "x"), f"({p!r}, {k!r})")
+                self.assertTrue(valid_pocket_key(p), f"({p!r}, {k!r})")
+            else:
+                invalid += 1
+
+        self.assertGreaterEqual(valid, 200)
+        self.assertGreaterEqual(long_valid, 50)
+        self.assertGreaterEqual(multibyte_valid, 100)
+        self.assertGreaterEqual(invalid, 100)
 
     # scenario: S022
     def test_publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order(self) -> None:

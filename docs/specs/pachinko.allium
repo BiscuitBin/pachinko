@@ -42,8 +42,13 @@
 -- Vocabulary
 --   Pocket: one entry of the queue, named by a pocket key; owns its records.
 --     valid_pocket_key(pocket_key) is a black box defined by reference as
---     valid_record_name(pocket_key, "x"). Decided by the maintainer on
---     2026-12-15 (by-reference form, decision 0030; grammar on 2026-12-10).
+--     valid_record_name(pocket_key, "x"). PocketKeyValid rests on the
+--     assumption that whenever valid_record_name(pocket_key, record_key) holds,
+--     valid_record_name(pocket_key, "x") also holds, which the grammar below
+--     gives because "x" is one non-empty byte with no '/', NUL, CR, LF or dot
+--     segment (so any valid record_key is at least as long). Decided by the
+--     maintainer on 2026-12-15 (by-reference form, decision 0030; grammar on
+--     2026-12-10).
 --   Record: the one slot a record key has in a pocket, carrying the latest
 --     rank and payload. valid_record_name(pocket_key, record_key) is a
 --     black box: whether both keys have a UTF-8 encoding, pocket_key is
