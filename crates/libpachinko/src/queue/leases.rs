@@ -126,9 +126,9 @@ impl Leases {
         Some(lease.pocket_key.clone())
     }
 
-    /// The fencing guards, in rule order: the lease is active
-    /// ([`LeaseActionError::LeaseNotActive`], which an ended lease and one that
-    /// never existed share), then it is `consumer_id`'s
+    /// The lease guards, in `LeaseActionRefusals` order (decision 0025): an
+    /// active lease has `id` ([`LeaseActionError::LeaseNotActive`], which an
+    /// ended lease and an id never issued share), then it is `consumer_id`'s
     /// ([`LeaseActionError::LeaseNotYours`]). Returns its pocket key.
     pub(super) fn check(
         &self,

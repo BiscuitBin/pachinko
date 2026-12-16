@@ -14,7 +14,7 @@ from pachinko_double.consuming import HeldRecordView
 from pachinko_double.effects import FakeClock
 from pachinko_double.model import DeadLetter, Lease, LeaseStatus, Mark, RecordStatus
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import LeaseFenced, MarkConflict, RecordNotHeld
+from pachinko_double.refusals import LeaseNotActive, LeaseNotYours, MarkConflict, RecordNotHeld
 
 from .fixtures import DEAD_LETTER_TTL, LEASE_TTL, T0, batch, refused, scenario_queue, v7
 
@@ -89,16 +89,20 @@ class AckTest(unittest.TestCase):
         queue.publish("other", "x", 1, b"x")
         mine = batch(queue, "c1", 1).lease
         theirs = batch(queue, "c2", 1).lease
+        # Mark x in `other` with the opposing mark so `c1` acking x under `mine`
+        # (and under `theirs`) pins `RecordNotHeld` (and `LeaseNotYours`) before `MarkConflict`.
+        queue.nack("c2", theirs, "x")
         clock.advance(500)
         # An id never seen before is judged by the lease it names, and `mine`
         # is c1's (`ConsumerIdAcceptedOnFirstUse`, spec note N22).
-        strangers = refused(self, queue, LeaseFenced, lambda: queue.ack("nobody", mine, "k"))
+        strangers = refused(self, queue, LeaseNotYours, lambda: queue.ack("nobody", mine, "k"))
         self.assertEqual((strangers.action, strangers.consumer_id, strangers.lease_id), ("Ack", "nobody", mine))
-        for lease_id, key in ((v7(0, 999), "k"), (theirs, "x")):
-            with self.subTest(lease=lease_id):
-                fenced = refused(self, queue, LeaseFenced, lambda: queue.ack("c1", lease_id, key))
-                self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), ("Ack", "c1", lease_id))
-        # Absent, queued in the lease's pocket, and held in another pocket.
+        never = v7(0, 999)
+        not_active = refused(self, queue, LeaseNotActive, lambda: queue.ack("c1", never, "k"))
+        self.assertEqual((not_active.action, not_active.consumer_id, not_active.lease_id), ("Ack", "c1", never))
+        not_yours = refused(self, queue, LeaseNotYours, lambda: queue.ack("c1", theirs, "x"))
+        self.assertEqual((not_yours.action, not_yours.consumer_id, not_yours.lease_id), ("Ack", "c1", theirs))
+        # Absent, queued in the lease's pocket, and held (nacked) in another pocket.
         for key in ("absent", "queued", "x"):
             with self.subTest(key=key):
                 not_held = refused(self, queue, RecordNotHeld, lambda: queue.ack("c1", mine, key))
@@ -119,15 +123,19 @@ class NackTest(unittest.TestCase):
         queue.publish("other", "x", 1, b"x")
         mine = batch(queue, "c1", 1).lease
         theirs = batch(queue, "c2", 1).lease
+        # Mark x in `other` with the opposing mark so `c1` nacking x under `mine`
+        # (and under `theirs`) pins `RecordNotHeld` (and `LeaseNotYours`) before `MarkConflict`.
+        queue.ack("c2", theirs, "x")
         clock.advance(500)
         # An id never seen before is judged by the lease it names, and `mine`
         # is c1's (`ConsumerIdAcceptedOnFirstUse`, spec note N22).
-        strangers = refused(self, queue, LeaseFenced, lambda: queue.nack("nobody", mine, "k"))
+        strangers = refused(self, queue, LeaseNotYours, lambda: queue.nack("nobody", mine, "k"))
         self.assertEqual((strangers.action, strangers.consumer_id, strangers.lease_id), ("Nack", "nobody", mine))
-        for lease_id, key in ((v7(0, 999), "k"), (theirs, "x")):
-            with self.subTest(lease=lease_id):
-                fenced = refused(self, queue, LeaseFenced, lambda: queue.nack("c1", lease_id, key))
-                self.assertEqual((fenced.action, fenced.consumer_id, fenced.lease_id), ("Nack", "c1", lease_id))
+        never = v7(0, 999)
+        not_active = refused(self, queue, LeaseNotActive, lambda: queue.nack("c1", never, "k"))
+        self.assertEqual((not_active.action, not_active.consumer_id, not_active.lease_id), ("Nack", "c1", never))
+        not_yours = refused(self, queue, LeaseNotYours, lambda: queue.nack("c1", theirs, "x"))
+        self.assertEqual((not_yours.action, not_yours.consumer_id, not_yours.lease_id), ("Nack", "c1", theirs))
         for key in ("absent", "queued", "x"):
             with self.subTest(key=key):
                 not_held = refused(self, queue, RecordNotHeld, lambda: queue.nack("c1", mine, key))
@@ -247,10 +255,17 @@ class RepeatAndConflictTest(unittest.TestCase):
         queue, clock, lease_id = marked_both_ways()
         clock.set(T0 + 500)
         reads = clock.reads
-        for action, key, mark in ((queue.ack, "k1", Mark.NACKED), (queue.nack, "k2", Mark.ACKED)):
+        for name, action, key in (("Ack", queue.ack, "k1"), ("Nack", queue.nack, "k2")):
             with self.subTest(key=key):
                 conflict = refused(self, queue, MarkConflict, lambda: action("c1", lease_id, key))
-                self.assertEqual((conflict.lease_id, conflict.record_key, conflict.mark), (lease_id, key, mark))
+                self.assertEqual(
+                    (conflict.action, conflict.consumer_id, conflict.lease_id, conflict.record_key),
+                    (name, "c1", lease_id, key),
+                )
+                self.assertFalse(hasattr(conflict, "mark"), "MarkConflict carries no mark")
+                text = str(conflict).lower()
+                self.assertNotIn("acked", text)
+                self.assertNotIn("nacked", text)
         self.assertEqual(clock.reads, reads, "a refused mark reads no clock (double's own check, spec note N28)")
         self.assertEqual(queue.snapshot().latest, T0 + 10, "a refused mark leaves latest alone")
         view = queue.lease_view("c1")

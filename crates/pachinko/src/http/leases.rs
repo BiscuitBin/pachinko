@@ -1,6 +1,7 @@
 //! The four lease routes: ack, nack, renew and release, each naming the lease it
 //! acts under in its path. The lease id is parsed here, before anything reaches the
-//! owner; every other guard is the library's, in the order of the rules' `requires`.
+//! owner; every other guard is the library's, in `LeaseActionRefusals` order
+//! (decision 0025).
 
 use axum::Json;
 use axum::extract::rejection::PathRejection;

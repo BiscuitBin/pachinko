@@ -58,7 +58,7 @@ snapshot.
 | T33 | Robustness: fallible lease ids, the tick receiver by value, a header-read deadline | `T33-robustness.md` | T31 | T32, T34 | done |
 | T34 | Gate gaps: default-features doctests, untracked files, quoted evidence, loadgen in CI | `T34-gate-gaps.md` | T31 | T32, T33 | todo |
 | T35 | Land the held set that lasts until the lease ends (Q1), the nack reset and no touch on stale (Q2), all decided | `T35-decide-q1-q2.md` | T32 | none | done |
-| T36 | Diagram drift: a check that the committed SVGs match the script that draws them, and where that script lives | `T36-diagram-drift-check.md` | T35 | T33 | todo |
+| T36 | Diagram drift: a check that the committed SVGs match the script that draws them, and where that script lives | `T36-diagram-drift-check.md` | T35 | T33 | done |
 | T37 | Review and ticket hygiene: §14's Codex command, triage at size S, a shell lint over ticket fences, and short shas in typos | `T37-review-command-and-ticket-shell.md` | T35 | T33, T36 | done |
 | T38 | Slow-client spike: the unbounded connection, and existing ways to bound it | `T38-slow-client-spike.md` | T33 | none | deferred |
 | T39 | Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled | `T39-decide-q2-q6.md` | T35, T40, T49 | none | deferred |
@@ -74,7 +74,7 @@ snapshot.
 | T49 | Scope `Pocket.position` to queued and leased pockets across the specification, Quint model, library, double, and handbook (decision 0023, ruled) | `T49-pocket-position-when-active.md` | T40 | none | done |
 | T50 | Land the lease's id through every layer: a UUIDv7 whose ids only rise, behind LeaseIds handed now, hyphenated lower case on the wire (decision 0025, ruled) | `T50-lease-id.md` | T43 | none | done |
 | T51 | Land what each action answers (Published, Renewed, Marked, Released and the batch's expires_at) through the specification, Quint model, library, double, service and catalog (decision 0025, ruled) | `T51-answers.md` | T43, T50 | none | done |
-| T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | todo |
+| T52 | Land the named refusals and their order: lease actions by id, a guarantee per surface, and the double's names (decision 0025, ruled) | `T52-refusals.md` | T43, T50, T51 | none | done |
 | T53 | Explore referring to pockets the way an object store refers to objects, and put the upsides and downsides to the maintainer | `T53-pockets-as-object-storage.md` | T43 | none | done |
 | T54 | Reject a field no route reads: every JSON request body answers 400 bad_request naming the unknown field and, in a batch, its row | `T54-reject-unknown-fields.md` | T45 | none | done |
 | T55 | Land the clock model: the latest time as `Queue` state, the tick on a `Timekeeping` surface, its order and its report, across the specification, library, service, double and handbook (decision 0026, ruled) | `T55-land-clock-model.md` | T42 | none | done |
@@ -82,6 +82,9 @@ snapshot.
 | T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
 | T67 | Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check (drafted by T48 at its Stop 2) | `T67-quint-leg-ceiling.md` | T56 | none | todo |
 | T68 | Run the Quint verification locally only for Quint work: one recipe decides, and the agent rules and tickets use it (decision 0028 amended) | `T68-quint-verify-only-for-quint-work.md` | T56 | none | todo |
+| T69 | Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer | `T69-distributed-tracing-research.md` | none | none | done |
+| T70 | Land per-version W3C trace_context propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (draft, held for T71) | `T70-trace-context-propagation.md` | T60, T71 | none | todo |
+| T71 | Review the distributed tracing research and decide what, if anything, to do with it | `T71-review-tracing-research.md` | T69 | none | todo |
 | T72 | Take a JSON object and nothing else: every request body, and every row of a batch, refuses a positional array with 400 bad_request | `T72-object-only-bodies.md` | none | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
@@ -113,17 +116,20 @@ from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait 
 and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
 0025, T43's ruled record, one after the other; T53 explores a note of the
 maintainer's that T43 set apart, and T60 lands T53's ruling of 2026-12-10 (decision
-0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record:
+0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record. T69 researches
+distributed tracing, T71 reviews the research results to decide what (if anything) to do
+with them, and T70 is a draft held on T60 and T71:
 
 ```text
 T41 ── T42 ── T55
 T43 ─┬─ T46
      ├─ T47
      ├─ T48 ──────────────┐
-     ├─ T50 ── T51 ── T52 ┼─ T60
-     └─ T53 ──────────────┘
-T44 ── T48
-T45 ── T54
+     ├─ T50 ── T51 ── T52 ┼─ T60 ─┬─ T70
+     └─ T53 ──────────────┘       │
+T44 ── T48                        │
+T45 ── T54                        │
+T69 ── T71 ───────────────────────┘
 ```
 
 The graph was acyclic: T00, then six wave-1 lanes, then T11, then wave 2, then T19 and

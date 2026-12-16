@@ -79,8 +79,8 @@ meets the acceptance criteria will do, and it needs no new dependency.
 - **A changed message.** A body that is neither an object nor an array, such as `null` or
   `7`, is refused today with a message that names the private struct. The wrapper changes
   that text. The status and the code stay.
-- **Other tickets touch the same files.** `T52` edits `crates/pachinko/src/http/leases.rs`,
-  `T60` replaces the publish route, and `T70` adds a field to `PublishBody` and `BatchRow`.
+- **Other tickets touch the same files.** `T60` replaces the publish route, and `T70`, a
+  draft on hold until `T71` is done, would add a field to `PublishBody` and `BatchRow`.
   Whichever lands second re-reads the first. `T70`'s Stop 1 asks the maintainer how its two
   publish bodies refuse an array; if this ticket lands first, that question is answered.
 

@@ -34,8 +34,8 @@ class RankOutOfRange(Refusal):
         self.rank = rank
 
 
-class EqualRankRefused(Refusal):
-    """A publish at the stored rank of its key: no Publish rule covers it (N11)."""
+class EqualRank(Refusal):
+    """A publish at the stored rank of its key (`PublishRefusals`, decision 0025; N11)."""
 
     def __init__(self, pocket_key: str, record_key: str, rank: int) -> None:
         super().__init__(f"{pocket_key!r}/{record_key!r} already stores rank {rank}")
@@ -57,24 +57,38 @@ class PullRefused(Refusal):
         self.consumer_id = consumer_id
 
 
-class LeaseFenced(Refusal):
-    """An action on a lease that is not active or not the consumer's.
+class LeaseNotActive(Refusal):
+    """An action naming a lease id no active lease holds (`LeaseActionRefusals`, decision 0025; N20).
 
-    `action` names the trigger, such as "Renew". The specification's lease
-    actions each require `lease.status = active` and
-    `lease.consumer = consumer`; with either false, or with an id that names
-    no lease, no rule answers, and the action is refused.
+    `action` names the trigger, such as "Renew". An ended lease and an id
+    never issued share this refusal; nothing in the contract distinguishes
+    them.
     """
 
     def __init__(self, action: str, consumer_id: str, lease_id: int) -> None:
-        super().__init__(f"{action} by {consumer_id!r}: lease {lease_id!r} is not active and theirs")
+        super().__init__(f"{action} by {consumer_id!r}: lease {lease_id!r} is not active")
+        self.action = action
+        self.consumer_id = consumer_id
+        self.lease_id = lease_id
+
+
+class LeaseNotYours(Refusal):
+    """An action naming an active lease held by another consumer (`LeaseActionRefusals`, decision 0025; N20).
+
+    `action` names the trigger, such as "Renew". Checked after
+    `LeaseNotActive`: an ended lease of another consumer meets
+    `LeaseNotActive`, not `LeaseNotYours`.
+    """
+
+    def __init__(self, action: str, consumer_id: str, lease_id: int) -> None:
+        super().__init__(f"{action} by {consumer_id!r}: lease {lease_id!r} is not theirs")
         self.action = action
         self.consumer_id = consumer_id
         self.lease_id = lease_id
 
 
 class RecordNotHeld(Refusal):
-    """A mark naming a key its lease's pocket does not hold (spec note N21).
+    """A mark naming a key its lease's pocket does not hold (`LeaseActionRefusals`, decision 0025; N21).
 
     The lease is active and the consumer's, but `Record{pocket: lease.pocket,
     key: record_key}` does not exist or is queued, so no Ack or Nack rule
@@ -90,19 +104,21 @@ class RecordNotHeld(Refusal):
 
 
 class MarkConflict(Refusal):
-    """An ack of a nacked record or a nack of an acked one (spec note N21).
+    """An ack of a nacked record or a nack of an acked one (`LeaseActionRefusals`, decision 0025; N21).
 
-    The first mark stands, and no rule covers the other of the two, so the
-    action is refused. `mark` is the mark that stands.
+    Under the caller's own active lease, the first mark stands and no rule
+    covers the other of the two, so the action is refused. Carries only
+    what the caller sent, never the standing mark.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str, mark: str) -> None:
-        super().__init__(f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is already {mark}")
+    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str) -> None:
+        super().__init__(
+            f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is already marked the other way"
+        )
         self.action = action
         self.consumer_id = consumer_id
         self.lease_id = lease_id
         self.record_key = record_key
-        self.mark = mark
 
 
 class ReleaseRefused(Refusal):

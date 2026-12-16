@@ -1,5 +1,5 @@
 """The Publish section: the five Publish rules and the publish refusals
-(`RankOutOfRange` and `EqualRankRefused`).
+(`RankOutOfRange` and `EqualRank`).
 
 Each test drives `Queue.publish`, checks the `PublishOutcome` value it answers,
 and reads the resulting state through the snapshot, except PublishGuardsTest,
@@ -21,7 +21,7 @@ from pachinko_double.model import (
 )
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRankRefused, RankOutOfRange
+from pachinko_double.refusals import EqualRank, RankOutOfRange
 
 from .fixtures import (
     SUPERSEDED_TTL,
@@ -121,7 +121,7 @@ class ExistingKeyTest(unittest.TestCase):
         queue, _ = scenario_queue()
         publish(queue, "pk", "a", 2, b"first")
         before = queue.snapshot()
-        with self.assertRaises(EqualRankRefused) as raised:
+        with self.assertRaises(EqualRank) as raised:
             publish(queue, "pk", "a", 2, b"second")
         refused = raised.exception
         self.assertEqual((refused.pocket_key, refused.record_key, refused.rank), ("pk", "a", 2))
@@ -430,7 +430,7 @@ class LatestTimeTest(unittest.TestCase):
         clock.set(T0 + 500)
         before = queue.snapshot()
         reads = clock.reads
-        err = refused(self, queue, EqualRankRefused, lambda: queue.publish("pk", "q", 2, b"q2"))
+        err = refused(self, queue, EqualRank, lambda: queue.publish("pk", "q", 2, b"q2"))
         self.assertEqual((err.pocket_key, err.record_key, err.rank), ("pk", "q", 2))
         self.assertEqual(clock.reads, reads)
         self.assertEqual(queue.snapshot().latest, T0 + 10)
@@ -442,7 +442,7 @@ class LatestTimeTest(unittest.TestCase):
         clock.set(T0 + 500)
         before = queue.snapshot()
         reads = clock.reads
-        refused(self, queue, EqualRankRefused, lambda: queue.publish("pk", "q", 2, b"other-bytes"))
+        refused(self, queue, EqualRank, lambda: queue.publish("pk", "q", 2, b"other-bytes"))
         self.assertEqual(clock.reads, reads)
         self.assertEqual(queue.snapshot().latest, T0 + 20)
         self.assertEqual(queue.snapshot(), before)
@@ -453,7 +453,7 @@ class LatestTimeTest(unittest.TestCase):
         clock.set(T0 + 500)
         before = queue.snapshot()
         reads = clock.reads
-        refused(self, queue, EqualRankRefused, lambda: queue.publish("pk", "q", 5, b"v5-other"))
+        refused(self, queue, EqualRank, lambda: queue.publish("pk", "q", 5, b"v5-other"))
         self.assertEqual(clock.reads, reads)
         self.assertEqual(queue.snapshot().latest, T0 + 20)
         self.assertEqual(queue.snapshot(), before)
