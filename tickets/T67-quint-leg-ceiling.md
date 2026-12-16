@@ -89,6 +89,8 @@ this list lacks.
 | `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | A dated note: how the ceiling is enforced |
 | `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines, only if Stop 1 rules a cost-aware cut | Decision 0031 (reserved by T48 for T67), which supersedes 0022's positional cut |
 | `docs/reference/quality-gates.md`, `docs/reference/commands.md`, `docs/reference/configuration.md`, `docs/project/repository-map.md` | shared, own lines | The ceiling's row (`quint-part`'s `(finishing under twenty)` text), any new recipe or gate, the helper/cost-table descriptions, and the new test file in the map |
+| `docs/how-to/develop-locally.md` | shared, own lines (T67-3) | What the join checks each receipt against |
+| `docs/decisions/0028-ci-quint-exempt-paths.md` | shared, own lines (T67-3) | The matrix's leg count, dated to its ruling or dropped |
 | `docs/how-to/work-with-the-specs.md` | shared, own lines, only if Stop 1 puts the ceiling in `verify-quint-join` or adds a cost table | Document local-join ceiling behaviour or cost-table maintenance |
 | `.agents/skills/fix-quality/SKILL.md`, `.agents/skills/spec-change/SKILL.md` | shared, own lines, only if Stop 1 expands gate 21 before QM23 merges or adds a new gate | Update the gate failure dispatch and `check-quint` description |
 | `.scratch/quint-model/README.md` | shared, own lines (QM23 merge) | Update the receipt row (`verify-quint-receipt 2` with `costs`) and the QM15 row (cost-aware cut under decision 0031) |
@@ -448,6 +450,9 @@ exit 0
   `.scratch/quint-model/QM07-deferral.md` compares the whole local recipe with the `quint`
   job's `timeout-minutes`. Compare each CI leg's whole-job time with the 1170 s ceiling
   instead (decision 0031).
+- **T70** (`tickets/T70-trace-context-propagation.md`; T67-3-06). Its Context and step 1
+  still give `mutant-shards=3` and 26 legs. Since QM23 the figures are `mutant-shards=4` and
+  27 legs, and an `of3` part name is refused.
 
 ### The CI runs (step 4)
 
@@ -628,11 +633,34 @@ Apalache):**
 - Local verification: `just verify-quint`
 - CI: dispatch / pull request run on the merged branch (after maintainer authorisation)
 
+### Review of the merge (T67-3)
+
+- **Reviewer.** Codex with `-m gpt-6.2-sol`, read-only, both lenses in one run, over
+  `67d05ee` against both parents (`9726428` and `394122c`).
+- **Triage and fixes.** One separate subagent, neither the reviewer nor the builder, triaged
+  every finding and then applied the fixes as the only writer. The findings are in
+  `ai_tmp/review/T67-3/last-both.md` and the verdicts in `ai_tmp/review/T67-3/verdicts.md`.
+- **Counts.** 7 findings: 6 valid and 1 invalid. All 6 are fixed, one of them in part handed
+  back. None is high, so §14 asks for no second round.
+
+| Finding | Verdict | Reason | Outcome |
+| --- | --- | --- | --- |
+| 01 | valid, medium | Gate 21 read the modules from the discovered suite, so a suite that ran nothing passed. | Fixed in `scripts/check-quint.sh`: the modules of the tests that ran; test case added |
+| 02 | invalid | Only an unchecked-hash `.pyc` made on purpose hides an emptied file. A timestamp or checked-hash one does not, and a CI checkout holds none. | None |
+| 03 | valid, low | Two comments in the runner claimed every lasting edit is caught. One made after a file's last recheck is not. | Fixed in both comments |
+| 04 | valid, low | With the whole run's recheck before its receipt removed, the test still passed. | Fixed: the test refuses any `write-receipt` call |
+| 05 | valid, low | The runner's header put both cuts before the patch checks and left out the hashes. | Fixed in the header |
+| 06 | valid, low | Decision 0028 gave 26 legs in the present tense, and the Open points stopped at T56's split. T70 plans for three mutant shards. | Fixed in both; T70 handed back |
+| 07 | valid, low | Gate 21's header named the helper alone, and the local guide's join left out the costs and the patches. | Fixed in both |
+
+01 and 04 were each reproduced before the fix. After it, gate 21's Python block refused 01's
+suite by name, and 04's altered runner failed the test.
+
 ### Verification output (step 5)
 
 MANAGER TO RUN.
 
 ## Open points
 
-None. T56 left `pass-shards=22` as it was and cut the mutants into three shards, so there
-is no `mutants-1of1` leg; Stop 1 ruled the cut (Q3).
+None. T56 left `pass-shards=22` as it was and cut the mutants into three shards, which QM23
+made four (27 legs), so there is no `mutants-1of1` leg; Stop 1 ruled the cut (Q3).

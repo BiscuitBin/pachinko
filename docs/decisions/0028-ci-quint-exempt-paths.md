@@ -14,8 +14,8 @@ requires: []
 
 ## Context
 
-CI verifies the Quint model across a 26-leg `quint-part` matrix (22 pass shards, the
-witnesses and 3 mutant shards, after T56 landed QM17's mutant shards) joined by `quint`
+CI verifies the Quint model across the `quint-part` matrix (26 legs at this ruling: 22 pass
+shards, the witnesses and 3 mutant shards, after T56 landed QM17's) joined by `quint`
 ([decision 0022](0022-quint-model-of-the-queue.md)). Over the 30 CI runs sampled in T56
 step 1, on successful `pull_request` runs the slowest `quint-part` leg took 808 to 1119 s
 (across the 12-leg and 24-leg matrices; on the 24-leg matrix the 22 pass shards took up
@@ -178,7 +178,7 @@ exempt path in a way that can change the job's result removes that path from
   base into the branch, or requiring branches to be up to date, gives a fresh verdict.
 - **Exempt pull requests finish in a few minutes instead of waiting on Apalache.** On
   `push` to `main` and `workflow_dispatch`, and on any pull request touching a non-exempt
-  path, all 26 `quint-part` legs and `quint` still run in full.
+  path, every `quint-part` leg and `quint` still run in full.
 - **`changes` sits on the critical path of non-exempt runs.** Every run that does run
   Quint waits for `changes`'s checkout, `pixi-only` setup, worktree diff and `check-clean`
   before `quint-part` starts.

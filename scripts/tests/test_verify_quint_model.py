@@ -695,6 +695,24 @@ class Gate21UnittestGuardTests(unittest.TestCase):
         self.assertIn("scripts/tests/test_verify_quint_model.py yielded no test", empty_model.stderr)
         self.assertEqual(empty_model.stdout.strip(), "")
 
+        # A test that discovery finds and the run leaves out does not count.
+        unrun_ceiling = self.run_gate_snippet(
+            {
+                "test_verify_quint_ceiling.py": passing_body
+                + (
+                    "class Unrun(unittest.TestSuite):\n"
+                    "    def run(self, result, debug=False):\n"
+                    "        return result\n"
+                    "def load_tests(loader, tests, pattern):\n"
+                    "    return Unrun([T('test_ok')])\n"
+                ),
+                "test_verify_quint_model.py": passing_body,
+            }
+        )
+        self.assertEqual(unrun_ceiling.returncode, 1)
+        self.assertIn("scripts/tests/test_verify_quint_ceiling.py yielded no test", unrun_ceiling.stderr)
+        self.assertEqual(unrun_ceiling.stdout.strip(), "")
+
         skipped = self.run_gate_snippet(
             {
                 "test_verify_quint_ceiling.py": passing_body,
@@ -1617,14 +1635,26 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             self.assertNotIn("verified in", bad_join.stdout)
             write_lines(costs_path, good_costs)
 
-            # 4. --whole with property-costs.txt edited during `verify`: no `verified in`.
+            # 4. --whole with property-costs.txt edited during `verify`: no `verified in`, and
+            # whole.receipt never written. That receipt goes with the runner's temporary
+            # directory, so a `python` that logs its arguments shows the helper calls made.
             reset_hooks(root, env)
+            python_path = os.path.join(root, "bin", "python")
+            os.unlink(python_path)
+            with open(python_path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write('#!/bin/sh\nprintf "%s\\n" "$*" >>"$FAKE_PYTHON_LOG"\nexec "$FAKE_PYTHON" "$@"\n')
+            os.chmod(python_path, stat.S_IRWXU)
+            env["FAKE_PYTHON_LOG"] = os.path.join(root, "python.log")
             env["FAKE_MUTATE_ON_VERIFY"] = costs_path
             bad_whole = self.run_runner(shell, env, "--whole", model_dir)
             self.assertEqual(bad_whole.returncode, 1)
             self.assertIn("property-costs.txt", bad_whole.stdout)
             self.assertIn("changed while the recipe ran", bad_whole.stdout)
             self.assertNotIn("verified in", bad_whole.stdout)
+            with open(env["FAKE_PYTHON_LOG"], encoding="utf-8") as handle:
+                helper_calls = handle.read()
+            self.assertIn(" check-digests ", helper_calls)
+            self.assertNotIn(" write-receipt ", helper_calls)
 
 
 if __name__ == "__main__":

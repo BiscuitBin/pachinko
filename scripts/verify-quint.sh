@@ -10,22 +10,23 @@
 # All three run offline.
 #
 # The runs (point 7 of QM03). Static checks first, so a broken list or patch
-# fails in seconds: scripts/verify-quint-model.py reads the parsed model and
-# lists its instances, rules, witnesses and properties; quint/verify.txt gives
-# each instance its bound, its count of pass shards and its count of mutant
-# shards; quint/property-costs.txt gives the measured property costs used to
-# cut pass shards (decision 0031); the properties and each instance's mutants
-# are cut into their shards; each mutant's header (with a NUL-byte check shared
-# by the whole run, the join and every mutants part), files, apply, cmp,
-# typecheck and the property it names are checked (every patch in the whole run
-# before the first run, and only the shard's own patches in a mutants part; a
-# pass part and a witnesses part read no patch; the join checks the model, the
-# bounds, the property costs, each patch's header and NUL check, and hashes
-# each patch without applying any). Then, for each instance at its bound: the
-# canary run (every property and Canary, which must be the one violated), the
-# pass (one run per shard, its properties, `[ok]`) and one run per witness
-# (`[observed]`). Then each instance's mutants on their patched copies, shard
-# by shard. Every run is
+# fails in seconds, in this order. The directory's own files are checked
+# (below) and the five fixed inputs hashed (Receipts, below).
+# scripts/verify-quint-model.py reads the parsed model and lists its instances,
+# rules, witnesses and properties; quint/verify.txt gives each instance its
+# bound, its count of pass shards and its count of mutant shards; the properties
+# are cut into each instance's pass shards by the measured costs in
+# quint/property-costs.txt (decision 0031); and mutants/ is listed. A pass part
+# and a witnesses part stop there and read no patch. The whole run, the join and
+# every mutants part hash every patch, check each for a NUL byte and then its
+# header, and cut each instance's mutants into their shards. Last, each mutant's
+# files, apply, cmp, typecheck and the property it names are checked: every
+# patch in the whole run before the first run, only the shard's own patches in a
+# mutants part, and none in the join, which applies no patch. Then, for each
+# instance at its bound: the canary run (every property and Canary, which must
+# be the one violated), the pass (one run per shard, its properties, `[ok]`) and
+# one run per witness (`[observed]`). Then each instance's mutants on their
+# patched copies, shard by shard. Every run is
 #   FORCE_COLOR=0 just quint verify <file> --main=<instance> --init=init
 #     --step=step --max-steps=<n> --verbosity=4
 #     --server-endpoint=localhost:<P> <property flags>
@@ -87,14 +88,15 @@
 #   the join prints its verdict, `recheck_inputs` computes the five fixed
 #   digests again, and in the whole run, in a mutants part and in the join it
 #   also re-computes the digests of the patches used and (last) lists
-#   `mutants/` again; if any file or directory listing changed, disappeared or
-#   stopped being a regular file, the recipe fails naming that file or
-#   directory and writes no receipt or verdict. An edit made and undone during
-#   a run stays accepted, by ruling. A failed or interrupted process leaves no
-#   receipt: if a part fails or is signaled after publishing, it removes its
-#   own receipt and reports if removal fails, without touching a pre-existing
-#   receipt. A receipt is the recipe's own statement, not proof against
-#   hand-forging.
+#   `mutants/` again; if any file or directory listing has by then changed,
+#   disappeared or stopped being a regular file, the recipe fails naming that
+#   file or directory and writes no receipt or verdict. An edit made and undone
+#   during a run stays accepted, by ruling. An edit made after its file's last
+#   recheck is not seen: the receipt or verdict speaks for the bytes hashed at
+#   the start. A failed or interrupted process leaves no receipt: if a part
+#   fails or is signaled after publishing, it removes its own receipt and
+#   reports if removal fails, without touching a pre-existing receipt. A receipt
+#   is the recipe's own statement, not proof against hand-forging.
 # - Join (point 1): runs the static checks of the model, the bounds, the
 #   property costs and each patch's header (and NUL check) itself, derives
 #   every expected part and run from them (never from a receipt), and checks in
@@ -1299,8 +1301,8 @@ costs=$dir/property-costs.txt
 [ ! -L "$costs" ] || fail "$costs is a symbolic link: the property costs are a file of $dir itself"
 [ -f "$costs" ] || fail "$costs is missing"
 # Compute the five fixed digests before reading the model, bounds or property
-# costs, so any lasting edit after the first read fails the recheck before
-# write-receipt or the join verdict.
+# costs, so a lasting edit made between the first read and the recheck before
+# write-receipt or the join verdict fails that recheck.
 helper digests "$tmp/digests" model "$model" bounds "$bounds" costs "$costs" runner "$runner" helper "$helper"
 
 quint_step "$tmp/parse.log" "$model does not parse" parse "$model" --out="$tmp/model.json"
