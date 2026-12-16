@@ -282,6 +282,45 @@ class RepeatAndConflictTest(unittest.TestCase):
         queue.renew("c1", lease_id)
         self.assertEqual(only_lease(queue).expires_at, T0 + 100 + LEASE_TTL)
 
+    # scenario: S117
+    def test_ack_and_nack_check_pocket_key_after_lease_checks(self) -> None:
+        queue, clock = scenario_queue()
+        queue.publish("a/b", "k", 1, b"v1")
+        queue.publish("other", "k", 1, b"v2")
+        mine = batch(queue, "c1", 10).lease
+        theirs = batch(queue, "c2", 10).lease
+        clock.set(T0 + 500)
+        # Wrong well-formed pocket_key on unmarked held record -> RecordNotHeld; state, mark, expiry and latest unchanged.
+        for name, action in (("Ack", queue.ack), ("Nack", queue.nack)):
+            with self.subTest(phase="unmarked", action=name):
+                err = refused(self, queue, RecordNotHeld, lambda a=action: a("c1", mine, "other", "k"))
+                self.assertEqual((err.action, err.consumer_id, err.lease_id, err.pocket_key, err.record_key), (name, "c1", mine, "other", "k"))
+                self.assertEqual(queue.snapshot().latest, T0)
+                self.assertEqual(only_lease(queue, "c1").expires_at, T0 + LEASE_TTL)
+        # Own pocket_key marks the record; wrong pocket_key on marked record -> RecordNotHeld, unchanged.
+        marked_exp = queue.ack("c1", mine, "a/b", "k")
+        self.assertEqual(marked_exp, T0 + 500 + LEASE_TTL)
+        clock.set(T0 + 600)
+        for name, action in (("Ack", queue.ack), ("Nack", queue.nack)):
+            with self.subTest(phase="marked", action=name):
+                err = refused(self, queue, RecordNotHeld, lambda a=action: a("c1", mine, "other", "k"))
+                self.assertEqual((err.pocket_key, err.record_key), ("other", "k"))
+                self.assertEqual(queue.snapshot().latest, T0 + 500)
+                self.assertEqual(only_lease(queue, "c1").expires_at, marked_exp)
+                rec = queue.snapshot().record("a/b", "k")
+                assert rec is not None
+                self.assertIs(rec.mark, Mark.ACKED)
+        # Malformed pocket_key / record_key still follow LeaseNotActive -> LeaseNotYours -> RecordNotHeld.
+        never = v7(0, 999)
+        for name, action in (("Ack", queue.ack), ("Nack", queue.nack)):
+            refused(self, queue, LeaseNotActive, lambda a=action: a("c1", never, "a//b", "bad/key"))
+            refused(self, queue, LeaseNotYours, lambda a=action: a("c1", theirs, "a//b", "bad/key"))
+            refused(self, queue, RecordNotHeld, lambda a=action: a("c1", mine, "a//b", "bad/key"))
+        # C04: ("a/b", "c") vs ("a", "b/c") never print alike.
+        e1 = RecordNotHeld("Ack", "c1", mine, "a/b", "c")
+        e2 = RecordNotHeld("Ack", "c1", mine, "a", "b/c")
+        self.assertNotEqual(str(e1), str(e2))
+
 
 class LeaseViewTest(unittest.TestCase):
     # guarantee: HeldRecordsOldestFirst (spec note N23): the held records are

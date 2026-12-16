@@ -77,9 +77,9 @@ SPEC_WHEN_EVENT = re.compile(r"^\s*when: (\w+)\(([^()]*)\)$", re.MULTILINE)
 SPEC_EMITTED = re.compile(r"^\s*(?:ensures: )?(\w+)\((\w+: [^()]*)\)$", re.MULTILINE)
 SPEC_CREATED = re.compile(r"^    ensures: Queue\.created\(\n(.*?)\n    \)$", re.MULTILINE | re.DOTALL)
 
-SCENARIO_COUNT = 113
+SCENARIO_COUNT = 115
 RULE_COUNT = 33
-INVARIANT_COUNT = 44
+INVARIANT_COUNT = 48
 
 # The scenarios whose catalog row names two halves, each half its own tagged test.
 TWO_HALVES = ["S066", "S067"]

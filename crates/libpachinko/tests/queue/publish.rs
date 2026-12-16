@@ -283,7 +283,10 @@ fn large_ranks_keep_full_precision_across_supersede_and_stale() {
 fn payload_bytes_and_keys_round_trip_unchanged() {
     let mut fixture = Fixture::new();
     let every_byte: Vec<u8> = (0..=u8::MAX).collect();
-    let (pocket, key) = ("pocket-\u{e9}\u{4e2d}\u{1f600}", "key-\u{3b1}\u{3b2}\u{0}");
+    let (pocket, key) = (
+        "my-bucket/2026/\u{fc}n\u{ef}code \u{1f600}",
+        "key \u{3b1}\u{3b2} 1",
+    );
     let publication = libpachinko::Publication::new(
         libpachinko::PocketKey::new(pocket),
         RecordKey::new(key),
@@ -295,6 +298,31 @@ fn payload_bytes_and_keys_round_trip_unchanged() {
     assert_eq!(batch.pocket_key.as_str(), pocket);
     assert_eq!(batch.records[0].key.as_str(), key);
     assert_eq!(batch.records[0].payload.clone().into_bytes(), every_byte);
+    // No normalisation: case, whitespace, backslash and Unicode forms stay distinct.
+    assert_eq!(
+        fixture.publish("A/b", "k", 1, "u"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(
+        fixture.publish("a/b", "k", 1, "l"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(
+        fixture.publish(" a /b", "k", 1, "s"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(
+        fixture.publish("a\\b", "k", 1, "bs"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(
+        fixture.publish("a/caf\u{e9}", "k", 1, "nfc"),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(
+        fixture.publish("a/cafe\u{301}", "k", 1, "nfd"),
+        Ok(PublishOutcome::Created)
+    );
 }
 
 // scenario: S021
@@ -823,4 +851,120 @@ fn a_publish_into_a_parked_pocket_with_no_records_revives_it() {
     );
     assert_eq!(fixture.order(), ["other", "p"]);
     invariants::all(&fixture.snapshot());
+}
+
+/// A clock that counts every read, for S116's zero-read check on refused publishes.
+#[derive(Clone, Debug)]
+struct CountingClock {
+    now: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl CountingClock {
+    fn new(at: Timestamp) -> Self {
+        Self {
+            now: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(at.as_millis())),
+            reads: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+
+    fn set(&self, at: Timestamp) {
+        self.now
+            .store(at.as_millis(), std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn reads(&self) -> usize {
+        self.reads.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl libpachinko::clock::Clock for CountingClock {
+    fn now(&self) -> Timestamp {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Timestamp::from_millis(self.now.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+// scenario: S116
+// obligation: guarantee.PublishRefusals
+// obligation: rule-failure.PublishIntoNewPocket.2
+// obligation: rule-failure.PublishNewKey.2
+// obligation: rule-failure.Supersede.2
+// obligation: rule-failure.DeferBehindHeldVersion.2
+// obligation: rule-failure.DropStalePublish.2
+#[test]
+fn invalid_record_names_are_refused_without_changing_state_or_reading_the_clock() {
+    let clock = CountingClock::new(T0);
+    let mut queue = libpachinko::Queue::<libpachinko::records::MemoryRecords, _, _>::new(
+        config(),
+        clock.clone(),
+        libpachinko::lease_ids::CountingLeaseIds::default(),
+    )
+    .unwrap();
+    let make = |pocket: &str, key: &str, rank: i64| {
+        libpachinko::Publication::new(
+            libpachinko::PocketKey::new(pocket),
+            RecordKey::new(key),
+            Rank::new(rank),
+            Payload::from(b"v".as_slice()),
+        )
+    };
+    // Valid boundaries: exact 1,024 UTF-8 bytes, dot-prefixed names, literal "%2F".
+    let max_pocket = "p".repeat(1_022);
+    assert_eq!(
+        queue.publish(make(&max_pocket, "k", 1)),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(
+        queue.publish(make(".hidden/sub", "receipt.v1.pdf", 1)),
+        Ok(PublishOutcome::Created)
+    );
+    assert_eq!(
+        queue.publish(make("a", "x%2Fy", 1)),
+        Ok(PublishOutcome::Created)
+    );
+
+    let too_long_pocket = "p".repeat(1_023);
+    let multi_byte_over = format!("{}/{}", "a", "\u{1f600}".repeat(256)); // 1 + 1 + 1024 = 1026
+    let invalid = [
+        ("", "k"),
+        ("a", ""),
+        ("/a", "k"),
+        ("a/", "k"),
+        ("a//b", "k"),
+        ("a", "b/c"),
+        (".", "k"),
+        ("..", "k"),
+        ("a/./b", "k"),
+        ("a/../b", "k"),
+        ("a", "."),
+        ("a", ".."),
+        ("a\0b", "k"),
+        ("a\rb", "k"),
+        ("a\nb", "k"),
+        ("a", "k\0"),
+        ("a", "k\r"),
+        ("a", "k\n"),
+        (too_long_pocket.as_str(), "k"),
+        (multi_byte_over.as_str(), "k"),
+    ];
+    clock.set(at(500));
+    let before = queue.snapshot();
+    let reads_before = clock.reads();
+    for (pocket, key) in invalid {
+        assert!(
+            queue.publish(make(pocket, key, 1)).is_err(),
+            "expected refusal for ({pocket:?}, {key:?})"
+        );
+        assert_eq!(
+            queue.snapshot(),
+            before,
+            "state changed for ({pocket:?}, {key:?})"
+        );
+        assert_eq!(
+            clock.reads(),
+            reads_before,
+            "clock read for ({pocket:?}, {key:?})"
+        );
+    }
 }

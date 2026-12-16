@@ -277,7 +277,7 @@ class PublishThenPullTest(unittest.TestCase):
     # scenario: S020
     def test_payload_bytes_and_keys_round_trip_unchanged(self) -> None:
         every_byte = bytes(range(256))
-        pocket_key, record_key = "pocket-\u00e9\u4e2d\U0001f600", "key-\u03b1\u03b2\u0000"
+        pocket_key, record_key = "my-bucket/2026/\u00fcn\u00efcode \U0001f600", "key \u03b1\u03b2 1"
         queue, _ = scenario_queue()
         publish(queue, pocket_key, record_key, 1, every_byte)
         answer = batch(queue, "c1", 1)
@@ -286,6 +286,65 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(answer.records[0].payload, every_byte)
         held = record(queue.snapshot(), pocket_key, record_key)
         self.assertEqual((held.key, held.held_payload, held.payload), (record_key, every_byte, every_byte))
+        # No normalisation: case, whitespace, backslash and Unicode forms stay distinct.
+        self.assertIs(queue.publish("A/b", "k", 1, b"u"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a/b", "k", 1, b"l"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish(" a /b", "k", 1, b"s"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a\\b", "k", 1, b"bs"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a/caf\u00e9", "k", 1, b"nfc"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a/cafe\u0301", "k", 1, b"nfd"), PublishOutcome.CREATED)
+
+    # scenario: S116
+    def test_invalid_record_names_are_refused_without_changing_state_or_reading_the_clock(self) -> None:
+        from pachinko_double.exceptions import InvalidRecordName
+
+        queue, clock = scenario_queue()
+        # Valid boundaries: exact 1,024 UTF-8 bytes, dot-prefixed names, literal "%2F".
+        self.assertIs(queue.publish("p" * 1022, "k", 1, b"v"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish(".hidden/sub", "receipt.v1.pdf", 1, b"v"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a", "x%2Fy", 1, b"v"), PublishOutcome.CREATED)
+
+        invalid = [
+            ("", "k"),
+            ("a", ""),
+            ("/a", "k"),
+            ("a/", "k"),
+            ("a//b", "k"),
+            ("a", "b/c"),
+            (".", "k"),
+            ("..", "k"),
+            ("a/./b", "k"),
+            ("a/../b", "k"),
+            ("a", "."),
+            ("a", ".."),
+            ("a\0b", "k"),
+            ("a\rb", "k"),
+            ("a\nb", "k"),
+            ("a", "k\0"),
+            ("a", "k\r"),
+            ("a", "k\n"),
+            ("p" * 1023, "k"),
+            ("a/" + "\U0001f600" * 256, "k"),
+            ("\ud800", "k"),
+            ("a", "\udfff"),
+        ]
+        clock.set(T0 + 500)
+        before = queue.snapshot()
+        reads_before = clock.reads
+        for pocket_key, record_key in invalid:
+            with self.subTest(pocket_key=repr(pocket_key), record_key=repr(record_key)):
+                err = refused(self, queue, InvalidRecordName, lambda p=pocket_key, r=record_key: queue.publish(p, r, 1, b"v"))
+                self.assertEqual((err.pocket_key, err.record_key), (pocket_key, record_key))
+                self.assertEqual(queue.snapshot(), before)
+                self.assertEqual(clock.reads, reads_before)
+        # RankOutOfRange beats InvalidRecordName when both fail, also reading no clock.
+        rank_err = refused(self, queue, RankOutOfRange, lambda: queue.publish("", "b/c", 2**63, b"v"))
+        self.assertEqual((rank_err.pocket_key, rank_err.record_key, rank_err.rank), ("", "b/c", 2**63))
+        self.assertEqual(clock.reads, reads_before)
+        # C04: ("a/b", "c") and ("a", "b/c") do not print alike.
+        e1 = InvalidRecordName("a/b", "c")
+        e2 = InvalidRecordName("a", "b/c")
+        self.assertNotEqual(str(e1), str(e2))
 
     # scenario: S022
     def test_publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order(self) -> None:

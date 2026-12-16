@@ -80,6 +80,13 @@ class CleanStatesTest(CheckerTestCase):
 
 
 class PocketControlsTest(CheckerTestCase):
+    # invariant-control: PocketKeyValid
+    def test_an_idle_pocket_with_an_invalid_key(self) -> None:
+        for bad in ("", "a//b", ".", "p" * 1023, "\ud800"):
+            with self.subTest(key=repr(bad)):
+                bad_idle = replace(IDLE, key=bad)
+                self.assert_names(replace(BASE, pockets=swap(BASE.pockets, IDLE, bad_idle)), {"PocketKeyValid"})
+
     # invariant-control: LeasedHasOneActiveLease
     def test_a_leased_pocket_with_no_active_lease(self) -> None:
         ended = replace(ACTIVE, status=LeaseStatus.RELEASED, ended_at=10)
@@ -105,6 +112,12 @@ class PocketControlsTest(CheckerTestCase):
 class RecordControlsTest(CheckerTestCase):
     def records(self, old: object, new: object) -> Snapshot:
         return replace(BASE, records=swap(BASE.records, old, new))
+
+    # invariant-control: RecordNameValid
+    def test_a_record_with_an_invalid_name(self) -> None:
+        for bad in ("", "a/b", ".", "..", "k\0", "k" * 1023, "\ud800"):
+            with self.subTest(key=repr(bad)):
+                self.assert_names(self.records(WAITING, replace(WAITING, key=bad)), {"RecordNameValid"})
 
     def test_a_record_at_either_signed_64_bit_endpoint_breaks_nothing(self) -> None:
         for edge in (-(2**63), 2**63 - 1):
@@ -167,6 +180,13 @@ class RecordControlsTest(CheckerTestCase):
 
 
 class TimestampControlsTest(CheckerTestCase):
+    # invariant-control: SupersededRecordNameValid
+    def test_a_superseded_record_with_an_invalid_name(self) -> None:
+        self.assert_names(
+            replace(BASE, superseded=(shed("p", "a/b", shed_at=3, expires_at=8),)),
+            {"SupersededRecordNameValid"},
+        )
+
     # invariant-control: SupersededRankInRange
     def test_a_superseded_record_with_rank_outside_signed_64_bit_range(self) -> None:
         for bad in (-(2**63) - 1, 2**63):
@@ -179,6 +199,11 @@ class TimestampControlsTest(CheckerTestCase):
     # invariant-control: ShedBeforeExpiry
     def test_a_superseded_record_shed_after_it_expires(self) -> None:
         self.assert_names(replace(BASE, superseded=(shed(shed_at=10, expires_at=5),)), {"ShedBeforeExpiry"})
+
+    # invariant-control: DeadLetterRecordNameValid
+    def test_a_dead_letter_with_an_invalid_name(self) -> None:
+        bad_letter = letter("q", "..", nacked_by="d", nacked_at=4, expires_at=9)
+        self.assert_names(replace(BASE, dead_letters=(bad_letter,)), {"DeadLetterRecordNameValid"})
 
     # invariant-control: DeadLetterRankInRange
     def test_a_dead_letter_with_rank_outside_signed_64_bit_range(self) -> None:
