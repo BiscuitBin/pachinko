@@ -564,8 +564,10 @@ async fn readyz(State(state): State<AppState>) -> Result<StatusCode, Refusal> {
     }
 }
 
-/// `PUT /records/{*name}` (and `PUT /records/`): 200 with the outcome, after
-/// validating the body, raw URI record name and decoded payload (decision 0030).
+/// `PUT /records/{*name}`: 200 with the outcome, after validating the body, raw
+/// URI record name and decoded payload (decision 0030). `PUT /records/` routes
+/// here so it runs the body checks first and then always answers 400
+/// `bad_request`, never 200.
 async fn publish(
     State(state): State<AppState>,
     uri: Uri,
@@ -1054,8 +1056,19 @@ mod tests {
         let refusal = Refusal::from_publish(err);
         let message = refusal.to_string();
         assert_eq!(refusal.code(), "bad_request");
-        assert!(message.len() < 512, "got {} bytes", message.len());
+        assert!(message.len() <= 1_200, "got {} bytes", message.len());
         assert!(message.contains("... (100000 bytes)"), "{message}");
+
+        let del = "\u{7f}".repeat(100_000);
+        let del_refusal = Refusal::from_publish(PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new(del.clone()),
+            record_key: RecordKey::new(del),
+        });
+        let del_msg = del_refusal.to_string();
+        // Each key's 1,024-byte U+007F prefix expands 6x under Debug (`\u{7f}`),
+        // keeping a two-key message well under 13 KiB (vs 1.2 MB unbounded).
+        assert!(del_msg.len() <= 12_600, "got {} bytes", del_msg.len());
+        assert!(del_msg.contains("... (100000 bytes)"));
     }
 
     #[test]

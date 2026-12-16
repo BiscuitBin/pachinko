@@ -9,7 +9,7 @@
 //! into `(pocket_key, record_key)`, and checks the pair with
 //! [`libpachinko::validate_record_name`].
 
-use libpachinko::{PocketKey, RecordKey, validate_record_name};
+use libpachinko::{MAX_RECORD_NAME_BYTES, PocketKey, RecordKey, validate_record_name};
 
 use super::Refusal;
 
@@ -58,24 +58,26 @@ fn decode_segment(raw: &str) -> Result<String, Refusal> {
         .map_err(|_| Refusal::BadRequest(String::from("record name is not valid UTF-8")))
 }
 
-/// Maximum number of Unicode scalar values quoted verbatim for a submitted key
-/// in a service error message before truncating with its UTF-8 byte length.
-const MAX_QUOTED_KEY_CHARS: usize = 128;
-
 /// Formats a submitted pocket or record key for a service error message:
-/// debug-quoted verbatim up to [`MAX_QUOTED_KEY_CHARS`] characters, and
-/// otherwise the first [`MAX_QUOTED_KEY_CHARS`] characters debug-quoted
-/// followed by `... (<n> bytes)`.
+/// debug-quoted whole up to [`MAX_RECORD_NAME_BYTES`] (1,024 UTF-8 bytes,
+/// covering every valid key), and otherwise cut at the greatest UTF-8 character
+/// boundary at or below [`MAX_RECORD_NAME_BYTES`], debug-quoted and followed by
+/// `... (<n> bytes)`.
+///
+/// Under Rust's `Debug` string escaping, each byte of a prefix expands to at
+/// most 6 bytes (for ASCII control characters such as `U+007F`, formatted as
+/// `\u{7f}`), so one quoted key is at most `6 * 1_024 + 2 + 32 = 6_178` bytes
+/// in the message string (and at most `7 * 1_024 + 4 + 32 = 7_204` bytes once
+/// JSON-escaped in an HTTP reply).
 pub(super) struct BoundedKey<'a>(&'a str);
 
 impl std::fmt::Display for BoundedKey<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self
-            .0
-            .char_indices()
-            .nth(MAX_QUOTED_KEY_CHARS)
-            .and_then(|(cut, _)| self.0.get(..cut))
-        {
+        if self.0.len() <= MAX_RECORD_NAME_BYTES {
+            return write!(f, "{:?}", self.0);
+        }
+        let cut = self.0.floor_char_boundary(MAX_RECORD_NAME_BYTES);
+        match self.0.get(..cut) {
             Some(prefix) => write!(f, "{prefix:?}... ({} bytes)", self.0.len()),
             None => write!(f, "{:?}", self.0),
         }
@@ -213,28 +215,50 @@ mod tests {
     }
 
     #[test]
-    fn bounded_key_quotes_short_keys_verbatim_and_truncates_long_keys_on_char_boundaries() {
+    fn bounded_key_quotes_up_to_limit_verbatim_and_truncates_longer_keys_on_char_boundaries() {
         assert_eq!(bounded_key("").to_string(), r#""""#);
         assert_eq!(bounded_key("a/b").to_string(), r#""a/b""#);
 
-        let exact = "x".repeat(128);
-        assert_eq!(bounded_key(&exact).to_string(), format!("{exact:?}"));
+        let exact_ascii = "x".repeat(1_024);
+        assert_eq!(
+            bounded_key(&exact_ascii).to_string(),
+            format!("{exact_ascii:?}")
+        );
 
-        let over_ascii = "x".repeat(129);
+        let exact_utf8 = "é".repeat(512); // 1,024 UTF-8 bytes
+        assert_eq!(
+            bounded_key(&exact_utf8).to_string(),
+            format!("{exact_utf8:?}")
+        );
+
+        let over_ascii = "x".repeat(1_025);
         assert_eq!(
             bounded_key(&over_ascii).to_string(),
-            format!("{:?}... (129 bytes)", "x".repeat(128))
+            format!("{:?}... (1025 bytes)", "x".repeat(1_024))
         );
 
-        let over_utf8 = "é".repeat(129);
+        // Byte 1,024 falls inside the 256th 4-byte emoji (bytes 1,021..1,025), so
+        // floor_char_boundary cuts at byte 1,021 (1 + 255 * 4).
+        let mid_emoji = format!("x{}", "😀".repeat(256));
+        assert_eq!(mid_emoji.len(), 1_025);
         assert_eq!(
-            bounded_key(&over_utf8).to_string(),
-            format!("{:?}... (258 bytes)", "é".repeat(128))
+            bounded_key(&mid_emoji).to_string(),
+            format!("{:?}... (1025 bytes)", format!("x{}", "😀".repeat(255)))
         );
+
+        // U+007F expands 6x under Debug (`\u{7f}`), so a 1,024-byte prefix quotes to
+        // 6 * 1,024 + 2 = 6,146 bytes plus the byte-length suffix.
+        let del_key = "\u{7f}".repeat(2_000);
+        let del_quoted = bounded_key(&del_key).to_string();
+        assert_eq!(
+            del_quoted,
+            format!("{:?}... (2000 bytes)", "\u{7f}".repeat(1_024))
+        );
+        assert_eq!(del_quoted.len(), 6 * 1_024 + 2 + "... (2000 bytes)".len());
 
         let huge = "z".repeat(100_000);
         let msg = invalid_record_name_message(&huge, "k");
-        assert!(msg.len() < 512, "got {} bytes", msg.len());
+        assert!(msg.len() < 1_200, "got {} bytes", msg.len());
         assert!(msg.contains("... (100000 bytes)"), "{msg}");
         assert_eq!(
             invalid_record_name_message("a", "k"),
