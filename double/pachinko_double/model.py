@@ -34,6 +34,11 @@ MIN_RANK: int = -(2**63)
 MAX_RANK: int = 2**63 - 1
 
 
+def is_whole_int(value: object) -> bool:
+    """Whether `value` is a whole number: an `int`, and not a `bool` or an integral float."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def valid_rank(rank: int) -> bool:
     """`valid_rank(rank)`: whether `rank` is a signed 64-bit integer."""
     return isinstance(rank, int) and not isinstance(rank, bool) and MIN_RANK <= rank <= MAX_RANK

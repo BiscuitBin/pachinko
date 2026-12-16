@@ -13,7 +13,9 @@ When every guard holds, it creates the deployment's `Queue` with
 `next_position = 0`, `latest = None` (the floor `earliest_timestamp()`, with no
 clock read) and `last_lease_id = 0`, and answers nothing. When any config bound
 fails on an unstarted deployment, `START` refuses with `ConfigRefused` naming
-every broken bound in declared order (`StartRefusals`) and creates no queue.
+every broken bound in declared order (`StartRefusals`) and creates no queue. A
+value that is not a whole number breaks its field's bound, and the message names
+the field and the value too (spec note N09).
 `Queues.count = 0` is structural with no named refusal (`Start` is a one-time
 boundary event), so dispatching `Start()` against an already-started deployment
 raises `Defect`.
@@ -21,10 +23,10 @@ raises `Defect`.
 
 from dataclasses import dataclass
 
-from .config import broken_bounds
+from .config import broken_bounds, config_refusal
 from .inspection import ConfigValues
 from .model import Timestamp
-from .refusals import ConfigRefused, Refusal
+from .refusals import Refusal
 from .rules import SPECIFICATION, Defect, NoGuardHolds, Rule, Table
 
 
@@ -87,10 +89,10 @@ def _start_deployment(view: DeploymentView, outcome: StartOutcome, trigger: Star
 def _start_refusal(view: DeploymentView, trigger: Start) -> Refusal:
     if view.queues_count != 0:
         raise Defect("StartDeployment requires Queues.count = 0; Start is a one-time boundary event")
-    broken = broken_bounds(view.config)
-    if not broken:
+    refusal = config_refusal(view.config)
+    if refusal is None:
         raise Defect("no Start rule answered a valid unstarted deployment")
-    return ConfigRefused(broken)
+    return refusal
 
 
 START = SPECIFICATION.register(
