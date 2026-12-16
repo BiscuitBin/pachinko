@@ -183,6 +183,22 @@ impl Model {
             .map(|(id, _)| *id)
     }
 
+    /// Validates `(pocket_key, record_key)` before any publish rule applies.
+    fn check_record_name(publication: &Publication) -> Result<(), PublishError> {
+        if libpachinko::validate_record_name(
+            publication.pocket_key.as_str(),
+            publication.record_key.as_str(),
+        )
+        .is_err()
+        {
+            return Err(PublishError::InvalidRecordName {
+                pocket_key: publication.pocket_key.clone(),
+                record_key: publication.record_key.clone(),
+            });
+        }
+        Ok(())
+    }
+
     /// The five publish rules, then `PocketTouched` for the three that add or raise
     /// a record in an existing pocket, which returns the status a revive moved the
     /// pocket from. `DropStalePublish` does not touch the pocket, and an equal rank
@@ -193,6 +209,9 @@ impl Model {
         now: Timestamp,
         superseded_ttl: Duration,
     ) -> (Result<PublishOutcome, PublishError>, Option<PocketStatus>) {
+        if let Err(error) = Self::check_record_name(publication) {
+            return (Err(error), None);
+        }
         let Some(pocket) = self.pockets.get(&publication.pocket_key) else {
             self.publish_into_new_pocket(publication);
             return (Ok(PublishOutcome::Created), None);
@@ -231,9 +250,12 @@ impl Model {
                 return (Ok(PublishOutcome::Stale), None);
             }
             Some(_) => {
-                let key = publication.record_key.clone();
-                let rank = publication.rank;
-                return (Err(PublishError::EqualRank { key, rank }), None);
+                let error = PublishError::EqualRank {
+                    pocket_key: publication.pocket_key.clone(),
+                    key: publication.record_key.clone(),
+                    rank: publication.rank,
+                };
+                return (Err(error), None);
             }
         };
         (Ok(outcome), self.touch(&publication.pocket_key))
@@ -455,33 +477,52 @@ impl Model {
 
     /// `AckMarksRecord` and `AckRepeats`, or with `Mark::Nacked` the two nack
     /// rules. The guards come first in `LeaseActionRefusals` order and read no
-    /// clock: an active lease has the id, it is the consumer's, the record is
-    /// held, and it is not marked the other way. A first mark extends the lease,
-    /// sets the mark, stamps `nacked_at` for a nack and resets the pocket's
-    /// `consecutive_expiries`; a repeat only extends the lease. Nothing is
-    /// removed and no entry is made.
+    /// clock: an active lease has the id, it is the consumer's, the pocket matches
+    /// the lease's pocket, the record is held, and it is not marked the other way.
+    /// A first mark extends the lease, sets the mark, stamps `nacked_at` for a nack
+    /// and resets the pocket's `consecutive_expiries`; a repeat only extends the
+    /// lease. Nothing is removed and no entry is made.
     pub(super) fn mark(
         &mut self,
-        (mark, consumer, lease, key): (Mark, &ConsumerId, LeaseId, &RecordKey),
+        (mark, consumer, lease, (pocket_key, key)): (
+            Mark,
+            &ConsumerId,
+            LeaseId,
+            (&PocketKey, &RecordKey),
+        ),
         now: Timestamp,
         config: &Config,
     ) -> Result<Timestamp, LeaseActionError> {
-        let pocket_key = self.authorise(consumer, lease)?;
-        let current = match self.pocket(&pocket_key).records.get(key) {
+        let held_pocket = self.authorise(consumer, lease)?;
+        if &held_pocket != pocket_key {
+            return Err(LeaseActionError::RecordNotHeld {
+                pocket_key: pocket_key.clone(),
+                record_key: key.clone(),
+            });
+        }
+        let current = match self.pocket(&held_pocket).records.get(key) {
             Some(RecordView {
                 status: RecordStatus::Held { mark: held, .. },
                 ..
             }) => *held,
-            _ => return Err(LeaseActionError::RecordNotHeld(key.clone())),
+            _ => {
+                return Err(LeaseActionError::RecordNotHeld {
+                    pocket_key: pocket_key.clone(),
+                    record_key: key.clone(),
+                });
+            }
         };
         if current != Mark::Unsettled && current != mark {
-            return Err(LeaseActionError::MarkConflict(key.clone()));
+            return Err(LeaseActionError::MarkConflict {
+                pocket_key: pocket_key.clone(),
+                record_key: key.clone(),
+            });
         }
         self.latest = now;
         let expires_at = now + config.lease_ttl;
         self.extend(lease, expires_at);
         if current == Mark::Unsettled {
-            let pocket = self.pocket(&pocket_key);
+            let pocket = self.pocket(&held_pocket);
             pocket.consecutive_expiries = 0;
             let record = pocket.records.get_mut(key).expect("held");
             if let RecordStatus::Held {

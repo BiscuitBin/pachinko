@@ -37,7 +37,7 @@ fn zero_superseded_and_dead_letter_ttls_decay_at_once() {
     fixture.publish("a", "a2", 1, "a2").unwrap();
     fixture.publish("a", "a1", 2, "new").unwrap();
     let lease = fixture.pull("c1", 10).lease;
-    fixture.nack("c1", lease, "a2").unwrap();
+    fixture.nack("c1", lease, "a", "a2").unwrap();
     assert_eq!(
         fixture.snapshot().dead_letters.len(),
         0,
@@ -96,9 +96,9 @@ fn dead_letters_decay_at_the_lease_end_plus_dead_letter_ttl() {
     fixture.publish("a", "a2", 1, "a2").unwrap();
     let lease = fixture.pull("c1", 10).lease;
     fixture.at(2);
-    fixture.nack("c1", lease, "a1").unwrap();
+    fixture.nack("c1", lease, "a", "a1").unwrap();
     fixture.at(3);
-    fixture.nack("c1", lease, "a2").unwrap();
+    fixture.nack("c1", lease, "a", "a2").unwrap();
     assert_eq!(
         fixture.snapshot().dead_letters.len(),
         0,
@@ -151,7 +151,7 @@ fn with_zero_ttls_a_lapses_entries_decay_in_the_tick_that_made_them() {
     fixture.publish("a", "a2", 1, "a2").unwrap();
     let lease = fixture.pull("c1", 10).lease;
     fixture.publish("a", "a1", 2, "newer").unwrap();
-    fixture.nack("c1", lease, "a2").unwrap();
+    fixture.nack("c1", lease, "a", "a2").unwrap();
     let snapshot = fixture.snapshot();
     assert!(snapshot.superseded.is_empty() && snapshot.dead_letters.is_empty());
     fixture.advance(u64::try_from(config().lease_ttl.as_millis()).unwrap());
@@ -209,7 +209,12 @@ fn stepping(lease_ttl: Duration) -> (SteppingQueue, SteppingClock, LeaseId) {
     };
     queue.publish(publish("a1", 2)).unwrap();
     queue
-        .nack(&consumer("c1"), lease, &RecordKey::new("a2"))
+        .nack(
+            &consumer("c1"),
+            lease,
+            &PocketKey::new("a"),
+            &RecordKey::new("a2"),
+        )
         .unwrap();
     (queue, clock, lease)
 }
@@ -291,22 +296,18 @@ fn a_tick_with_a_stepping_clock_uses_one_held_time_for_all_decays() {
             Payload::from(key.as_bytes()),
         )
     };
-    let pull = |queue: &mut SteppingQueue, who: &str| {
+    let pull_and_nack = |queue: &mut SteppingQueue, who: &str, pocket: &str| {
         let PullOutcome::Batch { lease, .. } = queue.pull(&consumer(who), 10).unwrap() else {
             panic!("expected a batch")
         };
+        let (pk, rk) = (PocketKey::new(pocket), RecordKey::new("k"));
+        queue.nack(&consumer(who), lease, &pk, &rk).unwrap();
         lease
     };
     queue.publish(publish("d1", "k", 1)).unwrap();
-    let l1 = pull(&mut queue, "c1"); // read 91
-    queue
-        .nack(&consumer("c1"), l1, &RecordKey::new("k"))
-        .unwrap(); // read 92
+    let l1 = pull_and_nack(&mut queue, "c1", "d1"); // reads 91, 92
     queue.publish(publish("d2", "k", 1)).unwrap();
-    let l2 = pull(&mut queue, "c2"); // read 93
-    queue
-        .nack(&consumer("c2"), l2, &RecordKey::new("k"))
-        .unwrap(); // read 94
+    let l2 = pull_and_nack(&mut queue, "c2", "d2"); // reads 93, 94
     queue.release(&consumer("c1"), l1).unwrap(); // read 95 -> dead letter d1 expires at 100
     queue.release(&consumer("c2"), l2).unwrap(); // read 96 -> dead letter d2 expires at 101
     queue.publish(publish("s", "k1", 2)).unwrap();

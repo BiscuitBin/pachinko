@@ -198,22 +198,32 @@ impl Fixture {
         &mut self,
         consumer_id: &str,
         lease: LeaseId,
+        pocket_key: &str,
         record_key: &str,
     ) -> Result<Timestamp, LeaseActionError> {
         let consumer = self.sends(consumer_id);
-        self.queue
-            .ack(&consumer, lease, &RecordKey::new(record_key))
+        self.queue.ack(
+            &consumer,
+            lease,
+            &PocketKey::new(pocket_key),
+            &RecordKey::new(record_key),
+        )
     }
 
     pub(crate) fn nack(
         &mut self,
         consumer_id: &str,
         lease: LeaseId,
+        pocket_key: &str,
         record_key: &str,
     ) -> Result<Timestamp, LeaseActionError> {
         let consumer = self.sends(consumer_id);
-        self.queue
-            .nack(&consumer, lease, &RecordKey::new(record_key))
+        self.queue.nack(
+            &consumer,
+            lease,
+            &PocketKey::new(pocket_key),
+            &RecordKey::new(record_key),
+        )
     }
 
     pub(crate) fn renew(
@@ -285,21 +295,24 @@ impl Fixture {
 }
 
 impl Fixture {
-    /// Marks `record_key` under `lease` as `mark` says: an ack, a nack, or nothing
-    /// for [`Mark::Unsettled`]. A setup step: the outcome's name is not checked.
+    /// Marks `(pocket_key, record_key)` under `lease` as `mark` says: an ack, a
+    /// nack, or nothing for [`Mark::Unsettled`]. A setup step: the outcome's name
+    /// is not checked.
     pub(crate) fn mark_as(
         &mut self,
         consumer_id: &str,
         lease: LeaseId,
-        record_key: &str,
+        (pocket_key, record_key): (&str, &str),
         mark: Mark,
     ) {
         match mark {
             Mark::Acked => {
-                self.ack(consumer_id, lease, record_key).unwrap();
+                self.ack(consumer_id, lease, pocket_key, record_key)
+                    .unwrap();
             }
             Mark::Nacked => {
-                self.nack(consumer_id, lease, record_key).unwrap();
+                self.nack(consumer_id, lease, pocket_key, record_key)
+                    .unwrap();
             }
             _ => {}
         }
@@ -922,8 +935,57 @@ pub(crate) mod invariants {
         }
     }
 
+    pub(crate) fn pocket_key_valid(s: &Snapshot) {
+        for pocket in &s.pockets {
+            assert!(
+                libpachinko::validate_pocket_key(pocket.key.as_str()).is_ok(),
+                "PocketKeyValid: {:?}",
+                pocket.key.as_str()
+            );
+        }
+    }
+
+    pub(crate) fn record_name_valid(s: &Snapshot) {
+        for pocket in &s.pockets {
+            for record in &pocket.records {
+                assert!(
+                    libpachinko::validate_record_name(pocket.key.as_str(), record.key.as_str())
+                        .is_ok(),
+                    "RecordNameValid: pocket {:?}, record {:?}",
+                    pocket.key.as_str(),
+                    record.key.as_str()
+                );
+            }
+        }
+    }
+
+    pub(crate) fn superseded_record_name_valid(s: &Snapshot) {
+        for shed in &s.superseded {
+            assert!(
+                libpachinko::validate_record_name(shed.pocket_key.as_str(), shed.key.as_str())
+                    .is_ok(),
+                "SupersededRecordNameValid: pocket {:?}, record {:?}",
+                shed.pocket_key.as_str(),
+                shed.key.as_str()
+            );
+        }
+    }
+
+    pub(crate) fn dead_letter_record_name_valid(s: &Snapshot) {
+        for letter in &s.dead_letters {
+            assert!(
+                libpachinko::validate_record_name(letter.pocket_key.as_str(), letter.key.as_str())
+                    .is_ok(),
+                "DeadLetterRecordNameValid: pocket {:?}, record {:?}",
+                letter.pocket_key.as_str(),
+                letter.key.as_str()
+            );
+        }
+    }
+
     /// Every state invariant, for a test that wants them all after its steps.
     pub(crate) fn all(s: &Snapshot) {
+        pocket_key_valid(s);
         one_pocket_per_key(s);
         one_record_per_key_per_pocket(s);
         unique_pocket_position(s);
@@ -938,15 +1000,18 @@ pub(crate) mod invariants {
         one_active_lease_per_consumer(s);
         granted_before_expiry(s);
         granted_not_after_latest(s);
+        record_name_valid(s);
         record_rank_in_range(s);
         held_rank_in_range(s);
         held_version_not_newer(s);
         outstanding_only_while_leased(s);
+        superseded_record_name_valid(s);
         superseded_rank_in_range(s);
         shed_before_expiry(s);
         shed_not_after_latest(s);
         order_is_the_queued_pockets(s);
         idle_has_no_records(s);
+        dead_letter_record_name_valid(s);
         dead_letter_rank_in_range(s);
         nacked_before_expiry(s);
         dead_letter_nack_not_after_latest(s);

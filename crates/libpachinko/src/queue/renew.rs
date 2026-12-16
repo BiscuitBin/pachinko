@@ -210,7 +210,9 @@ mod tests {
         };
         let at = |millis| vec![(Timestamp::from_millis(millis), lease)];
         clock.advance(Duration::from_millis(4));
-        queue.ack(&c, lease, &RecordKey::new("k")).unwrap();
+        queue
+            .ack(&c, lease, &PocketKey::new("pk"), &RecordKey::new("k"))
+            .unwrap();
         assert_eq!(queue.leases.by_expiry(), at(14));
         clock.advance(Duration::from_millis(2));
         queue.renew(&c, lease).unwrap();
@@ -322,7 +324,9 @@ mod tests {
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else {
             panic!("expected a batch")
         };
-        queue.ack(&c, lease, &RecordKey::new("k")).unwrap();
+        queue
+            .ack(&c, lease, &PocketKey::new("pk"), &RecordKey::new("k"))
+            .unwrap();
         clock.advance(Duration::from_millis(7));
         let (fate, ended) = queue.release_lease(&c, lease).unwrap();
         assert_eq!(fate, PocketFate::Idle);

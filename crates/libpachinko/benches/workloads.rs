@@ -138,12 +138,18 @@ fn fresh(pockets: usize, count: usize) -> Vec<Publication> {
 /// hands out and a release. Asserts the 16 records the fill guarantees.
 fn consume_cycle(queue: &mut BenchQueue, consumer: &ConsumerId) {
     let pulled = black_box(queue.pull(consumer, PULL_LIMIT));
-    let Ok(PullOutcome::Batch { lease, records, .. }) = pulled else {
+    let Ok(PullOutcome::Batch {
+        lease,
+        pocket_key,
+        records,
+        ..
+    }) = pulled
+    else {
         panic!("the fill keeps a pocket queued: {pulled:?}");
     };
     assert_eq!(records.len(), FILL, "a cycle acks the 16 pre-filled keys");
     for record in &records {
-        black_box(queue.ack(consumer, lease, &record.key)).unwrap();
+        black_box(queue.ack(consumer, lease, &pocket_key, &record.key)).unwrap();
     }
     black_box(queue.release(consumer, lease)).unwrap();
 }

@@ -5,7 +5,9 @@
 
 use libpachinko::records::{Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
-use libpachinko::{Mark, Payload, PublishError, PublishOutcome, Rank, RecordKey, Timestamp};
+use libpachinko::{
+    Mark, Payload, PocketKey, PublishError, PublishOutcome, Rank, RecordKey, Timestamp,
+};
 
 use crate::fixture::{
     Fixture, SUPERSEDED_TTL, ShedRow, T0, config, held_as, invariants, keys, letter_rows, shed_rows,
@@ -215,6 +217,7 @@ fn an_equal_rank_publish_is_rejected() {
     assert_eq!(
         fixture.publish("pk", "a", 2, "second"),
         Err(PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("a"),
             rank: Rank::new(2)
         })
@@ -288,7 +291,7 @@ fn payload_bytes_and_keys_round_trip_unchanged() {
         "key \u{3b1}\u{3b2} 1",
     );
     let publication = libpachinko::Publication::new(
-        libpachinko::PocketKey::new(pocket),
+        PocketKey::new(pocket),
         RecordKey::new(key),
         Rank::new(1),
         Payload::new(every_byte.clone()),
@@ -463,7 +466,7 @@ fn held_and_marked(mark: Mark) -> (Fixture, Option<Timestamp>) {
     fixture.publish("pk", "k", 1, "v1").unwrap();
     let lease = fixture.pull("c1", 10).lease;
     fixture.at(10);
-    fixture.mark_as("c1", lease, "k", mark);
+    fixture.mark_as("c1", lease, ("pk", "k"), mark);
     let nacked_at = (mark == Mark::Nacked).then_some(at(10));
     (fixture, nacked_at)
 }
@@ -519,6 +522,7 @@ fn equal_then_lower(fixture: &mut Fixture, mark: Mark, deferred: RecordStatus) {
     assert_eq!(
         fixture.publish("pk", "k", 5, "again"),
         Err(PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("k"),
             rank: Rank::new(5)
         }),
@@ -585,6 +589,7 @@ fn publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferr
     assert_eq!(
         fixture.publish("pk", "k", 1, "again"),
         Err(PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("k"),
             rank: Rank::new(1)
         }),
@@ -632,6 +637,7 @@ fn an_equal_rank_publish_leaves_the_latest_time_alone() {
     assert_eq!(
         fixture.publish("pk", "q", 2, "q2"),
         Err(PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("q"),
             rank: Rank::new(2),
         })
@@ -648,6 +654,7 @@ fn an_equal_rank_publish_leaves_the_latest_time_alone() {
     assert_eq!(
         fixture.publish("pk", "q", 2, "other-bytes"),
         Err(PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("q"),
             rank: Rank::new(2),
         })
@@ -664,6 +671,7 @@ fn an_equal_rank_publish_leaves_the_latest_time_alone() {
     assert_eq!(
         fixture.publish("pk", "q", 5, "v5-other"),
         Err(PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("q"),
             rank: Rank::new(5),
         })
@@ -821,7 +829,7 @@ fn a_publish_into_a_parked_pocket_with_no_records_revives_it() {
     fixture.publish("p", "k1", 1, "v1").unwrap();
     fixture.publish("other", "o1", 1, "o1").unwrap();
     let lease = fixture.pull("c1", 10).lease;
-    fixture.ack("c1", lease, "k1").unwrap();
+    fixture.ack("c1", lease, "p", "k1").unwrap();
     fixture.advance(10);
     fixture.tick();
     let parked = fixture.pocket("p");
@@ -885,6 +893,27 @@ impl libpachinko::clock::Clock for CountingClock {
     }
 }
 
+const INVALID_RECORD_NAMES: &[(&str, &str)] = &[
+    ("", "k"),
+    ("a", ""),
+    ("/a", "k"),
+    ("a/", "k"),
+    ("a//b", "k"),
+    ("a", "b/c"),
+    (".", "k"),
+    ("..", "k"),
+    ("a/./b", "k"),
+    ("a/../b", "k"),
+    ("a", "."),
+    ("a", ".."),
+    ("a\0b", "k"),
+    ("a\rb", "k"),
+    ("a\nb", "k"),
+    ("a", "k\0"),
+    ("a", "k\r"),
+    ("a", "k\n"),
+];
+
 // scenario: S116
 // obligation: guarantee.PublishRefusals
 // obligation: rule-failure.PublishIntoNewPocket.2
@@ -903,68 +932,40 @@ fn invalid_record_names_are_refused_without_changing_state_or_reading_the_clock(
     .unwrap();
     let make = |pocket: &str, key: &str, rank: i64| {
         libpachinko::Publication::new(
-            libpachinko::PocketKey::new(pocket),
+            PocketKey::new(pocket),
             RecordKey::new(key),
             Rank::new(rank),
             Payload::from(b"v".as_slice()),
         )
     };
-    // Valid boundaries: exact 1,024 UTF-8 bytes, dot-prefixed names, literal "%2F".
     let max_pocket = "p".repeat(1_022);
-    assert_eq!(
-        queue.publish(make(&max_pocket, "k", 1)),
-        Ok(PublishOutcome::Created)
-    );
-    assert_eq!(
-        queue.publish(make(".hidden/sub", "receipt.v1.pdf", 1)),
-        Ok(PublishOutcome::Created)
-    );
-    assert_eq!(
-        queue.publish(make("a", "x%2Fy", 1)),
-        Ok(PublishOutcome::Created)
-    );
-
+    for (pocket, key) in [
+        (max_pocket.as_str(), "k"),
+        (".hidden/sub", "receipt.v1.pdf"),
+        ("a", "x%2Fy"),
+    ] {
+        assert_eq!(
+            queue.publish(make(pocket, key, 1)),
+            Ok(PublishOutcome::Created)
+        );
+    }
     let too_long_pocket = "p".repeat(1_023);
-    let multi_byte_over = format!("{}/{}", "a", "\u{1f600}".repeat(256)); // 1 + 1 + 1024 = 1026
-    let invalid = [
-        ("", "k"),
-        ("a", ""),
-        ("/a", "k"),
-        ("a/", "k"),
-        ("a//b", "k"),
-        ("a", "b/c"),
-        (".", "k"),
-        ("..", "k"),
-        ("a/./b", "k"),
-        ("a/../b", "k"),
-        ("a", "."),
-        ("a", ".."),
-        ("a\0b", "k"),
-        ("a\rb", "k"),
-        ("a\nb", "k"),
-        ("a", "k\0"),
-        ("a", "k\r"),
-        ("a", "k\n"),
+    let multi_byte_over = format!("a/{}", "\u{1f600}".repeat(256)); // 1 + 1 + 1024 = 1026
+    let long_cases = [
         (too_long_pocket.as_str(), "k"),
         (multi_byte_over.as_str(), "k"),
     ];
     clock.set(at(500));
     let before = queue.snapshot();
     let reads_before = clock.reads();
-    for (pocket, key) in invalid {
-        assert!(
-            queue.publish(make(pocket, key, 1)).is_err(),
-            "expected refusal for ({pocket:?}, {key:?})"
-        );
-        assert_eq!(
-            queue.snapshot(),
-            before,
-            "state changed for ({pocket:?}, {key:?})"
-        );
-        assert_eq!(
-            clock.reads(),
-            reads_before,
-            "clock read for ({pocket:?}, {key:?})"
-        );
+    for &(pocket, key) in INVALID_RECORD_NAMES.iter().chain(&long_cases) {
+        let expected = PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new(pocket),
+            record_key: RecordKey::new(key),
+        };
+        assert_eq!(queue.publish(make(pocket, key, 1)), Err(expected));
+        assert_eq!(queue.snapshot(), before, "({pocket:?}, {key:?})");
+        assert_eq!(clock.reads(), reads_before, "({pocket:?}, {key:?})");
     }
+    invariants::all(&queue.snapshot());
 }

@@ -364,9 +364,9 @@ pub enum PocketFate {
 /// # let consumer = ConsumerId::new("c");
 /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
 /// queue.publish(publication).unwrap();
-/// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&consumer, 1) else { panic!() };
+/// let Ok(PullOutcome::Batch { lease, pocket_key, .. }) = queue.pull(&consumer, 1) else { panic!() };
 /// let expected = Timestamp::from_millis(0) + queue.config().lease_ttl;
-/// assert_eq!(queue.nack(&consumer, lease, &RecordKey::new("rk")), Ok(expected));
+/// assert_eq!(queue.nack(&consumer, lease, &pocket_key, &RecordKey::new("rk")), Ok(expected));
 /// assert!(queue.snapshot().dead_letters.is_empty());
 /// assert_eq!(queue.release(&consumer, lease), Ok((PocketFate::Idle, lease)));
 /// let letter = &queue.snapshot().dead_letters[0];
