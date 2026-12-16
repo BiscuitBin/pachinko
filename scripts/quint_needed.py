@@ -142,7 +142,7 @@ def parse_nul_paths(raw: bytes, label: str) -> list[str]:
     return paths
 
 
-def resolve_ref(mode: str, rev: str) -> str:
+def resolve_refs(mode: str, rev: str) -> tuple[str, str]:
     raw_top = run_git_bytes(["rev-parse", "--show-toplevel"], "git rev-parse --show-toplevel")
     try:
         top = raw_top.decode("utf-8").rstrip("\r\n")
@@ -159,19 +159,22 @@ def resolve_ref(mode: str, rev: str) -> str:
         bases = [line for line in raw.decode("ascii", "strict").splitlines() if line]
         if len(bases) != 1:
             raise ci.FallbackError(f"expected 1 merge base, got {len(bases)}")
-        return bases[0]
+        return bases[0], head_sha
     if mode == "tree":
-        return ci.resolve_commit(rev, "commit")
+        ref_sha = ci.resolve_commit(rev, "commit")
+        head_sha = ci.resolve_commit("HEAD", "head")
+        return ref_sha, head_sha
     raise ci.FallbackError(f"unknown mode {mode or '<empty>'} (expected 'branch' or 'tree')")
 
 
-def changed_paths(ref_sha: str) -> list[str]:
+def changed_paths(ref_sha: str, head_sha: str) -> list[str]:
     diff = [
         "-c", "diff.renames=false", "-c", "diff.autorefreshindex=false",
         "diff", "-z", "--no-renames", "--ignore-submodules=none", "--name-only",
     ]
     found: set[str] = set()
     for args, label in (
+        ([*diff, ref_sha, head_sha], "git diff HEAD"),
         ([*diff, "--cached", ref_sha], "git diff --cached"),
         ([*diff, ref_sha], "git diff"),
         (["ls-files", "-z", "--others", "--exclude-standard"], "git ls-files"),
@@ -194,7 +197,7 @@ def classify(argv: list[str]) -> int:
             overlap = rules_overlap(a, b)
             if overlap is not None:
                 raise ci.FallbackError(f"overlapping path lists: {overlap}")
-        paths = changed_paths(resolve_ref(mode, rev))
+        paths = changed_paths(*resolve_refs(mode, rev))
     except ci.FallbackError as exc:
         return emit(True, f"fallback: {exc}")
 

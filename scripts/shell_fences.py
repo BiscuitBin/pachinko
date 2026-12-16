@@ -15,7 +15,7 @@ terminating line is reprocessed.
 
 Decision 0028 (amended 2026-12-15): any non-comment line inside an in-scope `sh`
 or `bash` fence that runs the exact recipe `just verify-quint` (not `-part`, not
-`-join`, not inside a quoted argument) must match the canonical one-line
+`-join`, not inside a single-quoted argument) must match the canonical one-line
 `just quint-needed` conditional.
 """
 
@@ -65,8 +65,7 @@ CANONICAL_VERIFY_QUINT_RE = re.compile(
     r'&& \[ "\$v" = "verify-quint=false" \]; '
     r'then echo (?:"[^"\n`$;|&]+"|\'[^\'\n]+\'); '
     r'else just verify-quint; fi'
-    r'(?:; (?:echo "[^"\n`$;|&]*\$\?[^"\n`$;|&]*"'
-    r'|rc=\$\?; echo "[^"\n`$;|&]*(?:\$rc|\$\{rc\})[^"\n`$;|&]*"))?$'
+    r'(?:; echo "exit \$\?"|; rc=\$\?; echo "verify-quint: exit \$rc")?$'
 )
 
 # Fence opener at column 0 of an already-stripped line.
@@ -620,38 +619,33 @@ def lint_fence(
 
 
 def unquoted_code(line: str) -> str:
-    """Return `line` with quoted payloads cleared and trailing `#` comments dropped."""
+    """Return `line` with single-quoted text cleared and trailing `#` comments dropped."""
     out: list[str] = []
     in_single = False
     in_double = False
     escaped = False
     for idx, ch in enumerate(line):
-        if escaped:
-            if not in_single and not in_double:
-                out.append(" ")
-            escaped = False
-            continue
         if in_single:
             if ch == "'":
                 in_single = False
             continue
-        if in_double:
-            if ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_double = False
+        if escaped:
+            out.append(ch)
+            escaped = False
             continue
         if ch == "\\":
             escaped = True
             continue
-        if ch == "'":
-            in_single = True
-            continue
         if ch == '"':
-            in_double = True
+            in_double = not in_double
+            out.append(ch)
             continue
-        if ch == "#" and (idx == 0 or line[idx - 1] in " \t;|&()"):
-            break
+        if not in_double:
+            if ch == "'":
+                in_single = True
+                continue
+            if ch == "#" and (idx == 0 or line[idx - 1] in " \t;|&()"):
+                break
         out.append(ch)
     return "".join(out)
 
