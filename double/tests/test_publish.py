@@ -305,6 +305,8 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertIs(queue.publish("p" * 1022, "k", 1, b"v"), PublishOutcome.CREATED)
         self.assertIs(queue.publish(".hidden/sub", "receipt.v1.pdf", 1, b"v"), PublishOutcome.CREATED)
         self.assertIs(queue.publish("a", "x%2Fy", 1, b"v"), PublishOutcome.CREATED)
+        # "ab" is a valid record key, so the pair below is refused for its length alone.
+        self.assertIs(queue.publish("x", "ab", 1, b"v"), PublishOutcome.CREATED)
 
         invalid = [
             ("", "k"),

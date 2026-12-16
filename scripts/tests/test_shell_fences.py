@@ -118,7 +118,7 @@ class VerifyQuintGuardTests(unittest.TestCase):
         proc = run_shell_fences(self.stub_dir, doc)
         self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r}")
 
-    def test_no_open_ticket_is_exempt_by_file_name(self) -> None:
+    def test_former_t60_exemption_is_gone(self) -> None:
         bare = make_ticket('```bash\njust verify-quint; echo "exit $?"\n```')
         for name in ("T60-record-names-and-put-route.md", "T61-other.md"):
             with self.subTest(name=name):

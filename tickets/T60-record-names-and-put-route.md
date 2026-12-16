@@ -409,6 +409,7 @@ new catalog scenarios pin `InvalidRecordName` and its precedence across every la
 | `double/tests/test_publish.py`, `test_ack_nack.py`, `test_interface.py`, `test_coverage.py`, `double/README.md`, `double/SPEC-NOTES.md` | shared, own lines | Revise S020; add `InvalidRecordName` and precedence tests; update exported exception assertions, `SCENARIO_COUNT`, `double/README.md` and `double/SPEC-NOTES.md` |
 | `docs/reference/http-api.md`, `docs/reference/configuration.md`, `docs/reference/testing.md`, `docs/how-to/test-and-debug.md`, `docs/explanation/prior-art.md`, `README.md`, `CHANGELOG.md` | shared, own lines | Update route table, key rules, batch precheck table, `BATCH_ENVELOPE_BYTES` prose as step 2 settles, curl walkthroughs, S020 and new scenario rows, dated pointer in `prior-art.md`, and `Unreleased` changelog entries |
 | `tickets/README.md` | shared, own lines | T60's Status cell |
+| `scripts/shell_fences.py`, `scripts/tests/test_shell_fences.py`, `tickets/CONVENTIONS.md` §11, `docs/decisions/0028-ci-quint-exempt-paths.md`, `docs/reference/quality-gates.md` | shared, own lines, added at the hand-back | Remove T68's temporary exemption for this ticket and the three sentences that name it |
 | `tickets/T60-record-names-and-put-route.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
@@ -469,7 +470,8 @@ instruction, unless the maintainer names another model on the day.
    change, update `quint/pachinko.qnt` (and any affected `quint/mutants/*.patch`, trace
    fixtures and replays) per step 2's answer, timing any new property before relying on it
    and stopping if `quint/verify.txt`'s bound or CI budget is threatened. Run
-   `just check-quint` and `just verify-quint`.
+   `just check-quint`, and `just verify-quint` when `just quint-needed` prints
+   `verify-quint=true` (decision 0028, amended 2026-12-15).
 
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T60-2: over decision `0030`,
    the specification diff and the Quint diff.
@@ -571,7 +573,9 @@ instruction, unless the maintainer names another model on the day.
   only if step 2 ruled the check below the wire; `just check-specs` and
   `just analyse-specs` pass.
 - `quint/pachinko.qnt` and `quint/mutants/` match the updated specification per step 2,
-  and `just check-quint` and `just verify-quint` pass without lowering `quint/verify.txt`.
+  and `just check-quint` and `just verify-quint` (owed when `just quint-needed` prints
+  `verify-quint=true`; a reused run quotes both `CONVENTIONS.md` §11 verdicts) pass without
+  lowering `quint/verify.txt`.
 - `crates/libpachinko` and `double/` enforce the record-name rules on `Publish` with
   `InvalidRecordName` (after `RankOutOfRange` and before `EqualRank`, with state and clock
   unchanged on refusal), keep flat `pocket_key` maps under one queue and one pocket order,
@@ -1378,10 +1382,18 @@ maintainer changed its design.
   `publishNames`, or lets a step change `validNames`, would weaken the model unseen; both are
   right as written, and reading them is what decision 0022 relies on for a domain).
 
+- **The merge of T68 and the closing commits, `837cf31..ab9f0e3` (T60-4).** Asked for by the
+  manager, because the last review came before that merge and these commits, the lint change
+  among them, are its own. `exit 0`, no usage limit: 7 findings, none high. Both parents' lines
+  survive the merge. Fixed: `R2` and `R3` (the gate and the second §11 verdict are quoted below
+  at a later commit), `R4` (T68's other two lines for this ticket), `R5` (a merge cited by the
+  wrong commit), `R6` (a test name that claimed too much) and `R7` (the double's test now shows
+  that `ab` is a valid record key). Not fixed here: `R1`, under Open points.
+
 ### Verification (step 8)
 
 At `a4d9da2`, after merging `origin/quint-spec` at `d20656a` (T68). `git fetch origin` and the
-merges before it: `4e2e22e` (T69), `b72032f` (T72), `9bec618` (QM23, T78) and `d248096` (QM23's
+merges before it: `4e2e22e` (T69), `b72032f` (T72), `9bec618` (QM23, T78) and `fd5cf9f` (QM23's
 notes). The block's `just verify-quint` line was rewritten to T68's conditional.
 
 ```text
@@ -1471,15 +1483,20 @@ the shell-fence lint with its test, none of them a Quint input. On the tree hand
 - **QM10 and QM12** compare `InvalidRecordName` too. A trace now has a validity relation the
   grammar need not produce: a replay maps each trace's valid and invalid names onto real ones.
 - **T68's exemption is gone.** As its hand-back asked, `VERIFY_QUINT_EXEMPT_TICKETS` is removed
-  from `scripts/shell_fences.py`, and its test now proves that no open ticket is exempt by file
-  name (red first: `AssertionError: 0 != 1`). `CONVENTIONS.md` §11, decision 0028 and
+  from `scripts/shell_fences.py`, and its test now proves that a T60 file that is not `done` is
+  linted like any other (red first: `AssertionError: 0 != 1`). `CONVENTIONS.md` §11, decision 0028 and
   `quality-gates.md` no longer name T60 as exempt.
 - **T67** merges with 51 properties and 42 mutants if it lands second. T60 changed no shard count.
 - **No number was taken** beyond decision 0030. T79 and T80 are free again.
 
 ## Open points
 
-None is left open. Each point this section listed was ruled at Stop 1 ("Stop 1 rulings" above):
+- **T68's lint, not T60's (`R1` of review T60-4).** `scripts/shell_fences.py` reads the `#` in
+  `word\ #suffix; just verify-quint` as a comment and misses the call (reproduced by the
+  manager). Codex also reports that it resets the quote state on each line. Both were there
+  before T60, which only removed its own exemption. No ticket is written for it.
+
+Each point this section listed before was ruled at Stop 1 ("Stop 1 rulings" above):
 
 - the Allium guard form for the name rules: Q1, and the trial at `5732561`;
 - the library's key constructors, the fallible checker and the fields of `InvalidRecordName`:
