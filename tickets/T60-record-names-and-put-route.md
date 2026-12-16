@@ -792,194 +792,6 @@ Negative controls on 1A, each applied alone and restored: an unknown field
 unbound name (`valid_record_name(pocket_key, recordkey)`) all pass both checks with `exit 0`. A
 pass shows only that the form parses. That it says the right thing rests on reading it.
 
-### The prototype of "any validity rule" (history; delete once landed)
-
-Against `quint/pachinko.qnt` at `387fe0f`. Timed above; in `quint run` its 51 properties held
-over 5,000 traces and every witness was reached. `lawfulNames` is unused, and the comments are
-the old ones where the diff leaves them.
-
-```diff
---- a/quint/pachinko.qnt
-+++ b/quint/pachinko.qnt
-@@ -53,7 +53,6 @@ module pachinko {
-   const consumerIds: Set[str]
-   const pocketKeys: Set[str]
-   const recordKeys: Set[str]
--  const invalidRecordNames: Set[(str, str)]
-   const ranks: Set[int]
-   const pullLimits: Set[int]
- 
-@@ -177,6 +176,10 @@ module pachinko {
- 
-   var state: State
- 
-+  // The validity relation: rigid. `init` picks any relation that keeps the one
-+  // law valid_pocket_key needs, and no step changes it.
-+  var validNames: Set[(str, str)]
-+
-   // The ghosts. No guard and no effect on the state reads one.
-   // `fired`: the rules the last step fired. `last`: the step taken. `answer`:
-   // what it handed back. `prev`: the state before it.
-@@ -290,6 +293,8 @@ module pachinko {
-   // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
-   action init = all {
-     max_pull_batch >= 1,
-+    nondet drawn = tuples(pocketKeys, recordKeys).powerset().oneOf()
-+    validNames' = drawn.filter(n => drawn.contains((n._1, "x"))),
-     state' = emptyDeployment,
-     fired' = Set(),
-     last' = StepInit,
-@@ -344,18 +349,16 @@ module pachinko {
-   // `SupersededRecordNameValid` state set membership directly rather than
-   // calling either predicate so a mutant on them cannot carry those properties
-   // with it.
--  pure def valid_pocket_key(p: str): bool =
--    pocketKeys.contains(p)
-+  pure val publishNames: Set[(str, str)] = tuples(pocketKeys, recordKeys)
-+
-+  def valid_record_name(p: str, k: str): bool = validNames.contains((p, k))
- 
--  pure def valid_record_name(p: str, k: str): bool =
--    not(invalidRecordNames.contains((p, k)))
-+  def valid_pocket_key(p: str): bool = valid_record_name(p, "x")
- 
--  // Every `(pocket_key, record_key)` pair `step` may publish: the valid pairs
--  // `tuples(pocketKeys, recordKeys)` plus `invalidRecordNames`.
--  pure val publishNames: Set[(str, str)] =
--    tuples(pocketKeys, recordKeys).union(invalidRecordNames)
-+  pure def lawfulNames(names: Set[(str, str)]): bool =
-+    names.forall(n => names.contains((n._1, "x")))
- 
--  pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-+  def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-     // when: Publish(queue, pocket_key, record_key, rank, payload)
-     // requires: valid_rank(rank)
-     valid_rank(rank),
-@@ -365,7 +368,7 @@ module pachinko {
-     not(s.pockets.keys().contains(pocket_key)),
-   }
- 
--  pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-+  def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-     // when: Publish(queue, pocket_key, record_key, rank, payload)
-     // requires: valid_rank(rank)
-     valid_rank(rank),
-@@ -378,7 +381,7 @@ module pachinko {
-     not(s.records.keys().contains((pocket_key, record_key))),
-   }
- 
--  pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-+  def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-     // when: Publish(queue, pocket_key, record_key, rank, payload)
-     // requires: valid_rank(rank)
-     valid_rank(rank),
-@@ -397,7 +400,7 @@ module pachinko {
-     s.records.get((pocket_key, record_key)).status == RecordQueued,
-   }
- 
--  pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-+  def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
-     // when: Publish(queue, pocket_key, record_key, rank, payload)
-     // requires: valid_rank(rank)
-     valid_rank(rank),
-@@ -422,7 +425,7 @@ module pachinko {
-   // `RankOutOfRange` first, then `InvalidRecordName`, then `EqualRank`;
-   // `NoAnswer` for a publish no rule answers that is not a refusal of this
-   // contract (`awaitsDeferBehindHeldVersion` before QM07).
--  pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
-+  def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
-     if (not(valid_rank(rank)))
-       RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
-     else if (not(valid_record_name(pocket_key, record_key)))
-@@ -812,11 +815,11 @@ module pachinko {
-     nondet limit = pullLimits.oneOf()
-     nondet lease_index = state.leases.indices().union(Set(state.leases.length())).oneOf()
-     val lease = if (lease_index < state.leases.length()) state.leases[lease_index].id else state.last_lease_id + 1
--    any {
-+    all { validNames' = validNames, any {
-       all { publish(tag, pocket, key, rank), last' = StepPublish({ tag: tag, pocket: pocket, key: key, rank: rank }), prev' = state },
-       all { pull(consumer, limit), last' = StepPull({ consumer: consumer, limit: limit }), prev' = state },
-       all { release(consumer, lease), last' = StepRelease({ consumer: consumer, lease: lease }), prev' = state },
--    }
-+    } }
-   }
- 
-   // ---------------------------------------------------------------------------
-@@ -1395,7 +1398,7 @@ module pachinko {
-   // ---------------------------------------------------------------------------
- 
-   // Whether `rule` answers the step `taken` in the state `s`.
--  pure def answers(rule: Rule, s: State, taken: Step): bool =
-+  def answers(rule: Rule, s: State, taken: Step): bool =
-     match taken {
-       | StepInit => false
-       | StepPublish(p) => or {
-@@ -1594,7 +1597,7 @@ module pachinko {
-       // `valid_record_name` (such as refusing an endpoint or a valid name) is
-       // caught here.
-       val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
--      val badName = invalidRecordNames.contains(name)
-+      val badName = not(validNames.contains(name))
-       answering == (if (outOfRange or badName or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
-     }))
- 
-@@ -2006,7 +2009,7 @@ module pachinko {
-       | StepPublish(taken) => {
-           val invalidName =
-             if (-9223372036854775808 <= taken.rank and taken.rank <= 9223372036854775807)
--              invalidRecordNames.contains((taken.pocket, taken.key))
-+              not(validNames.contains((taken.pocket, taken.key)))
-             else false
-           match answer {
-             | InvalidRecordName(r) => and {
-@@ -2029,19 +2032,10 @@ module pachinko {
-   // `valid_pocket_key` or `valid_record_name`, so a mutant on either cannot
-   // carry this property with it.
-   val PocketKeyValid =
--    state.pockets.keys().forall(p => pocketKeys.contains(p))
--
--  // Record: valid_record_name(pocket.key, key)
--  // Stated directly by membership in `pocketKeys`, `recordKeys` and outside
--  // `invalidRecordNames`, through no `valid_record_name`, so a mutant on
--  // `valid_record_name` cannot carry this property with it. Nested `if` rather
--  // than a conjunction, so Apalache counts one state invariant under `forall`
--  // (as `valid_rank` does).
-+    state.pockets.keys().forall(p => validNames.contains((p, "x")))
-+
-   val RecordNameValid =
--    state.records.keys().forall(r =>
--      if (not(pocketKeys.contains(r._1))) false
--      else if (not(recordKeys.contains(r._2))) false
--      else not(invalidRecordNames.contains(r)))
-+    state.records.keys().forall(r => validNames.contains(r))
- 
-   // SupersededRecord: valid_record_name(pocket.key, key)
-   // DeadLetterRecordNameValid is not modelled yet: the model has no
-@@ -2051,9 +2045,7 @@ module pachinko {
-   // invariant under `forall`.
-   val SupersededRecordNameValid =
-     state.superseded.indices().forall(i =>
--      if (not(pocketKeys.contains(state.superseded[i].pocket))) false
--      else if (not(recordKeys.contains(state.superseded[i].key))) false
--      else not(invalidRecordNames.contains((state.superseded[i].pocket, state.superseded[i].key))))
-+      validNames.contains((state.superseded[i].pocket, state.superseded[i].key)))
- 
-   // ---------------------------------------------------------------------------
-   // Witnesses
-@@ -2111,9 +2103,8 @@ module pachinko_walk {
-   import pachinko(
-     payloadTags = Set("v0", "v1"),
-     consumerIds = Set("c0", "c1", "c2"),
--    pocketKeys = Set("a", "b", "a/b"),
--    recordKeys = Set("k0", "k1", "k2"),
--    invalidRecordNames = Set(("", "k0"), ("a", "bad/key"), ("a/b", "long")),
-+    pocketKeys = Set("a", "a/b", "x"),
-+    recordKeys = Set("x", "a", "k"),
-     ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
-     pullLimits = Set(-1, 0, 1, 2, 3),
-     max_pull_batch = 2
-```
-
 ### Step 1 live-tree audit (at `9fd59fc`)
 
 Read against `9fd59fc2ea0d539300681f47bf717619d8dc1d7a` (`ticket/t60-record-names-and-put-route`, holding merged `T46`, `T47`, `T48`, `T50`, `T51`, `T52`, `T54`, `T55`, `T56`, and `T36`), superseding the `504de39` line numbers and pre-merge statements in "What exists today" above:
@@ -1498,6 +1310,40 @@ Local verification in the builder sandbox at `9d35698` (`9d35698007f708fb649d8b0
 **MANAGER TO RUN** (tools not installed in builder sandbox):
 
 - `just check`
+- `just test-loadgen`
+- `just python-double`
+
+### Q8 ("Any validity rule") and Q9 (nine `t60` mutants) landing (at `6859d22`)
+
+Landed on top of `d248096`; the builder sandbox has no Quint CLI (`command -v quint` absent), so Quint typechecking (`just check-quint`) and Apalache verification (`just verify-quint` / sharded parts + join) are for the manager to run. `quint/verify.txt` and `.github/workflows/ci.yml` remain untouched relative to `origin/quint-spec`.
+
+- `f506ac0` (`quint/pachinko.qnt`): replaced `const invalidRecordNames` with rigid `var validNames: Set[(str, str)]` drawn in `init` from `tuples(pocketKeys, recordKeys).powerset()` and filtered by `drawn.contains((n._1, "x"))` (documenting the `(p, k)` valid implies `(p, "x")` valid assumption and why every lawful relation — all 125 on `pachinko_walk` — is reached), kept unchanged on every `step`; dropped unused `lawfulNames`; set `valid_record_name(p, k) = validNames.contains((p, k))` and `valid_pocket_key(p) = valid_record_name(p, "x")`; set `pachinko_walk` to `pocketKeys = Set("a", "a/b", "x")` and `recordKeys = Set("x", "a", "k")` (`"a"` and `"x"` in both domains so swapped arguments show); documented grammar abstraction and what checks it in the header; added the `T60-2q` `C02` note that `PublishAnsweredByOneRule`'s temporary `awaitsDeferBehindHeldVersion` exception shares `valid_rank`; updated all five properties to read `validNames` directly.
+- `60bf869` (`quint/mutants/`): re-cut the three Q8 `t60` mutants and eight existing patches whose context moved (`qm04-higher-rank-on-leased-pocket-shed-as-stale`, `qm05-zero-pull-batch`, `t48-drop-stale-accepts-out-of-range-rank`, `t48-publish-accepts-out-of-range-rank`, `t48-supersede-accepts-out-of-range-rank`, `t48-valid-rank-refuses-lower-endpoint`, `t52-equal-rank-answers-no-answer`, `t52-rank-out-of-range-answers-no-answer`), and added the six Q9 mutants: `t60-publish-new-key-accepts-invalid-record-name` (`RecordNameValid`), `t60-valid-record-name-judges-keys-separately` (`PublishRefusals_InvalidRecordName`), `t60-valid-record-name-swaps-keys` (`RecordNameValid`), `t60-valid-record-name-refuses-a-valid-name` (`PublishAnsweredByOneRule`), `t60-init-drops-valid-pocket-assumption` (`PocketKeyValid`) and `t60-supersede-stores-invalid-record-name` (`SupersededRecordNameValid`). All 42 patches pass static verification across 4 shards of `11`, `11`, `10` and `10` (32 distinct properties targeted, 19 of 51 untargeted).
+- `41152ed` (`docs/specs/pachinko.allium`, `crates/libpachinko/src/ids.rs`, `double/tests/test_publish.py`): added one sentence at `valid_pocket_key` stating that `PocketKeyValid` rests on the assumption `(pocket_key, record_key)` valid implies `(pocket_key, "x")` valid and the grammar gives it because `"x"` is one byte; added deterministic property tests in `crates/libpachinko` (`ids::tests::valid_record_name_implies_valid_with_x_property`, 600 seeded proptest cases) and `double/` (`test_valid_record_name_implies_valid_with_x_property`, 900 seeded cases) covering long near-1,024-byte and multi-byte UTF-8 keys.
+- `6859d22` (`docs/how-to/work-with-the-specs.md`, `docs/decisions/0022-quint-model-of-the-queue.md`, `docs/decisions/0030-record-names-and-put-route.md`, `CHANGELOG.md`): updated counts (`51` properties, `11` witnesses, `42` mutants in `4` shards of `11`, `11`, `10` and `10`; `76` runs and `1` receipt whole, `97` runs and `27` receipts in the CI join) and rewrote T60's `0022` notes and `0030` Q8/Q9 for the landed model, recording in one sentence that name pairs were ruled first and why review `T60-2` replaced them.
+- Deleted the prototype diff section from this ticket while keeping the `"Q8 again"` ruling, timing table and `"Q9"` ruling.
+
+Local verification in the builder sandbox at `6859d22` (`6859d22bafd32f84196f1fe94b5f42d453f0a805`):
+
+- `cargo fmt --all --check`, `--manifest-path loadgen/Cargo.toml`, `--manifest-path fuzz/Cargo.toml`: `exit 0`.
+- `cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings` and `--manifest-path loadgen/Cargo.toml`: `exit 0`.
+- `cargo check --workspace --no-default-features --locked --offline` and `--all-features --locked --offline`: `exit 0`.
+- `cargo test --workspace --all-features --locked --offline`: `exit 0` (`libpachinko` unit `52 passed`, `tests/queue` `151 passed`, `tests/records_contract` `1 passed`; `pachinko` unit `90 passed`, `tests/batch_publish` `26 passed`, `tests/binary` `12 passed`, `tests/http` `31 passed`, `tests/record_names` `6 passed`; `libpachinko` doctests `124 passed` + `6 compile_fail passed`; `pachinko` doctests `26 passed`).
+- `cargo test --workspace --doc --no-default-features --locked --offline` (`116` + `6` + `26` passed) and `--all-features` (`124` + `6` + `26` passed): `exit 0`.
+- `cargo test --manifest-path loadgen/Cargo.toml --locked --offline`: `exit 0` (`19 passed`).
+- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked --offline`: `exit 0`.
+- `sh scripts/check-effects.sh`: `exit 0`.
+- `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `exit 0` (`Ran 351 tests in 1.411s`, `OK`).
+- `python3 -B -m unittest discover -s scripts/tests -p 'test*.py'`: `exit 0` (`Ran 43 tests in 63.809s`, `OK`).
+- `python3 -B scripts/diagrams.py --check`: `exit 0` (`compared 13 SVGs under docs/ with scripts/diagrams.py`).
+- Static mutant verification (`scripts/verify-quint-model.py mutants`, `cut --slugs` into 4 shards, `partition --slugs`, `patch-digests`, NUL-byte check, header/label check, neutral `git apply --numstat`, neutral `git apply`, `cmp`): `42/42` patches apply cleanly with shard sizes `11`, `11`, `10` and `10` (`32` distinct targeted properties, `19` of `51` untargeted).
+- `crates/libpachinko/src/ids.rs`: `287/500` prod code lines, all `lead % 4 == 0`.
+- `git diff origin/quint-spec..6859d22 -- quint/verify.txt .github/workflows/ci.yml`: empty (`exit 0`).
+
+**MANAGER TO RUN** (no Quint CLI, Apalache, Allium checker or pixi in builder sandbox):
+
+- `just check` (including `check-quint`, `check-specs`, `analyse-specs`, `check-docs`, `lint`, `metrics`, `coverage`, `features`, `deny`, `deps-unused`, `check-clean`)
+- `just verify-quint` (or 27 `just verify-quint-part` runs + `just verify-quint-join`, verifying 51 properties, 11 witnesses, 42 mutants in 4 shards of 11/11/10/10, 76 runs / 1 receipt whole or 97 runs / 27 receipts in CI join)
 - `just test-loadgen`
 - `just python-double`
 
