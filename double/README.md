@@ -421,8 +421,11 @@ entity in the specification; the rest are top level.
 
 The five config bounds are enforced by `StartDeployment` when starting a deployment
 (and by `Config` when built): a config that breaks any bound raises `ConfigRefused`
-naming every broken bound in declared order (`StartRefusals`). Each invariant's positive
-control, a hand-built state that breaks it, is in `tests/test_invariants.py`.
+naming every broken bound in declared order (`StartRefusals`). Each field must hold a
+whole number, an `int` that is not a `bool`: any other value, such as `1.5`, `2.0` or
+`None`, breaks its field's bound, and the message names the field and the value too
+(N09). Each invariant's positive control, a hand-built state that breaks it, is in
+`tests/test_invariants.py`.
 
 ## What stands in for time and for the implementation
 
@@ -452,11 +455,12 @@ flowchart LR
 ```
 
 - **The clock.** `Queue` reads time only through the `Clock` it is given (`effects.py`).
-  Times are whole milliseconds (N01). `Snapshot.latest` starts at `None`, strictly below
-  any integer reading, and the constructor reads no clock. One outcome reads the clock at
-  most once, holding the reading at `queue.latest` (`at = max(now, latest)`) and writing
-  `latest` back when committed; a refused action or a rule that reads no clock leaves
-  `latest` alone, and `FakeClock.reads` counts the double's own clock reads (N28).
+  Times are whole milliseconds, and a TTL that is not is refused at start (N01).
+  `Snapshot.latest` starts at `None`, strictly below any integer reading, and the
+  constructor reads no clock. One outcome reads the clock at most once, holding the
+  reading at `queue.latest` (`at = max(now, latest)`) and writing `latest` back when
+  committed; a refused action or a rule that reads no clock leaves `latest` alone, and
+  `FakeClock.reads` counts the double's own clock reads (N28).
 - **Lease ids.** `Lease.id` is the specification's rising 128-bit version 7 UUID, held
   as an `int` (`Integer` in the specification). `SequentialLeaseIds` computes zero-seeded
   version 7 UUIDs from `(at, last_lease_id)` (where `at = max(now, latest)` is the claim's

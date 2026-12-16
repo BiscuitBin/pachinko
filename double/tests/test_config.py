@@ -8,10 +8,18 @@ no queue. `Config(...)` enforces the same bounds when built, and `start.START`
 enforces them again when `Queue(...)` starts the deployment. Each refusal test
 shows that the construction raised, which bounds it named, and that the
 boundary value is admitted and makes a queue.
+
+Every field is a whole number, an `int` that is not a `bool`: any other value
+breaks its field's bound, and the refusal's message names the field and the value
+too (`WholeNumberTest`, spec notes N01 and N09).
 """
 
 import dataclasses
 import unittest
+from datetime import timedelta
+from decimal import Decimal
+from enum import IntEnum
+from fractions import Fraction
 from unittest import mock
 
 from pachinko_double import start
@@ -140,10 +148,12 @@ class StartDeploymentTest(unittest.TestCase):
         self.assertIsNone(outcome.created)
 
     def test_start_table_rejects_a_second_start_without_a_named_refusal(self) -> None:
-        outcome = start.StartOutcome()
-        with self.assertRaises(Defect):
-            dispatch(start.START, start.DeploymentView(DEFAULT_CONFIG, queues_count=1), outcome, start.Start())
-        self.assertIsNone(outcome.created)
+        for values in (DEFAULT_CONFIG, config(max_pull_batch=0), config(max_pull_batch=1.5)):
+            with self.subTest(max_pull_batch=values.max_pull_batch):
+                outcome = start.StartOutcome()
+                with self.assertRaises(Defect):
+                    dispatch(start.START, start.DeploymentView(values, queues_count=1), outcome, start.Start())
+                self.assertIsNone(outcome.created)
 
     def test_a_queue_is_made_by_dispatching_start(self) -> None:
         with mock.patch("pachinko_double.queue.dispatch", wraps=dispatch) as spy:
@@ -151,6 +161,145 @@ class StartDeploymentTest(unittest.TestCase):
         self.assertEqual(spy.call_count, 1)
         self.assertIs(spy.call_args.args[0], start.START)
         self.assertEqual(queue.snapshot().next_position, 0)
+
+
+class WholeNumberTest(unittest.TestCase):
+    """A value that is not a whole number is refused by `Config(...)` and `start.START` alike."""
+
+    # Each field's bound and its boundary value, in the specification's declared order.
+    FIELDS = (
+        ("max_consecutive_expiries", "ExpiryLimitPositive", 1),
+        ("max_pull_batch", "PullBatchPositive", 1),
+        ("lease_ttl", "LeaseTtlNonNegative", 0),
+        ("superseded_ttl", "SupersededTtlNonNegative", 0),
+        ("dead_letter_ttl", "DeadLetterTtlNonNegative", 0),
+    )
+    # Each value with the text the message gives it.
+    NOT_WHOLE = (
+        (1.5, "1.5"),
+        (0.5, "0.5"),
+        (-0.5, "-0.5"),
+        (2.0, "2.0"),
+        (0.0, "0.0"),
+        (True, "True"),
+        (False, "False"),
+        (float("inf"), "inf"),
+        (float("-inf"), "-inf"),
+        (float("nan"), "nan"),
+        (None, "None"),
+        ("5", "'5'"),
+        (timedelta(seconds=1), "datetime.timedelta(seconds=1)"),
+        # Integral, but no `int`; then a value that raises when compared with one.
+        (Fraction(2, 1), "Fraction(2, 1)"),
+        (Decimal("sNaN"), "Decimal('sNaN')"),
+        # More digits than `repr` converts by default, so `repr` raises.
+        (Fraction(10**4300, 3), "<unprintable Fraction>"),
+        (Fraction(-(10**4300), 3), "<unprintable Fraction>"),
+    )
+
+    def assert_refused(self, message: str, invariants: tuple[str, ...], **fields: object) -> None:
+        with self.assertRaises(ConfigRefused) as made:
+            Config(**fields)
+        outcome = start.StartOutcome()
+        view = start.DeploymentView(config(**fields), queues_count=0)
+        with self.assertRaises(ConfigRefused) as started:
+            dispatch(start.START, view, outcome, start.Start())
+        self.assertIsNone(outcome.created)
+        for raised in (made, started):
+            self.assertEqual(str(raised.exception), message)
+            self.assertEqual(raised.exception.invariants, invariants)
+            public = {name for name in dir(raised.exception) if not name.startswith("_")}
+            self.assertEqual(public - set(dir(Exception)), {"invariants"})
+
+    def test_every_field_refuses_every_value_that_is_not_a_whole_number(self) -> None:
+        for field, invariant, _ in self.FIELDS:
+            for value, text in self.NOT_WHOLE:
+                with self.subTest(field=field, value=text):
+                    self.assert_refused(
+                        f"the config breaks {invariant} ({field} is {text}, not a whole number)",
+                        (invariant,),
+                        **{field: value},
+                    )
+
+    def test_every_field_admits_its_boundary_int_unconverted(self) -> None:
+        for field, _, boundary in self.FIELDS:
+            with self.subTest(field=field):
+                queue, _, _ = new_queue(Config(**{field: boundary}))
+                admitted = getattr(queue.snapshot().config, field)
+                self.assertEqual(admitted, boundary)
+                self.assertIs(type(admitted), int)
+
+    def test_every_field_admits_an_int_past_64_bits_and_an_int_subclass_unconverted(self) -> None:
+        class Setting(IntEnum):
+            TWO = 2
+
+        for field, _, _ in self.FIELDS:
+            for value in (2**63, Setting.TWO):
+                with self.subTest(field=field, value=value):
+                    queue, _, _ = new_queue(Config(**{field: value}))
+                    self.assertIs(getattr(queue.snapshot().config, field), value)
+
+    def test_a_fraction_is_named_with_its_field(self) -> None:
+        self.assert_refused(
+            "the config breaks PullBatchPositive (max_pull_batch is 1.5, not a whole number)",
+            ("PullBatchPositive",),
+            max_pull_batch=1.5,
+        )
+
+    def test_a_string_is_named_by_its_repr(self) -> None:
+        self.assert_refused(
+            "the config breaks SupersededTtlNonNegative (superseded_ttl is '5', not a whole number)",
+            ("SupersededTtlNonNegative",),
+            superseded_ttl="5",
+        )
+
+    def test_two_values_are_named_in_declared_order(self) -> None:
+        self.assert_refused(
+            "the config breaks PullBatchPositive, LeaseTtlNonNegative "
+            "(max_pull_batch is 1.5, not a whole number; lease_ttl is True, not a whole number)",
+            ("PullBatchPositive", "LeaseTtlNonNegative"),
+            lease_ttl=True,
+            max_pull_batch=1.5,
+        )
+
+    def test_a_whole_number_out_of_bounds_is_named_by_its_bound_alone_beside_two_that_are_not_whole(self) -> None:
+        self.assert_refused(
+            "the config breaks ExpiryLimitPositive, PullBatchPositive, DeadLetterTtlNonNegative "
+            "(max_pull_batch is None, not a whole number; dead_letter_ttl is 0.5, not a whole number)",
+            ("ExpiryLimitPositive", "PullBatchPositive", "DeadLetterTtlNonNegative"),
+            max_consecutive_expiries=0,
+            max_pull_batch=None,
+            dead_letter_ttl=0.5,
+        )
+
+    def test_all_five_fields_are_named_in_declared_order_whichever_way_each_breaks(self) -> None:
+        self.assert_refused(
+            "the config breaks ExpiryLimitPositive, PullBatchPositive, LeaseTtlNonNegative, "
+            "SupersededTtlNonNegative, DeadLetterTtlNonNegative (max_consecutive_expiries is 1.5, not a whole number; "
+            "max_pull_batch is None, not a whole number; lease_ttl is 0.5, not a whole number; "
+            "dead_letter_ttl is True, not a whole number)",
+            (
+                "ExpiryLimitPositive",
+                "PullBatchPositive",
+                "LeaseTtlNonNegative",
+                "SupersededTtlNonNegative",
+                "DeadLetterTtlNonNegative",
+            ),
+            dead_letter_ttl=True,
+            superseded_ttl=-1,
+            lease_ttl=0.5,
+            max_pull_batch=None,
+            max_consecutive_expiries=1.5,
+        )
+
+    def test_a_whole_number_out_of_bounds_keeps_the_message_without_a_value(self) -> None:
+        self.assert_refused("the config breaks PullBatchPositive", ("PullBatchPositive",), max_pull_batch=0)
+        self.assert_refused(
+            "the config breaks ExpiryLimitPositive, PullBatchPositive",
+            ("ExpiryLimitPositive", "PullBatchPositive"),
+            max_pull_batch=0,
+            max_consecutive_expiries=0,
+        )
 
 
 class ConfigTest(unittest.TestCase):

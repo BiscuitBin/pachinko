@@ -6,7 +6,7 @@ never a defect. Defects, which say the double or the specification is wrong,
 are `rules.GuardOverlap`, `rules.Defect` and `invariants.InvariantsBroken`.
 """
 
-from .model import rank_text
+from .model import rank_text, value_text
 
 
 class Refusal(Exception):
@@ -17,10 +17,14 @@ class ConfigRefused(Refusal):
     """A start whose config breaks one or more bounds (`StartRefusals`); no queue is made.
 
     `invariants` names every broken bound, in the specification's declared order.
+    `not_whole` gives each field whose value is not a whole number, with that
+    value, in the same order: the message names them after the bounds, and
+    nothing else keeps them (spec note N09).
     """
 
-    def __init__(self, invariants: tuple[str, ...]) -> None:
-        super().__init__(f"the config breaks {', '.join(invariants)}")
+    def __init__(self, invariants: tuple[str, ...], not_whole: tuple[tuple[str, object], ...] = ()) -> None:
+        detail = "; ".join(f"{field} is {value_text(value)}, not a whole number" for field, value in not_whole)
+        super().__init__(f"the config breaks {', '.join(invariants)}" + (f" ({detail})" if detail else ""))
         self.invariants = invariants
 
 
