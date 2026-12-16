@@ -22,7 +22,6 @@
     {"path": "explanation/layering.md", "title": "Layering and dependency direction", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["dependency_boundaries"], "requires": []},
     {"path": "explanation/specifications.md", "title": "Specifications", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["specification_model"], "requires": []},
     {"path": "explanation/prior-art.md", "title": "Prior art", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["prior_art"], "requires": []},
-    {"path": "explanation/distributed-tracing.md", "title": "Distributed tracing", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["distributed_tracing"], "requires": []},
     {"path": "explanation/security-model.md", "title": "Security model", "kind": "explanation", "audience": ["user", "contributor", "maintainer", "operator", "agent"], "canonical_for": ["security_model"], "requires": []},
     {"path": "explanation/quality-philosophy.md", "title": "Quality philosophy", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["quality_philosophy"], "requires": []},
 
@@ -66,7 +65,6 @@
     {"path": "decisions/0025-caller-contract.md", "title": "Decision 0025: The caller contract", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_caller_contract"], "requires": []},
     {"path": "decisions/0026-clock-model.md", "title": "Decision 0026: The clock model", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_clock_model"], "requires": []},
     {"path": "decisions/0027-no-joining.md", "title": "Decision 0027: No joining: a consumer is the id it sends", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_no_joining"], "requires": []},
-    {"path": "decisions/0028-ci-quint-exempt-paths.md", "title": "Decision 0028: Skip CI's Quint jobs only when every changed path is exempt", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_ci_quint_exempt"], "requires": []},
-    {"path": "decisions/0033-distributed-tracing-context-propagation.md", "title": "Decision 0033: Distributed tracing: per-version W3C trace context, no service spans", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_distributed_tracing"], "requires": []}
+    {"path": "decisions/0028-ci-quint-exempt-paths.md", "title": "Decision 0028: Skip CI's Quint jobs only when every changed path is exempt", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_ci_quint_exempt"], "requires": []}
   ]
 }

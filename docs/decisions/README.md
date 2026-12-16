@@ -49,7 +49,6 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0026](0026-clock-model.md) | The clock model |
 | [0027](0027-no-joining.md) | No joining: a consumer is the id it sends |
 | [0028](0028-ci-quint-exempt-paths.md) | Skip CI's Quint jobs only when every changed path is exempt |
-| [0033](0033-distributed-tracing-context-propagation.md) | Distributed tracing: per-version W3C trace context, no service spans |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -99,14 +98,8 @@ answered its open points on 2026-12-07 and 2026-12-08.
 Decision 0028 records that CI skips `quint-part` and `quint` on a pull request only when
 every changed path is on `scripts/quint-exempt-paths.txt`, classified from `HEAD^1` by the
 `changes` job under `pixi-only` setup (T56, ruled 2026-12-12).
-Decision 0033 records the distributed tracing ruling of 2026-12-12 (T69, with follow-up
-wire rulings on 2026-12-15): Option C, a first-class optional W3C `trace_context` field
-per record version retained on `SupersededRecord` and `DeadLetter`, carried only in JSON
-publish bodies and returned on pull and lease reads, with no service-side spans and no
-OpenTelemetry dependency, accepted and not yet implemented (landed by T70 after T60).
-The next decision is 0036 (0030 is reserved by T60, 0031 by T67, 0034 by T52 and 0035 by
-T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing
-one).
+The next decision is 0036 (0030 is reserved by T60, 0031 by T67, 0033 by T69, 0034 by T52
+and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one
 

@@ -1,28 +1,35 @@
 ---
 id: T70
-title: "Land per-version W3C trace_context propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (decision 0033, ruled)"
+title: "Land per-version W3C trace_context propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (draft, held for T71)"
 status: todo
-depends_on: [T60, T69]
+depends_on: [T60, T71]
 parallel_with: []
 branch: ticket/t70-trace-context-propagation
 estimated_size: L
 ---
 
-# T70: Land per-version W3C `trace_context` propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (decision 0033, ruled)
+# T70: Land per-version W3C `trace_context` propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (draft, held for T71)
 
 ## Context
+
+**DRAFT on hold (2026-12-15):** this ticket is a draft on hold. Its design comes from
+`T69`'s 2026-12-12 and 2026-12-15 answers, which `tickets/T71-review-tracing-research.md`
+reviews before any design is adopted.
+`docs/decisions/0033-distributed-tracing-context-propagation.md` and
+`docs/explanation/distributed-tracing.md` do **not** exist today (both were withdrawn from
+`T69` on 2026-12-15 and remain readable at `1bdc169` for `T71`'s review). `T71` writes
+them if it adopts the design, and `T70` starts only after `T71` and `T60` have merged,
+revised to whatever `T71` decides.
 
 `tickets/T69-distributed-tracing-research.md` researched distributed trace propagation
 across six primary standards and fifteen split queues and brokers
 (`docs/explanation/prior-art.md`, "Evidence for distributed tracing across queues and
-brokers"), analysed Options A through E in `docs/explanation/distributed-tracing.md`, and
-proved end-to-end propagation in a throwaway Option C spike on
-`spike/t69-trace-propagation` (forked at `b750c55`, containing commits
-`adf467009fe18c58e84822478acb07619cb423c5` and
-`46b28f1a0420888a6dcb4c06c725b4b7120fc622`). On 2026-12-12, at `T69`'s Stop 4, the
-maintainer ruled **Option C** and recorded the ruling in
-`docs/decisions/0033-distributed-tracing-context-propagation.md` (accepted, not yet
-implemented).
+brokers"), drafted an options analysis (withdrawn on 2026-12-15; readable at
+`1bdc169:docs/explanation/distributed-tracing.md`), and proved end-to-end propagation in a
+throwaway Option C spike on `spike/t69-trace-propagation` (forked at `b750c55`, containing
+commits `adf467009fe18c58e84822478acb07619cb423c5` and
+`46b28f1a0420888a6dcb4c06c725b4b7120fc622`). The maintainer's 2026-12-12 Stop 4 and
+2026-12-15 answers in `T69`'s hand-back are input to `T71`, not settled decisions.
 
 Today `docs/specs/pachinko.allium` gives a `Record`, `SupersededRecord` and `DeadLetter`
 no trace-context field; `crates/libpachinko` carries no trace context on `Publication`,
@@ -31,26 +38,31 @@ no trace-context field; `crates/libpachinko` carries no trace context on `Public
 unknown JSON field (`#[serde(deny_unknown_fields)]`, `T54`) with `400 bad_request` and
 extracts no trace header.
 
-Nothing in this ticket reopens any ruling of Decision `0033`. The throwaway branch
-`spike/t69-trace-propagation` (`b750c55..46b28f1a0420888a6dcb4c06c725b4b7120fc622`) is
-**evidence only** and is **never merged or cherry-picked** into this ticket's branch.
-Where a narrow implementation detail was left open by Decision `0033`, step 2 puts it to
-the maintainer before editing the specification or code, and never guesses.
+Once `T71` adopts a decision record (`docs/decisions/0033-distributed-tracing-context-propagation.md`
+if `0033` remains free) and revises this ticket to match, nothing in this ticket reopens
+that decision. The throwaway branch `spike/t69-trace-propagation`
+(`b750c55..46b28f1a0420888a6dcb4c06c725b4b7120fc622`) is **evidence only** and is **never
+merged or cherry-picked** into this ticket's branch. Where a narrow implementation detail
+is left open by the adopted decision record, step 2 puts it to the maintainer before
+editing the specification or code, and never guesses.
 
 ### Integration base
 
 The integration base is the remote-tracking branch the maintainer names at pickup
-(`origin/quint-spec` today, matching `T60` and `T69`), with `origin/main` as the default
-under `CONVENTIONS.md` §11 once `quint-spec` merges. Step 0 verifies that both `T60` and
-`T69` are present on that exact base ref before starting, and step 7 verifies them on
-that same ref again at close.
+(`origin/quint-spec` today, matching `T60` and `T71`), with `origin/main` as the default
+under `CONVENTIONS.md` §11 once `quint-spec` merges. Step 0 verifies that `T60`, `T71`,
+`docs/decisions/0033-distributed-tracing-context-propagation.md` and
+`docs/explanation/distributed-tracing.md` are all present on that exact base ref before
+starting, and step 7 verifies them on that same ref again at close.
 
-### The ruling this ticket lands
+### Draft contract from `T69` (unadopted, held for `T71`)
 
-Ruled by the maintainer on 2026-12-12 at Stop 4 of
-`tickets/T69-distributed-tracing-research.md` and recorded in
-`docs/decisions/0033-distributed-tracing-context-propagation.md` (`"(Recommended)"` marks
-the option suggested in the question dialog):
+Drafted from the maintainer's 2026-12-12 Stop 4 and 2026-12-15 answers in
+`tickets/T69-distributed-tracing-research.md` (`"(Recommended)"` marks the option
+suggested in the question dialog). These answers are **input** to
+`tickets/T71-review-tracing-research.md` and are **not settled decisions**; `T71` writes
+`docs/decisions/0033-distributed-tracing-context-propagation.md` and
+`docs/explanation/distributed-tracing.md` and revises this section if it adopts the design:
 
 1. **Option (`"C now (Recommended)"`):** a first-class optional W3C `trace_context` field
    (`{ "traceparent": "...", "tracestate": "..." }`). Pachinko emits **no** spans and
@@ -66,8 +78,9 @@ the option suggested in the question dialog):
    `DeadLetterDecays`) or early capacity reclaim under `NeverRefusedForCapacity` (expected
    `T70` behaviour; `T69` did not exercise shed retention).
 3. **Semantics (`"Adopt as written (Recommended)"`):** the six worked cases and the batch
-   link and truncation policy in `docs/explanation/distributed-tracing.md` are adopted as
-   written:
+   link and truncation policy drafted in `T69` (readable at
+   `1bdc169:docs/explanation/distributed-tracing.md`, to be placed in
+   `docs/explanation/distributed-tracing.md` if `T71` adopts the design):
    - Case 1 (`DeferBehindHeldVersion`): held version A keeps `O_A`, deferred version B
      keeps `O_B`; lease views and settle actions on A never carry `O_B`.
    - Case 2 (later promotion of B after lease end via `SupersedeUnsettledHeldVersion`,
@@ -99,11 +112,11 @@ the option suggested in the question dialog):
      headers are ignored.
    - A malformed `trace_context` JSON field is refused `400 bad_request`, including any
      value that is neither an object nor `null` (an array included), a missing
-     `traceparent` (lone `tracestate`), an explicit `"tracestate": null` (ruled
-     2026-12-15: `"Refuse with 400 (Recommended)"`), and duplicate or unknown keys. A
-     derived serde struct with `#[serde(deny_unknown_fields)]` does not refuse an array
-     (and a derived `Option<String>` accepts `"tracestate": null` as absent); see "Shape
-     decoding" under Risks.
+     `traceparent` (lone `tracestate`), an explicit `"tracestate": null` (2026-12-15 `T69`
+     answer: `"Refuse with 400 (Recommended)"`, subject to `T71`), and duplicate or
+     unknown keys. A derived serde struct with `#[serde(deny_unknown_fields)]` does not
+     refuse an array (and a derived `Option<String>` accepts `"tracestate": null` as
+     absent); see "Shape decoding" under Risks.
    - `trace-flags` are preserved verbatim and the consumer samples.
    - W3C `baggage` is never stored, returned or exported (inbound `baggage` HTTP headers
      are ignored; `trace_context` carries no `baggage` field).
@@ -123,10 +136,10 @@ the option suggested in the question dialog):
    - Future `traceparent` versions (`01`–`fe`, version `ff` forbidden) are accepted per
      W3C Trace Context Section 3.2.4 forward-compatible parsing — a valid `55`-byte
      four-field prefix ending either immediately at byte `55` (end of string) or followed
-     by `-` and further characters — ruled 2026-12-15
-     (`"Header-safe ASCII only (Recommended)"`): printable ASCII (`0x20` to `0x7E`, space
-     included) and horizontal tab (`0x09`) stored uninterpreted, any other character
-     refused `400 bad_request` in the route check — capped at **`128` bytes**.
+     by `-` and further characters — 2026-12-15 `T69` answer
+     (`"Header-safe ASCII only (Recommended)"`, subject to `T71`): printable ASCII (`0x20`
+     to `0x7E`, space included) and horizontal tab (`0x09`) stored uninterpreted, any other
+     character refused `400 bad_request` in the route check — capped at **`128` bytes**.
    - `tracestate` accepts empty and whitespace-only values, enforces W3C key/value syntax
      and unique keys, and is capped at **`512` bytes** and **`32` list-members counting
      empties** (`list = list-member 0*31( OWS "," OWS list-member )`).
@@ -143,11 +156,14 @@ the option suggested in the question dialog):
    - **No new refusal in `docs/specs/pachinko.allium`** (keeping Decision `0025`'s
      transport-vs-domain boundary intact).
    - `GET /consumers/{consumer_id}/lease` returns the whole held set, uncapped.
-7. **Record (`"Write 0033 now (Recommended)"`):** Decision `0033` is already written and
-   registered by `T69`; this ticket updates both Decision `0033`'s Status callout line and
-   its status text in `docs/decisions/README.md` once landed.
-8. **Follow-ups (`"One T70 after T60 (Recommended)"`):** this single vertical ticket
-   lands Option C end to end after `T60` (and `T69`); `T71` is unused.
+7. **Record (`"Write 0033 now (Recommended)"` — withdrawn on 2026-12-15; held for `T71`):**
+   `docs/decisions/0033-distributed-tracing-context-propagation.md` does not exist today;
+   if `T71` adopts the design and writes Decision `0033`, this ticket updates both Decision
+   `0033`'s Status callout line and its status text in `docs/decisions/README.md` once
+   landed.
+8. **Follow-ups (`"One T70 after T60 (Recommended)"` — updated 2026-12-15):** this draft
+   ticket is held on `T60` and `T71` (`tickets/T71-review-tracing-research.md`, which
+   reviews `T69`'s research results before `T70` starts).
 
 ### Obligations carried from `T69-1b` ("Notes for Stop 4")
 
@@ -193,10 +209,10 @@ Every engineering obligation surfaced by `T69`'s spike review (`T69-1b`, recorde
 
 ### What exists today
 
-Read on `origin/quint-spec` at `23f2ebb` (which holds `T46`, `T47` and its follow-up,
-`T48`, `T49`, `T50`, `T51`, `T54`, `T55` and `T56` [Decision `0028`], with `T52`, `T60`
-and `T69` still to merge before this ticket starts). Step 1 re-reads every path below on
-the merged base holding both `T60` and `T69`:
+Read on `origin/quint-spec` at `9fd59fc` (which holds `T36`, `T46`, `T47` and its
+follow-up, `T48`, `T49`, `T50`, `T51`, `T52`, `T54`, `T55` and `T56` [Decision `0028`],
+with `T60`, `T69` and `T71` still to merge before this ticket starts). Step 1 re-reads
+every path below on the merged base holding `T60` and `T71`:
 
 - **Specification (`docs/specs/pachinko.allium`):** `Record` carries `rank`, `payload`,
   `position`, `status`, `held_rank`, `held_payload`, `mark`, `nacked_at`,
@@ -207,7 +223,7 @@ the merged base holding both `T60` and `T69`:
   `record.held_rank`, `record.held_payload`, `record.mark`.
 - **Quint model (`quint/pachinko.qnt`) and CI classifier (Decision `0028`):** defines
   `type HandedRecord = { key: str, held_rank: int, held_payload: Payload }` inside `Batch`
-  alongside `Record` and `SupersededRecord`, carrying no trace context. At `23f2ebb`,
+  alongside `Record` and `SupersededRecord`, carrying no trace context. At `9fd59fc`,
   `quint/pachinko.qnt` **lacks** dead letters (`QM06`), deferral
   (`DeferBehindHeldVersion`, `QM07`), held supersede (`QM07`), lapse (`QM08`) and decay
   (`QM09`) (check `quint/pachinko.qnt` and the `QM` tickets at step 1 in case any `QM`
@@ -222,7 +238,7 @@ the merged base holding both `T60` and `T69`:
   any change that makes a Quint job read a currently exempt path must remove that path
   from `scripts/quint-exempt-paths.txt` and update `scripts/tests/test_ci_quint_exempt.py`
   together. `T67` (CI leg ceiling) and `T68` (local Quint verify recipe) are unblocked
-  (`depends_on: [T56]`, `status: todo` at `23f2ebb`); re-check both at step 1 if either
+  (`depends_on: [T56]`, `status: todo` at `9fd59fc`); re-check both at step 1 if either
   has landed.
 - **Library (`crates/libpachinko/`):** `src/ids.rs` defines `HeldRecord` and
   `MarkedRecord`; `src/records.rs` defines `PocketRecords` (`insert_queued`, `supersede`
@@ -255,14 +271,14 @@ the merged base holding both `T60` and `T69`:
   behaviour (not exercised by `T69`; `loadgen/src/client.rs` omits optional publish
   fields and reads `record_key` from pull reply JSON objects), confirmed via
   `just test-loadgen`.
-- **Catalog (`docs/reference/testing.md`):** holds scenarios up to `S114` at `23f2ebb`
-  (`T52` and `T60` add further rows before `T70` starts).
+- **Catalog (`docs/reference/testing.md`):** holds scenarios up to `S115` at `9fd59fc`
+  (`T60` adds further rows before `T70` starts).
 
 ### Open details to put to the maintainer at step 2
 
 Before editing `docs/specs/pachinko.allium` or any code, step 1 trials the Allium 3.6.1
-and Quint forms on the merged base (`T60` + `T69`) and step 2 confirms these narrow
-implementation details (none of which reopens Decision `0033`):
+and Quint forms on the merged base (`T60` + `T71`) and step 2 confirms these narrow
+implementation details (none of which reopens the decision adopted in `T71`):
 
 1. **Allium 3.6.1 representation of `TraceContext`:** trial
    `value TraceContext { traceparent: String, tracestate: String? }` (optional on
@@ -314,15 +330,17 @@ implementation details (none of which reopens Decision `0033`):
 
 - **`T60` (`tickets/T60-record-names-and-put-route.md`)** lands `PUT /records/{*name}`,
   `InvalidRecordName`, decision `0030` and `pocket_key` on `ack`/`nack`, and transitively
-  requires `T48`, `T50`, `T51`, `T52` and `T53` (`T48`, `T50`, `T51` and `T53` are
-  already merged on `origin/quint-spec` at `23f2ebb`; `T52` and `T60` must merge before
-  `T70` starts). `T70` builds directly on `T60`'s single-publish route and batch precheck
-  table.
-- **`T69` (`tickets/T69-distributed-tracing-research.md`)** provides
-  `docs/decisions/0033-distributed-tracing-context-propagation.md`,
-  `docs/explanation/distributed-tracing.md`, `docs/explanation/prior-art.md` and the
-  unmerged evidence branch `spike/t69-trace-propagation` (`b750c55..46b28f1`). Must be
-  merged first.
+  requires `T48`, `T50`, `T51`, `T52` and `T53` (all five are already merged on
+  `origin/quint-spec` at `9fd59fc`; `T60` must merge before `T70` starts). `T70` builds
+  directly on `T60`'s single-publish route and batch precheck table.
+- **`T71` (`tickets/T71-review-tracing-research.md`) and `T69`
+  (`tickets/T69-distributed-tracing-research.md`, `done`):** `T69` provides the research
+  in `docs/explanation/prior-art.md`, the hand-back record and the unmerged evidence
+  branch `spike/t69-trace-propagation` (`b750c55..46b28f1`). `T71` reviews those results
+  and decides whether to write
+  `docs/decisions/0033-distributed-tracing-context-propagation.md` and
+  `docs/explanation/distributed-tracing.md` and how to revise `T70`. `T71` must merge
+  (with the decision record and explanation page if adopted) before `T70` starts.
 - **`T56` (`tickets/T56-ci-run-what-changed.md`, `done`, Decision `0028`)** landed
   `quint/verify.txt`'s `mutant-shards=3` (26-leg `quint-part` matrix), the CI exempt-path
   classifier (`scripts/ci_quint_exempt.py`, `scripts/quint-exempt-paths.txt`,
@@ -334,7 +352,7 @@ implementation details (none of which reopens Decision `0033`):
   rule.
 - **`T67` (`tickets/T67-quint-leg-ceiling.md`) and `T68`
   (`tickets/T68-quint-verify-only-for-quint-work.md`)**: both are unblocked (`todo` at
-  `23f2ebb`, `depends_on: [T56]`); if either has landed on `T70`'s base before pickup,
+  `9fd59fc`, `depends_on: [T56]`); if either has landed on `T70`'s base before pickup,
   step 1 re-checks its CI-leg-ceiling or local-Quint-verify contract and obeys it.
 - **`T54` (`tickets/T54-reject-unknown-fields.md`, `done`)** sets
   `#[serde(deny_unknown_fields)]` on every JSON request body; `T70` keeps it on the
@@ -491,12 +509,13 @@ in the hand-back.
    `export T70_BASE="<confirmed-base-ref>"`, and record its value in the hand-back (every
    subsequent ref command writes `"${T70_BASE:?}"`). Fetch that exact base ref (network,
    authorised by this step; fail closed on error) and verify on `"${T70_BASE:?}"` that
-   both `T60` (`tickets/T60-record-names-and-put-route.md` with YAML frontmatter closed by
-   `---` and `status:` equal to exact `done`) and `T69`
-   (`tickets/T69-distributed-tracing-research.md` with YAML frontmatter closed by `---`
-   and `status:` equal to exact `done`, plus
-   `docs/decisions/0033-distributed-tracing-context-propagation.md`) are present (**stop
-   and ask** if either is missing). Identify `T60`'s own HTTP integration test on
+   `T60` (`tickets/T60-record-names-and-put-route.md` with YAML frontmatter closed by
+   `---` and `status:` equal to exact `done`), `T71`
+   (`tickets/T71-review-tracing-research.md` with YAML frontmatter closed by `---` and
+   `status:` equal to exact `done`),
+   `docs/decisions/0033-distributed-tracing-context-propagation.md`, and
+   `docs/explanation/distributed-tracing.md` are all present (**stop and ask** if any is
+   missing). Identify `T60`'s own HTTP integration test on
    `"${T70_BASE:?}"` (`crates/pachinko/tests/http.rs`, or the `crates/pachinko/tests/*.rs`
    target `T60` used) that exercises `PUT` on a multi-segment record name, **set and
    export** `export T60_PUT_TEST="<exact-test-name>"`, record it in the hand-back, and
@@ -721,9 +740,11 @@ in the hand-back.
    - Run exact-ref `git fetch origin` for `"${T70_BASE:?}"` AND
      `refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation`
      (network, authorised by this step; fail closed on fetch error). Merge or rebase onto
-     `"${T70_BASE:?}"` (`CONVENTIONS.md` §11) and verify again that both `T60` (frontmatter
-     `status: done` and its multi-segment `PUT` HTTP test `"${T60_PUT_TEST:?}"`) and `T69`
-     are present on `"${T70_BASE:?}"`.
+     `"${T70_BASE:?}"` (`CONVENTIONS.md` §11) and verify again that `T60` (frontmatter
+     `status: done` and its multi-segment `PUT` HTTP test `"${T60_PUT_TEST:?}"`), `T71`
+     (frontmatter `status: done`),
+     `docs/decisions/0033-distributed-tracing-context-propagation.md` and
+     `docs/explanation/distributed-tracing.md` are all present on `"${T70_BASE:?}"`.
    - Run `just plan-spec pachinko` and confirm every obligation is reconciled against an
      executed test.
    - Write the hand-back notes on the closing candidate while keeping `status: todo`, and
@@ -772,10 +793,10 @@ in the hand-back.
 
 - `T70_BASE` and `T60_PUT_TEST` were set and exported at step 0; `T60` (both strict
   frontmatter `status: done` and its own multi-segment `PUT` HTTP test existing on
-  `"${T70_BASE:?}"` and passing with `1 passed`) and `T69` (strict frontmatter
-  `status: done` and Decision `0033`) were verified on `"${T70_BASE:?}"` both at step 0
-  and at step 7 close; and `just check-toolchain` ran green before the untouched baseline
-  `just check`.
+  `"${T70_BASE:?}"` and passing with `1 passed`), `T71` (strict frontmatter
+  `status: done`), Decision `0033` and `docs/explanation/distributed-tracing.md` were
+  verified on `"${T70_BASE:?}"` both at step 0 and at step 7 close; and
+  `just check-toolchain` ran green before the untouched baseline `just check`.
 - Step 2's answers from the maintainer are quoted and dated in the hand-back before any
   specification or code commit settled open implementation details.
 - `docs/specs/pachinko.allium` models optional per-version `TraceContext` on `Record`
@@ -873,7 +894,7 @@ spike_expected=(
 
 mkdir -p ai_tmp; rc=$?; echo "mkdir ai_tmp: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
-rm -f ai_tmp/t70-just-check.txt ai_tmp/t70-spike-commits.txt ai_tmp/t70-0033-status.txt ai_tmp/t70-readme-0033.txt ai_tmp/t70-base-t60.txt ai_tmp/t70-base-t69.txt ai_tmp/t70-base-http-tests.txt ai_tmp/t70-t60-put-test.txt
+rm -f ai_tmp/t70-just-check.txt ai_tmp/t70-spike-commits.txt ai_tmp/t70-0033-status.txt ai_tmp/t70-readme-0033.txt ai_tmp/t70-base-t60.txt ai_tmp/t70-base-t71.txt ai_tmp/t70-base-http-tests.txt ai_tmp/t70-t60-put-test.txt
 rc=$?; echo "rm scratch: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
 
@@ -925,7 +946,7 @@ frontmatter_status() {
   ' "$1"
 }
 
-# Base ref check: "${T70_BASE:?}" is an ancestor of HEAD and has both T60 and T69 done (fail closed).
+# Base ref check: "${T70_BASE:?}" is an ancestor of HEAD and has T60, T71, decision 0033 and distributed-tracing.md (fail closed).
 git merge-base --is-ancestor "${T70_BASE:?}^{commit}" HEAD
 base_head_rc=$?; echo "base ancestor of HEAD (${T70_BASE:?}): exit $base_head_rc"
 if [ "$base_head_rc" -ne 0 ]; then fail=1; fi
@@ -959,18 +980,21 @@ else
   put_passed_rc=$?; echo "T60 multi-segment PUT test passed (1 passed): exit $put_passed_rc"
   if [ "$put_test_rc" -ne 0 ] || [ "$put_passed_rc" -ne 0 ]; then fail=1; fi
 fi
-git show "${T70_BASE:?}:tickets/T69-distributed-tracing-research.md" >| ai_tmp/t70-base-t69.txt
-t69_show_rc=$?; echo "read T69 on base: exit $t69_show_rc"
-if [ "$t69_show_rc" -ne 0 ]; then
+git show "${T70_BASE:?}:tickets/T71-review-tracing-research.md" >| ai_tmp/t70-base-t71.txt
+t71_show_rc=$?; echo "read T71 on base: exit $t71_show_rc"
+if [ "$t71_show_rc" -ne 0 ]; then
   fail=1
 else
-  t69_status=$(frontmatter_status ai_tmp/t70-base-t69.txt)
-  t69_status_rc=$?; echo "T69 frontmatter status on base: '${t69_status}' (exit $t69_status_rc, want done)"
-  if [ "$t69_status_rc" -ne 0 ] || [ "$t69_status" != "done" ]; then fail=1; fi
+  t71_status=$(frontmatter_status ai_tmp/t70-base-t71.txt)
+  t71_status_rc=$?; echo "T71 frontmatter status on base: '${t71_status}' (exit $t71_status_rc, want done)"
+  if [ "$t71_status_rc" -ne 0 ] || [ "$t71_status" != "done" ]; then fail=1; fi
 fi
 git cat-file -e "${T70_BASE:?}:docs/decisions/0033-distributed-tracing-context-propagation.md"
 decision_0033_on_base_rc=$?; echo "decision 0033 on base: exit $decision_0033_on_base_rc"
 if [ "$decision_0033_on_base_rc" -ne 0 ]; then fail=1; fi
+git cat-file -e "${T70_BASE:?}:docs/explanation/distributed-tracing.md"
+explanation_on_base_rc=$?; echo "explanation page on base: exit $explanation_on_base_rc"
+if [ "$explanation_on_base_rc" -ne 0 ]; then fail=1; fi
 
 # Positive control: tracing stays in each manifest and the lockfile, one grep per file,
 # because one grep over several files exits 0 when any of them matches.

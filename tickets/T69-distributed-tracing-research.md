@@ -10,6 +10,15 @@ estimated_size: L
 
 # T69: Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer
 
+> **Scope cut (2026-12-15):** on 2026-12-15 the maintainer cut `T69` back to its research
+> results (`docs/explanation/prior-art.md`), withdrawing
+> `docs/explanation/distributed-tracing.md` and
+> `docs/decisions/0033-distributed-tracing-context-propagation.md` (both remain readable at
+> `1bdc169`), and added `tickets/T71-review-tracing-research.md` to review the results
+> (with `tickets/T70-trace-context-propagation.md` held as a draft on `T71`). The plan text
+> below describes the original scope; see the 2026-12-15 scope-change entry in the
+> hand-back.
+
 ## Context
 
 `pachinko` is an in-memory queue of pockets served over HTTP/1.1 with JSON bodies
@@ -1149,29 +1158,28 @@ Each command's exit status is quoted (`CONVENTIONS.md` §11, "Checks fail closed
 block ends with an aggregate exit code (`exit "$fail"`) that is non-zero if any check
 failed. Verification uses POSIX `grep -E`, `grep -F` and `awk` (never `rg` and never
 `\b`). The exact `git fetch` and `git ls-remote` lines run under step 13's network
-authorisation; `just check` itself runs strictly offline. Fill `fork_sha` and
-`tested_spike_sha` from the hand-back, set `spike_pushed=no` only if the maintainer
-declined pushing the spike branch at Stop 3 (quoted in the hand-back), set `decision_0033`
-and `followup_files` for the branch taken, update `expected_standards` / `expected_systems`
-if Stop 1 added or dropped any item, use step 5's heading if different, and quote every
-value used.
+authorisation; `just check` itself runs strictly offline. Under the 2026-12-15 scope cut
+(plan delta recorded in the hand-back), checks for the withdrawn analysis page, manifest
+and `docs/README.md` rows and decision `0033` are dropped, and the allowlist matches the
+final five files (`docs/explanation/prior-art.md`, `tickets/README.md`, `T69`, `T70` and
+`T71`).
 
 ```bash
 set -o pipefail
 fail=0
 base=origin/quint-spec
-# Values filled from the hand-back before running:
+# Values filled from the hand-back (updated for the 2026-12-15 scope cut):
 # - fork_sha: Stop 2 ticket head from which spike/t69-trace-propagation was cut
 # - tested_spike_sha: clean tested commit SHA of spike/t69-trace-propagation
-# - spike_pushed: 'yes' if Stop 3 authorised pushing spike/t69-trace-propagation,
-#   or 'no' if Stop 3 declined the spike push (recorded in the hand-back)
-# - decision_0033: e.g. 'docs/decisions/0033-slug.md' if Stop 4 asked for 0033 now, else ''
-# - followup_files: e.g. ('tickets/T70-slug.md') if approved at Stop 5, else ()
-fork_sha='<fork-sha>'
-tested_spike_sha='<tested-spike-sha>'
+# - spike_pushed: 'yes' if Stop 3 authorised pushing spike/t69-trace-propagation
+# - followup_files: T70 (draft, held for T71) and T71 (review ticket)
+fork_sha='b750c55'
+tested_spike_sha='46b28f1a0420888a6dcb4c06c725b4b7120fc622'
 spike_pushed=yes
-decision_0033=''
-followup_files=()
+followup_files=(
+  'tickets/T70-trace-context-propagation.md'
+  'tickets/T71-review-tracing-research.md'
+)
 # Confirmed Stop 1 inventory (exact column-1 cell names in the new prior-art section;
 # standards are not classified (a)-(f); queue/broker rows carry (a)-(f) or 'not verified'):
 expected_standards=(
@@ -1263,22 +1271,10 @@ for entry in "${expected_systems[@]}"; do
   if [ "$entry_rc" -ne 0 ]; then fail=1; fi
 done
 
-# New recommendation page exists, is in the diff, is structurally registered, and is strictly inward-only.
-if test -f docs/explanation/distributed-tracing.md; then echo "distributed-tracing exists: exit 0"; else echo "distributed-tracing exists: exit 1"; fail=1; fi
-grep -F -x -c 'docs/explanation/distributed-tracing.md' ai_tmp/t69-names.txt; rc=$?; echo "diff names distributed-tracing: exit $rc"
-if [ "$rc" -ne 0 ]; then fail=1; fi
-grep -E -c '"path":[[:space:]]*"explanation/distributed-tracing\.md"' docs/manifest.yml; rc=$?; echo "manifest row: exit $rc"
-if [ "$rc" -ne 0 ]; then fail=1; fi
-grep -F -c '](explanation/distributed-tracing.md)' docs/README.md; rc=$?; echo "docs README link: exit $rc"
-if [ "$rc" -ne 0 ]; then fail=1; fi
-scheme_hits=$(grep -n -i -E '\]\([[:space:]]*<?([a-z][a-z0-9+.-]*:|//)|\]\([^)]*&(#|[a-z]+;)|^[[:space:]]{0,3}\[[^]]+\]:[[:space:]]*(<?[a-z][a-z0-9+.-]*:|<?//|[^[:space:]]*&#|$)|(href|src)[[:space:]]*=[[:space:]]*["'"'"']?([a-z][a-z0-9+.-]*:|//)|<[a-z][a-z0-9+.-]*:[^>[:space:]]*>|<[^<>@[:space:]]+@[^<>@[:space:]]+>' docs/explanation/distributed-tracing.md)
-scheme_rc=$?
-printf '%s\n' "$scheme_hits"
-if [ "$scheme_rc" -eq 1 ] && [ -z "$scheme_hits" ]; then echo "inward-only URI-scheme guard: exit 0"; else echo "inward-only URI-scheme guard: exit 1 (rc=$scheme_rc)"; fail=1; fi
-bare_hits=$(grep -n -i -E '(https?|mailto):' docs/explanation/distributed-tracing.md)
-bare_rc=$?
-printf '%s\n' "$bare_hits"
-if [ "$bare_rc" -eq 1 ] && [ -z "$bare_hits" ]; then echo "inward-only bare-scheme guard: exit 0"; else echo "inward-only bare-scheme guard: exit 1 (rc=$bare_rc)"; fail=1; fi
+# Withdrawn files from the 2026-12-15 scope cut stay absent from HEAD.
+for withdrawn in docs/explanation/distributed-tracing.md docs/decisions/0033-distributed-tracing-context-propagation.md; do
+  if test -e "$withdrawn"; then echo "withdrawn absent ${withdrawn}: exit 1"; fail=1; else echo "withdrawn absent ${withdrawn}: exit 0"; fi
+done
 
 # Protected-path checks: neither the net diff nor any non-merge commit
 # in origin/quint-spec..HEAD touched a protected path (merges compared against their quint-spec parent).
@@ -1324,37 +1320,18 @@ done < ai_tmp/t69-range-commits.txt
 echo "protected findings: ${protected_hits}"
 if [ "$range_rc" -eq 0 ] && [ "$protected_hits" -eq 0 ]; then echo "protected commits empty: exit 0"; else echo "protected commits empty: exit 1"; fail=1; fi
 
-# Conditional deliverables exist and are structurally registered when requested, and every changed path is allowed.
+# Follow-up tickets exist and are structurally registered, and every changed path is in the five-file allowlist.
 {
   printf '%s\n' \
     'docs/explanation/prior-art.md' \
-    'docs/explanation/distributed-tracing.md' \
-    'docs/manifest.yml' \
-    'docs/README.md' \
     'tickets/README.md' \
     'tickets/T69-distributed-tracing-research.md'
-  if [ -n "$decision_0033" ]; then
-    printf '%s\n' 'docs/decisions/README.md' "$decision_0033"
-  fi
   for followup_file in "${followup_files[@]}"; do
     printf '%s\n' "$followup_file"
   done
 } >| ai_tmp/t69-allowed.txt
 allowed_rc=$?; echo "write allowed list: exit $allowed_rc"
 if [ "$allowed_rc" -ne 0 ] || [ ! -s ai_tmp/t69-allowed.txt ]; then fail=1; fi
-if [ -n "$decision_0033" ]; then
-  case "$decision_0033" in docs/decisions/0033-*/*) echo "decision 0033 path pattern: exit 1"; fail=1 ;; docs/decisions/0033-[a-z0-9]*.md) echo "decision 0033 path pattern: exit 0" ;; *) echo "decision 0033 path pattern: exit 1"; fail=1 ;; esac
-  grep -F -x -c -- "$decision_0033" ai_tmp/t69-names.txt; rc=$?; echo "decision 0033 in diff: exit $rc"
-  if [ "$rc" -ne 0 ]; then fail=1; fi
-  if test -f "$decision_0033"; then echo "decision 0033 exists: exit 0"; else echo "decision 0033 exists: exit 1"; fail=1; fi
-  decision_path=${decision_0033#docs/}
-  decision_path_regex=${decision_path//./\\.}
-  decision_base=${decision_0033##*/}
-  grep -E -c "\"path\":[[:space:]]*\"${decision_path_regex}\"" docs/manifest.yml; rc=$?; echo "decision 0033 manifest: exit $rc"
-  if [ "$rc" -ne 0 ]; then fail=1; fi
-  grep -F -c -- "](${decision_base})" docs/decisions/README.md; rc=$?; echo "decision 0033 index link: exit $rc"
-  if [ "$rc" -ne 0 ]; then fail=1; fi
-fi
 for followup_file in "${followup_files[@]}"; do
   case "$followup_file" in tickets/T70-*/*|tickets/T71-*/*) echo "${followup_file} path pattern: exit 1"; fail=1 ;; tickets/T70-[a-z0-9]*.md|tickets/T71-[a-z0-9]*.md) echo "${followup_file} path pattern: exit 0" ;; *) echo "${followup_file} path pattern: exit 1"; fail=1 ;; esac
   grep -F -x -c -- "$followup_file" ai_tmp/t69-names.txt; rc=$?; echo "${followup_file} in diff: exit $rc"
@@ -3273,3 +3250,77 @@ ancestor):
   the maintainer as a possible separate ticket.
 - **Closure:** set `status: done` in `tickets/T69-distributed-tracing-research.md` and
   `tickets/README.md` with no other change.
+
+### Scope change by the maintainer (2026-12-15; `status: done`)
+
+On 2026-12-15, answering "Merge PR #106?" in the question dialog, the maintainer cut `T69`
+back to its research results and requested a review ticket (`T71`):
+
+> "I'll review it first. I can go ahead and tell you that you should remove the the decisions
+> and the explanations, and really just keep this limited to research results, and that's
+> pretty much it. You can leave the follow-up ticket, and you can also create another ticket
+> to review and consider what we want to do with the research results, but that's about it."
+
+- **Authorised exact-ref fetches and merge of `origin/quint-spec` (`9fd59fc`, commit
+  `c1553e4`; no rebase, no force-push):**
+  - `git fetch origin '+refs/heads/quint-spec:refs/remotes/origin/quint-spec'` exited `0`
+    (`origin/quint-spec` moved from `23f2ebb` to `9fd59fc` /
+    `9fd59fc2ea0d539300681f47bf717619d8dc1d7a`).
+  - `git fetch origin '+refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation'`
+    exited `0` (`origin/spike/t69-trace-propagation` remains at `46b28f1` /
+    `46b28f1a0420888a6dcb4c06c725b4b7120fc622`).
+  - Collision check on `origin/quint-spec` (`9fd59fc`): `T70` and `T71` are free in both
+    the tree (`tickets/`) and `tickets/README.md`.
+  - **Moved facts from `23f2ebb..9fd59fc` reconciled:**
+    - `T52` (`01968dc`, PR #104, now `done`): landed named refusals and their order
+      (Decision `0025`), lease actions by `lease_id`, `S115` in
+      `docs/reference/testing.md`, four `t52-*` Quint mutants and `double/` split refusals.
+    - `T36` (`9fd59fc`, PR #105, now `done`): landed `scripts/diagrams.py --check`, wired
+      into `just check-docs` and `prek`.
+    - Updated `tickets/T70-trace-context-propagation.md` (`What exists today` and
+      `The other tickets`) to `9fd59fc` (`T52` and `T36` `done`, catalog up to `S115`).
+- **What was withdrawn, restored, kept and added:**
+  - **Removed:** `docs/decisions/0033-distributed-tracing-context-propagation.md` and
+    `docs/explanation/distributed-tracing.md`. Both withdrawn files remain preserved in
+    git history at commit `1bdc169` and are readable with
+    `git show 1bdc169:docs/decisions/0033-distributed-tracing-context-propagation.md` and
+    `git show 1bdc169:docs/explanation/distributed-tracing.md`.
+  - **Restored to `origin/quint-spec` (`9fd59fc`) exact text:** `docs/README.md`,
+    `docs/manifest.yml` and `docs/decisions/README.md` (preserving the base's own line
+    reserving `0033` for `T69` in `docs/decisions/README.md`).
+  - **Kept (`docs/explanation/prior-art.md`):** kept the entire primary-source survey
+    (every row, count, grade, date, URL and limit unchanged), removing only its two links
+    to `distributed-tracing.md` (in the section introduction and under `Related pages`).
+  - **Added (`tickets/T71-review-tracing-research.md`):** size `S`, `status: todo`,
+    `depends_on: [T69]`, `branch: ticket/t71-review-tracing-research`, to review the
+    research results, `T69`'s hand-back, `spike/t69-trace-propagation` (`46b28f1`), the
+    withdrawn files at `1bdc169` and the draft `T70`, and decide what (if anything) to do
+    with them.
+  - **Updated (`tickets/T70-trace-context-propagation.md`):** marked as a draft on hold
+    with `depends_on: [T60, T71]`, updated title, `Context`, the draft contract section
+    and base checks (requiring `T71` `done`, decision `0033` and
+    `docs/explanation/distributed-tracing.md` on `"${T70_BASE:?}"`), leaving the rest of
+    its design, steps and tests intact.
+  - **Updated (`tickets/README.md`):** kept `T69` `done`, updated `T70`'s title and
+    dependencies (`T60, T71`), added `T71`, updated the dependency prose and graph
+    (`T69 ── T71 ── T70` and `T60 ── T70`), and removed `"T71 is unused"` and decision
+    `0033` ruling wording.
+- **Standing of Stop 4 and 2026-12-15 design answers:** the Stop 4 (2026-12-12) and
+  follow-up wire (2026-12-15) answers remain recorded above as given and are now **input to
+  `T71`**, not settled decisions.
+- **Final five-file diff against `origin/quint-spec` (`9fd59fc`):**
+  1. `docs/explanation/prior-art.md`
+  2. `tickets/README.md`
+  3. `tickets/T69-distributed-tracing-research.md`
+  4. `tickets/T70-trace-context-propagation.md`
+  5. `tickets/T71-review-tracing-research.md`
+- **Plan delta (2026-12-15, Verification):** at the maintainer's scope-change instruction,
+  dropped the checks in `## Verification` for `docs/explanation/distributed-tracing.md`,
+  `docs/manifest.yml`, `docs/README.md` and Decision `0033`, kept the protected-path,
+  `prior-art.md` survey, spike and follow-up checks, added an absence check for both
+  withdrawn files, and narrowed the allowlist to the five files above. `status:` stays
+  `done` here and in `tickets/README.md`.
+- **MANAGER TO RUN (scope gate):**
+  - `prek run shell-fences --files tickets/T70-trace-context-propagation.md tickets/T71-review-tracing-research.md tickets/README.md`
+  - `just check-docs`
+  - `just check`

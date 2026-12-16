@@ -704,9 +704,7 @@ service, through this queue, to a consuming service, and whether OpenTelemetry
 instrumentation is treated as a first-class built-in feature across comparable queues and
 brokers. Today [`pachinko.allium`](../specs/pachinko.allium) gives a record no header or
 metadata field (beside its key, rank and opaque payload it holds only queue state), and the
-service extracts no trace header and emits no spans
-([Distributed tracing](distributed-tracing.md) analyses the design options for this queue
-from the primary sources collected here). Every standard and system below was read on
+service extracts no trace header and emits no spans. Every standard and system below was read on
 2026-12-11 from primary specifications, official documentation, release notes or source
 repositories (each row's grade marks one or second reader and whether source code was
 read), with nothing installed or run from any surveyed system.
@@ -921,8 +919,6 @@ Three findings bear directly on this queue:
 - [Specifications](specifications.md)
 - [Purpose and scope](../project/purpose-and-scope.md)
 - [Terminology](../project/terminology.md)
-- [Distributed tracing](distributed-tracing.md), which analyses propagation, attachment
-  points, batching, wire rules and service-side spans for this queue from the evidence here
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md), which closed
   question 8, one of the nine questions no longer in the module
 - [Decision 0020](../decisions/0020-held-set-until-lease-ends.md), why a record stays
