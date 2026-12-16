@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use libpachinko::clock::FakeClock;
 use libpachinko::lease_ids::{CountingLeaseIds, next_uuid_v7};
-use libpachinko::records::{MemoryRecords, Position, RecordStatus};
+use libpachinko::records::{Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
     ConsumerId, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload, PocketFate, PocketKey,
@@ -18,8 +18,8 @@ use libpachinko::{
 
 use crate::counting::{Counting, recording};
 use crate::fixture::{
-    DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, config, consumer, held_as, invariants, keys,
-    letter_rows, shed_rows, short_lease,
+    DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, config, held_as, invariants, keys, letter_rows,
+    shed_rows, short_lease,
 };
 
 /// The lease every test here uses, in milliseconds.
@@ -918,20 +918,18 @@ fn check_backward_clock_settle_and_lease(fixture: &mut Fixture) {
         batch.lease,
         next_uuid_v7(at(50), LeaseId::from_u128(0), 0).unwrap()
     );
+    let snap = fixture.snapshot();
     assert_eq!(
-        (
-            fixture.snapshot().leases[0].granted_at,
-            batch.expires_at,
-            fixture.snapshot().latest
-        ),
+        (snap.leases[0].granted_at, batch.expires_at, snap.latest),
         (at(50), at(50) + ttl, at(50))
     );
-    let within = fixture.pull("c1", 1);
-    assert_eq!(within.expires_at, at(50) + ttl);
+    assert_eq!(fixture.pull("c1", 1).expires_at, at(50) + ttl);
     check_backward_clock_marks(fixture, batch.lease);
     assert_eq!(fixture.renew("c1", batch.lease), Ok(at(50) + ttl));
-    let (fate, released_id) = fixture.release("c1", batch.lease).unwrap();
-    assert_eq!((fate, released_id), (PocketFate::Idle, batch.lease));
+    assert_eq!(
+        fixture.release("c1", batch.lease),
+        Ok((PocketFate::Idle, batch.lease))
+    );
     assert_eq!(fixture.snapshot().latest, at(50));
 }
 
@@ -946,10 +944,10 @@ fn check_backward_clock_lapse(fixture: &mut Fixture) {
     fixture.at(20);
     let report = fixture.tick();
     assert_eq!(report.lapsed.len(), 1);
-    assert_eq!(report.lapsed[0].id, lapse_lease);
+    let lapsed = &report.lapsed[0];
     assert_eq!(
-        report.lapsed[0].status,
-        LeaseStatus::Expired { ended_at: at(70) }
+        (lapsed.id, lapsed.status),
+        (lapse_lease, LeaseStatus::Expired { ended_at: at(70) })
     );
     assert_eq!(fixture.snapshot().latest, at(70));
 }
@@ -980,10 +978,14 @@ fn a_tick_with_nothing_due_moves_latest_and_every_clock_rule_holds_a_backward_cl
 
     check_backward_clock_settle_and_lease(&mut fixture);
     let snapshot = fixture.snapshot();
-    assert_eq!(shed_rows(&snapshot)[0].5, at(50));
-    assert_eq!(shed_rows(&snapshot)[1].5, at(50));
-    assert_eq!(letter_rows(&snapshot)[0].5, at(50));
-    assert_eq!(letter_rows(&snapshot)[0].6, at(50) + DEAD_LETTER_TTL);
+    assert_eq!(
+        (shed_rows(&snapshot)[0].5, shed_rows(&snapshot)[1].5),
+        (at(50), at(50))
+    );
+    assert_eq!(
+        (letter_rows(&snapshot)[0].5, letter_rows(&snapshot)[0].6),
+        (at(50), at(50) + DEAD_LETTER_TTL)
+    );
 
     check_backward_clock_lapse(&mut fixture);
     invariants::all(&fixture.snapshot());
@@ -1020,18 +1022,24 @@ fn check_drain_at_held_time() {
     fixture.at(90);
     let report = fixture.tick();
     assert_eq!(report.lapsed.len(), 1);
-    assert_eq!(report.lapsed[0].id, l1);
+    let lapsed = &report.lapsed[0];
     assert_eq!(
-        report.lapsed[0].status,
-        LeaseStatus::Expired { ended_at: at(100) }
+        (lapsed.id, lapsed.status),
+        (l1, LeaseStatus::Expired { ended_at: at(100) })
     );
     assert_eq!(
         (report.decayed_superseded, report.decayed_dead_letters),
         (1, 1)
     );
     let after = fixture.snapshot();
-    assert_eq!((after.superseded.len(), after.dead_letters.len()), (0, 0));
-    assert_eq!(after.latest, at(100));
+    assert_eq!(
+        (
+            after.superseded.len(),
+            after.dead_letters.len(),
+            after.latest
+        ),
+        (0, 0, at(100))
+    );
 }
 
 fn check_zero_ttl_drain_at_held_time() {
@@ -1052,8 +1060,7 @@ fn check_zero_ttl_drain_at_held_time() {
     zero_fix.renew("c2", aux).unwrap();
     zero_fix.at(90);
     let z_report = zero_fix.tick();
-    assert_eq!(z_report.lapsed.len(), 1);
-    assert_eq!(z_report.lapsed[0].id, z_lease);
+    assert_eq!((z_report.lapsed.len(), z_report.lapsed[0].id), (1, z_lease));
     assert_eq!(
         (z_report.decayed_superseded, z_report.decayed_dead_letters),
         (1, 1)
@@ -1070,64 +1077,30 @@ fn a_tick_judges_due_lapses_and_decays_at_latest_not_a_backward_clock_reading() 
     check_zero_ttl_drain_at_held_time();
 }
 
-fn setup_tie_break_queue() -> (
-    Queue<MemoryRecords, FakeClock, CountingLeaseIds>,
-    FakeClock,
-    LeaseId,
-    LeaseId,
-) {
+fn setup_tie_break_queue() -> (Fixture, LeaseId, LeaseId) {
     let mut cfg = config();
-    cfg.lease_ttl = Duration::from_millis(10);
-    cfg.superseded_ttl = Duration::from_millis(10);
-    cfg.dead_letter_ttl = Duration::from_millis(10);
-    let clock = FakeClock::new(T0);
-    let mut queue = Queue::new(cfg, clock.clone(), CountingLeaseIds::default()).unwrap();
-
+    let ten = Duration::from_millis(10);
+    (cfg.lease_ttl, cfg.superseded_ttl, cfg.dead_letter_ttl) = (ten, ten, ten);
+    let mut fix = Fixture::with_config(cfg);
     for (pk, key) in [
         ("first", "u"),
         ("first", "n"),
         ("second", "u"),
         ("second", "n"),
     ] {
-        queue
-            .publish(Publication::new(
-                PocketKey::new(pk),
-                RecordKey::new(key),
-                Rank::new(1),
-                Payload::from(pk.as_bytes()),
-            ))
-            .unwrap();
+        fix.publish(pk, key, 1, pk).unwrap();
     }
-
-    let PullOutcome::Batch { lease: first, .. } = queue.pull(&consumer("c1"), 10).unwrap() else {
-        panic!("c1 claims first");
-    };
-    let PullOutcome::Batch { lease: second, .. } = queue.pull(&consumer("c2"), 10).unwrap() else {
-        panic!("c2 claims second");
-    };
+    let (first, second) = (fix.pull("c1", 10).lease, fix.pull("c2", 10).lease);
     assert!(first.is_uuid_v7() && second.is_uuid_v7() && second > first);
-
     for pk in ["first", "second"] {
-        queue
-            .publish(Publication::new(
-                PocketKey::new(pk),
-                RecordKey::new("u"),
-                Rank::new(2),
-                Payload::from(b"next".as_slice()),
-            ))
-            .unwrap();
+        fix.publish(pk, "u", 2, "next").unwrap();
     }
-    clock.set(at(5));
+    fix.at(5);
     // Extend in the reverse of grant order so renewal order ([second, first])
     // differs from grant order ([first, second]) while both share the same expiry.
-    let (p2, p1, rk) = (
-        PocketKey::new("second"),
-        PocketKey::new("first"),
-        RecordKey::new("n"),
-    );
-    queue.nack(&consumer("c2"), second, &p2, &rk).unwrap();
-    queue.nack(&consumer("c1"), first, &p1, &rk).unwrap();
-    (queue, clock, first, second)
+    fix.nack("c2", second, "second", "n").unwrap();
+    fix.nack("c1", first, "first", "n").unwrap();
+    (fix, first, second)
 }
 
 // scenario: S103
@@ -1135,43 +1108,24 @@ fn setup_tie_break_queue() -> (
 // obligation: guarantee.TickReportsLeasesAndCounts
 #[test]
 fn equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts() {
-    let (mut queue, clock, first, second) = setup_tie_break_queue();
+    let (mut fix, first, second) = setup_tie_break_queue();
 
-    clock.set(at(15));
-    let report = queue.tick();
+    fix.at(15);
+    let report = fix.tick();
     let lapsed_ids: Vec<LeaseId> = report.lapsed.iter().map(|l| l.id).collect();
-    assert_eq!(
-        lapsed_ids,
-        vec![first, second],
-        "equal-expiry lapses run in grant order, not renewal order"
-    );
+    assert_eq!(lapsed_ids, [first, second]);
     assert_eq!(
         (report.decayed_superseded, report.decayed_dead_letters),
         (0, 0)
     );
 
-    let snapshot = queue.snapshot();
+    let snapshot = fix.snapshot();
+    let s = ShedReason::Superseded;
     assert_eq!(
         shed_rows(&snapshot),
         [
-            (
-                "first",
-                "u",
-                1,
-                "first",
-                ShedReason::Superseded,
-                at(15),
-                at(25)
-            ),
-            (
-                "second",
-                "u",
-                1,
-                "second",
-                ShedReason::Superseded,
-                at(15),
-                at(25)
-            )
+            ("first", "u", 1, "first", s, at(15), at(25)),
+            ("second", "u", 1, "second", s, at(15), at(25)),
         ],
         "shed entries stand in lapse order"
     );
@@ -1179,22 +1133,18 @@ fn equal_expiry_lapses_run_in_grant_order_and_report_leases_and_counts() {
         letter_rows(&snapshot),
         [
             ("first", "n", 1, "first", "c1", at(5), at(25)),
-            ("second", "n", 1, "second", "c2", at(5), at(25))
+            ("second", "n", 1, "second", "c2", at(5), at(25)),
         ],
         "dead letters stand in lapse order"
     );
 
-    clock.set(at(25));
-    let decay_report = queue.tick();
+    fix.at(25);
+    let r = fix.tick();
     assert_eq!(
-        (
-            decay_report.lapsed.len(),
-            decay_report.decayed_superseded,
-            decay_report.decayed_dead_letters
-        ),
+        (r.lapsed.len(), r.decayed_superseded, r.decayed_dead_letters),
         (0, 2, 2)
     );
-    let after = queue.snapshot();
+    let after = fix.snapshot();
     assert_eq!((after.superseded.len(), after.dead_letters.len()), (0, 0));
     invariants::all(&after);
 }
