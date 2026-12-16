@@ -40,6 +40,11 @@ def write_text(path, content):
         handle.write(content)
 
 
+def read_lines(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read().splitlines()
+
+
 def extract_model_properties(path):
     """Return the model's checked properties in source order (excluding Canary)."""
     with open(path, encoding="utf-8") as handle:
@@ -526,11 +531,43 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
 
             res = run_helper("cut", "--costs", costs_file, props_file, "3", out_dir)
             self.assertEqual(res.returncode, 0, res.stdout)
-            shards = [
-                open(os.path.join(out_dir, str(k)), encoding="utf-8").read().splitlines()
-                for k in (1, 2, 3)
-            ]
+            shards = [read_lines(os.path.join(out_dir, str(k))) for k in (1, 2, 3)]
             self.assertEqual(shards, [["A"], ["D"], ["B", "C"]])
+
+            # partition stays independent of cut and refuses a dropped or duplicated property
+            dropped = os.path.join(tmp, "dropped-shard")
+            write_text(dropped, "B\n")
+            drop_res = run_helper(
+                "partition",
+                props_file,
+                os.path.join(out_dir, "1"),
+                os.path.join(out_dir, "2"),
+                dropped,
+            )
+            self.assertEqual(drop_res.returncode, 1)
+            self.assertIn("in no shard", drop_res.stdout)
+
+            dup = os.path.join(tmp, "dup-shard")
+            write_text(dup, "A\nB\nC\n")
+            dup_res = run_helper(
+                "partition",
+                props_file,
+                os.path.join(out_dir, "1"),
+                os.path.join(out_dir, "2"),
+                dup,
+            )
+            self.assertEqual(dup_res.returncode, 1)
+            self.assertIn("in two shards", dup_res.stdout)
+
+            # Mutant slugs stay cut by position
+            slugs_file = os.path.join(tmp, "slugs")
+            write_text(slugs_file, "m-1\nm-2\nm-3\nm-4\nm-5\n")
+            out_slugs = os.path.join(tmp, "cut-slugs")
+            os.mkdir(out_slugs)
+            slug_res = run_helper("cut", "--slugs", slugs_file, "2", out_slugs)
+            self.assertEqual(slug_res.returncode, 0, slug_res.stdout)
+            self.assertEqual(read_lines(os.path.join(out_slugs, "1")), ["m-1", "m-3", "m-5"])
+            self.assertEqual(read_lines(os.path.join(out_slugs, "2")), ["m-2", "m-4"])
 
             # Extreme skew still leaves no shard empty
             out_skew = os.path.join(tmp, "cut-skew")
@@ -540,7 +577,7 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             res_skew = run_helper("cut", "--costs", skew_costs, props_file, "4", out_skew)
             self.assertEqual(res_skew.returncode, 0, res_skew.stdout)
             for k in (1, 2, 3, 4):
-                items = open(os.path.join(out_skew, str(k)), encoding="utf-8").read().splitlines()
+                items = read_lines(os.path.join(out_skew, str(k)))
                 self.assertEqual(len(items), 1)
 
     def test_cost_file_refusals(self):
@@ -638,7 +675,7 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
 
             shard_sums = []
             for path in shard_paths:
-                names = open(path, encoding="utf-8").read().splitlines()
+                names = read_lines(path)
                 self.assertGreater(len(names), 0)
                 shard_sums.append(sum(costs[n] for n in names))
             self.assertEqual(max(shard_sums), 298)
@@ -693,7 +730,7 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
         write_text(slugs_file, "m1\n")
         pdigests = os.path.join(tmp, "patch.digests")
         self.assertEqual(run_helper("patch-digests", m_dir, slugs_file, pdigests).returncode, 0)
-        m_sha = open(pdigests, encoding="utf-8").read().strip().split(" ")[1]
+        m_sha = read_lines(pdigests)[0].split(" ")[1]
         write_text(mutants_file, f"m1 pachinko_walk A {m_sha}\n")
 
         cut_dir = os.path.join(tmp, "cut")
@@ -713,8 +750,8 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
         # Cost cut of A(10), B(100), C(90), D(20) into 2 shards:
         #   B(100) -> s1 (100), C(90) -> s2 (90), D(20) -> s2 (110), A(10) -> s1 (110)
         # Source order: s1=[A, B], s2=[C, D]
-        s1 = open(os.path.join(cut_dir, "pachinko_walk", "1"), encoding="utf-8").read().splitlines()
-        s2 = open(os.path.join(cut_dir, "pachinko_walk", "2"), encoding="utf-8").read().splitlines()
+        s1 = read_lines(os.path.join(cut_dir, "pachinko_walk", "1"))
+        s2 = read_lines(os.path.join(cut_dir, "pachinko_walk", "2"))
         self.assertEqual((s1, s2), (["A", "B"], ["C", "D"]))
 
         receipts_dir = os.path.join(tmp, "receipts")
@@ -766,10 +803,9 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
     def test_receipt_version_2_costs_digest_and_join_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
             fx = self._build_join_fixture(tmp)
-            first_receipt = open(
-                os.path.join(fx["receipts_dir"], "pachinko_walk.pass-1of2.receipt"),
-                encoding="utf-8",
-            ).read().splitlines()
+            first_receipt = read_lines(
+                os.path.join(fx["receipts_dir"], "pachinko_walk.pass-1of2.receipt")
+            )
             self.assertEqual(first_receipt[0], "verify-quint-receipt 2")
             self.assertTrue(first_receipt[1].startswith("model "))
             self.assertTrue(first_receipt[2].startswith("bounds "))
@@ -865,7 +901,7 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
 
             # Version-1 receipt (no costs digest line) is refused
             v1_path = os.path.join(fx["receipts_dir"], "pachinko_walk.witnesses.receipt")
-            v1_lines = open(v1_path, encoding="utf-8").read().splitlines()
+            v1_lines = read_lines(v1_path)
             v1_lines = ["verify-quint-receipt 1"] + [
                 line for line in v1_lines[1:] if not line.startswith("costs ")
             ]

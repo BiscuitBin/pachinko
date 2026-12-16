@@ -1,7 +1,8 @@
 """Read the Quint model and receipts for `just verify-quint` (scripts/verify-quint.sh).
 
 Run as `python -I -B scripts/verify-quint-model.py <subcommand> ...`, on pixi's
-Python, by the runner alone. Standard library only. Ten subcommands:
+Python, by the runner and `just check-quint-ceiling`. Standard library only.
+Eleven subcommands:
 
 - `lists <model.json> <out>`: reads the model `quint parse --out` wrote and
   writes to <out> the lines `instance <module>`, `rule <Rule>`,
@@ -21,12 +22,17 @@ Python, by the runner alone. Standard library only. Ten subcommands:
   <dir>, less `.patch`, sorted, one per line; any entry that is not a regular
   file, a subdirectory included, is refused, and so is any that is not a
   `*.patch` file.
-- `cut [--slugs] <list> <n> <dir>`: cuts the names (or, with `--slugs`, mutant
-  slugs) in <list>, one per line, into <n> shards by position, and writes them
-  to <dir>/1 to <dir>/<n>: the item at position j, counting from 1, goes to
-  shard ((j - 1) mod n) + 1. <dir> must be empty, and <n> no more than the
-  items, so no shard is empty. If a write fails it removes the shards it wrote,
-  as far as it can, and refuses.
+- `cut [--slugs | --costs <costs-file>] <list> <n> <dir>`: cuts the names (or,
+  with `--slugs`, mutant slugs) in <list>, one per line, into <n> shards, and
+  writes them to <dir>/1 to <dir>/<n>. By default and with `--slugs`, items are
+  dealt by position: the item at position j, counting from 1, goes to shard
+  ((j - 1) mod n) + 1. With `--costs <costs-file>`, properties are dealt by
+  measured cost under decision 0031: cost descending then source order, each to
+  the lightest shard then lowest shard number, with any property missing from
+  <costs-file> counting as the dearest listed cost, and each shard written in
+  source order. <dir> must be empty, and <n> no more than the items, so no
+  shard is empty. If a write fails it removes the shards it wrote, as far as it
+  can, and refuses.
 - `partition [--slugs] <list> <shard>...`: refuses unless the shard files hold
   every name (or, with `--slugs`, mutant slug) of <list> once each between
   them, and nothing else. It writes nothing. It is apart from `cut`, and reads
@@ -35,18 +41,26 @@ Python, by the runner alone. Standard library only. Ten subcommands:
   and writes `<key> <sha256>` lines to <out>.
 - `patch-digests <mutants-dir> <slugs> <out>`: hashes `<mutants-dir>/<slug>.patch`
   with SHA-256 for each slug in <slugs> and writes `<slug> <sha256>` lines to <out>.
-- `write-receipt <dest> <digests> <body> <seconds>`: writes one complete receipt
-  atomically to <dest> without overwriting an existing entry; refuses with
-  `already holds` if <dest> already exists.
-- `join <receipts> <dir> <digests> <bounds> <shards> <cut> <mutant-shards>
-  <mutant-cut> <properties> <witnesses> <mutants> <out>`: reads every
-  `*.receipt` file in <receipts> and refuses unless every part, pass shard,
-  canary, witness, mutant shard, digest and run count derived from the model,
-  bounds and patches is present exactly once, in the join's fixed check order;
-  writes `runs`, `receipts` and `seconds` to <out>.
+- `write-receipt <dest> <digests> <body> <seconds>`: writes one complete
+  version-2 receipt atomically to <dest> without overwriting an existing entry;
+  refuses with `already holds` if <dest> already exists.
+- `join [--costs <costs-file>] <receipts> <dir> <digests> <bounds> <shards>
+  <cut> <mutant-shards> <mutant-cut> <properties> <witnesses> <mutants> <out>`:
+  reads every `*.receipt` file in <receipts> and refuses unless every part,
+  pass shard, canary, witness, mutant shard, digest (including `costs`) and run
+  count derived from the model, bounds, property costs and patches is present
+  exactly once, in the join's fixed check order; writes `runs`, `receipts` and
+  `seconds` to <out>.
+- `ceiling <name> <start-file> [--now <epoch>]`: reads the Unix epoch seconds
+  written to <start-file> by a Quint CI job's first step and refuses a missing,
+  symlinked, empty, malformed or future start time, or elapsed seconds >=
+  LEG_CEILING_SECONDS (1170 s: decision 0022's 20-minute ceiling less a 30 s
+  buffer for GitHub's own job setup and post steps); on success prints one
+  `verify-quint:` line naming <name>, elapsed seconds and the limit.
 
 Every subcommand writes its result only on success, `cut` after a failed write
-apart, to the path given, and prints nothing on stdout but a refusal: one
+apart, to the path given, and prints nothing on stdout but a refusal (except
+`ceiling`, which prints its one summary line on success): one
 `verify-quint: FAILED:` line, then detail lines, and exit status 1. Any error,
 a bad argument or an unreadable file included, is such a refusal.
 """
@@ -59,8 +73,15 @@ import signal
 import stat
 import sys
 import tempfile
+import time
 
 PREFIX = "verify-quint:"
+# Decision 0022's 20-minute ceiling (1200 s) less a 30 s buffer for GitHub's
+# own job setup and post steps (ruled 2026-12-15 under T67 Stop 1).
+LEG_CEILING_SECONDS = 1170
+# Receipt format bumped from 1 to 2 when the `costs` digest joined DIGEST_KEYS
+# beside `bounds` (decision 0031), so version-1 receipts are refused at line 1.
+RECEIPT_VERSION = "2"
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 INSTANCE = re.compile(r"pachinko_[a-z0-9_]+")
 ENTRY = re.compile(r"[A-Za-z0-9._-]+")
@@ -71,11 +92,12 @@ NONNEG = re.compile(r"0|[1-9][0-9]*")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 RULE_PREFIXES = ("guard_", "effect_", "witness_")
 REQUIRED = ("Canary", "FiredMatchesGuards", "UnansweredStepChangesNothing")
-DIGEST_KEYS = ("model", "bounds", "runner", "helper")
+DIGEST_KEYS = ("model", "bounds", "costs", "runner", "helper")
 RECEIPT_KINDS = frozenset({
     "verify-quint-receipt",
     "model",
     "bounds",
+    "costs",
     "runner",
     "helper",
     "part",
@@ -88,11 +110,13 @@ RECEIPT_KINDS = frozenset({
 USAGE = (
     "usage: verify-quint-model.py lists <model.json> <out> | files <dir> | "
     "same <a.json> <b.json> <name>... | mutants <dir> <out> | "
-    "cut [--slugs] <list> <n> <dir> | partition [--slugs] <list> <shard>... | "
+    "cut [--slugs | --costs <costs-file>] <list> <n> <dir> | "
+    "partition [--slugs] <list> <shard>... | "
     "digests <out> <key> <path>... | patch-digests <mutants-dir> <slugs> <out> | "
     "write-receipt <dest> <digests> <body> <seconds> | "
-    "join <receipts> <dir> <digests> <bounds> <shards> <cut> <mutant-shards> "
-    "<mutant-cut> <properties> <witnesses> <mutants> <out>"
+    "join [--costs <costs-file>] <receipts> <dir> <digests> <bounds> <shards> <cut> "
+    "<mutant-shards> <mutant-cut> <properties> <witnesses> <mutants> <out> | "
+    "ceiling <name> <start-file> [--now <epoch>]"
 )
 
 
@@ -460,7 +484,73 @@ def read_list(path, pattern=NAME, kind_label="plain name"):
     return names
 
 
-def cmd_cut(source, count, directory, slugs=False):
+def read_property_costs(path, properties):
+    """Read `<property> <positive integer>` lines from a regular file (decision 0031)."""
+    if not path:
+        raise Refused("no property costs file given")
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise Refused(f"cannot read property costs {path}: {error}") from error
+    if not stat.S_ISREG(mode):
+        raise Refused(f"{path} is not a regular file")
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except (OSError, ValueError) as error:
+        raise Refused(f"cannot read property costs {path}: {error}") from error
+    if "\x00" in text:
+        raise Refused(f"{path} holds a NUL byte")
+    if "\r" in text:
+        raise Refused(f"{path} holds a carriage return")
+    if not text:
+        raise Refused(f"{path} is empty")
+    if not text.endswith("\n"):
+        raise Refused(f"{path} does not end with a newline")
+
+    properties_set = set(properties)
+    costs = {}
+    for lineno, line in enumerate(text[:-1].split("\n"), 1):
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(" ")
+        if len(parts) != 2 or not NAME.fullmatch(parts[0]) or not COUNT.fullmatch(parts[1]):
+            raise Refused(
+                f"{path} line {lineno} is not '<property> <positive integer>': {line!r}"
+            )
+        prop, raw_cost = parts
+        if prop in costs:
+            raise Refused(f"{prop} is twice in {path}")
+        if prop not in properties_set:
+            raise Refused(f"{prop} (in {path} line {lineno}) is not a property")
+        try:
+            costs[prop] = int(raw_cost)
+        except ValueError as error:
+            raise Refused(
+                f"{path} line {lineno} has an invalid cost: {raw_cost!r}"
+            ) from error
+    if not costs:
+        raise Refused(f"{path} holds no property cost")
+    return costs
+
+
+def cost_cut(names, shards, costs):
+    """Deal `names` into `shards` bins dearest-first to the lightest shard (decision 0031)."""
+    default_cost = max(costs.values())
+    order = {name: idx for idx, name in enumerate(names)}
+    ranked = sorted(names, key=lambda name: (-costs.get(name, default_cost), order[name]))
+    totals = [0] * shards
+    bins = [[] for _ in range(shards)]
+    for name in ranked:
+        best = min(range(shards), key=lambda idx: (totals[idx], idx))
+        bins[best].append(name)
+        totals[best] += costs.get(name, default_cost)
+    if any(not bucket for bucket in bins):
+        raise Refused(f"cost cut left an empty shard across {shards} shards")
+    return [sorted(bucket, key=lambda name: order[name]) for bucket in bins]
+
+
+def cmd_cut(source, count, directory, slugs=False, costs_file=None):
     pattern = SLUG if slugs else NAME
     kind_label = "mutant slug" if slugs else "plain name"
     plural = "slugs" if slugs else "names"
@@ -471,16 +561,21 @@ def cmd_cut(source, count, directory, slugs=False):
     if len(count) > len(str(len(names))) or int(count) > len(names):
         raise Refused(f"{count} is more shards than the {len(names)} {plural} in {source}")
     shards = int(count)
+    if costs_file is not None:
+        costs = read_property_costs(costs_file, names)
+        shard_lists = cost_cut(names, shards, costs)
+    else:
+        shard_lists = [names[shard::shards] for shard in range(shards)]
     written = []
     try:
         if os.listdir(directory):
             raise Refused(f"{directory} is not empty: a cut writes its shards to an empty directory")
-        for shard in range(shards):
+        for shard, items in enumerate(shard_lists):
             path = os.path.join(directory, str(shard + 1))
             with open(path, "x", encoding="utf-8") as handle:
                 # Only once it is this cut's own: a refusal removes these.
                 written.append(path)
-                handle.writelines(name + "\n" for name in names[shard::shards])
+                handle.writelines(name + "\n" for name in items)
     except OSError as error:
         for path in written:
             try:
@@ -488,6 +583,58 @@ def cmd_cut(source, count, directory, slugs=False):
             except OSError:
                 pass
         raise Refused(f"cannot write the shards to {directory}: {error}") from error
+
+
+def cmd_ceiling(name, start_file, now_arg=None):
+    """Fail if elapsed job seconds from `start_file` reach LEG_CEILING_SECONDS."""
+    if not name or not ENTRY.fullmatch(name):
+        raise Refused(f"job or part name {name!r} is not valid")
+    if not start_file:
+        raise Refused("no start time file given")
+    try:
+        mode = os.lstat(start_file).st_mode
+    except OSError as error:
+        raise Refused(f"cannot read start time {start_file}: {error}") from error
+    if not stat.S_ISREG(mode):
+        raise Refused(f"{start_file} is not a regular file")
+    try:
+        with open(start_file, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except (OSError, ValueError) as error:
+        raise Refused(f"cannot read start time {start_file}: {error}") from error
+    if "\x00" in text:
+        raise Refused(f"{start_file} holds a NUL byte")
+    if "\r" in text:
+        raise Refused(f"{start_file} holds a carriage return")
+    if not text:
+        raise Refused(f"start time file {start_file} is empty")
+    body = text[:-1] if text.endswith("\n") else text
+    if not body:
+        raise Refused(f"start time file {start_file} is empty")
+    if "\n" in body or not COUNT.fullmatch(body):
+        raise Refused(f"start time in {start_file} is malformed: {body!r}")
+    try:
+        start = int(body)
+    except ValueError as error:
+        raise Refused(f"start time in {start_file} is malformed: {body!r}") from error
+    if now_arg is None:
+        now = int(time.time())
+    else:
+        if not COUNT.fullmatch(now_arg):
+            raise Refused(f"--now value {now_arg!r} is not a positive whole number")
+        try:
+            now = int(now_arg)
+        except ValueError as error:
+            raise Refused(f"--now value {now_arg!r} is not a positive whole number") from error
+    if start > now:
+        raise Refused(f"{name}: start time {start} is in the future (now {now})")
+    elapsed = now - start
+    if elapsed >= LEG_CEILING_SECONDS:
+        raise Refused(
+            f"{name}: elapsed {elapsed} s reached the {LEG_CEILING_SECONDS} s ceiling "
+            "(decision 0022)"
+        )
+    print(f"{PREFIX} {name}: elapsed {elapsed} s, under the {LEG_CEILING_SECONDS} s ceiling")
 
 
 def check_partition_items(names, source, paths, pattern=NAME, kind_label="plain name"):
@@ -601,7 +748,7 @@ def cmd_write_receipt(dest, digests_file, body_file, seconds):
         raise Refused(f"{parent} already holds {name}")
 
     lines = (
-        ["verify-quint-receipt 1"]
+        [f"verify-quint-receipt {RECEIPT_VERSION}"]
         + [f"{key} {digests[key]}" for key in DIGEST_KEYS]
         + body_lines
         + [f"seconds {seconds}"]
@@ -739,12 +886,15 @@ def parse_receipt(path):
             )
         tokenized.append((lineno, line, fields))
 
-    if len(tokenized) < 7:
+    min_lines = len(DIGEST_KEYS) + 3
+    if len(tokenized) < min_lines:
         raise Refused(f"{path} is truncated: it holds {len(tokenized)} lines")
 
     lineno, line, fields = tokenized[0]
-    if fields != ["verify-quint-receipt", "1"]:
-        raise Refused(f"{path} line {lineno} is not 'verify-quint-receipt 1': {line!r}")
+    if fields != ["verify-quint-receipt", RECEIPT_VERSION]:
+        raise Refused(
+            f"{path} line {lineno} is not 'verify-quint-receipt {RECEIPT_VERSION}': {line!r}"
+        )
 
     digests = {}
     for offset, expected_key in enumerate(DIGEST_KEYS, 1):
@@ -760,7 +910,7 @@ def parse_receipt(path):
 
     parts = []
     current_items = None
-    for lineno, line, fields in tokenized[5:-1]:
+    for lineno, line, fields in tokenized[len(DIGEST_KEYS) + 1 : -1]:
         kind = fields[0]
         if kind == "part":
             if len(fields) != 2 or not ENTRY.fullmatch(fields[1]):
@@ -1170,6 +1320,20 @@ def check_join_part_ownership(
                     )
 
 
+def check_join_cost_cut(instances, expected_properties, shards_map, cut_dir, expected_shard_names, costs_file):
+    """Verify every pass shard in `cut_dir` matches the cost cut from `costs_file`."""
+    costs = read_property_costs(costs_file, expected_properties)
+    for inst in instances:
+        n_shards = shards_map[inst]
+        expected_bins = cost_cut(expected_properties, n_shards, costs)
+        for k, want_items in enumerate(expected_bins, 1):
+            shard_path = os.path.join(cut_dir, inst, str(k))
+            if expected_shard_names[(inst, k)] != tuple(want_items):
+                raise Refused(
+                    f"{shard_path} does not match the cost cut of {inst}'s properties"
+                )
+
+
 def cmd_join(
     receipts_dir,
     dir_label,
@@ -1183,6 +1347,7 @@ def cmd_join(
     witnesses_file,
     mutants_file,
     out,
+    costs_file=None,
 ):
     expected_digests = read_digests_file(digests_file)
     instances, bounds_map = read_instance_ints(bounds_file, "bounds")
@@ -1205,6 +1370,15 @@ def cmd_join(
         cmd_partition(properties_file, shard_paths)
         for k, shard_path in enumerate(shard_paths, 1):
             expected_shard_names[(inst, k)] = tuple(read_list(shard_path))
+    if costs_file is not None:
+        check_join_cost_cut(
+            instances,
+            expected_properties,
+            shards_map,
+            cut_dir,
+            expected_shard_names,
+            costs_file,
+        )
 
     instance_mutants = {inst: [] for inst in instances}
     for slug in expected_mutant_slugs:
@@ -1353,6 +1527,8 @@ def main(argv):
         cmd_cut(argv[1], argv[2], argv[3])
     elif len(argv) == 5 and argv[0] == "cut" and argv[1] == "--slugs":
         cmd_cut(argv[2], argv[3], argv[4], slugs=True)
+    elif len(argv) == 6 and argv[0] == "cut" and argv[1] == "--costs":
+        cmd_cut(argv[3], argv[4], argv[5], costs_file=argv[2])
     elif len(argv) >= 3 and argv[0] == "partition" and argv[1] != "--slugs":
         cmd_partition(argv[1], argv[2:])
     elif len(argv) >= 4 and argv[0] == "partition" and argv[1] == "--slugs":
@@ -1365,18 +1541,25 @@ def main(argv):
         cmd_write_receipt(argv[1], argv[2], argv[3], argv[4])
     elif len(argv) == 13 and argv[0] == "join":
         cmd_join(*argv[1:])
+    elif len(argv) == 15 and argv[0] == "join" and argv[1] == "--costs":
+        cmd_join(*argv[3:], costs_file=argv[2])
+    elif len(argv) == 3 and argv[0] == "ceiling":
+        cmd_ceiling(argv[1], argv[2])
+    elif len(argv) == 5 and argv[0] == "ceiling" and argv[3] == "--now":
+        cmd_ceiling(argv[1], argv[2], now_arg=argv[4])
     else:
         raise Refused(USAGE)
 
 
-try:
-    main(sys.argv[1:])
-except Refused as refusal:
-    print(f"{PREFIX} FAILED: {refusal.message}")
-    for detail in refusal.details:
-        for line in str(detail).splitlines():
-            print(f"{PREFIX}   {line}")
-    sys.exit(1)
-except Exception as error:  # every error is a refusal, never a traceback
-    print(f"{PREFIX} FAILED: the model helper failed: {type(error).__name__}: {error}")
-    sys.exit(1)
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refused as refusal:
+        print(f"{PREFIX} FAILED: {refusal.message}")
+        for detail in refusal.details:
+            for line in str(detail).splitlines():
+                print(f"{PREFIX}   {line}")
+        sys.exit(1)
+    except Exception as error:  # every error is a refusal, never a traceback
+        print(f"{PREFIX} FAILED: the model helper failed: {type(error).__name__}: {error}")
+        sys.exit(1)

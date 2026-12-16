@@ -275,18 +275,23 @@ jobs:
           fi
       - run: just check-clean
 
-  # The Quint model verified across one job per part (decisions 0022 and 0028):
-  # each leg runs `just verify-quint-part` for its entry in the matrix (a pass
-  # shard with the whole canary before it, the witnesses, or a mutant shard),
-  # checks the tree is clean, and uploads its receipt. A leg left out of the
-  # matrix has no receipt and fails `quint`; an entry quint/verify.txt does not
-  # give fails its own leg. Each install checks what it downloads against its
-  # pin; no cache holds them yet. Skipped cleanly on a pull_request where
-  # `changes` succeeded with `quint=false` (decision 0028), and also skipped
-  # (turning `check` red) when `changes` fails, is cancelled or is skipped; no
-  # `exclude` and no `continue-on-error`. `fail-fast: false` lets every leg
-  # report and a failed leg be re-run alone. 30 minutes per job, ruled on
-  # 2026-12-08, with each finishing under 20.
+  # The Quint model verified across one job per part (decisions 0022, 0028 and
+  # 0031): each leg records its start time before checkout, runs
+  # `just verify-quint-part` for its entry in the matrix (a pass shard cut by
+  # measured cost with the whole canary before it, the witnesses, or a mutant
+  # shard cut by position), checks the tree is clean, uploads its receipt (with
+  # `overwrite: true` so re-running a failed leg replaces its attempt-1 receipt),
+  # and last runs `just check-quint-ceiling`, which fails the leg if elapsed
+  # time reaches 1170 s (decision 0022's 1200 s ceiling less a 30 s buffer for
+  # GitHub's own job setup and post steps). A leg left out of the matrix has no
+  # receipt and fails `quint`; an entry quint/verify.txt does not give fails
+  # its own leg. Each install checks what it downloads against its pin; no
+  # cache holds them yet. Skipped cleanly on a pull_request where `changes`
+  # succeeded with `quint=false` (decision 0028), and also skipped (turning
+  # `check` red) when `changes` fails, is cancelled or is skipped; no `exclude`
+  # and no `continue-on-error`. `fail-fast: false` lets every leg report and a
+  # failed leg be re-run alone. 30 minutes per job, ruled on 2026-12-08;
+  # 1170 s elapsed ceiling enforced by the last step, ruled on 2026-12-15.
   quint-part:
     name: quint-${{ matrix.part }}
     needs: [changes]
@@ -324,6 +329,8 @@ jobs:
           - pachinko_walk.mutants-2of3
           - pachinko_walk.mutants-3of3
     steps:
+      - name: Record job start time
+        run: date +%s > "$RUNNER_TEMP/quint-job-start"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -341,22 +348,34 @@ jobs:
           PART: ${{ matrix.part }}
       - run: just check-clean
       # Only after the part and check-clean passed: seven days matches lcov.
+      # `overwrite: true` lets "Re-run failed jobs" replace attempt 1's receipt
+      # if the ceiling check below fails this leg.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: quint-receipt-${{ matrix.part }}
           path: ${{ runner.temp }}/${{ matrix.part }}.receipt
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
+      # Last step, after receipt upload so the receipt survives a ceiling trip.
+      - name: Check job elapsed ceiling
+        run: just check-quint-ceiling "$PART" "$RUNNER_TEMP/quint-job-start"
+        env:
+          PART: ${{ matrix.part }}
 
-  # The join over the receipts each `quint-part` leg uploaded (decisions 0022
-  # and 0028). Runs no `verify` and needs only the Quint CLI (neither Apalache
-  # nor the evaluator): it parses the model again, derives every expected part
-  # and run from the tree and refuses unless every property, witness and mutant
-  # is proved once on this tree, with each pass receipt carrying its canary.
-  # Keeps the implicit `success()` over `needs`, so a failed, cancelled or
-  # skipped `changes` or `quint-part` leg still skips this job (which `check`
-  # reads as a failure), and skips cleanly on an exempt pull_request
-  # (`quint=false`). 30 minutes, ruled on 2026-12-08.
+  # The join over the receipts each `quint-part` leg uploaded (decisions 0022,
+  # 0028 and 0031). Records its start time before checkout and ends with
+  # `just check-quint-ceiling` (1170 s elapsed limit, decision 0022). Runs no
+  # `verify` and needs only the Quint CLI (neither Apalache nor the evaluator):
+  # it parses the model again, derives every expected part and run from the
+  # tree (including the cost-aware pass cut from quint/property-costs.txt) and
+  # refuses unless every property, witness and mutant is proved once on this
+  # tree, with each pass receipt carrying its canary. Keeps the implicit
+  # `success()` over `needs`, so a failed, cancelled or skipped `changes` or
+  # `quint-part` leg still skips this job (which `check` reads as a failure),
+  # and skips cleanly on an exempt pull_request (`quint=false`). 30 minutes,
+  # ruled on 2026-12-08; 1170 s elapsed ceiling enforced by the last step,
+  # ruled on 2026-12-15.
   quint:
     name: quint
     needs: [changes, quint-part]
@@ -364,6 +383,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Record job start time
+        run: date +%s > "$RUNNER_TEMP/quint-job-start"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -379,6 +400,8 @@ jobs:
           merge-multiple: true
       - run: just verify-quint-join "$RUNNER_TEMP/quint-receipts"
       - run: just check-clean
+      - name: Check job elapsed ceiling
+        run: just check-quint-ceiling quint "$RUNNER_TEMP/quint-job-start"
 
   # Advisory before 1.0; independent of the required check aggregate.
   semver:

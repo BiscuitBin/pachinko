@@ -50,17 +50,25 @@ clause the planner misses is still owed a test.
 
 ## Verify the Quint model
 
-Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
-or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
-`just install-quint-evaluator` first, each of which reaches the network; the recipe
-itself runs offline. On the current five-step bound with twenty-two pass shards and three mutant shards it takes forty
-minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
-<seconds> s: 1 instance, 47 properties, 11 witnesses, 32 mutants, 66 runs, 1 receipt`. In
-CI, the `quint-part` matrix runs each of the 26 parts on its own runner (22 pass shards,
-the witnesses and 3 mutant shards) and `quint` joins their receipts (`87 runs, 26 receipts`),
-and `check` needs both.
+Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`,
+`quint/property-costs.txt` or a mutant. A fresh worktree needs `just install-quint`,
+`just install-apalache` and `just install-quint-evaluator` first, each of which reaches
+the network; the recipe itself runs offline. On the current five-step bound with
+twenty-two pass shards (dealt by measured cost from `quint/property-costs.txt`,
+[decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)) and three mutant shards
+(cut by position) it takes forty minutes or more whole and ends with a line of the form
+`verify-quint: quint: verified in <seconds> s: 1 instance, 47 properties, 11 witnesses,
+32 mutants, 66 runs, 1 receipt`. In CI, the `quint-part` matrix runs each of the 26 parts
+on its own runner (22 pass shards, the witnesses and 3 mutant shards), `quint` joins their
+receipts (`87 runs, 26 receipts`), both jobs enforce the 20-minute ceiling at 1170 s as
+their last step via `just check-quint-ceiling` (leaving local runs untouched), and `check`
+needs both. Any scratch copy of `quint/` passed as `<dir>` to `just verify-quint`,
+`just verify-quint-part` or `just verify-quint-join` must hold `property-costs.txt` beside
+`pachinko.qnt`, `verify.txt` and `mutants/`.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
-shows and does not, and [Commands](../reference/commands.md) has the recipe.
+shows and does not, [decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md) how
+pass shards are cut and bounded in CI, and [Commands](../reference/commands.md) has the
+recipes.
 
 To run one part of the verification in its own process — one pass shard with the whole
 canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
@@ -85,15 +93,16 @@ without closing your shell:
 )
 ```
 
-A receipt is the plain-text record a part writes atomically at
-`<receipts>/<part>.receipt` only after every run of that part passes, holding the SHA-256
-digests of `pachinko.qnt`, `verify.txt`, `scripts/verify-quint.sh` and
-`scripts/verify-quint-model.py`, the runs the part made (with each patch's SHA-256) and
-its elapsed seconds. A failed or interrupted part writes no receipt, and a green part
-ends `a receipt, not a verdict`: only `just verify-quint-join` — or `just verify-quint`,
-which writes `whole.receipt` in its temporary directory and ends in the same join — gives
-a verdict (`verified in`). `just verify-quint-join` runs no `verify`, so it needs
-`just install-quint` alone.
+A receipt (format version 2 under
+[decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)) is the plain-text record
+a part writes atomically at `<receipts>/<part>.receipt` only after every run of that part
+passes, holding the SHA-256 digests of `pachinko.qnt`, `verify.txt`, `property-costs.txt`,
+`scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, the runs the part made
+(with each patch's SHA-256) and its elapsed seconds. A failed or interrupted part writes
+no receipt, and a green part ends `a receipt, not a verdict`: only
+`just verify-quint-join` — or `just verify-quint`, which writes `whole.receipt` in its
+temporary directory and ends in the same join — gives a verdict (`verified in`).
+`just verify-quint-join` runs no `verify`, so it needs `just install-quint` alone.
 
 Each `verify` that `just verify-quint` or `just verify-quint-part` makes runs on a free
 port the OS assigns for that run, never 8822, so two worktrees or parts can run at once

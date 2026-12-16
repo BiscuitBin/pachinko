@@ -146,6 +146,20 @@ requires: []
 > **Note of 2026-12-15.** With T52's four mutants added, T56's cut gives the three mutant
 > shards 11, 11 and 10 patches, and the join counts 87 runs across 26 receipts (66 runs and
 > 1 receipt whole).
+>
+> **Note of 2026-12-15 (T67, [decision 0031](0031-quint-cost-cut-and-ceiling.md)).**
+> Decision 0031 supersedes the positional cut below for pass shards: `cut --costs` now
+> deals the properties by measured cost from `quint/property-costs.txt` (dearest first,
+> each to the lightest shard, any unmeasured property counting as the dearest listed cost,
+> with each shard written in source order), while `pass-shards` stays 22, mutant shards
+> stay cut by position, and `partition` stays independent of `cut`. Receipts bump to
+> `verify-quint-receipt 2` with the `costs` SHA-256 digest beside `bounds`. In CI, both
+> `quint-part` and `quint` now enforce the 20-minute ceiling as their last step via
+> `just check-quint-ceiling` against a start time written before checkout (`1170 s` limit:
+> 1200 s less a 30 s buffer for GitHub's own job setup and post steps; receipts are
+> uploaded with `overwrite: true` before the ceiling step runs). Gate 21
+> (`just check-quint`) now also runs the offline helper unit tests
+> (`scripts/tests/test_verify_quint*.py`).
 
 ## Context
 
@@ -318,10 +332,13 @@ runs each mutant, each `verify` on a loopback port of its own
 with its seconds and a last line with the counts.
 
 - The pass is cut into shards, one `verify` run each, as many as the instance's
-  `pass-shards` line says, or one without a line. The helper deals the property list it
-  wrote into the shards by position, every `<n>`th name from its own start, so nobody
-  lists a shard by hand, and its partition guard then refuses the shards unless every
-  property is in exactly one. Each run names its shard's properties and must check that
+  `pass-shards` line says, or one without a line. Under
+  [decision 0031](0031-quint-cost-cut-and-ceiling.md) (superseding the earlier positional
+  cut), the helper deals the property list into shards by measured cost from
+  `quint/property-costs.txt` (dearest first, each to the lightest shard, any unmeasured
+  property counting as the dearest listed cost, with each shard written in source order),
+  so nobody lists a shard by hand, and its partition guard then refuses the shards unless
+  every property is in exactly one. Each run names its shard's properties and must check that
   many state invariants. After the last shard the guard reads the names the runs were
   given, so a green run shows that every property was named in exactly one of the
   instance's pass runs, and that each of them held. The count changes the time and never
@@ -335,7 +352,9 @@ with its seconds and a last line with the counts.
   across CI jobs and set `pachinko_walk pass-shards=10` from times measured on T45's model
   at five steps, with `timeout-minutes: 30` on every `quint-part` leg and on `quint` and a
   ceiling of under 20 minutes per job: a change that brings any job to 20 minutes or more
-  stops and reports rather than lowering a bound, dropping a run or raising the limit.
+  stops and reports rather than lowering a bound, dropping a run or raising the limit. On
+  2026-12-15 ([decision 0031](0031-quint-cost-cut-and-ceiling.md)), CI began enforcing
+  that ceiling at 1170 s as the last step of both `quint-part` and `quint`.
 - A witness's body must be exactly `fired.contains(<Rule>)`, compared on the parsed
   expression, so a witness cannot be reached for any other reason than its rule firing.
 - The mutants are the directory: every `*.patch` in `quint/mutants/` runs, and none
@@ -371,23 +390,24 @@ with its seconds and a last line with the counts.
   part in a process of its own and writes `<receipts>/<part>.receipt` atomically only
   when every run of that part passes, never overwriting an existing receipt; a failed or
   stopped process leaves none, and a green part ends `a receipt, not a verdict`. Each
-  receipt records the SHA-256 digests of `pachinko.qnt`, `verify.txt`,
+  receipt (format version 2 under [decision 0031](0031-quint-cost-cut-and-ceiling.md))
+  records the SHA-256 digests of `pachinko.qnt`, `verify.txt`, `property-costs.txt`,
   `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, each part its process
   ran with its `canary`, `pass`, `witness` and `mutant` lines (each `mutant` carrying its
   patch's SHA-256), and its elapsed seconds. `just verify-quint-join <receipts> [dir]`
-  runs the static checks of the model, the bounds and each patch's header and NUL check
-  itself — using
+  runs the static checks of the model, the bounds, the property costs and each patch's
+  header and NUL check itself — using
   the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
   part and run from them and never from a receipt, and prints the closing lines and the
   `verified in` line only if the receipts prove in fixed order: no unknown line kind;
-  matching model, bounds, runner, helper and instance-bound records; every expected part
-  present once with no foreign part; the pass lines of each instance partitioning every
-  property; every receipt holding a pass line for an instance holding its whole canary
-  with `p + 1` invariants checked; every witness of every instance once and every patch
-  in `mutants/` once with matching instance, property and SHA-256; every result standing
-  under its own part (pass names in shard order, a receipt's canary for an instance
-  under its first pass part before its pass line, and each mutants part holding its own
-  shard's slugs); and the total run count matching.
+  matching model, bounds, costs, runner, helper and instance-bound records; every expected
+  part present once with no foreign part; the pass lines of each instance partitioning
+  every property; every receipt holding a pass line for an instance holding its whole
+  canary with `p + 1` invariants checked; every witness of every instance once and every
+  patch in `mutants/` once with matching instance, property and SHA-256; every result
+  standing under its own part (pass names in shard order, a receipt's canary for an
+  instance under its first pass part before its pass line, and each mutants part holding
+  its own shard's slugs); and the total run count matching.
   `just verify-quint` runs every part in one process in sequence (the mutants shard by
   shard after checking every patch before the first run), writes `whole.receipt`
   in its temporary directory, and ends in the same join over that one receipt, so the
