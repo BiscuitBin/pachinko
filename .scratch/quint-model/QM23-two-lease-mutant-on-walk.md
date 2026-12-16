@@ -724,6 +724,13 @@ shards and T46's `limit >= 1`. `freed`, `held_records`, `RequeueUnsettledRecord`
 write and `HeldSetStableUntilLeaseEnds` did not change, so design point 1's patch was cut
 with another hunk header alone.
 
+After the pull request was opened, `quint-spec` moved to
+`9fd59fc2ea0d539300681f47bf717619d8dc1d7a`, with T56 (PR 97), T52 (PR 104), T36 (PR 105)
+and the T47 follow-up (PR 101). The builder merged it in
+`7cb143e58cd34a4938ee085188440ad0473fe72a` ("The closing merge"). The model and the other
+mutants are the base's there, and the new patch applies to it unchanged. The model now
+has 47 properties and 33 mutants.
+
 ### Baseline
 
 At `5d4b9fb`, untouched: `just check` exit 0, `All checks passed and the worktree is
@@ -735,7 +742,7 @@ in 280 s.
 
 | # | Outcome |
 | --- | --- |
-| 12 | Failed as the ticket had it, and ruled on. One job of 29 was estimated at 25.3, 20.6 and 21.3 minutes from three CI runs (28 mutants in 1028, 582 and 766 s with setup). With 4 shards every job is under 20 minutes ("In CI") |
+| 12 | Failed as the ticket had it, and ruled on. One job of 29 was estimated at 25.3, 20.6 and 21.3 minutes from three CI runs (28 mutants in 1028, 582 and 766 s with setup). With 4 shards every job is under 20 minutes ("In CI"), and again after the closing merge, at 33 mutants |
 | F | Held. Reported at 5 steps, held at 4, and at 4 all 44 properties hold on the patched copy. `FiredMatchesGuards` no longer reports the fault at 5: T46 took the claim that held nothing. `effect_ReleaseRequeuesPocket` still does |
 | L | Changed by T46, as step 2 foresaw. The hunk alone holds at 5 steps: a pocket has three keys, a claim holds one at least, and the cap is 2, so no depth shows it. With `max_pull_batch` cut to 1 on a scratch copy it is reported at 5, holds at 4, and the copy without the hunk holds at 5 |
 | M | Held, through the recipe |
@@ -763,7 +770,9 @@ state, so Apalache checked it once, at state 0.
 
 ### Design rulings
 
-The maintainer ruled on 2026-12-12 in three dialogs, the first before checkpoint 1.
+The maintainer ruled on 2026-12-12 in three dialogs, the first before checkpoint 1, and on
+2026-12-15 at Stop 2, after T56 and T52 merged ("The closing merge"). Every ruling but the
+first was the recommended answer.
 
 | Point | Ruling |
 | --- | --- |
@@ -776,6 +785,8 @@ The maintainer ruled on 2026-12-12 in three dialogs, the first before checkpoint
 | The helper's tests | Committed under `scripts/tests/` and run by gate 21 |
 | The CI run | A dispatch on this branch, and its receipts for the join's controls |
 | QM17's record | `done`, built here |
+| Stop 2 (2026-12-15), the count | `pachinko_walk mutant-shards=4` with 33 mutants, kept over T56's 3 |
+| Stop 2, the runner | Option A: T56's runner kept, with `--slugs` and the join's check of the positional cut; R5's input rechecks and R6's helper tests in gate 21 ported onto it, the tests rewritten to its interface, and gate 21's discovery narrowed so it does not rerun T56's `test_ci_quint_exempt.py` |
 
 ### Checkpoint 1: the plan
 
@@ -807,12 +818,16 @@ the runs below stand.
 
 ### Time budget
 
-| Part, on one arm64 Mac | Seconds |
-| --- | --- |
-| `pachinko_walk.mutants-1of4` | 120 |
-| `pachinko_walk.mutants-2of4` | 100 |
-| `pachinko_walk.mutants-3of4` | 396 |
-| `pachinko_walk.mutants-4of4` | 116 |
+| Part, on one arm64 Mac | At `9c64f1f`, 29 mutants (s) | At `7cb143e`, 33 mutants (s) |
+| --- | --- | --- |
+| `pachinko_walk.mutants-1of4` | 120 | 150 |
+| `pachinko_walk.mutants-2of4` | 100 | 250 |
+| `pachinko_walk.mutants-3of4` | 396 | 631 |
+| `pachinko_walk.mutants-4of4` | 116 | 156 |
+
+At `7cb143e` the new mutant alone took 445 s of `mutants-3of4`'s 631 s, against 304 s at
+`9c64f1f`. On the same merged model it took 361 s to 520 s from run to run here, so the
+machine's load counts for as much as T52's model.
 
 `just check` takes 64 to 67 s here, about 20 of it the new helper tests.
 
@@ -823,39 +838,77 @@ branch, tested `9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`: green. The
 slowest job was `mutants-3of4`, which holds the new mutant, at 845 s (14.1 minutes); the
 other mutants jobs took 254, 273 and 176 s, and the slowest pass job 841 s. An earlier run
 at `88842c0` gave 998 s for `mutants-3of4`. All are under decision 0022's 20 minutes. No CI
-run covers the later change to gate 21. The join's last line:
+run before the closing merge covers the later change to gate 21. The join's last line:
 
 ```text
 verify-quint: quint: verified in 9065 s: 1 instance, 44 properties, 11 witnesses, 29 mutants, 84 runs, 27 receipts
 ```
 
+After the closing merge, the pull request's run
+`https://github.com/BiscuitBin/pachinko/actions/runs/49683880142` tested
+`7cb143e58cd34a4938ee085188440ad0473fe72a`: green, all 37 jobs. The mutants jobs took 290,
+266, 855 (`mutants-3of4`, 14.3 minutes) and 346 s; the slowest job was `pass-17of22` at
+897 s (15.0 minutes). Every job is under decision 0022's 20 minutes. The join's last line:
+
+```text
+verify-quint: quint: verified in 10112 s: 1 instance, 47 properties, 11 witnesses, 33 mutants, 88 runs, 27 receipts
+```
+
 ### Departures
 
-1. QM17's work is in this branch, so `quint/verify.txt`, the two scripts, `ci.yml`, the
+1. QM17's work was built in this branch, so `quint/verify.txt`, the two scripts, `ci.yml`, the
    `Justfile`, `scripts/check-quint.sh`, `scripts/tests/`, six handbook pages and decision 0022 changed,
-   against this ticket's Non-goals and Files touched.
+   against this ticket's Non-goals and Files touched. T56 then landed QM17's design on
+   `quint-spec` first, with 3 shards. At the closing merge, T56's runner was kept (R11),
+   so what this branch adds to `quint-spec` is the patch, the count of 4, R5's
+   rechecks, R6's helper tests and gate 21's refusal of a `TMPDIR` inside a worktree.
 2. The cap control left Verification (claim L).
 3. Two skills, `fix-quality` and `spec-change`, gained a clause each on gate 21's tests. No
    ruling named them; their sentences on the gate were incomplete without it.
 4. Verification ran as `ai_tmp/qm23/verify.sh`: this ticket's script and QM17's, recounted
-   for 29 mutants in 4 shards. The scripts printed in both tickets hold the old counts and
+   for 29 mutants in 4 shards, and for 33 after the closing merge. The scripts printed in both tickets hold the old counts and
    fail on this branch.
 5. The join's controls ran on the receipts CI made, not on 27 parts run here.
 6. The builder ran no Quint and no `just`; every quoted run is the manager's.
 
 ### Handed back
 
-Sentences of `todo` tickets this change makes false, not edited: T56 lines 51 to 64 (the
-matrix and `mutants-1of1`) and T67 lines 171 and 172 (whether the mutants need shards: they
-have four); T68 lines 29 to 53 and T52 line 769 (gate 21 also runs tests); QM10 lines 291 to
-293; QM13 line 604. Checkpoint 1 also found three lines missing from the model's "Not yet
+Sentences of `todo` tickets this change makes false, not edited, as numbered at
+`7cb143e`: T67 lines 169 to 172 (T56 set three mutant shards and this change four); T68
+lines 29 to 53 (gate 21 also runs the helper's tests); QM10 lines 299 to 301; QM13 line
+604. T56 and T52, named here before the closing merge, are `done`. Checkpoint 1 also found three lines missing from the model's "Not yet
 modelled": a lease named by its index and an out-of-range publish answered with `NoAnswer`,
 both T52's, and a payload that always differs between ranks.
 
+### The closing merge
+
+T52 and T56 merged into `quint-spec` while the pull request was open, and T56 had built
+QM17's design with 3 shards, so the pull request conflicted in 13 files. Stop 2 put two questions to the maintainer, with a page of the
+two runners side by side and Neon's (`gemini-4-neon-high`) read. Both answers were the
+recommended ones (Design rulings):
+
+- **The count.** 4. Measured on a scratch copy of the merged model, the shard holding the
+  new mutant took 545 s at 3 shards, 493 s at 4 and 557 s at 5 (the mutant alone: 333,
+  361 and 454 s). Neon recommended 5.
+- **The runner.** T56's, with R5 and R6 ported onto it. Neon agreed. It also said that
+  QM23's join accepted swapped shards. That was too strong: QM23's join refused a receipt
+  from the wrong shard, and lacked only T56's second check, that each shard holds
+  exactly the positional cut.
+
+The builder merged in `7cb143e`. It reported each new test red before its fix, eight in
+all: four `--slugs` refusals, the positional-cut mismatch, a foreign slug, gate 21
+excluding `test_ci_quint_exempt.py`, and a bad module name. The ticket's hand-back was
+left to the manager. At `7cb143e`, `just check` passed; the static, parts, join and hand
+stages of `ai_tmp/qm23/verify.sh` passed, and no local whole run finished ("Verification");
+and CI passed ("In CI"). PR 103 merged at `7cb143e` into `quint-spec` as
+`5b9d347f98941caecc342d8dac4cca30417f75f9`. These notes on the closing merge followed it
+in a pull request of their own.
+
 ### The gate
 
-At `b7e0d0675a20d57566b0cb9be0cd55fb507e3853`, `just check` exit 0 and `git status --short`
-empty:
+At `7cb143e58cd34a4938ee085188440ad0473fe72a`, the merge PR 103 landed, `just check` exit 0
+and `git status --short` empty, as at `b7e0d06` before it. The commit that records these
+notes changes this file alone, and was gated the same way before it was pushed:
 
 ```text
 All checks passed and the worktree is unchanged.
@@ -863,11 +916,125 @@ All checks passed and the worktree is unchanged.
 
 ### Verification
 
-Each stage of `ai_tmp/qm23/verify.sh` exit 0. The stages that run or join a `verify` ran
+Before the closing merge, each stage of `ai_tmp/qm23/verify.sh` exit 0. The stages that run or join a `verify` ran
 at `9c64f1f4e652c3e3c91a36f4ae578450a40cfea8`. What they read is the same at
 `b7e0d0675a20d57566b0cb9be0cd55fb507e3853`:
 `git diff --stat 9c64f1f b7e0d06 -- quint scripts/verify-quint.sh
 scripts/verify-quint-model.py .github/workflows/ci.yml Justfile` prints nothing.
+
+After the closing merge the stages ran again, at
+`7cb143e58cd34a4938ee085188440ad0473fe72a`, recounted for 33 mutants and 47 properties;
+each exit 0 but the whole run's. The statics and QM17's controls that need no `verify`:
+
+```text
+7cb143e58cd34a4938ee085188440ad0473fe72a
+1
+# instance: pachinko_walk
+# property: HeldSetStableUntilLeaseEnds
+A quint/mutants/qm23-release-frees-other-leases.patch
+-pachinko_walk mutant-shards=3
++pachinko_walk mutant-shards=4
+check-quint: 1 .qnt file(s) typecheck with Quint 0.34.0
+check-quint: 21 helper test(s) passed
+count-zero: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/c0/verify.txt line 43 gives pachinko_walk a count of 0 mutant shards: 'pachinko_walk mutant-shards=0'
+count-twice: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/c2/verify.txt line 44 gives pachinko_walk a second count of mutant shards: 'pachinko_walk mutant-shards=3'
+count-none: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/cn/verify.txt line 44 names pachinko_none, which the model does not have
+count-thirty-four: exit 1
+verify-quint: FAILED: 34 is more shards than the 33 patches in ai_tmp/qm23/verify/controls/c34/mutants (for pachinko_walk in ai_tmp/qm23/verify/controls/c34/verify.txt)
+module pachinko_scratch {
+count-no-patch: exit 1
+verify-quint: FAILED: 1 is more shards than the 0 patches for pachinko_scratch (in ai_tmp/qm23/verify/controls/cs/verify.txt)
+part-5of4: exit 1
+verify-quint: FAILED: pachinko_walk.mutants-5of4 is not a part of quint
+part-1of3: exit 1
+verify-quint: FAILED: pachinko_walk.mutants-1of3 is not a part of quint
+part-1of1: exit 1
+verify-quint: FAILED: pachinko_walk.mutants-1of1 is not a part of quint
+broken-1: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/broken/mutants/qm03-claim-ignores-held-lease.patch does not apply
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/broken/mutants/qm03-claim-ignores-held-lease.patch does not apply
+broken-whole: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/broken/mutants/qm03-claim-ignores-held-lease.patch does not apply
+header-1: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+header-2: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+header-3: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+header-4: exit 1
+verify-quint: FAILED: ai_tmp/qm23/verify/controls/header/mutants/qm03-claim-ignores-held-lease.patch: header line 1 is of a kind this recipe does not know, 'colour': '# colour: red'
+stage static: green
+```
+
+The four mutants parts, the new mutant's line, and the sibling of a broken patch's shard
+(33 mutants caught):
+
+```text
+7cb143e58cd34a4938ee085188440ad0473fe72a
+pachinko_walk.mutants-1of4: exit 0 150 s
+verify-quint: quint: part pachinko_walk.mutants-1of4 done in 150 s: 9 runs; a receipt, not a verdict
+pachinko_walk.mutants-2of4: exit 0 250 s
+verify-quint: quint: part pachinko_walk.mutants-2of4 done in 250 s: 8 runs; a receipt, not a verdict
+pachinko_walk.mutants-3of4: exit 0 631 s
+verify-quint: quint: part pachinko_walk.mutants-3of4 done in 631 s: 8 runs; a receipt, not a verdict
+verify-quint: qm23-release-frees-other-leases: caught by HeldSetStableUntilLeaseEnds (445 s, port 61697)
+pachinko_walk.mutants-4of4: exit 0 156 s
+verify-quint: quint: part pachinko_walk.mutants-4of4 done in 156 s: 8 runs; a receipt, not a verdict
+broken-2: exit 0
+stage parts: green
+```
+
+The join over the 27 receipts of CI run `49683880142`, and its controls:
+
+```text
+7cb143e58cd34a4938ee085188440ad0473fe72a
+join: exit 0
+verify-quint: quint: verified in 10112 s: 1 instance, 47 properties, 11 witnesses, 33 mutants, 88 runs, 27 receipts
+no-pass: exit 1
+verify-quint: FAILED: no receipt for pachinko_walk.pass-22of22
+no-mutants: exit 1
+verify-quint: FAILED: no receipt for pachinko_walk.mutants-3of4
+twice: exit 1
+verify-quint: FAILED: two receipts for mutant qm23-release-frees-other-leases: ai_tmp/qm23/verify/controls/twice/pachinko_walk.mutants-2of4.receipt and ai_tmp/qm23/verify/controls/twice/pachinko_walk.mutants-3of4.receipt
+other: exit 1
+verify-quint: FAILED: qm23-release-frees-other-leases (in ai_tmp/qm23/verify/controls/other/pachinko_walk.mutants-3of4.receipt) was made on another patch (got pachinko_walk HeldSetStableUntilLeaseEnds 0000000000000000000000000000000000000000000000000000000000000000, expected pachinko_walk HeldSetStableUntilLeaseEnds f2441304c3640aeb445b6908bf5d5f5f4a6b5ea6412d5faf5f0fb1dec53baaa0)
+dropped: exit 1
+verify-quint: FAILED: qm23-release-frees-other-leases (in ai_tmp/qm23/verify/controls/dropped/pachinko_walk.mutants-3of4.receipt) is not a patch of ai_tmp/qm23/verify/controls/qd
+swapped: exit 1
+verify-quint: FAILED: under pachinko_walk.mutants-3of4 (in ai_tmp/qm23/verify/controls/swapped/pachinko_walk.mutants-2of4.receipt), qm03-claim-leaves-pocket-queued belongs to another part
+stage join: green
+```
+
+No local whole run finished at `7cb143e`. Two failed before a verdict, at the 21st and the
+31st mutant of 33, each after every pass and witness run, each because the Apalache server Quint launched could not bind
+the port the runner picked (Open points). Both failures came before any receipt or verdict,
+as the runner intends. The 31st mutant came after the new one, which was caught again:
+
+```text
+verify-quint: qm23-release-frees-other-leases: caught by HeldSetStableUntilLeaseEnds (505 s, port 60901)
+verify-quint: FAILED: qm05-empty-batch-not-answered: did not start: the Apalache server Quint launched on localhost:63698 could not bind
+```
+
+PR 103 merged during a third attempt. The maintainer ruled to stop it and run the hand
+runs only. CI's join over the same commit, quoted under "In CI", stands for the whole
+run.
+
+By hand, at `7cb143e` (`own` as before the merge):
+
+```text
+red steps=5 HeldSetStableUntilLeaseEnds exit=1 520s [violation] Found an issue (517116ms). error: found a counterexample [State 5: Checking 1 state invariants]
+short steps=4 HeldSetStableUntilLeaseEnds exit=0 58s [ok] No violation found (54648ms). [State 4: Checking 1 state invariants]
+own steps=4 OutstandingOnlyWhileLeased exit=0 37s [ok] No violation found (33291ms). [State 4: Checking 1 state invariants]
+green steps=5 HeldSetStableUntilLeaseEnds exit=0 350s [ok] No violation found (346929ms). [State 5: Checking 1 state invariants]
+```
+
+At `7cb143e`, on T52's model, the new mutant is still reported at 5 steps and holds at 4,
+and the unchanged model holds at 5.
+
+The quotes that follow are from before the closing merge.
 
 At `b7e0d0675a20d57566b0cb9be0cd55fb507e3853`, the statics and QM17's controls that need no
 `verify`:
@@ -977,12 +1144,13 @@ stage join: green
 
 ## Open points
 
-The ticket's four, with what became of each, and one new:
+The ticket's four, with what became of each, and two new:
 
 - **Which property the patch names.** Ruled: `HeldSetStableUntilLeaseEnds` (Design
   rulings). `effect_ReleaseRequeuesPocket` reports the same step and is named by no
   mutant; `FiredMatchesGuards` no longer reports it (claim F).
 - **The mutants part's time.** Ruled: QM17 is folded in, with four shards (Design rulings).
+  T56 landed QM17 first with three; Stop 2 kept four (R10).
 - **T46 and the cap control.** T46 landed and took the control's trace, as foreseen (claim
   L). Ruled: the hand run at a cap of 1 is recorded, with no patch and no follow-up ticket.
 - **A second consumer claiming a released pocket.** Four steps from the empty start: a
@@ -991,3 +1159,13 @@ The ticket's four, with what became of each, and one new:
 - **What round 2 left.** The runner hashes itself after it has started, and a patch added in
   the moment between the last listing and the receipt is not seen. T67 edits the same
   scripts and could close both by running from private copies.
+- **A port taken between pick and bind.** Twice on 2026-12-15, at `7cb143e`, a local whole
+  run failed with `did not start: the Apalache server Quint launched on localhost:<P>
+  could not bind`, at the 21st and the 31st mutant of 33. The server's own line was
+  `Failed to bind to address 0.0.0.0/0.0.0.0:<P>: Address already in use`. Read from
+  `scripts/verify-quint.sh`: `pick` binds `127.0.0.1` port 0, prints the port and closes
+  the socket, and Quint's server later binds the port on `0.0.0.0`. So another process
+  can take the port in between, and a pick on `127.0.0.1` does not test the address
+  the server binds. Which process took it is not known. The runner failed closed, with
+  no receipt and no verdict. This branch did not change the port code. T67 edits the
+  same scripts and could hold the port until the server binds, or retry the pick.
