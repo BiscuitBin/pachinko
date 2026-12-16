@@ -79,7 +79,7 @@ impl Client {
         stream.set_read_timeout(Some(REQUEST_BOUND)).unwrap();
         let request = format!(
             "PUT {target} HTTP/1.1\r\nhost: test\r\ncontent-type: {content_type}\r\n\
-             content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            content-length: {}\r\nconnection: close\r\n\r\n{body}",
             body.len()
         );
         stream.write_all(request.as_bytes()).unwrap();
