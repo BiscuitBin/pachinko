@@ -70,6 +70,13 @@ shows and does not, [decision 0031](../decisions/0031-quint-cost-cut-and-ceiling
 pass shards are cut and bounded in CI, and [Commands](../reference/commands.md) has the
 recipes.
 
+Keep `quint/property-costs.txt` in step with the model. When you rename or remove a
+checked property, rename or remove its row in the same change: a row that names no
+checked property fails `just check-quint` and every `verify-quint` recipe. A new
+property needs no row, and counts as the dearest listed cost until you add its measured
+seconds. Changing a row can move properties between pass shards and makes earlier
+receipts stale; it never changes what is checked.
+
 To run one part of the verification in its own process — one pass shard with the whole
 canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
 (`<instance>.witnesses`), or one mutant shard (`<instance>.mutants-<k>of<M>`) — pass the part name

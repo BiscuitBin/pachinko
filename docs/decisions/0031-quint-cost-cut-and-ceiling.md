@@ -30,7 +30,7 @@ less the `just verify-quint-part` step) had median 38 s and maximum 116 s; acros
 legs on T56's `pixi-only` setup (ten commits), overhead had median 17 s and maximum 25 s.
 A receipt's `seconds` matched its verify step within 1 s across 103 receipts. On eleven
 runs using T56's setup, the slowest leg was `pass-17of22` (637 to 1018 s whole-job, median
-814 s), with the same leg varying by up to 1.6 times from run to run, while the second
+814 s), that leg varying by up to 1.6 times from run to run, while the second
 slowest (`pass-22of22`) took 468 to 812 s (median 615 s), mutant shards took at most 389 s,
 witnesses at most 330 s, and the `quint` join job at most 51 s.
 
@@ -66,7 +66,8 @@ goes back to the maintainer.
   post steps; a buffer informed by the 25 s observed `pixi-only` maximum, not a guarantee
   that GitHub's setup and post steps cannot exceed 30 s). It refuses a missing, symlinked,
   non-regular, empty, malformed or future start time and any elapsed time `>= 1170`, and
-  prints the part or job name, elapsed seconds and limit on both pass and refusal.
+  prints the part or job name, elapsed seconds and limit when it passes and when the
+  elapsed time is refused (an unusable start-time file is refused with its own reason).
 - Neither the start-time step nor the ceiling step carries `if:` or `continue-on-error`.
   `scripts/tests/test_verify_quint_ceiling.py`, run by gate 21 (`just check-quint`), pins
   both steps, their order, `overwrite: true` and the absence of `if:` and
@@ -100,8 +101,9 @@ goes back to the maintainer.
   since mutants are uniform (23 to 50 s in CI, at most 389 s per shard).
 - Two decision 0022 properties stay intact: nobody lists a shard by hand (the table records
   per-property measured weights, never shard assignments, and moving `pass-shards` re-packs
-  automatically), and `partition` remains completely independent of `cut` (reading only the
-  full property list and the shard files or receipts to prove every property ran once).
+  automatically), and `partition` remains completely independent of `cut` (it reads only the
+  full property list and the shard files; the join proves from the receipts that every
+  property ran once).
 
 **Receipt format version 2 and `costs` digest.**
 
@@ -129,9 +131,12 @@ goes back to the maintainer.
 
 ## Consequences
 
-- A `quint-part` leg or `quint` join job that reaches 1170 s fails directly in CI and turns
-  `check` red, naming the job or part, elapsed seconds and limit, while keeping its
-  uploaded receipt intact and letting "Re-run failed jobs" re-run only the failed leg.
+- A `quint-part` leg or `quint` join job that gets to its last step at 1170 s or more fails
+  there and turns `check` red, naming the job or part, elapsed seconds and limit. The check
+  does not interrupt a run: a solver still going at 1170 s runs on until it returns or the
+  30-minute timeout cancels the job, and a step that fails earlier fails the job before the
+  check. A leg the check fails keeps its uploaded receipt intact, and "Re-run failed jobs"
+  re-runs only the failed leg.
 - New properties can be placed in Allium section order in `quint/pachinko.qnt` without
   triggering positional collisions; an unmeasured new property defaults conservatively to
   the dearest listed cost and lands in a light shard until measured.

@@ -1018,7 +1018,7 @@ def list_receipt_paths(receipts_dir):
 
 
 def check_join_digests_and_bounds(receipts, expected_digests, bounds_map):
-    """Check 1: model, bounds, runner, helper digests and each run's instance bound."""
+    """Check 1: model, bounds, costs, runner, helper digests and each run's instance bound."""
     for receipt in receipts:
         path = receipt["path"]
         for key in DIGEST_KEYS:

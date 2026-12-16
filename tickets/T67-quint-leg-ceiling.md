@@ -65,7 +65,8 @@ Drafted by T48 on 2026-12-11 at the maintainer's request (T48's Stop 2). Facts a
   ruling. Decision 0022 forbids each of them as a way to make a leg fit.
 - No hand-listed shards.
 - No change to what is checked. Every property, witness and mutant still runs once, and
-  the join's checks stay as they are, apart from the ceiling.
+  the join's checks stay as they are, apart from what Q3's ruling added: the `costs`
+  digest, receipt version 2 and the check of the cost cut.
 - No change to T56's change-set logic.
 
 ## Files touched
@@ -77,6 +78,7 @@ this list lacks.
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | shared, own lines | The ceiling where Stop 1 puts it: a step timeout, a start-time step plus post-upload ceiling step (with `overwrite: true` on `upload-artifact`), or the join's input; plus a test step in `documents` if Stop 1 adds a new gate |
 | `Justfile` | shared, own lines | Any new recipe the ceiling check or test gate runs, and updated `verify-quint*` comments |
+| `quint/verify.txt` | shared, own lines, comments only | The comment on how the pass is cut, which decision 0031 made false; no bound or shard count changes |
 | `scripts/verify-quint-model.py` | shared, own lines | A tested elapsed-time ceiling subcommand (option (c)) or the join's single-part ceiling check (option (b)); a cost-aware cut only if Stop 1 asks for one |
 | `scripts/verify-quint.sh` | shared, own lines | Only if Stop 1 puts the ceiling in the join or rules a cost-aware cut |
 | `scripts/check-quint.sh` | shared, own lines | Run `scripts/tests/test_verify_quint*.py` under gate 21, if Stop 1 puts the helper tests in gate 21 before QM23 merges |
@@ -109,6 +111,8 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
 2. **Stop 1: where the ceiling lives, and the cut.** Put one row per option to the
    maintainer, with the recommendation first:
    - **Ceiling.**
+     - A last step in each job, after the receipt upload, that checks the time since the
+       job's first step (option 1C, ruled).
      - A step-level `timeout-minutes` on the verify step, set to 20 minus the measured
        setup.
      - The join refuses any receipt whose `seconds` reach the ceiling less the setup
@@ -125,9 +129,20 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
 
    **Adversarial review** (`CONVENTIONS.md` §14): the whole diff, both lenses.
 4. **Prove it in CI.** Ask for each run first.
-   - A dispatch on the branch shows every leg green under the ceiling.
-   - A negative control shows the ceiling fail: lower the ceiling for one throwaway
-     commit, and say in the hand-back that it was reverted.
+   - A dispatch on the branch shows every leg green under the ceiling. Record each leg's
+     whole-job time, the run's URL and its commit, and set the slowest leg beside the
+     positional cut's `pass-17of22` in step 1 (637 s least, 814 s median, 1018 s largest
+     over eleven runs). Under 637 s the slowest leg beat every one of those runs, and Q3's
+     condition is met. At 637 s or more one run does not settle it, and the figures go to
+     the maintainer, who rules whether the cut stays.
+   - A negative control shows the ceiling fail. One throwaway commit lowers
+     `LEG_CEILING_SECONDS` in `scripts/verify-quint-model.py` and
+     `EXPECTED_CEILING_SECONDS` in `scripts/tests/test_verify_quint_ceiling.py` to the same
+     value, between the fastest and slowest legs of the first dispatch and above 51 (a
+     test needs 51 s to pass), so `documents` stays green. Record the URL, the commit,
+     `documents` and every other gate job green, at least one leg failed at
+     `Check job elapsed ceiling` with its `FAILED` line, `quint` skipped and `check`
+     failed. Say in the hand-back that the commit was reverted.
 5. **Close.** Set `status: done` here and in `tickets/README.md`, and write the hand-back
    notes. Before the closing review, fetch and merge `origin/quint-spec`, and run
    `just check`, plus `just verify-quint` if `quint/` or the Quint scripts changed.
@@ -169,7 +184,7 @@ Context re-read against `9fd59fc`. What moved:
 
 - T56 landed decision 0028 and the mutant shards: `quint/verify.txt` holds
   `pass-shards=22` and `mutant-shards=3`, and the matrix has 26 legs. There is no
-  `mutants-1of1` leg any more, so the second open point below is answered.
+  `mutants-1of1` leg any more, which answers the drafted open point on its shard count.
 - `quint-part` and `quint` pass `pixi-only: 'true'`, which cut a leg's setup (step 1).
 - **No test of `scripts/verify-quint-model.py` exists at the base.** `scripts/tests/`
   holds `test_ci_quint_exempt.py` alone, and `just test-ci-changes` (gate 22) runs that
@@ -215,6 +230,8 @@ A receipt's `seconds` matches its verify step within 1 s: 103 receipts of runs
 The first is new since this ticket was drafted: that branch had not merged T56's mutant
 shards, and nothing reported the overrun.
 
+A run's page is `https://github.com/BiscuitBin/pachinko/actions/runs/<run>`.
+
 **Today's legs**, the six slowest over eleven runs on T56's setup (whole job, s):
 
 | Leg | Least | Median | Largest |
@@ -227,7 +244,25 @@ shards, and nothing reported the overrun.
 | `pass-16of22` | 372 | 457 | 600 |
 
 The mutant shards took 389 s at most and `witnesses` 330 s. The same leg differs by up to
-1.6 times from run to run. The join job took 51 s at most.
+2.6 times from run to run (`pass-15of22`), and `pass-17of22` by 1.6. The join job took 51 s
+at most.
+
+**The eleven runs**, with `pass-17of22`'s whole-job time in each. Head is the branch head
+the run was for; a pull request's run tests the merge commit, not the head.
+
+| Run | Event | Head | `pass-17of22` (s) |
+| --- | --- | --- | --- |
+| `49066014486` | `pull_request` | `b3d2888` | 814 |
+| `49067259730` | `workflow_dispatch` | `7a88ae0` | 695 |
+| `49068277573` | `workflow_dispatch` | `e0ef70b` | 865 |
+| `49069784853` | `pull_request` | `f2302d0` | 729 |
+| `49100169023` | `pull_request` | `4a99bad` | 651 |
+| `49101536950` | `pull_request` | `fbbd2ad` | 1000 |
+| `49661685796` | `pull_request` | `fbbd2ad` | 1018 |
+| `49669348897` | `pull_request` | `23f2ebb` | 830 |
+| `49670131570` | `pull_request` | `169dba5` | 689 |
+| `49672180618` | `pull_request` | `c43f9ec` | 637 |
+| `49675910377` | `pull_request` | `9fd59fc` | 884 |
 
 **What a cost-aware cut would give**, from T48's 44 single-property times at `328b143`
 (one Mac, 5197 s in all, the dearest 298 s), summing each shard:
@@ -355,7 +390,62 @@ exit 0
 
 ### Adversarial review (T67-1)
 
-MANAGER TO RUN.
+- **Reviewers.** Codex with `-m gpt-6.2-sol`, read-only, one run for each lens
+  (conformance and breakage), over `origin/quint-spec...c1f231d`.
+- **Triage and fixes.** One separate subagent, neither a reviewer nor the builder, triaged
+  every finding and then applied the fixes as the only writer. The verdicts are in
+  `ai_tmp/review/T67-1/verdicts.md`.
+- **Counts.** 24 findings: 23 valid (8 of them in part) and 1 invalid. 17 of the valid are
+  fixed here and 6 are handed back. The breakage reviewer rated B01 and B02 high. Triage
+  rated both medium: the tree enforces the limit, and a wrong QM23 merge refuses loudly.
+  So no valid finding is high, and §14 asks for no second round.
+
+| Finding | Verdict | Reason | Outcome |
+| --- | --- | --- | --- |
+| C01, B08 | valid, medium | The helper test pinned 47 properties, so an unmeasured one, which Q3 allows, failed gate 21. | Fixed in the test |
+| C02, B01 | valid (B01 in part), medium | The workflow test accepted an appended `\|\| true`, an echoed command and a refreshed start time. The workflow itself is right. | Fixed: the test pins both steps exactly |
+| C03 | valid, medium | Step 4 recorded nothing that could settle Q3's condition. | Fixed in step 4 |
+| C04 | valid, medium | Lowering the helper's limit alone turned `documents` red too. | Fixed in the test and step 4 |
+| C05 | valid, low | `quint/verify.txt`, comments only, was not in Files touched. | Fixed: row added |
+| C06 | valid, low | The options, a non-goal and the open points were stale after Stop 1. | Fixed in this ticket |
+| C07 | valid, low | The measurements lacked run links, and 1.6 times understated the spread. | Fixed here and in decision 0031 |
+| C08 | valid, low | Decision 0031 overstated when the ceiling check runs and what it prints. | Fixed in decision 0031 |
+| C09 | valid in part, low | A docstring left out `costs`, and decision 0031 said `partition` reads receipts. | Fixed in both |
+| C10 | valid, low | The Quint series guide describes version-1 receipts and the positional cut. | Handed back |
+| C11 | valid, low | QM06 and QM07 compare a local run with the `quint` job's timeout. | Handed back |
+| C12 | valid in part, low | The how-to left out the cost table's upkeep, and the reference its exact format. | Fixed in both pages |
+| C13, B11 | valid (B11 in part), low | Decision 0022 and the quality-gates page misstated what gate 21 and `check-clean` cover. | Fixed in both pages |
+| B02 | valid, medium | QM23's branch conflicts with this one. A wrong resolution refuses loudly. | Handed back |
+| B03 | invalid | Q2 ruled the 30 s buffer, and decision 0031 records this limit. | None |
+| B04 | valid in part, low | Once a second suite exists, an empty ceiling suite would pass gate 21. | Handed back |
+| B05 | valid in part, low | `join` without `--costs` skips the cost-cut check. Nothing in the tree calls it. | Handed back |
+| B06 | valid in part, low | The cut reads the cost table before it is hashed, and nothing rechecks it. | Handed back |
+| B07 | valid in part, low | `overwrite: true` hides a part listed twice in the matrix. | Fixed: the test refuses a repeat |
+| B09 | valid, low | No test told source order from alphabetical order on equal costs. | Fixed: test added |
+| B10 | valid, low | Python could use another temporary directory than the one the gate checks. | Fixed in `scripts/check-quint.sh` |
+
+#### Handed back
+
+- **QM23** (`ticket/qm23-two-lease-mutant-on-walk`; for whichever of the two branches
+  merges second; B02, B04, B05 and B06). Merging T67 and QM23 conflicts in
+  `scripts/verify-quint.sh`, `scripts/verify-quint-model.py`, `scripts/check-quint.sh`,
+  `Justfile`, the `fix-quality` skill and six documentation files. Keep five digest keys
+  (`model`, `bounds`, `costs`, `runner`, `helper`): put `costs` in QM23's early `digests`
+  call, with the `property-costs.txt` checks above it, and in `recheck_inputs`, which also
+  closes the gap between the cut reading the cost table and its digest. Move QM23's
+  fixtures to `verify-quint-receipt 2` with a `costs` line and a `property-costs.txt` in
+  each scratch model, pass `join --costs`, and then delete the `join` form without
+  `--costs`, which checks coverage but not the cost cut. `scripts/check-quint.sh` must
+  require both `test_verify_quint_ceiling.py` and `test_verify_quint_model.py`, refuse
+  either if it yields no test, and keep the `TMPDIR` assignment on the `python` line.
+- **The Quint series guide** (C10). `.scratch/quint-model/README.md` still says receipts
+  are `verify-quint-receipt 1`, and its QM15 row says the pass is cut by position; decision
+  0031 made them version 2 and cut by measured cost.
+- **QM06 and QM07** (C11). Claim 12 of
+  `.scratch/quint-model/QM06-ack-nack-renew-lease-end.md` and of
+  `.scratch/quint-model/QM07-deferral.md` compares the whole local recipe with the `quint`
+  job's `timeout-minutes`. Compare each CI leg's whole-job time with the 1170 s ceiling
+  instead (decision 0031).
 
 ### The CI runs (step 4)
 
@@ -368,7 +458,5 @@ MANAGER TO RUN.
 
 ## Open points
 
-- Whether T56's Stop 1 has already moved the shard count or the cut. Read what T56
-  merged before step 1.
-- The `mutants-1of1` leg took 977 s on T48's run, against 709 s at the base, and grows
-  with every mutant. Whether it needs a shard count of its own is a question for Stop 1.
+None. T56 left `pass-shards=22` as it was and cut the mutants into three shards, so there
+is no `mutants-1of1` leg; Stop 1 ruled the cut (Q3).

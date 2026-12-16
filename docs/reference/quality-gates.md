@@ -347,8 +347,9 @@ and `check-quint-ceiling`, and `quint` runs `verify-quint-join` (running no `ver
 `check-quint-ceiling`, none of which `just check`
 runs; and each gate job that runs recipes runs `check-clean` after them (a `quint-part`
 leg then uploads its receipt and runs `check-quint-ceiling`, and `quint` runs
-`check-quint-ceiling`), so a recipe that leaves a change `git status` shows, or an untracked file, fails
-in CI; `just check` also compares each file's bytes before and after. Past the composite
+`check-quint-ceiling`), so a recipe that leaves a change `git status` shows, or an untracked
+file, fails in CI (except `check-quint-ceiling`, which is ruled the last step, comes after
+`check-clean` and writes nothing); `just check` also compares each file's bytes before and after. Past the composite
 setup action, `changes`'s git worktree and `cmp` check, `quint-part`'s and `quint`'s
 pre-checkout `date +%s` start-time step, and `image`'s Docker
 steps, nothing in `ci.yml` runs a command that does not exist in the `Justfile`.

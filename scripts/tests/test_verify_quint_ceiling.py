@@ -20,9 +20,26 @@ CHECK_QUINT = os.path.join(REPO_ROOT, "scripts", "check-quint.sh")
 CI_WORKFLOW = os.path.join(REPO_ROOT, ".github", "workflows", "ci.yml")
 JUSTFILE = os.path.join(REPO_ROOT, "Justfile")
 MODEL_QNT = os.path.join(REPO_ROOT, "quint", "pachinko.qnt")
+BOUNDS = os.path.join(REPO_ROOT, "quint", "verify.txt")
 PROPERTY_COSTS = os.path.join(REPO_ROOT, "quint", "property-costs.txt")
 
 EXPECTED_CEILING_SECONDS = 1170
+
+START_STEP = {
+    "name": "Record job start time",
+    "run": 'date +%s > "$RUNNER_TEMP/quint-job-start"',
+}
+CEILING_STEPS = {
+    "quint-part": {
+        "name": "Check job elapsed ceiling",
+        "run": 'just check-quint-ceiling "$PART" "$RUNNER_TEMP/quint-job-start"',
+        "env": {"PART": "${{ matrix.part }}"},
+    },
+    "quint": {
+        "name": "Check job elapsed ceiling",
+        "run": 'just check-quint-ceiling quint "$RUNNER_TEMP/quint-job-start"',
+    },
+}
 
 
 def run_helper(*args):
@@ -179,14 +196,17 @@ def validate_ci_ceiling_wiring(text):
         if len(steps) < 3:
             raise AssertionError(f"{job_name} has too few steps: {len(steps)}")
 
-        first = steps[0]
-        if "if" in first or "continue-on-error" in first:
-            raise AssertionError(f"{job_name} first step has if or continue-on-error")
-        first_run = first.get("run", "")
-        if "date +%s" not in first_run or "$RUNNER_TEMP/quint-job-start" not in first_run:
+        if steps[0] != START_STEP:
+            raise AssertionError(f"{job_name} first step must be {START_STEP!r}, got {steps[0]!r}")
+        if steps[-1] != CEILING_STEPS[job_name]:
             raise AssertionError(
-                f"{job_name} first step must write date +%s to $RUNNER_TEMP/quint-job-start, "
-                f"got {first!r}"
+                f"{job_name} last step must be {CEILING_STEPS[job_name]!r}, got {steps[-1]!r}"
+            )
+        start_file_steps = [i for i, step in enumerate(steps) if "quint-job-start" in str(step)]
+        if start_file_steps != [0, len(steps) - 1]:
+            raise AssertionError(
+                f"{job_name}: only the first and last steps may name quint-job-start, "
+                f"got steps {start_file_steps}"
             )
 
         checkout_indices = [
@@ -195,21 +215,7 @@ def validate_ci_ceiling_wiring(text):
         if not checkout_indices or checkout_indices[0] <= 0:
             raise AssertionError(f"{job_name} start-time step must come before actions/checkout")
 
-        last = steps[-1]
-        if "if" in last or "continue-on-error" in last:
-            raise AssertionError(f"{job_name} last step has if or continue-on-error")
-        last_run = last.get("run", "")
-        if "just check-quint-ceiling" not in last_run or "$RUNNER_TEMP/quint-job-start" not in last_run:
-            raise AssertionError(
-                f"{job_name} last step must run just check-quint-ceiling with "
-                f"$RUNNER_TEMP/quint-job-start, got {last!r}"
-            )
-
         if job_name == "quint-part":
-            if '"$PART"' not in last_run or last.get("env", {}).get("PART") != "${{ matrix.part }}":
-                raise AssertionError(
-                    f"quint-part last step must pass $PART via env.PART, got {last!r}"
-                )
             upload_indices = [
                 i
                 for i, step in enumerate(steps)
@@ -234,8 +240,6 @@ def validate_ci_ceiling_wiring(text):
             if not verify_indices or not clean_indices or not (verify_indices[0] < clean_indices[0] < upload_idx):
                 raise AssertionError("quint-part must run verify-quint-part, check-clean, then upload-artifact")
         else:
-            if "just check-quint-ceiling quint " not in last_run:
-                raise AssertionError(f"quint last step must name 'quint', got {last!r}")
             join_indices = [
                 i for i, step in enumerate(steps) if "just verify-quint-join" in step.get("run", "")
             ]
@@ -260,7 +264,7 @@ class TestCeilingSubcommand(unittest.TestCase):
         self.assertEqual(
             found.get("LEG_CEILING_SECONDS"),
             EXPECTED_CEILING_SECONDS,
-            "scripts/verify-quint-model.py must define LEG_CEILING_SECONDS = 1170",
+            f"scripts/verify-quint-model.py must define LEG_CEILING_SECONDS = {EXPECTED_CEILING_SECONDS}",
         )
 
     def test_justfile_exposes_check_quint_ceiling_recipe(self):
@@ -277,7 +281,7 @@ class TestCeilingSubcommand(unittest.TestCase):
             start_epoch = 1700000000
             write_text(start_file, f"{start_epoch}\n")
 
-            for elapsed in (0, 1169):
+            for elapsed in (0, EXPECTED_CEILING_SECONDS - 1):
                 res = run_helper(
                     "ceiling",
                     "pachinko_walk.pass-17of22",
@@ -288,9 +292,9 @@ class TestCeilingSubcommand(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, f"elapsed {elapsed} should pass: {res.stdout}")
                 self.assertIn("pachinko_walk.pass-17of22", res.stdout)
                 self.assertIn(f"{elapsed} s", res.stdout)
-                self.assertIn("1170 s", res.stdout)
+                self.assertIn(f"{EXPECTED_CEILING_SECONDS} s", res.stdout)
 
-            for elapsed in (1170, 1171):
+            for elapsed in (EXPECTED_CEILING_SECONDS, EXPECTED_CEILING_SECONDS + 1):
                 res = run_helper(
                     "ceiling",
                     "pachinko_walk.pass-17of22",
@@ -302,13 +306,13 @@ class TestCeilingSubcommand(unittest.TestCase):
                 self.assertTrue(res.stdout.startswith("verify-quint: FAILED:"), res.stdout)
                 self.assertIn("pachinko_walk.pass-17of22", res.stdout)
                 self.assertIn(f"{elapsed} s", res.stdout)
-                self.assertIn("1170 s", res.stdout)
+                self.assertIn(f"{EXPECTED_CEILING_SECONDS} s", res.stdout)
 
             join_ok = run_helper("ceiling", "quint", start_file, "--now", str(start_epoch + 51))
             self.assertEqual(join_ok.returncode, 0, join_ok.stdout)
             self.assertIn("quint", join_ok.stdout)
             self.assertIn("51 s", join_ok.stdout)
-            self.assertIn("1170 s", join_ok.stdout)
+            self.assertIn(f"{EXPECTED_CEILING_SECONDS} s", join_ok.stdout)
 
     def test_refuses_missing_symlink_empty_malformed_and_future_start_time(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -375,7 +379,7 @@ class TestCeilingSubcommand(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout)
 
             over_file = os.path.join(tmp, "over")
-            write_text(over_file, f"{now - 1170}\n")
+            write_text(over_file, f"{now - EXPECTED_CEILING_SECONDS}\n")
             res = run_helper("ceiling", "quint", over_file)
             self.assertEqual(res.returncode, 1, res.stdout)
             self.assertIn("ceiling", res.stdout)
@@ -392,6 +396,9 @@ class TestCiWorkflowCeilingWiring(unittest.TestCase):
         with open(CI_WORKFLOW, encoding="utf-8") as handle:
             text = handle.read()
         validate_ci_ceiling_wiring(text)
+        parts = re.findall(r"(?m)^          - (pachinko_walk\.\S+)$", text)
+        self.assertTrue(parts, "no quint-part matrix entry found")
+        self.assertEqual(len(parts), len(set(parts)), "a quint-part matrix entry is listed twice")
 
     def test_ci_wiring_validator_catches_regressions(self):
         good = """jobs:
@@ -429,7 +436,17 @@ class TestCiWorkflowCeilingWiring(unittest.TestCase):
 """
         validate_ci_ceiling_wiring(good)
 
+        leg_run = 'run: just check-quint-ceiling "$PART" "$RUNNER_TEMP/quint-job-start"'
+        join_run = 'run: just check-quint-ceiling quint "$RUNNER_TEMP/quint-job-start"'
         mutants = [
+            ("leg ceiling || true", good.replace(leg_run, leg_run + " || true")),
+            ("join ceiling echoed", good.replace(join_run, "run: echo '" + join_run[5:] + "'")),
+            ("start time refreshed", good.replace(
+                "      - name: Check job elapsed ceiling\n",
+                '      - run: date +%s > "$RUNNER_TEMP/quint-job-start"\n'
+                "      - name: Check job elapsed ceiling\n",
+                1,
+            )),
             ("missing overwrite", good.replace("          overwrite: true\n", "")),
             ("if on start step", good.replace("      - name: Record job start time\n", "      - name: Record job start time\n        if: always()\n", 1)),
             ("continue-on-error on ceiling", good.replace("      - name: Check job elapsed ceiling\n", "      - name: Check job elapsed ceiling\n        continue-on-error: true\n", 1)),
@@ -467,6 +484,7 @@ class TestCiWorkflowCeilingWiring(unittest.TestCase):
         ]
         for label, bad_yaml in mutants:
             with self.subTest(label=label):
+                self.assertNotEqual(bad_yaml, good)
                 with self.assertRaises(AssertionError):
                     validate_ci_ceiling_wiring(bad_yaml)
 
@@ -637,28 +655,28 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
                     self.assertNotIn("usage:", res.stdout)
                     self.assertIn(want, res.stdout)
 
-    def test_real_property_costs_table_covers_all_47_properties(self):
-        self.assertTrue(os.path.isfile(PROPERTY_COSTS), "quint/property-costs.txt is missing")
-        self.assertFalse(os.path.islink(PROPERTY_COSTS), "quint/property-costs.txt must not be a symlink")
+    def test_equal_costs_follow_source_order_not_the_alphabet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            props_file = os.path.join(tmp, "props")
+            costs_file = os.path.join(tmp, "property-costs.txt")
+            out_dir = os.path.join(tmp, "cut")
+            os.mkdir(out_dir)
+            write_text(props_file, "Z\nA\n")
+            write_text(costs_file, "A 10\nZ 10\n")
+            res = run_helper("cut", "--costs", costs_file, props_file, "2", out_dir)
+            self.assertEqual(res.returncode, 0, res.stdout)
+            self.assertEqual(read_lines(os.path.join(out_dir, "1")), ["Z"])
+            self.assertEqual(read_lines(os.path.join(out_dir, "2")), ["A"])
+
+    def test_real_property_costs_table_cuts_the_real_model(self):
+        # No count, cost or sum is pinned: decision 0031 lets a property stay
+        # unmeasured, and a re-timed row is not a defect. `cut` itself refuses a
+        # row that names no property of the model.
         props = extract_model_properties(MODEL_QNT)
-        self.assertEqual(len(props), 47)
-
-        costs = {}
-        with open(PROPERTY_COSTS, encoding="utf-8") as handle:
-            for line in handle:
-                stripped = line.rstrip("\n")
-                if not stripped or stripped.startswith("#"):
-                    continue
-                name, value = stripped.split(" ")
-                self.assertNotIn(name, costs)
-                costs[name] = int(value)
-
-        self.assertEqual(set(costs.keys()), set(props))
-        self.assertEqual(costs["PublishRefusals_RankOutOfRange"], 56)
-        self.assertEqual(costs["HeldSetStableUntilLeaseEnds"], 298)
-        self.assertEqual(costs["PublishRefusals_EqualRank"], 140)
-        self.assertEqual(costs["LeaseActionRefusals_LeaseNotActive"], 75)
-        self.assertEqual(costs["LeaseActionRefusals_LeaseNotYours"], 69)
+        self.assertGreater(len(props), 0)
+        with open(BOUNDS, encoding="utf-8") as handle:
+            shards = re.findall(r"(?m)^pachinko_walk pass-shards=([1-9][0-9]*)$", handle.read())
+        self.assertEqual(len(shards), 1)
 
         with tempfile.TemporaryDirectory() as tmp:
             props_file = os.path.join(tmp, "props")
@@ -666,19 +684,12 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             os.mkdir(out_dir)
             write_text(props_file, "\n".join(props) + "\n")
 
-            res = run_helper("cut", "--costs", PROPERTY_COSTS, props_file, "22", out_dir)
+            res = run_helper("cut", "--costs", PROPERTY_COSTS, props_file, shards[0], out_dir)
             self.assertEqual(res.returncode, 0, res.stdout)
 
-            shard_paths = [os.path.join(out_dir, str(k)) for k in range(1, 23)]
+            shard_paths = [os.path.join(out_dir, str(k)) for k in range(1, int(shards[0]) + 1)]
             part_res = run_helper("partition", props_file, *shard_paths)
             self.assertEqual(part_res.returncode, 0, part_res.stdout)
-
-            shard_sums = []
-            for path in shard_paths:
-                names = read_lines(path)
-                self.assertGreater(len(names), 0)
-                shard_sums.append(sum(costs[n] for n in names))
-            self.assertEqual(max(shard_sums), 298)
 
 
 class TestReceiptCostsDigestAndJoin(unittest.TestCase):
@@ -934,6 +945,7 @@ class TestGate21CheckQuintDiscovery(unittest.TestCase):
         self.assertIn("test_verify_quint*.py", text)
         self.assertIn("scripts/tests/test_verify_quint_ceiling.py", text)
         self.assertIn("scripts/tests/test_verify_quint_ceiling.py is missing", text)
+        self.assertIn('TMPDIR="${TMPDIR:-/tmp}" python -I -B -c', text)
 
     def test_runner_wires_property_costs_into_cut_digests_and_join(self):
         with open(RUNNER, encoding="utf-8") as handle:

@@ -271,9 +271,10 @@ And seeded mutants that the checker catches: each mutant typechecks and is caugh
 the one property it names, a property the unchanged model's pass shows to hold
 through the same instance at the same bound. An error or a deadlock is not a catch,
 and neither is a violation of another property; a pass through one instance says
-nothing of another. Gate 21, `just check-quint`, proves only that every module under
-`quint/` typechecks with the installed CLI, which it holds to the pin by the version
-the package records. The rest is `just verify-quint` (or its split into
+nothing of another. Of the model, gate 21, `just check-quint`, proves only that every
+module under `quint/` typechecks with the installed CLI, which it holds to the pin by
+the version the package records; it also runs the helper's offline unit tests
+([decision 0031](0031-quint-cost-cut-and-ceiling.md)). The rest is `just verify-quint` (or its split into
 `just verify-quint-part` and `just verify-quint-join`), below, which CI runs in
 `quint-part` and `quint` and no `just check` gate does, so a green `just check` alone
 still says nothing about what the model verifies.

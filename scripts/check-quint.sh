@@ -108,7 +108,7 @@ odd_tests=$(find scripts/tests \( -type l -o \( -name 'test_verify_quint*.py' ! 
     fail "scripts/tests/ holds a symlink or non-regular test file: $odd_tests"
 [ -f scripts/tests/test_verify_quint_ceiling.py ] ||
     fail "scripts/tests/test_verify_quint_ceiling.py is missing"
-helper_tests=$(python -I -B -c '
+helper_tests=$(TMPDIR="${TMPDIR:-/tmp}" python -I -B -c '
 import os, re, sys, unittest
 for root, _, files in os.walk("scripts/tests"):
     for name in sorted(files):
