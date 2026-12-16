@@ -3,8 +3,8 @@
 # property: PublishRefusals_EqualRank
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -383,7 +383,7 @@
-       RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+@@ -429,7 +429,7 @@
+       InvalidRecordName({ pocket_key: pocket_key, record_key: record_key })
      else if (s.records.keys().contains((pocket_key, record_key))) {
        if (s.records.get((pocket_key, record_key)).rank == rank)
 -        EqualRank({ pocket_key: pocket_key, record_key: record_key, rank: rank })
