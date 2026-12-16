@@ -43,16 +43,18 @@
 --   Pocket: one entry of the queue, named by a pocket key; owns its records.
 --     valid_pocket_key(pocket_key) is a black box defined by reference as
 --     valid_record_name(pocket_key, "x"). Decided by the maintainer on
---     2026-12-10 and 2026-12-15 (decision 0030).
+--     2026-12-15 (by-reference form, decision 0030; grammar on 2026-12-10).
 --   Record: the one slot a record key has in a pocket, carrying the latest
 --     rank and payload. valid_record_name(pocket_key, record_key) is a
---     black box: whether pocket_key is one or more non-empty '/'
---     segments, record_key is one non-empty segment containing no '/',
---     pocket_key + '/' + record_key is at most 1,024 UTF-8 bytes,
---     neither contains NUL, CR or LF, no segment of either is '.' or
---     '..', and nothing is normalised. Percent-encoding on the wire is
+--     black box: whether both keys have a UTF-8 encoding, pocket_key is
+--     one or more non-empty '/' segments, record_key is one non-empty
+--     segment containing no '/', pocket_key + '/' + record_key is at most
+--     1,024 UTF-8 bytes, neither contains NUL, CR or LF, no segment of
+--     either is '.' or '..', and nothing is normalised (it is false when
+--     either key has no UTF-8 encoding). Percent-encoding on the wire is
 --     outside this module. Decided by the maintainer on 2026-12-10
---     (decision 0030). Never message.
+--     (grammar) and 2026-12-15 (UTF-8 encodability, decision 0030). Never
+--     message.
 --   Rank: the publisher-supplied order between the versions of one key;
 --     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
 --     a black box: whether rank is between -9223372036854775808 and
@@ -532,8 +534,10 @@ rule StartDeployment {
 -- record name matches no rule and is refused as InvalidRecordName, each
 -- before any success rule (including DropStalePublish) and before
 -- EqualRank, leaving the queue and queue.latest unchanged
--- (PublishRefusals). Decided by the maintainer on 2026-12-05 (rank),
--- 2026-12-10 and 2026-12-15 (record name, decision 0030).
+-- (PublishRefusals). Decided by the maintainer on 2026-12-05 (rank
+-- bound), 2026-12-10 (rank guard first, T48 Stop 1; record-name grammar
+-- and InvalidRecordName, decision 0030) and 2026-12-15 (guard form,
+-- decision 0030).
 --
 -- The stored rank is record.rank whatever the record's state: queued, or
 -- held and unsettled, acked or nacked. A key acked or nacked under a lease
@@ -883,11 +887,12 @@ rule PullClaimsNothing {
 -- LeaseNotYours (LeaseActionRefusals).
 --
 -- Ack and nack also carry pocket_key beside record_key and require
--- pocket.key = pocket_key (the lease's own pocket): an ack or nack naming
--- another pocket, even for a record_key the lease holds, matches no rule
--- and is refused as RecordNotHeld, leaving the mark and expires_at
--- unchanged (LeaseActionRefusals). Decided by the maintainer on
--- 2026-12-10 and 2026-12-15 (decision 0030).
+-- pocket.key = pocket_key (the lease's own pocket): under the caller's
+-- own active lease, an ack or nack naming another pocket, even for a
+-- record_key the lease holds, matches no rule and is refused as
+-- RecordNotHeld, leaving the mark and expires_at unchanged
+-- (LeaseActionRefusals). Decided by the maintainer on 2026-12-10 and
+-- 2026-12-15 (decision 0030).
 --
 -- An ack or a nack marks the held record and removes nothing. The record
 -- stays in the held set, at the rank and payload it was handed out with,
@@ -1773,17 +1778,18 @@ surface Consuming {
         -- ack or a nack marks only the version handed out.
 
     @guarantee ExpiryRecoversWithinTtl
-        -- A consumer id whose pulls, acks, nacks and renewals all stop
-        -- loses its lease at the first tick whose time is at or after the
-        -- lease's expires_at: lease_ttl after the last of them, plus the
-        -- wait for that tick. A late pull, ack, nack or renew processed
-        -- before that tick extends the lease instead, and the lease
-        -- then lapses at the first tick at or after the extended
-        -- expires_at. When that tick ends, the lease's unsettled records
-        -- and the versions deferred behind its held ones are queued
-        -- and, unless the lapse parks the pocket, are pullable again at
-        -- once. A pocket left with no records has nothing to recover;
-        -- it parks at the threshold like any other, and below it
+        -- A consumer id whose pulls, accepted acks, accepted nacks and
+        -- accepted renewals all stop loses its lease at the first tick
+        -- whose time is at or after the lease's expires_at: lease_ttl
+        -- after the last of them, plus the wait for that tick. A late
+        -- pull, or an accepted ack, nack or renew processed before that
+        -- tick extends the lease instead, and the lease then lapses at
+        -- the first tick at or after the extended expires_at. When that
+        -- tick ends, the lease's unsettled records and the versions
+        -- deferred behind its held ones are queued and, unless the lapse
+        -- parks the pocket, are pullable again at once. A pocket left
+        -- with no records has nothing to recover; it parks at the
+        -- threshold like any other, and below it
         -- LeaseExpiryIdlesEmptyPocket says where it goes.
 
     timeout:

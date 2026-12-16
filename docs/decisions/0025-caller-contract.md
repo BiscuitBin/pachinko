@@ -27,10 +27,10 @@ across all rows of `POST /records` before any row applies while `equal_rank` sta
 outcome in 200); (2) `Ack` and `Nack` gain `pocket_key` across the specification, library,
 double and wire (required on the wire, 400 `bad_request` when missing), keeping the four
 lease refusals and their order (`LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`,
-`MarkConflict`), with a mismatched or malformed `pocket_key` answered by `RecordNotHeld`
-(404 `record_not_held`, carrying both submitted keys, as does `MarkConflict`, while `Marked`
-keeps its fields); and (3) Rust's `PublishError::EqualRank` gains `pocket_key`. Everything
-else of this contract stands.
+`MarkConflict`), with a mismatched or malformed decoded `pocket_key` under the caller's own
+active lease answered by `RecordNotHeld` (404 `record_not_held`, carrying both submitted
+keys, as does `MarkConflict`, while `Marked` keeps its fields); and (3) Rust's
+`PublishError::EqualRank` gains `pocket_key`. Everything else of this contract stands.
 
 ## Context
 
@@ -1756,7 +1756,10 @@ one stated under "The contract as decided":
   is an `Integer`. An ended lease may be forgotten once the outcome that ends it is over.
 - **The named refusals and their order.** `ConfigRefused` of the start rule; `RankOutOfRange`,
   then `EqualRank`, of a publish; `LeaseNotActive`, then `LeaseNotYours`, of every lease action;
-  then `RecordNotHeld`, then `MarkConflict`, of an ack or a nack. A pull has none.
+  then `RecordNotHeld`, then `MarkConflict`, of an ack or a nack. A pull has none. Note of
+  2026-12-15: [decision 0030](0030-record-names-and-put-route.md) inserts `InvalidRecordName`
+  between `RankOutOfRange` and `EqualRank` on publish and carries `pocket_key` on ack and nack
+  under `RecordNotHeld`.
 - **How the module states them.** An answer is an emission. A refusal is named and ordered in a
   `@guarantee` on the surface that provides the trigger. A lease action carries the lease's id,
   and the rule looks the lease up.

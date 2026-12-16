@@ -32,9 +32,10 @@ segment or byte-length rules. On the wire, single publish used
 which forced callers to percent-encode `/` as `%2F` whenever a folder-style `pocket_key`
 such as `my-bucket/2026/invoices` contained slashes, accepted an empty `pocket_key` while
 rejecting an empty `record_key` with an empty `404 Not Found`, and capped encoded request
-targets at HTTP/1.1's 65,534 bytes (`414 URI Too Long`), whereas batch `POST /records`,
-`crates/libpachinko` and `double/` accepted empty keys, NUL bytes, `/` inside `record_key`
-and keys past 65,534 bytes.
+targets at 65,534 bytes (`414 URI Too Long`, the limit of the pinned `hyper` and `http`
+crates rather than HTTP/1.1 itself), whereas batch `POST /records`, `crates/libpachinko`
+and `double/` accepted empty keys, NUL bytes, `/` inside `record_key` and keys past
+65,534 bytes.
 
 In the service's router (`matchit` 0.8.4 under `axum` 0.8.9), catch-all parameters
 (`{*name}`) are permitted only at the end of a route and match only a non-empty tail, so
@@ -91,23 +92,26 @@ model domain) awaiting timing evidence.
 ### Open details (ruled 2026-12-15, `tickets/T60-record-names-and-put-route.md` Stop 1)
 
 - **Q1, specification form (2026-12-15): "Guard + 4 invariants".** Vocabulary (`Record`)
-  states the black-box predicate `valid_record_name(pocket_key, record_key)` once, and
+  states the black-box predicate `valid_record_name(pocket_key, record_key)` once (grammar
+  ruled 2026-12-10; false when either key has no UTF-8 encoding, ruled 2026-12-15), and
   Vocabulary (`Pocket`) defines `valid_pocket_key(pocket_key)` by reference as
-  `valid_record_name(pocket_key, "x")` so the grammar is written once with no separate
-  1,022-byte rule. All five `Publish` rules require `valid_record_name(pocket_key,
-  record_key)` second (`.2`, directly after `valid_rank(rank)`). Four entity invariants are
-  added (`PocketKeyValid` on `Pocket`, `RecordNameValid` on `Record`,
+  `valid_record_name(pocket_key, "x")` (ruled 2026-12-15) so the grammar is written once
+  with no separate 1,022-byte rule. All five `Publish` rules require
+  `valid_record_name(pocket_key, record_key)` second (`.2`, directly after
+  `valid_rank(rank)` at `.1`, which T48 Stop 1 placed first on 2026-12-10). Four entity
+  invariants are added (`PocketKeyValid` on `Pocket`, `RecordNameValid` on `Record`,
   `SupersededRecordNameValid` on `SupersededRecord`, and `DeadLetterRecordNameValid` on
   `DeadLetter`), raising the specification from 44 to 48 invariants.
 - **Q2, `pocket_key` other than the lease's pocket on `ack` / `nack` (2026-12-15):
   "404 `record_not_held`".** Decision 0025's four lease refusals and their order
   (`LeaseNotActive` -> `LeaseNotYours` -> `RecordNotHeld` -> `MarkConflict`) stand with no
   fifth lease refusal. No record-name syntax precheck runs ahead of the lease checks, so a
-  malformed `pocket_key` or `record_key` answers `LeaseNotActive`, then `LeaseNotYours`,
-  then `RecordNotHeld`. `RecordNotHeld` (and `MarkConflict`) carry both submitted keys
-  (quoted as two escaped values, never joined with `/`, so `("a/b", "c")` and
-  `("a", "b/c")` never format alike), and `RecordNotHeld` is stated over the submitted
-  `(pocket_key, record_key)` pair.
+  malformed decoded string for `pocket_key` or `record_key` answers `LeaseNotActive`, then
+  `LeaseNotYours`, then `RecordNotHeld` (invalid JSON or a non-string field still fails
+  JSON deserialization with 400 `bad_request`). `RecordNotHeld` (and `MarkConflict`) carry
+  both submitted keys (quoted as two escaped values, never joined with `/`, so
+  `("a/b", "c")` and `("a", "b/c")` never format alike), and `RecordNotHeld` is stated over
+  the submitted `(pocket_key, record_key)` pair.
 - **Q3, layers carrying `pocket_key` on `ack` / `nack` (2026-12-15): "Every layer".**
   `docs/specs/pachinko.allium` (`Consuming`'s `provides` and `AckMarksRecord`,
   `AckRepeats`, `NackMarksRecord`, `NackRepeats` taking `pocket_key` and requiring
@@ -120,8 +124,11 @@ model domain) awaiting timing evidence.
   says which rule broke".** `PocketKey::new` and `RecordKey::new` remain infallible
   `String` wrappers so `ack` and `nack` preserve `LeaseActionRefusals` order. The library
   exports a zero-allocation validation function over borrowed strings returning a
-  `#[non_exhaustive]` error enum naming which rule broke. `Queue::publish` enforces it
-  before `EqualRank` and before reading or advancing the clock, returning
+  `#[non_exhaustive]` error enum naming the first broken rule in a documented order:
+  `pocket_key` first (non-empty, then each `/`-separated segment left to right for
+  non-empty, NUL/CR/LF and `.`/`..`), then `record_key` (non-empty, no `/`, NUL/CR/LF and
+  not `.`/`..`), then the total UTF-8 byte length (`<= 1,024`). `Queue::publish` enforces
+  it before `EqualRank` and before reading or advancing the clock, returning
   `PublishError::InvalidRecordName { pocket_key, record_key }` carrying only the two keys
   (matching `double/`'s `InvalidRecordName(pocket_key, record_key)` and T51 Q9's
   identifying-arguments rule, with no violation field on the refusal itself). In `double/`,
@@ -142,20 +149,27 @@ model domain) awaiting timing evidence.
     non-empty `records` (400) -> `--max-batch-rows` (413) -> `InvalidRecordName` across
     every row (400, 1-based `row N:`) -> base64 `payload` across every row (400, `row N:`)
     -> `--max-payload-bytes` across every row (413, `row N`) -> owner (200 with per-row
-    `equal_rank`), applying zero rows on any whole-request refusal.
+    `equal_rank`). Zero rows apply for any check that fails before the batch reaches the
+    owner; once sent to the owner, a 408 `request_timeout` may still apply if the owner
+    processes the queued command after the request times out.
   - Malformed percent escapes (`%`, `%2`, `%GG`) and non-UTF-8 decoded segments (`%FF`,
     overlong `%C0%AF`) answer 400 `bad_request` so `k%GG` never aliases `k%25GG`. A key
     whose decoded text literally contains `%2F` (`"x%2Fy"` on `POST /records`,
     `PUT /records/a/x%252Fy`) is valid.
   - `PUT /records/` is routed explicitly to answer a structured JSON 400 `bad_request`
-    after `BoundedJson` (not an empty `404 Not Found`); `PUT /records` answers 405 Method
-    Not Allowed before any body check. No route matching a non-empty tail may sit under
-    `/records/` without shadowing valid record names.
+    after the body checks (`--max-body-bytes`, content type, JSON/unknown fields and
+    `RankOutOfRange` via `BoundedJson<PublishBody>`, not an empty `404 Not Found`);
+    `PUT /records` answers 405 Method Not Allowed before any body check. A static subroute
+    under `/records/` can shadow a valid record name on `PUT /records/{*name}` (when it
+    has two or more segments or a catch-all), so no subroute matching a non-empty tail is
+    placed under `/records/`.
   - The `http` crate drops a bare `#` fragment and anything after it before the service
     sees `Uri::path()`, so [HTTP API](../reference/http-api.md) instructs callers to
     percent-encode `#` as `%23`.
   - `pocket_key` is required on `POST /leases/{lease_id}/ack` and `/nack`, answering 400
-    `bad_request` when missing.
+    `bad_request` when missing. `SettleBody` declares its fields in order `consumer_id`,
+    `pocket_key`, `record_key` (positional JSON arrays are undocumented wire forms and
+    `T72` refuses them).
   - `BATCH_ENVELOPE_BYTES` moves from 88 to 90 (minimum default `--max-body-bytes` from
     `1,398,192` to `1,398,194`), fitting the shortest valid names (`"a"`, `"k"`) with the
     longest rank literal (`-9223372036854775808`).
@@ -167,7 +181,9 @@ model domain) awaiting timing evidence.
   scenarios `S116` (`InvalidRecordName`, precedence, whole-batch precheck and raw-URI
   checks) and `S117` (`ack`/`nack` `pocket_key` matching, mismatch, missing and malformed
   keys), moving the catalog from 113 to 115 scenarios (21 `wire` scenarios), and updates
-  `S020` to valid multi-segment Unicode keys without normalisation.
+  `S020` to valid multi-segment Unicode keys without normalisation. Authorises every extra
+  file named in Stop 1 Question 6 except `.github/workflows/ci.yml`, which is excluded:
+  any re-shard of the CI workflow is a new Stop.
 - **Q8, Quint model domain (not yet ruled as of 2026-12-15):** awaiting maintainer ruling
   after the manager times candidate domains under `quint/verify.txt`; no change to `quint/`
   is recorded here until Q8 is answered, and this bullet is updated with the dated ruling
@@ -185,9 +201,11 @@ model domain) awaiting timing evidence.
   `PublishError::EqualRank` gains `pocket_key`; `LeaseActionError::RecordNotHeld` and
   `MarkConflict` carry both `pocket_key` and `record_key`.
 - **Subtree reservation and `405` on `/records/`.** Because `axum` matches paths before
-  HTTP methods, no future route matching a non-empty tail may live under `/records/`
-  without shadowing valid record names. Routing `/records/` for `PUT` causes `GET` and
-  `POST /records/` to answer `405 Method Not Allowed` instead of `404 Not Found`.
+  HTTP methods, a static subroute under `/records/` can shadow a valid record name on
+  `PUT /records/{*name}` (when it has two or more segments or a catch-all, and even a
+  single-segment static route turns `PUT` on that segment into `405` instead of `400`).
+  Routing `/records/` for `PUT` causes `GET` and `POST /records/` to answer `405 Method
+  Not Allowed` instead of `404 Not Found`.
 - **Client and proxy URI behaviour.** HTTP clients and proxies may collapse `/./` or
   `/../` or strip `#` fragments before requests reach the service. Callers must validate
   keys and percent-encode `#` as `%23` before constructing URLs; raw `TcpStream` tests pin

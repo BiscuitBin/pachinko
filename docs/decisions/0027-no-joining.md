@@ -20,8 +20,8 @@ on 2026-12-10 (`tickets/T53-pockets-as-object-storage.md` step 7) and 2026-12-15
 (`tickets/T60-record-names-and-put-route.md` Stop 1): single publish moves from
 `PUT /pockets/{pocket_key}/records/{record_key}` to `PUT /records/{*name}` (split at the last
 literal `/` with raw-path `%2F`/`%2f` refused, and `PUT /records/` answering 400
-`bad_request`). `POST /records`, no joining, publisher-free publishes and first-use consumer
-ids all stand.
+`bad_request` after the body checks). `POST /records`, no joining, publisher-free publishes
+and first-use consumer ids all stand.
 
 ## Context
 
