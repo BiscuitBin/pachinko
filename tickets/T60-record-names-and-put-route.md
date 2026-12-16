@@ -1,7 +1,7 @@
 ---
 id: T60
 title: "Land slash-delimited record names, InvalidRecordName and PUT /records/{*name} across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled)"
-status: todo
+status: done
 depends_on: [T48, T52, T53]
 parallel_with: []
 branch: ticket/t60-record-names-and-put-route
@@ -1439,12 +1439,22 @@ before).
 The full Quint run, whole, in a detached worktree at the same commit:
 
 ```text
-a4d9da2, first run
-22 of 22 property passes hold for 5 steps, 5 of 11 witnesses reached, then:
-verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:55064 could not bind
-verify-quint:   run the recipe again
-exit 1
+a4d9da2
+$ just quint-needed tree HEAD
+quint-needed: no changed paths
+verify-quint=false
+$ just verify-quint
+verify-quint: pachinko_walk: 51 properties hold for 5 steps, in 22 pass runs
+verify-quint: quint: verified in 4364 s: 1 instance, 51 properties, 11 witnesses, 42 mutants, 76 runs, 1 receipt
+exit 0
 ```
+
+It is the second run. The first, at the same commit, ended `exit 1` after the 22 pass runs and
+five witnesses: `the Apalache server Quint launched on localhost:55064 could not bind`, for which
+the recipe says to run it again. The commits after `a4d9da2` change documentation, tickets and
+the shell-fence lint with its test, none of them a Quint input. On the tree handed back
+`just quint-needed tree a4d9da2` prints `verify-quint=false`, so the run stands for it
+(`CONVENTIONS.md` §11).
 
 `just check` at `a4d9da2`: `exit 0`, last line
 `All checks passed and the worktree is unchanged.`
@@ -1460,6 +1470,10 @@ exit 1
   `DeadLetterRecordNameValid`. The header's "Not yet modelled" says so.
 - **QM10 and QM12** compare `InvalidRecordName` too. A trace now has a validity relation the
   grammar need not produce: a replay maps each trace's valid and invalid names onto real ones.
+- **T68's exemption is gone.** As its hand-back asked, `VERIFY_QUINT_EXEMPT_TICKETS` is removed
+  from `scripts/shell_fences.py`, and its test now proves that no open ticket is exempt by file
+  name (red first: `AssertionError: 0 != 1`). `CONVENTIONS.md` §11, decision 0028 and
+  `quality-gates.md` no longer name T60 as exempt.
 - **T67** merges with 51 properties and 42 mutants if it lands second. T60 changed no shard count.
 - **No number was taken** beyond decision 0030. T79 and T80 are free again.
 

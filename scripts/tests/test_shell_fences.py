@@ -118,16 +118,13 @@ class VerifyQuintGuardTests(unittest.TestCase):
         proc = run_shell_fences(self.stub_dir, doc)
         self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r}")
 
-    def test_t60_temporary_exemption_passes_and_other_ticket_fails(self) -> None:
+    def test_no_open_ticket_is_exempt_by_file_name(self) -> None:
         bare = make_ticket('```bash\njust verify-quint; echo "exit $?"\n```')
-        t60 = self.write_doc("T60-record-names-and-put-route.md", bare)
-        proc_t60 = run_shell_fences(self.stub_dir, t60)
-        self.assertEqual(proc_t60.returncode, 0, f"stderr={proc_t60.stderr!r}")
-
-        other = self.write_doc("T61-other.md", bare)
-        proc_other = run_shell_fences(self.stub_dir, other)
-        self.assertEqual(proc_other.returncode, 1)
-        self.assertIn("just verify-quint", proc_other.stderr)
+        for name in ("T60-record-names-and-put-route.md", "T61-other.md"):
+            with self.subTest(name=name):
+                proc = run_shell_fences(self.stub_dir, self.write_doc(name, bare))
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("just verify-quint", proc.stderr)
 
     def test_bare_and_broken_conditionals_fail(self) -> None:
         bad_fences = {

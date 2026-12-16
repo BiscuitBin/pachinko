@@ -287,8 +287,8 @@ enforces this one-line form on every non-comment line running the exact recipe
 `just verify-quint` (not `-part`, not `-join`, not inside a single-quoted argument;
 double-quoted text such as `log="$(just verify-quint)"` is refused) inside in-scope
 `tickets/*.md` `sh` and `bash` fences (`.scratch/` sits outside the hook's
-`^tickets/.*\.md$` scope; in-flight `T60` is temporarily exempted by filename until it
-updates or marks `status: done`).
+`^tickets/.*\.md$` scope; `T60` was exempted by filename while in flight, and its hand-back
+removed the exemption).
 
 **When a quoted green run stands.** A quoted green `just verify-quint` run at commit `C`
 stands for a later tree (on a descendant, a rebase or a sibling — no ancestry check) when
