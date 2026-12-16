@@ -277,15 +277,20 @@ async fn large_ranks_keep_full_precision_across_supersede_and_stale() {
 // obligation: rule-success.PublishIntoNewPocket
 // obligation: rule-success.PublishNewKey
 fn round_trip(client: &Client) {
-    let every_byte: Vec<u8> = (0..=u8::MAX).collect();
-    let (pocket, key) = ("tenant a/b ünïcode", "key with spaces and é?x#y");
-    assert_eq!(
-        client.publish(pocket, key, 1, &every_byte).1,
-        json!({"outcome": "created"})
+    let bytes: Vec<u8> = (0..=u8::MAX).collect();
+    let (p, k1, k2) = (
+        "tenant a/b ünïcode",
+        "key with spaces and é?x#y",
+        "k2 %2F+;",
     );
+    assert_eq!(client.publish(p, k1, 1, &bytes).1["outcome"], "created");
+    assert_eq!(client.publish(p, k2, 2, b"v2").1["outcome"], "new_key");
     let (status, batch) = client.pull("c1", 10);
-    assert_eq!((status, &batch["pocket_key"]), (200, &json!(pocket)));
-    assert_eq!(records(&batch), [record(key, 1, &every_byte)]);
+    assert_eq!((status, &batch["pocket_key"]), (200, &json!(p)));
+    assert_eq!(
+        records(&batch),
+        [record(k1, 1, &bytes), record(k2, 2, b"v2")]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

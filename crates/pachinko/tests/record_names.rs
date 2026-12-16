@@ -187,13 +187,6 @@ fn assert_bad_request(reply: &(u16, Value), needle: &str) {
     );
 }
 
-// scenario: S116
-// obligation: guarantee.PublishRefusals
-// obligation: rule-failure.PublishIntoNewPocket.2
-// obligation: rule-failure.PublishNewKey.2
-// obligation: rule-failure.Supersede.2
-// obligation: rule-failure.DeferBehindHeldVersion.2
-// obligation: rule-failure.DropStalePublish.2
 fn valid_names_and_cross_route_equivalence(client: &Client) {
     let ok_body = r#"{"rank": 1, "payload": "b2s="}"#;
     // Multi-segment pocket with reserved characters, literal "%2F", dot-prefixed segments,
@@ -214,29 +207,61 @@ fn valid_names_and_cross_route_equivalence(client: &Client) {
     );
     assert_eq!(batch["records"][0]["record_key"], json!("receipt.v1.pdf"));
 
-    // Cross-route equivalence (B09): publish via PUT, supersede via POST; and vice versa.
-    let (pocket, key) = ("org/team #1", "item?%2F+;");
+    // Cross-route equivalence (B09): publish via PUT then supersede via POST,
+    // and publish via POST then supersede via PUT.
+    let (pocket1, key1) = ("org/team #1", "item?%2F+;");
     assert_eq!(
-        client.put_record(pocket, key, 1, b"v1"),
+        client.put_record(pocket1, key1, 1, b"v1"),
         (200, json!({"outcome": "created"}))
     );
     assert_eq!(
         client.json(
             "POST",
             "/records",
-            &json!({"records": [{"pocket_key": pocket, "record_key": key, "rank": 2, "payload": "djI="}]})
+            &json!({"records": [{"pocket_key": pocket1, "record_key": key1, "rank": 2, "payload": "djI="}]})
         ),
         (200, json!({"outcomes": ["superseded"]}))
     );
-    // Literal "%2F" via PUT using %252F and exact 1,024-byte UTF-8 boundary.
+    let (pocket2, key2) = ("org/team #2", "item2?%2F+;");
+    assert_eq!(
+        client.json(
+            "POST",
+            "/records",
+            &json!({"records": [{"pocket_key": pocket2, "record_key": key2, "rank": 1, "payload": "djE="}]})
+        ),
+        (200, json!({"outcomes": ["created"]}))
+    );
+    assert_eq!(
+        client.put_record(pocket2, key2, 2, b"v2"),
+        (200, json!({"outcome": "superseded"}))
+    );
+    boundary_and_dot_names_over_put_and_batch(client);
+}
+
+fn boundary_and_dot_names_over_put_and_batch(client: &Client) {
+    let ok_body = r#"{"rank": 1, "payload": "b2s="}"#;
+    // Literal "%2F" via PUT using %252F and exact 1,024-byte UTF-8 boundary on PUT.
     assert_eq!(
         client.raw_put("/records/lit/x%252Fy", "application/json", ok_body),
         (200, json!({"outcome": "created"}))
     );
-    let max_pocket = "p".repeat(1_022);
+    let max_put_pocket = "p".repeat(1_022);
     assert_eq!(
-        client.put_record(&max_pocket, "k", 1, b"ok"),
+        client.put_record(&max_put_pocket, "k", 1, b"ok"),
         (200, json!({"outcome": "created"}))
+    );
+    // Exact 1,024-byte boundary, `.hidden` and `receipt.v1.pdf` also accepted by POST /records.
+    let max_batch_pocket = "b".repeat(1_022);
+    assert_eq!(
+        client.json(
+            "POST",
+            "/records",
+            &json!({"records": [
+                {"pocket_key": max_batch_pocket, "record_key": "k", "rank": 1, "payload": "b2s="},
+                {"pocket_key": "batch/.hidden", "record_key": "receipt.v1.pdf", "rank": 1, "payload": "b2s="}
+            ]})
+        ),
+        (200, json!({"outcomes": ["created", "created"]}))
     );
 }
 
@@ -299,6 +324,13 @@ fn raw_uri_refusals_and_route_edges(client: &Client) {
     assert_eq!(client.raw_put("/records", "text/plain", "not-json").0, 405);
 }
 
+// scenario: S116
+// obligation: guarantee.PublishRefusals
+// obligation: rule-failure.PublishIntoNewPocket.2
+// obligation: rule-failure.PublishNewKey.2
+// obligation: rule-failure.Supersede.2
+// obligation: rule-failure.DeferBehindHeldVersion.2
+// obligation: rule-failure.DropStalePublish.2
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn raw_uri_refusals_and_route_edges_answer_expected_statuses() {
     serve_with_while(&[], raw_uri_refusals_and_route_edges).await;
@@ -337,6 +369,8 @@ fn put_check_order_and_limits(client: &Client) {
     );
 }
 
+// scenario: S116
+// obligation: guarantee.PublishRefusals
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn put_checks_body_cap_content_type_and_rank_before_record_name_and_base64() {
     serve_with_while(
@@ -385,31 +419,49 @@ fn batch_invalid_name_precheck(client: &Client) {
     );
     assert_bad_request(&eq_and_bad, "row 2:");
 
-    // RankOutOfRange beats InvalidRecordName in a batch.
+    // RankOutOfRange beats InvalidRecordName in a batch, on one row and across rows
+    // (row 1 bad name + row 2 out-of-range rank reports row 2's rank error).
     let rank_and_bad = client.send(
         "POST",
         "/records",
         Some(r#"{"records": [{"pocket_key": "", "record_key": "", "rank": 9223372036854775808, "payload": "b2s="}]}"#),
     );
     assert_bad_request(&rank_and_bad, "i64");
+    let row1_bad_name_row2_bad_rank = client.send(
+        "POST",
+        "/records",
+        Some(
+            r#"{"records": [{"pocket_key": "", "record_key": "k1", "rank": 1, "payload": "b2s="}, {"pocket_key": "a", "record_key": "k2", "rank": 9223372036854775808, "payload": "b2s="}]}"#,
+        ),
+    );
+    assert_bad_request(&row1_bad_name_row2_bad_rank, "records[1]");
+    assert_bad_request(&row1_bad_name_row2_bad_rank, "i64");
 }
 
+// scenario: S116
+// obligation: guarantee.PublishRefusals
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn batch_publish_validates_every_record_name_before_base64_and_owner() {
     serve_with_while(&[], batch_invalid_name_precheck).await;
 }
 
-fn assert_wrong_pocket_refused(client: &Client, lease: &str, expected_lease: &(u16, Value)) {
+fn assert_wrong_pocket_refused(
+    client: &Client,
+    lease: &str,
+    key: &str,
+    expected_lease: &(u16, Value),
+) {
     std::thread::sleep(Duration::from_millis(5));
+    let quoted_key = format!("{key:?}");
     for action in ["ack", "nack"] {
-        let wrong = client.settle(lease, action, "c1", ("other", "c"));
+        let wrong = client.settle(lease, action, "c1", ("other", key));
         assert_eq!(
             (wrong.0, &wrong.1["error"]),
             (404, &json!("record_not_held"))
         );
         let msg = wrong.1["message"].as_str().unwrap();
         assert!(
-            msg.contains(r#""other""#) && msg.contains(r#""c""#),
+            msg.contains(r#""other""#) && msg.contains(&quoted_key),
             "{msg:?}"
         );
         assert_eq!(&client.lease("c1"), expected_lease);
@@ -418,31 +470,27 @@ fn assert_wrong_pocket_refused(client: &Client, lease: &str, expected_lease: &(u
 
 fn assert_malformed_settle_precedence(client: &Client, lease: &str) {
     let unknown = "00000000-0000-7000-8000-000000000099";
-    for (target_lease, consumer, expected_status, expected_code) in [
-        (unknown, "c1", 409, "lease_not_active"),
-        (lease, "c2", 403, "lease_not_yours"),
-        (lease, "c1", 404, "record_not_held"),
-    ] {
-        for action in ["ack", "nack"] {
-            let reply = client.settle(target_lease, action, consumer, ("a//b", "bad/key"));
-            assert_eq!(
-                (reply.0, &reply.1["error"]),
-                (expected_status, &json!(expected_code)),
-                "{action} {consumer} {target_lease}: {reply:?}"
-            );
+    for pair in [("a//b", "bad/key"), ("a/b", "bad/key")] {
+        for (target_lease, consumer, expected_status, expected_code) in [
+            (unknown, "c1", 409, "lease_not_active"),
+            (lease, "c2", 403, "lease_not_yours"),
+            (lease, "c1", 404, "record_not_held"),
+        ] {
+            for action in ["ack", "nack"] {
+                let reply = client.settle(target_lease, action, consumer, pair);
+                assert_eq!(
+                    (reply.0, &reply.1["error"]),
+                    (expected_status, &json!(expected_code)),
+                    "{pair:?} {action} {consumer} {target_lease}: {reply:?}"
+                );
+            }
         }
     }
 }
 
-// scenario: S117
-// obligation: guarantee.LeaseActionRefusals
-// obligation: guarantee.MarksStandHoweverLeaseEnds
-// obligation: rule-failure.AckMarksRecord.4
-// obligation: rule-failure.AckRepeats.4
-// obligation: rule-failure.NackMarksRecord.4
-// obligation: rule-failure.NackRepeats.4
 fn settle_pocket_key_wire(client: &Client) {
     assert_eq!(client.put_record("a/b", "c", 1, b"v1").0, 200);
+    assert_eq!(client.put_record("a/b", "d", 1, b"v1").0, 200);
     assert_eq!(client.put_record("a", "b/c", 1, b"v2").0, 400);
     assert_eq!(client.put_record("other", "c", 1, b"v3").0, 200);
     let (status, batch) = client.pull("c1", 10);
@@ -460,7 +508,7 @@ fn settle_pocket_key_wire(client: &Client) {
         assert_bad_request(&missing, "pocket_key");
     }
 
-    assert_wrong_pocket_refused(client, &lease, &before);
+    assert_wrong_pocket_refused(client, &lease, "c", &before);
 
     // C04: ("a/b", "c") vs ("a", "b/c") never print alike in RecordNotHeld.
     let m1 = client.settle(&lease, "ack", "c1", ("a/b", "absent")).1["message"]
@@ -474,17 +522,46 @@ fn settle_pocket_key_wire(client: &Client) {
     assert_ne!(m1, m2);
 
     assert_eq!(client.settle(&lease, "ack", "c1", ("a/b", "c")).0, 200);
-    let marked = client.lease("c1");
-    assert_wrong_pocket_refused(client, &lease, &marked);
+    let acked = client.lease("c1");
+    assert_wrong_pocket_refused(client, &lease, "c", &acked);
+
+    assert_eq!(client.settle(&lease, "nack", "c1", ("a/b", "d")).0, 200);
+    let nacked = client.lease("c1");
+    assert_wrong_pocket_refused(client, &lease, "d", &nacked);
+
     assert_malformed_settle_precedence(client, &lease);
 }
 
+// scenario: S117
+// obligation: guarantee.LeaseActionRefusals
+// obligation: guarantee.MarksStandHoweverLeaseEnds
+// obligation: rule-failure.AckMarksRecord.4
+// obligation: rule-failure.AckRepeats.4
+// obligation: rule-failure.NackMarksRecord.4
+// obligation: rule-failure.NackRepeats.4
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ack_and_nack_check_pocket_key_after_lease_checks_over_http() {
     serve_with_while(&[], settle_pocket_key_wire).await;
 }
 
-fn assert_bounded_message(reply: &(u16, Value), status: u16, code: &str, needles: &[&str]) {
+/// Real worst-case upper bounds for a two-key error reply when each key is cut
+/// at `MAX_RECORD_NAME_BYTES` (1,024 UTF-8 bytes):
+/// - Rust `Debug` expands each byte to at most 6 bytes (`U+007F` -> `\u{7f}`),
+///   giving at most `6 * 1_024 + 2 + 32 = 6_178` bytes per key in `message`
+///   (`<= 12_612` bytes for two keys plus fixed prose).
+/// - JSON serialization escapes `\` and `"` a second time, giving at most
+///   `7 * 1_024 + 4 + 32 = 7_204` bytes per key (`<= 14_664` bytes for the
+///   whole JSON reply body).
+const MAX_TWO_KEY_MESSAGE_BYTES: usize = 2 * (6 * 1_024 + 2 + 32) + 256;
+const MAX_TWO_KEY_JSON_BYTES: usize = 2 * (7 * 1_024 + 4 + 32) + 256;
+
+fn assert_reply_message(
+    reply: &(u16, Value),
+    status: u16,
+    code: &str,
+    max_message_bytes: usize,
+    needles: &[&str],
+) {
     assert_eq!(
         (reply.0, &reply.1["error"]),
         (status, &json!(code)),
@@ -492,9 +569,15 @@ fn assert_bounded_message(reply: &(u16, Value), status: u16, code: &str, needles
     );
     let message = reply.1["message"].as_str().unwrap();
     assert!(
-        message.len() < 1_024,
-        "expected bounded error message, got {} bytes",
+        message.len() <= max_message_bytes,
+        "expected message <= {max_message_bytes} bytes, got {}",
         message.len()
+    );
+    let wire_json = serde_json::to_string(&reply.1).unwrap();
+    assert!(
+        wire_json.len() <= MAX_TWO_KEY_JSON_BYTES,
+        "expected JSON body <= {MAX_TWO_KEY_JSON_BYTES} bytes, got {}",
+        wire_json.len()
     );
     for needle in needles {
         assert!(
@@ -504,12 +587,11 @@ fn assert_bounded_message(reply: &(u16, Value), status: u16, code: &str, needles
     }
 }
 
-fn bounded_error_messages_wire(client: &Client) {
-    // 1. Bad-name on POST /records with huge (100 KiB) keys -> bounded 400 reply.
+fn bounded_publish_error_messages(client: &Client) {
     let huge_pocket = "p".repeat(100_000);
     let huge_record = "k".repeat(100_000);
-    let prefix_p = format!(r#""{}"... (100000 bytes)"#, "p".repeat(128));
-    let prefix_k = format!(r#""{}"... (100000 bytes)"#, "k".repeat(128));
+    let prefix_p = format!(r#""{}"... (100000 bytes)"#, "p".repeat(1_024));
+    let prefix_k = format!(r#""{}"... (100000 bytes)"#, "k".repeat(1_024));
     let batch_bad = client.json(
         "POST",
         "/records",
@@ -520,36 +602,79 @@ fn bounded_error_messages_wire(client: &Client) {
             "payload": "b2s="
         }]}),
     );
-    assert_bounded_message(
+    assert_reply_message(
         &batch_bad,
         400,
         "bad_request",
+        2_400,
         &["row 1:", &prefix_p, &prefix_k],
     );
 
-    // 2. Bad-name on PUT /records/{*name} over 1,024 bytes -> bounded 400 reply.
+    // Worst-case escape growth: 100 KiB of U+007F (`\u{7f}`, 6x in message, 7x in JSON).
+    let huge_del = "\u{7f}".repeat(100_000);
+    let prefix_del = format!("{:?}... (100000 bytes)", "\u{7f}".repeat(1_024));
+    let batch_del = client.json(
+        "POST",
+        "/records",
+        &json!({"records": [{
+            "pocket_key": huge_del,
+            "record_key": huge_del,
+            "rank": 1,
+            "payload": "b2s="
+        }]}),
+    );
+    assert_reply_message(
+        &batch_del,
+        400,
+        "bad_request",
+        MAX_TWO_KEY_MESSAGE_BYTES,
+        &["row 1:", &prefix_del],
+    );
+
     let over_cap = "q".repeat(2_000);
     let put_bad = client.put_record(&over_cap, "k", 1, b"ok");
-    let prefix_q = format!(r#""{}"... (2000 bytes)"#, "q".repeat(128));
-    assert_bounded_message(&put_bad, 400, "bad_request", &[&prefix_q, r#""k""#]);
+    let prefix_q = format!(r#""{}"... (2000 bytes)"#, "q".repeat(1_024));
+    assert_reply_message(&put_bad, 400, "bad_request", 1_300, &[&prefix_q, r#""k""#]);
+}
 
-    // 3. Valid long keys (> 128 chars, <= 1,024 bytes total): test equal_rank,
-    // record_not_held (huge 100 KiB keys), and mark_conflict (valid 400-byte keys).
+fn bounded_settle_error_messages(client: &Client) {
+    // Valid long keys (<= 1,024 bytes) are quoted WHOLE, never truncated (ruling Q2).
     let long_pocket = "a".repeat(400);
     let long_key = "b".repeat(400);
-    let prefix_a = format!(r#""{}"... (400 bytes)"#, "a".repeat(128));
-    let prefix_b = format!(r#""{}"... (400 bytes)"#, "b".repeat(128));
+    let whole_a = format!("{long_pocket:?}");
+    let whole_b = format!("{long_key:?}");
     assert_eq!(client.put_record(&long_pocket, &long_key, 1, b"v1").0, 200);
     let eq = client.put_record(&long_pocket, &long_key, 1, b"v1");
-    assert_bounded_message(&eq, 409, "equal_rank", &[&prefix_a, &prefix_b]);
+    assert_reply_message(&eq, 409, "equal_rank", 1_100, &[&whole_a, &whole_b]);
+    assert!(!eq.1["message"].as_str().unwrap().contains("... ("));
 
     let (status, batch) = client.pull("c1", 10);
     assert_eq!(status, 200);
     let lease = batch["lease_id"].as_str().unwrap().to_owned();
 
+    let huge_pocket = "p".repeat(100_000);
+    let huge_record = "k".repeat(100_000);
+    let prefix_p = format!(r#""{}"... (100000 bytes)"#, "p".repeat(1_024));
+    let prefix_k = format!(r#""{}"... (100000 bytes)"#, "k".repeat(1_024));
+    let huge_del = "\u{7f}".repeat(100_000);
+    let prefix_del = format!("{:?}... (100000 bytes)", "\u{7f}".repeat(1_024));
     for action in ["ack", "nack"] {
         let not_held = client.settle(&lease, action, "c1", (&huge_pocket, &huge_record));
-        assert_bounded_message(&not_held, 404, "record_not_held", &[&prefix_p, &prefix_k]);
+        assert_reply_message(
+            &not_held,
+            404,
+            "record_not_held",
+            2_400,
+            &[&prefix_p, &prefix_k],
+        );
+        let not_held_del = client.settle(&lease, action, "c1", (&huge_del, &huge_del));
+        assert_reply_message(
+            &not_held_del,
+            404,
+            "record_not_held",
+            MAX_TWO_KEY_MESSAGE_BYTES,
+            &[&prefix_del],
+        );
     }
 
     assert_eq!(
@@ -559,7 +684,19 @@ fn bounded_error_messages_wire(client: &Client) {
         200
     );
     let conflict = client.settle(&lease, "nack", "c1", (&long_pocket, &long_key));
-    assert_bounded_message(&conflict, 409, "mark_conflict", &[&prefix_a, &prefix_b]);
+    assert_reply_message(
+        &conflict,
+        409,
+        "mark_conflict",
+        1_100,
+        &[&whole_a, &whole_b],
+    );
+    assert!(!conflict.1["message"].as_str().unwrap().contains("... ("));
+}
+
+fn bounded_error_messages_wire(client: &Client) {
+    bounded_publish_error_messages(client);
+    bounded_settle_error_messages(client);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
