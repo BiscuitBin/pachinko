@@ -1463,13 +1463,30 @@ exit 0
 
 It is the second run. The first, at the same commit, ended `exit 1` after the 22 pass runs and
 five witnesses: `the Apalache server Quint launched on localhost:55064 could not bind`, for which
-the recipe says to run it again. The commits after `a4d9da2` change documentation, tickets and
-the shell-fence lint with its test, none of them a Quint input. On the tree handed back
-`just quint-needed tree a4d9da2` prints `verify-quint=false`, so the run stands for it
-(`CONVENTIONS.md` §11).
+the recipe says to run it again. The commits after `a4d9da2` change documentation, tickets, one
+Python test of the double and the shell-fence lint with its test, none of them a Quint input, so
+the run stands for the later tree (`CONVENTIONS.md` §11; the second verdict is quoted next).
 
-`just check` at `a4d9da2`: `exit 0`, last line
-`All checks passed and the worktree is unchanged.`
+The closing tree. `67b8bd0` holds every change but this block, which its own commit adds and
+which was gated again before the push:
+
+```text
+67b8bd0
+$ just quint-needed tree a4d9da2
+quint-needed: all 8 paths skipped (6 ci-exempt, 2 deferred to CI)
+verify-quint=false
+$ just test-ci-changes
+Ran 61 tests in 28.345s
+OK
+$ just python-double
+Ran 351 tests in 0.214s
+OK
+$ just check; echo "exit $?"
+All checks passed and the worktree is unchanged.
+exit 0
+$ status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
+exit 0
+```
 
 ### Handed back
 
