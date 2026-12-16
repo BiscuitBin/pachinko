@@ -35,11 +35,13 @@ find or define its owner before proceeding.
    at their root; the narrow waiver terms below apply only to checker errors and to
    the one party case they name.
 6. If the change touches a rule, an invariant or a guarantee the Quint model has, update
-   `quint/pachinko.qnt` in the same change, then run `just check-quint` and
-   `just verify-quint` ([Verify the Quint model](#verify-the-quint-model)). The model
+   `quint/pachinko.qnt` in the same change, run `just check-quint`, and run
+   `just verify-quint` only when `just quint-needed` prints `verify-quint=true`
+   ([Verify the Quint model](#verify-the-quint-model)). The model
    follows the specification and never leads it, and its header lists what it does not
    model yet; [decision 0022](../decisions/0022-quint-model-of-the-queue.md) holds the
-   rules.
+   rules and [decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)
+   decides when local verification is owed.
 7. Run `just test`, then `just check`.
 
 Run `just plan-spec <module>` for an initial list of test obligations as raw JSON.
@@ -50,17 +52,30 @@ clause the planner misses is still owed a test.
 
 ## Verify the Quint model
 
-Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
-or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
-`just install-quint-evaluator` first, each of which reaches the network; the recipe
-itself runs offline. On the current five-step bound with twenty-two pass shards and three mutant shards it takes forty
+Local `just verify-quint` is owed exactly when `just quint-needed` prints
+`verify-quint=true`, and not owed when it prints `verify-quint=false`
+([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)):
+
+```console
+if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
+```
+
+Comment-only and whitespace-only edits under `quint/` still trigger a run (`[run-local]`).
+To reuse a quoted green run from commit `<commit>` on a later tree (across a fix round,
+base merge, rebase or sibling branch), quote `just quint-needed tree HEAD` as
+`verify-quint=false` beside the original run (without editing inputs while it runs) and
+run the same conditional with `tree <commit>` on the later tree. A fresh worktree needs
+`just install-quint`, `just install-apalache` and `just install-quint-evaluator` first,
+each of which reaches the network; the recipe itself runs offline. On the current
+five-step bound with twenty-two pass shards and three mutant shards it takes forty
 minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
 <seconds> s: 1 instance, 47 properties, 11 witnesses, 32 mutants, 66 runs, 1 receipt`. In
-CI, the `quint-part` matrix runs each of the 26 parts on its own runner (22 pass shards,
+CI, whenever a pull request touches any path outside `scripts/quint-exempt-paths.txt`,
+the `quint-part` matrix runs each of the 26 parts on its own runner (22 pass shards,
 the witnesses and 3 mutant shards) and `quint` joins their receipts (`87 runs, 26 receipts`),
 and `check` needs both.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
-shows and does not, and [Commands](../reference/commands.md) has the recipe.
+shows and does not, and [Commands](../reference/commands.md) has the recipes.
 
 To run one part of the verification in its own process — one pass shard with the whole
 canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses

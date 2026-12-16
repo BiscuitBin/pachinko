@@ -196,7 +196,9 @@ What the shared rules mean for this ticket:
   implication needs the pinned evaluator that `just initialize` installed. The weakened
   runs fail in the step and are not expected to start it.
 - *Shared rule 11.* This ticket changes `quint/pachinko.qnt`. It re-cuts every patch
-  under `quint/mutants/` that the change breaks and runs `just verify-quint`. If the
+  under `quint/mutants/` that the change breaks and runs `just verify-quint` when
+  `just quint-needed` prints `verify-quint=true` (canonical one-line conditional,
+  decision 0028). If the
   tree this ticket lands on holds `quint/traces/`, at the base or after the closing
   merge or rebase, it regenerates the fixtures with `just quint-traces`, before any
   gate runs, and keeps both replays green: the Rust test in `just test` and, if that
@@ -501,7 +503,9 @@ nobody has run. Every probe runs through `just quint`, on a scratch module under
     commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
-    the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
+    the property it names, and runs `just verify-quint` when `just quint-needed` prints
+    `verify-quint=true` (canonical one-line conditional; or reuses a standing quoted run
+    via `just quint-needed tree <commit>`, decision 0028).
     Once `quint/traces/` exists it also regenerates the fixtures, before any gate runs,
     because `just check-quint` then compares the model's hash, and keeps both replays
     green: the Rust test in `just test` and, once QM12 has landed, `just python-double`. A
@@ -513,7 +517,7 @@ nobody has run. Every probe runs through `just quint`, on a scratch module under
     that changes the model, and the hand-back lists each patch re-cut. A change to
     `docs/specs/pachinko.allium` that touches a modelled rule, invariant or guarantee
     updates the model in the same change, runs `just check-quint`, and runs
-    `just verify-quint` if the recipe exists.
+    `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
     elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
@@ -622,9 +626,12 @@ hand-back names the file as it is.
    base's full commit id as `base`. Confirm `git ls-files .scratch/quint-model/` lists
    the series README and this ticket. Run `just initialize` (network, authorised). Run
    `just check` on the untouched worktree and quote its last line, headed by the commit.
-   Then, with the port probe showing nothing on `localhost:8822`, time
-   `just verify-quint` on the untouched worktree and quote its last lines, its exit
-   status and the seconds it took: that is the baseline for claim 12. Record whether
+   Then obtain the baseline for claim 12: if a quoted green `just verify-quint` run on the
+   series base stands for this tree (`just quint-needed tree <commit>` prints
+   `verify-quint=false`, decision 0028), use its quoted last lines and seconds; otherwise,
+   with the port probe showing nothing on `localhost:8822`, time `just verify-quint` on
+   the untouched worktree and quote its last lines, its exit status and the seconds it
+   took. Record whether
    the base holds `quint/traces/`, whether it holds `double/tests/test_replay.py`, and
    whether it holds QM09 (a `now` in the model). Step 11 asks the three again of the
    tree after the closing merge or rebase.
@@ -808,8 +815,9 @@ hand-back names the file as it is.
      definition other than the invariant differs from the model's;
    - the weakening patch given a hunk that does not apply: the recipe fails.
 
-   Then, with the port probe first, time the whole of `just verify-quint` and quote its
-   exit status and the seconds beside step 1's (claim 12). **Stop** and ask if the
+   Then, with the port probe first, time the whole of `just verify-quint`, run through the
+   canonical one-line conditional on `just quint-needed branch "$base"` (decision 0028),
+   and quote its exit status and the seconds beside step 1's (claim 12). **Stop** and ask if the
    whole recipe takes more than half of the `quint` job's `timeout-minutes`, read from
    `.github/workflows/ci.yml`: a local run is not the CI runner, the CI figure needs a
    push, and a push is separately authorised. Do not shrink a domain, drop a run or
@@ -856,7 +864,8 @@ hand-back names the file as it is.
     `now`, give `StateInRange` the clock's clauses and rerun step 6's green run. Show
     the merge's diff at the push stop (the review deltas, "After the last
     checkpoint"). Run `just check`, and,
-    with the port probe first, `just verify-quint`. Commit the work. Rerun Verification
+    with the port probe first, `just verify-quint` through the canonical one-line
+    conditional on `just quint-needed branch "$base"` (decision 0028). Commit the work. Rerun Verification
     and quote it, headed by the full commit id. Set `status: done` here and in
     `.scratch/quint-model/README.md`, write the hand-back notes, and commit the record.
     Then run `just check` once more, on the record's commit, and show its last line and
@@ -1032,7 +1041,7 @@ if grep -F '[violation]' ai_tmp/qm13/green.log; then exit 1; else test "$?" -eq 
 # The model's other dependants, the recipe and its time, and the gate.
 git diff --exit-code quint/
 start=$(date +%s)
-just verify-quint
+if v=$(just quint-needed branch "${base:-origin/quint-spec}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi
 end=$(date +%s)
 echo "verify-quint seconds: $((end - start))"
 test "$((end - start))" -le "$budget_seconds"

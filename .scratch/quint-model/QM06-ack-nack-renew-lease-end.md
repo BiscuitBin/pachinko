@@ -456,7 +456,9 @@ and QM07 and QM08 read the landed names from the model.
     commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
-    the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
+    the property it names, and runs `just verify-quint` when `just quint-needed` prints
+    `verify-quint=true` (canonical one-line conditional; or reuses a standing quoted run
+    via `just quint-needed tree <commit>`, decision 0028).
     Once `quint/traces/` exists it also regenerates the fixtures, before any gate runs,
     because `just check-quint` then compares the model's hash, and keeps both replays
     green: the Rust test in `just test` and, once QM12 has landed, `just python-double`. A
@@ -468,7 +470,7 @@ and QM07 and QM08 read the landed names from the model.
     that changes the model, and the hand-back lists each patch re-cut. A change to
     `docs/specs/pachinko.allium` that touches a modelled rule, invariant or guarantee
     updates the model in the same change, runs `just check-quint`, and runs
-    `just verify-quint` if the recipe exists.
+    `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
     elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
@@ -571,10 +573,12 @@ apply, and every ticket of the series carries them word for word.
    hand-back and in `ai_tmp/qm06/base.txt`. `git ls-files .scratch/quint-model/` must
    list the README and this ticket. Run `just initialize` (network, authorised). Run
    `just check` on the untouched worktree and quote its last line, headed by the commit.
-   Then show that nothing listens on `localhost:8822`, with the probe and its positive
-   control from Verification, and run `just verify-quint` on the untouched worktree:
-   quote its exit status and its wall time. That time is the figure step 6 compares
-   with.
+   Then obtain the untouched-worktree baseline wall time step 6 compares with: if a
+   quoted green `just verify-quint` run on the series base stands for this tree
+   (`just quint-needed tree <commit>` prints `verify-quint=false`, decision 0028), use
+   its quoted wall time; otherwise show that nothing listens on `localhost:8822`, with
+   the probe and its positive control from Verification, and run `just verify-quint` on
+   the untouched worktree, quoting its exit status and its wall time.
 2. **Read before writing.** Read every path under "Read these". Count the variants of
    `Rule` in the base's model: 12, as this ticket counts them. If the count differs,
    name the T ticket behind the difference (README, "The T tickets that touch the
@@ -660,11 +664,13 @@ apply, and every ticket of the series carries them word for word.
    A counterexample against the unchanged model is handled as shared rule 2 says. If it
    shows the Allium wrong or silent, **stop**, write the trace under Open points, and
    ask.
-6. **The whole recipe, and the budget.** Show the port free. Run `just verify-quint` and
-   quote its exit status and wall time beside step 1's and beside the `quint` job's
-   `timeout-minutes`. If the bound in `quint/verify.txt` is below a depth in the plan,
-   8 as this ticket counts them, raise it for `pachinko_walk`, never lower it (shared
-   rule 5), and run again. The head-room QM03's ruling set is the whole job's (its
+6. **The whole recipe, and the budget.** Show the port free. Run `just verify-quint`
+   through the canonical one-line conditional on `just quint-needed branch "$base"`
+   (decision 0028) and quote its exit status and wall time beside step 1's and beside
+   the `quint` job's `timeout-minutes`. If the bound in `quint/verify.txt` is below a
+   depth in the plan, 8 as this ticket counts them, raise it for `pachinko_walk`, never
+   lower it (shared rule 5), and run the same conditional again (the bound edit triggers
+   `verify-quint=true`). The head-room QM03's ruling set is the whole job's (its
    ticket proposes 15 of the job's 20 minutes), and this run is the recipe alone, on
    another machine: add the durations of the setup and the installs that QM03's
    hand-back quotes from CI, and say in the hand-back that the sum is an estimate until
@@ -809,7 +815,7 @@ sleep 1
 if lsof -nP -iTCP:8822 -sTCP:LISTEN; then exit 1; else test "$?" -eq 1; fi
 
 started=$(date +%s)
-just verify-quint >| ai_tmp/qm06/verify.log 2>&1
+if v=$(just quint-needed branch "$base") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint >| ai_tmp/qm06/verify.log 2>&1; fi
 finished=$(date +%s)
 echo "verify-quint: $((finished - started)) seconds"
 

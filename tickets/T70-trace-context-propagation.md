@@ -593,8 +593,10 @@ in the hand-back.
    evidence under the 20-minute ceiling — never lowering `quint/verify.txt`'s bound. If
    any change makes a Quint job read a path on `scripts/quint-exempt-paths.txt`, remove it
    there and update `scripts/tests/test_ci_quint_exempt.py` in the same commit (Decision
-   `0028`). Run `just check-quint` and `just verify-quint` (or `T68`'s landed recipe if
-   `T68` replaced it).
+   `0028`). Run `just check-quint` and run `just verify-quint` through the canonical
+   one-line conditional `if v=$(just quint-needed branch "${T70_BASE:?}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
+   (or `tree <commit>` when reusing a standing quoted run under Decision `0028` and
+   `tickets/CONVENTIONS.md` §11).
 
    **Adversarial review** (`CONVENTIONS.md` §14, checkpoint `T70-2`, Codex Sol + Codex
    Astra, both lenses): over the specification diff and the Quint diff.
@@ -811,12 +813,13 @@ in the hand-back.
 - `quint/pachinko.qnt` and `quint/mutants/` model per-version trace context (origin on
   each `HandedRecord`, modelling both `NoTrace` and distinguishable origins) over the
   step-2-confirmed reachable transitions with new caught mutant(s); `just check-quint`
-  and `just verify-quint` (or the recipe form `T68` landed, with the verdict it asks to be
-  quoted) pass without lowering `quint/verify.txt`; any `pass-shards` or `mutant-shards`
-  change updated `.github/workflows/ci.yml` in the same ticket with per-job timing
-  evidence under Decision `0022`'s 20-minute ceiling; Decision `0028`'s
-  `scripts/quint-exempt-paths.txt` maintenance rule is obeyed (and `just test-ci-changes`
-  passes); and any landed `T67` / `T68` contract is satisfied.
+  and `just verify-quint` (gated by `just quint-needed` under Decision `0028`, with the
+  verdict and any `tree` reuse verdicts quoted per `CONVENTIONS.md` §11) pass without
+  lowering `quint/verify.txt`; any `pass-shards` or `mutant-shards` change updated
+  `.github/workflows/ci.yml` in the same ticket with per-job timing evidence under
+  Decision `0022`'s 20-minute ceiling; Decision `0028`'s `scripts/quint-exempt-paths.txt`
+  and `scripts/quint-local-paths.txt` maintenance rules are obeyed (and
+  `just test-ci-changes` passes); and any landed `T67` contract is satisfied.
 - `crates/libpachinko` uses pure `Version` and `TraceContext` value structs
   (`#[non_exhaustive]`, `Send + Sync + 'static`, `Clone`, `Debug`), updates `src/ids.rs`,
   `src/queue/renew.rs` (`keep_ended` and `Queue::release` returning
@@ -872,9 +875,11 @@ Export `T70_BASE` as the integration base ref confirmed at pickup (`origin/quint
 today, or `origin/main` under `CONVENTIONS.md` §11 once `quint-spec` merges) and export
 `T60_PUT_TEST` as the exact test name of `T60`'s own HTTP integration test in
 `crates/pachinko/tests/http.rs` on `"${T70_BASE:?}"` for `PUT` on a multi-segment record
-name; the block stops at once if either is unset, and neither has a default. If `T68` has
-landed on `"${T70_BASE:?}"`, rewrite the `just verify-quint` line below to `T68`'s recipe
-form before linting and running the block, and quote the verdict it asks for. If `T60`
+name; the block stops at once if either is unset, and neither has a default. `just verify-quint`
+below runs through `just quint-needed branch "${T70_BASE:?}"` (Decision `0028`); to reuse
+a standing quoted green run from commit `<C>` instead of rerunning after a non-Quint fix
+round or base merge, quote `just quint-needed tree HEAD` as `verify-quint=false` beside the
+run and switch the conditional to `tree <C>` (`CONVENTIONS.md` §11). If `T60`
 placed its multi-segment `PUT` HTTP test in another `crates/pachinko/tests/*.rs` target,
 update the `git show` path and `--test http` flag the same way. Each command's exit status
 is quoted (`CONVENTIONS.md` §11, "Checks fail closed"), and the block ends with an
@@ -912,7 +917,7 @@ just plan-spec pachinko; rc=$?; echo "plan-spec: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
 just check-quint; rc=$?; echo "check-quint: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
-just verify-quint; rc=$?; echo "verify-quint: exit $rc"
+if v=$(just quint-needed branch "${T70_BASE:?}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; rc=$?; echo "verify-quint: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
 just effects; rc=$?; echo "effects: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi

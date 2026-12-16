@@ -197,13 +197,17 @@ receipt against the model, bounds and scripts and prints the verdict without run
 `verify` (needing `just install-quint` alone). `just verify-quint` and
 `just verify-quint-part` need `just install-quint`, `just install-apalache` and
 `just install-quint-evaluator`, run offline, and take forty minutes or more whole, so
-CI runs each part in `quint-part` and the join in `quint` and `just check` runs none of
-them. Each of their runs
+CI runs each part in `quint-part` and the join in `quint` (skipping them on pull
+requests that touch only `scripts/quint-exempt-paths.txt`), and `just check` runs none of
+them. Locally, `just verify-quint` is owed only when `just quint-needed` prints
+`verify-quint=true`
+([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)).
+Each of their runs
 uses a free port of its own, while a `verify` by hand, like the one above, uses 8822, so
 never run two of those at once across worktrees. Decision 0022 says what a green run
 shows, and
 [Work with the specifications](work-with-the-specs.md#verify-the-quint-model)
-when to run it, how to run parts and the join by hand, and how to cut a mutant.
+how to call `just quint-needed`, how to run parts and the join by hand, and how to cut a mutant.
 
 `typecheck` works offline. `run`, `test`, the REPL and a `verify` that reports a
 violation or an observation run Quint's Rust evaluator, which `just install-quint-evaluator` installs into
