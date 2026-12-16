@@ -1256,6 +1256,36 @@ Local verification in the builder sandbox at `5f02bce` (`5f02bce` full checks):
 - `just test-loadgen` and `just python-double`.
 - Adversarial review `T60-2` (Quint).
 
+### Reviews T60-2 (Quint) and T60-3 fixes (at `9d35698`)
+
+Landed on top of `9bec618` (merge of `origin/quint-spec` `5b9d347`: `QM23`, `T78`); `quint/`, `docs/decisions/0022-quint-model-of-the-queue.md` and `docs/how-to/work-with-the-specs.md` are untouched since `9bec618` while the Quint domain is back with the maintainer:
+
+- `8beaf1a` (`crates/pachinko/src/http/record_name.rs`, `crates/pachinko/src/http.rs`): raised `BoundedKey` to quote every key whole up to `MAX_RECORD_NAME_BYTES` (`1,024` UTF-8 bytes, covering every valid key per ruling Q2) and cut only longer keys on a UTF-8 character boundary (`floor_char_boundary(MAX_RECORD_NAME_BYTES)`) followed by `... (<n> bytes)`, documented and tested worst-case `U+007F` escape expansion (6x in `message` / `<= 6,178` bytes per key, 7x in JSON / `<= 7,204` bytes per key), and clarified the `publish` handler's doc comment so `PUT /records/` explicitly runs body checks first and always answers 400 `bad_request`, never 200.
+- `977b0d2` (`crates/pachinko/tests/record_names.rs`, `crates/pachinko/tests/http.rs`, `docs/reference/testing.md`): moved `S116`, `guarantee.PublishRefusals` and the five `rule-failure.<PublishRule>.2` tags onto the refused-publish wire tests (and off the accepted-publish helper), removed the single-publish name-before-equal-rank claim from the `S116` row, published a second key (`"k2 %2F+;"` -> `new_key`) in `S020`'s wire test (`crates/pachinko/tests/http.rs`, `995/1000` code lines), added wrong-pocket `ack` and `nack` over an already nacked record in wire `S117`, tested the 1,024-byte boundary, `.hidden`, `receipt.v1.pdf` and both `PUT`->`POST` and `POST`->`PUT` orders over `POST /records`, tested a two-row batch with row 1 bad name and row 2 out-of-range rank reporting `records[1]` / `i64`, tested malformed `record_key` under the right valid pocket (`("a/b", "bad/key")`) answering 409/403/404 in order, and updated wire bounded-message tests to verify whole quoting of valid 400-byte keys (`equal_rank`, `mark_conflict`) and `100,000`-byte `U+007F` replies within `MAX_TWO_KEY_MESSAGE_BYTES` (`12,612`) and `MAX_TWO_KEY_JSON_BYTES` (`14,664`).
+- `9d35698` (`double/pachinko_double/model.py`, `double/tests/test_publish.py`, `README.md`, `docs/reference/http-api.md`, `docs/decisions/0030-record-names-and-put-route.md`, `CHANGELOG.md`): added early character-count exit (`len(pocket_key) + 1 + len(record_key) > MAX_RECORD_NAME_BYTES`) before splitting in `valid_record_name` with a `100,000`-segment test case, showed the pocket in the `ack` arrows at `README.md` lines 48, 65 and 97, qualified repeat and opposite-mark (`mark_conflict`) behaviour in `docs/reference/http-api.md` to a held record named by its own pocket, qualified the load-check floor to the shortest valid names (`"a"`, `"k"`), updated `docs/reference/http-api.md` and `CHANGELOG.md` for 1,024-byte whole quoting, and removed movable Quint property/mutant totals from `CHANGELOG.md` and `docs/decisions/0030-record-names-and-put-route.md` (stating T60 appends four properties and adds three mutants).
+
+Local verification in the builder sandbox at `9d35698` (`9d35698007f708fb649d8b0169f2e03efd8b0a59`):
+
+- `cargo fmt --all --check`, `--manifest-path loadgen/Cargo.toml`, `--manifest-path fuzz/Cargo.toml`: `exit 0`.
+- `cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings` and `--manifest-path loadgen/Cargo.toml`: `exit 0`.
+- `cargo check --workspace --no-default-features --locked --offline` and `--all-features --locked --offline`: `exit 0`.
+- `cargo test --workspace --all-features --locked --offline`: `exit 0` (`libpachinko` unit `51 passed`, `tests/queue` `151 passed`, `tests/records_contract` `1 passed`; `pachinko` unit `90 passed`, `tests/batch_publish` `26 passed`, `tests/binary` `12 passed`, `tests/http` `31 passed`, `tests/record_names` `6 passed`; `libpachinko` doctests `124 passed` + `6 compile_fail passed`; `pachinko` doctests `26 passed`).
+- `cargo test --workspace --doc --no-default-features --locked --offline` (`116` + `6` + `26` passed) and `--all-features` (`124` + `6` + `26` passed): `exit 0`.
+- `cargo test --manifest-path loadgen/Cargo.toml --locked --offline`: `exit 0` (`19 passed`).
+- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked --offline`: `exit 0`.
+- `sh scripts/check-effects.sh`: `exit 0`.
+- `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `exit 0` (`Ran 350 tests in 1.144s`, `OK`).
+- `python3 -B -m unittest discover -s scripts/tests -p 'test*.py'`: `exit 0` (`Ran 43 tests in 90.080s`, `OK`).
+- `python3 -B scripts/diagrams.py --check`: `exit 0` (`compared 13 SVGs under docs/ with scripts/diagrams.py`).
+- Code-line counts and 4-space indentation check: `crates/pachinko/src/http.rs` `467/500`, `crates/pachinko/src/http/record_name.rs` `98/500`, `crates/pachinko/tests/http.rs` `995/1000`, `crates/pachinko/tests/record_names.rs` `601/1000`, all `lead % 4 == 0`.
+- `git diff 9bec618..9d35698 -- quint/ docs/decisions/0022-quint-model-of-the-queue.md docs/how-to/work-with-the-specs.md`: empty (`exit 0`).
+
+**MANAGER TO RUN** (tools not installed in builder sandbox):
+
+- `just check`
+- `just test-loadgen`
+- `just python-double`
+
 ## Open points
 
 - **Allium 3.6.1 guard form for string segment and UTF-8 byte-length rules** (such as a
