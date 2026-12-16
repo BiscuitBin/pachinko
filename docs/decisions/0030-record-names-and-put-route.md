@@ -8,16 +8,16 @@ requires: []
 
 # Decision 0030: Slash-delimited record names, InvalidRecordName and PUT /records/{*name}
 
-> **Status: accepted in part — Q8 pending (ruled 2026-12-10 under
-> `tickets/T53-pockets-as-object-storage.md` step 7, Rounds 1–3; open details Q1–Q7 ruled
-> 2026-12-15 under `tickets/T60-record-names-and-put-route.md` Stop 1; Q8, the Quint model
-> domain, awaits maintainer ruling after domain-timing measurements).** Amends
+> **Status: accepted (ruled 2026-12-10 under `tickets/T53-pockets-as-object-storage.md`
+> step 7, Rounds 1–3; open details Q1–Q8 ruled 2026-12-15 under
+> `tickets/T60-record-names-and-put-route.md` Stop 1).** Amends
 > [decision 0025](0025-caller-contract.md) (adding `InvalidRecordName` between
 > `RankOutOfRange` and `EqualRank` in `Publishing`'s refusal guarantee, adding `pocket_key`
 > to `Ack` and `Nack` under `RecordNotHeld`, and adding `pocket_key` to Rust's
-> `PublishError::EqualRank`) and [decision 0027](0027-no-joining.md) (replacing single
-> publish `PUT /pockets/{pocket_key}/records/{record_key}` with `PUT /records/{*name}`
-> while keeping `POST /records`).
+> `PublishError::EqualRank`), [decision 0027](0027-no-joining.md) (replacing single publish
+> `PUT /pockets/{pocket_key}/records/{record_key}` with `PUT /records/{*name}` while keeping
+> `POST /records`) and [decision 0022](0022-quint-model-of-the-queue.md) (dated note for
+> Q8's Quint model additions).
 
 ## Context
 
@@ -46,9 +46,9 @@ smuggle a slash across the pocket/record boundary.
 On 2026-12-10 the maintainer ruled Option C for both Reading 1a and folder-style pocket
 keys across three rounds in `tickets/T53-pockets-as-object-storage.md`, keeping all six
 bounding rulings and authorising `T60` to write this decision record. On 2026-12-15, after
-adversarial review T60-1 and the Allium 3.6.1 trial, the maintainer ruled on Stop 1's open
-details Q1–Q7 in `tickets/T60-record-names-and-put-route.md`, leaving only Q8 (the Quint
-model domain) awaiting timing evidence.
+adversarial review T60-1, the Allium 3.6.1 trial and Quint domain-timing measurements, the
+maintainer ruled on all eight Stop 1 open details (Q1–Q8) in
+`tickets/T60-record-names-and-put-route.md`.
 
 ## Decision
 
@@ -184,10 +184,26 @@ model domain) awaiting timing evidence.
   `S020` to valid multi-segment Unicode keys without normalisation. Authorises every extra
   file named in Stop 1 Question 6 except `.github/workflows/ci.yml`, which is excluded:
   any re-shard of the CI workflow is a new Stop.
-- **Q8, Quint model domain (not yet ruled as of 2026-12-15):** awaiting maintainer ruling
-  after the manager times candidate domains under `quint/verify.txt`; no change to `quint/`
-  is recorded here until Q8 is answered, and this bullet is updated with the dated ruling
-  once Q8 settles.
+- **Q8, Quint model domain (2026-12-15): "Name pairs".** `quint/pachinko.qnt` replaces
+  `"c"` with `"a/b"` in `pachinko_walk`'s `pocketKeys` (keeping nine valid pairs across
+  `pocketKeys` and `recordKeys`), adds `const invalidRecordNames: Set[(str, str)]` set to
+  `Set(("", "k0"), ("a", "bad/key"), ("a/b", "long"))` (one bad pair per failure class: bad
+  pocket, bad record, two valid keys too long together), and draws publish `(pocket, key)`
+  pairs from `publishNames = tuples(pocketKeys, recordKeys).union(invalidRecordNames)`.
+  `valid_pocket_key` and `valid_record_name` abstract the grammar to set membership; all
+  four modelled publish guards require `valid_record_name(pocket_key, record_key)` after
+  `valid_rank(rank)`; `Answer`, `UnansweredStepChangesNothing` and `publishRefusal` add
+  `InvalidRecordName({ pocket_key, record_key })` between `RankOutOfRange` and `EqualRank`.
+  Four properties are appended after property 47 (`PublishRefusals_InvalidRecordName`,
+  `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`, raising the model from
+  47 to 51 properties, with the last three stating membership directly rather than calling
+  `valid_record_name` or `valid_pocket_key`) and three mutants are added (raising the model
+  from 32 to 35 mutants, with `RankOutOfRange` checked before `InvalidRecordName` proved by
+  the model and no claim of proving `InvalidRecordName` before `EqualRank`, since no
+  reachable state has both). `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack`
+  are deferred under "Not yet modelled" for `QM06`, and `QM10`/`QM12` compare
+  `InvalidRecordName` when built ([decision 0022](0022-quint-model-of-the-queue.md)).
+  `quint/verify.txt` and `.github/workflows/ci.yml` stay unchanged.
 
 ## Consequences
 

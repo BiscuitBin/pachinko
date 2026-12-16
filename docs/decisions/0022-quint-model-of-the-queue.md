@@ -146,6 +146,45 @@ requires: []
 > **Note of 2026-12-15.** With T52's four mutants added, T56's cut gives the three mutant
 > shards 11, 11 and 10 patches, and the join counts 87 runs across 26 receipts (66 runs and
 > 1 receipt whole).
+>
+> **Note of 2026-12-15 (T60).** Under T60 ([decision 0030](0030-record-names-and-put-route.md),
+> Stop 1 Q8 ruled 2026-12-15: "Name pairs"), `quint/pachinko.qnt` adds `const
+> invalidRecordNames: Set[(str, str)]`, replaces `"c"` with `"a/b"` in `pachinko_walk`'s
+> `pocketKeys`, sets `invalidRecordNames` to `Set(("", "k0"), ("a", "bad/key"), ("a/b",
+> "long"))` (one bad pair per failure class: bad pocket, bad record, two valid keys too long
+> together), and draws publish `(pocket, key)` pairs in `step` from `publishNames =
+> tuples(pocketKeys, recordKeys).union(invalidRecordNames)`. `valid_pocket_key` and
+> `valid_record_name` abstract the record-name grammar to set membership; all four modelled
+> publish guards require `valid_record_name(pocket_key, record_key)` after `valid_rank(rank)`.
+> `Answer`, `UnansweredStepChangesNothing` and `publishRefusal` add `InvalidRecordName({
+> pocket_key, record_key })` between `RankOutOfRange` and `EqualRank`.
+> `PublishAnsweredByOneRule` checks `publishNames` with `invalidRecordNames.contains(name)`
+> directly (reading no `valid_record_name`), and `ShedVersionIsQueued` reads no
+> `valid_record_name` (stored records already have valid names). Four properties are appended
+> after property 47 (`LeaseActionRefusals_LeaseNotYours`) in order so earlier properties keep
+> their shard positions: `PublishRefusals_InvalidRecordName` (two-way, through no `guard_`,
+> `valid_rank`, `valid_record_name` or `publishRefusal`), `PocketKeyValid`, `RecordNameValid`
+> and `SupersededRecordNameValid` (the last three stating set membership directly rather than
+> calling `valid_pocket_key` or `valid_record_name`, so a mutant on them cannot carry those
+> properties with it). Because every stored record has a valid name, no reachable state has
+> both an invalid name and an equal stored rank, so the model proves `RankOutOfRange` before
+> `InvalidRecordName` and does not claim to prove `InvalidRecordName` before `EqualRank`.
+> `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack` are recorded under "Not yet
+> modelled" for `QM06`. Three mutants are added (`t60-publish-accepts-invalid-record-name`
+> targeting `RecordNameValid`, `t60-invalid-record-name-answers-no-answer` targeting
+> `PublishRefusals_InvalidRecordName` and `t60-invalid-name-checked-before-rank` targeting
+> `PublishRefusals_RankOutOfRange`) and seven existing patches are re-cut for moved context
+> (`qm05-zero-pull-batch`, `t48-drop-stale-accepts-out-of-range-rank`,
+> `t48-publish-accepts-out-of-range-rank`, `t48-supersede-accepts-out-of-range-rank`,
+> `t48-valid-rank-refuses-lower-endpoint`, `t52-equal-rank-answers-no-answer`,
+> `t52-rank-out-of-range-answers-no-answer`), bringing the model to 11 rules, 51 properties,
+> 11 witnesses and 35 mutants (35 mutants targeting 30 distinct properties, leaving 21 of the
+> 51 with none). `quint/verify.txt` (`max-steps=5`, `pass-shards=22`, `mutant-shards=3`) and
+> `.github/workflows/ci.yml` stay unchanged; the three mutant shards hold 12, 12 and 11
+> patches, and the join counts 90 runs across 26 receipts (69 runs and 1 receipt whole).
+> When built, `QM10` (Rust replay) and `QM12` (double replay) also compare `InvalidRecordName`
+> alongside T52's refusals, with a trace fixture reaching it; T60 records this here without
+> editing the QM tickets.
 
 ## Context
 
@@ -211,10 +250,10 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   its trigger is, and its guard held in `prev` for one of the records the trigger
   names.
 - `UnansweredStepChangesNothing`: when `fired` is empty the state equals `prev` and
-  `answer` is never a success answer: either one of the four named refusals in reach
-  (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`), or `NoAnswer`
-  only on `StepInit` or a `StepPublish` waiting for `DeferBehindHeldVersion` (which
-  `QM07` removes; `StepPull` and `StepRelease` never hand back `NoAnswer`).
+  `answer` is never a success answer: either one of the five named refusals in reach
+  (`RankOutOfRange`, `InvalidRecordName`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`),
+  or `NoAnswer` only on `StepInit` or a `StepPublish` waiting for `DeferBehindHeldVersion`
+  (which `QM07` removes; `StepPull` and `StepRelease` never hand back `NoAnswer`).
 - A ruling where the Allium is silent, as a property under a name of its own. The one
   such is `AnsweredStepIsByJoinedParty`, below.
 - A bound the Allium puts on the configuration, as a property over the constants under
@@ -411,7 +450,7 @@ is on `scripts/quint-exempt-paths.txt`), both `quint-part` and `quint` are skipp
 ([decision 0028](0028-ci-quint-exempt-paths.md)); a green `check` on such a pull request
 says nothing about the model or its base.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is nineteen of the forty-seven;
+no mutant aims at would notice a wrong model, which today is twenty-one of the fifty-one;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or
@@ -500,6 +539,15 @@ stated `PublishRefusals_RankOutOfRange` both ways and appended `PublishRefusals_
 the property list with four answer-only mutants. Counted from the parsed model, it now has
 11 rules, 47 properties, 11 witnesses and 32 mutants (28 distinct properties targeted by
 the 32 mutants, leaving 19 of the 47 with none).
+
+Note of 2026-12-15: T60 ([decision 0030](0030-record-names-and-put-route.md)) added
+`invalidRecordNames`, replaced `"c"` with `"a/b"` in `pocketKeys`, added
+`InvalidRecordName` to `Answer`, `UnansweredStepChangesNothing` and `publishRefusal`,
+appended `PublishRefusals_InvalidRecordName`, `PocketKeyValid`, `RecordNameValid` and
+`SupersededRecordNameValid` after property 47 (the last three stating set membership
+directly), and added three mutants beside seven re-cut patches. Counted from the parsed
+model, it now has 11 rules, 51 properties, 11 witnesses and 35 mutants (30 distinct
+properties targeted by the 35 mutants, leaving 21 of the 51 with none).
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under

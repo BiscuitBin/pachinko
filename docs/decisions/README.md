@@ -103,8 +103,8 @@ Decision 0028 records that CI skips `quint-part` and `quint` on a pull request o
 every changed path is on `scripts/quint-exempt-paths.txt`, classified from `HEAD^1` by the
 `changes` job under `pixi-only` setup (T56, ruled 2026-12-12).
 Decision 0030 records slash-delimited record names, `InvalidRecordName`, `pocket_key` on
-`ack` and `nack`, and `PUT /records/{*name}` (T53, ruled 2026-12-10; T60 Stop 1, ruled
-2026-12-15; Q8 pending).
+`ack` and `nack`, and `PUT /records/{*name}` (T53, ruled 2026-12-10; T60 Stop 1 Q1–Q8,
+ruled 2026-12-15).
 The next decision is 0036 (0031 is reserved by T67, 0033 by T69, 0034 by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 

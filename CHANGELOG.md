@@ -28,9 +28,14 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   the two keys quoted separately, never joined with `/`). `docs/specs/pachinko.allium`
   adds `valid_record_name`, `valid_pocket_key`, four entity invariants (`48` invariants
   total), `InvalidRecordName` between `RankOutOfRange` and `EqualRank` in
-  `PublishRefusals`, and `pocket_key` on `Ack` and `Nack`; the Python double (`double/`)
-  matches; `S020` round-trips valid multi-segment Unicode keys without normalisation, and
-  `S116` and `S117` raise the catalog to `115` scenarios.
+  `PublishRefusals`, and `pocket_key` on `Ack` and `Nack`; `quint/pachinko.qnt` (and
+  `quint/mutants/`) adds `invalidRecordNames`, replaces `"c"` with `"a/b"` in `pocketKeys`,
+  adds `InvalidRecordName` to `Answer`, `UnansweredStepChangesNothing` and `publishRefusal`,
+  appends `PublishRefusals_InvalidRecordName`, `PocketKeyValid`, `RecordNameValid` and
+  `SupersededRecordNameValid`, and adds three mutants beside seven re-cut patches (`51`
+  properties, `35` mutants; decision 0022); the Python double (`double/`) matches; `S020`
+  round-trips valid multi-segment Unicode keys without normalisation, and `S116` and `S117`
+  raise the catalog to `115` scenarios.
 - Refusals follow decision 0025 and `tickets/T52-refusals.md` (no public API, variant,
   field, message or behaviour changes in `libpachinko`). `docs/specs/pachinko.allium`
   changes the seven lease rules (`AckMarksRecord`, `AckRepeats`, `NackMarksRecord`,
