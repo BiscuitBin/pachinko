@@ -131,10 +131,10 @@ pub(crate) enum Refusal {
     /// A publish carried the stored record's rank, which no publish rule covers:
     /// the specification rejects it, and it changes nothing.
     #[error(
-        "rank {rank} equals the stored rank of record {:?} in pocket {:?}; a publish at the \
+        "rank {rank} equals the stored rank of record {} in pocket {}; a publish at the \
         stored rank is rejected and changes nothing",
-        record_key.as_str(),
-        pocket_key.as_str()
+        record_name::bounded_key(record_key.as_str()),
+        record_name::bounded_key(pocket_key.as_str())
     )]
     EqualRank {
         /// The pocket published into.
@@ -152,9 +152,9 @@ pub(crate) enum Refusal {
     LeaseNotYours(LeaseId),
     /// An ack or nack named a `(pocket_key, record_key)` pair the lease does not hold.
     #[error(
-        "record {:?} in pocket {:?} is not held under this lease",
-        record_key.as_str(),
-        pocket_key.as_str()
+        "record {} in pocket {} is not held under this lease",
+        record_name::bounded_key(record_key.as_str()),
+        record_name::bounded_key(pocket_key.as_str())
     )]
     RecordNotHeld {
         /// The submitted pocket key.
@@ -165,9 +165,9 @@ pub(crate) enum Refusal {
     /// An ack named a record already nacked under the lease, or a nack one already
     /// acked.
     #[error(
-        "record {:?} in pocket {:?} is already marked the other way under this lease",
-        record_key.as_str(),
-        pocket_key.as_str()
+        "record {} in pocket {} is already marked the other way under this lease",
+        record_name::bounded_key(record_key.as_str()),
+        record_name::bounded_key(pocket_key.as_str())
     )]
     MarkConflict {
         /// The pocket key holding the record.
@@ -267,7 +267,13 @@ impl Refusal {
     /// The refusal for a publish error from the library.
     pub(crate) fn from_publish(error: PublishError) -> Self {
         match error {
-            PublishError::InvalidRecordName { .. } => Self::BadRequest(error.to_string()),
+            PublishError::InvalidRecordName {
+                pocket_key,
+                record_key,
+            } => Self::BadRequest(record_name::invalid_record_name_message(
+                pocket_key.as_str(),
+                record_key.as_str(),
+            )),
             PublishError::EqualRank {
                 pocket_key,
                 key,
@@ -1035,6 +1041,21 @@ mod tests {
                 },
             ),
         ]);
+    }
+
+    #[test]
+    fn from_publish_bounds_long_invalid_record_name_keys() {
+        let huge = "p".repeat(100_000);
+        let err = PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new(huge.clone()),
+            record_key: RecordKey::new("k"),
+        };
+        assert!(err.to_string().contains(&huge));
+        let refusal = Refusal::from_publish(err);
+        let message = refusal.to_string();
+        assert_eq!(refusal.code(), "bad_request");
+        assert!(message.len() < 512, "got {} bytes", message.len());
+        assert!(message.contains("... (100000 bytes)"), "{message}");
     }
 
     #[test]

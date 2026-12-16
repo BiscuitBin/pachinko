@@ -7,6 +7,7 @@ use axum::extract::State;
 use libpachinko::{PocketKey, Publication, Rank, RecordKey, validate_record_name};
 use serde::{Deserialize, Serialize};
 
+use super::record_name::bounded_key;
 use super::{
     AppState, BoundedJson, JsonObject, Limits, Refusal, payload, publish_outcome, unmapped, within,
 };
@@ -63,8 +64,9 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
     records.iter().zip(1..).try_for_each(|(record, row)| {
         validate_record_name(&record.pocket_key, &record.record_key).map_err(|error| {
             Refusal::BadRequest(format!(
-                "row {row}: invalid record name (pocket {:?}, record {:?}): {error}",
-                record.pocket_key, record.record_key
+                "row {row}: invalid record name (pocket {}, record {}): {error}",
+                bounded_key(&record.pocket_key),
+                bounded_key(&record.record_key),
             ))
         })
     })?;

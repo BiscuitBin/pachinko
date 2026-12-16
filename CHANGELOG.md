@@ -356,7 +356,9 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `POST /leases/{lease_id}/ack` and `POST /leases/{lease_id}/nack` require `pocket_key`
   beside `consumer_id` and `record_key` (400 `bad_request` when missing; another pocket or
   malformed keys answer 404 `record_not_held` after `lease_not_active` and
-  `lease_not_yours`, quoting both keys separately), `BATCH_ENVELOPE_BYTES` moves from `88`
+  `lease_not_yours`, quoting both keys separately; quoted keys in bad-name, `equal_rank`,
+  `record_not_held` and `mark_conflict` messages are bounded to their first 128 characters
+  and UTF-8 byte length), `BATCH_ENVELOPE_BYTES` moves from `88`
   to `90` (minimum default `--max-body-bytes` `1,398,194`), `loadgen/` moves to the new
   route and body with per-segment percent-encoding, and wire scenarios `S020`, `S116` and
   `S117` bring the suite to `21` wire scenarios (decision 0030 and

@@ -58,6 +58,49 @@ fn decode_segment(raw: &str) -> Result<String, Refusal> {
         .map_err(|_| Refusal::BadRequest(String::from("record name is not valid UTF-8")))
 }
 
+/// Maximum number of Unicode scalar values quoted verbatim for a submitted key
+/// in a service error message before truncating with its UTF-8 byte length.
+const MAX_QUOTED_KEY_CHARS: usize = 128;
+
+/// Formats a submitted pocket or record key for a service error message:
+/// debug-quoted verbatim up to [`MAX_QUOTED_KEY_CHARS`] characters, and
+/// otherwise the first [`MAX_QUOTED_KEY_CHARS`] characters debug-quoted
+/// followed by `... (<n> bytes)`.
+pub(super) struct BoundedKey<'a>(&'a str);
+
+impl std::fmt::Display for BoundedKey<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self
+            .0
+            .char_indices()
+            .nth(MAX_QUOTED_KEY_CHARS)
+            .and_then(|(cut, _)| self.0.get(..cut))
+        {
+            Some(prefix) => write!(f, "{prefix:?}... ({} bytes)", self.0.len()),
+            None => write!(f, "{:?}", self.0),
+        }
+    }
+}
+
+/// Wraps `key` so [`std::fmt::Display`] bounds it in a service error message.
+pub(super) const fn bounded_key(key: &str) -> BoundedKey<'_> {
+    BoundedKey(key)
+}
+
+/// Formats an invalid-record-name message for the service with bounded quoted
+/// keys, matching `PublishError::InvalidRecordName`'s reason wording.
+pub(super) fn invalid_record_name_message(pocket_key: &str, record_key: &str) -> String {
+    let reason = match validate_record_name(pocket_key, record_key) {
+        Ok(()) => String::from("does not satisfy the record-name rules"),
+        Err(error) => error.to_string(),
+    };
+    format!(
+        "invalid record name (pocket {}, record {}): {reason}",
+        bounded_key(pocket_key),
+        bounded_key(record_key),
+    )
+}
+
 /// Parses and validates `raw_path` from `Uri::path()` on `PUT /records/{*name}`
 /// (and `PUT /records/`), returning `(pocket_key, record_key)`.
 pub(super) fn parse_put_record_name(raw_path: &str) -> Result<(PocketKey, RecordKey), Refusal> {
@@ -85,7 +128,9 @@ pub(super) fn parse_put_record_name(raw_path: &str) -> Result<(PocketKey, Record
     let record_key = decode_segment(raw_record)?;
     if let Err(error) = validate_record_name(&pocket_key, &record_key) {
         return Err(Refusal::BadRequest(format!(
-            "invalid record name (pocket {pocket_key:?}, record {record_key:?}): {error}"
+            "invalid record name (pocket {}, record {}): {error}",
+            bounded_key(&pocket_key),
+            bounded_key(&record_key),
         )));
     }
     Ok((PocketKey::new(pocket_key), RecordKey::new(record_key)))
@@ -95,7 +140,7 @@ pub(super) fn parse_put_record_name(raw_path: &str) -> Result<(PocketKey, Record
 mod tests {
     use libpachinko::{PocketKey, RecordKey};
 
-    use super::parse_put_record_name;
+    use super::{bounded_key, invalid_record_name_message, parse_put_record_name};
 
     #[test]
     fn valid_single_multi_segment_and_reserved_paths_parse() {
@@ -165,5 +210,35 @@ mod tests {
             let err = parse_put_record_name(path).unwrap_err();
             assert_eq!(err.code(), "bad_request", "{path}: {err}");
         }
+    }
+
+    #[test]
+    fn bounded_key_quotes_short_keys_verbatim_and_truncates_long_keys_on_char_boundaries() {
+        assert_eq!(bounded_key("").to_string(), r#""""#);
+        assert_eq!(bounded_key("a/b").to_string(), r#""a/b""#);
+
+        let exact = "x".repeat(128);
+        assert_eq!(bounded_key(&exact).to_string(), format!("{exact:?}"));
+
+        let over_ascii = "x".repeat(129);
+        assert_eq!(
+            bounded_key(&over_ascii).to_string(),
+            format!("{:?}... (129 bytes)", "x".repeat(128))
+        );
+
+        let over_utf8 = "é".repeat(129);
+        assert_eq!(
+            bounded_key(&over_utf8).to_string(),
+            format!("{:?}... (258 bytes)", "é".repeat(128))
+        );
+
+        let huge = "z".repeat(100_000);
+        let msg = invalid_record_name_message(&huge, "k");
+        assert!(msg.len() < 512, "got {} bytes", msg.len());
+        assert!(msg.contains("... (100000 bytes)"), "{msg}");
+        assert_eq!(
+            invalid_record_name_message("a", "k"),
+            "invalid record name (pocket \"a\", record \"k\"): does not satisfy the record-name rules"
+        );
     }
 }

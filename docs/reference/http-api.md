@@ -360,7 +360,10 @@ service starts empty.
 ## Errors
 
 Every refusal has the body `{"error": "<code>", "message": "<text>"}`, and one
-exhaustive map in `crates/pachinko/src/http.rs` gives each code its status:
+exhaustive map in `crates/pachinko/src/http.rs` gives each code its status. Where a
+message quotes submitted pocket or record keys (`bad_request` on an invalid record name,
+`equal_rank`, `record_not_held` and `mark_conflict`), each key is quoted separately and
+bounded to its first 128 characters followed by its UTF-8 byte length when longer:
 
 | Code | Status | When |
 | --- | --- | --- |
