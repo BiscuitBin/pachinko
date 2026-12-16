@@ -19,8 +19,11 @@ later pull with `TypeError`. B1 predated T47 and changed what the double refuses
 deferred it to the maintainer. This ticket carries B1.
 
 This ticket runs from and lands in `quint-spec`, not `main`: `tickets/CONVENTIONS.md` §11
-says `main`, but `double/` and T47 exist only on `quint-spec`, as for T48 and T67. T47 is
-already merged on `quint-spec`, which is why `depends_on` stays empty (`[]`).
+says `main`, but `double/` and T47 exist only on `quint-spec`, so basing on and landing
+in `quint-spec` is the exception to §11 that T48 and T67 also use. The pull request from
+branch `mk-t78-config-whole-numbers` lands this ticket file on `quint-spec`, and an agent
+picks it up only after that has merged. T47 is already merged on `quint-spec`, which is
+why `depends_on` stays empty (`[]`).
 
 On 2026-12-15 the maintainer ruled on every design point (listed under Open points),
 leaving no design choice for the executing agent.
@@ -147,7 +150,7 @@ head `9fd59fc`.
     stays exact (`the config breaks PullBatchPositive`). When one or more fields hold a
     non-whole value, it appends each non-whole field and its `repr` in declared bound
     order (`max_consecutive_expiries`, `max_pull_batch`, `lease_ttl`, `superseded_ttl`,
-    `dead_letter_ttl`), separated by `; `:
+    `dead_letter_ttl`), separated by a semicolon and a space:
     - one non-whole field:
       `the config breaks PullBatchPositive (max_pull_batch is 1.5, not a whole number)`
     - several non-whole fields:
@@ -219,8 +222,9 @@ with tests across all five fields and updated double notes.
 
 Adversarial review follows `CONVENTIONS.md` §14. Because every design choice is ruled
 before this ticket starts, the one closing checkpoint T78-1 is enough. `double/**` and
-`tickets/**` are exempt from CI's Quint verification (`scripts/quint-exempt-paths.txt:30, 34`),
-so this ticket runs no `just verify-quint`.
+`tickets/**` are exempt from CI's Quint verification on `pull_request` runs only
+(`scripts/quint-exempt-paths.txt:30, 34`; `scripts/ci_quint_exempt.py` answers `true` for
+every other event), so this ticket runs no `just verify-quint`.
 
 0. **Worktree and baseline (`plan-change` skill).** Run `git fetch origin` (network,
    authorised by this step), confirm `tickets/T78-config-whole-numbers.md` exists on
@@ -239,18 +243,25 @@ so this ticket runs no `just verify-quint`.
        (`1` for counts, `0` for TTLs) still admitted.
      - Exact `ConfigRefused` message text from both `Config(...)` and direct
        `dispatch(start.START, ...)` on `config(...)` (with `outcome.created is None`)
-       for: one fraction (`max_pull_batch=1.5`), two bad fields in declared order (for
-       example `max_pull_batch=1.5` and `lease_ttl=True`), the three-field mixed config
-       that no short-circuit can pass (`max_consecutive_expiries=0`,
-       `max_pull_batch=None`, `dead_letter_ttl=0.5`, naming
+       for: one fraction (`max_pull_batch=1.5`), a string value (`superseded_ttl="5"` ->
+       `the config breaks SupersededTtlNonNegative (superseded_ttl is '5', not a whole number)`,
+       proving `repr` rather than `str`), two bad fields in declared order (for example
+       `max_pull_batch=1.5` and `lease_ttl=True`), the three-field mixed config that no
+       short-circuit can pass (`max_consecutive_expiries=0`, `max_pull_batch=None`,
+       `dead_letter_ttl=0.5`, naming
        `("ExpiryLimitPositive", "PullBatchPositive", "DeadLetterTtlNonNegative")` and
        both non-whole fields in declared order), and a whole-number broken config
-       (`max_pull_batch=0`, unchanged text `the config breaks PullBatchPositive`).
+       (`max_pull_batch=0`, unchanged text `the config breaks PullBatchPositive`). Each
+       of the five fields must appear by name in the detail part of at least one tested
+       message.
      - Invariant controls on empty snapshots and on a populated snapshot such as `BASE`
        (`double/tests/test_invariants.py:37-45`) built with `config(...)`
        (`double/tests/fixtures.py:39-41`), including `max_consecutive_expiries=None` and
-       `"5"` on `BASE` without raising `TypeError`, while `ExpiriesWithinLimit` keeps
-       firing for whole-number limits (`0` and negatives included).
+       `"5"` on `BASE` without raising `TypeError`, `max_consecutive_expiries=1.5` on
+       `BASE` reporting exactly `ExpiryLimitPositive` and nothing else (proving the guard
+       does not merely catch `TypeError`, since `BASE` holds a parked pocket with 3
+       expiries), and `ExpiriesWithinLimit` continuing to fire for whole-number limits
+       (`0` and negatives included).
      - Run `just python-double` on the unpatched tree as the **positive control** and
        quote its non-zero failure output in Hand-back notes.
    - Implement the design in `model.py`, `refusals.py`, `config.py`, `start.py` and
@@ -280,11 +291,12 @@ so this ticket runs no `just verify-quint`.
    Hand-back notes.
 
    Because quoting a run inside this ticket changes the commit SHA, close in two commits:
-   run the Verification block below on the last commit that changes `double/` and quote
-   its output in Hand-back notes headed by that SHA; then set `status: done` in
-   `tickets/T78-config-whole-numbers.md` and `tickets/README.md`, commit the notes and
-   status update, and rerun `just check` and `git status --short` on that notes commit,
-   reporting that run to the maintainer rather than editing the ticket again.
+   run the whole Verification block below on a clean `HEAD` after the closing merge or
+   rebase and after the review fixes, and quote its output in Hand-back notes headed by
+   that SHA; then set `status: done` in `tickets/T78-config-whole-numbers.md` and
+   `tickets/README.md`, commit the notes and status update, and rerun `just check` and
+   `git status --short` on that notes commit, reporting that run to the maintainer rather
+   than editing the ticket again.
 
    **Authorisation required (Stop):** pushing the branch and opening the pull request are
    each separately authorised (`AGENTS.md`, `CONVENTIONS.md` §11). Stop and ask for each
@@ -302,21 +314,25 @@ so this ticket runs no `just verify-quint`.
 - Tests cover all five fields for fractions, integral floats, `bool`, `inf`/`-inf`/`nan`
   and non-numbers, boundary `int` values admitted, and exact `ConfigRefused` message text
   from both `Config` and `start.START` (with `outcome.created is None`) for one fraction,
+  `superseded_ttl="5"` (`the config breaks SupersededTtlNonNegative (superseded_ttl is '5', not a whole number)`),
   two bad fields, the `0` / `None` / `0.5` three-field mix, and a whole-number broken
-  config (`max_pull_batch=0`, unchanged text).
+  config (`max_pull_batch=0`, unchanged text), with each of the five fields appearing by
+  name in the detail part of at least one tested message.
 - `invariants.check` catches non-whole config values on both empty snapshots and `BASE`
-  (built with `config(...)`) without raising `TypeError`, while `ExpiriesWithinLimit`
-  keeps its behaviour for every whole-number limit (`0` and negatives included).
+  (built with `config(...)`) without raising `TypeError`, reports exactly
+  `ExpiryLimitPositive` and nothing else on `BASE` with `max_consecutive_expiries=1.5`,
+  and keeps `ExpiriesWithinLimit`'s behaviour for every whole-number limit (`0` and
+  negatives included).
 - `StartRuleTest`, `TestDefRunTest` and `test_interface.py` pass unchanged, and
   `just python-double` passes.
 - `double/SPEC-NOTES.md` (N09 citing line 129, N01, dated table), `double/README.md` and
   touched docstrings match the landed behaviour.
 - Checkpoint T78-1 ran per `CONVENTIONS.md` §14 (inline triage at size S, rejections sent
   to a separate subagent) and every valid in-scope finding is fixed.
-- Hand-back notes quote the Verification block headed by the last commit changing
-  `double/`; on the closing notes commit, `just check` ends with
-  `All checks passed and the worktree is unchanged.` and `git status --short` is empty,
-  reported to the maintainer.
+- Hand-back notes quote the whole Verification block headed by a clean `HEAD` after the
+  closing merge or rebase and after the review fixes; on the closing notes commit,
+  `just check` ends with `All checks passed and the worktree is unchanged.` and
+  `git status --short` is empty, reported to the maintainer.
 
 ## Verification
 
@@ -324,13 +340,13 @@ Before applying the fix (Step 1 positive control), run `just python-double` with
 new tests added and confirm it exits non-zero with the new tests failing; quote that
 output in Hand-back notes.
 
-Run the block below on the last commit that changes `double/` and quote its full output
-in Hand-back notes headed by `git rev-parse --short HEAD`. Under `set -euo pipefail`, any
-failing check exits non-zero immediately without masking its status (T47 B3), and
-`just python-double` runs by name because neither `just check` nor CI runs it (T47 B2).
-After committing Hand-back notes and `status: done`, rerun `just check` and
-`git status --short` on that notes commit and report the output to the maintainer rather
-than editing the ticket again:
+Run the whole block below on a clean `HEAD` after the closing merge or rebase and after
+the review fixes, and quote its full output in Hand-back notes headed by
+`git rev-parse --short HEAD`. Under `set -euo pipefail`, any failing check exits non-zero
+immediately without masking its status (T47 B3), and `just python-double` runs by name
+because neither `just check` nor CI runs it (T47 B2). After committing Hand-back notes
+and `status: done`, rerun `just check` and `git status --short` on that notes commit and
+report the output to the maintainer rather than editing the ticket again:
 
 ```bash
 set -euo pipefail
