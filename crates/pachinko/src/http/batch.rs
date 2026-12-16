@@ -4,7 +4,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use libpachinko::{PocketKey, Publication, Rank, RecordKey};
+use libpachinko::{PocketKey, Publication, Rank, RecordKey, validate_record_name};
 use serde::{Deserialize, Serialize};
 
 use super::{AppState, BoundedJson, Limits, Refusal, payload, publish_outcome, unmapped, within};
@@ -44,8 +44,8 @@ fn row_outcome(outcome: RowOutcome) -> Result<&'static str, Refusal> {
 
 /// The rows of a batch publish, checked in the order `http-api.md` gives, every
 /// check over every row before any row reaches the owner: at least one row, at most
-/// `--max-batch-rows`, every payload base64, then every payload within
-/// `--max-payload-bytes`.
+/// `--max-batch-rows`, every record name valid (`valid_record_name`, decision 0030),
+/// every payload base64, then every payload within `--max-payload-bytes`.
 fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>, Refusal> {
     if records.is_empty() {
         return Err(Refusal::BadRequest(String::from(
@@ -57,6 +57,14 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
             rows: records.len(),
             max: limits.batch_rows,
         });
+    }
+    for (record, row) in records.iter().zip(1..) {
+        if let Err(error) = validate_record_name(&record.pocket_key, &record.record_key) {
+            return Err(Refusal::BadRequest(format!(
+                "row {row}: invalid record name (pocket {:?}, record {:?}): {error}",
+                record.pocket_key, record.record_key
+            )));
+        }
     }
     let payloads = records
         .iter()
@@ -83,8 +91,9 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
 
 /// `POST /records`: 200 with one outcome per row, in row order. Every
 /// whole-request refusal is decided before the rows reach the owner, which applies
-/// them as one command. The owner keeps an equal rank to its row, and the library
-/// has no other publish refusal, so one that ends a batch is the forced arm's.
+/// them as one command. Record names are checked over every row above and the owner
+/// keeps an equal rank to its row, so any other refusal from the library is the
+/// forced arm's.
 pub(super) async fn publish_batch(
     State(state): State<AppState>,
     BoundedJson(body): BoundedJson<BatchBody>,

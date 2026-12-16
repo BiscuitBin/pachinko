@@ -126,8 +126,7 @@ impl Client {
         lease: &str,
         action: &str,
         consumer: &str,
-        pocket: &str,
-        key: &str,
+        (pocket, key): (&str, &str),
     ) -> (u16, Value) {
         self.json(
             "POST",
@@ -400,6 +399,41 @@ async fn batch_publish_validates_every_record_name_before_base64_and_owner() {
     serve_with_while(&[], batch_invalid_name_precheck).await;
 }
 
+fn assert_wrong_pocket_refused(client: &Client, lease: &str, expected_lease: &(u16, Value)) {
+    std::thread::sleep(Duration::from_millis(5));
+    for action in ["ack", "nack"] {
+        let wrong = client.settle(lease, action, "c1", ("other", "c"));
+        assert_eq!(
+            (wrong.0, &wrong.1["error"]),
+            (404, &json!("record_not_held"))
+        );
+        let msg = wrong.1["message"].as_str().unwrap();
+        assert!(
+            msg.contains(r#""other""#) && msg.contains(r#""c""#),
+            "{msg:?}"
+        );
+        assert_eq!(&client.lease("c1"), expected_lease);
+    }
+}
+
+fn assert_malformed_settle_precedence(client: &Client, lease: &str) {
+    let unknown = "00000000-0000-7000-8000-000000000099";
+    for (target_lease, consumer, expected_status, expected_code) in [
+        (unknown, "c1", 409, "lease_not_active"),
+        (lease, "c2", 403, "lease_not_yours"),
+        (lease, "c1", 404, "record_not_held"),
+    ] {
+        for action in ["ack", "nack"] {
+            let reply = client.settle(target_lease, action, consumer, ("a//b", "bad/key"));
+            assert_eq!(
+                (reply.0, &reply.1["error"]),
+                (expected_status, &json!(expected_code)),
+                "{action} {consumer} {target_lease}: {reply:?}"
+            );
+        }
+    }
+}
+
 // scenario: S117
 // obligation: guarantee.LeaseActionRefusals
 // obligation: guarantee.MarksStandHoweverLeaseEnds
@@ -417,7 +451,6 @@ fn settle_pocket_key_wire(client: &Client) {
     let before = client.lease("c1");
     assert_eq!(before.0, 200);
 
-    // Missing pocket_key -> 400 bad_request.
     for action in ["ack", "nack"] {
         let missing = client.json(
             "POST",
@@ -427,62 +460,23 @@ fn settle_pocket_key_wire(client: &Client) {
         assert_bad_request(&missing, "pocket_key");
     }
 
-    // Wrong well-formed pocket_key on unmarked record -> 404 record_not_held, unchanged.
-    std::thread::sleep(Duration::from_millis(5));
-    for action in ["ack", "nack"] {
-        let wrong = client.settle(&lease, action, "c1", "other", "c");
-        assert_eq!(
-            (wrong.0, &wrong.1["error"]),
-            (404, &json!("record_not_held"))
-        );
-        let msg = wrong.1["message"].as_str().unwrap();
-        assert!(
-            msg.contains(r#""other""#) && msg.contains(r#""c""#),
-            "{msg:?}"
-        );
-        assert_eq!(client.lease("c1"), before);
-    }
+    assert_wrong_pocket_refused(client, &lease, &before);
 
     // C04: ("a/b", "c") vs ("a", "b/c") never print alike in RecordNotHeld.
-    let m1 = client.settle(&lease, "ack", "c1", "a/b", "absent").1["message"]
+    let m1 = client.settle(&lease, "ack", "c1", ("a/b", "absent")).1["message"]
         .as_str()
         .unwrap()
         .to_owned();
-    let m2 = client.settle(&lease, "ack", "c1", "a", "b/absent").1["message"]
+    let m2 = client.settle(&lease, "ack", "c1", ("a", "b/absent")).1["message"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_ne!(m1, m2);
 
-    // Own pocket_key succeeds; wrong pocket_key on marked record still 404, unchanged.
-    assert_eq!(client.settle(&lease, "ack", "c1", "a/b", "c").0, 200);
+    assert_eq!(client.settle(&lease, "ack", "c1", ("a/b", "c")).0, 200);
     let marked = client.lease("c1");
-    std::thread::sleep(Duration::from_millis(5));
-    for action in ["ack", "nack"] {
-        let wrong = client.settle(&lease, action, "c1", "other", "c");
-        assert_eq!(
-            (wrong.0, &wrong.1["error"]),
-            (404, &json!("record_not_held"))
-        );
-        assert_eq!(client.lease("c1"), marked);
-    }
-
-    // Malformed decoded pocket_key/record_key preserve LeaseNotActive -> LeaseNotYours -> RecordNotHeld.
-    let unknown = "00000000-0000-7000-8000-000000000099";
-    for (target_lease, consumer, expected_status, expected_code) in [
-        (unknown, "c1", 409, "lease_not_active"),
-        (lease.as_str(), "c2", 403, "lease_not_yours"),
-        (lease.as_str(), "c1", 404, "record_not_held"),
-    ] {
-        for action in ["ack", "nack"] {
-            let reply = client.settle(target_lease, action, consumer, "a//b", "bad/key");
-            assert_eq!(
-                (reply.0, &reply.1["error"]),
-                (expected_status, &json!(expected_code)),
-                "{action} {consumer} {target_lease}: {reply:?}"
-            );
-        }
-    }
+    assert_wrong_pocket_refused(client, &lease, &marked);
+    assert_malformed_settle_precedence(client, &lease);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

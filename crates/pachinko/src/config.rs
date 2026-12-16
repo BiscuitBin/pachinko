@@ -20,11 +20,11 @@ const DEFAULT_MAX_BATCH_ROWS: usize = 1000;
 const DEFAULT_MAX_PAYLOAD_BYTES: usize = 1 << 20;
 /// The largest request body unless `--max-body-bytes` says otherwise: 16 MiB.
 const DEFAULT_MAX_BODY_BYTES: usize = 16 << 20;
-/// The shortest batch body around one row with empty keys and the longest rank
-/// literal, less its payload: `{"records":[{"pocket_key":"","record_key":"",
-/// "rank":-9223372036854775808,"payload":""}]}`. The single `PUT`'s envelope is
-/// shorter, so this covers both.
-const BATCH_ENVELOPE_BYTES: usize = 88;
+/// The shortest valid batch body around one row with the shortest valid names
+/// (`"a"`, `"k"`) and the longest rank literal, less its payload:
+/// `{"records":[{"pocket_key":"a","record_key":"k","rank":-9223372036854775808,"payload":""}]}`.
+/// The single `PUT`'s envelope is shorter, so this covers both.
+const BATCH_ENVELOPE_BYTES: usize = 90;
 
 /// The most detailed log level written unless `--log-level` says otherwise.
 const DEFAULT_LOG_LEVEL: Level = Level::INFO;
@@ -544,8 +544,8 @@ mod tests {
 
     #[test]
     fn the_default_body_limit_fits_one_maximum_payload() {
-        assert_eq!(super::min_body_bytes(1_048_576), Some(1_398_192));
-        assert_eq!(super::min_body_bytes(16), Some(112));
+        assert_eq!(super::min_body_bytes(1_048_576), Some(1_398_194));
+        assert_eq!(super::min_body_bytes(16), Some(114));
         assert_eq!(super::min_body_bytes(usize::MAX), None);
     }
 
@@ -567,19 +567,19 @@ mod tests {
             ServeConfig::parse(["--max-payload-bytes", "16", "--max-body-bytes", body])
         };
         assert_eq!(
-            with_body("111"),
+            with_body("113"),
             Err(ServeError::Usage(String::from(
-                "--max-body-bytes must be at least 112 to fit one payload of \
-                --max-payload-bytes 16 in a batch, not 111"
+                "--max-body-bytes must be at least 114 to fit one payload of \
+                --max-payload-bytes 16 in a batch, not 113"
             )))
         );
-        assert_eq!(with_body("112").unwrap().max_body_bytes(), 112);
+        assert_eq!(with_body("114").unwrap().max_body_bytes(), 114);
         assert!(matches!(
-            ServeConfig::parse(["--max-body-bytes", "1398191"]),
-            Err(ServeError::Usage(text)) if text.contains("at least 1398192")
+            ServeConfig::parse(["--max-body-bytes", "1398193"]),
+            Err(ServeError::Usage(text)) if text.contains("at least 1398194")
         ));
-        let at_minimum = ServeConfig::parse(["--max-body-bytes", "1398192"]).unwrap();
-        assert_eq!(at_minimum.max_body_bytes(), 1_398_192);
+        let at_minimum = ServeConfig::parse(["--max-body-bytes", "1398194"]).unwrap();
+        assert_eq!(at_minimum.max_body_bytes(), 1_398_194);
     }
 
     #[test]

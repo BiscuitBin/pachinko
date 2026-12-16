@@ -26,7 +26,7 @@ const REQUEST_BOUND: Duration = Duration::from_secs(10);
 const STOP_BOUND: Duration = Duration::from_secs(10);
 
 /// The limits server: four rows, 16-byte payloads, and the body cap at the load
-/// check's minimum for them (112) plus 256.
+/// check's minimum for them (114) plus 254.
 const LIMITS: [&str; 6] = [
     "--max-batch-rows",
     "4",
@@ -96,11 +96,7 @@ impl Client {
     /// A single `PUT` of `payload` into pocket `a` under `key` at rank 1.
     fn publish(&self, key: &str, payload: &[u8]) -> (u16, Value) {
         let body = json!({"rank": 1, "payload": STANDARD.encode(payload)});
-        self.send(
-            "PUT",
-            &format!("/pockets/a/records/{key}"),
-            Some(&body.to_string()),
-        )
+        self.send("PUT", &format!("/records/a/{key}"), Some(&body.to_string()))
     }
 
     fn pull(&self, consumer: &str) -> (u16, Value) {
@@ -336,11 +332,7 @@ fn body_limit(client: &Client) {
         "limit of 368 bytes",
     );
     let put = json!({"rank": 1, "payload": "eA=="}).to_string();
-    let (status, reply) = client.send(
-        "PUT",
-        "/pockets/a/records/k",
-        Some(&padded(&put, BODY_CAP + 1)),
-    );
+    let (status, reply) = client.send("PUT", "/records/a/k", Some(&padded(&put, BODY_CAP + 1)));
     assert_eq!((status, &reply["error"]), (413, &json!("body_too_large")));
     assert_nothing_landed(client);
     assert_eq!(
@@ -558,7 +550,7 @@ async fn a_malformed_json_content_type_is_a_bad_request() {
 // obligation: surface-provides.Consuming
 fn lease_body_limit(client: &Client) {
     let path = "/leases/00000000-0000-0000-0000-000000000001/ack";
-    let body = json!({"consumer_id": "c1", "record_key": "k"}).to_string();
+    let body = json!({"consumer_id": "c1", "pocket_key": "a", "record_key": "k"}).to_string();
     let (status, reply) = client.send("POST", path, Some(&padded(&body, BODY_CAP + 1)));
     assert_eq!(
         (status, &reply["error"]),
@@ -600,7 +592,7 @@ fn out_of_range_ranks(client: &Client) {
     // Fresh pocket: every invalid rank is refused and creates nothing.
     for raw in BAD_RANKS {
         let body = format!(r#"{{"rank": {raw}, "payload": "b2s="}}"#);
-        assert_bad_rank(&client.send("PUT", "/pockets/a/records/k", Some(&body)));
+        assert_bad_rank(&client.send("PUT", "/records/a/k", Some(&body)));
     }
     assert_nothing_landed(client);
 
@@ -619,7 +611,7 @@ fn out_of_range_ranks(client: &Client) {
     // Precedence: rank deserialization runs before base64 validation on both routes.
     let put_prec = client.send(
         "PUT",
-        "/pockets/a/records/k",
+        "/records/a/k",
         Some(r#"{"rank": 9223372036854775808, "payload": "not-base64!!!"}"#),
     );
     assert_bad_rank(&put_prec);
@@ -644,7 +636,7 @@ fn out_of_range_ranks(client: &Client) {
     );
     for raw in BAD_RANKS {
         let body = format!(r#"{{"rank": {raw}, "payload": "bmV3"}}"#);
-        assert_bad_rank(&client.send("PUT", "/pockets/a/records/k", Some(&body)));
+        assert_bad_rank(&client.send("PUT", "/records/a/k", Some(&body)));
     }
     let (status, batch) = client.pull("c1");
     assert_eq!(status, 200);
