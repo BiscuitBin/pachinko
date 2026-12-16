@@ -1,7 +1,7 @@
 ---
 id: T72
 title: "Take a JSON object and nothing else: every request body, and every row of a batch, refuses a positional array with 400 bad_request"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t72-object-only-bodies
@@ -166,6 +166,196 @@ status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 
 ## Open points
 
-None.
+None blocks this ticket. The review found four gaps that were on the base before it, and a
+separate triage handed each back. No ticket is written for them.
+
+- **No test tells the `Content-Length` check from the read limit.** With the check in
+  `BoundedJson` deleted, every `pachinko` test still passes. A wire test would declare
+  `--max-body-bytes` + 1 with `expect: 100-continue`, withhold the body, and expect 413
+  rather than `100 Continue`.
+- **The wire tests' 30-second watchdog counts the client's time.** `serve_while` in
+  `crates/pachinko/tests/batch_publish.rs` and `serve_with_while` in
+  `crates/pachinko/tests/http.rs` bound the whole run, so a client stalled for 30 seconds
+  fails with `serve did not stop in time`. The bound should start when the stop is sent.
+- **The routes table omits a 413.** The rows of `docs/reference/http-api.md` for pull, ack,
+  renew and release do not name `body_too_large`. The page states the limit for every route
+  further down.
+- **An older changelog entry is loosely worded.** The Unreleased entry for the move to
+  `POST /records` says its body is unchanged. That is true of the move alone: the
+  unknown-field entry and this ticket's each change what a body may be.
 
 ## Hand-back notes
+
+Built by a remote Gemini agent (`gemini-4-neon-high`) and gated, measured and reviewed by a
+managing Claude Code agent (`claude-opus-5-5`). The change is `fa074e6`, the review's fixes
+are `06e5083`. The base is `origin/quint-spec` at `1d04555`; it had not moved when fetched
+after the last gate. `docs/specs/`, `quint/`, `crates/libpachinko/` and `double/` are
+untouched, so `just verify-quint` was not run. No decision record and no ticket number was
+taken.
+
+### What was built
+
+- `JsonObject<T>` in `crates/pachinko/src/http.rs`: the map-only wrapper "A form that works"
+  describes. `BoundedJson` applies it to every body, and `BatchBody`'s `records` holds
+  `JsonObject<BatchRow>`.
+- Ten wire tests, all in `crates/pachinko/tests/batch_publish.rs`. `tests/http.rs` holds
+  996 code lines, and `rustqual.toml` refuses a test file over 1,000, so it is unchanged.
+
+### What later tickets must keep
+
+- A body read through `BoundedJson` is object-only already. A struct **nested** in a body
+  needs `JsonObject` of its own and a test of its own, as `BatchRow` has.
+- A newtype around a body needs `#[serde(transparent)]`; a derived newtype refuses a map.
+- `T60` replaces the publish route: its new route keeps `BoundedJson`, and the array test
+  for the publish moves to the new path.
+- `T70`'s question on how the two publish bodies refuse an array is answered: every
+  positional array, of any length, is refused on every route.
+
+### Baseline (step 1)
+
+At `1d04555`, the untouched worktree, after `just initialize` (with `~/.cargo/bin` first on
+`PATH`):
+
+```text
+$ just check; echo "exit $?"
+All checks passed and the worktree is unchanged.
+exit 0
+```
+
+The base has the six types and seven body routes "What exists today" lists, and answered as
+its table says. At `1d04555`, on one service that started empty:
+
+```text
+PUT /pockets/p/records/k1 [1,"YQ=="]
+  -> {"outcome":"created"} [200]
+POST /records {"records":[["p","k4",1,"YQ=="]]}
+  -> {"outcomes":["new_key"]} [200]
+POST /records [[["p","k5",1,"YQ=="]]]
+  -> {"outcomes":["new_key"]} [200]
+POST /consumers/c/pull [10]
+  -> {"outcome":"batch","lease_id":"01a27c5c-5e5e-766b-ae37-adf5f2a19800","pocket_key":"p","expires_at":1797383057982,"records":[{"record_key":"k1","rank":1,"payload":"YQ=="},{"record_key":"k4","rank":1,"payload":"YQ=="},{"record_key":"k5","rank":1,"payload":"YQ=="}]} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/ack ["c","k1"]
+  -> {"expires_at":1797383058004} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/nack ["c","k4"]
+  -> {"expires_at":1797383058014} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/renew ["c"]
+  -> {"expires_at":1797383058024} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/release ["c"]
+  -> {"pocket":"queued","lease_id":"01a27c5c-5e5e-766b-ae37-adf5f2a19800"} [200]
+PUT /pockets/p/records/k1 [1,"YQ==",9]
+  -> {"error":"bad_request","message":"Failed to parse the request body as JSON: trailing characters at line 1 column 11"} [400]
+```
+
+At `06e5083` each of them answers 400 `bad_request`. The lease actions were sent under a
+lease claimed with the documented body. The messages, without axum's prefix:
+
+```text
+an array body   invalid type: sequence, expected a JSON object at line 1 column 0
+an array row    records[1]: invalid type: sequence, expected a JSON object at line 1 column 74
+a null body     invalid type: null, expected a JSON object at line 1 column 4
+```
+
+### Red tests (step 2)
+
+The tests of `06e5083` over the sources of `1d04555`, in a scratch clone. Each failure is
+`assert_refused` with left `(200, Null)` and right `(400, String("bad_request"))`:
+
+```text
+$ cargo test --locked -p pachinko --test batch_publish; echo "exit $?"
+a_publish_with_an_array_body_is_bad_request_and_lands_nothing ... FAILED
+a_batch_with_an_array_body_is_bad_request_and_applies_no_row ... FAILED
+a_batch_row_as_an_array_is_bad_request_naming_the_row_and_applies_no_row ... FAILED
+a_pull_with_an_array_body_is_bad_request_and_claims_nothing ... FAILED
+an_ack_with_an_array_body_is_bad_request_and_changes_nothing ... FAILED
+a_nack_with_an_array_body_is_bad_request_and_changes_nothing ... FAILED
+a_renew_with_an_array_body_is_bad_request_and_changes_nothing ... FAILED
+a_release_with_an_array_body_is_bad_request_and_changes_nothing ... FAILED
+an_array_body_over_the_cap_is_still_body_too_large ... FAILED
+test result: FAILED. 17 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out
+exit 101
+```
+
+In the last one the 413 assertions hold on both sources; what fails on the old one is the
+array at the cap, which must be 400. The tenth test,
+`duplicate_fields_and_trailing_tokens_are_bad_request_and_land_nothing`, passes on both: it
+holds that the wrapper reads an object as strictly as before.
+
+### Verification block
+
+At `06e5083`, with a clean worktree and `base=origin/quint-spec` at `1d04555`. For the three
+`just` recipes, only the result lines of the output are quoted:
+
+```text
+$ grep -rn -A 2 'derive(.*Deserialize' crates/pachinko/src/http.rs crates/pachinko/src/http
+crates/pachinko/src/http.rs:404:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http.rs-405-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http.rs-406-struct PublishBody {
+--
+crates/pachinko/src/http.rs:413:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http.rs-414-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http.rs-415-struct PullBody {
+--
+crates/pachinko/src/http/batch.rs:16:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/batch.rs-17-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/batch.rs-18-pub(super) struct BatchBody {
+--
+crates/pachinko/src/http/batch.rs:23:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/batch.rs-24-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/batch.rs-25-struct BatchRow {
+--
+crates/pachinko/src/http/leases.rs:15:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/leases.rs-16-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/leases.rs-17-pub(super) struct SettleBody {
+--
+crates/pachinko/src/http/leases.rs:23:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/leases.rs-24-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/leases.rs-25-pub(super) struct LeaseBody {
+exit 0
+$ git diff --name-only "${base}...HEAD" | grep -c -F 'crates/pachinko/src/http.rs'
+1
+exit 0
+$ git diff --quiet "${base}...HEAD" -- Cargo.lock Cargo.toml crates/pachinko/Cargo.toml
+exit 0
+$ just test
+Summary [   2.544s] 347 tests run: 347 passed, 0 skipped
+test result: ok. 119 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+exit 0
+$ just test-loadgen
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+exit 0
+$ just check
+All checks passed and the worktree is unchanged.
+exit 0
+$ status_out=$(git status --short) && [ -z "$status_out" ]
+exit 0
+```
+
+Line coverage in that run was 99.05%.
+
+### Adversarial review T72-1
+
+Two lenses, conformance and breakage, by Codex Sol (`codex exec -m gpt-6.2-sol -s
+read-only`), over `origin/quint-spec...fa074e6`. The maintainer named Sol for this round, and
+it is also the model `tickets/CONVENTIONS.md` §14 prints today, so nothing was substituted.
+The managing agent triaged the findings it accepted inline; the ones it would have rejected
+went to a separate subagent. The verdicts are in `ai_tmp/review/T72-1/verdicts.md`. No
+finding was high, so there was one round.
+
+| Finding | Severity | Verdict |
+| --- | --- | --- |
+| The page and changelog promised 400 where the size limit answers 413 first (both lenses) | medium | Valid, reworded |
+| Duplicate fields and trailing input had no wire test | low | Valid, test added |
+| An array pull under an active lease was not covered | low | Valid, test extended |
+| A later derived newtype body would refuse every object | low | Valid, stated in `JsonObject`'s doc comment |
+| The page said every decoding error names a row; a trailing comma between rows names `records` | low | Valid, reworded |
+| The batch check table left out the content type and called an empty `records` a decoding error | low | Valid, reworded |
+| The red output was not saved | low | Valid, quoted above |
+| No test tells the `Content-Length` check from the read limit | medium | Valid, on the base before this ticket, handed back |
+| The routes table omits 413 for pull and the lease actions | medium | Valid, on the base before this ticket, handed back |
+| The watchdog counts the client's time | low | Valid, on the base before this ticket, handed back |
+| An older changelog entry says the batch's body is unchanged | low | Valid, on the base before this ticket, handed back |
+| A lease test cannot see a reset of the lapse count | low | Invalid: nothing resets the count without changing the mark or the lease, which the test compares |
+
+The fixes are `06e5083`; the block above was run after them.
