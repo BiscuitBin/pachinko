@@ -18,6 +18,20 @@ requires: []
 > `tickets/T48-bound-rank-to-signed-64-bit.md` landing the parts they waited for. T43 changed no
 > specification, crate, double or Quint file itself.
 
+**Note, 2026-12-15 (amended by [decision 0030](0030-record-names-and-put-route.md)).** Ruled
+on 2026-12-10 (`tickets/T53-pockets-as-object-storage.md` step 7, Rounds 1–3) and 2026-12-15
+(`tickets/T60-record-names-and-put-route.md` Stop 1): (1) `Publish` gains a named refusal,
+`InvalidRecordName`, placed in `Publishing`'s `@guarantee PublishRefusals` between
+`RankOutOfRange` and `EqualRank` (400 `bad_request` on `PUT /records/{*name}`, and checked
+across all rows of `POST /records` before any row applies while `equal_rank` stays a per-row
+outcome in 200); (2) `Ack` and `Nack` gain `pocket_key` across the specification, library,
+double and wire (required on the wire, 400 `bad_request` when missing), keeping the four
+lease refusals and their order (`LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`,
+`MarkConflict`), with a mismatched or malformed `pocket_key` answered by `RecordNotHeld`
+(404 `record_not_held`, carrying both submitted keys, as does `MarkConflict`, while `Marked`
+keeps its fields); and (3) Rust's `PublishError::EqualRank` gains `pocket_key`. Everything
+else of this contract stands.
+
 ## Context
 
 [`pachinko.allium`](../specs/pachinko.allium) says what each action does to the state and little
@@ -1007,6 +1021,12 @@ not ruled: see "What the draft chose that no answer fixes".
 | `RecordNotHeld` | ack, nack | the lease's pocket holds no record for the key in its held set | 404 `record_not_held`, as today |
 | `MarkConflict` | ack, nack | the record is held and carries the other mark | 409 `mark_conflict`, as today |
 
+Note of 2026-12-15: [decision 0030](0030-record-names-and-put-route.md) amends the two
+tables above by adding `InvalidRecordName` between `RankOutOfRange` and `EqualRank` on
+`publish` (400 `bad_request` on `PUT /records/{*name}` and across all rows of
+`POST /records` before any row applies) and adding `pocket_key` to `ack` and `nack` under
+`RecordNotHeld` (over the submitted `(pocket_key, record_key)` pair, 404 `record_not_held`).
+
 What is not a refusal of this contract:
 
 - `NothingClaimed` and `NoPocketAvailable` are outcomes of a pull that succeeded.
@@ -1883,3 +1903,4 @@ and the calendar meaning of `now`.
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](0019-service-runtime-tokio-and-http.md)
 - [Decision 0020: A held record stays held until its lease ends](0020-held-set-until-lease-ends.md)
 - [Decision 0022: A Quint model of the queue](0022-quint-model-of-the-queue.md)
+- [Decision 0030: Slash-delimited record names, InvalidRecordName and PUT /records/{*name}](0030-record-names-and-put-route.md)
