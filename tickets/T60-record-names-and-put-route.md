@@ -1130,6 +1130,49 @@ Options and costs:
 
 Recommendation for Question 6: **6A**.
 
+### Step 5 red-first tests (at `cbde52c`)
+
+All three suites ran against `cbde52cbc48c08dc9344983d7cd45c3b0c7eef0f` before any library, service, or double implementation change and failed for the expected reasons.
+
+Library (`cargo test --package libpachinko --all-features --locked --test queue invalid_record_names`, exit `101`):
+
+```text
+running 1 test
+test publish::invalid_record_names_are_refused_without_changing_state_or_reading_the_clock ... FAILED
+
+---- publish::invalid_record_names_are_refused_without_changing_state_or_reading_the_clock stdout ----
+
+thread 'publish::invalid_record_names_are_refused_without_changing_state_or_reading_the_clock' (25299) panicked at crates/libpachinko/tests/queue/publish.rs:955:9:
+expected refusal for ("", "k")
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 145 filtered out; finished in 0.00s
+```
+
+Service wire suite (`cargo test --package pachinko --all-features --locked --test record_names`, exit `101`):
+
+```text
+running 5 tests
+test ack_and_nack_check_pocket_key_after_lease_checks_over_http ... FAILED
+test batch_publish_validates_every_record_name_before_base64_and_owner ... FAILED
+test put_checks_body_cap_content_type_and_rank_before_record_name_and_base64 ... FAILED
+test raw_uri_refusals_and_route_edges_answer_expected_statuses ... FAILED
+test valid_multi_segment_and_reserved_record_names_work_across_put_and_batch ... FAILED
+
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+```
+
+Failures: `404` on `/records/...` routes (`ack_and_nack`, `put_checks`, `raw_uri_refusals`, `valid_multi_segment`) and `(200, Object {"outcomes": Array [String("created"), String("new_key")]})` instead of `(400, "bad_request")` on `POST /records` with invalid record names (`batch_publish`).
+
+Python reference double (`PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`, exit `1`):
+
+```text
+Ran 335 tests in 1.016s
+
+FAILED (failures=22, errors=5)
+```
+
+Errors and failures: `TypeError: Queue.ack() takes 4 positional arguments but 5 were given` and `Queue.nack()` on `S117`; `ImportError: cannot import name 'InvalidRecordName' from 'pachinko_double.exceptions'` on `S116`; `pachinko_double.exceptions` interface counts (`[11, 7, 13] != [11, 7, 14]`); missing invariant checks for `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`, and `DeadLetterRecordNameValid`; and `test_coverage.py` reporting the 4 unregistered invariants and `S116`/`S117` not yet added to `docs/reference/testing.md` (`113 != 115`).
+
 ## Open points
 
 - **Allium 3.6.1 guard form for string segment and UTF-8 byte-length rules** (such as a
