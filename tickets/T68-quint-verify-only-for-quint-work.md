@@ -1480,7 +1480,7 @@ Updated in `f386e0fb854487609a97e06e5d2b0c2985919871`:
     preserved, running only where none stands), whole-run steps (including `QM06`/`QM07`
     bound-adjustment reruns, `QM08` step 6, `QM09` step 7, `QM10` step 5, `QM13` steps 8
     and 11), and Verification fences (`QM06`–`QM11`, `QM13`). Preserved untouched:
-    `QM11`'s deliberate red controls (`QM11:594-600`, `QM11:790-805`) and `QM06`–`QM09`'s
+    `QM11`'s deliberate red controls (`QM11:599-605`, `QM11:797-812`) and `QM06`–`QM09`'s
     deliberate red-failure step runs.
 
 #### Step 5 ripgrep audit at `f386e0fb854487609a97e06e5d2b0c2985919871`

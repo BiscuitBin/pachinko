@@ -222,7 +222,8 @@ them anyway, and path-only classification adds no Quint parser to trust.
 **Three classes across two files, fail-closed on unclassified paths.**
 
 - **Class 1 (`ci-exempt`):** read verbatim from untouched `scripts/quint-exempt-paths.txt`.
-  Neither CI nor local runs Quint on these paths (`docs/specs/**` included).
+  On pull requests, neither CI nor local runs Quint on changes covered by these paths alone
+  (`docs/specs/**` included); a push to `main` still runs CI's Quint jobs.
 - **Class 2 (`[defer-to-ci]`)** and **Class 3 (`[run-local]`):** held in
   `scripts/quint-local-paths.txt` under the same strict LF-only, no-control-character,
   exact-or-`dir/**` grammar as `scripts/quint-exempt-paths.txt`.
@@ -233,53 +234,60 @@ them anyway, and path-only classification adds no Quint parser to trust.
   - `[defer-to-ci]` holds CI-only and non-verifier paths plus all seven shared-infrastructure
     files (`Justfile`, `pyproject.toml`, `pixi.lock`, `.gitattributes`, `.gitignore`,
     `tools.txt` and `tools-source.txt`) for both modes.
-- **Unclassified paths** (in none of the three classes, such as `.apalache.json`, a tracked
-  `.quint/**`, `scripts/.gitattributes`, `tools/.gitattributes` or any newly added script
-  under `scripts/`) fail closed to `verify-quint=true` (`unclassified <path>`).
+- **Unclassified paths** (any path no rule in the three classes covers — for example
+  `.apalache.json`, a tracked `.quint/**`, `scripts/.gitattributes`, `tools/.gitattributes`
+  or a new file under `scripts/` outside `scripts/tests/**`, whereas new files under a
+  covered directory such as `scripts/tests/x.py` or `quint/x.qnt` are classified by their
+  `dir/**` rule) fail closed to `verify-quint=true` (`unclassified <path>`).
 - **Mechanical alignment and pin tests (gate 22).** `just test-ci-changes` runs
   `scripts/tests/test_ci_quint_exempt.py`, `scripts/tests/test_quint_needed.py` and
   `scripts/tests/test_shell_fences.py` explicitly (no discovery). `test_quint_needed.py`
   pins `scripts/quint-local-paths.txt` exactly, proves pairwise whole-path-component
   disjointness across all three classes (so outside error fallbacks, every path that prints
   `verify-quint=true` locally also prints `quint=true` in CI), fails if any tracked file in
-  `git ls-files` belongs to none of the three classes, and pins `Justfile`'s `verify-quint`
-  recipe to its exact header (`verify-quint dir="quint":`) and single body line
-  (`@sh scripts/verify-quint.sh --whole "$1"`), because CI runs only `verify-quint-part`
-  and `verify-quint-join`.
+  `git ls-files` belongs to none of the three classes, and pins the whole recipe blocks
+  (comment directly above header through the next non-indented non-blank line) of both
+  `Justfile`'s `verify-quint` (`verify-quint dir="quint":` /
+  `@sh scripts/verify-quint.sh --whole "$1"`, because CI runs only `verify-quint-part` and
+  `verify-quint-join`) and `quint-needed` (because the unit tests invoke
+  `scripts/quint_needed.py` directly).
 
 **Two modes, change set and canonical caller form.**
 
 - `just quint-needed branch <base>` checks that the repository is not shallow, resolves
   `<base>` and `HEAD`, requires `git merge-base --all` to return exactly one commit, and
   diffs from that merge base.
-- `just quint-needed tree <commit>` resolves `<commit>` and compares `<commit>`'s tree
-  directly against the index, working tree and untracked files, with no merge base and no
-  ancestry test.
+- `just quint-needed tree <commit>` resolves `<commit>` and `HEAD` and compares `<commit>`'s
+  tree directly against `HEAD`, the index, working tree and untracked files, with no merge
+  base and no ancestry test.
 - A missing or unknown mode word prints `verify-quint=true` with a fallback reason.
 - Both modes run `python -B scripts/quint_needed.py`, which strips every `GIT_*` variable
   from `os.environ` once at startup (git hooks export `GIT_DIR` and `GIT_INDEX_FILE`), sets
   `GIT_OPTIONAL_LOCKS=0` and `LC_ALL=C` (so imported `ci_quint_exempt` helpers are safe
   unmodified and `git diff` never refreshes or writes `.git/index`), requires running from
-  the repository root, and reads strictly three NUL-delimited Git sources:
-  1. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only --cached <ref>`,
-  2. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only <ref>`, and
-  3. `git ls-files -z --others --exclude-standard`.
+  the repository root, and reads strictly four NUL-delimited Git sources:
+  1. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only <ref> HEAD`,
+  2. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only --cached <ref>`,
+  3. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only <ref>`, and
+  4. `git ls-files -z --others --exclude-standard`.
 - Stdout is strictly `verify-quint=true\n` or `verify-quint=false\n`, stderr is strictly
   one line-separator-escaped reason line, and exit status is 0.
 - Every rule and ticket uses ONE canonical one-line conditional so empty output, a crash
   or a non-zero exit never reads as a skip and the exit status quoted is `just verify-quint`'s
-  real exit status:
+  real exit status (replace `origin/main` below with your base branch):
 
 ```bash
-if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
+if v=$(just quint-needed branch origin/main) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 ```
 
-(with `tree <commit>` for reuse, or `; rc=$?; echo "verify-quint: exit $rc"` where a
-script tracks `rc`). `scripts/shell_fences.py` enforces this one-line form on every
-non-comment line running the exact recipe `just verify-quint` (not `-part`, not `-join`,
-not inside a quoted argument) inside in-scope `tickets/*.md` `sh` and `bash` fences
-(`.scratch/` sits outside the hook's `^tickets/.*\.md$` scope; in-flight `T60` is
-temporarily exempted by filename until it updates or marks `status: done`).
+(or `tree <commit>` for reuse, with the suffix strictly omitted, `; echo "exit $?"`, or
+`; rc=$?; echo "verify-quint: exit $rc"` as literal text). `scripts/shell_fences.py`
+enforces this one-line form on every non-comment line running the exact recipe
+`just verify-quint` (not `-part`, not `-join`, not inside a single-quoted argument;
+double-quoted text such as `log="$(just verify-quint)"` is refused) inside in-scope
+`tickets/*.md` `sh` and `bash` fences (`.scratch/` sits outside the hook's
+`^tickets/.*\.md$` scope; in-flight `T60` is temporarily exempted by filename until it
+updates or marks `status: done`).
 
 **When a quoted green run stands.** A quoted green `just verify-quint` run at commit `C`
 stands for a later tree (on a descendant, a rebase or a sibling — no ancestry check) when
@@ -302,16 +310,20 @@ the run at `C` (and no Quint input was edited while `verify-quint` ran), and
 - Binaries installed into `.tools/bin` from `tools.txt` and `tools-source.txt` sit ahead of
   `/usr/bin` on local `PATH` and are not installed by CI's `pixi-only` Quint jobs, so
   changes to those two files are left to review.
-- `verify-quint=false` proves only that this tree's `[run-local]` inputs match `<base>`
-  (in `branch` mode) or `<commit>` (in `tree` mode), not that `<base>` was verified green
-  and not that `[defer-to-ci]` shared infrastructure is unchanged since `<commit>` (which
-  CI, gate 2 `just lock-check`, the `Justfile` `verify-quint` pin test and review cover).
+- `verify-quint=false` proves only that this tree's (and `HEAD`'s) `[run-local]` inputs
+  match the merge base of `<base>` and `HEAD` (in `branch` mode) or `<commit>` (in `tree`
+  mode), not that the merge base or `<base>` was verified green and not that
+  `[defer-to-ci]` shared infrastructure is unchanged since that reference (which CI, gate 2
+  `just lock-check`, the `Justfile` recipe pin tests and review cover).
 
-**Local maintenance rule.** Adding a tracked file outside `scripts/quint-exempt-paths.txt`,
-or removing a path from `scripts/quint-exempt-paths.txt`, drops it into unclassified
-(`verify-quint=true`) and fails gate 22's tracked-file completeness test until it is placed
-in `[run-local]` or `[defer-to-ci]` in `scripts/quint-local-paths.txt` with an updated
-exact pin in `scripts/tests/test_quint_needed.py`.
+**Local maintenance rule.** Adding a tracked file covered by no rule in the three classes
+(`scripts/quint-exempt-paths.txt`, `[defer-to-ci]` or `[run-local]` — whereas a new file
+under a covered directory such as `scripts/tests/x.py` or `quint/x.qnt` is already
+classified), or removing a path from `scripts/quint-exempt-paths.txt` when no rule in
+`scripts/quint-local-paths.txt` covers it, drops it into unclassified (`verify-quint=true`)
+and fails gate 22's tracked-file completeness test until it is placed in `[run-local]` or
+`[defer-to-ci]` in `scripts/quint-local-paths.txt` with an updated exact pin in
+`scripts/tests/test_quint_needed.py`.
 
 ## Related pages
 

@@ -878,8 +878,10 @@ today, or `origin/main` under `CONVENTIONS.md` §11 once `quint-spec` merges) an
 name; the block stops at once if either is unset, and neither has a default. `just verify-quint`
 below runs through `just quint-needed branch "${T70_BASE:?}"` (Decision `0028`); to reuse
 a standing quoted green run from commit `<C>` instead of rerunning after a non-Quint fix
-round or base merge, quote `just quint-needed tree HEAD` as `verify-quint=false` beside the
-run and switch the conditional to `tree <C>` (`CONVENTIONS.md` §11). If `T60`
+round or base merge, quote `just quint-needed tree HEAD 2>&1` as `verify-quint=false` beside
+the run (without editing inputs while it runs), run `just quint-needed tree <C> 2>&1` itself
+on the later tree and quote its two lines (since the conditional captures the verdict), and
+switch the conditional to `tree <C>` (`CONVENTIONS.md` §11). If `T60`
 placed its multi-segment `PUT` HTTP test in another `crates/pachinko/tests/*.rs` target,
 update the `git show` path and `--test http` flag the same way. Each command's exit status
 is quoted (`CONVENTIONS.md` §11, "Checks fail closed"), and the block ends with an

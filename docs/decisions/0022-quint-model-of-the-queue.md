@@ -185,8 +185,9 @@ to the model itself. `AGENTS.md` and the `spec-change` skill state the rule.
 > is now owed exactly when `just quint-needed` prints `verify-quint=true`, and a quoted
 > green run stands for a later tree when `just quint-needed tree <commit>` prints
 > `verify-quint=false` (with `just quint-needed tree HEAD` quoted as `verify-quint=false`
-> beside the run). See
-> [decision 0028](0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification).
+> beside the run and no Quint input edited while it ran; see
+> [decision 0028](0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)
+> for the full reuse rule).
 
 **Where it lives.** `quint/pachinko.qnt` holds one module, `pachinko`, that grows a
 rule at a time, with its sections in the Allium's order. The domains and the

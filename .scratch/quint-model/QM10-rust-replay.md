@@ -1028,7 +1028,7 @@ kill "$listener"
 wait "$listener" || true
 sleep 1
 if lsof -nP -iTCP:8822 -sTCP:LISTEN; then exit 1; else test "$?" -eq 1; fi
-if v=$(just quint-needed branch "${base:-origin/quint-spec}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi
+if v=$(just quint-needed branch "${base:?set base to the commit recorded at step 1}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi
 
 just effects
 just deps-unused

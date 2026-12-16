@@ -54,17 +54,20 @@ clause the planner misses is still owed a test.
 
 Local `just verify-quint` is owed exactly when `just quint-needed` prints
 `verify-quint=true`, and not owed when it prints `verify-quint=false`
-([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)):
+([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification));
+replace `origin/main` with your base branch:
 
 ```console
-if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
+if v=$(just quint-needed branch origin/main) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 ```
 
 Comment-only and whitespace-only edits under `quint/` still trigger a run (`[run-local]`).
 To reuse a quoted green run from commit `<commit>` on a later tree (across a fix round,
-base merge, rebase or sibling branch), quote `just quint-needed tree HEAD` as
-`verify-quint=false` beside the original run (without editing inputs while it runs) and
-run the same conditional with `tree <commit>` on the later tree. A fresh worktree needs
+base merge, rebase or sibling branch), quote `just quint-needed tree HEAD 2>&1` as
+`verify-quint=false` beside the original run (without editing inputs while it runs); on
+the later tree, run `just quint-needed tree <commit> 2>&1` itself and quote its two lines
+(since the conditional captures the verdict), and run the same conditional with
+`tree <commit>`. A fresh worktree needs
 `just install-quint`, `just install-apalache` and `just install-quint-evaluator` first,
 each of which reaches the network; the recipe itself runs offline. On the current
 five-step bound with twenty-two pass shards and three mutant shards it takes forty

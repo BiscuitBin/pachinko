@@ -699,8 +699,8 @@ ci-changes event base head list="scripts/quint-exempt-paths.txt":
 # Classify whether local repository changes owe `just verify-quint` (decision 0028,
 # amended 2026-12-15): `branch <base>` diffs from the merge base (falling back to
 # `true` in a shallow repository); `tree <commit>` compares `<commit>`'s tree
-# directly with the index, working tree and untracked non-ignored files (for clean
-# `HEAD` checks and reusing a quoted run). Prints `verify-quint=true` or
+# directly with HEAD, the index, working tree and untracked non-ignored files (for
+# clean `HEAD` checks and reusing a quoted run). Prints `verify-quint=true` or
 # `verify-quint=false` on stdout and one reason line on stderr, failing closed on
 # any missing/unknown mode, error, overlap or unclassified path.
 quint-needed mode="" rev="" ci_list="scripts/quint-exempt-paths.txt" local_list="scripts/quint-local-paths.txt":

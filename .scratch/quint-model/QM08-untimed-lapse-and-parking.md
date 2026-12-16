@@ -956,6 +956,7 @@ wait "$listener" || true
 sleep 1
 if lsof -nP -iTCP:8822 -sTCP:LISTEN; then exit 1; else test "$?" -eq 1; fi
 
+rm -f ai_tmp/qm08/verify.log
 started=$(date +%s)
 if v=$(just quint-needed branch "$base") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint >| ai_tmp/qm08/verify.log 2>&1; fi
 echo "verify-quint: $(( $(date +%s) - started )) seconds"

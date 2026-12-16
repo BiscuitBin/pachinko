@@ -388,9 +388,9 @@ point for QM13, so every item below is this ticket's own.
   drops one of the two ordinary invariants from it, and never deletes a conjunct to
   make it pass. For QM09 and this ticket, whichever merges second does the work: if
   QM09 is in the base, this invariant covers `now` and every timestamp from the start;
-  if this ticket merges first, QM09 adds their clauses. Shared rule 11 has every model
-  change run `just verify-quint`, which holds this run once this ticket lands; the
-  comment above the invariant says what repairing it means.
+  if this ticket merges first, QM09 adds their clauses. Shared rule 11 governs when a
+  model change runs `just verify-quint`, which holds this run once this ticket lands;
+  the comment above the invariant says what repairing it means.
   Alternative: the inductive run leaves the required job when it breaks. Not
   recommended: it would be dropped at the first clock change.
 
@@ -1040,11 +1040,15 @@ if grep -F '[violation]' ai_tmp/qm13/green.log; then exit 1; else test "$?" -eq 
 
 # The model's other dependants, the recipe and its time, and the gate.
 git diff --exit-code quint/
-start=$(date +%s)
-if v=$(just quint-needed branch "${base:-origin/quint-spec}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi
-end=$(date +%s)
-echo "verify-quint seconds: $((end - start))"
-test "$((end - start))" -le "$budget_seconds"
+if v=$(just quint-needed branch "${base:?set base to the commit recorded at step 1}") && [ "$v" = "verify-quint=false" ]; then
+  echo "verify-quint: not owed"
+else
+  start=$(date +%s)
+  just verify-quint
+  end=$(date +%s)
+  echo "verify-quint seconds: $((end - start))"
+  test "$((end - start))" -le "$budget_seconds"
+fi
 port_free
 just check
 status=$(git status --short)
@@ -1116,8 +1120,8 @@ lines of the script apply, and Departures says so.
   that window is accepted, as it is between the port probe and a plain run's launch,
   or whether the run is split into plain runs, which the design bullet sets aside.
 - **What repairing the run means is written only in the model's comment.** Shared rule
-  11 has a model change run `just verify-quint`, so a later ticket sees this run fail.
-  It does not say the invariant is extended and never dropped. The maintainer settles
+  11 governs when a model change runs `just verify-quint`, so a later ticket sees this
+  run fail. It does not say the invariant is extended and never dropped. The maintainer settles
   at the ruling in step 4 whether the comment is enough.
 - **QM09 and this ticket.** They run in parallel and both change `quint/pachinko.qnt`.
   The one that merges second gives `StateInRange` the clock's clauses and reruns the
