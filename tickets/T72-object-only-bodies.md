@@ -198,8 +198,8 @@ taken.
 - `JsonObject<T>` in `crates/pachinko/src/http.rs`: the map-only wrapper "A form that works"
   describes. `BoundedJson` applies it to every body, and `BatchBody`'s `records` holds
   `JsonObject<BatchRow>`.
-- Ten wire tests, all in `crates/pachinko/tests/batch_publish.rs`. `tests/http.rs` is at the
-  `file_length` limit of 1,000 code lines `rustqual.toml` sets, so it is unchanged.
+- Ten wire tests, all in `crates/pachinko/tests/batch_publish.rs`. `tests/http.rs` holds
+  996 code lines, and `rustqual.toml` refuses a test file over 1,000, so it is unchanged.
 
 ### What later tickets must keep
 
@@ -226,15 +226,24 @@ The base has the six types and seven body routes "What exists today" lists, and 
 its table says. At `1d04555`, on one service that started empty:
 
 ```text
-PUT /pockets/p/records/k1 [1,"YQ=="]             200 {"outcome":"created"}
-POST /records {"records":[["p","k4",1,"YQ=="]]}  200 {"outcomes":["new_key"]}
-POST /records [[["p","k5",1,"YQ=="]]]            200 {"outcomes":["new_key"]}
-POST /consumers/c/pull [10]                      200 a batch of k1, k4 and k5
-POST /leases/{lease_id}/ack ["c","k1"]           200 {"expires_at":1797383058004}
-POST /leases/{lease_id}/nack ["c","k4"]          200 {"expires_at":1797383058014}
-POST /leases/{lease_id}/renew ["c"]              200 {"expires_at":1797383058024}
-POST /leases/{lease_id}/release ["c"]            200 {"pocket":"queued","lease_id":"..."}
-PUT /pockets/p/records/k1 [1,"YQ==",9]           400 trailing characters
+PUT /pockets/p/records/k1 [1,"YQ=="]
+  -> {"outcome":"created"} [200]
+POST /records {"records":[["p","k4",1,"YQ=="]]}
+  -> {"outcomes":["new_key"]} [200]
+POST /records [[["p","k5",1,"YQ=="]]]
+  -> {"outcomes":["new_key"]} [200]
+POST /consumers/c/pull [10]
+  -> {"outcome":"batch","lease_id":"01a27c5c-5e5e-766b-ae37-adf5f2a19800","pocket_key":"p","expires_at":1797383057982,"records":[{"record_key":"k1","rank":1,"payload":"YQ=="},{"record_key":"k4","rank":1,"payload":"YQ=="},{"record_key":"k5","rank":1,"payload":"YQ=="}]} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/ack ["c","k1"]
+  -> {"expires_at":1797383058004} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/nack ["c","k4"]
+  -> {"expires_at":1797383058014} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/renew ["c"]
+  -> {"expires_at":1797383058024} [200]
+POST /leases/01a27c5c-5e5e-766b-ae37-adf5f2a19800/release ["c"]
+  -> {"pocket":"queued","lease_id":"01a27c5c-5e5e-766b-ae37-adf5f2a19800"} [200]
+PUT /pockets/p/records/k1 [1,"YQ==",9]
+  -> {"error":"bad_request","message":"Failed to parse the request body as JSON: trailing characters at line 1 column 11"} [400]
 ```
 
 At `06e5083` each of them answers 400 `bad_request`. The lease actions were sent under a
@@ -273,11 +282,34 @@ holds that the wrapper reads an object as strictly as before.
 
 ### Verification block
 
-At `06e5083`, with a clean worktree and `base=origin/quint-spec` at `1d04555`:
+At `06e5083`, with a clean worktree and `base=origin/quint-spec` at `1d04555`. For the three
+`just` recipes, only the result lines of the output are quoted:
 
 ```text
 $ grep -rn -A 2 'derive(.*Deserialize' crates/pachinko/src/http.rs crates/pachinko/src/http
-(PublishBody, PullBody, BatchBody, BatchRow, SettleBody and LeaseBody, and no other)
+crates/pachinko/src/http.rs:404:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http.rs-405-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http.rs-406-struct PublishBody {
+--
+crates/pachinko/src/http.rs:413:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http.rs-414-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http.rs-415-struct PullBody {
+--
+crates/pachinko/src/http/batch.rs:16:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/batch.rs-17-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/batch.rs-18-pub(super) struct BatchBody {
+--
+crates/pachinko/src/http/batch.rs:23:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/batch.rs-24-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/batch.rs-25-struct BatchRow {
+--
+crates/pachinko/src/http/leases.rs:15:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/leases.rs-16-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/leases.rs-17-pub(super) struct SettleBody {
+--
+crates/pachinko/src/http/leases.rs:23:#[derive(Debug, Deserialize)]
+crates/pachinko/src/http/leases.rs-24-#[serde(deny_unknown_fields)]
+crates/pachinko/src/http/leases.rs-25-pub(super) struct LeaseBody {
 exit 0
 $ git diff --name-only "${base}...HEAD" | grep -c -F 'crates/pachinko/src/http.rs'
 1
@@ -285,6 +317,10 @@ exit 0
 $ git diff --quiet "${base}...HEAD" -- Cargo.lock Cargo.toml crates/pachinko/Cargo.toml
 exit 0
 $ just test
+Summary [   2.544s] 347 tests run: 347 passed, 0 skipped
+test result: ok. 119 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 exit 0
 $ just test-loadgen
 test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
