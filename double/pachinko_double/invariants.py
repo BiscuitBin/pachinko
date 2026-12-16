@@ -32,10 +32,12 @@ from .model import (
     Mark,
     PocketStatus,
     RecordStatus,
+    is_whole_int,
     rank_text,
     valid_pocket_key,
     valid_rank,
     valid_record_name,
+    value_text,
 )
 
 type Check = Callable[[Snapshot], Iterator[str]]
@@ -114,6 +116,9 @@ def _idle_has_no_records(s: Snapshot) -> Iterator[str]:
 
 @invariant("ExpiriesWithinLimit")
 def _expiries_within_limit(s: Snapshot) -> Iterator[str]:
+    # A limit that is not a whole number is ExpiryLimitPositive's alone to report.
+    if not is_whole_int(s.config.max_consecutive_expiries):
+        return
     for p in s.pockets:
         if not p.consecutive_expiries <= s.config.max_consecutive_expiries:
             yield f"pocket {p.key!r} has {p.consecutive_expiries} consecutive expiries"
@@ -260,36 +265,39 @@ def _ended_after_grant(s: Snapshot) -> Iterator[str]:
 
 
 # Config ------------------------------------------------------------------
+#
+# Each bound holds only for a whole number, as `config.broken_bounds` reads it
+# too; any other value breaks its field's invariant (spec note N09).
 
 
 @invariant("ExpiryLimitPositive")
 def _expiry_limit_positive(s: Snapshot) -> Iterator[str]:
-    if not s.config.max_consecutive_expiries >= 1:
-        yield f"max_consecutive_expiries is {s.config.max_consecutive_expiries}"
+    if not (is_whole_int(s.config.max_consecutive_expiries) and s.config.max_consecutive_expiries >= 1):
+        yield f"max_consecutive_expiries is {value_text(s.config.max_consecutive_expiries)}"
 
 
 @invariant("PullBatchPositive")
 def _pull_batch_positive(s: Snapshot) -> Iterator[str]:
-    if not s.config.max_pull_batch >= 1:
-        yield f"max_pull_batch is {s.config.max_pull_batch}"
+    if not (is_whole_int(s.config.max_pull_batch) and s.config.max_pull_batch >= 1):
+        yield f"max_pull_batch is {value_text(s.config.max_pull_batch)}"
 
 
 @invariant("LeaseTtlNonNegative")
 def _lease_ttl_non_negative(s: Snapshot) -> Iterator[str]:
-    if not s.config.lease_ttl >= 0:
-        yield f"lease_ttl is {s.config.lease_ttl}"
+    if not (is_whole_int(s.config.lease_ttl) and s.config.lease_ttl >= 0):
+        yield f"lease_ttl is {value_text(s.config.lease_ttl)}"
 
 
 @invariant("SupersededTtlNonNegative")
 def _superseded_ttl_non_negative(s: Snapshot) -> Iterator[str]:
-    if not s.config.superseded_ttl >= 0:
-        yield f"superseded_ttl is {s.config.superseded_ttl}"
+    if not (is_whole_int(s.config.superseded_ttl) and s.config.superseded_ttl >= 0):
+        yield f"superseded_ttl is {value_text(s.config.superseded_ttl)}"
 
 
 @invariant("DeadLetterTtlNonNegative")
 def _dead_letter_ttl_non_negative(s: Snapshot) -> Iterator[str]:
-    if not s.config.dead_letter_ttl >= 0:
-        yield f"dead_letter_ttl is {s.config.dead_letter_ttl}"
+    if not (is_whole_int(s.config.dead_letter_ttl) and s.config.dead_letter_ttl >= 0):
+        yield f"dead_letter_ttl is {value_text(s.config.dead_letter_ttl)}"
 
 
 # Lease ids and uniqueness ------------------------------------------------

@@ -53,12 +53,12 @@ clause the planner misses is still owed a test.
 Run `just verify-quint` after every change to `quint/pachinko.qnt`, `quint/verify.txt`
 or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache` and
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
-itself runs offline. On the current five-step bound with twenty-two pass shards and three mutant shards it takes forty
-minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
-<seconds> s: 1 instance, 51 properties, 11 witnesses, 35 mutants, 69 runs, 1 receipt`. In
-CI, the `quint-part` matrix runs each of the 26 parts on its own runner (22 pass shards,
-the witnesses and 3 mutant shards) and `quint` joins their receipts (`90 runs, 26 receipts`),
-and `check` needs both.
+itself runs offline. On the current five-step bound with twenty-two pass shards and four
+mutant shards it takes forty minutes or more whole and ends with a line of the form
+`verify-quint: quint: verified in <seconds> s: 1 instance, 51 properties, 11 witnesses, 36
+mutants, 70 runs, 1 receipt`. In CI, the `quint-part` matrix runs each of the 27 parts on
+its own runner (22 pass shards, the witnesses and 4 mutant shards) and `quint` joins their
+receipts (`91 runs, 27 receipts`), and `check` needs both.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
 
@@ -78,8 +78,8 @@ without closing your shell:
         just verify-quint-part "pachinko_walk.pass-${k}of22" "$receipts"
     done
     just verify-quint-part pachinko_walk.witnesses "$receipts"
-    for k in $(seq 1 3); do
-        just verify-quint-part "pachinko_walk.mutants-${k}of3" "$receipts"
+    for k in $(seq 1 4); do
+        just verify-quint-part "pachinko_walk.mutants-${k}of4" "$receipts"
     done
     just verify-quint-join "$receipts"
 )
@@ -89,11 +89,17 @@ A receipt is the plain-text record a part writes atomically at
 `<receipts>/<part>.receipt` only after every run of that part passes, holding the SHA-256
 digests of `pachinko.qnt`, `verify.txt`, `scripts/verify-quint.sh` and
 `scripts/verify-quint-model.py`, the runs the part made (with each patch's SHA-256) and
-its elapsed seconds. A failed or interrupted part writes no receipt, and a green part
-ends `a receipt, not a verdict`: only `just verify-quint-join` — or `just verify-quint`,
-which writes `whole.receipt` in its temporary directory and ends in the same join — gives
-a verdict (`verified in`). `just verify-quint-join` runs no `verify`, so it needs
-`just install-quint` alone.
+its elapsed seconds. The four fixed files are hashed before `quint parse` and before
+`verify.txt` is read, and every patch is hashed before its header is read; right before
+writing a receipt (in a part or in the whole run) and before the join prints its verdict,
+the runner re-computes the four fixed digests and — in the whole run, in a mutants part
+and in the join — the digests of the patches that process used and (last) the listing of
+`mutants/`, failing naming the file or directory and writing no receipt or verdict if any
+changed while the recipe ran. A failed or interrupted
+part writes no receipt, and a green part ends `a receipt, not a verdict`: only
+`just verify-quint-join` — or `just verify-quint`, which writes `whole.receipt` in its
+temporary directory and ends in the same join — gives a verdict (`verified in`).
+`just verify-quint-join` runs no `verify`, so it needs `just install-quint` alone.
 
 Each `verify` that `just verify-quint` or `just verify-quint-part` makes runs on a free
 port the OS assigns for that run, never 8822, so two worktrees or parts can run at once
@@ -125,7 +131,9 @@ hyphens, with this header above its first `---` line and no other line there:
 
 The property is one the recipe checks on that instance, never `Canary`. The directory
 holds mutants alone: any other entry, a note or a patch under another extension
-included, fails the recipe. Edit module
+included, fails the recipe. Nothing lists a mutant shard's members by hand:
+`mutant-shards` cuts each instance's sorted patch slugs by position, so adding a patch
+may move later slugs to other shards without changing what is checked. Edit module
 `pachinko`, or the values an instance gives its constants, and nothing else, and leave
 the named property's definition alone. Never edit a patch's hunks by hand: the editor
 and the fixer leave its whitespace alone, and the recipe applies it with exact context.

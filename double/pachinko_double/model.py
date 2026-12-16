@@ -34,6 +34,11 @@ MIN_RANK: int = -(2**63)
 MAX_RANK: int = 2**63 - 1
 
 
+def is_whole_int(value: object) -> bool:
+    """Whether `value` is a whole number: an `int`, and not a `bool` or an integral float."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def valid_rank(rank: int) -> bool:
     """`valid_rank(rank)`: whether `rank` is a signed 64-bit integer."""
     return isinstance(rank, int) and not isinstance(rank, bool) and MIN_RANK <= rank <= MAX_RANK
@@ -48,6 +53,17 @@ def rank_text(rank: int) -> str:
     if rank.bit_length() <= 2048:
         return str(rank)
     return f"{'-' if rank < 0 else ''}<{rank.bit_length()}-bit integer>"
+
+
+def value_text(value: object) -> str:
+    """A config value as a refusal or a witness names it: a whole number as `rank_text`
+    gives it, and any other value by its `repr`, or by its type's name when `repr`
+    raises, as it does for a `Fraction` with more digits than Python's int-to-str
+    limit. So naming a value never prevents the refusal."""
+    try:
+        return rank_text(value) if is_whole_int(value) else repr(value)
+    except Exception:
+        return f"<unprintable {type(value).__name__}>"
 
 
 MAX_RECORD_NAME_BYTES: int = 1_024

@@ -15,7 +15,10 @@ estimated_size: S
 **Completed in T56 (2026-12-12).** Under T56 Stop 1 and Stop 2 (`tickets/T56-ci-run-what-changed.md`),
 the maintainer ruled to implement this design inside T56 with `pachinko_walk mutant-shards=3`
 (26 legs and 26 receipts in CI, 10/9/9 patches across the 28 mutants). See T56's hand-back
-notes for the rulings, implementation, verification controls and review record.
+notes for the rulings, implementation, verification controls and review record. On
+2026-12-15, [QM23](QM23-two-lease-mutant-on-walk.md) kept `pachinko_walk mutant-shards=4`
+(R10, 27 legs and 27 receipts) and added input digest rechecks and gate 21's helper tests
+(R11).
 
 **Deferred (2026-12-08).** The maintainer deferred this ticket: the 18 mutants fit one CI
 job, so QM18 runs them as one part. Pick it up when that job passes 20 minutes. Its counts
@@ -905,25 +908,13 @@ Stop 2's rulings (`pachinko_walk mutant-shards=3`, 26 legs and 26 receipts). The
 recounted shards, recomputed controls, verification output, review record and handed-back
 sentences live in T56's hand-back notes.
 
-### Base and branch
-
-### Baseline
-
-### Claims
-
-### Design rulings
-
-### Checkpoint 1: the plan
-
-### Checkpoint 2: the diff
-
-### Time budget
-
-### Departures
-
-### Handed back
-
-### Verification
+- **Follow-on in [QM23](QM23-two-lease-mutant-on-walk.md) (2026-12-15, R10 and R11):**
+  set `pachinko_walk mutant-shards=4` (27 legs and 27 receipts in CI, four mutant legs
+  `pachinko_walk.mutants-1of4` to `4of4` in `.github/workflows/ci.yml`), ported hash-first
+  input digests with pre-receipt and pre-verdict rechecks onto T56's runner and helper, and
+  added offline `unittest` coverage in `scripts/tests/test_verify_quint_model.py` run by
+  gate 21 (`scripts/check-quint.sh`).
+- **Verification and reviews:** recorded in T56's and QM23's hand-back notes.
 
 ## Open points
 

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
-# (decision 0022). Offline and read-only. It proves that and nothing more: no
-# `verify` runs here, so a green gate says nothing about what the model checks.
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI, and
+# the offline unit tests for scripts/verify-quint-model.py under scripts/tests/
+# pass (decision 0022). Offline and read-only. No `verify` runs here, so a green
+# gate says nothing about what the model checks.
 #
 # In order: (1) the CLI the `quint` recipe would run is the installed one and
 # is the version tools/quint/package.json pins. None of the six paths
@@ -15,11 +16,21 @@
 # `just quint typecheck <file>` a file, that command's output let through. The
 # gate fails at the first file that fails and names it; the output above that
 # line says why. The same walk counts the typechecks that passed, and the gate
-# fails when there was none. (4) One line with that count and the version.
+# fails when there was none. (4) The offline standard-library Quint helper unit
+# tests (`test_verify_quint*.py`) under scripts/tests/ run with `python -I -B`,
+# failing if the temporary directory is inside a Git worktree, if scripts/tests/
+# holds a symlink, a non-regular `test_verify_quint*.py` file, or a
+# `test_verify_quint*.py` whose name is not a Python module name (which
+# discovery would skip in silence), if the test count is not a whole number from
+# 1 up, if any test fails or errors, or if any test is skipped, expected to
+# fail, or unexpectedly passes (never counting skipped tests as passed). Other
+# test files under scripts/tests/ (such as `test_ci_quint_exempt.py`, which runs
+# as `just test-ci-changes`) are not run here. (5) Summary lines with the
+# typecheck count, the version, and the test count.
 #
 # No file's name passes through a pipe or an unquoted expansion: find hands
-# the names to a child shell as arguments. JSON is read with pixi's python,
-# first on the Justfile's PATH.
+# the names to a child shell as arguments. JSON and the helper tests run with
+# pixi's python, first on the Justfile's PATH.
 set -eu
 
 project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -78,5 +89,56 @@ exec 3>&-
 count=${#marks}
 [ "$count" -gt 0 ] || fail "no .qnt file under quint/"
 
-# 4. What ran.
+# 4. Offline unit tests for scripts/verify-quint-model.py (`test_verify_quint*.py`
+# only; unrelated tests such as `test_ci_quint_exempt.py` run under their own
+# recipes). They start the runner, which refuses a temporary directory inside a
+# Git worktree, so that is said here first: the failure would otherwise read as
+# a broken test.
+if env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    git -C "${TMPDIR:-/tmp}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    fail "the temporary directory ${TMPDIR:-/tmp} is inside a Git worktree, where the helper tests cannot run; set TMPDIR to a directory outside any worktree"
+fi
+[ -d scripts/tests ] && [ ! -L scripts/tests ] ||
+    fail "scripts/tests is missing or a symlink"
+odd_tests=$(find scripts/tests \( -type l -o \( -name 'test_verify_quint*.py' ! -type f \) \) -print) ||
+    fail "cannot list scripts/tests/"
+[ -z "$odd_tests" ] ||
+    fail "scripts/tests/ holds a symlink or non-regular test file: $odd_tests"
+[ -f scripts/tests/test_verify_quint_model.py ] ||
+    fail "scripts/tests/test_verify_quint_model.py is missing"
+helper_tests=$(python -I -B -c '
+import os, re, sys, unittest
+for root, _, files in os.walk("scripts/tests"):
+    for name in sorted(files):
+        if name.startswith("test_verify_quint") and name.endswith(".py"):
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name[:-3]):
+                sys.stderr.write(
+                    f"check-quint: {os.path.join(root, name)} is not a Python module name\n"
+                )
+                sys.exit(1)
+suite = unittest.defaultTestLoader.discover(
+    "scripts/tests", pattern="test_verify_quint*.py", top_level_dir="scripts/tests"
+)
+result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
+if result.testsRun == 0 or not result.wasSuccessful():
+    sys.exit(1)
+if result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+    sys.stderr.write(
+        "check-quint: refused non-passing helper tests: "
+        f"skipped={len(result.skipped)}, "
+        f"expectedFailures={len(result.expectedFailures)}, "
+        f"unexpectedSuccesses={len(result.unexpectedSuccesses)}\n"
+    )
+    sys.exit(1)
+print(result.testsRun)
+') || fail "helper unit tests under scripts/tests/ failed"
+case $helper_tests in
+    '' | 0* | *[!0-9]*)
+        fail "helper unit tests returned an invalid test count: '$helper_tests'"
+        ;;
+esac
+
+# 5. What ran.
 printf 'check-quint: %s .qnt file(s) typecheck with Quint %s\n' "$count" "$installed"
+printf 'check-quint: %s helper test(s) passed\n' "$helper_tests"
