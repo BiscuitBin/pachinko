@@ -894,6 +894,18 @@ apply, and every ticket of the series carries them word for word.
 
 Run from a file as one `sh` script, from the repository's root, after the commit.
 
+To reuse a quoted green run that still stands (shared rule 11, decision 0028), replace the
+lines from `rm -f ai_tmp/qm08/verify.log` through the last `grep` of that log with the
+two lines below. Quote that run's
+commit, both verdicts, its wall time and its witness and mutant lines.
+
+```sh
+v=$(just quint-needed tree "${standing:?set standing to the commit the quoted run tested}")
+test "$v" = "verify-quint=false"
+```
+
+The whole script, for a fresh run:
+
 ```sh
 set -eu
 git rev-parse HEAD
