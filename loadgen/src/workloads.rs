@@ -268,11 +268,12 @@ pub(crate) fn consuming(
         )),
         Pull::Batch {
             lease_id,
+            pocket_key,
             record_keys,
             ..
         } => {
             for key in &record_keys {
-                client.ack(&lease_id, &id, key)?;
+                client.ack(&lease_id, &id, &pocket_key, key)?;
             }
             client.release(&lease_id, &id)?;
             Ok(Step::Counted {
