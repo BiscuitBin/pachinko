@@ -170,6 +170,10 @@ class VerifyQuintGuardTests(unittest.TestCase):
                 'if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; '
                 'then echo "verify-quint: not owed"; else just verify-quint scratch; fi'
             ),
+            "cmd_subst_in_rev": (
+                'if v=$(just quint-needed branch "$(evil)") && [ "$v" = "verify-quint=false" ]; '
+                'then echo "verify-quint: not owed"; else just verify-quint; fi'
+            ),
         }
         for name, body in bad_fences.items():
             with self.subTest(case=name):

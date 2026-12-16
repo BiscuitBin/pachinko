@@ -61,7 +61,7 @@ EXACT_VERIFY_QUINT_RE = re.compile(
 # exit status of `just verify-quint` when run and fails closed on any error.
 CANONICAL_VERIFY_QUINT_RE = re.compile(
     r'^if v=\$\(just quint-needed (?:branch|tree) '
-    r'(?:[^\s;&|()\'"`]+|"[^\s`"]+")\) '
+    r'(?:[^\s;&|()\'"`]+|"[^\s`"()]+")\) '
     r'&& \[ "\$v" = "verify-quint=false" \]; '
     r'then echo (?:"[^"\n`$;|&]+"|\'[^\'\n]+\'); '
     r'else just verify-quint; fi'
