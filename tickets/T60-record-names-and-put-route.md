@@ -692,6 +692,33 @@ the "Stop 1 draft" below differ, this section holds; the draft is kept as histor
   Shard 17 is the dearest of the three. Recent CI runs took 637 to 1,002 s on their slowest pass
   job, so a rise of 11% gives 706 to 1,116 s against the limit of 1,200 s, and 28% gives 815 to
   1,285 s. One run each, so rough; the new mutants and the other 19 shards were not timed.
+- **Q8 again, after review T60-2 (2026-12-15).** The third name pair did not test what the
+  maintainer had been told: its key `long` is in no valid name, so the model could not tell it
+  from a bad key (`T60-2q` `B02`). Asked which repair to land, the maintainer answered: "What is
+  the most correct model, and what would be considered best practice for Quint and in general
+  formal methods regardless of runtime?  Once we have an answer to that, then we can start to
+  evaluate the impact on runtime and whatnot." The answer, reached apart by the manager, Codex
+  (`gpt-6.2-sol`) and Neon (`gemini-4-neon-high`), neither shown the manager's view: the Allium
+  has a black box, so the model keeps it open and checks the queue against every validity
+  relation over its keys, as Apalache's page on parameters describes
+  (`https://apalache-mc.org/docs/apalache/parameters.html`). Then, with timings, options: "Any
+  validity rule (Recommended)", "Name pairs, with a/b + k2", "Name pairs as approved".
+  **Answer: "Any validity rule (Recommended)"**, in place of the name pairs. Shown with it: any
+  set of valid names picked at the start and never changed, 125 of them over 3 x 3 keys; and one
+  stated assumption, a pocket key valid with some record key is also valid with `x`, written
+  into the specification's comment and tested in Rust and Python.
+
+  | Pass shard, one run, 5 steps | Base | Any validity rule | Name pairs |
+  | --- | --- | --- | --- |
+  | 3 of 22 | 365 s | 397 s | 397 s |
+  | 4 of 22 | 233 s | 207 s | 262 s |
+  | 17 of 22 | 405 s | 411 s | 451 s |
+
+- **Q9, the mutants (2026-12-15).** Options: "Nine (Recommended)", "Keep the three". **Answer:
+  "Nine (Recommended)".** The three of Q8, and: `PublishNewKey` skips the name check, each key is
+  judged separately, the two keys are swapped, a valid name is refused, the assumption about `x`
+  is dropped, and a superseded entry stores a bad name. 33 to 42 mutants, in the 4 shards the
+  base has. A re-shard stays a new Stop.
 
 ### Adversarial review T60-1 (the Stop 1 draft, at `5732561`)
 
@@ -764,6 +791,194 @@ Negative controls on 1A, each applied alone and restored: an unknown field
 (`valid_record_name(pocket.nosuch, key)`), a wrong arity (`valid_record_name(pocket.key)`) and an
 unbound name (`valid_record_name(pocket_key, recordkey)`) all pass both checks with `exit 0`. A
 pass shows only that the form parses. That it says the right thing rests on reading it.
+
+### The prototype of "any validity rule" (history; delete once landed)
+
+Against `quint/pachinko.qnt` at `387fe0f`. Timed above; in `quint run` its 51 properties held
+over 5,000 traces and every witness was reached. `lawfulNames` is unused, and the comments are
+the old ones where the diff leaves them.
+
+```diff
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -53,7 +53,6 @@ module pachinko {
+   const consumerIds: Set[str]
+   const pocketKeys: Set[str]
+   const recordKeys: Set[str]
+-  const invalidRecordNames: Set[(str, str)]
+   const ranks: Set[int]
+   const pullLimits: Set[int]
+ 
+@@ -177,6 +176,10 @@ module pachinko {
+ 
+   var state: State
+ 
++  // The validity relation: rigid. `init` picks any relation that keeps the one
++  // law valid_pocket_key needs, and no step changes it.
++  var validNames: Set[(str, str)]
++
+   // The ghosts. No guard and no effect on the state reads one.
+   // `fired`: the rules the last step fired. `last`: the step taken. `answer`:
+   // what it handed back. `prev`: the state before it.
+@@ -290,6 +293,8 @@ module pachinko {
+   // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
+   action init = all {
+     max_pull_batch >= 1,
++    nondet drawn = tuples(pocketKeys, recordKeys).powerset().oneOf()
++    validNames' = drawn.filter(n => drawn.contains((n._1, "x"))),
+     state' = emptyDeployment,
+     fired' = Set(),
+     last' = StepInit,
+@@ -344,18 +349,16 @@ module pachinko {
+   // `SupersededRecordNameValid` state set membership directly rather than
+   // calling either predicate so a mutant on them cannot carry those properties
+   // with it.
+-  pure def valid_pocket_key(p: str): bool =
+-    pocketKeys.contains(p)
++  pure val publishNames: Set[(str, str)] = tuples(pocketKeys, recordKeys)
++
++  def valid_record_name(p: str, k: str): bool = validNames.contains((p, k))
+ 
+-  pure def valid_record_name(p: str, k: str): bool =
+-    not(invalidRecordNames.contains((p, k)))
++  def valid_pocket_key(p: str): bool = valid_record_name(p, "x")
+ 
+-  // Every `(pocket_key, record_key)` pair `step` may publish: the valid pairs
+-  // `tuples(pocketKeys, recordKeys)` plus `invalidRecordNames`.
+-  pure val publishNames: Set[(str, str)] =
+-    tuples(pocketKeys, recordKeys).union(invalidRecordNames)
++  pure def lawfulNames(names: Set[(str, str)]): bool =
++    names.forall(n => names.contains((n._1, "x")))
+ 
+-  pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
++  def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(queue, pocket_key, record_key, rank, payload)
+     // requires: valid_rank(rank)
+     valid_rank(rank),
+@@ -365,7 +368,7 @@ module pachinko {
+     not(s.pockets.keys().contains(pocket_key)),
+   }
+ 
+-  pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
++  def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(queue, pocket_key, record_key, rank, payload)
+     // requires: valid_rank(rank)
+     valid_rank(rank),
+@@ -378,7 +381,7 @@ module pachinko {
+     not(s.records.keys().contains((pocket_key, record_key))),
+   }
+ 
+-  pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
++  def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(queue, pocket_key, record_key, rank, payload)
+     // requires: valid_rank(rank)
+     valid_rank(rank),
+@@ -397,7 +400,7 @@ module pachinko {
+     s.records.get((pocket_key, record_key)).status == RecordQueued,
+   }
+ 
+-  pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
++  def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(queue, pocket_key, record_key, rank, payload)
+     // requires: valid_rank(rank)
+     valid_rank(rank),
+@@ -422,7 +425,7 @@ module pachinko {
+   // `RankOutOfRange` first, then `InvalidRecordName`, then `EqualRank`;
+   // `NoAnswer` for a publish no rule answers that is not a refusal of this
+   // contract (`awaitsDeferBehindHeldVersion` before QM07).
+-  pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
++  def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+     if (not(valid_rank(rank)))
+       RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+     else if (not(valid_record_name(pocket_key, record_key)))
+@@ -812,11 +815,11 @@ module pachinko {
+     nondet limit = pullLimits.oneOf()
+     nondet lease_index = state.leases.indices().union(Set(state.leases.length())).oneOf()
+     val lease = if (lease_index < state.leases.length()) state.leases[lease_index].id else state.last_lease_id + 1
+-    any {
++    all { validNames' = validNames, any {
+       all { publish(tag, pocket, key, rank), last' = StepPublish({ tag: tag, pocket: pocket, key: key, rank: rank }), prev' = state },
+       all { pull(consumer, limit), last' = StepPull({ consumer: consumer, limit: limit }), prev' = state },
+       all { release(consumer, lease), last' = StepRelease({ consumer: consumer, lease: lease }), prev' = state },
+-    }
++    } }
+   }
+ 
+   // ---------------------------------------------------------------------------
+@@ -1395,7 +1398,7 @@ module pachinko {
+   // ---------------------------------------------------------------------------
+ 
+   // Whether `rule` answers the step `taken` in the state `s`.
+-  pure def answers(rule: Rule, s: State, taken: Step): bool =
++  def answers(rule: Rule, s: State, taken: Step): bool =
+     match taken {
+       | StepInit => false
+       | StepPublish(p) => or {
+@@ -1594,7 +1597,7 @@ module pachinko {
+       // `valid_record_name` (such as refusing an endpoint or a valid name) is
+       // caught here.
+       val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
+-      val badName = invalidRecordNames.contains(name)
++      val badName = not(validNames.contains(name))
+       answering == (if (outOfRange or badName or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
+     }))
+ 
+@@ -2006,7 +2009,7 @@ module pachinko {
+       | StepPublish(taken) => {
+           val invalidName =
+             if (-9223372036854775808 <= taken.rank and taken.rank <= 9223372036854775807)
+-              invalidRecordNames.contains((taken.pocket, taken.key))
++              not(validNames.contains((taken.pocket, taken.key)))
+             else false
+           match answer {
+             | InvalidRecordName(r) => and {
+@@ -2029,19 +2032,10 @@ module pachinko {
+   // `valid_pocket_key` or `valid_record_name`, so a mutant on either cannot
+   // carry this property with it.
+   val PocketKeyValid =
+-    state.pockets.keys().forall(p => pocketKeys.contains(p))
+-
+-  // Record: valid_record_name(pocket.key, key)
+-  // Stated directly by membership in `pocketKeys`, `recordKeys` and outside
+-  // `invalidRecordNames`, through no `valid_record_name`, so a mutant on
+-  // `valid_record_name` cannot carry this property with it. Nested `if` rather
+-  // than a conjunction, so Apalache counts one state invariant under `forall`
+-  // (as `valid_rank` does).
++    state.pockets.keys().forall(p => validNames.contains((p, "x")))
++
+   val RecordNameValid =
+-    state.records.keys().forall(r =>
+-      if (not(pocketKeys.contains(r._1))) false
+-      else if (not(recordKeys.contains(r._2))) false
+-      else not(invalidRecordNames.contains(r)))
++    state.records.keys().forall(r => validNames.contains(r))
+ 
+   // SupersededRecord: valid_record_name(pocket.key, key)
+   // DeadLetterRecordNameValid is not modelled yet: the model has no
+@@ -2051,9 +2045,7 @@ module pachinko {
+   // invariant under `forall`.
+   val SupersededRecordNameValid =
+     state.superseded.indices().forall(i =>
+-      if (not(pocketKeys.contains(state.superseded[i].pocket))) false
+-      else if (not(recordKeys.contains(state.superseded[i].key))) false
+-      else not(invalidRecordNames.contains((state.superseded[i].pocket, state.superseded[i].key))))
++      validNames.contains((state.superseded[i].pocket, state.superseded[i].key)))
+ 
+   // ---------------------------------------------------------------------------
+   // Witnesses
+@@ -2111,9 +2103,8 @@ module pachinko_walk {
+   import pachinko(
+     payloadTags = Set("v0", "v1"),
+     consumerIds = Set("c0", "c1", "c2"),
+-    pocketKeys = Set("a", "b", "a/b"),
+-    recordKeys = Set("k0", "k1", "k2"),
+-    invalidRecordNames = Set(("", "k0"), ("a", "bad/key"), ("a/b", "long")),
++    pocketKeys = Set("a", "a/b", "x"),
++    recordKeys = Set("x", "a", "k"),
+     ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
+     pullLimits = Set(-1, 0, 1, 2, 3),
+     max_pull_batch = 2
+```
 
 ### Step 1 live-tree audit (at `9fd59fc`)
 
