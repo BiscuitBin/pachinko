@@ -242,13 +242,129 @@ sums of times alone, not shard runs.
 
 ### Stop 1's ruling (step 2)
 
+Ruled by the maintainer on 2026-12-15:
+
+- **Q1 (where the ceiling lives):** `"Last step of each job (Recommended)"` — option 1C,
+  on every `quint-part` leg and on the `quint` join job.
+- **Q2 (the number):** `"1170 s (Recommended)"` — `elapsed >= 1170` fails. The 30 s
+  difference from 1200 s is a buffer for GitHub's own job setup and post steps (25 s is
+  an observed maximum across 285 `pixi-only` legs, not a hard upper bound).
+- **Q3 (the cut):** `"By cost, proved in CI (Recommended)"` — decision 0031, dearest
+  first, each to the lightest shard, with an unmeasured property counting as the dearest
+  listed cost; if the CI run does not make the slowest leg faster, the cut returns to the
+  maintainer. `pass-shards` stays `22`. Mutant slugs stay cut by position.
+- **Q4 (where the tests live and which gate runs them):** `"Own file, run by gate 21
+  (Recommended)"` — `scripts/tests/test_verify_quint_ceiling.py`, run by
+  `scripts/check-quint.sh`.
+
+**Outside read dissent.** Codex Sol (`gpt-6.2-sol`) agreed on Q1, Q2 and Q4, and advised
+keeping the positional cut in Q3 until repeated CI runs show a gain.
+
+**Correction to Stop 1's draft cost count.** All 47 properties have a measured cost: 44 in
+`tickets/T48-bound-rank-to-signed-64-bit.md` (Stop 3 ruling, at `328b143`), plus three in
+`tickets/T52-refusals.md` (at `1d46a5f`): `PublishRefusals_EqualRank` (140 s),
+`LeaseActionRefusals_LeaseNotActive` (75 s) and `LeaseActionRefusals_LeaseNotYours`
+(69 s). `quint/property-costs.txt` is seeded with all 47 (keeping T48's figures for the
+two properties T52 timed again, `PublishRefusals_RankOutOfRange` at 56 s and
+`HeldSetStableUntilLeaseEnds` at 298 s) and states in its header that the times come from
+one Mac at two trees. With all 47 at `pass-shards=22`, the slowest shard sums to 431 s by
+position against 298 s by cost.
+
 ### Red tests, then green (step 3)
+
+**Red commit (`91c1f1e`).** Added `scripts/tests/test_verify_quint_ceiling.py` before
+implementing the ceiling subcommand, cost-aware cut, receipt v2 `costs` digest, gate 21
+runner discovery or `.github/workflows/ci.yml` wiring. Run at `91c1f1e`:
+
+```text
+$ python3 -I -B -m unittest discover -s scripts/tests -t scripts/tests -p 'test_verify_quint*.py'
+...
+Ran 14 tests in 0.651s
+
+FAILED (failures=13)
+exit 1
+```
+
+(The single passing test at `91c1f1e` was `test_ci_wiring_validator_catches_regressions`,
+which checks that the workflow validator itself catches synthetic mutations.)
+
+**Green implementation (`a69c4b2`).**
+
+- `scripts/verify-quint-model.py`: added `LEG_CEILING_SECONDS = 1170`, `cmd_ceiling`
+  (`ceiling <name> <start_file> [--now <epoch>]`), `read_property_costs`, `cost_cut`,
+  `cmd_cut(..., costs_file=...)` (`cut --costs`), and `check_join_cost_cut`
+  (`join --costs`), keeping `partition` independent of `cut` and leaving existing
+  positional arguments of `cmd_join` and `cut --slugs` unchanged for QM23 merge hygiene.
+- **Receipt format version bump (`verify-quint-receipt 1` -> `verify-quint-receipt 2`).**
+  Added `costs <sha256>` to `DIGEST_KEYS` (`model`, `bounds`, `costs`, `runner`,
+  `helper`) and bumped `RECEIPT_VERSION` from `"1"` to `"2"`. Any version-1 receipt is
+  refused at receipt syntax parsing, and any version-2 receipt produced under another
+  `property-costs.txt` is refused by the `costs` digest check (and `check_join_cost_cut`
+  in the join verifies every pass shard matches the cost cut).
+- `quint/property-costs.txt`: seeded with all 47 measured properties and provenance header.
+- `scripts/verify-quint.sh`: refuses missing/symlinked `property-costs.txt`, cuts pass
+  shards with `cut --costs`, hashes `costs` into `digests`, and passes `--costs` to
+  `join`. Mutant shards stay positional via `cut --slugs`.
+- `scripts/check-quint.sh`: runs `scripts/tests/test_verify_quint*.py` under `python -I -B`
+  (matching QM23 `7cb143e`), failing by name if
+  `scripts/tests/test_verify_quint_ceiling.py` is missing.
+- `Justfile` and `.github/workflows/ci.yml`: added `check-quint-ceiling name start_file:`,
+  wired `Record job start time` as step 0 (before `actions/checkout`) and
+  `Check job elapsed ceiling` as the last step on both `quint-part` (after receipt upload)
+  and `quint`, and set `overwrite: true` on `upload-artifact`.
+- Docs and skills: added `docs/decisions/0031-quint-cost-cut-and-ceiling.md`, registered it
+  in `docs/manifest.yml` and `docs/decisions/README.md` (clearing the 0031 reservation),
+  added the 2026-12-15 note to `docs/decisions/0022-quint-model-of-the-queue.md`, updated
+  `docs/reference/quality-gates.md`, `docs/reference/commands.md`,
+  `docs/reference/configuration.md`, `docs/project/repository-map.md`,
+  `docs/how-to/work-with-the-specs.md`, `quint/verify.txt`,
+  `.agents/skills/fix-quality/SKILL.md` and `.agents/skills/spec-change/SKILL.md`.
+
+Local verification run by the builder at `a69c4b2` (sandbox has Python 3.12 and `git`, no
+`just`, `pixi`, `prek`, `shellcheck`, `actionlint`, Quint or Apalache):
+
+```text
+$ python3 -W error -I -B -m unittest discover -s scripts/tests -t scripts/tests -p 'test_verify_quint*.py'
+..............
+----------------------------------------------------------------------
+Ran 14 tests in 4.655s
+
+OK
+exit 0
+
+$ python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 7.546s
+
+OK
+exit 0
+
+$ sh -n scripts/verify-quint.sh && sh -n scripts/check-quint.sh
+exit 0
+```
+
+**MANAGER TO RUN (step 3):**
+
+- `just check-quint`
+- `just check-docs`
+- `just check-agents`
+- `just check`
+- `just verify-quint` (when gating the Quint script/cost-table change)
+- Adversarial review `T67-1` (`CONVENTIONS.md` §14)
 
 ### Adversarial review (T67-1)
 
+MANAGER TO RUN.
+
 ### The CI runs (step 4)
 
+MANAGER TO RUN (positive dispatch and negative control, each after maintainer
+authorisation).
+
 ### Verification output (step 5)
+
+MANAGER TO RUN.
 
 ## Open points
 
