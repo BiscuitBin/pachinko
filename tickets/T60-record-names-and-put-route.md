@@ -623,6 +623,853 @@ status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 
 ## Hand-back notes
 
+### Step 1 live-tree audit (at `9fd59fc`)
+
+Read against `9fd59fc2ea0d539300681f47bf717619d8dc1d7a` (`ticket/t60-record-names-and-put-route`, holding merged `T46`, `T47`, `T48`, `T50`, `T51`, `T52`, `T54`, `T55`, `T56`, and `T36`), superseding the `504de39` line numbers and pre-merge statements in "What exists today" above:
+
+- **Builder sandbox tools:** `git push --dry-run` succeeds (`Everything up-to-date`). Available: `cargo` (`1.99.1`, cold crate cache), `uv` (`0.13.9`), `python3` (`3.12.16`; direct `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'` passes `Ran 329 tests in 0.946s`, `OK`). Not installed in sandbox: `just`, `pixi`, pinned Allium checker (`.tools/bin/allium`), pinned Quint CLI (`tools/quint/node_modules/.bin/quint`). Step 1's Allium trial is therefore marked `MANAGER TO RUN` below with exact commands and `git apply --check`-verified diffs.
+- **Specification (`docs/specs/pachinko.allium`, 1,812 lines, 33 rules, 44 invariants):**
+  - `T47` added `queue` as the first argument of every trigger (`Publish`, `Ack`, `Nack`, `Renew`, `Release`) and `StartDeployment` on `surface Deployment`.
+  - `T48` added black-box `valid_rank(rank)` in Vocabulary (`lines 46-53`), `requires: valid_rank(rank)` as the first `requires` (`.1`) on all five `Publish` rules (`lines 521-673`), and four rank invariants (`RecordRankInRange` line 233, `HeldRankInRange` line 237, `SupersededRankInRange` line 285, `DeadLetterRankInRange` line 303).
+  - `T52` landed `@guarantee PublishRefusals` (`lines 1556-1566`: `RankOutOfRange`, then `EqualRank`, closing with T51 Q9's `"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else."`), `@guarantee LeaseActionRefusals` (`lines 1652-1665`: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`, with the same closing sentence), and `let lease = Lease{id: lease_id}` + `requires: exists lease` on all seven lease rules (`lines 867-1035`).
+  - Existing `rule-failure` obligation tags affected if guards are inserted:
+    - Publish rules: 5 `.1` tags on `Rank` in `crates/libpachinko/src/ids.rs:117-121` (unchanged); 26 `.2`..`.6` tags across `crates/libpachinko/tests/queue/publish.rs` (22), `settle.rs` (2), and `expiry.rs` (2) shift by `+1` when `requires: valid_record_name(pocket_key, record_key)` is placed at `.2`.
+    - `Ack`/`Nack` rules: 42 tag lines across `crates/libpachinko/tests/queue/lease.rs` (14), `settle.rs` (24), and `crates/pachinko/tests/http.rs` (4); `.4`..`.6` shift by `+1` if Q5c adds `requires: pocket.key = pocket_key` at `.4`.
+- **Quint model (`quint/pachinko.qnt`, 1,994 lines; `quint/verify.txt`):**
+  - 11 rules, 47 properties, 11 witnesses, 32 mutants; `quint/verify.txt` sets `pachinko_walk max-steps=5`, `pass-shards=22`, `mutant-shards=3` (26 CI legs in `.github/workflows/ci.yml`; counts printed in `docs/how-to/work-with-the-specs.md:58-60`).
+  - `T52` gave `Answer` (`lines 164-174`) four named refusal variants (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`), `publishRefusal` (`lines 386-395`), and appended `PublishRefusals_EqualRank` (#45), `LeaseActionRefusals_LeaseNotActive` (#46), and `LeaseActionRefusals_LeaseNotYours` (#47) (`lines 1851-1932`). Shards 4–22 hold 2 properties each, so appending new properties after #47 preserves existing shard positions.
+  - `Ack` and `Nack` are not modelled yet (`Not yet modelled`, `lines 31-32`, deferred to `QM06`). No `quint/traces/`, `scripts/quint-traces.py`, `replay.rs`, `trace.rs`, or `test_replay.py` exist on `9fd59fc`.
+- **Rust library, service, `loadgen`, and `double/`:**
+  - `crates/libpachinko`: `Rank(i64)` cannot hold an out-of-range rank, so `RankOutOfRange` beating `InvalidRecordName` is tested on the wire, in `double/`, and in `quint/pachinko.qnt`, not in `crates/libpachinko`.
+  - `crates/pachinko/Cargo.toml` does not depend on `percent-encoding`.
+  - `crates/pachinko/tests/http.rs` is at 996/1,000 code lines against `rustqual.toml`'s `[tests] file_length = 1000` (`docs/reference/testing.md:192-194` directs splitting before the limit); new T60 wire tests therefore belong in a new `crates/pachinko/tests/record_names.rs` file (with `docs/project/repository-map.md:113` updated). `crates/pachinko/src/http.rs` is at 396/500 code lines before `#[cfg(test)]`; extracting raw-URI parsing and strict percent-decoding to `crates/pachinko/src/http/record_name.rs` keeps `http.rs` below `rustqual.toml`'s ceilings.
+  - `loadgen/src/workloads.rs:275` calls `client.ack(&lease_id, &id, key)?` inside `Pull::Batch` (which already carries `pocket_key`) and must pass `&pocket_key` once `SettleBody` gains `pocket_key`.
+  - `double/`: `double/tests/test_coverage.py:80-82` asserts `SCENARIO_COUNT = 113` (`S001`–`S115` with `S009`–`S010` gap; next free id is `S116`), `RULE_COUNT = 33`, `INVARIANT_COUNT = 44`; lines 195–208 enforce that `provides` arguments match `when:` arguments in `docs/specs/pachinko.allium`.
+  - Scenario `S020` sits at `crates/libpachinko/tests/queue/publish.rs:286` (`\0` in `record_key`), `crates/pachinko/tests/http.rs:280` (`/` in `record_key` and `%2F` in `pocket_key`), and `double/tests/test_publish.py:280` (`\0` in `record_key`); no other test uses literal keys violating the new rules.
+  - `docs/reference/configuration.md` batch envelope prose moved to `lines 38-43` (from 28–33).
+  - `docs/decisions/README.md:101` reserves `0030` for `T60` (`0030 is reserved by T60`); update that line when writing decision `0030`.
+  - Fresh `/pockets/` scan at `9fd59fc`:
+    - `crates/pachinko/src/http.rs`: lines 95, 357, 480, 703, 745, 754
+    - `crates/pachinko/src/serve.rs`: line 437
+    - `crates/pachinko/tests/batch_publish.rs`: lines 101, 341, 603, 622, 647
+    - `crates/pachinko/tests/binary.rs`: line 390
+    - `crates/pachinko/tests/http.rs`: lines 92, 419, 912
+    - `loadgen/src/client.rs`: lines 22, 127, 320
+    - `README.md`: line 123
+    - `docs/how-to/test-and-debug.md`: line 88
+    - `docs/reference/http-api.md`: line 24
+    - `CHANGELOG.md`: line 377 (Verification comment cites line 241; the ``rg -n -F '/records/{record_key}` is `{"rank"' CHANGELOG.md`` check still matches line 377)
+    - Historical / decision files (dated pointers to decision `0030`): `docs/explanation/prior-art.md` (lines 513, 566, 660, 663) and `docs/decisions/0027-no-joining.md` (line 101).
+
+### MANAGER TO RUN: Step 1 Allium 3.6.1 trial (at `9fd59fc`)
+
+The builder sandbox has no `.tools/bin/allium`. Save the four verified patches below to `ai_tmp/allium-trial-{1a,1a-top,1b,5ca}.patch` (all checked with `git apply --check` against `docs/specs/pachinko.allium` at `9fd59fc`) and run:
+
+```bash
+set -euo pipefail
+mkdir -p ai_tmp
+# Baseline obligation list before any edit:
+just plan-spec pachinko > ai_tmp/plan-before.json
+
+# Trial each candidate form, restoring docs/specs/pachinko.allium afterwards:
+for p in 1a 1a-top 1b 5ca; do
+    git apply --check "ai_tmp/allium-trial-${p}.patch"
+    git apply "ai_tmp/allium-trial-${p}.patch"
+    just check-specs
+    just analyse-specs
+    just plan-spec pachinko > "ai_tmp/plan-after-${p}.json"
+    git restore docs/specs/pachinko.allium
+done
+
+# Trial combined 1A (or 1A-top if 1A failed) + 5c-A:
+git apply ai_tmp/allium-trial-1a.patch ai_tmp/allium-trial-5ca.patch
+just check-specs
+just analyse-specs
+just plan-spec pachinko > ai_tmp/plan-after-1a-5ca.json
+git restore docs/specs/pachinko.allium
+```
+
+Note: prose comments (`Publish` header at lines 501–513, `EveryDropIsVisible` at lines 1572–1573, `NothingLostWhileHeld` at lines 1709–1710, and `LeaseActionRefusals` under 5b/5c) are updated in step 4 once Stop 1 settles; the trial diffs isolate the executable Allium clauses and guarantees.
+
+#### Candidate 1A diff (entity-scoped invariants)
+
+```diff
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -41,8 +41,21 @@
+ --
+ -- Vocabulary
+ --   Pocket: one entry of the queue, named by a pocket key; owns its records.
++--     valid_pocket_key(pocket_key) is a black box: whether pocket_key is
++--     one or more non-empty '/' segments, at most 1,022 UTF-8 bytes (so
++--     pocket_key + '/' + a non-empty record_key fits within 1,024 UTF-8
++--     bytes), contains no NUL, CR or LF, has no '.' or '..' segment, and
++--     is judged with no normalisation. Decided by the maintainer on
++--     2026-12-10 (decision 0030).
+ --   Record: the one slot a record key has in a pocket, carrying the latest
+---     rank and payload. Never message.
++--     rank and payload. valid_record_name(pocket_key, record_key) is a
++--     black box: whether pocket_key is one or more non-empty '/'
++--     segments, record_key is one non-empty segment containing no '/',
++--     pocket_key + '/' + record_key is at most 1,024 UTF-8 bytes,
++--     neither contains NUL, CR or LF, no '/' segment of either is '.' or
++--     '..', and nothing is normalised. Percent-encoding on the wire is
++--     outside this module. Decided by the maintainer on 2026-12-10
++--     (decision 0030). Never message.
+ --   Rank: the publisher-supplied order between the versions of one key;
+ --     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
+ --     a black box: whether rank is between -9223372036854775808 and
+@@ -185,6 +198,10 @@
+         parked -> queued
+     }
+ 
++    invariant PocketKeyValid {
++        valid_pocket_key(key)
++    }
++
+     invariant LeasedHasOneActiveLease {
+         status = leased implies active_leases.count = 1
+     }
+@@ -230,6 +247,10 @@
+         held -> queued
+     }
+ 
++    invariant RecordNameValid {
++        valid_record_name(pocket.key, key)
++    }
++
+     invariant RecordRankInRange {
+         valid_rank(rank)
+     }
+@@ -282,6 +303,10 @@
+     shed_at: Timestamp
+     expires_at: Timestamp
+ 
++    invariant SupersededRecordNameValid {
++        valid_record_name(pocket.key, key)
++    }
++
+     invariant SupersededRankInRange {
+         valid_rank(rank)
+     }
+@@ -299,6 +324,10 @@
+     nacked_by: String
+     nacked_at: Timestamp
+     expires_at: Timestamp
++
++    invariant DeadLetterRecordNameValid {
++        valid_record_name(pocket.key, key)
++    }
+ 
+     invariant DeadLetterRankInRange {
+         valid_rank(rank)
+@@ -521,6 +550,7 @@
+ rule PublishIntoNewPocket {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     requires: not exists Pocket{key: pocket_key}
+     let pocket_position = queue.next_position
+     let record_position = queue.next_position + 1
+@@ -559,6 +589,7 @@
+ rule PublishNewKey {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: not exists Record{pocket: pocket, key: record_key}
+@@ -588,6 +619,7 @@
+ rule Supersede {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -626,6 +658,7 @@
+ rule DeferBehindHeldVersion {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     let record = Record{pocket: pocket, key: record_key}
+@@ -649,6 +682,7 @@
+ rule DropStalePublish {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -1558,8 +1592,11 @@
+         -- refusals are checked in this order and the first that applies
+         -- is the one the caller is told. RankOutOfRange: the publish's
+         -- rank is outside the range a rank may take (valid_rank(rank)
+-        -- does not hold). EqualRank: the pocket has a record for the key
+-        -- and the publish's rank equals its rank. A refusal tells the
++        -- does not hold). InvalidRecordName: the publish's pocket key
++        -- and record key do not form a valid record name
++        -- (valid_record_name(pocket_key, record_key) does not hold).
++        -- EqualRank: the pocket has a record for the key and the
++        -- publish's rank equals its rank. A refusal tells the
+         -- caller its name and the arguments that identify what it refused,
+         -- and nothing else. Decided by the maintainer on 2026-12-05 and
+         -- 2026-12-07 (decision 0025); the wording of the last sentence on
+```
+
+#### Candidate 1A-top diff (top-level invariants fallback)
+
+```diff
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -41,8 +41,21 @@
+ --
+ -- Vocabulary
+ --   Pocket: one entry of the queue, named by a pocket key; owns its records.
++--     valid_pocket_key(pocket_key) is a black box: whether pocket_key is
++--     one or more non-empty '/' segments, at most 1,022 UTF-8 bytes (so
++--     pocket_key + '/' + a non-empty record_key fits within 1,024 UTF-8
++--     bytes), contains no NUL, CR or LF, has no '.' or '..' segment, and
++--     is judged with no normalisation. Decided by the maintainer on
++--     2026-12-10 (decision 0030).
+ --   Record: the one slot a record key has in a pocket, carrying the latest
+---     rank and payload. Never message.
++--     rank and payload. valid_record_name(pocket_key, record_key) is a
++--     black box: whether pocket_key is one or more non-empty '/'
++--     segments, record_key is one non-empty segment containing no '/',
++--     pocket_key + '/' + record_key is at most 1,024 UTF-8 bytes,
++--     neither contains NUL, CR or LF, no '/' segment of either is '.' or
++--     '..', and nothing is normalised. Percent-encoding on the wire is
++--     outside this module. Decided by the maintainer on 2026-12-10
++--     (decision 0030). Never message.
+ --   Rank: the publisher-supplied order between the versions of one key;
+ --     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
+ --     a black box: whether rank is between -9223372036854775808 and
+@@ -185,6 +198,10 @@
+         parked -> queued
+     }
+ 
++    invariant PocketKeyValid {
++        valid_pocket_key(key)
++    }
++
+     invariant LeasedHasOneActiveLease {
+         status = leased implies active_leases.count = 1
+     }
+@@ -521,6 +538,7 @@
+ rule PublishIntoNewPocket {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     requires: not exists Pocket{key: pocket_key}
+     let pocket_position = queue.next_position
+     let record_position = queue.next_position + 1
+@@ -559,6 +577,7 @@
+ rule PublishNewKey {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: not exists Record{pocket: pocket, key: record_key}
+@@ -588,6 +607,7 @@
+ rule Supersede {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -626,6 +646,7 @@
+ rule DeferBehindHeldVersion {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     let record = Record{pocket: pocket, key: record_key}
+@@ -649,6 +670,7 @@
+ rule DropStalePublish {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -1399,6 +1421,21 @@
+             a != b and a.pocket = b.pocket implies a.key != b.key
+ }
+ 
++invariant RecordNameValid {
++    for r in Records:
++        valid_record_name(r.pocket.key, r.key)
++}
++
++invariant SupersededRecordNameValid {
++    for s in SupersededRecords:
++        valid_record_name(s.pocket.key, s.key)
++}
++
++invariant DeadLetterRecordNameValid {
++    for d in DeadLetters:
++        valid_record_name(d.pocket.key, d.key)
++}
++
+ invariant OneActiveLeasePerPocket {
+     for a in Leases:
+         for b in Leases:
+@@ -1558,8 +1595,11 @@
+         -- refusals are checked in this order and the first that applies
+         -- is the one the caller is told. RankOutOfRange: the publish's
+         -- rank is outside the range a rank may take (valid_rank(rank)
+-        -- does not hold). EqualRank: the pocket has a record for the key
+-        -- and the publish's rank equals its rank. A refusal tells the
++        -- does not hold). InvalidRecordName: the publish's pocket key
++        -- and record key do not form a valid record name
++        -- (valid_record_name(pocket_key, record_key) does not hold).
++        -- EqualRank: the pocket has a record for the key and the
++        -- publish's rank equals its rank. A refusal tells the
+         -- caller its name and the arguments that identify what it refused,
+         -- and nothing else. Decided by the maintainer on 2026-12-05 and
+         -- 2026-12-07 (decision 0025); the wording of the last sentence on
+```
+
+#### Candidate 1B diff (three record-name invariants, no `PocketKeyValid`)
+
+```diff
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -42,7 +42,14 @@
+ -- Vocabulary
+ --   Pocket: one entry of the queue, named by a pocket key; owns its records.
+ --   Record: the one slot a record key has in a pocket, carrying the latest
+---     rank and payload. Never message.
++--     rank and payload. valid_record_name(pocket_key, record_key) is a
++--     black box: whether pocket_key is one or more non-empty '/'
++--     segments, record_key is one non-empty segment containing no '/',
++--     pocket_key + '/' + record_key is at most 1,024 UTF-8 bytes,
++--     neither contains NUL, CR or LF, no '/' segment of either is '.' or
++--     '..', and nothing is normalised. Percent-encoding on the wire is
++--     outside this module. Decided by the maintainer on 2026-12-10
++--     (decision 0030). Never message.
+ --   Rank: the publisher-supplied order between the versions of one key;
+ --     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
+ --     a black box: whether rank is between -9223372036854775808 and
+@@ -230,6 +237,10 @@
+         held -> queued
+     }
+ 
++    invariant RecordNameValid {
++        valid_record_name(pocket.key, key)
++    }
++
+     invariant RecordRankInRange {
+         valid_rank(rank)
+     }
+@@ -282,6 +293,10 @@
+     shed_at: Timestamp
+     expires_at: Timestamp
+ 
++    invariant SupersededRecordNameValid {
++        valid_record_name(pocket.key, key)
++    }
++
+     invariant SupersededRankInRange {
+         valid_rank(rank)
+     }
+@@ -299,6 +314,10 @@
+     nacked_by: String
+     nacked_at: Timestamp
+     expires_at: Timestamp
++
++    invariant DeadLetterRecordNameValid {
++        valid_record_name(pocket.key, key)
++    }
+ 
+     invariant DeadLetterRankInRange {
+         valid_rank(rank)
+@@ -521,6 +540,7 @@
+ rule PublishIntoNewPocket {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     requires: not exists Pocket{key: pocket_key}
+     let pocket_position = queue.next_position
+     let record_position = queue.next_position + 1
+@@ -559,6 +579,7 @@
+ rule PublishNewKey {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     requires: not exists Record{pocket: pocket, key: record_key}
+@@ -588,6 +609,7 @@
+ rule Supersede {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -626,6 +648,7 @@
+ rule DeferBehindHeldVersion {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+     let record = Record{pocket: pocket, key: record_key}
+@@ -649,6 +672,7 @@
+ rule DropStalePublish {
+     when: Publish(queue, pocket_key, record_key, rank, payload)
+     requires: valid_rank(rank)
++    requires: valid_record_name(pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let pocket = Pocket{key: pocket_key}
+     requires: exists pocket
+@@ -1558,8 +1582,11 @@
+         -- refusals are checked in this order and the first that applies
+         -- is the one the caller is told. RankOutOfRange: the publish's
+         -- rank is outside the range a rank may take (valid_rank(rank)
+-        -- does not hold). EqualRank: the pocket has a record for the key
+-        -- and the publish's rank equals its rank. A refusal tells the
++        -- does not hold). InvalidRecordName: the publish's pocket key
++        -- and record key do not form a valid record name
++        -- (valid_record_name(pocket_key, record_key) does not hold).
++        -- EqualRank: the pocket has a record for the key and the
++        -- publish's rank equals its rank. A refusal tells the
+         -- caller its name and the arguments that identify what it refused,
+         -- and nothing else. Decided by the maintainer on 2026-12-05 and
+         -- 2026-12-07 (decision 0025); the wording of the last sentence on
+```
+
+#### Candidate 5c-A diff (`pocket_key` on `Ack` and `Nack`)
+
+```diff
+--- a/docs/specs/pachinko.allium
++++ b/docs/specs/pachinko.allium
+@@ -865,13 +865,14 @@
+ -- for the ack in T32 and for the nack in T32's close-out.
+ 
+ rule AckMarksRecord {
+-    when: Ack(queue, consumer, lease_id, record_key)
++    when: Ack(queue, consumer, lease_id, pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let lease = Lease{id: lease_id}
+     requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+     let pocket = lease.pocket
++    requires: pocket.key = pocket_key
+     let record = Record{pocket: pocket, key: record_key}
+     requires: exists record
+     requires: record.status = held
+@@ -889,13 +890,14 @@
+ }
+ 
+ rule AckRepeats {
+-    when: Ack(queue, consumer, lease_id, record_key)
++    when: Ack(queue, consumer, lease_id, pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let lease = Lease{id: lease_id}
+     requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+     let pocket = lease.pocket
++    requires: pocket.key = pocket_key
+     let record = Record{pocket: pocket, key: record_key}
+     requires: exists record
+     requires: record.status = held
+@@ -911,13 +913,14 @@
+ }
+ 
+ rule NackMarksRecord {
+-    when: Nack(queue, consumer, lease_id, record_key)
++    when: Nack(queue, consumer, lease_id, pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let lease = Lease{id: lease_id}
+     requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+     let pocket = lease.pocket
++    requires: pocket.key = pocket_key
+     let record = Record{pocket: pocket, key: record_key}
+     requires: exists record
+     requires: record.status = held
+@@ -936,13 +939,14 @@
+ }
+ 
+ rule NackRepeats {
+-    when: Nack(queue, consumer, lease_id, record_key)
++    when: Nack(queue, consumer, lease_id, pocket_key, record_key)
+     let at = max(now, queue.latest)
+     let lease = Lease{id: lease_id}
+     requires: exists lease
+     requires: lease.status = active
+     requires: lease.consumer = consumer
+     let pocket = lease.pocket
++    requires: pocket.key = pocket_key
+     let record = Record{pocket: pocket, key: record_key}
+     requires: exists record
+     requires: record.status = held
+@@ -1610,8 +1614,8 @@
+ 
+     provides:
+         Pull(queue, party.id, limit)
+-        Ack(queue, party.id, lease_id, record_key)
+-        Nack(queue, party.id, lease_id, record_key)
++        Ack(queue, party.id, lease_id, pocket_key, record_key)
++        Nack(queue, party.id, lease_id, pocket_key, record_key)
+         Renew(queue, party.id, lease_id)
+         Release(queue, party.id, lease_id)
+ 
+```
+
+### Stop 1 draft
+
+Base commit: `9fd59fc2ea0d539300681f47bf717619d8dc1d7a` (`ticket/t60-record-names-and-put-route`, holding merged T46, T47, T48, T50, T51, T52, T54, T55, T56 and T36). Nothing below asks to reopen any point fixed by T53's 2026-12-10 ruling (Rounds 1–3): `PUT /records/{*name}` split at last literal `/`, raw-path `%2F`/`%2f` refused, record-name grammar and 1,024-byte cap with no normalisation, split JSON fields with no `name` field, `ack`/`nack` gaining `pocket_key`, flat internal `pocket_key` storage under one queue and decision 0023's single pocket order, `InvalidRecordName` between `RankOutOfRange` and `EqualRank` in `PublishRefusals`, `400 bad_request` whole-batch precheck on `POST /records`, and decision `0030` amending `0025` and `0027`.
+
+Before relaying Question 1 and Question 5c to the maintainer, the manager runs the `MANAGER TO RUN` Step 1 Allium 3.6.1 trial above (`just plan-spec pachinko` before/after, `just check-specs`, `just analyse-specs`) and Review T60-1.
+
+#### Question 1 (Open detail 1): Allium 3.6.1 representation of the record-name rules and entity invariants
+
+Evidence from `9fd59fc`:
+
+- Allium 3 has no UTF-8 byte-length or string-splitting operator, and supports free-standing pure black-box functions (`allium-skill-reference/allium/language-reference.md:1233-1253`), already used by T48 for `valid_rank(rank)` (`docs/specs/pachinko.allium:47-51`).
+- At T48 STOP 1 (2026-12-10), the maintainer chose: define `valid_rank(rank)` once in Vocabulary, place `requires: valid_rank(rank)` first on all five `Publish` rules, and add entity invariants on every rank-bearing entity (`RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange`, `DeadLetterRankInRange`).
+- Four entities hold keys on `9fd59fc`: `Pocket` (`key: String`, line 163), `Record` (`pocket: Pocket`, `key: String`, lines 216–217), `SupersededRecord` (lines 277–278), and `DeadLetter` (lines 295–296). Because `PublishIntoNewPocket` requires `pocket_key + "/" + record_key <= 1,024` UTF-8 bytes with a non-empty `record_key` (>= 1 byte), no `Pocket` can ever be created with a `key` longer than 1,022 UTF-8 bytes; an idle or empty parked `Pocket` has zero `Record`, `SupersededRecord`, or `DeadLetter` rows, so only an invariant on `Pocket` itself constrains it.
+- Placing `requires: valid_record_name(pocket_key, record_key)` directly after `requires: valid_rank(rank)` (`.2` on all five `Publish` rules) mirrors `@guarantee PublishRefusals` (`RankOutOfRange` -> `InvalidRecordName` -> `EqualRank`). Existing `rule-failure.<PublishRule>.1` tags in `crates/libpachinko/src/ids.rs:117-121` stay unchanged; 26 `.2`..`.6` tags shift by `+1` across `crates/libpachinko/tests/queue/publish.rs` (22), `settle.rs` (2), and `expiry.rs` (2).
+- Existing invariants traversing `r.pocket.<field>` (`OutstandingOnlyWhileLeased`, `MarkedPocketHasNoExpiries`, `docs/specs/pachinko.allium:1416-1428`) are top-level `for` invariants, whereas entity-scoped invariants read direct fields of `this`. The manager's trial tests both entity-scoped `valid_record_name(pocket.key, key)` (Candidate 1A) and top-level `for` fallback (Candidate 1A-top).
+
+Options and costs:
+
+- **1A (Recommended):** Define `valid_pocket_key(pocket_key)` (one or more non-empty `/` segments, <= 1,022 UTF-8 bytes, no NUL/CR/LF, no `.`/`..` segment, no normalisation) and `valid_record_name(pocket_key, record_key)` once under Vocabulary (`Pocket` and `Record`), place `requires: valid_record_name(pocket_key, record_key)` second (`.2`) on all five `Publish` rules, and add four invariants (`PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`, `DeadLetterRecordNameValid` — entity-scoped if Allium 3.6.1 accepts Candidate 1A, otherwise top-level `for` for the three record-bearing entities via Candidate 1A-top). Update Publish header prose, `EveryDropIsVisible`, and `NothingLostWhileHeld` to include `valid_record_name`.
+  - *Merits:* Complete parity with T48's four rank invariants; constrains every key-bearing entity including idle pockets with no records or shed entries; gives `double/`, Rust's invariant walk, and (under Q4) Quint explicit checks and positive controls for stored key validity.
+  - *Cost:* Raises invariant count from 44 to 48; adds `valid_pocket_key` alongside `valid_record_name`; shifts 26 Publish `rule-failure` tags; adds `crates/libpachinko/tests/queue/fixture.rs`, `double/tests/test_invariants.py`, and `docs/project/repository-map.md` to `Files touched`.
+- **1B:** Define `valid_record_name(pocket_key, record_key)` only, place `requires: valid_record_name(pocket_key, record_key)` second (`.2`) on all five `Publish` rules, and add three invariants (`RecordNameValid`, `SupersededRecordNameValid`, `DeadLetterRecordNameValid`), omitting `PocketKeyValid`.
+  - *Merits:* Single black-box predicate; no derived 1,022-byte pocket-key bound.
+  - *Cost:* Leaves an idle pocket with zero records/shed entries unconstrained by any state invariant; still shifts 26 tags and touches the same invariant-checker files (44 -> 47 invariants).
+- **1C:** Place `requires: valid_record_name(pocket_key, record_key)` second (`.2`) on all five `Publish` rules only; add no state invariants.
+  - *Merits:* Keeps invariant count at 44; no edits to invariant positive controls.
+  - *Cost:* Breaks symmetry with T48's rank invariants and leaves stored entity keys unchecked by the invariant suites.
+
+Recommendation for Question 1: **1A** (using whichever of Candidate 1A or Candidate 1A-top passes the manager's Allium 3.6.1 trial).
+
+#### Question 2 (Open detail 2): `libpachinko` key types, validation helper, and `InvalidRecordName` fields
+
+##### 2a. Key constructor boundary and public validation helper
+
+Evidence from `9fd59fc`:
+
+- The 1,024-byte limit bounds the combined name `pocket_key + "/" + record_key`, so `PocketKey` and `RecordKey` cannot enforce the full rule independently.
+- On `ack` and `nack`, decision 0025's `LeaseActionRefusals` order requires an invalid `record_key` (and under 5c-A, an invalid `pocket_key`) to reach `LeaseNotActive` -> `LeaseNotYours` -> `RecordNotHeld` rather than failing key construction beforehand.
+- `crates/pachinko/src/http/batch.rs` must precheck every batch row's `(pocket_key, record_key)` before sending the batch to the owner actor; without a public helper in `libpachinko`, `crates/pachinko` would duplicate domain validation rules outside the library.
+
+Options and costs:
+
+- **2a-A (Recommended):** Keep `PocketKey::new` and `RecordKey::new` infallible `String` wrappers (updating docstrings to note publish validation and `ack`/`nack` refusal ordering); validate in `Queue::publish` returning `Err(PublishError::InvalidRecordName { ... })` before `EqualRank` and before any clock read; and export pure validation helpers at the crate root: `pub fn is_valid_record_name(pocket_key: &PocketKey, record_key: &RecordKey) -> bool`, `pub const MAX_RECORD_NAME_BYTES: usize = 1024`, and (if Q1 picks 1A) `pub fn is_valid_pocket_key(pocket_key: &PocketKey) -> bool`.
+  - *Merits:* Single source of truth for the domain rules in `libpachinko`; zero allocation on validation; `crates/pachinko` batch and single-PUT routes call the library directly; `Queue::publish` enforces and tests `PublishError::InvalidRecordName` at runtime; preserves `LeaseActionRefusals` ordering on `ack`/`nack`.
+  - *Cost:* Adds 2–3 public crate-root items (`docs/reference/api.md`, `crates/libpachinko/README.md`, `docs/explanation/architecture.md`, doctests).
+- **2a-B:** Keep `PocketKey`/`RecordKey` infallible for `ack`/`nack`, but introduce a fallible validated `RecordName` type that `Publication` requires.
+  - *Merits:* Makes invalid names impossible to construct on a `Publication`.
+  - *Cost:* Removes `InvalidRecordName` from `Queue::publish` (shifting refusal onto construction, breaking `Publication`'s split fields, and preventing runtime refusal testing in `Queue::publish` and the Rust invariant walk).
+- **2a-C:** Keep `PocketKey`/`RecordKey` infallible and validate only inside `Queue::publish` with no public validation helper.
+  - *Merits:* No new crate-root functions.
+  - *Cost:* Forces `crates/pachinko/src/http/batch.rs` either to duplicate record-name rules outside `libpachinko` (drift risk) or to send invalid batches through the owner channel before rejecting them.
+
+Recommendation for 2a: **2a-A**.
+
+##### 2b. Carried fields of `InvalidRecordName` in Rust, `double/`, and Quint
+
+Evidence from `9fd59fc`:
+
+- `@guarantee PublishRefusals` (`docs/specs/pachinko.allium:1562-1566`) closes with T51 Q9's rule (2026-12-10): `"A refusal tells the caller its name and the arguments that identify what it refused, and nothing else."`
+- In `double/pachinko_double/refusals.py` and `quint/pachinko.qnt`, `RankOutOfRange` and `EqualRank` carry `(pocket_key, record_key, rank)` (no payload). In `crates/libpachinko/src/error.rs`, `PublishError::EqualRank` carries `{ key: RecordKey, rank: Rank }` (omitting `pocket_key`; `crates/pachinko/src/http.rs:245` passes `&pocket_key` separately in `Refusal::from_publish`).
+- For `InvalidRecordName`, the invalid value is the pair `(pocket_key, record_key)` (a failure can sit in `pocket_key`, `record_key`, or their combined 1,024-byte length), while `rank` has already passed `valid_rank(rank)` and plays no role in name validity. Even with carried fields strictly `{ pocket_key, record_key }`, `Display` (and HTTP `400 bad_request`'s `message`) can still describe which syntax rule failed from pure inspection of the caller's own keys without leaking queue state or adding extra refusal fields.
+
+Options and costs:
+
+- **2b-A (Recommended):** Carry `(pocket_key, record_key)` only: `PublishError::InvalidRecordName { pocket_key: PocketKey, record_key: RecordKey }` in Rust, `InvalidRecordName(pocket_key: str, record_key: str)` in `double/`, and `InvalidRecordName({ pocket_key: str, record_key: str })` in Quint (under Q4). Leave `PublishError::EqualRank { key, rank }` unchanged.
+  - *Merits:* Exact match to T51 Q3/Q9 ("the arguments that identify what it refused, and nothing else"); uniform across Rust, `double/`, and Quint; `Display` / HTTP `message` remains helpful to callers without expanding the contract refusal shape.
+  - *Cost:* Omits `rank` compared to `RankOutOfRange`/`EqualRank` in `double/` and Quint; callers cannot match on a structured reason enum in Rust.
+- **2b-B:** Carry `(pocket_key, record_key, rank)` uniformly across all three publish refusals in `double/` and Quint, and `{ pocket_key, record_key, rank }` (or `{ pocket_key, record_key }`) in Rust.
+  - *Merits:* Identical 3-field shape across all publish refusals in `double/` and Quint.
+  - *Cost:* Carries `rank` even though `rank` played no part in the refusal, looser than T51 Q9.
+- **2b-C:** Carry `(pocket_key, record_key, reason: RecordNameViolation)` in Rust while keeping `(pocket_key, record_key)` in `double/` and Quint.
+  - *Merits:* Programmatic violation matching for Rust callers.
+  - *Cost:* Adds a public violation enum outside T51 Q9's `"and nothing else"`, creating a Rust-only refusal payload not present in the specification or `double/`.
+
+Recommendation for 2b: **2b-A**.
+
+#### Question 3 (Open detail 3): Wire check order, percent-decoding, decoded `"%2F"`, `PUT /records/`, and `BATCH_ENVELOPE_BYTES`
+
+##### 3a. `PUT /records/{*name}` wire mapping and check order
+
+Evidence from `9fd59fc`:
+
+- T53 Round 2 Q2 ruled `400 bad_request` for `InvalidRecordName` on `POST /records`; `PUT /records/{*name}` needs the matching wire mapping and check order.
+- In `crates/pachinko/src/http.rs:481-485`, `publish` runs `BoundedJson<PublishBody>` with `path: Result<Path<...>, PathRejection>`. Replacing `Path` with infallible `OriginalUri` (or `Uri`) ensures `BoundedJson<PublishBody>` runs first, so `--max-body-bytes` (`413`) and JSON / unknown-field / `RankOutOfRange` (`400`) precede raw URI path checks (so `PUT /records/a/%FF` with an oversized body answers `413 body_too_large`, and out-of-range rank + invalid name answers `RankOutOfRange`).
+- Proposed order on `PUT /records/{*name}`:
+  1. `--max-body-bytes` -> `413 body_too_large`
+  2. JSON shape, `#[serde(deny_unknown_fields)]`, `rank: i64` (`RankOutOfRange`) -> `400 bad_request`
+  3. Raw URI path check (`%2F`/`%2f` refused, per-segment percent-decoding per 3b, UTF-8 check, split at last literal `/`, `InvalidRecordName`) -> `400 bad_request`
+  4. Base64 `payload` decode -> `400 bad_request`
+  5. `--max-payload-bytes` -> `413 payload_too_large` (row 1)
+  6. Queue owner -> `200 {"outcome": ...}` or `409 equal_rank`
+
+Options and costs:
+
+- **3a-A (Recommended):** Confirm `400 bad_request` on `PUT /records/{*name}` and the 6-step order above (raw URI / `InvalidRecordName` after `BoundedJson` and before base64 / `--max-payload-bytes`).
+  - *Merits:* Enforces `RankOutOfRange` -> `InvalidRecordName` -> `EqualRank`; guarantees `413 body_too_large` on oversized bodies even with invalid percent-encoding in the path; aligns step-for-step with `POST /records` (3e-A).
+  - *Cost:* None beyond reading `OriginalUri` instead of `Path` in `publish`.
+- **3a-B:** Check raw URI / `InvalidRecordName` after base64 and `--max-payload-bytes` (only inside `Queue::publish`).
+  - *Merits:* Single check site inside `Queue::publish` for non-URI name rules.
+  - *Cost:* Splits raw-URI rejection (before base64) from domain name rejection (after base64 and payload size), and diverges from `POST /records` where `InvalidRecordName` precedes base64 and payload size.
+
+Recommendation for 3a: **3a-A**.
+
+##### 3b. Malformed percent escapes on `PUT /records/{*name}` (`%`, `%2`, `%zz`, `%GG`)
+
+Evidence from `9fd59fc`:
+
+- `crates/pachinko/Cargo.toml` does not depend on `percent-encoding`. Permissive decoding (passing invalid `%GG` through literally) violates RFC 3986 section 2.1 and silently aliases `PUT /records/a/k%GG` with `PUT /records/a/k%25GG` (both storing `record_key = "k%GG"`).
+
+Options and costs:
+
+- **3b-A (Recommended):** Strict two-hex-digit per-segment percent-decoding in `crates/pachinko` (no new crate dependency), refusing any `%` not followed by two ASCII hex digits with `400 bad_request` so `k%GG` never aliases `k%25GG`.
+  - *Merits:* Conforms to RFC 3986; prevents silent key aliasing; surfaces client encoding bugs immediately; zero dependency cost (invariant 9).
+  - *Cost:* Small pure-Rust decoder (~25 lines) and unit/wire tests.
+- **3b-B:** Permissive decoding leaving malformed `%` escapes as literal characters.
+  - *Merits:* Accepts unescaped literal `%` in raw URLs.
+  - *Cost:* Violates RFC 3986 and silently aliases `k%GG` with `k%25GG`.
+
+Recommendation for 3b: **3b-A**.
+
+##### 3c. Decoded literal `"%2F"` inside a key
+
+Evidence from `9fd59fc`:
+
+- T53 Round 2 Q1 / T53-2 B9 scoped `%2F`/`%2f` rejection to the raw `PUT /records/{*name}` request path (where `%2F` would smuggle `/` past route splitting). A key whose decoded UTF-8 text literally contains `%2F` (sent as `"x%2Fy"` in `POST /records`, or percent-encoded once as `PUT /records/a/x%252Fy`, whose raw path has `%252F`, not `%2F`) contains no `/`, NUL, CR, LF, or dot segment.
+
+Options and costs:
+
+- **3c-A (Recommended):** Confirm that decoded keys containing literal `"%2F"` / `"%2f"` are valid across library, double, `POST /records` (`"x%2Fy"`), and `PUT /records/a/x%252Fy` (only raw-path `%2F`/`%2f` on `PUT` is refused, and nothing is double-decoded).
+  - *Merits:* Clean boundary between HTTP URI encoding and domain key text; lossless round-trip of valid UTF-8 strings containing `%`.
+  - *Cost:* Explicit test cases on `POST /records` and `PUT /records/a/x%252Fy`.
+- **3c-B:** Also forbid literal `"%2F"` / `"%2f"` in decoded keys in the domain rules.
+  - *Merits:* Removes visual similarity between decoded keys and raw URI escapes in logs.
+  - *Cost:* Leaks HTTP percent-encoding syntax into the transport-independent specification and adds an arbitrary three-character ban beyond T53's ruling.
+
+Recommendation for 3c: **3c-A**.
+
+##### 3d. `PUT /records/` (trailing slash, empty `{*name}` tail)
+
+Evidence from `9fd59fc`:
+
+- `matchit` 0.8.4 matches `{*name}` only on a non-empty tail (`PUT /records` hits `POST /records` and answers `405 Method Not Allowed`). Without an explicit `/records/` route, `PUT /records/` answers an empty-body `404 Not Found`. `matchit` 0.8.4 supports registering `/records`, `/records/`, and `/records/{*name}` together without shadowing any non-empty record name.
+
+Options and costs:
+
+- **3d-A (Recommended):** Register `.route("/records/", put(publish))` so `PUT /records/` runs `BoundedJson<PublishBody>` first (preserving `413` / `RankOutOfRange`) and then answers structured JSON `400 bad_request` for the empty record name.
+  - *Merits:* Consistent, helpful caller experience — `PUT /records/`, `PUT /records/a/`, `PUT /records//`, and `PUT /records/receipt.pdf` all return structured JSON `400 bad_request` instead of an empty non-JSON `404 Not Found` that looks like a missing endpoint; shadows no non-empty tail.
+  - *Cost:* One extra `.route("/records/", put(publish))` line; `GET /records/` and `POST /records/` answer `405 Method Not Allowed` instead of `404 Not Found` (standard HTTP for a routed path with an unsupported method).
+- **3d-B:** Leave `/records/` unrouted so `PUT /records/` answers `matchit`'s empty `404 Not Found`.
+  - *Merits:* One fewer route registration; `GET`/`POST /records/` remain `404`.
+  - *Cost:* Callers interpolating an empty name into `PUT /records/{name}` receive an empty `404` (and bypass `BoundedJson`'s `413` check) rather than a JSON `400 bad_request`.
+
+Recommendation for 3d: **3d-A**.
+
+##### 3e. `POST /records` whole-request check order
+
+Evidence from `9fd59fc`:
+
+- Current check table (`docs/reference/http-api.md:225-232`): (1) `--max-body-bytes` (`413`), (2) JSON deserialization (`400`, including unknown fields and `rank: i64` `RankOutOfRange`, naming serde 0-based `records[n]`) and empty `records` (`400`), (3) `--max-batch-rows` (`413`), (4) base64 `payload` across all rows (`400`, 1-based `row N:`), (5) `--max-payload-bytes` across all rows (`413`, 1-based `row N`).
+
+Options and costs:
+
+- **3e-A (Recommended):** Insert `InvalidRecordName` across all rows (`400 bad_request`, naming 1-based `row N:`) directly after `--max-batch-rows` and before base64 `payload`: `--max-body-bytes` -> JSON/unknown-fields/`RankOutOfRange` (`records[n]`) -> empty `records` -> `--max-batch-rows` -> `InvalidRecordName` (`row N:`) -> base64 `payload` (`row N:`) -> `--max-payload-bytes` (`row N`) -> owner (`200 {"outcomes": [...]}` with per-row `equal_rank`).
+  - *Merits:* Enforces `RankOutOfRange` -> `InvalidRecordName` -> `EqualRank`; enforces O(1) `--max-batch-rows` cap before any O(N) per-row scan; runs cheap name validation before base64 decoding; mirrors `PUT /records/{*name}` (3a-A) and the existing 1-based `row N` convention.
+  - *Cost:* One row-validation pass in `crates/pachinko/src/http/batch.rs` and one table row in `docs/reference/http-api.md`.
+- **3e-B:** Put `InvalidRecordName` before `--max-batch-rows` (immediately after empty `records`).
+  - *Merits:* Groups all `400` checks ahead of `413 too_many_rows`.
+  - *Cost:* Scans all rows of an oversized batch before rejecting it for exceeding `--max-batch-rows`.
+
+Recommendation for 3e: **3e-A**.
+
+##### 3f. `BATCH_ENVELOPE_BYTES` (`88` -> `90`)
+
+Evidence from `9fd59fc`:
+
+- `crates/pachinko/src/config.rs:23-27` and `docs/reference/configuration.md:38-43` set `BATCH_ENVELOPE_BYTES = 88` from `{"records":[{"pocket_key":"","record_key":"","rank":-9223372036854775808,"payload":""}]}` (88 bytes; minimum `--max-body-bytes` at defaults = `1,398,192`). Once both keys must be non-empty (`"a"` and `"k"`), the shortest valid 1-row batch with the longest rank literal is 90 bytes (minimum `--max-body-bytes` at defaults = `1,398,194`).
+
+Options and costs:
+
+- **3f-A (Recommended):** Update `BATCH_ENVELOPE_BYTES` from `88` to `90` (and minimum default `--max-body-bytes` from `1,398,192` to `1,398,194`) in `crates/pachinko/src/config.rs` (including its unit test at lines 579–581) and `docs/reference/configuration.md`.
+  - *Merits:* Keeps the startup check truthful: the floor guarantees that a real valid 1-row batch with a maximum-size payload and the longest rank literal actually fits inside `--max-body-bytes`.
+  - *Cost:* Two-byte floor increase; updates one constant, one test, and one paragraph of `configuration.md`.
+- **3f-B:** Keep `BATCH_ENVELOPE_BYTES = 88`.
+  - *Merits:* Leaves the numeric constant unchanged.
+  - *Cost:* Startup check underestimates the shortest valid 1-row batch by 2 bytes, letting an operator configure `--max-body-bytes 1398192` that cannot actually accept any valid 1-row batch carrying a max-size payload and `i64::MIN` rank.
+
+Recommendation for 3f: **3f-A**.
+
+#### Question 4 (Open detail 4): Quint model scope for `InvalidRecordName`
+
+Evidence from `9fd59fc`:
+
+- `quint/pachinko.qnt` (1,994 lines) has 11 rules, 47 properties, 11 witnesses, and 32 mutants (`quint/verify.txt`: `pachinko_walk max-steps=5`, `pass-shards=22`, `mutant-shards=3`, 26 CI legs).
+- T52 Stop 1 Q1 (2026-12-12) ruled Option A: `Answer` carries one named variant per refusal in reach (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`), `publishRefusal` computes publish refusals in order, each refusal gets a two-way property read directly from `prev`, `last`, `fired`, and `answer` (through no `guard_` or `*Refusal` helper), and mutants verify both the refusal and precedence.
+- Because `crates/libpachinko`'s `Rank(i64)` cannot represent an out-of-range rank, `RankOutOfRange` beating `InvalidRecordName` is proven only on the wire, in `double/`, and in `quint/pachinko.qnt`.
+- Quint has no string-splitting or UTF-8 byte-length operators, so `valid_record_name(p, k)` in Quint must be modelled by set membership (`validPocketKeys`, `validRecordKeys`).
+- Currently `pachinko_walk` has `pocketKeys = Set("a", "b", "c")` (3) and `recordKeys = Set("k0", "k1", "k2")` (3). Note `oldest` (`quint/pachinko.qnt:554`) folds over `range(0, recordKeys.size())`; using `range(0, validRecordKeys.size())` keeps `oldest` at 3 iterations even if `recordKeys` includes an invalid sentinel. Still, `StepPublish` and `PublishAnsweredByOneRule` range over `pocketKeys x recordKeys x ranks` (currently `3 x 3 x 6 = 54` tuples; `4 x 4 x 6 = 96` with one invalid pocket key and one invalid record key, `4 x 3 x 6 = 72` with one invalid key total).
+- Under `pass-shards=22`, shards 1–3 hold 3 properties and shards 4–22 hold 2 properties, so appending new properties after property 47 (`LeaseActionRefusals_LeaseNotYours`) preserves every existing property's shard position without touching `.github/workflows/ci.yml` (re-sharding if a leg approaches 20 minutes at step 4 would be a separate Stop).
+- `quint/pachinko.qnt` has no `Ack` or `Nack` yet (`Not yet modelled`, lines 31–32, deferred to `QM06`).
+
+Options and costs:
+
+- **4A (Recommended):** Model `InvalidRecordName` in full T52 style:
+  - Add `InvalidRecordName({ pocket_key: str, record_key: str })` (matching Q2b) to `Answer`.
+  - Parameterise `pachinko` with `validPocketKeys` / `validRecordKeys` (and `valid_record_name` / `valid_pocket_key`), and in `pachinko_walk` replace `"c"` with multi-segment `"a/b"` (`validPocketKeys = Set("a", "b", "a/b")`, `validRecordKeys = Set("k0", "k1", "k2")`), adding **one invalid pocket key** (`""`) and **one invalid record key** (`"bad/key"`).
+  - Guard all four modelled `Publish` rules, `awaitsDeferBehindHeldVersion`, `PublishAnsweredByOneRule`, `ShedVersionIsQueued`, `UnansweredStepChangesNothing`, and update `publishRefusal` to `RankOutOfRange` -> `InvalidRecordName` -> `EqualRank` -> `NoAnswer`.
+  - Append after property 47: `PublishRefusals_InvalidRecordName` (two-way, independent of `guard_*` and `publishRefusal`) plus the modelled Q1 entity invariants (`PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`, if Q1 picks 1A/1B).
+  - Add mutants for: accepting an invalid name, answering `NoAnswer` instead of `InvalidRecordName`, and checking `InvalidRecordName` before `RankOutOfRange` (proving precedence).
+  - Record in `docs/decisions/0022-quint-model-of-the-queue.md` that `QM10` and `QM12` compare `InvalidRecordName` in replays (matching T52 Q1b, without editing QM tickets) and update `docs/how-to/work-with-the-specs.md` counts. Manager times all shards at step 4; stop if any leg nears 20 minutes.
+  - *Merits:* Consistent with T52 Stop 1 Q1; formally verifies `RankOutOfRange` -> `InvalidRecordName` -> `EqualRank` precedence, both invalid `pocket_key` and invalid `record_key` paths, multi-segment `"a/b"` as a flat key, and that invalid names never enter state.
+  - *Cost:* Widens `pocketKeys` (3 -> 4) and `recordKeys` (3 -> 4) (`PublishAnsweredByOneRule` 54 -> 96 tuples); adds 1–4 properties and ~3–4 mutants; carries CI timing risk (measured by manager at step 4; re-sharding `ci.yml` would be a separate Stop); adds `docs/how-to/work-with-the-specs.md` to `Files touched`. Set membership abstracts the UTF-8/segment grammar itself (noted in `Not yet modelled`).
+- **4B:** Same as 4A, but add only **one** invalid key total (for example `recordKeys = Set("k0", "k1", "k2", "bad/key")`, keeping `pocketKeys = Set("a", "b", "a/b")` size 3).
+  - *Merits:* Smaller branching factor (`72` vs `96` tuples) while still formally checking `InvalidRecordName`, `RankOutOfRange` -> `InvalidRecordName` -> `EqualRank` precedence, and multi-segment `"a/b"`.
+  - *Cost:* Does not exercise an invalid `pocket_key` with a valid `record_key` in Apalache (so `PocketKeyValid` is less stressed); still requires step 4 timing and `work-with-the-specs.md` count update.
+- **4C:** Keep `pachinko_walk` valid keys only (`pocketKeys = Set("a", "b", "a/b")`, `recordKeys = Set("k0", "k1", "k2")`) and record `InvalidRecordName` under `Not yet modelled`.
+  - *Merits:* Zero impact on Apalache timing or shard counts.
+  - *Cost:* Breaks T52 Stop 1 Q1's principle that `Answer` names every refusal in reach; Apalache checks neither `InvalidRecordName` nor `RankOutOfRange`-before-`InvalidRecordName`.
+
+Recommendation for Question 4: **4A** (with **4B** as the agreed fallback only if the manager's step 4 timings show 4A threatens the 20-minute CI leg ceiling).
+
+#### Question 5 (Open detail 5): `pocket_key` on `ack` / `nack` (T53 Round 3)
+
+Round 3 ruling (2026-12-10, `tickets/T53-pockets-as-object-storage.md:1315`): `"option 2, gain pocket_key. Because that's a more guaranteed/safer/more-durable way to uniquely reference the thing that is being ack/nack-ed that will be more robust to future evolution of the service."`
+
+##### 5a. Required or optional on `POST /leases/{lease_id}/ack` and `/nack`
+
+Evidence from `9fd59fc`:
+
+- `SettleBody` (`crates/pachinko/src/http/leases.rs:17-20`) carries `consumer_id` and `record_key` as required fields with `#[serde(deny_unknown_fields)]`; a missing field answers `400 bad_request`. The service has no users yet.
+
+Options and costs:
+
+- **5a-A (Recommended):** Required on both bodies (`{"consumer_id": "...", "pocket_key": "...", "record_key": "..."}`). A missing or non-string `pocket_key` answers `400 bad_request` from JSON deserialization before reaching the owner.
+  - *Merits:* Enforces Round 3's durability guarantee on every caller from day one; catches omitted fields immediately; single clean schema with no optional-field fallback path.
+  - *Cost:* Every wire caller (`loadgen`, HTTP tests) sends `pocket_key` on `ack` and `nack`.
+- **5a-B:** Optional (`Option<String>` — checked when present, defaulted to the lease's pocket when omitted).
+  - *Merits:* Allows callers to omit `pocket_key`.
+  - *Cost:* Lets callers bypass Round 3's safeguard silently and creates a breaking migration if a future evolution ever needs `pocket_key` to disambiguate a record.
+
+Recommendation for 5a: **5a-A**.
+
+##### 5b. What a `pocket_key` other than the lease's pocket answers, and where it sits in `LeaseActionRefusals`
+
+Evidence from `9fd59fc`:
+
+- Under T50 (`@guarantee LeaseIdsNeverReused`), `lease_id` names at most one lease and thus at most one pocket, and both `pull` and `GET /consumers/{consumer_id}/lease` return `lease_id` beside `pocket_key`.
+- Today `LeaseActionRefusals` checks: `LeaseNotActive` (`409 lease_not_active`) -> `LeaseNotYours` (`403 lease_not_yours`) -> `RecordNotHeld` (`404 record_not_held`) -> `MarkConflict` (`409 mark_conflict`).
+- Under Round 3's rationale ("uniquely reference the thing that is being ack/nack-ed ... robust to future evolution of the service"), the thing being settled is the named record `(pocket_key, record_key)`. Even if a future evolution ever allowed one lease to span multiple pockets, the statement "record `(pocket_key, record_key)` is not held under this lease" (`RecordNotHeld`) remains true and requires no taxonomy change, whereas a refusal meaning "this lease is for a single different pocket" bakes 1-to-1 lease-to-pocket cardinality into the error contract.
+- If `RecordNotHeld` (and `MarkConflict`) carry `(pocket_key, record_key)` (in Rust `LeaseActionError::RecordNotHeld { pocket_key, record_key }` and `MarkConflict { pocket_key, record_key }`, in `double/` `(action, consumer_id, lease_id, pocket_key, record_key)`), the error message names both parts of the unheld record (`record <pocket_key>/<record_key> is not held under this lease`) without leaking the lease's actual pocket or adding a fifth lease refusal.
+
+Options and costs:
+
+- **5b-A (Recommended):** Answer **`RecordNotHeld`** (`404 record_not_held`), keeping the four lease refusals and their order (`LeaseNotActive` -> `LeaseNotYours` -> `RecordNotHeld` -> `MarkConflict`). Update `RecordNotHeld` (and `MarkConflict` for uniformity when 5c-A carries `pocket_key` below the wire) to carry both `pocket_key` and `record_key` so the refusal identifies the full record name the caller sent, and nothing else (T51 Q9).
+  - *Merits:* Keeps decision 0025's lease refusal list at four without adding a second new refusal beyond Round 2 Q2's `InvalidRecordName`; matches Round 3's framing (the named record `(pocket_key, record_key)` is not held under this lease); stays forward-compatible if a future evolution ever relaxes one-pocket-per-lease; reveals nothing of the lease's pocket while clearly echoing both keys the caller sent.
+  - *Cost:* Does not programmatically distinguish "wrong `pocket_key` for this lease" from "right `pocket_key`, unheld `record_key`" via a separate HTTP error code (though the caller already has `pocket_key` from its pull batch / lease read).
+- **5b-B:** Add a new fifth lease refusal (for example `WrongPocket` or `PocketMismatch`, `409 pocket_mismatch` or `400 bad_request`) placed between `LeaseNotYours` and `RecordNotHeld`, amending decision 0025's lease-action refusal list a second time.
+  - *Merits:* Programmatically distinguishes a mismatched `pocket_key` from an unheld `record_key` in the same pocket.
+  - *Cost:* Adds an eighth named refusal to decision 0025 (beyond Round 2 Q2's "one new refusal, `InvalidRecordName`"); hard-codes single-pocket-per-lease cardinality into the refusal contract; leaks whether the pocket matched separately from record membership.
+
+Recommendation for 5b: **5b-A**.
+
+##### 5c. Which layers carry `pocket_key` on `ack` / `nack`
+
+Evidence from `9fd59fc`:
+
+- `AGENTS.md` invariant 1: *"The specifications are the source of truth for behaviour."*
+- Round 3's durability rationale applies to the domain contract itself, not only to HTTP JSON framing.
+- Checking `pocket_key` solely in `crates/pachinko` while leaving `Queue::ack`/`Queue::nack` without `pocket_key` is structurally awkward: HTTP handlers do not hold the lease table, `Queue::lease_view(&consumer_id)` indexes by consumer rather than `lease_id`, and checking inside `actor.rs` ahead of `Queue::ack` would split `LeaseActionRefusals` across two layers (`actor.rs` enforcing a domain rule that `libpachinko` and `docs/specs/pachinko.allium` omit). Putting `pocket_key` in `Ack`/`Nack` keeps all four lease checks atomic and ordered inside `Queue::mark_held` right after `self.authorise(consumer_id, lease)?`.
+- `quint/pachinko.qnt` does not model `Ack` or `Nack` yet (`Not yet modelled`, lines 31–32, deferred to `QM06`), so 5c-A adds no Quint rules now and only records the new parameter for `QM06` in the header comment and decision 0022.
+- Note on `Marked`: `ensures: Marked(consumer: consumer, lease: lease, record_key: record_key, expires_at: ...)` already carries `lease: lease` (which carries `lease.pocket`, matching T51 Q8's ruling to keep `lease: lease` on `Renewed`, `Marked`, and `Released`). Keeping `Marked`'s fields unchanged avoids churning T51's answer emission; alternatively `Marked` could also name `pocket_key` if preferred.
+
+Options and costs:
+
+- **5c-A (Recommended):** Carry `pocket_key` through all domain layers below the wire: `docs/specs/pachinko.allium` (`Consuming`'s `provides` and `AckMarksRecord`, `AckRepeats`, `NackMarksRecord`, `NackRepeats` gaining `pocket_key` and `requires: pocket.key = pocket_key` at `.4`, keeping `Marked`'s `lease: lease` unchanged), `crates/libpachinko` (`Queue::ack` and `Queue::nack`), `double/` (`Queue.ack`, `Queue.nack`, `Ack`, `Nack`), `crates/pachinko`, and `loadgen/`. Record `Ack`/`Nack`'s `pocket_key` parameter for `QM06` in `quint/pachinko.qnt`'s `Not yet modelled` header and `docs/decisions/0022-quint-model-of-the-queue.md`.
+  - *Merits:* Upholds invariant 1 (spec, library, double, and service all agree on behaviour); gives direct Rust library callers Round 3's durability guarantee; keeps `LeaseActionRefusals` atomic in `Queue::mark_held` with zero actor-layer workaround; lets `S117` cover `pocket_key` matching/mismatch across library, double, and wire.
+  - *Cost:* Shifts `.4`..`.6` `rule-failure` tags on `Ack`/`Nack` rules (42 tag lines across `lease.rs`, `settle.rs`, and `http.rs`); updates `Queue::ack`/`Queue::nack` call sites across `crates/libpachinko/` and `double/tests/` (adds 12 files listed in Question 6 to `Files touched`).
+- **5c-B:** Check `pocket_key` on the HTTP service wire alone (`crates/pachinko/src/http/leases.rs` + `actor.rs`), leaving `docs/specs/pachinko.allium`, `crates/libpachinko`, and `double/` without `pocket_key` on `ack`/`nack`.
+  - *Merits:* Leaves `Queue::ack`/`Queue::nack` signatures, 42 `Ack`/`Nack` obligation tags, and `double/` tests untouched.
+  - *Cost:* Violates invariant 1 (observable service behaviour absent from the specification and `double/`); denies Rust library callers Round 3's safety guarantee; forces `actor.rs` to inspect `lease_view` to simulate a refusal check outside `libpachinko`.
+
+Recommendation for 5c: **5c-A** (keeping `Marked` with `lease: lease` unchanged, unless the maintainer wants `pocket_key` added to `Marked` too).
+
+##### 5d. Whether record-name syntax rules apply to `pocket_key` (and `record_key`) on `ack` / `nack`
+
+Evidence from `9fd59fc`:
+
+- T60 Open detail 2 already states that an invalid `record_key` on `ack`/`nack` must reach `LeaseNotActive` -> `LeaseNotYours` -> `RecordNotHeld` under decision 0025. Because every active lease's pocket already holds a valid `pocket_key` (enforced on `Publish` and by `PocketKeyValid` under 1A), a syntactically invalid `pocket_key` can never equal any active lease's pocket.
+
+Options and costs:
+
+- **5d-A (Recommended):** No separate record-name syntax precheck on `ack` / `nack`. A malformed `pocket_key` (or `record_key`) enters `LeaseActionRefusals` normally: `LeaseNotActive` (`409`) -> `LeaseNotYours` (`403`) -> `RecordNotHeld` (`404`, or 5b's refusal).
+  - *Merits:* Preserves decision 0025's `LeaseActionRefusals` order (an ended or foreign lease is always fenced before inspecting keys); treats `pocket_key` and `record_key` symmetrically on `ack`/`nack`.
+  - *Cost:* None.
+- **5d-B:** Refuse a syntactically invalid `pocket_key` on `ack`/`nack` with `400 bad_request` before lease checks.
+  - *Merits:* Tells a caller immediately when a `pocket_key` breaks record-name syntax.
+  - *Cost:* Breaks decision 0025's refusal order on ended or foreign leases and treats `pocket_key` differently from `record_key` on the same request body.
+
+Recommendation for 5d: **5d-A**.
+
+#### Question 6: New catalog scenarios (`S116`–`S117`) and files outside `Files touched`
+
+Evidence from `9fd59fc`:
+
+- `docs/reference/testing.md` holds 113 scenarios (`S001`–`S115` with the `S009`–`S010` gap; `SCENARIO_COUNT = 113` in `double/tests/test_coverage.py:80`). The next free scenario id is **`S116`**. Every `SNNN` row in `testing.md` must have a tagged test in `crates/libpachinko/` and in `double/tests/` (enforced by `double/tests/test_coverage.py`).
+- `crates/pachinko/tests/http.rs` is at **996/1000** code lines against `rustqual.toml`'s `[tests] file_length = 1000` (`docs/reference/testing.md:192-194` directs splitting test files before the limit).
+- `crates/pachinko/src/http.rs` is at **396/500** code lines before `#[cfg(test)]`; placing raw-URI parsing and strict percent-decoding in a private `crates/pachinko/src/http/record_name.rs` submodule keeps `http.rs` well under `rustqual.toml`'s 500-line and complexity bounds.
+- `loadgen/src/workloads.rs:275` calls `client.ack(&lease_id, &id, key)?` and must pass `&pocket_key` once `SettleBody` gains `pocket_key`.
+- `.github/workflows/ci.yml` and `docs/reference/quality-gates.md` are **not** requested here; if step 4 Quint timings require re-sharding, that will be a separate Stop.
+
+Proposed catalog rows:
+
+- **`S116`** (`edge`, `wire`, `decision:0030`): A publish with an invalid record name (`InvalidRecordName` — empty key or `/` segment, `/` in `record_key`, single-segment `PUT`, NUL/CR/LF, `.` or `..` segment, > 1,024 UTF-8 bytes, or raw-path `%2F`/`%2f`, malformed `%` escape, or non-UTF-8 on `PUT`) is refused after `RankOutOfRange` and before `EqualRank`, leaves state and `queue.latest` unchanged without reading the clock, and on `POST /records` refuses the whole batch with `400 bad_request` naming the 1-based row before any row applies; `RankOutOfRange` beating `InvalidRecordName` is pinned on the wire, in `double/`, and in Quint (`Rank(i64)` excludes out-of-range ranks in Rust).
+- **`S117`** (`edge`, `wire`, `decision:0030`, under **5c-A**): An `ack` or `nack` carries `pocket_key` beside `consumer_id` and `record_key` (required on the wire, `400 bad_request` when missing); under the caller's active lease, a `pocket_key` other than the lease's pocket is refused as ruled at 5b and changes nothing (leaving `queue.latest` untouched without reading the clock), while a malformed `pocket_key` or `record_key` still answers `LeaseNotActive` -> `LeaseNotYours` -> 5b/`RecordNotHeld` in `LeaseActionRefusals` order. (If 5c-B is chosen instead, `S117` is omitted from the shared catalog because `double/` would not take `pocket_key`, and the `pocket_key` wire cases sit in `crates/pachinko/tests/record_names.rs`, while `S116` covers invalid `record_key` on `ack`/`nack`.)
+
+Files outside `Files touched` requested for authorisation:
+
+- *Unconditional (needed under every option):*
+  - `loadgen/src/workloads.rs` (pass `&pocket_key` to `client.ack` at line 275)
+  - `crates/pachinko/tests/record_names.rs` (new integration test file for T60 wire tests because `crates/pachinko/tests/http.rs` is at 996/1000 code lines)
+  - `crates/pachinko/src/http/record_name.rs` (new private submodule for raw-URI `/records/{*name}` parsing and strict percent-decoding, keeping `http.rs` below `rustqual.toml`'s 500-line/complexity ceilings)
+  - `docs/project/repository-map.md` (add `record_names.rs` at line 113, and update invariant count at line 117 if Q1 picks 1A or 1B)
+- *Conditional on Q1 = 1A or 1B (new entity invariants):*
+  - `crates/libpachinko/tests/queue/fixture.rs` (invariant helpers for the new key invariants)
+  - `double/tests/test_invariants.py` (positive controls required by `double/tests/test_coverage.py`)
+- *Conditional on Q4 = 4A or 4B (new Quint properties/mutants):*
+  - `docs/how-to/work-with-the-specs.md` (property, mutant, and run counts at lines 58–60)
+- *Conditional on Q5c = 5c-A (`pocket_key` on `Ack`/`Nack` below the wire):*
+  - `crates/libpachinko/src/queue.rs`, `crates/libpachinko/src/queue/renew.rs`, `crates/libpachinko/benches/workloads.rs`
+  - `crates/libpachinko/tests/queue/fixture.rs`, `crates/libpachinko/tests/queue/decay.rs`, `crates/libpachinko/tests/queue/identity.rs`
+  - `double/tests/test_decay.py`, `double/tests/test_deferral.py`, `double/tests/test_endings.py`, `double/tests/test_expiry.py`, `double/tests/test_pull.py`, `double/tests/test_settle.py`
+
+Options and costs:
+
+- **6A (Recommended):** Approve rows `S116` and `S117` (matching Q5c) and add the unconditional plus ruling-matched conditional files above to `Files touched`.
+  - *Merits:* Keeps `docs/reference/testing.md`, `rustqual.toml` file-length limits, `loadgen`, `repository-map.md`, and `work-with-the-specs.md` clean and accurate without workarounds.
+  - *Cost:* Expands `Files touched` by 4 unconditional files plus up to 14 unique ruling-matched conditional files (2 under Q1, 1 under Q4, and 12 under Q5c with `crates/libpachinko/tests/queue/fixture.rs` shared between Q1 and Q5c).
+- **6B:** Approve the unconditional and ruling-matched files, but fold all new scenarios into one row `S116` (no `S117`).
+  - *Merits:* One catalog row instead of two (`SCENARIO_COUNT` 113 -> 114).
+  - *Cost:* Bundles two unrelated surfaces (`Publishing`'s `InvalidRecordName` and `Consuming`'s `ack`/`nack` `pocket_key`) into a single scenario row.
+
+Recommendation for Question 6: **6A**.
+
 ## Open points
 
 - **Allium 3.6.1 guard form for string segment and UTF-8 byte-length rules** (such as a
