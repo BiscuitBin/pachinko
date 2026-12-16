@@ -50,6 +50,31 @@ def rank_text(rank: int) -> str:
     return f"{'-' if rank < 0 else ''}<{rank.bit_length()}-bit integer>"
 
 
+MAX_RECORD_NAME_BYTES: int = 1_024
+
+
+def valid_record_name(pocket_key: str, record_key: str) -> bool:
+    """`valid_record_name(pocket_key, record_key)` (decision 0030)."""
+    if not isinstance(pocket_key, str) or not isinstance(record_key, str):
+        return False
+    if not pocket_key or not record_key or "/" in record_key:
+        return False
+    for segment in (*pocket_key.split("/"), record_key):
+        if not segment or segment in (".", "..") or any(ch in segment for ch in ("\0", "\r", "\n")):
+            return False
+    try:
+        pocket_bytes = pocket_key.encode("utf-8")
+        record_bytes = record_key.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return len(pocket_bytes) + 1 + len(record_bytes) <= MAX_RECORD_NAME_BYTES
+
+
+def valid_pocket_key(pocket_key: str) -> bool:
+    """`valid_pocket_key(pocket_key)`: defined by reference as `valid_record_name(pocket_key, "x")`."""
+    return valid_record_name(pocket_key, "x")
+
+
 class PocketStatus(StrEnum):
     QUEUED = "queued"
     LEASED = "leased"

@@ -1,4 +1,4 @@
-"""The invariant checker: a positive control for each of the 44 invariants.
+"""The invariant checker: a positive control for each of the 48 invariants.
 
 Each control takes BASE, a hand-built snapshot that breaks no invariant, makes
 one change, and asserts the exact set of invariants `check` names. Asserting
@@ -68,8 +68,8 @@ class CleanStatesTest(CheckerTestCase):
         edge = config(lease_ttl=0, superseded_ttl=0, dead_letter_ttl=0, max_consecutive_expiries=1, max_pull_batch=1)
         self.assertEqual(check(snapshot(config=edge)), ())
 
-    def test_the_registry_holds_44_invariants(self) -> None:
-        self.assertEqual(len(REGISTRY), 44)
+    def test_the_registry_holds_48_invariants(self) -> None:
+        self.assertEqual(len(REGISTRY), 48)
 
     def test_check_names_every_violation_with_a_witness_each(self) -> None:
         state = replace(BASE, records=swap(swap(BASE.records, UNSETTLED, replace(UNSETTLED, nacked_at=1)), ACKED, replace(ACKED, nacked_at=2)))

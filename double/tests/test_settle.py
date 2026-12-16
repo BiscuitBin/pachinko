@@ -93,10 +93,10 @@ class NeverIssuedLeaseIdTest(unittest.TestCase):
         clock.advance(3)
         never = v7(0, 999)
         cases: tuple[tuple[str, str, Callable[[], object]], ...] = (
-            ("Ack", "held", lambda: queue.ack("c1", never, "k")),
-            ("Ack", "unheld", lambda: queue.ack("c1", never, "absent")),
-            ("Nack", "held", lambda: queue.nack("c1", never, "k")),
-            ("Nack", "unheld", lambda: queue.nack("c1", never, "absent")),
+            ("Ack", "held", lambda: queue.ack("c1", never, "pk", "k")),
+            ("Ack", "unheld", lambda: queue.ack("c1", never, "pk", "absent")),
+            ("Nack", "held", lambda: queue.nack("c1", never, "pk", "k")),
+            ("Nack", "unheld", lambda: queue.nack("c1", never, "pk", "absent")),
             ("Renew", "lease", lambda: queue.renew("c1", never)),
             ("Release", "lease", lambda: queue.release("c1", never)),
         )
@@ -124,7 +124,7 @@ class ReleaseTest(unittest.TestCase):
         queue, clock = two_pockets()
         a2 = records_of(queue.snapshot(), "a")["a2"]
         lease_id = batch(queue, "c1", 10).lease
-        queue.ack("c1", lease_id, "a1")
+        queue.ack("c1", lease_id, "a", "a1")
         a1 = records_of(queue.snapshot(), "a")["a1"]
         self.assertEqual(
             (a1.status, a1.mark), (RecordStatus.HELD, Mark.ACKED), "an acked record stays until the lease ends"
@@ -154,7 +154,7 @@ class ReleaseTest(unittest.TestCase):
         queue, _ = two_pockets()
         lease_id = batch(queue, "c1", 10).lease
         for key in ("a1", "a2"):
-            queue.ack("c1", lease_id, key)
+            queue.ack("c1", lease_id, "a", key)
         before = queue.snapshot()
         (leased,) = before.pockets_keyed("a")
         self.assertEqual(leased.status, PocketStatus.LEASED)
@@ -223,8 +223,8 @@ class FencingTest(unittest.TestCase):
         clock.set(T0 + 500)
         reads = clock.reads
         actions: dict[str, Callable[[int], None]] = {
-            "Ack": lambda lease_id: queue.ack("stranger", lease_id, "k"),
-            "Nack": lambda lease_id: queue.nack("stranger", lease_id, "k"),
+            "Ack": lambda lease_id: queue.ack("stranger", lease_id, "pk", "k"),
+            "Nack": lambda lease_id: queue.nack("stranger", lease_id, "pk", "k"),
             "Renew": lambda lease_id: queue.renew("stranger", lease_id),
             "Release": lambda lease_id: queue.release("stranger", lease_id),
         }
@@ -248,13 +248,13 @@ class FencingTest(unittest.TestCase):
 
         for action, key in ((queue.ack, "missing"), (queue.nack, "missing"), (queue.ack, "queued"), (queue.nack, "queued")):
             with self.subTest(key=key):
-                err = refused(self, queue, RecordNotHeld, lambda: action("c1", lease_id, key))
-                self.assertEqual((err.lease_id, err.record_key), (lease_id, key))
+                err = refused(self, queue, RecordNotHeld, lambda: action("c1", lease_id, "pk", key))
+                self.assertEqual((err.lease_id, err.pocket_key, err.record_key), (lease_id, "pk", key))
                 self.assertEqual(queue.snapshot().latest, T0 + 100)
 
         for action, refusal_cls, target_lease in (
-            (lambda: queue.ack("c2", lease_id, "k"), LeaseNotYours, lease_id),
-            (lambda: queue.nack("c2", lease_id, "k"), LeaseNotYours, lease_id),
+            (lambda: queue.ack("c2", lease_id, "pk", "k"), LeaseNotYours, lease_id),
+            (lambda: queue.nack("c2", lease_id, "pk", "k"), LeaseNotYours, lease_id),
             (lambda: queue.renew("c2", lease_id), LeaseNotYours, lease_id),
             (lambda: queue.release("c2", lease_id), LeaseNotYours, lease_id),
             (lambda: queue.renew("c1", v7(0, 999)), LeaseNotActive, v7(0, 999)),
@@ -272,8 +272,8 @@ class FencingTest(unittest.TestCase):
         clock.set(T0 + 900)
         ended_reads = clock.reads
         for action in (
-            lambda: queue.ack("c1", lease_id, "k"),
-            lambda: queue.nack("c1", lease_id, "k"),
+            lambda: queue.ack("c1", lease_id, "pk", "k"),
+            lambda: queue.nack("c1", lease_id, "pk", "k"),
             lambda: queue.renew("c1", lease_id),
             lambda: queue.release("c1", lease_id),
         ):
@@ -285,7 +285,7 @@ class FencingTest(unittest.TestCase):
     def test_renewals_do_not_stack(self) -> None:
         queue, clock, lease_id = short_lease()
         clock.advance(4)
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         view = queue.lease_view("c1")
         assert view is not None
         self.assertEqual(view.expires_at, T0 + 14)
@@ -320,15 +320,15 @@ class FencingTest(unittest.TestCase):
         clock.advance(5)
         actions = {
             "Renew": lambda: queue.renew("c1", old),
-            "Ack": lambda: queue.ack("c1", old, "k"),
-            "Nack": lambda: queue.nack("c1", old, "k"),
+            "Ack": lambda: queue.ack("c1", old, "pk", "k"),
+            "Nack": lambda: queue.nack("c1", old, "pk", "k"),
             "Release": lambda: queue.release("c1", old),
         }
         for name, action in actions.items():
             with self.subTest(action=name):
                 ended = refused(self, queue, LeaseNotActive, action)
                 self.assertEqual((ended.action, ended.consumer_id, ended.lease_id), (name, "c1", old))
-        self.assertEqual(queue.ack("c1", new.lease, "k"), T0 + 5 + LEASE_TTL)
+        self.assertEqual(queue.ack("c1", new.lease, "pk", "k"), T0 + 5 + LEASE_TTL)
 
     # scenario: S070
     def test_a_consumer_cannot_act_on_another_consumers_lease(self) -> None:
@@ -338,16 +338,16 @@ class FencingTest(unittest.TestCase):
 
         def others(lease_id: int) -> dict[str, Callable[[], None]]:
             return {
-                "Ack": lambda: queue.ack("c2", lease_id, "a1"),
-                "Nack": lambda: queue.nack("c2", lease_id, "a1"),
+                "Ack": lambda: queue.ack("c2", lease_id, "a", "a1"),
+                "Nack": lambda: queue.nack("c2", lease_id, "a", "a1"),
                 "Renew": lambda: queue.renew("c2", lease_id),
                 "Release": lambda: queue.release("c2", lease_id),
             }
 
         for name, consumer_id, action in [
             *((name, "c2", act) for name, act in others(mine).items()),
-            ("Ack", "c3", lambda: queue.ack("c3", mine, "absent")),
-            ("Nack", "c3", lambda: queue.nack("c3", mine, "absent")),
+            ("Ack", "c3", lambda: queue.ack("c3", mine, "a", "absent")),
+            ("Nack", "c3", lambda: queue.nack("c3", mine, "a", "absent")),
         ]:
             with self.subTest(active=name, consumer=consumer_id):
                 not_yours = refused(self, queue, LeaseNotYours, action)
@@ -386,13 +386,13 @@ class ResetsOnHandBuiltStatesTest(unittest.TestCase):
         return [(e.consecutive_expiries, e.status) for kind, e in outcome.writes if isinstance(e, Pocket)]
 
     def test_a_first_mark_resets_the_count(self) -> None:
-        for table, trigger in ((ACK, Ack("c1", v7(0, 1), "k")), (NACK, Nack("c1", v7(0, 1), "k"))):
+        for table, trigger in ((ACK, Ack("c1", v7(0, 1), "p", "k")), (NACK, Nack("c1", v7(0, 1), "p", "k"))):
             with self.subTest(table=table.trigger):
                 written = self.pockets_written(table, self.view(Mark.UNSETTLED), trigger)
                 self.assertEqual(written, [(0, PocketStatus.LEASED)])
 
     def test_a_repeat_leaves_the_pocket(self) -> None:
-        cases = ((ACK, Mark.ACKED, Ack("c1", v7(0, 1), "k")), (NACK, Mark.NACKED, Nack("c1", v7(0, 1), "k")))
+        cases = ((ACK, Mark.ACKED, Ack("c1", v7(0, 1), "p", "k")), (NACK, Mark.NACKED, Nack("c1", v7(0, 1), "p", "k")))
         for table, mark, trigger in cases:
             with self.subTest(table=table.trigger):
                 self.assertEqual(self.pockets_written(table, self.view(mark), trigger), [])

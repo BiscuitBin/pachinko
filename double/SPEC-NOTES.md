@@ -127,6 +127,7 @@ flowchart LR
 | 2026-12-10 | Finding 13's rank, applied, by T44's 2026-12-05 ruling and decision 0025 (T48 stop answered 2026-12-10). `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish` rules, held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and `DeadLetterRankInRange`, and refused first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded. T48 landed it in the specification, the Quint model, the Rust crates and the double. | S019; S112, which is new | N03 (rank half), N17 |
 | 2026-12-11 | Finding 14 and finding 13's first-position part, applied (ruled 2026-12-10 and 2026-12-11 in `tickets/T47-start-rule-and-config-bounds.md`). `StartDeployment` on `surface Deployment` (no `facing`) checks `Queues.count = 0` and the five config bounds in declared order, creates `Queue(next_position: 0, latest: earliest_timestamp(), last_lease_id: 0)` with no clock read and answers nothing, and `StartRefusals` refuses a broken config with `ConfigRefused` naming every broken bound in module order without creating a queue. The five config invariants stay, scoped `Queues.count > 0 implies`. Negative TTLs (`S005`) are excluded by type in the Rust library and refused with `ConfigRefused` in the service CLI and the double. `S005`, `S011`, `S012`, `S014`, `S015`, `S016` and `S022` lose `impl-choice`. | S003, S004, S005, S011, S012, S014, S015, S016, S022; S113 and S114, which are new | N04, N09, N16 |
 | 2026-12-12 | Finding 5, answered and applied, by decision 0025 (ruled 2026-12-07; T51 step 3 Q3/Q8/Q9 ruled 2026-12-10; T52 Stop 1 ruled 2026-12-12 in `tickets/T52-refusals.md`). The seven lease rules take `lease_id: Integer`, bind `let lease = Lease{id: lease_id}` and require `exists lease` first; `Consuming` provides the four actions with `lease_id` outside any loop; `PublishRefusals` orders `RankOutOfRange` then `EqualRank`; `LeaseActionRefusals` orders `LeaseNotActive` (covering ended and never-issued ids alike), `LeaseNotYours`, `RecordNotHeld` and `MarkConflict`; each refusal tells the caller its name and the arguments that identify what it refused, and nothing else. The Quint model carries `RankOutOfRange`, `EqualRank`, `LeaseNotActive` and `LeaseNotYours` in `Answer` (`QM10` and `QM12` compare names). The double splits `LeaseFenced` into `LeaseNotActive` and `LeaseNotYours`, renames `EqualRankRefused` to `EqualRank`, and drops the standing mark from `MarkConflict`. `S115` pins an id never issued across all four lease actions. | S017, S025, S042, S049, S052, S057, S068, S069, S070, S082, S083, S085, S095, S097, S100; S115, which is new | [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrank), [N20](#n20-renews-refusals-are-leasenotactive-and-leasenotyours-and-an-unknown-lease-id-meets-leasenotactive), [N21](#n21-the-refusals-of-a-mark-follow-leaseactionrefusals-leasenotactive-leasenotyours-recordnotheld-markconflict), [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable) |
+| 2026-12-15 | Record names, `InvalidRecordName`, and `pocket_key` on `Ack` and `Nack`, applied, by decision 0030 (T53 ruled 2026-12-10; T60 Stop 1 ruled 2026-12-15 in `tickets/T60-record-names-and-put-route.md`, amending decisions 0025 and 0027). `valid_record_name(pocket_key, record_key)` and `valid_pocket_key(pocket_key)` (defined as `valid_record_name(pocket_key, "x")`) bound keys to non-empty `/` segments (one segment for `record_key`, one or more for `pocket_key`), at most 1,024 UTF-8 bytes combined, no NUL/CR/LF, no `.` or `..` segment, no normalisation, and false when a key has no UTF-8 encoding. All five `Publish` rules require `valid_record_name` second (after `valid_rank`); four invariants (`PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`, `DeadLetterRecordNameValid`) raise the invariant count from 44 to 48; `PublishRefusals` orders `RankOutOfRange`, then `InvalidRecordName(pocket_key, record_key)`, then `EqualRank`. `Ack` and `Nack` gain `pocket_key`, requiring `pocket.key = pocket_key` after the lease checks; a wrong or malformed `pocket_key` answers `RecordNotHeld` after `LeaseNotActive` and `LeaseNotYours`, and `RecordNotHeld` and `MarkConflict` carry both `pocket_key` and `record_key` (quoted separately, never joined with `/`). `S020` round-trips valid multi-segment Unicode keys without normalisation; `S116` and `S117` pin `InvalidRecordName` and `pocket_key` on settle. | S020; S116 and S117, which are new | [N09](#n09-a-config-that-breaks-a-bound-is-refused-at-start-with-configrefused), [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrank), [N21](#n21-the-refusals-of-a-mark-follow-leaseactionrefusals-leasenotactive-leasenotyours-recordnotheld-markconflict) |
 
 ### Questions for the maintainer
 
@@ -831,21 +832,25 @@ and N26 each also label one hand-built test `impl-choice`.
 - **Ticket:** PD03.
 - **Concerns:** `AckMarksRecord`, `AckRepeats`, `NackMarksRecord` and `NackRepeats`; the
   Ack and nack comment; the `ActionsNameTheirLease`, `MarksStandHoweverLeaseEnds` and
-  `LeaseActionRefusals` guarantees; scenarios S042, S049, S068, S070, S085 and S115.
+  `LeaseActionRefusals` guarantees; scenarios S042, S049, S068, S070, S085, S115 and S117.
 - **The specification then said (before `T52`):**
   - the four mark rules bound `lease: Lease` directly and required the lease to be active
     and the consumer's, then `exists Record{pocket: lease.pocket, key: record_key}`, held,
     with the mark the rule names;
   - it named no rejection and fixed no order when more than one `requires` failed.
-- **The specification now says (since `T52`):**
+- **The specification now says (since `T52` and `T60`):**
   - each of the seven lease rules takes `lease_id: Integer`, binds
     `let lease = Lease{id: lease_id}`, and requires `exists lease` before
     `lease.status = active` and `lease.consumer = consumer`, while `Consuming` provides
     the four actions with `lease_id` outside any loop;
+  - since `T60` (decision 0030), `Ack` and `Nack` also take `pocket_key: String`, and all
+    four mark rules require `pocket.key = pocket_key` right after the lease checks;
   - `@guarantee LeaseActionRefusals` on `Consuming` names the four refusals in order:
     `LeaseNotActive` (when no active lease has `lease_id`, whether ended or never issued),
     `LeaseNotYours` (when an active lease with `lease_id` belongs to another consumer),
-    `RecordNotHeld` (for ack or nack, when the pocket does not hold `record_key`), and
+    `RecordNotHeld` (for ack or nack, when the lease holds no record for the submitted
+    `(pocket_key, record_key)` pair in its held set, including when `pocket_key` names
+    another pocket or is malformed), and
     `MarkConflict` (for ack or nack, when the record is held under the caller's own active
     lease and already carries the other mark);
   - a refusal tells the caller its name and the arguments that identify what it refused,
@@ -857,25 +862,26 @@ and N26 each also label one hand-built test `impl-choice`.
     it reads and writes nothing else.
   - Until `T52`, the double raised one `LeaseFenced` for any lease check failure and
     carried the standing mark on `MarkConflict` (`conflict.mark` and `"is already {mark}"`).
-  - Since `T52`, the double splits `LeaseFenced` into `LeaseNotActive` and `LeaseNotYours`
-    (shared across ack, nack, renew and release, N20), followed for a mark by
-    `RecordNotHeld` and `MarkConflict` carrying only `(action, consumer_id, lease_id,
-    record_key)` with no `mark` attribute and no mark named in its message, as the
-    flowchart below shows. The lookup `_lease` still searches every lease the double
-    stores, without anything depending on telling an ended lease from an id never issued.
+  - Since `T52` and `T60`, the double splits `LeaseFenced` into `LeaseNotActive` and
+    `LeaseNotYours` (shared across ack, nack, renew and release, N20), followed for a mark
+    by `RecordNotHeld` and `MarkConflict` carrying only `(action, consumer_id, lease_id,
+    pocket_key, record_key)` (with the two keys quoted separately, never joined with `/`)
+    and no `mark` attribute or mark named in the message, as the flowchart below shows.
+    The lookup `_lease` still searches every lease the double stores, without anything
+    depending on telling an ended lease from an id never issued.
   - Every one of these refusals changes nothing, and each test compares the complete
     snapshot before and after.
 
 ```mermaid
 flowchart TD
-    t["Ack or Nack(queue, consumer, lease_id, record_key)"] --> g{"a row's guard holds?"}
+    t["Ack or Nack(queue, consumer, lease_id, pocket_key, record_key)"] --> g{"a row's guard holds?"}
     g -- yes --> rule["AckMarksRecord, AckRepeats,<br/>NackMarksRecord or NackRepeats"]
     g -- "no: LeaseActionRefusals order" --> a{"active lease with<br/>id = lease_id?"}
-    a -- "no: ended or<br/>never issued" --> lna(["LeaseNotActive<br/>whatever key it names"])
+    a -- "no: ended or<br/>never issued" --> lna(["LeaseNotActive<br/>whatever keys it names"])
     a -- yes --> o{"lease.consumer =<br/>consumer?"}
-    o -- no --> lny(["LeaseNotYours<br/>whatever key it names"])
-    o -- yes --> h{"Record{pocket: lease.pocket,<br/>key: record_key} held?"}
-    h -- "no: absent, queued in the pocket,<br/>or held in another pocket" --> rn(["RecordNotHeld"])
+    o -- no --> lny(["LeaseNotYours<br/>whatever keys it names"])
+    o -- yes --> h{"lease.pocket.key = pocket_key and<br/>Record{pocket: lease.pocket,<br/>key: record_key} held?"}
+    h -- "no: wrong or malformed pocket_key,<br/>absent, queued, or held in another pocket" --> rn(["RecordNotHeld"])
     h -- "yes: so its mark<br/>is the other one" --> mc(["MarkConflict<br/>carrying only what the caller sent, no mark"])
 ```
 
@@ -885,11 +891,12 @@ flowchart TD
 - **Ruling (2026-11-24):** under finding 5, yes: a refusal's kind is the specification's
   to name, with the order in which the refusals are checked.
   `tickets/T43-caller-contract.md` put the names and the order to the maintainer.
-- **Ruling (2026-12-07 and 2026-12-10), applied (2026-12-12, `tickets/T52-refusals.md`, decision 0025):**
+- **Ruling (2026-12-07 and 2026-12-10), applied (2026-12-12, `tickets/T52-refusals.md`, decision 0025; amended 2026-12-15, `tickets/T60-record-names-and-put-route.md`, decision 0030):**
   `@guarantee LeaseActionRefusals` lands in `docs/specs/pachinko.allium` with the four
   names in order (`LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`) and
-  identifying arguments only (T51 step 3 Q3 and Q9). The double matches all four names
-  and drops the standing mark from `MarkConflict`. Closed.
+  identifying arguments only (T51 step 3 Q3 and Q9). Decision 0030 adds `pocket_key` to
+  `Ack` and `Nack`, rewords `RecordNotHeld` over `(pocket_key, record_key)`, and keeps
+  the four-refusal order intact (`S117`). Closed.
 
 ### N26: the Release table's refusal past fencing is unreachable
 
@@ -1092,23 +1099,26 @@ keeps its place under the `impl-choice` rows with the scenarios that rested on i
 
 - **Ticket:** PD01.
 - **Concerns:** the Publish comment, `@guarantee PublishRefusals` on `Publishing`, and
-  scenarios S017, S025, S082, S083 and S098.
+  scenarios S017, S025, S082, S083, S098 and S116.
 - **The specification then said (before `T48` and `T52`):**
   - five rules shared the trigger, with disjoint guards;
   - an equal rank matched none of them, and was "rejected" with no refusal name.
-- **The specification now says (since `T48` and `T52`):**
-  - `@guarantee PublishRefusals` on `Publishing` orders the two publish refusals:
-    `RankOutOfRange` first (`T48`), then `EqualRank` (`T52`) when `rank = record.rank`,
-    whatever the payload;
+- **The specification now says (since `T48`, `T52` and `T60`):**
+  - `@guarantee PublishRefusals` on `Publishing` orders the three publish refusals:
+    `RankOutOfRange` first (`T48`), then `InvalidRecordName` (`T60`, decision 0030) when
+    `valid_record_name(pocket_key, record_key)` fails, then `EqualRank` (`T52`) when
+    `rank = record.rank`, whatever the payload;
   - a refusal tells the caller its name and the arguments that identify what it refused,
     and nothing else (never the payload).
 - **The double does:**
   - The Publish table's answer when no guard holds is `RankOutOfRange` when
-    `valid_rank(rank)` fails (`T48`), and `EqualRank` otherwise (`T52`; formerly
-    `EqualRankRefused`), carrying `(pocket_key, record_key, rank)` and not the payload.
-    It changes nothing, reads no clock and leaves the payload unread.
-  - Once all five rows exist, an out-of-range rank and a publish at the stored rank are
-    the only inputs no guard holds for, as the tree below shows.
+    `valid_rank(rank)` fails (`T48`), `InvalidRecordName` when
+    `valid_record_name(pocket_key, record_key)` fails (`T60`, carrying `(pocket_key,
+    record_key)`), and `EqualRank` otherwise (`T52`; formerly `EqualRankRefused`),
+    carrying `(pocket_key, record_key, rank)` and not the payload.
+    Each changes nothing, reads no clock and leaves the payload unread.
+  - Once all five rows exist, an out-of-range rank, an invalid record name and a publish
+    at the stored rank are the only inputs no guard holds for, as the tree below shows.
   - Until PD04 landed `DeferBehindHeldVersion`, a higher rank published onto a held record
     with nothing deferred would also have reached that refusal.
   - A test checks the claimed disjointness over every state PD01 reaches: at most one
@@ -1118,7 +1128,9 @@ keeps its place under the `impl-choice` rows with the scenarios that rested on i
 flowchart TD
     p["Publish(queue, pocket_key, record_key, rank, payload)"] --> q0{"valid_rank(rank)?"}
     q0 -- no --> oor(["RankOutOfRange<br/>no guard holds: refused,<br/>changes nothing, payload unread"])
-    q0 -- yes --> q1{"Pocket{key: pocket_key}<br/>exists?"}
+    q0 -- yes --> qn{"valid_record_name(<br/>pocket_key, record_key)?"}
+    qn -- no --> irn(["InvalidRecordName<br/>no guard holds: refused,<br/>changes nothing, payload unread"])
+    qn -- yes --> q1{"Pocket{key: pocket_key}<br/>exists?"}
     q1 -- no --> a["PublishIntoNewPocket"]
     q1 -- yes --> q2{"Record{pocket, key: record_key}<br/>exists?"}
     q2 -- no --> b["PublishNewKey"]
@@ -1134,10 +1146,10 @@ flowchart TD
   decided. Until `T52`, the refusal's name (`EqualRankRefused`) was the double's.
 - **Ruling (2026-11-24):** under finding 5, the specification is to name its refusals.
   `tickets/T43-caller-contract.md` put the names to the maintainer.
-- **Ruling (2026-12-07 and 2026-12-10), applied (2026-12-12, `tickets/T52-refusals.md`, decision 0025):**
-  `PublishRefusals` names `RankOutOfRange` (`T48`) then `EqualRank` (`T52`) with
-  identifying arguments only (T51 step 3 Q3 and Q9). The double renames
-  `EqualRankRefused` to `EqualRank` (carrying `pocket_key`, `record_key` and `rank`).
+- **Ruling (2026-12-07 and 2026-12-10), applied (2026-12-12, `tickets/T52-refusals.md`, decision 0025; amended 2026-12-15, `tickets/T60-record-names-and-put-route.md`, decision 0030):**
+  `PublishRefusals` names `RankOutOfRange` (`T48`), then `InvalidRecordName` (`T60`,
+  carrying `pocket_key` and `record_key`), then `EqualRank` (`T52`, carrying `pocket_key`,
+  `record_key` and `rank`), with identifying arguments only (T51 step 3 Q3 and Q9).
   Closed.
 
 ### N15: a pull draws a lease id only when it creates a lease
@@ -1551,7 +1563,7 @@ S016 and S022 lost the `impl-choice` label and the three notes keep their place 
   - `Config(...)` and `start.START` (`StartDeployment`) share `broken_bounds` and raise
     `ConfigRefused` naming every broken bound in declared order, so no queue is made from
     an invalid config. `Queue(...)` dispatches `start.START` without reading the clock or
-    drawing a lease id, and checks the 44 invariants on the initial snapshot.
+    drawing a lease id, and checks the 48 invariants on the initial snapshot.
   - The boundary values, 1 for the two limits and 0 for each TTL, are admitted together
     and individually (S113).
   - Because no queue exists before a refused start, the config refusal tests assert the

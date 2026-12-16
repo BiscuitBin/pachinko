@@ -161,7 +161,7 @@ def defined_tests() -> list[tuple[str, tuple[str, int]]]:
 class SourcesTest(unittest.TestCase):
     """The three lists parse to their known counts, each name once."""
 
-    def test_the_catalog_holds_113_scenarios(self) -> None:
+    def test_the_catalog_holds_115_scenarios(self) -> None:
         ids = parse(CATALOG_ROW, CATALOG)
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)
@@ -171,7 +171,7 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(len(names), RULE_COUNT)
         self.assertEqual(len(set(names)), RULE_COUNT)
 
-    def test_the_specification_holds_44_invariants(self) -> None:
+    def test_the_specification_holds_48_invariants(self) -> None:
         names = parse(SPEC_INVARIANT, SPECIFICATION)
         self.assertEqual(len(names), INVARIANT_COUNT)
         self.assertEqual(len(set(names)), INVARIANT_COUNT)

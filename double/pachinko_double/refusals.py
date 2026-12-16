@@ -34,6 +34,15 @@ class RankOutOfRange(Refusal):
         self.rank = rank
 
 
+class InvalidRecordName(Refusal):
+    """A publish whose `(pocket_key, record_key)` breaks `valid_record_name` (`PublishRefusals`, decision 0030)."""
+
+    def __init__(self, pocket_key: str, record_key: str) -> None:
+        super().__init__(f"invalid record name (pocket {pocket_key!r}, record {record_key!r})")
+        self.pocket_key = pocket_key
+        self.record_key = record_key
+
+
 class EqualRank(Refusal):
     """A publish at the stored rank of its key (`PublishRefusals`, decision 0025; N11)."""
 
@@ -88,36 +97,42 @@ class LeaseNotYours(Refusal):
 
 
 class RecordNotHeld(Refusal):
-    """A mark naming a key its lease's pocket does not hold (`LeaseActionRefusals`, decision 0025; N21).
+    """A mark naming a `(pocket_key, record_key)` pair its lease does not hold (`LeaseActionRefusals`, decisions 0025 and 0030; N21).
 
-    The lease is active and the consumer's, but `Record{pocket: lease.pocket,
-    key: record_key}` does not exist or is queued, so no Ack or Nack rule
-    answers. A key held in another pocket meets the same refusal.
+    The lease is active and the consumer's, but either `pocket_key` is not the
+    lease's pocket or `Record{pocket: lease.pocket, key: record_key}` does not
+    exist or is queued, so no Ack or Nack rule answers.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str) -> None:
-        super().__init__(f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is not held")
+    def __init__(self, action: str, consumer_id: str, lease_id: int, pocket_key: str, record_key: str) -> None:
+        super().__init__(
+            f"{action} by {consumer_id!r} under lease {lease_id!r}: "
+            f"record {record_key!r} in pocket {pocket_key!r} is not held"
+        )
         self.action = action
         self.consumer_id = consumer_id
         self.lease_id = lease_id
+        self.pocket_key = pocket_key
         self.record_key = record_key
 
 
 class MarkConflict(Refusal):
-    """An ack of a nacked record or a nack of an acked one (`LeaseActionRefusals`, decision 0025; N21).
+    """An ack of a nacked record or a nack of an acked one (`LeaseActionRefusals`, decisions 0025 and 0030; N21).
 
     Under the caller's own active lease, the first mark stands and no rule
     covers the other of the two, so the action is refused. Carries only
     what the caller sent, never the standing mark.
     """
 
-    def __init__(self, action: str, consumer_id: str, lease_id: int, record_key: str) -> None:
+    def __init__(self, action: str, consumer_id: str, lease_id: int, pocket_key: str, record_key: str) -> None:
         super().__init__(
-            f"{action} by {consumer_id!r} under lease {lease_id!r}: {record_key!r} is already marked the other way"
+            f"{action} by {consumer_id!r} under lease {lease_id!r}: "
+            f"record {record_key!r} in pocket {pocket_key!r} is already marked the other way"
         )
         self.action = action
         self.consumer_id = consumer_id
         self.lease_id = lease_id
+        self.pocket_key = pocket_key
         self.record_key = record_key
 
 

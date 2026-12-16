@@ -166,7 +166,7 @@ class EndingsTest(unittest.TestCase):
             with self.subTest(ending=ending.value):
                 queue, clock, lease_id, _, arrival = v3_deferred_behind_v1(self)
                 clock.set(at(20))
-                queue.ack("c1", lease_id, "k")
+                queue.ack("c1", lease_id, "pk", "k")
                 self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
                 self.assertEqual(state.superseded, (), "v1 is recorded nowhere")
@@ -180,7 +180,7 @@ class EndingsTest(unittest.TestCase):
             with self.subTest(ending=ending.value):
                 queue, clock, lease_id, _, arrival = v3_deferred_behind_v1(self)
                 clock.set(at(20))
-                queue.nack("c1", lease_id, "k")
+                queue.nack("c1", lease_id, "pk", "k")
                 self.assertEqual(queue.snapshot().dead_letters, ())
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
@@ -202,7 +202,7 @@ class EndingsTest(unittest.TestCase):
                 v3 = SupersededRecord("pk", "k", 3, b"v3", ShedReason.SUPERSEDED, at(18), at(18) + SUPERSEDED_TTL)
                 self.assertEqual(queue.snapshot().superseded, (v3,), "shed at once")
                 clock.set(at(20))
-                queue.nack("c1", lease_id, "k")
+                queue.nack("c1", lease_id, "pk", "k")
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
                 self.assertEqual(state.superseded, (v3,))
@@ -232,8 +232,8 @@ class EndingsTest(unittest.TestCase):
                 queue, clock = two_pockets()
                 lease_id = batch(queue, "c1", 10).lease
                 clock.set(at(20))
-                queue.ack("c1", lease_id, "a1")
-                queue.nack("c1", lease_id, "a2")
+                queue.ack("c1", lease_id, "a", "a1")
+                queue.nack("c1", lease_id, "a", "a2")
                 self.assertEqual(queue.snapshot().dead_letters, ())
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.IDLE)
                 found = pocket(queue, "a")
@@ -260,7 +260,7 @@ class EndingsTest(unittest.TestCase):
                 )
                 clock.set(at(20))
                 for key in ("a1", "a2"):
-                    queue.ack("c1", lease_id, key)
+                    queue.ack("c1", lease_id, "a", key)
                 self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 found = pocket(queue, "a")
                 self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.QUEUED, ending.count))
@@ -280,7 +280,7 @@ class EndingsTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         clock.set(at(20))
         for key in ("a1", "a2"):
-            queue.nack("c1", lease_id, key)
+            queue.nack("c1", lease_id, "a", key)
         self.assertEqual(queue.snapshot().dead_letters, (), "not before the lapse")
         ended = Ending.LAPSE.end(self, queue, clock, lease_id, PocketFate.IDLE)
         found = pocket(queue, "a")
@@ -312,9 +312,9 @@ class EndingsTest(unittest.TestCase):
                 )
                 clock.set(at(20))
                 if mark is Mark.ACKED:
-                    queue.ack("c1", lease_id, "k")
+                    queue.ack("c1", lease_id, "pk", "k")
                 else:
-                    queue.nack("c1", lease_id, "k")
+                    queue.nack("c1", lease_id, "pk", "k")
                 ended = Ending.LAPSE.end(self, queue, clock, lease_id, PocketFate.QUEUED)
                 found = pocket(queue, "pk")
                 self.assertEqual((found.status, found.consecutive_expiries), (PocketStatus.PARKED, 1))

@@ -1,5 +1,5 @@
 """The Publish section: the five Publish rules and the publish refusals
-(`RankOutOfRange` and `EqualRank`).
+(`RankOutOfRange`, `InvalidRecordName` and `EqualRank`).
 
 Each test drives `Queue.publish`, checks the `PublishOutcome` value it answers,
 and reads the resulting state through the snapshot, except PublishGuardsTest,
@@ -21,7 +21,7 @@ from pachinko_double.model import (
 )
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRank, RankOutOfRange
+from pachinko_double.refusals import EqualRank, InvalidRecordName, RankOutOfRange
 
 from .fixtures import (
     SUPERSEDED_TTL,
@@ -296,8 +296,6 @@ class PublishThenPullTest(unittest.TestCase):
 
     # scenario: S116
     def test_invalid_record_names_are_refused_without_changing_state_or_reading_the_clock(self) -> None:
-        from pachinko_double.exceptions import InvalidRecordName
-
         queue, clock = scenario_queue()
         # Valid boundaries: exact 1,024 UTF-8 bytes, dot-prefixed names, literal "%2F".
         self.assertIs(queue.publish("p" * 1022, "k", 1, b"v"), PublishOutcome.CREATED)
@@ -366,8 +364,8 @@ class RevivalTest(unittest.TestCase):
     def test_a_publish_revives_an_idle_pocket_at_the_back(self) -> None:
         queue, _ = two_pockets()
         lease_id = batch(queue, "c1", 10).lease
-        queue.ack("c1", lease_id, "a1")
-        queue.ack("c1", lease_id, "a2")
+        queue.ack("c1", lease_id, "a", "a1")
+        queue.ack("c1", lease_id, "a", "a2")
         queue.release("c1", lease_id)
         (a,) = queue.snapshot().pockets_keyed("a")
         self.assertEqual((a.status, a.position), (PocketStatus.IDLE, None))
@@ -391,8 +389,8 @@ class RevivalTest(unittest.TestCase):
     def test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it(self) -> None:
         queue, _ = two_pockets()
         a_lease = batch(queue, "c1", 10).lease
-        queue.ack("c1", a_lease, "a1")
-        queue.ack("c1", a_lease, "a2")
+        queue.ack("c1", a_lease, "a", "a1")
+        queue.ack("c1", a_lease, "a", "a2")
         queue.release("c1", a_lease)
         self.assertEqual(queue.snapshot().pockets_keyed("a")[0].status, PocketStatus.IDLE)
         self.assertIs(queue.publish("a", "a1", 1, b"a1"), PublishOutcome.NEW_KEY)
@@ -405,7 +403,7 @@ class RevivalTest(unittest.TestCase):
         publish(queue, "p", "k1", 1, b"v1")
         publish(queue, "other", "o1", 1, b"o1")
         lease_id = batch(queue, "c1", 10).lease
-        queue.ack("c1", lease_id, "k1")
+        queue.ack("c1", lease_id, "p", "k1")
         clock.advance(10)
         queue.tick()
         (parked,) = queue.snapshot().pockets_keyed("p")
@@ -432,9 +430,9 @@ class PublishGuardsTest(unittest.TestCase):
     record, a held record with nothing deferred and one with a deferred version,
     for both in-range and out-of-range ranks."""
 
-    def holding(self, queue: Queue, rank: int) -> list[str]:
+    def holding(self, queue: Queue, rank: int, pocket_key: str = "pk", record_key: str = "a") -> list[str]:
         view = View(queue.snapshot(), T0)
-        trigger = Publish("pk", "a", rank, b"v")
+        trigger = Publish(pocket_key, record_key, rank, b"v")
         return [row.name for row in PUBLISH.rows if row.guard(view, trigger)]
 
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
@@ -467,6 +465,9 @@ class PublishGuardsTest(unittest.TestCase):
         self.assertEqual(self.holding(held_only, 5), [])
         self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
         self.assertEqual(self.holding(held_only, 2**63), [])
+        for bad_pocket, bad_record in (("", "a"), ("pk", "b/c"), ("a//b", "a"), ("p" * 1023, "a"), ("pk", "\ud800")):
+            for state in (empty, other_key, stored, held_only):
+                self.assertEqual(self.holding(state, 1, bad_pocket, bad_record), [])
 
         publish(held_only, "pk", "a", 6, b"v2")
         self.assertEqual(self.holding(held_only, 7), ["Supersede"])
@@ -474,6 +475,9 @@ class PublishGuardsTest(unittest.TestCase):
         self.assertEqual(self.holding(held_only, 6), [])
         self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
         self.assertEqual(self.holding(held_only, 2**63), [])
+        for bad_pocket, bad_record in (("", "a"), ("pk", "b/c"), ("a//b", "a"), ("p" * 1023, "a"), ("pk", "\ud800")):
+            for state in (empty, other_key, stored, held_only):
+                self.assertEqual(self.holding(state, 1, bad_pocket, bad_record), [])
 
 
 class LatestTimeTest(unittest.TestCase):

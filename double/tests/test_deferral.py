@@ -86,9 +86,9 @@ def held_and_marked(mark: Mark) -> tuple[Queue, FakeClock, str, Timestamp | None
     queue, clock, lease_id = held_k()
     clock.set(T0 + 10)
     if mark is Mark.ACKED:
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
     elif mark is Mark.NACKED:
-        queue.nack("c1", lease_id, "k")
+        queue.nack("c1", lease_id, "pk", "k")
     return queue, clock, lease_id, (T0 + 10 if mark is Mark.NACKED else None)
 
 
@@ -107,7 +107,7 @@ class DeferralTest(unittest.TestCase):
         self.assertEqual((deferred.rank, deferred.payload, deferred.position), (3, b"v3", position))
         self.assertEqual(queue.snapshot().next_position, arrival + 1)
         self.assertEqual(queue.snapshot().superseded, (), "nothing is shed")
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         self.assertEqual(held_as(record(queue, "pk", "k")), (RecordStatus.HELD, 1, b"v1", Mark.ACKED, None, arrival))
         view = queue.lease_view("c1")
         assert view is not None
@@ -248,7 +248,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
             ((RecordStatus.HELD, 1, b"v1", Mark.UNSETTLED, None, arrival), 5),
             "v5 keeps v3's arrival position",
         )
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         clock.set(T0 + 30)
         before_release = queue.snapshot().next_position
         queue.release("c1", lease_id)
@@ -269,7 +269,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         position, arrival = record(queue, "pk", "k").position, queue.snapshot().next_position
         publish(queue, "pk", "k", 3, b"v3")
         publish(queue, "pk", "between", 1, b"b")
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         kept = record(queue, "pk", "k").position
         self.assertEqual(kept, position, "a held record keeps its position until the lease ends")
         again = batch(queue, "c1", 10)
@@ -290,7 +290,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         arrival = queue.snapshot().next_position
         publish(queue, "pk", "k", 2, b"v2")
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         self.assertEqual(
             held_as(record(queue, "pk", "k")),
             (RecordStatus.HELD, 1, b"v", Mark.ACKED, None, arrival),
@@ -307,7 +307,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
     # scenario: S071
     def test_a_key_acked_then_published_again_within_the_lease_waits_until_the_lease_ends(self) -> None:
         queue, _, lease_id = held_k()
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         arrival = queue.snapshot().next_position
         self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.SUPERSEDED)
         kept = record(queue, "pk", "k")
@@ -330,7 +330,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
     # scenario: S072
     def test_a_key_nacked_then_published_again_within_the_lease_waits_until_the_lease_ends(self) -> None:
         queue, clock, lease_id = held_k()
-        queue.nack("c1", lease_id, "k")
+        queue.nack("c1", lease_id, "pk", "k")
         arrival = queue.snapshot().next_position
         self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.SUPERSEDED)
         kept = record(queue, "pk", "k")
@@ -372,7 +372,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         self.assertEqual(queue.snapshot().superseded, (), "nothing is shed while held")
         clock.set(T0 + 20)
         for key in ("a", "y"):
-            queue.nack("c1", lease_id, key)
+            queue.nack("c1", lease_id, "pk", key)
         clock.set(T0 + 50)
         queue.release("c1", lease_id)
         state = queue.snapshot()
