@@ -1,7 +1,7 @@
 ---
 id: T68
 title: "Run the Quint verification locally only for Quint work: one recipe decides, and the agent rules and tickets use it (decision 0028 amended)"
-status: todo
+status: done
 depends_on: [T56]
 parallel_with: []
 branch: ticket/t68-quint-verify-only-for-quint-work
@@ -1566,7 +1566,63 @@ exit 0
 
 ### Adversarial reviews (T68-1, T68-2)
 
+Run by the manager with Codex `gpt-6.2-sol` (`codex exec -s read-only`), the model the
+maintainer named for this ticket and the one §14 prints, one reviewer for conformance and
+one for breakage at each checkpoint. The manager, who wrote neither the change nor the
+reviews, triaged. The builder was a remote Gemini agent (`gemini-4-neon-xhigh`).
+
+- **T68-1**, over the plan and the trace at `e2092bf`: 22 findings. Accepted: drop the
+  filesystem walk of `quint/` and the Git configuration overrides; strip inherited `GIT_*`;
+  fall back in a shallow repository; one conditional that never reads a crash as a skip;
+  compare a quoted run with its commit directly, with no ancestry test; keep a baseline
+  time in QM06 and QM13; add the whole runs the inventory missed. Put to Stop 1: CI never
+  runs the `--whole` line. Rejected: bytes Git normalises or is told to ignore, symlinked
+  inputs, and demoting a path in the pinned list. The first cannot change what is
+  committed, and the other two are visible, reviewed edits.
+- **T68-2**, over the diff at `581ddb4`: 22 findings. One was a hole: a model edit in
+  `HEAD` whose reversal is staged was read as no change. `754f866` adds the comparison with
+  `HEAD`, with a test in each mode. Also accepted: the guard read nothing inside double
+  quotes and passed a wrong exit report; the `Justfile` pins missed extra lines; QM fences
+  could read an old log; several sentences in 0028 and the handbook. Rejected: this
+  ticket's Verification block ends 0 (it prints each status, as §11 asks), the QM fences do
+  not print a failing status (`set -e` ends them with it), and the QM baselines as a
+  trigger of their own (they run only where `quint-needed tree` finds no run that stands).
+- **T68-2, second round**, over the fixes at `ab91166`: 7 findings. Accepted in `bfb3e88`:
+  an unset `base` in QM09, QM10 and QM13 started the whole run, and two sentences.
+  Rejected: a demoted list entry (as above); a second recipe definition under
+  `allow-duplicate-recipes`; a `#` inside nested quotes that hides a call from the guard;
+  and the QM06 to QM09 fences failing on a missing log after a skip, which is right, since
+  those tickets change the model and a skip there is a surprise.
+
 ### Verification output (step 7)
+
+Run by the manager at `bfb3e88`, the whole Verification block, with `origin/quint-spec` at
+`8d88f5c`, already merged:
+
+```text
+just test-ci-changes                      Ran 61 tests in 39.917s / OK / exit 0
+just quint-needed tree HEAD               quint-needed: no changed paths
+                                          verify-quint=false / exit 0
+just quint-needed branch 4192adb          quint-needed: model input quint/mutants/qm03-claim-ignores-held-lease.patch
+                                          verify-quint=true / exit 0
+just quint-needed branch 0000000000000000000000000000000000000000
+                                          quint-needed: fallback: base commit 0000000000000000000000000000000000000000 does not resolve
+                                          verify-quint=true / exit 0
+just quint-needed branch origin/quint-spec
+                                          quint-needed: all 29 paths skipped (23 ci-exempt, 6 deferred to CI)
+                                          verify-quint=false / exit 0
+the conditional on origin/quint-spec      verify-quint: not owed / exit 0
+rg 'just verify-quint([^-]|$)' ...        16 hits / exit 0
+just check-agents                         exit 0
+just check-docs                           exit 0
+just lint                                 exit 0
+just check                                All checks passed and the worktree is unchanged. / exit 0
+git status --short                        (nothing) / exit 0
+```
+
+The 16 hits are the 16 classified under step 5, some a few lines further down. No
+`just verify-quint` ran for this ticket, and none was owed. The commit after `bfb3e88`
+changes only this file and `tickets/README.md`.
 
 ### Handed back
 
@@ -1602,8 +1658,9 @@ them (line numbers verified at `f386e0fb854487609a97e06e5d2b0c2985919871`, merge
 - **`.scratch/quint-model/README.md`** (edited on `QM23`'s branch):
   - lines `621` and `633` (shared rule 11 template): align both `just verify-quint`
     sentences with `just quint-needed` / decision `0028` (matching `QM06`–`QM13`).
-- **`tickets/README.md`:** T68's own `Status` cell at close (left with `status:` to the
-  manager).
+- **In-flight branches that add a tracked file** under `scripts/` (outside `scripts/tests/`),
+  `tools/` or the root: `just test-ci-changes` fails after the merge until the file is in
+  `scripts/quint-local-paths.txt` and its pin test.
 
 Note: `T46`, `T47`, `T52`, `T69` and `T72` are `done` and were left untouched; `T71` has
 zero `verify-quint` references.
