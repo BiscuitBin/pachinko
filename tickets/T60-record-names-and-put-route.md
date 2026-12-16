@@ -623,6 +623,133 @@ status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 
 ## Hand-back notes
 
+### Baseline (step 0)
+
+Run by the manager at `9fd59fc` (base `origin/quint-spec`, before any edit):
+
+- `just initialize` (with `PATH="$HOME/.cargo/bin:$PATH"`): `exit 0`.
+- `just check`: `exit 0`; last line: `All checks passed and the worktree is unchanged.` It ran
+  while `just initialize` was still downloading Apalache into the ignored `.quint/`, which no
+  gate in `just check` reads.
+
+### Stop 1 rulings (maintainer, 2026-12-15)
+
+Put by the manager through the question dialog, after adversarial review T60-1 (below) and an
+alignment read by `gemini-4-neon-high` (Antigravity, file reads only). Where this section and
+the "Stop 1 draft" below differ, this section holds; the draft is kept as history.
+
+- **Q1, the specification's form.** Options: "Guard + 4 invariants (Recommended)", "Guard + 3
+  invariants", "Guard only". **Answer: "Guard + 4 invariants (Recommended)".** Shown with it:
+  no stored record, superseded entry, dead letter or pocket ever has a bad name; "The pocket
+  rule is defined through the record rule, so the grammar is written once"; 44 to 48 invariants.
+- **Q2, a `pocket_key` other than the lease's pocket.** Options: "404 record_not_held
+  (Recommended)", "New refusal, 409 wrong_pocket". **Answer: "404 record_not_held
+  (Recommended)".** Shown with it: the lease checks run first, a malformed pocket key gets the
+  same answer as a wrong one, and the message quotes both keys sent.
+- **Q3, which layers check it.** Options: "Every layer (Recommended)", "HTTP service only".
+  **Answer: "Every layer (Recommended)".** Shown with it: the specification's `Ack` and `Nack`,
+  the library, the double and the service; the Quint model has no ack yet, so QM06 gets a note.
+- **Q4, the library's name check.** Options: "Checker that says which rule broke
+  (Recommended)", "Checker returning true or false", "A validated RecordName type". **Answer:
+  "Checker that says which rule broke (Recommended)".** Shown with it: a public function
+  returning an error enum; `Queue::publish` still refuses with `InvalidRecordName` carrying just
+  the two keys; `PocketKey` and `RecordKey` still accept any text.
+- **Q5, the wire details, put as a veto.** Options: "Accept all (Recommended)", "Change
+  something". **Answer: "Accept all (Recommended)".** The list accepted:
+  - `PUT /records/{*name}` checks body size, then JSON and rank, then the name, then base64,
+    payload size and equal rank. A bad name is 400 `bad_request`.
+  - `POST /records` checks every row's name after the row limit, before any base64 and before
+    any row applies.
+  - A broken percent escape (`%GG`) or a segment that is not UTF-8 is 400.
+  - A key whose text is literally `%2F` is valid.
+  - `PUT /records/` answers a 400 JSON error, not an empty 404.
+  - `pocket_key` is required on ack and nack, 400 if missing.
+  - `BATCH_ENVELOPE_BYTES` goes from 88 to 90.
+  - The `http` crate drops a bare `#` and what follows before the service sees the path, so the
+    handbook tells callers to send `%23`.
+- **Q6, Rust's `PublishError::EqualRank`.** Not asked for by the ticket. Options: "Add it in T60
+  (Recommended)", "Leave it as it is". **Answer: "Add it in T60 (Recommended)".** It gains
+  `pocket_key`, as the double and the model already carry, and `Refusal::from_publish` no longer
+  needs the pocket beside the error.
+- **Q7, catalog rows and files.** Options: "Both rows and all files (Recommended)", "One combined
+  row, all files". **Answer: "Both rows and all files (Recommended)".** S116 and S117, 113 to 115
+  scenarios, and every file Question 6 of the draft lists under these rulings. Not
+  `.github/workflows/ci.yml`: a change of shard count is a new Stop.
+- **Q8, the Quint domain.** Not yet asked: the manager is timing candidate domains first. No
+  commit touches `quint/` until it is answered.
+
+### Adversarial review T60-1 (the Stop 1 draft, at `5732561`)
+
+Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only`, both lenses
+`exit 0` with no usage limit. Triage by the manager, who wrote neither the draft nor the
+reviews; verdicts in `ai_tmp/review/T60-1/verdicts.md` (not committed). Every finding is valid,
+`C01` in part. What each asks of the steps still to come:
+
+- `B01` (high): the name pass covers every row before any payload check and before any row
+  reaches the owner, because `publish_each` in `crates/pachinko/src/actor.rs` keeps the rows
+  before a hard refusal. Test: row 1 with bad base64 and row 2 with a bad name answers the name;
+  valid row 1 and bad row 2 lands nothing; an `equal_rank` row with a bad-name row refuses all.
+  Deserialization stays fail-fast, so an earlier schema error can come before a later rank error.
+- `B02`, `C03` (high): reword `RecordNotHeld` in `LeaseActionRefusals` over the submitted pair
+  (the lease holds no record for that pocket key and record key in its held set), and qualify the
+  Ack and Nack header comment and `@guarantee MarksStandHoweverLeaseEnds`, which promise a repeat
+  success or `MarkConflict`, to a record named by its own pocket. S117 sends the record key the
+  lease does hold, with another well-formed pocket, for ack and nack, over an unmarked and a
+  marked record, and asserts the mark and the expiry unchanged. `Marked` keeps its fields.
+- `B05`: `valid_pocket_key(pocket_key)` is defined as `valid_record_name(pocket_key, "x")`,
+  stated by reference, with no second copy of the grammar and no 1,022 as a rule of its own. An
+  idle pocket can still have shed entries; it can also have none, and that is the case
+  `PocketKeyValid` covers.
+- `B06`: the validator takes borrowed strings, allocates nothing and returns which rule broke.
+  In the double, a key that has no UTF-8 encoding (a lone surrogate) answers `InvalidRecordName`
+  and not `UnicodeEncodeError`.
+- `B03`, `C08`: axum's `OriginalUri` needs its `original-uri` feature, which this workspace turns
+  off. Use the `Uri` extractor and read the path after `BoundedJson`. `PUT /records` is 405
+  before any body check, and a wrong content type answers before the name does.
+- `B04`: read `Uri::path()`, split on the literal `/` keeping empty segments, refuse `%2F` and
+  `%2f`, decode each segment once, strictly, then run the library's check. Test `%2E` and
+  `%2E%2E` segments, `%00`, overlong UTF-8 (`%C0%AF`), `;`, `+`, and a query string, which is
+  not part of the name.
+- `C04`: a message quotes the two keys as two escaped values and never joins them with `/`:
+  (`a/b`, `c`) and (`a`, `b/c`) must not print alike.
+- `C05`, `B08`: name before equal rank has no reachable state where both apply, so neither the
+  model nor S116 claims to prove that order; rank before name does overlap and gets the mutant.
+  On the wire it is shown across two rows of one batch.
+- `C07`: inserting a guard renumbers the tags after it. The new guard takes `.2` in the five
+  Publish rules, so each old `.N` with N of 2 or more becomes `.N+1` (25 tags: 21 in `publish.rs`,
+  2 in `settle.rs`, 2 in `expiry.rs`). In `AckMarksRecord`, `AckRepeats`, `NackMarksRecord` and
+  `NackRepeats` the pocket guard takes `.4`, so old `.4` to `.6` become `.5` to `.7` (20 tags: 16
+  in the library's `settle.rs`, 4 in the service's `http.rs`).
+- `C09`: an option not taken. `C01`: the second refusal was put as going past the ruling of one.
+- `C10`: also move the 16-byte payload case in the `config.rs` tests from 111 and 112 to 113 and
+  114 and the comment that derives 368, and add `pocket_key` to the exact-cap ack body in
+  `crates/pachinko/tests/batch_publish.rs` and to T54's ack and nack unknown-field cases.
+- `B09`: `loadgen/src/client.rs` and the test helpers percent-encode each pocket segment and the
+  record key on its own. Publish a name with reserved characters by one route and see it as the
+  same record by the other.
+- `B10`: the floor's text says it fits the shortest valid names.
+- `C11`: counts move to 48 invariants, 115 scenarios and 21 `wire` scenarios. S116 keeps a URI
+  that yields no name (`%FF`) apart from the domain's refusal. `test_coverage.py` reads Python
+  tags only, so a missing Rust tag for S116 or S117 does not fail it: check by hand.
+- `C12`, for the audit below: T47 added `queue` to `Pull` and `Tick` too, and `Deployment`
+  provides `Start()`; the files have 1,811 and 1,993 lines; the refusal sentence's "and nothing
+  else" is of 2026-12-12.
+- `C02`, `C06`, `B07`, `C13`: applied to the questions, the timing and the baseline above.
+
+### The Allium trial, run by the manager (at `5732561`)
+
+Each candidate below applied alone, then 1A with 5c-A together: `just check-specs`,
+`just analyse-specs` and `just plan-spec pachinko` each `exit 0`, no diagnostics, no findings.
+Obligations: 272 before; 281 with 1A or 1A-top; 280 with 1B; 276 with 5c-A; 285 with 1A and 5c-A.
+1A adds `invariant.Pocket.PocketKeyValid`, `invariant.Record.RecordNameValid`,
+`invariant.SupersededRecord.SupersededRecordNameValid` and
+`invariant.DeadLetter.DeadLetterRecordNameValid`.
+
+Negative controls on 1A, each applied alone and restored: an unknown field
+(`valid_record_name(pocket.nosuch, key)`), a wrong arity (`valid_record_name(pocket.key)`) and an
+unbound name (`valid_record_name(pocket_key, recordkey)`) all pass both checks with `exit 0`. A
+pass shows only that the form parses. That it says the right thing rests on reading it.
+
 ### Step 1 live-tree audit (at `9fd59fc`)
 
 Read against `9fd59fc2ea0d539300681f47bf717619d8dc1d7a` (`ticket/t60-record-names-and-put-route`, holding merged `T46`, `T47`, `T48`, `T50`, `T51`, `T52`, `T54`, `T55`, `T56`, and `T36`), superseding the `504de39` line numbers and pre-merge statements in "What exists today" above:
