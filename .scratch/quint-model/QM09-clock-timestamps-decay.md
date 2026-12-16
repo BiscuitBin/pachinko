@@ -1113,9 +1113,10 @@ wait "$listener" || true
 sleep 1
 if lsof -nP -iTCP:8822 -sTCP:LISTEN; then exit 1; else test "$?" -eq 1; fi
 
+: "${base:?set base to the commit recorded at step 1}"
 rm -f ai_tmp/qm09/verify.log
 started=$(date +%s)
-if v=$(just quint-needed branch "${base:?set base to the commit recorded at step 1}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint >| ai_tmp/qm09/verify.log 2>&1; fi
+if v=$(just quint-needed branch "$base") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint >| ai_tmp/qm09/verify.log 2>&1; fi
 echo "verify-quint: $(( $(date +%s) - started )) seconds"
 grep -n 'timeout-minutes' .github/workflows/ci.yml
 for name in witness_TickMovesTimeOn witness_SupersededRecordDecays \

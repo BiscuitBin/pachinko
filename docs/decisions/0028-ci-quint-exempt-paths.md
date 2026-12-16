@@ -222,8 +222,9 @@ them anyway, and path-only classification adds no Quint parser to trust.
 **Three classes across two files, fail-closed on unclassified paths.**
 
 - **Class 1 (`ci-exempt`):** read verbatim from untouched `scripts/quint-exempt-paths.txt`.
-  On pull requests, neither CI nor local runs Quint on changes covered by these paths alone
-  (`docs/specs/**` included); a push to `main` still runs CI's Quint jobs.
+  A change covered by these paths alone (`docs/specs/**` included) owes no local run, and CI
+  skips its Quint jobs on the pull request when `changes` classifies it with the base
+  commit's list; a push to `main` still runs them.
 - **Class 2 (`[defer-to-ci]`)** and **Class 3 (`[run-local]`):** held in
   `scripts/quint-local-paths.txt` under the same strict LF-only, no-control-character,
   exact-or-`dir/**` grammar as `scripts/quint-exempt-paths.txt`.

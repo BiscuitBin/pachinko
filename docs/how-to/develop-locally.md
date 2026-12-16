@@ -197,9 +197,9 @@ receipt against the model, bounds and scripts and prints the verdict without run
 `verify` (needing `just install-quint` alone). `just verify-quint` and
 `just verify-quint-part` need `just install-quint`, `just install-apalache` and
 `just install-quint-evaluator`, run offline, and take forty minutes or more whole, so
-CI runs each part in `quint-part` and the join in `quint` (skipping them on pull
-requests when every changed path is covered by `scripts/quint-exempt-paths.txt`), and `just check` runs none of
-them. Locally, `just verify-quint` is owed only when `just quint-needed` prints
+CI runs each part in `quint-part` and the join in `quint` (skipping both on a pull
+request when its `changes` job finds every changed path covered by the base commit's
+`scripts/quint-exempt-paths.txt`), and `just check` runs none of them. Locally, `just verify-quint` is owed only when `just quint-needed` prints
 `verify-quint=true`
 ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)).
 Each of their runs

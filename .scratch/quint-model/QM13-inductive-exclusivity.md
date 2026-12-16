@@ -1040,7 +1040,8 @@ if grep -F '[violation]' ai_tmp/qm13/green.log; then exit 1; else test "$?" -eq 
 
 # The model's other dependants, the recipe and its time, and the gate.
 git diff --exit-code quint/
-if v=$(just quint-needed branch "${base:?set base to the commit recorded at step 1}") && [ "$v" = "verify-quint=false" ]; then
+: "${base:?set base to the commit recorded at step 1}"
+if v=$(just quint-needed branch "$base") && [ "$v" = "verify-quint=false" ]; then
   echo "verify-quint: not owed"
 else
   start=$(date +%s)
