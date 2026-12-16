@@ -59,6 +59,7 @@ impl Client {
     fn send(&self, method: &str, path: &str, body: Option<&str>) -> (u16, Value) {
         let url = format!("http://{}{path}", self.address);
         let response = match (method, body) {
+            ("GET", None) => self.agent.get(&url).call(),
             ("POST", None) => self.agent.post(&url).send_empty(),
             ("POST", Some(body)) => self
                 .agent
@@ -106,6 +107,19 @@ impl Client {
     fn pull(&self, consumer: &str) -> (u16, Value) {
         let path = format!("/consumers/{consumer}/pull");
         self.send("POST", &path, Some(&json!({"limit": 100}).to_string()))
+    }
+
+    fn lease(&self, consumer: &str) -> (u16, Value) {
+        self.send("GET", &format!("/consumers/{consumer}/lease"), None)
+    }
+
+    /// `POST /leases/{lease}/{action}` with `body`.
+    fn act(&self, lease: &str, action: &str, body: &Value) -> (u16, Value) {
+        self.send(
+            "POST",
+            &format!("/leases/{lease}/{action}"),
+            Some(&body.to_string()),
+        )
     }
 
     /// Sends `head`, then `body` in one chunk with chunked framing, so the request
@@ -654,4 +668,216 @@ fn out_of_range_ranks(client: &Client) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn out_of_range_and_non_integer_ranks_are_refused_with_bad_request() {
     serve_while(&[], out_of_range_ranks).await;
+}
+
+// Every request body is a JSON object (T72): a positional array form of a valid
+// publish body answers 400 `bad_request` and stores nothing.
+fn publish_array_body(client: &Client) {
+    let reply = client.send("PUT", "/pockets/a/records/k", Some(r#"[1, "dg=="]"#));
+    assert_refused(&reply, 400, "bad_request", "expected a JSON object");
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_with_an_array_body_is_bad_request_and_lands_nothing() {
+    serve_while(&[], publish_array_body).await;
+}
+
+// A batch whose whole body is a positional array answers 400 `bad_request` and
+// applies no row (T72), whether its row is an object or an array.
+fn batch_array_body(client: &Client) {
+    let object_row =
+        json!([[{"pocket_key": "a", "record_key": "k1", "rank": 1, "payload": "dg=="}]]);
+    assert_refused(
+        &client.batch_raw(&object_row.to_string()),
+        400,
+        "bad_request",
+        "expected a JSON object",
+    );
+    let array_row = json!([[["a", "k2", 1, "dg=="]]]);
+    assert_refused(
+        &client.batch_raw(&array_row.to_string()),
+        400,
+        "bad_request",
+        "expected a JSON object",
+    );
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_with_an_array_body_is_bad_request_and_applies_no_row() {
+    serve_while(&[], batch_array_body).await;
+}
+
+// A batch whose second row is a positional array answers 400 `bad_request` naming
+// `records[1]` and leaves the valid first row unapplied (T72).
+fn batch_row_array(client: &Client) {
+    let body = json!({
+        "records": [
+            {"pocket_key": "a", "record_key": "k1", "rank": 1, "payload": "dg=="},
+            ["b", "k2", 1, "dg=="],
+        ],
+    });
+    let reply = client.batch_raw(&body.to_string());
+    assert_refused(&reply, 400, "bad_request", "records[1]");
+    assert_refused(&reply, 400, "bad_request", "expected a JSON object");
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_row_as_an_array_is_bad_request_naming_the_row_and_applies_no_row() {
+    serve_while(&[], batch_row_array).await;
+}
+
+// A pull with a positional array body answers 400 `bad_request`, claims no pocket
+// when the consumer holds no lease, and leaves an active lease's `expires_at` and
+// held records unchanged when it already holds one (T72).
+fn pull_array_body(client: &Client) {
+    assert_eq!(client.publish("k", b"v").0, 200);
+    let reply = client.send("POST", "/consumers/c1/pull", Some("[10]"));
+    assert_refused(&reply, 400, "bad_request", "expected a JSON object");
+    assert_eq!(client.lease("c1"), (204, Value::Null), "nothing claimed");
+    let (status, batch) = client.pull("c2");
+    assert_eq!((status, &batch["pocket_key"]), (200, &json!("a")));
+    assert_eq!(records(&batch), [(String::from("k"), 1, b"v".to_vec())]);
+    let before = client.lease("c2");
+    assert_eq!(before.0, 200, "{before:?}");
+    assert_eq!(client.publish("k2", b"v2").0, 200);
+    // Step past the pull's millisecond so a refusal that extended the lease would show.
+    std::thread::sleep(Duration::from_millis(5));
+    let within = client.send("POST", "/consumers/c2/pull", Some("[10]"));
+    assert_refused(&within, 400, "bad_request", "expected a JSON object");
+    assert_eq!(client.lease("c2"), before, "the refusal changes nothing");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pull_with_an_array_body_is_bad_request_and_claims_nothing() {
+    serve_while(&[], pull_array_body).await;
+}
+
+/// Publishes one record, claims it under `c1`, steps past the pull's millisecond,
+/// sends the positional array `body` to `POST /leases/{lease}/{action}`, and checks
+/// that it answers 400 `bad_request` without changing the lease, its `expires_at`
+/// or its held record.
+fn lease_action_array_body(client: &Client, action: &str, body: &Value) {
+    assert_eq!(client.publish("k", b"v").0, 200);
+    let (status, batch) = client.pull("c1");
+    assert_eq!(status, 200, "{batch}");
+    let lease = batch["lease_id"].as_str().unwrap().to_owned();
+    let before = client.lease("c1");
+    assert_eq!(before.0, 200, "{before:?}");
+    // Step past the pull's millisecond so a refusal that extended the lease would show.
+    std::thread::sleep(Duration::from_millis(5));
+    assert_refused(
+        &client.act(&lease, action, body),
+        400,
+        "bad_request",
+        "expected a JSON object",
+    );
+    assert_eq!(client.lease("c1"), before, "the refusal changes nothing");
+}
+
+fn ack_array_body(client: &Client) {
+    lease_action_array_body(client, "ack", &json!(["c1", "k"]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ack_with_an_array_body_is_bad_request_and_changes_nothing() {
+    serve_while(&[], ack_array_body).await;
+}
+
+fn nack_array_body(client: &Client) {
+    lease_action_array_body(client, "nack", &json!(["c1", "k"]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_nack_with_an_array_body_is_bad_request_and_changes_nothing() {
+    serve_while(&[], nack_array_body).await;
+}
+
+fn renew_array_body(client: &Client) {
+    lease_action_array_body(client, "renew", &json!(["c1"]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renew_with_an_array_body_is_bad_request_and_changes_nothing() {
+    serve_while(&[], renew_array_body).await;
+}
+
+fn release_array_body(client: &Client) {
+    lease_action_array_body(client, "release", &json!(["c1"]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_release_with_an_array_body_is_bad_request_and_changes_nothing() {
+    serve_while(&[], release_array_body).await;
+}
+
+// An array body over `--max-body-bytes` is still refused 413 `body_too_large`
+// before deserialization runs, while one at the cap is refused 400 `bad_request`
+// (T72).
+fn array_body_over_cap(client: &Client) {
+    let put = r#"[1,"eA=="]"#;
+    assert_refused(
+        &client.send(
+            "PUT",
+            "/pockets/a/records/k",
+            Some(&padded(put, BODY_CAP + 1)),
+        ),
+        413,
+        "body_too_large",
+        "limit of 368 bytes",
+    );
+    let batch = r#"[[["a","k",1,"eA=="]]]"#;
+    assert_refused(
+        &client.batch_raw(&padded(batch, BODY_CAP + 1)),
+        413,
+        "body_too_large",
+        "limit of 368 bytes",
+    );
+    let head = "POST /records HTTP/1.1\r\ncontent-type: application/json";
+    let reply = client.chunked(head, padded(batch, BODY_CAP + 32).as_bytes());
+    assert!(reply.starts_with("HTTP/1.1 413"), "{reply}");
+    assert!(reply.contains(r#""error":"body_too_large""#), "{reply}");
+    assert_refused(
+        &client.send("PUT", "/pockets/a/records/k", Some(&padded(put, BODY_CAP))),
+        400,
+        "bad_request",
+        "expected a JSON object",
+    );
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_array_body_over_the_cap_is_still_body_too_large() {
+    serve_while(&LIMITS, array_body_over_cap).await;
+}
+
+// JSON object decoding rejects duplicate fields (naming the field and, on a batch
+// row, its 0-based `records[n]` path) and trailing tokens after an object with 400
+// `bad_request`, and lands nothing.
+fn object_body_strictness(client: &Client) {
+    let dup_publish = client.send(
+        "PUT",
+        "/pockets/a/records/k",
+        Some(r#"{"rank":1,"rank":2,"payload":"dg=="}"#),
+    );
+    assert_refused(&dup_publish, 400, "bad_request", "duplicate field `rank`");
+    let dup_batch = client.batch_raw(
+        r#"{"records":[{"pocket_key":"a","record_key":"k1","rank":1,"payload":"dg=="},{"pocket_key":"b","record_key":"k2","rank":1,"rank":2,"payload":"dg=="}]}"#,
+    );
+    assert_refused(&dup_batch, 400, "bad_request", "records[1]");
+    assert_refused(&dup_batch, 400, "bad_request", "duplicate field `rank`");
+    let trailing = client.send(
+        "PUT",
+        "/pockets/a/records/k",
+        Some(r#"{"rank":1,"payload":"dg=="} true"#),
+    );
+    assert_refused(&trailing, 400, "bad_request", "trailing characters");
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn duplicate_fields_and_trailing_tokens_are_bad_request_and_land_nothing() {
+    serve_while(&[], object_body_strictness).await;
 }

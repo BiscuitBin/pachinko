@@ -7,14 +7,16 @@ use axum::extract::State;
 use libpachinko::{PocketKey, Publication, Rank, RecordKey};
 use serde::{Deserialize, Serialize};
 
-use super::{AppState, BoundedJson, Limits, Refusal, payload, publish_outcome, unmapped, within};
+use super::{
+    AppState, BoundedJson, JsonObject, Limits, Refusal, payload, publish_outcome, unmapped, within,
+};
 use crate::actor::RowOutcome;
 
 /// The body of `POST /records`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct BatchBody {
-    records: Vec<BatchRow>,
+    records: Vec<JsonObject<BatchRow>>,
 }
 
 /// One row of a batch publish.
@@ -89,7 +91,12 @@ pub(super) async fn publish_batch(
     State(state): State<AppState>,
     BoundedJson(body): BoundedJson<BatchBody>,
 ) -> Result<Json<BatchReply>, Refusal> {
-    let rows = batch_rows(body.records, state.limits)?;
+    let records = body
+        .records
+        .into_iter()
+        .map(|JsonObject(row)| row)
+        .collect();
+    let rows = batch_rows(records, state.limits)?;
     let outcomes = state
         .queue
         .publish_batch(rows)

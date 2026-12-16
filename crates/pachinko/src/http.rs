@@ -9,6 +9,7 @@
 //! Every route but `/healthz` and `/readyz` runs under [`bounded`], which answers
 //! 408 `request_timeout` once its handler has run for `--request-timeout-ms`.
 
+use std::marker::PhantomData;
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -26,7 +27,8 @@ use libpachinko::{
     ConsumerId, HeldRecord, LeaseActionError, LeaseId, Payload, PocketKey, Publication,
     PublishError, PublishOutcome, PullError, PullOutcome, Rank, RecordKey,
 };
-use serde::de::DeserializeOwned;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{DeserializeOwned, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
@@ -301,8 +303,50 @@ impl From<PathRejection> for Refusal {
     }
 }
 
-/// A JSON body no longer than `--max-body-bytes`. A `Content-Length` over the limit
-/// is refused before the body is read; a body without one is read up to the limit.
+/// A JSON value that must deserialize from a JSON object (map), refusing
+/// positional arrays and every other non-object value. `BoundedJson` applies it
+/// to every body, and a struct nested inside a body needs it of its own. A
+/// newtype around a body needs `#[serde(transparent)]`, because a derived
+/// newtype refuses a map.
+#[derive(Debug)]
+struct JsonObject<T>(T);
+
+/// Visitor for [`JsonObject`]: accepts only a map and hands it to `T`.
+struct ObjectVisitor<T>(PhantomData<T>);
+
+impl<'de, T> Visitor<'de> for ObjectVisitor<T>
+where
+    T: Deserialize<'de>,
+{
+    type Value = JsonObject<T>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON object")
+    }
+
+    fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        T::deserialize(MapAccessDeserializer::new(map)).map(JsonObject)
+    }
+}
+
+impl<'de, T> Deserialize<'de> for JsonObject<T>
+where
+    T: Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    }
+}
+
+/// A JSON object body no longer than `--max-body-bytes`. A `Content-Length` over
+/// the limit is refused before the body is read; a body without one is read up to
+/// the limit.
 #[derive(Debug)]
 struct BoundedJson<T>(T);
 
@@ -330,9 +374,9 @@ where
         let bytes = Bytes::from_request(body_only, state)
             .await
             .map_err(|rejection| Refusal::from_json(JsonRejection::from(rejection), max))?;
-        Json::<T>::from_request(Request::from_parts(parts, Body::from(bytes)), state)
+        Json::<JsonObject<T>>::from_request(Request::from_parts(parts, Body::from(bytes)), state)
             .await
-            .map(|Json(body)| Self(body))
+            .map(|Json(JsonObject(body))| Self(body))
             .map_err(|rejection| Refusal::from_json(rejection, max))
     }
 }
