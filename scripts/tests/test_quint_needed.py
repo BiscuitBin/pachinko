@@ -728,7 +728,7 @@ class QuintNeededClassifierTests(unittest.TestCase):
                 self.assert_verdict(
                     run_classifier(self.repo, mode, "HEAD"),
                     "false",
-                    "quint-needed: no changed paths",
+                    "quint-needed: all 1 paths skipped (1 ci-exempt, 0 deferred to CI)",
                 )
                 self.assertEqual(
                     index_path.read_bytes(),

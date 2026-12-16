@@ -261,8 +261,8 @@ them anyway, and path-only classification adds no Quint parser to trust.
   `GIT_OPTIONAL_LOCKS=0` and `LC_ALL=C` (so imported `ci_quint_exempt` helpers are safe
   unmodified and `git diff` never refreshes or writes `.git/index`), requires running from
   the repository root, and reads strictly three NUL-delimited Git sources:
-  1. `git -c diff.renames=false diff -z --no-renames --ignore-submodules=none --name-only --cached <ref>`,
-  2. `git -c diff.renames=false diff -z --no-renames --ignore-submodules=none --name-only <ref>`, and
+  1. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only --cached <ref>`,
+  2. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only <ref>`, and
   3. `git ls-files -z --others --exclude-standard`.
 - Stdout is strictly `verify-quint=true\n` or `verify-quint=false\n`, stderr is strictly
   one line-separator-escaped reason line, and exit status is 0.

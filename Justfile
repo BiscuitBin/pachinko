@@ -696,11 +696,22 @@ python-double:
 ci-changes event base head list="scripts/quint-exempt-paths.txt":
     @python -B scripts/ci_quint_exempt.py "$1" "$2" "$3" "$4"
 
-# Gate 22: unit tests for CI's Quint exempt-list classifier and pinned list
-# (decision 0028). Names the file explicitly with `-B` (no `__pycache__`, no
-# discovery). Offline and read-only.
+# Classify whether local repository changes owe `just verify-quint` (decision 0028,
+# amended 2026-12-15): `branch <base>` diffs from the merge base (falling back to
+# `true` in a shallow repository); `tree <commit>` compares `<commit>`'s tree
+# directly with the index, working tree and untracked non-ignored files (for clean
+# `HEAD` checks and reusing a quoted run). Prints `verify-quint=true` or
+# `verify-quint=false` on stdout and one reason line on stderr, failing closed on
+# any missing/unknown mode, error, overlap or unclassified path.
+quint-needed mode="" rev="" ci_list="scripts/quint-exempt-paths.txt" local_list="scripts/quint-local-paths.txt":
+    @python -B scripts/quint_needed.py "$1" "$2" "$3" "$4"
+
+# Gate 22: unit tests for the CI and local Quint classifiers, their pinned lists,
+# the `Justfile` `verify-quint` pin and the `shell_fences.py` guard (decision 0028).
+# Names each file explicitly with `-B` (no `__pycache__`, no discovery). Offline
+# and read-only.
 test-ci-changes:
-    python -B -m unittest scripts/tests/test_ci_quint_exempt.py
+    python -B -m unittest scripts/tests/test_ci_quint_exempt.py scripts/tests/test_quint_needed.py scripts/tests/test_shell_fences.py
 
 check-links-online:
     prek run --all-files --hook-stage manual lychee-online

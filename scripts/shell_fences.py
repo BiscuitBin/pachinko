@@ -12,6 +12,11 @@ behind unsupported or indented blockquote container prefixes, and unclosed
 top-level fences fail closed. Fences inside an unindented blockquote or list
 item close implicitly when the container ends (per CommonMark), and the
 terminating line is reprocessed.
+
+Decision 0028 (amended 2026-12-15): any non-comment line inside an in-scope `sh`
+or `bash` fence that runs the exact recipe `just verify-quint` (not `-part`, not
+`-join`, not inside a quoted argument) must match the canonical one-line
+`just quint-needed` conditional.
 """
 
 from __future__ import annotations
@@ -42,6 +47,27 @@ NON_SHELL_TAGS = frozenset({
     "yml",
 })
 ALWAYS_IN_SCOPE_NAMES = frozenset({"CONVENTIONS.md", "README.md"})
+# Temporary exemption for in-flight tickets handed back by T68;
+# remove each entry once that ticket updates or marks `status: done`.
+VERIFY_QUINT_EXEMPT_TICKETS = frozenset({
+    "T60-record-names-and-put-route.md",
+})
+
+# Exact `just verify-quint` recipe call (not `-part` or `-join`).
+EXACT_VERIFY_QUINT_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])just[ \t]+verify-quint(?![A-Za-z0-9_-])"
+)
+# Canonical one-line conditional (decision 0028, Stop 1 Q5): prints the real
+# exit status of `just verify-quint` when run and fails closed on any error.
+CANONICAL_VERIFY_QUINT_RE = re.compile(
+    r'^if v=\$\(just quint-needed (?:branch|tree) '
+    r'(?:[^\s;&|()\'"`]+|"[^\s`"]+")\) '
+    r'&& \[ "\$v" = "verify-quint=false" \]; '
+    r'then echo (?:"[^"\n`$;|&]+"|\'[^\'\n]+\'); '
+    r'else just verify-quint; fi'
+    r'(?:; (?:echo "[^"\n`$;|&]*\$\?[^"\n`$;|&]*"'
+    r'|rc=\$\?; echo "[^"\n`$;|&]*(?:\$rc|\$\{rc\})[^"\n`$;|&]*"))?$'
+)
 
 # Fence opener at column 0 of an already-stripped line.
 FENCE_START_RE = re.compile(r"^(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
@@ -593,6 +619,65 @@ def lint_fence(
     return findings
 
 
+def unquoted_code(line: str) -> str:
+    """Return `line` with quoted payloads cleared and trailing `#` comments dropped."""
+    out: list[str] = []
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            if not in_single and not in_double:
+                out.append(" ")
+            escaped = False
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            continue
+        if in_double:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if ch == "'":
+            in_single = True
+            continue
+        if ch == '"':
+            in_double = True
+            continue
+        if ch == "#" and (idx == 0 or line[idx - 1] in " \t;|&()"):
+            break
+        out.append(ch)
+    return "".join(out)
+
+
+def check_verify_quint(fence: Fence, path: Path) -> list[str]:
+    """Require any non-comment `just verify-quint` call to use the canonical one-line form."""
+    if path.name in VERIFY_QUINT_EXEMPT_TICKETS:
+        return []
+    findings: list[str] = []
+    for offset, raw_line in enumerate(split_lines(fence.body), 1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if EXACT_VERIFY_QUINT_RE.search(unquoted_code(stripped)) is None:
+            continue
+        if CANONICAL_VERIFY_QUINT_RE.match(stripped) is None:
+            md_line = fence.start_line + offset
+            findings.append(
+                f"{fence.path}:{md_line}: `just verify-quint` must use the canonical "
+                'one-line conditional: if v=$(just quint-needed branch|tree REV) && '
+                '[ "$v" = "verify-quint=false" ]; then echo ...; else just verify-quint; fi '
+                f"(fence at line {fence.start_line}, dialect {fence.dialect})"
+            )
+    return findings
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print("shell-fences: no input files given", file=sys.stderr)
@@ -632,6 +717,7 @@ def main(argv: list[str]) -> int:
 
             for fence in fences:
                 checked_fences += 1
+                errors.extend(check_verify_quint(fence, path))
                 errors.extend(
                     lint_fence(fence, shellcheck_bin, tmp_dir, checked_fences)
                 )
