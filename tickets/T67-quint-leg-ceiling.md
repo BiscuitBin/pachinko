@@ -152,7 +152,77 @@ git status --short; echo "exit $? (must print nothing)"
 
 ### Baseline (step 0)
 
+Branch created from `origin/quint-spec` at `9fd59fc`. `just initialize`, then
+`just check`, run by the manager on the untouched worktree at `9fd59fc`:
+
+```text
+All checks passed and the worktree is unchanged.
+```
+
+Context re-read against `9fd59fc`. What moved:
+
+- T56 landed decision 0028 and the mutant shards: `quint/verify.txt` holds
+  `pass-shards=22` and `mutant-shards=3`, and the matrix has 26 legs. There is no
+  `mutants-1of1` leg any more, so the second open point below is answered.
+- `quint-part` and `quint` pass `pixi-only: 'true'`, which cut a leg's setup (step 1).
+- **No test of `scripts/verify-quint-model.py` exists at the base.** `scripts/tests/`
+  holds `test_ci_quint_exempt.py` alone, and `just test-ci-changes` (gate 22) runs that
+  one file by name. A helper test file, and gate 21 running it, exist only on QM23's
+  unmerged branch (`scripts/tests/test_verify_quint_model.py`, at `a6cb50c`). That
+  branch also sets `mutant-shards=4` and rewrites much of the helper and the runner.
+  Where this ticket's tests live, and which gate runs them, goes to Stop 1.
+
 ### The measurements (step 1)
+
+Read with `gh` by the manager on 2026-12-15, over the last 60 `ci.yml` runs (the repository's
+runs, not only those into `quint-spec`). A job's time is `completedAt` less `startedAt`, and the
+verify step's is the same for the step that runs `just verify-quint-part`. Overhead is
+the job less that step: setup, the installs, `check-clean`, the upload and the post steps.
+
+| Legs | Count | Median overhead (s) | Largest overhead (s) |
+| --- | --- | --- | --- |
+| Every green leg of the 60 runs | 807 | 38 | 116 |
+| Legs on T56's `pixi-only` setup (ten commits) | 285 | 17 | 25 |
+
+A receipt's `seconds` matches its verify step within 1 s: 103 receipts of runs
+`49675910377`, `49665307573`, `49661685796` and `49655053161`.
+
+**Every leg of 1200 s or more in those runs.** Three of the four were green:
+
+| Run | Commit | Leg | Job (s) | Verify step (s) | Leg's result |
+| --- | --- | --- | --- | --- | --- |
+| `49665307573` | `6f81732` (T52, 2026-12-15) | `mutants-1of1` | 1343 | 1240 | success |
+| `48904092337` | `328b143` (T48) | `pass-6of16` | 1228 | 1183 | success |
+| `48870564840` | `23c0935` (T48) | `pass-5of10` | 1663 | 1558 | success |
+| `48697478673` | `e92e934` (T50) | `pass-2of10` | 2100 | no end time | cancelled |
+
+The first is new since this ticket was drafted: that branch had not merged T56's mutant
+shards, and nothing reported the overrun.
+
+**Today's legs**, the six slowest over eleven runs on T56's setup (whole job, s):
+
+| Leg | Least | Median | Largest |
+| --- | --- | --- | --- |
+| `pass-17of22` | 637 | 814 | 1018 |
+| `pass-22of22` | 468 | 615 | 812 |
+| `pass-3of22` | 411 | 603 | 772 |
+| `pass-15of22` | 257 | 412 | 675 |
+| `pass-9of22` | 396 | 492 | 632 |
+| `pass-16of22` | 372 | 457 | 600 |
+
+The mutant shards took 389 s at most and `witnesses` 330 s. The same leg differs by up to
+1.6 times from run to run. The join job took 51 s at most.
+
+**What a cost-aware cut would give**, from T48's 44 single-property times at `328b143`
+(one Mac, 5197 s in all, the dearest 298 s), summing each shard:
+
+| `pass-shards` | 16 | 18 | 20 | 22 | 24 | 26 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Positional cut, slowest shard (s) | 520 | 528 | 612 | 397 | 446 | 374 |
+| Dearest first, each to the lightest shard, slowest shard (s) | 354 | 319 | 298 | 298 | 298 | 298 |
+
+`pass-17of22` is the positional cut's slowest shard there (397 s) and CI's too. These are
+sums of times alone, not shard runs.
 
 ### Stop 1's ruling (step 2)
 
