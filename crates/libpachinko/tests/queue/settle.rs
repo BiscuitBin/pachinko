@@ -44,7 +44,7 @@ fn marked(key: &str, payload: &str, mark: Mark) -> MarkedRecord {
 
 // scenario: S040
 // obligation: rule-success.AckMarksRecord
-// obligation: rule-failure.AckRepeats.6
+// obligation: rule-failure.AckRepeats.7
 // obligation: guarantee.HeldSetStableUntilLeaseEnds
 #[test]
 fn an_ack_marks_a_held_record_and_removes_nothing() {
@@ -97,12 +97,12 @@ fn an_ack_extends_the_lease() {
 // scenario: S042
 // obligation: rule-failure.AckMarksRecord.1
 // obligation: rule-failure.AckMarksRecord.3
-// obligation: rule-failure.AckMarksRecord.4
 // obligation: rule-failure.AckMarksRecord.5
+// obligation: rule-failure.AckMarksRecord.6
 // obligation: rule-failure.AckRepeats.1
 // obligation: rule-failure.AckRepeats.3
-// obligation: rule-failure.AckRepeats.4
 // obligation: rule-failure.AckRepeats.5
+// obligation: rule-failure.AckRepeats.6
 // obligation: guarantee.LeaseActionRefusals
 #[test]
 fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
@@ -148,7 +148,7 @@ fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
 
 // scenario: S043
 // obligation: rule-success.DeferBehindHeldVersion
-// obligation: rule-failure.Supersede.5
+// obligation: rule-failure.Supersede.6
 // obligation: when-presence.Record.deferred_position
 // obligation: entity-optional.Record.deferred_position
 // obligation: guarantee.NothingLostWhileHeld
@@ -228,7 +228,7 @@ fn a_version_deferred_behind_an_acked_one_is_queued_at_its_arrival_position() {
 
 // scenario: S045
 // obligation: rule-success.Supersede
-// obligation: rule-failure.DeferBehindHeldVersion.6
+// obligation: rule-failure.DeferBehindHeldVersion.7
 // obligation: guarantee.NothingLostWhileHeld
 // obligation: guarantee.EveryDropIsVisible
 #[test]
@@ -302,7 +302,7 @@ fn a_stale_check_while_held_compares_with_the_latest_rank_not_the_held_one() {
 
 // scenario: S047
 // obligation: rule-success.NackMarksRecord
-// obligation: rule-failure.NackRepeats.6
+// obligation: rule-failure.NackRepeats.7
 // obligation: when-presence.Record.nacked_at
 // obligation: entity-optional.Record.nacked_at
 // obligation: rule-success.DeadLetterNackedRecord
@@ -350,12 +350,12 @@ fn a_nack_marks_the_held_version_without_redelivery_and_dead_letters_it_at_the_l
 // scenario: S049
 // obligation: rule-failure.NackMarksRecord.1
 // obligation: rule-failure.NackMarksRecord.3
-// obligation: rule-failure.NackMarksRecord.4
 // obligation: rule-failure.NackMarksRecord.5
+// obligation: rule-failure.NackMarksRecord.6
 // obligation: rule-failure.NackRepeats.1
 // obligation: rule-failure.NackRepeats.3
-// obligation: rule-failure.NackRepeats.4
 // obligation: rule-failure.NackRepeats.5
+// obligation: rule-failure.NackRepeats.6
 // obligation: guarantee.LeaseActionRefusals
 #[test]
 fn rejected_nacks_change_nothing_and_create_no_dead_letter() {
@@ -402,8 +402,8 @@ fn marked_both_ways() -> (Fixture, LeaseId) {
 // scenario: S084
 // obligation: rule-success.AckRepeats
 // obligation: rule-success.NackRepeats
-// obligation: rule-failure.AckMarksRecord.6
-// obligation: rule-failure.NackMarksRecord.6
+// obligation: rule-failure.AckMarksRecord.7
+// obligation: rule-failure.NackMarksRecord.7
 // obligation: guarantee.MarksStandHoweverLeaseEnds
 #[test]
 fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else() {
@@ -453,10 +453,10 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
 }
 
 // scenario: S085
-// obligation: rule-failure.AckMarksRecord.6
-// obligation: rule-failure.AckRepeats.6
-// obligation: rule-failure.NackMarksRecord.6
-// obligation: rule-failure.NackRepeats.6
+// obligation: rule-failure.AckMarksRecord.7
+// obligation: rule-failure.AckRepeats.7
+// obligation: rule-failure.NackMarksRecord.7
+// obligation: rule-failure.NackRepeats.7
 // obligation: guarantee.MarksStandHoweverLeaseEnds
 // obligation: guarantee.LeaseActionRefusals
 #[test]

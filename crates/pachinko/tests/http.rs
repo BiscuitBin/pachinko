@@ -560,10 +560,10 @@ async fn a_nack_marks_a_held_record_without_redelivery_over_http() {
 // nack of an acked one are refused 409 `mark_conflict`; each refusal changes
 // nothing, not even the lease's expiry. The first marks are checked by status
 // only, so that this test fails on the refusal and S040 and S047 own the reply body.
-// obligation: rule-failure.AckMarksRecord.6
-// obligation: rule-failure.AckRepeats.6
-// obligation: rule-failure.NackMarksRecord.6
-// obligation: rule-failure.NackRepeats.6
+// obligation: rule-failure.AckMarksRecord.7
+// obligation: rule-failure.AckRepeats.7
+// obligation: rule-failure.NackMarksRecord.7
+// obligation: rule-failure.NackRepeats.7
 // obligation: guarantee.LeaseActionRefusals
 fn changed_mark_refused(client: &Client) {
     for key in ["k1", "k2"] {
