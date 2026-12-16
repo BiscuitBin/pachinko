@@ -75,13 +75,19 @@ this list lacks.
 
 | Path | Owner | Change |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | shared, own lines | The ceiling where Stop 1 puts it: a step timeout, a check after the verify step, or the join's input |
-| `scripts/verify-quint-model.py` | shared, own lines | The join's ceiling check, if Stop 1 puts it there; a cost-aware cut only if Stop 1 asks for one |
-| `scripts/verify-quint.sh` | shared, own lines | Only what the ceiling check needs passed to the helper |
-| `scripts/tests/` (the helper's tests, wherever they live at the base) | shared, own lines | Red, then green, tests for the ceiling: a receipt at exactly the ceiling and one over it refused, and one a second under it accepted |
+| `.github/workflows/ci.yml` | shared, own lines | The ceiling where Stop 1 puts it: a step timeout, a start-time step plus post-upload ceiling step (with `overwrite: true` on `upload-artifact`), or the join's input; plus a test step in `documents` if Stop 1 adds a new gate |
+| `Justfile` | shared, own lines | Any new recipe the ceiling check or test gate runs, and updated `verify-quint*` comments |
+| `scripts/verify-quint-model.py` | shared, own lines | A tested elapsed-time ceiling subcommand (option (c)) or the join's single-part ceiling check (option (b)); a cost-aware cut only if Stop 1 asks for one |
+| `scripts/verify-quint.sh` | shared, own lines | Only if Stop 1 puts the ceiling in the join or rules a cost-aware cut |
+| `scripts/check-quint.sh` | shared, own lines | Run `scripts/tests/test_verify_quint*.py` under gate 21, if Stop 1 puts the helper tests in gate 21 before QM23 merges |
+| `pyproject.toml` | shared, own lines, only if Stop 1 adds a new gate recipe | Add the new test recipe to `[tool.biscuit-games-tooling].recipes` |
+| `quint/property-costs.txt` | new, only if Stop 1 rules a cost-aware cut | Measured per-property cost table read by the helper under decision 0031 |
+| `scripts/tests/test_verify_quint_ceiling.py` (or `scripts/tests/test_verify_quint_model.py`, per Stop 1) | new / shared | Red, then green, tests for the ceiling (at the limit and over it refused, a second under it accepted, fail-closed edge cases, and `ci.yml` wiring if option (c)) and cost-aware cut if ruled |
 | `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | A dated note: how the ceiling is enforced |
-| `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines, only if Stop 1 rules a cost-aware cut | Decision 0031 (reserved by T48), which supersedes 0022's positional cut |
-| `docs/reference/quality-gates.md`, `docs/reference/commands.md` | shared, own lines | The ceiling's row, whose `quint-part` text '(finishing under twenty)' states a ceiling nothing enforced before this ticket, and any new recipe |
+| `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines, only if Stop 1 rules a cost-aware cut | Decision 0031 (reserved by T48 for T67), which supersedes 0022's positional cut |
+| `docs/reference/quality-gates.md`, `docs/reference/commands.md`, `docs/reference/configuration.md`, `docs/project/repository-map.md` | shared, own lines | The ceiling's row (`quint-part`'s `(finishing under twenty)` text), any new recipe or gate, the helper/cost-table descriptions, and the new test file in the map |
+| `docs/how-to/work-with-the-specs.md` | shared, own lines, only if Stop 1 puts the ceiling in `verify-quint-join` or adds a cost table | Document local-join ceiling behaviour or cost-table maintenance |
+| `.agents/skills/fix-quality/SKILL.md`, `.agents/skills/spec-change/SKILL.md` | shared, own lines, only if Stop 1 expands gate 21 before QM23 merges or adds a new gate | Update the gate failure dispatch and `check-quint` description |
 | `tickets/README.md` | shared, own lines | T67's Status cell |
 | `tickets/T67-quint-leg-ceiling.md` | ticket | `status:` and hand-back notes |
 
@@ -171,6 +177,16 @@ Context re-read against `9fd59fc`. What moved:
   unmerged branch (`scripts/tests/test_verify_quint_model.py`, at `a6cb50c`). That
   branch also sets `mutant-shards=4` and rewrites much of the helper and the runner.
   Where this ticket's tests live, and which gate runs them, goes to Stop 1.
+- **Files touched confirmed against `9fd59fc`.** Every existing path named in the table
+  is present (`scripts/tests/` holds only `test_ci_quint_exempt.py` at `9fd59fc`, and
+  `docs/decisions/README.md` reserves `0031` for T67). Added missing paths that Stop 1's
+  options can touch: `Justfile`, `scripts/check-quint.sh`, `pyproject.toml`,
+  `quint/property-costs.txt`, `docs/reference/configuration.md`,
+  `docs/project/repository-map.md`, `docs/how-to/work-with-the-specs.md`,
+  `.agents/skills/fix-quality/SKILL.md` and `.agents/skills/spec-change/SKILL.md`. On
+  `origin/ticket/qm23-two-lease-mutant-on-walk` (`7cb143e`), gate 21
+  (`scripts/check-quint.sh`) discovers `scripts/tests/test_verify_quint*.py` (excluding
+  `test_ci_quint_exempt.py`) and checks `[ -f scripts/tests/test_verify_quint_model.py ]`.
 
 ### The measurements (step 1)
 
