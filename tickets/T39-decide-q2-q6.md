@@ -305,8 +305,12 @@ changes nothing.
    `double/tests/test_replay.py` in `just python-double`, where a field or a step the
    model gained is either mapped or added to that replay's own list of what it does not
    compare, with the ticket that will map it, and a step only with the maintainer's
-   answer on which ticket that is; then run `just check-quint`, and
-   `just verify-quint` if the recipe exists. The fixtures come before the two gates
+   answer on which ticket that is; then run `just check-quint`, and run
+   `just verify-quint` only when `just quint-needed` prints `verify-quint=true`
+   (`docs/decisions/0028-ci-quint-exempt-paths.md`), via the canonical one-line conditional
+   `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
+   (or `tree <commit>` when reusing a standing quoted run under `tickets/CONVENTIONS.md` §11).
+   The fixtures come before the two gates
    because both fail on a model whose hash the fixtures do not record. Where the
    model's header lists the behaviour under "Not yet modelled", change nothing there
    and say so in the hand-back.

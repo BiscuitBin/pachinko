@@ -563,7 +563,9 @@ and bring it to the maintainer.
     commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
-    the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
+    the property it names, and runs `just verify-quint` when `just quint-needed` prints
+    `verify-quint=true` (canonical one-line conditional; or reuses a standing quoted run
+    via `just quint-needed tree <commit>`, decision 0028).
     Once `quint/traces/` exists it also regenerates the fixtures, before any gate runs,
     because `just check-quint` then compares the model's hash, and keeps both replays
     green: the Rust test in `just test` and, once QM12 has landed, `just python-double`. A
@@ -575,7 +577,7 @@ and bring it to the maintainer.
     that changes the model, and the hand-back lists each patch re-cut. A change to
     `docs/specs/pachinko.allium` that touches a modelled rule, invariant or guarantee
     updates the model in the same change, runs `just check-quint`, and runs
-    `just verify-quint` if the recipe exists.
+    `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
     elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
@@ -714,10 +716,12 @@ in, with the lines of the model that show it, and the **Stop** in step 3 confirm
    `ticket/qm10-rust-replay` from that base and record the base's full commit id as
    `base`. Check that `git ls-files .scratch/quint-model/` lists the README and this
    ticket. Run `just initialize` (network, authorised). Run `just check` on the untouched
-   worktree and quote its last line, headed by the commit. Then run `just verify-quint`
-   once, after the port probe of Verification shows nothing listening on
-   `localhost:8822`, and quote its last lines: it is the baseline the model change is
-   measured against.
+   worktree and quote its last line, headed by the commit. Then obtain the baseline the
+   model change is measured against: if a quoted green `just verify-quint` run on the
+   series base stands for this tree (`just quint-needed tree <commit>` prints
+   `verify-quint=false`, decision 0028), use its quoted last lines; otherwise run
+   `just verify-quint` once, after the port probe of Verification shows nothing listening
+   on `localhost:8822`, and quote its exit status and last lines.
 2. **Read and probe, in scratch only.** Read everything Context names. Note each
    statement there that is no longer true at `base`, and how QM02 identified a lease and
    wrote `answer`. Count the variants of `Rule` in the model at `base`. This text
@@ -786,7 +790,9 @@ in, with the lines of the model that show it, and the **Stop** in step 3 confirm
    mutation and the property it names; list each in the hand-back (shared rule 11).
    The recipe checks every patch before its first run, so one broken hunk fails it
    before it can show anything else. Show nothing listens on `localhost:8822`, then run
-   `just verify-quint`: `Canary` is violated on every instance, every property passes,
+   `just verify-quint` through the canonical one-line conditional on
+   `just quint-needed branch "$base"` (decision 0028): `Canary` is violated on every
+   instance, every property passes,
    every witness is reached and every mutant is caught by its property, as at the
    baseline. Never pass `--server-endpoint`, and run no `verify`, and no
    `just quint-traces`, which runs the evaluator, while another worktree verifies or
@@ -821,7 +827,9 @@ in, with the lines of the model that show it, and the **Stop** in step 3 confirm
    Then add the check to `scripts/check-quint.sh` and the step to
    `scripts/verify-quint.sh`. Show
    `just check-quint` fail on the appended space and pass once restored. Time
-   `just quint-traces diff` and the whole of `just verify-quint` (claim 12).
+   `just quint-traces diff` and the whole of `just verify-quint`, run through the
+   canonical one-line conditional on `just quint-needed branch "$base"` (decision 0028;
+   claim 12).
 6. **The dependency.** Add `serde_json` to libpachinko's development dependencies and
    extend the note in `Cargo.toml`. Run `just lock` (network, authorised) and show that
    `Cargo.lock` is the only lockfile `git status --short` lists and that its diff adds
@@ -1020,7 +1028,8 @@ kill "$listener"
 wait "$listener" || true
 sleep 1
 if lsof -nP -iTCP:8822 -sTCP:LISTEN; then exit 1; else test "$?" -eq 1; fi
-just verify-quint
+: "${base:?set base to the commit recorded at step 1}"
+if v=$(just quint-needed branch "$base") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi
 
 just effects
 just deps-unused

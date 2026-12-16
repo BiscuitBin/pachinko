@@ -37,7 +37,7 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | 19 | `snapshots-check` | `cargo insta test --check` | Every snapshot matches, and no `.snap` file is unreferenced. Runs `lock-check` first, then all tests through cargo-insta and nextest, offline, with every feature, without writing snapshots or pending files. |
 | 20 | `test-doc-default` | `cargo tree --edges features` per package, then `cargo test --doc` with default features, once per package | Every doc example compiles and passes without the `testing` feature, the build a user of the crate gets. |
 | 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file and `test_verify_quint*.py` under `scripts/tests/` with `python -I -B` | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; every module in each of those files typechecks, an instance module at a file's foot included; and the offline Quint helper unit tests (`test_verify_quint*.py`, excluding `test_ci_quint_exempt.py`, which runs under gate 22) for `scripts/verify-quint-model.py` and `scripts/verify-quint.sh` under `scripts/tests/` pass (with no symlink, non-regular `test_verify_quint*.py` file, or `test_verify_quint*.py` whose name is not a Python module name, a whole-number test count from 1 up, and no skipped, expected-failure or unexpected-success test). It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
-| 22 | `test-ci-changes` | `python -B -m unittest scripts/tests/test_ci_quint_exempt.py` | The CI Quint exempt-list classifier (`scripts/ci_quint_exempt.py`) fails closed on every non-`pull_request` event, missing commit, empty diff, invalid or empty list, rename into or out of non-exempt paths, prefix near-miss, unusual filename and shallow merge checkout, and `scripts/quint-exempt-paths.txt` matches the exact pinned exempt list ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)). |
+| 22 | `test-ci-changes` | `python -B -m unittest scripts/tests/test_ci_quint_exempt.py scripts/tests/test_quint_needed.py scripts/tests/test_shell_fences.py` | The CI Quint exempt-list classifier (`scripts/ci_quint_exempt.py`) and local classifier (`scripts/quint_needed.py`) classify renames, prefix near-misses and unusual filenames accurately and fail closed on errors (the local one also on a shallow repository in `branch` mode), and the local one ignores inherited `GIT_*` variables and leaves the index unchanged; `scripts/quint-exempt-paths.txt` and `scripts/quint-local-paths.txt` match their exact pins, are pairwise disjoint by whole path components and partition every tracked file in `git ls-files`; `Justfile`'s `verify-quint` and `quint-needed` whole recipe blocks match their exact pins; and `scripts/shell_fences.py` enforces the canonical one-line `just verify-quint` conditional ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)). |
 | 23 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
 
 The table leaves out `--locked`, which the recipes
@@ -164,7 +164,7 @@ choice on 2026-10-24, so a test that needs a real effect belongs under
 ## Outside the gate
 
 `test`, `build`, `audit`, `mutants`, `bench`, `loadgen`, `test-loadgen`, `fuzz`, `semver`,
-`image`, `site`, `plan-spec`, `verify-quint`, `verify-quint-part`, `verify-quint-join` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
+`image`, `site`, `plan-spec`, `verify-quint`, `verify-quint-part`, `verify-quint-join`, `ci-changes`, `quint-needed` and `check-links-online` are recipes that `just check` does not run. `test` runs nextest
 and the doctests in one go, which `coverage` and `test-doc` already cover between them;
 `test-loadgen` runs the excluded crate's unit tests in CI's `loadgen` job, which keeps
 the local gate's length;
@@ -180,12 +180,15 @@ load generator run by hand, because machine load makes a timing no gate, and fuz
 workflow of its own ([decision 0017](../decisions/0017-mutation-bench-and-fuzz.md));
 `semver` is advisory before 1.0 ([decision 0016](../decisions/0016-release-process.md));
 `image` needs Docker, which the source gate does not, so CI's `image` job builds the
-image instead ([decision 0015](../decisions/0015-container-image.md)); and
+image instead ([decision 0015](../decisions/0015-container-image.md)); `ci-changes` and
+`quint-needed` are classifiers (`changes` runs `ci-changes` in CI, and local runs owe
+`verify-quint` only when `just quint-needed` prints `verify-quint=true`,
+[decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)); and
 `verify-quint` and `verify-quint-part` take minutes and need Apalache and the Rust
 evaluator, whose installs reach the network, while `verify-quint-join` needs the Quint
 CLI alone to verify receipts that `verify-quint-part` wrote, so CI runs each part in
-`quint-part` and the join in `quint` and the local gate keeps its length and needs no
-further install
+`quint-part` and the join in `quint` (when non-exempt paths changed) and the local gate
+keeps its length and needs no further install
 ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)).
 [Commands](commands.md) lists every recipe.
 
@@ -217,7 +220,7 @@ suppression is one lint on one line, as
 | `check-specs`, `analyse-specs` | `just install-allium` if the binary is missing; otherwise fix the module. |
 | `snapshots-check` | `just snapshots-review`, or `just snapshots-accept` and read the diff before committing. |
 | `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. `the temporary directory <dir> is inside a Git worktree`: set `TMPDIR` to a directory outside any worktree. `helper unit tests under scripts/tests/ failed`: read the `unittest` output above the line and fix `scripts/verify-quint-model.py`, `scripts/verify-quint.sh` or the test. |
-| `test-ci-changes` | Fix `scripts/ci_quint_exempt.py` or update `scripts/quint-exempt-paths.txt` and its exact-pin test in `scripts/tests/test_ci_quint_exempt.py` together under [decision 0028](../decisions/0028-ci-quint-exempt-paths.md)'s maintenance rule. |
+| `test-ci-changes` | Fix `scripts/ci_quint_exempt.py`, `scripts/quint_needed.py` or `scripts/shell_fences.py`, or classify a new tracked file in `scripts/quint-exempt-paths.txt` or `scripts/quint-local-paths.txt` and update its pin test in `scripts/tests/test_ci_quint_exempt.py` or `scripts/tests/test_quint_needed.py` together under [decision 0028](../decisions/0028-ci-quint-exempt-paths.md)'s maintenance rules. |
 | `check-clean` | Find the recipe that wrote the file. A recipe that changes the worktree is a defect in that recipe. |
 
 `just lock`, `just sync`, `just install-toolchain`, `just install-tools`,
@@ -259,7 +262,7 @@ untracked file, so the second run never happens there.
 | `typos` | Spelling, excluding the lockfiles and commit ids (lowercase hex tokens containing a digit). |
 | `lychee` | Link targets, offline. |
 | `shellcheck` | The shell scripts under `scripts/`. |
-| `shell-fences` | The `sh` and `bash` fences (taking the first word of the info string as the language, failing closed on unknown or untagged fences) in `tickets/CONVENTIONS.md`, `tickets/README.md` and every ticket whose frontmatter `status:` is not `done`, through `scripts/shell_fences.py` using the `shellcheck` hook's pinned binary with `-o check-extra-masked-returns`. |
+| `shell-fences` | The `sh` and `bash` fences (taking the first word of the info string as the language, failing closed on unknown or untagged fences) in `tickets/CONVENTIONS.md`, `tickets/README.md` and every ticket whose frontmatter `status:` is not `done`, through `scripts/shell_fences.py` using the `shellcheck` hook's pinned binary with `-o check-extra-masked-returns`, and enforcing the canonical one-line `just quint-needed` conditional on any non-comment line running the exact recipe `just verify-quint` ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification); cannot see `.scratch/`; temporarily exempts `T60-record-names-and-put-route.md` by filename while it is not `done`). |
 | `actionlint` | Every GitHub Actions workflow, its structure only — see below. |
 | `ripsecrets` | Credential material, with its output suppressed so a match is never logged. |
 | Builtin `check-*` | Large files, case conflicts, merge markers, JSON, TOML, YAML, private keys, shebangs. |

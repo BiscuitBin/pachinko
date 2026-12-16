@@ -635,7 +635,9 @@ Notes on the table.
     commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
-    the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
+    the property it names, and runs `just verify-quint` when `just quint-needed` prints
+    `verify-quint=true` (canonical one-line conditional; or reuses a standing quoted run
+    via `just quint-needed tree <commit>`, decision 0028).
     Once `quint/traces/` exists it also regenerates the fixtures, before any gate runs,
     because `just check-quint` then compares the model's hash, and keeps both replays
     green: the Rust test in `just test` and, once QM12 has landed, `just python-double`. A
@@ -647,7 +649,7 @@ Notes on the table.
     that changes the model, and the hand-back lists each patch re-cut. A change to
     `docs/specs/pachinko.allium` that touches a modelled rule, invariant or guarantee
     updates the model in the same change, runs `just check-quint`, and runs
-    `just verify-quint` if the recipe exists.
+    `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
     elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
@@ -776,8 +778,11 @@ apply, and every ticket of the series carries them word for word.
    added by `T55`), and whether `replayStep`, `quint/traces/`, `double/tests/test_replay.py`
    and `StateInRange` exist. Count the variants of `Rule` (expect 28 before adding QM09's
    3 rules `TickMovesTimeOn`, `SupersededRecordDecays`, and `DeadLetterDecays`, giving
-   the landed module's 31 rules) and name any T ticket behind a difference. Show nothing
-   listens on `localhost:8822`, run `just verify-quint` and quote its wall time. Here
+   the landed module's 31 rules) and name any T ticket behind a difference. Obtain the
+   baseline wall time: if a quoted green `just verify-quint` run on the series base
+   stands for this tree (`just quint-needed tree <commit>` prints `verify-quint=false`,
+   decision 0028), use its quoted wall time; otherwise show nothing listens on
+   `localhost:8822`, run `just verify-quint` and quote its exit status and wall time. Here
    and in every later step, each `verify` run by hand follows a port probe of its own,
    the one Verification writes out (shared rule 10); `just verify-quint` picks and probes
    a port of its own for each run (QM03, ruling 6). Run claims A and B on a scratch module
@@ -874,7 +879,8 @@ apply, and every ticket of the series carries them word for word.
    the tick's reading of "the entries a step added". Complete the two earlier
    properties. If the tree holds QM13's `StateInRange`, extend it. Re-cut every earlier
    patch this step breaks, and regenerate the fixtures if they exist, as at step 4.
-   Set the bound. Show the port free, run `just verify-quint` and quote it:
+   Set the bound. Show the port free, run `just verify-quint` through the canonical
+   one-line conditional on `just quint-needed branch "$base"` (decision 0028) and quote it:
    `Canary` violated, every property passing, all 31 witnesses observed (claim F),
    every earlier mutant caught. Quote the wall time beside the `quint` job's
    `timeout-minutes`, counted as "`--max-steps`, and what it costs" says. If it does
@@ -883,12 +889,14 @@ apply, and every ticket of the series carries them word for word.
    the line in decision 0022 and nothing else. Add `pachinko_zero_ttl` and its line in
    `quint/verify.txt`,
    and regenerate the fixtures if they exist: the model's file changed.
-   Show the port free, run `just verify-quint` and quote, for that instance: `Canary`
+   Show the port free, run `just verify-quint` through the canonical one-line conditional
+   on `just quint-needed branch "$base"` (decision 0028) and quote, for that instance: `Canary`
    violated, every
    property passing, 31 witnesses observed (claim D). Quote the wall time. If a rule is
    unreachable or the recipe no longer fits, **stop** and ask.
-7. **Mutants.** Add the eleven patches. Show the port free. For each, quote from
-   `just verify-quint`: the
+7. **Mutants.** Add the eleven patches. Show the port free. Run `just verify-quint`
+   through the canonical one-line conditional on `just quint-needed branch "$base"`
+   (decision 0028); for each, quote from its output: the
    patch applied, the mutant typechecked and the named property violated. The unchanged
    model's pass on the mutant's instance, quoted at steps 5 and 6, is what shows each
    named property holds at the same bound (shared rule 6). Record each
@@ -1041,6 +1049,18 @@ apply, and every ticket of the series carries them word for word.
 
 Run from a file as one `sh` script, from the repository's root, after the commit.
 
+To reuse a quoted green run that still stands (shared rule 11, decision 0028), replace the
+lines from `rm -f ai_tmp/qm09/verify.log` through the last `grep` of that log with the
+two lines below. Quote that run's
+commit, both verdicts, its wall time and its witness and mutant lines.
+
+```sh
+v=$(just quint-needed tree "${standing:?set standing to the commit the quoted run tested}")
+test "$v" = "verify-quint=false"
+```
+
+The whole script, for a fresh run:
+
 ```sh
 set -eu
 git rev-parse HEAD
@@ -1105,8 +1125,10 @@ wait "$listener" || true
 sleep 1
 if lsof -nP -iTCP:8822 -sTCP:LISTEN; then exit 1; else test "$?" -eq 1; fi
 
+: "${base:?set base to the commit recorded at step 1}"
+rm -f ai_tmp/qm09/verify.log
 started=$(date +%s)
-just verify-quint >| ai_tmp/qm09/verify.log 2>&1
+if v=$(just quint-needed branch "$base") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint >| ai_tmp/qm09/verify.log 2>&1; fi
 echo "verify-quint: $(( $(date +%s) - started )) seconds"
 grep -n 'timeout-minutes' .github/workflows/ci.yml
 for name in witness_TickMovesTimeOn witness_SupersededRecordDecays \
