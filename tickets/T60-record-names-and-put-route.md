@@ -1173,21 +1173,22 @@ FAILED (failures=22, errors=5)
 
 Errors and failures: `TypeError: Queue.ack() takes 4 positional arguments but 5 were given` and `Queue.nack()` on `S117`; `ImportError: cannot import name 'InvalidRecordName' from 'pachinko_double.exceptions'` on `S116`; `pachinko_double.exceptions` interface counts (`[11, 7, 13] != [11, 7, 14]`); missing invariant checks for `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`, and `DeadLetterRecordNameValid`; and `test_coverage.py` reporting the 4 unregistered invariants and `S116`/`S117` not yet added to `docs/reference/testing.md` (`113 != 115`).
 
-### Steps 5–7 local verification (at `fc5884d`)
+### Steps 5–7 local verification (at `b72032f`, after merging `origin/quint-spec` `8d88f5c`)
 
-Run in the builder sandbox at `fc5884d089d1835c3264541062e4d36d1a31f48a` (covering Review T60-2 fixes `b13a585`, Step 5 obligation-tag shift and red-first tests `da24c96`–`7ca3dd7`, Step 6 library/service/loadgen/double `3b3968c`–`5cd5bdd`, Step 7 handbook/READMEs/changelog `36f155f`, and post-audit polish `132880a`–`fc5884d`; `quint/`, `.github/workflows/ci.yml`, and `docs/how-to/work-with-the-specs.md` are untouched awaiting Q8):
+Run in the builder sandbox at `b72032fbb9ba947ba53f3fe7198fc01880ce1af2` (covering Review T60-2 fixes `b13a585`, Step 5 obligation-tag shift and red-first tests `da24c96`–`7ca3dd7`, Step 6 library/service/loadgen/double `3b3968c`–`5cd5bdd`, Step 7 handbook/READMEs/changelog `36f155f`, post-audit polish `132880a`–`fc5884d`, and merge commit `b72032f` bringing in `origin/quint-spec` at `8d88f5c` / `T72` object-only request bodies; `quint/`, `.github/workflows/ci.yml`, and `docs/how-to/work-with-the-specs.md` remain untouched relative to `origin/quint-spec` awaiting Q8):
 
+- `T72` merge checks: `BoundedJson` (wrapping `JsonObject<T>`) stays on `PUT /records/{*name}` and `PUT /records/`; `BatchBody.records` stays `Vec<JsonObject<BatchRow>>`; `publish_array_body` (covering `/records/a/k` and `/records/`), `array_body_over_cap`, and `object_body_strictness` in `crates/pachinko/tests/batch_publish.rs` moved to `/records/a/k`; `ack_array_body` and `nack_array_body` send `["c1", "a", "k"]` in `SettleBody` field order (`consumer_id`, `pocket_key`, `record_key`); `docs/decisions/0030-record-names-and-put-route.md` states `T72` refuses positional arrays; `crates/pachinko/src/http.rs` is 461/500 code lines and `crates/pachinko/tests/http.rs` is 990/1,000 code lines; `Cargo.lock` and all `Cargo.toml` files are unchanged relative to `origin/quint-spec`.
 - `cargo update --workspace --locked --offline` and `--manifest-path loadgen/Cargo.toml`: `exit 0`.
 - `cargo fmt --all --check`, `--manifest-path loadgen/Cargo.toml`, and `--manifest-path fuzz/Cargo.toml`: `exit 0`.
 - `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` and `--manifest-path loadgen/Cargo.toml`: `exit 0`.
 - `cargo check --workspace --no-default-features --locked` and `--all-features --locked`: `exit 0`.
-- `INSTA_UPDATE=no cargo test --workspace --all-features --locked -q`: `exit 0` (`libpachinko` unit `51 passed`, `tests/queue` `151 passed`, `tests/records_contract` `1 passed`; `pachinko` unit `88 passed`, `tests/batch_publish` `16 passed`, `tests/binary` `12 passed`, `tests/http` `31 passed`, `tests/record_names` `5 passed`; `libpachinko` doctests `124 passed` + `6 compile_fail passed`; `pachinko` doctests `26 passed`).
+- `INSTA_UPDATE=no cargo test --workspace --all-features --locked -q`: `exit 0` (`libpachinko` unit `51 passed`, `tests/queue` `151 passed`, `tests/records_contract` `1 passed`; `pachinko` unit `88 passed`, `tests/batch_publish` `26 passed`, `tests/binary` `12 passed`, `tests/http` `31 passed`, `tests/record_names` `5 passed`; `libpachinko` doctests `124 passed` + `6 compile_fail passed`; `pachinko` doctests `26 passed`).
 - `cargo test --doc --workspace --all-features --locked -q`: `exit 0` (`124` + `6` + `26` passed).
 - `cargo test --doc --workspace --no-default-features --locked -q`: `exit 0` (`116` + `6` + `26` passed).
 - `cargo test --manifest-path loadgen/Cargo.toml --locked -q`: `exit 0` (`19 passed`).
 - `RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked`: `exit 0`.
 - `sh scripts/check-effects.sh`: `exit 0` (`libpachinko names none of 8 banned crates and uses none of 121 banned std APIs; the fixture trips every ban exactly once, and pachinko trips none.`).
-- `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `exit 0` (`Ran 335 tests in 1.094s`, `OK`; on sandbox Python `3.12.16`).
+- `PACHINKO_DOUBLE_SUITE=recipe PYTHONPATH=double python3 -B -m unittest discover -s double/tests -t double -p 'test*.py'`: `exit 0` (`Ran 335 tests in 1.009s`, `OK`; on sandbox Python `3.12.16`).
 - `python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py`: `exit 0` (`Ran 22 tests`, `OK`).
 - `python3 -B scripts/diagrams.py --check`: `exit 0` (`compared 13 SVGs under docs/ with scripts/diagrams.py`).
 - Verification greps and untouchables check:
@@ -1195,7 +1196,7 @@ Run in the builder sandbox at `fc5884d089d1835c3264541062e4d36d1a31f48a` (coveri
   - Positive control `/pockets/` matches `docs/explanation/prior-art.md` and `tickets/T53-pockets-as-object-storage.md` (`exit 0`).
   - Zero `/pockets/` matches in `crates/libpachinko`, `crates/pachinko/src`, `loadgen`, `README.md`, `docs/reference/http-api.md`, and `docs/how-to/test-and-debug.md` (`exit 0`).
   - Stale changelog sentence removed (`exit 0`); remaining `/pockets/` hits in `CHANGELOG.md` and `crates/pachinko/tests` are strictly the new `BREAKING: single publish moved from` entry (`CHANGELOG.md:344`) and the negative `404` assertion (`crates/pachinko/tests/record_names.rs:295`).
-  - `git diff 393255e..HEAD -- quint/ .github/ docs/how-to/work-with-the-specs.md` is empty (`exit 0`).
+  - `git diff origin/quint-spec..HEAD -- quint/ .github/ docs/how-to/work-with-the-specs.md` is empty (`exit 0`).
   - Manual `C11` check: `scenario: S116` and `scenario: S117` sit on both the library owning tests (`crates/libpachinko/tests/queue/publish.rs:917`, `settle.rs:627`) and the wire tests (`crates/pachinko/tests/record_names.rs:190`, `437`), matching `docs/reference/testing.md`.
 - Note on extra file touched under Q6: `crates/libpachinko/src/queue/pockets.rs` gained 1 line (`pocket_key: pocket_key.clone()`) to construct `PublishError::EqualRank { pocket_key, key, rank }`.
 
