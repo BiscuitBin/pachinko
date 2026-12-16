@@ -58,14 +58,14 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
             max: limits.batch_rows,
         });
     }
-    for (record, row) in records.iter().zip(1..) {
-        if let Err(error) = validate_record_name(&record.pocket_key, &record.record_key) {
-            return Err(Refusal::BadRequest(format!(
+    records.iter().zip(1..).try_for_each(|(record, row)| {
+        validate_record_name(&record.pocket_key, &record.record_key).map_err(|error| {
+            Refusal::BadRequest(format!(
                 "row {row}: invalid record name (pocket {:?}, record {:?}): {error}",
                 record.pocket_key, record.record_key
-            )));
-        }
-    }
+            ))
+        })
+    })?;
     let payloads = records
         .iter()
         .zip(1..)

@@ -16,8 +16,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - BREAKING: record-name validation, `PublishError::InvalidRecordName`,
   `PublishError::EqualRank::pocket_key` and `pocket_key` on `Queue::ack` and
   `Queue::nack` follow decision 0030 and `tickets/T60-record-names-and-put-route.md`.
-  `validate_record_name(pocket_key, record_key)`, `RecordNameError` and
-  `MAX_RECORD_NAME_BYTES` (`1_024`) are exported at the crate root; `PocketKey::new` and
+  `validate_record_name(pocket_key, record_key)`, `validate_pocket_key(pocket_key)`,
+  `RecordNameError` and `MAX_RECORD_NAME_BYTES` (`1_024`) are exported at the crate root; `PocketKey::new` and
   `RecordKey::new` remain infallible so `ack` and `nack` preserve `LeaseActionRefusals`
   order. `Queue::publish` validates `(pocket_key, record_key)` before `EqualRank` and
   before reading the clock, returning `PublishError::InvalidRecordName { pocket_key,

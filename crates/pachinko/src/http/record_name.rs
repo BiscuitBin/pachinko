@@ -71,21 +71,18 @@ pub(super) fn parse_put_record_name(raw_path: &str) -> Result<(PocketKey, Record
             "missing record name: expected /records/{pocket_key}/{record_key}",
         )));
     }
-    let mut segments: Vec<String> = tail
-        .split('/')
-        .map(decode_segment)
-        .collect::<Result<Vec<_>, _>>()?;
-    let Some(record_key) = segments.pop() else {
-        return Err(Refusal::BadRequest(String::from(
-            "missing record name: expected /records/{pocket_key}/{record_key}",
-        )));
-    };
-    if segments.is_empty() {
+    let Some((raw_pocket, raw_record)) = tail.rsplit_once('/') else {
+        decode_segment(tail)?;
         return Err(Refusal::BadRequest(String::from(
             "record name must carry both pocket_key and record_key separated by '/'",
         )));
-    }
-    let pocket_key = segments.join("/");
+    };
+    let pocket_key = raw_pocket
+        .split('/')
+        .map(decode_segment)
+        .collect::<Result<Vec<_>, _>>()?
+        .join("/");
+    let record_key = decode_segment(raw_record)?;
     if let Err(error) = validate_record_name(&pocket_key, &record_key) {
         return Err(Refusal::BadRequest(format!(
             "invalid record name (pocket {pocket_key:?}, record {record_key:?}): {error}"

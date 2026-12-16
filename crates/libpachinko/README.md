@@ -52,8 +52,8 @@ errors.
 `InvalidRecordName` answers a publish whose `(pocket_key, record_key)` breaks the
 record-name rules (non-empty `/` segments, single-segment `record_key`, combined
 `pocket_key + "/" + record_key` at most `MAX_RECORD_NAME_BYTES` (1,024) UTF-8 bytes, no
-NUL/CR/LF and no `.` or `..` segment; `validate_record_name` returns the first broken
-`RecordNameError` without allocating), and `EqualRank` answers a publish at the stored
+NUL/CR/LF and no `.` or `..` segment; `validate_record_name` and `validate_pocket_key`
+return the first broken `RecordNameError` without allocating), and `EqualRank` answers a publish at the stored
 rank, which the specification rejects. An
 ack or a nack names the lease's `pocket_key` beside `record_key` (another pocket or
 malformed keys answer `RecordNotHeld` after `LeaseNotActive` and `LeaseNotYours`), marks

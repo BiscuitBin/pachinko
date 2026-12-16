@@ -103,9 +103,9 @@ and refuses an invalid name with `PublishError::InvalidRecordName { pocket_key, 
 (and a publish at the stored rank with `PublishError::EqualRank { pocket_key, key, rank }`).
 `PocketKey::new` and `RecordKey::new` still accept any `String` so `ack` and `nack`
 preserve `LeaseActionRefusals` order; callers that want to check a name beforehand can call
-`validate_record_name(pocket_key, record_key)`, which allocates nothing and returns the
-first broken `RecordNameError` rule in documented order against `MAX_RECORD_NAME_BYTES`
-(1,024). A `ConsumerId` is whatever the caller sends: nothing registers it, so `pull`
+`validate_record_name(pocket_key, record_key)` (or `validate_pocket_key(pocket_key)`), which
+allocates nothing and returns the first broken `RecordNameError` rule in documented order
+against `MAX_RECORD_NAME_BYTES` (1,024). A `ConsumerId` is whatever the caller sends: nothing registers it, so `pull`
 accepts an id the first time it is sent, and `lease_view` returns `None` for any id with
 no active lease and refuses nothing.
 
