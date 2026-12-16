@@ -29,10 +29,11 @@ Across those 60 runs (807 green legs), whole-job overhead (job `completedAt - st
 less the `just verify-quint-part` step) had median 38 s and maximum 116 s; across the 285
 legs on T56's `pixi-only` setup (ten commits), overhead had median 17 s and maximum 25 s.
 A receipt's `seconds` matched its verify step within 1 s across 103 receipts. On eleven
-runs using T56's setup, the slowest leg was `pass-17of22` (637 to 1018 s whole-job, median
-814 s), that leg varying by up to 1.6 times from run to run, while the second
-slowest (`pass-22of22`) took 468 to 812 s (median 615 s), mutant shards took at most 389 s,
-witnesses at most 330 s, and the `quint` join job at most 51 s.
+runs using T56's setup, the slowest leg of a run took 695 to 1018 s whole-job (median
+814 s). It was `pass-17of22` (637 to 1018 s, median 814 s) in seven of them, that leg
+varying by up to 1.6 times from run to run, and `pass-22of22` (468 to 812 s, median 615 s)
+or `pass-3of22` in the rest. Mutant shards took at most 389 s, witnesses at most 330 s,
+and the `quint` join job at most 51 s.
 
 Under decision 0022's positional cut (`((j - 1) mod n) + 1`), inserting a property in
 Allium section order shifted every following property's shard and stacked expensive
@@ -47,7 +48,12 @@ During Stop 1, an outside review (Codex Sol, `gpt-6.2-sol`) agreed on the ceilin
 placement, the 1170 s limit and gate 21's test file, and advised keeping the positional
 cut until repeated CI runs show a gain. The maintainer ruled for the cost-aware cut on
 condition that CI proves it: if T67's CI run does not make the slowest leg faster, the cut
-goes back to the maintainer.
+goes back to the maintainer. In T67's run `49710397010` the slowest leg (`pass-1of22`) took
+648 s, under the slowest leg of every one of the eleven positional runs, and on 2026-12-15
+the maintainer ruled: "Keep the cost cut (Recommended)". A second full matrix under the
+cost cut, the first attempt of the negative control `49725454507`, had a slowest leg of
+713 s (`pass-2of22`): under the positional median, though not under the best positional run
+(695 s).
 
 ## Decision
 
@@ -151,12 +157,13 @@ goes back to the maintainer.
 - Receipts carry a fifth digest line under format version 2, refusing version-1 receipts,
   and every scratch `<dir>` copy must carry `property-costs.txt`.
 - Codex Sol (`gpt-6.2-sol`) dissented on moving off the positional cut before repeated CI
-  runs proved a gain; the CI run in T67 step 4 tests that claim directly.
+  runs proved a gain. T67 has two CI readings, 648 and 713 s, against a positional median
+  of 814 s: a gain, from few runs.
 
 ## What would reopen this
 
-- T67's CI run failing to make the slowest `quint-part` leg faster than the positional cut
-  (ruled at Stop 1: goes back to the maintainer).
+- Later CI runs on a comparable model whose slowest `quint-part` leg is no faster than the
+  positional cut's (695 to 1018 s, median 814 s).
 - GitHub's own setup and post steps routinely exceeding the 30 s buffer and letting jobs
   finish at 1200 s or more despite passing the 1170 s step.
 - A single property's CI leg approaching 1170 s on its own, where re-sharding cannot help

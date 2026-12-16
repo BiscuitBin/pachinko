@@ -449,8 +449,80 @@ exit 0
 
 ### The CI runs (step 4)
 
-MANAGER TO RUN (positive dispatch and negative control, each after maintainer
-authorisation).
+The maintainer approved each run by name on 2026-12-15: one dispatch on the ticket branch
+("Start it now (Recommended)"), then the branch `t67-ctl-ceiling` with one dispatch, one
+"Re-run failed jobs" and its deletion ("Yes, and delete the branch after (Recommended)").
+
+| Run | Attempt | Commit tested | Limit (s) | Quint legs | `quint` | `check` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `https://github.com/BiscuitBin/pachinko/actions/runs/49710397010` | 1 | `86e7c88` | 1170 | 26 success | success, 18 s | success |
+| `https://github.com/BiscuitBin/pachinko/actions/runs/49725454507` | 1 | `8c2829e` | 500 | 3 failure, 23 success | skipped | failure |
+| the same run | 2, failed jobs only | `8c2829e` | 500 | 1 failure, 2 success | skipped | failure |
+
+**The positive run.** Every leg finished under the ceiling. The slowest, `pass-1of22`, took
+648 s. Step 4 had set the line at 637 s, so the figures went to the maintainer. That line was
+`pass-17of22`'s best time, not the slowest leg of any run: the slowest leg of the eleven
+positional runs took 695 to 1018 s (median 814 s), and 648 s is under all of them. The 22 pass
+legs' verify steps summed to 7889 s, against 7328 to 8308 s in those runs, so a fast runner
+does not explain it. The ruling: "Keep the cost cut (Recommended)".
+
+**A second reading, taken after that ruling.** The negative control ran the same model and cut.
+Its slowest leg, `pass-2of22`, took 713 s: under the positional median, and not under the best
+positional run. Two runs are few, and Codex Sol's dissent asked for repeated ones.
+
+Whole-job seconds, with the first attempt of the control beside the positive run:
+
+| Leg | `49710397010` | `49725454507`, attempt 1 |
+| --- | --- | --- |
+| `pass-1of22` | 648 | 352 |
+| `pass-3of22` | 589 | 596 (failed at the ceiling step) |
+| `pass-7of22` | 584 | 453 |
+| `pass-2of22` | 491 | 713 (failed at the ceiling step) |
+| `pass-19of22` | 479 | 543 (failed at the ceiling step) |
+| `pass-4of22` | 456 | 388 |
+| `pass-9of22` | 448 | 416 |
+| `mutants-2of3` | 443 | 359 |
+| `pass-14of22` | 412 | 281 |
+| `pass-6of22` | 405 | 385 |
+| `pass-16of22` | 386 | 282 |
+| `pass-5of22` | 384 | 436 |
+| `mutants-1of3` | 383 | 381 |
+| `pass-18of22` | 381 | 393 |
+| `pass-17of22` | 363 | 413 |
+| `pass-20of22` | 360 | 383 |
+| `witnesses` | 327 | 269 |
+| `pass-10of22` | 319 | 416 |
+| `pass-15of22` | 315 | 287 |
+| `pass-11of22` | 302 | 327 |
+| `mutants-3of3` | 284 | 311 |
+| `pass-8of22` | 240 | 484 |
+| `pass-12of22` | 212 | 350 |
+| `pass-13of22` | 184 | 204 |
+| `pass-22of22` | 175 | 223 |
+| `pass-21of22` | 150 | 270 |
+
+**The negative control.** `8c2829e` is `86e7c88` with two lines changed:
+`LEG_CEILING_SECONDS` in the helper and `EXPECTED_CEILING_SECONDS` in its test, both to 500.
+`changes`, `rust`, `coverage`, `deny`, `documents`, `image` and `loadgen` succeeded, so
+`check` was red through the Quint jobs alone. The three failed legs failed at `Check job
+elapsed ceiling` and nowhere else:
+
+```text
+verify-quint: FAILED: pachinko_walk.pass-2of22: elapsed 709 s reached the 500 s ceiling (decision 0022)
+verify-quint: FAILED: pachinko_walk.pass-3of22: elapsed 589 s reached the 500 s ceiling (decision 0022)
+verify-quint: FAILED: pachinko_walk.pass-19of22: elapsed 537 s reached the 500 s ceiling (decision 0022)
+```
+
+**The retry.** "Re-run failed jobs" ran those three legs and no other. `pass-3of22` (402 s) and
+`pass-19of22` (463 s) came in under 500 s and succeeded; `pass-2of22` (679 s) failed again.
+Each of the three replaced its own receipt artifact (a new id and time), and the artifact of
+`pass-1of22`, which did not run again, kept its own.
+
+**Not shown.** The join over receipts of two attempts did not run, since `pass-2of22` failed
+twice. Nor has a real overrun of 1170 s been seen since the change.
+
+The lowered limit never reached the ticket branch. `t67-ctl-ceiling` was deleted on GitHub
+after the retry, which removes the throwaway commit in place of a revert.
 
 ### Verification output (step 5)
 
