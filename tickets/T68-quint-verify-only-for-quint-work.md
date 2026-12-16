@@ -444,16 +444,14 @@ and say so in the hand-back. This ticket owes no `just verify-quint` unless its 
 set -o pipefail
 just test-ci-changes; echo "exit $?"
 # clean committed tree: prints verify-quint=false and a no-match reason (exit 0)
-just quint-needed HEAD 2>&1; echo "exit $?"
+just quint-needed tree HEAD 2>&1; echo "exit $?"
 # positive control: prints verify-quint=true and a match under quint/ (exit 0)
-just quint-needed 4192adb 2>&1; echo "exit $?"
+just quint-needed branch 4192adb 2>&1; echo "exit $?"
 # a commit that does not exist: prints verify-quint=true and a fallback (exit 0)
-just quint-needed 0000000000000000000000000000000000000000 2>&1; echo "exit $?"
-# this ticket's own change: prints verify-quint=false (exit 0), or true if Stop 1 put
-# the Justfile in the local set
-just quint-needed origin/quint-spec 2>&1; echo "exit $?"
-# If the line above printed verify-quint=true:
-# just verify-quint; echo "exit $?"
+just quint-needed branch 0000000000000000000000000000000000000000 2>&1; echo "exit $?"
+# this ticket's own change: prints verify-quint=false (exit 0) and skips verify-quint
+just quint-needed branch origin/quint-spec 2>&1; echo "exit $?"
+if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 # every hit is classified in the hand-back: descriptive, or a rule that names quint-needed
 rg -n 'just verify-quint([^-]|$)' AGENTS.md .agents/skills tickets/CONVENTIONS.md docs/how-to; echo "exit $?"
 just check-agents; echo "exit $?"
@@ -1341,7 +1339,49 @@ forms and the stdout verdict.
 
 ### Stop 1's rulings (step 2)
 
+Ruled by the maintainer on 2026-12-15 (after merging `origin/quint-spec` at `8d88f5c` into
+this branch as `4513121`, bringing `T70`, `T71` and `T72` into the tree):
+
+- **Q1 (local runs owed):** "owed exactly when the recipe prints `true`."
+- **Q2 (shared infrastructure):** "option 1 (all seven shared files in `[defer-to-ci]`, for
+  both modes) PLUS a pin test: a test in `test_quint_needed.py` that fails if the
+  `Justfile`'s `verify-quint` recipe no longer has its exact header and body line,
+  `sh scripts/verify-quint.sh --whole "$1"`, since CI runs only the parts and the join.
+  `0028` states what is left to review: `tools.txt` and `tools-source.txt` binaries on
+  `PATH`, which CI's `pixi-only` jobs do not install."
+- **Q3 (comment/whitespace edits under `quint/`):** "yes, a comment or whitespace edit
+  under `quint/` is in."
+- **Q4 (when a quoted run stands):** "option 1, direct comparison with `C`'s tree, no
+  ancestry test."
+- **Q5 (regression guard):** "a simpler guard than option 1. In `scripts/shell_fences.py`,
+  in an in-scope `sh` or `bash` fence, a non-comment line that runs the exact recipe
+  `just verify-quint` (not `-part`, not `-join`, not inside a quoted argument such as an
+  `rg` pattern) must be the canonical ONE-LINE conditional, matched as text:
+  `if v=$(just quint-needed branch|tree REV) && [ "$v" = "verify-quint=false" ]; then echo ...; else just verify-quint; fi`,
+  optionally followed by `; echo "exit $?"` or an `rc` form. No multi-line form, no comment
+  check, no structural parser. Make sure the exit status printed is the real one of
+  `just verify-quint`. `T60` alone is exempt, by file name, and only while it is not `done`,
+  with a comment saying to remove it; `T67` passes as it is. Tests for it go in a new
+  `scripts/tests/test_shell_fences.py`, run by `just test-ci-changes` or wherever you can
+  justify; pass and fail fixtures."
+- **Q6 (`AGENTS.md` block):** "a block of its own in `AGENTS.md`."
+- **Q7 (spelling of both forms):** "option 1: `just quint-needed branch BASE` and
+  `just quint-needed tree COMMIT`; a missing or unknown word prints `true`."
+- **`T70`:** "rewrite its Quint-run lines (line 915 and the prose that anticipates T68) if
+  it still has no branch; none was listed just now." Confirmed after `git fetch origin`: no
+  branch for `T70` exists on `origin`.
+
 ### Decision (step 3)
+
+- Amended `docs/decisions/0028-ci-quint-exempt-paths.md` with a dated 2026-12-15 section
+  ("Amendment of 2026-12-15: local Quint verification") recording Stop 0 and Stop 1's
+  rulings, the three-class layout, both modes, the canonical one-line conditional and
+  `scripts/shell_fences.py` guard, direct-comparison reuse, all accepted limits (one
+  sentence each, including `tools.txt`/`tools-source.txt` on local `PATH`), the `Justfile`
+  `verify-quint` pin test and the local maintenance rule. `0036` stays unused.
+- Added a dated 2026-12-15 note under "A specification change carries the model." in
+  `docs/decisions/0022-quint-model-of-the-queue.md` pointing to decision `0028`'s amendment.
+- Updated decision `0028`'s summary sentences in `docs/decisions/README.md`.
 
 ### Red tests, then green (step 4)
 
