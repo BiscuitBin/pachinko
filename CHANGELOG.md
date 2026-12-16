@@ -364,9 +364,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `ServeError::LeaseIdsExhausted`, stopping the owner on any `LeaseIdError` while
   leaving that pull unanswered.
 - BREAKING: every request body, and each row of a `POST /records` batch, must be a JSON
-  object. Any other JSON value, including a positional array matching the fields in order,
-  is refused with 400 `bad_request` (on a batch row, naming serde's 0-based `records[n]`
-  path) and nothing is applied.
+  object. Within `--max-body-bytes`, any other JSON value, including a positional array
+  matching the fields in order, is refused with 400 `bad_request` (on a batch row, naming
+  serde's 0-based `records[n]` path) and nothing is applied; a body over
+  `--max-body-bytes` is refused with 413 `body_too_large` whatever its shape.
 - BREAKING: every JSON request body now refuses any field its route does not read with
   400 `bad_request`, naming the unknown field and, on a batch row, serde's 0-based
   `records[n]` path, and applying nothing. A publish or batch that still sends

@@ -56,14 +56,15 @@ pull within the first's lease, either can ack, nack, renew or release under it, 
 release by one ends it for both, and nothing detects or refuses the sharing. Workers
 that are each to hold a pocket of their own each send an id of their own.
 
-Every request body, and each row of a `POST /records` batch, is a JSON object: any other
-JSON value (such as a positional array, `null`, a number or a string) is refused with 400
-`bad_request` and nothing is applied. Every JSON request body also refuses any field its
-route does not read with 400 `bad_request`, naming the unknown field, and nothing is
-applied. A client that still sends the `publisher_id` a publish once required is therefore
-refused. On `POST /records`, a non-object row or an unknown field inside a row is named by
-serde's 0-based path (for example `records[1]` or `records[1].publisher_id`), and no row
-in the batch is applied.
+Every request body, and each row of a `POST /records` batch, is a JSON object: within
+`--max-body-bytes`, any other JSON value (such as a positional array, `null`, a number or
+a string) is refused with 400 `bad_request` and nothing is applied, while a body over
+`--max-body-bytes` is refused with 413 `body_too_large` whatever its shape. Every JSON
+request body also refuses any field its route does not read with 400 `bad_request`,
+naming the unknown field, and nothing is applied. A client that still sends the
+`publisher_id` a publish once required is therefore refused. On `POST /records`, a
+non-object row or an unknown field inside a row is named by serde's 0-based path (for
+example `records[1]` or `records[1].publisher_id`), and no row in the batch is applied.
 
 A publish above the stored rank answers `superseded` whether or not a consumer holds the
 key. When the record is waiting, the version it replaces is shed at once. When the
@@ -228,17 +229,19 @@ fails:
 | Check | Refusal |
 | --- | --- |
 | The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
-| The body is not the JSON object the route takes, a row is not a JSON object, a field is missing or unknown, a row's `rank` is outside signed 64-bit range or not written as a plain integer, or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path) |
+| The content type is not JSON, the body is not the JSON object the route takes, a row is not a JSON object, a field is missing, unknown or wrongly typed, a row's `rank` is outside signed 64-bit range or not written as a plain integer, or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path), or saying that `records` is empty |
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row (`row N`) |
 
-JSON deserialization errors (such as a non-object row or an unknown, missing or wrongly
-typed field in a row) name the row using serde's 0-based path (`records[n]`), while the
-route's own checks (base64 decoding and payload size) count rows from 1 (`row 1`, `row 2`). Every row is
-checked for base64 before any row's size is checked. An empty `records` is refused because
-a batch carries at least one row: a request that publishes nothing is answered as
-malformed, not with 200 and no outcomes. No other check depends on a first row.
+JSON deserialization errors met while decoding a row (such as a non-object row or an
+unknown, missing or wrongly typed field in a row) name the row using serde's 0-based path
+(`records[n]`), while a syntax error between rows (such as a trailing comma) names
+`records` alone, and the route's own checks (base64 decoding and payload size) count rows
+from 1 (`row 1`, `row 2`). Every row is checked for base64 before any row's size is
+checked. An empty `records` is refused because a batch carries at least one row: a request
+that publishes nothing is answered as malformed, not with 200 and no outcomes. No other
+check depends on a first row.
 
 The three caps are not chosen to fit together, and the body cap is the outer bound. A
 1,000-row batch, the `--max-batch-rows` default, fits under the 16 MiB `--max-body-bytes`

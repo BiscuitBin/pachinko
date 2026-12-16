@@ -729,8 +729,9 @@ async fn a_batch_row_as_an_array_is_bad_request_naming_the_row_and_applies_no_ro
     serve_while(&[], batch_row_array).await;
 }
 
-// A pull with a positional array body answers 400 `bad_request` and claims no
-// pocket (T72).
+// A pull with a positional array body answers 400 `bad_request`, claims no pocket
+// when the consumer holds no lease, and leaves an active lease's `expires_at` and
+// held records unchanged when it already holds one (T72).
 fn pull_array_body(client: &Client) {
     assert_eq!(client.publish("k", b"v").0, 200);
     let reply = client.send("POST", "/consumers/c1/pull", Some("[10]"));
@@ -739,6 +740,14 @@ fn pull_array_body(client: &Client) {
     let (status, batch) = client.pull("c2");
     assert_eq!((status, &batch["pocket_key"]), (200, &json!("a")));
     assert_eq!(records(&batch), [(String::from("k"), 1, b"v".to_vec())]);
+    let before = client.lease("c2");
+    assert_eq!(before.0, 200, "{before:?}");
+    assert_eq!(client.publish("k2", b"v2").0, 200);
+    // Step past the pull's millisecond so a refusal that extended the lease would show.
+    std::thread::sleep(Duration::from_millis(5));
+    let within = client.send("POST", "/consumers/c2/pull", Some("[10]"));
+    assert_refused(&within, 400, "bad_request", "expected a JSON object");
+    assert_eq!(client.lease("c2"), before, "the refusal changes nothing");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -842,4 +851,33 @@ fn array_body_over_cap(client: &Client) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_array_body_over_the_cap_is_still_body_too_large() {
     serve_while(&LIMITS, array_body_over_cap).await;
+}
+
+// JSON object decoding rejects duplicate fields (naming the field and, on a batch
+// row, its 0-based `records[n]` path) and trailing tokens after an object with 400
+// `bad_request`, and lands nothing.
+fn object_body_strictness(client: &Client) {
+    let dup_publish = client.send(
+        "PUT",
+        "/pockets/a/records/k",
+        Some(r#"{"rank":1,"rank":2,"payload":"dg=="}"#),
+    );
+    assert_refused(&dup_publish, 400, "bad_request", "duplicate field `rank`");
+    let dup_batch = client.batch_raw(
+        r#"{"records":[{"pocket_key":"a","record_key":"k1","rank":1,"payload":"dg=="},{"pocket_key":"b","record_key":"k2","rank":1,"rank":2,"payload":"dg=="}]}"#,
+    );
+    assert_refused(&dup_batch, 400, "bad_request", "records[1]");
+    assert_refused(&dup_batch, 400, "bad_request", "duplicate field `rank`");
+    let trailing = client.send(
+        "PUT",
+        "/pockets/a/records/k",
+        Some(r#"{"rank":1,"payload":"dg=="} true"#),
+    );
+    assert_refused(&trailing, 400, "bad_request", "trailing characters");
+    assert_nothing_landed(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn duplicate_fields_and_trailing_tokens_are_bad_request_and_land_nothing() {
+    serve_while(&[], object_body_strictness).await;
 }

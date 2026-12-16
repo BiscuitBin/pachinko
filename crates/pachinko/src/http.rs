@@ -304,9 +304,12 @@ impl From<PathRejection> for Refusal {
 }
 
 /// A JSON value that must deserialize from a JSON object (map), refusing
-/// positional arrays and every other non-object value.
+/// positional arrays and every other non-object value. `BoundedJson` applies it
+/// to every body, and a struct nested inside a body needs it of its own. A
+/// newtype around a body needs `#[serde(transparent)]`, because a derived
+/// newtype refuses a map.
 #[derive(Debug)]
-pub(super) struct JsonObject<T>(pub(super) T);
+struct JsonObject<T>(T);
 
 /// Visitor for [`JsonObject`]: accepts only a map and hands it to `T`.
 struct ObjectVisitor<T>(PhantomData<T>);
