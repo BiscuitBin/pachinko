@@ -111,8 +111,8 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
 2. **Stop 1: where the ceiling lives, and the cut.** Put one row per option to the
    maintainer, with the recommendation first:
    - **Ceiling.**
-     - A last step in each job, after the receipt upload, that checks the time since the
-       job's first step (option 1C, ruled).
+     - A last step in each job (in `quint-part`, after the receipt upload) that checks the
+       time since the job's first step (option 1C, ruled).
      - A step-level `timeout-minutes` on the verify step, set to 20 minus the measured
        setup.
      - The join refuses any receipt whose `seconds` reach the ceiling less the setup
@@ -247,22 +247,22 @@ The mutant shards took 389 s at most and `witnesses` 330 s. The same leg differs
 2.6 times from run to run (`pass-15of22`), and `pass-17of22` by 1.6. The join job took 51 s
 at most.
 
-**The eleven runs**, with `pass-17of22`'s whole-job time in each. Head is the branch head
-the run was for; a pull request's run tests the merge commit, not the head.
+**The eleven runs**, with `pass-17of22`'s whole-job time in each. "Commit tested" is the one
+the checkout step logged: for a pull request, its merge commit.
 
-| Run | Event | Head | `pass-17of22` (s) |
-| --- | --- | --- | --- |
-| `49066014486` | `pull_request` | `b3d2888` | 814 |
-| `49067259730` | `workflow_dispatch` | `7a88ae0` | 695 |
-| `49068277573` | `workflow_dispatch` | `e0ef70b` | 865 |
-| `49069784853` | `pull_request` | `f2302d0` | 729 |
-| `49100169023` | `pull_request` | `4a99bad` | 651 |
-| `49101536950` | `pull_request` | `fbbd2ad` | 1000 |
-| `49661685796` | `pull_request` | `fbbd2ad` | 1018 |
-| `49669348897` | `pull_request` | `23f2ebb` | 830 |
-| `49670131570` | `pull_request` | `169dba5` | 689 |
-| `49672180618` | `pull_request` | `c43f9ec` | 637 |
-| `49675910377` | `pull_request` | `9fd59fc` | 884 |
+| Run | Event | Head | Commit tested | `pass-17of22` (s) |
+| --- | --- | --- | --- | --- |
+| `49066014486` | `pull_request` | `b3d2888` | merge `78f2491` | 814 |
+| `49067259730` | `workflow_dispatch` | `7a88ae0` | the head | 695 |
+| `49068277573` | `workflow_dispatch` | `e0ef70b` | the head | 865 |
+| `49069784853` | `pull_request` | `f2302d0` | merge `6b8aec8` | 729 |
+| `49100169023` | `pull_request` | `4a99bad` | merge `e8c1cc8` | 651 |
+| `49101536950` | `pull_request` | `fbbd2ad` | merge `3904057` | 1000 |
+| `49661685796` | `pull_request` | `fbbd2ad` | merge `a140bd0` | 1018 |
+| `49669348897` | `pull_request` | `23f2ebb` | merge `25e11e2` | 830 |
+| `49670131570` | `pull_request` | `169dba5` | merge `b92ea22` | 689 |
+| `49672180618` | `pull_request` | `c43f9ec` | merge `4134e57` | 637 |
+| `49675910377` | `pull_request` | `9fd59fc` | merge `3c13b3f` | 884 |
 
 **What a cost-aware cut would give**, from T48's 44 single-property times at `328b143`
 (one Mac, 5197 s in all, the dearest 298 s), summing each shard:
@@ -272,8 +272,8 @@ the run was for; a pull request's run tests the merge commit, not the head.
 | Positional cut, slowest shard (s) | 520 | 528 | 612 | 397 | 446 | 374 |
 | Dearest first, each to the lightest shard, slowest shard (s) | 354 | 319 | 298 | 298 | 298 | 298 |
 
-`pass-17of22` is the positional cut's slowest shard there (397 s) and CI's too. These are
-sums of times alone, not shard runs.
+`pass-17of22` is the positional cut's slowest shard there (397 s), and was the slowest leg in
+seven of the eleven CI runs. These are sums of times alone, not shard runs.
 
 ### Stop 1's ruling (step 2)
 
@@ -463,8 +463,8 @@ The maintainer approved each run by name on 2026-12-15: one dispatch on the tick
 648 s. Step 4 had set the line at 637 s, so the figures went to the maintainer. That line was
 `pass-17of22`'s best time, not the slowest leg of any run: the slowest leg of the eleven
 positional runs took 695 to 1018 s (median 814 s), and 648 s is under all of them. The 22 pass
-legs' verify steps summed to 7889 s, against 7328 to 8308 s in those runs, so a fast runner
-does not explain it. The ruling: "Keep the cost cut (Recommended)".
+legs' verify steps summed to 7889 s, against 7328 to 8308 s in those runs, so the run as a
+whole was not a fast one; that does not rule out a fast runner on one leg. The ruling: "Keep the cost cut (Recommended)".
 
 **A second reading, taken after that ruling.** The negative control ran the same model and cut.
 Its slowest leg, `pass-2of22`, took 713 s: under the positional median, and not under the best
@@ -523,6 +523,31 @@ twice. Nor has a real overrun of 1170 s been seen since the change.
 
 The lowered limit never reached the ticket branch. `t67-ctl-ceiling` was deleted on GitHub
 after the retry, which removes the throwaway commit in place of a revert.
+
+### Closing review (T67-2)
+
+- **Reviewer.** Codex with `-m gpt-6.2-sol`, read-only, both lenses in one run, over
+  `c1f231d..4764104` less the T78 merge. A step 5 check of the fixes and of step 4's record,
+  not a second §14 round: T67-1 had no valid high finding.
+- **Triage and fixes.** By the manager inline, not by a separate subagent as §14 asks at size
+  M. Nothing was rejected, and the tests it changed are the builder's. The findings are in
+  `ai_tmp/review/T67-2/last-both.md`.
+- **Counts.** 10 findings, all valid, none high.
+
+| Finding | Severity | Reason | Outcome |
+| --- | --- | --- | --- |
+| B01 | medium | A block `run:` could rewrite the start time unseen by the workflow test. | Fixed: both jobs refuse a block `run:` |
+| B02 | medium | The workflow test accepted `\|\| true` after the join. | Fixed: the part and join steps are pinned exactly |
+| B03 | medium | The test read a property inside a block comment as part of the model. | Fixed: block comments are dropped |
+| B04 | low | No test held the source order inside one shard. | Fixed: test added |
+| B05 | low | A quoted or commented duplicate in the matrix passed. | Fixed: each entry must be a bare part name |
+| B06 | low | An unusable `TMPDIR` let Python choose a directory the gate never checked. | Fixed in `scripts/check-quint.sh` |
+| C01 | medium | The last gate was still to run. | Step 5, below |
+| C02 | low | The record ruled out a fast runner, which a sum over runners cannot. | Fixed in step 4's notes |
+| C03 | low | The pull requests' runs named heads, not the merges they tested. | Fixed: read from the checkout logs |
+| C04 | low | Two sentences were stale. | Fixed |
+
+B01 to B05 were each reproduced on a scratch copy after the fix, and each failed the suite.
 
 ### Verification output (step 5)
 

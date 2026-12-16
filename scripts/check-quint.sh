@@ -94,7 +94,10 @@ count=${#marks}
 # only; unrelated tests such as `test_ci_quint_exempt.py` run under their own
 # recipes). They start the runner, which refuses a temporary directory inside a
 # Git worktree, so that is said here first: the failure would otherwise read as
-# a broken test.
+# a broken test. One that is no writable directory is refused first, since Python
+# would pass over it to TEMP, TMP or another directory this never checked.
+[ -d "${TMPDIR:-/tmp}" ] && [ -w "${TMPDIR:-/tmp}" ] ||
+    fail "the temporary directory ${TMPDIR:-/tmp} is not a writable directory; set TMPDIR to one outside any worktree"
 if env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     git -C "${TMPDIR:-/tmp}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

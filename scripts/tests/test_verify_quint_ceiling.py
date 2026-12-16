@@ -40,6 +40,31 @@ CEILING_STEPS = {
         "run": 'just check-quint-ceiling quint "$RUNNER_TEMP/quint-job-start"',
     },
 }
+VERIFY_STEPS = {
+    "quint-part": {
+        "run": 'just verify-quint-part "$PART" "$RUNNER_TEMP"',
+        "env": {"PART": "${{ matrix.part }}"},
+    },
+    "quint": {"run": 'just verify-quint-join "$RUNNER_TEMP/quint-receipts"'},
+}
+
+
+def matrix_parts(text):
+    """Return quint-part's matrix entries, refusing any line not written `- <part>`."""
+    block = re.search(r"(?ms)^        part:\n(.*?)^    steps:$", text)
+    if block is None:
+        raise AssertionError("no quint-part matrix found")
+    parts = []
+    for line in block.group(1).splitlines():
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        entry = re.fullmatch(r"          - (pachinko_[a-z0-9_]+\.[a-z0-9-]+)", line)
+        if entry is None:
+            raise AssertionError(f"matrix line is not a bare part name: {line!r}")
+        parts.append(entry.group(1))
+    if len(parts) != len(set(parts)):
+        raise AssertionError("a quint-part matrix entry is listed twice")
+    return parts
 
 
 def run_helper(*args):
@@ -67,6 +92,8 @@ def extract_model_properties(path):
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     body = text.split("module pachinko_walk", 1)[0]
+    # Quint parses no definition inside a block comment, so neither does this.
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.DOTALL)
     props = []
     for match in re.finditer(
         r"^\s*val\s+([A-Z][A-Za-z0-9_]*|effect_[A-Za-z0-9_]+)\s*=", body, re.MULTILINE
@@ -196,6 +223,11 @@ def validate_ci_ceiling_wiring(text):
         if len(steps) < 3:
             raise AssertionError(f"{job_name} has too few steps: {len(steps)}")
 
+        blocks = [i for i, step in enumerate(steps) if step.get("run", "")[:1] in ("|", ">")]
+        if blocks:
+            # parse_workflow_job reads one-line runs alone, so a block would hide its text.
+            raise AssertionError(f"{job_name}: steps {blocks} use a block run; keep each to one line")
+
         if steps[0] != START_STEP:
             raise AssertionError(f"{job_name} first step must be {START_STEP!r}, got {steps[0]!r}")
         if steps[-1] != CEILING_STEPS[job_name]:
@@ -232,7 +264,7 @@ def validate_ci_ceiling_wiring(text):
                     f"quint-part upload-artifact must set overwrite: true, got {upload_with!r}"
                 )
             verify_indices = [
-                i for i, step in enumerate(steps) if "just verify-quint-part" in step.get("run", "")
+                i for i, step in enumerate(steps) if step == VERIFY_STEPS[job_name]
             ]
             clean_indices = [
                 i for i, step in enumerate(steps) if step.get("run", "") == "just check-clean"
@@ -241,7 +273,7 @@ def validate_ci_ceiling_wiring(text):
                 raise AssertionError("quint-part must run verify-quint-part, check-clean, then upload-artifact")
         else:
             join_indices = [
-                i for i, step in enumerate(steps) if "just verify-quint-join" in step.get("run", "")
+                i for i, step in enumerate(steps) if step == VERIFY_STEPS[job_name]
             ]
             clean_indices = [
                 i for i, step in enumerate(steps) if step.get("run", "") == "just check-clean"
@@ -396,9 +428,12 @@ class TestCiWorkflowCeilingWiring(unittest.TestCase):
         with open(CI_WORKFLOW, encoding="utf-8") as handle:
             text = handle.read()
         validate_ci_ceiling_wiring(text)
-        parts = re.findall(r"(?m)^          - (pachinko_walk\.\S+)$", text)
+        parts = matrix_parts(text)
         self.assertTrue(parts, "no quint-part matrix entry found")
-        self.assertEqual(len(parts), len(set(parts)), "a quint-part matrix entry is listed twice")
+        line = f"          - {parts[0]}\n"
+        for again in (line, f"          - '{parts[0]}'\n", f"          - {parts[0]} # again\n"):
+            with self.subTest(again=again), self.assertRaises(AssertionError):
+                matrix_parts(text.replace(line, line + again, 1))
 
     def test_ci_wiring_validator_catches_regressions(self):
         good = """jobs:
@@ -441,6 +476,15 @@ class TestCiWorkflowCeilingWiring(unittest.TestCase):
         mutants = [
             ("leg ceiling || true", good.replace(leg_run, leg_run + " || true")),
             ("join ceiling echoed", good.replace(join_run, "run: echo '" + join_run[5:] + "'")),
+            ("join || true", good.replace('quint-receipts"\n', 'quint-receipts" || true\n')),
+            ("part || true", good.replace('"$PART" "$RUNNER_TEMP"\n', '"$PART" "$RUNNER_TEMP" || true\n')),
+            ("start time refreshed in a block", good.replace(
+                "      - name: Check job elapsed ceiling\n",
+                "      - run: |\n"
+                '          date +%s > "$RUNNER_TEMP/quint-job-start"\n'
+                "      - name: Check job elapsed ceiling\n",
+                1,
+            )),
             ("start time refreshed", good.replace(
                 "      - name: Check job elapsed ceiling\n",
                 '      - run: date +%s > "$RUNNER_TEMP/quint-job-start"\n'
@@ -667,6 +711,19 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout)
             self.assertEqual(read_lines(os.path.join(out_dir, "1")), ["Z"])
             self.assertEqual(read_lines(os.path.join(out_dir, "2")), ["A"])
+
+            # Within one shard too, whatever the costs.
+            one_dir = os.path.join(tmp, "one")
+            os.mkdir(one_dir)
+            res = run_helper("cut", "--costs", costs_file, props_file, "1", one_dir)
+            self.assertEqual(res.returncode, 0, res.stdout)
+            self.assertEqual(read_lines(os.path.join(one_dir, "1")), ["Z", "A"])
+
+    def test_model_properties_leave_out_block_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = os.path.join(tmp, "pachinko.qnt")
+            write_text(model, "  val A = true\n/*\n  val B = true\n*/\n  val C = true\n")
+            self.assertEqual(extract_model_properties(model), ["A", "C"])
 
     def test_real_property_costs_table_cuts_the_real_model(self):
         # No count, cost or sum is pinned: decision 0031 lets a property stay
