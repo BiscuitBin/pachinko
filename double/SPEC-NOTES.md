@@ -1560,7 +1560,8 @@ S016 and S022 lost the `impl-choice` label and the three notes keep their place 
     (`is_whole_int` in `model.py`). Any other value breaks its field's bound, with no
     conversion: a fraction, an integral float such as `2.0`, `True`, `inf`, `nan`, `None`,
     `"5"` or a `timedelta`. `ConfigRefused.invariants` holds only the broken bounds' names,
-    and the message then names each such field and its value too, such as
+    and the message then names each such field and its value too (its `repr`, or its type
+    when `repr` raises), such as
     `the config breaks PullBatchPositive (max_pull_batch is 1.5, not a whole number)`.
     When every value is a whole number the message names the bounds alone.
   - The message therefore says more than `StartRefusals`, which lists the broken bounds

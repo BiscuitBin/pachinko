@@ -55,6 +55,17 @@ def rank_text(rank: int) -> str:
     return f"{'-' if rank < 0 else ''}<{rank.bit_length()}-bit integer>"
 
 
+def value_text(value: object) -> str:
+    """A config value as a refusal or a witness names it: a whole number as `rank_text`
+    gives it, and any other value by its `repr`, or by its type's name when `repr`
+    raises, as it does for a `Fraction` with more digits than Python's int-to-str
+    limit. So naming a value never prevents the refusal."""
+    try:
+        return rank_text(value) if is_whole_int(value) else repr(value)
+    except Exception:
+        return f"<unprintable {type(value).__name__}>"
+
+
 class PocketStatus(StrEnum):
     QUEUED = "queued"
     LEASED = "leased"

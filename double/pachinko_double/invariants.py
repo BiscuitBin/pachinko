@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from itertools import permutations
 
 from .inspection import Snapshot
-from .model import LeaseStatus, Mark, PocketStatus, RecordStatus, is_whole_int, rank_text, valid_rank
+from .model import LeaseStatus, Mark, PocketStatus, RecordStatus, is_whole_int, rank_text, valid_rank, value_text
 
 type Check = Callable[[Snapshot], Iterator[str]]
 
@@ -234,31 +234,31 @@ def _ended_after_grant(s: Snapshot) -> Iterator[str]:
 @invariant("ExpiryLimitPositive")
 def _expiry_limit_positive(s: Snapshot) -> Iterator[str]:
     if not (is_whole_int(s.config.max_consecutive_expiries) and s.config.max_consecutive_expiries >= 1):
-        yield f"max_consecutive_expiries is {s.config.max_consecutive_expiries!r}"
+        yield f"max_consecutive_expiries is {value_text(s.config.max_consecutive_expiries)}"
 
 
 @invariant("PullBatchPositive")
 def _pull_batch_positive(s: Snapshot) -> Iterator[str]:
     if not (is_whole_int(s.config.max_pull_batch) and s.config.max_pull_batch >= 1):
-        yield f"max_pull_batch is {s.config.max_pull_batch!r}"
+        yield f"max_pull_batch is {value_text(s.config.max_pull_batch)}"
 
 
 @invariant("LeaseTtlNonNegative")
 def _lease_ttl_non_negative(s: Snapshot) -> Iterator[str]:
     if not (is_whole_int(s.config.lease_ttl) and s.config.lease_ttl >= 0):
-        yield f"lease_ttl is {s.config.lease_ttl!r}"
+        yield f"lease_ttl is {value_text(s.config.lease_ttl)}"
 
 
 @invariant("SupersededTtlNonNegative")
 def _superseded_ttl_non_negative(s: Snapshot) -> Iterator[str]:
     if not (is_whole_int(s.config.superseded_ttl) and s.config.superseded_ttl >= 0):
-        yield f"superseded_ttl is {s.config.superseded_ttl!r}"
+        yield f"superseded_ttl is {value_text(s.config.superseded_ttl)}"
 
 
 @invariant("DeadLetterTtlNonNegative")
 def _dead_letter_ttl_non_negative(s: Snapshot) -> Iterator[str]:
     if not (is_whole_int(s.config.dead_letter_ttl) and s.config.dead_letter_ttl >= 0):
-        yield f"dead_letter_ttl is {s.config.dead_letter_ttl!r}"
+        yield f"dead_letter_ttl is {value_text(s.config.dead_letter_ttl)}"
 
 
 # Lease ids and uniqueness ------------------------------------------------
