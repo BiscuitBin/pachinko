@@ -82,6 +82,10 @@ snapshot.
 | T60 | Land slash-delimited record names, `InvalidRecordName` and `PUT /records/{*name}` across decision 0030, the specification, Quint model, library, service, double and catalog (T53, ruled) | `T60-record-names-and-put-route.md` | T48, T52, T53 | none | todo |
 | T67 | Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check (drafted by T48 at its Stop 2) | `T67-quint-leg-ceiling.md` | T56 | none | todo |
 | T68 | Run the Quint verification locally only for Quint work: one recipe decides, and the agent rules and tickets use it (decision 0028 amended) | `T68-quint-verify-only-for-quint-work.md` | T56 | none | todo |
+| T69 | Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer | `T69-distributed-tracing-research.md` | none | none | done |
+| T70 | Land per-version W3C trace_context propagation (Option C) across the specification, Quint model, library, double, service, catalog and handbook (draft, held for T71) | `T70-trace-context-propagation.md` | T60, T71 | none | todo |
+| T71 | Review the distributed tracing research and decide what, if anything, to do with it | `T71-review-tracing-research.md` | T69 | none | todo |
+| T72 | Take a JSON object and nothing else: every request body, and every row of a batch, refuses a positional array with 400 bad_request | `T72-object-only-bodies.md` | none | none | done |
 | T78 | Refuse non-whole-number config values in the Python double | `T78-config-whole-numbers.md` | none | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
@@ -113,17 +117,20 @@ from T35 above, T49 implements T40's decision 0023 ruling, and T39 and T47 wait 
 and T49; T44 (feeding T48) and T45 depend on no ticket. T50, T51 and T52 land decision
 0025, T43's ruled record, one after the other; T53 explores a note of the
 maintainer's that T43 set apart, and T60 lands T53's ruling of 2026-12-10 (decision
-0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record:
+0030) after T48, T52 and T53. T55 lands decision 0026, T42's ruled record. T69 researches
+distributed tracing, T71 reviews the research results to decide what (if anything) to do
+with them, and T70 is a draft held on T60 and T71:
 
 ```text
 T41 ── T42 ── T55
 T43 ─┬─ T46
      ├─ T47
      ├─ T48 ──────────────┐
-     ├─ T50 ── T51 ── T52 ┼─ T60
-     └─ T53 ──────────────┘
-T44 ── T48
-T45 ── T54
+     ├─ T50 ── T51 ── T52 ┼─ T60 ─┬─ T70
+     └─ T53 ──────────────┘       │
+T44 ── T48                        │
+T45 ── T54                        │
+T69 ── T71 ───────────────────────┘
 ```
 
 The graph was acyclic: T00, then six wave-1 lanes, then T11, then wave 2, then T19 and
