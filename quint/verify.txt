@@ -33,9 +33,11 @@ pachinko_walk pass-shards=22
 # than patches). The recipe cuts the instance's sorted mutant slugs by position
 # (`((j - 1) mod M) + 1`): changing the shard count keeps the full roster
 # unchanged, while adding a patch extends the roster and moves later ones to
-# other shards. Set to 3 on 2026-12-12 (T56, Stop 1
-# and Stop 2, implementing QM17): with 28 mutants taking 23 to 50 s each in CI,
-# one mutants leg took up to 1028 s and 3 shards split them 10, 9 and 9 well
-# under the pass legs (decision 0022). Moving this count moves the `quint-part`
-# matrix in `.github/workflows/ci.yml` with it.
-pachinko_walk mutant-shards=3
+# other shards. Set to 3 on 2026-12-12 (T56, Stop 1 and Stop 2, implementing
+# QM17): with 28 mutants taking 23 to 50 s each in CI, one mutants leg took up
+# to 1028 s and 3 shards split them 10, 9 and 9 well under the pass legs. Kept
+# at 4 for QM23 on 2026-12-15 (R10, with 33 mutants after T52 and QM23): locally
+# on the merged model, the shard holding qm23-release-frees-other-leases took
+# 545 s at 3 shards, 493 s at 4 and 557 s at 5 (decision 0022). Moving this
+# count moves the `quint-part` matrix in `.github/workflows/ci.yml` with it.
+pachinko_walk mutant-shards=4

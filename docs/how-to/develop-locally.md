@@ -162,7 +162,8 @@ smolvm command: install, delete this worktree's machines, purge.
 The Quint CLI is pinned in `tools/quint/` and installed into the worktree by
 `just initialize`, or on its own by `just install-quint`, which reaches the network
 ([decision 0021](../decisions/0021-project-managed-quint-cli.md)). `just check` needs it:
-gate 21, `just check-quint`, typechecks every module under `quint/` with it, so a worktree
+gate 21, `just check-quint`, typechecks every module under `quint/` with it and runs the
+offline helper unit tests under `scripts/tests/`, so a worktree
 that has no CLI, or one that is not the pinned version, fails `just check` until
 `just install-quint` has run there.
 
@@ -184,13 +185,14 @@ purpose after any step, and its counterexample shows that the instance's `init` 
 ran. The model declares nothing with Quint's `invariant` qualifier, so a `verify` of it
 checks only the properties named on its command line, and a run that names none checks
 for deadlocks alone. No gate in `just check` runs `verify`: `just check-quint` proves
-only that the modules typecheck.
+only that the modules typecheck and the offline helper unit tests pass.
 
 `just verify-quint` runs the model's checks in full: for each instance at the bound
 `quint/verify.txt` gives it, the canary run, the pass over every property, cut into as
 many runs as that file says (one if it does not say) and refused unless each property is
-in exactly one, and each rule's witness, then each mutant under `quint/mutants/`, ending
-in the join over its own temporary receipt (`1 receipt`). One part can also run in its
+in exactly one, and each rule's witness, then each mutant under `quint/mutants/` shard by
+shard, ending in the join over its own temporary receipt (`1 receipt`). One part can also
+run in its
 own process with `just verify-quint-part <part> <receipts>`, which writes a receipt and
 ends `a receipt, not a verdict`, and `just verify-quint-join <receipts>` checks every
 receipt against the model, bounds and scripts and prints the verdict without running

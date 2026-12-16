@@ -516,11 +516,13 @@ check-specs:
 analyse-specs:
     bg-run-allium analyse
 
-# Gate 21: every Quint module under quint/ typechecks with the pinned CLI
-# (decision 0022). The script first holds the installed CLI to the version
-# tools/quint/package.json pins, and fails when quint/ holds no .qnt file.
-# Offline and read-only. It runs no `verify`, so a green gate says nothing about
-# what the model checks. A fresh worktree needs `just install-quint` first.
+# Gate 21: every Quint module under quint/ typechecks with the pinned CLI and
+# the offline Quint helper unit tests (`test_verify_quint*.py`, excluding
+# `test_ci_quint_exempt.py`) under scripts/tests/ pass (decision 0022). The
+# script first holds the installed CLI to the version tools/quint/package.json
+# pins, and fails when quint/ holds no .qnt file. Offline and read-only. It
+# runs no `verify`, so a green gate says nothing about what the model checks. A
+# fresh worktree needs `just install-quint` first.
 check-quint:
     sh scripts/check-quint.sh
 
@@ -530,9 +532,12 @@ check-quint:
 # property is in exactly one, and one run per witness, then each mutant under
 # <dir>/mutants/ caught by the property it names, shard by shard as its
 # mutant-shards line says (one without a line for an instance with patches);
-# then writes whole.receipt in its temporary directory and ends in the same
-# join over it. Each `verify` runs on a free port the OS assigns, never 8822.
-# The `@` keeps every printed line starting `verify-quint:`. A <dir> other than
+# hashes the four fixed inputs before `quint parse` and before reading
+# `<dir>/verify.txt` and every patch before reading its header, re-checks fixed
+# digests, patch digests and (last) the `<dir>/mutants/` listing right before
+# writing whole.receipt in its temporary directory, and ends in the same join
+# over it. Each `verify` runs on a free port the OS assigns, never 8822. The
+# `@` keeps every printed line starting `verify-quint:`. A <dir> other than
 # quint is a scratch copy, and only a run on quint is evidence. Offline; in the
 # worktree it writes only Apalache's ignored _apalache-out/, and its scratch
 # copies go in a temporary directory under $TMPDIR that it removes. Slow, so
@@ -545,20 +550,27 @@ verify-quint dir="quint":
 # One part of `verify-quint` in its own process (decision 0022): a pass shard
 # `<instance>.pass-<k>of<N>` (whole canary first, then shard k), `<instance>.witnesses`,
 # or a mutant shard `<instance>.mutants-<k>of<M>` (shard k of M of the sorted
-# slugs naming that instance; reads every patch's header and runs the NUL check
-# across `<dir>/mutants/`, then applies, compares, typechecks and runs only its
-# own shard's patches). Writes `<receipts>/<part>.receipt` atomically only if
-# every run passes, never overwriting an existing file, and ends
-# `a receipt, not a verdict`. Each `verify` runs on a free port the OS assigns,
-# never 8822. Offline; `<receipts>` is a directory outside the tracked tree.
-# CI's `quint-part` matrix job runs one leg per part and uploads each receipt.
+# slugs naming that instance; hashes every patch before reading its header,
+# reads every patch's header and runs the NUL check across `<dir>/mutants/`,
+# then applies, compares, typechecks and runs only its own shard's patches).
+# Hashes the four fixed inputs before `quint parse` and before reading
+# `<dir>/verify.txt`, and re-checks them (plus that shard's patch digests and,
+# last, the `<dir>/mutants/` listing for a mutants part) right before writing
+# `<receipts>/<part>.receipt` atomically only if every run passes, never
+# overwriting an existing file, and ends `a receipt, not a verdict`. Each
+# `verify` runs on a free port the OS assigns, never 8822. Offline; `<receipts>`
+# is a directory outside the tracked tree. CI's `quint-part` matrix job runs
+# one leg per part and uploads each receipt.
 # Needs `just install-quint`, `just install-apalache` and `just install-quint-evaluator`.
 verify-quint-part part receipts dir="quint":
     @sh scripts/verify-quint.sh --part "$1" "$2" "$3"
 
-# The join over receipts written by `verify-quint-part` (decision 0022): runs
-# static checks of the model, `<dir>/verify.txt` and each patch's header and NUL
-# check, derives every expected part and run from them (never from a receipt),
+# The join over receipts written by `verify-quint-part` (decision 0022): hashes
+# the four fixed inputs before `quint parse` and before reading `<dir>/verify.txt`
+# and every patch before reading its header, runs static checks of the model,
+# `<dir>/verify.txt` and each patch's header and NUL check, derives every
+# expected part and run from them (never from a receipt), re-checks the four
+# fixed digests, every patch's digest and (last) the `<dir>/mutants/` listing,
 # and prints `verified in` only if `<receipts>` proves every property, witness
 # and mutant ran once under its own shard and each pass receipt ran its
 # instance's whole canary first, on this model, bounds, scripts and patches. A

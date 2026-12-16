@@ -73,11 +73,21 @@
 #   `runner <sha256>`, `helper <sha256>`, then one or more `part <name>`
 #   sections (`canary`, `pass`, `witness`, `mutant` lines under the part that
 #   ran them; a `pass` line carries the exact names given to its run), and
-#   `seconds <n>` last. Digests are taken in static checks before the first
-#   run. A failed or interrupted process leaves no receipt: if a part fails or
-#   is signaled after publishing, it removes its own receipt and reports if
-#   removal fails, without touching a pre-existing receipt. A receipt is the
-#   recipe's own statement, not proof against hand-forging.
+#   `seconds <n>` last. The four fixed digests (`model`, `bounds`, `runner`,
+#   `helper`) are taken before `quint parse` and before `verify.txt` is read,
+#   and every patch is hashed before `read_mutant_headers` reads it (pass and
+#   witnesses parts still read no patch). Just before every `write-receipt`
+#   (part and whole) and before the join prints its verdict, `recheck_inputs`
+#   computes the four fixed digests again, and in the whole run, in a mutants
+#   part and in the join it also re-computes the digests of the patches used
+#   and (last) lists `mutants/` again; if any file or directory listing changed,
+#   disappeared or stopped being a regular file, the recipe fails naming that
+#   file or directory and writes no receipt or verdict. An edit made and undone
+#   during a run stays accepted, by ruling. A failed or interrupted process
+#   leaves no receipt: if a part fails or is signaled after publishing, it
+#   removes its own receipt and reports if removal fails, without touching a
+#   pre-existing receipt. A receipt is the recipe's own statement, not proof
+#   against hand-forging.
 # - Join (point 1): runs the static checks of the model, the bounds and each
 #   patch's header (and NUL check) itself, derives every expected part and run
 #   from them (never from a receipt), and checks in fixed order: (0) directory
@@ -91,7 +101,9 @@
 #   order; a receipt's canary for an instance under its first pass part and
 #   before its pass line; each mutants part holds only its own shard's slugs);
 #   (6) total run count equals one canary per receipt with a pass line per
-#   instance, plus pass shards, witnesses and mutants.
+#   instance, plus pass shards, witnesses and mutants; and rechecks the four
+#   fixed digests, every patch digest and (last) the `mutants/` listing before
+#   printing the closing summary and `verified in`.
 #
 # The directory is refused if it is itself a symbolic link, and so is
 # verify.txt; a patch is refused if it holds a NUL byte (checked across all
@@ -908,10 +920,40 @@ mutant_expected_of() {
     fail "found no expectation for mutant $1 in $tmp/mutants.expected"
 }
 
-# build_mutants_expected: hashes every patch and writes `<slug> <inst> <prop> <sha256>`
-# to $tmp/mutants.expected.
-build_mutants_expected() {
+# hash_mutant_patches: hashes every patch listed in $tmp/mutants.list before
+# read_mutant_headers reads any patch file.
+hash_mutant_patches() {
     helper patch-digests "$dir/mutants" "$tmp/mutants.list" "$tmp/mutants.digests"
+}
+
+# check_mutants_list: lists $dir/mutants again with the helper's mutants
+# subcommand and fails naming $dir/mutants if the patch list changed.
+check_mutants_list() {
+    helper mutants "$dir/mutants" "$tmp/mutants.list.recheck"
+    if cmp -s "$tmp/mutants.list" "$tmp/mutants.list.recheck"; then
+        return 0
+    else
+        cml_st=$?
+        [ "$cml_st" -eq 1 ] ||
+            fail "cmp could not compare $tmp/mutants.list with $tmp/mutants.list.recheck (status $cml_st)"
+    fi
+    fail "$dir/mutants changed while the recipe ran"
+}
+
+# recheck_inputs [slugs-file]: re-computes the four fixed digests and, when
+# <slugs-file> is non-empty, the digests of those patches and (last) the
+# listing of $dir/mutants; fails naming the changed file or directory.
+recheck_inputs() {
+    helper check-digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
+    if [ -n "${1:-}" ]; then
+        helper check-patch-digests "$dir/mutants" "$1" "$tmp/mutants.digests"
+        check_mutants_list
+    fi
+}
+
+# build_mutants_expected: joins $tmp/mutants.headers and $tmp/mutants.digests
+# into `<slug> <inst> <prop> <sha256>` lines in $tmp/mutants.expected.
+build_mutants_expected() {
     : >"$tmp/mutants.expected"
     while IFS= read -r mh_line <&3 && IFS= read -r md_line <&4; do
         mh_slug=${mh_line%% *}
@@ -929,6 +971,7 @@ build_mutants_expected() {
 # parse and same static checks on every patch listed in <slugs-file>.
 check_mutant_patches() {
     cmp_slugs=$1
+    cmp_checked=0
     printf 'quint/pachinko.qnt\n' >"$tmp/numstat.expected"
     while IFS= read -r slug <&3; do
         mutant_header_of "$slug"
@@ -1005,7 +1048,10 @@ check_mutant_patches() {
             say "  in $patch"
             exit 1
         fi
+        cmp_checked=$((cmp_checked + 1))
     done 3<"$cmp_slugs"
+    lines "$cmp_slugs"
+    [ "$cmp_checked" -eq "$n" ] || fail "checked $cmp_checked patches, not the $n in $cmp_slugs"
 }
 
 # print_instance_roster <instance> <bound>: prints the instance's property line.
@@ -1185,6 +1231,7 @@ finish_join() {
     done 3<"$tmp/join.out"
     [ -n "$join_runs" ] && [ -n "$join_receipts" ] && [ -n "$join_secs" ] ||
         fail "join output in $tmp/join.out is incomplete"
+    recheck_inputs "$tmp/mutants.list"
 
     while IFS= read -r line <&3; do
         inst=${line%% *}
@@ -1234,6 +1281,15 @@ model=$dir/pachinko.qnt
 [ -e "$model" ] || [ -L "$model" ] || fail "$model: pachinko.qnt is missing"
 # Every entry of the directory, hidden ones too: pachinko.qnt and no other .qnt.
 helper files "$dir"
+bounds=$dir/verify.txt
+# The file itself, as the directory and the model are: a link could give the
+# bounds of a file outside the directory.
+[ ! -L "$bounds" ] || fail "$bounds is a symbolic link: the bounds are a file of $dir itself"
+[ -f "$bounds" ] || fail "$bounds is missing"
+# Compute the four fixed digests before reading the model or bounds, so any
+# lasting edit after the first read fails the recheck before write-receipt or
+# the join verdict.
+helper digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
 
 quint_step "$tmp/parse.log" "$model does not parse" parse "$model" --out="$tmp/model.json"
 helper lists "$tmp/model.json" "$tmp/lists"
@@ -1250,11 +1306,6 @@ p=$n
 # verify.txt: `#` lines and blank lines dropped, each other line by its number.
 # A last line with no newline is read like any other. A NUL byte fails first,
 # since `read` drops it, and a row could vanish or lose its tail.
-bounds=$dir/verify.txt
-# The file itself, as the directory and the model are: a link could give the
-# bounds of a file outside the directory.
-[ ! -L "$bounds" ] || fail "$bounds is a symbolic link: the bounds are a file of $dir itself"
-[ -f "$bounds" ] || fail "$bounds is missing"
 tr -d '\000' <"$bounds" >"$tmp/bounds.nonul" || fail "cannot read $bounds"
 if cmp -s "$tmp/bounds.nonul" "$bounds"; then
     :
@@ -1366,9 +1417,6 @@ while IFS= read -r ms_line <&3; do
     fi
 done 3<"$tmp/mutant-shards.explicit"
 
-# Compute the four fixed digests in the static checks, before any run.
-helper digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
-
 if [ "$i" -eq 1 ]; then
     instances_word=instance
 else
@@ -1379,6 +1427,7 @@ counts="$i $instances_word, $p properties, $w witnesses, $m mutants"
 # --- mode dispatch ------------------------------------------------------------
 
 if [ "$mode" = join ]; then
+    hash_mutant_patches
     read_mutant_headers
     prepare_mutant_shards
     build_mutants_expected
@@ -1446,6 +1495,7 @@ if [ "$mode" = part ]; then
     [ -n "$part_kind" ] || fail "$part is not a part of $dir"
 
     if [ "$part_kind" = mutants ]; then
+        hash_mutant_patches
         read_mutant_headers
         prepare_mutant_shards
         if ! mutant_shard_count "$part_inst" ||
@@ -1502,6 +1552,11 @@ if [ "$mode" = part ]; then
         fail "$part: made $runs runs, not the $expected_part_runs that this part needs"
     t_end=$(date +%s) || fail "cannot read the clock"
     part_secs=$((t_end - t_start))
+    if [ "$part_kind" = mutants ]; then
+        recheck_inputs "$tmp/mutant-cut/$part_inst/$part_k"
+    else
+        recheck_inputs ''
+    fi
     publish_sig=''
     trap 'publish_sig=yes' HUP INT TERM PIPE
     [ -z "$publish_sig" ] || fail "stopped by signal before writing $part.receipt"
@@ -1519,6 +1574,7 @@ fi
 
 # --- whole mode ---------------------------------------------------------------
 
+hash_mutant_patches
 read_mutant_headers
 prepare_mutant_shards
 check_mutant_patches "$tmp/mutants.list"
@@ -1586,6 +1642,7 @@ expected=$((i * (1 + w) + pass_runs + m))
 [ "$runs" -eq "$expected" ] || fail "made $runs runs, not the $expected that $counts and $pass_runs pass shards need"
 t_end=$(date +%s) || fail "cannot read the clock"
 whole_secs=$((t_end - t_start))
+recheck_inputs "$tmp/mutants.list"
 mkdir "$tmp/receipts" || fail "cannot make $tmp/receipts"
 helper write-receipt "$tmp/receipts/whole.receipt" "$tmp/digests" "$tmp/receipt.body" "$whole_secs"
 finish_join "$tmp/receipts"

@@ -143,9 +143,32 @@ requires: []
 > (held by the HTTP tests), and both replays need a trace fixture that reaches each
 > refusal they compare. T52 records this here without editing the QM tickets.
 >
+> **Note of 2026-12-12.** QM23 added
+> `quint/mutants/qm23-release-frees-other-leases.patch`, naming
+> `HeldSetStableUntilLeaseEnds` on `pachinko_walk` (345 s alone on an arm64 Mac at
+> `5d4b9fb`), and the maintainer ruled no patch or follow-up ticket for the cap within a
+> lease, input digest rechecks before writing a receipt or printing a join verdict (R5),
+> and offline helper unit tests in gate 21 (R6). On QM23's branch before T52 and T56
+> merged (at 44 properties and 29 mutants, with `mutant-shards=4`), the CI job holding the
+> new mutant took 998 s and 845 s with setup in two runs, the slowest of the 27 in each.
+> See "The recipe" and "It is bounds, not proof."
+>
 > **Note of 2026-12-15.** With T52's four mutants added, T56's cut gives the three mutant
 > shards 11, 11 and 10 patches, and the join counts 87 runs across 26 receipts (66 runs and
 > 1 receipt whole).
+>
+> **Note of 2026-12-15 (QM23 merge, R10 and R11).** Merging QM23 with `quint-spec`
+> (`9fd59fc`, holding T56 and T52) brings the model to 1 instance, 11 rules, 47
+> properties, 11 witnesses and 33 mutants (28 distinct properties targeted, leaving 19 of
+> the 47 with none). Under R10, the maintainer kept `pachinko_walk mutant-shards=4` (9, 8,
+> 8 and 8 patches; locally on the merged model the shard holding
+> `qm23-release-frees-other-leases` took 545 s at 3 shards, 493 s at 4 and 557 s at 5),
+> giving 67 runs and 1 receipt whole and 88 runs across 27 receipts (22 pass shards, the
+> witnesses and 4 mutant shards) in the `quint-part` matrix and join. Under R11 (option A),
+> QM23's hash-first input digests and pre-receipt / pre-verdict rechecks (R5) and gate 21's
+> offline helper tests (R6, scoped to `test_verify_quint*.py` so `test_ci_quint_exempt.py`
+> runs only under gate 22, `just test-ci-changes`) were ported onto T56's runner and
+> helper.
 
 ## Context
 
@@ -269,8 +292,9 @@ through the same instance at the same bound. An error or a deadlock is not a cat
 and neither is a violation of another property; a pass through one instance says
 nothing of another. Gate 21, `just check-quint`, proves only that every module under
 `quint/` typechecks with the installed CLI, which it holds to the pin by the version
-the package records. The rest is `just verify-quint` (or its split into
-`just verify-quint-part` and `just verify-quint-join`), below, which CI runs in
+the package records, and that the offline unit tests in
+`scripts/tests/test_verify_quint_model.py` pass. The rest is `just verify-quint` (or its
+split into `just verify-quint-part` and `just verify-quint-join`), below, which CI runs in
 `quint-part` and `quint` and no `just check` gate does, so a green `just check` alone
 still says nothing about what the model verifies.
 
@@ -323,7 +347,7 @@ bound was lowered and no domain shrunk. Review holds the rule on
 lowering, not the recipe: a bound lowered further shows in the diff of
 `quint/verify.txt` and in the run's own lines, which print the bound. For each instance, at its bound, the recipe
 makes the canary run, the pass, in one run per shard, and one run per witness, then
-runs each mutant, each `verify` on a loopback port of its own
+runs each instance's mutants shard by shard, each `verify` on a loopback port of its own
 ([decision 0021](0021-project-managed-quint-cli.md) says how), and prints every run
 with its seconds and a last line with the counts.
 
@@ -351,7 +375,12 @@ with its seconds and a last line with the counts.
 - The mutants are the directory: every `*.patch` in `quint/mutants/` runs, and none
   lists them, so a deleted patch leaves one fewer, and zero fails. Any entry that is
   not a regular `*.patch` file fails, a subdirectory or a file under another name
-  included, so no patch is skipped in silence. A
+  included, so no patch is skipped in silence. Each instance's sorted patch slugs are
+  cut into as many mutant shards as its `mutant-shards` line says (1 without a line
+  where at least one patch names the instance; an explicit line for an instance no patch
+  names fails as more shards than patches) by the same positional `cut` and `partition`
+  guard the pass uses, so nobody lists a shard's members by hand and moving the count
+  changes time and never what is checked. A
   patch is cut with `diff -u` against `quint/pachinko.qnt`, with `a/quint/pachinko.qnt`
   and `b/quint/pachinko.qnt` as its two labels, under a three-line header naming what
   it breaks, one instance and one property, never `Canary`, none of the three ASCII
@@ -376,7 +405,8 @@ with its seconds and a last line with the counts.
   patches, with no canary and no pass; an instance no patch names has no mutants part, and
   an explicit `mutant-shards` line for it fails before cutting as more shards than patches).
   Every mutants part reads every patch's header and runs the NUL-byte check across
-  `mutants/`, then applies, compares, typechecks and runs only its own shard's patches.
+  `mutants/`, then applies, compares, typechecks and runs only its own shard's patches; a
+  pass part and a witnesses part read no patch.
   `just verify-quint-part <part> <receipts> [dir]` runs one
   part in a process of its own and writes `<receipts>/<part>.receipt` atomically only
   when every run of that part passes, never overwriting an existing receipt; a failed or
@@ -384,7 +414,15 @@ with its seconds and a last line with the counts.
   receipt records the SHA-256 digests of `pachinko.qnt`, `verify.txt`,
   `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, each part its process
   ran with its `canary`, `pass`, `witness` and `mutant` lines (each `mutant` carrying its
-  patch's SHA-256), and its elapsed seconds. `just verify-quint-join <receipts> [dir]`
+  patch's SHA-256), and its elapsed seconds. The four fixed files are hashed before
+  `quint parse` and before `verify.txt` is read, and every patch is hashed before
+  `read_mutant_headers` reads it (pass and witnesses parts still read no patch). Right
+  before every `write-receipt` (part and whole) and before the join prints its verdict,
+  the runner re-computes the four fixed digests and — in the whole run, in a mutants part
+  and in the join — the digests of the patches that process used and (last) the listing of
+  `mutants/`, failing naming the file or directory and writing no receipt or verdict if
+  any changed while the recipe ran. An edit made and undone during a run stays accepted,
+  by ruling. `just verify-quint-join <receipts> [dir]`
   runs the static checks of the model, the bounds and each patch's header and NUL check
   itself — using
   the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
@@ -510,6 +548,11 @@ stated `PublishRefusals_RankOutOfRange` both ways and appended `PublishRefusals_
 the property list with four answer-only mutants. Counted from the parsed model, it now has
 11 rules, 47 properties, 11 witnesses and 32 mutants (28 distinct properties targeted by
 the 32 mutants, leaving 19 of the 47 with none).
+
+Note of 2026-12-15: QM23 added `qm23-release-frees-other-leases`, targeting
+`HeldSetStableUntilLeaseEnds`. Counted from the parsed model, it now has 11 rules, 47
+properties, 11 witnesses and 33 mutants (still 28 distinct properties targeted, leaving
+19 of the 47 with none).
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under
@@ -657,20 +700,43 @@ each from `prev` and the ghosts: a batch with a record asks for `HoldRecord` in
 asks for `RequeueUnsettledRecord`. Without the first, a `guard_HoldRecord` that
 wrongly refused handed one key out twice under a lease with every property holding.
 
-It is bounds, not proof. A pass at six steps over three consumers says nothing about
-seven steps or four consumers, and nothing about the Rust: tying the model to the
-implementations is later work. From the empty start, six steps reach no state with
-two active leases, which takes seven: a publisher's join, two consumers' joins, two
-publishes and two claims. So the properties state, and the pass does not reach, a
-claim beside a leased pocket, a release beside another active lease, which takes
-eight, and a pull within a lease with more records queued than `max_pull_batch`,
-which takes seven. One run by hand at seven steps showed the last: `OldestFirst`
-reported a pull within a lease that ignored the cap, which six steps did not. Five
-properties were each run alone at seven steps, once and by hand, and each held:
-`OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
-`effect_ReleaseRequeuesPocket` and `HeldSetStableUntilLeaseEnds`, the last in 2126 s
-against about 140 s at six steps. No gate repeats those runs, and none went to eight
-steps.
+It is bounds, not proof. A pass at five steps over three consumers says nothing about
+six steps or four consumers, and nothing about the Rust: tying the model to the
+implementations is later work. Before T45 dropped joining, six steps reached no state
+with two active leases (seven needed: three joins, two publishes and two claims), a
+release beside another active lease needed eight, and a pull within a lease with more
+records queued than `max_pull_batch` needed seven; on that older model, one run by hand
+at seven steps showed `OldestFirst` reporting an uncapped pull within a lease, and five
+properties (`OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
+`effect_ReleaseRequeuesPocket` and `HeldSetStableUntilLeaseEnds`) each held alone at
+seven steps (the last in 2126 s against about 140 s at six steps), none going to eight.
+On the current model (`max-steps=5`, three record keys, `max_pull_batch = 2`):
+
+- **Counted from the guards alone:** two active leases take four steps (two publishes and
+  two claims), a claim beside a leased pocket takes four, a second consumer claiming a
+  released pocket takes four, and a release beside another active lease takes five (two
+  publishes, two claims and one release). Three active leases take six steps, outside the
+  bound. After T46 (`guard_PullClaimsFrontPocket` requires `limit >= 1`), claiming a
+  pocket holds at least one key, so at three record keys a leased pocket can hold at most
+  two queued records — never more than `max_pull_batch = 2`; even with four record keys,
+  reaching a pull within a lease with three queued records takes six steps, outside the
+  bound.
+- **What the recipe shows:** `quint/mutants/qm23-release-frees-other-leases.patch` (a
+  release freeing every active lease's held records) is caught by
+  `HeldSetStableUntilLeaseEnds` on `pachinko_walk` at five steps.
+- **What runs by hand showed (on one arm64 Mac; the recipe itself repeats the five-step
+  catch, and no gate repeats the others):** at `5d4b9fb`,
+  `HeldSetStableUntilLeaseEnds` alone on that patched copy was reported at five steps
+  (345 s) and held at four steps (37 s), while the unchanged model held it at five steps
+  (302 s); each of the 44 properties, run alone at four steps on the patched copy, held. At
+  `f965553`, `effect_ReleaseRequeuesPocket` also reported the same mutation on the model
+  at that commit at five steps, and `FiredMatchesGuards` held at five. For the cap within
+  a lease (the second
+  hunk of `qm05-batch-exceeds-cap` alone, at `5d4b9fb`), `OldestFirst` held for five steps
+  at `max_pull_batch = 2` (106 s); on a scratch copy with `max_pull_batch = 1`, the same
+  hunk was reported by `OldestFirst` at five steps (140 s) and held at four steps (23 s),
+  while the copy without the hunk held at five steps (135 s). On 2026-12-12 the
+  maintainer ruled no committed patch and no follow-up ticket for the cap within a lease.
 
 `prev` is a second copy of the state in every state, so the checker carries the state
 twice and a counterexample prints both.

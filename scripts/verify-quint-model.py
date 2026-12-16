@@ -1,7 +1,7 @@
 """Read the Quint model and receipts for `just verify-quint` (scripts/verify-quint.sh).
 
 Run as `python -I -B scripts/verify-quint-model.py <subcommand> ...`, on pixi's
-Python, by the runner alone. Standard library only. Ten subcommands:
+Python, by the runner alone. Standard library only. Twelve subcommands:
 
 - `lists <model.json> <out>`: reads the model `quint parse --out` wrote and
   writes to <out> the lines `instance <module>`, `rule <Rule>`,
@@ -35,6 +35,12 @@ Python, by the runner alone. Standard library only. Ten subcommands:
   and writes `<key> <sha256>` lines to <out>.
 - `patch-digests <mutants-dir> <slugs> <out>`: hashes `<mutants-dir>/<slug>.patch`
   with SHA-256 for each slug in <slugs> and writes `<slug> <sha256>` lines to <out>.
+- `check-digests <expected> <key> <path>...`: re-hashes each fixed file <path>
+  with SHA-256 and refuses, naming the file, if any differs from <expected> or
+  is no longer a readable regular file.
+- `check-patch-digests <mutants-dir> <slugs> <expected>`: re-hashes
+  `<mutants-dir>/<slug>.patch` for each slug in <slugs> and refuses, naming the
+  file, if any differs from <expected> or is no longer a readable regular file.
 - `write-receipt <dest> <digests> <body> <seconds>`: writes one complete receipt
   atomically to <dest> without overwriting an existing entry; refuses with
   `already holds` if <dest> already exists.
@@ -90,6 +96,8 @@ USAGE = (
     "same <a.json> <b.json> <name>... | mutants <dir> <out> | "
     "cut [--slugs] <list> <n> <dir> | partition [--slugs] <list> <shard>... | "
     "digests <out> <key> <path>... | patch-digests <mutants-dir> <slugs> <out> | "
+    "check-digests <expected> <key> <path>... | "
+    "check-patch-digests <mutants-dir> <slugs> <expected> | "
     "write-receipt <dest> <digests> <body> <seconds> | "
     "join <receipts> <dir> <digests> <bounds> <shards> <cut> <mutant-shards> "
     "<mutant-cut> <properties> <witnesses> <mutants> <out>"
@@ -571,6 +579,59 @@ def read_digests_file(path):
             raise Refused(f"{path}: expected '{expected_key} <sha256>', found {line!r}")
         digests[expected_key] = parts[1]
     return digests
+
+
+def cmd_check_digests(expected_file, pairs):
+    if len(pairs) < 2 or len(pairs) % 2 != 0:
+        raise Refused(USAGE)
+    expected = read_digests_file(expected_file)
+    seen = []
+    for index in range(0, len(pairs), 2):
+        key, path = pairs[index], pairs[index + 1]
+        if key not in expected:
+            raise Refused(f"digest key {key!r} is not in {expected_file}")
+        seen.append(key)
+        try:
+            current = sha256_file(path)
+        except Refused as error:
+            raise Refused(f"{path} changed while the recipe ran", error.message) from None
+        if current != expected[key]:
+            raise Refused(
+                f"{path} changed while the recipe ran",
+                f"was {expected[key]}, now {current}",
+            )
+    if tuple(seen) != DIGEST_KEYS:
+        raise Refused(f"check-digests checked {seen!r}, not {list(DIGEST_KEYS)!r}")
+
+
+def cmd_check_patch_digests(mutants_dir, slugs_file, expected_file):
+    expected_lines = read_text_lines(expected_file, "patch digests")
+    expected = {}
+    for lineno, line in enumerate(expected_lines, 1):
+        parts = line.split(" ")
+        if len(parts) != 2 or not SLUG.fullmatch(parts[0]) or not HEX64.fullmatch(parts[1]):
+            raise Refused(f"{expected_file} line {lineno} is not '<slug> <sha256>': {line!r}")
+        if parts[0] in expected:
+            raise Refused(f"{parts[0]} is twice in {expected_file}")
+        expected[parts[0]] = parts[1]
+    slugs = read_names(slugs_file, pattern=SLUG, kind_label="mutant slug")
+    seen = set()
+    for slug in slugs:
+        if slug in seen:
+            raise Refused(f"{slug} is twice in {slugs_file}")
+        seen.add(slug)
+        if slug not in expected:
+            raise Refused(f"{slug} is not in {expected_file}")
+        path = os.path.join(mutants_dir, slug + ".patch")
+        try:
+            current = sha256_file(path)
+        except Refused as error:
+            raise Refused(f"{path} changed while the recipe ran", error.message) from None
+        if current != expected[slug]:
+            raise Refused(
+                f"{path} changed while the recipe ran",
+                f"was {expected[slug]}, now {current}",
+            )
 
 
 def cmd_write_receipt(dest, digests_file, body_file, seconds):
@@ -1361,6 +1422,10 @@ def main(argv):
         cmd_digests(argv[1], argv[2:])
     elif len(argv) == 4 and argv[0] == "patch-digests":
         cmd_patch_digests(argv[1], argv[2], argv[3])
+    elif len(argv) >= 4 and argv[0] == "check-digests":
+        cmd_check_digests(argv[1], argv[2:])
+    elif len(argv) == 4 and argv[0] == "check-patch-digests":
+        cmd_check_patch_digests(argv[1], argv[2], argv[3])
     elif len(argv) == 5 and argv[0] == "write-receipt":
         cmd_write_receipt(argv[1], argv[2], argv[3], argv[4])
     elif len(argv) == 13 and argv[0] == "join":
@@ -1369,14 +1434,15 @@ def main(argv):
         raise Refused(USAGE)
 
 
-try:
-    main(sys.argv[1:])
-except Refused as refusal:
-    print(f"{PREFIX} FAILED: {refusal.message}")
-    for detail in refusal.details:
-        for line in str(detail).splitlines():
-            print(f"{PREFIX}   {line}")
-    sys.exit(1)
-except Exception as error:  # every error is a refusal, never a traceback
-    print(f"{PREFIX} FAILED: the model helper failed: {type(error).__name__}: {error}")
-    sys.exit(1)
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refused as refusal:
+        print(f"{PREFIX} FAILED: {refusal.message}")
+        for detail in refusal.details:
+            for line in str(detail).splitlines():
+                print(f"{PREFIX}   {line}")
+        sys.exit(1)
+    except Exception as error:  # every error is a refusal, never a traceback
+        print(f"{PREFIX} FAILED: the model helper failed: {type(error).__name__}: {error}")
+        sys.exit(1)
