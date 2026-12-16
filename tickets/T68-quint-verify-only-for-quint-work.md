@@ -544,6 +544,11 @@ Citations verified unchanged at `9fd59fc`: `AGENTS.md:39` and `:59`;
 and `:436`; and zero matches for `docs/` or `allium` in `scripts/verify-quint.sh` and
 `scripts/verify-quint-model.py`.
 
+One of these facts moved again when QM23 merged (`5b9d347`), as QM23's hand-back says: gate
+21 (`T68:29-32`) is no longer a typecheck alone. `just check-quint` now also runs the
+offline helper tests in `scripts/tests/test_verify_quint_model.py`. It still runs no
+`verify`, so this ticket's reasoning stands.
+
 #### Re-plan (pending Stop 0 ruling)
 
 ##### Which goals still stand
@@ -1485,7 +1490,7 @@ Updated in `f386e0fb854487609a97e06e5d2b0c2985919871`:
 
 #### Step 5 ripgrep audit
 
-The search's output is quoted once, at `e5d5951`, under "Verification output (step 7)".
+The search's output is quoted once, at `4bfc121`, under "Verification output (step 7)".
 
 Classification of all 16 hits (zero hits carry a trigger of their own):
 
@@ -1595,15 +1600,15 @@ exit 1
 The ten are the staged rollback in both modes, an unborn `HEAD` in `tree` mode, and seven
 guard cases. All pass below.
 
-The Verification block, run by the manager at `e5d5951`, the merge of `origin/quint-spec`
-at `5b9d347` (QM23). As printed, except that the long outputs of `check-agents`,
+The Verification block, run by the manager at `4bfc121`, the merge of `origin/quint-spec`
+at `394122c` (QM23's closing notes). As printed, except that the long outputs of `check-agents`,
 `check-docs`, `lint` and `check` are cut to their last lines, marked `[...]`:
 
 ```text
 python -B -m unittest scripts/tests/test_ci_quint_exempt.py scripts/tests/test_quint_needed.py scripts/tests/test_shell_fences.py
 .............................................................
 ----------------------------------------------------------------------
-Ran 61 tests in 37.797s
+Ran 61 tests in 35.754s
 
 OK
 exit 0
@@ -1629,15 +1634,15 @@ tickets/CONVENTIONS.md:787:  `just verify-quint` (not `-part`, not `-join`, not 
 tickets/CONVENTIONS.md:789:  reads as a skip and the exit status printed is `just verify-quint`'s real one (enforced by
 tickets/CONVENTIONS.md:793:  `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
 tickets/CONVENTIONS.md:796:  `just verify-quint` run at commit `C` stands for a later tree (across a §14 fix round,
+docs/how-to/develop-locally.md:190:`just verify-quint` runs the model's checks in full: for each instance at the bound
+docs/how-to/develop-locally.md:199:`verify` (needing `just install-quint` alone). `just verify-quint` and
+docs/how-to/develop-locally.md:204:`scripts/quint-exempt-paths.txt`), and `just check` runs none of them. Locally, `just verify-quint` is owed only when `just quint-needed` prints
+.agents/skills/spec-change/SKILL.md:17:8. If the change touches a rule, an invariant or a guarantee the Quint model has, update `quint/pachinko.qnt` in the same change. The model is derived from the specification and never leads it; its header lists what it does not model yet, and `docs/decisions/0022-quint-model-of-the-queue.md` holds the rules it moves under. Then run `just check-quint`, which typechecks every module under `quint/` with the pinned Quint CLI, runs the offline helper unit tests under `scripts/tests/`, and runs no `verify`; it is a gate inside `just check` and not a hook. Local `just verify-quint` (which verifies the model at the bounds in `quint/verify.txt`, reaches each rule's witness and checks that each mutant under `quint/mutants/` is caught; outside `just check`) is owed only when `just quint-needed` prints `verify-quint=true` (`docs/decisions/0028-ci-quint-exempt-paths.md`): run `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a standing quoted run under `tickets/CONVENTIONS.md` §11). In CI, when any changed path sits outside `scripts/quint-exempt-paths.txt`, the `quint-part` matrix runs each part with `just verify-quint-part` and the `quint` job joins their receipts with `just verify-quint-join`, and the required `check` job needs both. In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, each of which reaches the network.
 docs/how-to/work-with-the-specs.md:39:   `just verify-quint` only when `just quint-needed` prints `verify-quint=true`
 docs/how-to/work-with-the-specs.md:55:Local `just verify-quint` is owed exactly when `just quint-needed` prints
 docs/how-to/work-with-the-specs.md:61:if v=$(just quint-needed branch origin/main) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 docs/how-to/work-with-the-specs.md:118:`just verify-quint-join` — or `just verify-quint`, which writes `whole.receipt` in its
 docs/how-to/work-with-the-specs.md:122:Each `verify` that `just verify-quint` or `just verify-quint-part` makes runs on a free
-.agents/skills/spec-change/SKILL.md:17:8. If the change touches a rule, an invariant or a guarantee the Quint model has, update `quint/pachinko.qnt` in the same change. The model is derived from the specification and never leads it; its header lists what it does not model yet, and `docs/decisions/0022-quint-model-of-the-queue.md` holds the rules it moves under. Then run `just check-quint`, which typechecks every module under `quint/` with the pinned Quint CLI, runs the offline helper unit tests under `scripts/tests/`, and runs no `verify`; it is a gate inside `just check` and not a hook. Local `just verify-quint` (which verifies the model at the bounds in `quint/verify.txt`, reaches each rule's witness and checks that each mutant under `quint/mutants/` is caught; outside `just check`) is owed only when `just quint-needed` prints `verify-quint=true` (`docs/decisions/0028-ci-quint-exempt-paths.md`): run `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a standing quoted run under `tickets/CONVENTIONS.md` §11). In CI, when any changed path sits outside `scripts/quint-exempt-paths.txt`, the `quint-part` matrix runs each part with `just verify-quint-part` and the `quint` job joins their receipts with `just verify-quint-join`, and the required `check` job needs both. In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, each of which reaches the network.
-docs/how-to/develop-locally.md:190:`just verify-quint` runs the model's checks in full: for each instance at the bound
-docs/how-to/develop-locally.md:199:`verify` (needing `just install-quint` alone). `just verify-quint` and
-docs/how-to/develop-locally.md:204:`scripts/quint-exempt-paths.txt`), and `just check` runs none of them. Locally, `just verify-quint` is owed only when `just quint-needed` prints
 exit 0
 [...] just check-agents
 exit 0
@@ -1651,7 +1656,7 @@ exit 0
 exit 0 (must print nothing)
 ```
 
-No `just verify-quint` ran for this ticket, and none was owed. The commit after `e5d5951`
+No `just verify-quint` ran for this ticket, and none was owed. The commit after `4bfc121`
 changes only this file.
 
 ### Handed back
@@ -1689,10 +1694,10 @@ them (line numbers verified at `f386e0fb854487609a97e06e5d2b0c2985919871`, merge
   `86e7c88` its lines are `148` and `167-168`, with a new mention at `388`.
 - **`tickets/T70-trace-context-propagation.md`** (on hold; for whoever picks it up): lines
   `233-234`, `307`, `347` and `556` still give `mutant-shards=3` and 26 legs. QM23 made
-  them 4 and 27. `origin/quint-spec` at `5b9d347` has the same stale text, and T68 changes
+  them 4 and 27. `origin/quint-spec` at `394122c` has the same stale text, and T68 changes
   only T70's Quint-run lines.
 
-Two files Stop 0 handed back are closed. QM23 merged as `done` (pull request #103), so its
+Two files Stop 0 handed back are closed. QM23 merged as `done` (pull requests #103 and #111), so its
 ticket stays as it is. Nothing else was editing `.scratch/quint-model/README.md`, so the
 merge `e5d5951` gave its shared rule 11 the wording `QM06` to `QM13` already have.
 
