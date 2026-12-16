@@ -1,7 +1,7 @@
 ---
 id: T78
 title: "Refuse non-whole-number config values in the Python double"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t78-config-whole-numbers
@@ -362,6 +362,138 @@ printf 'git status --short: empty, exit 0\n'
 ```
 
 ## Hand-back notes
+
+Built by Claude Code (`claude-opus-5-5`) on 2026-12-15. The change is `fe802a2`, the
+review's fixes are `ac88341`. `origin/quint-spec` was at `8d88f5c`, already merged into the
+branch at `b3b385a`, and had not moved when fetched before the closing run, so there was
+nothing to merge.
+
+**An exception to Step 0, ruled by the maintainer on 2026-12-15 ("Use this branch").** The
+pull request with this ticket was still open, so the ticket file was not on
+`origin/quint-spec` and Step 0 stopped. The work was done on `mk-t78-config-whole-numbers`,
+in its worktree, in place of the branch `branch:` names, so the ticket and its
+implementation land together.
+
+### What was built
+
+- `is_whole_int` in `double/pachinko_double/model.py`, the one predicate. `broken_bounds`,
+  the refusal helper and the checker call it; `valid_rank` is unchanged.
+- `config_refusal` in `double/pachinko_double/config.py`, the one helper `Config` and
+  `start._start_refusal` build `ConfigRefused` through.
+- `value_text` in `double/pachinko_double/model.py`, which the review added. It gives a
+  value's `repr`, or `<unprintable Fraction>` (its type's name) when `repr` raises.
+
+### For the maintainer
+
+- **Wording no ruling covers:** `<unprintable TypeName>`. R1 says a value is shown by its
+  `repr`, and some values have none: `repr(Fraction(10**4300, 3))` raises `ValueError`,
+  which came out in place of `ConfigRefused`.
+- **Handed back, not fixed:** `Queue.publish` with the rank `Fraction(10**4300, 3)` raises
+  `ValueError`, not `RankOutOfRange`, because `rank_text` calls `repr` unguarded. It
+  predates this ticket.
+- **Not a defect, by the ticket's design:** dispatching the Pull table on a hand-built
+  `ConfigValues` still trusts its values. `Queue` takes a `Config`, which is checked.
+
+### Baseline (step 0)
+
+At `b3b385a`, the untouched worktree, with `~/.cargo/bin` first on `PATH`. Without that,
+`just check` stops at `check-toolchain` here, because pixi's cargo comes first; every run
+below used it.
+
+```text
+$ just check; echo "exit $?"
+All checks passed and the worktree is unchanged.
+exit 0
+$ just python-double; echo "exit $?"
+Ran 329 tests in 0.289s
+OK
+exit 0
+```
+
+No Context fact had moved: `git diff --stat 9fd59fc HEAD` is empty over `double/`,
+`docs/specs/`, `quint/`, `docs/reference/testing.md`, the `Justfile` and the two Rust config
+files.
+
+### Positive control (step 1)
+
+At `b3b385a` with uncommitted changes, the new tests over the unpatched code. The same
+failures under other fields and values are elided:
+
+```text
+$ just python-double; echo "exit $?"
+ERROR: test_a_string_is_named_by_its_repr
+ERROR: test_a_whole_number_out_of_bounds_is_named_by_its_bound_alone_beside_two_that_are_not_whole
+ERROR: test_an_expiry_limit_no_int_compares_with_is_named_without_a_type_error
+ERROR: test_each_value_is_named_once_on_an_empty_and_a_populated_snapshot
+ERROR: test_every_field_refuses_every_value_that_is_not_a_whole_number
+FAIL: test_a_fraction_is_named_with_its_field
+FAIL: test_a_fractional_expiry_limit_is_not_compared_with_a_pockets_expiries
+FAIL: test_each_value_is_named_once_on_an_empty_and_a_populated_snapshot
+FAIL: test_every_field_refuses_every_value_that_is_not_a_whole_number
+FAIL: test_every_test_def_was_collected_and_outside_this_module_passed
+FAIL: test_two_values_are_named_in_declared_order
+Ran 340 tests in 0.262s
+FAILED (failures=118, errors=49)
+error: recipe `python-double` failed on line 690 with exit code 1
+exit 1
+```
+
+Three new tests pass on both sides, because they hold what must not change: the boundary
+ints, the message of a whole-number broken config, and `ExpiriesWithinLimit` on whole-number
+limits. The review's own cases failed the same way at `fe802a2` with uncommitted changes
+(`failures=2, errors=31`) before `value_text` was added.
+
+### Adversarial review T78-1
+
+Two lenses, conformance and breakage, by Codex Sol (`codex exec -m gpt-6.2-sol -s
+read-only`) over `b3b385a...fe802a2`. The executing agent triaged inline; the two findings it
+would have rejected went to a separate subagent, which upheld one. The verdicts are in
+`ai_tmp/review/T78-1/verdicts.md`. No finding was high, so there was one round, and the fixes
+themselves had no second review.
+
+| Finding | Severity | Verdict |
+| --- | --- | --- |
+| A value whose `repr` raises prevents the refusal and the checker's report (both lenses) | medium | Valid (separate subagent), `value_text` added |
+| The checker's witness for an `int` subclass changed from `0` to its `repr` (both lenses) | low | Valid, whole numbers stay in decimal |
+| An object that impersonates `int`, such as `Mock(spec=int)`, passes the predicate | medium | Invalid (separate subagent): it is the predicate the ticket rules, the base behaves the same, and a stricter type check would not close it |
+| A compare-first mutant passed the tests | medium | Valid, `Decimal("sNaN")` added and a comment corrected |
+| A predicate that admits `Fraction(2, 1)` passed the tests | medium | Valid, case added |
+| Order, completeness and the old comma wording were not pinned | low | Valid, two messages added |
+| One bad field could hide another in the checker | low | Valid, test added |
+| Ints past 64 bits and `int` subclasses were not pinned as admitted | low | Valid, test added |
+| `vars()` misses a public attribute held in a slot | low | Valid, read by `dir` |
+| A second start with a broken config was not pinned as a `Defect` | low | Valid, cases added |
+
+After the fixes, 13 mutants built from these findings and the design each failed the suite,
+and the unmodified copy passed. A separate `code-review` pass over `fe802a2` had no
+important findings.
+
+### Verification block
+
+At `ac88341`, a clean worktree, after the review fixes. The recipes' own command lines, the
+row of test dots and the output of `just check` before its last recipe are
+elided:
+
+```text
+$ git rev-parse --short HEAD
+ac88341
+python-double: Python 3.14.10
+Ran 344 tests in 0.202s
+OK
+python-double: exit 0
+markdownlint.............................................................Passed
+typos....................................................................Passed
+lychee...................................................................Passed
+Validated 58 pages and 59 canonical topics.
+compared 13 SVGs under docs/ with scripts/diagrams.py
+check-docs: exit 0
+[... just check's recipes elided ...]
+==> just check-clean
+The worktree matches the check baseline.
+All checks passed and the worktree is unchanged.
+check: exit 0
+git status --short: empty, exit 0
+```
 
 ## Open points
 
