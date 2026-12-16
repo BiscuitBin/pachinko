@@ -11,9 +11,13 @@ requires: []
 `pachinko serve` answers the routes below over HTTP/1.1, one per action of the
 `Publishing` and `Consuming` surfaces of `docs/specs/pachinko.allium` that the service
 exposes so far. The behaviour behind each route is the specification's; the wire shape
-was chosen in [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md), and
-this page owns it. Bodies are JSON, payloads are base64 (the standard alphabet, with
-padding), and keys travel in the path, percent-encoded. There is no authentication, TLS
+was chosen in [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) and
+amended by [decision 0025](../decisions/0025-caller-contract.md),
+[decision 0027](../decisions/0027-no-joining.md) and
+[decision 0030](../decisions/0030-record-names-and-put-route.md), and this page owns it.
+Bodies are JSON, payloads are base64 (the standard alphabet, with padding), and single
+publishes address records in the path with literal `/` separators and per-segment
+percent-encoding. There is no authentication, TLS
 or rate limiting; [Security model](../explanation/security-model.md) says what that
 exposes. The flags `serve` takes are in [Configuration](configuration.md#service-flags).
 
@@ -21,12 +25,12 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 
 | Method and path | Body | Surface action | Replies |
 | --- | --- | --- | --- |
-| `PUT /pockets/{pocket_key}/records/{record_key}` | `{"rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` |
+| `PUT /records/{*name}` | `{"rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` ([Record names](#record-names)) |
 | `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
 | `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`, or 200 `{"outcome": "nothing_claimed"}`; 400 `bad_request` |
 | `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer id holds none |
-| `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Ack` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
-| `POST /leases/{lease_id}/nack` | `{"consumer_id": "c1", "record_key": "k1"}` | `Nack` | 200 `{"expires_at": 1762500300000}`; the refusals as ack |
+| `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "pocket_key": "tenant-a", "record_key": "k1"}` | `Ack` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
+| `POST /leases/{lease_id}/nack` | `{"consumer_id": "c1", "pocket_key": "tenant-a", "record_key": "k1"}` | `Nack` | 200 `{"expires_at": 1762500300000}`; the refusals as ack |
 | `POST /leases/{lease_id}/renew` | `{"consumer_id": "c1"}` | `Renew` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
 | `POST /leases/{lease_id}/release` | `{"consumer_id": "c1"}` | `Release` | 200 `{"pocket": "queued", "lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800"}` or `{"pocket": "idle", "lease_id": "..."}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
 | `GET /healthz` | none | none | 200 `ok` as text |
@@ -160,21 +164,28 @@ it claims a pocket under a new lease and is handed the records the lapse queued,
 its `limit`, when the lapsed pocket is the one it claims, or answers `no_pocket`.
 
 A lease route applies the transport's checks before anything reaches the owner — body
-size, JSON shape (including unknown fields) and parsing the path's `lease_id` as a
+size, JSON shape (including unknown fields and, on `ack` and `nack`, required
+`pocket_key` beside `consumer_id` and `record_key`) and parsing the path's `lease_id` as a
 36-character hyphenated lower-case UUID (`8-4-4-4-12`; upper case, mixed case,
 unhyphenated or any other shape is refused with 400 `bad_request`) — and then hands the
 action to the queue, which checks its contract refusals in `LeaseActionRefusals` order
-([decision 0025](../decisions/0025-caller-contract.md)): an active lease has `lease_id`
-(409 `lease_not_active`, for a lease that has ended and an id never issued alike), that
-active lease is the consumer id's (403 `lease_not_yours`), and, for ack and nack, the
-lease's pocket holds the record (404 `record_not_held`) and the record is not already
-marked the other way (409 `mark_conflict`). A well-formed 36-character hyphenated
-lower-case UUID whose version is not 7 (for example a UUIDv4) passes the parser and is
-answered 409 `lease_not_active`; this holds unconditionally for every `LeaseIds`
-implementation plugged into `Queue`, because the library rejects any id on claim whose
-version is not 7 or whose variant is not `0b10`. The consumer id itself is never checked:
-one the service has never seen is answered by the same checks, `lease_not_active` for a
-lease that is not active and `lease_not_yours` for another id's active lease.
+([decision 0025](../decisions/0025-caller-contract.md), amended by
+[decision 0030](../decisions/0030-record-names-and-put-route.md)): an active lease has
+`lease_id` (409 `lease_not_active`, for a lease that has ended and an id never issued
+alike), that active lease is the consumer id's (403 `lease_not_yours`), and, for ack and
+nack, the lease holds the submitted `(pocket_key, record_key)` pair (404
+`record_not_held`, quoting both keys separately and never joined with `/`) and the record
+is not already marked the other way (409 `mark_conflict`). No record-name syntax precheck
+runs ahead of the lease checks on `ack` or `nack`, so a wrong or malformed decoded
+`pocket_key` or `record_key` obeys the same order (`lease_not_active`, then
+`lease_not_yours`, then `record_not_held`) and leaves state, marks, expiry and `latest`
+unchanged. A well-formed 36-character hyphenated lower-case UUID whose version is not 7
+(for example a UUIDv4) passes the parser and is answered 409 `lease_not_active`; this
+holds unconditionally for every `LeaseIds` implementation plugged into `Queue`, because
+the library rejects any id on claim whose version is not 7 or whose variant is not `0b10`.
+The consumer id itself is never checked: one the service has never seen is answered by
+the same checks, `lease_not_active` for a lease that is not active and `lease_not_yours`
+for another id's active lease.
 
 Every command reaches the queue through one owner task, in arrival order. A pull whose
 client has disconnected before the owner reaches it is skipped, so no lease is granted
@@ -195,6 +206,50 @@ without one, once the read passes the limit, whatever its content type. A payloa
 the single `PUT` or on a batch row, is at most `--max-payload-bytes` once decoded, 1 MiB
 unless set; a longer one is 413 `payload_too_large`, and the single `PUT` counts as row 1.
 These are refusals of a request's shape, never of the queue's room.
+
+## Record names
+
+Every publish names its record by a `(pocket_key, record_key)` pair obeying the
+specification's record-name rules
+([decision 0030](../decisions/0030-record-names-and-put-route.md)):
+
+- `pocket_key` is one or more non-empty `/`-separated segments (for example `tenant-a` or
+  `my-bucket/2026/invoices`).
+- `record_key` is one non-empty segment containing no `/` (for example `receipt.pdf`).
+- The combined full name `pocket_key + "/" + record_key` is at most 1,024 UTF-8 bytes.
+- NUL (`\0`), CR (`\r`), LF (`\n`), and any `/` segment equal to `.` or `..` are refused
+  in either key. Segments such as `.hidden` or `receipt.v1.pdf` are valid.
+- Nothing is normalised: no case folding, Unicode normalisation, trimming, `\`-to-`/`
+  rewriting or dot-segment resolution. Internally `pocket_key` stays one flat string under
+  one queue and one pocket order.
+- A key whose decoded UTF-8 text literally contains `%2F` (sent as `"x%2Fy"` on
+  `POST /records`, or percent-encoded once as `PUT /records/a/x%252Fy`) is valid.
+
+On `PUT /records/{*name}` (for example `PUT /records/my-bucket/2026/invoices/receipt.pdf`),
+the service reads the raw request URI path (excluding any `?query` string) after reading
+the JSON body, splits `{*name}` on literal `/` keeping empty segments, refuses `%2F` or
+`%2f` anywhere in the raw path, percent-decodes each segment once strictly (every `%` must
+be followed by two ASCII hex digits, so `k%GG` is refused and never aliases `k%25GG`),
+checks UTF-8 (refusing `%FF` and overlong sequences such as `%C0%AF`), splits at the last
+literal `/` into `pocket_key` and `record_key`, and applies the record-name rules above.
+Callers must percent-encode `#` as `%23` (the `http` crate strips a bare `#` fragment
+before the service sees the path), and encode `?`, `%`, spaces and non-ASCII bytes within
+each segment while keeping `/` separators literal.
+
+Single `PUT /records/{*name}` runs its checks in this order before reaching the owner:
+
+1. `--max-body-bytes` -> 413 `body_too_large`
+2. `Content-Type`, JSON shape, unknown fields, and `rank` (`RankOutOfRange`) -> 400 `bad_request`
+3. Raw URI path (`%2F`/`%2f`, percent-decoding, UTF-8, last-`/` split) and record-name rules (`InvalidRecordName`) -> 400 `bad_request`
+4. Base64 `payload` decoding -> 400 `bad_request`
+5. `--max-payload-bytes` -> 413 `payload_too_large` (naming `row 1`)
+6. Queue owner -> 200 `{"outcome": ...}` or 409 `equal_rank`
+
+`PUT /records/` (empty tail) is routed explicitly so it runs the body checks first (steps
+1–2) and then answers a structured JSON 400 `bad_request`. `PUT /records` (no trailing
+slash) hits `POST /records` and answers 405 Method Not Allowed before any body check. No
+static subroute matching a non-empty tail sits under `/records/` so nothing shadows a
+valid record name.
 
 ## Batch publish
 
@@ -220,21 +275,24 @@ runs between two rows: a row's outcome never undoes an earlier row, and a batch 
 undone as a set.
 
 The whole request is refused, before any row applies, by the first of these checks that
-fails:
+fails (once the command reaches the owner, a 408 `request_timeout` may still apply if the
+owner finishes processing it after the handler times out):
 
 | Check | Refusal |
 | --- | --- |
 | The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
 | The body is not the JSON the route takes (including any unknown field on the body or on a row, or a row whose `rank` is outside signed 64-bit range or not written as a plain integer), or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path) |
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
+| A row's `(pocket_key, record_key)` breaks the record-name rules (`InvalidRecordName`), the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row (`row N`) |
 
 JSON deserialization errors (such as an unknown, missing or wrongly typed field in a row)
 name the row using serde's 0-based path (`records[n]`), while the route's own checks
-(base64 decoding and payload size) count rows from 1 (`row 1`, `row 2`). Every row is
-checked for base64 before any row's size is checked. An empty `records` is refused because
-a batch carries at least one row: a request that publishes nothing is answered as
+(record names, base64 decoding and payload size) count rows from 1 (`row 1`, `row 2`).
+Every row is checked for valid record names before any row's base64 is decoded, and every
+row is checked for base64 before any row's size is checked. An empty `records` is refused
+because a batch carries at least one row: a request that publishes nothing is answered as
 malformed, not with 200 and no outcomes. No other check depends on a first row.
 
 The three caps are not chosen to fit together, and the body cap is the outer bound. A
@@ -303,9 +361,9 @@ exhaustive map in `crates/pachinko/src/http.rs` gives each code its status:
 | `equal_rank` | 409 | The rank equals the stored record's (`PublishRefusals`). The publish is refused, whatever the payload, and nothing changes. |
 | `lease_not_active` | 409 | A lease action names a lease id no active lease holds (`LeaseActionRefusals`: an ended lease or an id never issued). |
 | `lease_not_yours` | 403 | A lease action names another consumer id's active lease (`LeaseActionRefusals`). |
-| `record_not_held` | 404 | An ack or nack, under the caller's own active lease, names a record the lease's pocket does not hold (`LeaseActionRefusals`). |
-| `mark_conflict` | 409 | An ack, under the caller's own active lease, names a record already nacked, or a nack one already acked (`LeaseActionRefusals`); the first mark stands. |
-| `bad_request` | 400 | The body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer), a field is missing or unknown, a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
+| `record_not_held` | 404 | An ack or nack, under the caller's own active lease, names a `(pocket_key, record_key)` pair the lease does not hold, including another pocket or malformed keys (`LeaseActionRefusals`). |
+| `mark_conflict` | 409 | An ack, under the caller's own active lease, names a held record (by its own pocket and record key) already nacked, or a nack one already acked (`LeaseActionRefusals`); the first mark stands. |
+| `bad_request` | 400 | The body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer), a field is missing (such as `pocket_key` on `ack`/`nack`) or unknown, a record name breaks the [record-name rules](#record-names) (`InvalidRecordName`), a `PUT /records/{*name}` path carries raw `%2F`/`%2f`, a malformed percent escape, non-UTF-8 bytes or an empty tail (`PUT /records/`), a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
 | `too_many_rows` | 413 | A batch carries more rows than `--max-batch-rows`. |
 | `payload_too_large` | 413 | A payload decodes to more bytes than `--max-payload-bytes`; the message names the row. |
 | `body_too_large` | 413 | The request body is longer than `--max-body-bytes`. |
@@ -325,6 +383,7 @@ A pull is never refused for want of a pocket.
 
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](../decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0025: The caller contract](../decisions/0025-caller-contract.md)
+- [Decision 0030: Slash-delimited record names, InvalidRecordName and PUT /records/{*name}](../decisions/0030-record-names-and-put-route.md)
 - [Configuration](configuration.md)
 - [Test and debug](../how-to/test-and-debug.md)
 - [Architecture](../explanation/architecture.md)

@@ -120,7 +120,7 @@ apply
 ```console
 $ cargo run -p pachinko --locked -- serve
 listening on 127.0.0.1:8080
-$ curl -s -X PUT http://127.0.0.1:8080/pockets/tenant-a/records/k1 \
+$ curl -s -X PUT http://127.0.0.1:8080/records/tenant-a/k1 \
     -H 'content-type: application/json' \
     -d '{"rank": 1, "payload": "aGVsbG8="}'
 {"outcome":"created"}

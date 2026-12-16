@@ -133,9 +133,9 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   3, limits -1 to 3, the clock moving forwards past `lease_ttl` and backwards). Before
   each step the walk projects the queue's `Snapshot` into a model and applies the step's
   rules to it, so it predicts both the outcome and the whole post-state, branch A of
-  decision 0019, the `EqualRank` refusal and every row of the reconciliation at a
+  decision 0019, the `InvalidRecordName` and `EqualRank` refusals and every row of the reconciliation at a
   lease's end included; a step that should change nothing must leave the snapshot
-  equal. After each step it checks all 44 invariants by name, `TimeNeverDecreases`, every declared
+  equal. After each step it checks all 48 invariants by name, `TimeNeverDecreases`, every declared
   transition, `OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
   `HeldSetStableUntilLeaseEnds`, `MarksStandHoweverLeaseEnds` and `LeaseIdsNeverReused`, reading every limit
   and TTL from the queue's own `config()`, and it holds each consumer id's lease read
@@ -195,8 +195,8 @@ These rules hold for every module the specifications add.
 
 ## Scenario catalog
 
-The 113 scenarios, each with the one library test whose `// scenario:` tag pins it,
-found by `rg -n 'scenario: S0NN'`, and for the nineteen `wire` scenarios the test that
+The 115 scenarios, each with the one library test whose `// scenario:` tag pins it,
+found by `rg -n 'scenario: S0NN'`, and for the twenty-one `wire` scenarios the test that
 also exercises it over HTTP. Tags: `core`, the scenario a reader would expect; `edge`, a
 boundary the rules decide; `wire`, exercised over HTTP too; `oq:N`, a labelled
 placeholder for open question N, which no row carries today; `decision:NNNN`, a scenario decision NNNN settled. S066
@@ -223,7 +223,7 @@ went with joining (decision 0027), and the two ids are not reused.
 | S017 | An equal-rank publish is refused as `EqualRank` | edge | `crates/libpachinko/tests/queue/publish.rs`, `an_equal_rank_publish_is_rejected` | |
 | S018 | Negative and zero ranks order like integers | edge | `crates/libpachinko/tests/queue/publish.rs`, `negative_and_zero_ranks_order_like_integers` | |
 | S019 | Large ranks keep full precision across supersede and stale | wire | `crates/libpachinko/tests/queue/publish.rs`, `large_ranks_keep_full_precision_across_supersede_and_stale` | `crates/pachinko/tests/http.rs`, `large_ranks_keep_full_precision_across_supersede_and_stale` (driver `large_ranks`) |
-| S020 | Payload bytes and keys round-trip unchanged | wire | `crates/libpachinko/tests/queue/publish.rs`, `payload_bytes_and_keys_round_trip_unchanged` | `crates/pachinko/tests/http.rs`, `payload_bytes_and_keys_round_trip_unchanged` (driver `round_trip`) |
+| S020 | Valid multi-segment Unicode keys and all 256 payload bytes round-trip unchanged without normalisation | wire, decision:0030 | `crates/libpachinko/tests/queue/publish.rs`, `payload_bytes_and_keys_round_trip_unchanged` | `crates/pachinko/tests/http.rs`, `payload_bytes_and_keys_round_trip_unchanged` (driver `round_trip`) |
 | S021 | Publishing into a leased pocket neither requeues it nor escapes the lease, and sheds no held version | core | `crates/libpachinko/tests/queue/publish.rs`, `publishing_into_a_leased_pocket_neither_requeues_it_nor_escapes_the_lease` | |
 | S022 | Publishing into a queued pocket does not move it in the pocket order | edge | `crates/libpachinko/tests/queue/publish.rs`, `publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order` | |
 | S023 | A publish revives an idle pocket at the back | core | `crates/libpachinko/tests/queue/lease.rs`, `a_publish_revives_an_idle_pocket_at_the_back` | |
@@ -319,6 +319,8 @@ went with joining (decision 0027), and the two ids are not reused.
 | S113 | Starting a deployment at all five boundary values (limits 1, TTLs 0) creates the Queue with `next_position = 0`, `latest = earliest_timestamp()` without reading the clock, and `last_lease_id = 0` | core, edge | `crates/libpachinko/tests/queue/identity.rs`, `a_start_at_the_bounds_creates_the_queue_without_reading_the_clock` | |
 | S114 | A config breaking several bounds is refused with `ConfigRefused` naming every broken bound in declared module order and creates no Queue (library and service CLI) | edge, decision:0025 | `crates/libpachinko/tests/queue/identity.rs`, `a_config_breaking_several_bounds_lists_every_broken_bound_in_order`; service CLI: `crates/pachinko/tests/binary.rs`, `several_broken_config_flags_list_every_broken_bound_in_declared_order` | |
 | S115 | A lease action naming an id never issued is refused as `LeaseNotActive` (409 `lease_not_active` on the wire) and changes nothing, across ack, nack, renew and release (for ack and nack on both a key the consumer's own lease holds and an unheld key) | edge, wire, decision:0025 | `crates/libpachinko/tests/queue/lease.rs`, `a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes_nothing` | `crates/pachinko/tests/http.rs`, `a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_over_http` (driver `never_issued_lease_id`) |
+| S116 | A publish with an invalid record name (`InvalidRecordName`) is refused after `RankOutOfRange` and before `EqualRank` without changing state or reading the clock, and across a whole `POST /records` batch; on `PUT /records/{*name}`, raw-URI rejections that yield no valid name (`%2F`/`%2f`, malformed percent escapes, non-UTF-8 segments such as `%FF`, empty tail `PUT /records/`) and `InvalidRecordName` answer 400 `bad_request` after body size, `Content-Type` and `RankOutOfRange` | edge, wire, decision:0030 | `crates/libpachinko/tests/queue/publish.rs`, `invalid_record_names_are_refused_without_changing_state_or_reading_the_clock` | `crates/pachinko/tests/record_names.rs`, `valid_multi_segment_and_reserved_record_names_work_across_put_and_batch`, `raw_uri_refusals_and_route_edges_answer_expected_statuses`, `put_checks_body_cap_content_type_and_rank_before_record_name_and_base64`, `batch_publish_validates_every_record_name_before_base64_and_owner` |
+| S117 | `Ack` and `Nack` require `pocket_key` (400 `bad_request` when missing on the wire) and check it after `LeaseNotActive` and `LeaseNotYours`: another well-formed `pocket_key` or malformed keys answer `RecordNotHeld` (404 `record_not_held`, quoting both keys separately) over unmarked and marked held records without changing state, mark, expiry or `latest` | edge, wire, decision:0030 | `crates/libpachinko/tests/queue/settle.rs`, `ack_and_nack_check_pocket_key_after_lease_checks_without_changing_state` | `crates/pachinko/tests/record_names.rs`, `ack_and_nack_check_pocket_key_after_lease_checks_over_http` (driver `settle_pocket_key_wire`) |
 
 ## Coverage
 
@@ -500,7 +502,7 @@ be promoted to regression tests when domain targets arrive. See
 | In-module tests, `crates/libpachinko/src/lib.rs` | `the_version_is_the_manifests`: `version` returns the version the manifest states. |
 | Doctests | The example on `libpachinko::version`, which asserts the same value from outside the crate. |
 | In-module tests, `crates/pachinko/src/lib.rs` | `run_writes_the_name_and_the_library_version`: `run` writes `pachinko`, the library's version and a newline into a buffer. |
-| `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 44 invariants, `TimeNeverDecreases`, the declared transitions and the `Consuming` guarantees on batches, the held set, marks and lease ids (`LeaseIdsNeverReused`) hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, an idle tick, and a renew, a release and a tick with the clock behind the queue's `latest` time. |
+| `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 48 invariants, `TimeNeverDecreases`, the declared transitions and the `Consuming` guarantees on batches, the held set, marks and lease ids (`LeaseIdsNeverReused`) hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, an idle tick, and a renew, a release and a tick with the clock behind the queue's `latest` time. |
 | `crates/pachinko/tests/binary.rs` | `the_binary_prints_its_line_and_exits_zero`: the built binary exits zero, prints that line on standard output and writes nothing to standard error. |
 
 ## Related pages
