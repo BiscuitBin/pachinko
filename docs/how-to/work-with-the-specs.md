@@ -55,10 +55,10 @@ or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
 itself runs offline. On the current five-step bound with twenty-two pass shards and four
 mutant shards it takes forty minutes or more whole and ends with a line of the form
-`verify-quint: quint: verified in <seconds> s: 1 instance, 51 properties, 11 witnesses, 36
-mutants, 70 runs, 1 receipt`. In CI, the `quint-part` matrix runs each of the 27 parts on
+`verify-quint: quint: verified in <seconds> s: 1 instance, 51 properties, 11 witnesses, 42
+mutants, 76 runs, 1 receipt`. In CI, the `quint-part` matrix runs each of the 27 parts on
 its own runner (22 pass shards, the witnesses and 4 mutant shards) and `quint` joins their
-receipts (`91 runs, 27 receipts`), and `check` needs both.
+receipts (`97 runs, 27 receipts`), and `check` needs both.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
 

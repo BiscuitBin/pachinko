@@ -46,8 +46,8 @@ smuggle a slash across the pocket/record boundary.
 On 2026-12-10 the maintainer ruled Option C for both Reading 1a and folder-style pocket
 keys across three rounds in `tickets/T53-pockets-as-object-storage.md`, keeping all six
 bounding rulings and authorising `T60` to write this decision record. On 2026-12-15, after
-adversarial review T60-1, the Allium 3.6.1 trial and Quint domain-timing measurements, the
-maintainer ruled on all eight Stop 1 open details (Q1–Q8) in
+adversarial review T60-1, the Allium 3.6.1 trial, Quint domain-timing measurements and
+adversarial review T60-2, the maintainer ruled on all nine open details (Q1–Q9) in
 `tickets/T60-record-names-and-put-route.md`.
 
 ## Decision
@@ -184,25 +184,38 @@ maintainer ruled on all eight Stop 1 open details (Q1–Q8) in
   `S020` to valid multi-segment Unicode keys without normalisation. Authorises every extra
   file named in Stop 1 Question 6 except `.github/workflows/ci.yml`, which is excluded:
   any re-shard of the CI workflow is a new Stop.
-- **Q8, Quint model domain (2026-12-15): "Name pairs".** `quint/pachinko.qnt` replaces
-  `"c"` with `"a/b"` in `pachinko_walk`'s `pocketKeys` (keeping nine valid pairs across
-  `pocketKeys` and `recordKeys`), adds `const invalidRecordNames: Set[(str, str)]` set to
-  `Set(("", "k0"), ("a", "bad/key"), ("a/b", "long"))` (one bad pair per failure class: bad
-  pocket, bad record, two valid keys too long together), and draws publish `(pocket, key)`
-  pairs from `publishNames = tuples(pocketKeys, recordKeys).union(invalidRecordNames)`.
-  `valid_pocket_key` and `valid_record_name` abstract the grammar to set membership; all
-  four modelled publish guards require `valid_record_name(pocket_key, record_key)` after
+- **Q8, Quint model domain (2026-12-15): "Any validity rule".** Name pairs were ruled
+  first and replaced after review T60-2 because the third pair's key (`"long"`) appeared in
+  no valid name, so the model could not tell it from a bad key (`T60-2q` `B02`). Instead,
+  `quint/pachinko.qnt` models `validNames: Set[(str, str)]` as a rigid state variable drawn
+  by `init` from `tuples(pocketKeys, recordKeys).powerset()` and filtered by
+  `drawn.contains((n._1, "x"))`, and kept unchanged by every `step`. That filter enforces
+  the one assumption `PocketKeyValid` needs — `(p, k)` valid implies `(p, "x")` valid
+  (stated at `valid_pocket_key` in `docs/specs/pachinko.allium` and property-tested over
+  generated long and multi-byte keys in `crates/libpachinko` and `double/`) — and reaches
+  all 125 lawful relations over `pachinko_walk`'s `pocketKeys = Set("a", "a/b", "x")` and
+  `recordKeys = Set("x", "a", "k")` (`"a"` and `"x"` appear in both domains so swapped
+  arguments show). `valid_record_name(p, k)` reads `validNames.contains((p, k))` and
+  `valid_pocket_key(p)` is defined by reference as `valid_record_name(p, "x")`; all four
+  modelled publish guards require `valid_record_name(pocket_key, record_key)` after
   `valid_rank(rank)`; `Answer`, `UnansweredStepChangesNothing` and `publishRefusal` add
   `InvalidRecordName({ pocket_key, record_key })` between `RankOutOfRange` and `EqualRank`.
   Four properties are appended (`PublishRefusals_InvalidRecordName`, `PocketKeyValid`,
-  `RecordNameValid`, `SupersededRecordNameValid`, with the last three stating membership
-  directly rather than calling `valid_record_name` or `valid_pocket_key`) and three mutants
-  are added (with `RankOutOfRange` checked before `InvalidRecordName` proved by the model
-  and no claim of proving `InvalidRecordName` before `EqualRank`, since no reachable state
-  has both). `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack` are deferred
-  under "Not yet modelled" for `QM06`, and `QM10`/`QM12` compare `InvalidRecordName` when
-  built ([decision 0022](0022-quint-model-of-the-queue.md)). `quint/verify.txt` and
-  `.github/workflows/ci.yml` stay unchanged.
+  `RecordNameValid`, `SupersededRecordNameValid`, all reading `validNames` directly rather
+  than calling `valid_record_name` or `valid_pocket_key`, with `RankOutOfRange` checked
+  before `InvalidRecordName` proved by the model and no claim of proving
+  `InvalidRecordName` before `EqualRank`, since no reachable state has both).
+  `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack` are deferred under "Not yet
+  modelled" for `QM06`, and `QM10`/`QM12` compare `InvalidRecordName` when built
+  ([decision 0022](0022-quint-model-of-the-queue.md)).
+- **Q9, Quint mutants (2026-12-15): "Nine".** Adds nine `t60` mutants (the three from Q8 —
+  `PublishIntoNewPocket` skipping the check, `InvalidRecordName` answering `NoAnswer`, and
+  name checked before rank — plus `PublishNewKey` skipping the check, keys judged
+  separately, keys swapped, a valid name refused, the `(p, "x")` assumption dropped from
+  `init`, and a superseded entry storing a bad name) alongside eight re-cut existing
+  patches, bringing the model to 51 properties, 11 witnesses and 42 mutants in 4 shards of
+  11, 11, 10 and 10 (76 runs and 1 receipt whole; 97 runs and 27 receipts in the CI join).
+  `quint/verify.txt` and `.github/workflows/ci.yml` stay unchanged.
 
 ## Consequences
 

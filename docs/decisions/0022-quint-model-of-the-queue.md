@@ -171,44 +171,55 @@ requires: []
 > helper.
 >
 > **Note of 2026-12-15 (T60).** Under T60 ([decision 0030](0030-record-names-and-put-route.md),
-> Stop 1 Q8 ruled 2026-12-15: "Name pairs"), `quint/pachinko.qnt` adds `const
-> invalidRecordNames: Set[(str, str)]`, replaces `"c"` with `"a/b"` in `pachinko_walk`'s
-> `pocketKeys`, sets `invalidRecordNames` to `Set(("", "k0"), ("a", "bad/key"), ("a/b",
-> "long"))` (one bad pair per failure class: bad pocket, bad record, two valid keys too long
-> together), and draws publish `(pocket, key)` pairs in `step` from `publishNames =
-> tuples(pocketKeys, recordKeys).union(invalidRecordNames)`. `valid_pocket_key` and
-> `valid_record_name` abstract the record-name grammar to set membership; all four modelled
-> publish guards require `valid_record_name(pocket_key, record_key)` after `valid_rank(rank)`.
-> `Answer`, `UnansweredStepChangesNothing` and `publishRefusal` add `InvalidRecordName({
-> pocket_key, record_key })` between `RankOutOfRange` and `EqualRank`.
-> `PublishAnsweredByOneRule` checks `publishNames` with `invalidRecordNames.contains(name)`
-> directly (reading no `valid_record_name`), and `ShedVersionIsQueued` reads no
-> `valid_record_name` (stored records already have valid names). Four properties are appended
-> after property 47 (`LeaseActionRefusals_LeaseNotYours`) in order so earlier properties keep
+> Q8 and Q9 ruled 2026-12-15), name pairs were ruled first and replaced after review T60-2
+> because the third pair's key (`"long"`) appeared in no valid name, so the model could not
+> tell it from a bad key (`T60-2q` `B02`). Instead, `quint/pachinko.qnt` abstracts the
+> record-name grammar as a rigid state variable `validNames: Set[(str, str)]` drawn by
+> `init` from `tuples(pocketKeys, recordKeys).powerset()` and filtered by
+> `drawn.contains((n._1, "x"))`, and kept unchanged by every `step`. That filter enforces
+> the one assumption `PocketKeyValid` needs — `(p, k)` valid implies `(p, "x")` valid
+> (stated at `valid_pocket_key` in `docs/specs/pachinko.allium` and property-tested in
+> `crates/libpachinko` and `double/` over long and multi-byte keys) — and reaches every
+> lawful relation (all 125 over `pachinko_walk`'s `pocketKeys = Set("a", "a/b", "x")` and
+> `recordKeys = Set("x", "a", "k")`, where `"a"` and `"x"` appear in both domains so swapped
+> arguments show). `valid_record_name(p, k)` reads `validNames.contains((p, k))` and
+> `valid_pocket_key(p)` is defined by reference as `valid_record_name(p, "x")`; all four
+> modelled publish guards require `valid_record_name(pocket_key, record_key)` after
+> `valid_rank(rank)`, and `Answer`, `UnansweredStepChangesNothing` and `publishRefusal` add
+> `InvalidRecordName({ pocket_key, record_key })` between `RankOutOfRange` and `EqualRank`.
+> `PublishAnsweredByOneRule` reads `validNames` directly (noting that the temporary
+> `awaitsDeferBehindHeldVersion` exception still shares `valid_rank` until `QM07`), and
+> `ShedVersionIsQueued` reads no `valid_record_name`. Four properties are appended after
+> property 47 (`LeaseActionRefusals_LeaseNotYours`) in order so earlier properties keep
 > their shard positions: `PublishRefusals_InvalidRecordName` (two-way, through no `guard_`,
 > `valid_rank`, `valid_record_name` or `publishRefusal`), `PocketKeyValid`, `RecordNameValid`
-> and `SupersededRecordNameValid` (the last three stating set membership directly rather than
-> calling `valid_pocket_key` or `valid_record_name`, so a mutant on them cannot carry those
-> properties with it). Because every stored record has a valid name, no reachable state has
-> both an invalid name and an equal stored rank, so the model proves `RankOutOfRange` before
-> `InvalidRecordName` and does not claim to prove `InvalidRecordName` before `EqualRank`.
-> `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack` are recorded under "Not yet
-> modelled" for `QM06`. Three mutants are added (`t60-publish-accepts-invalid-record-name`
-> targeting `RecordNameValid`, `t60-invalid-record-name-answers-no-answer` targeting
-> `PublishRefusals_InvalidRecordName` and `t60-invalid-name-checked-before-rank` targeting
-> `PublishRefusals_RankOutOfRange`) and seven existing patches are re-cut for moved context
-> (`qm05-zero-pull-batch`, `t48-drop-stale-accepts-out-of-range-rank`,
-> `t48-publish-accepts-out-of-range-rank`, `t48-supersede-accepts-out-of-range-rank`,
-> `t48-valid-rank-refuses-lower-endpoint`, `t52-equal-rank-answers-no-answer`,
-> `t52-rank-out-of-range-answers-no-answer`), bringing the model
-> to 11 rules, 51 properties, 11 witnesses and 36 mutants once merged with QM23's (36
-> mutants targeting 30 distinct properties, leaving 21 of the 51 with none).
-> `quint/verify.txt` (`max-steps=5`, `pass-shards=22`, QM23's `mutant-shards=4`) and
-> `.github/workflows/ci.yml` stay as `quint-spec` has them; the four mutant shards hold 9
-> patches each, and the join counts 91 runs across 27 receipts (70 runs and 1 receipt whole).
-> When built, `QM10` (Rust replay) and `QM12` (double replay) also compare `InvalidRecordName`
-> alongside T52's refusals, with a trace fixture reaching it; T60 records this here without
-> editing the QM tickets.
+> and `SupersededRecordNameValid`, all reading `validNames` directly so a mutant on
+> `valid_record_name` or `valid_pocket_key` cannot carry them. Because every stored record
+> has a valid name, no reachable state has both an invalid name and an equal stored rank, so
+> the model proves `RankOutOfRange` before `InvalidRecordName` and does not claim to prove
+> `InvalidRecordName` before `EqualRank`. `DeadLetterRecordNameValid` and `pocket_key` on
+> `Ack`/`Nack` are recorded under "Not yet modelled" for `QM06`. Nine `t60` mutants are
+> added (`t60-publish-accepts-invalid-record-name`,
+> `t60-publish-new-key-accepts-invalid-record-name` and `t60-valid-record-name-swaps-keys`
+> targeting `RecordNameValid`; `t60-invalid-record-name-answers-no-answer` and
+> `t60-valid-record-name-judges-keys-separately` targeting
+> `PublishRefusals_InvalidRecordName`; `t60-invalid-name-checked-before-rank` targeting
+> `PublishRefusals_RankOutOfRange`; `t60-valid-record-name-refuses-a-valid-name` targeting
+> `PublishAnsweredByOneRule`; `t60-init-drops-valid-pocket-assumption` targeting
+> `PocketKeyValid`; and `t60-supersede-stores-invalid-record-name` targeting
+> `SupersededRecordNameValid`) alongside eight existing patches re-cut for moved context
+> (`qm04-higher-rank-on-leased-pocket-shed-as-stale`, `qm05-zero-pull-batch`,
+> `t48-drop-stale-accepts-out-of-range-rank`, `t48-publish-accepts-out-of-range-rank`,
+> `t48-supersede-accepts-out-of-range-rank`, `t48-valid-rank-refuses-lower-endpoint`,
+> `t52-equal-rank-answers-no-answer`, `t52-rank-out-of-range-answers-no-answer`), bringing
+> the model to 1 instance, 11 rules, 51 properties, 11 witnesses and 42 mutants (32 distinct
+> properties targeted, leaving 19 of the 51 with none). `quint/verify.txt` (`max-steps=5`,
+> `pass-shards=22`, QM23's `mutant-shards=4`) and `.github/workflows/ci.yml` stay as
+> `quint-spec` has them; the four mutant shards hold 11, 11, 10 and 10 patches, and the join
+> counts 97 runs across 27 receipts (76 runs and 1 receipt whole). When built, `QM10` (Rust
+> replay) and `QM12` (double replay) also compare `InvalidRecordName` alongside T52's
+> refusals, with a trace fixture reaching it; T60 records this here without editing the QM
+> tickets.
 
 ## Context
 
@@ -584,14 +595,15 @@ Note of 2026-12-15: QM23 added `qm23-release-frees-other-leases`, targeting
 properties, 11 witnesses and 33 mutants (still 28 distinct properties targeted, leaving
 19 of the 47 with none).
 
-Note of 2026-12-15: T60 ([decision 0030](0030-record-names-and-put-route.md)) added
-`invalidRecordNames`, replaced `"c"` with `"a/b"` in `pocketKeys`, added
+Note of 2026-12-15: T60 ([decision 0030](0030-record-names-and-put-route.md)) modelled
+any lawful record-name validity rule via a rigid `validNames` variable over
+`pocketKeys = Set("a", "a/b", "x")` and `recordKeys = Set("x", "a", "k")`, added
 `InvalidRecordName` to `Answer`, `UnansweredStepChangesNothing` and `publishRefusal`,
 appended `PublishRefusals_InvalidRecordName`, `PocketKeyValid`, `RecordNameValid` and
-`SupersededRecordNameValid` after property 47 (the last three stating set membership
-directly), and added three mutants beside seven re-cut patches. Counted from the parsed
-model, it now has 11 rules, 51 properties, 11 witnesses and 36 mutants (30 distinct
-properties targeted by the 36 mutants, leaving 21 of the 51 with none).
+`SupersededRecordNameValid` after property 47 (all reading `validNames` directly), and
+added nine `t60` mutants beside eight re-cut patches. Counted from the parsed model, it
+now has 11 rules, 51 properties, 11 witnesses and 42 mutants (32 distinct properties
+targeted by the 42 mutants, leaving 19 of the 51 with none).
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under

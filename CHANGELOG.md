@@ -26,14 +26,19 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `LeaseNotActive` and `LeaseNotYours` and carrying `pocket_key` beside `record_key` on
   `LeaseActionError::RecordNotHeld` and `LeaseActionError::MarkConflict` (formatted with
   the two keys quoted separately, never joined with `/`). `docs/specs/pachinko.allium`
-  adds `valid_record_name`, `valid_pocket_key`, four entity invariants (`48` invariants
-  total), `InvalidRecordName` between `RankOutOfRange` and `EqualRank` in
-  `PublishRefusals`, and `pocket_key` on `Ack` and `Nack`; `quint/pachinko.qnt` (and
-  `quint/mutants/`) adds `invalidRecordNames`, replaces `"c"` with `"a/b"` in `pocketKeys`,
-  adds `InvalidRecordName` to `Answer`, `UnansweredStepChangesNothing` and `publishRefusal`,
-  appends four properties (`PublishRefusals_InvalidRecordName`, `PocketKeyValid`,
-  `RecordNameValid` and `SupersededRecordNameValid`), and adds three mutants beside seven
-  re-cut patches (decision 0022); the Python double (`double/`) matches; `S020` round-trips
+  adds `valid_record_name`, `valid_pocket_key` (with its `(p, k)` valid implies `(p, "x")`
+  valid assumption, property-tested over long and multi-byte keys in `crates/libpachinko`
+  and `double/`), four entity invariants (`48` invariants total), `InvalidRecordName`
+  between `RankOutOfRange` and `EqualRank` in `PublishRefusals`, and `pocket_key` on `Ack`
+  and `Nack`; `quint/pachinko.qnt` (and `quint/mutants/`) models any lawful validity
+  relation via a rigid `validNames` variable (`pocketKeys = Set("a", "a/b", "x")`,
+  `recordKeys = Set("x", "a", "k")`), adds `InvalidRecordName` to `Answer`,
+  `UnansweredStepChangesNothing` and `publishRefusal`, appends four properties
+  (`PublishRefusals_InvalidRecordName`, `PocketKeyValid`, `RecordNameValid` and
+  `SupersededRecordNameValid`, bringing the model to `51` properties and `11` witnesses),
+  and adds nine `t60` mutants beside eight re-cut patches (`42` mutants in `4` shards of
+  `11`, `11`, `10` and `10`; `76` runs and `1` receipt whole, `97` runs and `27` receipts
+  in the CI join; decision 0022); the Python double (`double/`) matches; `S020` round-trips
   valid multi-segment Unicode keys without normalisation, and `S116` and `S117` raise the
   catalog to `115` scenarios.
 - Refusals follow decision 0025 and `tickets/T52-refusals.md` (no public API, variant,
