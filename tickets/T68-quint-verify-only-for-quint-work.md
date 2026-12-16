@@ -1385,13 +1385,228 @@ this branch as `4513121`, bringing `T70`, `T71` and `T72` into the tree):
 
 ### Red tests, then green (step 4)
 
+#### Red tests at `d81e1212dc56aefcf6d9e216632bb50bcbd6617d`
+
+Added `scripts/tests/test_quint_needed.py` (26 tests covering exact pin of
+`scripts/quint-local-paths.txt`, whole-path-component disjointness across all three classes,
+tracked-file completeness over `git ls-files`, `Justfile` `verify-quint` header and body
+pin, polluted `GIT_DIR`/`GIT_INDEX_FILE` stripping, `.git/index` byte invariance, exact
+stdout bytes, every fail-closed fallback including shallow repos, clean/dirty/untracked/renamed
+states, prefix near-misses, non-ASCII/tab filenames, `branch` merge-base mode and `tree`
+direct-comparison reuse mode) and `scripts/tests/test_shell_fences.py` (8 tests covering
+canonical one-line pass fixtures, `verify-quint-part`/`-join` and quoted-arg/comment pass
+fixtures, `done`-ticket skip, temporary `T60` exemption, bare and broken conditional fail
+fixtures, `CONVENTIONS.md` guard, and real `sh`/`bash` exit-status propagation).
+
+Before implementing `scripts/quint_needed.py`, `scripts/quint-local-paths.txt` or the guard
+in `scripts/shell_fences.py`, running the new tests at
+`d81e1212dc56aefcf6d9e216632bb50bcbd6617d`:
+
+- `python3 -B -m unittest scripts/tests/test_quint_needed.py`: `Ran 26 tests in 3.702s`,
+  `FAILED (failures=65, errors=3)`, `exit 1` (missing `scripts/quint_needed.py`, missing
+  `scripts/quint-local-paths.txt`, `ModuleNotFoundError: No module named 'quint_needed'`).
+- `python3 -B -m unittest scripts/tests/test_shell_fences.py`: `Ran 8 tests in 2.384s`,
+  `FAILED (failures=14)`, `exit 1` (missing `check_verify_quint` and guard).
+- Combined `python3 -B -m unittest scripts/tests/test_quint_needed.py scripts/tests/test_shell_fences.py`:
+  `Ran 34 tests in 6.156s`, `FAILED (failures=79, errors=3)`, `exit 1`.
+
+#### Green implementation at `4fda8bdc8cccc535d5aa79e9dc18cbc37de8fefa` and `414e82e2baa75fbba2a8b876617e4c160f29c2b3`
+
+Implemented:
+
+- `scripts/quint-local-paths.txt`: 8 `[run-local]` entries and 31 `[defer-to-ci]` entries,
+  pairwise disjoint from untouched `scripts/quint-exempt-paths.txt` and partitioning every
+  tracked file in `git ls-files`.
+- `scripts/quint_needed.py`: 226 lines (comparable to `scripts/ci_quint_exempt.py`'s 220
+  lines), standard library only, reusing `ci_quint_exempt` helpers. On the first green run,
+  `test_index_file_bytes_unchanged_after_run` caught that Git 2.56.1's `git diff --name-only`
+  refreshes `.git/index` after a tracked file's mtime changes even under
+  `GIT_OPTIONAL_LOCKS=0`; adding `-c diff.autorefreshindex=false` alongside
+  `GIT_OPTIONAL_LOCKS=0` keeps `.git/index` strictly byte-for-byte unchanged in both `branch`
+  and `tree` modes (recorded in decision `0028`).
+- `scripts/shell_fences.py`: added `VERIFY_QUINT_EXEMPT_TICKETS` (`T60` only, with removal
+  comment), `EXACT_VERIFY_QUINT_RE`, `CANONICAL_VERIFY_QUINT_RE` (hardened in
+  `414e82e2baa75fbba2a8b876617e4c160f29c2b3` to reject command-substitution parentheses inside
+  double-quoted `REV`), `unquoted_code` and `check_verify_quint`.
+- `Justfile`: added `quint-needed mode="" rev="" ci_list=... local_list=...` and updated
+  `test-ci-changes` to name all three test files explicitly with `python -B -m unittest`
+  (`ci-changes` untouched).
+
+Green run at `4fda8bdc8cccc535d5aa79e9dc18cbc37de8fefa`:
+`python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py scripts/tests/test_quint_needed.py scripts/tests/test_shell_fences.py`
+-> `Ran 56 tests in 21.238s`, `OK`, `exit 0`.
+
+Green run after step 5 at `f386e0fb854487609a97e06e5d2b0c2985919871`:
+
+```text
+........................................................
+----------------------------------------------------------------------
+Ran 56 tests in 22.154s
+
+OK
+exit 0
+```
+
 ### The rules (step 5)
+
+Updated in `f386e0fb854487609a97e06e5d2b0c2985919871`:
+
+- `AGENTS.md`: updated the `docs/specs/` block to point to the Quint block, and added the
+  dedicated `<important if="you are changing anything under quint/, the Quint scripts or the Quint pins">`
+  block with the canonical one-line conditional and `tree <commit>` reuse rule (Stop 1 Q6).
+- `.agents/skills/spec-change/SKILL.md`: rewrote step 8 body to route local
+  `just verify-quint` through `just quint-needed` and the canonical conditional; frontmatter
+  unchanged and still identical to `.claude/skills/spec-change/SKILL.md` and
+  `.codex/skills/spec-change/SKILL.md`.
+- Handbook: `docs/how-to/work-with-the-specs.md` (step 6 and "Verify the Quint model"),
+  `docs/how-to/develop-locally.md` (`verify-quint` paragraph), `docs/reference/commands.md`
+  (outside-the-gate list, new `just quint-needed` row, updated `just test-ci-changes` row),
+  `docs/reference/quality-gates.md` (gate 22 row, "Outside the gate", "When a gate fails",
+  and `shell-fences` hook row), `docs/reference/configuration.md`
+  (`scripts/quint-local-paths.txt` and `scripts/quint_needed.py` rows), and
+  `docs/project/repository-map.md` (`scripts/` row).
+- `tickets/CONVENTIONS.md` §11: added the `**The Quint verification.**` bullet (canonical
+  one-line conditional, `scripts/shell_fences.py` guard, direct-comparison reuse via
+  `just quint-needed tree HEAD` and `just quint-needed tree <C>`) and its carve-out note in
+  `**Quoted evidence names its commit.**`.
+- Open unbranched tickets (Quint-run lines only):
+  - `tickets/T39-decide-q2-q6.md`: step 7 (`:308-312`).
+  - `tickets/T70-trace-context-propagation.md`: step 3 (`:596-599`), Acceptance criteria
+    (`:816-822`), Verification prose (`:878-882`) and Verification bash fence (`:920`,
+    canonical one-line conditional with `; rc=$?; echo "verify-quint: exit $rc"`).
+  - `.scratch/quint-model/QM06-*.md` to `QM13-*.md`: shared rule 11 (all eight, plus
+    `QM13` Context shared rule 11), untouched-tree baselines (reusing a standing quoted base
+    run via `just quint-needed tree <commit>` so baseline wall time / last lines are
+    preserved, running only where none stands), whole-run steps (including `QM06`/`QM07`
+    bound-adjustment reruns, `QM08` step 6, `QM09` step 7, `QM10` step 5, `QM13` steps 8
+    and 11), and Verification fences (`QM06`–`QM11`, `QM13`). Preserved untouched:
+    `QM11`'s deliberate red controls (`QM11:594-600`, `QM11:790-805`) and `QM06`–`QM09`'s
+    deliberate red-failure step runs.
+
+#### Step 5 ripgrep audit at `f386e0fb854487609a97e06e5d2b0c2985919871`
+
+Command: `rg -n 'just verify-quint([^-]|$)' AGENTS.md .agents/skills tickets/CONVENTIONS.md docs/how-to; echo "exit $?"`
+
+```text
+tickets/CONVENTIONS.md:780:  replace it, with one carve-out for `just verify-quint` (below). CI evidence names the run
+tickets/CONVENTIONS.md:783:- **The Quint verification.** Local `just verify-quint` is owed in a ticket's steps and
+tickets/CONVENTIONS.md:787:  `just verify-quint` (not `-part`, not `-join`, not inside a quoted argument) must use the
+tickets/CONVENTIONS.md:789:  a skip and the exit status printed is `just verify-quint`'s real one (enforced by
+tickets/CONVENTIONS.md:791:  `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
+tickets/CONVENTIONS.md:793:  `just verify-quint` run at commit `C` stands for a later tree (across a §14 fix round,
+AGENTS.md:65:Run `just check-quint` (gate 21, offline, typechecks every `.qnt` module). Local `just verify-quint` is owed exactly when `just quint-needed` prints `verify-quint=true` (decision 0028, amended 2026-12-15); use the canonical one-line conditional so empty output, a crash or a non-zero exit never reads as a skip: `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a quoted green run whose `just quint-needed tree HEAD` printed `verify-quint=false` beside the run and whose inputs were not edited while it ran; `tickets/CONVENTIONS.md` §11). In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, network recipes too. A `just quint verify` run by hand uses port 8822, so never run one in two worktrees at once; `just verify-quint` and `just verify-quint-part` each pick a free port of their own for each run.
+.agents/skills/spec-change/SKILL.md:17:8. If the change touches a rule, an invariant or a guarantee the Quint model has, update `quint/pachinko.qnt` in the same change. The model is derived from the specification and never leads it; its header lists what it does not model yet, and `docs/decisions/0022-quint-model-of-the-queue.md` holds the rules it moves under. Then run `just check-quint`, which typechecks every module under `quint/` with the pinned Quint CLI and runs no `verify`; it is a gate inside `just check` and not a hook. Local `just verify-quint` (which verifies the model at the bounds in `quint/verify.txt`, reaches each rule's witness and checks that each mutant under `quint/mutants/` is caught; outside `just check`) is owed only when `just quint-needed` prints `verify-quint=true` (`docs/decisions/0028-ci-quint-exempt-paths.md`): run `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a standing quoted run under `tickets/CONVENTIONS.md` §11). In CI, when any changed path sits outside `scripts/quint-exempt-paths.txt`, the `quint-part` matrix runs each part with `just verify-quint-part` and the `quint` job joins their receipts with `just verify-quint-join`, and the required `check` job needs both. In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, each of which reaches the network.
+docs/how-to/develop-locally.md:189:`just verify-quint` runs the model's checks in full: for each instance at the bound
+docs/how-to/develop-locally.md:197:`verify` (needing `just install-quint` alone). `just verify-quint` and
+docs/how-to/develop-locally.md:202:them. Locally, `just verify-quint` is owed only when `just quint-needed` prints
+docs/how-to/work-with-the-specs.md:39:   `just verify-quint` only when `just quint-needed` prints `verify-quint=true`
+docs/how-to/work-with-the-specs.md:55:Local `just verify-quint` is owed exactly when `just quint-needed` prints
+docs/how-to/work-with-the-specs.md:60:if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
+docs/how-to/work-with-the-specs.md:108:ends `a receipt, not a verdict`: only `just verify-quint-join` — or `just verify-quint`,
+docs/how-to/work-with-the-specs.md:113:Each `verify` that `just verify-quint` or `just verify-quint-part` makes runs on a free
+exit 0
+```
+
+Classification of all 16 hits (zero hits carry a trigger of their own):
+
+| Location | Class | Reason |
+| --- | --- | --- |
+| `tickets/CONVENTIONS.md:780` | Rule (names `quint-needed` below) | Points to the `**The Quint verification.**` reuse carve-out |
+| `tickets/CONVENTIONS.md:783` | Rule (names `quint-needed`) | States local `just verify-quint` is owed only when `just quint-needed` prints `verify-quint=true` |
+| `tickets/CONVENTIONS.md:787` | Rule (names `quint-needed`) | Describes the `scripts/shell_fences.py` guard requiring the canonical conditional |
+| `tickets/CONVENTIONS.md:789` | Rule (names `quint-needed`) | Explains fail-closed exit status of the canonical conditional |
+| `tickets/CONVENTIONS.md:791` | Rule (names `quint-needed`) | The canonical one-line conditional itself |
+| `tickets/CONVENTIONS.md:793` | Rule (names `quint-needed`) | Direct-comparison reuse rule (`just quint-needed tree HEAD` and `tree <C>`) |
+| `AGENTS.md:65` | Rule (names `quint-needed`) + descriptive | Routes local `just verify-quint` through `just quint-needed` (canonical conditional + `tree <commit>` reuse), then states install prerequisites and per-run free port |
+| `.agents/skills/spec-change/SKILL.md:17` | Rule (names `quint-needed`) + descriptive | Routes local `just verify-quint` through `just quint-needed` (canonical conditional + `tree <commit>` reuse), then describes what it checks and its install prerequisites |
+| `docs/how-to/develop-locally.md:189` | Descriptive | Describes what `just verify-quint` runs |
+| `docs/how-to/develop-locally.md:197` | Descriptive | States install prerequisites (`install-apalache`, `install-quint-evaluator`) |
+| `docs/how-to/develop-locally.md:202` | Rule (names `quint-needed`) | States local `just verify-quint` is owed only when `just quint-needed` prints `verify-quint=true` |
+| `docs/how-to/work-with-the-specs.md:39` | Rule (names `quint-needed`) | Step 6: run `just verify-quint` only when `just quint-needed` prints `verify-quint=true` |
+| `docs/how-to/work-with-the-specs.md:55` | Rule (names `quint-needed`) | States local `just verify-quint` is owed exactly when `just quint-needed` prints `verify-quint=true` |
+| `docs/how-to/work-with-the-specs.md:60` | Rule (names `quint-needed`) | The canonical one-line conditional itself |
+| `docs/how-to/work-with-the-specs.md:108` | Descriptive | Explains that `just verify-quint` (whole) produces a verdict rather than a part receipt |
+| `docs/how-to/work-with-the-specs.md:113` | Descriptive | Explains free-port allocation per `verify` run |
+
+#### Live classifier and `shell_fences.py` checks at `f386e0fb854487609a97e06e5d2b0c2985919871`
+
+Run directly through `python3 -B` (`just`, `pixi`, `prek`, `shellcheck` and `actionlint`
+are absent in this cloud sandbox; `just test-ci-changes`, `just check-agents`,
+`just check-docs`, `just lint` and `just check` wait for the manager):
+
+```text
+# tree HEAD (clean committed tree)
+quint-needed: no changed paths
+verify-quint=false
+exit 0
+# branch 4192adb (positive control: Quint diff)
+quint-needed: model input quint/mutants/qm03-claim-ignores-held-lease.patch
+verify-quint=true
+exit 0
+# branch 0000000000000000000000000000000000000000 (missing commit fallback)
+quint-needed: fallback: base commit 0000000000000000000000000000000000000000 does not resolve
+verify-quint=true
+exit 0
+# branch origin/quint-spec (T68's own diff)
+quint-needed: all 29 paths skipped (23 ci-exempt, 6 deferred to CI)
+verify-quint=false
+exit 0
+# missing mode fallback
+quint-needed: fallback: unknown mode <empty> (expected 'branch' or 'tree')
+verify-quint=true
+exit 0
+# canonical conditional on branch origin/quint-spec
+quint-needed: all 29 paths skipped (23 ci-exempt, 6 deferred to CI)
+verify-quint: not owed
+exit 0
+# scripts/shell_fences.py over all 60 tickets/*.md (with temporary stub shellcheck)
+shell-fences: checked 11 fences across 9 in-scope files (51 done skipped)
+exit 0
+```
 
 ### Adversarial reviews (T68-1, T68-2)
 
 ### Verification output (step 7)
 
 ### Handed back
+
+None of the following files were edited by T68 because active branches or other lanes own
+them (line numbers verified at `f386e0fb854487609a97e06e5d2b0c2985919871`, merged with
+`origin/quint-spec` `8d88f5c`):
+
+- **`tickets/T60-record-names-and-put-route.md`** (active branch exists; temporarily
+  exempted by filename in `scripts/shell_fences.py` while not `done`):
+  - line `472`: route `just verify-quint` through `just quint-needed` (decision `0028`,
+    amended 2026-12-15);
+  - line `574`: note `just verify-quint` is gated by `just quint-needed` (with any `tree`
+    reuse verdicts quoted per `CONVENTIONS.md` §11);
+  - line `601`: replace bare `just verify-quint; echo "exit $?"` in the Verification bash
+    fence with the canonical one-line conditional
+    `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`;
+  - once line `601` is updated or `T60` marks `status: done`, remove
+    `"T60-record-names-and-put-route.md"` from `VERIFY_QUINT_EXEMPT_TICKETS` in
+    `scripts/shell_fences.py` (line `53`) and update or remove
+    `test_t60_temporary_exemption_passes_and_other_ticket_fails` in
+    `scripts/tests/test_shell_fences.py` (lines `122-131`).
+- **`tickets/T67-quint-leg-ceiling.md`** (active branch exists; passes
+  `scripts/shell_fences.py` as-is because line `147` is commented):
+  - line `127`: replace "`just verify-quint` if `quint/` or the Quint scripts changed"
+    with routing through `just quint-needed` (decision `0028`);
+  - lines `146-147`: replace the commented `# If quint/ or the Quint scripts changed:` and
+    `# just verify-quint; echo "exit $?"` lines in the Verification bash fence with the
+    canonical one-line conditional on `just quint-needed branch <base>`.
+- **`.scratch/quint-model/QM23-two-lease-mutant-on-walk.md`** (active branch exists):
+  - lines `347` and `359` (shared rule 11): align both `just verify-quint` sentences with
+    `just quint-needed` / decision `0028` (matching `QM06`–`QM13`). Verification line `619`
+    runs `just verify-quint-part` only and needs no change.
+- **`.scratch/quint-model/README.md`** (edited on `QM23`'s branch):
+  - lines `621` and `633` (shared rule 11 template): align both `just verify-quint`
+    sentences with `just quint-needed` / decision `0028` (matching `QM06`–`QM13`).
+- **`tickets/README.md`:** T68's own `Status` cell at close (left with `status:` to the
+  manager).
+
+Note: `T46`, `T47`, `T52`, `T69` and `T72` are `done` and were left untouched; `T71` has
+zero `verify-quint` references.
 
 ## Open points
 
