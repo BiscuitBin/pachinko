@@ -84,16 +84,23 @@ new research, no code and no specification change.
    4. What happens to `T70` (proceed, revise or drop)?
 
    Quote the answer verbatim, dated, in the hand-back.
-6. **Apply the answer.** If adopted: write the decision record (`0033` if still free on a
-   fresh fetch) and explanation page starting from the `1bdc169` text re-read against
-   `"${T71_BASE:?}"`, register them in `docs/manifest.yml`, `docs/README.md` and
-   `docs/decisions/README.md`, and revise `T70` (and `tickets/README.md`) to match. If
-   deferred or declined: record that and set `T70`'s status and text to match.
-7. **Close.** Lint fences (`prek run shell-fences`) while `todo`, run closing **Adversarial
-   review** (`CONVENTIONS.md` §14, `T71-2`, Sol + Astra, both lenses) over the committed
-   candidate, apply valid fixes, set `status: done` here and in `tickets/README.md`, run
-   Verification and quote outputs headed by the final commit. **Authorisation required:**
-   pushing and opening the pull request are each asked for separately.
+6. **Apply the answer.** Write a decision record only if the answer to question 3 asks for
+   one (`0033` if still free on a fresh fetch), and an explanation page only if it asks for
+   one, each where the answer says and starting from the `1bdc169` text re-read against
+   `"${T71_BASE:?}"`. Register what is written in `docs/manifest.yml`, `docs/README.md` and
+   `docs/decisions/README.md`. Revise `T70` and `tickets/README.md` to match the answer to
+   question 4; if the design is adopted without one of the two documents, drop `T70`'s
+   checks that require it. If tracing is deferred or declined, record that and set `T70`'s
+   status and text to match.
+7. **Close.** Fetch `"${T71_BASE:?}"` by exact ref (network, authorised) and merge it.
+   Commit the candidate and run the closing **Adversarial review** (`CONVENTIONS.md` §14,
+   `T71-2`, Sol + Astra, both lenses) over it, and apply valid fixes. While still `todo`,
+   run `prek run shell-fences --files tickets/T71-review-tracing-research.md
+   tickets/T70-trace-context-propagation.md --verbose` and quote a nonzero count of fences
+   checked, again after any later fence edit, because the lint skips a `done` ticket. Then
+   set `status: done` here and in `tickets/README.md`, commit, run Verification and quote
+   its output headed by that commit. **Authorisation required:** pushing and opening the
+   pull request are each asked for separately.
 
 ## Acceptance criteria
 
@@ -119,6 +126,8 @@ just check-docs; rc=$?; echo "check-docs: exit $rc"; if [ "$rc" -ne 0 ]; then fa
 shallow=$(git rev-parse --is-shallow-repository); shallow_rc=$?
 echo "shallow: '${shallow}' (exit $shallow_rc, want false)"
 if [ "$shallow_rc" -ne 0 ] || [ "$shallow" != false ]; then fail=1; fi
+git merge-base --is-ancestor "${T71_BASE:?}^{commit}" HEAD; rc=$?; echo "base is ancestor of HEAD: exit $rc"
+if [ "$rc" -ne 0 ]; then fail=1; fi
 git show "${T71_BASE:?}:tickets/T69-distributed-tracing-research.md" >| ai_tmp/t71-base-t69.txt; t69_rc=$?
 awk 'NR==1{if($0!="---"){b=1;exit 1}next} $0=="---"{c=1;exit 0} /^status:/{if(s){b=1;exit 1}s=1;v=substr($0,8);if(v!~/^[ \t]+/){b=1;exit 1}sub(/^[ \t]+/,"",v);sub(/[ \t]+$/,"",v)} END{exit (b||!c||!s||v!="done")}' ai_tmp/t71-base-t69.txt
 t69_done_rc=$?; echo "T69 done on base: show=$t69_rc status=$t69_done_rc"
@@ -165,10 +174,10 @@ echo "verification aggregate: exit $fail"
 exit "$fail"
 ```
 
-## Hand-back notes
-
 ## Open points
 
 - **Stop 1 questions:** whether trace propagation is wanted (now, later or not at all),
   which option, whether the earlier answers stand, whether a decision record or explanation
   page is written, and whether `T70` proceeds, is revised or is dropped.
+
+## Hand-back notes

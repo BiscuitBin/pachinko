@@ -1431,6 +1431,10 @@ exit "$fail"
 
 ## Open points
 
+Since the scope cut of 2026-12-15, "ruled at Stop 4" below names an answer the maintainer
+gave on 2026-12-12 that is now input to `T71`, not a settled decision. Where a point names
+decision `0033` or `docs/explanation/distributed-tracing.md`, neither exists in the tree.
+
 - **Attachment point (one version of a record vs the record slot, per Stop 1; pocket not
   studied) and shed retention (retain primary vs drop, per Stop 1) (`SupersededRecord`
   and `DeadLetter`, alongside `T39`'s read-only operator listing):** put to the maintainer
@@ -1464,8 +1468,9 @@ exit "$fail"
 - **Ordering against in-flight tickets `T48`, `T51`, `T52` and `T60` (closed 2026-12-12 at
   Stop 4):** `T48` and `T51` (plus `T46` and `T47`) have merged onto `origin/quint-spec`
   at `5d4b9fb`; `T52` and `T60` remain open. Stop 4 ruled one vertical follow-up ticket
-  `T70` ordered after `T60` (which carries `T52` transitively) and `T69`, with `T71`
-  unused.
+  `T70` ordered after `T60` (which carries `T52` transitively) and `T69`. Changed by the
+  scope cut of 2026-12-15: `T70` is a draft held on `T60` and `T71`, and `T71` reviews the
+  research.
 - **OpenTelemetry messaging attribute inventory (T69-1 round 2):** step 4 asked for the
   required and recommended messaging attributes; the survey did not record them, so
   Options D and E are put to Stop 4 without that inventory. Read them from the
@@ -1485,14 +1490,14 @@ exit "$fail"
   `"Header-safe ASCII only (Recommended)"` (printable ASCII `0x20` to `0x7E`, space
   included, and horizontal tab `0x09` stored uninterpreted; any other character refused
   `400` in the route check) for characters after the 55-byte prefix of a future-version
-  `traceparent`. Both rulings are recorded in Decision `0033`,
-  `docs/explanation/distributed-tracing.md` and `T70`.
+  `traceparent`. Both answers are recorded in `T70`'s draft and in the two documents
+  withdrawn the same day (readable at `1bdc169`), and are input to `T71`.
 - **Inward-only guard scope limit (`T69-2` round 2 `B06`):** `T69`'s Verification
   inward-only guard over `docs/explanation/distributed-tracing.md` misses bare email
   autolinks and Markdown links split across lines; the guard is intentionally not widened
   here. Direct inspection by eye of `docs/explanation/distributed-tracing.md` confirmed
-  that no bare email autolink and no outward link split across lines exists on the page
-  today (the only `@` on the page is `@guarantee TickReportsLeasesAndCounts`, and the
+  that no bare email autolink and no outward link split across lines existed on the page
+  before it was withdrawn on 2026-12-15 (the only `@` on the page is `@guarantee TickReportsLeasesAndCounts`, and the
   only wrapped link label points to an inward `#` heading on the same page).
 
 ## Hand-back notes
@@ -3320,7 +3325,17 @@ back to its research results and requested a review ticket (`T71`):
   `prior-art.md` survey, spike and follow-up checks, added an absence check for both
   withdrawn files, and narrowed the allowlist to the five files above. `status:` stays
   `done` here and in `tickets/README.md`.
-- **MANAGER TO RUN (scope gate):**
-  - `prek run shell-fences --files tickets/T70-trace-context-propagation.md tickets/T71-review-tracing-research.md tickets/README.md`
-  - `just check-docs`
-  - `just check`
+- **Scope gate (manager, at `429b2de`, 2026-12-15, `origin/quint-spec` = `9fd59fc`):**
+  - `prek run shell-fences --files tickets/T70-trace-context-propagation.md tickets/T71-review-tracing-research.md tickets/README.md --verbose`:
+    `shell-fences: checked 4 fences across 3 in-scope files (0 done skipped)`.
+  - `just check-docs` exit 0, `Validated 58 pages and 59 canonical topics.`
+  - `## Verification` as revised above, with `fork_sha` `b750c55`, `tested_spike_sha`
+    `46b28f1` and `followup_files` `T70` and `T71`: `verification aggregate: exit 0`. It
+    includes `just check`, whose last line was
+    `All checks passed and the worktree is unchanged.`
+- **Review of the scope cut (2026-12-15, Codex Astra `gpt-6-astra`, read-only, one pass over
+  `1bdc169..429b2de` and the five files):** 3 medium, 1 low, triaged inline by the manager,
+  all valid and fixed: `T71` did not require its base to be merged or check it; `T71` step
+  6 presumed both withdrawn documents return; `T69`'s Open points and one `T70` risk still
+  spoke of rulings recorded in decision `0033`; `T71`'s fence lint could pass with nothing
+  checked. No second pass ran over these fixes.

@@ -19,7 +19,9 @@ reviews before any design is adopted.
 `docs/explanation/distributed-tracing.md` do **not** exist today (both were withdrawn from
 `T69` on 2026-12-15 and remain readable at `1bdc169` for `T71`'s review). `T71` writes
 them if it adopts the design, and `T70` starts only after `T71` and `T60` have merged,
-revised to whatever `T71` decides.
+revised to whatever `T71` decides. Below, "Decision `0033`" means the record `T71` would
+write. If `T71` adopts a design without one of the two documents, its revision of this
+ticket drops the checks that require it.
 
 `tickets/T69-distributed-tracing-research.md` researched distributed trace propagation
 across six primary standards and fifteen split queues and brokers
@@ -400,8 +402,8 @@ implementation details (none of which reopens the decision adopted in `T71`):
   `#[serde(deny_unknown_fields)]` or without, so
   `"trace_context": ["00-<trace-id>-<parent-id>-01", "v=x"]` would be read as the two
   fields, and a one-element array as `traceparent` alone; likewise, a derived
-  `Option<String>` reads `"tracestate": null` as `None`. Decision `0033` (including its
-  2026-12-15 rulings) accepts an object or `null` for `trace_context` only and refuses an
+  `Option<String>` reads `"tracestate": null` as `None`. This draft (by the
+  2026-12-15 answers, subject to `T71`) accepts an object or `null` for `trace_context` only and refuses an
   explicit `"tracestate": null` with `400 bad_request`. One way that works: a hand-written
   `Deserialize` for `TraceContextWire` that calls `deserialize_map` with a `Visitor`
   implementing `visit_map` and no `visit_seq`, hands the map to the derived fields struct
@@ -664,7 +666,7 @@ in the hand-back.
      - **syntax refusals (`400 bad_request`):** malformed/uppercase hex, version `ff`,
        all-zero `trace-id` or `parent-id`, version `00` != `55` bytes, future version
        missing `-` before trailing characters, suffix characters outside header-safe ASCII
-       (`0x20`–`0x7E` and `0x09`, ruled 2026-12-15 — including JSON `\u0000`, `\r`, `\n`,
+       (`0x20`–`0x7E` and `0x09`, answered 2026-12-15 — including JSON `\u0000`, `\r`, `\n`,
        `\u007f` and non-ASCII UTF-8 vectors, all refused `400 bad_request` in the route
        check), invalid `tracestate` key/value (`Upper=1`, `noequals`, `a=1,a=2`, illegal
        chars);
@@ -834,7 +836,7 @@ in the hand-back.
   one-element and two-element arrays a derived struct accepts included), prevents a
   positional JSON array `PUT` body or `POST /records` batch row from setting
   `trace_context` (per step 2, with rejection tests on both routes), enforces
-  header-safe ASCII (`0x20`–`0x7E` and `0x09`, ruled 2026-12-15) on future-version
+  header-safe ASCII (`0x20`–`0x7E` and `0x09`, answered 2026-12-15) on future-version
   `traceparent` suffixes, validates `trace_context` with a `thiserror` error enum (`K17`),
   enforces Decision `0033`'s JSON-only origin, HTTP header non-fallback and ignore,
   no-baggage policy, verbatim byte-for-byte storage (`K05`, including 55-byte future
