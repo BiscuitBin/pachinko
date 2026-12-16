@@ -18,6 +18,10 @@ with a fractional pull-batch limit (`Config(max_pull_batch=1.5)`), which then cr
 later pull with `TypeError`. B1 predated T47 and changed what the double refuses, so T47
 deferred it to the maintainer. This ticket carries B1.
 
+This ticket runs from and lands in `quint-spec`, not `main`: `tickets/CONVENTIONS.md` §11
+says `main`, but `double/` and T47 exist only on `quint-spec`, as for T48 and T67. T47 is
+already merged on `quint-spec`, which is why `depends_on` stays empty (`[]`).
+
 ### What exists today
 
 Every path, line number and measurement below was checked against `origin/quint-spec`
@@ -50,14 +54,18 @@ head `9fd59fc`.
   - `double/pachinko_double/invariants.py:228-255` implements the five config invariants
     by comparing `s.config.<field> >= 1` or `>= 0` directly; it does not call
     `broken_bounds`, even though `double/pachinko_double/config.py:8-9` states that "the
-    invariant checker reads the same five bounds from every snapshot". By contrast, the
-    four rank invariants (`double/pachinko_double/invariants.py:109-122, 181-199`) call
+    invariant checker reads the same five bounds from every snapshot". In addition,
+    `ExpiriesWithinLimit` (`double/pachinko_double/invariants.py:99-103`) runs earlier in
+    `REGISTRY` and compares `p.consecutive_expiries <= s.config.max_consecutive_expiries`,
+    so on a populated snapshot such as `BASE` (`double/tests/test_invariants.py:37-45`)
+    with `max_consecutive_expiries=None` or `"5"`, `ExpiriesWithinLimit` raises
+    `TypeError` before `ExpiryLimitPositive` can report. By contrast, the four rank
+    invariants (`double/pachinko_double/invariants.py:109-122, 181-199`) call
     `valid_rank`.
   - `double/pachinko_double/pull.py:88-92, 105-107` computes the batch via
     `oldest(queued, min(limit, view.config.max_pull_batch))`, which slices `[:n]`.
-- **Measured behaviour at `9fd59fc`.** Measured on Python 3.14.10 (and re-verified on
-  Python 3.12.16) via the probe below. `Config(...)`, identical across all five fields
-  unless noted:
+- **Measured behaviour at `9fd59fc`.** Measured on Python 3.14.10 via the probe below.
+  `Config(...)`, identical across all five fields unless noted:
 
   | Value | Result today |
   | --- | --- |
@@ -80,7 +88,8 @@ head `9fd59fc`.
   that `min(limit, view.config.max_pull_batch)` returns the cap. An integral float such
   as `2.0` is not harmless: it crashes `oldest` (`pull.py:92`) as soon as the cap binds.
 
-  Reproducible command (run with `python` in the pixi environment, or `python3`):
+  Reproducible command (requires the Python 3.14 interpreter in the pixi environment;
+  older system interpreters such as Python 3.9 fail on the `type` aliases):
 
   ```sh
   PYTHONPATH=double python -B -c '
@@ -153,9 +162,9 @@ head `9fd59fc`.
     with `value.parse::<i128>()` (plus `is_negative_integer` on `NegOverflow`,
     `:382-386`): well-formed negative integers record a negative bound marker and reach
     `ConfigRefused`, whereas any non-integer (`1.5`, `2.0`, `true`, `abc`) fails
-    `i128::from_str` and returns `ServeError::Usage` (consistent with the two-path split
-    described in `docs/decisions/0025-caller-contract.md:109`, where T47 later moved
-    well-formed negatives onto `ConfigRefused` under `:980, 1002`).
+    `i128::from_str` and returns `ServeError::Usage` (per T47's Q2 answer in
+    `tickets/T47-start-rule-and-config-bounds.md:1074-1076`, and
+    `docs/reference/configuration.md:19-36`, "Service flags").
   - **Catalog (`docs/reference/testing.md:198-321`).** Holds 113 scenarios (`S001` to
     `S115`, with `S009` and `S010` retired; next free id on `9fd59fc` is `S116`). Every
     catalog row requires a Rust owning test (`testing.md:198-200`). Enforcing whole
@@ -188,10 +197,10 @@ Stop 1 rules.
 | Path | Class | Change |
 | --- | --- | --- |
 | `double/pachinko_double/config.py` | shared, own lines | Whole-number check in `broken_bounds` (shared by `Config.__post_init__` and `start.START`); update module docstring to match |
-| `double/pachinko_double/invariants.py` | shared, own lines (if Stop 1 rules Option 6A, recommended) | Five config invariants (`:228-255`) share the whole-number bound check with `config.py` |
+| `double/pachinko_double/invariants.py` | shared, own lines (if Stop 1 rules Option 6A, recommended) | Five config invariants (`:228-255`) share the whole-number bound check with `config.py`; `ExpiriesWithinLimit` (`:99-103`) skips its comparison when `max_consecutive_expiries` is not a whole number |
 | `double/pachinko_double/refusals.py` | shared, own lines (only if Stop 1 rules Option 1B) | Extend `ConfigRefused` if Stop 1 adds wrong-type detail |
-| `double/tests/test_config.py` | shared, own lines | Red, then green tests for all five fields (fractions, integral floats, `bool`, `inf`/`-inf`/`nan`, non-numbers), mixed bad configs in declared order, boundary `int` values, and `start.START` direct dispatch |
-| `double/tests/test_invariants.py` | shared, own lines (if Stop 1 rules Option 6A, recommended) | Hand-built snapshot controls showing non-whole config values violate the five config invariants without raising `TypeError` |
+| `double/tests/test_config.py` | shared, own lines | Red, then green tests for all five fields (fractions, integral floats, `bool`, `inf`/`-inf`/`nan`, non-numbers), mixed bad configs in declared order (including the three-field `0` / `None` / `0.5` case through both `Config(...)` and `start.START`), boundary `int` values, and `start.START` direct dispatch |
+| `double/tests/test_invariants.py` | shared, own lines (if Stop 1 rules Option 6A, recommended) | Hand-built snapshot controls (both empty snapshots and a populated snapshot such as `BASE`, built with `config(...)`) showing non-whole config values violate the config invariants without raising `TypeError` |
 | `double/SPEC-NOTES.md` | shared, own lines | Update N09 and N01 (and the dated rulings table if Stop 1 records a ruling) |
 | `double/README.md` | shared, own lines | Update the config/start note (`:422-425`) and duration note (`:454-456`) where the change makes them incomplete |
 | `tickets/README.md` | shared, own lines | T78's `Status` cell |
@@ -204,11 +213,13 @@ from CI's Quint verification (`scripts/quint-exempt-paths.txt:30, 34`), so this 
 runs no `just verify-quint`.
 
 0. **Worktree and baseline (`plan-change` skill).** Run `git fetch origin` (network,
-   authorised by this step), create branch `ticket/t78-config-whole-numbers` and its
-   worktree from `origin/quint-spec`, and run `just initialize` (network, authorised by
-   this step). Run `just check` and `just python-double` on the untouched worktree and
-   quote both outputs as the baseline. Re-read Context against the landing base.
-   **Stop:** if either baseline command is red, or if any Context fact has moved.
+   authorised by this step), confirm `tickets/T78-config-whole-numbers.md` exists on
+   `origin/quint-spec`, create branch `ticket/t78-config-whole-numbers` and its worktree
+   from `origin/quint-spec`, and run `just initialize` (network, authorised by this step).
+   Run `just check` and `just python-double` on the untouched worktree and quote both
+   outputs as the baseline. Re-read Context against the landing base. **Stop:** if
+   `tickets/T78-config-whole-numbers.md` is not on the `origin/quint-spec` base, if
+   either baseline command is red, or if any Context fact has moved.
 1. **Stop 1: maintainer rulings on Open points (`plan-change` skill).** Put every open
    point below that is not yet ruled to the maintainer, recommendation first, and
    **Stop** until each is answered. Quote every ruling, dated, in Hand-back notes before
@@ -219,15 +230,26 @@ runs no `just verify-quint`.
    `double/`; `rust-change` is for `crates/`).**
    - Add the new tests to `double/tests/test_config.py` (and
      `double/tests/test_invariants.py` if Option 6A is ruled) covering every ruled case
-     across all five fields, mixed bad configs (for example a fraction in one field and
-     `0` or `-1` in another, asserting all broken bounds in declared order), boundary
-     `int` values still admitted, and direct `dispatch(start.START, ...)` on non-whole
-     `ConfigValues` creating no queue. Run `just python-double` on the unpatched tree as
-     the **positive control** and quote its non-zero failure output in Hand-back notes.
+     across all five fields, boundary `int` values still admitted, direct
+     `dispatch(start.START, ...)` on non-whole `ConfigValues` creating no queue, and a
+     mixed bad config that no short-circuit can pass: `max_consecutive_expiries=0`,
+     `max_pull_batch=None` and `dead_letter_ttl=0.5` must raise `ConfigRefused` naming
+     exact bounds `("ExpiryLimitPositive", "PullBatchPositive", "DeadLetterTtlNonNegative")`
+     in that order, both from `Config(...)` and from `dispatch(start.START, ...)` on
+     `config(max_consecutive_expiries=0, max_pull_batch=None, dead_letter_ttl=0.5)` with
+     `outcome.created is None`. Under Option 6A, add invariant controls on a populated
+     snapshot such as `BASE` (`double/tests/test_invariants.py:37-45`) as well as empty
+     snapshots, using `config(...)` (`double/tests/fixtures.py:39-41`). Run
+     `just python-double` on the unpatched tree as the **positive control** and quote its
+     non-zero failure output in Hand-back notes.
    - Implement the fix in `double/pachinko_double/config.py` (and `invariants.py` under
-     Option 6A, or `refusals.py` under Option 1B), keeping `ConfigValues` permissive and
-     `StartRuleTest` green. Re-run `just python-double` and confirm all tests pass.
-   - **Stop:** if a failure points outside `Files touched` (`CONVENTIONS.md` §11).
+     Option 6A, including `ExpiriesWithinLimit` skipping its comparison when
+     `max_consecutive_expiries` is not a whole number while leaving every whole-number
+     limit, `0` and negatives included, unchanged; or `refusals.py` under Option 1B),
+     keeping `ConfigValues` permissive and `StartRuleTest` green. Re-run
+     `just python-double` and confirm all tests pass.
+   - **Stop:** if the repair needs an edit outside `Files touched` (`CONVENTIONS.md` §11),
+     not when a failing test merely sits in another file.
 3. **Notes and docstrings (`review-change` skill).** Update `double/SPEC-NOTES.md` (N09,
    N01, and the dated rulings table if applicable), `double/README.md` (`:422-425`,
    `:454-456`), and any docstring the change makes false (including
@@ -237,9 +259,7 @@ runs no `just verify-quint`.
    any handbook page under `docs/` needs an edit.
 4. **Close (`project-check` skill; `fix-quality` if a gate fails).** Run
    `git fetch origin` (network, authorised by this step) and rebase onto or merge
-   `origin/quint-spec` (`CONVENTIONS.md` §11). Set `status: done` in
-   `tickets/T78-config-whole-numbers.md` and `tickets/README.md`, and complete Hand-back
-   notes.
+   `origin/quint-spec` (`CONVENTIONS.md` §11).
 
    **Adversarial review** (`CONVENTIONS.md` §14), checkpoint T78-1, before the final
    commit: over the whole diff against `origin/quint-spec`, both lenses (`conformance`
@@ -249,8 +269,12 @@ runs no `just verify-quint`.
    valid fixes within `Files touched`, hand back any out-of-scope finding, and record the
    review in Hand-back notes.
 
-   Run the Verification block below on the final commit and quote its output headed by
-   the commit SHA.
+   Because quoting a run inside this ticket changes the commit SHA, close in two commits:
+   first run the Verification block below on the last commit that changes `double/` and
+   quote its output in Hand-back notes headed by that commit SHA; then set `status: done`
+   in `tickets/T78-config-whole-numbers.md` and `tickets/README.md`, commit the notes and
+   status update, and rerun `just check` and `git status --short` on that notes commit,
+   reporting that final run to the maintainer rather than editing the ticket again.
 
    **Authorisation required (Stop):** pushing the branch and opening the pull request are
    each separately authorised (`AGENTS.md`, `CONVENTIONS.md` §11). Stop and ask for each
@@ -265,19 +289,25 @@ runs no `just verify-quint`.
   `lease_ttl`, `superseded_ttl`, `dead_letter_ttl`) has tests proving that non-whole
   values ruled at Stop 1 are refused with `ConfigRefused` (or the ruled refusal) at both
   `Config(...)` and `start.START`, that mixed bad configs name every failing bound in
-  declared order, and that boundary `int` values (`1` for counts, `0` for TTLs) remain
-  admitted.
+  declared order (including `max_consecutive_expiries=0`, `max_pull_batch=None` and
+  `dead_letter_ttl=0.5` naming exactly `ExpiryLimitPositive`, `PullBatchPositive`,
+  `DeadLetterTtlNonNegative` from both `Config(...)` and `start.START` on a `ConfigValues`
+  with `outcome.created is None`), and that boundary `int` values (`1` for counts, `0` for
+  TTLs) remain admitted.
 - If Stop 1 ruled Option 6A, `invariants.check` reports the matching config invariant on
-  hand-built snapshots with non-whole config values (tested in
-  `double/tests/test_invariants.py`), without raising `TypeError`.
+  both empty snapshots and a populated snapshot such as `BASE` (built with `config(...)`)
+  with non-whole config values without raising `TypeError`, while `ExpiriesWithinLimit`
+  keeps its existing behaviour for every whole-number limit (`0` and negatives included).
 - `StartRuleTest`, `TestDefRunTest` and `test_interface.py` pass unchanged, and
   `just python-double` passes.
 - `double/SPEC-NOTES.md`, `double/README.md` and every touched docstring match the
   landed behaviour.
 - Checkpoint T78-1 ran per `CONVENTIONS.md` §14 (inline triage at size S, with any
   rejected finding sent to a separate subagent) and every valid in-scope finding is fixed.
-- `just check` ends with `All checks passed and the worktree is unchanged.` and
-  `git status --short` prints nothing.
+- Hand-back notes quote the Verification block headed by the last commit that changes
+  `double/`; on the closing notes commit, `just check` ends with
+  `All checks passed and the worktree is unchanged.` and `git status --short` prints
+  nothing, reported to the maintainer.
 
 ## Verification
 
@@ -285,10 +315,13 @@ Before applying the fix (Step 2 positive control), run `just python-double` with
 new tests added and confirm it exits non-zero with the new tests failing; quote that
 output in Hand-back notes.
 
-On the final commit, run the block below. Under `set -euo pipefail`, any failing check
-exits non-zero immediately without masking its status (T47 B3), and `just python-double`
-runs by name because neither `just check` nor CI runs it (T47 B2). Quote the full output
-headed by `git rev-parse --short HEAD`:
+Run the block below on the last commit that changes `double/` and quote its full output
+in Hand-back notes headed by `git rev-parse --short HEAD`. Under `set -euo pipefail`, any
+failing check exits non-zero immediately without masking its status (T47 B3), and
+`just python-double` runs by name because neither `just check` nor CI runs it (T47 B2).
+After committing Hand-back notes and `status: done`, rerun `just check` and
+`git status --short` on that notes commit and report the output to the maintainer rather
+than editing the ticket again:
 
 ```bash
 set -euo pipefail
@@ -312,22 +345,25 @@ Each point is ruled by the maintainer at Step 1 (Stop 1) before any code is writ
 1. **What `ConfigRefused` reports for a non-whole number, and mixed bad configs (Stop 1).**
    - **Option 1A (Recommended):** Name the field's own specification bound in
      `ConfigRefused.invariants` (reading "not a whole number" as failing the field's
-     bound in `broken_bounds`). A mixed config such as `max_pull_batch=1.5` and
-     `max_consecutive_expiries=0` names every failing bound in declared order
-     (`("ExpiryLimitPositive", "PullBatchPositive")`). Matches `StartRefusals`'s closed
-     list of five bound names (`docs/specs/pachinko.allium:1531-1536`), preserves
-     `StartRuleTest`, keeps `ConfigRefused.invariants` uniform with decision 0025, and
-     follows the double's own `RankOutOfRange` precedent (`model.py:37-39`,
-     `test_publish.py:216-224`).
+     bound in `broken_bounds`). A mixed config that no short-circuit can pass —
+     `max_consecutive_expiries=0`, `max_pull_batch=None` and `dead_letter_ttl=0.5` —
+     names every failing bound in declared order
+     (`("ExpiryLimitPositive", "PullBatchPositive", "DeadLetterTtlNonNegative")`), both
+     from `Config(...)` and from `start.START` on a `ConfigValues` (with
+     `outcome.created is None`). Matches `StartRefusals`'s closed list of five bound
+     names (`docs/specs/pachinko.allium:1531-1536`), preserves `StartRuleTest`, keeps
+     `ConfigRefused.invariants` uniform with decision 0025, and follows the double's own
+     `RankOutOfRange` precedent (`model.py:37-39`, `test_publish.py:216-224`).
    - **Option 1B:** Extend `ConfigRefused` (message or field) to distinguish wrong-type
      fields from out-of-range integers while still listing every bad field in declared
      order. Departs from `StartRefusals` and decision 0025's documented payload and from
      `RankOutOfRange`.
    - **Option 1C:** Raise `TypeError` instead of `ConfigRefused`, matching a Rust
      compile-time type error and the service CLI's `ServeError::Usage`
-     (`crates/pachinko/src/config.rs:392-424`). Splits mixed bad configs so callers do
-     not receive `ConfigRefused` naming every broken bound, switches `float("nan")` and
-     `-0.5` from `ConfigRefused` to `TypeError`, and diverges from `RankOutOfRange`.
+     (`crates/pachinko/src/config.rs:392-424`, `docs/reference/configuration.md:19-36`).
+     Splits mixed bad configs so callers do not receive `ConfigRefused` naming every
+     broken bound, switches `float("nan")` and `-0.5` from `ConfigRefused` to
+     `TypeError`, and diverges from `RankOutOfRange`.
 2. **TTLs as whole milliseconds (Stop 1).** In `docs/specs/pachinko.allium:359-365` and
    `crates/libpachinko/src/config.rs:76-85`, only `max_consecutive_expiries` and
    `max_pull_batch` are `Integer` / `u32`; the three TTLs are `Duration` /
@@ -366,12 +402,19 @@ Each point is ruled by the maintainer at Step 1 (Stop 1) before any code is writ
    - **Option 5B:** Restrict the check to `float`/`bool` and let `None`, `"5"`, and
      `timedelta(seconds=1)` keep raising `TypeError`. Splits the error surface and breaks
      all-bounds reporting when combined with a zero count.
-6. **The invariant checker (`double/pachinko_double/invariants.py:228-255`) (Stop 1).**
-   - **Option 6A (Recommended):** Have the five config invariants read the same
-     whole-number bound predicate as `broken_bounds` (matching how the four rank
-     invariants read `valid_rank`). Makes `double/pachinko_double/config.py:8-9`'s
-     docstring true and ensures a hand-built `Snapshot` with `ConfigValues(max_pull_batch=1.5)`
-     or `None` reports the broken invariant instead of passing or raising `TypeError`.
+6. **The invariant checker (`double/pachinko_double/invariants.py:99-103, 228-255`) (Stop 1).**
+   - **Option 6A (Recommended):** Have the five config invariants (`:228-255`) read the
+     same whole-number bound predicate as `broken_bounds` (matching how the four rank
+     invariants read `valid_rank`), and have `ExpiriesWithinLimit` (`:99-103`) skip its
+     comparison when `s.config.max_consecutive_expiries` is not a whole number because
+     `ExpiryLimitPositive` already reports that config (keeping `ExpiriesWithinLimit`'s
+     behaviour unchanged for every whole-number limit, `0` and negatives included). Makes
+     `double/pachinko_double/config.py:8-9`'s docstring true and ensures a hand-built
+     `Snapshot` — both empty snapshots and a populated snapshot such as `BASE`
+     (`double/tests/test_invariants.py:37-45`), built via `config(...)`
+     (`double/tests/fixtures.py:39-41`) because `ConfigValues` takes all five arguments —
+     with `config(max_pull_batch=1.5)` or `config(max_consecutive_expiries=None)` reports
+     the broken invariant instead of passing or raising `TypeError`.
    - **Option 6B:** Leave `invariants.py` with bare `>=` comparisons and rewrite
      `config.py:8-9`'s docstring. Leaves `start.START` and `invariants.check` disagreeing
      on the same five bounds for hand-built snapshots.
