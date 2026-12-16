@@ -1485,7 +1485,7 @@ Updated in `f386e0fb854487609a97e06e5d2b0c2985919871`:
 
 #### Step 5 ripgrep audit
 
-The search's output is quoted once, at `00364d1`, under "Verification output (step 7)".
+The search's output is quoted once, at `9efacd2`, under "Verification output (step 7)".
 
 Classification of all 16 hits (zero hits carry a trigger of their own):
 
@@ -1595,15 +1595,15 @@ exit 1
 The ten are the staged rollback in both modes, an unborn `HEAD` in `tree` mode, and seven
 guard cases. All pass below.
 
-The Verification block, run by the manager at `00364d1` with `origin/quint-spec` at
-`8d88f5c`, already merged. As printed, except that the long outputs of `check-agents`,
+The Verification block, run by the manager at `9efacd2`, the merge of `origin/quint-spec`
+at `8321bc5` (T78). As printed, except that the long outputs of `check-agents`,
 `check-docs`, `lint` and `check` are cut to their last lines, marked `[...]`:
 
 ```text
 python -B -m unittest scripts/tests/test_ci_quint_exempt.py scripts/tests/test_quint_needed.py scripts/tests/test_shell_fences.py
 .............................................................
 ----------------------------------------------------------------------
-Ran 61 tests in 36.855s
+Ran 61 tests in 37.716s
 
 OK
 exit 0
@@ -1632,12 +1632,12 @@ tickets/CONVENTIONS.md:796:  `just verify-quint` run at commit `C` stands for a 
 docs/how-to/develop-locally.md:189:`just verify-quint` runs the model's checks in full: for each instance at the bound
 docs/how-to/develop-locally.md:197:`verify` (needing `just install-quint` alone). `just verify-quint` and
 docs/how-to/develop-locally.md:202:`scripts/quint-exempt-paths.txt`), and `just check` runs none of them. Locally, `just verify-quint` is owed only when `just quint-needed` prints
-.agents/skills/spec-change/SKILL.md:17:8. If the change touches a rule, an invariant or a guarantee the Quint model has, update `quint/pachinko.qnt` in the same change. The model is derived from the specification and never leads it; its header lists what it does not model yet, and `docs/decisions/0022-quint-model-of-the-queue.md` holds the rules it moves under. Then run `just check-quint`, which typechecks every module under `quint/` with the pinned Quint CLI and runs no `verify`; it is a gate inside `just check` and not a hook. Local `just verify-quint` (which verifies the model at the bounds in `quint/verify.txt`, reaches each rule's witness and checks that each mutant under `quint/mutants/` is caught; outside `just check`) is owed only when `just quint-needed` prints `verify-quint=true` (`docs/decisions/0028-ci-quint-exempt-paths.md`): run `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a standing quoted run under `tickets/CONVENTIONS.md` §11). In CI, when any changed path sits outside `scripts/quint-exempt-paths.txt`, the `quint-part` matrix runs each part with `just verify-quint-part` and the `quint` job joins their receipts with `just verify-quint-join`, and the required `check` job needs both. In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, each of which reaches the network.
 docs/how-to/work-with-the-specs.md:39:   `just verify-quint` only when `just quint-needed` prints `verify-quint=true`
 docs/how-to/work-with-the-specs.md:55:Local `just verify-quint` is owed exactly when `just quint-needed` prints
 docs/how-to/work-with-the-specs.md:61:if v=$(just quint-needed branch origin/main) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 docs/how-to/work-with-the-specs.md:111:ends `a receipt, not a verdict`: only `just verify-quint-join` — or `just verify-quint`,
 docs/how-to/work-with-the-specs.md:116:Each `verify` that `just verify-quint` or `just verify-quint-part` makes runs on a free
+.agents/skills/spec-change/SKILL.md:17:8. If the change touches a rule, an invariant or a guarantee the Quint model has, update `quint/pachinko.qnt` in the same change. The model is derived from the specification and never leads it; its header lists what it does not model yet, and `docs/decisions/0022-quint-model-of-the-queue.md` holds the rules it moves under. Then run `just check-quint`, which typechecks every module under `quint/` with the pinned Quint CLI and runs no `verify`; it is a gate inside `just check` and not a hook. Local `just verify-quint` (which verifies the model at the bounds in `quint/verify.txt`, reaches each rule's witness and checks that each mutant under `quint/mutants/` is caught; outside `just check`) is owed only when `just quint-needed` prints `verify-quint=true` (`docs/decisions/0028-ci-quint-exempt-paths.md`): run `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a standing quoted run under `tickets/CONVENTIONS.md` §11). In CI, when any changed path sits outside `scripts/quint-exempt-paths.txt`, the `quint-part` matrix runs each part with `just verify-quint-part` and the `quint` job joins their receipts with `just verify-quint-join`, and the required `check` job needs both. In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, each of which reaches the network.
 exit 0
 [...] just check-agents
 exit 0
@@ -1651,7 +1651,7 @@ exit 0
 exit 0 (must print nothing)
 ```
 
-No `just verify-quint` ran for this ticket, and none was owed. The commit after `00364d1`
+No `just verify-quint` ran for this ticket, and none was owed. The commit after `9efacd2`
 changes only this file.
 
 ### Handed back
