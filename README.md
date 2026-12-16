@@ -45,7 +45,7 @@ sequenceDiagram
     Q-->>P: created
     C1->>Q: pull
     Q-->>C1: batch [k1 rank 1] and a lease on tenant-a
-    C1->>Q: ack k1
+    C1->>Q: ack tenant-a/k1
     Q-->>C1: new expires_at
 ```
 
@@ -62,7 +62,7 @@ sequenceDiagram
     Q-->>C1: lease on tenant-a
     C2->>Q: pull
     Q-->>C2: lease on tenant-b, never tenant-a
-    C2->>Q: ack k1
+    C2->>Q: ack tenant-b/k1
     Q-->>C2: new expires_at
     Note over C1: goes quiet
     Note over Q: the lease timer lapses c1's lease
@@ -94,7 +94,7 @@ sequenceDiagram
     Q-->>P: superseded
     Note over Q: c1 still holds rank 2
     Note over Q: rank 3 waits for the lease
-    C1->>Q: ack k1
+    C1->>Q: ack tenant-a/k1
     Q-->>C1: new expires_at
     Note over Q: k1 stays held at rank 2 until the lease ends
     C1->>Q: release

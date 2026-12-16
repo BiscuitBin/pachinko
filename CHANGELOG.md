@@ -31,11 +31,11 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `PublishRefusals`, and `pocket_key` on `Ack` and `Nack`; `quint/pachinko.qnt` (and
   `quint/mutants/`) adds `invalidRecordNames`, replaces `"c"` with `"a/b"` in `pocketKeys`,
   adds `InvalidRecordName` to `Answer`, `UnansweredStepChangesNothing` and `publishRefusal`,
-  appends `PublishRefusals_InvalidRecordName`, `PocketKeyValid`, `RecordNameValid` and
-  `SupersededRecordNameValid`, and adds three mutants beside seven re-cut patches (`51`
-  properties, `35` mutants; decision 0022); the Python double (`double/`) matches; `S020`
-  round-trips valid multi-segment Unicode keys without normalisation, and `S116` and `S117`
-  raise the catalog to `115` scenarios.
+  appends four properties (`PublishRefusals_InvalidRecordName`, `PocketKeyValid`,
+  `RecordNameValid` and `SupersededRecordNameValid`), and adds three mutants beside seven
+  re-cut patches (decision 0022); the Python double (`double/`) matches; `S020` round-trips
+  valid multi-segment Unicode keys without normalisation, and `S116` and `S117` raise the
+  catalog to `115` scenarios.
 - Refusals follow decision 0025 and `tickets/T52-refusals.md` (no public API, variant,
   field, message or behaviour changes in `libpachinko`). `docs/specs/pachinko.allium`
   changes the seven lease rules (`AckMarksRecord`, `AckRepeats`, `NackMarksRecord`,
@@ -357,8 +357,9 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   beside `consumer_id` and `record_key` (400 `bad_request` when missing; another pocket or
   malformed keys answer 404 `record_not_held` after `lease_not_active` and
   `lease_not_yours`, quoting both keys separately; quoted keys in bad-name, `equal_rank`,
-  `record_not_held` and `mark_conflict` messages are bounded to their first 128 characters
-  and UTF-8 byte length), `BATCH_ENVELOPE_BYTES` moves from `88`
+  `record_not_held` and `mark_conflict` messages are quoted whole up to 1,024 UTF-8 bytes
+  and cut on a UTF-8 character boundary followed by their byte length when longer),
+  `BATCH_ENVELOPE_BYTES` moves from `88`
   to `90` (minimum default `--max-body-bytes` `1,398,194`), `loadgen/` moves to the new
   route and body with per-segment percent-encoding, and wire scenarios `S020`, `S116` and
   `S117` bring the suite to `21` wire scenarios (decision 0030 and

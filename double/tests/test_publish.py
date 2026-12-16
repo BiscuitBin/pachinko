@@ -322,6 +322,7 @@ class PublishThenPullTest(unittest.TestCase):
             ("a", "k\r"),
             ("a", "k\n"),
             ("p" * 1023, "k"),
+            ("/".join(["a"] * 100_000), "k"),
             ("a/" + "\U0001f600" * 256, "k"),
             ("\ud800", "k"),
             ("a", "\udfff"),

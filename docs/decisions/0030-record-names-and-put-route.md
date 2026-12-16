@@ -194,16 +194,15 @@ maintainer ruled on all eight Stop 1 open details (Q1–Q8) in
   four modelled publish guards require `valid_record_name(pocket_key, record_key)` after
   `valid_rank(rank)`; `Answer`, `UnansweredStepChangesNothing` and `publishRefusal` add
   `InvalidRecordName({ pocket_key, record_key })` between `RankOutOfRange` and `EqualRank`.
-  Four properties are appended after property 47 (`PublishRefusals_InvalidRecordName`,
-  `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`, raising the model from
-  47 to 51 properties, with the last three stating membership directly rather than calling
-  `valid_record_name` or `valid_pocket_key`) and three mutants are added (raising the model
-  from 32 to 35 mutants, with `RankOutOfRange` checked before `InvalidRecordName` proved by
-  the model and no claim of proving `InvalidRecordName` before `EqualRank`, since no
-  reachable state has both). `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack`
-  are deferred under "Not yet modelled" for `QM06`, and `QM10`/`QM12` compare
-  `InvalidRecordName` when built ([decision 0022](0022-quint-model-of-the-queue.md)).
-  `quint/verify.txt` and `.github/workflows/ci.yml` stay unchanged.
+  Four properties are appended (`PublishRefusals_InvalidRecordName`, `PocketKeyValid`,
+  `RecordNameValid`, `SupersededRecordNameValid`, with the last three stating membership
+  directly rather than calling `valid_record_name` or `valid_pocket_key`) and three mutants
+  are added (with `RankOutOfRange` checked before `InvalidRecordName` proved by the model
+  and no claim of proving `InvalidRecordName` before `EqualRank`, since no reachable state
+  has both). `DeadLetterRecordNameValid` and `pocket_key` on `Ack`/`Nack` are deferred
+  under "Not yet modelled" for `QM06`, and `QM10`/`QM12` compare `InvalidRecordName` when
+  built ([decision 0022](0022-quint-model-of-the-queue.md)). `quint/verify.txt` and
+  `.github/workflows/ci.yml` stay unchanged.
 
 ## Consequences
 

@@ -109,14 +109,16 @@ An ack or a nack marks a held record and removes nothing, answering the lease's
 queue's latest time; milliseconds since the Unix epoch). The record stays in the
 lease's held set, on the lease read at the rank and payload it was handed out with,
 until the lease ends, and it is not handed out again under that lease. The first mark
-stands: a repeat sets `expires_at` to `at + --lease-ttl-ms` just as a first mark does
-and answers that `expires_at`, changing nothing else (a repeat may answer the same
-`expires_at`, in the same millisecond or when the clock sits behind the queue's latest
-time, and nothing in the answer tells a repeat from a first mark), and the other mark,
-an ack of a nacked record or a nack of an acked one, is refused with 409
-`mark_conflict`. The first ack or nack of a record also resets its pocket's count of
-consecutive lapses (below) to zero. Ack, nack and renew each set `expires_at` to
-`at + --lease-ttl-ms`; a refused action changes and resets nothing.
+stands: for a held record named by its own pocket and record key, a repeat sets
+`expires_at` to `at + --lease-ttl-ms` just as a first mark does and answers that
+`expires_at`, changing nothing else (a repeat may answer the same `expires_at`, in the
+same millisecond or when the clock sits behind the queue's latest time, and nothing in
+the answer tells a repeat from a first mark), and the other mark — an ack of a nacked
+record or a nack of an acked one — is refused with 409 `mark_conflict` (naming another
+pocket is refused with 404 `record_not_held`). The first ack or nack of a record also
+resets its pocket's count of consecutive lapses (below) to zero. Ack, nack and renew
+each set `expires_at` to `at + --lease-ttl-ms`; a refused action changes and resets
+nothing.
 
 A lease's end, by release or by lapse alike, reconciles every held record by its mark,
 so a lapse keeps every ack and nack. An unsettled record is queued again at its
@@ -178,8 +180,9 @@ action to the queue, which checks its contract refusals in `LeaseActionRefusals`
 `lease_id` (409 `lease_not_active`, for a lease that has ended and an id never issued
 alike), that active lease is the consumer id's (403 `lease_not_yours`), and, for ack and
 nack, the lease holds the submitted `(pocket_key, record_key)` pair (404
-`record_not_held`, quoting both keys separately and never joined with `/`) and the record
-is not already marked the other way (409 `mark_conflict`). No record-name syntax precheck
+`record_not_held`, quoting both keys separately and never joined with `/`) and — for a
+held record named by its own pocket — a repeat succeeds and the other mark is refused
+with 409 `mark_conflict`. No record-name syntax precheck
 runs ahead of the lease checks on `ack` or `nack`, so a wrong or malformed decoded
 `pocket_key` or `record_key` obeys the same order (`lease_not_active`, then
 `lease_not_yours`, then `record_not_held`) and leaves state, marks, expiry and `latest`
@@ -305,7 +308,8 @@ The three caps are not chosen to fit together, and the body cap is the outer bou
 1,000-row batch, the `--max-batch-rows` default, fits under the 16 MiB `--max-body-bytes`
 default only when its base64 payloads average under about 16 KiB; a full batch of 1 MiB
 payloads would be about 1.3 GiB and is refused as `body_too_large`. The load check
-guarantees only that one maximum payload fits in a one-row batch or a single `PUT`
+guarantees only that one maximum payload with the shortest valid names (`"a"`, `"k"`)
+fits in a one-row batch or a single `PUT`
 ([Configuration](configuration.md#service-flags)).
 
 ## `GET /readyz`
@@ -362,8 +366,11 @@ service starts empty.
 Every refusal has the body `{"error": "<code>", "message": "<text>"}`, and one
 exhaustive map in `crates/pachinko/src/http.rs` gives each code its status. Where a
 message quotes submitted pocket or record keys (`bad_request` on an invalid record name,
-`equal_rank`, `record_not_held` and `mark_conflict`), each key is quoted separately and
-bounded to its first 128 characters followed by its UTF-8 byte length when longer:
+`equal_rank`, `record_not_held` and `mark_conflict`), each key is quoted separately —
+whole up to 1,024 UTF-8 bytes (covering every valid key), and when longer cut on a UTF-8
+character boundary at or below 1,024 bytes followed by its byte length (so even an
+all-control-character key such as `U+007F`, whose escapes grow sixfold in the message and
+sevenfold once JSON-escaped, keeps a two-key reply within ~14.7 KiB):
 
 | Code | Status | When |
 | --- | --- | --- |

@@ -73,7 +73,11 @@ def valid_record_name(pocket_key: str, record_key: str) -> bool:
     """`valid_record_name(pocket_key, record_key)` (decision 0030)."""
     if not isinstance(pocket_key, str) or not isinstance(record_key, str):
         return False
-    if not pocket_key or not record_key or "/" in record_key:
+    if not pocket_key or not record_key:
+        return False
+    if len(pocket_key) + 1 + len(record_key) > MAX_RECORD_NAME_BYTES:
+        return False
+    if "/" in record_key:
         return False
     for segment in (*pocket_key.split("/"), record_key):
         if not segment or segment in (".", "..") or any(ch in segment for ch in ("\0", "\r", "\n")):
