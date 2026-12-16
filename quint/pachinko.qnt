@@ -23,6 +23,18 @@
 // records or the superseded queue, so none refuses a publish for capacity. That
 // is shown by reading the four guards, not by a property.
 //
+// The record-name grammar (`valid_record_name` and `valid_pocket_key` in
+// docs/specs/pachinko.allium, decision 0030) is abstracted: Quint has no UTF-8
+// byte-length or string-splitting operators, so `init` picks any validity
+// relation `validNames` over `tuples(pocketKeys, recordKeys)` that keeps the
+// one assumption `PocketKeyValid` needs — `(p, k)` valid implies `(p, "x")`
+// valid — and every step keeps it unchanged. The model checks the queue against
+// every such validity rule; the concrete grammar (UTF-8 encodability,
+// `/`-segment splitting, the 1,024-byte combined UTF-8 cap, NUL/CR/LF, `.` and
+// `..` segments, and no normalisation) and that assumption itself are checked
+// by `crates/libpachinko` and `double/`, and wire percent-encoding is checked
+// by `crates/pachinko`.
+//
 // Not yet modelled
 //
 // One line for each behaviour the Allium allows and the model lacks, with the
@@ -53,7 +65,6 @@ module pachinko {
   const consumerIds: Set[str]
   const pocketKeys: Set[str]
   const recordKeys: Set[str]
-  const invalidRecordNames: Set[(str, str)]
   const ranks: Set[int]
   const pullLimits: Set[int]
 
@@ -177,6 +188,13 @@ module pachinko {
 
   var state: State
 
+  // The validity relation: a rigid state variable (not a ghost — the publish
+  // guards and `publishRefusal` read it). `init` draws any relation over
+  // `tuples(pocketKeys, recordKeys)` that keeps the one assumption
+  // `PocketKeyValid` needs — `(p, k)` valid implies `(p, "x")` valid — and
+  // every step keeps `validNames' = validNames`.
+  var validNames: Set[(str, str)]
+
   // The ghosts. No guard and no effect on the state reads one.
   // `fired`: the rules the last step fired. `last`: the step taken. `answer`:
   // what it handed back. `prev`: the state before it.
@@ -288,8 +306,22 @@ module pachinko {
   // creating the Queue; the zero-queue pre-state is implicit (decision 0022).
   // `qm05-zero-pull-batch.patch` sets `max_pull_batch = 0` and drops
   // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
+  //
+  // `validNames` is drawn from the powerset of `tuples(pocketKeys, recordKeys)`
+  // and filtered to keep the one assumption `PocketKeyValid` needs: if `(p, k)`
+  // is valid then `(p, "x")` is valid (since `valid_pocket_key(p)` is
+  // `valid_record_name(p, "x")` in the Allium, and a publish of `(p, k)` opens
+  // pocket `p`). Any pair `(p, k)` kept in `validNames` has `(p, "x")` in
+  // `drawn`, and `(p, "x")` itself passes the filter, so `validNames` always
+  // keeps the assumption. Conversely, every subset `R` of
+  // `tuples(pocketKeys, recordKeys)` that already satisfies the assumption is a
+  // member of the powerset and a fixed point of the filter, so `init` reaches
+  // every lawful validity relation (all 125 over `pachinko_walk`'s 3 x 3 keys)
+  // with no dead start branch.
   action init = all {
     max_pull_batch >= 1,
+    nondet drawn = tuples(pocketKeys, recordKeys).powerset().oneOf()
+    validNames' = drawn.filter(n => drawn.contains((n._1, "x"))),
     state' = emptyDeployment,
     fired' = Set(),
     last' = StepInit,
@@ -328,34 +360,22 @@ module pachinko {
   pure def valid_rank(r: int): bool =
     if (minRank <= r) r <= maxRank else false
 
-  // The record-name grammar (`valid_pocket_key` and `valid_record_name` in
-  // docs/specs/pachinko.allium, decision 0030). The domain sets stand for the
-  // grammar: `pocketKeys` holds the valid pocket keys (including a
-  // multi-segment key), `recordKeys` holds the valid record keys, and
-  // `invalidRecordNames` holds bad `(pocket_key, record_key)` pairs disjoint
-  // from `tuples(pocketKeys, recordKeys)`, one per failure class (a bad pocket
-  // key, a bad record key, and two valid keys whose combined name is too
-  // long). What is abstracted away into set membership: UTF-8 encodability,
-  // `/`-segment splitting, the 1,024-byte combined UTF-8 cap, NUL/CR/LF, `.`
-  // and `..` segments, and no normalisation (the library and the double check
-  // the grammar directly). In the Allium `valid_pocket_key(p)` is defined by
-  // reference as `valid_record_name(p, "x")`; here `pocketKeys.contains(p)`
-  // stands for it, and `PocketKeyValid`, `RecordNameValid` and
-  // `SupersededRecordNameValid` state set membership directly rather than
-  // calling either predicate so a mutant on them cannot carry those properties
-  // with it.
-  pure def valid_pocket_key(p: str): bool =
-    pocketKeys.contains(p)
+  // Every `(pocket_key, record_key)` pair `step` may publish.
+  pure val publishNames: Set[(str, str)] = tuples(pocketKeys, recordKeys)
 
-  pure def valid_record_name(p: str, k: str): bool =
-    not(invalidRecordNames.contains((p, k)))
+  // The record-name predicates (`valid_record_name` and `valid_pocket_key` in
+  // docs/specs/pachinko.allium, decision 0030), read from the rigid relation
+  // `validNames` chosen by `init`. `valid_pocket_key(p)` is defined by
+  // reference as `valid_record_name(p, "x")`, as in the Allium. Properties
+  // (`PublishAnsweredByOneRule`, `PublishRefusals_InvalidRecordName`,
+  // `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`) read
+  // `validNames` directly rather than calling either predicate, so a mutant on
+  // either cannot carry those properties with it.
+  def valid_record_name(p: str, k: str): bool = validNames.contains((p, k))
 
-  // Every `(pocket_key, record_key)` pair `step` may publish: the valid pairs
-  // `tuples(pocketKeys, recordKeys)` plus `invalidRecordNames`.
-  pure val publishNames: Set[(str, str)] =
-    tuples(pocketKeys, recordKeys).union(invalidRecordNames)
+  def valid_pocket_key(p: str): bool = valid_record_name(p, "x")
 
-  pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
@@ -365,7 +385,7 @@ module pachinko {
     not(s.pockets.keys().contains(pocket_key)),
   }
 
-  pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
@@ -378,7 +398,7 @@ module pachinko {
     not(s.records.keys().contains((pocket_key, record_key))),
   }
 
-  pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
@@ -397,7 +417,7 @@ module pachinko {
     s.records.get((pocket_key, record_key)).status == RecordQueued,
   }
 
-  pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
@@ -422,7 +442,7 @@ module pachinko {
   // `RankOutOfRange` first, then `InvalidRecordName`, then `EqualRank`;
   // `NoAnswer` for a publish no rule answers that is not a refusal of this
   // contract (`awaitsDeferBehindHeldVersion` before QM07).
-  pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+  def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
     if (not(valid_rank(rank)))
       RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
     else if (not(valid_record_name(pocket_key, record_key)))
@@ -795,13 +815,13 @@ module pachinko {
   // Every action over the whole of its domains, whatever the state holds, in an
   // instance that leaves no domain empty: every argument is chosen before any
   // action, so an empty set leaves no step at all. A publish's `(pocket, key)`
-  // pair is drawn from `publishNames` (`tuples(pocketKeys, recordKeys)` plus
-  // `invalidRecordNames`). The lease id is chosen from the ids of every lease
-  // in `state.leases` (active and ended) and one id never granted
-  // (`state.last_lease_id + 1`, guaranteed not a member of `state.leases` by
-  // `LeaseIdsBelowLast`, so it stands for every id never granted). `step`
-  // writes `last` from the arguments it chose, and `prev`; no action writes
-  // either.
+  // pair is drawn from `publishNames` (`tuples(pocketKeys, recordKeys)`). The
+  // lease id is chosen from the ids of every lease in `state.leases` (active
+  // and ended) and one id never granted (`state.last_lease_id + 1`, guaranteed
+  // not a member of `state.leases` by `LeaseIdsBelowLast`, so it stands for
+  // every id never granted). `step` keeps the rigid validity relation
+  // `validNames` unchanged and writes `last` from the arguments it chose, and
+  // `prev`; no action writes any of the three.
   action step = {
     nondet tag = payloadTags.oneOf()
     nondet consumer = consumerIds.oneOf()
@@ -812,11 +832,11 @@ module pachinko {
     nondet limit = pullLimits.oneOf()
     nondet lease_index = state.leases.indices().union(Set(state.leases.length())).oneOf()
     val lease = if (lease_index < state.leases.length()) state.leases[lease_index].id else state.last_lease_id + 1
-    any {
+    all { validNames' = validNames, any {
       all { publish(tag, pocket, key, rank), last' = StepPublish({ tag: tag, pocket: pocket, key: key, rank: rank }), prev' = state },
       all { pull(consumer, limit), last' = StepPull({ consumer: consumer, limit: limit }), prev' = state },
       all { release(consumer, lease), last' = StepRelease({ consumer: consumer, lease: lease }), prev' = state },
-    }
+    } }
   }
 
   // ---------------------------------------------------------------------------
@@ -1395,7 +1415,7 @@ module pachinko {
   // ---------------------------------------------------------------------------
 
   // Whether `rule` answers the step `taken` in the state `s`.
-  pure def answers(rule: Rule, s: State, taken: Step): bool =
+  def answers(rule: Rule, s: State, taken: Step): bool =
     match taken {
       | StepInit => false
       | StepPublish(p) => or {
@@ -1589,12 +1609,15 @@ module pachinko {
         state.records.get((pocket_key, record_key)).rank == rank,
       }
       // Stated directly by the signed 64-bit decimal bounds and membership in
-      // `invalidRecordNames`, through no `valid_rank`, `minRank`, `maxRank` or
+      // `validNames`, through no `valid_rank`, `minRank`, `maxRank` or
       // `valid_record_name`, so a mutant on `valid_rank` or
       // `valid_record_name` (such as refusing an endpoint or a valid name) is
-      // caught here.
+      // caught here. The temporary `awaitsDeferBehindHeldVersion` exception
+      // below still shares `valid_rank` (deleted when QM07 adds
+      // DeferBehindHeldVersion); a mutant on `valid_rank` is still caught on
+      // any non-held publish (including empty state 0).
       val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
-      val badName = invalidRecordNames.contains(name)
+      val badName = not(validNames.contains(name))
       answering == (if (outOfRange or badName or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
     }))
 
@@ -1991,22 +2014,22 @@ module pachinko {
     }
 
   // PublishRefusals, for InvalidRecordName: a publish whose rank is in the
-  // signed 64-bit range and whose record name is invalid (in
-  // `invalidRecordNames`) is answered by no rule and hands back
-  // InvalidRecordName with the publish's pocket key and record key, and
-  // nothing else hands back InvalidRecordName. When a publish has both an
-  // out-of-range rank and an invalid record name, RankOutOfRange wins. Because
-  // every stored record has a valid record name (`RecordNameValid`), no
-  // reachable state has both an invalid name and an equal stored rank, so the
-  // model does not claim to prove InvalidRecordName before EqualRank. Read from
-  // `last`, `fired` and `answer`, through no `guard_` definition, not through
-  // `valid_rank` or `valid_record_name`, and not through `publishRefusal`.
+  // signed 64-bit range and whose record name is invalid (not in `validNames`)
+  // is answered by no rule and hands back InvalidRecordName with the publish's
+  // pocket key and record key, and nothing else hands back InvalidRecordName.
+  // When a publish has both an out-of-range rank and an invalid record name,
+  // RankOutOfRange wins. Because every stored record has a valid record name
+  // (`RecordNameValid`), no reachable state has both an invalid name and an
+  // equal stored rank, so the model does not claim to prove InvalidRecordName
+  // before EqualRank. Read from `last`, `fired`, `answer` and `validNames`
+  // directly, through no `guard_` definition, not through `valid_rank` or
+  // `valid_record_name`, and not through `publishRefusal`.
   val PublishRefusals_InvalidRecordName =
     match last {
       | StepPublish(taken) => {
           val invalidName =
             if (-9223372036854775808 <= taken.rank and taken.rank <= 9223372036854775807)
-              invalidRecordNames.contains((taken.pocket, taken.key))
+              not(validNames.contains((taken.pocket, taken.key)))
             else false
           match answer {
             | InvalidRecordName(r) => and {
@@ -2025,35 +2048,27 @@ module pachinko {
     }
 
   // Pocket: valid_pocket_key(key)
-  // Stated directly by membership in `pocketKeys`, through no
-  // `valid_pocket_key` or `valid_record_name`, so a mutant on either cannot
-  // carry this property with it.
+  // Stated directly as `validNames.contains((p, "x"))`, through no
+  // `valid_pocket_key` or `valid_record_name`, so a mutant on either (or one
+  // that drops the assumption `(p, k) valid implies (p, "x") valid` from
+  // `init`) cannot carry this property with it.
   val PocketKeyValid =
-    state.pockets.keys().forall(p => pocketKeys.contains(p))
+    state.pockets.keys().forall(p => validNames.contains((p, "x")))
 
   // Record: valid_record_name(pocket.key, key)
-  // Stated directly by membership in `pocketKeys`, `recordKeys` and outside
-  // `invalidRecordNames`, through no `valid_record_name`, so a mutant on
-  // `valid_record_name` cannot carry this property with it. Nested `if` rather
-  // than a conjunction, so Apalache counts one state invariant under `forall`
-  // (as `valid_rank` does).
+  // Stated directly as `validNames.contains(r)`, through no
+  // `valid_record_name`, so a mutant on `valid_record_name` (or a publish
+  // guard that skips or misapplies it) cannot carry this property with it.
   val RecordNameValid =
-    state.records.keys().forall(r =>
-      if (not(pocketKeys.contains(r._1))) false
-      else if (not(recordKeys.contains(r._2))) false
-      else not(invalidRecordNames.contains(r)))
+    state.records.keys().forall(r => validNames.contains(r))
 
   // SupersededRecord: valid_record_name(pocket.key, key)
   // DeadLetterRecordNameValid is not modelled yet: the model has no
-  // dead-letter queue (see "Not yet modelled"). Stated directly by membership
-  // in `pocketKeys`, `recordKeys` and outside `invalidRecordNames`, through no
-  // `valid_record_name`, with nested `if` so Apalache counts one state
-  // invariant under `forall`.
+  // dead-letter queue (see "Not yet modelled"). Stated directly as
+  // `validNames.contains((pocket, key))`, through no `valid_record_name`.
   val SupersededRecordNameValid =
     state.superseded.indices().forall(i =>
-      if (not(pocketKeys.contains(state.superseded[i].pocket))) false
-      else if (not(recordKeys.contains(state.superseded[i].key))) false
-      else not(invalidRecordNames.contains((state.superseded[i].pocket, state.superseded[i].key))))
+      validNames.contains((state.superseded[i].pocket, state.superseded[i].key)))
 
   // ---------------------------------------------------------------------------
   // Witnesses
@@ -2100,20 +2115,22 @@ module pachinko {
 }
 
 // The walk's domains and configuration (crates/libpachinko/tests/queue/walk.rs),
-// for the constants the model has so far, with `pocketKeys` carrying one
-// multi-segment key ("a/b") in place of "c", `invalidRecordNames` carrying
-// three bad pairs (one per failure class: bad pocket key, bad record key, and
-// two valid keys too long together), and `ranks` carrying four valid values
-// (both signed 64-bit endpoints plus 0 and 1) and both out-of-range neighbours
-// (-2^63 - 1 and 2^63). Where a domain here is narrower than the walk's,
+// for the constants the model has so far: `pocketKeys` carries one
+// multi-segment key ("a/b"), `"x"` is in `recordKeys` so `valid_pocket_key(p)`
+// = `valid_record_name(p, "x")` stays inside `tuples(pocketKeys, recordKeys)`,
+// `"a"` and `"x"` appear in both `pocketKeys` and `recordKeys` so swapped
+// arguments show (an asymmetric pair like `("a", "x")` swapped to `("x", "a")`
+// still lies in `publishNames`), and `ranks` carries four valid values (both
+// signed 64-bit endpoints plus 0 and 1) and both out-of-range neighbours
+// (-2^63 - 1 and 2^63). `init` ranges over all 125 lawful validity relations
+// over these 3 x 3 keys. Where a domain here is narrower than the walk's,
 // "Not yet modelled" says so.
 module pachinko_walk {
   import pachinko(
     payloadTags = Set("v0", "v1"),
     consumerIds = Set("c0", "c1", "c2"),
-    pocketKeys = Set("a", "b", "a/b"),
-    recordKeys = Set("k0", "k1", "k2"),
-    invalidRecordNames = Set(("", "k0"), ("a", "bad/key"), ("a/b", "long")),
+    pocketKeys = Set("a", "a/b", "x"),
+    recordKeys = Set("x", "a", "k"),
     ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
     pullLimits = Set(-1, 0, 1, 2, 3),
     max_pull_batch = 2
