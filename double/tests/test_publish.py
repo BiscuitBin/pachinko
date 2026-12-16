@@ -326,6 +326,10 @@ class PublishThenPullTest(unittest.TestCase):
             ("a", "k\r"),
             ("a", "k\n"),
             ("p" * 1023, "k"),
+            # Two keys each valid in another name, too long only together.
+            ("p" * 1022, "ab"),
+            # An empty record key, where the bytes would fit exactly.
+            ("p" * 1023, ""),
             ("/".join(["a"] * 100_000), "k"),
             ("a/" + "\U0001f600" * 256, "k"),
             ("\ud800", "k"),

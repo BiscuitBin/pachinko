@@ -253,6 +253,16 @@ that touches a rule, an invariant or a guarantee the model has updates the model
 the same change and runs `just check-quint` and `just verify-quint`, and so does a change
 to the model itself. `AGENTS.md` and the `spec-change` skill state the rule.
 
+> **Note of 2026-12-15 (`tickets/T68-quint-verify-only-for-quint-work.md`).** Updating
+> `quint/pachinko.qnt` in the same change as a modelled specification change still holds,
+> and gate 21 (`just check-quint`) still runs in `just check`. Local `just verify-quint`
+> is now owed exactly when `just quint-needed` prints `verify-quint=true`, and a quoted
+> green run stands for a later tree when `just quint-needed tree <commit>` prints
+> `verify-quint=false` (with `just quint-needed tree HEAD` quoted as `verify-quint=false`
+> beside the run and no Quint input edited while it ran; see
+> [decision 0028](0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification)
+> for the full reuse rule).
+
 **Where it lives.** `quint/pachinko.qnt` holds one module, `pachinko`, that grows a
 rule at a time, with its sections in the Allium's order. The domains and the
 configuration are constants. A bound is an instance module at the foot of the file,

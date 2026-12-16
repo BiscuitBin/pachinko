@@ -706,6 +706,16 @@ mod tests {
         };
         assert_eq!(validate_record_name(&too_long_pocket, "k"), Err(over_one));
         assert_eq!(validate_record_name("a", &too_long_record), Err(over_one));
+        // Two keys that are each valid in another name, too long only together.
+        let longest_pocket = "p".repeat(MAX_RECORD_NAME_BYTES - 2);
+        assert_eq!(validate_record_name(&longest_pocket, "x"), Ok(()));
+        assert_eq!(validate_record_name("x", "ab"), Ok(()));
+        assert_eq!(validate_record_name(&longest_pocket, "ab"), Err(over_one));
+        // An empty record key is refused even where the bytes would fit exactly.
+        assert_eq!(
+            validate_record_name(&too_long_pocket, ""),
+            Err(RecordNameError::EmptyRecordKey)
+        );
         assert_eq!(
             validate_record_name(&emoji_over, "a"),
             Err(RecordNameError::TooLong {

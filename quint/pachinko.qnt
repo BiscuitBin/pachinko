@@ -1614,8 +1614,8 @@ module pachinko {
       // `valid_record_name` (such as refusing an endpoint or a valid name) is
       // caught here. The temporary `awaitsDeferBehindHeldVersion` exception
       // below still shares `valid_rank` (deleted when QM07 adds
-      // DeferBehindHeldVersion); a mutant on `valid_rank` is still caught on
-      // any non-held publish (including empty state 0).
+      // DeferBehindHeldVersion); a mutant on `valid_rank` is still caught on a
+      // publish of a valid name onto a key no lease holds (in state 0 already).
       val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
       val badName = not(validNames.contains(name))
       answering == (if (outOfRange or badName or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
@@ -2123,8 +2123,11 @@ module pachinko {
 // still lies in `publishNames`), and `ranks` carries four valid values (both
 // signed 64-bit endpoints plus 0 and 1) and both out-of-range neighbours
 // (-2^63 - 1 and 2^63). `init` ranges over all 125 lawful validity relations
-// over these 3 x 3 keys. Where a domain here is narrower than the walk's,
-// "Not yet modelled" says so.
+// over these 3 x 3 keys. The keys are not the walk's: its invalid names are
+// literal, such as the empty pocket key, and here a key is an opaque name that
+// `validNames` makes valid or not (see the grammar's paragraph in the header).
+// Where another domain here is narrower than the walk's, "Not yet modelled"
+// says so.
 module pachinko_walk {
   import pachinko(
     payloadTags = Set("v0", "v1"),

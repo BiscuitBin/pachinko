@@ -598,7 +598,7 @@ just check-docs; echo "exit $?"
 just check-specs; echo "exit $?"
 just analyse-specs; echo "exit $?"
 just check-quint; echo "exit $?"
-just verify-quint; echo "exit $?"
+if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 # decision 0030 exists and is registered in both files (each exit 0)
 if test -f docs/decisions/0030-record-names-and-put-route.md; then echo "exit 0"; else echo "exit 1"; fi
 rg -c -F '0030-record-names-and-put-route.md' docs/decisions/README.md; echo "exit $?"
