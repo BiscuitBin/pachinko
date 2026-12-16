@@ -1347,22 +1347,130 @@ Local verification in the builder sandbox at `6859d22` (`6859d22bafd32f84196f1fe
 - `just test-loadgen`
 - `just python-double`
 
+### Reviews T60-2 and T60-3 (checkpoints after steps 4 and 8)
+
+All by Codex, `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only`, in both
+lenses, each `exit 0` with no usage limit. §14 prints the same model today, so nothing is
+substituted. Triage by the manager, which wrote neither the change nor the reviews, except that
+it wrote the timed Quint drafts and the last fixes named below: every finding on those was taken
+as valid or is listed here with its reason. Verdicts in `ai_tmp/review/` (not committed). No
+review found a high finding, so no second round was owed; the Quint model had one because the
+maintainer changed its design.
+
+- **T60-2, decision 0030 and the specification, at `2c21240`.** 17 findings. Fixed in `b13a585`,
+  among them that `ExpiryRecoversWithinTtl` promised an extension to a refused ack, that a 408 can
+  still apply a batch, and the order in which the checker reports. Not taken: `C02` (the sentence
+  on what a refusal tells is the maintainer's, T51 Q9, and decision 0030 names the fields) and
+  `B04` (an accepted action moves `latest`, which `TimeNeverDecreases` already states).
+- **T60-2, the Quint name pairs, at `9bec618`.** 5 findings. `B02` showed that the pair "too long
+  together" tested nothing of its own, and went back to the maintainer ("Q8 again").
+- **T60-3, the whole diff, at `9bec618`.** 14 findings. Fixed in `8beaf1a`, `977b0d2` and
+  `9d35698`. `C01`: the manager had asked for long keys in messages to be cut at 128 characters,
+  which broke Stop 1 Q2; a key is now quoted whole up to 1,024 bytes, so every valid key is, and
+  only a longer one is cut. Not taken: `B02` (a Python `str` subclass whose `encode` lies is
+  outside the double's contract).
+- **The model that landed, at `837cf31`.** 7 findings. Codex counted the 125 lawful relations, the
+  51 properties, the 42 mutants and the runs for itself, and found for each of the nine mutants a
+  trace of at most two steps that breaks the property its header names. Fixed in `a4d9da2`: two
+  comments, and two cases added to the Rust and Python grammar tests (two keys each valid in
+  another name and too long only together; an empty record key whose bytes would fit). Not taken:
+  `B01` (the `str` subclass again), `B02` and `B03` (a later edit that drops an input from
+  `publishNames`, or lets a step change `validNames`, would weaken the model unseen; both are
+  right as written, and reading them is what decision 0022 relies on for a domain).
+
+### Verification (step 8)
+
+At `a4d9da2`, after merging `origin/quint-spec` at `d20656a` (T68). `git fetch origin` and the
+merges before it: `4e2e22e` (T69), `b72032f` (T72), `9bec618` (QM23, T78) and `d248096` (QM23's
+notes). The block's `just verify-quint` line was rewritten to T68's conditional.
+
+```text
+a4d9da2
+$ just check-docs
+compared 13 SVGs under docs/ with scripts/diagrams.py
+exit 0
+$ just check-specs
+allium check: 1 specifications, no diagnostics and no findings.
+exit 0
+$ just analyse-specs
+allium analyse: 1 specifications, no diagnostics and no findings.
+exit 0
+$ just check-quint
+check-quint: 21 helper test(s) passed
+exit 0
+exit 0
+1
+exit 0
+1
+exit 0
+docs/explanation/prior-art.md
+tickets/T53-pockets-as-object-storage.md
+exit 0
+
+exit 0
+exit 0
+CHANGELOG.md:354:- BREAKING: single publish moved from `PUT /pockets/{pocket_key}/records/{record_key}` to
+crates/pachinko/tests/record_names.rs:320:            .raw_put("/pockets/a/records/k", "application/json", ok)
+exit 0
+$ just test
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.69s; merged doctests compilation took 0.42s
+exit 0
+$ just test-loadgen
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+exit 0
+$ just python-double
+----------------------------------------------------------------------
+Ran 351 tests in 0.262s
+
+OK
+exit 0
+```
+
+In order after `just check-quint`: the record exists; it is named once in each index; the positive
+control matches; no live page or source gives the old route; the stale changelog line is gone. The
+two `/pockets/` lines left are the BREAKING entry and the test that the old route is 404.
+`just python-double` ran 351 tests and `just plan-spec pachinko` lists 285 obligations (272
+before).
+
+The full Quint run, whole, in a detached worktree at the same commit:
+
+```text
+a4d9da2, first run
+22 of 22 property passes hold for 5 steps, 5 of 11 witnesses reached, then:
+verify-quint: FAILED: pachinko_walk: did not start: the Apalache server Quint launched on localhost:55064 could not bind
+verify-quint:   run the recipe again
+exit 1
+```
+
+`just check` at `a4d9da2`: `exit 0`, last line
+`All checks passed and the worktree is unchanged.`
+
+### Handed back
+
+- **T70** asks for the name of T60's multi-segment `PUT` test: it is in a file of its own,
+  `crates/pachinko/tests/record_names.rs`, because `crates/pachinko/tests/http.rs` is at 995 of
+  the 1,000 code lines `rustqual.toml` allows. T70's commands say `--test http`; they need
+  `--test record_names`, or another test named there. `S020` in `tests/http.rs` also publishes
+  multi-segment names by `PUT`.
+- **QM06** adds ack and nack to the model with `pocket_key`, `RecordNotHeld` for another pocket and
+  `DeadLetterRecordNameValid`. The header's "Not yet modelled" says so.
+- **QM10 and QM12** compare `InvalidRecordName` too. A trace now has a validity relation the
+  grammar need not produce: a replay maps each trace's valid and invalid names onto real ones.
+- **T67** merges with 51 properties and 42 mutants if it lands second. T60 changed no shard count.
+- **No number was taken** beyond decision 0030. T79 and T80 are free again.
+
 ## Open points
 
-- **Allium 3.6.1 guard form for string segment and UTF-8 byte-length rules** (such as a
-  black-box predicate in `requires` guards and entity invariants; stopping at step 2
-  rather than falling back to prose if every trialled guard form fails `just check-specs`)
-  is trialled at step 1 and confirmed with the maintainer at step 2 before editing the
-  module.
-- **Library key constructor infallibility vs fallible helpers and `InvalidRecordName`
-  fields** (preserving `LeaseNotActive` -> `LeaseNotYours` -> `RecordNotHeld` on `ack` and
-  `nack`) is confirmed at step 2.
-- **Exact HTTP batch precheck ordering, malformed percent escapes (`%zz` / `%GG`), decoded
-  literal `"%2F"` keys, `PUT /records/` (`404` vs `400`), and `BATCH_ENVELOPE_BYTES` (`88`
-  -> `90`)** are confirmed at step 2.
-- **Quint domain and mutant coverage for `InvalidRecordName`** under `quint/verify.txt`'s
-  `max-steps=5` budget is confirmed at step 2 against `T52` and `T48`'s merged model.
-- **`pocket_key` on `ack` / `nack` (Round 3):** whether it is required, what a missing,
-  mismatched or malformed one answers and where in `LeaseActionRefusals`, and whether the
-  specification, the Quint model, the library and the double carry it, are confirmed at
-  step 2.
+None is left open. Each point this section listed was ruled at Stop 1 ("Stop 1 rulings" above):
+
+- the Allium guard form for the name rules: Q1, and the trial at `5732561`;
+- the library's key constructors, the fallible checker and the fields of `InvalidRecordName`:
+  Q4, and the order of the lease refusals Q2;
+- the batch precheck order, malformed escapes, a decoded `%2F`, `PUT /records/` and
+  `BATCH_ENVELOPE_BYTES`: Q5;
+- the Quint domain and mutants: Q8, asked again after review T60-2, and Q9;
+- `pocket_key` on `ack` and `nack`: Q2 and Q3.
