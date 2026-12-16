@@ -183,14 +183,13 @@ impl Model {
             .map(|(id, _)| *id)
     }
 
-    /// Validates `(pocket_key, record_key)` before any publish rule applies.
+    /// Validates `(pocket_key, record_key)` from the specification's rules before
+    /// any publish rule applies.
     fn check_record_name(publication: &Publication) -> Result<(), PublishError> {
-        if libpachinko::validate_record_name(
+        if !crate::fixture::invariants::spec_valid_record_name(
             publication.pocket_key.as_str(),
             publication.record_key.as_str(),
-        )
-        .is_err()
-        {
+        ) {
             return Err(PublishError::InvalidRecordName {
                 pocket_key: publication.pocket_key.clone(),
                 record_key: publication.record_key.clone(),

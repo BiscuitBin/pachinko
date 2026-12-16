@@ -935,10 +935,31 @@ pub(crate) mod invariants {
         }
     }
 
+    /// Independent specification oracle for `valid_record_name(pocket_key, record_key)`
+    /// (`docs/specs/pachinko.allium`, decision 0030; `docs/reference/testing.md` requires
+    /// test oracles to derive from the specification rather than the implementation).
+    pub(crate) fn spec_valid_record_name(pocket_key: &str, record_key: &str) -> bool {
+        let valid_segment = |segment: &str| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && !segment.bytes().any(|b| matches!(b, b'\0' | b'\r' | b'\n'))
+        };
+        !pocket_key.is_empty()
+            && pocket_key.split('/').all(valid_segment)
+            && !record_key.contains('/')
+            && valid_segment(record_key)
+            && pocket_key
+                .len()
+                .saturating_add(1)
+                .saturating_add(record_key.len())
+                <= 1_024
+    }
+
     pub(crate) fn pocket_key_valid(s: &Snapshot) {
         for pocket in &s.pockets {
             assert!(
-                libpachinko::validate_pocket_key(pocket.key.as_str()).is_ok(),
+                spec_valid_record_name(pocket.key.as_str(), "x"),
                 "PocketKeyValid: {:?}",
                 pocket.key.as_str()
             );
@@ -949,8 +970,7 @@ pub(crate) mod invariants {
         for pocket in &s.pockets {
             for record in &pocket.records {
                 assert!(
-                    libpachinko::validate_record_name(pocket.key.as_str(), record.key.as_str())
-                        .is_ok(),
+                    spec_valid_record_name(pocket.key.as_str(), record.key.as_str()),
                     "RecordNameValid: pocket {:?}, record {:?}",
                     pocket.key.as_str(),
                     record.key.as_str()
@@ -962,8 +982,7 @@ pub(crate) mod invariants {
     pub(crate) fn superseded_record_name_valid(s: &Snapshot) {
         for shed in &s.superseded {
             assert!(
-                libpachinko::validate_record_name(shed.pocket_key.as_str(), shed.key.as_str())
-                    .is_ok(),
+                spec_valid_record_name(shed.pocket_key.as_str(), shed.key.as_str()),
                 "SupersededRecordNameValid: pocket {:?}, record {:?}",
                 shed.pocket_key.as_str(),
                 shed.key.as_str()
@@ -974,8 +993,7 @@ pub(crate) mod invariants {
     pub(crate) fn dead_letter_record_name_valid(s: &Snapshot) {
         for letter in &s.dead_letters {
             assert!(
-                libpachinko::validate_record_name(letter.pocket_key.as_str(), letter.key.as_str())
-                    .is_ok(),
+                spec_valid_record_name(letter.pocket_key.as_str(), letter.key.as_str()),
                 "DeadLetterRecordNameValid: pocket {:?}, record {:?}",
                 letter.pocket_key.as_str(),
                 letter.key.as_str()
