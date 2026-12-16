@@ -3,10 +3,10 @@
 # property: PublishRefusals_RankOutOfRange
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -423,10 +423,10 @@
+@@ -443,10 +443,10 @@
    // `NoAnswer` for a publish no rule answers that is not a refusal of this
    // contract (`awaitsDeferBehindHeldVersion` before QM07).
-   pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+   def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
 -    if (not(valid_rank(rank)))
 -      RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
 -    else if (not(valid_record_name(pocket_key, record_key)))

@@ -3,12 +3,12 @@
 # property: PublishAnsweredByOneRule
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -326,7 +326,7 @@
+@@ -358,7 +358,7 @@
    // An `if`, not a conjunction, so Apalache counts one state invariant when a
    // property calls `valid_rank` under `forall`.
    pure def valid_rank(r: int): bool =
 -    if (minRank <= r) r <= maxRank else false
 +    if (minRank < r) r <= maxRank else false
  
-   // The record-name grammar (`valid_pocket_key` and `valid_record_name` in
-   // docs/specs/pachinko.allium, decision 0030). The domain sets stand for the
+   // Every `(pocket_key, record_key)` pair `step` may publish.
+   pure val publishNames: Set[(str, str)] = tuples(pocketKeys, recordKeys)

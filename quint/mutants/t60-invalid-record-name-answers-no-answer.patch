@@ -3,7 +3,7 @@
 # property: PublishRefusals_InvalidRecordName
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -426,7 +426,7 @@
+@@ -446,7 +446,7 @@
      if (not(valid_rank(rank)))
        RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
      else if (not(valid_record_name(pocket_key, record_key)))

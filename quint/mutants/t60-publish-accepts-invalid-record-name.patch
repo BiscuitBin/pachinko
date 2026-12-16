@@ -3,7 +3,7 @@
 # property: RecordNameValid
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -360,7 +360,6 @@
+@@ -380,7 +380,6 @@
      // requires: valid_rank(rank)
      valid_rank(rank),
      // requires: valid_record_name(pocket_key, record_key)

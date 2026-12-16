@@ -3,9 +3,9 @@
 # property: PublishRefusals_RankOutOfRange
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -424,7 +424,7 @@
+@@ -444,7 +444,7 @@
    // contract (`awaitsDeferBehindHeldVersion` before QM07).
-   pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+   def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
      if (not(valid_rank(rank)))
 -      RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
 +      NoAnswer
