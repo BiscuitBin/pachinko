@@ -84,12 +84,14 @@ this list lacks.
 | `scripts/check-quint.sh` | shared, own lines | Run `scripts/tests/test_verify_quint*.py` under gate 21, if Stop 1 puts the helper tests in gate 21 before QM23 merges |
 | `pyproject.toml` | shared, own lines, only if Stop 1 adds a new gate recipe | Add the new test recipe to `[tool.biscuit-games-tooling].recipes` |
 | `quint/property-costs.txt` | new, only if Stop 1 rules a cost-aware cut | Measured per-property cost table read by the helper under decision 0031 |
-| `scripts/tests/test_verify_quint_ceiling.py` (or `scripts/tests/test_verify_quint_model.py`, per Stop 1) | new / shared | Red, then green, tests for the ceiling (at the limit and over it refused, a second under it accepted, fail-closed edge cases, and `ci.yml` wiring if option (c)) and cost-aware cut if ruled |
+| `scripts/tests/test_verify_quint_ceiling.py` | new | Red, then green, tests for the ceiling (at the limit and over it refused, a second under it accepted, fail-closed edge cases, and `ci.yml` wiring), cost-aware cut, receipt v2 and gate 21 discovery |
+| `scripts/tests/test_verify_quint_model.py` | shared, own lines (QM23 merge) | Move QM23's fixtures to `verify-quint-receipt 2` with `costs` digest, give scratch models `property-costs.txt`, pass `join --costs`, update gate 21 guard tests for both required suites, and add the mid-run `property-costs.txt` recheck test |
 | `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | A dated note: how the ceiling is enforced |
 | `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines, only if Stop 1 rules a cost-aware cut | Decision 0031 (reserved by T48 for T67), which supersedes 0022's positional cut |
 | `docs/reference/quality-gates.md`, `docs/reference/commands.md`, `docs/reference/configuration.md`, `docs/project/repository-map.md` | shared, own lines | The ceiling's row (`quint-part`'s `(finishing under twenty)` text), any new recipe or gate, the helper/cost-table descriptions, and the new test file in the map |
 | `docs/how-to/work-with-the-specs.md` | shared, own lines, only if Stop 1 puts the ceiling in `verify-quint-join` or adds a cost table | Document local-join ceiling behaviour or cost-table maintenance |
 | `.agents/skills/fix-quality/SKILL.md`, `.agents/skills/spec-change/SKILL.md` | shared, own lines, only if Stop 1 expands gate 21 before QM23 merges or adds a new gate | Update the gate failure dispatch and `check-quint` description |
+| `.scratch/quint-model/README.md` | shared, own lines (QM23 merge) | Update the receipt row (`verify-quint-receipt 2` with `costs`) and the QM15 row (cost-aware cut under decision 0031) |
 | `tickets/README.md` | shared, own lines | T67's Status cell |
 | `tickets/T67-quint-leg-ceiling.md` | ticket | `status:` and hand-back notes |
 
@@ -426,21 +428,21 @@ exit 0
 
 #### Handed back
 
-- **QM23** (`ticket/qm23-two-lease-mutant-on-walk`; for whichever of the two branches
-  merges second; B02, B04, B05 and B06). Merging T67 and QM23 conflicts in
-  `scripts/verify-quint.sh`, `scripts/verify-quint-model.py`, `scripts/check-quint.sh`,
-  `Justfile`, the `fix-quality` skill and six documentation files. Keep five digest keys
-  (`model`, `bounds`, `costs`, `runner`, `helper`): put `costs` in QM23's early `digests`
-  call, with the `property-costs.txt` checks above it, and in `recheck_inputs`, which also
-  closes the gap between the cut reading the cost table and its digest. Move QM23's
-  fixtures to `verify-quint-receipt 2` with a `costs` line and a `property-costs.txt` in
-  each scratch model, pass `join --costs`, and then delete the `join` form without
-  `--costs`, which checks coverage but not the cost cut. `scripts/check-quint.sh` must
-  require both `test_verify_quint_ceiling.py` and `test_verify_quint_model.py`, refuse
-  either if it yields no test, and keep the `TMPDIR` assignment on the `python` line.
-- **The Quint series guide** (C10). `.scratch/quint-model/README.md` still says receipts
-  are `verify-quint-receipt 1`, and its QM15 row says the pass is cut by position; decision
-  0031 made them version 2 and cut by measured cost.
+- **QM23** (`ticket/qm23-two-lease-mutant-on-walk`; B02, B04, B05 and B06) — **done in
+  this merge** (see "The merge of QM23", below). QM23 merged into `quint-spec` (`394122c`)
+  first; this branch merged `origin/quint-spec` and resolved all eleven conflicts, kept
+  five fixed digest keys (`model`, `bounds`, `costs`, `runner`, `helper`) in the early
+  `digests` call (with the `property-costs.txt` checks above it) and in `recheck_inputs`,
+  moved `scripts/tests/test_verify_quint_model.py` to `verify-quint-receipt 2` with
+  `costs` and `property-costs.txt` plus a mid-run `property-costs.txt` recheck test,
+  deleted the bare `join` form without `--costs`, and updated `scripts/check-quint.sh` to
+  require both `test_verify_quint_ceiling.py` and `test_verify_quint_model.py` to exist
+  and yield tests while keeping the writable `TMPDIR` check and `TMPDIR` assignment on
+  the `python` line.
+- **The Quint series guide** (C10) — **done in this merge**. Updated
+  `.scratch/quint-model/README.md`'s verification receipt row (`verify-quint-receipt 2`
+  with `costs` digest, plus `quint/property-costs.txt` beside `quint/verify.txt`) and
+  QM15 row (noting decision 0031's cost-aware `cut --costs`).
 - **QM06 and QM07** (C11). Claim 12 of
   `.scratch/quint-model/QM06-ack-nack-renew-lease-end.md` and of
   `.scratch/quint-model/QM07-deferral.md` compares the whole local recipe with the `quint`
@@ -548,6 +550,83 @@ after the retry, which removes the throwaway commit in place of a revert.
 | C04 | low | Two sentences were stale. | Fixed |
 
 B01 to B05 were each reproduced on a scratch copy after the fix, and each failed the suite.
+
+### The merge of QM23
+
+Merged `origin/quint-spec` (`394122c`, holding QM23) into `ticket/t67-quint-leg-ceiling`
+(head `9726428`) as a merge commit.
+
+**Conflicted files (11):** `scripts/verify-quint-model.py`, `scripts/verify-quint.sh`,
+`scripts/check-quint.sh`, `Justfile`, `.agents/skills/fix-quality/SKILL.md`,
+`docs/decisions/0022-quint-model-of-the-queue.md`, `docs/how-to/work-with-the-specs.md`,
+`docs/project/repository-map.md`, `docs/reference/commands.md`,
+`docs/reference/configuration.md` and `docs/reference/quality-gates.md`.
+`.github/workflows/ci.yml` and `quint/verify.txt` auto-merged cleanly, keeping
+`max-steps=5`, `pass-shards=22`, `mutant-shards=4` (27 legs, 33 mutants), T67's
+pre-checkout start-time step, `overwrite: true` on `upload-artifact`, the last-step
+`check-quint-ceiling` on both `quint-part` and `quint`, and QM23's four mutant matrix
+entries.
+
+**Resolutions (points 1 to 4):**
+
+1. **Five fixed digests, early hashing and `recheck_inputs` (`scripts/verify-quint.sh`,
+   `scripts/verify-quint-model.py`).** Kept QM23's hash-first input digests and pre-receipt
+   / pre-verdict rechecks alongside T67's cost-aware cut, with five digest keys in exact
+   order: `model`, `bounds`, `costs`, `runner`, `helper`. Moved the `property-costs.txt`
+   missing and symlink checks above QM23's early `digests` call before `quint parse` so the
+   cost table is hashed before `cut --costs` reads it, added `costs "$costs"` to
+   `recheck_inputs` (`check-digests`), and removed the duplicate late `digests` call.
+2. **Required `--costs` on `join` (`scripts/verify-quint-model.py`).** Deleted the bare
+   13-argument `join` form without `--costs` from `main`, `USAGE`, `cmd_join` and the
+   module docstring; `join --costs <costs-file>` is now the sole form accepted, and
+   `scripts/tests/test_verify_quint_ceiling.py` asserts bare `join` is refused with
+   `usage:`.
+3. **Model helper test suite (`scripts/tests/test_verify_quint_model.py`).** Moved
+   `make_receipt` and `JoinMutantShardsTests.build_fixture` to `verify-quint-receipt 2`
+   with a `costs` digest line and `property-costs.txt`, passed `cut --costs` and
+   `join --costs`, gave every scratch model in `RunnerHarnessMixin.make_workspace` a
+   `property-costs.txt`, added `costs` to `test_check_digests_passes_and_fails_on_changed_or_missing_fixed_file`,
+   updated `Gate21UnittestGuardTests` for the `TMPDIR` assignment and both required test
+   files (including empty-file refusals by name), and added
+   `test_runner_refuses_mid_run_property_costs_change` testing mid-run `property-costs.txt`
+   edits in `--part` (during `quint parse` and `verify`), `--join` (during `quint parse`)
+   and `--whole` (during `verify`). No existing test was deleted and no assertion's meaning
+   changed.
+4. **Gate 21 (`scripts/check-quint.sh`).** Kept one discovery block for
+   `scripts/tests/test_verify_quint*.py`, kept the writable `TMPDIR` directory check and
+   `TMPDIR="${TMPDIR:-/tmp}"` on the `python -I -B` invocation, and failed by name if
+   either `scripts/tests/test_verify_quint_ceiling.py` or
+   `scripts/tests/test_verify_quint_model.py` is missing or yields no test.
+
+**Additional stale-wording fixes from the `rg` sweep:** updated
+`docs/decisions/0031-quint-cost-cut-and-ceiling.md` (required `join --costs`, early
+five-digest hashing and `recheck_inputs`, `mutant-shards=4`, and gate 21 requiring both
+test files), updated `.scratch/quint-model/README.md` (receipt row bumped to
+`verify-quint-receipt 2` with `costs` and `quint/property-costs.txt`; QM15 row noting
+decision 0031's cost-aware cut), added `.scratch/quint-model/README.md` and
+`scripts/tests/test_verify_quint_model.py` to `Files touched`, and marked T67-1's
+handed-back items for QM23 and the Quint series guide as done in this merge. Dated history
+and all other tickets (including QM06 and QM07) were left untouched.
+
+**Local tests run in this sandbox (Python 3.12, `sh`, no `just`, `pixi`, Quint or
+Apalache):**
+
+- `python3 -W error -I -B -m unittest discover -s scripts/tests -t scripts/tests -p 'test_verify_quint*.py'`:
+  **38 tests ran and passed (`OK`, exit 0)** — 16 in
+  `scripts/tests/test_verify_quint_ceiling.py` and 22 in
+  `scripts/tests/test_verify_quint_model.py`. None of the 38 tests required real `just` or
+  the Quint CLI (`test_verify_quint_model.py` uses an in-test fake `just` shim).
+- `python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py`: **22 tests ran and
+  passed (`OK`, exit 0)**.
+- `sh -n scripts/verify-quint.sh && sh -n scripts/check-quint.sh`: **exit 0**.
+
+**MANAGER TO RUN (after the QM23 merge):**
+
+- Gate 21 typecheck and full gate: `just check-quint` (which runs `just quint typecheck`
+  with the pinned Quint CLI alongside the 38 helper tests), `just check-docs`,
+  `just check-agents` and `just check`
+- Local verification: `just verify-quint`
+- CI: dispatch / pull request run on the merged branch (after maintainer authorisation)
 
 ### Verification output (step 5)
 

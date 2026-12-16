@@ -994,6 +994,25 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
             self.assertEqual(bad_v1.returncode, 1)
             self.assertIn("verify-quint-receipt 2", bad_v1.stdout)
 
+            # Bare `join` without `--costs` is refused (decision 0031 / QM23 merge)
+            bad_bare = run_helper(
+                "join",
+                fx["receipts_dir"],
+                "quint",
+                fx["digests"],
+                fx["bounds_file"],
+                fx["shards_file"],
+                fx["cut_dir"],
+                fx["m_shards_file"],
+                fx["m_cut_dir"],
+                fx["props_file"],
+                fx["witnesses_file"],
+                fx["mutants_file"],
+                os.path.join(tmp, "join-bare.out"),
+            )
+            self.assertEqual(bad_bare.returncode, 1)
+            self.assertIn("usage:", bad_bare.stdout)
+
 
 class TestGate21CheckQuintDiscovery(unittest.TestCase):
     def test_check_quint_runs_test_verify_quint_glob_and_requires_ceiling_test(self):
@@ -1002,6 +1021,9 @@ class TestGate21CheckQuintDiscovery(unittest.TestCase):
         self.assertIn("test_verify_quint*.py", text)
         self.assertIn("scripts/tests/test_verify_quint_ceiling.py", text)
         self.assertIn("scripts/tests/test_verify_quint_ceiling.py is missing", text)
+        self.assertIn("scripts/tests/test_verify_quint_model.py", text)
+        self.assertIn("scripts/tests/test_verify_quint_model.py is missing", text)
+        self.assertIn("yielded no test", text)
         self.assertIn('TMPDIR="${TMPDIR:-/tmp}" python -I -B -c', text)
 
     def test_runner_wires_property_costs_into_cut_digests_and_join(self):
@@ -1011,6 +1033,7 @@ class TestGate21CheckQuintDiscovery(unittest.TestCase):
         self.assertIn('cut --costs "$costs"', text)
         self.assertIn('join --costs "$costs"', text)
         self.assertIn('costs "$costs"', text)
+        self.assertIn('check-digests "$tmp/digests" model "$model" bounds "$bounds" costs "$costs" runner "$runner" helper "$helper"', text)
         self.assertIn('cut --slugs "$tmp/mutant-lists/$pms_inst"', text)
 
 

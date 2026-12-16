@@ -18,16 +18,18 @@
 # line says why. The same walk counts the typechecks that passed, and the gate
 # fails when there was none. (4) The offline standard-library Quint helper unit
 # tests (`test_verify_quint*.py`) under scripts/tests/ run with `python -I -B`,
-# failing if the temporary directory is inside a Git worktree, if scripts/tests/
-# holds a symlink, a non-regular `test_verify_quint*.py` file, or a
-# `test_verify_quint*.py` whose name is not a Python module name (which
-# discovery would skip in silence), if scripts/tests/test_verify_quint_ceiling.py
-# is missing, if the test count is not a whole number from 1 up, if any test
-# fails or errors, or if any test is skipped, expected to fail, or unexpectedly
-# passes (never counting skipped tests as passed). Other test files under
-# scripts/tests/ (such as `test_ci_quint_exempt.py`, which runs as
-# `just test-ci-changes`) are not run here. (5) Summary lines with the
-# typecheck count, the version, and the test count.
+# failing if the temporary directory is not a writable directory or is inside a
+# Git worktree, if scripts/tests/ holds a symlink, a non-regular
+# `test_verify_quint*.py` file, or a `test_verify_quint*.py` whose name is not a
+# Python module name (which discovery would skip in silence), if either
+# scripts/tests/test_verify_quint_ceiling.py or
+# scripts/tests/test_verify_quint_model.py is missing or yields no test, if the
+# test count is not a whole number from 1 up, if any test fails or errors, or if
+# any test is skipped, expected to fail, or unexpectedly passes (never counting
+# skipped tests as passed). Other test files under scripts/tests/ (such as
+# `test_ci_quint_exempt.py`, which runs as `just test-ci-changes`) are not run
+# here. (5) Summary lines with the typecheck count, the version, and the test
+# count.
 #
 # No file's name passes through a pipe or an unquoted expansion: find hands
 # the names to a child shell as arguments. JSON and the helper tests run with
@@ -111,6 +113,8 @@ odd_tests=$(find scripts/tests \( -type l -o \( -name 'test_verify_quint*.py' ! 
     fail "scripts/tests/ holds a symlink or non-regular test file: $odd_tests"
 [ -f scripts/tests/test_verify_quint_ceiling.py ] ||
     fail "scripts/tests/test_verify_quint_ceiling.py is missing"
+[ -f scripts/tests/test_verify_quint_model.py ] ||
+    fail "scripts/tests/test_verify_quint_model.py is missing"
 helper_tests=$(TMPDIR="${TMPDIR:-/tmp}" python -I -B -c '
 import os, re, sys, unittest
 for root, _, files in os.walk("scripts/tests"):
@@ -124,6 +128,13 @@ for root, _, files in os.walk("scripts/tests"):
 suite = unittest.defaultTestLoader.discover(
     "scripts/tests", pattern="test_verify_quint*.py", top_level_dir="scripts/tests"
 )
+def leaf_modules(node):
+    if isinstance(node, unittest.TestSuite):
+        for child in node:
+            yield from leaf_modules(child)
+    elif node is not None:
+        yield node.__class__.__module__
+seen_modules = set(leaf_modules(suite))
 result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
 if result.testsRun == 0 or not result.wasSuccessful():
     sys.exit(1)
@@ -135,6 +146,12 @@ if result.skipped or result.expectedFailures or result.unexpectedSuccesses:
         f"unexpectedSuccesses={len(result.unexpectedSuccesses)}\n"
     )
     sys.exit(1)
+for mod in ("test_verify_quint_ceiling", "test_verify_quint_model"):
+    if mod not in seen_modules:
+        sys.stderr.write(
+            f"check-quint: scripts/tests/{mod}.py yielded no test\n"
+        )
+        sys.exit(1)
 print(result.testsRun)
 ') || fail "helper unit tests under scripts/tests/ failed"
 case $helper_tests in

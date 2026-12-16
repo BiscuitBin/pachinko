@@ -102,9 +102,9 @@ cost cut, the first attempt of the negative control `49725454507`, had a slowest
   shard number (`1..n`), and each shard file is written in source order. Because every
   weight is at least 1 and `n` is at most the property count, no shard is ever empty.
 - Whole, part and join modes in `scripts/verify-quint.sh` all use `cut --costs`, and
-  `join --costs` independently verifies every pass shard in the cut directory matches the
-  cost cut. `pass-shards` stays `22`. Mutant slugs stay cut by position (`cut --slugs`),
-  since mutants are uniform (23 to 50 s in CI, at most 389 s per shard).
+  `join --costs` (the only `join` form the helper accepts) independently verifies every
+  pass shard in the cut directory matches the cost cut. `pass-shards` stays `22`. Mutant
+  slugs stay cut by position (`cut --slugs`, `mutant-shards=4` after QM23).
 - Two decision 0022 properties stay intact: nobody lists a shard by hand (the table records
   per-property measured weights, never shard assignments, and moving `pass-shards` re-packs
   automatically), and `partition` remains completely independent of `cut` (it reads only the
@@ -115,7 +115,11 @@ cost cut, the first attempt of the negative control `49725454507`, had a slowest
 
 - `DIGEST_KEYS` gains `costs` beside `bounds` (`model`, `bounds`, `costs`, `runner`,
   `helper`), so every receipt carries the SHA-256 of `<dir>/property-costs.txt` and the
-  join refuses receipts made under a different cost table.
+  join refuses receipts made under a different cost table. All five fixed inputs are
+  hashed early before `quint parse` and before reading `verify.txt` or
+  `property-costs.txt`, and `recheck_inputs` re-checks all five digests before every
+  `write-receipt` (part and whole) and before the join prints its verdict, refusing a
+  cost table modified during a run.
 - Because adding a fifth fixed digest line changes the receipt header layout, the receipt
   format version line bumps from `verify-quint-receipt 1` to `verify-quint-receipt 2`, so
   version-1 receipts are refused cleanly at line 1.
@@ -128,11 +132,14 @@ cost cut, the first attempt of the negative control `49725454507`, had a slowest
 - `scripts/tests/test_verify_quint_ceiling.py` holds the offline standard-library unit
   tests for the ceiling subcommand, `.github/workflows/ci.yml`'s wiring, the cost-aware cut
   and cost-file refusals, version-2 receipts with the `costs` digest, and gate 21's
-  discovery.
+  discovery, beside `scripts/tests/test_verify_quint_model.py` (added by QM23 for mutant
+  shards, join checks, mid-run digest rechecks and gate 21's test runner guards).
 - `scripts/check-quint.sh` (gate 21) runs `scripts/tests/test_verify_quint*.py` with
-  `python -I -B`, failing on a worktree `TMPDIR`, a symlink or non-regular test file, a
-  non-module filename, a missing `scripts/tests/test_verify_quint_ceiling.py`, zero tests
-  run, or any failure, error, skip, expected failure or unexpected success, while leaving
+  `TMPDIR="${TMPDIR:-/tmp}" python -I -B`, failing on a non-writable or worktree `TMPDIR`,
+  a symlink or non-regular test file, a non-module filename, either
+  `scripts/tests/test_verify_quint_ceiling.py` or
+  `scripts/tests/test_verify_quint_model.py` missing or yielding no test, zero tests run,
+  or any failure, error, skip, expected failure or unexpected success, while leaving
   `test_ci_quint_exempt.py` to gate 22 (`just test-ci-changes`).
 
 ## Consequences

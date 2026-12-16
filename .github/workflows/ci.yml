@@ -141,8 +141,9 @@ jobs:
       - run: just check-specs
       - run: just analyse-specs
       # Gate 21 (decision 0022): every module under quint/ typechecks with
-      # the pinned CLI. Not a hook, so the hook gate above has not run it.
-      # It runs no `verify`.
+      # the pinned CLI and the offline helper unit tests under scripts/tests/
+      # pass. Not a hook, so the hook gate above has not run it. It runs no
+      # `verify`.
       - run: just check-quint
       # Gate 22 (decision 0028): unit tests for CI's Quint exempt-list
       # classifier and its pinned exempt-paths file.
@@ -325,9 +326,10 @@ jobs:
           - pachinko_walk.pass-21of22
           - pachinko_walk.pass-22of22
           - pachinko_walk.witnesses
-          - pachinko_walk.mutants-1of3
-          - pachinko_walk.mutants-2of3
-          - pachinko_walk.mutants-3of3
+          - pachinko_walk.mutants-1of4
+          - pachinko_walk.mutants-2of4
+          - pachinko_walk.mutants-3of4
+          - pachinko_walk.mutants-4of4
     steps:
       - name: Record job start time
         run: date +%s > "$RUNNER_TEMP/quint-job-start"

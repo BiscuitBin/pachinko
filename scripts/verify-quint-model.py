@@ -2,7 +2,7 @@
 
 Run as `python -I -B scripts/verify-quint-model.py <subcommand> ...`, on pixi's
 Python, by the runner and `just check-quint-ceiling`. Standard library only.
-Eleven subcommands:
+Thirteen subcommands:
 
 - `lists <model.json> <out>`: reads the model `quint parse --out` wrote and
   writes to <out> the lines `instance <module>`, `rule <Rule>`,
@@ -41,10 +41,16 @@ Eleven subcommands:
   and writes `<key> <sha256>` lines to <out>.
 - `patch-digests <mutants-dir> <slugs> <out>`: hashes `<mutants-dir>/<slug>.patch`
   with SHA-256 for each slug in <slugs> and writes `<slug> <sha256>` lines to <out>.
+- `check-digests <expected> <key> <path>...`: re-hashes each fixed file <path>
+  with SHA-256 and refuses, naming the file, if any differs from <expected> or
+  is no longer a readable regular file.
+- `check-patch-digests <mutants-dir> <slugs> <expected>`: re-hashes
+  `<mutants-dir>/<slug>.patch` for each slug in <slugs> and refuses, naming the
+  file, if any differs from <expected> or is no longer a readable regular file.
 - `write-receipt <dest> <digests> <body> <seconds>`: writes one complete
   version-2 receipt atomically to <dest> without overwriting an existing entry;
   refuses with `already holds` if <dest> already exists.
-- `join [--costs <costs-file>] <receipts> <dir> <digests> <bounds> <shards>
+- `join --costs <costs-file> <receipts> <dir> <digests> <bounds> <shards>
   <cut> <mutant-shards> <mutant-cut> <properties> <witnesses> <mutants> <out>`:
   reads every `*.receipt` file in <receipts> and refuses unless every part,
   pass shard, canary, witness, mutant shard, digest (including `costs`) and run
@@ -113,8 +119,10 @@ USAGE = (
     "cut [--slugs | --costs <costs-file>] <list> <n> <dir> | "
     "partition [--slugs] <list> <shard>... | "
     "digests <out> <key> <path>... | patch-digests <mutants-dir> <slugs> <out> | "
+    "check-digests <expected> <key> <path>... | "
+    "check-patch-digests <mutants-dir> <slugs> <expected> | "
     "write-receipt <dest> <digests> <body> <seconds> | "
-    "join [--costs <costs-file>] <receipts> <dir> <digests> <bounds> <shards> <cut> "
+    "join --costs <costs-file> <receipts> <dir> <digests> <bounds> <shards> <cut> "
     "<mutant-shards> <mutant-cut> <properties> <witnesses> <mutants> <out> | "
     "ceiling <name> <start-file> [--now <epoch>]"
 )
@@ -718,6 +726,59 @@ def read_digests_file(path):
             raise Refused(f"{path}: expected '{expected_key} <sha256>', found {line!r}")
         digests[expected_key] = parts[1]
     return digests
+
+
+def cmd_check_digests(expected_file, pairs):
+    if len(pairs) < 2 or len(pairs) % 2 != 0:
+        raise Refused(USAGE)
+    expected = read_digests_file(expected_file)
+    seen = []
+    for index in range(0, len(pairs), 2):
+        key, path = pairs[index], pairs[index + 1]
+        if key not in expected:
+            raise Refused(f"digest key {key!r} is not in {expected_file}")
+        seen.append(key)
+        try:
+            current = sha256_file(path)
+        except Refused as error:
+            raise Refused(f"{path} changed while the recipe ran", error.message) from None
+        if current != expected[key]:
+            raise Refused(
+                f"{path} changed while the recipe ran",
+                f"was {expected[key]}, now {current}",
+            )
+    if tuple(seen) != DIGEST_KEYS:
+        raise Refused(f"check-digests checked {seen!r}, not {list(DIGEST_KEYS)!r}")
+
+
+def cmd_check_patch_digests(mutants_dir, slugs_file, expected_file):
+    expected_lines = read_text_lines(expected_file, "patch digests")
+    expected = {}
+    for lineno, line in enumerate(expected_lines, 1):
+        parts = line.split(" ")
+        if len(parts) != 2 or not SLUG.fullmatch(parts[0]) or not HEX64.fullmatch(parts[1]):
+            raise Refused(f"{expected_file} line {lineno} is not '<slug> <sha256>': {line!r}")
+        if parts[0] in expected:
+            raise Refused(f"{parts[0]} is twice in {expected_file}")
+        expected[parts[0]] = parts[1]
+    slugs = read_names(slugs_file, pattern=SLUG, kind_label="mutant slug")
+    seen = set()
+    for slug in slugs:
+        if slug in seen:
+            raise Refused(f"{slug} is twice in {slugs_file}")
+        seen.add(slug)
+        if slug not in expected:
+            raise Refused(f"{slug} is not in {expected_file}")
+        path = os.path.join(mutants_dir, slug + ".patch")
+        try:
+            current = sha256_file(path)
+        except Refused as error:
+            raise Refused(f"{path} changed while the recipe ran", error.message) from None
+        if current != expected[slug]:
+            raise Refused(
+                f"{path} changed while the recipe ran",
+                f"was {expected[slug]}, now {current}",
+            )
 
 
 def cmd_write_receipt(dest, digests_file, body_file, seconds):
@@ -1347,7 +1408,7 @@ def cmd_join(
     witnesses_file,
     mutants_file,
     out,
-    costs_file=None,
+    costs_file,
 ):
     expected_digests = read_digests_file(digests_file)
     instances, bounds_map = read_instance_ints(bounds_file, "bounds")
@@ -1370,15 +1431,14 @@ def cmd_join(
         cmd_partition(properties_file, shard_paths)
         for k, shard_path in enumerate(shard_paths, 1):
             expected_shard_names[(inst, k)] = tuple(read_list(shard_path))
-    if costs_file is not None:
-        check_join_cost_cut(
-            instances,
-            expected_properties,
-            shards_map,
-            cut_dir,
-            expected_shard_names,
-            costs_file,
-        )
+    check_join_cost_cut(
+        instances,
+        expected_properties,
+        shards_map,
+        cut_dir,
+        expected_shard_names,
+        costs_file,
+    )
 
     instance_mutants = {inst: [] for inst in instances}
     for slug in expected_mutant_slugs:
@@ -1537,10 +1597,12 @@ def main(argv):
         cmd_digests(argv[1], argv[2:])
     elif len(argv) == 4 and argv[0] == "patch-digests":
         cmd_patch_digests(argv[1], argv[2], argv[3])
+    elif len(argv) >= 4 and argv[0] == "check-digests":
+        cmd_check_digests(argv[1], argv[2:])
+    elif len(argv) == 4 and argv[0] == "check-patch-digests":
+        cmd_check_patch_digests(argv[1], argv[2], argv[3])
     elif len(argv) == 5 and argv[0] == "write-receipt":
         cmd_write_receipt(argv[1], argv[2], argv[3], argv[4])
-    elif len(argv) == 13 and argv[0] == "join":
-        cmd_join(*argv[1:])
     elif len(argv) == 15 and argv[0] == "join" and argv[1] == "--costs":
         cmd_join(*argv[3:], costs_file=argv[2])
     elif len(argv) == 3 and argv[0] == "ceiling":
