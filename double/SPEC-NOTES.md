@@ -127,6 +127,7 @@ flowchart LR
 | 2026-12-10 | Finding 13's rank, applied, by T44's 2026-12-05 ruling and decision 0025 (T48 stop answered 2026-12-10). `valid_rank(rank)` bounds every rank to signed 64-bit integers (`-2^63` to `2^63 - 1`, `-9223372036854775808` to `9223372036854775807`), required first on all five `Publish` rules, held by `RecordRankInRange`, `HeldRankInRange`, `SupersededRankInRange` and `DeadLetterRankInRange`, and refused first as `RankOutOfRange` (`PublishRefusals`). Positions stay unbounded. T48 landed it in the specification, the Quint model, the Rust crates and the double. | S019; S112, which is new | N03 (rank half), N17 |
 | 2026-12-11 | Finding 14 and finding 13's first-position part, applied (ruled 2026-12-10 and 2026-12-11 in `tickets/T47-start-rule-and-config-bounds.md`). `StartDeployment` on `surface Deployment` (no `facing`) checks `Queues.count = 0` and the five config bounds in declared order, creates `Queue(next_position: 0, latest: earliest_timestamp(), last_lease_id: 0)` with no clock read and answers nothing, and `StartRefusals` refuses a broken config with `ConfigRefused` naming every broken bound in module order without creating a queue. The five config invariants stay, scoped `Queues.count > 0 implies`. Negative TTLs (`S005`) are excluded by type in the Rust library and refused with `ConfigRefused` in the service CLI and the double. `S005`, `S011`, `S012`, `S014`, `S015`, `S016` and `S022` lose `impl-choice`. | S003, S004, S005, S011, S012, S014, S015, S016, S022; S113 and S114, which are new | N04, N09, N16 |
 | 2026-12-12 | Finding 5, answered and applied, by decision 0025 (ruled 2026-12-07; T51 step 3 Q3/Q8/Q9 ruled 2026-12-10; T52 Stop 1 ruled 2026-12-12 in `tickets/T52-refusals.md`). The seven lease rules take `lease_id: Integer`, bind `let lease = Lease{id: lease_id}` and require `exists lease` first; `Consuming` provides the four actions with `lease_id` outside any loop; `PublishRefusals` orders `RankOutOfRange` then `EqualRank`; `LeaseActionRefusals` orders `LeaseNotActive` (covering ended and never-issued ids alike), `LeaseNotYours`, `RecordNotHeld` and `MarkConflict`; each refusal tells the caller its name and the arguments that identify what it refused, and nothing else. The Quint model carries `RankOutOfRange`, `EqualRank`, `LeaseNotActive` and `LeaseNotYours` in `Answer` (`QM10` and `QM12` compare names). The double splits `LeaseFenced` into `LeaseNotActive` and `LeaseNotYours`, renames `EqualRankRefused` to `EqualRank`, and drops the standing mark from `MarkConflict`. `S115` pins an id never issued across all four lease actions. | S017, S025, S042, S049, S052, S057, S068, S069, S070, S082, S083, S085, S095, S097, S100; S115, which is new | [N11](#n11-the-equal-rank-publish-is-the-publish-tables-refusal-equalrank), [N20](#n20-renews-refusals-are-leasenotactive-and-leasenotyours-and-an-unknown-lease-id-meets-leasenotactive), [N21](#n21-the-refusals-of-a-mark-follow-leaseactionrefusals-leasenotactive-leasenotyours-recordnotheld-markconflict), [N24](#n24-an-ended-lease-stays-in-state-and-release-and-marks-answer-now-before-t51-answered-nothing), [N26](#n26-the-release-tables-refusal-past-fencing-is-unreachable) |
+| 2026-12-15 | No finding; item B1 of T47's late review, ruled and applied in `tickets/T78-config-whole-numbers.md`. All five config fields must be whole numbers in the double: an `int`, not a `bool`, with no conversion, so `1.5`, `2.0`, `True`, `inf`, `nan`, `None`, `"5"` and a `timedelta` each break their field's bound. `ConfigRefused` still names the broken bounds in `invariants`, and its message also names each such field and its value; the field and value are arguments that identify what it refused, under the 2026-12-12 row's rule. The invariant checker applies the same rule, and `ExpiriesWithinLimit` compares nothing with a limit that is not a whole number. The specification does not change: it types the limits `Integer` and the TTLs `Duration` already. | none | [N01](#n01-timestamps-and-durations-are-whole-milliseconds), [N09](#n09-a-config-that-breaks-a-bound-is-refused-at-start-with-configrefused) |
 
 ### Questions for the maintainer
 
@@ -1031,6 +1032,9 @@ keeps its place under the `impl-choice` rows with the scenarios that rested on i
   while `Snapshot.latest` starts at `None` (strictly before any integer clock reading, so
   even negative test readings are not held back, whereas Rust uses `Timestamp::default()` = `0`
   since `SystemTime` is non-negative from the Unix epoch). The constructor reads no clock.
+  `Config(...)` and `start.START` enforce the whole milliseconds on the three TTLs: one
+  that is not an `int`, or is a `bool`, is refused with `ConfigRefused` and never
+  converted (ruled 2026-12-15 in `tickets/T78-config-whole-numbers.md`; N09).
 - **Answered (2026-12-07 and 2026-12-08), under finding 13, by decision 0026 (`tickets/T55-land-clock-model.md`):**
   `queue.latest` never decreases and timestamps may repeat (`<=` everywhere, and
   `TickAppliesInOrder` orders ties on `expires_at`); milliseconds stays each
@@ -1552,6 +1556,20 @@ S016 and S022 lost the `impl-choice` label and the three notes keep their place 
     `ConfigRefused` naming every broken bound in declared order, so no queue is made from
     an invalid config. `Queue(...)` dispatches `start.START` without reading the clock or
     drawing a lease id, and checks the 44 invariants on the initial snapshot.
+  - Each of the five fields must hold a whole number, an `int` that is not a `bool`
+    (`is_whole_int` in `model.py`). Any other value breaks its field's bound, with no
+    conversion: a fraction, an integral float such as `2.0`, `True`, `inf`, `nan`, `None`,
+    `"5"` or a `timedelta`. `ConfigRefused.invariants` holds only the broken bounds' names,
+    and the message then names each such field and its value too (its `repr`, or its type
+    when `repr` raises), such as
+    `the config breaks PullBatchPositive (max_pull_batch is 1.5, not a whole number)`.
+    When every value is a whole number the message names the bounds alone.
+  - The message therefore says more than `StartRefusals`, which lists the broken bounds
+    only. The field and the value are arguments that identify what was refused, which a
+    refusal may tell its caller under the 2026-12-12 row of the rulings table (T52).
+  - The invariant checker applies the same rule to a hand-built snapshot's `ConfigValues`,
+    which takes any value. `ExpiriesWithinLimit` compares no pocket with a limit that is
+    not a whole number, because `ExpiryLimitPositive` already reports that config.
   - The boundary values, 1 for the two limits and 0 for each TTL, are admitted together
     and individually (S113).
   - Because no queue exists before a refused start, the config refusal tests assert the
@@ -1568,6 +1586,13 @@ S016 and S022 lost the `impl-choice` label and the three notes keep their place 
   signed spec-flag parsing in `pachinko`, and `start.START` in the double) and settled
   S005 (by type in the Rust library, `ConfigRefused` in the CLI and double). S005 loses
   `impl-choice`.
+- **Ruling (2026-12-15), applied:** `tickets/T78-config-whole-numbers.md` answered item B1
+  of T47's late review, in which `Config(max_pull_batch=1.5)` was admitted and a later pull
+  raised `TypeError`. The maintainer ruled that a value that is not a whole number is
+  refused on all five fields, that `bool` and integral floats are refused too, that the
+  refusal names the bound and the value, and that the checker applies the same rule. The
+  specification does not change: it types the two limits `Integer`, and the TTLs
+  `Duration`, whose resolution each implementation chooses (N01).
 
 ### N10: a publish names no publisher
 

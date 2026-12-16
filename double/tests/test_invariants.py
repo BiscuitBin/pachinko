@@ -8,7 +8,12 @@ with the first, the control names both and says why.
 """
 
 import unittest
+from collections import Counter
 from dataclasses import replace
+from datetime import timedelta
+from decimal import Decimal
+from enum import IntEnum
+from fractions import Fraction
 
 from pachinko_double.inspection import Snapshot
 from pachinko_double.invariants import REGISTRY, check
@@ -253,6 +258,84 @@ class ConfigControlsTest(CheckerTestCase):
     # invariant-control: DeadLetterTtlNonNegative
     def test_a_negative_dead_letter_ttl(self) -> None:
         self.assert_names(snapshot(config=config(dead_letter_ttl=-1)), {"DeadLetterTtlNonNegative"})
+
+
+class WholeNumberConfigTest(CheckerTestCase):
+    """A hand-built config value that is not a whole number breaks its field's invariant alone."""
+
+    FIELDS = (
+        ("max_consecutive_expiries", "ExpiryLimitPositive"),
+        ("max_pull_batch", "PullBatchPositive"),
+        ("lease_ttl", "LeaseTtlNonNegative"),
+        ("superseded_ttl", "SupersededTtlNonNegative"),
+        ("dead_letter_ttl", "DeadLetterTtlNonNegative"),
+    )
+    NOT_WHOLE = (
+        (1.5, "1.5"),
+        (0.5, "0.5"),
+        (-0.5, "-0.5"),
+        (2.0, "2.0"),
+        (0.0, "0.0"),
+        (True, "True"),
+        (False, "False"),
+        (float("inf"), "inf"),
+        (float("-inf"), "-inf"),
+        (float("nan"), "nan"),
+        (None, "None"),
+        ("5", "'5'"),
+        (timedelta(seconds=1), "datetime.timedelta(seconds=1)"),
+        # Integral, but no `int`; then a value that raises when compared with one.
+        (Fraction(2, 1), "Fraction(2, 1)"),
+        (Decimal("sNaN"), "Decimal('sNaN')"),
+        # More digits than `repr` converts by default, so `repr` raises.
+        (Fraction(10**4300, 3), "<unprintable Fraction>"),
+        (Fraction(-(10**4300), 3), "<unprintable Fraction>"),
+    )
+
+    def test_each_value_is_named_once_on_an_empty_and_a_populated_snapshot(self) -> None:
+        for state, name in ((snapshot(), "empty"), (BASE, "BASE")):
+            for field, invariant in self.FIELDS:
+                for value, text in self.NOT_WHOLE:
+                    with self.subTest(state=name, field=field, value=text):
+                        violations = check(replace(state, config=config(**{field: value})))
+                        self.assertEqual(
+                            [(v.invariant, v.witness) for v in violations], [(invariant, f"{field} is {text}")]
+                        )
+
+    # BASE's parked pocket has 3 expiries, past a limit of 1.5: the comparison
+    # would not raise but report ExpiriesWithinLimit as well.
+    def test_a_fractional_expiry_limit_is_not_compared_with_a_pockets_expiries(self) -> None:
+        self.assert_names(replace(BASE, config=config(max_consecutive_expiries=1.5)), {"ExpiryLimitPositive"})
+
+    def test_an_expiry_limit_no_int_compares_with_is_named_without_a_type_error(self) -> None:
+        for limit in (None, "5"):
+            with self.subTest(limit=limit):
+                self.assert_names(replace(BASE, config=config(max_consecutive_expiries=limit)), {"ExpiryLimitPositive"})
+
+    def test_two_fields_that_are_not_whole_are_both_named(self) -> None:
+        state = replace(BASE, config=config(max_consecutive_expiries=None, max_pull_batch=1.5))
+        self.assert_names(state, {"ExpiryLimitPositive", "PullBatchPositive"})
+
+    def test_a_whole_number_out_of_bounds_is_shown_in_decimal(self) -> None:
+        class Cap(IntEnum):
+            OFF = 0
+
+        for value, text in ((0, "0"), (-1, "-1"), (Cap.OFF, "0"), (-(10**4300), "-<14285-bit integer>")):
+            with self.subTest(text=text):
+                violations = check(snapshot(config=config(max_pull_batch=value)))
+                self.assertEqual([v.witness for v in violations], [f"max_pull_batch is {text}"])
+
+    def test_every_whole_number_expiry_limit_is_still_compared(self) -> None:
+        cases = (
+            (3, {}),
+            (2, {"ExpiriesWithinLimit": 1}),
+            (0, {"ExpiriesWithinLimit": 1, "ExpiryLimitPositive": 1}),
+            (-1, {"ExpiriesWithinLimit": 4, "ExpiryLimitPositive": 1}),
+        )
+        for limit, expected in cases:
+            with self.subTest(limit=limit):
+                violations = check(replace(BASE, config=config(max_consecutive_expiries=limit)))
+                self.assertEqual(Counter(v.invariant for v in violations), expected)
 
 
 class UniquenessControlsTest(CheckerTestCase):
