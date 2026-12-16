@@ -110,10 +110,11 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
         self.mark_held(consumer_id, lease, record_key, Mark::Nacked)
     }
 
-    /// What ack and nack share: the guards in rule order, all read before the
-    /// clock, so a refusal reads none; then the lease's extension; then, on the
-    /// first mark only, the mark and the pocket's count reset. Returns the
-    /// lease's resulting `expires_at` (`at + lease_ttl`).
+    /// What ack and nack share: the guards in `LeaseActionRefusals` order
+    /// (decision 0025), all read before the clock, so a refusal reads none; then
+    /// the lease's extension; then, on the first mark only, the mark and the
+    /// pocket's count reset. Returns the lease's resulting `expires_at`
+    /// (`at + lease_ttl`).
     fn mark_held(
         &mut self,
         consumer_id: &ConsumerId,

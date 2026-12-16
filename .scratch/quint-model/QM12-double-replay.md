@@ -19,6 +19,24 @@ join, a joined set or a publisher id speaks of a model that no longer has one. T
 recounts every trace against the model at its base, where `pachinko_walk`'s bound is 5
 (`quint/verify.txt`).
 
+**Note of 2026-12-12.** T47 landed `StartDeployment`, which creates the Queue with
+`next_position: 0`, so the specification now fixes the first position. The model's
+`emptyDeployment` sets it to 0 and `firstPosition` is gone. No property of the model
+reads an absolute position, and no mutant changes the first one, so nothing in
+`just verify-quint` fixes that value. The comparison of `next_position` in a fixture's
+first state with the double's, which this ticket owns, is the check on that value for
+the double. It stays, and "which is 0 today" below is now the specification's value.
+
+T47 also gave `Queue.latest` its first value, `earliest_timestamp()`, a floor at or
+before every clock reading, taken with no clock read. The double holds it as `None` and
+the Rust as 0 ms. Where the text below says `latest` is "unset per T47", read that: the
+specification does not leave it unset, and the double's `None` is its form of the floor.
+The comparison before the first clock-reading rule stands, with one thing made plain: the
+model's "initial value" there is the constant QM09 landed, written in the test, and never
+the value the fixture's first state holds. Read from the fixture, a wrong first `latest`
+would be compared with itself, and the first clock reading would then hide it. The test
+also shows this: a fixture whose first `latest` is edited fails.
+
 After QM10, `quint/traces/` holds trace fixtures generated from the model's `replayStep`,
 and a Rust test replays them against the real queue. Each state of a fixture carries the
 model's state and three ghosts: `last`, the step taken with its arguments; `answer`, what

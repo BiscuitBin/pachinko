@@ -28,13 +28,16 @@ pachinko_walk max-steps=5
 # put the slowest shard at 22 lowest of the counts from 17 to 25 (decision 0022).
 pachinko_walk pass-shards=22
 # The runs an instance's mutants are cut into: the module's name, one space,
-# mutant-shards=<n>. Optional, and 1 without a line where the instance has patches.
-# The recipe cuts each instance's sorted patch slugs by position, so this changes
-# time and never what is checked. Set to 4 on 2026-12-12 (QM23, folding in QM17):
-# the 28-mutant CI leg took 991 s of recipe time in CI run 49023755298 at f965553
-# (1028 s with setup; 582 s and 766 s in two other runs) before QM23's mutant
-# (345 s alone on an arm64 Mac), and at 3 shards QM23's mutant landed in the
-# 10-mutant first shard while 4 puts it in a 7-mutant third shard with headroom
-# for further mutants (decision 0022). Moving this count moves the `quint-part`
-# matrix in `.github/workflows/ci.yml` with it.
+# mutant-shards=<n>. Optional, and 1 without a line for an instance that has
+# patches (an explicit line for an instance with no patch fails as more shards
+# than patches). The recipe cuts the instance's sorted mutant slugs by position
+# (`((j - 1) mod M) + 1`): changing the shard count keeps the full roster
+# unchanged, while adding a patch extends the roster and moves later ones to
+# other shards. Set to 3 on 2026-12-12 (T56, Stop 1 and Stop 2, implementing
+# QM17): with 28 mutants taking 23 to 50 s each in CI, one mutants leg took up
+# to 1028 s and 3 shards split them 10, 9 and 9 well under the pass legs. Kept
+# at 4 for QM23 on 2026-12-15 (R10, with 33 mutants after T52 and QM23): locally
+# on the merged model, the shard holding qm23-release-frees-other-leases took
+# 545 s at 3 shards, 493 s at 4 and 557 s at 5 (decision 0022). Moving this
+# count moves the `quint-part` matrix in `.github/workflows/ci.yml` with it.
 pachinko_walk mutant-shards=4

@@ -159,20 +159,22 @@ lease, so one applied after the lapse, already waiting or not, is not refused: a
 it claims a pocket under a new lease and is handed the records the lapse queued, up to
 its `limit`, when the lapsed pocket is the one it claims, or answers `no_pocket`.
 
-A lease route checks, in this order, the order of the rules' `requires`: the path's
-`lease_id` parses as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`; upper case,
-mixed case, unhyphenated or any other shape is refused with 400 `bad_request`, before
-anything reaches the owner), the lease is active (409 `lease_not_active`, for a lease
-that has ended and one that never existed alike), the lease is the consumer id's (403
-`lease_not_yours`), and, for ack and nack, the lease's pocket holds the record (404
-`record_not_held`) and the record is not already marked the other way (409
-`mark_conflict`). A well-formed 36-character hyphenated lower-case UUID whose version is
-not 7 (for example a UUIDv4) passes the parser and is answered 409 `lease_not_active`;
-this holds unconditionally for every `LeaseIds` implementation plugged into `Queue`,
-because the library rejects any id on claim whose version is not 7 or whose variant is
-not `0b10`. The consumer id itself is never checked: one the service has never seen is
-answered by the same checks, `lease_not_active` for a lease that is not active and
-`lease_not_yours` for another id's active lease.
+A lease route applies the transport's checks before anything reaches the owner — body
+size, JSON shape (including unknown fields) and parsing the path's `lease_id` as a
+36-character hyphenated lower-case UUID (`8-4-4-4-12`; upper case, mixed case,
+unhyphenated or any other shape is refused with 400 `bad_request`) — and then hands the
+action to the queue, which checks its contract refusals in `LeaseActionRefusals` order
+([decision 0025](../decisions/0025-caller-contract.md)): an active lease has `lease_id`
+(409 `lease_not_active`, for a lease that has ended and an id never issued alike), that
+active lease is the consumer id's (403 `lease_not_yours`), and, for ack and nack, the
+lease's pocket holds the record (404 `record_not_held`) and the record is not already
+marked the other way (409 `mark_conflict`). A well-formed 36-character hyphenated
+lower-case UUID whose version is not 7 (for example a UUIDv4) passes the parser and is
+answered 409 `lease_not_active`; this holds unconditionally for every `LeaseIds`
+implementation plugged into `Queue`, because the library rejects any id on claim whose
+version is not 7 or whose variant is not `0b10`. The consumer id itself is never checked:
+one the service has never seen is answered by the same checks, `lease_not_active` for a
+lease that is not active and `lease_not_yours` for another id's active lease.
 
 Every command reaches the queue through one owner task, in arrival order. A pull whose
 client has disconnected before the owner reaches it is skipped, so no lease is granted
@@ -211,8 +213,8 @@ It answers 200 with one outcome per row, in row order, each `created`, `new_key`
 ```
 
 An equal rank is answered for its row alone, where the single `PUT` answers 409
-`equal_rank`; the specification rejects a publish at the stored rank, whatever its
-payload.
+`equal_rank`; the specification refuses a publish at the stored rank (`PublishRefusals`),
+whatever its payload.
 Rows apply in order and independently, as one command to the owner, so no other request
 runs between two rows: a row's outcome never undoes an earlier row, and a batch is never
 undone as a set.
@@ -298,11 +300,11 @@ exhaustive map in `crates/pachinko/src/http.rs` gives each code its status:
 
 | Code | Status | When |
 | --- | --- | --- |
-| `equal_rank` | 409 | The rank equals the stored record's. The specification rejects it, whatever the payload, and nothing changes. |
-| `lease_not_active` | 409 | A lease action names a lease that has ended or never existed. |
-| `lease_not_yours` | 403 | A lease action names another consumer id's active lease. |
-| `record_not_held` | 404 | An ack or nack names a record the lease's pocket does not hold. |
-| `mark_conflict` | 409 | An ack names a record already nacked under the lease, or a nack one already acked; the first mark stands. |
+| `equal_rank` | 409 | The rank equals the stored record's (`PublishRefusals`). The publish is refused, whatever the payload, and nothing changes. |
+| `lease_not_active` | 409 | A lease action names a lease id no active lease holds (`LeaseActionRefusals`: an ended lease or an id never issued). |
+| `lease_not_yours` | 403 | A lease action names another consumer id's active lease (`LeaseActionRefusals`). |
+| `record_not_held` | 404 | An ack or nack, under the caller's own active lease, names a record the lease's pocket does not hold (`LeaseActionRefusals`). |
+| `mark_conflict` | 409 | An ack, under the caller's own active lease, names a record already nacked, or a nack one already acked (`LeaseActionRefusals`); the first mark stands. |
 | `bad_request` | 400 | The body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer), a field is missing or unknown, a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
 | `too_many_rows` | 413 | A batch carries more rows than `--max-batch-rows`. |
 | `payload_too_large` | 413 | A payload decodes to more bytes than `--max-payload-bytes`; the message names the row. |

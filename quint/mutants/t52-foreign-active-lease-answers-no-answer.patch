@@ -1,0 +1,14 @@
+# mutant: releaseRefusal answers NoAnswer instead of LeaseNotYours when a release names another consumer's active lease
+# instance: pachinko_walk
+# property: LeaseActionRefusals_LeaseNotYours
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -677,7 +677,7 @@
+       if (s.leases[lease].status != LeaseActive)
+         LeaseNotActive({ consumer: consumer, lease: lease_id })
+       else if (s.leases[lease].consumer != consumer)
+-        LeaseNotYours({ consumer: consumer, lease: lease_id })
++        NoAnswer
+       else
+         NoAnswer
+     } else

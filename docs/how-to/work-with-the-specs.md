@@ -55,17 +55,16 @@ or a mutant. A fresh worktree needs `just install-quint`, `just install-apalache
 `just install-quint-evaluator` first, each of which reaches the network; the recipe
 itself runs offline. On the current five-step bound with twenty-two pass shards and four
 mutant shards it takes forty minutes or more whole and ends with a line of the form
-`verify-quint: quint: verified in <seconds> s: 1 instance, 44 properties, 11 witnesses, 29
-mutants, 63 runs, 1 receipt`. In CI, the `quint-part` matrix runs each of the 27 parts on
+`verify-quint: quint: verified in <seconds> s: 1 instance, 47 properties, 11 witnesses, 33
+mutants, 67 runs, 1 receipt`. In CI, the `quint-part` matrix runs each of the 27 parts on
 its own runner (22 pass shards, the witnesses and 4 mutant shards) and `quint` joins their
-receipts (`84 runs, 27 receipts`), and `check` needs both.
+receipts (`88 runs, 27 receipts`), and `check` needs both.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, and [Commands](../reference/commands.md) has the recipe.
 
 To run one part of the verification in its own process — one pass shard with the whole
 canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
-(`<instance>.witnesses`), or a mutant shard (`<instance>.mutants-<k>of<M>`, or
-`<instance>.mutants-1of1` without a `mutant-shards` line) — pass the part name
+(`<instance>.witnesses`), or one mutant shard (`<instance>.mutants-<k>of<M>`) — pass the part name
 and a receipts directory outside the tree. Make a fresh one for each run, here with
 `mktemp -d`, because a part refuses a directory that already holds its receipt and the join
 would read an earlier run's receipts; the subshell stops at the first part that fails

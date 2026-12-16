@@ -9,7 +9,7 @@
 //! that true of every active lease:
 //!
 //! - `rule-failure.PullWithinLease.2`;
-//! - `rule-failure.ReleaseRequeuesPocket.3` and `rule-failure.ReleaseIdlesEmptyPocket.3`;
+//! - `rule-failure.ReleaseRequeuesPocket.4` and `rule-failure.ReleaseIdlesEmptyPocket.4`;
 //! - `rule-failure.LeaseExpiryParksPocket.3`,
 //!   `rule-failure.LeaseExpiryKeepsPocketAtFront.3` and
 //!   `rule-failure.LeaseExpiryIdlesEmptyPocket.3`.
@@ -488,8 +488,8 @@ fn memory_walk(steps: &[WalkStep]) -> Walk {
 // obligation: transition-terminal.Lease.status
 // obligation: rule-failure.StartDeployment.1
 // obligation: rule-failure.PullWithinLease.2
-// obligation: rule-failure.ReleaseRequeuesPocket.3
-// obligation: rule-failure.ReleaseIdlesEmptyPocket.3
+// obligation: rule-failure.ReleaseRequeuesPocket.4
+// obligation: rule-failure.ReleaseIdlesEmptyPocket.4
 // obligation: rule-failure.LeaseExpiryParksPocket.3
 // obligation: rule-failure.LeaseExpiryKeepsPocketAtFront.3
 // obligation: rule-failure.LeaseExpiryIdlesEmptyPocket.3

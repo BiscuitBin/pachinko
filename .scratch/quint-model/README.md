@@ -276,7 +276,7 @@ snapshot.
 | QM14 | A server that could not bind is reported as "did not start" | `QM14-bind-failure-report.md` | QM04 | S | done |
 | QM15 | The pass runs as shards the helper cuts, with the partition guard | `QM15-pass-shards.md` | QM14 | M | done |
 | QM16 | Parts, receipts and the join | `QM16-parts-receipts-join.md` | QM15 | L | done |
-| QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | done |
+| QM17 | Mutants as parts, in shards | `QM17-mutant-shards.md` | QM16 | S | done (in T56; 4 shards, rechecks and gate 21 tests in QM23) |
 | QM18 | CI: one job per part, and `quint` is the join | `QM18-ci-one-job-per-part.md` | QM16 | M | done |
 | QM19 | Size QM05's shards from measured times, and rebase QM05 onto the sharded recipe | `QM19-shard-qm05-and-rebase.md` | QM18, QM05 | M | closed |
 | QM20 | The start is two constants, and `pachinko_walk` still starts empty | `QM20-start-constants.md` | QM18 | S | closed |
@@ -295,7 +295,7 @@ T41 ─> T42 ─> T55 ─> QM09
 T41 ─────────────> QM09
 
 QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
-                              └─> QM17 (folded into QM23)
+                              └─> QM17 (done in T56; 4 shards, rechecks and gate 21 tests in QM23)
 ```
 
 - **QM01 goes first** so that no later ticket sees a counterexample, a witness or a
@@ -312,7 +312,8 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
   - The recommended answers of QM16 and QM18 stand. Each is reviewed once, by Codex Sol, on
     its finished pull request. Each builder pushes its own branch and opens one pull
     request into `quint-spec`, and the maintainer merges it.
-  - QM17 is deferred until the mutants outgrow one job. QM19 is closed: its sizing is
+  - QM17 was deferred on 2026-12-08 and landed in `tickets/T56-ci-run-what-changed.md`
+    on 2026-12-12 (`pachinko_walk mutant-shards=3`, 26 legs). QM19 is closed: its sizing is
     QM18's, and the branch it was to rebase has merged.
 
   Note of 2026-12-12: with the 28-mutant CI leg at 991 s of recipe time (CI run
@@ -540,7 +541,7 @@ from the one below is a design change: the ticket stops and brings it back to th
 | 14 | `run --seed` repeats a trace for a fixed seed and CLI, but the ITF output carries wall-clock metadata, so two runs differ byte for byte | `cliHelpers.js`, `cliReporting.js`, `itf.js` | QM10 |
 | 15 | ITF holds states and values, not a log of actions with arguments. `--mbt` adds the action's name and the named `nondet` picks, which depend on how the action is written. The ghost `last` is what a replay reads | `itf.js`, `runtime/impl/builder.js`, `runtime/impl/builtins.js`, `runtime/impl/nondet.js` | QM10 |
 | 16 | `verify --inductive-invariant` checks the start and the step, and then that the invariant implies the ordinary invariants named with it. Which check failed is read from the progress lines, not from the exit status | `verify.js`, `cliHelpers.js` | QM13 |
-| 17 | An `init` that no state satisfies leaves a `verify` with nothing to violate, as a false `assume` does, so a mutant that breaks a requirement of the start cannot be caught by a property | not read | T47, at its stop on a config-bound mutant, on scratch copies whose `init` requires the bounds, before the maintainer chooses; or, where T47 lands before any such mutant exists or its hand-back quotes no such run, QM05, QM08 or QM09, on a scratch module at its step 2 |
+| 17 | An `init` that no state satisfies leaves a `verify` with nothing to violate, so a mutant that breaks a requirement of the start, with `init` unchanged, cannot be caught by a property. The run does not pass either: Apalache ends in `error: reached a deadlock` at an empty `[State 0]` and exits 1, and `scripts/verify-quint.sh` refuses a deadlock as a catch | run, not read | T47, on 2026-12-11, at its stop 3, on scratch copies whose `init` requires `max_pull_batch >= 1`; its hand-back quotes the four runs, so QM08 and QM09 need not run it again |
 
 ## Shared rules (QM01 to QM13)
 
@@ -744,7 +745,7 @@ shared rule 11 says.
 | T44 | Researches the width of a rank | Nothing. A bound on ranks lies outside the small domains |
 | T45 | Drops joining | `PublisherJoins`, `ConsumerJoins`, `UniquePublisherId` and `UniqueConsumerId` (QM04), the start of every fixture, the generator's witness list, and the joins in both replays |
 | T46 | Adds `limit >= 1` to the claim | `guard_PullClaimsFrontPocket`, the rule or refusal T43 decided for the gap, and `OldestFirst`. It lands after QM05. Before QM05 the model's only claim is one at a limit that is not positive, which T46 removes, so a T46 that is ready first stops and asks, whether or not the model exists yet |
-| T47 | States the start as a rule that requires the config bounds | `init`, the Queue's first position (in every fixture's first state and in both replays), and the five config-bound invariants. A mutant that breaks a config bound is expected to lose its start state once the bounds are the start rule's requirements (claim 17, not run), so T47 probes it and the maintainer rules on those mutants |
+| T47 | States the start as a rule that requires the config bounds. Landed on 2026-12-12 (`5d4b9fb`) | `init`, which requires each config bound the model holds (`max_pull_batch >= 1` today; QM08 and QM09 add the other four), and the Queue's first position, 0, in every fixture's first state and in both replays. `latest` starts at `earliest_timestamp()`. Ruled on 2026-12-11: a mutant that breaks a config bound also drops that bound's conjunct from `init`, because with the conjunct kept it has no start state (claim 17) |
 
 QM09's blockers T41 and T55 (the specification and Rust clock ticket T42 created) have
 both landed; QM11 reaches T55 through QM09. The rest of the series models today's

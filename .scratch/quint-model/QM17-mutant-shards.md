@@ -12,6 +12,14 @@ estimated_size: S
 
 ## Context
 
+**Completed in T56 (2026-12-12).** Under T56 Stop 1 and Stop 2 (`tickets/T56-ci-run-what-changed.md`),
+the maintainer ruled to implement this design inside T56 with `pachinko_walk mutant-shards=3`
+(26 legs and 26 receipts in CI, 10/9/9 patches across the 28 mutants). See T56's hand-back
+notes for the rulings, implementation, verification controls and review record. On
+2026-12-15, [QM23](QM23-two-lease-mutant-on-walk.md) kept `pachinko_walk mutant-shards=4`
+(R10, 27 legs and 27 receipts) and added input digest rechecks and gate 21's helper tests
+(R11).
+
 **Deferred (2026-12-08).** The maintainer deferred this ticket: the 18 mutants fit one CI
 job, so QM18 runs them as one part. Pick it up when that job passes 20 minutes. Its counts
 are of an older model and need a recount. QM18 will have landed by then, so this ticket
@@ -895,22 +903,18 @@ were written without being run, against a join that is not built yet; they passe
 
 ## Hand-back notes
 
-Folded into [QM23](QM23-two-lease-mutant-on-walk.md) on 2026-12-12 (base
-`5d4b9fb69e9b2b3c9f6cf9b88eaefbe0b44fa915` on `quint-spec`, branch
-`ticket/qm23-two-lease-mutant-on-walk`), once the 28-mutant CI leg reached 991 s of
-recipe time (CI run 49023755298 at `f965553`, 1028 s with setup) before QM23's mutant
-was added.
+Implemented inside T56 (`tickets/T56-ci-run-what-changed.md`) on 2026-12-12 under Stop 1 and
+Stop 2's rulings (`pachinko_walk mutant-shards=3`, 26 legs and 26 receipts). The rulings,
+recounted shards, recomputed controls, verification output, review record and handed-back
+sentences live in T56's hand-back notes.
 
-- **Landed in QM23:** `<module> mutant-shards=<n>` in `quint/verify.txt` (set to
-  `pachinko_walk mutant-shards=4`, default 1 without a line where patches name the
-  instance), positional `cut` / `partition` reuse and mutant-shard Check 7 in
-  `scripts/verify-quint-model.py`, per-shard patch checks and shard-by-shard whole runs in
-  `scripts/verify-quint.sh` (with `read_mutant_headers` still reading every patch whole
-  for NUL bytes), four mutant legs (`pachinko_walk.mutants-1of4` to `4of4`) in
-  `.github/workflows/ci.yml`, offline `unittest` coverage in
-  `scripts/tests/test_verify_quint_model.py` run by gate 21 (`scripts/check-quint.sh`),
-  and hash-first input digests with pre-receipt digest and `mutants/` listing rechecks.
-- **Verification and reviews:** recorded in QM23's hand-back notes.
+- **Follow-on in [QM23](QM23-two-lease-mutant-on-walk.md) (2026-12-15, R10 and R11):**
+  set `pachinko_walk mutant-shards=4` (27 legs and 27 receipts in CI, four mutant legs
+  `pachinko_walk.mutants-1of4` to `4of4` in `.github/workflows/ci.yml`), ported hash-first
+  input digests with pre-receipt and pre-verdict rechecks onto T56's runner and helper, and
+  added offline `unittest` coverage in `scripts/tests/test_verify_quint_model.py` run by
+  gate 21 (`scripts/check-quint.sh`).
+- **Verification and reviews:** recorded in T56's and QM23's hand-back notes.
 
 ## Open points
 

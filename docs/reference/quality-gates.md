@@ -30,14 +30,15 @@ is ignored. The order is the `recipes` list under `[tool.biscuit-games-tooling]`
 | 12 | `doc` | `cargo doc` with `-D warnings --cfg docsrs` | rustdoc is warning-free under `--cfg docsrs`, intra-doc links and missing docs included. |
 | 13 | `deny` | `cargo deny check licenses bans sources` | Every dependency that ships has an allowed licence, no banned crate is in that graph, and every source is crates.io. Development dependencies are outside the graph. |
 | 14 | `deps-unused` | `cargo shear` | No crate declares a dependency it does not use. |
-| 15 | `check-docs` | markdownlint, typos, lychee, `bg-validate-docs` | The documentation contract holds. |
+| 15 | `check-docs` | markdownlint, typos, lychee, `bg-validate-docs`, `scripts/diagrams.py --check` | The documentation contract holds, and every SVG under `docs/` is a regular file byte for byte what `scripts/diagrams.py` draws, none is missing and none is extra; it does not prove that a drawing is true. |
 | 16 | `check-agents` | `bg-validate-agents` | The agent contract holds. |
 | 17 | `check-specs` | `bg-run-allium check` | Every specification reports an empty `diagnostics` array. |
 | 18 | `analyse-specs` | `bg-run-allium analyse` | Every specification reports an empty `findings` array too. |
 | 19 | `snapshots-check` | `cargo insta test --check` | Every snapshot matches, and no `.snap` file is unreferenced. Runs `lock-check` first, then all tests through cargo-insta and nextest, offline, with every feature, without writing snapshots or pending files. |
 | 20 | `test-doc-default` | `cargo tree --edges features` per package, then `cargo test --doc` with default features, once per package | Every doc example compiles and passes without the `testing` feature, the build a user of the crate gets. |
-| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file and `scripts/tests/test_verify_quint_model.py` with `python -I -B` | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; every module in each of those files typechecks, an instance module at a file's foot included; and the offline unit tests for `scripts/verify-quint-model.py` and `scripts/verify-quint.sh` under `scripts/tests/` pass (with no symlink, non-regular test file, or `test_*.py` whose name is not a Python module name, a whole-number test count from 1 up, and no skipped, expected-failure or unexpected-success test). It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
-| 22 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
+| 21 | `check-quint` | `scripts/check-quint.sh`, which runs `just quint typecheck` once per file and `test_verify_quint*.py` under `scripts/tests/` with `python -I -B` | The Quint CLI installed under `tools/quint/node_modules/` records the version `tools/quint/package.json` pins, and none of the six paths the script tests, from `tools/quint/node_modules` down to the entry point the `quint` recipe runs, is a symlink; `quint/` holds at least one `.qnt` file, no symlink, and no `*.qnt` entry that is not a regular file; every module in each of those files typechecks, an instance module at a file's foot included; and the offline Quint helper unit tests (`test_verify_quint*.py`, excluding `test_ci_quint_exempt.py`, which runs under gate 22) for `scripts/verify-quint-model.py` and `scripts/verify-quint.sh` under `scripts/tests/` pass (with no symlink, non-regular `test_verify_quint*.py` file, or `test_verify_quint*.py` whose name is not a Python module name, a whole-number test count from 1 up, and no skipped, expected-failure or unexpected-success test). It proves that and nothing more: it runs no `quint verify`, so it says nothing about what the Quint model checks ([decision 0022](../decisions/0022-quint-model-of-the-queue.md)). |
+| 22 | `test-ci-changes` | `python -B -m unittest scripts/tests/test_ci_quint_exempt.py` | The CI Quint exempt-list classifier (`scripts/ci_quint_exempt.py`) fails closed on every non-`pull_request` event, missing commit, empty diff, invalid or empty list, rename into or out of non-exempt paths, prefix near-miss, unusual filename and shallow merge checkout, and `scripts/quint-exempt-paths.txt` matches the exact pinned exempt list ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)). |
+| 23 | `check-clean` | `bg-project-check clean` | The run changed nothing. |
 
 The table leaves out `--locked`, which the recipes
 [decision 0007](../decisions/0007-dependency-policy.md) names pass; `deps-unused` does
@@ -101,9 +102,11 @@ records to the pin in `tools/quint/package.json`, and refuses a symlink at any o
 paths, from `tools/quint/node_modules` down to the entry point the recipe runs. It reads
 that recorded version and does not hash the installed files. It also fails when `quint/`
 holds no `.qnt` file, because a gate over zero files asserts nothing, and runs the offline
-standard-library unit tests in `scripts/tests/test_verify_quint_model.py` (failing on a
+standard-library Quint helper unit tests (`test_verify_quint*.py` under `scripts/tests/`,
+excluding `test_ci_quint_exempt.py`, which runs under gate 22; failing on a
 temporary directory inside a Git worktree, where the runner they start refuses to work, a
-symlink, a non-regular test file, a `test_*.py` whose name is not a Python module name, a
+symlink, a non-regular `test_verify_quint*.py` file, a `test_verify_quint*.py` whose name
+is not a Python module name, a
 test count that is not a whole number from 1 up, or any failing, errored, skipped,
 expected-failure or unexpected-success test). What it proves
 stops at the types and those helper tests. No gate in `just check` runs `quint verify`, so a green `just check`
@@ -210,10 +213,11 @@ suppression is one lint on one line, as
 | `doc` | Document the item, or repair the link rustdoc names. |
 | `deny` | Replace the dependency whose licence, source or name is refused. |
 | `deps-unused` | Remove the dependency; `just fix` runs `cargo shear --fix`. |
-| `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule. |
+| `check-docs`, `check-agents` | The [Documentation contract](documentation-contract.md) or the [Agent contract](agent-contract.md) names the rule; a diagram mismatch or missing SVG is fixed by `just diagrams`, and an extra SVG under `docs/` by adding it to `scripts/diagrams.py` or removing it. |
 | `check-specs`, `analyse-specs` | `just install-allium` if the binary is missing; otherwise fix the module. |
 | `snapshots-check` | `just snapshots-review`, or `just snapshots-accept` and read the diff before committing. |
 | `check-quint` | Read the gate's own line, which starts `check-quint:`. One that ends `run just install-quint`: the Quint CLI is missing, linked or not the pinned version, so run that recipe, after removing the link itself where the line names a symlink. `<file> does not typecheck`: `just quint typecheck <file>` failed, and the output above the line says why. Fix the module where Quint reports an error in it; where the CLI itself did not start, the module is not at fault, and [Troubleshooting](../operations/troubleshooting.md), which has the messages, says what to repair. `the temporary directory <dir> is inside a Git worktree`: set `TMPDIR` to a directory outside any worktree. `helper unit tests under scripts/tests/ failed`: read the `unittest` output above the line and fix `scripts/verify-quint-model.py`, `scripts/verify-quint.sh` or the test. |
+| `test-ci-changes` | Fix `scripts/ci_quint_exempt.py` or update `scripts/quint-exempt-paths.txt` and its exact-pin test in `scripts/tests/test_ci_quint_exempt.py` together under [decision 0028](../decisions/0028-ci-quint-exempt-paths.md)'s maintenance rule. |
 | `check-clean` | Find the recipe that wrote the file. A recipe that changes the worktree is a defect in that recipe. |
 
 `just lock`, `just sync`, `just install-toolchain`, `just install-tools`,
@@ -248,6 +252,7 @@ untracked file, so the second run never happens there.
 | --- | --- |
 | `fmt-check`, `toml-check`, `deps-unused` | Gates 4, 5 and 14, when a Rust file, a TOML file or a manifest is among the files. Each runs through its `just` recipe: a git hook does not inherit the `Justfile`'s `PATH`, so routing through the recipe is what lets it find the environment's tools, and it keeps each tool's arguments in one place. |
 | `validate-docs`, `validate-agents` | The two contracts, so a hook catches them before the aggregate does. |
+| `diagrams` | The SVG half of gate 15. Runs on every commit (`always_run`) because a commit that only deletes an SVG passes a `files` filter nothing; it reads the worktree, not the index, so an up-to-date SVG left out of the commit but still on disk passes here and fails in CI. |
 | `check-specs`, `analyse-specs` | The specifications, through `allium`. Needs the pinned binary; see above. |
 | `editorconfig-checker` | Whitespace, line endings, final newlines. |
 | `markdownlint-cli2` | Markdown structure. |
@@ -294,29 +299,38 @@ dirty tree, so it is a line in the `fix` recipe itself.
 
 ## In continuous integration
 
-`.github/workflows/ci.yml` runs the same recipes in seven gate jobs, each on Ubuntu and
-each starting with the repository's composite setup action, which installs the pixi
-environment, the toolchain, the tools `tools.txt` and `tools-source.txt` pin, and the hook
-environments.
+`.github/workflows/ci.yml` runs the same recipes in eight gate jobs on Ubuntu, on pull
+requests (`opened`, `synchronize`, `reopened` and `edited`, so that a change of
+a pull request's base branch turns `check` red until a push, or until it is closed and reopened), pushes to `main` and
+`workflow_dispatch`. Each starts with the repository's composite setup action, which
+installs the pixi environment and, unless passed `pixi-only: 'true'`, the toolchain, the
+tools `tools.txt` and `tools-source.txt` pin, the cargo caches, `just sync` and the hook
+environments. `changes`, `quint-part` and `quint` pass `pixi-only: 'true'` because none
+needs Rust, `.tools` or `prek` ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
 
 | Job | Runs |
 | --- | --- |
+| `changes` | `fetch-depth: 2`, `pixi-only: 'true'`: fails a run that a change of base branch started, since GitHub may give it the merge with the old base (push, or close and reopen, for a run on the new one); on `pull_request`, requires `HEAD == GITHUB_SHA` with two parents, adds a detached git worktree of `HEAD^1` under `$RUNNER_TEMP`, and runs `HEAD^1`'s `just ci-changes` (`scripts/ci_quint_exempt.py` and `scripts/quint-exempt-paths.txt`) via `just --justfile "$wt/Justfile" --working-directory "$wt"` on `HEAD^1` and `HEAD`, falling back to `quint=true` if `HEAD^1` lacks the `Justfile`, recipe or script; on any other event, runs `just ci-changes` in the checkout (`quint=true`); checks exact output bytes with `cmp` before writing `$GITHUB_OUTPUT`, removes the worktree, and runs `check-clean` |
 | `rust` | `check-toolchain`, `lock-check`, `fmt-check`, `toml-check`, `clippy`, `metrics`, `effects`, `features`, `test`, `test-doc-default`, `snapshots-check`, `doc`, `deps-unused` |
 | `coverage` | `coverage`, then uploads `lcov.info` as an artifact kept for seven days |
 | `deny` | `deny` |
-| `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint` |
+| `documents` | `install-allium`, `install-quint`, `lint`, `check-docs`, `check-agents`, `check-specs`, `analyse-specs`, `check-quint`, `test-ci-changes` |
 | `loadgen` | `test-loadgen`, the excluded `loadgen/` crate's unit tests; the setup action's Rust cache does not save `loadgen/target/`, so it compiles loadgen's dependencies cold |
-| `quint-part` | matrix listing every part `quint/verify.txt` gives, one leg each (today 27 legs: 22 pass shards, the witnesses and 4 mutant shards), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
-| `quint` | needs `quint-part`, thirty-minute timeout: `install-quint` alone (runs no `verify` and installs neither Apalache nor the evaluator), downloads the `quint-receipt-*` artifacts into one directory, then runs `verify-quint-join` and `check-clean` |
+| `quint-part` | needs `changes`, `pixi-only: 'true'`, skipped cleanly on a `pull_request` where `changes` succeeded with `quint=false` (and also skipped, turning `check` red, when `changes` fails, is cancelled or is skipped): matrix listing every part `quint/verify.txt` gives, one leg each (today 27 legs: 22 pass shards, the witnesses and 4 mutant shards), `fail-fast: false`, thirty-minute timeout per leg (finishing under twenty): `install-quint`, `install-apalache`, `install-quint-evaluator`, `verify-quint-part` (runs `verify`), `check-clean`, then uploads that part's receipt artifact kept for seven days; no cache holds the installs, and each checks what it downloads against its pin |
+| `quint` | needs `changes` and `quint-part`, `pixi-only: 'true'`, skipped cleanly on a `pull_request` where `changes` succeeded with `quint=false` (and also skipped, turning `check` red, when `changes` or `quint-part` fails, is cancelled or is skipped), thirty-minute timeout: `install-quint` alone (runs no `verify` and installs neither Apalache nor the evaluator), downloads the `quint-receipt-*` artifacts into one directory, then runs `verify-quint-join` and `check-clean` |
 
-An eighth gate job, `image`, runs no recipe and no setup action: it builds the container
+A ninth gate job, `image`, runs no recipe and no setup action: it builds the container
 image with Docker, loads it without pushing it, and runs it once
-([decision 0015](../decisions/0015-container-image.md)). A ninth job, `check`, needs all
-eight and runs no recipe: it fails when any of them failed, was cancelled or was skipped.
+([decision 0015](../decisions/0015-container-image.md)). A tenth job, `check`, needs all
+nine and runs no recipe: it fails unless `changes`, `rust`, `coverage`, `deny`,
+`documents`, `image` and `loadgen` all succeeded AND either both `quint-part` and `quint`
+succeeded or, on a `pull_request` where `changes` output `quint=false`, both `quint-part`
+and `quint` were skipped ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
 A leg left out of `quint-part`'s matrix has no result in `needs`, so it is caught by
 `quint` (the join) failing for the missing receipt, not by `check`'s `needs`.
-It exists so that branch protection can name one check that never changes. A gate job
-added later joins its `needs`, and protection stays as it is. A tenth, `semver`, runs
+`check` exists so that branch protection can name one check that never changes. A gate job
+added later both joins `check`'s `needs` and adds its own `!= 'success'` line to `check`'s
+expression, and protection stays as it is. An eleventh, `semver`, runs
 `just semver` on pull requests only; it is advisory before 1.0 and is not among `check`'s
 `needs` ([decision 0016](../decisions/0016-release-process.md)).
 
@@ -324,12 +338,14 @@ A newer run of `ci.yml` on the same ref cancels the one still in progress, on `m
 a branch, by the maintainer's choice on 2026-10-24.
 
 The mapping is not one to one. `rust` runs `test`, where the gate runs `test-doc` and
-`coverage`, and runs `test-doc-default` as the gate does; `lint` runs in `documents`;
+`coverage`, and runs `test-doc-default` as the gate does; `lint` and `test-ci-changes` run
+in `documents`; `changes` runs `ci-changes`,
 `loadgen` runs `test-loadgen`, `quint-part` runs `verify-quint-part` (running `verify`)
-and `quint` runs `verify-quint-join` (running no `verify`), none of which the gate
+and `quint` runs `verify-quint-join` (running no `verify`), none of which `just check`
 runs; and each gate job that runs recipes runs `check-clean` after them (a `quint-part`
-leg then uploads its receipt), so a recipe that rewrites a tracked file or leaves an untracked one fails
-in CI as it does in `just check`. Past the composite setup action and `image`'s Docker
+leg then uploads its receipt), so a recipe that leaves a change `git status` shows, or an untracked file, fails
+in CI; `just check` also compares each file's bytes before and after. Past the composite setup action, `changes`'s git worktree
+and `cmp` check, and `image`'s Docker
 steps, nothing in `ci.yml` runs a command that does not exist in the `Justfile`.
 `fuzz.yml` is described in [Testing](testing.md#fuzzing), and `release.yml`, whose jobs
 run git, an inline check and `gh release create` as well as `just check`, in
@@ -355,9 +371,11 @@ deployment that fails blocks no merge.
 ## On `main`
 
 `main` is protected, and one check, `check`, must pass before a branch merges into it.
-That is the aggregate job above, which fails unless `rust`, `coverage`, `deny`,
-`documents`, `image`, `loadgen`, `quint-part` and `quint` all succeeded, so a gate job is
-added by joining its `needs` and
+That is the aggregate job above, which fails unless `changes`, `rust`, `coverage`, `deny`,
+`documents`, `image` and `loadgen` all succeeded and either `quint-part` and `quint` both
+succeeded or, on an exempt pull request where `changes` output `quint=false`, both were
+skipped ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)); a new gate job
+both joins its `needs` and adds its own `!= 'success'` line to `check`'s expression, so
 the protection itself never changes. `audit`, `mutants` and `semver` are never required.
 
 The branch is not required to be up to date with `main` first, and no review is required —
@@ -380,3 +398,4 @@ a gate and not a required check.
 - [Decision 0008](../decisions/0008-std-library.md)
 - [Decision 0009](../decisions/0009-rust-quality-gate.md)
 - [Decision 0012](../decisions/0012-metrics-gate.md)
+- [Decision 0028](../decisions/0028-ci-quint-exempt-paths.md)

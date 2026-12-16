@@ -3,12 +3,12 @@
 # property: effect_PullWithinLease
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -557,7 +557,7 @@
+@@ -630,7 +630,7 @@
        all {
          state' = chain.reached,
          fired' = Set(PullWithinLease).union(if (chain.answered) Set(HoldRecord) else Set()),
 -        answer' = Batch({
 +        answer' = if (batch.length() == 0) NoAnswer else Batch({
            consumer: consumer,
-           lease: lease,
+           lease: state.leases[lease].id,
            pocket: pocket,

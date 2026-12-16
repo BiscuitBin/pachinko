@@ -94,18 +94,81 @@ requires: []
 > 11 witnesses and 28 mutants; see the dated notes under "Which properties it checks" and "Where the
 > Allium is silent".
 >
-> **Note of 2026-12-12.** QM23 (folding in QM17) added
+> **Note of 2026-12-12.** Under T56 (Stop 1 and Stop 2, implementing QM17), the mutants part
+> is cut into shards by `<module> mutant-shards=<n>` in `quint/verify.txt`, defaulting to 1
+> only for an instance that has patches (an explicit count for an instance with no patch
+> fails before cutting as more shards than patches). Each shard is its own part,
+> `<instance>.mutants-<k>of<M>`, cut by position (`((j - 1) mod M) + 1`) over the instance's
+> sorted mutant slugs: changing the shard count keeps the full roster unchanged, while
+> adding a patch extends the roster and moves later ones to other shards. Every mutants
+> part reads every patch's header and runs the NUL-byte check across `mutants/`, then
+> applies, compares, typechecks and runs only its own shard's patches. With 28 mutants
+> taking 23 to 50 s each in CI (up to 1028 s in one leg, the slowest leg in runs
+> `49025380247`, `49023755298` and `48918015677` at 896, 1028 and 766 s), the
+> maintainer ruled `pachinko_walk mutant-shards=3` (10, 9 and 9 patches), bringing the
+> `quint-part` matrix to 26 legs (22 pass shards, the witnesses and 3 mutant shards) and the
+> join to 83 runs across 26 receipts (62 runs and 1 receipt whole).
+>
+> **Note of 2026-12-12.** T52 ([decision 0025](0025-caller-contract.md), Stop 1 answered
+> 2026-12-12) moved `Batch.lease`, `Released.lease` and `StepRelease.lease` from list
+> indices to `Lease.id` (with `leaseById` lookup in `guard_ReleaseRequeuesPocket`,
+> `release`, `releaseRefusal` and `chained`, and `step` choosing among the ids in
+> `state.leases` plus `state.last_lease_id + 1`, which `LeaseIdsBelowLast` keeps out
+> of `state.leases`, standing for every id never granted). Under Stop 1 Q1 (option A)
+> and Q1a (`NoAnswer`), `Answer` gained the four refusal variants in reach
+> (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`) with their
+> identifying arguments; `publish` and `release` keep one unanswered branch each and set
+> `answer'` from pure defs `publishRefusal` and `releaseRefusal`, returning a refusal
+> variant or `NoAnswer` (leaving `NoAnswer` for unanswered steps that are not refusals of
+> this contract, notably `awaitsDeferBehindHeldVersion` before QM07 and unreachable
+> restatement fallbacks). `UnansweredStepChangesNothing` accepts `NoAnswer` only on
+> `StepInit` or a `StepPublish` where `awaitsDeferBehindHeldVersion` holds (which `QM07`
+> removes), and one of those four refusal variants on any other unanswered step (never
+> `NoAnswer` on `StepPull` or `StepRelease`, and never a success answer).
+> `PublishRefusals_RankOutOfRange` is
+> stated both ways, and three two-way properties (`PublishRefusals_EqualRank`,
+> `LeaseActionRefusals_LeaseNotActive`, `LeaseActionRefusals_LeaseNotYours`) are appended
+> at the end of the property list so the existing 44 properties keep their shard
+> positions; each reads `prev`, `last`, `fired` and `answer` through no `guard_`
+> definition and not through `publishRefusal` or `releaseRefusal`. Four answer-only
+> mutants were added (`t52-rank-out-of-range-answers-no-answer`,
+> `t52-equal-rank-answers-no-answer`, `t52-ended-foreign-lease-answers-not-yours`
+> checking that `LeaseNotActive` precedes `LeaseNotYours` on an ended foreign lease, and
+> `t52-foreign-active-lease-answers-no-answer`) and two existing patches were re-cut
+> (`qm04-equal-rank-publish-replaces-payload`, `qm05-empty-batch-not-answered`), bringing
+> the model to 11 rules, 47 properties, 11 witnesses and 32 mutants (32 mutants targeting
+> 28 distinct properties, so 19 of the 47 have none). Under Stop 1 Q1b, `QM10` (Rust
+> replay) and `QM12` (double replay) compare refusal names when each is built; because
+> the Rust library's `Rank` is a signed 64-bit integer, `QM10` skips `RankOutOfRange`
+> (held by the HTTP tests), and both replays need a trace fixture that reaches each
+> refusal they compare. T52 records this here without editing the QM tickets.
+>
+> **Note of 2026-12-12.** QM23 added
 > `quint/mutants/qm23-release-frees-other-leases.patch`, naming
-> `HeldSetStableUntilLeaseEnds` on `pachinko_walk`: 11 rules, 44 properties, 11
-> witnesses and 29 mutants (19 of the 44 still have no mutant). In CI run 49023755298 at
-> `f965553`, the 28-mutant leg took 991 s of recipe time (1028 s with setup; 582 s and
-> 766 s in two other runs) before QM23's mutant (345 s alone on an arm64 Mac), so the
-> maintainer ruled `pachinko_walk mutant-shards=4` (27 `quint-part` legs: 22 pass
-> shards, the witnesses and 4 mutant shards; 84 runs / 27 receipts joined, 63 / 1 whole)
-> and no patch or follow-up ticket for the cap within a lease. In two CI runs of the
-> branch the job that holds the new mutant took 998 s and 845 s with setup, the slowest of
-> the 27 in each. See "The recipe" (mutant shards, input digest rechecks, and gate 21's
-> helper tests) and "It is bounds, not proof."
+> `HeldSetStableUntilLeaseEnds` on `pachinko_walk` (345 s alone on an arm64 Mac at
+> `5d4b9fb`), and the maintainer ruled no patch or follow-up ticket for the cap within a
+> lease, input digest rechecks before writing a receipt or printing a join verdict (R5),
+> and offline helper unit tests in gate 21 (R6). On QM23's branch before T52 and T56
+> merged (at 44 properties and 29 mutants, with `mutant-shards=4`), the CI job holding the
+> new mutant took 998 s and 845 s with setup in two runs, the slowest of the 27 in each.
+> See "The recipe" and "It is bounds, not proof."
+>
+> **Note of 2026-12-15.** With T52's four mutants added, T56's cut gives the three mutant
+> shards 11, 11 and 10 patches, and the join counts 87 runs across 26 receipts (66 runs and
+> 1 receipt whole).
+>
+> **Note of 2026-12-15 (QM23 merge, R10 and R11).** Merging QM23 with `quint-spec`
+> (`9fd59fc`, holding T56 and T52) brings the model to 1 instance, 11 rules, 47
+> properties, 11 witnesses and 33 mutants (28 distinct properties targeted, leaving 19 of
+> the 47 with none). Under R10, the maintainer kept `pachinko_walk mutant-shards=4` (9, 8,
+> 8 and 8 patches; locally on the merged model the shard holding
+> `qm23-release-frees-other-leases` took 545 s at 3 shards, 493 s at 4 and 557 s at 5),
+> giving 67 runs and 1 receipt whole and 88 runs across 27 receipts (22 pass shards, the
+> witnesses and 4 mutant shards) in the `quint-part` matrix and join. Under R11 (option A),
+> QM23's hash-first input digests and pre-receipt / pre-verdict rechecks (R5) and gate 21's
+> offline helper tests (R6, scoped to `test_verify_quint*.py` so `test_ci_quint_exempt.py`
+> runs only under gate 22, `just test-ci-changes`) were ported onto T56's runner and
+> helper.
 
 ## Context
 
@@ -171,7 +234,10 @@ is total: a step no rule answers changes nothing and leaves `fired` empty.
   its trigger is, and its guard held in `prev` for one of the records the trigger
   names.
 - `UnansweredStepChangesNothing`: when `fired` is empty the state equals `prev` and
-  nothing was handed back.
+  `answer` is never a success answer: either one of the four named refusals in reach
+  (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`), or `NoAnswer`
+  only on `StepInit` or a `StepPublish` waiting for `DeferBehindHeldVersion` (which
+  `QM07` removes; `StepPull` and `StepRelease` never hand back `NoAnswer`).
 - A ruling where the Allium is silent, as a property under a name of its own. The one
   such is `AnsweredStepIsByJoinedParty`, below.
 - A bound the Allium puts on the configuration, as a property over the constants under
@@ -230,7 +296,7 @@ the properties in source order. `quint/verify.txt` gives each instance its bound
 line each, `<module> max-steps=<n>`; an instance without a line, or a line without an
 instance, fails, and so does a `verify.txt` that is a symbolic link. Two further kinds of
 line, `<module> pass-shards=<n>` and `<module> mutant-shards=<n>`, are optional and are
-below, under the pass and the mutants. Today the
+below, under the pass and the parts. Today the
 bound is `pachinko_walk max-steps=5` (the note on the bound, above). QM03 set 8, the
 largest measured bound that fitted the job's time while the model started from a seed
 and had three rules: on one arm64 Mac the pass took 22 s at six steps, 111 s at eight
@@ -323,13 +389,15 @@ with its seconds and a last line with the counts.
 - **Parts, receipts and the join.** Every run the recipe makes belongs to a part of an
   instance: `<instance>.pass-<k>of<N>` (one pass shard, with the whole canary run before
   the first pass run of that instance in the process), `<instance>.witnesses` (every
-  witness of the instance, with no canary), or `<instance>.mutants-<k>of<M>` (shard `k`
-  of the `M` mutant shards for that instance, `<instance>.mutants-1of1` without a
-  `mutant-shards` line, with no canary and no pass; an instance no patch names has no
-  mutants part). A mutants part reads every patch's header (and checks every patch file
-  whole for NUL bytes, so a NUL byte in another shard's hunk fails every mutants part)
-  and runs the remaining static checks on its own shard's patches alone; a pass part and
-  a witnesses part read no patch. `just verify-quint-part <part> <receipts> [dir]` runs one
+  witness of the instance, with no canary), or `<instance>.mutants-<k>of<M>` (one mutant
+  shard, cut by position over the sorted slugs whose header names the instance, as many
+  shards as its `mutant-shards` line says or 1 without a line for an instance that has
+  patches, with no canary and no pass; an instance no patch names has no mutants part, and
+  an explicit `mutant-shards` line for it fails before cutting as more shards than patches).
+  Every mutants part reads every patch's header and runs the NUL-byte check across
+  `mutants/`, then applies, compares, typechecks and runs only its own shard's patches; a
+  pass part and a witnesses part read no patch.
+  `just verify-quint-part <part> <receipts> [dir]` runs one
   part in a process of its own and writes `<receipts>/<part>.receipt` atomically only
   when every run of that part passes, never overwriting an existing receipt; a failed or
   stopped process leaves none, and a green part ends `a receipt, not a verdict`. Each
@@ -343,10 +411,10 @@ with its seconds and a last line with the counts.
   the runner re-computes the four fixed digests and — in the whole run, in a mutants part
   and in the join — the digests of the patches that process used and (last) the listing of
   `mutants/`, failing naming the file or directory and writing no receipt or verdict if
-  any changed while the recipe ran. An edit made and undone during
-  a run stays accepted, by ruling. `just verify-quint-join <receipts> [dir]`
-  runs the static checks of the model, the bounds, the mutant shards and each patch's
-  header itself — using
+  any changed while the recipe ran. An edit made and undone during a run stays accepted,
+  by ruling. `just verify-quint-join <receipts> [dir]`
+  runs the static checks of the model, the bounds and each patch's header and NUL check
+  itself — using
   the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected
   part and run from them and never from a receipt, and prints the closing lines and the
   `verified in` line only if the receipts prove in fixed order: no unknown line kind;
@@ -356,10 +424,10 @@ with its seconds and a last line with the counts.
   with `p + 1` invariants checked; every witness of every instance once and every patch
   in `mutants/` once with matching instance, property and SHA-256; every result standing
   under its own part (pass names in shard order, a receipt's canary for an instance
-  under its first pass part before its pass line, and each mutants shard holding only the
-  slugs its cut assigns it); and the total run count matching.
+  under its first pass part before its pass line, and each mutants part holding its own
+  shard's slugs); and the total run count matching.
   `just verify-quint` runs every part in one process in sequence (the mutants shard by
-  shard, after checking every patch before its first run), writes `whole.receipt`
+  shard after checking every patch before the first run), writes `whole.receipt`
   in its temporary directory, and ends in the same join over that one receipt, so the
   local command and a join over separate part receipts share one check.
 
@@ -372,11 +440,16 @@ the property it names, which the unchanged model's pass shows to hold at the sam
 In CI, `quint-part` runs one part per runner (each pass shard with its own whole canary
 before it, the witnesses, and each mutant shard) and uploads its receipt; `quint` downloads the
 receipts and runs `just verify-quint-join` with the Quint CLI alone, so a green `quint`
-job shows the same thing across several runners from one tree, joined by the receipts,
-failing closed if any part was left out of the matrix, failed, was cancelled or produced a
-missing, repeated, foreign or stale receipt.
+job shows the same thing across several runners from one tree, joined by the receipts:
+`quint` fails closed on a missing, repeated, foreign or stale receipt (including any part
+left out of the matrix), while a failed or cancelled `quint-part` leg (or a failed,
+cancelled or skipped `changes` job) skips `quint` and fails `check`. Note of 2026-12-12
+(T56): on a pull request where `changes` succeeds with `quint=false` (every changed path
+is on `scripts/quint-exempt-paths.txt`), both `quint-part` and `quint` are skipped cleanly
+([decision 0028](0028-ci-quint-exempt-paths.md)); a green `check` on such a pull request
+says nothing about the model or its base.
 It does not show safety beyond the bound or at other domains; liveness; that a property
-no mutant aims at would notice a wrong model, which today is nineteen of the forty-four;
+no mutant aims at would notice a wrong model, which today is nineteen of the forty-seven;
 or anything about the Rust or the double. Nor does a green `quint` job show that a receipt
 could not have been written by hand — a receipt is the recipe's own statement, like its
 green line, and its digests keep out a stale receipt from another tree, bound, patch or
@@ -456,6 +529,20 @@ aimed at `OldestFirst` and `t46-pull-claims-nothing-answers-no-pocket` aimed at
 fourth pull rule, the pull rules under "Consequences" are four: `LeaseHolderPullsWithinLease`
 says that a pull by a consumer with an active lease in `prev` fires none of the other
 three, where that section says "neither other pull rule".
+
+Note of 2026-12-12: T52 ([decision 0025](0025-caller-contract.md)) moved `Batch`,
+`Released` and `release` from list indices to `Lease.id`, added the four in-reach refusal
+variants (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`, `LeaseNotYours`) to `Answer`,
+stated `PublishRefusals_RankOutOfRange` both ways and appended `PublishRefusals_EqualRank`,
+`LeaseActionRefusals_LeaseNotActive` and `LeaseActionRefusals_LeaseNotYours` at the end of
+the property list with four answer-only mutants. Counted from the parsed model, it now has
+11 rules, 47 properties, 11 witnesses and 32 mutants (28 distinct properties targeted by
+the 32 mutants, leaving 19 of the 47 with none).
+
+Note of 2026-12-15: QM23 added `qm23-release-frees-other-leases`, targeting
+`HeldSetStableUntilLeaseEnds`. Counted from the parsed model, it now has 11 rules, 47
+properties, 11 witnesses and 33 mutants (still 28 distinct properties targeted, leaving
+19 of the 47 with none).
 
 **The four guarantees of a pull.** `ExclusivePocket`, `OldestFirst`,
 `OneVisitPerKeyPerLease` and `HeldSetStableUntilLeaseEnds` are each one property under
@@ -652,7 +739,10 @@ entry point; it does not hash the installed files. `just verify-quint` and `just
 `just install-quint-evaluator` as well, which CI's `quint-part` matrix legs install and
 run, while CI's `quint` join job installs the Quint CLI alone and runs
 `just verify-quint-join`; both `quint-part` and `quint` are among the `needs` of the
-required `check` job, so a branch whose model fails, cancels or omits a part fails `check`.
+required `check` job, so a branch whose model fails, cancels or omits a part fails `check`
+(on a pull request where `changes` succeeds with `quint=false`, both `quint-part` and
+`quint` are skipped cleanly under [decision 0028](0028-ci-quint-exempt-paths.md); a
+failed, cancelled or skipped `changes` job also skips both Quint jobs and fails `check`).
 
 The model starts from an empty deployment. The properties it has and the lines under
 "Not yet modelled" move as the model grows. This record states the rules they move under,
@@ -669,6 +759,7 @@ which would make the transcription unnecessary.
 
 - [Decision 0002: Specifications decide behaviour](0002-specs-are-the-source-of-truth.md)
 - [Decision 0021: A project-managed Quint CLI](0021-project-managed-quint-cli.md)
+- [Decision 0028: Skip CI's Quint jobs only when every changed path is exempt](0028-ci-quint-exempt-paths.md)
 - [Specifications](../explanation/specifications.md)
 - [Work with the specifications](../how-to/work-with-the-specs.md)
 - [Quality gates](../reference/quality-gates.md)

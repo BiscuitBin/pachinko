@@ -16,15 +16,17 @@
 # `just quint typecheck <file>` a file, that command's output let through. The
 # gate fails at the first file that fails and names it; the output above that
 # line says why. The same walk counts the typechecks that passed, and the gate
-# fails when there was none. (4) The offline standard-library unit tests under
-# scripts/tests/ run with `python -I -B`, failing if the temporary directory is
-# inside a Git worktree, if scripts/tests/ holds a
-# symlink, a non-regular test file, or a `test_*.py` whose name is not a Python
-# module name (which discovery would skip in silence), if the test count is not
-# a whole number from 1 up, if any test fails or errors, or if any test is
-# skipped, expected to fail, or unexpectedly passes (never counting skipped
-# tests as passed). (5) Summary lines with the typecheck count, the version,
-# and the test count.
+# fails when there was none. (4) The offline standard-library Quint helper unit
+# tests (`test_verify_quint*.py`) under scripts/tests/ run with `python -I -B`,
+# failing if the temporary directory is inside a Git worktree, if scripts/tests/
+# holds a symlink, a non-regular `test_verify_quint*.py` file, or a
+# `test_verify_quint*.py` whose name is not a Python module name (which
+# discovery would skip in silence), if the test count is not a whole number from
+# 1 up, if any test fails or errors, or if any test is skipped, expected to
+# fail, or unexpectedly passes (never counting skipped tests as passed). Other
+# test files under scripts/tests/ (such as `test_ci_quint_exempt.py`, which runs
+# as `just test-ci-changes`) are not run here. (5) Summary lines with the
+# typecheck count, the version, and the test count.
 #
 # No file's name passes through a pipe or an unquoted expansion: find hands
 # the names to a child shell as arguments. JSON and the helper tests run with
@@ -87,9 +89,11 @@ exec 3>&-
 count=${#marks}
 [ "$count" -gt 0 ] || fail "no .qnt file under quint/"
 
-# 4. Offline unit tests for scripts/verify-quint-model.py. They start the runner,
-# which refuses a temporary directory inside a Git worktree, so that is said here
-# first: the failure would otherwise read as a broken test.
+# 4. Offline unit tests for scripts/verify-quint-model.py (`test_verify_quint*.py`
+# only; unrelated tests such as `test_ci_quint_exempt.py` run under their own
+# recipes). They start the runner, which refuses a temporary directory inside a
+# Git worktree, so that is said here first: the failure would otherwise read as
+# a broken test.
 if env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     git -C "${TMPDIR:-/tmp}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -97,7 +101,7 @@ if env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_DIR -u GIT_WORK_TREE 
 fi
 [ -d scripts/tests ] && [ ! -L scripts/tests ] ||
     fail "scripts/tests is missing or a symlink"
-odd_tests=$(find scripts/tests \( -type l -o \( -name 'test_*.py' ! -type f \) \) -print) ||
+odd_tests=$(find scripts/tests \( -type l -o \( -name 'test_verify_quint*.py' ! -type f \) \) -print) ||
     fail "cannot list scripts/tests/"
 [ -z "$odd_tests" ] ||
     fail "scripts/tests/ holds a symlink or non-regular test file: $odd_tests"
@@ -107,14 +111,14 @@ helper_tests=$(python -I -B -c '
 import os, re, sys, unittest
 for root, _, files in os.walk("scripts/tests"):
     for name in sorted(files):
-        if name.startswith("test_") and name.endswith(".py"):
+        if name.startswith("test_verify_quint") and name.endswith(".py"):
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name[:-3]):
                 sys.stderr.write(
                     f"check-quint: {os.path.join(root, name)} is not a Python module name\n"
                 )
                 sys.exit(1)
 suite = unittest.defaultTestLoader.discover(
-    "scripts/tests", pattern="test_*.py", top_level_dir="scripts/tests"
+    "scripts/tests", pattern="test_verify_quint*.py", top_level_dir="scripts/tests"
 )
 result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
 if result.testsRun == 0 or not result.wasSuccessful():

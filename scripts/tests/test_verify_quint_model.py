@@ -27,7 +27,7 @@ HEX_C = "c" * 64
 HEX_D = "d" * 64
 HEX_ZERO = "0" * 64
 
-SAMPLE_SLUGS_29 = [
+SAMPLE_SLUGS_33 = [
     "qm03-claim-ignores-held-lease",
     "qm03-claim-leaves-pocket-queued",
     "qm04-equal-rank-publish-replaces-payload",
@@ -57,6 +57,10 @@ SAMPLE_SLUGS_29 = [
     "t50-claim-gives-lower-lease-id",
     "t50-claim-reuses-last-lease-id",
     "t50-claim-skips-last-lease-id",
+    "t52-ended-foreign-lease-answers-not-yours",
+    "t52-equal-rank-answers-no-answer",
+    "t52-foreign-active-lease-answers-no-answer",
+    "t52-rank-out-of-range-answers-no-answer",
 ]
 
 
@@ -139,8 +143,8 @@ class CutAndPartitionTests(unittest.TestCase):
             src = os.path.join(tmp, "slugs")
             out_dir = os.path.join(tmp, "mcut")
             os.mkdir(out_dir)
-            write_lines(src, SAMPLE_SLUGS_29[:3])
-            bad_cut = run_helper_subprocess("cut", src, "4", out_dir)
+            write_lines(src, SAMPLE_SLUGS_33[:3])
+            bad_cut = run_helper_subprocess("cut", "--slugs", src, "4", out_dir)
             self.assertEqual(bad_cut.returncode, 1)
             self.assertIn("verify-quint: FAILED:", bad_cut.stdout)
             self.assertIn("more shards than", bad_cut.stdout)
@@ -160,22 +164,22 @@ class CutAndPartitionTests(unittest.TestCase):
             part = run_helper("partition", src, os.path.join(out_dir, "1"), os.path.join(out_dir, "2"))
             self.assertEqual(part.returncode, 0, part.stdout + part.stderr)
 
-    def test_cut_and_partition_mutant_slugs_29_into_4(self):
+    def test_cut_and_partition_mutant_slugs_33_into_4(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "slugs")
             out_dir = os.path.join(tmp, "mcut")
             os.mkdir(out_dir)
-            write_lines(src, SAMPLE_SLUGS_29)
+            write_lines(src, SAMPLE_SLUGS_33)
 
-            res = run_helper("cut", src, "4", out_dir)
+            res = run_helper("cut", "--slugs", src, "4", out_dir)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
             shard_paths = [os.path.join(out_dir, str(k)) for k in range(1, 5)]
             shards = [read_lines(p) for p in shard_paths]
-            self.assertEqual([len(s) for s in shards], [8, 7, 7, 7])
+            self.assertEqual([len(s) for s in shards], [9, 8, 8, 8])
             self.assertIn("qm23-release-frees-other-leases", shards[2])
 
-            part = run_helper("partition", src, *shard_paths)
+            part = run_helper("partition", "--slugs", src, *shard_paths)
             self.assertEqual(part.returncode, 0, part.stdout + part.stderr)
 
     def test_cut_slugs_refuses_more_shards_than_patches(self):
@@ -183,9 +187,9 @@ class CutAndPartitionTests(unittest.TestCase):
             src = os.path.join(tmp, "slugs")
             out_dir = os.path.join(tmp, "mcut")
             os.mkdir(out_dir)
-            write_lines(src, SAMPLE_SLUGS_29)
+            write_lines(src, SAMPLE_SLUGS_33)
 
-            res = run_helper("cut", src, "30", out_dir)
+            res = run_helper("cut", "--slugs", src, "34", out_dir)
             self.assertEqual(res.returncode, 1)
             self.assertIn("more shards than", res.stdout)
 
@@ -194,9 +198,9 @@ class CutAndPartitionTests(unittest.TestCase):
             src = os.path.join(tmp, "slugs")
             out_dir = os.path.join(tmp, "mcut")
             os.mkdir(out_dir)
-            write_lines(src, SAMPLE_SLUGS_29[:6])
+            write_lines(src, SAMPLE_SLUGS_33[:6])
 
-            res = run_helper("cut", src, "2", out_dir)
+            res = run_helper("cut", "--slugs", src, "2", out_dir)
             self.assertEqual(res.returncode, 0, res.stdout)
             s1 = os.path.join(out_dir, "1")
             s2 = os.path.join(out_dir, "2")
@@ -204,26 +208,50 @@ class CutAndPartitionTests(unittest.TestCase):
             dropped = read_lines(s1)
             missing = dropped.pop()
             write_lines(s1, dropped)
-            bad_drop = run_helper("partition", src, s1, s2)
+            bad_drop = run_helper("partition", "--slugs", src, s1, s2)
             self.assertEqual(bad_drop.returncode, 1)
             self.assertIn("is in no shard", bad_drop.stdout)
             self.assertIn(missing, bad_drop.stdout)
 
             write_lines(s1, dropped + [missing, "qm99-not-in-list"])
-            bad_foreign = run_helper("partition", src, s1, s2)
+            bad_foreign = run_helper("partition", "--slugs", src, s1, s2)
             self.assertEqual(bad_foreign.returncode, 1)
             self.assertIn("is not in the list", bad_foreign.stdout)
 
-    def test_cut_refuses_malformed_item(self):
+    def test_cut_and_partition_slugs_flag_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
-            src = os.path.join(tmp, "bad")
+            slugs_file = os.path.join(tmp, "slugs")
+            names_file = os.path.join(tmp, "names")
+            bad_file = os.path.join(tmp, "bad")
             out_dir = os.path.join(tmp, "out")
             os.mkdir(out_dir)
-            write_lines(src, ["Bad-Mixed-Case"])
+            write_lines(slugs_file, ["qm03-claim-ignores-held-lease"])
+            write_lines(names_file, ["Alpha"])
+            write_lines(bad_file, ["Bad-Mixed-Case"])
 
-            res = run_helper("cut", src, "1", out_dir)
-            self.assertEqual(res.returncode, 1)
-            self.assertIn("FAILED:", res.stdout)
+            # Without --slugs, hyphenated slugs are refused as not plain names.
+            cut_plain_on_slug = run_helper("cut", slugs_file, "1", out_dir)
+            self.assertEqual(cut_plain_on_slug.returncode, 1)
+            self.assertIn("is not a plain name", cut_plain_on_slug.stdout)
+
+            part_plain_on_slug = run_helper("partition", slugs_file, slugs_file)
+            self.assertEqual(part_plain_on_slug.returncode, 1)
+            self.assertIn("is not a plain name", part_plain_on_slug.stdout)
+
+            # With --slugs, CamelCase plain names are refused as not mutant slugs.
+            cut_slugs_on_name = run_helper("cut", "--slugs", names_file, "1", out_dir)
+            self.assertEqual(cut_slugs_on_name.returncode, 1)
+            self.assertIn("is not a mutant slug", cut_slugs_on_name.stdout)
+
+            part_slugs_on_name = run_helper("partition", "--slugs", names_file, names_file)
+            self.assertEqual(part_slugs_on_name.returncode, 1)
+            self.assertIn("is not a mutant slug", part_slugs_on_name.stdout)
+
+            # Malformed items are refused under both modes.
+            for args in (("cut", bad_file, "1", out_dir), ("cut", "--slugs", bad_file, "1", out_dir)):
+                res = run_helper(*args)
+                self.assertEqual(res.returncode, 1)
+                self.assertIn("FAILED:", res.stdout)
 
 
 class JoinMutantShardsTests(unittest.TestCase):
@@ -265,9 +293,11 @@ class JoinMutantShardsTests(unittest.TestCase):
         mutants_file = os.path.join(tmp, "mutants.expected")
         write_lines(mutants_file, [f"{s} {i} {p} {h}" for s, i, p, h in all_mutants])
 
-        mshards_file = os.path.join(tmp, "mshards")
+        mshards_file = os.path.join(tmp, "mutant-shards")
         mshards_lines = []
-        mcut_dir = os.path.join(tmp, "mcut")
+        mlists_dir = os.path.join(tmp, "mutant-lists")
+        mcut_dir = os.path.join(tmp, "mutant-cut")
+        os.mkdir(mlists_dir)
         os.mkdir(mcut_dir)
         mutant_shards = {}
         for inst, _bound, _ps in instances_spec:
@@ -275,12 +305,12 @@ class JoinMutantShardsTests(unittest.TestCase):
             if inst in m_shards_by_inst:
                 mshards_lines.append(f"{inst} {m_shards_by_inst[inst]}")
             if inst_slugs and inst in m_shards_by_inst:
-                slugs_path = os.path.join(mcut_dir, f"{inst}.slugs")
+                slugs_path = os.path.join(mlists_dir, inst)
                 write_lines(slugs_path, inst_slugs)
                 inst_mcut = os.path.join(mcut_dir, inst)
                 os.mkdir(inst_mcut)
                 ms = m_shards_by_inst[inst]
-                res = run_helper("cut", slugs_path, str(ms), inst_mcut)
+                res = run_helper("cut", "--slugs", slugs_path, str(ms), inst_mcut)
                 self.assertEqual(res.returncode, 0, res.stdout)
                 for k in range(1, ms + 1):
                     mutant_shards[(inst, k)] = read_lines(os.path.join(inst_mcut, str(k)))
@@ -351,24 +381,24 @@ class JoinMutantShardsTests(unittest.TestCase):
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 4},
-                {"pachinko_walk": SAMPLE_SLUGS_29},
+                {"pachinko_walk": SAMPLE_SLUGS_33},
                 whole=False,
             )
             res = run_helper(*args)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-            self.assertEqual(read_lines(out), ["runs 35", "receipts 7", "seconds 23"])
+            self.assertEqual(read_lines(out), ["runs 39", "receipts 7", "seconds 23"])
 
         with tempfile.TemporaryDirectory() as tmp:
             args, _rdir, out, _mshards, _mfile = self.build_fixture(
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 4},
-                {"pachinko_walk": SAMPLE_SLUGS_29},
+                {"pachinko_walk": SAMPLE_SLUGS_33},
                 whole=True,
             )
             res = run_helper(*args)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-            self.assertEqual(read_lines(out), ["runs 34", "receipts 1", "seconds 10"])
+            self.assertEqual(read_lines(out), ["runs 38", "receipts 1", "seconds 10"])
 
     def test_join_single_mutant_shard_default_1of1(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -376,7 +406,7 @@ class JoinMutantShardsTests(unittest.TestCase):
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 1},
-                {"pachinko_walk": SAMPLE_SLUGS_29[:4]},
+                {"pachinko_walk": SAMPLE_SLUGS_33[:4]},
                 whole=False,
             )
             res = run_helper(*args)
@@ -389,7 +419,7 @@ class JoinMutantShardsTests(unittest.TestCase):
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 4},
-                {"pachinko_walk": SAMPLE_SLUGS_29},
+                {"pachinko_walk": SAMPLE_SLUGS_33},
                 whole=False,
             )
             r1 = os.path.join(rdir, "pachinko_walk.mutants-1of4.receipt")
@@ -405,23 +435,52 @@ class JoinMutantShardsTests(unittest.TestCase):
             self.assertIn("belongs to another part", res.stdout)
             self.assertIn("pachinko_walk.mutants-2of4", res.stdout)
 
-    def test_join_refuses_slug_list_disagreeing_with_manifest(self):
+    def test_join_refuses_positional_cut_mismatch_and_foreign_slug_in_cut(self):
         with tempfile.TemporaryDirectory() as tmp:
+            slugs = SAMPLE_SLUGS_33[:4]
             args, _rdir, _out, _mshards, _mfile = self.build_fixture(
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 2},
-                {"pachinko_walk": SAMPLE_SLUGS_29[:4]},
+                {"pachinko_walk": slugs},
                 whole=False,
             )
             mcut_dir = args[8]
-            slugs_path = os.path.join(mcut_dir, "pachinko_walk.slugs")
-            slugs = read_lines(slugs_path)
-            write_lines(slugs_path, list(reversed(slugs)))
+            s1 = os.path.join(mcut_dir, "pachinko_walk", "1")
+            s2 = os.path.join(mcut_dir, "pachinko_walk", "2")
 
-            res = run_helper(*args)
-            self.assertEqual(res.returncode, 1)
-            self.assertIn("does not match the patches naming pachinko_walk", res.stdout)
+            # Valid partition (every slug once) with matching receipts that violates
+            # positional dealing: only the positional-cut assertion rejects it.
+            write_lines(s1, [slugs[0], slugs[1]])
+            write_lines(s2, [slugs[2], slugs[3]])
+            r1 = os.path.join(_rdir, "pachinko_walk.mutants-1of2.receipt")
+            r2 = os.path.join(_rdir, "pachinko_walk.mutants-2of2.receipt")
+            make_receipt(
+                r1,
+                [(
+                    "pachinko_walk.mutants-1of2",
+                    [f"mutant {s} pachinko_walk 5 Alpha {fake_sha(s)}" for s in (slugs[0], slugs[1])],
+                )],
+                seconds=4,
+            )
+            make_receipt(
+                r2,
+                [(
+                    "pachinko_walk.mutants-2of2",
+                    [f"mutant {s} pachinko_walk 5 Alpha {fake_sha(s)}" for s in (slugs[2], slugs[3])],
+                )],
+                seconds=4,
+            )
+            bad_pos = run_helper(*args)
+            self.assertEqual(bad_pos.returncode, 1)
+            self.assertIn("does not match the positional cut", bad_pos.stdout)
+
+            # Foreign slug in a mutant shard cut file disagrees with mutants.expected.
+            write_lines(s1, [slugs[0], "qm99-not-in-manifest"])
+            write_lines(s2, [slugs[1], slugs[3]])
+            bad_foreign = run_helper(*args)
+            self.assertEqual(bad_foreign.returncode, 1)
+            self.assertIn("is not in the list", bad_foreign.stdout)
 
     def test_join_refuses_duplicate_altered_and_dropped_mutant(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -429,7 +488,7 @@ class JoinMutantShardsTests(unittest.TestCase):
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 2},
-                {"pachinko_walk": SAMPLE_SLUGS_29[:6]},
+                {"pachinko_walk": SAMPLE_SLUGS_33[:6]},
             )
             r1 = os.path.join(rdir, "pachinko_walk.mutants-1of2.receipt")
             r2 = os.path.join(rdir, "pachinko_walk.mutants-2of2.receipt")
@@ -448,7 +507,7 @@ class JoinMutantShardsTests(unittest.TestCase):
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 2},
-                {"pachinko_walk": SAMPLE_SLUGS_29[:6]},
+                {"pachinko_walk": SAMPLE_SLUGS_33[:6]},
             )
             r2 = os.path.join(rdir, "pachinko_walk.mutants-2of2.receipt")
             slug = mshards[("pachinko_walk", 2)][0]
@@ -468,19 +527,19 @@ class JoinMutantShardsTests(unittest.TestCase):
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 2},
-                {"pachinko_walk": SAMPLE_SLUGS_29[:6]},
+                {"pachinko_walk": SAMPLE_SLUGS_33[:6]},
             )
             dropped = mshards[("pachinko_walk", 2)][-1]
             kept = [l for l in read_lines(mfile) if not l.startswith(f"{dropped} ")]
             write_lines(mfile, kept)
             mcut_dir = args[8]
             kept_slugs = [l.split(" ", 1)[0] for l in kept]
-            slugs_path = os.path.join(mcut_dir, "pachinko_walk.slugs")
+            slugs_path = os.path.join(tmp, "mutant-lists", "pachinko_walk")
             write_lines(slugs_path, kept_slugs)
             inst_mcut = os.path.join(mcut_dir, "pachinko_walk")
             for f in os.listdir(inst_mcut):
                 os.unlink(os.path.join(inst_mcut, f))
-            self.assertEqual(run_helper("cut", slugs_path, "2", inst_mcut).returncode, 0)
+            self.assertEqual(run_helper("cut", "--slugs", slugs_path, "2", inst_mcut).returncode, 0)
 
             res = run_helper(*args)
             self.assertEqual(res.returncode, 1)
@@ -493,7 +552,7 @@ class JoinMutantShardsTests(unittest.TestCase):
                 tmp,
                 [("pachinko_walk", 5, 2)],
                 {"pachinko_walk": 2},
-                {"pachinko_walk": SAMPLE_SLUGS_29[:6]},
+                {"pachinko_walk": SAMPLE_SLUGS_33[:6]},
             )
             os.unlink(os.path.join(rdir, "pachinko_walk.pass-2of2.receipt"))
             res = run_helper(*args)
@@ -511,7 +570,7 @@ class JoinMutantShardsTests(unittest.TestCase):
                     tmp,
                     instances_spec,
                     {"pachinko_walk": 2},
-                    {"pachinko_walk": SAMPLE_SLUGS_29[:4]},
+                    {"pachinko_walk": SAMPLE_SLUGS_33[:4]},
                 )
                 res = run_helper(*args)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -582,13 +641,25 @@ class Gate21UnittestGuardTests(unittest.TestCase):
             "    def test_ok(self):\n"
             "        self.assertTrue(True)\n"
         )
-        ok = self.run_gate_snippet({"test_sample.py": passing_body})
+        unrelated_failing_body = (
+            "import unittest\n"
+            "class Other(unittest.TestCase):\n"
+            "    def test_must_not_run_in_gate21(self):\n"
+            "        self.fail('gate 21 must not run non-Quint helper tests')\n"
+        )
+        # Gate 21 runs only test_verify_quint*.py and skips unrelated files such as test_ci_quint_exempt.py.
+        ok = self.run_gate_snippet(
+            {
+                "test_verify_quint_sample.py": passing_body,
+                "test_ci_quint_exempt.py": unrelated_failing_body,
+            }
+        )
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertEqual(ok.stdout.strip(), "1")
 
         skipped = self.run_gate_snippet(
             {
-                "test_sample.py": (
+                "test_verify_quint_sample.py": (
                     "import unittest\n"
                     "class T(unittest.TestCase):\n"
                     "    def test_ok(self):\n"
@@ -604,7 +675,7 @@ class Gate21UnittestGuardTests(unittest.TestCase):
 
         xfail = self.run_gate_snippet(
             {
-                "test_sample.py": (
+                "test_verify_quint_sample.py": (
                     "import unittest\n"
                     "class T(unittest.TestCase):\n"
                     "    @unittest.expectedFailure\n"
@@ -618,7 +689,7 @@ class Gate21UnittestGuardTests(unittest.TestCase):
 
         xpass = self.run_gate_snippet(
             {
-                "test_sample.py": (
+                "test_verify_quint_sample.py": (
                     "import unittest\n"
                     "class T(unittest.TestCase):\n"
                     "    @unittest.expectedFailure\n"
@@ -632,12 +703,12 @@ class Gate21UnittestGuardTests(unittest.TestCase):
 
         bad_name = self.run_gate_snippet(
             {
-                "test_sample.py": passing_body,
-                "test_bad-name.py": passing_body,
+                "test_verify_quint_sample.py": passing_body,
+                "test_verify_quint_bad-name.py": passing_body,
             }
         )
         self.assertEqual(bad_name.returncode, 1)
-        self.assertIn("test_bad-name.py", bad_name.stderr)
+        self.assertIn("test_verify_quint_bad-name.py", bad_name.stderr)
         self.assertIn("not a Python module name", bad_name.stderr)
         self.assertEqual(bad_name.stdout.strip(), "")
 
