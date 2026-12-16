@@ -80,7 +80,7 @@ class VerifyQuintGuardTests(unittest.TestCase):
             'if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"',
             'if v=$(just quint-needed tree HEAD) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"',
             'if v=$(just quint-needed branch "${T70_BASE:?}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; rc=$?; echo "verify-quint: exit $rc"',
-            'if v=$(just quint-needed tree "$base") && [ "$v" = "verify-quint=false" ]; then echo "skip"; else just verify-quint; fi; echo "verify-quint: exit $?"',
+            'if v=$(just quint-needed tree "$base") && [ "$v" = "verify-quint=false" ]; then echo "skip"; else just verify-quint; fi',
         )
         for idx, line in enumerate(good_lines):
             for dialect in ("sh", "bash"):
@@ -98,7 +98,6 @@ class VerifyQuintGuardTests(unittest.TestCase):
             "just verify-quint-part pachinko_walk.witnesses /tmp/r; echo \"exit $?\"\n"
             "just verify-quint-join /tmp/r; echo \"exit $?\"\n"
             "rg -n 'just verify-quint([^-]|$)' AGENTS.md; echo \"exit $?\"\n"
-            'echo "just verify-quint"\n'
             "# If quint/ or the Quint scripts changed:\n"
             '# just verify-quint; echo "exit $?"\n'
             "echo ok # just verify-quint\n"
@@ -134,6 +133,10 @@ class VerifyQuintGuardTests(unittest.TestCase):
         bad_fences = {
             "bare": "just verify-quint",
             "bare_with_exit": 'just verify-quint; echo "exit $?"',
+            "double_quoted_cmd_subst": 'log="$(just verify-quint)"',
+            "double_quoted_literal": 'echo "just verify-quint"',
+            "double_quoted_apostrophe_then_run": 'echo "don\'t"; just verify-quint',
+            "double_quoted_hash_then_run": 'echo "a # b" && just verify-quint',
             "print_then_run_same_line": "just quint-needed branch origin/quint-spec; just verify-quint",
             "print_then_run_two_lines": (
                 "just quint-needed branch origin/quint-spec\n"
@@ -174,6 +177,26 @@ class VerifyQuintGuardTests(unittest.TestCase):
                 'if v=$(just quint-needed branch "$(evil)") && [ "$v" = "verify-quint=false" ]; '
                 'then echo "verify-quint: not owed"; else just verify-quint; fi'
             ),
+            "suffix_escaped_qmark": (
+                'if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; '
+                'then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit \\$?"'
+            ),
+            "suffix_rcode": (
+                'if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; '
+                'then echo "verify-quint: not owed"; else just verify-quint; fi; rc=$?; echo "verify-quint: exit $rcode"'
+            ),
+            "suffix_rc_old": (
+                'if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; '
+                'then echo "verify-quint: not owed"; else just verify-quint; fi; rc=$?; echo "verify-quint: exit $rc_old"'
+            ),
+            "suffix_non_literal_qmark": (
+                'if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; '
+                'then echo "verify-quint: not owed"; else just verify-quint; fi; echo "verify-quint: exit $?"'
+            ),
+            "suffix_non_literal_rc": (
+                'if v=$(just quint-needed branch origin/quint-spec) && [ "$v" = "verify-quint=false" ]; '
+                'then echo "verify-quint: not owed"; else just verify-quint; fi; rc=$?; echo "exit $rc"'
+            ),
         }
         for name, body in bad_fences.items():
             with self.subTest(case=name):
@@ -202,10 +225,11 @@ class VerifyQuintGuardTests(unittest.TestCase):
         # Prove in real sh and bash that the canonical one-line conditional
         # prints just verify-quint's real exit status (and skips cleanly on false).
         cases = (
-            ("skip_on_false", "printf 'verify-quint=false\\n'; exit 0", "exit 99", "verify-quint: not owed\nexit 0\n"),
-            ("run_on_true_nonzero", "printf 'verify-quint=true\\n'; exit 0", "echo ran; exit 42", "ran\nexit 42\n"),
-            ("run_on_crash_empty", "exit 2", "echo ran; exit 7", "ran\nexit 7\n"),
-            ("run_on_garbage", "printf 'garbage\\n'; exit 0", "echo ran; exit 3", "ran\nexit 3\n"),
+            ("skip_on_false", "printf 'verify-quint=false\\n'; exit 0", "exit 99", "verify-quint: not owed\n", 0),
+            ("run_on_false_nonzero_exit", "printf 'verify-quint=false\\n'; exit 1", "echo ran; exit 9", "ran\n", 9),
+            ("run_on_true_nonzero", "printf 'verify-quint=true\\n'; exit 0", "echo ran; exit 42", "ran\n", 42),
+            ("run_on_crash_empty", "exit 2", "echo ran; exit 7", "ran\n", 7),
+            ("run_on_garbage", "printf 'garbage\\n'; exit 0", "echo ran; exit 3", "ran\n", 3),
         )
         canonical = (
             'if v=$(just quint-needed branch origin/quint-spec) '
@@ -216,9 +240,9 @@ class VerifyQuintGuardTests(unittest.TestCase):
             'if v=$(just quint-needed branch origin/quint-spec) '
             '&& [ "$v" = "verify-quint=false" ]; '
             'then echo "verify-quint: not owed"; else just verify-quint; fi; '
-            'rc=$?; echo "exit $rc"'
+            'rc=$?; echo "verify-quint: exit $rc"'
         )
-        for name, needed_body, verify_body, expected in cases:
+        for name, needed_body, verify_body, prefix, code in cases:
             stub_just = self.tmp / f"just_bin_{name}"
             stub_just.mkdir()
             just_exe = stub_just / "just"
@@ -237,7 +261,11 @@ class VerifyQuintGuardTests(unittest.TestCase):
             env = os.environ.copy()
             env["PATH"] = f"{stub_just}:{env.get('PATH', '')}"
 
-            for shell_name, cmd in (("sh", canonical), ("bash", canonical), ("bash", canonical_rc)):
+            for shell_name, cmd, tail in (
+                ("sh", canonical, f"exit {code}\n"),
+                ("bash", canonical, f"exit {code}\n"),
+                ("bash", canonical_rc, f"verify-quint: exit {code}\n"),
+            ):
                 with self.subTest(case=name, shell=shell_name, rc=("rc=" in cmd)):
                     proc = subprocess.run(
                         [shell_name, "-c", cmd],
@@ -247,7 +275,7 @@ class VerifyQuintGuardTests(unittest.TestCase):
                         check=False,
                     )
                     self.assertEqual(proc.returncode, 0, proc.stderr)
-                    self.assertEqual(proc.stdout, expected)
+                    self.assertEqual(proc.stdout, prefix + tail)
 
     def test_helper_exposed_for_direct_check(self) -> None:
         self.assertTrue(

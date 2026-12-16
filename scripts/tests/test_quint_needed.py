@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -271,21 +272,83 @@ class LocalListPinAndPartitionTests(unittest.TestCase):
         self.assertEqual(unclassified, [], f"unclassified tracked files: {unclassified}")
         self.assertEqual(multi, [], f"multiply classified tracked files: {multi}")
 
-    def test_justfile_verify_quint_recipe_exact_pin(self) -> None:
-        lines = JUSTFILE.read_text(encoding="utf-8").splitlines()
-        headers = [
-            i for i, line in enumerate(lines) if line.startswith("verify-quint") and not line.startswith("verify-quint-")
-        ]
-        self.assertEqual(len(headers), 1, f"expected 1 verify-quint header, found {headers}")
+    def assert_recipe_block_pin(
+        self,
+        text: str,
+        recipe: str,
+        expected_header: str,
+        expected_body: tuple[str, ...],
+    ) -> None:
+        lines = text.splitlines()
+        pattern = re.compile(rf"^{re.escape(recipe)}(?:[: \t]|$)")
+        headers = [i for i, line in enumerate(lines) if pattern.match(line)]
+        self.assertEqual(len(headers), 1, f"expected 1 {recipe} header, found {headers}")
         idx = headers[0]
-        self.assertEqual(lines[idx], 'verify-quint dir="quint":')
-        self.assertLess(idx + 1, len(lines))
-        self.assertEqual(lines[idx + 1], '    @sh scripts/verify-quint.sh --whole "$1"')
-        if idx + 2 < len(lines):
-            self.assertFalse(
-                lines[idx + 2].startswith((" ", "\t")),
-                f"unexpected extra body line in verify-quint recipe: {lines[idx + 2]!r}",
-            )
+        self.assertGreater(idx, 0, f"{recipe} header at line 1 has no comment above it")
+        self.assertTrue(
+            lines[idx - 1].startswith("#"),
+            f"line above {recipe} header must be a comment, got {lines[idx - 1]!r}",
+        )
+        self.assertEqual(lines[idx], expected_header)
+        block: list[str] = []
+        for line in lines[idx + 1 :]:
+            if line != "" and not line.startswith((" ", "\t")):
+                break
+            block.append(line)
+        while block and block[-1] == "":
+            block.pop()
+        self.assertEqual(tuple(block), expected_body)
+
+    def test_justfile_verify_quint_and_quint_needed_recipe_pins(self) -> None:
+        text = JUSTFILE.read_text(encoding="utf-8")
+        self.assert_recipe_block_pin(
+            text,
+            "verify-quint",
+            'verify-quint dir="quint":',
+            ('    @sh scripts/verify-quint.sh --whole "$1"',),
+        )
+        self.assert_recipe_block_pin(
+            text,
+            "quint-needed",
+            'quint-needed mode="" rev="" ci_list="scripts/quint-exempt-paths.txt" local_list="scripts/quint-local-paths.txt":',
+            ('    @python -B scripts/quint_needed.py "$1" "$2" "$3" "$4"',),
+        )
+
+    def test_justfile_recipe_pin_rejects_negative_mutations(self) -> None:
+        real_text = JUSTFILE.read_text(encoding="utf-8")
+        specs = (
+            (
+                "verify-quint",
+                'verify-quint dir="quint":',
+                ('    @sh scripts/verify-quint.sh --whole "$1"',),
+            ),
+            (
+                "quint-needed",
+                'quint-needed mode="" rev="" ci_list="scripts/quint-exempt-paths.txt" local_list="scripts/quint-local-paths.txt":',
+                ('    @python -B scripts/quint_needed.py "$1" "$2" "$3" "$4"',),
+            ),
+        )
+        for recipe, header, body in specs:
+            body_line = body[0]
+            mutations = {
+                "attribute_above_header": real_text.replace(header, f"[no-cd]\n{header}", 1),
+                "blank_above_header": real_text.replace(header, f"\n{header}", 1),
+                "no_comment_at_top": f"{header}\n{body_line}\n",
+                "second_command_adjacent": real_text.replace(
+                    body_line, f"{body_line}\n    @echo extra", 1
+                ),
+                "second_command_after_blank": real_text.replace(
+                    body_line, f"{body_line}\n\n    @echo extra", 1
+                ),
+                "altered_header": real_text.replace(header, f"{recipe}:", 1),
+                "altered_body": real_text.replace(body_line, "    @echo wrong", 1),
+                "duplicate_header": f"{real_text}\n# dup\n{header}\n{body_line}\n",
+                "missing_header": real_text.replace(f"{header}\n{body_line}\n", "", 1),
+            }
+            for name, mutated in mutations.items():
+                with self.subTest(recipe=recipe, mutation=name):
+                    with self.assertRaises(AssertionError):
+                        self.assert_recipe_block_pin(mutated, recipe, header, body)
 
 
 class QuintNeededClassifierTests(unittest.TestCase):
@@ -869,6 +932,109 @@ class QuintNeededClassifierTests(unittest.TestCase):
             with self.subTest(case=name):
                 proc = run_classifier(self.repo, *args)
                 self.assert_verdict(proc, "true", "quint-needed: fallback: ")
+
+    def test_committed_quint_edit_reverted_in_index_and_worktree_still_true(self) -> None:
+        # Commit an edit to quint/verify.txt, then stage and check out the old version.
+        # Both `--cached REF` and worktree `REF` diffs drop the path while HEAD still holds it.
+        base = write_and_commit(
+            self.repo,
+            {"quint/verify.txt": "pachinko_walk max-steps=5\n"},
+            "add verify.txt",
+        )
+        write_and_commit(
+            self.repo,
+            {"quint/verify.txt": "pachinko_walk max-steps=6\n"},
+            "raise bound",
+        )
+        run_git(self.repo, "checkout", base, "--", "quint/verify.txt")
+        self.assertEqual(run_git(self.repo, "diff", "--cached", "--name-only", base), "")
+        self.assertEqual(run_git(self.repo, "diff", "--name-only", base), "")
+
+        for mode in ("branch", "tree"):
+            with self.subTest(mode=mode):
+                self.assert_verdict(
+                    run_classifier(self.repo, mode, base),
+                    "true",
+                    "quint-needed: model input quint/verify.txt",
+                )
+
+    def test_unborn_head_fallback_true(self) -> None:
+        # Fresh git init with no commits (unborn HEAD).
+        empty = self.tmp / "unborn"
+        empty.mkdir()
+        run_git(empty, "init", "-b", "main")
+        for mode in ("branch", "tree"):
+            with self.subTest(repo="empty", mode=mode):
+                self.assert_verdict(
+                    run_classifier(empty, mode, "HEAD"),
+                    "true",
+                    "quint-needed: fallback: ",
+                )
+
+        # Orphan branch with unborn HEAD while self.base is still a valid commit.
+        run_git(self.repo, "checkout", "--orphan", "unborn-branch")
+        run_git(self.repo, "rm", "-rf", ".")
+        for mode in ("branch", "tree"):
+            with self.subTest(repo="orphan", mode=mode):
+                self.assert_verdict(
+                    run_classifier(self.repo, mode, self.base),
+                    "true",
+                    "quint-needed: fallback: ",
+                )
+
+    def test_invalid_ci_list_content_fallback_true(self) -> None:
+        write_and_commit(self.repo, {"docs/a.md": "doc\n"}, "doc")
+        bad_ci_lists: dict[str, bytes] = {
+            "empty": b"",
+            "crlf": b"docs/**\r\n",
+            "bare_globstar": b"**\n",
+            "single_star": b"docs/*\n",
+            "nul_byte": b"docs/**\x00\n",
+            "comment_ls": "# c\u2028x\ndocs/**\n".encode("utf-8"),
+        }
+        for name, content in bad_ci_lists.items():
+            bad_file = self.tmp / f"ci_{name}.txt"
+            bad_file.write_bytes(content)
+            for mode in ("branch", "tree"):
+                with self.subTest(case=name, mode=mode):
+                    self.assert_verdict(
+                        run_classifier(self.repo, mode, self.base, ci_list=bad_file),
+                        "true",
+                        "quint-needed: fallback: ",
+                    )
+
+    def test_zero_exit_git_diff_without_trailing_nul_fallback_true(self) -> None:
+        write_and_commit(self.repo, {"docs/a.md": "doc\n"}, "doc")
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
+        stub_dir = self.tmp / "stub_non_nul"
+        stub_dir.mkdir()
+        stub_git = stub_dir / "git"
+        stub_git.write_text(
+            "#!/bin/sh\n"
+            'for arg in "$@"; do\n'
+            '  if [ "$arg" = "diff" ]; then\n'
+            "    printf 'docs/a.md'\n"
+            "    exit 0\n"
+            "  fi\n"
+            "done\n"
+            f"exec '{real_git}' \"$@\"\n",
+            encoding="utf-8",
+        )
+        stub_git.chmod(stub_git.stat().st_mode | stat.S_IXUSR)
+        orig_path = os.environ.get("PATH", "")
+        for mode in ("branch", "tree"):
+            with self.subTest(mode=mode):
+                self.assert_verdict(
+                    run_classifier(
+                        self.repo,
+                        mode,
+                        self.base,
+                        env_overrides={"PATH": f"{stub_dir}:{orig_path}"},
+                    ),
+                    "true",
+                    "quint-needed: fallback: ",
+                )
 
 
 if __name__ == "__main__":
