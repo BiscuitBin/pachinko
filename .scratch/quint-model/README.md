@@ -623,7 +623,9 @@ Every ticket carries this section word for word, under the same heading.
     commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
-    the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
+    the property it names, and runs `just verify-quint` when `just quint-needed` prints
+    `verify-quint=true` (canonical one-line conditional; or reuses a standing quoted run
+    via `just quint-needed tree <commit>`, decision 0028).
     Once `quint/traces/` exists it also regenerates the fixtures, before any gate runs,
     because `just check-quint` then compares the model's hash, and keeps both replays
     green: the Rust test in `just test` and, once QM12 has landed, `just python-double`. A
@@ -635,7 +637,7 @@ Every ticket carries this section word for word, under the same heading.
     that changes the model, and the hand-back lists each patch re-cut. A change to
     `docs/specs/pachinko.allium` that touches a modelled rule, invariant or guarantee
     updates the model in the same change, runs `just check-quint`, and runs
-    `just verify-quint` if the recipe exists.
+    `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
     elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in

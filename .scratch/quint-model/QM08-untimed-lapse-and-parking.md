@@ -560,7 +560,9 @@ by hand at step 7 and adds no committed mutant.
     commands.
 11. **One change carries the model and what depends on it.** A change to
     `quint/pachinko.qnt` re-cuts every mutant patch it breaks, keeping the mutation and
-    the property it names, and runs `just verify-quint` once QM03 has landed that recipe.
+    the property it names, and runs `just verify-quint` when `just quint-needed` prints
+    `verify-quint=true` (canonical one-line conditional; or reuses a standing quoted run
+    via `just quint-needed tree <commit>`, decision 0028).
     Once `quint/traces/` exists it also regenerates the fixtures, before any gate runs,
     because `just check-quint` then compares the model's hash, and keeps both replays
     green: the Rust test in `just test` and, once QM12 has landed, `just python-double`. A
@@ -572,7 +574,7 @@ by hand at step 7 and adds no committed mutant.
     that changes the model, and the hand-back lists each patch re-cut. A change to
     `docs/specs/pachinko.allium` that touches a modelled rule, invariant or guarantee
     updates the model in the same change, runs `just check-quint`, and runs
-    `just verify-quint` if the recipe exists.
+    `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
     elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
@@ -698,8 +700,11 @@ apply, and every ticket of the series carries them word for word.
    "`--max-steps`", and the bound, which is still never lowered.
    Read `quint/verify.txt` for `pachinko_walk`'s bound, and the hand-backs of QM03, QM05
    and QM06 for what was ruled. Check the Allium for T42's lapse intent, and **stop** if
-   it has landed. Show that nothing listens on `localhost:8822`, run
-   `just verify-quint`, and quote its wall time as the cost before this ticket. Here and
+   it has landed. Obtain the baseline wall time before this ticket: if a quoted green
+   `just verify-quint` run on the series base stands for this tree
+   (`just quint-needed tree <commit>` prints `verify-quint=false`, decision 0028), use
+   its quoted wall time; otherwise show that nothing listens on `localhost:8822`, run
+   `just verify-quint`, and quote its exit status and wall time. Here and
    in every later step, each `verify` run by hand follows a port probe of its own, the
    one Verification writes out (shared rule 10); `just verify-quint` picks and probes a
    port of its own for each run (QM03, ruling 6). Then
@@ -749,8 +754,9 @@ apply, and every ticket of the series carries them word for word.
    that passes here is a finding against the recipe: stop.
 5. **Green.** Add `lapse` to `step`, the count's writes, and `ReviveParkedPocket` to the
    publish action. Re-cut each earlier patch that no longer applies, and regenerate the
-   fixtures if they exist, as at step 4. Show the port free,
-   run `just verify-quint`, and quote it: `Canary` violated on every instance, every
+   fixtures if they exist, as at step 4. Show the port free, run `just verify-quint`
+   through the canonical one-line conditional on `just quint-needed branch "$base"`
+   (decision 0028), and quote it: `Canary` violated on every instance, every
    property passing, the five witnesses observed, every earlier mutant caught. Quote the
    wall time beside the `quint` job's `timeout-minutes` (claim 12), as "`--max-steps`,
    and what it costs" says to count it. By hand, show the
@@ -758,7 +764,9 @@ apply, and every ticket of the series carries them word for word.
    not at one less (claim A). The depth is the plan's, recomputed against the base: 8
    today, 6 if `tickets/T45-drop-joining.md` has removed the two joins. If the recipe
    does not fit the head-room, **stop** and ask.
-6. **Mutants.** Add the eight patches. For each, quote from `just verify-quint`: the
+6. **Mutants.** Add the eight patches. Run `just verify-quint` through the canonical
+   one-line conditional on `just quint-needed branch "$base"` (decision 0028); for each,
+   quote from its output: the
    patch applied, the mutant typechecked and the named property violated. The unchanged
    model's pass on `pachinko_walk`, quoted at step 5, is what shows each named property
    holds at the same bound (shared rule 6). Record the length of each counterexample
@@ -886,6 +894,18 @@ apply, and every ticket of the series carries them word for word.
 
 Run from a file as one `sh` script, from the repository's root, after the commit.
 
+To reuse a quoted green run that still stands (shared rule 11, decision 0028), replace the
+lines from `rm -f ai_tmp/qm08/verify.log` through the last `grep` of that log with the
+two lines below. Quote that run's
+commit, both verdicts, its wall time and its witness and mutant lines.
+
+```sh
+v=$(just quint-needed tree "${standing:?set standing to the commit the quoted run tested}")
+test "$v" = "verify-quint=false"
+```
+
+The whole script, for a fresh run:
+
 ```sh
 set -eu
 git rev-parse HEAD
@@ -948,8 +968,9 @@ wait "$listener" || true
 sleep 1
 if lsof -nP -iTCP:8822 -sTCP:LISTEN; then exit 1; else test "$?" -eq 1; fi
 
+rm -f ai_tmp/qm08/verify.log
 started=$(date +%s)
-just verify-quint >| ai_tmp/qm08/verify.log 2>&1
+if v=$(just quint-needed branch "$base") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint >| ai_tmp/qm08/verify.log 2>&1; fi
 echo "verify-quint: $(( $(date +%s) - started )) seconds"
 grep -n 'timeout-minutes' .github/workflows/ci.yml
 for name in witness_LeaseLapses witness_LeaseExpiryParksPocket \

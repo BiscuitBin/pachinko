@@ -11,6 +11,11 @@ requires: []
 > **Status: accepted (ruled 2026-12-12 under `tickets/T56-ci-run-what-changed.md`, Stop 1
 > and Stop 2).** Amends [decision 0022](0022-quint-model-of-the-queue.md)'s CI paragraph
 > and reverses QM18's non-goal against conditional Quint jobs on pull requests.
+>
+> **Amended 2026-12-15 (`tickets/T68-quint-verify-only-for-quint-work.md`, Stop 0 and
+> Stop 1):** adds local classification (`just quint-needed`), direct-comparison reuse of a
+> quoted `just verify-quint` run and the `scripts/shell_fences.py` guard. See
+> [Amendment of 2026-12-15: local Quint verification](#amendment-of-2026-12-15-local-quint-verification).
 
 ## Context
 
@@ -199,6 +204,127 @@ exempt path in a way that can change the job's result removes that path from
   savings on exempt pull requests.
 - A maintainer decision to gate the remaining CI jobs (`rust`, `coverage`, `deny`,
   `documents`, `image`, `loadgen`) or to run only subsets of the Quint matrix.
+
+## Amendment of 2026-12-15: local Quint verification
+
+> **Ruled 2026-12-15 under `tickets/T68-quint-verify-only-for-quint-work.md` (Stop 0 and
+> Stop 1).** Amends [decision 0022](0022-quint-model-of-the-queue.md)'s "A specification
+> change carries the model" rule for local runs without changing `scripts/quint-exempt-paths.txt`,
+> `scripts/ci_quint_exempt.py`, `just ci-changes`, or CI's `changes`, `quint-part`, `quint`
+> and `check` jobs.
+
+**When a local `just verify-quint` run is owed.** A local `just verify-quint` is owed
+exactly when `just quint-needed` prints `verify-quint=true`, and not owed when it prints
+`verify-quint=false`. Comment-only and whitespace-only edits under `quint/` remain in
+`[run-local]` (`verify-quint=true`): verification receipts digest raw bytes, CI reruns on
+them anyway, and path-only classification adds no Quint parser to trust.
+
+**Three classes across two files, fail-closed on unclassified paths.**
+
+- **Class 1 (`ci-exempt`):** read verbatim from untouched `scripts/quint-exempt-paths.txt`.
+  A change covered by these paths alone (`docs/specs/**` included) owes no local run, and CI
+  skips its Quint jobs on the pull request when `changes` classifies it with the base
+  commit's list; a push to `main` still runs them.
+- **Class 2 (`[defer-to-ci]`)** and **Class 3 (`[run-local]`):** held in
+  `scripts/quint-local-paths.txt` under the same strict LF-only, no-control-character,
+  exact-or-`dir/**` grammar as `scripts/quint-exempt-paths.txt`.
+  - `[run-local]` holds the eight model-input entries: `quint/**`,
+    `scripts/check-apalache-pin.sh`, `scripts/check-quint-evaluator-pin.sh`,
+    `scripts/install-apalache.sh`, `scripts/install-quint-evaluator.sh`,
+    `scripts/verify-quint-model.py`, `scripts/verify-quint.sh` and `tools/quint/**`.
+  - `[defer-to-ci]` holds CI-only and non-verifier paths plus all seven shared-infrastructure
+    files (`Justfile`, `pyproject.toml`, `pixi.lock`, `.gitattributes`, `.gitignore`,
+    `tools.txt` and `tools-source.txt`) for both modes.
+- **Unclassified paths** (any path no rule in the three classes covers — for example
+  `.apalache.json`, a tracked `.quint/**`, `scripts/.gitattributes`, `tools/.gitattributes`
+  or a new file under `scripts/` outside `scripts/tests/**`, whereas new files under a
+  covered directory such as `scripts/tests/x.py` or `quint/x.qnt` are classified by their
+  `dir/**` rule) fail closed to `verify-quint=true` (`unclassified <path>`).
+- **Mechanical alignment and pin tests (gate 22).** `just test-ci-changes` runs
+  `scripts/tests/test_ci_quint_exempt.py`, `scripts/tests/test_quint_needed.py` and
+  `scripts/tests/test_shell_fences.py` explicitly (no discovery). `test_quint_needed.py`
+  pins `scripts/quint-local-paths.txt` exactly, proves pairwise whole-path-component
+  disjointness across all three classes (so outside error fallbacks, every path that prints
+  `verify-quint=true` locally also prints `quint=true` in CI), fails if any tracked file in
+  `git ls-files` belongs to none of the three classes, and pins the whole recipe blocks
+  (comment directly above header through the next non-indented non-blank line) of both
+  `Justfile`'s `verify-quint` (`verify-quint dir="quint":` /
+  `@sh scripts/verify-quint.sh --whole "$1"`, because CI runs only `verify-quint-part` and
+  `verify-quint-join`) and `quint-needed` (because the unit tests invoke
+  `scripts/quint_needed.py` directly).
+
+**Two modes, change set and canonical caller form.**
+
+- `just quint-needed branch <base>` checks that the repository is not shallow, resolves
+  `<base>` and `HEAD`, requires `git merge-base --all` to return exactly one commit, and
+  diffs from that merge base.
+- `just quint-needed tree <commit>` resolves `<commit>` and `HEAD` and compares `<commit>`'s
+  tree directly against `HEAD`, the index, working tree and untracked files, with no merge
+  base and no ancestry test.
+- A missing or unknown mode word prints `verify-quint=true` with a fallback reason.
+- Both modes run `python -B scripts/quint_needed.py`, which strips every `GIT_*` variable
+  from `os.environ` once at startup (git hooks export `GIT_DIR` and `GIT_INDEX_FILE`), sets
+  `GIT_OPTIONAL_LOCKS=0` and `LC_ALL=C` (so imported `ci_quint_exempt` helpers are safe
+  unmodified and `git diff` never refreshes or writes `.git/index`), requires running from
+  the repository root, and reads strictly four NUL-delimited Git sources:
+  1. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only <ref> HEAD`,
+  2. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only --cached <ref>`,
+  3. `git -c diff.renames=false -c diff.autorefreshindex=false diff -z --no-renames --ignore-submodules=none --name-only <ref>`, and
+  4. `git ls-files -z --others --exclude-standard`.
+- Stdout is strictly `verify-quint=true\n` or `verify-quint=false\n`, stderr is strictly
+  one line-separator-escaped reason line, and exit status is 0.
+- Every rule and ticket uses ONE canonical one-line conditional so empty output, a crash
+  or a non-zero exit never reads as a skip and the exit status quoted is `just verify-quint`'s
+  real exit status (replace `origin/main` below with your base branch):
+
+```bash
+if v=$(just quint-needed branch origin/main) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
+```
+
+(or `tree <commit>` for reuse, with the suffix strictly omitted, `; echo "exit $?"`, or
+`; rc=$?; echo "verify-quint: exit $rc"` as literal text). `scripts/shell_fences.py`
+enforces this one-line form on every non-comment line running the exact recipe
+`just verify-quint` (not `-part`, not `-join`, not inside a single-quoted argument;
+double-quoted text such as `log="$(just verify-quint)"` is refused) inside in-scope
+`tickets/*.md` `sh` and `bash` fences (`.scratch/` sits outside the hook's
+`^tickets/.*\.md$` scope; in-flight `T60` is temporarily exempted by filename until it
+updates or marks `status: done`).
+
+**When a quoted green run stands.** A quoted green `just verify-quint` run at commit `C`
+stands for a later tree (on a descendant, a rebase or a sibling — no ancestry check) when
+two verdicts are quoted: `just quint-needed tree HEAD` printed `verify-quint=false` beside
+the run at `C` (and no Quint input was edited while `verify-quint` ran), and
+`just quint-needed tree <C>` prints `verify-quint=false` on the later tree.
+
+**Accepted limits.**
+
+- Ignored files (including `.DS_Store`, global ignores and `.git/info/exclude`) and
+  gitignored tool trees (`tools/quint/node_modules/`, `.quint/`, `.pixi/`, `.tools/`) are
+  outside the classifier's view.
+- A root `.apalache.json` hidden by an ignore rule, and `~/.tlaplus/apalache.json`, which
+  the pinned Apalache also reads, are outside the classifier's view.
+- Caller environment overrides `NODE_PATH` and `JUST_JUSTFILE` are outside the classifier's
+  view.
+- Working-tree byte differences that Git normalises or is configured to ignore (`CRLF`
+  line-ending normalisation, `assume-unchanged` / `skip-worktree`) are outside the
+  classifier's view.
+- Binaries installed into `.tools/bin` from `tools.txt` and `tools-source.txt` sit ahead of
+  `/usr/bin` on local `PATH` and are not installed by CI's `pixi-only` Quint jobs, so
+  changes to those two files are left to review.
+- `verify-quint=false` proves only that this tree's (and `HEAD`'s) `[run-local]` inputs
+  match the merge base of `<base>` and `HEAD` (in `branch` mode) or `<commit>` (in `tree`
+  mode), not that the merge base or `<base>` was verified green and not that
+  `[defer-to-ci]` shared infrastructure is unchanged since that reference (which CI, gate 2
+  `just lock-check`, the `Justfile` recipe pin tests and review cover).
+
+**Local maintenance rule.** Adding a tracked file covered by no rule in the three classes
+(`scripts/quint-exempt-paths.txt`, `[defer-to-ci]` or `[run-local]` — whereas a new file
+under a covered directory such as `scripts/tests/x.py` or `quint/x.qnt` is already
+classified), or removing a path from `scripts/quint-exempt-paths.txt` when no rule in
+`scripts/quint-local-paths.txt` covers it, drops it into unclassified (`verify-quint=true`)
+and fails gate 22's tracked-file completeness test until it is placed in `[run-local]` or
+`[defer-to-ci]` in `scripts/quint-local-paths.txt` with an updated exact pin in
+`scripts/tests/test_quint_needed.py`.
 
 ## Related pages
 

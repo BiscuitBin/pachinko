@@ -777,8 +777,27 @@ scheduled `mutants.yml` and `fuzz.yml`, and the tag-triggered `release.yml` neve
 - **Quoted evidence names its commit.** Each quoted output is headed by the commit it ran
   at (`git rev-parse --short HEAD`, plus "with uncommitted changes" when that is true). A
   rebase, a merge of `main` or a §14 fix round after a quote makes it stale: rerun it and
-  replace it. CI evidence names the run URL and the commit the run tested, which for a
-  pull request is the merge commit, not the branch head.
+  replace it, with one carve-out for `just verify-quint` (below). CI evidence names the run
+  URL and the commit the run tested, which for a pull request is the merge commit, not the
+  branch head.
+- **The Quint verification.** Local `just verify-quint` is owed in a ticket's steps and
+  Verification block only when `just quint-needed` prints `verify-quint=true`
+  (`docs/decisions/0028-ci-quint-exempt-paths.md`, amended 2026-12-15). Every non-comment
+  line in an in-scope `tickets/*.md` `sh` or `bash` fence that runs the exact recipe
+  `just verify-quint` (not `-part`, not `-join`, not inside a single-quoted argument) must
+  use the canonical one-line conditional so empty output, a crash or a non-zero exit never
+  reads as a skip and the exit status printed is `just verify-quint`'s real one (enforced by
+  `scripts/shell_fences.py`, which checks `tickets/*.md`, cannot see `.scratch/`, and
+  temporarily exempts `T60-record-names-and-put-route.md` by filename while it is not
+  `done`):
+  `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
+  (or `tree <commit>`, with the suffix omitted, `; echo "exit $?"`, or
+  `; rc=$?; echo "verify-quint: exit $rc"` as literal text). A quoted green
+  `just verify-quint` run at commit `C` stands for a later tree (across a §14 fix round,
+  base merge, rebase or sibling branch, with no ancestry test) when two verdicts are
+  quoted: `just quint-needed tree HEAD` printed `verify-quint=false` beside the run at `C`
+  (with no Quint input edited while `verify-quint` ran), and `just quint-needed tree <C>`
+  prints `verify-quint=false` on the later tree.
 - **Checks fail closed.** A failed read, a timeout or an empty pipe is never a pass.
   Quoted output shows each command's exit status. A check that passes by printing
   nothing is preceded by a positive control: the unfiltered command, run alone, exits 0

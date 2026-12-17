@@ -60,7 +60,9 @@ and moves the batch publish route, and by decision 0025, which replaces the
 epoch-and-serial lease-id source and 32-digit form with strictly rising RFC 9562
 version 7 UUIDs exposed on the lease read; the rest of 0019 stands. Decision 0028 amends
 decision 0022's CI paragraph so exempt pull requests skip `quint-part` and `quint`,
-reversing QM18's non-goal. Decision 0031 supersedes decision 0022's positional cut for
+reversing QM18's non-goal, and (as amended on 2026-12-15 under T68) adds local
+classification (`just quint-needed`) and quoted-run reuse so local `just verify-quint`
+runs only when owed. Decision 0031 supersedes decision 0022's positional cut for
 pass shards (keeping mutant shards positional) and enforces decision 0022's 20-minute
 per-job ceiling in CI at 1170 s. Two recipes in the
 gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
@@ -100,7 +102,10 @@ accepted on first use, and a publisher sends no id. The maintainer ruled on 2026
 answered its open points on 2026-12-07 and 2026-12-08.
 Decision 0028 records that CI skips `quint-part` and `quint` on a pull request only when
 every changed path is on `scripts/quint-exempt-paths.txt`, classified from `HEAD^1` by the
-`changes` job under `pixi-only` setup (T56, ruled 2026-12-12).
+`changes` job under `pixi-only` setup (T56, ruled 2026-12-12), and as amended on
+2026-12-15 (T68) records the three-class local classifier (`just quint-needed`,
+`scripts/quint-local-paths.txt`), direct-comparison reuse of quoted `just verify-quint`
+runs and the `scripts/shell_fences.py` guard.
 Decision 0031 records that pass shards are dealt by measured cost from
 `quint/property-costs.txt` (mutant shards staying positional), receipts bump to format
 version 2 with the `costs` digest, and CI enforces the 20-minute per-job ceiling at 1170 s
