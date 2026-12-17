@@ -13,10 +13,10 @@ and Apalache 0.62.4 are already pinned and guarded (decision 0021,
 `.scratch/apalache/`). No `.qnt` module exists yet, no gate runs Quint, and no document
 says how a Quint model relates to the Allium. QM02 writes that document, decision 0022.
 
-The tickets follow the format of `tickets/README.md`, "Ticket format", with three more
+The tickets follow the format of `.scratch/tickets/README.md`, "Ticket format", with three more
 sections that `.scratch/apalache/AP02-checksummed-apalache.md` also has: "Design proposed
 in this ticket", "Claims this ticket checks" and "Adversarial review". Each cites
-`tickets/CONVENTIONS.md` by section and carries, word for word, the shared rules and the
+`.scratch/tickets/CONVENTIONS.md` by section and carries, word for word, the shared rules and the
 review deltas printed below.
 
 ## Rulings these tickets rest on
@@ -52,12 +52,12 @@ them as fixed. A ticket that finds one cannot hold stops and asks.
   `mk-quint-spec-tickets` (commit `cf1f3f3`) and not on `main`. If all of them have
   merged, the series base is `main`. If not, the maintainer names it before QM01's
   step 1.
-- **Read "the series base" wherever `tickets/CONVENTIONS.md` §11 says `main`.** A ticket's
+- **Read "the series base" wherever `.scratch/tickets/CONVENTIONS.md` §11 says `main`.** A ticket's
   worktree starts from the series base once every ticket in its `depends_on` has merged
   there. Its closing fetch, its merge or rebase and its fresh evidence are against the
   series base too.
 - **The records under `.scratch/apalache/` are tracked.** A ticket of this series may
-  cite them for what was run, where `tickets/CONVENTIONS.md` §11 bars a scratch
+  cite them for what was run, where `.scratch/tickets/CONVENTIONS.md` §11 bars a scratch
   citation. A command a step needs is still written out in the ticket.
 - **A red control of the hash check is not a gate run.** Shared rule 11 has the
   fixtures regenerated before any gate runs, so that no gate is read against stale
@@ -312,7 +312,7 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
   - The recommended answers of QM16 and QM18 stand. Each is reviewed once, by Codex Sol, on
     its finished pull request. Each builder pushes its own branch and opens one pull
     request into `quint-spec`, and the maintainer merges it.
-  - QM17 was deferred on 2026-12-08 and landed in `tickets/T56-ci-run-what-changed.md`
+  - QM17 was deferred on 2026-12-08 and landed in `.scratch/tickets/T56-ci-run-what-changed.md`
     on 2026-12-12 (`pachinko_walk mutant-shards=3`, 26 legs). QM19 is closed: its sizing is
     QM18's, and the branch it was to rebase has merged.
 
@@ -352,7 +352,7 @@ QM04 ─> QM14 ─> QM15 ─> QM16 ─┬─> QM18 ─> QM23 ─> QM06
 - **Parallel pairs.** QM08 and QM10 may run in parallel. QM12 may run in parallel with
   any ticket that is neither its ancestor nor its descendant in the graph, and so may
   QM13. Each pair shares `quint/pachinko.qnt` or `quint/traces/` and merges one at a
-  time under `tickets/CONVENTIONS.md` §11, "Wave 2 shares files by rebasing or merging".
+  time under `.scratch/tickets/CONVENTIONS.md` §11, "Wave 2 shares files by rebasing or merging".
   The one that merges second rebases, reruns its verification, and applies shared rule
   11 to whatever the rebase changed.
 
@@ -610,7 +610,7 @@ Every ticket carries this section word for word, under the same heading.
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -640,11 +640,11 @@ Every ticket carries this section word for word, under the same heading.
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -652,7 +652,7 @@ Every ticket carries this section word for word, under the same heading.
 
 ## Adversarial review
 
-Every ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+Every ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. Every ticket
 carries the deltas below word for word, under the heading "Adversarial review", followed
 by its own list of checkpoints.
@@ -695,7 +695,7 @@ by its own list of checkpoints.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At

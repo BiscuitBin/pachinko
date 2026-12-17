@@ -26,7 +26,7 @@ from `init`. It models a start rule that forgets the bound, and the property ove
 constant catches it in state 0. `quint/mutants/qm05-zero-pull-batch.patch` is the
 pattern. `qm08-zero-expiry-limit` takes it, with `max_consecutive_expiries >= 1` as its
 `init` conjunct. The probe need not be run again: T47's hand-back quotes its four runs
-(`tickets/T47-start-rule-and-config-bounds.md`, step 7). With the constant broken and
+(`.scratch/tickets/T47-start-rule-and-config-bounds.md`, step 7). With the constant broken and
 the conjunct kept, Apalache ends in `error: reached a deadlock` at an empty `[State 0]`
 and exits 1, and the recipe refuses that as a catch, even beside a cross mark on the
 property's name.
@@ -40,7 +40,7 @@ header comment (QM06 wrote it).
 This ticket adds the other way a lease ends. Ruling 5 of
 `.scratch/quint-model/README.md` fixes its form: an untimed lapse, "any active lease may
 lapse at any moment". The clock, the timestamps, the TTLs and decay wait for QM09, which
-waits for the clock model that `tickets/T42-clock-model.md` has ruled.
+waits for the clock model that `.scratch/tickets/T42-clock-model.md` has ruled.
 
 What the Allium says, at commit `cf1f3f3`. Read each at the ticket's base, not here
 (shared rule 1):
@@ -90,7 +90,7 @@ Three things the surrounding work fixes for this ticket:
 - **T42's specification ticket.** It changes when a lapse is due. While the model has no
   clock that changes nothing here (shared rule 7), provided the untimed lapse still
   covers what the new text allows. One point T42 puts to the maintainer could break
-  that: "The lapse intent" in `tickets/T42-clock-model.md`, under which an overdue lease
+  that: "The lapse intent" in `.scratch/tickets/T42-clock-model.md`, under which an overdue lease
   would end only when another consumer takes its pocket, and the pocket would be
   claimable while still leased. That is a different behaviour, not a different time. If
   it is ruled, the ticket that lands it changes this model in the same change (shared
@@ -115,7 +115,7 @@ Read these:
   lease's end. Read each hand-back for the names that landed.
 - `crates/libpachinko/tests/queue/walk.rs`, `config()` (lines 59 to 67 at `cf1f3f3`), for
   `max_consecutive_expiries = 2`. Read it for the value only.
-- `tickets/CONVENTIONS.md` §11 and §14.
+- `.scratch/tickets/CONVENTIONS.md` §11 and §14.
 
 ## Goal
 
@@ -172,7 +172,7 @@ the ruling and the plan says what that changes.
 - **Guards.** `guard_LeaseLapses` is `lease.status = active`. The three expiry guards
   are the Allium's `requires` lines without `lease.expires_at <= now`.
   `pocket.status = leased` stays in each: the Allium does not label it a restatement
-  (`tickets/T42-clock-model.md`, open point 5, is where that is ruled).
+  (`.scratch/tickets/T42-clock-model.md`, open point 5, is where that is ruled).
 - **"Not yet modelled".** This ticket deletes every line of the header's list that names
   QM08 (shared rule 8). Earlier tickets' texts propose three: QM02's for the lapse,
   parking and `consecutive_expiries`, QM04's for `ReviveParkedPocket`, and QM06's, "the
@@ -241,7 +241,7 @@ the ruling and the plan says what that changes.
   the limit to 0 in `pachinko_walk`, as QM05's `qm05-zero-pull-batch` does for the
   batch. If QM05's ruling was an `assume`, this follows that ruling instead. The
   property is a `val` of `pachinko`, not of the instance module, where QM03's helper
-  refuses an upper-case `val`. And if `tickets/T47-start-rule-and-config-bounds.md` has
+  refuses an upper-case `val`. And if `.scratch/tickets/T47-start-rule-and-config-bounds.md` has
   landed and made the bounds the start rule's requirements, the patch is expected to
   leave the model no start state, so that nothing is violated and
   `ExpiryLimitPositive` cannot catch it. That is expected and not shown: it is the
@@ -547,7 +547,7 @@ by hand at step 7 and adds no committed mutant.
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -577,11 +577,11 @@ by hand at step 7 and adds no committed mutant.
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -589,7 +589,7 @@ by hand at step 7 and adds no committed mutant.
 
 ## Adversarial review
 
-This ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+This ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. These deltas
 apply, and every ticket of the series carries them word for word.
 
@@ -631,7 +631,7 @@ apply, and every ticket of the series carries them word for word.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At
@@ -694,7 +694,7 @@ apply, and every ticket of the series carries them word for word.
    `double/tests/test_replay.py` exist.
    Count the variants of `Rule` in the base's model: 25, as this ticket counts them.
    If the count differs, name the T ticket behind the difference (README, "The T
-   tickets that touch the model"). `tickets/T45-drop-joining.md` is the case in view:
+   tickets that touch the model"). `.scratch/tickets/T45-drop-joining.md` is the case in view:
    it removes two rules and the two joins that open every trace here. The plan then
    recomputes each trace, each step count in the mutants table and under
    "`--max-steps`", and the bound, which is still never lowered.
@@ -717,7 +717,7 @@ apply, and every ticket of the series carries them word for word.
    - the coverage table, with the definition and the earlier mutants named;
    - each "Not yet modelled" line added or removed;
    - the answer to each proposal under "Design proposed", as this base allows it.
-3. **Adversarial review** (checkpoint 1, `tickets/CONVENTIONS.md` §14: conformance and
+3. **Adversarial review** (checkpoint 1, `.scratch/tickets/CONVENTIONS.md` §14: conformance and
    breakage, over `ai_tmp/qm08/plan.md`, before any tracked file changes). Questions:
    - Does any planned guard or effect say more, or less, than the Allium's rule beside
      it? Is `pocket.status = leased` kept?
@@ -762,7 +762,7 @@ apply, and every ticket of the series carries them word for word.
    and what it costs" says to count it. By hand, show the
    witness run for `ReviveParkedPocket` observed at `--max-steps` equal to its depth and
    not at one less (claim A). The depth is the plan's, recomputed against the base: 8
-   today, 6 if `tickets/T45-drop-joining.md` has removed the two joins. If the recipe
+   today, 6 if `.scratch/tickets/T45-drop-joining.md` has removed the two joins. If the recipe
    does not fit the head-room, **stop** and ask.
 6. **Mutants.** Add the eight patches. Run `just verify-quint` through the canonical
    one-line conditional on `just quint-needed branch "$base"` (decision 0028); for each,
@@ -793,7 +793,7 @@ apply, and every ticket of the series carries them word for word.
    header is part of the model's file, so this is an edit of the model: if the tree
    holds `quint/traces/`, run `just quint-traces` after it and before the next gate,
    and re-cut any patch it moved. Run `just check-docs`.
-9. **Adversarial review** (checkpoint 2, `tickets/CONVENTIONS.md` §14: conformance,
+9. **Adversarial review** (checkpoint 2, `.scratch/tickets/CONVENTIONS.md` §14: conformance,
    breakage and design, over `git diff "$base"...HEAD` plus the uncommitted changes,
    before the final commit). Questions:
    - Does the diff transcribe any of the six lease-end rules a second time?
@@ -828,7 +828,7 @@ apply, and every ticket of the series carries them word for word.
     Verification runs after a commit and ends on an empty `git status --short`, which
     a tree holding those edits uncommitted fails. Then rerun `just check` and
     Verification,
-    and requote both (`tickets/CONVENTIONS.md` §11, "Green"; shared rule 13).
+    and requote both (`.scratch/tickets/CONVENTIONS.md` §11, "Green"; shared rule 13).
     If the base had moved, the quotes already committed are stale
     (§11, "Quoted evidence names its commit"): put the fresh ones in the hand-back,
     headed by the commit they ran at, which is the merged commit or the work committed
@@ -839,7 +839,7 @@ apply, and every ticket of the series carries them word for word.
     it, checkpoint 2 did not see that
     change: show its diff at the stop and ask whether it is reviewed before the push.
     **Stop** before pushing or opening a pull request: both need authorisation
-    (`tickets/CONVENTIONS.md` §11, "Separately authorised actions").
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Separately authorised actions").
 
 ## Acceptance criteria
 
@@ -870,7 +870,7 @@ apply, and every ticket of the series carries them word for word.
 - The hand-back lists the edit to QM06's shared definition for the counter, and gives
   the trace of a parked pocket's revival behind `Supersede` and the one behind
   `PublishNewKey`, each at the depth the plan computed against the base (eight steps
-  today, six if `tickets/T45-drop-joining.md` has removed the joins), both inside the
+  today, six if `.scratch/tickets/T45-drop-joining.md` has removed the joins), both inside the
   bound of the quoted pass.
 - Each of the seven properties under "Coverage this ticket adds" has its mutant caught
   or its definition named in the hand-back.

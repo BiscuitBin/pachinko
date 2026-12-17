@@ -152,7 +152,7 @@ Read these:
 - The CLI source cited above, and `builtin.qnt` lines 921 to 933 (`apalache::generate`,
   which "must be used together with `nondet`").
 - `.scratch/apalache/AP01-java-and-verify.md`, Verification, for the port probe.
-- `tickets/CONVENTIONS.md` §11 and §14.
+- `.scratch/tickets/CONVENTIONS.md` §11 and §14.
 
 ## Goal
 
@@ -490,7 +490,7 @@ nobody has run. Every probe runs through `just quint`, on a scratch module under
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -520,11 +520,11 @@ nobody has run. Every probe runs through `just quint`, on a scratch module under
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -532,7 +532,7 @@ nobody has run. Every probe runs through `just quint`, on a scratch module under
 
 ## Adversarial review
 
-This ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+This ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. These deltas
 apply, and every ticket of the series carries them word for word.
 
@@ -574,7 +574,7 @@ apply, and every ticket of the series carries them word for word.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At
@@ -693,7 +693,7 @@ hand-back names the file as it is.
    - no "Not yet modelled" line is added or removed; say so, or say which and why.
 3. **Adversarial review** (checkpoint 1: conformance and breakage, over
    `ai_tmp/qm13/plan.md` with the probes' output, before any tracked file changes;
-   `tickets/CONVENTIONS.md` §14 with the deltas above). Questions:
+   `.scratch/tickets/CONVENTIONS.md` §14 with the deltas above). Questions:
    - Can the inductive run pass while proving neither invariant: two checks instead of
      three, a `> [3/3]` line that names something else, or a `StateInRange` so narrow
      that no state satisfies it, so that the step and the implication pass with nothing
@@ -834,7 +834,7 @@ hand-back names the file as it is.
    `just check-docs`.
 10. **Adversarial review** (checkpoint 2: conformance and breakage, over
     `git diff "$base"...HEAD` plus the uncommitted changes, with the output of steps 4
-    to 8, before the final commit; `tickets/CONVENTIONS.md` §14 with the deltas above).
+    to 8, before the final commit; `.scratch/tickets/CONVENTIONS.md` §14 with the deltas above).
     Questions:
     - Does the recipe accept a run on any evidence weaker than three checks, both names
       and `[ok]`? Does it read an exit status where it should read a line?
@@ -872,7 +872,7 @@ hand-back names the file as it is.
     an empty `git status --short`: the quoted Verification ran on the commit before,
     and the hook gate has not yet read the notes. If it fails, fix the notes, commit
     and run it again; the work's commit is not amended. **Stop** before pushing or
-    opening a pull request: both need authorisation (`tickets/CONVENTIONS.md` §11,
+    opening a pull request: both need authorisation (`.scratch/tickets/CONVENTIONS.md` §11,
     "Separately authorised actions").
 
 ## Acceptance criteria
@@ -923,7 +923,7 @@ recorded:
   is under the bar step 8 names, or the maintainer's ruling on it is recorded.
 - Claims 16 and A to G each have their outcome recorded with the probe's output.
 - Decision 0022 says what the run proves and what it does not.
-- Both checkpoints are recorded as `tickets/CONVENTIONS.md` §14's Record asks.
+- Both checkpoints are recorded as `.scratch/tickets/CONVENTIONS.md` §14's Record asks.
 - `just check` ends with `All checks passed and the worktree is unchanged.`, and
   `git status --short` prints nothing after the commit.
 - The record's commit passes `just check` too, run after it was made.

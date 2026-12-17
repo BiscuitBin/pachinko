@@ -262,7 +262,7 @@ untracked file, so the second run never happens there.
 | `typos` | Spelling, excluding the lockfiles and commit ids (lowercase hex tokens containing a digit). |
 | `lychee` | Link targets, offline. |
 | `shellcheck` | The shell scripts under `scripts/`. |
-| `shell-fences` | The `sh` and `bash` fences (taking the first word of the info string as the language, failing closed on unknown or untagged fences) in `tickets/CONVENTIONS.md`, `tickets/README.md` and every ticket whose frontmatter `status:` is not `done`, through `scripts/shell_fences.py` using the `shellcheck` hook's pinned binary with `-o check-extra-masked-returns`, and enforcing the canonical one-line `just quint-needed` conditional on any non-comment line running the exact recipe `just verify-quint` ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification); cannot see `.scratch/`). |
+| `shell-fences` | The `sh` and `bash` fences (taking the first word of the info string as the language, failing closed on unknown or untagged fences) in `.scratch/tickets/CONVENTIONS.md`, `.scratch/tickets/README.md` and every ticket under `.scratch/tickets/` whose frontmatter `status:` is not `done`, through `scripts/shell_fences.py` using the `shellcheck` hook's pinned binary with `-o check-extra-masked-returns`, and enforcing the canonical one-line `just quint-needed` conditional on any non-comment line running the exact recipe `just verify-quint` ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md#amendment-of-2026-12-15-local-quint-verification); does not cover the other series under `.scratch/`). |
 | `actionlint` | Every GitHub Actions workflow, its structure only — see below. |
 | `ripsecrets` | Credential material, with its output suppressed so a match is never logged. |
 | Builtin `check-*` | Large files, case conflicts, merge markers, JSON, TOML, YAML, private keys, shebangs. |
@@ -293,7 +293,7 @@ workflow, or a change to those two, deserves `shellcheck` by hand until the gap 
 runs it twice over every tracked file and twice over every untracked file Git does not
 ignore, as `lint` reads them; an untracked path that begins with `-` stops it there, named, as
 it fails `lint`. The trailing-whitespace fixer skips the Markdown under
-`tickets/`: a hand-back quotes command output verbatim, trailing spaces included.
+`.scratch/tickets/`: a hand-back quotes command output verbatim, trailing spaces included.
 `.editorconfig` already leaves Markdown's trailing whitespace alone, and markdownlint's
 MD009 still reports, and `markdownlint --fix` still repairs, a trailing space in ticket
 prose.

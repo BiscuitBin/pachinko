@@ -119,9 +119,9 @@ Read these:
 - `crates/libpachinko/tests/queue/walk.rs`: `config()` (lines 59 to 67), `WalkStep`
   (lines 82 to 117), the three joins `walk` prepends (lines 652 to 656) and the payload
   a publish builds (line 307). Names, domains and configuration only.
-- `tickets/T41-tick-order-investigation.md`, `tickets/T43-caller-contract.md` and
-  `tickets/T45-drop-joining.md`: each changes something this replay maps.
-- `tickets/CONVENTIONS.md` §11 and §14.
+- `.scratch/tickets/T41-tick-order-investigation.md`, `.scratch/tickets/T43-caller-contract.md` and
+  `.scratch/tickets/T45-drop-joining.md`: each changes something this replay maps.
+- `.scratch/tickets/CONVENTIONS.md` §11 and §14.
 
 ## Goal
 
@@ -204,7 +204,7 @@ point for QM12, so every item below is this ticket's own.
   model.latest` from the first step whose `fired` holds a clock-reading rule onward ("Time"
   below). A first state that holds anything else the double cannot reach by joining (a
   pocket, a record, a lease, a shed entry or a `next_position` other than the new
-  queue's own, which is 0 today and which `tickets/T47-start-rule-and-config-bounds.md`
+  queue's own, which is 0 today and which `.scratch/tickets/T47-start-rule-and-config-bounds.md`
   may change in the model and the double together) fails the test and
   names the field. Alternative: assume the start QM10 ruled and compare from the first
   step. Not recommended: T45 changes the start, and an assumed start fails late and
@@ -467,7 +467,7 @@ are the ones this ticket rests on and nobody has run.
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -497,11 +497,11 @@ are the ones this ticket rests on and nobody has run.
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -509,7 +509,7 @@ are the ones this ticket rests on and nobody has run.
 
 ## Adversarial review
 
-This ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+This ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. These deltas
 apply, and every ticket of the series carries them word for word.
 
@@ -551,7 +551,7 @@ apply, and every ticket of the series carries them word for word.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At
@@ -585,7 +585,7 @@ apply, and every ticket of the series carries them word for word.
 | `.scratch/quint-model/QM12-double-replay.md` | ticket | `status:` and the hand-back notes |
 | `.scratch/quint-model/README.md` | shared, own lines | QM12's Status cell; and, only if the maintainer's ruling on "Design proposed" differs from a recommended answer, the sentences it changes there |
 | `.scratch/quint-model/QM08-*.md`, `QM09-*.md`, `QM11-*.md`, `QM13-*.md` | shared, own lines | only if that ruling differs from a recommended answer: the sentences it changes, each listed in the hand-back |
-| `tickets/T39-decide-q2-q6.md`, `tickets/T40-pocket-order-model.md`, `tickets/T42-clock-model.md`, `tickets/T43-caller-contract.md`, `tickets/T45-drop-joining.md`, `tickets/T46-no-claim-without-records.md`, `tickets/T47-start-rule-and-config-bounds.md` | shared, own lines | only if that ruling differs from a recommended answer, and only in a ticket still `todo`: the paths and commands that its "The Quint model" paragraph and its `quint/pachinko.qnt` row take from this ticket, each listed in the hand-back |
+| `.scratch/tickets/T39-decide-q2-q6.md`, `.scratch/tickets/T40-pocket-order-model.md`, `.scratch/tickets/T42-clock-model.md`, `.scratch/tickets/T43-caller-contract.md`, `.scratch/tickets/T45-drop-joining.md`, `.scratch/tickets/T46-no-claim-without-records.md`, `.scratch/tickets/T47-start-rule-and-config-bounds.md` | shared, own lines | only if that ruling differs from a recommended answer, and only in a ticket still `todo`: the paths and commands that its "The Quint model" paragraph and its `quint/pachinko.qnt` row take from this ticket, each listed in the hand-back |
 
 If decision 0022's number is not 0022, read "Before QM01 starts" in the series README;
 the hand-back names the file as it is.
@@ -628,7 +628,7 @@ the hand-back names the file as it is.
    - the new wording for each page in Files touched.
 3. **Adversarial review** (checkpoint 1: conformance and breakage, over
    `ai_tmp/qm12/plan.md` with step 2's listing, before any tracked file changes;
-   `tickets/CONVENTIONS.md` §14 with the deltas above). Questions:
+   `.scratch/tickets/CONVENTIONS.md` §14 with the deltas above). Questions:
    - Can the replay pass while the double and the model disagree: a field in neither
      the projection nor the not-compared list, a collection compared as a set where
      order
@@ -710,7 +710,7 @@ the hand-back names the file as it is.
    applies to all three. Run `just check-docs`.
 8. **Adversarial review** (checkpoint 2: conformance and breakage, over
    `git diff "$base"...HEAD` plus the uncommitted changes, with the output of steps 4 to
-   6, before the final commit; `tickets/CONVENTIONS.md` §14 with the deltas above).
+   6, before the final commit; `.scratch/tickets/CONVENTIONS.md` §14 with the deltas above).
    Questions:
    - Would the `fired` control still pass if the replay never compared `fired`, or
      compared it only when the state differed?
@@ -729,7 +729,7 @@ the hand-back names the file as it is.
    steps 5 and 6 owe for what the fixtures now hold (a field that left or joined the
    not-compared list, `consecutive_expiries` among them, the time case, a new step).
    If the merge changed anything under `double/pachinko_double/`, because a follow-up
-   of `tickets/T42-clock-model.md` or another T ticket landed meanwhile, read again
+   of `.scratch/tickets/T42-clock-model.md` or another T ticket landed meanwhile, read again
    how the double reads its clock and whether it keeps a latest instant, as step 2
    does, whether or not a fixture changed. An entry of the not-compared list that
    names a ticket the merged tree now holds is mapped and removed, the model's `now`
@@ -743,7 +743,7 @@ the hand-back names the file as it is.
    the quoted Verification ran on the commit before, and the hook gate has not yet
    read the notes. If it fails, fix the notes, commit and run it again; the work's
    commit is not amended. **Stop** before pushing or opening a pull request: both need
-   authorisation (`tickets/CONVENTIONS.md` §11, "Separately authorised actions").
+   authorisation (`.scratch/tickets/CONVENTIONS.md` §11, "Separately authorised actions").
 
 ## Acceptance criteria
 
@@ -774,7 +774,7 @@ the hand-back names the file as it is.
   CI.
 - Each of claims A to E has its outcome recorded, and each divergence met in step 5 or
   6 has its cause recorded.
-- Both checkpoints are recorded as `tickets/CONVENTIONS.md` §14's Record asks.
+- Both checkpoints are recorded as `.scratch/tickets/CONVENTIONS.md` §14's Record asks.
 - `just check` ends with `All checks passed and the worktree is unchanged.`, and
   `git status --short` prints nothing after the commit, and again after the record's
   commit.

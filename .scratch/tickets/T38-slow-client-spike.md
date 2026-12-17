@@ -21,7 +21,7 @@ per-connection shutdown cut), because `axum::serve` gives no way to reach hyper'
 header-read timeout. Its edge cases (pipelined requests, `100 Continue`, heads hyper had
 already buffered, 400 against 408) took four review rounds. On 2026-11-17 the maintainer
 reversed that day's "Keep `Idle` as it is" call: the wrapper is removed, `listen` hands
-axum the plain `TcpListener`, and this ticket follows. `tickets/T33-robustness.md`
+axum the plain `TcpListener`, and this ticket follows. `.scratch/tickets/T33-robustness.md`
 holds the call under "Maintainer calls (2026-11-17)" and the reversal in the amendment
 recorded after it.
 
@@ -117,7 +117,7 @@ facts 7 to 9, step 5.
    414 (hyper `src/proto/h1/role.rs` lines 493 to 511). Read that way, the connection
    is closed with no reply. T33's wrapper also closed a head that never completed with
    no reply. Its 408 answered a request whose head had arrived and whose body read
-   failed at the deadline (`tickets/T33-robustness.md`, "Maintainer calls
+   failed at the deadline (`.scratch/tickets/T33-robustness.md`, "Maintainer calls
    (2026-11-17)"), which hyper's head timer, cleared once the head has parsed (fact 7),
    never times.
 10. **tower's limits and timeouts act on requests.** axum enables only tower's `util`
@@ -252,7 +252,7 @@ beside it. `unknown` needs its reason.
   for G and H, need the network; steps 5 and 6 authorise it. A scratch crate lives
   under `ai_tmp/` with its own lockfile and never touches the workspace's manifests or
   `Cargo.lock`.
-- **lychee and typos over `tickets/`.** The hand-back writes paths and URLs as code
+- **lychee and typos over `.scratch/tickets/`.** The hand-back writes paths and URLs as code
   spans, never as links.
 
 ## Goal
@@ -264,7 +264,7 @@ recommendation that says, for each concern, adopt a named candidate, document it
 leave it open, with the flags it would add (C7), each new dependency with a draft
 decision-0007 note, and whether a decision record is needed and which record it revises.
 The maintainer's decision on that recommendation is recorded, quoted and dated, and the
-tickets that would land it are named. Nothing outside `tickets/` changes.
+tickets that would land it are named. Nothing outside `.scratch/tickets/` changes.
 
 ## Non-goals
 
@@ -290,8 +290,8 @@ tickets that would land it are named. Nothing outside `tickets/` changes.
 
 | Path | Class | Content |
 | --- | --- | --- |
-| `tickets/README.md` | shared, own lines | T38's Status cell |
-| `tickets/T38-slow-client-spike.md` | ticket | `status:` and hand-back notes |
+| `.scratch/tickets/README.md` | shared, own lines | T38's Status cell |
+| `.scratch/tickets/T38-slow-client-spike.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
 
@@ -382,7 +382,7 @@ tickets that would land it are named. Nothing outside `tickets/` changes.
    for any failing recipe. Run `git fetch origin` (network, authorised by this step)
    and merge `origin/main` (`CONVENTIONS.md` §11). Rerun the Verification block at the
    merge commit and requote it. Set `status: done` and T38's Status cell in
-   `tickets/README.md` to `done`, and commit on the ticket branch with the hand-back
+   `.scratch/tickets/README.md` to `done`, and commit on the ticket branch with the hand-back
    notes, each quoted output headed by the commit it ran at. No review runs before
    this commit: since T38-1 only the maintainer's quoted answers and the status have
    changed. **Authorisation required: push and open a pull request.** Stop and ask.
@@ -406,8 +406,8 @@ tickets that would land it are named. Nothing outside `tickets/` changes.
   and the pull request that would land it are named in Open points.
 - The adversarial review in Steps ran (`CONVENTIONS.md` §14), and every valid finding
   is fixed or handed back.
-- `git diff --name-only origin/main...HEAD` lists `tickets/README.md` and
-  `tickets/T38-slow-client-spike.md` and nothing else.
+- `git diff --name-only origin/main...HEAD` lists `.scratch/tickets/README.md` and
+  `.scratch/tickets/T38-slow-client-spike.md` and nothing else.
 - `just check` is green at the commit that merges `origin/main`, and
   `git status --short` prints nothing.
 
@@ -430,7 +430,7 @@ rg -n '^name = "(tower-http|axum-server|tokio-util)"$' Cargo.lock; echo "exit $?
 # scratch work is ignored
 git check-ignore -v ai_tmp/t38; echo "exit $? (must be 0)"
 # positive control: the branch changed its two files; then nothing else
-git diff --name-only origin/main...HEAD; echo "exit $? (must list the two tickets/ paths only)"
+git diff --name-only origin/main...HEAD; echo "exit $? (must list the two .scratch/tickets/ paths only)"
 git diff --stat origin/main...HEAD -- crates docs Cargo.toml Cargo.lock Justfile; echo "exit $? (must print nothing)"
 just check; echo "exit $?"
 git status --short; echo "exit $?"
@@ -462,7 +462,7 @@ Deferred until after the MVP on 2026-12-04 by the maintainer.
 
 - **D-T29-6, inherited from T33.** T31 recorded it as "A client trickling one byte per
   bound keeps a connection open until the shutdown's cut; `security-model.md`
-  documents it (D-T29-6). Owner: maintainer." (`tickets/T31-mvp-integration.md`, "Open
+  documents it (D-T29-6). Owner: maintainer." (`.scratch/tickets/T31-mvp-integration.md`, "Open
   points"). T33's first-byte deadline closed it, and the wrapper's removal reopened it
   wider: nothing bounds a head at all, and the cut no longer closes the connection.
   It is C1 here. Owner: this ticket until step 8, then the ticket the decision names.

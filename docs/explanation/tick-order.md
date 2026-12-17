@@ -23,7 +23,7 @@ then dead letters, each category ordered by `expires_at` then creation order.
 `TickReportsLeasesAndCounts` specifies that a tick reports the lapsed leases in order
 and the two decay counts. See [the specification](../specs/pachinko.allium),
 [architecture](architecture.md) for the cost of a tick, and
-[T41's runs and source notes](../../tickets/T41-tick-order-investigation.md).
+[T41's runs and source notes](../../.scratch/tickets/T41-tick-order-investigation.md).
 
 ## The implementations today
 
@@ -89,7 +89,7 @@ decays for tick 20.
 ![Pull A at 0 and B at 1. At 10 lapse and reclaim A, then renew A before B. At 20 both Python and Rust lapse B then A in grant order, even when Rust is given scripted ids 20 for B and 10 for A.](tick-order/tied-expiries.svg)
 
 Because Rust's due index keys by grant sequence before `LeaseId`, introducing UUIDv7
-or any non-monotonic id source under [T43](../../tickets/T43-caller-contract.md) leaves
+or any non-monotonic id source under [T43](../../.scratch/tickets/T43-caller-contract.md) leaves
 equal-expiry lapse order fixed in grant order.
 [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html)
 
@@ -134,7 +134,7 @@ It leaves stamp ties open. If a reclaim implementation uses arrival for ties,
 evicting one of two tied entries can expose a different survivor even through
 an unordered listing. The current route and queue source show no such listing
 or capacity reclaim. These are consequences of prospective interfaces.
-[T39](../../tickets/T39-decide-q2-q6.md)
+[T39](../../.scratch/tickets/T39-decide-q2-q6.md)
 
 ### Zero TTLs drain in the lapse's tick
 
@@ -211,7 +211,7 @@ order fails b first and keeps a leased too.
 ## Candidate orders and implementation costs
 
 [Decision 0026](../decisions/0026-clock-model.md) (ruled on 2026-12-07 and 2026-12-08) and
-`tickets/T55-land-clock-model.md` settled the open clock, tick report, and order
+`.scratch/tickets/T55-land-clock-model.md` settled the open clock, tick report, and order
 choices weighed against these traces as `Timekeeping`'s `TickDrains`,
 `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, and `TimeNeverDecreases`. The table
 below keeps the candidate orders T41 compared beside what each choice requires.
@@ -239,7 +239,7 @@ and partial-tick comparisons distinguished the old double's bare clock from Rust
 (`TimeNeverDecreases`). The reports and traces showed which ordering details cross a
 library boundary. Each point T41 gathered evidence for was ruled in
 [Decision 0026](../decisions/0026-clock-model.md) and landed in
-`tickets/T55-land-clock-model.md`:
+`.scratch/tickets/T55-land-clock-model.md`:
 
 - **Clock source, latest time, and idle ticks:** Ruled as the queue's `latest` time, the
   `TickMovesTimeOn` rule on `Timekeeping`, and anchored monotonic in `SystemClock` for
@@ -255,8 +255,8 @@ library boundary. Each point T41 gathered evidence for was ruled in
   (report of lapsed leases in order plus two decay counts; the Python double's `TickReport`
   narrows its decay fields to counts to match). `T39` still owns any future shed listing
   and capacity tie-break, and `T55` made Rust's grant-order tie-break independent of
-  `LeaseId` before [T43](../../tickets/T43-caller-contract.md).
-  [T42](../../tickets/T42-clock-model.md)
+  `LeaseId` before [T43](../../.scratch/tickets/T43-caller-contract.md).
+  [T42](../../.scratch/tickets/T42-clock-model.md)
 
 ## Questions for the maintainer
 

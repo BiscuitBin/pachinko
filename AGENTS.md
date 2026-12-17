@@ -13,7 +13,7 @@ The workspace holds a library, `libpachinko`, and a service, `pachinko`, built a
 - `docs/specs/` holds the Allium specifications; today it holds one module, `pachinko.allium`, the root.
 - `quint/` holds the Quint model of the queue, `pachinko.qnt`, which is derived from `docs/specs/pachinko.allium` and never leads it (decision 0022).
 - `docs/decisions/` holds the decision records.
-- `tickets/` holds the tickets and the conventions every ticket obeys.
+- `.scratch/` holds the work orders: the tickets under `.scratch/tickets/` with their conventions, and one directory per series (decision 0036).
 - `.agents/skills/` holds the canonical skills, one `SKILL.md` each, with thin bridges under `.claude/skills/` and `.codex/skills/` that add nothing.
 - `allium-skill-reference/` holds the Allium skills' reference material, vendored unchanged.
 - `ai_tmp/` is gitignored scratch space and is never committed.
@@ -62,7 +62,7 @@ Use the `spec-change` skill, which hands Allium work to the `allium` skill. The 
 
 <important if="you are changing anything under quint/, the Quint scripts or the Quint pins">
 
-Run `just check-quint` (gate 21, offline, typechecks every `.qnt` module). Local `just verify-quint` is owed exactly when `just quint-needed` prints `verify-quint=true` (decision 0028, amended 2026-12-15); use the canonical one-line conditional so empty output, a crash or a non-zero exit never reads as a skip: `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a quoted green run whose `just quint-needed tree HEAD` printed `verify-quint=false` beside the run and whose inputs were not edited while it ran; `tickets/CONVENTIONS.md` §11). In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, network recipes too. A `just quint verify` run by hand uses port 8822, so never run one in two worktrees at once; `just verify-quint` and `just verify-quint-part` each pick a free port of their own for each run.
+Run `just check-quint` (gate 21, offline, typechecks every `.qnt` module). Local `just verify-quint` is owed exactly when `just quint-needed` prints `verify-quint=true` (decision 0028, amended 2026-12-15); use the canonical one-line conditional so empty output, a crash or a non-zero exit never reads as a skip: `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"` (or `tree <commit>` when reusing a quoted green run whose `just quint-needed tree HEAD` printed `verify-quint=false` beside the run and whose inputs were not edited while it ran; `.scratch/tickets/CONVENTIONS.md` §11). In a fresh worktree `just check-quint` needs `just install-quint`, and `just verify-quint` also needs `just install-apalache` and `just install-quint-evaluator`, network recipes too. A `just quint verify` run by hand uses port 8822, so never run one in two worktrees at once; `just verify-quint` and `just verify-quint-part` each pick a free port of their own for each run.
 
 </important>
 
@@ -84,15 +84,15 @@ Use the `fix-quality` skill for the failing recipe and the `project-check` skill
 
 </important>
 
-<important if="you are picking up a ticket under tickets/">
+<important if="you are picking up a ticket under .scratch/tickets/">
 
-Use the `plan-change` skill. Read the ticket and the `tickets/CONVENTIONS.md` sections it cites. Work on its `branch:`, in its own worktree. Run `just check` on the untouched worktree first and quote its last line as the baseline. Run `just initialize` only where the ticket authorises it. Run the adversarial reviews it marks, set its `status:` and write its hand-back notes, each quoted output headed by its commit.
+Use the `plan-change` skill. Read the ticket and the `.scratch/tickets/CONVENTIONS.md` sections it cites. Work on its `branch:`, in its own worktree. Run `just check` on the untouched worktree first and quote its last line as the baseline. Run `just initialize` only where the ticket authorises it. Run the adversarial reviews it marks, set its `status:` and write its hand-back notes, each quoted output headed by its commit.
 
 </important>
 
 ## Provenance
 
-This repository is not rendered by a template. Its toolchain, gates, handbook, agent contract and Allium tooling were carried by hand from libpawdoku (`steven-cutting/libpawdoku`) at commit `ccdd001`, and the tickets under `tickets/` record what was carried and what was changed. The house decisions it carries are Allium specifications as the source of truth, effects behind traits the library owns, and pixi, prek and `biscuit-games-tooling` for the hook gate and the validators.
+This repository is not rendered by a template. Its toolchain, gates, handbook, agent contract and Allium tooling were carried by hand from libpawdoku (`steven-cutting/libpawdoku`) at commit `ccdd001`, and the tickets under `.scratch/tickets/` record what was carried and what was changed. The house decisions it carries are Allium specifications as the source of truth, effects behind traits the library owns, and pixi, prek and `biscuit-games-tooling` for the hook gate and the validators.
 
 Deliberate deviations from the games' conventions, each recorded in a decision:
 

@@ -150,7 +150,7 @@ adds the lease read and the health check, and
 Follow [Develop locally](docs/how-to/develop-locally.md) for the prerequisites, then run
 `just initialize`, which needs the network, and `just check`, which is read-only. Read
 [AGENTS.md](AGENTS.md) before changing anything; work is planned as tickets under
-`tickets/`, each on its own branch and worktree. [CHANGELOG.md](CHANGELOG.md) records
+`.scratch/tickets/`, each on its own branch and worktree. [CHANGELOG.md](CHANGELOG.md) records
 changes, and [SECURITY.md](SECURITY.md) says how to report a vulnerability privately.
 
 ## Licence

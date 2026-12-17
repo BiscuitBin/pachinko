@@ -21,6 +21,9 @@ repository or organisation settings, installing a GitHub App and editing any oth
 repository are separately authorised actions. None of these tickets was filed as a
 GitHub issue; each landed through a pull request on `main`.
 
+Records written before the move on 2026-12-17 (decision 0036) cite `tickets/<file>`,
+which is now `.scratch/tickets/<file>`.
+
 ## Index
 
 The `status:` field in each ticket's frontmatter is authoritative; this table is a
