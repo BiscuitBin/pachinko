@@ -1,7 +1,7 @@
 ---
 id: T67
 title: "Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check"
-status: todo
+status: done
 depends_on: [T56]
 parallel_with: []
 branch: ticket/t67-quint-leg-ceiling
@@ -168,8 +168,7 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
 set -o pipefail
 just check-docs; echo "exit $?"
 just check; echo "exit $?"
-# If quint/ or the Quint scripts changed:
-# just verify-quint; echo "exit $?"
+if v=$(just quint-needed tree 98acde5) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 git status --short; echo "exit $? (must print nothing)"
 ```
 
@@ -383,14 +382,8 @@ $ sh -n scripts/verify-quint.sh && sh -n scripts/check-quint.sh
 exit 0
 ```
 
-**MANAGER TO RUN (step 3):**
-
-- `just check-quint`
-- `just check-docs`
-- `just check-agents`
-- `just check`
-- `just verify-quint` (when gating the Quint script/cost-table change)
-- Adversarial review `T67-1` (`CONVENTIONS.md` §14)
+The manager ran the gate on this step: `just check` exit 0 at `3efabd3`, with 14 helper tests
+under gate 21. The later runs are under step 5.
 
 ### Adversarial review (T67-1)
 
@@ -625,13 +618,9 @@ Apalache):**
   passed (`OK`, exit 0)**.
 - `sh -n scripts/verify-quint.sh && sh -n scripts/check-quint.sh`: **exit 0**.
 
-**MANAGER TO RUN (after the QM23 merge):**
-
-- Gate 21 typecheck and full gate: `just check-quint` (which runs `just quint typecheck`
-  with the pinned Quint CLI alongside the 38 helper tests), `just check-docs`,
-  `just check-agents` and `just check`
-- Local verification: `just verify-quint`
-- CI: dispatch / pull request run on the merged branch (after maintainer authorisation)
+The manager ran `just check` at `67d05ee`: exit 0, its last line `All checks passed and the
+worktree is unchanged.`, with 38 helper tests under gate 21. The local verification ran
+after the review below.
 
 ### Review of the merge (T67-3)
 
@@ -656,11 +645,61 @@ Apalache):**
 01 and 04 were each reproduced before the fix. After it, gate 21's Python block refused 01's
 suite by name, and 04's altered runner failed the test.
 
+### The merge of T68
+
+Merged `origin/quint-spec` (`d20656a`) as `64588fb`. Five pages under `docs/` conflicted, each
+where both sides had added text, and both additions stand. No file the verification reads
+changed. T68's `just quint-needed` then decided whether the local run below still stood.
+
 ### Verification output (step 5)
 
-MANAGER TO RUN.
+**The whole local verification**, at `98acde5` on 2026-12-15, from a clean worktree no one
+edited while it ran:
+
+```text
+verify-quint: pachinko_walk: 47 properties hold for 5 steps, in 22 pass runs
+verify-quint: quint: verified in 4577 s: 1 instance, 47 properties, 11 witnesses, 33 mutants, 67 runs, 1 receipt
+exit 0
+```
+
+Two earlier starts were stopped by the manager before they finished, when the base or a review
+changed the scripts; neither is evidence.
+
+**It stands for the merged tree.** At `64588fb`, `just quint-needed tree 98acde5` printed:
+
+```text
+quint-needed: all 31 paths skipped (25 ci-exempt, 6 deferred to CI)
+verify-quint=false
+exit 0
+```
+
+`CONVENTIONS.md` §11 also wants `just quint-needed tree HEAD` quoted beside the run. `98acde5`
+predates that recipe, so `git status --short`, which printed nothing before the run, and the
+runner's own recheck of its five inputs stand in for it.
+
+**The gate** at `64588fb`: `just check` exit 0, its last line `All checks passed and the
+worktree is unchanged.`, and `git status --short` printed nothing. It ran again on the commit
+that holds these notes, before the push.
+
+#### Departures from the ticket's text
+
+- The base is `quint-spec`, wherever the ticket or `CONVENTIONS.md` says `main`.
+- A remote Gemini agent (`gemini-4-neon-high`) built steps 2 and 3 and the merge of QM23. The
+  manager (Claude) measured step 1, ran the gates and CI, applied T67-2's fixes, merged the
+  base's other changes and wrote steps 4 and 5.
+- The tree for Apalache in this worktree was copied from a sibling worktree, since the download
+  was slow. `just install-apalache` accepted it by its stamp and digest.
+
+**For the next ticket that adds a property** (T60 is the first). T60's manager reported on
+2026-12-16 that its branch takes the model to 51 properties and 42 mutants and has no
+single-property time for the four new ones. Leave them out of `quint/property-costs.txt`,
+which counts each as the dearest, or time each alone on the merged tree; a shard's total is
+not a row. T60 also widens the model's state, so the costs measured before it become rougher.
 
 ## Open points
 
-None. T56 left `pass-shards=22` as it was and cut the mutants into three shards, which QM23
+T56 left `pass-shards=22` as it was and cut the mutants into three shards, which QM23
 made four (27 legs), so there is no `mutants-1of1` leg; Stop 1 ruled the cut (Q3).
+
+Step 4's CI runs tested `86e7c88`, before QM23 and T68 were merged in. The pull request's own
+run is the first over the merged scripts and the 27 legs: read it before merging.
