@@ -1,4 +1,4 @@
-"""Offline unit tests for T67: Quint job ceiling, cost-aware pass cut, and CI wiring.
+"""Offline unit tests for T67: Quint job ceiling, cost-aware pass and mutant cuts, and CI wiring.
 
 Run by scripts/check-quint.sh through `just check-quint` using pixi's Python.
 Standard library only.
@@ -21,7 +21,8 @@ CI_WORKFLOW = os.path.join(REPO_ROOT, ".github", "workflows", "ci.yml")
 JUSTFILE = os.path.join(REPO_ROOT, "Justfile")
 MODEL_QNT = os.path.join(REPO_ROOT, "quint", "pachinko.qnt")
 BOUNDS = os.path.join(REPO_ROOT, "quint", "verify.txt")
-PROPERTY_COSTS = os.path.join(REPO_ROOT, "quint", "property-costs.txt")
+COSTS_FILE = os.path.join(REPO_ROOT, "quint", "costs.txt")
+MUTANTS_DIR = os.path.join(REPO_ROOT, "quint", "mutants")
 
 EXPECTED_CEILING_SECONDS = 1170
 
@@ -537,7 +538,7 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
     def test_cost_cut_deterministic_tie_breaking_and_source_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             props_file = os.path.join(tmp, "props")
-            costs_file = os.path.join(tmp, "property-costs.txt")
+            costs_file = os.path.join(tmp, "costs.txt")
             out_dir = os.path.join(tmp, "cut")
             os.mkdir(out_dir)
 
@@ -557,7 +558,14 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             write_text(props_file, "A\nB\nC\nD\nE\nF\n")
             write_text(
                 costs_file,
-                "# comment\n\nA 50\nB 100\nC 100\nD 40\nE 40\nF 10\n",
+                "# comment\n\n"
+                "property A 50\n"
+                "property B 100\n"
+                "property C 100\n"
+                "property D 40\n"
+                "property E 40\n"
+                "property F 10\n"
+                "mutant m-unrelated 999\n",
             )
 
             res = run_helper("cut", "--costs", costs_file, props_file, "3", out_dir)
@@ -582,14 +590,14 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
     def test_unmeasured_property_counts_as_dearest_and_no_shard_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
             props_file = os.path.join(tmp, "props")
-            costs_file = os.path.join(tmp, "property-costs.txt")
+            costs_file = os.path.join(tmp, "costs.txt")
             out_dir = os.path.join(tmp, "cut")
             os.mkdir(out_dir)
 
             # D is absent from costs_file -> counts as dearest (max = 100).
             # Tie with A(100) broken by source order -> A to s1, D to s2, B(20) to s3, C(10) to s3.
             write_text(props_file, "A\nB\nC\nD\n")
-            write_text(costs_file, "A 100\nB 20\nC 10\n")
+            write_text(costs_file, "property A 100\nproperty B 20\nproperty C 10\n")
 
             res = run_helper("cut", "--costs", costs_file, props_file, "3", out_dir)
             self.assertEqual(res.returncode, 0, res.stdout)
@@ -621,26 +629,177 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             self.assertEqual(dup_res.returncode, 1)
             self.assertIn("in two shards", dup_res.stdout)
 
-            # Mutant slugs stay cut by position
-            slugs_file = os.path.join(tmp, "slugs")
-            write_text(slugs_file, "m-1\nm-2\nm-3\nm-4\nm-5\n")
-            out_slugs = os.path.join(tmp, "cut-slugs")
-            os.mkdir(out_slugs)
-            slug_res = run_helper("cut", "--slugs", slugs_file, "2", out_slugs)
-            self.assertEqual(slug_res.returncode, 0, slug_res.stdout)
-            self.assertEqual(read_lines(os.path.join(out_slugs, "1")), ["m-1", "m-3", "m-5"])
-            self.assertEqual(read_lines(os.path.join(out_slugs, "2")), ["m-2", "m-4"])
-
             # Extreme skew still leaves no shard empty
             out_skew = os.path.join(tmp, "cut-skew")
             os.mkdir(out_skew)
             skew_costs = os.path.join(tmp, "skew.txt")
-            write_text(skew_costs, "A 100000\nB 1\nC 1\nD 1\n")
+            write_text(
+                skew_costs,
+                "property A 100000\nproperty B 1\nproperty C 1\nproperty D 1\n",
+            )
             res_skew = run_helper("cut", "--costs", skew_costs, props_file, "4", out_skew)
             self.assertEqual(res_skew.returncode, 0, res_skew.stdout)
             for k in (1, 2, 3, 4):
                 items = read_lines(os.path.join(out_skew, str(k)))
                 self.assertEqual(len(items), 1)
+
+    def test_mutant_cost_cut_ties_order_unmeasured_and_stale_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slugs_file = os.path.join(tmp, "slugs")
+            costs_file = os.path.join(tmp, "costs.txt")
+            out_dir = os.path.join(tmp, "mcut")
+            os.mkdir(out_dir)
+
+            # Sorted slug order: m-a, m-b, m-c, m-d, m-e, m-f
+            # Costs: m-b=100, m-c=100 (tie -> m-b before m-c), m-a=50,
+            #        m-d=40, m-e=40 (tie -> m-d before m-e), m-f=10
+            # Dealing into 3 shards (lightest, tie -> lowest shard number):
+            #   m-b(100) -> s1 (100)
+            #   m-c(100) -> s2 (100)
+            #   m-a(50)  -> s3 (50)
+            #   m-d(40)  -> s3 (90)
+            #   m-e(40)  -> s3 (130)
+            #   m-f(10)  -> s1 (110)
+            # Written in sorted slug order per shard:
+            #   s1: [m-b, m-f], s2: [m-c], s3: [m-a, m-d, m-e]
+            write_text(slugs_file, "m-a\nm-b\nm-c\nm-d\nm-e\nm-f\n")
+            write_text(
+                costs_file,
+                "# comment\n\n"
+                "property Alpha 10\n"
+                "mutant m-a 50\n"
+                "mutant m-b 100\n"
+                "mutant m-c 100\n"
+                "mutant m-d 40\n"
+                "mutant m-e 40\n"
+                "mutant m-f 10\n",
+            )
+            res = run_helper("cut", "--slugs", "--costs", costs_file, slugs_file, "3", out_dir)
+            self.assertEqual(res.returncode, 0, res.stdout)
+            shards = [read_lines(os.path.join(out_dir, str(k))) for k in (1, 2, 3)]
+            self.assertEqual(shards, [["m-b", "m-f"], ["m-c"], ["m-a", "m-d", "m-e"]])
+
+            # partition --slugs stays independent and validates the cost-cut shards
+            part_ok = run_helper(
+                "partition",
+                "--slugs",
+                slugs_file,
+                os.path.join(out_dir, "1"),
+                os.path.join(out_dir, "2"),
+                os.path.join(out_dir, "3"),
+            )
+            self.assertEqual(part_ok.returncode, 0, part_ok.stdout)
+
+            # Equal costs follow input (sorted slug) order, and within one shard too.
+            eq_slugs = os.path.join(tmp, "eq-slugs")
+            eq_costs = os.path.join(tmp, "eq-costs.txt")
+            write_text(eq_slugs, "m-z\nm-a\n")
+            write_text(eq_costs, "mutant m-a 10\nmutant m-z 10\n")
+            eq_out2 = os.path.join(tmp, "eq-out2")
+            os.mkdir(eq_out2)
+            self.assertEqual(
+                run_helper("cut", "--slugs", "--costs", eq_costs, eq_slugs, "2", eq_out2).returncode,
+                0,
+            )
+            self.assertEqual(read_lines(os.path.join(eq_out2, "1")), ["m-z"])
+            self.assertEqual(read_lines(os.path.join(eq_out2, "2")), ["m-a"])
+            eq_out1 = os.path.join(tmp, "eq-out1")
+            os.mkdir(eq_out1)
+            self.assertEqual(
+                run_helper("cut", "--slugs", "--costs", eq_costs, eq_slugs, "1", eq_out1).returncode,
+                0,
+            )
+            self.assertEqual(read_lines(os.path.join(eq_out1, "1")), ["m-z", "m-a"])
+
+            # Unmeasured slug counts as dearest mutant row of THAT instance (not another instance).
+            # Instance slugs: m-a(20), m-b(10), m-c(10), m-d(unmeasured -> 20, NOT m-other's 500).
+            # With default=20 across 2 shards:
+            #   m-a(20) -> s1 (20)
+            #   m-d(20) -> s2 (20)
+            #   m-b(10) -> s1 (30)
+            #   m-c(10) -> s2 (30)
+            # (If m-d wrongly used 500 from m-other, m-d would get 500 alone in s1 and
+            #  m-a, m-b, m-c would all pile into s2!)
+            inst_slugs = os.path.join(tmp, "inst-slugs")
+            all_slugs = os.path.join(tmp, "all-slugs")
+            multi_costs = os.path.join(tmp, "multi-costs.txt")
+            write_text(inst_slugs, "m-a\nm-b\nm-c\nm-d\n")
+            write_text(all_slugs, "m-a\nm-b\nm-c\nm-d\nm-other\n")
+            write_text(
+                multi_costs,
+                "property Alpha 10\n"
+                "mutant m-a 20\n"
+                "mutant m-b 10\n"
+                "mutant m-c 10\n"
+                "mutant m-other 500\n",
+            )
+            multi_out = os.path.join(tmp, "multi-out")
+            os.mkdir(multi_out)
+            res_multi = run_helper(
+                "cut",
+                "--slugs",
+                "--costs",
+                multi_costs,
+                "--all-slugs",
+                all_slugs,
+                inst_slugs,
+                "2",
+                multi_out,
+            )
+            self.assertEqual(res_multi.returncode, 0, res_multi.stdout)
+            self.assertEqual(read_lines(os.path.join(multi_out, "1")), ["m-a", "m-b"])
+            self.assertEqual(read_lines(os.path.join(multi_out, "2")), ["m-c", "m-d"])
+
+            # Instance with zero measured mutant rows still cuts cleanly (all equal weight)
+            zero_costs = os.path.join(tmp, "zero-mutant-costs.txt")
+            write_text(zero_costs, "property Alpha 10\nmutant m-other 500\n")
+            zero_out = os.path.join(tmp, "zero-out")
+            os.mkdir(zero_out)
+            res_zero = run_helper(
+                "cut",
+                "--slugs",
+                "--costs",
+                zero_costs,
+                "--all-slugs",
+                all_slugs,
+                inst_slugs,
+                "2",
+                zero_out,
+            )
+            self.assertEqual(res_zero.returncode, 0, res_zero.stdout)
+            self.assertEqual(read_lines(os.path.join(zero_out, "1")), ["m-a", "m-c"])
+            self.assertEqual(read_lines(os.path.join(zero_out, "2")), ["m-b", "m-d"])
+
+            # Stale mutant row naming no patch in slugs / --all-slugs is refused
+            stale_costs = os.path.join(tmp, "stale-mutant-costs.txt")
+            write_text(stale_costs, "property Alpha 10\nmutant m-a 20\nmutant m-deleted 15\n")
+            stale_out1 = os.path.join(tmp, "stale-out1")
+            os.mkdir(stale_out1)
+            bad_stale = run_helper(
+                "cut", "--slugs", "--costs", stale_costs, inst_slugs, "2", stale_out1
+            )
+            self.assertEqual(bad_stale.returncode, 1)
+            self.assertNotIn("usage:", bad_stale.stdout)
+            self.assertIn("m-deleted", bad_stale.stdout)
+            self.assertIn("not a mutant patch", bad_stale.stdout)
+
+            stale_out2 = os.path.join(tmp, "stale-out2")
+            os.mkdir(stale_out2)
+            bad_stale_all = run_helper(
+                "cut",
+                "--slugs",
+                "--costs",
+                stale_costs,
+                "--all-slugs",
+                all_slugs,
+                inst_slugs,
+                "2",
+                stale_out2,
+            )
+            self.assertEqual(bad_stale_all.returncode, 1)
+            self.assertNotIn("usage:", bad_stale_all.stdout)
+            self.assertIn("m-deleted", bad_stale_all.stdout)
+            self.assertIn("not a mutant patch", bad_stale_all.stdout)
 
     def test_cost_file_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -660,7 +819,7 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
 
             # Symlink
             good_costs = os.path.join(tmp, "good.txt")
-            write_text(good_costs, "A 10\nB 20\nC 30\n")
+            write_text(good_costs, "property A 10\nproperty B 20\nproperty C 30\n")
             link_costs = os.path.join(tmp, "link.txt")
             os.symlink(good_costs, link_costs)
             res = attempt(link_costs)
@@ -668,26 +827,33 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             self.assertTrue(res.stdout.startswith("verify-quint: FAILED:"), res.stdout)
             self.assertIn("not a regular file", res.stdout)
 
-            # Malformed, non-positive, duplicate, unknown property, empty, CR, NUL
+            # Malformed, old 2-field format, unknown kind, non-positive, duplicate, unknown property, empty, CR, NUL
             bad_cases = [
                 ("empty", "", "empty"),
-                ("comments-only", "# nothing here\n\n", "no property cost"),
-                ("no-cost", "A\n", "line 1"),
-                ("extra-field", "A 10 20\n", "line 1"),
-                ("equals-syntax", "A=10\n", "line 1"),
-                ("tab-sep", "A\t10\n", "line 1"),
-                ("leading-space", " A 10\n", "line 1"),
-                ("trailing-space", "A 10 \n", "line 1"),
-                ("zero-cost", "A 0\n", "line 1"),
-                ("negative-cost", "A -5\n", "line 1"),
-                ("leading-zero-cost", "A 010\n", "line 1"),
-                ("float-cost", "A 10.5\n", "line 1"),
-                ("alpha-cost", "A ten\n", "line 1"),
-                ("duplicate", "A 10\nA 20\n", "twice"),
-                ("unknown-property", "A 10\nNotAProperty 20\n", "not a property"),
-                ("canary", "A 10\nCanary 20\n", "not a property"),
-                ("carriage-return", "A 10\r\n", "carriage return"),
-                ("nul-byte", "A 10\x00\n", "NUL byte"),
+                ("comments-only", "# nothing here\n\n", "no cost"),
+                ("old-two-field", "A 10\n", "line 1"),
+                ("unknown-kind", "witness A 10\n", "line 1"),
+                ("bad-mutant-slug", "property A 10\nmutant BadSlug 10\n", "line 2"),
+                ("bad-property-name", "property bad-name 10\n", "line 1"),
+                ("no-cost", "property A\n", "line 1"),
+                ("extra-field", "property A 10 20\n", "line 1"),
+                ("equals-syntax", "property A=10\n", "line 1"),
+                ("tab-sep", "property\tA\t10\n", "line 1"),
+                ("double-space", "property  A 10\n", "line 1"),
+                ("leading-space", " property A 10\n", "line 1"),
+                ("trailing-space", "property A 10 \n", "line 1"),
+                ("zero-cost", "property A 0\n", "line 1"),
+                ("negative-cost", "property A -5\n", "line 1"),
+                ("leading-zero-cost", "property A 010\n", "line 1"),
+                ("float-cost", "property A 10.5\n", "line 1"),
+                ("alpha-cost", "property A ten\n", "line 1"),
+                ("duplicate-property", "property A 10\nproperty A 20\n", "twice"),
+                ("duplicate-mutant", "property A 10\nmutant m-1 10\nmutant m-1 20\n", "twice"),
+                ("unknown-property", "property A 10\nproperty NotAProperty 20\n", "not a property"),
+                ("canary", "property A 10\nproperty Canary 20\n", "not a property"),
+                ("only-mutant-rows", "mutant m-1 10\n", "no property cost"),
+                ("carriage-return", "property A 10\r\n", "carriage return"),
+                ("nul-byte", "property A 10\x00\n", "NUL byte"),
             ]
             for label, content, want in bad_cases:
                 with self.subTest(label=label):
@@ -702,11 +868,11 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
     def test_equal_costs_follow_source_order_not_the_alphabet(self):
         with tempfile.TemporaryDirectory() as tmp:
             props_file = os.path.join(tmp, "props")
-            costs_file = os.path.join(tmp, "property-costs.txt")
+            costs_file = os.path.join(tmp, "costs.txt")
             out_dir = os.path.join(tmp, "cut")
             os.mkdir(out_dir)
             write_text(props_file, "Z\nA\n")
-            write_text(costs_file, "A 10\nZ 10\n")
+            write_text(costs_file, "property A 10\nproperty Z 10\n")
             res = run_helper("cut", "--costs", costs_file, props_file, "2", out_dir)
             self.assertEqual(res.returncode, 0, res.stdout)
             self.assertEqual(read_lines(os.path.join(out_dir, "1")), ["Z"])
@@ -741,24 +907,75 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             os.mkdir(out_dir)
             write_text(props_file, "\n".join(props) + "\n")
 
-            res = run_helper("cut", "--costs", PROPERTY_COSTS, props_file, shards[0], out_dir)
+            res = run_helper("cut", "--costs", COSTS_FILE, props_file, shards[0], out_dir)
             self.assertEqual(res.returncode, 0, res.stdout)
 
             shard_paths = [os.path.join(out_dir, str(k)) for k in range(1, int(shards[0]) + 1)]
             part_res = run_helper("partition", props_file, *shard_paths)
             self.assertEqual(part_res.returncode, 0, part_res.stdout)
 
+    def test_real_costs_table_cuts_real_mutants_putting_qm23_alone(self):
+        # Every mutant row in quint/costs.txt must name a real patch in quint/mutants/,
+        # and at the current mutant-shards count qm23-release-frees-other-leases sits alone.
+        slugs = sorted(
+            name[:-6]
+            for name in os.listdir(MUTANTS_DIR)
+            if name.endswith(".patch") and os.path.isfile(os.path.join(MUTANTS_DIR, name))
+        )
+        self.assertGreater(len(slugs), 0)
+        with open(BOUNDS, encoding="utf-8") as handle:
+            m_shards = re.findall(
+                r"(?m)^pachinko_walk mutant-shards=([1-9][0-9]*)$", handle.read()
+            )
+        self.assertEqual(len(m_shards), 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            slugs_file = os.path.join(tmp, "slugs")
+            out_dir = os.path.join(tmp, "mcut")
+            os.mkdir(out_dir)
+            write_text(slugs_file, "\n".join(slugs) + "\n")
+
+            res = run_helper(
+                "cut", "--slugs", "--costs", COSTS_FILE, slugs_file, m_shards[0], out_dir
+            )
+            self.assertEqual(res.returncode, 0, res.stdout)
+
+            shard_paths = [
+                os.path.join(out_dir, str(k)) for k in range(1, int(m_shards[0]) + 1)
+            ]
+            part_res = run_helper("partition", "--slugs", slugs_file, *shard_paths)
+            self.assertEqual(part_res.returncode, 0, part_res.stdout)
+
+            shards = [read_lines(p) for p in shard_paths]
+            qm23_holders = [s for s in shards if "qm23-release-frees-other-leases" in s]
+            self.assertEqual(qm23_holders, [["qm23-release-frees-other-leases"]])
+
 
 class TestReceiptCostsDigestAndJoin(unittest.TestCase):
     def _build_join_fixture(self, tmp):
         model = os.path.join(tmp, "pachinko.qnt")
         bounds = os.path.join(tmp, "verify.txt")
-        costs = os.path.join(tmp, "property-costs.txt")
+        costs = os.path.join(tmp, "costs.txt")
         runner = os.path.join(tmp, "runner.sh")
         helper = os.path.join(tmp, "helper.py")
         write_text(model, "model\n")
-        write_text(bounds, "pachinko_walk max-steps=5\npachinko_walk pass-shards=2\n")
-        write_text(costs, "A 10\nB 100\nC 90\nD 20\n")
+        write_text(
+            bounds,
+            "pachinko_walk max-steps=5\n"
+            "pachinko_walk pass-shards=2\n"
+            "pachinko_walk mutant-shards=2\n",
+        )
+        write_text(
+            costs,
+            "property A 10\n"
+            "property B 100\n"
+            "property C 90\n"
+            "property D 20\n"
+            "mutant m-a 10\n"
+            "mutant m-b 100\n"
+            "mutant m-c 90\n"
+            "mutant m-d 20\n",
+        )
         write_text(runner, "runner\n")
         write_text(helper, "helper\n")
 
@@ -789,17 +1006,22 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
         write_text(witnesses_file, "witness_R\n")
         write_text(bounds_file, "pachinko_walk 5\n")
         write_text(shards_file, "pachinko_walk 2\n")
-        write_text(m_shards_file, "pachinko_walk 1\n")
+        write_text(m_shards_file, "pachinko_walk 2\n")
 
         m_dir = os.path.join(tmp, "mutants")
         os.mkdir(m_dir)
-        write_text(os.path.join(m_dir, "m1.patch"), "patch\n")
+        slugs = ["m-a", "m-b", "m-c", "m-d"]
+        for slug in slugs:
+            write_text(os.path.join(m_dir, f"{slug}.patch"), f"patch {slug}\n")
         slugs_file = os.path.join(tmp, "slugs")
-        write_text(slugs_file, "m1\n")
+        write_text(slugs_file, "\n".join(slugs) + "\n")
         pdigests = os.path.join(tmp, "patch.digests")
         self.assertEqual(run_helper("patch-digests", m_dir, slugs_file, pdigests).returncode, 0)
-        m_sha = read_lines(pdigests)[0].split(" ")[1]
-        write_text(mutants_file, f"m1 pachinko_walk A {m_sha}\n")
+        sha_by_slug = dict(line.split(" ") for line in read_lines(pdigests))
+        write_text(
+            mutants_file,
+            "".join(f"{slug} pachinko_walk A {sha_by_slug[slug]}\n" for slug in slugs),
+        )
 
         cut_dir = os.path.join(tmp, "cut")
         os.makedirs(os.path.join(cut_dir, "pachinko_walk"))
@@ -810,17 +1032,26 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
 
         m_cut_dir = os.path.join(tmp, "mutant-cut")
         os.makedirs(os.path.join(m_cut_dir, "pachinko_walk"))
-        self.assertEqual(
-            run_helper("cut", "--slugs", slugs_file, "1", os.path.join(m_cut_dir, "pachinko_walk")).returncode,
-            0,
+        res_mcut = run_helper(
+            "cut",
+            "--slugs",
+            "--costs",
+            costs,
+            slugs_file,
+            "2",
+            os.path.join(m_cut_dir, "pachinko_walk"),
         )
+        self.assertEqual(res_mcut.returncode, 0, res_mcut.stdout)
 
         # Cost cut of A(10), B(100), C(90), D(20) into 2 shards:
         #   B(100) -> s1 (100), C(90) -> s2 (90), D(20) -> s2 (110), A(10) -> s1 (110)
-        # Source order: s1=[A, B], s2=[C, D]
+        # Source order: s1=[A, B], s2=[C, D] (and same for m-a..m-d)
         s1 = read_lines(os.path.join(cut_dir, "pachinko_walk", "1"))
         s2 = read_lines(os.path.join(cut_dir, "pachinko_walk", "2"))
         self.assertEqual((s1, s2), (["A", "B"], ["C", "D"]))
+        ms1 = read_lines(os.path.join(m_cut_dir, "pachinko_walk", "1"))
+        ms2 = read_lines(os.path.join(m_cut_dir, "pachinko_walk", "2"))
+        self.assertEqual((ms1, ms2), (["m-a", "m-b"], ["m-c", "m-d"]))
 
         receipts_dir = os.path.join(tmp, "receipts")
         os.mkdir(receipts_dir)
@@ -839,9 +1070,15 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
                 "part pachinko_walk.witnesses\n"
                 "witness pachinko_walk 5 witness_R\n"
             ),
-            "pachinko_walk.mutants-1of1.receipt": (
-                "part pachinko_walk.mutants-1of1\n"
-                f"mutant m1 pachinko_walk 5 A {m_sha}\n"
+            "pachinko_walk.mutants-1of2.receipt": (
+                "part pachinko_walk.mutants-1of2\n"
+                f"mutant m-a pachinko_walk 5 A {sha_by_slug['m-a']}\n"
+                f"mutant m-b pachinko_walk 5 A {sha_by_slug['m-b']}\n"
+            ),
+            "pachinko_walk.mutants-2of2.receipt": (
+                "part pachinko_walk.mutants-2of2\n"
+                f"mutant m-c pachinko_walk 5 A {sha_by_slug['m-c']}\n"
+                f"mutant m-d pachinko_walk 5 A {sha_by_slug['m-d']}\n"
             ),
         }
         for filename, body in bodies.items():
@@ -903,7 +1140,17 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
 
             # Receipt made under another cost table is refused by costs digest
             other_costs = os.path.join(tmp, "other-costs.txt")
-            write_text(other_costs, "A 10\nB 101\nC 90\nD 20\n")
+            write_text(
+                other_costs,
+                "property A 10\n"
+                "property B 101\n"
+                "property C 90\n"
+                "property D 20\n"
+                "mutant m-a 10\n"
+                "mutant m-b 100\n"
+                "mutant m-c 90\n"
+                "mutant m-d 20\n",
+            )
             other_digests = os.path.join(tmp, "other-digests")
             self.assertEqual(
                 run_helper(
@@ -942,7 +1189,7 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
             self.assertEqual(bad_cost.returncode, 1)
             self.assertIn("costs digest", bad_cost.stdout)
 
-            # Tampered cut_dir (positional instead of cost-cut) is refused by join --costs
+            # Tampered pass cut_dir (positional instead of cost-cut) is refused by join --costs
             tampered_cut = os.path.join(tmp, "tampered-cut")
             os.makedirs(os.path.join(tampered_cut, "pachinko_walk"))
             write_text(os.path.join(tampered_cut, "pachinko_walk", "1"), "A\nC\n")
@@ -966,6 +1213,65 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
             )
             self.assertEqual(bad_cut.returncode, 1)
             self.assertIn("cost cut", bad_cut.stdout)
+
+            # Tampered mutant_cut_dir (positional instead of cost-cut) is refused by join --costs
+            tampered_mcut = os.path.join(tmp, "tampered-mcut")
+            os.makedirs(os.path.join(tampered_mcut, "pachinko_walk"))
+            write_text(os.path.join(tampered_mcut, "pachinko_walk", "1"), "m-a\nm-c\n")
+            write_text(os.path.join(tampered_mcut, "pachinko_walk", "2"), "m-b\nm-d\n")
+            bad_mcut = run_helper(
+                "join",
+                "--costs",
+                fx["costs"],
+                fx["receipts_dir"],
+                "quint",
+                fx["digests"],
+                fx["bounds_file"],
+                fx["shards_file"],
+                fx["cut_dir"],
+                fx["m_shards_file"],
+                tampered_mcut,
+                fx["props_file"],
+                fx["witnesses_file"],
+                fx["mutants_file"],
+                os.path.join(tmp, "join-bad-mcut.out"),
+            )
+            self.assertEqual(bad_mcut.returncode, 1)
+            self.assertNotIn("usage:", bad_mcut.stdout)
+            self.assertIn("cost cut", bad_mcut.stdout)
+
+            # Stale mutant row in costs.txt is refused by join --costs
+            stale_costs = os.path.join(tmp, "stale-join-costs.txt")
+            write_text(
+                stale_costs,
+                "property A 10\n"
+                "property B 100\n"
+                "property C 90\n"
+                "property D 20\n"
+                "mutant m-a 10\n"
+                "mutant m-ghost 50\n",
+            )
+            bad_stale = run_helper(
+                "join",
+                "--costs",
+                stale_costs,
+                fx["receipts_dir"],
+                "quint",
+                fx["digests"],
+                fx["bounds_file"],
+                fx["shards_file"],
+                fx["cut_dir"],
+                fx["m_shards_file"],
+                fx["m_cut_dir"],
+                fx["props_file"],
+                fx["witnesses_file"],
+                fx["mutants_file"],
+                os.path.join(tmp, "join-bad-stale.out"),
+            )
+            self.assertEqual(bad_stale.returncode, 1)
+            self.assertNotIn("usage:", bad_stale.stdout)
+            self.assertIn("m-ghost", bad_stale.stdout)
+            self.assertIn("not a mutant patch", bad_stale.stdout)
 
             # Version-1 receipt (no costs digest line) is refused
             v1_path = os.path.join(fx["receipts_dir"], "pachinko_walk.witnesses.receipt")
@@ -1026,15 +1332,21 @@ class TestGate21CheckQuintDiscovery(unittest.TestCase):
         self.assertIn("yielded no test", text)
         self.assertIn('TMPDIR="${TMPDIR:-/tmp}" python -I -B -c', text)
 
-    def test_runner_wires_property_costs_into_cut_digests_and_join(self):
+    def test_runner_wires_costs_into_cut_digests_and_join(self):
         with open(RUNNER, encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn("costs=$dir/property-costs.txt", text)
+        self.assertIn("costs=$dir/costs.txt", text)
         self.assertIn('cut --costs "$costs"', text)
+        self.assertIn(
+            'cut --slugs --costs "$costs" --all-slugs "$tmp/mutants.list" "$tmp/mutant-lists/$pms_inst"',
+            text,
+        )
         self.assertIn('join --costs "$costs"', text)
         self.assertIn('costs "$costs"', text)
-        self.assertIn('check-digests "$tmp/digests" model "$model" bounds "$bounds" costs "$costs" runner "$runner" helper "$helper"', text)
-        self.assertIn('cut --slugs "$tmp/mutant-lists/$pms_inst"', text)
+        self.assertIn(
+            'check-digests "$tmp/digests" model "$model" bounds "$bounds" costs "$costs" runner "$runner" helper "$helper"',
+            text,
+        )
 
 
 if __name__ == "__main__":
