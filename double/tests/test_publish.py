@@ -1,5 +1,5 @@
 """The Publish section: the five Publish rules and the publish refusals
-(`RankOutOfRange` and `EqualRank`).
+(`RankOutOfRange`, `InvalidRecordName` and `EqualRank`).
 
 Each test drives `Queue.publish`, checks the `PublishOutcome` value it answers,
 and reads the resulting state through the snapshot, except PublishGuardsTest,
@@ -7,21 +7,25 @@ which asks the registered Publish table's guards directly whether the
 specification's disjoint-guards claim holds.
 """
 
+import random
 import unittest
 
 from pachinko_double.effects import FakeClock
 from pachinko_double.inspection import Snapshot, View
 from pachinko_double.model import (
+    MAX_RECORD_NAME_BYTES,
     PocketStatus,
     PublishOutcome,
     Record,
     RecordStatus,
     ShedReason,
     SupersededRecord,
+    valid_pocket_key,
+    valid_record_name,
 )
 from pachinko_double.publish import PUBLISH, Publish
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRank, RankOutOfRange
+from pachinko_double.refusals import EqualRank, InvalidRecordName, RankOutOfRange
 
 from .fixtures import (
     SUPERSEDED_TTL,
@@ -277,7 +281,7 @@ class PublishThenPullTest(unittest.TestCase):
     # scenario: S020
     def test_payload_bytes_and_keys_round_trip_unchanged(self) -> None:
         every_byte = bytes(range(256))
-        pocket_key, record_key = "pocket-\u00e9\u4e2d\U0001f600", "key-\u03b1\u03b2\u0000"
+        pocket_key, record_key = "my-bucket/2026/\u00fcn\u00efcode \U0001f600", "key \u03b1\u03b2 1"
         queue, _ = scenario_queue()
         publish(queue, pocket_key, record_key, 1, every_byte)
         answer = batch(queue, "c1", 1)
@@ -286,6 +290,125 @@ class PublishThenPullTest(unittest.TestCase):
         self.assertEqual(answer.records[0].payload, every_byte)
         held = record(queue.snapshot(), pocket_key, record_key)
         self.assertEqual((held.key, held.held_payload, held.payload), (record_key, every_byte, every_byte))
+        # No normalisation: case, whitespace, backslash and Unicode forms stay distinct.
+        self.assertIs(queue.publish("A/b", "k", 1, b"u"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a/b", "k", 1, b"l"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish(" a /b", "k", 1, b"s"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a\\b", "k", 1, b"bs"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a/caf\u00e9", "k", 1, b"nfc"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a/cafe\u0301", "k", 1, b"nfd"), PublishOutcome.CREATED)
+
+    # scenario: S116
+    def test_invalid_record_names_are_refused_without_changing_state_or_reading_the_clock(self) -> None:
+        queue, clock = scenario_queue()
+        # Valid boundaries: exact 1,024 UTF-8 bytes, dot-prefixed names, literal "%2F".
+        self.assertIs(queue.publish("p" * 1022, "k", 1, b"v"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish(".hidden/sub", "receipt.v1.pdf", 1, b"v"), PublishOutcome.CREATED)
+        self.assertIs(queue.publish("a", "x%2Fy", 1, b"v"), PublishOutcome.CREATED)
+        # "ab" is a valid record key, so the pair below is refused for its length alone.
+        self.assertIs(queue.publish("x", "ab", 1, b"v"), PublishOutcome.CREATED)
+
+        invalid = [
+            ("", "k"),
+            ("a", ""),
+            ("/a", "k"),
+            ("a/", "k"),
+            ("a//b", "k"),
+            ("a", "b/c"),
+            (".", "k"),
+            ("..", "k"),
+            ("a/./b", "k"),
+            ("a/../b", "k"),
+            ("a", "."),
+            ("a", ".."),
+            ("a\0b", "k"),
+            ("a\rb", "k"),
+            ("a\nb", "k"),
+            ("a", "k\0"),
+            ("a", "k\r"),
+            ("a", "k\n"),
+            ("p" * 1023, "k"),
+            # Two keys each valid in another name, too long only together.
+            ("p" * 1022, "ab"),
+            # An empty record key, where the bytes would fit exactly.
+            ("p" * 1023, ""),
+            ("/".join(["a"] * 100_000), "k"),
+            ("a/" + "\U0001f600" * 256, "k"),
+            ("\ud800", "k"),
+            ("a", "\udfff"),
+        ]
+        clock.set(T0 + 500)
+        before = queue.snapshot()
+        reads_before = clock.reads
+        for pocket_key, record_key in invalid:
+            with self.subTest(pocket_key=repr(pocket_key), record_key=repr(record_key)):
+                err = refused(self, queue, InvalidRecordName, lambda p=pocket_key, r=record_key: queue.publish(p, r, 1, b"v"))
+                self.assertEqual((err.pocket_key, err.record_key), (pocket_key, record_key))
+                self.assertEqual(queue.snapshot(), before)
+                self.assertEqual(clock.reads, reads_before)
+        # RankOutOfRange beats InvalidRecordName when both fail, also reading no clock.
+        rank_err = refused(self, queue, RankOutOfRange, lambda: queue.publish("", "b/c", 2**63, b"v"))
+        self.assertEqual((rank_err.pocket_key, rank_err.record_key, rank_err.rank), ("", "b/c", 2**63))
+        self.assertEqual(clock.reads, reads_before)
+        # C04: ("a/b", "c") and ("a", "b/c") do not print alike.
+        e1 = InvalidRecordName("a/b", "c")
+        e2 = InvalidRecordName("a", "b/c")
+        self.assertNotEqual(str(e1), str(e2))
+
+    def test_valid_record_name_implies_valid_with_x_property(self) -> None:
+        """Property test for the assumption PocketKeyValid rests on: whenever
+        valid_record_name(p, k) holds, valid_record_name(p, "x") and
+        valid_pocket_key(p) also hold, including for long and multi-byte keys."""
+        rng = random.Random(20261215)
+        all_chars = ["a", "x", "0", "-", "_", ".", "/", "\0", "\r", "\n", " ", "é", "中", "\U0001f600", "\ud800"]
+        safe_chars = ["a", "b", "x", "0", "-", "_", ".", " ", "é", "中", "\U0001f600"]
+        near_units = ["a", "b/", "x", ".h", "é", "中", "\U0001f600"]
+        key_units = ["a", "x", ".k", "é", "中", "\U0001f600"]
+
+        def safe_seg() -> str:
+            seg = "".join(rng.choices(safe_chars, k=rng.randint(1, 16)))
+            return f"{seg}a" if seg in (".", "..") else seg
+
+        valid = long_valid = multibyte_valid = invalid = 0
+        for case in range(900):
+            kind = case % 3
+            if kind == 0:
+                p = "".join(rng.choices(all_chars, k=rng.randint(0, 40)))
+                k = "".join(rng.choices(all_chars, k=rng.randint(0, 20)))
+            elif kind == 1:
+                p = "/".join(safe_seg() for _ in range(rng.randint(1, 8)))
+                k = safe_seg()
+            else:
+                target = MAX_RECORD_NAME_BYTES - rng.randint(0, 140)
+                parts: list[str] = []
+                total = 0
+                while total < target:
+                    piece = rng.choice(near_units)
+                    piece_len = len(piece.encode("utf-8"))
+                    if total + piece_len > target:
+                        break
+                    parts.append(piece)
+                    total += piece_len
+                p = "".join(parts).rstrip("/")
+                k = "".join(rng.choices(key_units, k=rng.randint(1, 10)))
+
+            if valid_record_name(p, k):
+                valid += 1
+                p_bytes = len(p.encode("utf-8"))
+                k_bytes = len(k.encode("utf-8"))
+                if p_bytes + 1 + k_bytes >= 900:
+                    long_valid += 1
+                if p_bytes > len(p) or k_bytes > len(k):
+                    multibyte_valid += 1
+                self.assertTrue(valid_record_name(p, "x"), f"({p!r}, {k!r})")
+                self.assertTrue(valid_pocket_key(p), f"({p!r}, {k!r})")
+            else:
+                invalid += 1
+
+        self.assertGreaterEqual(valid, 200)
+        self.assertGreaterEqual(long_valid, 50)
+        self.assertGreaterEqual(multibyte_valid, 100)
+        self.assertGreaterEqual(invalid, 100)
 
     # scenario: S022
     def test_publishing_into_a_queued_pocket_does_not_move_it_in_the_pocket_order(self) -> None:
@@ -307,8 +430,8 @@ class RevivalTest(unittest.TestCase):
     def test_a_publish_revives_an_idle_pocket_at_the_back(self) -> None:
         queue, _ = two_pockets()
         lease_id = batch(queue, "c1", 10).lease
-        queue.ack("c1", lease_id, "a1")
-        queue.ack("c1", lease_id, "a2")
+        queue.ack("c1", lease_id, "a", "a1")
+        queue.ack("c1", lease_id, "a", "a2")
         queue.release("c1", lease_id)
         (a,) = queue.snapshot().pockets_keyed("a")
         self.assertEqual((a.status, a.position), (PocketStatus.IDLE, None))
@@ -332,8 +455,8 @@ class RevivalTest(unittest.TestCase):
     def test_a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it(self) -> None:
         queue, _ = two_pockets()
         a_lease = batch(queue, "c1", 10).lease
-        queue.ack("c1", a_lease, "a1")
-        queue.ack("c1", a_lease, "a2")
+        queue.ack("c1", a_lease, "a", "a1")
+        queue.ack("c1", a_lease, "a", "a2")
         queue.release("c1", a_lease)
         self.assertEqual(queue.snapshot().pockets_keyed("a")[0].status, PocketStatus.IDLE)
         self.assertIs(queue.publish("a", "a1", 1, b"a1"), PublishOutcome.NEW_KEY)
@@ -346,7 +469,7 @@ class RevivalTest(unittest.TestCase):
         publish(queue, "p", "k1", 1, b"v1")
         publish(queue, "other", "o1", 1, b"o1")
         lease_id = batch(queue, "c1", 10).lease
-        queue.ack("c1", lease_id, "k1")
+        queue.ack("c1", lease_id, "p", "k1")
         clock.advance(10)
         queue.tick()
         (parked,) = queue.snapshot().pockets_keyed("p")
@@ -373,9 +496,9 @@ class PublishGuardsTest(unittest.TestCase):
     record, a held record with nothing deferred and one with a deferred version,
     for both in-range and out-of-range ranks."""
 
-    def holding(self, queue: Queue, rank: int) -> list[str]:
+    def holding(self, queue: Queue, rank: int, pocket_key: str = "pk", record_key: str = "a") -> list[str]:
         view = View(queue.snapshot(), T0)
-        trigger = Publish("pk", "a", rank, b"v")
+        trigger = Publish(pocket_key, record_key, rank, b"v")
         return [row.name for row in PUBLISH.rows if row.guard(view, trigger)]
 
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
@@ -408,6 +531,9 @@ class PublishGuardsTest(unittest.TestCase):
         self.assertEqual(self.holding(held_only, 5), [])
         self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
         self.assertEqual(self.holding(held_only, 2**63), [])
+        for bad_pocket, bad_record in (("", "a"), ("pk", "b/c"), ("a//b", "a"), ("p" * 1023, "a"), ("pk", "\ud800")):
+            for state in (empty, other_key, stored, held_only):
+                self.assertEqual(self.holding(state, 1, bad_pocket, bad_record), [])
 
         publish(held_only, "pk", "a", 6, b"v2")
         self.assertEqual(self.holding(held_only, 7), ["Supersede"])
@@ -415,6 +541,9 @@ class PublishGuardsTest(unittest.TestCase):
         self.assertEqual(self.holding(held_only, 6), [])
         self.assertEqual(self.holding(held_only, -(2**63) - 1), [])
         self.assertEqual(self.holding(held_only, 2**63), [])
+        for bad_pocket, bad_record in (("", "a"), ("pk", "b/c"), ("a//b", "a"), ("p" * 1023, "a"), ("pk", "\ud800")):
+            for state in (empty, other_key, stored, held_only):
+                self.assertEqual(self.holding(state, 1, bad_pocket, bad_record), [])
 
 
 class LatestTimeTest(unittest.TestCase):

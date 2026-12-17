@@ -8,6 +8,7 @@ use super::types::{Publication, PublishOutcome};
 use super::{Queue, advance_latest};
 use crate::clock::Clock;
 use crate::error::PublishError;
+use crate::ids::validate_record_name;
 use crate::lease_ids::LeaseIds;
 use crate::records::PocketRecords;
 
@@ -25,13 +26,15 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// idle or parked one at the back (`PocketTouched`); a stale publish leaves
     /// its pocket alone, so a parked pocket stays parked with its count. Only
     /// `Supersede` and `DropStalePublish` read the clock and move `latest`; the
-    /// other three publish rules and refused equal ranks leave `latest` alone.
+    /// other three publish rules and refused publishes leave `latest` alone without
+    /// reading the clock.
     ///
     /// # Errors
     ///
-    /// [`PublishError::EqualRank`] when the rank equals the stored one
-    /// (`PublishRefusals` on `Publishing`): no rule covers it, so the publish is
-    /// refused and nothing changes.
+    /// In this order (`PublishRefusals` on `Publishing`, decision 0030):
+    /// [`PublishError::InvalidRecordName`] when `(pocket_key, record_key)` fails
+    /// [`validate_record_name`], and [`PublishError::EqualRank`] when the rank
+    /// equals the stored one. Either refusal changes nothing and reads no clock.
     ///
     /// ```
     /// use libpachinko::{PublishError, PublishOutcome, PullOutcome};
@@ -42,6 +45,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
     /// let publish = |key: &str, rank| Publication::new(PocketKey::new("pk"), RecordKey::new(key), Rank::new(rank), Payload::default());
+    /// assert!(matches!(queue.publish(publish("a/b", 1)), Err(PublishError::InvalidRecordName { .. })));
     /// assert_eq!(queue.publish(publish("a", 2)), Ok(PublishOutcome::Created));
     /// assert_eq!(queue.publish(publish("b", 1)), Ok(PublishOutcome::NewKey));
     /// assert_eq!(queue.publish(publish("a", 3)), Ok(PublishOutcome::Superseded));
@@ -55,6 +59,17 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// assert_eq!(held.rank, Rank::new(3), "the held version stays until the lease ends");
     /// ```
     pub fn publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError> {
+        if validate_record_name(
+            publication.pocket_key.as_str(),
+            publication.record_key.as_str(),
+        )
+        .is_err()
+        {
+            return Err(PublishError::InvalidRecordName {
+                pocket_key: publication.pocket_key,
+                record_key: publication.record_key,
+            });
+        }
         let ttl = self.config.superseded_ttl;
         let (clock, latest) = (&self.clock, &mut self.latest);
         let (outcome, shed) = self.pockets.publish(publication, || {

@@ -74,10 +74,10 @@ five-step bound with twenty-two pass shards and four mutant shards (both dealt b
 measured cost from `quint/costs.txt`,
 [decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)) it takes forty
 minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
-<seconds> s: 1 instance, 47 properties, 11 witnesses, 33 mutants, 67 runs, 1 receipt`. In
+<seconds> s: 1 instance, 51 properties, 11 witnesses, 42 mutants, 76 runs, 1 receipt`. In
 CI, whenever a pull request touches any path outside `scripts/quint-exempt-paths.txt`,
 the `quint-part` matrix runs each of the 27 parts on its own runner (22 pass shards,
-the witnesses and 4 mutant shards), `quint` joins their receipts (`88 runs, 27 receipts`),
+the witnesses and 4 mutant shards), `quint` joins their receipts (`97 runs, 27 receipts`),
 both jobs enforce the 20-minute ceiling at 1170 s as their last step via
 `just check-quint-ceiling` (leaving local runs untouched), and `check` needs both. Any
 scratch copy of `quint/` passed as `<dir>` to `just verify-quint`,

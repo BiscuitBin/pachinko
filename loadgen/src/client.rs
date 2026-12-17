@@ -16,11 +16,57 @@ const REQUEST_BOUND: Duration = Duration::from_secs(30);
 /// The publish outcomes a reply may carry for a row that was applied.
 const APPLIED: [&str; 4] = ["created", "new_key", "superseded", "stale"];
 
-/// The single publish as the service takes it: the path that names the pocket and
-/// the record, and a body of a rank and a payload. Nothing names a publisher.
+/// One hexadecimal digit for a 4-bit nibble.
+const fn hex_digit(nibble: u8) -> char {
+    match nibble {
+        0..=9 => (b'0' + nibble) as char,
+        _ => (b'A' + nibble - 10) as char,
+    }
+}
+
+/// `segment` with every byte outside RFC 3986's unreserved set percent-encoded.
+fn encode_segment(segment: &str) -> String {
+    let mut encoded = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(hex_digit(byte >> 4));
+            encoded.push(hex_digit(byte & 0x0f));
+        }
+    }
+    encoded
+}
+
+/// The single publish as the service takes it: `PUT /records/{*name}` with each
+/// segment of `pocket_key` and `record_key` percent-encoded individually, and a
+/// body of a rank and a payload. Nothing names a publisher.
 fn publish_request(pocket_key: &str, record_key: &str, payload: &str) -> (String, Value) {
-    let path = format!("/pockets/{pocket_key}/records/{record_key}");
+    let encoded_pocket = pocket_key
+        .split('/')
+        .map(encode_segment)
+        .collect::<Vec<_>>()
+        .join("/");
+    let path = format!("/records/{encoded_pocket}/{}", encode_segment(record_key));
     (path, json!({"rank": 1, "payload": payload}))
+}
+
+/// The ack request as the service takes it: `POST /leases/{lease_id}/ack` with
+/// `consumer_id`, `pocket_key` and `record_key`.
+fn ack_request(
+    lease_id: &str,
+    consumer_id: &str,
+    pocket_key: &str,
+    record_key: &str,
+) -> (String, Value) {
+    let path = format!("/leases/{lease_id}/ack");
+    let body = json!({
+        "consumer_id": consumer_id,
+        "pocket_key": pocket_key,
+        "record_key": record_key,
+    });
+    (path, body)
 }
 
 /// The batch publish as the service takes it: `POST /records`, whose body is the
@@ -124,7 +170,7 @@ impl Client {
         }
     }
 
-    /// `PUT /pockets/{pocket}/records/{record}`: 200 carrying an applied outcome.
+    /// `PUT /records/{*name}`: 200 carrying an applied outcome.
     pub(crate) fn publish(
         &self,
         pocket_key: &str,
@@ -199,10 +245,10 @@ impl Client {
         &self,
         lease_id: &str,
         consumer_id: &str,
+        pocket_key: &str,
         record_key: &str,
     ) -> Result<(), String> {
-        let path = format!("/leases/{lease_id}/ack");
-        let body = json!({"consumer_id": consumer_id, "record_key": record_key});
+        let (path, body) = ack_request(lease_id, consumer_id, pocket_key, record_key);
         let reply = self.expect("POST", &path, Some(&body), 200)?;
         ack_expires_at(&reply)
             .map(|_| ())
@@ -296,8 +342,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        Pull, ack_expires_at, batch, batch_request, parse_pull, publish_request, release_matches,
-        zero_payload,
+        Pull, ack_expires_at, ack_request, batch, batch_request, parse_pull, publish_request,
+        release_matches, zero_payload,
     };
 
     #[test]
@@ -317,8 +363,30 @@ mod tests {
         assert_eq!(
             publish_request("p", "k", "AA=="),
             (
-                String::from("/pockets/p/records/k"),
+                String::from("/records/p/k"),
                 json!({"rank": 1, "payload": "AA=="})
+            )
+        );
+    }
+
+    #[test]
+    fn publish_request_percent_encodes_each_segment_leaving_pocket_slashes_literal() {
+        assert_eq!(
+            publish_request("my-bucket/2026/a b+c/ün", "k?x#y%2F 1", "AA=="),
+            (
+                String::from("/records/my-bucket/2026/a%20b%2Bc/%C3%BCn/k%3Fx%23y%252F%201"),
+                json!({"rank": 1, "payload": "AA=="})
+            )
+        );
+    }
+
+    #[test]
+    fn an_ack_request_posts_consumer_pocket_and_record_keys() {
+        assert_eq!(
+            ack_request("00000000-0000-7000-8000-000000000001", "c1", "a/b", "k1"),
+            (
+                String::from("/leases/00000000-0000-7000-8000-000000000001/ack"),
+                json!({"consumer_id": "c1", "pocket_key": "a/b", "record_key": "k1"})
             )
         );
     }

@@ -26,7 +26,7 @@ const REQUEST_BOUND: Duration = Duration::from_secs(10);
 const STOP_BOUND: Duration = Duration::from_secs(10);
 
 /// The limits server: four rows, 16-byte payloads, and the body cap at the load
-/// check's minimum for them (112) plus 256.
+/// check's minimum for them (114) plus 254.
 const LIMITS: [&str; 6] = [
     "--max-batch-rows",
     "4",
@@ -97,11 +97,7 @@ impl Client {
     /// A single `PUT` of `payload` into pocket `a` under `key` at rank 1.
     fn publish(&self, key: &str, payload: &[u8]) -> (u16, Value) {
         let body = json!({"rank": 1, "payload": STANDARD.encode(payload)});
-        self.send(
-            "PUT",
-            &format!("/pockets/a/records/{key}"),
-            Some(&body.to_string()),
-        )
+        self.send("PUT", &format!("/records/a/{key}"), Some(&body.to_string()))
     }
 
     fn pull(&self, consumer: &str) -> (u16, Value) {
@@ -350,11 +346,7 @@ fn body_limit(client: &Client) {
         "limit of 368 bytes",
     );
     let put = json!({"rank": 1, "payload": "eA=="}).to_string();
-    let (status, reply) = client.send(
-        "PUT",
-        "/pockets/a/records/k",
-        Some(&padded(&put, BODY_CAP + 1)),
-    );
+    let (status, reply) = client.send("PUT", "/records/a/k", Some(&padded(&put, BODY_CAP + 1)));
     assert_eq!((status, &reply["error"]), (413, &json!("body_too_large")));
     assert_nothing_landed(client);
     assert_eq!(
@@ -572,7 +564,7 @@ async fn a_malformed_json_content_type_is_a_bad_request() {
 // obligation: surface-provides.Consuming
 fn lease_body_limit(client: &Client) {
     let path = "/leases/00000000-0000-0000-0000-000000000001/ack";
-    let body = json!({"consumer_id": "c1", "record_key": "k"}).to_string();
+    let body = json!({"consumer_id": "c1", "pocket_key": "a", "record_key": "k"}).to_string();
     let (status, reply) = client.send("POST", path, Some(&padded(&body, BODY_CAP + 1)));
     assert_eq!(
         (status, &reply["error"]),
@@ -614,7 +606,7 @@ fn out_of_range_ranks(client: &Client) {
     // Fresh pocket: every invalid rank is refused and creates nothing.
     for raw in BAD_RANKS {
         let body = format!(r#"{{"rank": {raw}, "payload": "b2s="}}"#);
-        assert_bad_rank(&client.send("PUT", "/pockets/a/records/k", Some(&body)));
+        assert_bad_rank(&client.send("PUT", "/records/a/k", Some(&body)));
     }
     assert_nothing_landed(client);
 
@@ -633,7 +625,7 @@ fn out_of_range_ranks(client: &Client) {
     // Precedence: rank deserialization runs before base64 validation on both routes.
     let put_prec = client.send(
         "PUT",
-        "/pockets/a/records/k",
+        "/records/a/k",
         Some(r#"{"rank": 9223372036854775808, "payload": "not-base64!!!"}"#),
     );
     assert_bad_rank(&put_prec);
@@ -658,7 +650,7 @@ fn out_of_range_ranks(client: &Client) {
     );
     for raw in BAD_RANKS {
         let body = format!(r#"{{"rank": {raw}, "payload": "bmV3"}}"#);
-        assert_bad_rank(&client.send("PUT", "/pockets/a/records/k", Some(&body)));
+        assert_bad_rank(&client.send("PUT", "/records/a/k", Some(&body)));
     }
     let (status, batch) = client.pull("c1");
     assert_eq!(status, 200);
@@ -673,8 +665,10 @@ async fn out_of_range_and_non_integer_ranks_are_refused_with_bad_request() {
 // Every request body is a JSON object (T72): a positional array form of a valid
 // publish body answers 400 `bad_request` and stores nothing.
 fn publish_array_body(client: &Client) {
-    let reply = client.send("PUT", "/pockets/a/records/k", Some(r#"[1, "dg=="]"#));
+    let reply = client.send("PUT", "/records/a/k", Some(r#"[1, "dg=="]"#));
     assert_refused(&reply, 400, "bad_request", "expected a JSON object");
+    let empty_tail = client.send("PUT", "/records/", Some(r#"[1, "dg=="]"#));
+    assert_refused(&empty_tail, 400, "bad_request", "expected a JSON object");
     assert_nothing_landed(client);
 }
 
@@ -778,7 +772,7 @@ fn lease_action_array_body(client: &Client, action: &str, body: &Value) {
 }
 
 fn ack_array_body(client: &Client) {
-    lease_action_array_body(client, "ack", &json!(["c1", "k"]));
+    lease_action_array_body(client, "ack", &json!(["c1", "a", "k"]));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -787,7 +781,7 @@ async fn an_ack_with_an_array_body_is_bad_request_and_changes_nothing() {
 }
 
 fn nack_array_body(client: &Client) {
-    lease_action_array_body(client, "nack", &json!(["c1", "k"]));
+    lease_action_array_body(client, "nack", &json!(["c1", "a", "k"]));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -819,11 +813,7 @@ async fn a_release_with_an_array_body_is_bad_request_and_changes_nothing() {
 fn array_body_over_cap(client: &Client) {
     let put = r#"[1,"eA=="]"#;
     assert_refused(
-        &client.send(
-            "PUT",
-            "/pockets/a/records/k",
-            Some(&padded(put, BODY_CAP + 1)),
-        ),
+        &client.send("PUT", "/records/a/k", Some(&padded(put, BODY_CAP + 1))),
         413,
         "body_too_large",
         "limit of 368 bytes",
@@ -840,7 +830,7 @@ fn array_body_over_cap(client: &Client) {
     assert!(reply.starts_with("HTTP/1.1 413"), "{reply}");
     assert!(reply.contains(r#""error":"body_too_large""#), "{reply}");
     assert_refused(
-        &client.send("PUT", "/pockets/a/records/k", Some(&padded(put, BODY_CAP))),
+        &client.send("PUT", "/records/a/k", Some(&padded(put, BODY_CAP))),
         400,
         "bad_request",
         "expected a JSON object",
@@ -859,7 +849,7 @@ async fn an_array_body_over_the_cap_is_still_body_too_large() {
 fn object_body_strictness(client: &Client) {
     let dup_publish = client.send(
         "PUT",
-        "/pockets/a/records/k",
+        "/records/a/k",
         Some(r#"{"rank":1,"rank":2,"payload":"dg=="}"#),
     );
     assert_refused(&dup_publish, 400, "bad_request", "duplicate field `rank`");
@@ -870,7 +860,7 @@ fn object_body_strictness(client: &Client) {
     assert_refused(&dup_batch, 400, "bad_request", "duplicate field `rank`");
     let trailing = client.send(
         "PUT",
-        "/pockets/a/records/k",
+        "/records/a/k",
         Some(r#"{"rank":1,"payload":"dg=="} true"#),
     );
     assert_refused(&trailing, 400, "bad_request", "trailing characters");

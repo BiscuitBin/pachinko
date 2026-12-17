@@ -3,38 +3,92 @@
 
 use std::fmt;
 
-use crate::ids::{LeaseId, Rank, RecordKey};
+use crate::ids::{LeaseId, PocketKey, Rank, RecordKey, validate_record_name};
 use crate::timestamp::Timestamp;
+
+/// Describes why `(pocket_key, record_key)` fails `validate_record_name`, for
+/// `PublishError::InvalidRecordName`'s `Display` output.
+fn invalid_name_reason(pocket_key: &PocketKey, record_key: &RecordKey) -> String {
+    match validate_record_name(pocket_key.as_str(), record_key.as_str()) {
+        Ok(()) => String::from("does not satisfy the record-name rules"),
+        Err(error) => error.to_string(),
+    }
+}
 
 /// A refused publish. A refused publish changes nothing.
 ///
 /// ```
-/// use libpachinko::{PublishError, Rank, RecordKey};
+/// use libpachinko::{PocketKey, PublishError, Rank, RecordKey};
 ///
-/// let error = PublishError::EqualRank { key: RecordKey::new("k1"), rank: Rank::new(7) };
-/// assert!(error.to_string().starts_with("rank 7 equals the stored rank of k1;"));
+/// let error = PublishError::EqualRank {
+///     pocket_key: PocketKey::new("pk"),
+///     key: RecordKey::new("k1"),
+///     rank: Rank::new(7),
+/// };
+/// assert!(
+///     error
+///         .to_string()
+///         .starts_with("rank 7 equals the stored rank of record \"k1\" in pocket \"pk\";")
+/// );
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum PublishError {
+    /// The `(pocket_key, record_key)` pair breaks `valid_record_name`
+    /// (`PublishRefusals` on `Publishing`, decision 0030). Checked after
+    /// `RankOutOfRange` and before `EqualRank`, without reading the clock;
+    /// nothing changes.
+    ///
+    /// ```
+    /// use libpachinko::{PocketKey, PublishError, RecordKey};
+    ///
+    /// let error = PublishError::InvalidRecordName {
+    ///     pocket_key: PocketKey::new("a"),
+    ///     record_key: RecordKey::new("b/c"),
+    /// };
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "invalid record name (pocket \"a\", record \"b/c\"): record key must not contain '/'"
+    /// );
+    /// ```
+    #[error(
+        "invalid record name (pocket {:?}, record {:?}): {}",
+        pocket_key.as_str(),
+        record_key.as_str(),
+        invalid_name_reason(pocket_key, record_key)
+    )]
+    InvalidRecordName {
+        /// The pocket key published.
+        pocket_key: PocketKey,
+        /// The record key published.
+        record_key: RecordKey,
+    },
     /// The rank equals the stored record's, whatever its payload (`PublishRefusals`
     /// on `Publishing`). No publish rule covers it, so the publish is refused and
     /// changes nothing.
     ///
     /// ```
-    /// use libpachinko::{PublishError, Rank, RecordKey};
+    /// use libpachinko::{PocketKey, PublishError, Rank, RecordKey};
     ///
-    /// let error = PublishError::EqualRank { key: RecordKey::new("k"), rank: Rank::new(2) };
+    /// let error = PublishError::EqualRank {
+    ///     pocket_key: PocketKey::new("pk"),
+    ///     key: RecordKey::new("k"),
+    ///     rank: Rank::new(2),
+    /// };
     /// assert_eq!(
     ///     error.to_string(),
-    ///     "rank 2 equals the stored rank of k; a publish at the stored rank is rejected and changes nothing"
+    ///     "rank 2 equals the stored rank of record \"k\" in pocket \"pk\"; a publish at the stored rank is rejected and changes nothing"
     /// );
     /// ```
     #[error(
-        "rank {rank} equals the stored rank of {key}; a publish at the stored rank is \
-        rejected and changes nothing"
+        "rank {rank} equals the stored rank of record {:?} in pocket {:?}; a publish at the \
+        stored rank is rejected and changes nothing",
+        key.as_str(),
+        pocket_key.as_str()
     )]
     EqualRank {
+        /// The pocket key published.
+        pocket_key: PocketKey,
         /// The record key published.
         key: RecordKey,
         /// The rank both the stored record and the publish carry.
@@ -170,35 +224,63 @@ pub enum LeaseActionError {
     /// ```
     #[error("lease {0} is not this consumer's")]
     LeaseNotYours(LeaseId),
-    /// An ack or nack named a record key the lease's pocket does not hold.
+    /// An ack or nack named a `(pocket_key, record_key)` pair the lease does not
+    /// hold: either `pocket_key` is not the lease's pocket, or the lease does not
+    /// hold `record_key` in that pocket.
     ///
     /// ```
-    /// use libpachinko::{ConsumerId, LeaseActionError, PullOutcome, RecordKey};
+    /// use libpachinko::{ConsumerId, LeaseActionError, PocketKey, PullOutcome, RecordKey};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, Payload, PocketKey, Publication, Queue, Rank};
+    /// # use libpachinko::{Config, Payload, Publication, Queue, Rank};
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
     /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
     /// # queue.publish(publication).unwrap();
     /// let holder = ConsumerId::new("holder");
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&holder, 1) else { panic!() };
-    /// let error = queue.nack(&holder, lease, &RecordKey::new("other")).unwrap_err();
-    /// assert_eq!(error, LeaseActionError::RecordNotHeld(RecordKey::new("other")));
-    /// assert_eq!(error.to_string(), "record other is not held under this lease");
+    /// let pk = PocketKey::new("pk");
+    /// let other = RecordKey::new("other");
+    /// let error = queue.nack(&holder, lease, &pk, &other).unwrap_err();
+    /// assert_eq!(error, LeaseActionError::RecordNotHeld { pocket_key: pk, record_key: other });
+    /// assert_eq!(error.to_string(), "record \"other\" in pocket \"pk\" is not held under this lease");
     /// ```
-    #[error("record {0} is not held under this lease")]
-    RecordNotHeld(RecordKey),
-    /// An ack named a record already nacked under the lease, or a nack one already
-    /// acked: the first mark stands. Checked after `RecordNotHeld`.
+    #[error(
+        "record {:?} in pocket {:?} is not held under this lease",
+        record_key.as_str(),
+        pocket_key.as_str()
+    )]
+    RecordNotHeld {
+        /// The submitted pocket key.
+        pocket_key: PocketKey,
+        /// The submitted record key.
+        record_key: RecordKey,
+    },
+    /// An ack named a held record already nacked under the lease, or a nack one
+    /// already acked: the first mark stands. Checked after `RecordNotHeld`.
     ///
     /// ```
-    /// use libpachinko::{LeaseActionError, RecordKey};
+    /// use libpachinko::{LeaseActionError, PocketKey, RecordKey};
     ///
-    /// let error = LeaseActionError::MarkConflict(RecordKey::new("k"));
-    /// assert_eq!(error.to_string(), "record k is already marked the other way under this lease");
+    /// let error = LeaseActionError::MarkConflict {
+    ///     pocket_key: PocketKey::new("pk"),
+    ///     record_key: RecordKey::new("k"),
+    /// };
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "record \"k\" in pocket \"pk\" is already marked the other way under this lease"
+    /// );
     /// ```
-    #[error("record {0} is already marked the other way under this lease")]
-    MarkConflict(RecordKey),
+    #[error(
+        "record {:?} in pocket {:?} is already marked the other way under this lease",
+        record_key.as_str(),
+        pocket_key.as_str()
+    )]
+    MarkConflict {
+        /// The pocket key holding the record.
+        pocket_key: PocketKey,
+        /// The record key already marked the other way.
+        record_key: RecordKey,
+    },
 }
 
 /// A configuration bound `StartDeployment` requires, in the order
@@ -347,13 +429,13 @@ mod tests {
         ConfigBound, ConfigError, ConfigViolations, LeaseActionError, LeaseIdError, PublishError,
         PullError,
     };
-    use crate::ids::{LeaseId, Rank, RecordKey};
+    use crate::ids::{LeaseId, PocketKey, Rank, RecordKey};
     use crate::timestamp::Timestamp;
 
     fn assert_invariant_3_copy<T: Clone + Copy + Debug + Send + Sync + 'static>() {}
 
     #[test]
-    fn every_variant_says_what_was_refused() {
+    fn every_pull_and_lease_id_variant_says_what_was_refused() {
         let ab = LeaseId::from_u128(0xab);
         let cases = [
             (
@@ -384,31 +466,111 @@ mod tests {
                 "no lease id for the claim: the lease-id source returned \
                 00000000-0000-0000-0000-0000000000ab, which is not a version 7 UUID",
             ),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(text, expected);
+        }
+    }
+
+    #[test]
+    fn every_publish_and_lease_action_variant_says_what_was_refused() {
+        let ab = LeaseId::from_u128(0xab);
+        let cases = [
             (
                 LeaseActionError::LeaseNotYours(ab).to_string(),
                 "lease 00000000-0000-0000-0000-0000000000ab is not this consumer's",
             ),
             (
-                LeaseActionError::RecordNotHeld(RecordKey::new("k")).to_string(),
-                "record k is not held under this lease",
+                LeaseActionError::RecordNotHeld {
+                    pocket_key: PocketKey::new("pk"),
+                    record_key: RecordKey::new("k"),
+                }
+                .to_string(),
+                "record \"k\" in pocket \"pk\" is not held under this lease",
             ),
             (
-                LeaseActionError::MarkConflict(RecordKey::new("k")).to_string(),
-                "record k is already marked the other way under this lease",
+                LeaseActionError::MarkConflict {
+                    pocket_key: PocketKey::new("pk"),
+                    record_key: RecordKey::new("k"),
+                }
+                .to_string(),
+                "record \"k\" in pocket \"pk\" is already marked the other way under this lease",
+            ),
+            (
+                PublishError::InvalidRecordName {
+                    pocket_key: PocketKey::new("a"),
+                    record_key: RecordKey::new("b/c"),
+                }
+                .to_string(),
+                "invalid record name (pocket \"a\", record \"b/c\"): record key must not contain '/'",
+            ),
+            (
+                PublishError::InvalidRecordName {
+                    pocket_key: PocketKey::new("a"),
+                    record_key: RecordKey::new("k"),
+                }
+                .to_string(),
+                "invalid record name (pocket \"a\", record \"k\"): does not satisfy the record-name rules",
             ),
         ];
         for (text, expected) in cases {
             assert_eq!(text, expected);
         }
         let equal = PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("k"),
             rank: Rank::new(2),
         };
         assert!(
             equal
                 .to_string()
-                .starts_with("rank 2 equals the stored rank of k;")
+                .starts_with("rank 2 equals the stored rank of record \"k\" in pocket \"pk\";")
         );
+    }
+
+    #[test]
+    fn two_key_refusals_quote_keys_separately_without_joining_with_slash() {
+        let invalid_ab_c = PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new("a/b"),
+            record_key: RecordKey::new("c"),
+        };
+        let invalid_a_bc = PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new("a"),
+            record_key: RecordKey::new("b/c"),
+        };
+        assert_ne!(invalid_ab_c.to_string(), invalid_a_bc.to_string());
+
+        let not_held_ab_c = LeaseActionError::RecordNotHeld {
+            pocket_key: PocketKey::new("a/b"),
+            record_key: RecordKey::new("c"),
+        };
+        let not_held_a_bc = LeaseActionError::RecordNotHeld {
+            pocket_key: PocketKey::new("a"),
+            record_key: RecordKey::new("b/c"),
+        };
+        assert_ne!(not_held_ab_c.to_string(), not_held_a_bc.to_string());
+
+        let conflict_ab_c = LeaseActionError::MarkConflict {
+            pocket_key: PocketKey::new("a/b"),
+            record_key: RecordKey::new("c"),
+        };
+        let conflict_a_bc = LeaseActionError::MarkConflict {
+            pocket_key: PocketKey::new("a"),
+            record_key: RecordKey::new("b/c"),
+        };
+        assert_ne!(conflict_ab_c.to_string(), conflict_a_bc.to_string());
+
+        let equal_ab_c = PublishError::EqualRank {
+            pocket_key: PocketKey::new("a/b"),
+            key: RecordKey::new("c"),
+            rank: Rank::new(1),
+        };
+        let equal_a_bc = PublishError::EqualRank {
+            pocket_key: PocketKey::new("a"),
+            key: RecordKey::new("b/c"),
+            rank: Rank::new(1),
+        };
+        assert_ne!(equal_ab_c.to_string(), equal_a_bc.to_string());
     }
 
     #[test]

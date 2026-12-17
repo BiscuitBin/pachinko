@@ -133,7 +133,7 @@ class FirstUseTest(unittest.TestCase):
         self.assertEqual(queued_pockets, ["b"], "the second caller claimed nothing")
         self.assertEqual(check(state), ())
         self.assertEqual(
-            queue.ack("shared", first.lease, "a1"),
+            queue.ack("shared", first.lease, "a", "a1"),
             T0 + 400 + LEASE_TTL,
             "either caller acks what the other was handed",
         )

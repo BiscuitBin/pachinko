@@ -299,13 +299,13 @@ class Queue:
 
     # Ack and nack --------------------------------------------------------
 
-    def ack(self, consumer_id: str, lease_id: int, record_key: str) -> Timestamp:
-        """`Ack(consumer, lease, record_key)`, naming the lease by its id; answers the new `expires_at`."""
-        return self._apply(settle.ACK, settle.Ack(consumer_id, lease_id, record_key))
+    def ack(self, consumer_id: str, lease_id: int, pocket_key: str, record_key: str) -> Timestamp:
+        """`Ack(consumer, lease, pocket_key, record_key)`, naming the lease by its id; answers the new `expires_at`."""
+        return self._apply(settle.ACK, settle.Ack(consumer_id, lease_id, pocket_key, record_key))
 
-    def nack(self, consumer_id: str, lease_id: int, record_key: str) -> Timestamp:
-        """`Nack(consumer, lease, record_key)`, naming the lease by its id; answers the new `expires_at`."""
-        return self._apply(settle.NACK, settle.Nack(consumer_id, lease_id, record_key))
+    def nack(self, consumer_id: str, lease_id: int, pocket_key: str, record_key: str) -> Timestamp:
+        """`Nack(consumer, lease, pocket_key, record_key)`, naming the lease by its id; answers the new `expires_at`."""
+        return self._apply(settle.NACK, settle.Nack(consumer_id, lease_id, pocket_key, record_key))
 
     # Renew and release ---------------------------------------------------
 

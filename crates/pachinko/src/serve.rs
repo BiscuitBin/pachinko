@@ -434,7 +434,7 @@ mod tests {
     /// server closing it.
     fn publish_head() -> String {
         format!(
-            "PUT /pockets/a/records/k HTTP/1.1\r\nhost: test\r\n\
+            "PUT /records/a/k HTTP/1.1\r\nhost: test\r\n\
 content-type: application/json\r\ncontent-length: {}\r\n\
 expect: 100-continue\r\n\r\n",
             PUBLISH.len()

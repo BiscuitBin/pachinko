@@ -84,11 +84,26 @@ pub(crate) enum LeaseChoice {
     Never,
 }
 
+/// Which pocket an ack or nack names.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PocketChoice {
+    /// The lease's pocket when active, or `POCKETS[0]` when not.
+    Lease,
+    /// Any pocket from `POCKETS`, whether or not it matches the lease's pocket.
+    Any(u8),
+}
+
 /// One step of the walk; the indices pick from the small domains above.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum WalkStep {
     Publish {
         tag: u8,
+        pocket: u8,
+        key: u8,
+        rank: i64,
+    },
+    /// Publish with an invalid record name (`InvalidRecordName`), never changing state.
+    PublishInvalid {
         pocket: u8,
         key: u8,
         rank: i64,
@@ -100,11 +115,13 @@ pub(crate) enum WalkStep {
     Ack {
         consumer: u8,
         lease: LeaseChoice,
+        pocket: PocketChoice,
         key: u8,
     },
     Nack {
         consumer: u8,
         lease: LeaseChoice,
+        pocket: PocketChoice,
         key: u8,
     },
     Renew {
@@ -129,16 +146,26 @@ fn lease_choice() -> impl Strategy<Value = LeaseChoice> {
     ]
 }
 
+fn pocket_choice() -> impl Strategy<Value = PocketChoice> {
+    prop_oneof![
+        4 => Just(PocketChoice::Lease),
+        1 => (0..3_u8).prop_map(PocketChoice::Any),
+    ]
+}
+
 fn step() -> impl Strategy<Value = WalkStep> {
     prop_oneof![
         10 => (0..2_u8, 0..3_u8, 0..3_u8, 0..4_i64).prop_map(|(tag, pocket, key, rank)| {
             WalkStep::Publish { tag, pocket, key, rank }
         }),
+        1 => (0..3_u8, 0..3_u8, 0..4_i64).prop_map(|(pocket, key, rank)| {
+            WalkStep::PublishInvalid { pocket, key, rank }
+        }),
         7 => (0..3_u8, -1..=3_i64).prop_map(|(consumer, limit)| WalkStep::Pull { consumer, limit }),
-        5 => (0..3_u8, lease_choice(), 0..3_u8)
-            .prop_map(|(consumer, lease, key)| WalkStep::Ack { consumer, lease, key }),
-        4 => (0..3_u8, lease_choice(), 0..3_u8)
-            .prop_map(|(consumer, lease, key)| WalkStep::Nack { consumer, lease, key }),
+        5 => (0..3_u8, lease_choice(), pocket_choice(), 0..3_u8)
+            .prop_map(|(consumer, lease, pocket, key)| WalkStep::Ack { consumer, lease, pocket, key }),
+        4 => (0..3_u8, lease_choice(), pocket_choice(), 0..3_u8)
+            .prop_map(|(consumer, lease, pocket, key)| WalkStep::Nack { consumer, lease, pocket, key }),
         1 => (0..3_u8, lease_choice()).prop_map(|(consumer, lease)| WalkStep::Renew { consumer, lease }),
         3 => (0..3_u8, lease_choice()).prop_map(|(consumer, lease)| WalkStep::Release { consumer, lease }),
         6 => (0..=FORWARD_MILLIS).prop_map(WalkStep::Advance),
@@ -258,6 +285,7 @@ impl<'w> Turn<'w> {
 fn publish_label(got: &Result<PublishOutcome, PublishError>) -> String {
     match got {
         Ok(outcome) => format!("{outcome:?}"),
+        Err(PublishError::InvalidRecordName { .. }) => "InvalidRecordName".to_owned(),
         Err(PublishError::EqualRank { .. }) => "EqualRank".to_owned(),
         Err(other) => format!("{other:?}"),
     }
@@ -268,10 +296,39 @@ fn action_label<T: std::fmt::Debug>(got: &Result<T, LeaseActionError>) -> String
         Ok(outcome) => format!("{outcome:?}"),
         Err(LeaseActionError::LeaseNotActive(_)) => "LeaseNotActive".to_owned(),
         Err(LeaseActionError::LeaseNotYours(_)) => "LeaseNotYours".to_owned(),
-        Err(LeaseActionError::RecordNotHeld(_)) => "RecordNotHeld".to_owned(),
-        Err(LeaseActionError::MarkConflict(_)) => "MarkConflict".to_owned(),
+        Err(LeaseActionError::RecordNotHeld { .. }) => "RecordNotHeld".to_owned(),
+        Err(LeaseActionError::MarkConflict { .. }) => "MarkConflict".to_owned(),
         Err(other) => format!("{other:?}"),
     }
+}
+
+const INVALID_POCKETS: [&str; 3] = ["", "a//b", "a/."];
+const INVALID_KEYS: [&str; 3] = ["", "a/b", ".."];
+
+fn publish_invalid<R: PocketRecords, C: Clock, L: LeaseIds>(
+    queue: &mut Queue<R, C, L>,
+    turn: &mut Turn<'_>,
+    (pocket, key, rank): (u8, u8, i64),
+) {
+    let (pocket_key, record_key) = if rank % 2 == 0 {
+        (
+            PocketKey::new(INVALID_POCKETS[usize::from(pocket)]),
+            RecordKey::new(KEYS[usize::from(key)]),
+        )
+    } else {
+        (
+            PocketKey::new(POCKETS[usize::from(pocket)]),
+            RecordKey::new(INVALID_KEYS[usize::from(key)]),
+        )
+    };
+    let publication = Publication::new(pocket_key, record_key, Rank::new(rank), Payload::default());
+    let (now, ttl) = (turn.now, turn.config.superseded_ttl);
+    let (expected, revived) = turn.expected.publish(&publication, now, ttl);
+    let got = queue.publish(publication);
+    assert_eq!(got, expected, "publish invalid");
+    assert!(revived.is_none());
+    turn.reads = false;
+    turn.reach(format!("publish {}", publish_label(&got)));
 }
 
 fn publish<R: PocketRecords, C: Clock, L: LeaseIds>(
@@ -416,15 +473,22 @@ const fn batch_label(len: usize) -> &'static str {
 fn mark_held<R: PocketRecords, C: Clock, L: LeaseIds>(
     queue: &mut Queue<R, C, L>,
     turn: &mut Turn<'_>,
-    (mark, consumer, choice, key): (Mark, u8, LeaseChoice, u8),
+    (mark, consumer, choice, pocket_choice, key): (Mark, u8, LeaseChoice, PocketChoice, u8),
 ) {
     let consumer = ConsumerId::new(CONSUMERS[usize::from(consumer)]);
     let lease = turn.resolve(&consumer, choice);
+    let lease_view = turn.pre.leases.iter().find(|l| l.id == lease);
+    let pocket_key = match pocket_choice {
+        PocketChoice::Lease => lease_view.map_or_else(
+            || PocketKey::new(POCKETS[0]),
+            |active| active.pocket_key.clone(),
+        ),
+        PocketChoice::Any(index) => PocketKey::new(POCKETS[usize::from(index)]),
+    };
     let key = RecordKey::new(KEYS[usize::from(key)]);
     let late = turn.late(&consumer, lease);
-    let pocket = (turn.pre.leases.iter())
-        .find(|l| l.id == lease)
-        .and_then(|l| find_pocket(&turn.pre, &l.pocket_key));
+    let pocket = lease_view.and_then(|l| find_pocket(&turn.pre, &l.pocket_key));
+    let wrong_pocket = lease_view.is_some_and(|l| l.pocket_key != pocket_key);
     let counted = pocket.is_some_and(|p| p.consecutive_expiries > 0);
     let before = pocket
         .and_then(|p| held_status(p, &key))
@@ -432,12 +496,12 @@ fn mark_held<R: PocketRecords, C: Clock, L: LeaseIds>(
     let (now, config) = (turn.now, turn.config.clone());
     let expected = turn
         .expected
-        .mark((mark, &consumer, lease, &key), now, &config);
+        .mark((mark, &consumer, lease, (&pocket_key, &key)), now, &config);
     let nack = mark == Mark::Nacked;
     let got = if nack {
-        queue.nack(&consumer, lease, &key)
+        queue.nack(&consumer, lease, &pocket_key, &key)
     } else {
-        queue.ack(&consumer, lease, &key)
+        queue.ack(&consumer, lease, &pocket_key, &key)
     };
     let name = if nack { "nack" } else { "ack" };
     assert_eq!(got, expected, "{name}");
@@ -449,6 +513,9 @@ fn mark_held<R: PocketRecords, C: Clock, L: LeaseIds>(
         Err(_) => action_label(&got),
     };
     turn.reach(format!("{name} {label}"));
+    if wrong_pocket && matches!(got, Err(LeaseActionError::RecordNotHeld { .. })) {
+        turn.reach(format!("{name} wrong pocket RecordNotHeld"));
+    }
     if counted && first && turn.reads {
         turn.reach(format!("{name} resets a counted pocket"));
     }
@@ -577,20 +644,33 @@ fn run<R: InspectRecords, C: Clock, L: LeaseIds>(
         } => {
             publish(queue, &mut turn, (tag, pocket, key, rank));
         }
+        WalkStep::PublishInvalid { pocket, key, rank } => {
+            publish_invalid(queue, &mut turn, (pocket, key, rank));
+        }
         WalkStep::Pull { consumer, limit } => pull(queue, &mut turn, (consumer, limit)),
         WalkStep::Ack {
             consumer,
             lease,
+            pocket,
             key,
         } => {
-            mark_held(queue, &mut turn, (Mark::Acked, consumer, lease, key));
+            mark_held(
+                queue,
+                &mut turn,
+                (Mark::Acked, consumer, lease, pocket, key),
+            );
         }
         WalkStep::Nack {
             consumer,
             lease,
+            pocket,
             key,
         } => {
-            mark_held(queue, &mut turn, (Mark::Nacked, consumer, lease, key));
+            mark_held(
+                queue,
+                &mut turn,
+                (Mark::Nacked, consumer, lease, pocket, key),
+            );
         }
         WalkStep::Renew { consumer, lease } => renew(queue, &mut turn, (consumer, lease)),
         WalkStep::Release { consumer, lease } => release(queue, &mut turn, (consumer, lease)),

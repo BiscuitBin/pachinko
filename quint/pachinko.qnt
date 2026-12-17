@@ -23,17 +23,29 @@
 // records or the superseded queue, so none refuses a publish for capacity. That
 // is shown by reading the four guards, not by a property.
 //
+// The record-name grammar (`valid_record_name` and `valid_pocket_key` in
+// docs/specs/pachinko.allium, decision 0030) is abstracted: Quint has no UTF-8
+// byte-length or string-splitting operators, so `init` picks any validity
+// relation `validNames` over `tuples(pocketKeys, recordKeys)` that keeps the
+// one assumption `PocketKeyValid` needs — `(p, k)` valid implies `(p, "x")`
+// valid — and every step keeps it unchanged. The model checks the queue against
+// every such validity rule; the concrete grammar (UTF-8 encodability,
+// `/`-segment splitting, the 1,024-byte combined UTF-8 cap, NUL/CR/LF, `.` and
+// `..` segments, and no normalisation) and that assumption itself are checked
+// by `crates/libpachinko` and `double/`, and wire percent-encoding is checked
+// by `crates/pachinko`.
+//
 // Not yet modelled
 //
 // One line for each behaviour the Allium allows and the model lacks, with the
 // ticket that adds it. That ticket deletes the line.
 //
-// - Ack, nack and renew, their answers `Marked` and `Renewed` (see QM09 for `expires_at`), the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
-// - `DeadLetterRankInRange` (DeadLetter: `valid_rank(rank)`): the model has no dead-letter queue, so no property checks a dead letter's rank (QM06)
+// - Ack and nack (including their `pocket_key` argument, `pocket.key = pocket_key` and `RecordNotHeld` for a wrong pocket), renew, their answers `Marked` and `Renewed` (see QM09 for `expires_at`), the marks acked and nacked (a held record's mark is only ever unsettled), the dead-letter queue, and ConsumeAckedRecord and DeadLetterNackedRecord, which answer `Freed` for an acked and a nacked record (QM06)
+// - `DeadLetterRecordNameValid` (DeadLetter: `valid_record_name(pocket.key, key)`) and `DeadLetterRankInRange` (DeadLetter: `valid_rank(rank)`): the model has no dead-letter queue, so no property checks a dead letter's record name or rank (QM06)
 // - ReleaseIdlesEmptyPocket and ReviveIdlePocket: no release idles a pocket, no step answers `Released` with `FateIdle`, and no pocket is idle (QM06)
 // - The `PocketTouched` of PublishNewKey and Supersede, answered by ReviveIdlePocket: no pocket is idle, so no publish revives one (QM06)
 // - What `ending_records` holds: it is empty, so every release that a rule answers requeues its pocket (QM06 and QM07)
-// - DeferBehindHeldVersion: a publish in range above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `PublishOutcome.superseded` (QM07)
+// - DeferBehindHeldVersion: a publish in range with a valid record name above the stored rank onto a held key with nothing deferred is a step no rule answers, so it changes nothing and answers `NoAnswer` where the Allium defers it and answers `Published` with `PublishOutcome.superseded` (QM07)
 // - The held case of Supersede, a held record with a version already deferred: nothing is deferred, so Supersede has its queued case only (QM07)
 // - Deferral behind a held version, with SupersedeUnsettledHeldVersion, ConsumeAckedVersionQueueDeferred and DeadLetterNackedVersionQueueDeferred, which answer `Freed` where a newer version is deferred (QM07)
 // - The lapse, parking and its revival, and `consecutive_expiries`: no lease expires, and no pocket is parked (QM08)
@@ -153,14 +165,14 @@ module pachinko {
   // `Batch` names its lease by id and its pocket, with its records in the order
   // they were handed out (`expires_at` waits for the clock, QM09);
   // `NoPocketAvailable` and `NothingClaimed` name the consumer; `Released`
-  // carries the consumer, the lease's id and the pocket's fate; the four
-  // refusal variants (`RankOutOfRange`, `EqualRank`, `LeaseNotActive`,
-  // `LeaseNotYours`) carry the arguments that identify what was refused
-  // (decision 0025; `RecordNotHeld` and `MarkConflict` wait for ack and nack,
-  // QM06; `ConfigRefused` has no variant, since `init` is a successful start);
-  // `NoAnswer` answers a step no rule accepts that is not a refusal of this contract
-  // (`awaitsDeferBehindHeldVersion` before QM07 and unreachable restatement
-  // fallbacks).
+  // carries the consumer, the lease's id and the pocket's fate; the five
+  // refusal variants (`RankOutOfRange`, `InvalidRecordName`, `EqualRank`,
+  // `LeaseNotActive`, `LeaseNotYours`) carry the arguments that identify what
+  // was refused (decisions 0025 and 0030; `RecordNotHeld` and `MarkConflict`
+  // wait for ack and nack, QM06; `ConfigRefused` has no variant, since `init`
+  // is a successful start); `NoAnswer` answers a step no rule accepts that is
+  // not a refusal of this contract (`awaitsDeferBehindHeldVersion` before QM07
+  // and unreachable restatement fallbacks).
   type Answer =
     | NoAnswer
     | Published({ pocket_key: str, record_key: str, outcome: PublishOutcome })
@@ -169,11 +181,19 @@ module pachinko {
     | NothingClaimed({ consumer: str })
     | Released({ consumer: str, lease: int, pocket: PocketFate })
     | RankOutOfRange({ pocket_key: str, record_key: str, rank: int })
+    | InvalidRecordName({ pocket_key: str, record_key: str })
     | EqualRank({ pocket_key: str, record_key: str, rank: int })
     | LeaseNotActive({ consumer: str, lease: int })
     | LeaseNotYours({ consumer: str, lease: int })
 
   var state: State
+
+  // The validity relation: a rigid state variable (not a ghost — the publish
+  // guards and `publishRefusal` read it). `init` draws any relation over
+  // `tuples(pocketKeys, recordKeys)` that keeps the one assumption
+  // `PocketKeyValid` needs — `(p, k)` valid implies `(p, "x")` valid — and
+  // every step keeps `validNames' = validNames`.
+  var validNames: Set[(str, str)]
 
   // The ghosts. No guard and no effect on the state reads one.
   // `fired`: the rules the last step fired. `last`: the step taken. `answer`:
@@ -286,8 +306,22 @@ module pachinko {
   // creating the Queue; the zero-queue pre-state is implicit (decision 0022).
   // `qm05-zero-pull-batch.patch` sets `max_pull_batch = 0` and drops
   // `max_pull_batch >= 1` here to model a start rule that forgets a bound.
+  //
+  // `validNames` is drawn from the powerset of `tuples(pocketKeys, recordKeys)`
+  // and filtered to keep the one assumption `PocketKeyValid` needs: if `(p, k)`
+  // is valid then `(p, "x")` is valid (since `valid_pocket_key(p)` is
+  // `valid_record_name(p, "x")` in the Allium, and a publish of `(p, k)` opens
+  // pocket `p`). Any pair `(p, k)` kept in `validNames` has `(p, "x")` in
+  // `drawn`, and `(p, "x")` itself passes the filter, so `validNames` always
+  // keeps the assumption. Conversely, every subset `R` of
+  // `tuples(pocketKeys, recordKeys)` that already satisfies the assumption is a
+  // member of the powerset and a fixed point of the filter, so `init` reaches
+  // every lawful validity relation (all 125 over `pachinko_walk`'s 3 x 3 keys)
+  // with no dead start branch.
   action init = all {
     max_pull_batch >= 1,
+    nondet drawn = tuples(pocketKeys, recordKeys).powerset().oneOf()
+    validNames' = drawn.filter(n => drawn.contains((n._1, "x"))),
     state' = emptyDeployment,
     fired' = Set(),
     last' = StepInit,
@@ -307,12 +341,14 @@ module pachinko {
   // ---------------------------------------------------------------------------
 
   // Four of the five rules that share the trigger, with disjoint guards. Every
-  // Publish rule requires `valid_rank(rank)`, so a publish with a rank outside
-  // the signed 64-bit range (`-2^63` to `2^63 - 1`) is refused as
-  // `RankOutOfRange` and changes nothing (`PublishRefusals`). No rule covers
-  // rank = stored rank, so that publish is refused as `EqualRank` and changes
-  // nothing, whatever its payload (`PublishRefusals`). No guard reads the
-  // payload, so none takes the tag.
+  // Publish rule requires `valid_rank(rank)` first and
+  // `valid_record_name(pocket_key, record_key)` second, so a publish with a
+  // rank outside the signed 64-bit range (`-2^63` to `2^63 - 1`) is refused as
+  // `RankOutOfRange`, and one with a rank in range and an invalid record name
+  // is refused as `InvalidRecordName`, each changing nothing
+  // (`PublishRefusals`). No rule covers rank = stored rank, so that publish is
+  // refused as `EqualRank` and changes nothing, whatever its payload
+  // (`PublishRefusals`). No guard reads the payload, so none takes the tag.
 
   // The signed 64-bit integer rank bound (`valid_rank` in
   // docs/specs/pachinko.allium): -2^63 to 2^63 - 1.
@@ -324,18 +360,37 @@ module pachinko {
   pure def valid_rank(r: int): bool =
     if (minRank <= r) r <= maxRank else false
 
-  pure def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  // Every `(pocket_key, record_key)` pair `step` may publish.
+  pure val publishNames: Set[(str, str)] = tuples(pocketKeys, recordKeys)
+
+  // The record-name predicates (`valid_record_name` and `valid_pocket_key` in
+  // docs/specs/pachinko.allium, decision 0030), read from the rigid relation
+  // `validNames` chosen by `init`. `valid_pocket_key(p)` is defined by
+  // reference as `valid_record_name(p, "x")`, as in the Allium. Properties
+  // (`PublishAnsweredByOneRule`, `PublishRefusals_InvalidRecordName`,
+  // `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`) read
+  // `validNames` directly rather than calling either predicate, so a mutant on
+  // either cannot carry those properties with it.
+  def valid_record_name(p: str, k: str): bool = validNames.contains((p, k))
+
+  def valid_pocket_key(p: str): bool = valid_record_name(p, "x")
+
+  def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
+    // requires: valid_record_name(pocket_key, record_key)
+    valid_record_name(pocket_key, record_key),
     // requires: not exists Pocket{key: pocket_key}
     not(s.pockets.keys().contains(pocket_key)),
   }
 
-  pure def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  def guard_PublishNewKey(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
+    // requires: valid_record_name(pocket_key, record_key)
+    valid_record_name(pocket_key, record_key),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -343,10 +398,12 @@ module pachinko {
     not(s.records.keys().contains((pocket_key, record_key))),
   }
 
-  pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
+    // requires: valid_record_name(pocket_key, record_key)
+    valid_record_name(pocket_key, record_key),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -360,10 +417,12 @@ module pachinko {
     s.records.get((pocket_key, record_key)).status == RecordQueued,
   }
 
-  pure def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+  def guard_DropStalePublish(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     // when: Publish(queue, pocket_key, record_key, rank, payload)
     // requires: valid_rank(rank)
     valid_rank(rank),
+    // requires: valid_record_name(pocket_key, record_key)
+    valid_record_name(pocket_key, record_key),
     // let pocket = Pocket{key: pocket_key}
     // requires: exists pocket
     s.pockets.keys().contains(pocket_key),
@@ -380,12 +439,14 @@ module pachinko {
     { tag: tag, pocket: pocket, key: key, rank: rank }
 
   // The refusal for an unanswered Publish step (`PublishRefusals`):
-  // `RankOutOfRange` first, then `EqualRank`; `NoAnswer` for a publish no rule
-  // answers that is not a refusal of this contract (`awaitsDeferBehindHeldVersion`
-  // before QM07).
-  pure def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+  // `RankOutOfRange` first, then `InvalidRecordName`, then `EqualRank`;
+  // `NoAnswer` for a publish no rule answers that is not a refusal of this
+  // contract (`awaitsDeferBehindHeldVersion` before QM07).
+  def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
     if (not(valid_rank(rank)))
       RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+    else if (not(valid_record_name(pocket_key, record_key)))
+      InvalidRecordName({ pocket_key: pocket_key, record_key: record_key })
     else if (s.records.keys().contains((pocket_key, record_key))) {
       if (s.records.get((pocket_key, record_key)).rank == rank)
         EqualRank({ pocket_key: pocket_key, record_key: record_key, rank: rank })
@@ -753,26 +814,29 @@ module pachinko {
 
   // Every action over the whole of its domains, whatever the state holds, in an
   // instance that leaves no domain empty: every argument is chosen before any
-  // action, so an empty set leaves no step at all. The lease id is chosen from
-  // the ids of every lease in `state.leases` (active and ended) and one id
-  // never granted (`state.last_lease_id + 1`, guaranteed not a member of
-  // `state.leases` by `LeaseIdsBelowLast`, so it stands for every id never
-  // granted). `step` writes `last` from the arguments it chose, and `prev`; no
-  // action writes either.
+  // action, so an empty set leaves no step at all. A publish's `(pocket, key)`
+  // pair is drawn from `publishNames` (`tuples(pocketKeys, recordKeys)`). The
+  // lease id is chosen from the ids of every lease in `state.leases` (active
+  // and ended) and one id never granted (`state.last_lease_id + 1`, guaranteed
+  // not a member of `state.leases` by `LeaseIdsBelowLast`, so it stands for
+  // every id never granted). `step` keeps the rigid validity relation
+  // `validNames` unchanged and writes `last` from the arguments it chose, and
+  // `prev`; no action writes any of the three.
   action step = {
     nondet tag = payloadTags.oneOf()
     nondet consumer = consumerIds.oneOf()
-    nondet pocket = pocketKeys.oneOf()
-    nondet key = recordKeys.oneOf()
+    nondet name = publishNames.oneOf()
+    val pocket = name._1
+    val key = name._2
     nondet rank = ranks.oneOf()
     nondet limit = pullLimits.oneOf()
     nondet lease_index = state.leases.indices().union(Set(state.leases.length())).oneOf()
     val lease = if (lease_index < state.leases.length()) state.leases[lease_index].id else state.last_lease_id + 1
-    any {
+    all { validNames' = validNames, any {
       all { publish(tag, pocket, key, rank), last' = StepPublish({ tag: tag, pocket: pocket, key: key, rank: rank }), prev' = state },
       all { pull(consumer, limit), last' = StepPull({ consumer: consumer, limit: limit }), prev' = state },
       all { release(consumer, lease), last' = StepRelease({ consumer: consumer, lease: lease }), prev' = state },
-    }
+    } }
   }
 
   // ---------------------------------------------------------------------------
@@ -1351,7 +1415,7 @@ module pachinko {
   // ---------------------------------------------------------------------------
 
   // Whether `rule` answers the step `taken` in the state `s`.
-  pure def answers(rule: Rule, s: State, taken: Step): bool =
+  def answers(rule: Rule, s: State, taken: Step): bool =
     match taken {
       | StepInit => false
       | StepPublish(p) => or {
@@ -1417,10 +1481,11 @@ module pachinko {
   val FiredMatchesGuards =
     if (fired.subseteq(rules)) rules.forall(rule => fired.contains(rule) iff (answers(rule, prev, last) or chained(rule))) else false
 
-  // The publish DeferBehindHeldVersion answers: valid_rank, above the stored
-  // rank, onto a held record with nothing deferred. The model has no rule for
-  // it yet, so no rule answers that publish. QM07 adds the rule and deletes
-  // this definition.
+  // The publish DeferBehindHeldVersion answers: valid_rank, valid_record_name
+  // (already implied by membership in `s.records`), above the stored rank,
+  // onto a held record with nothing deferred. The model has no rule for it
+  // yet, so no rule answers that publish. QM07 adds the rule and deletes this
+  // definition.
   pure def awaitsDeferBehindHeldVersion(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
     valid_rank(rank),
     s.records.keys().contains((pocket_key, record_key)),
@@ -1432,7 +1497,7 @@ module pachinko {
   }
 
   // A step no rule answers changes nothing and hands back either one of the
-  // four refusals in reach, or `NoAnswer` only on `StepInit` or a
+  // five refusals in reach, or `NoAnswer` only on `StepInit` or a
   // `StepPublish` waiting for `DeferBehindHeldVersion` (never on `StepPull`
   // or `StepRelease`, and never a success answer). QM07 removes the deferral
   // case.
@@ -1448,6 +1513,7 @@ module pachinko {
               | StepRelease(taken) => false
             }
         | RankOutOfRange(r) => true
+        | InvalidRecordName(r) => true
         | EqualRank(r) => true
         | LeaseNotActive(r) => true
         | LeaseNotYours(r) => true
@@ -1497,9 +1563,10 @@ module pachinko {
 
   // PublishRefusals, for RankOutOfRange: a publish whose rank is outside the
   // signed 64-bit range is answered by no rule and hands back RankOutOfRange
-  // with the publish's pocket key, record key and rank, and nothing else hands
-  // back RankOutOfRange. Read from `last`, `fired` and `answer`, through no
-  // `guard_` definition and not through `publishRefusal`.
+  // with the publish's pocket key, record key and rank (even when its record
+  // name is also invalid: RankOutOfRange precedes InvalidRecordName), and
+  // nothing else hands back RankOutOfRange. Read from `last`, `fired` and
+  // `answer`, through no `guard_` definition and not through `publishRefusal`.
   val PublishRefusals_RankOutOfRange =
     match last {
       | StepPublish(taken) => {
@@ -1521,14 +1588,17 @@ module pachinko {
     }
 
   // Part of NeverRefusedForCapacity. In any state, a publish with a rank in
-  // range is answered by exactly one publish rule, unless the pocket has a
-  // record of that key at that rank, or DeferBehindHeldVersion would answer
-  // it: then by none; a publish whose rank is out of range is answered by
-  // none. It counts guards in the state, whatever step was taken, and reads no
-  // ghost. No guard reads the payload, so the count is taken over the pocket
-  // key, the record key and the rank.
+  // range and a valid record name is answered by exactly one publish rule,
+  // unless the pocket has a record of that key at that rank, or
+  // DeferBehindHeldVersion would answer it: then by none; a publish whose rank
+  // is out of range or whose record name is invalid is answered by none. It
+  // counts guards in the state, whatever step was taken, and reads no ghost.
+  // No guard reads the payload, so the count is taken over `publishNames` and
+  // `ranks`.
   val PublishAnsweredByOneRule =
-    pocketKeys.forall(pocket_key => recordKeys.forall(record_key => ranks.forall(rank => {
+    publishNames.forall(name => ranks.forall(rank => {
+      val pocket_key = name._1
+      val record_key = name._2
       val answering =
         (if (guard_PublishIntoNewPocket(state, pocket_key, record_key, rank)) 1 else 0) +
         (if (guard_PublishNewKey(state, pocket_key, record_key, rank)) 1 else 0) +
@@ -1538,12 +1608,18 @@ module pachinko {
         state.records.keys().contains((pocket_key, record_key)),
         state.records.get((pocket_key, record_key)).rank == rank,
       }
-      // Stated directly by the signed 64-bit decimal bounds, through no
-      // `valid_rank`, `minRank` or `maxRank`, so a mutant on `valid_rank`
-      // (such as refusing an endpoint) is caught here.
+      // Stated directly by the signed 64-bit decimal bounds and membership in
+      // `validNames`, through no `valid_rank`, `minRank`, `maxRank` or
+      // `valid_record_name`, so a mutant on `valid_rank` or
+      // `valid_record_name` (such as refusing an endpoint or a valid name) is
+      // caught here. The temporary `awaitsDeferBehindHeldVersion` exception
+      // below still shares `valid_rank` (deleted when QM07 adds
+      // DeferBehindHeldVersion); a mutant on `valid_rank` is still caught on a
+      // publish of a valid name onto a key no lease holds (in state 0 already).
       val outOfRange = rank < -9223372036854775808 or rank > 9223372036854775807
-      answering == (if (outOfRange or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
-    })))
+      val badName = not(validNames.contains(name))
+      answering == (if (outOfRange or badName or atStoredRank or awaitsDeferBehindHeldVersion(state, pocket_key, record_key, rank)) 0 else 1)
+    }))
 
   // Part of OldestSlotNewestPayload. A record that is queued before a step and
   // queued after it has the same position in both.
@@ -1561,7 +1637,9 @@ module pachinko {
   // superseded; if the step is an in-range publish of its key below the rank
   // it had, the published version is among them with reason stale; and if that
   // in-range publish is above the rank it had, the version it had before is
-  // among them with reason superseded.
+  // among them with reason superseded. Because `r` is already in
+  // `prev.records`, `(taken.pocket, taken.key) == r` already carries a valid
+  // record name, so this property reads no `valid_record_name`.
   val ShedVersionIsQueued =
     prev.records.keys().forall(r => prev.records.get(r).status == RecordQueued implies {
       val before = prev.records.get(r)
@@ -1761,8 +1839,8 @@ module pachinko {
     }
 
   // "an ack or a nack under that lease sets a mark": the step is an ack or a
-  // nack that names that lease and that key, sent with the lease's consumer
-  // id. `Step` has neither yet, so no step is one (QM06).
+  // nack that names that lease, its pocket and that key, sent with the lease's
+  // consumer id. `Step` has neither yet, so no step is one (QM06).
   def ownMark(lease: int, record_key: str): bool =
     false
 
@@ -1839,15 +1917,19 @@ module pachinko {
     state.leases.indices().forall(l => if (heldSetKept(l)) heldSetGrowsByPull(l) else false)
 
   // ---------------------------------------------------------------------------
-  // Named refusals (appended to keep the existing 44 properties' shard positions)
+  // Named refusals and record names (appended to keep earlier shard positions)
   // ---------------------------------------------------------------------------
 
   // PublishRefusals, for EqualRank: a publish whose rank is in the signed
   // 64-bit range and equals the stored rank of that pocket and key is answered
   // by no rule and hands back EqualRank with the publish's pocket key, record
   // key and rank, and nothing else hands back EqualRank (so a deferral step
-  // awaiting QM07 cannot carry it). Read from `prev`, `last`, `fired` and
-  // `answer`, through no `guard_` definition and not through `publishRefusal`.
+  // awaiting QM07 cannot carry it). Because every stored record in
+  // `prev.records` already has a valid record name (`RecordNameValid`), no
+  // reachable state has both an invalid name and an equal stored rank, so the
+  // model does not claim to prove InvalidRecordName before EqualRank. Read from
+  // `prev`, `last`, `fired` and `answer`, through no `guard_` definition and
+  // not through `publishRefusal`.
   val PublishRefusals_EqualRank =
     match last {
       | StepPublish(taken) => {
@@ -1931,6 +2013,63 @@ module pachinko {
           }
     }
 
+  // PublishRefusals, for InvalidRecordName: a publish whose rank is in the
+  // signed 64-bit range and whose record name is invalid (not in `validNames`)
+  // is answered by no rule and hands back InvalidRecordName with the publish's
+  // pocket key and record key, and nothing else hands back InvalidRecordName.
+  // When a publish has both an out-of-range rank and an invalid record name,
+  // RankOutOfRange wins. Because every stored record has a valid record name
+  // (`RecordNameValid`), no reachable state has both an invalid name and an
+  // equal stored rank, so the model does not claim to prove InvalidRecordName
+  // before EqualRank. Read from `last`, `fired`, `answer` and `validNames`
+  // directly, through no `guard_` definition, not through `valid_rank` or
+  // `valid_record_name`, and not through `publishRefusal`.
+  val PublishRefusals_InvalidRecordName =
+    match last {
+      | StepPublish(taken) => {
+          val invalidName =
+            if (-9223372036854775808 <= taken.rank and taken.rank <= 9223372036854775807)
+              not(validNames.contains((taken.pocket, taken.key)))
+            else false
+          match answer {
+            | InvalidRecordName(r) => and {
+                invalidName,
+                fired == Set(),
+                r == { pocket_key: taken.pocket, record_key: taken.key },
+              }
+            | _ => not(invalidName)
+          }
+        }
+      | _ =>
+          match answer {
+            | InvalidRecordName(r) => false
+            | _ => true
+          }
+    }
+
+  // Pocket: valid_pocket_key(key)
+  // Stated directly as `validNames.contains((p, "x"))`, through no
+  // `valid_pocket_key` or `valid_record_name`, so a mutant on either (or one
+  // that drops the assumption `(p, k) valid implies (p, "x") valid` from
+  // `init`) cannot carry this property with it.
+  val PocketKeyValid =
+    state.pockets.keys().forall(p => validNames.contains((p, "x")))
+
+  // Record: valid_record_name(pocket.key, key)
+  // Stated directly as `validNames.contains(r)`, through no
+  // `valid_record_name`, so a mutant on `valid_record_name` (or a publish
+  // guard that skips or misapplies it) cannot carry this property with it.
+  val RecordNameValid =
+    state.records.keys().forall(r => validNames.contains(r))
+
+  // SupersededRecord: valid_record_name(pocket.key, key)
+  // DeadLetterRecordNameValid is not modelled yet: the model has no
+  // dead-letter queue (see "Not yet modelled"). Stated directly as
+  // `validNames.contains((pocket, key))`, through no `valid_record_name`.
+  val SupersededRecordNameValid =
+    state.superseded.indices().forall(i =>
+      validNames.contains((state.superseded[i].pocket, state.superseded[i].key)))
+
   // ---------------------------------------------------------------------------
   // Witnesses
   // ---------------------------------------------------------------------------
@@ -1976,16 +2115,25 @@ module pachinko {
 }
 
 // The walk's domains and configuration (crates/libpachinko/tests/queue/walk.rs),
-// for the constants the model has so far, with `ranks` carrying four valid
-// values (both signed 64-bit endpoints plus 0 and 1) and both out-of-range
-// neighbours (-2^63 - 1 and 2^63). Where a domain here is narrower than the
-// walk's, "Not yet modelled" says so.
+// for the constants the model has so far: `pocketKeys` carries one
+// multi-segment key ("a/b"), `"x"` is in `recordKeys` so `valid_pocket_key(p)`
+// = `valid_record_name(p, "x")` stays inside `tuples(pocketKeys, recordKeys)`,
+// `"a"` and `"x"` appear in both `pocketKeys` and `recordKeys` so swapped
+// arguments show (an asymmetric pair like `("a", "x")` swapped to `("x", "a")`
+// still lies in `publishNames`), and `ranks` carries four valid values (both
+// signed 64-bit endpoints plus 0 and 1) and both out-of-range neighbours
+// (-2^63 - 1 and 2^63). `init` ranges over all 125 lawful validity relations
+// over these 3 x 3 keys. The keys are not the walk's: its invalid names are
+// literal, such as the empty pocket key, and here a key is an opaque name that
+// `validNames` makes valid or not (see the grammar's paragraph in the header).
+// Where another domain here is narrower than the walk's, "Not yet modelled"
+// says so.
 module pachinko_walk {
   import pachinko(
     payloadTags = Set("v0", "v1"),
     consumerIds = Set("c0", "c1", "c2"),
-    pocketKeys = Set("a", "b", "c"),
-    recordKeys = Set("k0", "k1", "k2"),
+    pocketKeys = Set("a", "a/b", "x"),
+    recordKeys = Set("x", "a", "k"),
     ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
     pullLimits = Set(-1, 0, 1, 2, 3),
     max_pull_batch = 2

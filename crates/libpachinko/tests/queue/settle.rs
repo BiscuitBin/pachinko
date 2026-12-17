@@ -8,8 +8,8 @@ use std::time::Duration;
 use libpachinko::records::{Position, RecordStatus};
 use libpachinko::testing::ShedReason;
 use libpachinko::{
-    LeaseActionError, LeaseId, Mark, MarkedRecord, Payload, PublishError, PublishOutcome, Rank,
-    RecordKey, Timestamp,
+    LeaseActionError, LeaseId, Mark, MarkedRecord, Payload, PocketKey, PublishError,
+    PublishOutcome, Rank, RecordKey, Timestamp,
 };
 
 use crate::fixture::{
@@ -44,13 +44,13 @@ fn marked(key: &str, payload: &str, mark: Mark) -> MarkedRecord {
 
 // scenario: S040
 // obligation: rule-success.AckMarksRecord
-// obligation: rule-failure.AckRepeats.6
+// obligation: rule-failure.AckRepeats.7
 // obligation: guarantee.HeldSetStableUntilLeaseEnds
 #[test]
 fn an_ack_marks_a_held_record_and_removes_nothing() {
     let (mut fixture, lease) = held();
     fixture.publish("pk", "other", 1, "o").unwrap();
-    let expires_at = fixture.ack("c1", lease, "k");
+    let expires_at = fixture.ack("c1", lease, "pk", "k");
     assert_eq!(expires_at, Ok(T0 + LEASE_TTL));
     let view = fixture.lease_view("c1").unwrap();
     assert_eq!(expires_at, Ok(view.expires_at));
@@ -82,7 +82,7 @@ fn an_ack_extends_the_lease() {
     let batch = fixture.pull("c1", 10);
     assert_eq!(batch.expires_at, T0.saturating_add_millis(10));
     fixture.advance(4);
-    fixture.ack("c1", batch.lease, "k").unwrap();
+    fixture.ack("c1", batch.lease, "pk", "k").unwrap();
     let snapshot = fixture.snapshot();
     let [lease] = snapshot.leases.as_slice() else {
         panic!("one lease")
@@ -97,12 +97,12 @@ fn an_ack_extends_the_lease() {
 // scenario: S042
 // obligation: rule-failure.AckMarksRecord.1
 // obligation: rule-failure.AckMarksRecord.3
-// obligation: rule-failure.AckMarksRecord.4
 // obligation: rule-failure.AckMarksRecord.5
+// obligation: rule-failure.AckMarksRecord.6
 // obligation: rule-failure.AckRepeats.1
 // obligation: rule-failure.AckRepeats.3
-// obligation: rule-failure.AckRepeats.4
 // obligation: rule-failure.AckRepeats.5
+// obligation: rule-failure.AckRepeats.6
 // obligation: guarantee.LeaseActionRefusals
 #[test]
 fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
@@ -114,33 +114,39 @@ fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
     let theirs = fixture.pull("c2", 1).lease;
     // Mark `x` in `other` with the opposing mark so `c1` acking `x` under `lease`
     // (and under `theirs`) pins `RecordNotHeld` (and `LeaseNotYours`) before `MarkConflict`.
-    fixture.nack("c2", theirs, "x").unwrap();
+    fixture.nack("c2", theirs, "other", "x").unwrap();
     fixture.advance(500);
     // An id never seen before is judged by the lease it names, and `lease` is
     // `c1`'s (`ConsumerIdAcceptedOnFirstUse`).
     let strangers = LeaseActionError::LeaseNotYours(lease);
-    fixture.refused(&strangers, |f| f.ack("nobody", lease, "k"));
+    fixture.refused(&strangers, |f| f.ack("nobody", lease, "pk", "k"));
     let never = LeaseId::from_u128(99);
     let not_active = LeaseActionError::LeaseNotActive(never);
-    fixture.refused(&not_active, |f| f.ack("c1", never, "k"));
+    fixture.refused(&not_active, |f| f.ack("c1", never, "pk", "k"));
     let not_yours = LeaseActionError::LeaseNotYours(theirs);
-    fixture.refused(&not_yours, |f| f.ack("c1", theirs, "x"));
+    fixture.refused(&not_yours, |f| f.ack("c1", theirs, "other", "x"));
     for key in ["absent", "queued"] {
-        let not_held = LeaseActionError::RecordNotHeld(RecordKey::new(key));
-        fixture.refused(&not_held, |f| f.ack("c1", lease, key));
+        let not_held = LeaseActionError::RecordNotHeld {
+            pocket_key: PocketKey::new("pk"),
+            record_key: RecordKey::new(key),
+        };
+        fixture.refused(&not_held, |f| f.ack("c1", lease, "pk", key));
     }
-    let not_held = LeaseActionError::RecordNotHeld(RecordKey::new("x"));
-    fixture.refused(&not_held, |f| f.ack("c1", lease, "x"));
+    let not_held = LeaseActionError::RecordNotHeld {
+        pocket_key: PocketKey::new("pk"),
+        record_key: RecordKey::new("x"),
+    };
+    fixture.refused(&not_held, |f| f.ack("c1", lease, "pk", "x"));
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         T0 + LEASE_TTL,
         "no refusal moved the expiry"
     );
-    let first = fixture.ack("c1", lease, "k");
+    let first = fixture.ack("c1", lease, "pk", "k");
     assert_eq!(first, Ok(at(500) + LEASE_TTL));
     assert_eq!(first, Ok(fixture.lease_view("c1").unwrap().expires_at));
     assert_eq!(
-        fixture.ack("c1", lease, "k"),
+        fixture.ack("c1", lease, "pk", "k"),
         first,
         "a repeat is not a refusal"
     );
@@ -148,7 +154,7 @@ fn rejected_acks_change_nothing_not_even_the_leases_expiry() {
 
 // scenario: S043
 // obligation: rule-success.DeferBehindHeldVersion
-// obligation: rule-failure.Supersede.5
+// obligation: rule-failure.Supersede.6
 // obligation: when-presence.Record.deferred_position
 // obligation: entity-optional.Record.deferred_position
 // obligation: guarantee.NothingLostWhileHeld
@@ -176,7 +182,7 @@ fn a_supersede_while_the_key_is_held_is_deferred_behind_the_held_version() {
     );
     assert_eq!(fixture.snapshot().next_position, next.next());
     assert_eq!(fixture.snapshot().superseded.len(), 0, "nothing is shed");
-    fixture.ack("c1", lease, "k").unwrap();
+    fixture.ack("c1", lease, "pk", "k").unwrap();
     assert_eq!(
         fixture.record("pk", "k").status,
         held_as(1, "v1", Mark::Acked, None, Some(next.get()))
@@ -202,7 +208,7 @@ fn a_version_deferred_behind_an_acked_one_is_queued_at_its_arrival_position() {
     fixture.publish("pk", "k", 3, "v3").unwrap();
     let arrival = Position::new(3);
     fixture.publish("pk", "between", 1, "b").unwrap();
-    fixture.ack("c1", lease, "k").unwrap();
+    fixture.ack("c1", lease, "pk", "k").unwrap();
     assert_eq!(
         fixture.record("pk", "k").position,
         Position::new(1),
@@ -228,7 +234,7 @@ fn a_version_deferred_behind_an_acked_one_is_queued_at_its_arrival_position() {
 
 // scenario: S045
 // obligation: rule-success.Supersede
-// obligation: rule-failure.DeferBehindHeldVersion.6
+// obligation: rule-failure.DeferBehindHeldVersion.7
 // obligation: guarantee.NothingLostWhileHeld
 // obligation: guarantee.EveryDropIsVisible
 #[test]
@@ -261,7 +267,7 @@ fn two_supersedes_while_held_shed_only_the_deferred_version_and_never_the_held_o
         ),
         "v5 keeps v3's arrival position"
     );
-    fixture.ack("c1", lease, "k").unwrap();
+    fixture.ack("c1", lease, "pk", "k").unwrap();
     fixture.at(30);
     fixture.release("c1", lease).unwrap();
     let snapshot = fixture.snapshot();
@@ -287,6 +293,7 @@ fn a_stale_check_while_held_compares_with_the_latest_rank_not_the_held_one() {
     assert_eq!(
         fixture.publish("pk", "k", 3, "again"),
         Err(PublishError::EqualRank {
+            pocket_key: PocketKey::new("pk"),
             key: RecordKey::new("k"),
             rank: Rank::new(3)
         }),
@@ -302,7 +309,7 @@ fn a_stale_check_while_held_compares_with_the_latest_rank_not_the_held_one() {
 
 // scenario: S047
 // obligation: rule-success.NackMarksRecord
-// obligation: rule-failure.NackRepeats.6
+// obligation: rule-failure.NackRepeats.7
 // obligation: when-presence.Record.nacked_at
 // obligation: entity-optional.Record.nacked_at
 // obligation: rule-success.DeadLetterNackedRecord
@@ -313,7 +320,7 @@ fn a_stale_check_while_held_compares_with_the_latest_rank_not_the_held_one() {
 fn a_nack_marks_the_held_version_without_redelivery_and_dead_letters_it_at_the_lease_end() {
     let (mut fixture, lease) = held();
     fixture.at(20);
-    let expires_at = fixture.nack("c1", lease, "k");
+    let expires_at = fixture.nack("c1", lease, "pk", "k");
     assert_eq!(expires_at, Ok(at(20) + LEASE_TTL));
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
@@ -350,12 +357,12 @@ fn a_nack_marks_the_held_version_without_redelivery_and_dead_letters_it_at_the_l
 // scenario: S049
 // obligation: rule-failure.NackMarksRecord.1
 // obligation: rule-failure.NackMarksRecord.3
-// obligation: rule-failure.NackMarksRecord.4
 // obligation: rule-failure.NackMarksRecord.5
+// obligation: rule-failure.NackMarksRecord.6
 // obligation: rule-failure.NackRepeats.1
 // obligation: rule-failure.NackRepeats.3
-// obligation: rule-failure.NackRepeats.4
 // obligation: rule-failure.NackRepeats.5
+// obligation: rule-failure.NackRepeats.6
 // obligation: guarantee.LeaseActionRefusals
 #[test]
 fn rejected_nacks_change_nothing_and_create_no_dead_letter() {
@@ -367,20 +374,23 @@ fn rejected_nacks_change_nothing_and_create_no_dead_letter() {
     let theirs = fixture.pull("c2", 1).lease;
     // Mark `x` in `other` with the opposing mark so `c1` nacking `x` under `lease`
     // (and under `theirs`) pins `RecordNotHeld` (and `LeaseNotYours`) before `MarkConflict`.
-    fixture.ack("c2", theirs, "x").unwrap();
+    fixture.ack("c2", theirs, "other", "x").unwrap();
     fixture.advance(500);
     // An id never seen before is judged by the lease it names, and `lease` is
     // `c1`'s (`ConsumerIdAcceptedOnFirstUse`).
     let strangers = LeaseActionError::LeaseNotYours(lease);
-    fixture.refused(&strangers, |f| f.nack("nobody", lease, "k"));
+    fixture.refused(&strangers, |f| f.nack("nobody", lease, "pk", "k"));
     let never = LeaseId::from_u128(99);
     let not_active = LeaseActionError::LeaseNotActive(never);
-    fixture.refused(&not_active, |f| f.nack("c1", never, "k"));
+    fixture.refused(&not_active, |f| f.nack("c1", never, "pk", "k"));
     let not_yours = LeaseActionError::LeaseNotYours(theirs);
-    fixture.refused(&not_yours, |f| f.nack("c1", theirs, "x"));
+    fixture.refused(&not_yours, |f| f.nack("c1", theirs, "other", "x"));
     for key in ["absent", "queued", "x"] {
-        let not_held = LeaseActionError::RecordNotHeld(RecordKey::new(key));
-        fixture.refused(&not_held, |f| f.nack("c1", lease, key));
+        let not_held = LeaseActionError::RecordNotHeld {
+            pocket_key: PocketKey::new("pk"),
+            record_key: RecordKey::new(key),
+        };
+        fixture.refused(&not_held, |f| f.nack("c1", lease, "pk", key));
     }
     assert_eq!(fixture.snapshot().dead_letters.len(), 0);
     assert_eq!(fixture.lease_view("c1").unwrap().expires_at, T0 + LEASE_TTL);
@@ -394,16 +404,16 @@ fn marked_both_ways() -> (Fixture, LeaseId) {
     fixture.publish("pk", "k2", 1, "k2").unwrap();
     let lease = fixture.pull("c1", 10).lease;
     fixture.at(10);
-    fixture.nack("c1", lease, "k1").unwrap();
-    fixture.ack("c1", lease, "k2").unwrap();
+    fixture.nack("c1", lease, "pk", "k1").unwrap();
+    fixture.ack("c1", lease, "pk", "k2").unwrap();
     (fixture, lease)
 }
 
 // scenario: S084
 // obligation: rule-success.AckRepeats
 // obligation: rule-success.NackRepeats
-// obligation: rule-failure.AckMarksRecord.6
-// obligation: rule-failure.NackMarksRecord.6
+// obligation: rule-failure.AckMarksRecord.7
+// obligation: rule-failure.NackMarksRecord.7
 // obligation: guarantee.MarksStandHoweverLeaseEnds
 #[test]
 fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_nothing_else() {
@@ -412,8 +422,11 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
     fixture.publish("pk", "k2", 1, "k2").unwrap();
     let lease = fixture.pull("c1", 10).lease;
     fixture.at(10);
-    assert_eq!(fixture.nack("c1", lease, "k1"), Ok(at(10) + LEASE_TTL));
-    assert_eq!(fixture.ack("c1", lease, "k2"), Ok(at(10) + LEASE_TTL));
+    assert_eq!(
+        fixture.nack("c1", lease, "pk", "k1"),
+        Ok(at(10) + LEASE_TTL)
+    );
+    assert_eq!(fixture.ack("c1", lease, "pk", "k2"), Ok(at(10) + LEASE_TTL));
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         at(10) + LEASE_TTL
@@ -422,7 +435,7 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
     let mut expected = fixture.snapshot();
     expected.latest = at(30);
     expected.leases[0].expires_at = at(30) + LEASE_TTL;
-    assert_eq!(fixture.ack("c1", lease, "k2"), Ok(at(30) + LEASE_TTL));
+    assert_eq!(fixture.ack("c1", lease, "pk", "k2"), Ok(at(30) + LEASE_TTL));
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         at(30) + LEASE_TTL
@@ -435,7 +448,10 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
     fixture.at(40);
     expected.latest = at(40);
     expected.leases[0].expires_at = at(40) + LEASE_TTL;
-    assert_eq!(fixture.nack("c1", lease, "k1"), Ok(at(40) + LEASE_TTL));
+    assert_eq!(
+        fixture.nack("c1", lease, "pk", "k1"),
+        Ok(at(40) + LEASE_TTL)
+    );
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         at(40) + LEASE_TTL
@@ -453,10 +469,10 @@ fn a_repeat_ack_or_nack_answers_like_the_first_extends_the_lease_and_changes_not
 }
 
 // scenario: S085
-// obligation: rule-failure.AckMarksRecord.6
-// obligation: rule-failure.AckRepeats.6
-// obligation: rule-failure.NackMarksRecord.6
-// obligation: rule-failure.NackRepeats.6
+// obligation: rule-failure.AckMarksRecord.7
+// obligation: rule-failure.AckRepeats.7
+// obligation: rule-failure.NackMarksRecord.7
+// obligation: rule-failure.NackRepeats.7
 // obligation: guarantee.MarksStandHoweverLeaseEnds
 // obligation: guarantee.LeaseActionRefusals
 #[test]
@@ -464,9 +480,12 @@ fn a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing() {
     let (mut fixture, lease) = marked_both_ways();
     assert_eq!(fixture.snapshot().latest, at(10));
     fixture.at(500);
-    let conflict = |key: &str| LeaseActionError::MarkConflict(RecordKey::new(key));
-    fixture.refused(&conflict("k1"), |f| f.ack("c1", lease, "k1"));
-    fixture.refused(&conflict("k2"), |f| f.nack("c1", lease, "k2"));
+    let conflict = |key: &str| LeaseActionError::MarkConflict {
+        pocket_key: PocketKey::new("pk"),
+        record_key: RecordKey::new(key),
+    };
+    fixture.refused(&conflict("k1"), |f| f.ack("c1", lease, "pk", "k1"));
+    fixture.refused(&conflict("k2"), |f| f.nack("c1", lease, "pk", "k2"));
     assert_eq!(fixture.snapshot().latest, at(10));
     assert_eq!(
         fixture.lease_view("c1").unwrap().records,
@@ -494,9 +513,9 @@ fn a_changed_mark_is_refused_as_a_mark_conflict_and_changes_nothing() {
 fn a_repeat_nack_keeps_the_first_nacks_time() {
     let (mut fixture, lease) = held();
     fixture.at(10);
-    assert_eq!(fixture.nack("c1", lease, "k"), Ok(at(10) + LEASE_TTL));
+    assert_eq!(fixture.nack("c1", lease, "pk", "k"), Ok(at(10) + LEASE_TTL));
     fixture.at(30);
-    assert_eq!(fixture.nack("c1", lease, "k"), Ok(at(30) + LEASE_TTL));
+    assert_eq!(fixture.nack("c1", lease, "pk", "k"), Ok(at(30) + LEASE_TTL));
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         at(30) + LEASE_TTL
@@ -519,8 +538,8 @@ fn the_lease_read_shows_every_held_record_with_its_mark_smallest_position_first(
         fixture.publish("pk", key, 1, key).unwrap();
     }
     let lease = fixture.pull("c1", 10).lease;
-    fixture.ack("c1", lease, "a").unwrap();
-    fixture.nack("c1", lease, "m").unwrap();
+    fixture.ack("c1", lease, "pk", "a").unwrap();
+    fixture.nack("c1", lease, "pk", "m").unwrap();
     let view = fixture.lease_view("c1").unwrap();
     assert_eq!(view.lease_id, lease);
     assert_eq!(
@@ -540,7 +559,7 @@ fn the_lease_read_shows_every_held_record_with_its_mark_smallest_position_first(
 #[test]
 fn a_key_acked_then_published_again_within_the_lease_waits_until_the_lease_ends() {
     let (mut fixture, lease) = held();
-    fixture.ack("c1", lease, "k").unwrap();
+    fixture.ack("c1", lease, "pk", "k").unwrap();
     assert_eq!(
         fixture.publish("pk", "k", 2, "v2"),
         Ok(PublishOutcome::Superseded)
@@ -572,7 +591,7 @@ fn a_key_acked_then_published_again_within_the_lease_waits_until_the_lease_ends(
 #[test]
 fn a_key_nacked_then_published_again_within_the_lease_waits_until_the_lease_ends() {
     let (mut fixture, lease) = held();
-    fixture.nack("c1", lease, "k").unwrap();
+    fixture.nack("c1", lease, "pk", "k").unwrap();
     assert_eq!(
         fixture.publish("pk", "k", 2, "v2"),
         Ok(PublishOutcome::Superseded)
@@ -603,4 +622,71 @@ fn a_key_nacked_then_published_again_within_the_lease_waits_until_the_lease_ends
         "v2 is queued at its arrival position"
     );
     assert_eq!(keys(&fixture.pull("c1", 10).records), ["k"]);
+}
+
+// scenario: S117
+// obligation: rule-failure.AckMarksRecord.4
+// obligation: rule-failure.AckRepeats.4
+// obligation: rule-failure.NackMarksRecord.4
+// obligation: rule-failure.NackRepeats.4
+// obligation: guarantee.LeaseActionRefusals
+// obligation: guarantee.MarksStandHoweverLeaseEnds
+#[test]
+fn ack_and_nack_check_pocket_key_after_lease_checks_without_changing_state() {
+    let mut fixture = Fixture::new();
+    fixture.publish("a/b", "k1", 1, "v1").unwrap();
+    fixture.publish("a/b", "k2", 1, "v2").unwrap();
+    fixture.publish("other", "o", 1, "o").unwrap();
+    let mine = fixture.pull("c1", 10).lease;
+    let theirs = fixture.pull("c2", 10).lease;
+
+    // Unmarked held record with another well-formed pocket key -> RecordNotHeld.
+    fixture.at(20);
+    let wrong_k1 = LeaseActionError::RecordNotHeld {
+        pocket_key: PocketKey::new("other"),
+        record_key: RecordKey::new("k1"),
+    };
+    fixture.refused(&wrong_k1, |f| f.ack("c1", mine, "other", "k1"));
+    fixture.refused(&wrong_k1, |f| f.nack("c1", mine, "other", "k1"));
+    assert_eq!(fixture.lease_view("c1").unwrap().expires_at, T0 + LEASE_TTL);
+    assert_eq!(fixture.snapshot().latest, T0);
+
+    // Marked records (acked k1 and nacked k2) with another well-formed pocket key:
+    // both ack and nack answer RecordNotHeld, never repeat success or MarkConflict.
+    fixture.at(30);
+    let marked_exp = fixture.ack("c1", mine, "a/b", "k1").unwrap();
+    assert_eq!(fixture.nack("c1", mine, "a/b", "k2"), Ok(marked_exp));
+    fixture.at(50);
+    fixture.refused(&wrong_k1, |f| f.ack("c1", mine, "other", "k1"));
+    fixture.refused(&wrong_k1, |f| f.nack("c1", mine, "other", "k1"));
+    let wrong_k2 = LeaseActionError::RecordNotHeld {
+        pocket_key: PocketKey::new("other"),
+        record_key: RecordKey::new("k2"),
+    };
+    fixture.refused(&wrong_k2, |f| f.ack("c1", mine, "other", "k2"));
+    fixture.refused(&wrong_k2, |f| f.nack("c1", mine, "other", "k2"));
+    assert_eq!(fixture.lease_view("c1").unwrap().expires_at, marked_exp);
+    assert_eq!(fixture.snapshot().latest, at(30));
+
+    // Malformed keys still obey LeaseNotActive -> LeaseNotYours -> RecordNotHeld.
+    let never = LeaseId::from_u128(99);
+    let not_active = LeaseActionError::LeaseNotActive(never);
+    let not_yours = LeaseActionError::LeaseNotYours(theirs);
+    for (bad_pocket, bad_record) in [("", "k1"), ("a//b", "k1"), ("a/b", "x/y"), ("..", ".")] {
+        fixture.refused(&not_active, |f| f.ack("c1", never, bad_pocket, bad_record));
+        fixture.refused(&not_active, |f| f.nack("c1", never, bad_pocket, bad_record));
+        fixture.refused(&not_yours, |f| f.ack("c1", theirs, bad_pocket, bad_record));
+        fixture.refused(&not_yours, |f| f.nack("c1", theirs, bad_pocket, bad_record));
+        let not_held = LeaseActionError::RecordNotHeld {
+            pocket_key: PocketKey::new(bad_pocket),
+            record_key: RecordKey::new(bad_record),
+        };
+        fixture.refused(&not_held, |f| f.ack("c1", mine, bad_pocket, bad_record));
+        fixture.refused(&not_held, |f| f.nack("c1", mine, bad_pocket, bad_record));
+    }
+
+    // C04: two pairs that would join identically with '/' print differently.
+    let a = fixture.ack("c1", mine, "a/b", "c").unwrap_err();
+    let b = fixture.ack("c1", mine, "a", "b/c").unwrap_err();
+    assert_ne!(a.to_string(), b.to_string());
 }

@@ -21,9 +21,9 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 113 scenarios in the
+of tests run. The suite holds a tagged test for each of the 115 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
-the 44 invariants, and the walkthrough at the end of this page, which
+the 48 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
 the run if a scenario has no tagged test, a rule has no row or never fired, or an
 invariant has no checker entry or control.
@@ -99,7 +99,7 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 | --- | --- | --- |
 | `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
-| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `RankOutOfRange`, `EqualRank`, `PullRefused`, `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
+| `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `RankOutOfRange`, `InvalidRecordName`, `EqualRank`, `PullRefused`, `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
 | `pachinko_double.model` | The entities, their enums and the durations | `Pocket`, `Record`, `Lease`, `Mark`, `MINUTE` and the rest of `model.py` |
 
@@ -369,15 +369,17 @@ held record.
 
 Every invariant is checked by `invariants.check(snapshot)`, which returns a `Violation`
 for each one a state breaks. Its checker entry is `invariants.REGISTRY` under the
-invariant's name, and the function is the name in snake case. Nineteen sit inside an
+invariant's name, and the function is the name in snake case. Twenty-three sit inside an
 entity in the specification; the rest are top level.
 
 | Invariant | Declared in | Checker function |
 | --- | --- | --- |
+| `PocketKeyValid` | `Pocket` | `_pocket_key_valid` |
 | `LeasedHasOneActiveLease` | `Pocket` | `_leased_has_one_active_lease` |
 | `UnleasedHasNoActiveLease` | `Pocket` | `_unleased_has_no_active_lease` |
 | `IdleHasNoRecords` | `Pocket` | `_idle_has_no_records` |
 | `ExpiriesWithinLimit` | `Pocket` | `_expiries_within_limit` |
+| `RecordNameValid` | `Record` | `_record_name_valid` |
 | `RecordRankInRange` | `Record` | `_record_rank_in_range` |
 | `HeldRankInRange` | `Record` | `_held_rank_in_range` |
 | `HeldVersionNotNewer` | `Record` | `_held_version_not_newer` |
@@ -387,8 +389,10 @@ entity in the specification; the rest are top level.
 | `OnlyDeferredHasArrivalPosition` | `Record` | `_only_deferred_has_arrival_position` |
 | `DeferredArrivedAfterHeld` | `Record` | `_deferred_arrived_after_held` |
 | `HeldCopiesAgree` | `Record` | `_held_copies_agree` |
+| `SupersededRecordNameValid` | `SupersededRecord` | `_superseded_record_name_valid` |
 | `SupersededRankInRange` | `SupersededRecord` | `_superseded_rank_in_range` |
 | `ShedBeforeExpiry` | `SupersededRecord` | `_shed_before_expiry` |
+| `DeadLetterRecordNameValid` | `DeadLetter` | `_dead_letter_record_name_valid` |
 | `DeadLetterRankInRange` | `DeadLetter` | `_dead_letter_rank_in_range` |
 | `NackedBeforeExpiry` | `DeadLetter` | `_nacked_before_expiry` |
 | `GrantedBeforeExpiry` | `Lease` | `_granted_before_expiry` |
@@ -649,7 +653,7 @@ sequenceDiagram
     participant c1
     participant c2
     Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under L1, v3 deferred at 3
-    c1->>Q: 20 ms ack(L1, k)
+    c1->>Q: 20 ms ack(L1, pk, k)
     Note over Q: AckMarksRecord: mark acked, expires_at 1020
     c1->>Q: 50 ms release(L1)
     Note over Q: ReleaseRequeuesPocket: lease released, pocket queued at 4
@@ -679,7 +683,7 @@ removed yet:
 ```pycon
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
->>> queue.ack("c1", lease_id, "k")
+>>> queue.ack("c1", lease_id, "pk", "k")
 1020
 >>> show(queue, "k")
 next_position: 4
@@ -718,7 +722,7 @@ sequenceDiagram
     participant c2
     participant T as caller
     Note over p,c1: 0 to 10 ms, the common start: c1 holds k v1 under L1, v3 deferred at 3
-    c1->>Q: 20 ms nack(L1, k)
+    c1->>Q: 20 ms nack(L1, pk, k)
     Note over Q: NackMarksRecord: mark nacked, nacked_at 20, expires_at 1020
     Note over c1: c1 goes silent
     T->>Q: 1020 ms tick()
@@ -749,7 +753,7 @@ lease. No dead letter appears yet:
 ```pycon
 >>> queue, clock, lease_id = v3_deferred_behind_v1()
 >>> clock.set(20)
->>> queue.nack("c1", lease_id, "k")
+>>> queue.nack("c1", lease_id, "pk", "k")
 1020
 >>> show(queue, "k")
 next_position: 4
@@ -794,7 +798,7 @@ sequenceDiagram
     Note over Q: PublishNewKey: between at 4
     p->>Q: 18 ms publish(k, rank 5)
     Note over Q: Supersede: v3 shed, expires_at 5018, v5 takes deferred_position 3
-    c1->>Q: 20 ms nack(L1, k)
+    c1->>Q: 20 ms nack(L1, pk, k)
     Note over Q: NackMarksRecord: mark nacked, nacked_at 20, expires_at 1020
     c1->>Q: 50 ms release(L1)
     Note over Q: ReleaseRequeuesPocket: lease released, pocket queued at 5
@@ -845,7 +849,7 @@ measured from the lease's end, and `v5` is queued at 3, ahead of `between` at 4:
 
 ```pycon
 >>> clock.set(20)
->>> queue.nack("c1", lease_id, "k")
+>>> queue.nack("c1", lease_id, "pk", "k")
 1020
 >>> clock.set(50)
 >>> queue.release("c1", lease_id)

@@ -1,0 +1,14 @@
+# mutant: init drops the assumption that (p, k) valid implies (p, "x") valid, letting a publish open a pocket that breaks PocketKeyValid
+# instance: pachinko_walk
+# property: PocketKeyValid
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -321,7 +321,7 @@
+   action init = all {
+     max_pull_batch >= 1,
+     nondet drawn = tuples(pocketKeys, recordKeys).powerset().oneOf()
+-    validNames' = drawn.filter(n => drawn.contains((n._1, "x"))),
++    validNames' = drawn,
+     state' = emptyDeployment,
+     fired' = Set(),
+     last' = StepInit,

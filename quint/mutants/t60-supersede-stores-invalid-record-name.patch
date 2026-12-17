@@ -1,0 +1,16 @@
+# mutant: Supersede swaps pocket and key on the SupersededRecord it appends, storing an invalid record name in state.superseded
+# instance: pachinko_walk
+# property: SupersededRecordNameValid
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -491,8 +491,8 @@
+         state' = {
+           ...state,
+           superseded: state.superseded.append({
+-            pocket: pocket,
+-            key: key,
++            pocket: key,
++            key: pocket,
+             rank: record.rank,
+             payload: record.payload,
+             reason: ReasonSuperseded,

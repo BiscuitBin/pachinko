@@ -1,0 +1,14 @@
+# mutant: valid_record_name judges pocket_key and record_key separately instead of as a pair, accepting an invalid combination of individually valid keys
+# instance: pachinko_walk
+# property: PublishRefusals_InvalidRecordName
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -371,7 +371,7 @@
+   // `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`) read
+   // `validNames` directly rather than calling either predicate, so a mutant on
+   // either cannot carry those properties with it.
+-  def valid_record_name(p: str, k: str): bool = validNames.contains((p, k))
++  def valid_record_name(p: str, k: str): bool = validNames.exists(n => n._1 == p) and validNames.exists(n => n._2 == k)
+ 
+   def valid_pocket_key(p: str): bool = valid_record_name(p, "x")
+ 

@@ -96,14 +96,26 @@ effect traits `clock::Clock` and `lease_ids::LeaseIds` beside their fakes
 [Architecture](../explanation/architecture.md#the-library) lists what each surface holds.
 `pachinko`'s public API is `run`.
 
-`publish` takes a `Publication` and names no publisher. A `ConsumerId` is whatever the
-caller sends: nothing registers it, so `pull` accepts an id the first time it is sent,
-and `lease_view` returns `None` for any id with no active lease and refuses nothing.
+`publish` takes a `Publication` and names no publisher. Before checking ranks or reading
+the clock, `publish` validates the pair `(pocket_key, record_key)` against the
+specification's record-name rules ([decision 0030](../decisions/0030-record-names-and-put-route.md))
+and refuses an invalid name with `PublishError::InvalidRecordName { pocket_key, record_key }`
+(and a publish at the stored rank with `PublishError::EqualRank { pocket_key, key, rank }`).
+`PocketKey::new` and `RecordKey::new` still accept any `String` so `ack` and `nack`
+preserve `LeaseActionRefusals` order; callers that want to check a name beforehand can call
+`validate_record_name(pocket_key, record_key)` (or `validate_pocket_key(pocket_key)`), which
+allocates nothing and returns the first broken `RecordNameError` rule in documented order
+against `MAX_RECORD_NAME_BYTES` (1,024). A `ConsumerId` is whatever the caller sends: nothing registers it, so `pull`
+accepts an id the first time it is sent, and `lease_view` returns `None` for any id with
+no active lease and refuses nothing.
 
 The lease actions each name the consumer id and the `LeaseId` its pull returned, and
-each refuses with `LeaseActionError`. `ack` and `nack` also take a `RecordKey`, mark
+each refuses with `LeaseActionError`. `ack` and `nack` also take a `&PocketKey` and a
+`&RecordKey`, check `pocket_key` after `LeaseNotActive` and `LeaseNotYours` (answering
+`RecordNotHeld { pocket_key, record_key }` for another pocket or malformed keys), mark
 the held record and return the lease's new `expires_at`, a `Timestamp`, for a first
-mark and a repeat alike; the other mark is refused with `MarkConflict`. The record stays
+mark and a repeat alike; the other mark is refused with
+`MarkConflict { pocket_key, record_key }`. The record stays
 held, and `lease_view` exposes the active lease's `lease_id` beside its pocket key,
 expiry and each held record's `Mark` in a `MarkedRecord`, until the lease ends. `renew`
 also returns the lease's new `expires_at`, a `Timestamp`. `release` returns a pair of

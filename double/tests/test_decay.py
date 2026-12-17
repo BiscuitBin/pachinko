@@ -51,7 +51,7 @@ class DefaultsTest(unittest.TestCase):
         )
         publish(queue, "d", "d1", 1, b"d1")
         lease_id = batch(queue, "c1", 10).lease
-        queue.nack("c1", lease_id, "d1")
+        queue.nack("c1", lease_id, "d", "d1")
         publish(queue, "d", "d1", 0, b"stale")
         queue.release("c1", lease_id)
         (dl,), (sr,) = queue.snapshot().dead_letters, queue.snapshot().superseded
@@ -80,7 +80,7 @@ class DecayTest(unittest.TestCase):
         publish(queue, "a", "a2", 1, b"a2")
         publish(queue, "a", "a1", 2, b"new")
         lease_id = batch(queue, "c1", 10).lease
-        queue.nack("c1", lease_id, "a2")
+        queue.nack("c1", lease_id, "a", "a2")
         self.assertEqual(queue.snapshot().dead_letters, (), "not before the end")
         queue.release("c1", lease_id)
         state = queue.snapshot()
@@ -119,9 +119,9 @@ class DecayTest(unittest.TestCase):
         publish(queue, "a", "a2", 1, b"a2")
         lease_id = batch(queue, "c1", 10).lease
         clock.set(T0 + 2)
-        queue.nack("c1", lease_id, "a1")
+        queue.nack("c1", lease_id, "a", "a1")
         clock.set(T0 + 3)
-        queue.nack("c1", lease_id, "a2")
+        queue.nack("c1", lease_id, "a", "a2")
         self.assertEqual(queue.snapshot().dead_letters, (), "not before the end")
         clock.set(T0 + 10)
         queue.release("c1", lease_id)
@@ -228,7 +228,7 @@ class TickTest(unittest.TestCase):
         publish(queue, "a", "a2", 1, b"a2")
         lease_id = batch(queue, "c1", 10).lease
         publish(queue, "a", "a1", 2, b"newer")
-        queue.nack("c1", lease_id, "a2")
+        queue.nack("c1", lease_id, "a", "a2")
         self.assertEqual((queue.snapshot().superseded, queue.snapshot().dead_letters), ((), ()))
         clock.advance(LEASE_TTL)
         report = queue.tick()

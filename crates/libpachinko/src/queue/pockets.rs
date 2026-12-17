@@ -316,6 +316,7 @@ fn raise<R: PocketRecords>(
     };
     if rank == stored.rank {
         return Err(PublishError::EqualRank {
+            pocket_key: pocket_key.clone(),
             key: record_key,
             rank,
         });

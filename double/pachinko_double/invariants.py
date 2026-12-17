@@ -1,6 +1,6 @@
 """The invariant checker: `check(snapshot) -> violations`.
 
-Each of the specification's 44 invariants is one function here, registered
+Each of the specification's 48 invariants is one function here, registered
 under its name in `REGISTRY`, in the specification's order. Each is a direct
 reading of the invariant, and yields one witness for each entity, or pair of
 entities, that breaks it:
@@ -27,7 +27,18 @@ from dataclasses import dataclass
 from itertools import permutations
 
 from .inspection import Snapshot
-from .model import LeaseStatus, Mark, PocketStatus, RecordStatus, is_whole_int, rank_text, valid_rank, value_text
+from .model import (
+    LeaseStatus,
+    Mark,
+    PocketStatus,
+    RecordStatus,
+    is_whole_int,
+    rank_text,
+    valid_pocket_key,
+    valid_rank,
+    valid_record_name,
+    value_text,
+)
 
 type Check = Callable[[Snapshot], Iterator[str]]
 
@@ -75,6 +86,13 @@ def _distinct_pairs[T](items: tuple[T, ...]) -> Iterable[tuple[T, T]]:
 # Pocket ------------------------------------------------------------------
 
 
+@invariant("PocketKeyValid")
+def _pocket_key_valid(s: Snapshot) -> Iterator[str]:
+    for p in s.pockets:
+        if not valid_pocket_key(p.key):
+            yield f"pocket {p.key!r} breaks valid_pocket_key"
+
+
 @invariant("LeasedHasOneActiveLease")
 def _leased_has_one_active_lease(s: Snapshot) -> Iterator[str]:
     for p in s.pockets:
@@ -107,6 +125,13 @@ def _expiries_within_limit(s: Snapshot) -> Iterator[str]:
 
 
 # Record ------------------------------------------------------------------
+
+
+@invariant("RecordNameValid")
+def _record_name_valid(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if not valid_record_name(r.pocket, r.key):
+            yield f"record (pocket {r.pocket!r}, key {r.key!r}) breaks valid_record_name"
 
 
 @invariant("RecordRankInRange")
@@ -181,6 +206,13 @@ def _held_copies_agree(s: Snapshot) -> Iterator[str]:
 # SupersededRecord, DeadLetter and Lease ----------------------------------
 
 
+@invariant("SupersededRecordNameValid")
+def _superseded_record_name_valid(s: Snapshot) -> Iterator[str]:
+    for x in s.superseded:
+        if not valid_record_name(x.pocket, x.key):
+            yield f"superseded (pocket {x.pocket!r}, key {x.key!r}) breaks valid_record_name"
+
+
 @invariant("SupersededRankInRange")
 def _superseded_rank_in_range(s: Snapshot) -> Iterator[str]:
     for x in s.superseded:
@@ -193,6 +225,13 @@ def _shed_before_expiry(s: Snapshot) -> Iterator[str]:
     for x in s.superseded:
         if not x.shed_at <= x.expires_at:
             yield f"superseded {x.pocket!r}/{x.key!r} shed at {x.shed_at}, after it expires at {x.expires_at}"
+
+
+@invariant("DeadLetterRecordNameValid")
+def _dead_letter_record_name_valid(s: Snapshot) -> Iterator[str]:
+    for x in s.dead_letters:
+        if not valid_record_name(x.pocket, x.key):
+            yield f"dead letter (pocket {x.pocket!r}, key {x.key!r}) breaks valid_record_name"
 
 
 @invariant("DeadLetterRankInRange")

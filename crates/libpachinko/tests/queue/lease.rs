@@ -58,8 +58,8 @@ fn short_lease() -> (Fixture, LeaseId) {
 fn a_publish_revives_an_idle_pocket_at_the_back() {
     let mut fixture = two_pockets();
     let lease = fixture.pull("c1", 10).lease;
-    fixture.ack("c1", lease, "a1").unwrap();
-    fixture.ack("c1", lease, "a2").unwrap();
+    fixture.ack("c1", lease, "a", "a1").unwrap();
+    fixture.ack("c1", lease, "a", "a2").unwrap();
     fixture.release("c1", lease).unwrap();
     let idle = fixture.pocket("a");
     assert_eq!((idle.status, idle.position), (PocketStatus::Idle, None));
@@ -100,8 +100,8 @@ fn a_publish_revives_an_idle_pocket_at_the_back() {
 fn a_publish_of_a_lost_key_into_an_idle_pocket_answers_new_key_and_revives_it() {
     let mut fixture = two_pockets();
     let a_lease = fixture.pull("c1", 10).lease;
-    fixture.ack("c1", a_lease, "a1").unwrap();
-    fixture.ack("c1", a_lease, "a2").unwrap();
+    fixture.ack("c1", a_lease, "a", "a1").unwrap();
+    fixture.ack("c1", a_lease, "a", "a2").unwrap();
     fixture.release("c1", a_lease).unwrap();
     assert_eq!(fixture.pocket("a").status, PocketStatus::Idle);
     assert_eq!(
@@ -159,7 +159,7 @@ fn a_renew_extends_the_lease_to_now_plus_lease_ttl() {
 fn renewals_do_not_stack() {
     let (mut fixture, lease) = short_lease();
     fixture.advance(4);
-    fixture.ack("c1", lease, "k").unwrap();
+    fixture.ack("c1", lease, "pk", "k").unwrap();
     assert_eq!(
         fixture.lease_view("c1").unwrap().expires_at,
         T0.saturating_add_millis(14)
@@ -198,7 +198,7 @@ fn a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place() {
     let mut fixture = two_pockets();
     let a2 = fixture.record("a", "a2").position;
     let lease = fixture.pull("c1", 10).lease;
-    fixture.ack("c1", lease, "a1").unwrap();
+    fixture.ack("c1", lease, "a", "a1").unwrap();
     assert_eq!(
         fixture.record("a", "a1").status,
         held_as(1, "a1", Mark::Acked, None, None),
@@ -235,7 +235,7 @@ fn a_release_requeues_the_pocket_at_the_back_and_its_held_records_in_place() {
 fn a_release_with_only_an_acked_record_and_its_deferred_version_requeues_the_pocket() {
     let (mut fixture, lease) = short_lease();
     fixture.publish("pk", "k", 2, "v2").unwrap();
-    fixture.ack("c1", lease, "k").unwrap();
+    fixture.ack("c1", lease, "pk", "k").unwrap();
     assert_eq!(
         fixture.record("pk", "k").status,
         held_as(1, "v", Mark::Acked, None, Some(2)),
@@ -263,7 +263,7 @@ fn a_release_idles_an_empty_pocket() {
     let mut fixture = two_pockets();
     let lease = fixture.pull("c1", 10).lease;
     for key in ["a1", "a2"] {
-        fixture.ack("c1", lease, key).unwrap();
+        fixture.ack("c1", lease, "a", key).unwrap();
     }
     let leased = fixture.pocket("a");
     assert_eq!(
@@ -330,10 +330,10 @@ fn a_consumer_that_re_claims_the_same_pocket_cannot_use_its_old_lease() {
     fixture.advance(5);
     let ended = LeaseActionError::LeaseNotActive(old);
     fixture.refused(&ended, |f| f.renew("c1", old));
-    fixture.refused(&ended, |f| f.ack("c1", old, "k"));
-    fixture.refused(&ended, |f| f.nack("c1", old, "k"));
+    fixture.refused(&ended, |f| f.ack("c1", old, "pk", "k"));
+    fixture.refused(&ended, |f| f.nack("c1", old, "pk", "k"));
     fixture.refused(&ended, |f| f.release("c1", old));
-    let expires_at = fixture.ack("c1", new.lease, "k");
+    let expires_at = fixture.ack("c1", new.lease, "pk", "k");
     assert_eq!(expires_at, Ok(at(5) + LEASE_TTL));
     assert_eq!(expires_at, Ok(fixture.lease_view("c1").unwrap().expires_at));
 }
@@ -352,16 +352,16 @@ fn a_consumer_cannot_act_on_another_consumers_lease() {
     let mine = fixture.pull("c1", 10).lease;
     fixture.pull("c2", 10);
     let not_yours = LeaseActionError::LeaseNotYours(mine);
-    fixture.refused(&not_yours, |f| f.ack("c2", mine, "a1"));
-    fixture.refused(&not_yours, |f| f.nack("c2", mine, "a1"));
+    fixture.refused(&not_yours, |f| f.ack("c2", mine, "a", "a1"));
+    fixture.refused(&not_yours, |f| f.nack("c2", mine, "a", "a1"));
     fixture.refused(&not_yours, |f| f.renew("c2", mine));
     fixture.refused(&not_yours, |f| f.release("c2", mine));
-    fixture.refused(&not_yours, |f| f.ack("c3", mine, "absent"));
-    fixture.refused(&not_yours, |f| f.nack("c3", mine, "absent"));
+    fixture.refused(&not_yours, |f| f.ack("c3", mine, "a", "absent"));
+    fixture.refused(&not_yours, |f| f.nack("c3", mine, "a", "absent"));
     fixture.release("c1", mine).unwrap();
     let ended = LeaseActionError::LeaseNotActive(mine);
-    fixture.refused(&ended, |f| f.ack("c2", mine, "a1"));
-    fixture.refused(&ended, |f| f.nack("c2", mine, "a1"));
+    fixture.refused(&ended, |f| f.ack("c2", mine, "a", "a1"));
+    fixture.refused(&ended, |f| f.nack("c2", mine, "a", "a1"));
     fixture.refused(&ended, |f| f.renew("c2", mine));
     fixture.refused(&ended, |f| f.release("c2", mine));
 }
@@ -505,7 +505,7 @@ fn scenario_a_an_acked_version_is_consumed_and_the_deferred_one_queued_at_its_ar
     for ending in ENDINGS {
         let (mut fixture, lease) = v3_deferred_behind_v1();
         fixture.at(20);
-        fixture.ack("c1", lease, "k").unwrap();
+        fixture.ack("c1", lease, "pk", "k").unwrap();
         ending.end(&mut fixture, lease, PocketFate::Queued);
         let snapshot = fixture.snapshot();
         assert_eq!(
@@ -528,7 +528,7 @@ fn scenario_b_a_nacked_version_is_dead_lettered_and_the_deferred_one_queued_at_i
     for ending in ENDINGS {
         let (mut fixture, lease) = v3_deferred_behind_v1();
         fixture.at(20);
-        fixture.nack("c1", lease, "k").unwrap();
+        fixture.nack("c1", lease, "pk", "k").unwrap();
         assert_eq!(fixture.snapshot().dead_letters.len(), 0, "{ending:?}");
         let ended = ending.end(&mut fixture, lease, PocketFate::Queued);
         let snapshot = fixture.snapshot();
@@ -563,7 +563,7 @@ fn scenario_c_v3_is_shed_when_v5_arrives_and_v5_takes_v3s_arrival_position() {
         );
         assert_eq!(shed_rows(&fixture.snapshot()), [v3], "{ending:?}: at once");
         fixture.at(20);
-        fixture.nack("c1", lease, "k").unwrap();
+        fixture.nack("c1", lease, "pk", "k").unwrap();
         let ended = ending.end(&mut fixture, lease, PocketFate::Queued);
         let snapshot = fixture.snapshot();
         assert_eq!(shed_rows(&snapshot), [v3], "{ending:?}");
@@ -616,8 +616,8 @@ fn a_pocket_whose_records_were_all_acked_or_nacked_idles_on_release_and_on_lapse
         let mut fixture = two_pockets();
         let lease = fixture.pull("c1", 10).lease;
         fixture.at(20);
-        fixture.ack("c1", lease, "a1").unwrap();
-        fixture.nack("c1", lease, "a2").unwrap();
+        fixture.ack("c1", lease, "a", "a1").unwrap();
+        fixture.nack("c1", lease, "a", "a2").unwrap();
         assert_eq!(fixture.snapshot().dead_letters.len(), 0, "{ending:?}");
         let ended = ending.end(&mut fixture, lease, PocketFate::Idle);
         let pocket = fixture.pocket("a");
@@ -658,7 +658,7 @@ fn a_pocket_whose_records_were_all_acked_with_one_deferred_version_is_queued() {
         );
         fixture.at(20);
         for key in ["a1", "a2"] {
-            fixture.ack("c1", lease, key).unwrap();
+            fixture.ack("c1", lease, "a", key).unwrap();
         }
         ending.end(&mut fixture, lease, PocketFate::Queued);
         let pocket = fixture.pocket("a");
@@ -699,7 +699,7 @@ fn at_an_expiry_limit_of_one_a_pocket_of_nacks_parks_with_no_records_and_its_dea
     let lease = fixture.pull("c1", 10).lease;
     fixture.at(20);
     for key in ["a1", "a2"] {
-        fixture.nack("c1", lease, key).unwrap();
+        fixture.nack("c1", lease, "a", key).unwrap();
     }
     assert_eq!(
         fixture.snapshot().dead_letters.len(),
@@ -748,7 +748,7 @@ fn at_an_expiry_limit_of_one_a_marked_version_with_a_deferred_one_parks_with_it_
         let held = held_as(1, "v1", Mark::Unsettled, None, Some(5));
         assert_eq!(fixture.record("pk", "k").status, held, "{mark:?}");
         fixture.at(20);
-        fixture.mark_as("c1", lease, "k", mark);
+        fixture.mark_as("c1", lease, ("pk", "k"), mark);
         let ended = Ending::Lapse.end(&mut fixture, lease, PocketFate::Queued);
         let pocket = fixture.pocket("pk");
         assert_eq!(
@@ -808,7 +808,7 @@ fn the_entries_one_lease_end_creates_come_out_smallest_held_position_first() {
     );
     fixture.at(20);
     for key in ["a", "y"] {
-        fixture.nack("c1", lease, key).unwrap();
+        fixture.nack("c1", lease, "pk", key).unwrap();
     }
     fixture.at(50);
     fixture.release("c1", lease).unwrap();
@@ -895,9 +895,15 @@ fn check_active_lease_refusals(fixture: &mut Fixture, lease: LeaseId, theirs: Le
         ("c1", theirs, LeaseActionError::LeaseNotYours(theirs)),
         ("nobody", lease, LeaseActionError::LeaseNotYours(lease)),
     ] {
-        assert_eq!(fixture.ack(who, target, "held"), Err(expected.clone()));
+        assert_eq!(
+            fixture.ack(who, target, "pk", "held"),
+            Err(expected.clone())
+        );
         assert_eq!(fixture.snapshot(), before);
-        assert_eq!(fixture.nack(who, target, "held"), Err(expected.clone()));
+        assert_eq!(
+            fixture.nack(who, target, "pk", "held"),
+            Err(expected.clone())
+        );
         assert_eq!(fixture.snapshot(), before);
         assert_eq!(fixture.renew(who, target), Err(expected.clone()));
         assert_eq!(fixture.snapshot(), before);
@@ -913,10 +919,13 @@ fn check_record_not_held_refusals(
     before: &libpachinko::testing::Snapshot,
 ) {
     for key in ["absent", "queued", "x"] {
-        let not_held = LeaseActionError::RecordNotHeld(RecordKey::new(key));
-        assert_eq!(fixture.ack("c1", lease, key), Err(not_held.clone()));
+        let not_held = LeaseActionError::RecordNotHeld {
+            pocket_key: PocketKey::new("pk"),
+            record_key: RecordKey::new(key),
+        };
+        assert_eq!(fixture.ack("c1", lease, "pk", key), Err(not_held.clone()));
         assert_eq!(fixture.snapshot(), *before);
-        assert_eq!(fixture.nack("c1", lease, key), Err(not_held));
+        assert_eq!(fixture.nack("c1", lease, "pk", key), Err(not_held));
         assert_eq!(fixture.snapshot(), *before);
     }
 }
@@ -928,8 +937,8 @@ fn check_ended_lease_refusals(fixture: &mut Fixture, lease: LeaseId) {
     let after_release = fixture.snapshot();
     assert_eq!(after_release.latest, at(150));
     let ended = LeaseActionError::LeaseNotActive(lease);
-    assert_eq!(fixture.ack("c1", lease, "held"), Err(ended.clone()));
-    assert_eq!(fixture.nack("c1", lease, "held"), Err(ended.clone()));
+    assert_eq!(fixture.ack("c1", lease, "pk", "held"), Err(ended.clone()));
+    assert_eq!(fixture.nack("c1", lease, "pk", "held"), Err(ended.clone()));
     assert_eq!(fixture.renew("c1", lease), Err(ended.clone()));
     assert_eq!(fixture.release("c1", lease), Err(ended));
     assert_eq!(fixture.snapshot(), after_release);
@@ -1016,11 +1025,11 @@ fn a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes
     assert_ne!(never, own);
     let not_active = LeaseActionError::LeaseNotActive(never);
     // Key held by c1's own lease: the never-issued id is not passed over for `own`.
-    fixture.refused(&not_active, |f| f.ack("c1", never, "k"));
-    fixture.refused(&not_active, |f| f.nack("c1", never, "k"));
+    fixture.refused(&not_active, |f| f.ack("c1", never, "pk", "k"));
+    fixture.refused(&not_active, |f| f.nack("c1", never, "pk", "k"));
     // Key no lease holds: `LeaseNotActive`, not `RecordNotHeld` (lease before record).
-    fixture.refused(&not_active, |f| f.ack("c1", never, "absent"));
-    fixture.refused(&not_active, |f| f.nack("c1", never, "absent"));
+    fixture.refused(&not_active, |f| f.ack("c1", never, "pk", "absent"));
+    fixture.refused(&not_active, |f| f.nack("c1", never, "pk", "absent"));
     fixture.refused(&not_active, |f| f.renew("c1", never));
     fixture.refused(&not_active, |f| f.release("c1", never));
     assert_eq!(fixture.lease_view("c1").unwrap().lease_id, own);

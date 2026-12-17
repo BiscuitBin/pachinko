@@ -13,6 +13,34 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: record-name validation, `PublishError::InvalidRecordName`,
+  `PublishError::EqualRank::pocket_key` and `pocket_key` on `Queue::ack` and
+  `Queue::nack` follow decision 0030 and `tickets/T60-record-names-and-put-route.md`.
+  `validate_record_name(pocket_key, record_key)`, `validate_pocket_key(pocket_key)`,
+  `RecordNameError` and `MAX_RECORD_NAME_BYTES` (`1_024`) are exported at the crate root; `PocketKey::new` and
+  `RecordKey::new` remain infallible so `ack` and `nack` preserve `LeaseActionRefusals`
+  order. `Queue::publish` validates `(pocket_key, record_key)` before `EqualRank` and
+  before reading the clock, returning `PublishError::InvalidRecordName { pocket_key,
+  record_key }`; `PublishError::EqualRank` gains `pocket_key`. `Queue::ack` and
+  `Queue::nack` take `&PocketKey` before `&RecordKey`, checking `pocket_key` after
+  `LeaseNotActive` and `LeaseNotYours` and carrying `pocket_key` beside `record_key` on
+  `LeaseActionError::RecordNotHeld` and `LeaseActionError::MarkConflict` (formatted with
+  the two keys quoted separately, never joined with `/`). `docs/specs/pachinko.allium`
+  adds `valid_record_name`, `valid_pocket_key` (with its `(p, k)` valid implies `(p, "x")`
+  valid assumption, property-tested over long and multi-byte keys in `crates/libpachinko`
+  and `double/`), four entity invariants (`48` invariants total), `InvalidRecordName`
+  between `RankOutOfRange` and `EqualRank` in `PublishRefusals`, and `pocket_key` on `Ack`
+  and `Nack`; `quint/pachinko.qnt` (and `quint/mutants/`) models any lawful validity
+  relation via a rigid `validNames` variable (`pocketKeys = Set("a", "a/b", "x")`,
+  `recordKeys = Set("x", "a", "k")`), adds `InvalidRecordName` to `Answer`,
+  `UnansweredStepChangesNothing` and `publishRefusal`, appends four properties
+  (`PublishRefusals_InvalidRecordName`, `PocketKeyValid`, `RecordNameValid` and
+  `SupersededRecordNameValid`, bringing the model to `51` properties and `11` witnesses),
+  and adds nine `t60` mutants beside eight re-cut patches (`42` mutants in `4` shards of
+  `11`, `11`, `10` and `10`; `76` runs and `1` receipt whole, `97` runs and `27` receipts
+  in the CI join; decision 0022); the Python double (`double/`) matches; `S020` round-trips
+  valid multi-segment Unicode keys without normalisation, and `S116` and `S117` raise the
+  catalog to `115` scenarios.
 - Refusals follow decision 0025 and `tickets/T52-refusals.md` (no public API, variant,
   field, message or behaviour changes in `libpachinko`). `docs/specs/pachinko.allium`
   changes the seven lease rules (`AckMarksRecord`, `AckRepeats`, `NackMarksRecord`,
@@ -323,6 +351,24 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: single publish moved from `PUT /pockets/{pocket_key}/records/{record_key}` to
+  `PUT /records/{*name}` (splitting at the last literal `/`, refusing raw `%2F`/`%2f`,
+  malformed percent escapes and non-UTF-8 segments, routing `PUT /records/` to 400
+  `bad_request` after body checks, and leaving `PUT /records` as 405 Method Not Allowed
+  and the old route as 404 Not Found), `POST /records` validates every row's record name
+  after `--max-batch-rows` and before base64 decoding (refusing the whole batch with 400
+  `bad_request` naming 1-based `row N:` on any invalid name before any row applies),
+  `POST /leases/{lease_id}/ack` and `POST /leases/{lease_id}/nack` require `pocket_key`
+  beside `consumer_id` and `record_key` (400 `bad_request` when missing; another pocket or
+  malformed keys answer 404 `record_not_held` after `lease_not_active` and
+  `lease_not_yours`, quoting both keys separately; quoted keys in bad-name, `equal_rank`,
+  `record_not_held` and `mark_conflict` messages are quoted whole up to 1,024 UTF-8 bytes
+  and cut on a UTF-8 character boundary followed by their byte length when longer),
+  `BATCH_ENVELOPE_BYTES` moves from `88`
+  to `90` (minimum default `--max-body-bytes` `1,398,194`), `loadgen/` moves to the new
+  route and body with per-segment percent-encoding, and wire scenarios `S020`, `S116` and
+  `S117` bring the suite to `21` wire scenarios (decision 0030 and
+  `tickets/T60-record-names-and-put-route.md`).
 - Refusals follow decision 0025 and `tickets/T52-refusals.md` with no wire status, error
   code, JSON shape or route behaviour changes (`crates/pachinko/src/http.rs` and
   `loadgen/` untouched). `crates/pachinko/src/http/leases.rs` and
@@ -378,8 +424,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - BREAKING: batch publish moved from `POST /publishers/{publisher_id}/publish` to
   `POST /records`. Its body, its reply, its limits and its other refusals are unchanged,
   and an empty `records` is still 400 `bad_request`.
-- BREAKING: a publish names no publisher. The body of
-  `PUT /pockets/{pocket_key}/records/{record_key}` is `{"rank": 1, "payload": "..."}`.
+- BREAKING: a publish names no publisher. The body of `PUT /records/{*name}` is
+  `{"rank": 1, "payload": "..."}`.
 - A consumer id is accepted on first use, by decision 0027.
   `POST /consumers/{consumer_id}/pull` by an id never seen before claims a pocket
   when its `limit` is 1 or more and one is queued.

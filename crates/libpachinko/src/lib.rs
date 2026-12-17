@@ -19,11 +19,11 @@
 //! | Surface | Call | Takes | `Ok` | Refusals, in contract order |
 //! | --- | --- | --- | --- | --- |
 //! | `Deployment` | [`Queue::new`] | a [`Config`], a clock, a lease-id source | the queue | [`ConfigError::ConfigRefused`] ([`ConfigViolations`] of [`ConfigBound`]) |
-//! | `Publishing` | [`Queue::publish`] | a [`Publication`] | [`PublishOutcome`]: `Created`, `NewKey`, `Superseded`, `Stale` | [`PublishError`]: `EqualRank` |
+//! | `Publishing` | [`Queue::publish`] | a [`Publication`] | [`PublishOutcome`]: `Created`, `NewKey`, `Superseded`, `Stale` | [`PublishError`]: `InvalidRecordName`, `EqualRank` |
 //! | `Consuming` | [`Queue::pull`] | the consumer id and a limit | [`PullOutcome`]: `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable`, `NothingClaimed` | none in the contract; [`PullError::LeaseId`] ([`LeaseIdError`]: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) reports a deployment or source defect |
 //! | `Consuming` | [`Queue::lease_view`] | the consumer id | `Some` [`LeaseView`] (`lease_id`, `pocket_key`, `expires_at`, `records`) or `None` | none |
-//! | `Consuming` | [`Queue::ack`] | the consumer id, its [`LeaseId`] and a [`RecordKey`] | the new `expires_at`, a [`Timestamp`] | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
-//! | `Consuming` | [`Queue::nack`] | the consumer id, its [`LeaseId`] and a [`RecordKey`] | the new `expires_at`, a [`Timestamp`] | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
+//! | `Consuming` | [`Queue::ack`] | the consumer id, its [`LeaseId`], a [`PocketKey`] and a [`RecordKey`] | the new `expires_at`, a [`Timestamp`] | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
+//! | `Consuming` | [`Queue::nack`] | the consumer id, its [`LeaseId`], a [`PocketKey`] and a [`RecordKey`] | the new `expires_at`, a [`Timestamp`] | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
 //! | `Consuming` | [`Queue::renew`] | the consumer id and its [`LeaseId`] | the new `expires_at`, a [`Timestamp`] | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours` |
 //! | `Consuming` | [`Queue::release`] | the consumer id and its [`LeaseId`] | a [`PocketFate`], `Queued` or `Idle`, and the ended [`LeaseId`] | [`LeaseActionError`]: `LeaseNotActive`, `LeaseNotYours` |
 //! | timeout | [`Queue::tick`] | nothing | a [`TickReport`]: `lapsed`, `decayed_superseded`, `decayed_dead_letters` | none |
@@ -32,12 +32,16 @@
 //! enum per operation (invariant 10). `NoPocketAvailable` and `NothingClaimed`
 //! are outcomes, not errors, and `Pull` has no named refusal in the contract (decision 0025):
 //! [`PullError::LeaseId`] reports a defect of the deployment or lease-id source and
-//! leaves the queue and its held time unchanged. `EqualRank` answers a publish at
-//! the stored rank, which no rule covers (`PublishRefusals`). An ack or a nack
-//! marks a held record and removes nothing; the lease's end, by release or lapse,
-//! acts on the mark. Under the caller's own active lease, a repeat extends the
-//! lease too and answers the new `expires_at`, and the other mark is
-//! `MarkConflict` (`LeaseActionRefusals`).
+//! leaves the queue and its held time unchanged. `InvalidRecordName` answers a
+//! publish whose `(pocket_key, record_key)` pair breaks [`validate_record_name`]
+//! (checked before `EqualRank` and without reading the clock, decision 0030);
+//! `EqualRank` answers a publish at the stored rank, which no rule covers
+//! (`PublishRefusals`). An ack or a nack names the `(pocket_key, record_key)` pair
+//! it settles, marks a held record and removes nothing; the lease's end, by
+//! release or lapse, acts on the mark. Under the caller's own active lease, a
+//! repeat on a record held under its own pocket extends the lease too and answers
+//! the new `expires_at`, and the other mark is `MarkConflict`
+//! (`LeaseActionRefusals`).
 //!
 //! A publish names no publisher. A consumer id is the caller's: it is sent with
 //! each pull, ack, nack, renew and release, nothing registers it, and a pull is
@@ -51,7 +55,9 @@
 //!
 //! The names and values are the specification's: the id a consumer sends
 //! ([`ConsumerId`]), which pocket and key a record has
-//! ([`PocketKey`], [`RecordKey`]), its [`Rank`] and [`Payload`], a held record as
+//! ([`PocketKey`], [`RecordKey`], checked by [`validate_record_name`] and
+//! [`validate_pocket_key`] against [`MAX_RECORD_NAME_BYTES`], reporting
+//! [`RecordNameError`]), its [`Rank`] and [`Payload`], a held record as
 //! a batch carries it ([`HeldRecord`]), and as the lease read shows it, with its
 //! [`Mark`] ([`MarkedRecord`]). [`Config`] is the specification's
 //! `config` block: five values a deployment sets, with the specification's
@@ -81,11 +87,13 @@
 //! let mut queue: Queue<MemoryRecords, _, _> =
 //!     Queue::new(config, FakeClock::default(), CountingLeaseIds::default()).unwrap();
 //! let consumer = ConsumerId::new("c");
+//! let pocket = PocketKey::new("orders");
 //! let publication =
-//!     Publication::new(PocketKey::new("orders"), RecordKey::new("o-1"), Rank::new(1), Payload::default());
+//!     Publication::new(pocket.clone(), RecordKey::new("o-1"), Rank::new(1), Payload::default());
 //! assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
-//! let Ok(PullOutcome::Batch { lease, records, .. }) = queue.pull(&consumer, 10) else { panic!() };
-//! assert_eq!(queue.ack(&consumer, lease, &records[0].key), Ok(expected));
+//! let Ok(PullOutcome::Batch { lease, pocket_key, records, .. }) = queue.pull(&consumer, 10) else { panic!() };
+//! assert_eq!(pocket_key, pocket);
+//! assert_eq!(queue.ack(&consumer, lease, &pocket_key, &records[0].key), Ok(expected));
 //! assert_eq!(queue.lease_view(&consumer).unwrap().lease_id, lease);
 //! assert_eq!(queue.lease_view(&consumer).unwrap().records.len(), 1);
 //! assert_eq!(queue.release(&consumer, lease), Ok((PocketFate::Idle, lease)));
@@ -146,8 +154,9 @@ pub use crate::error::{
     PullError,
 };
 pub use crate::ids::{
-    ConsumerId, HeldRecord, LeaseId, Mark, MarkedRecord, ParseLeaseIdError, Payload, PocketKey,
-    Rank, RecordKey,
+    ConsumerId, HeldRecord, LeaseId, MAX_RECORD_NAME_BYTES, Mark, MarkedRecord, ParseLeaseIdError,
+    Payload, PocketKey, Rank, RecordKey, RecordNameError, validate_pocket_key,
+    validate_record_name,
 };
 pub use crate::queue::{
     Lease, LeaseStatus, LeaseView, PocketFate, Publication, PublishOutcome, PullOutcome, Queue,

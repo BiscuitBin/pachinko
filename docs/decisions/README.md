@@ -49,6 +49,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0026](0026-clock-model.md) | The clock model |
 | [0027](0027-no-joining.md) | No joining: a consumer is the id it sends |
 | [0028](0028-ci-quint-exempt-paths.md) | Skip CI's Quint jobs only when every changed path is exempt |
+| [0030](0030-record-names-and-put-route.md) | Slash-delimited record names, InvalidRecordName and PUT /records/{*name} |
 | [0031](0031-quint-cost-cut-and-ceiling.md) | Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
@@ -62,7 +63,10 @@ version 7 UUIDs exposed on the lease read; the rest of 0019 stands. Decision 002
 decision 0022's CI paragraph so exempt pull requests skip `quint-part` and `quint`,
 reversing QM18's non-goal, and (as amended on 2026-12-15 under T68) adds local
 classification (`just quint-needed`) and quoted-run reuse so local `just verify-quint`
-runs only when owed. Decision 0031 supersedes decision 0022's positional cut for
+runs only when owed. Decision 0030 amends decision 0025 (adding `InvalidRecordName`
+between `RankOutOfRange` and `EqualRank`, carrying `pocket_key` on `ack` and `nack` under
+`RecordNotHeld`, and adding `pocket_key` to Rust's `PublishError::EqualRank`) and decision
+0027 (moving single publish to `PUT /records/{*name}`). Decision 0031 supersedes decision 0022's positional cut for
 pass and mutant shards (amended 2026-12-16) and enforces decision 0022's 20-minute
 per-job ceiling in CI at 1170 s. Two recipes in the
 gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
@@ -106,12 +110,15 @@ every changed path is on `scripts/quint-exempt-paths.txt`, classified from `HEAD
 2026-12-15 (T68) records the three-class local classifier (`just quint-needed`,
 `scripts/quint-local-paths.txt`), direct-comparison reuse of quoted `just verify-quint`
 runs and the `scripts/shell_fences.py` guard.
+Decision 0030 records slash-delimited record names, `InvalidRecordName`, `pocket_key` on
+`ack` and `nack`, and `PUT /records/{*name}` (T53, ruled 2026-12-10; T60 Stop 1 Q1–Q8,
+ruled 2026-12-15).
 Decision 0031 records that pass shards and (as amended on 2026-12-16) mutant shards are
 dealt by measured cost from `quint/costs.txt`, receipts bump to format version 2 with the
 `costs` digest, and CI enforces the 20-minute per-job ceiling at 1170 s as the last step
 of both `quint-part` and `quint`, with helper unit tests under gate 21 (T67, ruled
 2026-12-15 and amended 2026-12-16).
-The next decision is 0036 (0030 is reserved by T60, 0033 by T69, 0034 by T52
+The next decision is 0036 (0033 is reserved by T69, 0034 by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one

@@ -387,7 +387,7 @@ mod serve {
         stream.set_read_timeout(Some(BOUND)).unwrap();
         stream
             .write_all(
-                b"PUT /pockets/a/records/k HTTP/1.1\r\nhost: test\r\n\
+                b"PUT /records/a/k HTTP/1.1\r\nhost: test\r\n\
 content-type: application/json\r\ncontent-length: 2\r\nexpect: 100-continue\r\n\r\n",
             )
             .unwrap();
