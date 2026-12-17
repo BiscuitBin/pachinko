@@ -49,7 +49,8 @@
 # deals an instance's sorted mutant slugs into `<n>` files the same way from
 # `<dir>/costs.txt` (dearest first then sorted slug order, to the lightest shard
 # then lowest number, each shard written in sorted slug order, with any
-# unmeasured mutant counting as the dearest listed mutant row of that instance).
+# unmeasured mutant counting as the dearest listed mutant row of that instance,
+# or 1 if that instance has none).
 # Its `partition` then refuses the files unless every item is in exactly one.
 # Both run in the static checks, once per instance. Each pass shard's line of
 # the roster and the arguments of its run are read from its file, the one

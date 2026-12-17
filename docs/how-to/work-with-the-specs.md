@@ -92,10 +92,11 @@ Keep `quint/costs.txt` in step with the model and its patches. When you rename o
 a checked property or a mutant patch, rename or remove its `property` or `mutant` row in
 the same change: a `property` row that names no checked property or a `mutant` row that
 names no patch under `quint/mutants/` fails `just check-quint` and `verify-quint` (pass
-and witnesses parts read no patch and check only `property` rows). A new property or new
-mutant needs no row: an unmeasured property counts as the dearest `property` row, and an
-unmeasured mutant counts as the dearest `mutant` row of that instance, until you add its
-measured seconds. Changing a row can move properties or mutants between shards and makes
+and witnesses parts read no patch, so they check the form of every row but not that a
+`mutant` row names a patch). A new property or new mutant needs no row: an unmeasured
+property counts as the dearest `property` row, and an unmeasured mutant counts as the
+dearest `mutant` row of that instance (or 1 if that instance has no measured `mutant`
+row), until you add its measured seconds. Changing a row can move properties or mutants between shards and makes
 earlier receipts stale; it never changes what is checked.
 
 To run one part of the verification in its own process — one pass shard with the whole
@@ -132,8 +133,8 @@ hashed before its header is read; right before writing a receipt (in a part or i
 whole run) and before the join prints its verdict, the runner re-computes the five fixed
 digests and — in the whole run, in a mutants part and in the join — the digests of the
 patches that process used and (last) the listing of `mutants/`, failing naming the file or
-directory and writing no receipt or verdict if any changed while the recipe ran. A failed
-or interrupted part writes no receipt, and a green part ends `a receipt, not a verdict`: only
+directory and writing no receipt or verdict if any changed between its first hash and that
+recheck; an edit made after the last recheck is not seen. A failed or interrupted part writes no receipt, and a green part ends `a receipt, not a verdict`: only
 `just verify-quint-join` — or `just verify-quint`, which writes `whole.receipt` in its
 temporary directory and ends in the same join — gives a verdict (`verified in`).
 `just verify-quint-join` runs no `verify`, so it needs `just install-quint` alone.
@@ -171,8 +172,8 @@ holds mutants alone: any other entry, a note or a patch under another extension
 included, fails the recipe. Nothing lists a mutant shard's members by hand:
 `mutant-shards` cuts each instance's sorted patch slugs by measured cost from
 `quint/costs.txt` ([decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)),
-dealing an unmeasured mutant as the dearest mutant row of that instance without changing
-what is checked. Edit module
+dealing an unmeasured mutant as the dearest mutant row of that instance (or 1 if that
+instance has no measured `mutant` row) without changing what is checked. Edit module
 `pachinko`, or the values an instance gives its constants, and nothing else, and leave
 the named property's definition alone. Never edit a patch's hunks by hand: the editor
 and the fixer leave its whitespace alone, and the recipe applies it with exact context.

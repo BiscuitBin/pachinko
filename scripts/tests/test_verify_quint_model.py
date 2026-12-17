@@ -257,7 +257,7 @@ class CutAndPartitionTests(unittest.TestCase):
 
 
 class JoinMutantShardsTests(unittest.TestCase):
-    def build_fixture(self, tmp, instances_spec, m_shards_by_inst, mutants_by_inst, whole=False):
+    def build_fixture(self, tmp, instances_spec, m_shards_by_inst, mutants_by_inst, whole=False, mutant_costs=None):
         """Builds inputs and matching green receipts for `join`."""
         digests = os.path.join(tmp, "digests")
         write_lines(
@@ -295,7 +295,11 @@ class JoinMutantShardsTests(unittest.TestCase):
         write_lines(
             costs_file,
             [f"property {prop} 10" for prop in props]
-            + [f"mutant {s} 10" for s, _i, _p, _h in all_mutants],
+            + (
+                [f"mutant {s} 10" for s, _i, _p, _h in all_mutants]
+                if mutant_costs is None
+                else [f"mutant {s} {c}" for s, c in sorted(mutant_costs.items())]
+            ),
         )
 
         wits = ["witness_One", "witness_Two"]
@@ -627,6 +631,22 @@ class JoinMutantShardsTests(unittest.TestCase):
                 self.assertEqual(bad_part.returncode, 1)
                 self.assertIn(f"{empty_inst}.mutants-1of1", bad_part.stdout)
                 self.assertIn("is not a part of", bad_part.stdout)
+
+    def test_join_scopes_unmeasured_mutant_cost_to_its_instance(self):
+        # pachinko_walk's unmeasured m-d counts as the dearest mutant row of its own
+        # instance (20), never pachinko_other's 500: `cut` and `join` must agree.
+        with tempfile.TemporaryDirectory() as tmp:
+            args, _rdir, _out, mshards, _mfile = self.build_fixture(
+                tmp,
+                [("pachinko_walk", 5, 1), ("pachinko_other", 5, 1)],
+                {"pachinko_walk": 2, "pachinko_other": 1},
+                {"pachinko_walk": ["m-a", "m-b", "m-c", "m-d"], "pachinko_other": ["m-other"]},
+                mutant_costs={"m-a": 20, "m-b": 10, "m-c": 10, "m-other": 500},
+            )
+            self.assertEqual(mshards[("pachinko_walk", 1)], ["m-a", "m-b"])
+            self.assertEqual(mshards[("pachinko_walk", 2)], ["m-c", "m-d"])
+            res = run_helper(*args)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
 
 class Gate21UnittestGuardTests(unittest.TestCase):
@@ -1679,6 +1699,36 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
                 helper_calls = handle.read()
             self.assertIn(" check-digests ", helper_calls)
             self.assertNotIn(" write-receipt ", helper_calls)
+
+    def test_runner_whole_rechecks_inputs_after_its_receipt(self):
+        # A comment appended to costs.txt once whole.receipt is written leaves every
+        # cut unchanged, so only the recheck before the verdict can see it.
+        shell = self.available_shells()[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, model_dir, _receipts_dir, _verify_log, env = self.make_workspace(
+                tmp,
+                ["pachinko_walk"],
+                {"pachinko_walk": 5},
+                ["pachinko_walk max-steps=5"],
+                [("qm01-first", "pachinko_walk", "Alpha")],
+            )
+            python_path = os.path.join(root, "bin", "python")
+            os.unlink(python_path)
+            with open(python_path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(
+                    '#!/bin/sh\n'
+                    '"$FAKE_PYTHON" "$@"\n'
+                    'st=$?\n'
+                    'case " $* " in *" write-receipt "*) printf "# late\\n" >>"$FAKE_LATE_EDIT" ;; esac\n'
+                    'exit "$st"\n'
+                )
+            os.chmod(python_path, stat.S_IRWXU)
+            env["FAKE_LATE_EDIT"] = os.path.join(model_dir, "costs.txt")
+            res = self.run_runner(shell, env, "--whole", model_dir)
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("costs.txt", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertNotIn("verified in", res.stdout)
 
 
 if __name__ == "__main__":

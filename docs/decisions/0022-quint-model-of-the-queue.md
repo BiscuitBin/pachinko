@@ -465,7 +465,8 @@ with its seconds and a last line with the counts.
   names fails as more shards than patches) by `cut --slugs --costs` from
   `quint/costs.txt` ([decision 0031](0031-quint-cost-cut-and-ceiling.md), amended
   2026-12-16: dearest first, each to the lightest shard, any unmeasured mutant counting as
-  the dearest mutant row of that instance, with each shard written in sorted slug order)
+  the dearest mutant row of that instance, or 1 if that instance has no measured `mutant`
+  row, with each shard written in sorted slug order)
   and the `partition` guard, so nobody lists a shard's members by hand and moving the
   count changes time and never what is checked. A
   patch is cut with `diff -u` against `quint/pachinko.qnt`, with `a/quint/pachinko.qnt`

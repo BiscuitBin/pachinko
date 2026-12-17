@@ -32,9 +32,9 @@ Thirteen subcommands:
   slug order for mutants), each to the lightest shard then lowest shard number,
   with any unmeasured property counting as the dearest listed property row and
   any unmeasured mutant counting as the dearest listed mutant row of that
-  instance (scoped to <list>, while `--all-slugs <all-slugs-file>` validates
-  all `mutant` rows against the whole mutant directory), and each shard written
-  in input order. <dir> must be empty, and <n> no more than the items, so no
+  instance, or 1 if that instance has none (scoped to <list>, while
+  `--all-slugs <all-slugs-file>` validates all `mutant` rows against the whole
+  mutant directory), and each shard written in input order. <dir> must be empty, and <n> no more than the items, so no
   shard is empty. If a write fails it removes the shards it wrote, as far as it
   can, and refuses.
 - `partition [--slugs] <list> <shard>...`: refuses unless the shard files hold

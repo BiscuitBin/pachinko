@@ -115,6 +115,9 @@ by cost in #112 (Recommended)"`.
   `LeaseActionRefusals_LeaseNotActive` 75 s and `LeaseActionRefusals_LeaseNotYours` 69 s)
   and all 33 mutants measured locally in the whole run at `98acde5` (one arm64 Mac, one
   run; `qm23-release-frees-other-leases` at 339 s and the remaining 32 from 11 to 21 s).
+  On 2026-12-17, after T60's merge, T67 added rows for T60's four properties (69 to
+  122 s) and nine mutants (12 to 23 s), each timed alone on the merged model at `cf32c8a`,
+  so the table measures all 51 properties and 42 mutants.
 - `scripts/verify-quint-model.py cut --costs <costs-file>` (for properties) and
   `cut --slugs --costs <costs-file> [--all-slugs <all-slugs-file>]` (for mutants) read and
   validate the file — refusing a missing file, a symlink or non-regular file, NUL bytes,
@@ -132,11 +135,12 @@ by cost in #112 (Recommended)"`.
   smallest running total then lowest shard number (`1..n`), and each shard file is written
   in input order. Because every weight is at least 1 and `n` is at most the item count, no
   shard is ever empty.
-- Whole, part and join modes in `scripts/verify-quint.sh` all use `cut --costs` for pass
-  shards and `cut --slugs --costs` for mutant shards, and `join --costs` (the only `join`
+- Every mode of `scripts/verify-quint.sh` uses `cut --costs` for pass shards, and the
+  whole run, the join and every mutants part also use `cut --slugs --costs` for mutant
+  shards (pass and witnesses parts cut no mutants), and `join --costs` (the only `join`
   form the helper accepts) independently verifies every pass shard and every mutant shard
-  in the cut directories matches the cost cut. `pass-shards` stays `22` and `mutant-shards`
-  stays `4`.
+  in the cut directories matches the cost cut. `pass-shards` stays `22` and
+  `mutant-shards` stays `4`.
 - Two decision 0022 properties stay intact: nobody lists a shard by hand (the table records
   per-item measured weights, never shard assignments, and moving `pass-shards` or
   `mutant-shards` re-packs automatically), and `partition` remains completely independent
@@ -147,11 +151,13 @@ by cost in #112 (Recommended)"`.
 
 - `DIGEST_KEYS` keeps `costs` beside `bounds` (`model`, `bounds`, `costs`, `runner`,
   `helper`), so every receipt carries the SHA-256 of `<dir>/costs.txt` (one file and one
-  digest key for both property and mutant costs) and the join refuses receipts made under a
-  different cost table. All five fixed inputs are hashed early before `quint parse` and
+  digest key for both property and mutant costs) and the join refuses receipts made under
+  a different cost table. All five fixed inputs are hashed early before `quint parse` and
   before reading `verify.txt` or `costs.txt`, and `recheck_inputs` re-checks all five
   digests before every `write-receipt` (part and whole) and before the join prints its
-  verdict, refusing a cost table modified during a run.
+  verdict, refusing a cost table that changed between its first hash and that recheck (an
+  edit made after the last recheck is not seen, as the header of `scripts/verify-quint.sh`
+  records).
 - Receipt format version stays `verify-quint-receipt 2` (bumped from version 1 when `costs`
   joined `DIGEST_KEYS`), so version-1 receipts are refused cleanly at line 1.
 - Scratch copies of `quint/` passed as `<dir>` to `just verify-quint`,
@@ -163,9 +169,11 @@ by cost in #112 (Recommended)"`.
 - `scripts/tests/test_verify_quint_ceiling.py` holds the offline standard-library unit
   tests for the ceiling subcommand, `.github/workflows/ci.yml`'s wiring, the cost-aware
   pass and mutant cuts, cost-file refusals, the real tree's property and mutant tables
-  (including verifying that `qm23-release-frees-other-leases` sits alone at
-  `mutant-shards=4`), version-2 receipts with the `costs` digest, and gate 21's discovery,
-  beside `scripts/tests/test_verify_quint_model.py` (added by QM23 for mutant shards, join
+  (each instance's patches cut and partitioned as the runner cuts them; the dearest mutant
+  is checked alone only where the table measures every slug and the cut guarantees it, and
+  a fixed fixture proves that a dominant mutant sits alone), version-2 receipts with the
+  `costs` digest, and gate 21's discovery, beside
+  `scripts/tests/test_verify_quint_model.py` (added by QM23 for mutant shards, join
   checks, mid-run digest rechecks and gate 21's test runner guards).
 - `scripts/check-quint.sh` (gate 21) runs `scripts/tests/test_verify_quint*.py` with
   `TMPDIR="${TMPDIR:-/tmp}" python -I -B`, failing on a non-writable or worktree `TMPDIR`,
@@ -186,8 +194,8 @@ by cost in #112 (Recommended)"`.
 - New properties can be placed in Allium section order in `quint/pachinko.qnt` and new
   mutants added under `quint/mutants/` without triggering positional collisions; an
   unmeasured new property defaults conservatively to the dearest listed property cost, and
-  an unmeasured new mutant defaults conservatively to the dearest listed mutant cost of its
-  instance, until measured.
+  an unmeasured new mutant defaults conservatively to the dearest listed mutant cost of
+  its instance (or 1 if that instance has no measured `mutant` row), until measured.
 - The 30 s buffer is not a guarantee: if GitHub's own job setup and post steps outside the
   job's steps ever take more than 30 s on a leg that finishes just below 1170 s measured,
   whole-job time can still cross 1200 s. Setup time inside the job's steps (such as the

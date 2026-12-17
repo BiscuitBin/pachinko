@@ -149,7 +149,9 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
      failed. Say in the hand-back that the commit was reverted.
 5. **Close.** Set `status: done` here and in `tickets/README.md`, and write the hand-back
    notes. Before the closing review, fetch and merge `origin/quint-spec`, and run
-   `just check`, plus `just verify-quint` if `quint/` or the Quint scripts changed.
+   `just check`, plus `just verify-quint` unless `just quint-needed tree <C>` prints
+   `verify-quint=false`, where `<C>` is the commit of the last quoted green local run
+   ([decision 0028](../docs/decisions/0028-ci-quint-exempt-paths.md)).
 
 ## Acceptance criteria
 
@@ -742,6 +744,77 @@ POSIX shell syntax checks on both Quint scripts.
   and `scripts/verify-quint.sh` changed)
 - Adversarial review and CI check on pull request #112, then set `status: done` again.
 
+### The merge of T60
+
+Merged `origin/quint-spec` (`9b03cbe`, pull request #113, holding T60) as `cf32c8a`. Eight
+files, all under `docs/`, took changes from both sides (`git show --cc`). T60 takes the model to 51 properties, 11 witnesses and 42 mutants: 76 runs and
+1 receipt whole, 97 runs and 27 receipts in the CI join.
+
+**The CI run before the merge.** Run
+<https://github.com/BiscuitBin/pachinko/actions/runs/50179084591>, at `f37f7be`: every leg
+green. `mutants-1of4`, the slow mutant alone, took 623 s; the slowest leg was
+`pass-7of22` at 649 s.
+
+**T60's rows.** At `cf32c8a` gate 21 failed, as review finding B01 below predicted: with
+T60's 9 mutants unmeasured, each counted as the dearest `mutant` row (339 s), and two of
+them shared `qm23-release-frees-other-leases`'s shard. The manager timed T60's 4 properties
+and 9 mutants alone on 2026-12-17 on the merged model at `cf32c8a` (one Mac, one run, each
+property in its own part after the canary), and `quint/costs.txt` now holds their rows:
+
+| Row | Seconds |
+| --- | --- |
+| `property PublishRefusals_InvalidRecordName` | 69 |
+| `property PocketKeyValid` | 86 |
+| `property RecordNameValid` | 122 |
+| `property SupersededRecordNameValid` | 91 |
+| `mutant t60-publish-accepts-invalid-record-name` | 23 |
+| `mutant t60-init-drops-valid-pocket-assumption` | 20 |
+| `mutant t60-publish-new-key-accepts-invalid-record-name` | 19 |
+| `mutant t60-valid-record-name-swaps-keys` | 19 |
+| `mutant t60-valid-record-name-refuses-a-valid-name` | 16 |
+| `mutant t60-invalid-name-checked-before-rank` | 16 |
+| `mutant t60-supersede-stores-invalid-record-name` | 16 |
+| `mutant t60-invalid-record-name-answers-no-answer` | 13 |
+| `mutant t60-valid-record-name-judges-keys-separately` | 12 |
+
+These rows replace the note, written on 2026-12-16 under step 5's output, that told T60 its
+rows were not needed. In the same run `qm23-release-frees-other-leases` took 386 s against
+its row's 339 s. T60 widened the model's state, and nothing in the cut turns on the
+difference, so the row stays at 339 s. The helper's own `cut` over the table now gives:
+
+- **Pass shards** (`pass-shards=22`): 51 properties, 5849 s in all. The slowest shard sums
+  to 298 s by cost (`HeldSetStableUntilLeaseEnds` alone) against 431 s by position.
+- **Mutant shards** (`mutant-shards=4`): 42 mutants, 935 s in all.
+  `qm23-release-frees-other-leases` sits alone at 339 s, and the other three shards sum to
+  203, 202 and 191 s (14, 14 and 13 mutants).
+
+The provenance header of `quint/costs.txt`, the figures in `quint/verify.txt`, and
+decision 0031's description of the table now say so.
+
+### Review of the mutant cut (T67-4)
+
+- **Reviewer.** Codex with `-m gpt-6.2-sol`, read-only, both lenses in one run, over
+  `6b0f51b..f37f7be`.
+- **Triage and fixes.** One separate subagent, neither the reviewer nor the builder, triaged
+  every finding and then applied the fixes as the only writer. The findings are in
+  `ai_tmp/review/T67-4/last-both.md`, the verdicts in `ai_tmp/review/T67-4/verdicts.md`.
+- **Counts.** 6 findings: 5 valid and 1 invalid. All 5 are fixed. One is high: B01, a
+  failing gate on a valid tree, which the merge of T60 showed.
+
+| Finding | Verdict | Reason | Outcome |
+| --- | --- | --- | --- |
+| B01 | valid, high | Gate 21's live-tree test required QM23 alone. Decision 0031 allows unmeasured mutants, and at `cf32c8a` two of T60's, counted at 339 s, shared its shard. The test also put every patch in one roster. | Fixed: the live-tree test cuts each instance's patches by their `# instance:` header with `--all-slugs`, as the runner does. It checks that the dearest mutant sits alone only where every slug is measured and the cut guarantees it. A fixed fixture proves that a dominant mutant sits alone. Decision 0031 says so |
+| B02 | valid, medium | Two mutations escaped. Passing the table-wide mutant costs to the join's cut, in place of the instance's, would refuse valid receipts once a second instance has an unmeasured mutant. Skipping the whole run's last recheck before its verdict escaped too. | Fixed: a two-instance join test and a whole-run test that appends to `costs.txt` after `whole.receipt` is written |
+| B03 | invalid | Gate 21 can miss a test only if someone renames it away from `test_`. That is not a plausible accident, and pinning names or counts would make every new test edit the gate. | None |
+| C01 | valid, low | Pass and witnesses parts parse every row, so a malformed `mutant` row fails them too. Decision 0031 said every part uses both cuts. | Fixed in the how-to and decision 0031 |
+| C02 | valid, low | Several descriptions left out the 1 s weight of an instance with no measured `mutant` row. | Fixed in the handbook, decisions 0022 and 0031, `quint/costs.txt`, `quint/verify.txt` and both verifier headers |
+| C03 | valid, low | Decision 0031 promised to refuse any edit made during a run. An edit after the last recheck is not seen, as the runner's header says. | Fixed in decision 0031, the how-to and the commands reference |
+
+Each of B01 and B02's escapes was reproduced on a scratch copy before the fix. After it, the
+new join test failed on the first mutation, the whole-run test on the second, and the
+fixture and live-tree tests on a `cost_cut` that deals cheapest first. The live-tree test
+still refuses a stale `mutant` row.
+
 ### Verification output (step 5)
 
 **The whole local verification**, at `98acde5` on 2026-12-15, from a clean worktree no one
@@ -804,15 +877,6 @@ verify-quint: quint: part pachinko_walk.mutants-4of4 done in 172 s: 8 runs; a re
   was rejected.
 - The tree for Apalache in this worktree was copied from a sibling worktree, since the download
   was slow. `just install-apalache` accepted it by its stamp and digest.
-
-**For the next ticket that adds a property or a mutant** (T60 is the first). T60's
-manager reported on 2026-12-16 that its branch takes the model to 51 properties and 42
-mutants and has no single-property time for the four new ones. Leave them out of
-`quint/costs.txt`, which counts each unmeasured property as the dearest `property` row, or
-time each alone on the merged tree; a shard's total is not a row. T60's 9 new mutants
-likewise need no row in `quint/costs.txt`: each unmeasured mutant counts as the dearest
-`mutant` row of that instance until measured. T60 also widens the model's state, so the
-costs measured before it become rougher.
 
 ## Open points
 

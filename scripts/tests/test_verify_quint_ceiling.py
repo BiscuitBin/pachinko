@@ -914,41 +914,90 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             part_res = run_helper("partition", props_file, *shard_paths)
             self.assertEqual(part_res.returncode, 0, part_res.stdout)
 
-    def test_real_costs_table_cuts_real_mutants_putting_qm23_alone(self):
-        # Every mutant row in quint/costs.txt must name a real patch in quint/mutants/,
-        # and at the current mutant-shards count qm23-release-frees-other-leases sits alone.
-        slugs = sorted(
+    def test_mutant_cost_cut_puts_a_dominant_mutant_alone(self):
+        # A fixed roster in the shape of the 98acde5 table: one mutant dearer than the
+        # rest over (shards - 1) sits alone, and the others are dealt by cost.
+        with tempfile.TemporaryDirectory() as tmp:
+            slugs_file = os.path.join(tmp, "slugs")
+            costs_file = os.path.join(tmp, "costs.txt")
+            out_dir = os.path.join(tmp, "mcut")
+            os.mkdir(out_dir)
+            write_text(slugs_file, "m-a\nm-b\nm-big\nm-c\nm-d\nm-e\nm-f\n")
+            write_text(
+                costs_file,
+                "mutant m-a 20\nmutant m-b 18\nmutant m-big 339\nmutant m-c 15\n"
+                "mutant m-d 14\nmutant m-e 12\nmutant m-f 11\n",
+            )
+            res = run_helper(
+                "cut", "--slugs", "--costs", costs_file, "--all-slugs", slugs_file,
+                slugs_file, "4", out_dir,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout)
+            shards = [read_lines(os.path.join(out_dir, str(k))) for k in range(1, 5)]
+            self.assertEqual(shards, [["m-big"], ["m-a", "m-f"], ["m-b", "m-e"], ["m-c", "m-d"]])
+
+    def test_real_costs_table_cuts_the_real_mutants(self):
+        # As prepare_mutant_shards does: each instance's patches, by their
+        # `# instance:` header, cut with --all-slugs over every patch. No cost, count
+        # or slug is pinned, since an unmeasured mutant is valid (decision 0031). When
+        # the table measures every slug of an instance and its dearest row is at least
+        # the sum of the others over (shards - 1), that mutant sits alone, as
+        # qm23-release-frees-other-leases did at 98acde5.
+        all_slugs = sorted(
             name[:-6]
             for name in os.listdir(MUTANTS_DIR)
             if name.endswith(".patch") and os.path.isfile(os.path.join(MUTANTS_DIR, name))
         )
-        self.assertGreater(len(slugs), 0)
+        self.assertGreater(len(all_slugs), 0)
+        by_instance = {}
+        for slug in all_slugs:
+            # As read_mutant_headers reads it: the header is every line before the
+            # first `--- ` line.
+            insts = []
+            with open(os.path.join(MUTANTS_DIR, slug + ".patch"), encoding="utf-8") as handle:
+                for line in handle.read().split("\n"):
+                    if line.startswith("--- "):
+                        break
+                    if line.startswith("# instance: "):
+                        insts.append(line[len("# instance: "):])
+            self.assertEqual(len(insts), 1, slug)
+            by_instance.setdefault(insts[0], []).append(slug)
         with open(BOUNDS, encoding="utf-8") as handle:
-            m_shards = re.findall(
-                r"(?m)^pachinko_walk mutant-shards=([1-9][0-9]*)$", handle.read()
-            )
-        self.assertEqual(len(m_shards), 1)
+            bounds_text = handle.read()
+        with open(COSTS_FILE, encoding="utf-8") as handle:
+            rows = {
+                m.group(1): int(m.group(2))
+                for m in re.finditer(r"(?m)^mutant (\S+) ([1-9][0-9]*)$", handle.read())
+            }
 
         with tempfile.TemporaryDirectory() as tmp:
-            slugs_file = os.path.join(tmp, "slugs")
-            out_dir = os.path.join(tmp, "mcut")
-            os.mkdir(out_dir)
-            write_text(slugs_file, "\n".join(slugs) + "\n")
+            all_file = os.path.join(tmp, "mutants.list")
+            write_text(all_file, "\n".join(all_slugs) + "\n")
+            for inst, slugs in sorted(by_instance.items()):
+                found = re.findall(
+                    rf"(?m)^{re.escape(inst)} mutant-shards=([1-9][0-9]*)$", bounds_text
+                )
+                self.assertLessEqual(len(found), 1, inst)
+                count = int(found[0]) if found else 1
+                slugs_file = os.path.join(tmp, inst)
+                out_dir = os.path.join(tmp, inst + ".cut")
+                os.mkdir(out_dir)
+                write_text(slugs_file, "\n".join(slugs) + "\n")
+                res = run_helper(
+                    "cut", "--slugs", "--costs", COSTS_FILE, "--all-slugs", all_file,
+                    slugs_file, str(count), out_dir,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout)
+                shard_paths = [os.path.join(out_dir, str(k)) for k in range(1, count + 1)]
+                part_res = run_helper("partition", "--slugs", slugs_file, *shard_paths)
+                self.assertEqual(part_res.returncode, 0, part_res.stdout)
 
-            res = run_helper(
-                "cut", "--slugs", "--costs", COSTS_FILE, slugs_file, m_shards[0], out_dir
-            )
-            self.assertEqual(res.returncode, 0, res.stdout)
-
-            shard_paths = [
-                os.path.join(out_dir, str(k)) for k in range(1, int(m_shards[0]) + 1)
-            ]
-            part_res = run_helper("partition", "--slugs", slugs_file, *shard_paths)
-            self.assertEqual(part_res.returncode, 0, part_res.stdout)
-
-            shards = [read_lines(p) for p in shard_paths]
-            qm23_holders = [s for s in shards if "qm23-release-frees-other-leases" in s]
-            self.assertEqual(qm23_holders, [["qm23-release-frees-other-leases"]])
+                if count > 1 and all(slug in rows for slug in slugs):
+                    dearest = max(slugs, key=lambda slug: rows[slug])  # the first of equals
+                    rest = sum(rows[slug] for slug in slugs) - rows[dearest]
+                    if (count - 1) * rows[dearest] >= rest:
+                        shards = [read_lines(path) for path in shard_paths]
+                        self.assertIn([dearest], shards, inst)
 
 
 class TestReceiptCostsDigestAndJoin(unittest.TestCase):
