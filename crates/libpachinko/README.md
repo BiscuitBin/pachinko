@@ -26,8 +26,8 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     fn publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError>;
     fn pull(&mut self, consumer_id: &ConsumerId, limit: i64) -> Result<PullOutcome, PullError>;
     fn lease_view(&self, consumer_id: &ConsumerId) -> Option<LeaseView>;
-    fn ack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, record_key: &RecordKey) -> Result<Timestamp, LeaseActionError>;
-    fn nack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, record_key: &RecordKey) -> Result<Timestamp, LeaseActionError>;
+    fn ack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, pocket_key: &PocketKey, record_key: &RecordKey) -> Result<Timestamp, LeaseActionError>;
+    fn nack(&mut self, consumer_id: &ConsumerId, lease: LeaseId, pocket_key: &PocketKey, record_key: &RecordKey) -> Result<Timestamp, LeaseActionError>;
     fn renew(&mut self, consumer_id: &ConsumerId, lease: LeaseId) -> Result<Timestamp, LeaseActionError>;
     fn release(&mut self, consumer_id: &ConsumerId, lease: LeaseId) -> Result<(PocketFate, LeaseId), LeaseActionError>;
     fn tick(&mut self) -> TickReport;
@@ -39,7 +39,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 | Call | `Ok` | Refusals, in guard order |
 | --- | --- | --- |
 | `new` | the queue | `ConfigRefused(ConfigViolations)` naming every broken `ConfigBound` in declared order |
-| `publish` | `Created`, `NewKey`, `Superseded`, `Stale` | `EqualRank` |
+| `publish` | `Created`, `NewKey`, `Superseded`, `Stale` | `InvalidRecordName`, `EqualRank` |
 | `pull` | `Batch { lease, pocket_key, expires_at, records }`, `NoPocketAvailable`, `NothingClaimed` | `LeaseId` (`Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7`) |
 | `lease_view` | `Some(view)`, its `lease_id` and held records each with its `Mark`, or `None` | none |
 | `ack`, `nack` | the new `expires_at` (`Timestamp`) | `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict` |
@@ -49,8 +49,15 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
 
 A refusal changes nothing. `NoPocketAvailable` and `NothingClaimed` are outcomes, not
 errors.
-`EqualRank` answers a publish at the stored rank, which the specification rejects. An
-ack or a nack marks a held record and removes nothing; ack and nack return the lease's
+`InvalidRecordName` answers a publish whose `(pocket_key, record_key)` breaks the
+record-name rules (non-empty `/` segments, single-segment `record_key`, combined
+`pocket_key + "/" + record_key` at most `MAX_RECORD_NAME_BYTES` (1,024) UTF-8 bytes, no
+NUL/CR/LF and no `.` or `..` segment; `validate_record_name` and `validate_pocket_key`
+return the first broken `RecordNameError` without allocating), and `EqualRank` answers a publish at the stored
+rank, which the specification rejects. An
+ack or a nack names the lease's `pocket_key` beside `record_key` (another pocket or
+malformed keys answer `RecordNotHeld` after `LeaseNotActive` and `LeaseNotYours`), marks
+a held record and removes nothing; ack and nack return the lease's
 new `expires_at` for a first mark and a repeat alike, and the other mark is
 `MarkConflict`. The lease's end, by release or lapse, acts on every mark.
 
@@ -106,7 +113,7 @@ sequenceDiagram
     Queue-->>Consumer: Batch under lease L, o-1 at rank 2
     Publisher->>Queue: publish orders/o-1 rank 3
     Queue-->>Publisher: Superseded, rank 3 is deferred behind the held rank 2
-    Consumer->>Queue: ack o-1 under L
+    Consumer->>Queue: ack orders/o-1 under L
     Queue-->>Consumer: new expires_at, o-1 stays held at rank 2
     Consumer->>Queue: release L
     Queue-->>Consumer: (Queued, L), rank 2 is consumed and o-1 is pullable at rank 3
@@ -137,7 +144,7 @@ assert_eq!(queue.publish(o1(2)), Ok(PublishOutcome::Superseded));
 let Ok(PullOutcome::Batch { lease, records, .. }) = queue.pull(&c, 10) else { panic!() };
 assert_eq!(records[0].rank, Rank::new(2));
 assert_eq!(queue.publish(o1(3)), Ok(PublishOutcome::Superseded));
-assert_eq!(queue.ack(&c, lease, &RecordKey::new("o-1")), Ok(expected));
+assert_eq!(queue.ack(&c, lease, &PocketKey::new("orders"), &RecordKey::new("o-1")), Ok(expected));
 let view = queue.lease_view(&c).unwrap();
 assert_eq!(view.lease_id, lease);
 assert_eq!((view.records[0].rank, view.records[0].mark), (Rank::new(2), Mark::Acked));

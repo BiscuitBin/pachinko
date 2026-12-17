@@ -21,8 +21,8 @@
 --
 -- Excludes
 --   - Storage, snapshots, replication and recovery: implementation.
---   - Transport, wire format and client authentication: decisions 0019
---     and 0027 record them, triggered by the surfaces below.
+--   - Transport, wire format and client authentication: decisions 0019,
+--     0027 and 0030 record them, triggered by the surfaces below.
 --   - The clock's source and how often a tick comes: implementation.
 --     The module states what the rules do with a reading and names no
 --     source; decision 0026 records the implementations' source.
@@ -41,8 +41,25 @@
 --
 -- Vocabulary
 --   Pocket: one entry of the queue, named by a pocket key; owns its records.
+--     valid_pocket_key(pocket_key) is a black box defined by reference as
+--     valid_record_name(pocket_key, "x"). PocketKeyValid rests on the
+--     assumption that whenever valid_record_name(pocket_key, record_key) holds,
+--     valid_record_name(pocket_key, "x") also holds, which the grammar below
+--     gives because "x" is one non-empty byte with no '/', NUL, CR, LF or dot
+--     segment (so any valid record_key is at least as long). Decided by the
+--     maintainer on 2026-12-15 (by-reference form, decision 0030; grammar on
+--     2026-12-10).
 --   Record: the one slot a record key has in a pocket, carrying the latest
---     rank and payload. Never message.
+--     rank and payload. valid_record_name(pocket_key, record_key) is a
+--     black box: whether both keys have a UTF-8 encoding, pocket_key is
+--     one or more non-empty '/' segments, record_key is one non-empty
+--     segment containing no '/', pocket_key + '/' + record_key is at most
+--     1,024 UTF-8 bytes, neither contains NUL, CR or LF, no segment of
+--     either is '.' or '..', and nothing is normalised (it is false when
+--     either key has no UTF-8 encoding). Percent-encoding on the wire is
+--     outside this module. Decided by the maintainer on 2026-12-10
+--     (grammar) and 2026-12-15 (UTF-8 encodability, decision 0030). Never
+--     message.
 --   Rank: the publisher-supplied order between the versions of one key;
 --     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
 --     a black box: whether rank is between -9223372036854775808 and
@@ -185,6 +202,10 @@ entity Pocket {
         parked -> queued
     }
 
+    invariant PocketKeyValid {
+        valid_pocket_key(key)
+    }
+
     invariant LeasedHasOneActiveLease {
         status = leased implies active_leases.count = 1
     }
@@ -228,6 +249,10 @@ entity Record {
     transitions status {
         queued -> held
         held -> queued
+    }
+
+    invariant RecordNameValid {
+        valid_record_name(pocket.key, key)
     }
 
     invariant RecordRankInRange {
@@ -282,6 +307,10 @@ entity SupersededRecord {
     shed_at: Timestamp
     expires_at: Timestamp
 
+    invariant SupersededRecordNameValid {
+        valid_record_name(pocket.key, key)
+    }
+
     invariant SupersededRankInRange {
         valid_rank(rank)
     }
@@ -299,6 +328,10 @@ entity DeadLetter {
     nacked_by: String
     nacked_at: Timestamp
     expires_at: Timestamp
+
+    invariant DeadLetterRecordNameValid {
+        valid_record_name(pocket.key, key)
+    }
 
     invariant DeadLetterRankInRange {
         valid_rank(rank)
@@ -498,18 +531,26 @@ rule StartDeployment {
 -- the maintainer on 2026-11-16, closing open question 1: an equal rank
 -- stays refused (named EqualRank by decision 0025).
 --
--- Every Publish rule requires valid_rank(rank) (defined under Vocabulary),
--- so a publish with a rank outside the signed 64-bit range matches no rule
--- and is refused as RankOutOfRange before any success rule (including
--- DropStalePublish), leaving the queue and queue.latest unchanged
--- (PublishRefusals).
+-- Every Publish rule requires valid_rank(rank) and
+-- valid_record_name(pocket_key, record_key) (both defined under
+-- Vocabulary), checked in that order. A publish with a rank outside the
+-- signed 64-bit range matches no rule and is refused as RankOutOfRange,
+-- and a publish whose rank is in range and whose keys do not form a valid
+-- record name matches no rule and is refused as InvalidRecordName, each
+-- before any success rule (including DropStalePublish) and before
+-- EqualRank, leaving the queue and queue.latest unchanged
+-- (PublishRefusals). Decided by the maintainer on 2026-12-05 (rank
+-- bound), 2026-12-10 (rank guard first, T48 Stop 1; record-name grammar
+-- and InvalidRecordName, decision 0030) and 2026-12-15 (guard form,
+-- decision 0030).
 --
 -- The stored rank is record.rank whatever the record's state: queued, or
 -- held and unsettled, acked or nacked. A key acked or nacked under a lease
 -- keeps its record until that lease ends, so a publish of that key, its
--- rank in range (valid_rank), is judged against the kept record like any
--- other: a higher rank is deferred behind the held version, an equal rank
--- is refused as EqualRank (PublishRefusals), and a lower rank is stale.
+-- rank in range (valid_rank) and its record name valid
+-- (valid_record_name), is judged against the kept record like any other:
+-- a higher rank is deferred behind the held version, an equal rank is
+-- refused as EqualRank (PublishRefusals), and a lower rank is stale.
 -- The key is therefore not pullable again under that lease. Decided by
 -- the maintainer on 2026-11-13, closing open question 9.
 --
@@ -521,6 +562,7 @@ rule StartDeployment {
 rule PublishIntoNewPocket {
     when: Publish(queue, pocket_key, record_key, rank, payload)
     requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
     requires: not exists Pocket{key: pocket_key}
     let pocket_position = queue.next_position
     let record_position = queue.next_position + 1
@@ -559,6 +601,7 @@ rule PublishIntoNewPocket {
 rule PublishNewKey {
     when: Publish(queue, pocket_key, record_key, rank, payload)
     requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     requires: not exists Record{pocket: pocket, key: record_key}
@@ -588,6 +631,7 @@ rule PublishNewKey {
 rule Supersede {
     when: Publish(queue, pocket_key, record_key, rank, payload)
     requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
     let at = max(now, queue.latest)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
@@ -626,6 +670,7 @@ rule Supersede {
 rule DeferBehindHeldVersion {
     when: Publish(queue, pocket_key, record_key, rank, payload)
     requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
@@ -649,6 +694,7 @@ rule DeferBehindHeldVersion {
 rule DropStalePublish {
     when: Publish(queue, pocket_key, record_key, rank, payload)
     requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
     let at = max(now, queue.latest)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
@@ -845,14 +891,23 @@ rule PullClaimsNothing {
 -- action naming another consumer's active lease is refused as
 -- LeaseNotYours (LeaseActionRefusals).
 --
+-- Ack and nack also carry pocket_key beside record_key and require
+-- pocket.key = pocket_key (the lease's own pocket): under the caller's
+-- own active lease, an ack or nack naming another pocket, even for a
+-- record_key the lease holds, matches no rule and is refused as
+-- RecordNotHeld, leaving the mark and expires_at unchanged
+-- (LeaseActionRefusals). Decided by the maintainer on 2026-12-10 and
+-- 2026-12-15 (decision 0030).
+--
 -- An ack or a nack marks the held record and removes nothing. The record
 -- stays in the held set, at the rank and payload it was handed out with,
 -- until the lease ends, and the rules under "Lease end" act on the mark
--- then. The first mark stands: under the caller's own active lease, a
--- repeat of it succeeds and changes nothing but the lease's expires_at,
--- and no rule covers an ack of a nacked record or a nack of an acked one,
--- so that action is refused as MarkConflict (LeaseActionRefusals).
--- Decided by the maintainer on 2026-11-13.
+-- then. The first mark stands: under the caller's own active lease, for a
+-- held record named by its own pocket, a repeat of it succeeds and
+-- changes nothing but the lease's expires_at, and no rule covers an ack
+-- of a nacked record or a nack of an acked one, so that action is refused
+-- as MarkConflict (LeaseActionRefusals). Decided by the maintainer on
+-- 2026-11-13.
 --
 -- An ack or a nack is progress: AckMarksRecord and NackMarksRecord reset
 -- the pocket's consecutive_expiries to 0 when they are processed, so
@@ -865,13 +920,14 @@ rule PullClaimsNothing {
 -- for the ack in T32 and for the nack in T32's close-out.
 
 rule AckMarksRecord {
-    when: Ack(queue, consumer, lease_id, record_key)
+    when: Ack(queue, consumer, lease_id, pocket_key, record_key)
     let at = max(now, queue.latest)
     let lease = Lease{id: lease_id}
     requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    requires: pocket.key = pocket_key
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: record.status = held
@@ -889,13 +945,14 @@ rule AckMarksRecord {
 }
 
 rule AckRepeats {
-    when: Ack(queue, consumer, lease_id, record_key)
+    when: Ack(queue, consumer, lease_id, pocket_key, record_key)
     let at = max(now, queue.latest)
     let lease = Lease{id: lease_id}
     requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    requires: pocket.key = pocket_key
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: record.status = held
@@ -911,13 +968,14 @@ rule AckRepeats {
 }
 
 rule NackMarksRecord {
-    when: Nack(queue, consumer, lease_id, record_key)
+    when: Nack(queue, consumer, lease_id, pocket_key, record_key)
     let at = max(now, queue.latest)
     let lease = Lease{id: lease_id}
     requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    requires: pocket.key = pocket_key
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: record.status = held
@@ -936,13 +994,14 @@ rule NackMarksRecord {
 }
 
 rule NackRepeats {
-    when: Nack(queue, consumer, lease_id, record_key)
+    when: Nack(queue, consumer, lease_id, pocket_key, record_key)
     let at = max(now, queue.latest)
     let lease = Lease{id: lease_id}
     requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    requires: pocket.key = pocket_key
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: record.status = held
@@ -1558,23 +1617,27 @@ surface Publishing {
         -- refusals are checked in this order and the first that applies
         -- is the one the caller is told. RankOutOfRange: the publish's
         -- rank is outside the range a rank may take (valid_rank(rank)
-        -- does not hold). EqualRank: the pocket has a record for the key
-        -- and the publish's rank equals its rank. A refusal tells the
-        -- caller its name and the arguments that identify what it refused,
-        -- and nothing else. Decided by the maintainer on 2026-12-05 and
-        -- 2026-12-07 (decision 0025); the wording of the last sentence on
-        -- 2026-12-10 (tickets/T51-answers.md, Q9).
+        -- does not hold). InvalidRecordName: the publish's pocket key
+        -- and record key do not form a valid record name
+        -- (valid_record_name(pocket_key, record_key) does not hold).
+        -- EqualRank: the pocket has a record for the key and the
+        -- publish's rank equals its rank. A refusal tells the caller its
+        -- name and the arguments that identify what it refused, and
+        -- nothing else. Decided by the maintainer on 2026-12-05 and
+        -- 2026-12-07 (decision 0025), 2026-12-10 and 2026-12-15
+        -- (InvalidRecordName, decision 0030); the wording of the last
+        -- sentence on 2026-12-10 (tickets/T51-answers.md, Q9).
 
     @guarantee EveryDropIsVisible
         -- A version leaves its pocket in one of three ways, and nothing
         -- leaves silently. Acked, it is consumed and recorded nowhere.
         -- Nacked, it becomes a DeadLetter when its lease ends. Neither,
-        -- and it loses a supersede or arrives with a rank in range
-        -- (valid_rank) lower than stored, it becomes a SupersededRecord:
-        -- at once when no consumer holds it, and when the lease ends when
-        -- a consumer does. So a SupersededRecord is a version no consumer
-        -- acked or nacked, and one publish of a key ends in at most one
-        -- of the two shed queues.
+        -- and it loses a supersede or arrives with a valid record name
+        -- (valid_record_name) and a rank in range (valid_rank) lower than
+        -- stored, it becomes a SupersededRecord: at once when no consumer
+        -- holds it, and when the lease ends when a consumer does. So a
+        -- SupersededRecord is a version no consumer acked or nacked, and
+        -- one publish of a key ends in at most one of the two shed queues.
 
     @guarantee OldestSlotNewestPayload
         -- A key no consumer has acked or nacked keeps the position of its
@@ -1610,8 +1673,8 @@ surface Consuming {
 
     provides:
         Pull(queue, party.id, limit)
-        Ack(queue, party.id, lease_id, record_key)
-        Nack(queue, party.id, lease_id, record_key)
+        Ack(queue, party.id, lease_id, pocket_key, record_key)
+        Nack(queue, party.id, lease_id, pocket_key, record_key)
         Renew(queue, party.id, lease_id)
         Release(queue, party.id, lease_id)
 
@@ -1655,12 +1718,16 @@ surface Consuming {
         -- the first that applies is the one the caller is told.
         -- LeaseNotActive: no active lease has the id. LeaseNotYours: an
         -- active lease has the id and it is another consumer's.
-        -- RecordNotHeld, of an ack or a nack: the lease's pocket holds no
-        -- record for the key in its held set. MarkConflict, of an ack or
-        -- a nack: the record is held and carries the other mark. A
-        -- refusal tells the caller its name and the arguments that
-        -- identify what it refused, and nothing else. Decided by the
-        -- maintainer on 2026-11-24 and 2026-12-07 (decision 0025); the
+        -- RecordNotHeld, of an ack or a nack: the lease holds no record
+        -- for that pocket key and record key in its held set (either the
+        -- pocket key is not the lease's pocket, or the lease's pocket
+        -- holds no record for the key in its held set). MarkConflict, of
+        -- an ack or a nack: the lease holds the record for that pocket
+        -- key and record key and it carries the other mark. A refusal
+        -- tells the caller its name and the arguments that identify what
+        -- it refused, and nothing else. Decided by the maintainer on
+        -- 2026-11-24 and 2026-12-07 (decision 0025), 2026-12-10 and
+        -- 2026-12-15 (pocket_key on ack and nack, decision 0030); the
         -- wording of the last sentence on 2026-12-10
         -- (tickets/T51-answers.md, Q9) and its ending on 2026-12-12.
 
@@ -1698,33 +1765,36 @@ surface Consuming {
 
     @guarantee MarksStandHoweverLeaseEnds
         -- An ack or a nack is committed when it is processed. The first
-        -- on a record stands: under the caller's own active lease, a
-        -- repeat succeeds, extends the lease and changes nothing else,
-        -- and the other of the two is refused as MarkConflict
-        -- (LeaseActionRefusals). A release and a lapse act on the marks
-        -- alike: an acked version is consumed and a nacked version
-        -- becomes a DeadLetter whichever way the lease ends.
+        -- on a record stands: under the caller's own active lease, for a
+        -- held record named by its own pocket, a repeat succeeds, extends
+        -- the lease and changes nothing else, and the other of the two is
+        -- refused as MarkConflict (LeaseActionRefusals). A release and a
+        -- lapse act on the marks alike: an acked version is consumed and
+        -- a nacked version becomes a DeadLetter whichever way the lease
+        -- ends.
 
     @guarantee NothingLostWhileHeld
         -- A newer version published while a key is held, its rank in
-        -- range (valid_rank), is never lost, whatever the held record's
+        -- range (valid_rank) and its record name valid
+        -- (valid_record_name), is never lost, whatever the held record's
         -- mark. The highest rank to arrive is deferred behind the held
         -- version and queued when the lease ends; a deferred version it
         -- supersedes on the way becomes a SupersededRecord at once. An
         -- ack or a nack marks only the version handed out.
 
     @guarantee ExpiryRecoversWithinTtl
-        -- A consumer id whose pulls, acks, nacks and renewals all stop
-        -- loses its lease at the first tick whose time is at or after the
-        -- lease's expires_at: lease_ttl after the last of them, plus the
-        -- wait for that tick. A late pull, ack, nack or renew processed
-        -- before that tick extends the lease instead, and the lease
-        -- then lapses at the first tick at or after the extended
-        -- expires_at. When that tick ends, the lease's unsettled records
-        -- and the versions deferred behind its held ones are queued
-        -- and, unless the lapse parks the pocket, are pullable again at
-        -- once. A pocket left with no records has nothing to recover;
-        -- it parks at the threshold like any other, and below it
+        -- A consumer id whose pulls, accepted acks, accepted nacks and
+        -- accepted renewals all stop loses its lease at the first tick
+        -- whose time is at or after the lease's expires_at: lease_ttl
+        -- after the last of them, plus the wait for that tick. A late
+        -- pull, or an accepted ack, nack or renew processed before that
+        -- tick extends the lease instead, and the lease then lapses at
+        -- the first tick at or after the extended expires_at. When that
+        -- tick ends, the lease's unsettled records and the versions
+        -- deferred behind its held ones are queued and, unless the lapse
+        -- parks the pocket, are pullable again at once. A pocket left
+        -- with no records has nothing to recover; it parks at the
+        -- threshold like any other, and below it
         -- LeaseExpiryIdlesEmptyPocket says where it goes.
 
     timeout:

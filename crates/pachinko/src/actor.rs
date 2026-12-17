@@ -24,7 +24,8 @@
 //! A batch publish is one `PublishBatch` command, so no other command runs between
 //! two of its rows. Its rows apply in order and independently: an equal rank refuses
 //! its row alone, and any other refusal ends the batch where it stands, leaving the
-//! rows before it applied. The library has no other publish refusal today.
+//! rows before it applied. The HTTP layer validates every row's record name before
+//! sending the batch, so no row reaches the owner with an invalid name.
 //!
 //! The owner reports [`Readiness::Serving`] as its first act, before it takes any
 //! command or tick, and leaves its loop between them once the scope tells it to
@@ -38,8 +39,8 @@ use libpachinko::clock::Clock;
 use libpachinko::lease_ids::LeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
-    ConsumerId, LeaseActionError, LeaseId, LeaseView, PocketFate, Publication, PublishError,
-    PublishOutcome, PullError, PullOutcome, Queue, RecordKey, Timestamp,
+    ConsumerId, LeaseActionError, LeaseId, LeaseView, PocketFate, PocketKey, Publication,
+    PublishError, PublishOutcome, PullError, PullOutcome, Queue, RecordKey, Timestamp,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -81,17 +82,19 @@ pub(crate) enum Command {
         consumer_id: ConsumerId,
         reply: Reply<Option<LeaseView>>,
     },
-    /// `Ack` of `record_key` under `lease`: the answer is the new `expires_at`.
+    /// `Ack` of `(pocket_key, record_key)` under `lease`: the answer is the new `expires_at`.
     Ack {
         consumer_id: ConsumerId,
         lease: LeaseId,
+        pocket_key: PocketKey,
         record_key: RecordKey,
         reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
-    /// `Nack` of `record_key` under `lease`: the answer is the new `expires_at`.
+    /// `Nack` of `(pocket_key, record_key)` under `lease`: the answer is the new `expires_at`.
     Nack {
         consumer_id: ConsumerId,
         lease: LeaseId,
+        pocket_key: PocketKey,
         record_key: RecordKey,
         reply: Reply<Result<Timestamp, LeaseActionError>>,
     },
@@ -260,32 +263,36 @@ impl QueueHandle {
             .await
     }
 
-    /// `Ack` of `record_key` under `lease` by `consumer_id`.
+    /// `Ack` of `(pocket_key, record_key)` under `lease` by `consumer_id`.
     pub(crate) async fn ack(
         &self,
         consumer_id: ConsumerId,
         lease: LeaseId,
+        pocket_key: PocketKey,
         record_key: RecordKey,
     ) -> Result<Result<Timestamp, LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Ack {
             consumer_id,
             lease,
+            pocket_key,
             record_key,
             reply,
         })
         .await
     }
 
-    /// `Nack` of `record_key` under `lease` by `consumer_id`.
+    /// `Nack` of `(pocket_key, record_key)` under `lease` by `consumer_id`.
     pub(crate) async fn nack(
         &self,
         consumer_id: ConsumerId,
         lease: LeaseId,
+        pocket_key: PocketKey,
         record_key: RecordKey,
     ) -> Result<Result<Timestamp, LeaseActionError>, Stopped> {
         self.ask(|reply| Command::Nack {
             consumer_id,
             lease,
+            pocket_key,
             record_key,
             reply,
         })
@@ -427,15 +434,23 @@ fn apply<C: Clock, L: LeaseIds>(
         Command::Ack {
             consumer_id,
             lease,
+            pocket_key,
             record_key,
             reply,
-        } => answer(reply, queue.ack(&consumer_id, lease, &record_key)),
+        } => answer(
+            reply,
+            queue.ack(&consumer_id, lease, &pocket_key, &record_key),
+        ),
         Command::Nack {
             consumer_id,
             lease,
+            pocket_key,
             record_key,
             reply,
-        } => answer(reply, queue.nack(&consumer_id, lease, &record_key)),
+        } => answer(
+            reply,
+            queue.nack(&consumer_id, lease, &pocket_key, &record_key),
+        ),
         Command::Renew {
             consumer_id,
             lease,
@@ -480,8 +495,8 @@ fn pull<C: Clock, L: LeaseIds>(
 
 /// Publishes each of `rows` in order. An equal rank refuses its row alone; any other
 /// refusal ends the batch, leaving the rows before it applied, as PR 38's
-/// `publish_each` did. The library has no other publish refusal today, so the arm
-/// is the one `#[non_exhaustive]` forces.
+/// `publish_each` did. The HTTP layer checks every row's record name before sending
+/// the batch, so any other refusal from the library is unexpected here.
 fn publish_each<C: Clock, L: LeaseIds>(
     queue: &mut Queue<MemoryRecords, C, L>,
     rows: Vec<Publication>,
@@ -670,6 +685,7 @@ mod tests {
         assert_eq!(
             again_answer.await.unwrap(),
             Err(PublishError::EqualRank {
+                pocket_key: PocketKey::new("pk"),
                 key: RecordKey::new("k"),
                 rank: Rank::new(1),
             })

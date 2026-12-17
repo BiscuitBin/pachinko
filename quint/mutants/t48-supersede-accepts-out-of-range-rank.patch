@@ -3,11 +3,11 @@
 # property: PublishRefusals_RankOutOfRange
 --- a/quint/pachinko.qnt
 +++ b/quint/pachinko.qnt
-@@ -313,7 +313,6 @@
-   pure def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+@@ -401,7 +401,6 @@
+   def guard_Supersede(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
      // when: Publish(queue, pocket_key, record_key, rank, payload)
      // requires: valid_rank(rank)
 -    valid_rank(rank),
+     // requires: valid_record_name(pocket_key, record_key)
+     valid_record_name(pocket_key, record_key),
      // let pocket = Pocket{key: pocket_key}
-     // requires: exists pocket
-     s.pockets.keys().contains(pocket_key),

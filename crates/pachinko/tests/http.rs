@@ -86,10 +86,11 @@ impl Client {
         self.send(method, path, Some(&body.to_string()))
     }
 
-    /// Publishes `payload` into `pocket` under `key`, both percent-encoded.
+    /// Publishes `payload` into `pocket` under `key`, each segment percent-encoded.
     fn publish(&self, pocket: &str, key: &str, rank: i64, payload: &[u8]) -> (u16, Value) {
         let body = json!({"rank": rank, "payload": STANDARD.encode(payload)});
-        let path = format!("/pockets/{}/records/{}", encode(pocket), encode(key));
+        let encoded_pocket = pocket.split('/').map(encode).collect::<Vec<_>>().join("/");
+        let path = format!("/records/{encoded_pocket}/{}", encode(key));
         self.json("PUT", &path, &body)
     }
 
@@ -107,13 +108,13 @@ impl Client {
         self.json("POST", &format!("/leases/{lease}/{action}"), body)
     }
 
-    fn ack(&self, consumer: &str, lease: &str, key: &str) -> (u16, Value) {
-        let body = json!({"consumer_id": consumer, "record_key": key});
+    fn ack(&self, consumer: &str, lease: &str, pocket: &str, key: &str) -> (u16, Value) {
+        let body = json!({"consumer_id": consumer, "pocket_key": pocket, "record_key": key});
         self.act(lease, "ack", &body)
     }
 
-    fn nack(&self, consumer: &str, lease: &str, key: &str) -> (u16, Value) {
-        let body = json!({"consumer_id": consumer, "record_key": key});
+    fn nack(&self, consumer: &str, lease: &str, pocket: &str, key: &str) -> (u16, Value) {
+        let body = json!({"consumer_id": consumer, "pocket_key": pocket, "record_key": key});
         self.act(lease, "nack", &body)
     }
 
@@ -276,15 +277,20 @@ async fn large_ranks_keep_full_precision_across_supersede_and_stale() {
 // obligation: rule-success.PublishIntoNewPocket
 // obligation: rule-success.PublishNewKey
 fn round_trip(client: &Client) {
-    let every_byte: Vec<u8> = (0..=u8::MAX).collect();
-    let (pocket, key) = ("tenant a/b ünïcode", "key with spaces/and slashes é");
-    assert_eq!(
-        client.publish(pocket, key, 1, &every_byte).1,
-        json!({"outcome": "created"})
+    let bytes: Vec<u8> = (0..=u8::MAX).collect();
+    let (p, k1, k2) = (
+        "tenant a/b ünïcode",
+        "key with spaces and é?x#y",
+        "k2 %2F+;",
     );
+    assert_eq!(client.publish(p, k1, 1, &bytes).1["outcome"], "created");
+    assert_eq!(client.publish(p, k2, 2, b"v2").1["outcome"], "new_key");
     let (status, batch) = client.pull("c1", 10);
-    assert_eq!((status, &batch["pocket_key"]), (200, &json!(pocket)));
-    assert_eq!(records(&batch), [record(key, 1, &every_byte)]);
+    assert_eq!((status, &batch["pocket_key"]), (200, &json!(p)));
+    assert_eq!(
+        records(&batch),
+        [record(k1, 1, &bytes), record(k2, 2, b"v2")]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -404,7 +410,7 @@ fn equal_rank_refused(client: &Client) {
     assert_eq!(refused((status, body.clone()), 409), "equal_rank");
     assert_eq!(
         body["message"],
-        "rank 5 equals the stored rank of k in pocket pk; a publish at the stored rank is \
+        "rank 5 equals the stored rank of record \"k\" in pocket \"pk\"; a publish at the stored rank is \
         rejected and changes nothing",
         "an equal rank is rejected by decision: {body}"
     );
@@ -416,7 +422,7 @@ async fn an_equal_rank_publish_is_409_equal_rank_and_says_it_is_rejected() {
 }
 
 fn bad_requests(client: &Client) {
-    let put = |body: &str| client.send("PUT", "/pockets/pk/records/k", Some(body));
+    let put = |body: &str| client.send("PUT", "/records/pk/k", Some(body));
     assert_eq!(refused(put("{not json"), 400), "bad_request");
     let not_base64 = json!({"rank": 1, "payload": "***"}).to_string();
     assert_eq!(refused(put(&not_base64), 400), "bad_request");
@@ -486,7 +492,7 @@ fn ack_marks(client: &Client) {
         json!([{"record_key": "k", "rank": 1, "payload": "dg==", "mark": "unsettled"}]),
         "the lease read shows each held record's mark"
     );
-    let first = client.ack("c1", &lease, "k");
+    let first = client.ack("c1", &lease, "pk", "k");
     assert_eq!(first.0, 200, "{}", first.1);
     let first_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
     assert_eq!(first, (200, json!({"expires_at": first_expiry})));
@@ -494,7 +500,7 @@ fn ack_marks(client: &Client) {
     assert_eq!(client.lease("c1").1["records"], acked, "held until the end");
     // Step past the first ack's millisecond so a stale cached expiry would fail.
     std::thread::sleep(Duration::from_millis(5));
-    let repeat = client.ack("c1", &lease, "k");
+    let repeat = client.ack("c1", &lease, "pk", "k");
     assert_eq!(repeat.0, 200, "{}", repeat.1);
     let repeat_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
     assert!(
@@ -523,7 +529,7 @@ fn nack_marks(client: &Client) {
     assert_eq!(client.publish("pk", "k", 1, b"v").0, 200);
     let lease = lease_of(&client.pull("c1", 10).1);
     assert_eq!(marks(client, "c1"), [marked("k", "unsettled")]);
-    let first = client.nack("c1", &lease, "k");
+    let first = client.nack("c1", &lease, "pk", "k");
     assert_eq!(first.0, 200, "{}", first.1);
     let first_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
     assert_eq!(first, (200, json!({"expires_at": first_expiry})));
@@ -535,7 +541,7 @@ fn nack_marks(client: &Client) {
     assert!(after_pull_expiry >= first_expiry);
     assert_eq!(marks(client, "c1"), [marked("k", "nacked")]);
     std::thread::sleep(Duration::from_millis(5));
-    let repeat = client.nack("c1", &lease, "k");
+    let repeat = client.nack("c1", &lease, "pk", "k");
     assert_eq!(repeat.0, 200, "{}", repeat.1);
     let repeat_expiry = client.lease("c1").1["expires_at"].as_u64().unwrap();
     assert!(
@@ -560,28 +566,36 @@ async fn a_nack_marks_a_held_record_without_redelivery_over_http() {
 // nack of an acked one are refused 409 `mark_conflict`; each refusal changes
 // nothing, not even the lease's expiry. The first marks are checked by status
 // only, so that this test fails on the refusal and S040 and S047 own the reply body.
-// obligation: rule-failure.AckMarksRecord.6
-// obligation: rule-failure.AckRepeats.6
-// obligation: rule-failure.NackMarksRecord.6
-// obligation: rule-failure.NackRepeats.6
+// obligation: rule-failure.AckMarksRecord.7
+// obligation: rule-failure.AckRepeats.7
+// obligation: rule-failure.NackMarksRecord.7
+// obligation: rule-failure.NackRepeats.7
 // obligation: guarantee.LeaseActionRefusals
 fn changed_mark_refused(client: &Client) {
     for key in ["k1", "k2"] {
         assert_eq!(client.publish("pk", key, 1, key.as_bytes()).0, 200);
     }
     let lease = lease_of(&client.pull("c1", 10).1);
-    assert_eq!(client.nack("c1", &lease, "k1").0, 200);
-    assert_eq!(client.ack("c1", &lease, "k2").0, 200);
+    assert_eq!(client.nack("c1", &lease, "pk", "k1").0, 200);
+    assert_eq!(client.ack("c1", &lease, "pk", "k2").0, 200);
     let (status, before) = client.lease("c1");
     assert_eq!(status, 200, "{before}");
     // The server reads a real millisecond clock: step past the marks' millisecond,
     // so a refusal that extended the lease would show.
     std::thread::sleep(Duration::from_millis(5));
     for (reply, status, code) in [
-        (client.ack("c1", &lease, "absent"), 404, "record_not_held"),
-        (client.nack("c1", &lease, "absent"), 404, "record_not_held"),
-        (client.ack("c1", &lease, "k1"), 409, "mark_conflict"),
-        (client.nack("c1", &lease, "k2"), 409, "mark_conflict"),
+        (
+            client.ack("c1", &lease, "pk", "absent"),
+            404,
+            "record_not_held",
+        ),
+        (
+            client.nack("c1", &lease, "pk", "absent"),
+            404,
+            "record_not_held",
+        ),
+        (client.ack("c1", &lease, "pk", "k1"), 409, "mark_conflict"),
+        (client.nack("c1", &lease, "pk", "k2"), 409, "mark_conflict"),
     ] {
         assert_eq!(refused(reply, status), code);
     }
@@ -632,7 +646,7 @@ fn release_requeues(client: &Client) {
         assert_eq!(client.publish(pocket, key, 1, key.as_bytes()).0, 200);
     }
     let lease = lease_of(&client.pull("c1", 10).1);
-    assert_eq!(client.ack("c1", &lease, "a1").0, 200);
+    assert_eq!(client.ack("c1", &lease, "a", "a1").0, 200);
     assert_eq!(
         client.release("c1", &lease),
         (200, json!({"pocket": "queued", "lease_id": lease}))
@@ -641,7 +655,7 @@ fn release_requeues(client: &Client) {
     let (_, next) = client.pull("c1", 10);
     assert_eq!(next["pocket_key"], json!("b"));
     let b = lease_of(&next);
-    assert_eq!(client.ack("c1", &b, "b1").0, 200);
+    assert_eq!(client.ack("c1", &b, "b", "b1").0, 200);
     assert_eq!(
         client.release("c1", &b),
         (200, json!({"pocket": "idle", "lease_id": b}))
@@ -666,17 +680,20 @@ fn old_lease_fenced(client: &Client) {
     let new = lease_of(&client.pull("c1", 10).1);
     assert_ne!(new, old);
     assert_eq!(
-        refused(client.ack("c1", &old, "k"), 409),
+        refused(client.ack("c1", &old, "pk", "k"), 409),
         "lease_not_active"
     );
     assert_eq!(
-        refused(client.nack("c1", &old, "k"), 409),
+        refused(client.nack("c1", &old, "pk", "k"), 409),
         "lease_not_active"
     );
     assert_eq!(refused(client.renew("c1", &old), 409), "lease_not_active");
     assert_eq!(refused(client.release("c1", &old), 409), "lease_not_active");
-    assert_eq!(refused(client.ack("c2", &new, "k"), 403), "lease_not_yours");
-    let acked = client.ack("c1", &new, "k");
+    assert_eq!(
+        refused(client.ack("c2", &new, "pk", "k"), 403),
+        "lease_not_yours"
+    );
+    let acked = client.ack("c1", &new, "pk", "k");
     assert_eq!(
         acked,
         (
@@ -770,7 +787,7 @@ fn shared_id(client: &Client) {
     );
     let lease = lease_of(&first);
     assert_eq!(
-        other.ack("shared", &lease, "a1"),
+        other.ack("shared", &lease, "a", "a1"),
         (
             200,
             json!({"expires_at": client.lease("shared").1["expires_at"]})
@@ -782,8 +799,8 @@ fn shared_id(client: &Client) {
         (200, json!({"pocket": "queued", "lease_id": lease}))
     );
     let after = vec![
-        answer(other.ack("shared", &lease, "a2")),
-        answer(other.nack("shared", &lease, "a2")),
+        answer(other.ack("shared", &lease, "a", "a2")),
+        answer(other.nack("shared", &lease, "a", "a2")),
         answer(other.renew("shared", &lease)),
         answer(other.release("shared", &lease)),
     ];
@@ -839,10 +856,10 @@ fn first_use_lease_actions(client: &Client) {
     std::thread::sleep(Duration::from_millis(5));
     let mut answers = Vec::new();
     for lease in [UNKNOWN_LEASE, theirs.as_str()] {
-        answers.push(answer(client.ack("stranger", lease, "k")));
-        answers.push(answer(client.ack("stranger", lease, "absent")));
-        answers.push(answer(client.nack("stranger", lease, "k")));
-        answers.push(answer(client.nack("stranger", lease, "absent")));
+        answers.push(answer(client.ack("stranger", lease, "pk", "k")));
+        answers.push(answer(client.ack("stranger", lease, "pk", "absent")));
+        answers.push(answer(client.nack("stranger", lease, "pk", "k")));
+        answers.push(answer(client.nack("stranger", lease, "pk", "absent")));
         answers.push(answer(client.renew("stranger", lease)));
         answers.push(answer(client.release("stranger", lease)));
     }
@@ -878,10 +895,10 @@ fn never_issued_lease_id(client: &Client) {
         assert_eq!(refused(reply, 409), "lease_not_active");
         assert_eq!(client.lease("c1"), before, "the refusal changes nothing");
     };
-    refused_alone(client.ack("c1", UNKNOWN_LEASE, "k"));
-    refused_alone(client.ack("c1", UNKNOWN_LEASE, "absent"));
-    refused_alone(client.nack("c1", UNKNOWN_LEASE, "k"));
-    refused_alone(client.nack("c1", UNKNOWN_LEASE, "absent"));
+    refused_alone(client.ack("c1", UNKNOWN_LEASE, "pk", "k"));
+    refused_alone(client.ack("c1", UNKNOWN_LEASE, "pk", "absent"));
+    refused_alone(client.nack("c1", UNKNOWN_LEASE, "pk", "k"));
+    refused_alone(client.nack("c1", UNKNOWN_LEASE, "pk", "absent"));
     refused_alone(client.renew("c1", UNKNOWN_LEASE));
     refused_alone(client.release("c1", UNKNOWN_LEASE));
 }
@@ -909,7 +926,7 @@ fn assert_refused(reply: &(u16, Value), status: u16, code: &str, says: &str) {
 fn publish_unknown_field(client: &Client) {
     let reply = client.json(
         "PUT",
-        "/pockets/pk/records/k",
+        "/records/pk/k",
         &json!({"publisher_id": "nobody", "rank": 1, "payload": "dg=="}),
     );
     assert_refused(&reply, 400, "bad_request", "unknown field `publisher_id`");
@@ -970,7 +987,7 @@ fn ack_unknown_field(client: &Client) {
     lease_action_unknown_field(
         client,
         "ack",
-        &json!({"consumer_id": "c1", "record_key": "k", "extra": 1}),
+        &json!({"consumer_id": "c1", "pocket_key": "pk", "record_key": "k", "extra": 1}),
     );
 }
 
@@ -983,7 +1000,7 @@ fn nack_unknown_field(client: &Client) {
     lease_action_unknown_field(
         client,
         "nack",
-        &json!({"consumer_id": "c1", "record_key": "k", "extra": 1}),
+        &json!({"consumer_id": "c1", "pocket_key": "pk", "record_key": "k", "extra": 1}),
     );
 }
 
@@ -1027,49 +1044,31 @@ async fn the_join_routes_no_longer_exist() {
 
 fn malformed_lease_ids(client: &Client) {
     let upper = UNKNOWN_LEASE.to_uppercase();
-    let mixed = "017f22e2-79b0-7CC3-98c4-dc0c0c07398f";
-    let unhyphenated = "017f22e279b07cc398c4dc0c0c07398f";
-    let misplaced = "017f22e-279b0-7cc3-98c4-dc0c0c07398f";
-    let short_35 = "017f22e2-79b0-7cc3-98c4-dc0c0c07398";
-    let long_37 = "017f22e2-79b0-7cc3-98c4-dc0c0c07398f0";
-    let not_hex = "017f22e2-79b0-7cc3-98c4-dc0c0c07398g";
     for lease in [
         "xyz",
         &upper,
-        mixed,
-        unhyphenated,
-        misplaced,
-        short_35,
-        long_37,
-        not_hex,
+        "017f22e2-79b0-7CC3-98c4-dc0c0c07398f",
+        "017f22e279b07cc398c4dc0c0c07398f",
+        "017f22e-279b0-7cc3-98c4-dc0c0c07398f",
+        "017f22e2-79b0-7cc3-98c4-dc0c0c07398",
+        "017f22e2-79b0-7cc3-98c4-dc0c0c07398f0",
+        "017f22e2-79b0-7cc3-98c4-dc0c0c07398g",
     ] {
-        assert_eq!(
-            refused(client.renew("c1", lease), 400),
-            "bad_request",
-            "{lease}"
-        );
-        assert_eq!(
-            refused(client.ack("nobody", lease, "k"), 400),
-            "bad_request",
-            "{lease}"
-        );
-        assert_eq!(
-            refused(client.nack("nobody", lease, "k"), 400),
-            "bad_request",
-            "{lease}"
-        );
-        assert_eq!(
-            refused(client.release("nobody", lease), 400),
-            "bad_request",
-            "{lease}"
-        );
+        for reply in [
+            client.renew("c1", lease),
+            client.ack("nobody", lease, "pk", "k"),
+            client.nack("nobody", lease, "pk", "k"),
+            client.release("nobody", lease),
+        ] {
+            assert_eq!(refused(reply, 400), "bad_request", "{lease}");
+        }
     }
     // Wire row 8: a well-formed lease id whose version is not 7 is looked up and
     // answered 409 `lease_not_active` on every lease route.
     let non_v7 = "01234567-89ab-4def-8123-456789abcdef";
     for reply in [
-        client.ack("c1", non_v7, "k"),
-        client.nack("c1", non_v7, "k"),
+        client.ack("c1", non_v7, "pk", "k"),
+        client.nack("c1", non_v7, "pk", "k"),
         client.renew("c1", non_v7),
         client.release("c1", non_v7),
     ] {
@@ -1207,7 +1206,7 @@ fn claimed_after_one_lapse(client: &Client) -> String {
 fn ack_resets_count(client: &Client) {
     let lease = claimed_after_one_lapse(client);
     assert_eq!(
-        client.ack("c1", &lease, "k1"),
+        client.ack("c1", &lease, "pk", "k1"),
         (
             200,
             json!({"expires_at": client.lease("c1").1["expires_at"]})
@@ -1239,7 +1238,7 @@ async fn an_ack_resets_the_expiry_count_over_http() {
 // obligation: rule-success.LeaseExpiryKeepsPocketAtFront
 fn nack_resets_count(client: &Client) {
     let lease = claimed_after_one_lapse(client);
-    assert_eq!(client.nack("c1", &lease, "k1").0, 200);
+    assert_eq!(client.nack("c1", &lease, "pk", "k1").0, 200);
     wait_for_lapse(client, "c1");
     let (status, batch) = client.pull("c1", 10);
     assert_eq!(

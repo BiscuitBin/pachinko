@@ -1,6 +1,6 @@
 //! The invariant walk: every trigger in any order, refused ones included, with
 //! each step's outcome and post-state predicted from the snapshot before it (in
-//! `walk`), and after every step all 44 invariants, every declared transition and
+//! `walk`), and after every step all 48 invariants, every declared transition and
 //! the `Consuming` guarantees checked by name.
 //!
 //! Six guards no direct test can make fail, because an invariant the walk checks
@@ -115,10 +115,12 @@ fn check_config(s: &Snapshot, config: &Config) {
 /// checks count over the snapshot's `Vec`s.
 pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     check_config(s, config);
+    invariants::pocket_key_valid(s);
     invariants::leased_has_one_active_lease(s);
     invariants::unleased_has_no_active_lease(s);
     invariants::idle_has_no_records(s);
     invariants::expiries_within_limit(s, config.max_consecutive_expiries);
+    invariants::record_name_valid(s);
     invariants::record_rank_in_range(s);
     invariants::held_rank_in_range(s);
     invariants::held_version_not_newer(s);
@@ -129,9 +131,11 @@ pub(crate) fn check_invariants(s: &Snapshot, config: &Config) {
     invariants::only_deferred_has_arrival_position(s);
     invariants::deferred_arrived_after_held(s);
     invariants::held_copies_agree(s);
+    invariants::superseded_record_name_valid(s);
     invariants::superseded_rank_in_range(s);
     invariants::shed_before_expiry(s);
     invariants::shed_not_after_latest(s);
+    invariants::dead_letter_record_name_valid(s);
     invariants::dead_letter_rank_in_range(s);
     invariants::nacked_before_expiry(s);
     invariants::dead_letter_nack_not_after_latest(s);
@@ -548,6 +552,7 @@ const WANTED: &[&str] = &[
     "stale publish leaves a parked pocket parked",
     "publish EqualRank",
     "publish EqualRank with other bytes",
+    "publish InvalidRecordName",
     "revive Idle",
     "revive Parked",
     "pull NoPocketAvailable",
@@ -562,6 +567,7 @@ const WANTED: &[&str] = &[
     "ack LeaseNotActive",
     "ack LeaseNotYours",
     "ack RecordNotHeld",
+    "ack wrong pocket RecordNotHeld",
     "ack resets a counted pocket",
     "nack marks",
     "nack repeats",
@@ -569,6 +575,7 @@ const WANTED: &[&str] = &[
     "nack LeaseNotActive",
     "nack LeaseNotYours",
     "nack RecordNotHeld",
+    "nack wrong pocket RecordNotHeld",
     "nack resets a counted pocket",
     "renew accepted",
     "renew LeaseNotActive",
@@ -687,7 +694,7 @@ fn held_nack_not_after_latest_rejects_a_held_nack_in_the_future() {
     fixture.publish("pk", "k", 1, "v").unwrap();
     let lease = fixture.pull("c1", 10).lease;
     fixture.at(10);
-    fixture.nack("c1", lease, "k").unwrap();
+    fixture.nack("c1", lease, "pk", "k").unwrap();
     let mut snapshot = fixture.snapshot();
     snapshot.latest = T0;
     invariants::held_nack_not_after_latest(&snapshot);
@@ -700,9 +707,57 @@ fn dead_letter_nack_not_after_latest_rejects_a_dead_letter_nack_in_the_future() 
     fixture.publish("pk", "k", 1, "v").unwrap();
     let lease = fixture.pull("c1", 10).lease;
     fixture.at(10);
-    fixture.nack("c1", lease, "k").unwrap();
+    fixture.nack("c1", lease, "pk", "k").unwrap();
     fixture.release("c1", lease).unwrap();
     let mut snapshot = fixture.snapshot();
     snapshot.latest = T0;
     invariants::dead_letter_nack_not_after_latest(&snapshot);
+}
+
+// obligation: invariant.Pocket.PocketKeyValid
+#[test]
+#[should_panic(expected = "PocketKeyValid")]
+fn pocket_key_valid_rejects_an_invalid_pocket_key() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    let mut snapshot = fixture.snapshot();
+    snapshot.pockets[0].key = PocketKey::new("a//b");
+    invariants::pocket_key_valid(&snapshot);
+}
+
+// obligation: invariant.Record.RecordNameValid
+#[test]
+#[should_panic(expected = "RecordNameValid")]
+fn record_name_valid_rejects_an_invalid_record_name() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    let mut snapshot = fixture.snapshot();
+    snapshot.pockets[0].records[0].key = RecordKey::new("a/b");
+    invariants::record_name_valid(&snapshot);
+}
+
+// obligation: invariant.SupersededRecord.SupersededRecordNameValid
+#[test]
+#[should_panic(expected = "SupersededRecordNameValid")]
+fn superseded_record_name_valid_rejects_an_invalid_superseded_name() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 2, "v").unwrap();
+    fixture.publish("pk", "k", 1, "s").unwrap();
+    let mut snapshot = fixture.snapshot();
+    snapshot.superseded[0].key = RecordKey::new("..");
+    invariants::superseded_record_name_valid(&snapshot);
+}
+
+// obligation: invariant.DeadLetter.DeadLetterRecordNameValid
+#[test]
+#[should_panic(expected = "DeadLetterRecordNameValid")]
+fn dead_letter_record_name_valid_rejects_an_invalid_dead_letter_name() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.nack("c1", lease, "pk", "k").unwrap();
+    fixture.release("c1", lease).unwrap();
+    let mut snapshot = fixture.snapshot();
+    snapshot.dead_letters[0].pocket_key = PocketKey::new("");
+    invariants::dead_letter_record_name_valid(&snapshot);
 }

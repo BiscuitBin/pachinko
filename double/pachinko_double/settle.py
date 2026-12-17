@@ -28,19 +28,21 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Ack:
-    """The trigger `Ack(queue, consumer, lease_id, record_key)`: the consumer id the caller sent and a lease id."""
+    """The trigger `Ack(queue, consumer, lease_id, pocket_key, record_key)`."""
 
     consumer: str
     lease: int
+    pocket_key: str
     record_key: str
 
 
 @dataclass(frozen=True)
 class Nack:
-    """The trigger `Nack(queue, consumer, lease_id, record_key)`: the consumer id the caller sent and a lease id."""
+    """The trigger `Nack(queue, consumer, lease_id, pocket_key, record_key)`."""
 
     consumer: str
     lease: int
+    pocket_key: str
     record_key: str
 
 
@@ -102,14 +104,17 @@ def _held_record(view: View, trigger: Marking) -> tuple[Lease, Pocket, Record] |
     """The lease, its pocket and the held record a mark names, or None.
 
     The shared head of the four mark rules: the lease exists, is active and is
-    the consumer's, and `Record{pocket: lease.pocket, key: record_key}` exists
-    and is held.
+    the consumer's, `lease.pocket.key = pocket_key`, and
+    `Record{pocket: lease.pocket, key: record_key}` exists and is held.
     """
     lease = _acting_lease(view, trigger.consumer, trigger.lease)
     if lease is None:
         return None
     # let pocket = lease.pocket
     (pocket,) = view.state.pockets_keyed(lease.pocket)
+    # requires: pocket.key = pocket_key
+    if pocket.key != trigger.pocket_key:
+        return None
     # let record = Record{pocket: pocket, key: record_key}
     # requires: exists record
     # requires: record.status = held
@@ -130,8 +135,8 @@ def _mark_refusal(action: str) -> RefusalFor:
     """The refusal of an Ack or a Nack no row answers, in `LeaseActionRefusals` order.
 
     `LeaseNotActive` first, then `LeaseNotYours`, then `RecordNotHeld`, then
-    `MarkConflict` (decision 0025; spec notes N20 and N21). The lease is
-    checked before the record (S070), and `MarkConflict` carries only what
+    `MarkConflict` (decisions 0025 and 0030; spec notes N20 and N21). The lease
+    is checked before the record (S070), and `MarkConflict` carries only what
     the caller sent.
     """
 
@@ -140,10 +145,10 @@ def _mark_refusal(action: str) -> RefusalFor:
         if lease_refusal is not None:
             return lease_refusal
         if _held_record(view, trigger) is None:
-            return RecordNotHeld(action, trigger.consumer, trigger.lease, trigger.record_key)
+            return RecordNotHeld(action, trigger.consumer, trigger.lease, trigger.pocket_key, trigger.record_key)
         # The record is held under the caller's own active lease, so its mark
         # is the other one: the first mark stands, and no rule covers changing it.
-        return MarkConflict(action, trigger.consumer, trigger.lease, trigger.record_key)
+        return MarkConflict(action, trigger.consumer, trigger.lease, trigger.pocket_key, trigger.record_key)
 
     return refusal
 

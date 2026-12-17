@@ -283,8 +283,9 @@ mod tests {
             Ok(PullOutcome::NoPocketAvailable)
         );
         assert!(queue.active_by_consumer.is_empty());
+        let pocket = PocketKey::new("pk");
         let publication = Publication::new(
-            PocketKey::new("pk"),
+            pocket.clone(),
             key.clone(),
             Rank::new(1),
             Payload::default(),
@@ -299,8 +300,8 @@ mod tests {
         );
         assert_eq!(queue.lease_view(&stranger), None);
         for named in [lease, LeaseId::from_u128(99)] {
-            assert!(queue.ack(&stranger, named, &key).is_err());
-            assert!(queue.nack(&stranger, named, &key).is_err());
+            assert!(queue.ack(&stranger, named, &pocket, &key).is_err());
+            assert!(queue.nack(&stranger, named, &pocket, &key).is_err());
             assert!(queue.renew(&stranger, named).is_err());
             assert!(queue.release(&stranger, named).is_err());
         }

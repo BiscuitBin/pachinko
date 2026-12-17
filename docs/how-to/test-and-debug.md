@@ -68,8 +68,9 @@ standard output. A change to the line fails both, and both are updated together,
 [Make your first change](../tutorials/first-change.md) walks through. When only the
 binary test fails, the fault is between `run` and the process: `main.rs`, its exit
 status, the signal handling, or something written to standard error. The wire tests in
-`crates/pachinko/tests/http.rs` start the server in-process instead; run them with
-`--test http` in place of `--test binary`.
+`crates/pachinko/tests/http.rs`, `batch_publish.rs` and `record_names.rs` start the server
+in-process instead; run them with `--test http`, `--test batch_publish` or `--test record_names`
+in place of `--test binary`.
 
 ## Run the service
 
@@ -85,7 +86,7 @@ base64), pull it as consumer `c1`, read the lease, and check health:
 
 ```console
 $ ADDR=127.0.0.1:53817
-$ curl -s -X PUT "http://$ADDR/pockets/tenant-a/records/k1" \
+$ curl -s -X PUT "http://$ADDR/records/tenant-a/k1" \
     -H 'content-type: application/json' \
     -d '{"rank": 1, "payload": "aGVsbG8="}'
 {"outcome":"created"}
@@ -101,7 +102,8 @@ ok
 Nothing is joined first: a publish names no publisher, and the consumer id `c1` is
 accepted the first time it is sent. Press ctrl-c in the first terminal; the
 service shuts down and exits 0. The lease actions, `POST /leases/{lease_id}/ack`,
-`/nack`, `/renew` and `/release`, take the `lease_id` the pull returned. Every route,
+`/nack`, `/renew` and `/release`, take the `lease_id` the pull returned (`ack` and `nack`
+also take `pocket_key` beside `consumer_id` and `record_key`). Every route,
 body and error code is in [HTTP API](../reference/http-api.md); the request log is at
 `debug`, which the default `info` level does not print.
 

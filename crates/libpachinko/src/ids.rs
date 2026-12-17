@@ -79,14 +79,193 @@ name!(
 );
 name!(
     /// A pocket's key, unique in the queue (`OnePocketPerKey`).
+    ///
+    /// Construction accepts any string so `ack` and `nack` preserve
+    /// `LeaseActionRefusals` order over arbitrary submitted keys; [`Queue::publish`](crate::Queue::publish)
+    /// validates the `(pocket_key, record_key)` pair with [`validate_record_name`]
+    /// (and [`validate_pocket_key`] checks a pocket key on its own).
     PocketKey,
     "tenant-a"
 );
 name!(
     /// A record's key, unique in its pocket (`OneRecordPerKeyPerPocket`).
+    ///
+    /// Construction accepts any string so `ack` and `nack` preserve
+    /// `LeaseActionRefusals` order over arbitrary submitted keys; [`Queue::publish`](crate::Queue::publish)
+    /// validates the `(pocket_key, record_key)` pair with [`validate_record_name`].
     RecordKey,
     "k1"
 );
+
+/// Maximum UTF-8 byte length of a full record name `pocket_key + "/" + record_key`
+/// (`valid_record_name`, decision 0030).
+///
+/// ```
+/// assert_eq!(libpachinko::MAX_RECORD_NAME_BYTES, 1_024);
+/// ```
+pub const MAX_RECORD_NAME_BYTES: usize = 1_024;
+
+/// Which rule [`validate_record_name`] or [`validate_pocket_key`] broke first
+/// (decision 0030).
+///
+/// Checked in a fixed order: `pocket_key` (non-empty, then each `/`-separated
+/// segment left to right for non-empty, NUL/CR/LF and `.`/`..`), then
+/// `record_key` (non-empty, no `/`, NUL/CR/LF and not `.`/`..`), then total
+/// UTF-8 byte length (`pocket_key.len() + 1 + record_key.len() <= 1_024`).
+///
+/// ```
+/// use libpachinko::{RecordNameError, validate_record_name};
+///
+/// assert_eq!(validate_record_name("", "k"), Err(RecordNameError::EmptyPocketKey));
+/// assert_eq!(validate_record_name("a//b", "k"), Err(RecordNameError::EmptyPocketSegment));
+/// assert_eq!(validate_record_name("a/.", "k"), Err(RecordNameError::DotPocketSegment));
+/// assert_eq!(validate_record_name("a", "b/c"), Err(RecordNameError::SlashInRecordKey));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, thiserror::Error)]
+#[non_exhaustive]
+pub enum RecordNameError {
+    /// `pocket_key` is empty.
+    #[error("pocket key must not be empty")]
+    EmptyPocketKey,
+    /// `pocket_key` starts with `/`, ends with `/` or contains `//`.
+    #[error("pocket key must not have an empty '/' segment")]
+    EmptyPocketSegment,
+    /// A segment of `pocket_key` contains NUL (`\0`), CR (`\r`) or LF (`\n`).
+    #[error("pocket key must not contain NUL, CR or LF")]
+    ForbiddenPocketChar,
+    /// A segment of `pocket_key` is `.` or `..`.
+    #[error("pocket key must not contain a '.' or '..' segment")]
+    DotPocketSegment,
+    /// `record_key` is empty.
+    #[error("record key must not be empty")]
+    EmptyRecordKey,
+    /// `record_key` contains `/`.
+    #[error("record key must not contain '/'")]
+    SlashInRecordKey,
+    /// `record_key` contains NUL (`\0`), CR (`\r`) or LF (`\n`).
+    #[error("record key must not contain NUL, CR or LF")]
+    ForbiddenRecordChar,
+    /// `record_key` is `.` or `..`.
+    #[error("record key must not be '.' or '..'")]
+    DotRecordKey,
+    /// `pocket_key.len() + 1 + record_key.len()` exceeds [`MAX_RECORD_NAME_BYTES`].
+    #[error("record name is {bytes} UTF-8 bytes, exceeding the {max}-byte limit")]
+    TooLong {
+        /// The full name's UTF-8 byte length (`pocket_key.len() + 1 + record_key.len()`).
+        bytes: usize,
+        /// The maximum allowed UTF-8 byte length ([`MAX_RECORD_NAME_BYTES`]).
+        max: usize,
+    },
+}
+
+/// Whether `segment` contains NUL, CR or LF.
+fn has_forbidden_name_char(segment: &str) -> bool {
+    segment
+        .bytes()
+        .any(|byte| matches!(byte, b'\0' | b'\r' | b'\n'))
+}
+
+/// Checks `pocket_key` alone: non-empty, then each `/`-separated segment left
+/// to right for non-empty, NUL/CR/LF and `.`/`..`.
+fn validate_pocket_segments(pocket_key: &str) -> Result<(), RecordNameError> {
+    if pocket_key.is_empty() {
+        return Err(RecordNameError::EmptyPocketKey);
+    }
+    for segment in pocket_key.split('/') {
+        if segment.is_empty() {
+            return Err(RecordNameError::EmptyPocketSegment);
+        }
+        if has_forbidden_name_char(segment) {
+            return Err(RecordNameError::ForbiddenPocketChar);
+        }
+        if segment == "." || segment == ".." {
+            return Err(RecordNameError::DotPocketSegment);
+        }
+    }
+    Ok(())
+}
+
+/// Checks `record_key` alone: non-empty, no `/`, no NUL/CR/LF and not `.`/`..`.
+fn validate_record_key_part(record_key: &str) -> Result<(), RecordNameError> {
+    if record_key.is_empty() {
+        return Err(RecordNameError::EmptyRecordKey);
+    }
+    if record_key.contains('/') {
+        return Err(RecordNameError::SlashInRecordKey);
+    }
+    if has_forbidden_name_char(record_key) {
+        return Err(RecordNameError::ForbiddenRecordChar);
+    }
+    if record_key == "." || record_key == ".." {
+        return Err(RecordNameError::DotRecordKey);
+    }
+    Ok(())
+}
+
+/// Checks whether `(pocket_key, record_key)` is a valid record name
+/// (`valid_record_name`, decision 0030), without allocating.
+///
+/// Rules are checked in fixed order: `pocket_key` (non-empty, then each
+/// `/`-separated segment left to right for non-empty, NUL/CR/LF and `.`/`..`),
+/// then `record_key` (non-empty, no `/`, NUL/CR/LF and not `.`/`..`), then the
+/// full name's UTF-8 byte length (`pocket_key.len() + 1 + record_key.len() <=
+/// MAX_RECORD_NAME_BYTES`). No normalisation is performed.
+///
+/// # Errors
+///
+/// Returns the first [`RecordNameError`] broken in the order above.
+///
+/// ```
+/// use libpachinko::{MAX_RECORD_NAME_BYTES, RecordNameError, validate_record_name};
+///
+/// assert_eq!(validate_record_name("tenant-a/2026", "k1"), Ok(()));
+/// assert_eq!(
+///     validate_record_name("a", "b/c"),
+///     Err(RecordNameError::SlashInRecordKey)
+/// );
+/// let long = "k".repeat(MAX_RECORD_NAME_BYTES - 1);
+/// assert_eq!(
+///     validate_record_name("a", &long),
+///     Err(RecordNameError::TooLong { bytes: MAX_RECORD_NAME_BYTES + 1, max: MAX_RECORD_NAME_BYTES })
+/// );
+/// ```
+pub fn validate_record_name(pocket_key: &str, record_key: &str) -> Result<(), RecordNameError> {
+    validate_pocket_segments(pocket_key)?;
+    validate_record_key_part(record_key)?;
+    let bytes = pocket_key
+        .len()
+        .saturating_add(1)
+        .saturating_add(record_key.len());
+    if bytes > MAX_RECORD_NAME_BYTES {
+        return Err(RecordNameError::TooLong {
+            bytes,
+            max: MAX_RECORD_NAME_BYTES,
+        });
+    }
+    Ok(())
+}
+
+/// Checks whether `pocket_key` can form a valid record name with some record
+/// key (`valid_pocket_key(p) = valid_record_name(p, "x")`, decision 0030).
+///
+/// # Errors
+///
+/// Returns the first [`RecordNameError`] broken by `validate_record_name(pocket_key, "x")`.
+///
+/// ```
+/// use libpachinko::{MAX_RECORD_NAME_BYTES, RecordNameError, validate_pocket_key};
+///
+/// assert_eq!(validate_pocket_key("tenant-a/2026"), Ok(()));
+/// assert_eq!(validate_pocket_key("a//b"), Err(RecordNameError::EmptyPocketSegment));
+/// let too_long = "p".repeat(MAX_RECORD_NAME_BYTES - 1);
+/// assert_eq!(
+///     validate_pocket_key(&too_long),
+///     Err(RecordNameError::TooLong { bytes: MAX_RECORD_NAME_BYTES + 1, max: MAX_RECORD_NAME_BYTES })
+/// );
+/// ```
+pub fn validate_pocket_key(pocket_key: &str) -> Result<(), RecordNameError> {
+    validate_record_name(pocket_key, "x")
+}
 
 /// The publisher-supplied order between the versions of one key; higher wins.
 ///
@@ -440,8 +619,9 @@ impl FromStr for LeaseId {
 #[cfg(test)]
 mod tests {
     use super::{
-        ConsumerId, HeldRecord, LeaseId, Mark, MarkedRecord, ParseLeaseIdError, Payload, PocketKey,
-        Rank, RecordKey,
+        ConsumerId, HeldRecord, LeaseId, MAX_RECORD_NAME_BYTES, Mark, MarkedRecord,
+        ParseLeaseIdError, Payload, PocketKey, Rank, RecordKey, RecordNameError,
+        validate_pocket_key, validate_record_name,
     };
 
     #[test]
@@ -450,6 +630,263 @@ mod tests {
         assert_eq!(ConsumerId::new("c").to_string(), "c");
         assert!(PocketKey::from("a") < PocketKey::from("b"));
         assert_eq!(RecordKey::new(String::from("k")), RecordKey::from("k"));
+    }
+
+    #[test]
+    fn validate_record_name_accepts_valid_shapes_and_boundary_lengths() {
+        for (pocket, record) in [
+            ("a", "k"),
+            ("tenant-a/2026/orders", "order:1"),
+            ("a/.hidden/..foo/...", ".bar"),
+            ("a\\b", "c\\d"),
+            (" a ", " k "),
+            ("A", "a"),
+            ("x%2Fy", "%2F"),
+            ("my-bucket/2026/ünïcode 😀", "key αβ 1"),
+        ] {
+            assert_eq!(
+                validate_record_name(pocket, record),
+                Ok(()),
+                "({pocket:?}, {record:?})"
+            );
+            assert_eq!(validate_pocket_key(pocket), Ok(()), "{pocket:?}");
+        }
+        let max_pocket = "p".repeat(MAX_RECORD_NAME_BYTES - 2);
+        assert_eq!(validate_record_name(&max_pocket, "k"), Ok(()));
+        assert_eq!(validate_pocket_key(&max_pocket), Ok(()));
+        // 255 * 4-byte emoji = 1020 bytes + "/" (1) + "a" (1) = 1022 <= 1024; + "abc" = 1024.
+        let emoji_pocket = "😀".repeat(255);
+        assert_eq!(validate_record_name(&emoji_pocket, "abc"), Ok(()));
+    }
+
+    #[test]
+    fn validate_record_name_reports_first_broken_rule_in_documented_order() {
+        let cases: &[(&str, &str, RecordNameError)] = &[
+            ("", "", RecordNameError::EmptyPocketKey),
+            ("", "a/b", RecordNameError::EmptyPocketKey),
+            ("/a", "", RecordNameError::EmptyPocketSegment),
+            ("a/", "", RecordNameError::EmptyPocketSegment),
+            ("a//b", ".", RecordNameError::EmptyPocketSegment),
+            ("a\0b/.", "", RecordNameError::ForbiddenPocketChar),
+            ("a\rb", "k", RecordNameError::ForbiddenPocketChar),
+            ("a\nb", "k", RecordNameError::ForbiddenPocketChar),
+            ("a/\n/.", "k", RecordNameError::ForbiddenPocketChar),
+            (".", "", RecordNameError::DotPocketSegment),
+            ("..", "k", RecordNameError::DotPocketSegment),
+            ("a/./b", "k", RecordNameError::DotPocketSegment),
+            ("a/../b", "k", RecordNameError::DotPocketSegment),
+            ("./", "k", RecordNameError::DotPocketSegment),
+            ("a", "", RecordNameError::EmptyRecordKey),
+            ("a", "b/c", RecordNameError::SlashInRecordKey),
+            ("a", "b/\0", RecordNameError::SlashInRecordKey),
+            ("a", "k\0", RecordNameError::ForbiddenRecordChar),
+            ("a", "k\r", RecordNameError::ForbiddenRecordChar),
+            ("a", "k\n", RecordNameError::ForbiddenRecordChar),
+            ("a", ".", RecordNameError::DotRecordKey),
+            ("a", "..", RecordNameError::DotRecordKey),
+        ];
+        for &(pocket, record, expected) in cases {
+            assert_eq!(
+                validate_record_name(pocket, record),
+                Err(expected),
+                "({pocket:?}, {record:?})"
+            );
+            assert_ne!(expected.to_string(), "");
+        }
+    }
+
+    #[test]
+    fn validate_record_name_checks_utf8_byte_length_after_syntax() {
+        let too_long_pocket = "p".repeat(MAX_RECORD_NAME_BYTES - 1);
+        let too_long_record = "k".repeat(MAX_RECORD_NAME_BYTES - 1);
+        let emoji_over = "😀".repeat(256); // 1024 bytes + "/" + "a" = 1026 bytes
+        let over_one = RecordNameError::TooLong {
+            bytes: MAX_RECORD_NAME_BYTES + 1,
+            max: MAX_RECORD_NAME_BYTES,
+        };
+        assert_eq!(validate_record_name(&too_long_pocket, "k"), Err(over_one));
+        assert_eq!(validate_record_name("a", &too_long_record), Err(over_one));
+        // Two keys that are each valid in another name, too long only together.
+        let longest_pocket = "p".repeat(MAX_RECORD_NAME_BYTES - 2);
+        assert_eq!(validate_record_name(&longest_pocket, "x"), Ok(()));
+        assert_eq!(validate_record_name("x", "ab"), Ok(()));
+        assert_eq!(validate_record_name(&longest_pocket, "ab"), Err(over_one));
+        // An empty record key is refused even where the bytes would fit exactly.
+        assert_eq!(
+            validate_record_name(&too_long_pocket, ""),
+            Err(RecordNameError::EmptyRecordKey)
+        );
+        assert_eq!(
+            validate_record_name(&emoji_over, "a"),
+            Err(RecordNameError::TooLong {
+                bytes: 1_026,
+                max: MAX_RECORD_NAME_BYTES,
+            })
+        );
+        assert_eq!(validate_pocket_key(&too_long_pocket), Err(over_one));
+        assert_ne!(over_one.to_string(), "");
+    }
+
+    fn key_alphabet_char() -> impl proptest::strategy::Strategy<Value = char> {
+        proptest::sample::select(vec![
+            'a',
+            'x',
+            '0',
+            '-',
+            '_',
+            '.',
+            '/',
+            '\0',
+            '\r',
+            '\n',
+            ' ',
+            '\u{00e9}',
+            '\u{4e2d}',
+            '\u{1f600}',
+        ])
+    }
+
+    fn valid_segment_strategy() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::prelude::*;
+        let safe_char = proptest::sample::select(vec![
+            'a',
+            'b',
+            'x',
+            '0',
+            '-',
+            '_',
+            '.',
+            ' ',
+            '\u{00e9}',
+            '\u{4e2d}',
+            '\u{1f600}',
+        ]);
+        proptest::collection::vec(safe_char, 1..=16)
+            .prop_map(|chars| chars.into_iter().collect::<String>())
+            .prop_map(|seg| {
+                if seg == "." || seg == ".." {
+                    format!("{seg}a")
+                } else {
+                    seg
+                }
+            })
+    }
+
+    fn near_cap_pair_strategy() -> impl proptest::strategy::Strategy<Value = (String, String)> {
+        use proptest::prelude::*;
+        let units = proptest::sample::select(vec![
+            "a",
+            "b/",
+            "x",
+            ".h",
+            "\u{00e9}",
+            "\u{4e2d}",
+            "\u{1f600}",
+        ]);
+        let key_units =
+            proptest::sample::select(vec!["a", "x", ".k", "\u{00e9}", "\u{4e2d}", "\u{1f600}"]);
+        (
+            proptest::collection::vec(units, 250..=520),
+            proptest::collection::vec(key_units, 1..=12),
+            0usize..=140,
+        )
+            .prop_map(|(pocket_parts, key_parts, trim)| {
+                let raw_pocket: String = pocket_parts.concat();
+                let target = MAX_RECORD_NAME_BYTES
+                    .saturating_sub(trim)
+                    .min(raw_pocket.len());
+                let cut = raw_pocket.floor_char_boundary(target);
+                let pocket = raw_pocket
+                    .get(..cut)
+                    .unwrap_or("")
+                    .trim_end_matches('/')
+                    .to_owned();
+                (pocket, key_parts.concat())
+            })
+    }
+
+    fn record_name_pair_strategy() -> impl proptest::strategy::Strategy<Value = (String, String)> {
+        use proptest::prelude::*;
+        let arbitrary = (
+            proptest::collection::vec(key_alphabet_char(), 0..=40)
+                .prop_map(|chars| chars.into_iter().collect::<String>()),
+            proptest::collection::vec(key_alphabet_char(), 0..=20)
+                .prop_map(|chars| chars.into_iter().collect::<String>()),
+        );
+        let structured = (
+            proptest::collection::vec(valid_segment_strategy(), 1..=8)
+                .prop_map(|segs| segs.join("/")),
+            valid_segment_strategy(),
+        );
+        prop_oneof![1 => arbitrary, 2 => structured, 2 => near_cap_pair_strategy()]
+    }
+
+    #[derive(Default)]
+    struct NamePropertyCounts {
+        valid: std::cell::Cell<usize>,
+        long_valid: std::cell::Cell<usize>,
+        multibyte_valid: std::cell::Cell<usize>,
+        invalid: std::cell::Cell<usize>,
+    }
+
+    fn check_valid_with_x(p: &str, k: &str, counts: &NamePropertyCounts) {
+        if validate_record_name(p, k).is_err() {
+            counts.invalid.set(counts.invalid.get() + 1);
+            return;
+        }
+        counts.valid.set(counts.valid.get() + 1);
+        counts
+            .long_valid
+            .set(counts.long_valid.get() + usize::from(p.len() + 1 + k.len() >= 900));
+        counts
+            .multibyte_valid
+            .set(counts.multibyte_valid.get() + usize::from(!p.is_ascii() || !k.is_ascii()));
+        assert_eq!(validate_record_name(p, "x"), Ok(()), "({p:?}, {k:?})");
+        assert_eq!(validate_pocket_key(p), Ok(()), "({p:?}, {k:?})");
+    }
+
+    /// Property test for the assumption `PocketKeyValid` rests on in the
+    /// specification and Quint model: whenever `(p, k)` is a valid record name,
+    /// `(p, "x")` (and thus `validate_pocket_key(p)`) is also valid, including
+    /// for long near-1,024-byte and multi-byte UTF-8 keys.
+    #[test]
+    fn valid_record_name_implies_valid_with_x_property() {
+        use proptest::test_runner::{Config as RunnerConfig, RngAlgorithm, TestRng, TestRunner};
+        let mut runner = TestRunner::new_with_rng(
+            RunnerConfig {
+                cases: 600,
+                failure_persistence: None,
+                ..RunnerConfig::default()
+            },
+            TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+        );
+        let counts = NamePropertyCounts::default();
+        runner
+            .run(&record_name_pair_strategy(), |(p, k)| {
+                check_valid_with_x(&p, &k, &counts);
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            counts.valid.get() >= 100,
+            "too few valid: {}",
+            counts.valid.get()
+        );
+        assert!(
+            counts.long_valid.get() >= 20,
+            "too few long valid: {}",
+            counts.long_valid.get()
+        );
+        assert!(
+            counts.multibyte_valid.get() >= 50,
+            "too few multi-byte valid: {}",
+            counts.multibyte_valid.get()
+        );
+        assert!(
+            counts.invalid.get() >= 50,
+            "too few invalid: {}",
+            counts.invalid.get()
+        );
     }
 
     #[test]

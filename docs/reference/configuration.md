@@ -36,11 +36,12 @@ values, a negative with any non-digit after the sign, and positive overflow past
 value, so `--lease-ttl-ms -1 --lease-ttl-ms 0` starts. The three request-shape limits
 must each be
 at least 1, and `--max-body-bytes` must be at least the base64 size of one maximum payload
-plus the shortest batch envelope around it, `ceil(max_payload_bytes / 3) * 4 + 88`
-(1,398,192 bytes with the defaults); a smaller body cap is a usage error naming that
-minimum. The 88 bytes are
-`{"records":[{"pocket_key":"","record_key":"","rank":-9223372036854775808,"payload":""}]}`
-less its payload, which also covers the single `PUT`'s shorter envelope.
+plus the shortest valid batch envelope around it, `ceil(max_payload_bytes / 3) * 4 + 90`
+(1,398,194 bytes with the defaults); a smaller body cap is a usage error naming that
+minimum. The 90 bytes are
+`{"records":[{"pocket_key":"a","record_key":"k","rank":-9223372036854775808,"payload":""}]}`
+less its payload (fitting the shortest valid pocket and record names with the longest
+rank literal), which also covers the single `PUT`'s shorter envelope.
 
 | Flag | Default | What it sets |
 | --- | --- | --- |

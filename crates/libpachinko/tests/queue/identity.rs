@@ -304,7 +304,7 @@ fn two_callers_with_one_id_share_one_lease() {
     assert_eq!(snapshot.leases.len(), 1);
     invariants::one_active_lease_per_consumer(&snapshot);
     assert_eq!(
-        fixture.ack("shared", lease, "a1"),
+        fixture.ack("shared", lease, "a", "a1"),
         Ok(extended),
         "either caller acks what the other was handed"
     );
@@ -339,8 +339,8 @@ fn each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusal
     let before = fixture.snapshot();
     let mut answers = Vec::new();
     for lease in [never, theirs] {
-        answers.push(("ack", fixture.ack("stranger", lease, "k").err()));
-        answers.push(("nack", fixture.nack("stranger", lease, "k").err()));
+        answers.push(("ack", fixture.ack("stranger", lease, "pk", "k").err()));
+        answers.push(("nack", fixture.nack("stranger", lease, "pk", "k").err()));
         answers.push(("renew", fixture.renew("stranger", lease).err()));
         answers.push(("release", fixture.release("stranger", lease).err()));
     }

@@ -6,7 +6,7 @@
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use libpachinko::{ConsumerId, LeaseId, PocketFate, RecordKey};
+use libpachinko::{ConsumerId, LeaseId, PocketFate, PocketKey, RecordKey};
 use serde::{Deserialize, Serialize};
 
 use super::{AppState, BoundedJson, Refusal, unmapped};
@@ -16,6 +16,7 @@ use super::{AppState, BoundedJson, Refusal, unmapped};
 #[serde(deny_unknown_fields)]
 pub(super) struct SettleBody {
     consumer_id: String,
+    pocket_key: String,
     record_key: String,
 }
 
@@ -73,8 +74,9 @@ pub(super) async fn ack(
 ) -> Result<Json<MarkReply>, Refusal> {
     let lease = lease_id(path)?;
     let consumer = ConsumerId::new(body.consumer_id);
+    let pocket = PocketKey::new(body.pocket_key);
     let key = RecordKey::new(body.record_key);
-    let expires_at = state.queue.ack(consumer, lease, key).await??;
+    let expires_at = state.queue.ack(consumer, lease, pocket, key).await??;
     Ok(Json(MarkReply {
         expires_at: expires_at.as_millis(),
     }))
@@ -89,8 +91,9 @@ pub(super) async fn nack(
 ) -> Result<Json<MarkReply>, Refusal> {
     let lease = lease_id(path)?;
     let consumer = ConsumerId::new(body.consumer_id);
+    let pocket = PocketKey::new(body.pocket_key);
     let key = RecordKey::new(body.record_key);
-    let expires_at = state.queue.nack(consumer, lease, key).await??;
+    let expires_at = state.queue.nack(consumer, lease, pocket, key).await??;
     Ok(Json(MarkReply {
         expires_at: expires_at.as_millis(),
     }))

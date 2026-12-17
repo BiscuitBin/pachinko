@@ -225,9 +225,9 @@ class BranchATest(unittest.TestCase):
     # scenario: S067
     def test_an_ack_after_expires_at_but_before_the_lapse_succeeds(self) -> None:
         first, _, lease_id = late()
-        self.tick_then_refused(first, lease_id, lambda: first.ack("c1", lease_id, "k"))
+        self.tick_then_refused(first, lease_id, lambda: first.ack("c1", lease_id, "a", "k"))
         second, _, lease_id = late()
-        self.assertEqual(second.ack("c1", lease_id, "k"), at(21))
+        self.assertEqual(second.ack("c1", lease_id, "a", "k"), at(21))
         self.assertEqual(record(second, "a", "k").mark, Mark.ACKED)
         self.extended_and_survives(second, lease_id)
 
@@ -253,9 +253,9 @@ class BranchATest(unittest.TestCase):
         # Branch A names the nack too; no catalog row covers it, so it is
         # untagged. The nack is processed at 11 ms, after expires_at.
         first, _, lease_id = late()
-        self.tick_then_refused(first, lease_id, lambda: first.nack("c1", lease_id, "k"))
+        self.tick_then_refused(first, lease_id, lambda: first.nack("c1", lease_id, "a", "k"))
         second, _, lease_id = late()
-        self.assertEqual(second.nack("c1", lease_id, "k"), at(21))
+        self.assertEqual(second.nack("c1", lease_id, "a", "k"), at(21))
         nacked = record(second, "a", "k")
         self.assertEqual((nacked.mark, nacked.nacked_at), (Mark.NACKED, at(11)))
         self.extended_and_survives(second, lease_id)
@@ -348,8 +348,8 @@ class ExpiryRulesTest(unittest.TestCase):
     def test_a_lapse_with_no_records_idles_the_pocket(self) -> None:
         queue, clock = two_pockets()
         lease_id = batch(queue, "c1", 10).lease
-        queue.ack("c1", lease_id, "a1")
-        queue.ack("c1", lease_id, "a2")
+        queue.ack("c1", lease_id, "a", "a1")
+        queue.ack("c1", lease_id, "a", "a2")
         report = lapse(self, queue, clock)
         self.assertEqual((report.lapsed[0].status, report.lapsed[0].ended_at), (LeaseStatus.EXPIRED, at(10)))
         found = pocket(queue, "a")
@@ -391,7 +391,7 @@ class ExpiryRulesTest(unittest.TestCase):
         once, clock = short(max_consecutive_expiries=1)
         publish(once, "a", "a1", 1, b"a1")
         lease_id = batch(once, "c1", 10).lease
-        once.ack("c1", lease_id, "a1")
+        once.ack("c1", lease_id, "a", "a1")
         lapse(self, once, clock)
         self.assertEqual(fate(once), (PocketStatus.PARKED, 1, 0), "limit 1, acked")
 
@@ -406,13 +406,13 @@ class ExpiryRulesTest(unittest.TestCase):
 
         nacked, clock, lease_id = third_lease()
         for key in ("a1", "a2"):
-            nacked.nack("c1", lease_id, key)
+            nacked.nack("c1", lease_id, "a", key)
         lapse(self, nacked, clock)
         self.assertEqual(fate(nacked), (PocketStatus.IDLE, 1, 0), "nacked")
         self.assertEqual(len(nacked.snapshot().dead_letters), 2, "nacked")
         acked, clock, lease_id = third_lease()
         for key in ("a1", "a2"):
-            acked.ack("c1", lease_id, key)
+            acked.ack("c1", lease_id, "a", key)
         lapse(self, acked, clock)
         self.assertEqual(fate(acked), (PocketStatus.IDLE, 1, 0), "acked")
 
@@ -422,7 +422,7 @@ class ExpiryRulesTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         position, arrival = record(queue, "a", "a1").position, queue.snapshot().next_position
         publish(queue, "a", "a1", 2, b"newer")
-        queue.nack("c1", lease_id, "a1")
+        queue.nack("c1", lease_id, "a", "a1")
         held = record(queue, "a", "a1")
         self.assertEqual(
             (held.status, held.held_rank, held.held_payload, held.mark, held.nacked_at, held.deferred_position),
@@ -452,7 +452,7 @@ class ExpiryRulesTest(unittest.TestCase):
         self.assertEqual(new.pocket, "a")
         self.assertNotEqual(new.lease, old)
         for action in (
-            lambda: queue.ack("c1", old, "a1"),
+            lambda: queue.ack("c1", old, "a", "a1"),
             lambda: queue.renew("c1", old),
             lambda: queue.release("c1", old),
         ):
@@ -479,7 +479,7 @@ class ExpiryCountTest(unittest.TestCase):
         self.assertEqual(count(), 1, "after the renew")
         self.assertEqual(batch(queue, "c1", 10).lease, lease_id, "a pull within the lease")
         self.assertEqual(count(), 1, "after that pull")
-        queue.nack("c1", lease_id, "a1")
+        queue.nack("c1", lease_id, "a", "a1")
         self.assertEqual(count(), 0, "after the nack")
         lapse(self, queue, clock)
         self.assertEqual(count(), 1, "the lapse counts from the reset")
@@ -495,9 +495,9 @@ class ExpiryCountTest(unittest.TestCase):
             return found.status, found.consecutive_expiries
 
         self.assertEqual(count(), (PocketStatus.LEASED, 1))
-        refused(self, queue, RecordNotHeld, lambda: queue.ack("c1", lease_id, "b1"))
+        refused(self, queue, RecordNotHeld, lambda: queue.ack("c1", lease_id, "a", "b1"))
         self.assertEqual(count(), (PocketStatus.LEASED, 1), "a refused ack")
-        self.assertEqual(queue.ack("c1", lease_id, "a1"), at(20))
+        self.assertEqual(queue.ack("c1", lease_id, "a", "a1"), at(20))
         self.assertEqual(count(), (PocketStatus.LEASED, 0), "an ack")
         lapse(self, queue, clock)
         self.assertEqual(count(), (PocketStatus.QUEUED, 1))
@@ -507,7 +507,7 @@ class ExpiryCountTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         self.assertIs(queue.publish("a", "a2", 2, b"newer"), PublishOutcome.SUPERSEDED)
         self.assertIsNotNone(record(queue, "a", "a2").deferred_position)
-        self.assertEqual(queue.ack("c1", lease_id, "a2"), at(30))
+        self.assertEqual(queue.ack("c1", lease_id, "a", "a2"), at(30))
         self.assertEqual(count(), (PocketStatus.LEASED, 0), "an ack with a version deferred")
         # From there it parks on the third lapse, not the second.
         lapse(self, queue, clock)
@@ -616,7 +616,7 @@ class ParkedTest(unittest.TestCase):
         queue, _ = parked(self)
         claimed = batch(queue, "c1", 10)
         self.assertEqual(claimed.pocket, "b")
-        queue.ack("c1", claimed.lease, "b1")
+        queue.ack("c1", claimed.lease, "b", "b1")
         queue.release("c1", claimed.lease)
         self.assertEqual(pocket(queue, "b").status, PocketStatus.IDLE)
         publish(queue, "c", "c1", 1, b"c1")
@@ -655,14 +655,14 @@ class OneStrictOrderTest(unittest.TestCase):
 
         lease_id = batch(queue, "c1", 1).lease
         step()
-        queue.ack("c1", lease_id, "a1")
+        queue.ack("c1", lease_id, "a", "a1")
         refused(self, queue, EqualRank, lambda: publish(queue, "a", "a1", 1, b"again"))
         publish(queue, "a", "a1", 2, b"again")
         handed = batch(queue, "c1", 10)
         step()
         publish(queue, "a", "a2", 2, b"newer")
         self.assertEqual(keys(handed), ["a2"], "a1 waits for the lease's end")
-        queue.nack("c1", lease_id, "a2")
+        queue.nack("c1", lease_id, "a", "a2")
         step()
         queue.release("c1", lease_id)
         step()
@@ -806,25 +806,25 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         within = batch(queue, "c1", 0)
         self.assertEqual((within.lease, within.expires_at), (lease_id, at(60)))
 
-        self.assertEqual(queue.ack("c1", lease_id, "k"), at(60))
+        self.assertEqual(queue.ack("c1", lease_id, "pk", "k"), at(60))
         k_view = record(queue, "pk", "k")
         self.assertEqual(
             (k_view.mark, k_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
             (Mark.ACKED, None, at(60), at(50)),
         )
-        self.assertEqual(queue.ack("c1", lease_id, "k"), at(60))
+        self.assertEqual(queue.ack("c1", lease_id, "pk", "k"), at(60))
         k_repeat = record(queue, "pk", "k")
         self.assertEqual(
             (k_repeat.mark, k_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
             (Mark.ACKED, None, at(60), at(50)),
         )
-        self.assertEqual(queue.nack("c1", lease_id, "q"), at(60))
+        self.assertEqual(queue.nack("c1", lease_id, "pk", "q"), at(60))
         q_view = record(queue, "pk", "q")
         self.assertEqual(
             (q_view.mark, q_view.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
             (Mark.NACKED, at(50), at(60), at(50)),
         )
-        self.assertEqual(queue.nack("c1", lease_id, "q"), at(60))
+        self.assertEqual(queue.nack("c1", lease_id, "pk", "q"), at(60))
         q_repeat = record(queue, "pk", "q")
         self.assertEqual(
             (q_repeat.mark, q_repeat.nacked_at, queue.snapshot().leases[0].expires_at, queue.snapshot().latest),
@@ -843,7 +843,7 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
 
         publish(queue, "pk", "q", 1, b"q-empty")
         empty_lease = batch(queue, "c1", 10).lease
-        self.assertEqual(queue.ack("c1", empty_lease, "q"), at(60))
+        self.assertEqual(queue.ack("c1", empty_lease, "pk", "q"), at(60))
         released_empty = queue.release("c1", empty_lease)
         self.assertIs(released_empty[0], PocketFate.IDLE)
         self.assertEqual(released_empty, (PocketFate.IDLE, empty_lease))
@@ -870,7 +870,7 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         publish(queue, "dl", "d", 1, b"d")
         clock.set(60)
         dl = batch(queue, "c_dl", 10).lease
-        queue.nack("c_dl", dl, "d")
+        queue.nack("c_dl", dl, "dl", "d")
         clock.set(65)
         queue.release("c_dl", dl)  # expires at 95
 
@@ -909,7 +909,7 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         zclock.set(90)
         zl = batch(zqueue, "c1", 10).lease
         publish(zqueue, "z", "u", 2, b"u2")
-        zqueue.nack("c1", zl, "n")
+        zqueue.nack("c1", zl, "z", "n")
         publish(zqueue, "aux", "x", 1, b"x")
         aux = batch(zqueue, "c2", 10).lease
         zclock.set(100)
@@ -940,8 +940,8 @@ class LatestTimeAndTickOrderTest(unittest.TestCase):
         clock.set(at(5))
         # Extend in the reverse of grant order so renewal order ([second, first])
         # differs from grant order ([first, second]) while both share the same expiry.
-        queue.nack("c2", second, "n")
-        queue.nack("c1", first, "n")
+        queue.nack("c2", second, "second", "n")
+        queue.nack("c1", first, "first", "n")
 
         clock.set(at(15))
         report = queue.tick()

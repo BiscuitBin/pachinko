@@ -47,11 +47,6 @@ NON_SHELL_TAGS = frozenset({
     "yml",
 })
 ALWAYS_IN_SCOPE_NAMES = frozenset({"CONVENTIONS.md", "README.md"})
-# Temporary exemption for in-flight tickets handed back by T68;
-# remove each entry once that ticket updates or marks `status: done`.
-VERIFY_QUINT_EXEMPT_TICKETS = frozenset({
-    "T60-record-names-and-put-route.md",
-})
 
 # Exact `just verify-quint` recipe call (not `-part` or `-join`).
 EXACT_VERIFY_QUINT_RE = re.compile(
@@ -650,10 +645,8 @@ def unquoted_code(line: str) -> str:
     return "".join(out)
 
 
-def check_verify_quint(fence: Fence, path: Path) -> list[str]:
+def check_verify_quint(fence: Fence) -> list[str]:
     """Require any non-comment `just verify-quint` call to use the canonical one-line form."""
-    if path.name in VERIFY_QUINT_EXEMPT_TICKETS:
-        return []
     findings: list[str] = []
     for offset, raw_line in enumerate(split_lines(fence.body), 1):
         stripped = raw_line.strip()
@@ -711,7 +704,7 @@ def main(argv: list[str]) -> int:
 
             for fence in fences:
                 checked_fences += 1
-                errors.extend(check_verify_quint(fence, path))
+                errors.extend(check_verify_quint(fence))
                 errors.extend(
                     lint_fence(fence, shellcheck_bin, tmp_dir, checked_fences)
                 )

@@ -15,6 +15,14 @@ requires: []
 > [decision 0019](0019-service-runtime-tokio-and-http.md) in part: the two join routes are
 > removed and the batch publish route has a new path. Everything else of 0019 stands.
 
+**Note, 2026-12-15 (amended by [decision 0030](0030-record-names-and-put-route.md)).** Ruled
+on 2026-12-10 (`tickets/T53-pockets-as-object-storage.md` step 7) and 2026-12-15
+(`tickets/T60-record-names-and-put-route.md` Stop 1): single publish moves from
+`PUT /pockets/{pocket_key}/records/{record_key}` to `PUT /records/{*name}` (split at the last
+literal `/` with raw-path `%2F`/`%2f` refused, and `PUT /records/` answering 400
+`bad_request` after the body checks). `POST /records`, no joining, publisher-free publishes
+and first-use consumer ids all stand.
+
 ## Context
 
 Before T45, [`pachinko.allium`](../specs/pachinko.allium) had two rules under "Identity",
@@ -113,7 +121,10 @@ close: "Draft a ticket (Recommended)". Note of 2026-12-09:
 `tickets/T54-reject-unknown-fields.md` landed that change — every JSON request body now
 refuses any unknown field (`publisher_id` included) with 400 `bad_request` naming the
 field and, on a batch row, serde's 0-based `records[n]` path
-([HTTP API](../reference/http-api.md#routes)).
+([HTTP API](../reference/http-api.md#routes)). Note of 2026-12-15:
+[decision 0030](0030-record-names-and-put-route.md) moves the single-publish route from
+`PUT /pockets/{pocket_key}/records/{record_key}` to `PUT /records/{*name}` (while keeping
+`POST /records` and the body rules above).
 
 **A never-seen id (point 4, 2026-12-07): "204, no new check (Recommended)".** A consumer id
 is sent in the path of the pull and of the lease read and in the body of ack, nack, renew
@@ -200,3 +211,4 @@ and QM22 is rewritten against `pachinko_walk`.
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](0019-service-runtime-tokio-and-http.md)
 - [Decision 0022: A Quint model of the queue](0022-quint-model-of-the-queue.md)
 - [Decision 0025: The caller contract](0025-caller-contract.md)
+- [Decision 0030: Slash-delimited record names, InvalidRecordName and PUT /records/{*name}](0030-record-names-and-put-route.md)
