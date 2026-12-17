@@ -87,6 +87,7 @@ snapshot.
 | T71 | Review the distributed tracing research and decide what, if anything, to do with it | `T71-review-tracing-research.md` | T69 | none | todo |
 | T72 | Take a JSON object and nothing else: every request body, and every row of a batch, refuses a positional array with 400 bad_request | `T72-object-only-bodies.md` | none | none | done |
 | T78 | Refuse non-whole-number config values in the Python double | `T78-config-whole-numbers.md` | none | none | done |
+| T87 | Move the tickets under `.scratch/`: one home for every work order (decision 0036) | `T87-move-tickets-under-scratch.md` | none | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
