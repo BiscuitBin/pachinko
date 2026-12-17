@@ -1,7 +1,7 @@
 ---
 id: T67
 title: "Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check"
-status: done
+status: todo
 depends_on: [T56]
 parallel_with: []
 branch: ticket/t67-quint-leg-ceiling
@@ -78,22 +78,22 @@ this list lacks.
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | shared, own lines | The ceiling where Stop 1 puts it: a step timeout, a start-time step plus post-upload ceiling step (with `overwrite: true` on `upload-artifact`), or the join's input; plus a test step in `documents` if Stop 1 adds a new gate |
 | `Justfile` | shared, own lines | Any new recipe the ceiling check or test gate runs, and updated `verify-quint*` comments |
-| `quint/verify.txt` | shared, own lines, comments only | The comment on how the pass is cut, which decision 0031 made false; no bound or shard count changes |
-| `scripts/verify-quint-model.py` | shared, own lines | A tested elapsed-time ceiling subcommand (option (c)) or the join's single-part ceiling check (option (b)); a cost-aware cut only if Stop 1 asks for one |
-| `scripts/verify-quint.sh` | shared, own lines | Only if Stop 1 puts the ceiling in the join or rules a cost-aware cut |
+| `quint/verify.txt` | shared, own lines, comments only | The comments on how pass and mutant shards are cut, which decision 0031 made false; no bound or shard count changes |
+| `scripts/verify-quint-model.py` | shared, own lines | A tested elapsed-time ceiling subcommand (option (c)) or the join's single-part ceiling check (option (b)); cost-aware pass and mutant cuts under decision 0031 |
+| `scripts/verify-quint.sh` | shared, own lines | Wire `quint/costs.txt`, cost-aware pass and mutant cuts, early digest hashing, rechecks and `join --costs` |
 | `scripts/check-quint.sh` | shared, own lines | Run `scripts/tests/test_verify_quint*.py` under gate 21, if Stop 1 puts the helper tests in gate 21 before QM23 merges |
 | `pyproject.toml` | shared, own lines, only if Stop 1 adds a new gate recipe | Add the new test recipe to `[tool.biscuit-games-tooling].recipes` |
-| `quint/property-costs.txt` | new, only if Stop 1 rules a cost-aware cut | Measured per-property cost table read by the helper under decision 0031 |
-| `scripts/tests/test_verify_quint_ceiling.py` | new | Red, then green, tests for the ceiling (at the limit and over it refused, a second under it accepted, fail-closed edge cases, and `ci.yml` wiring), cost-aware cut, receipt v2 and gate 21 discovery |
-| `scripts/tests/test_verify_quint_model.py` | shared, own lines (QM23 merge) | Move QM23's fixtures to `verify-quint-receipt 2` with `costs` digest, give scratch models `property-costs.txt`, pass `join --costs`, update gate 21 guard tests for both required suites, and add the mid-run `property-costs.txt` recheck test |
-| `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | A dated note: how the ceiling is enforced |
-| `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines, only if Stop 1 rules a cost-aware cut | Decision 0031 (reserved by T48 for T67), which supersedes 0022's positional cut |
+| `quint/costs.txt` | new (renamed from `quint/property-costs.txt` on 2026-12-16) | Measured per-property and per-mutant cost table read by the helper under decision 0031 |
+| `scripts/tests/test_verify_quint_ceiling.py` | new | Red, then green, tests for the ceiling (at the limit and over it refused, a second under it accepted, fail-closed edge cases, and `ci.yml` wiring), cost-aware pass and mutant cuts, receipt v2 and gate 21 discovery |
+| `scripts/tests/test_verify_quint_model.py` | shared, own lines (QM23 merge; 2026-12-16 amendment) | Move QM23's fixtures to `verify-quint-receipt 2` with `costs` digest, give scratch models `costs.txt` (`property`/`mutant` rows), pass `cut --slugs --costs` and `join --costs`, update gate 21 guard tests for both required suites, and add the mid-run `costs.txt` recheck test |
+| `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | Dated notes: how the ceiling is enforced and how pass and mutant shards are cut by cost |
+| `docs/decisions/0031-*.md`, `docs/decisions/README.md`, `docs/manifest.yml` | new / own lines | Decision 0031 (reserved by T48 for T67), which supersedes 0022's positional cut for pass shards and (amended 2026-12-16) mutant shards |
 | `docs/reference/quality-gates.md`, `docs/reference/commands.md`, `docs/reference/configuration.md`, `docs/project/repository-map.md` | shared, own lines | The ceiling's row (`quint-part`'s `(finishing under twenty)` text), any new recipe or gate, the helper/cost-table descriptions, and the new test file in the map |
-| `docs/how-to/develop-locally.md` | shared, own lines (T67-3) | What the join checks each receipt against |
+| `docs/how-to/develop-locally.md` | shared, own lines (T67-3; 2026-12-16 amendment) | What the join checks each receipt against |
 | `docs/decisions/0028-ci-quint-exempt-paths.md` | shared, own lines (T67-3) | The matrix's leg count, dated to its ruling or dropped |
-| `docs/how-to/work-with-the-specs.md` | shared, own lines, only if Stop 1 puts the ceiling in `verify-quint-join` or adds a cost table | Document local-join ceiling behaviour or cost-table maintenance |
-| `.agents/skills/fix-quality/SKILL.md`, `.agents/skills/spec-change/SKILL.md` | shared, own lines, only if Stop 1 expands gate 21 before QM23 merges or adds a new gate | Update the gate failure dispatch and `check-quint` description |
-| `.scratch/quint-model/README.md` | shared, own lines (QM23 merge) | Update the receipt row (`verify-quint-receipt 2` with `costs`) and the QM15 row (cost-aware cut under decision 0031) |
+| `docs/how-to/work-with-the-specs.md` | shared, own lines | Document `quint/costs.txt` upkeep for properties and mutants, scratch copies and cost-cut shards |
+| `.agents/skills/fix-quality/SKILL.md`, `.agents/skills/spec-change/SKILL.md` | shared, own lines | Update the gate failure dispatch and `check-quint` description |
+| `.scratch/quint-model/README.md` | shared, own lines (QM23 merge; 2026-12-16 amendment) | Update the receipt row (`verify-quint-receipt 2` with `costs`), the bounds/costs row (`quint/costs.txt`), and the QM15 and QM17 rows (cost-aware cuts under decision 0031) |
 | `tickets/README.md` | shared, own lines | T67's Status cell |
 | `tickets/T67-quint-leg-ceiling.md` | ticket | `status:` and hand-back notes |
 
@@ -651,6 +651,97 @@ Merged `origin/quint-spec` (`d20656a`) as `64588fb`. Five pages under `docs/` co
 where both sides had added text, and both additions stand. No file the verification reads
 changed. T68's `just quint-needed` then decided whether the local run below still stood.
 
+### Mutants cut by cost (after the pull request)
+
+**Ruling (2026-12-16):** `"Cut mutants by cost in #112 (Recommended)"`.
+
+**Why:** on CI, `mutants-3of4` took 720 to 1354 s since QM23 landed (`943 s` on pull
+request #112, `1354 s` on `quint-spec` run `49737579334`). One mutant,
+`qm23-release-frees-other-leases`, took 506 to 1046 s of it while the other seven mutants
+in its positional shard added 200 to 290 s. In addition, pull request #112 run
+`49948644133` leg `pass-17of22` spent 140 s in setup, so the 25 s `pixi-only` maximum from
+the earlier sample is no longer the largest setup time seen, and the last-step ceiling
+measured that leg whole (which is why option 1C records the start time before checkout).
+
+**What changed:**
+
+- Renamed `quint/property-costs.txt` to `quint/costs.txt` (one file and one digest key,
+  still `costs`, keeping the five fixed digests `model`, `bounds`, `costs`, `runner`,
+  `helper` and receipt format `verify-quint-receipt 2`). Rows are now
+  `property <name> <seconds>` and `mutant <slug> <seconds>`, one space apart, positive
+  whole numbers from 1 up, no duplicates within a kind. Kept all 47 property rows and
+  seeded all 33 mutant rows from the whole local run at `98acde5` (one arm64 Mac, one run;
+  11 to 339 s, 781 s in all). At `mutant-shards=4` (unchanged; `pass-shards=22`
+  unchanged), `qm23-release-frees-other-leases` sits alone (`339 s`) and the other three
+  shards sum to 151, 140 and 151 s.
+- Updated `scripts/verify-quint-model.py` (`read_costs_file`, `read_property_costs`,
+  `read_mutant_costs`, `cost_cut`, `cut --slugs --costs [--all-slugs]`, and
+  `check_join_mutant_cost_cut` in `join --costs`) and `scripts/verify-quint.sh`
+  (`costs=$dir/costs.txt`, `prepare_mutant_shards` passing
+  `cut --slugs --costs "$costs" --all-slugs "$tmp/mutants.list"`). Both pass shards and
+  mutant shards use the same deterministic `cost_cut` function (dearest first, then input
+  order; lightest shard, then lowest number; each shard written in input order; an
+  unmeasured mutant counts as the dearest mutant row of that instance, or 1 if that
+  instance has no measured mutant row). A stale `mutant` row naming no patch in `mutants/`
+  is refused in `--whole`, every mutants `--part`, `--join`, and gate 21's test over the
+  real tree; pass and witnesses parts read no patch and need not check `mutant` rows
+  against `mutants/`. `join --costs` refuses a mutant shard that differs from the cost
+  cut in place of the earlier positional check.
+- Amended `docs/decisions/0031-quint-cost-cut-and-ceiling.md` (dated 2026-12-16) and swept
+  all live handbook pages, `docs/manifest.yml`, `docs/decisions/README.md`,
+  `docs/decisions/0022-quint-model-of-the-queue.md`, `quint/verify.txt`, `Justfile`,
+  `.github/workflows/ci.yml` comments, `.agents/skills/fix-quality/SKILL.md` and
+  `.scratch/quint-model/README.md`, keeping dated history as written.
+- Reset `status:` to `todo` in this ticket and in `tickets/README.md` until the manager
+  verifies and closes it again.
+
+**Red tests** at `7b2c542` (`scripts/tests/test_verify_quint_ceiling.py`, before the
+implementation):
+
+```text
+python3 -I -B -m unittest discover -s scripts/tests -t scripts/tests -p 'test_verify_quint_ceiling.py'
+Ran 18 tests in 4.860s
+
+FAILED (failures=16)
+exit 1
+```
+
+**Green tests** at `7a46f20` (after implementing the unified `quint/costs.txt`, helper,
+runner, updated `scripts/tests/test_verify_quint_model.py` fixtures and docs):
+
+```text
+python3 -W error -I -B -m unittest discover -s scripts/tests -t scripts/tests -p 'test_verify_quint*.py'
+........................................
+----------------------------------------------------------------------
+Ran 40 tests in 69.611s
+
+OK
+verify_quint exit 0
+
+python3 -B -m unittest scripts/tests/test_ci_quint_exempt.py scripts/tests/test_quint_needed.py scripts/tests/test_shell_fences.py
+.............................................................
+----------------------------------------------------------------------
+Ran 61 tests in 25.152s
+
+OK
+ci_changes exit 0
+
+sh -n scripts/verify-quint.sh && sh -n scripts/check-quint.sh
+sh -n exit 0
+```
+
+That covers all 18 tests in `scripts/tests/test_verify_quint_ceiling.py`, all 22 tests in
+`scripts/tests/test_verify_quint_model.py`, all 61 tests in the gate 22 scripts suite, and
+POSIX shell syntax checks on both Quint scripts.
+
+**MANAGER TO RUN** (not available in the builder sandbox):
+
+- `just check-quint` (Quint CLI typecheck + gate 21 runner)
+- `just check-docs`, `just check-agents`, `just check`
+- `just verify-quint` (owed because `quint/costs.txt`, `scripts/verify-quint-model.py`
+  and `scripts/verify-quint.sh` changed)
+- Adversarial review and CI check on pull request #112, then set `status: done` again.
+
 ### Verification output (step 5)
 
 **The whole local verification**, at `98acde5` on 2026-12-15, from a clean worktree no one
@@ -714,11 +805,14 @@ verify-quint: quint: part pachinko_walk.mutants-4of4 done in 172 s: 8 runs; a re
 - The tree for Apalache in this worktree was copied from a sibling worktree, since the download
   was slow. `just install-apalache` accepted it by its stamp and digest.
 
-**For the next ticket that adds a property** (T60 is the first). T60's manager reported on
-2026-12-16 that its branch takes the model to 51 properties and 42 mutants and has no
-single-property time for the four new ones. Leave them out of `quint/property-costs.txt`,
-which counts each as the dearest, or time each alone on the merged tree; a shard's total is
-not a row. T60 also widens the model's state, so the costs measured before it become rougher.
+**For the next ticket that adds a property or a mutant** (T60 is the first). T60's
+manager reported on 2026-12-16 that its branch takes the model to 51 properties and 42
+mutants and has no single-property time for the four new ones. Leave them out of
+`quint/costs.txt`, which counts each unmeasured property as the dearest `property` row, or
+time each alone on the merged tree; a shard's total is not a row. T60's 9 new mutants
+likewise need no row in `quint/costs.txt`: each unmeasured mutant counts as the dearest
+`mutant` row of that instance until measured. T60 also widens the model's state, so the
+costs measured before it become rougher.
 
 ## Open points
 
