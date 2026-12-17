@@ -22,15 +22,19 @@ Thirteen subcommands:
   <dir>, less `.patch`, sorted, one per line; any entry that is not a regular
   file, a subdirectory included, is refused, and so is any that is not a
   `*.patch` file.
-- `cut [--slugs | --costs <costs-file>] <list> <n> <dir>`: cuts the names (or,
-  with `--slugs`, mutant slugs) in <list>, one per line, into <n> shards, and
-  writes them to <dir>/1 to <dir>/<n>. By default and with `--slugs`, items are
-  dealt by position: the item at position j, counting from 1, goes to shard
-  ((j - 1) mod n) + 1. With `--costs <costs-file>`, properties are dealt by
-  measured cost under decision 0031: cost descending then source order, each to
-  the lightest shard then lowest shard number, with any property missing from
-  <costs-file> counting as the dearest listed cost, and each shard written in
-  source order. <dir> must be empty, and <n> no more than the items, so no
+- `cut [--slugs] [--costs <costs-file> [--all-slugs <all-slugs-file>]] <list>
+  <n> <dir>`: cuts the names (or, with `--slugs`, mutant slugs) in <list>, one
+  per line, into <n> shards, and writes them to <dir>/1 to <dir>/<n>. Without
+  `--costs`, items are dealt by position: the item at position j, counting from
+  1, goes to shard ((j - 1) mod n) + 1. With `--costs <costs-file>`, properties
+  (or, with `--slugs`, mutant slugs) are dealt by measured cost under decision
+  0031: cost descending then input order (source order for properties, sorted
+  slug order for mutants), each to the lightest shard then lowest shard number,
+  with any unmeasured property counting as the dearest listed property row and
+  any unmeasured mutant counting as the dearest listed mutant row of that
+  instance (scoped to <list>, while `--all-slugs <all-slugs-file>` validates
+  all `mutant` rows against the whole mutant directory), and each shard written
+  in input order. <dir> must be empty, and <n> no more than the items, so no
   shard is empty. If a write fails it removes the shards it wrote, as far as it
   can, and refuses.
 - `partition [--slugs] <list> <shard>...`: refuses unless the shard files hold
@@ -54,9 +58,9 @@ Thirteen subcommands:
   <cut> <mutant-shards> <mutant-cut> <properties> <witnesses> <mutants> <out>`:
   reads every `*.receipt` file in <receipts> and refuses unless every part,
   pass shard, canary, witness, mutant shard, digest (including `costs`) and run
-  count derived from the model, bounds, property costs and patches is present
-  exactly once, in the join's fixed check order; writes `runs`, `receipts` and
-  `seconds` to <out>.
+  count derived from the model, bounds, costs table and patches is present
+  exactly once, in the join's fixed check order, with both pass and mutant
+  shards matching the cost cut; writes `runs`, `receipts` and `seconds` to <out>.
 - `ceiling <name> <start-file> [--now <epoch>]`: reads the Unix epoch seconds
   written to <start-file> by a Quint CI job's first step and refuses a missing,
   symlinked, empty, malformed or future start time, or elapsed seconds >=
@@ -116,7 +120,7 @@ RECEIPT_KINDS = frozenset({
 USAGE = (
     "usage: verify-quint-model.py lists <model.json> <out> | files <dir> | "
     "same <a.json> <b.json> <name>... | mutants <dir> <out> | "
-    "cut [--slugs | --costs <costs-file>] <list> <n> <dir> | "
+    "cut [--slugs] [--costs <costs-file> [--all-slugs <all-slugs-file>]] <list> <n> <dir> | "
     "partition [--slugs] <list> <shard>... | "
     "digests <out> <key> <path>... | patch-digests <mutants-dir> <slugs> <out> | "
     "check-digests <expected> <key> <path>... | "
@@ -492,21 +496,21 @@ def read_list(path, pattern=NAME, kind_label="plain name"):
     return names
 
 
-def read_property_costs(path, properties):
-    """Read `<property> <positive integer>` lines from a regular file (decision 0031)."""
+def read_costs_file(path):
+    """Read `property <name> <seconds>` and `mutant <slug> <seconds>` rows (decision 0031)."""
     if not path:
-        raise Refused("no property costs file given")
+        raise Refused("no costs file given")
     try:
         mode = os.lstat(path).st_mode
     except OSError as error:
-        raise Refused(f"cannot read property costs {path}: {error}") from error
+        raise Refused(f"cannot read costs {path}: {error}") from error
     if not stat.S_ISREG(mode):
         raise Refused(f"{path} is not a regular file")
     try:
         with open(path, encoding="utf-8", newline="") as handle:
             text = handle.read()
     except (OSError, ValueError) as error:
-        raise Refused(f"cannot read property costs {path}: {error}") from error
+        raise Refused(f"cannot read costs {path}: {error}") from error
     if "\x00" in text:
         raise Refused(f"{path} holds a NUL byte")
     if "\r" in text:
@@ -516,35 +520,83 @@ def read_property_costs(path, properties):
     if not text.endswith("\n"):
         raise Refused(f"{path} does not end with a newline")
 
-    properties_set = set(properties)
-    costs = {}
+    property_costs = {}
+    property_lines = {}
+    mutant_costs = {}
+    mutant_lines = {}
     for lineno, line in enumerate(text[:-1].split("\n"), 1):
         if not line or line.startswith("#"):
             continue
         parts = line.split(" ")
-        if len(parts) != 2 or not NAME.fullmatch(parts[0]) or not COUNT.fullmatch(parts[1]):
+        if len(parts) != 3 or not COUNT.fullmatch(parts[2]):
             raise Refused(
-                f"{path} line {lineno} is not '<property> <positive integer>': {line!r}"
+                f"{path} line {lineno} is not 'property <name> <positive integer>' "
+                f"or 'mutant <slug> <positive integer>': {line!r}"
             )
-        prop, raw_cost = parts
-        if prop in costs:
-            raise Refused(f"{prop} is twice in {path}")
-        if prop not in properties_set:
-            raise Refused(f"{prop} (in {path} line {lineno}) is not a property")
+        kind, item, raw_cost = parts
         try:
-            costs[prop] = int(raw_cost)
+            cost = int(raw_cost)
         except ValueError as error:
             raise Refused(
                 f"{path} line {lineno} has an invalid cost: {raw_cost!r}"
             ) from error
-    if not costs:
+        if kind == "property":
+            if not NAME.fullmatch(item):
+                raise Refused(
+                    f"{path} line {lineno} is not 'property <name> <positive integer>': {line!r}"
+                )
+            if item in property_costs:
+                raise Refused(f"property {item} is twice in {path}")
+            property_costs[item] = cost
+            property_lines[item] = lineno
+        elif kind == "mutant":
+            if not SLUG.fullmatch(item):
+                raise Refused(
+                    f"{path} line {lineno} is not 'mutant <slug> <positive integer>': {line!r}"
+                )
+            if item in mutant_costs:
+                raise Refused(f"mutant {item} is twice in {path}")
+            mutant_costs[item] = cost
+            mutant_lines[item] = lineno
+        else:
+            raise Refused(
+                f"{path} line {lineno} is not 'property <name> <positive integer>' "
+                f"or 'mutant <slug> <positive integer>': {line!r}"
+            )
+    if not property_costs and not mutant_costs:
+        raise Refused(f"{path} holds no cost")
+    return property_costs, property_lines, mutant_costs, mutant_lines
+
+
+def read_property_costs(path, properties):
+    """Read `property` rows from `path` and refuse any name absent from `properties`."""
+    property_costs, property_lines, _mutant_costs, _mutant_lines = read_costs_file(path)
+    if not property_costs:
         raise Refused(f"{path} holds no property cost")
-    return costs
+    properties_set = set(properties)
+    for prop in property_costs:
+        if prop not in properties_set:
+            raise Refused(f"{prop} (in {path} line {property_lines[prop]}) is not a property")
+    return property_costs
+
+
+def read_mutant_costs(path, instance_slugs, all_slugs=None):
+    """Read `mutant` rows for `instance_slugs`, checking all rows against `all_slugs`."""
+    _property_costs, _property_lines, mutant_costs, mutant_lines = read_costs_file(path)
+    valid_slugs = set(instance_slugs) if all_slugs is None else set(all_slugs)
+    if all_slugs is not None:
+        for slug in instance_slugs:
+            if slug not in valid_slugs:
+                raise Refused(f"{slug} is not in the mutant list")
+    for slug in mutant_costs:
+        if slug not in valid_slugs:
+            raise Refused(f"{slug} (in {path} line {mutant_lines[slug]}) is not a mutant patch")
+    return {slug: mutant_costs[slug] for slug in instance_slugs if slug in mutant_costs}
 
 
 def cost_cut(names, shards, costs):
     """Deal `names` into `shards` bins dearest-first to the lightest shard (decision 0031)."""
-    default_cost = max(costs.values())
+    default_cost = max(costs.values(), default=1)
     order = {name: idx for idx, name in enumerate(names)}
     ranked = sorted(names, key=lambda name: (-costs.get(name, default_cost), order[name]))
     totals = [0] * shards
@@ -558,7 +610,7 @@ def cost_cut(names, shards, costs):
     return [sorted(bucket, key=lambda name: order[name]) for bucket in bins]
 
 
-def cmd_cut(source, count, directory, slugs=False, costs_file=None):
+def cmd_cut(source, count, directory, slugs=False, costs_file=None, all_slugs_file=None):
     pattern = SLUG if slugs else NAME
     kind_label = "mutant slug" if slugs else "plain name"
     plural = "slugs" if slugs else "names"
@@ -570,7 +622,13 @@ def cmd_cut(source, count, directory, slugs=False, costs_file=None):
         raise Refused(f"{count} is more shards than the {len(names)} {plural} in {source}")
     shards = int(count)
     if costs_file is not None:
-        costs = read_property_costs(costs_file, names)
+        if slugs:
+            all_slugs = None
+            if all_slugs_file is not None:
+                all_slugs = read_list(all_slugs_file, pattern=SLUG, kind_label="mutant slug")
+            costs = read_mutant_costs(costs_file, names, all_slugs=all_slugs)
+        else:
+            costs = read_property_costs(costs_file, names)
         shard_lists = cost_cut(names, shards, costs)
     else:
         shard_lists = [names[shard::shards] for shard in range(shards)]
@@ -1395,6 +1453,34 @@ def check_join_cost_cut(instances, expected_properties, shards_map, cut_dir, exp
                 )
 
 
+def check_join_mutant_cost_cut(
+    instances,
+    instance_mutants,
+    expected_mutant_slugs,
+    mutant_shards_map,
+    mutant_cut_dir,
+    expected_mutant_shard_slugs,
+    costs_file,
+):
+    """Verify mutant rows name real patches and every mutant shard matches the cost cut."""
+    _prop_costs, _prop_lines, mutant_costs, mutant_lines = read_costs_file(costs_file)
+    all_slugs_set = set(expected_mutant_slugs)
+    for slug in mutant_costs:
+        if slug not in all_slugs_set:
+            raise Refused(f"{slug} (in {costs_file} line {mutant_lines[slug]}) is not a mutant patch")
+    for inst in instances:
+        if not instance_mutants[inst]:
+            continue
+        inst_costs = {slug: mutant_costs[slug] for slug in instance_mutants[inst] if slug in mutant_costs}
+        expected_bins = cost_cut(instance_mutants[inst], mutant_shards_map[inst], inst_costs)
+        for k, want_slugs in enumerate(expected_bins, 1):
+            m_shard_path = os.path.join(mutant_cut_dir, inst, str(k))
+            if expected_mutant_shard_slugs[(inst, k)] != tuple(want_slugs):
+                raise Refused(
+                    f"{m_shard_path} does not match the cost cut of {inst}'s mutants"
+                )
+
+
 def cmd_join(
     receipts_dir,
     dir_label,
@@ -1479,11 +1565,16 @@ def cmd_join(
         )
         for k, m_shard_path in enumerate(m_shard_paths, 1):
             shard_slugs = tuple(read_list(m_shard_path, pattern=SLUG, kind_label="mutant slug"))
-            if shard_slugs != tuple(instance_mutants[inst][k - 1 :: m_shards]):
-                raise Refused(
-                    f"{m_shard_path} does not match the positional cut of {inst}'s mutants"
-                )
             expected_mutant_shard_slugs[(inst, k)] = shard_slugs
+    check_join_mutant_cost_cut(
+        instances,
+        instance_mutants,
+        expected_mutant_slugs,
+        mutant_shards_map,
+        mutant_cut_dir,
+        expected_mutant_shard_slugs,
+        costs_file,
+    )
 
     expected_parts = []
     part_info = {}
@@ -1589,6 +1680,16 @@ def main(argv):
         cmd_cut(argv[2], argv[3], argv[4], slugs=True)
     elif len(argv) == 6 and argv[0] == "cut" and argv[1] == "--costs":
         cmd_cut(argv[3], argv[4], argv[5], costs_file=argv[2])
+    elif len(argv) == 7 and argv[0] == "cut" and argv[1] == "--slugs" and argv[2] == "--costs":
+        cmd_cut(argv[4], argv[5], argv[6], slugs=True, costs_file=argv[3])
+    elif (
+        len(argv) == 9
+        and argv[0] == "cut"
+        and argv[1] == "--slugs"
+        and argv[2] == "--costs"
+        and argv[4] == "--all-slugs"
+    ):
+        cmd_cut(argv[6], argv[7], argv[8], slugs=True, costs_file=argv[3], all_slugs_file=argv[5])
     elif len(argv) >= 3 and argv[0] == "partition" and argv[1] != "--slugs":
         cmd_partition(argv[1], argv[2:])
     elif len(argv) >= 4 and argv[0] == "partition" and argv[1] == "--slugs":

@@ -1,17 +1,22 @@
 ---
-title: "Decision 0031: Cut Quint pass shards by measured cost and enforce the 20-minute ceiling in CI"
+title: "Decision 0031: Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI"
 kind: "decision"
 audience: [contributor, maintainer, agent]
 canonical_for: [decision_quint_cost_cut]
 requires: []
 ---
 
-# Decision 0031: Cut Quint pass shards by measured cost and enforce the 20-minute ceiling in CI
+# Decision 0031: Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI
 
 > **Status: accepted (ruled 2026-12-15 under `tickets/T67-quint-leg-ceiling.md`, Stop 1).**
 > Supersedes [decision 0022](0022-quint-model-of-the-queue.md)'s positional cut for pass
-> shards (mutant shards stay cut by position) and records how decision 0022's 20-minute
-> per-job ceiling is enforced in CI.
+> shards and records how decision 0022's 20-minute per-job ceiling is enforced in CI.
+>
+> **Amended 2026-12-16 (`tickets/T67-quint-leg-ceiling.md`, pull request #112):**
+> supersedes decision 0022's positional cut for mutant shards too, renames
+> `quint/property-costs.txt` to `quint/costs.txt` holding both `property` and `mutant`
+> rows under the same `costs` digest key, and records the 140 s setup reading seen in CI
+> run `49948644133`. Ruling: `"Cut mutants by cost in #112 (Recommended)"`.
 
 ## Context
 
@@ -27,13 +32,17 @@ cancelled (`48697478673` `pass-2of10` at 2100 s), with no receipt and no finding
 
 Across those 60 runs (807 green legs), whole-job overhead (job `completedAt - startedAt`
 less the `just verify-quint-part` step) had median 38 s and maximum 116 s; across the 285
-legs on T56's `pixi-only` setup (ten commits), overhead had median 17 s and maximum 25 s.
-A receipt's `seconds` matched its verify step within 1 s across 103 receipts. On eleven
-runs using T56's setup, the slowest leg of a run took 695 to 1018 s whole-job (median
-814 s). It was `pass-17of22` (637 to 1018 s, median 814 s) in seven of them, that leg
-varying by up to 1.6 times from run to run, and `pass-22of22` (468 to 812 s, median 615 s)
-or `pass-3of22` in the rest. Mutant shards took at most 389 s, witnesses at most 330 s,
-and the `quint` join job at most 51 s.
+legs on T56's `pixi-only` setup (ten commits), overhead had median 17 s and maximum 25 s
+in that sample. Later, on 2026-12-16, pull request #112 run `49948644133` leg
+`pass-17of22` spent 140 s in setup, so 25 s is no longer the largest setup time seen, and
+the last-step ceiling measured that leg whole (which is the reason for measuring the job
+from its first step before checkout rather than only the verify step). A receipt's
+`seconds` matched its verify step within 1 s across 103 receipts. On eleven runs using
+T56's setup, the slowest leg of a run took 695 to 1018 s whole-job (median 814 s). It was
+`pass-17of22` (637 to 1018 s, median 814 s) in seven of them, that leg varying by up to
+1.6 times from run to run, and `pass-22of22` (468 to 812 s, median 615 s) or `pass-3of22`
+in the rest. Mutant shards took at most 389 s before QM23 landed, witnesses at most
+330 s, and the `quint` join job at most 51 s.
 
 Under decision 0022's positional cut (`((j - 1) mod n) + 1`), inserting a property in
 Allium section order shifted every following property's shard and stacked expensive
@@ -55,6 +64,17 @@ cost cut, the first attempt of the negative control `49725454507`, had a slowest
 713 s (`pass-2of22`): under the positional median, though not under the best positional run
 (695 s).
 
+After QM23 merged into `quint-spec` (`394122c`), the positional mutant cut developed the
+same skew: on CI, `mutants-3of4` took 720 to 1354 s (`943 s` on pull request #112, `1354 s`
+on `quint-spec` run `49737579334`). One mutant, `qm23-release-frees-other-leases`, took
+506 to 1046 s of that leg while the other seven mutants in its positional shard added 200
+to 290 s. Measured locally in the whole run at `98acde5` (one arm64 Mac, one run), the 33
+mutants run from 11 to 339 s (781 s in all), with `qm23-release-frees-other-leases` at
+339 s and every other mutant at 11 to 21 s. Dealing mutants by cost at `mutant-shards=4`
+puts `qm23-release-frees-other-leases` alone (`339 s`) and splits the remaining 32 into
+shards summing to 151, 140 and 151 s. On 2026-12-16 the maintainer ruled: `"Cut mutants
+by cost in #112 (Recommended)"`.
+
 ## Decision
 
 **Job elapsed-time ceiling (1170 s) as the last step of both Quint CI jobs.**
@@ -69,8 +89,9 @@ cost cut, the first attempt of the negative control `49725454507`, had a slowest
   `just check-quint-ceiling <name> "$RUNNER_TEMP/quint-job-start"`, which invokes
   `scripts/verify-quint-model.py ceiling`. The helper holds the limit as a named constant,
   `LEG_CEILING_SECONDS = 1170` (1200 s less a 30 s buffer for GitHub's own job setup and
-  post steps; a buffer informed by the 25 s observed `pixi-only` maximum, not a guarantee
-  that GitHub's setup and post steps cannot exceed 30 s). It refuses a missing, symlinked,
+  post steps; a buffer, not a guarantee that GitHub's setup and post steps cannot exceed
+  30 s — setup inside the job itself already reached 140 s on `#112` run `49948644133`
+  `pass-17of22`, which the step measured whole). It refuses a missing, symlinked,
   non-regular, empty, malformed or future start time and any elapsed time `>= 1170`, and
   prints the part or job name, elapsed seconds and limit when it passes and when the
   elapsed time is refused (an unusable start-time file is refused with its own reason).
@@ -82,58 +103,70 @@ cost cut, the first attempt of the negative control `49725454507`, had a slowest
 - Local runs (`just verify-quint`, `just verify-quint-part` and `just verify-quint-join`)
   never run the CI ceiling check and are unaffected.
 
-**Cost-aware pass cut from `quint/property-costs.txt`.**
+**Cost-aware pass and mutant cuts from `quint/costs.txt`.**
 
-- `quint/property-costs.txt` sits beside `quint/verify.txt` and lists `<property> <seconds>`
-  lines (positive whole numbers from 1 up; `#` comments and blank lines allowed). The
-  initial table holds all 47 properties from one arm64 Mac at two trees: T48's 44
-  properties at `328b143` (keeping T48's figures for `PublishRefusals_RankOutOfRange` at
-  56 s and `HeldSetStableUntilLeaseEnds` at 298 s, which T52 timed again) and T52's three
-  appended properties at `1d46a5f` (`PublishRefusals_EqualRank` 140 s,
-  `LeaseActionRefusals_LeaseNotActive` 75 s and `LeaseActionRefusals_LeaseNotYours` 69 s).
-- `scripts/verify-quint-model.py cut --costs <costs-file>` reads and validates the file —
-  refusing a missing file, a symlink or non-regular file, NUL bytes, carriage returns, an
-  empty or comments-only file, a malformed line, a cost that is not a whole number from 1
-  up, a duplicate property name, or a name that is not a checked property of `pachinko`
-  (including `Canary`).
-- The cut is deterministic: any checked property absent from `property-costs.txt` counts as
-  the dearest listed cost (`max(costs)`), properties are sorted by cost descending then
-  source order, each is dealt to the shard with the smallest running total then lowest
-  shard number (`1..n`), and each shard file is written in source order. Because every
-  weight is at least 1 and `n` is at most the property count, no shard is ever empty.
-- Whole, part and join modes in `scripts/verify-quint.sh` all use `cut --costs`, and
-  `join --costs` (the only `join` form the helper accepts) independently verifies every
-  pass shard in the cut directory matches the cost cut. `pass-shards` stays `22`. Mutant
-  slugs stay cut by position (`cut --slugs`, `mutant-shards=4` after QM23).
+- `quint/costs.txt` (renamed from `quint/property-costs.txt` on 2026-12-16) sits beside
+  `quint/verify.txt` and lists `property <name> <seconds>` and `mutant <slug> <seconds>`
+  rows, exactly one space between fields, positive whole numbers from 1 up, no duplicates
+  within a kind (`#` comments and blank lines allowed). It is seeded with all 47
+  properties (44 from T48 at `328b143`, keeping T48's figures for
+  `PublishRefusals_RankOutOfRange` at 56 s and `HeldSetStableUntilLeaseEnds` at 298 s,
+  plus T52's three appended properties at `1d46a5f`: `PublishRefusals_EqualRank` 140 s,
+  `LeaseActionRefusals_LeaseNotActive` 75 s and `LeaseActionRefusals_LeaseNotYours` 69 s)
+  and all 33 mutants measured locally in the whole run at `98acde5` (one arm64 Mac, one
+  run; `qm23-release-frees-other-leases` at 339 s and the remaining 32 from 11 to 21 s).
+- `scripts/verify-quint-model.py cut --costs <costs-file>` (for properties) and
+  `cut --slugs --costs <costs-file> [--all-slugs <all-slugs-file>]` (for mutants) read and
+  validate the file — refusing a missing file, a symlink or non-regular file, NUL bytes,
+  carriage returns, an empty or comments-only file, a malformed line, a cost that is not a
+  whole number from 1 up, a duplicate within a kind, a `property` row that names no checked
+  property of `pachinko` (including `Canary`), or (in the whole run, every mutants part,
+  the join, and gate 21's test over the real tree) a `mutant` row that names no patch in
+  `mutants/`. Pass and witnesses parts read no patch and need not check `mutant` rows
+  against `mutants/`.
+- Both cuts use the same deterministic `cost_cut` function: any checked property absent
+  from `costs.txt` counts as the dearest `property` row, and any mutant slug absent from
+  `costs.txt` counts as the dearest `mutant` row of that instance (or 1 if that instance
+  has no measured mutant row). Items are sorted by cost descending then input order (source
+  order for properties, sorted slug order for mutants), each is dealt to the shard with the
+  smallest running total then lowest shard number (`1..n`), and each shard file is written
+  in input order. Because every weight is at least 1 and `n` is at most the item count, no
+  shard is ever empty.
+- Whole, part and join modes in `scripts/verify-quint.sh` all use `cut --costs` for pass
+  shards and `cut --slugs --costs` for mutant shards, and `join --costs` (the only `join`
+  form the helper accepts) independently verifies every pass shard and every mutant shard
+  in the cut directories matches the cost cut. `pass-shards` stays `22` and `mutant-shards`
+  stays `4`.
 - Two decision 0022 properties stay intact: nobody lists a shard by hand (the table records
-  per-property measured weights, never shard assignments, and moving `pass-shards` re-packs
-  automatically), and `partition` remains completely independent of `cut` (it reads only the
-  full property list and the shard files; the join proves from the receipts that every
-  property ran once).
+  per-item measured weights, never shard assignments, and moving `pass-shards` or
+  `mutant-shards` re-packs automatically), and `partition` remains completely independent
+  of `cut` (it reads only the full list and the shard files; the join proves from the
+  receipts that every property and every mutant ran once).
 
 **Receipt format version 2 and `costs` digest.**
 
-- `DIGEST_KEYS` gains `costs` beside `bounds` (`model`, `bounds`, `costs`, `runner`,
-  `helper`), so every receipt carries the SHA-256 of `<dir>/property-costs.txt` and the
-  join refuses receipts made under a different cost table. All five fixed inputs are
-  hashed early before `quint parse` and before reading `verify.txt` or
-  `property-costs.txt`, and `recheck_inputs` re-checks all five digests before every
-  `write-receipt` (part and whole) and before the join prints its verdict, refusing a
-  cost table modified during a run.
-- Because adding a fifth fixed digest line changes the receipt header layout, the receipt
-  format version line bumps from `verify-quint-receipt 1` to `verify-quint-receipt 2`, so
-  version-1 receipts are refused cleanly at line 1.
+- `DIGEST_KEYS` keeps `costs` beside `bounds` (`model`, `bounds`, `costs`, `runner`,
+  `helper`), so every receipt carries the SHA-256 of `<dir>/costs.txt` (one file and one
+  digest key for both property and mutant costs) and the join refuses receipts made under a
+  different cost table. All five fixed inputs are hashed early before `quint parse` and
+  before reading `verify.txt` or `costs.txt`, and `recheck_inputs` re-checks all five
+  digests before every `write-receipt` (part and whole) and before the join prints its
+  verdict, refusing a cost table modified during a run.
+- Receipt format version stays `verify-quint-receipt 2` (bumped from version 1 when `costs`
+  joined `DIGEST_KEYS`), so version-1 receipts are refused cleanly at line 1.
 - Scratch copies of `quint/` passed as `<dir>` to `just verify-quint`,
-  `just verify-quint-part` or `just verify-quint-join` must include `property-costs.txt`
-  beside `verify.txt`.
+  `just verify-quint-part` or `just verify-quint-join` must include `costs.txt` beside
+  `verify.txt`.
 
 **Helper unit tests under gate 21 (`just check-quint`).**
 
 - `scripts/tests/test_verify_quint_ceiling.py` holds the offline standard-library unit
-  tests for the ceiling subcommand, `.github/workflows/ci.yml`'s wiring, the cost-aware cut
-  and cost-file refusals, version-2 receipts with the `costs` digest, and gate 21's
-  discovery, beside `scripts/tests/test_verify_quint_model.py` (added by QM23 for mutant
-  shards, join checks, mid-run digest rechecks and gate 21's test runner guards).
+  tests for the ceiling subcommand, `.github/workflows/ci.yml`'s wiring, the cost-aware
+  pass and mutant cuts, cost-file refusals, the real tree's property and mutant tables
+  (including verifying that `qm23-release-frees-other-leases` sits alone at
+  `mutant-shards=4`), version-2 receipts with the `costs` digest, and gate 21's discovery,
+  beside `scripts/tests/test_verify_quint_model.py` (added by QM23 for mutant shards, join
+  checks, mid-run digest rechecks and gate 21's test runner guards).
 - `scripts/check-quint.sh` (gate 21) runs `scripts/tests/test_verify_quint*.py` with
   `TMPDIR="${TMPDIR:-/tmp}" python -I -B`, failing on a non-writable or worktree `TMPDIR`,
   a symlink or non-regular test file, a non-module filename, either
@@ -150,33 +183,39 @@ cost cut, the first attempt of the negative control `49725454507`, had a slowest
   30-minute timeout cancels the job, and a step that fails earlier fails the job before the
   check. A leg the check fails keeps its uploaded receipt intact, and "Re-run failed jobs"
   re-runs only the failed leg.
-- New properties can be placed in Allium section order in `quint/pachinko.qnt` without
-  triggering positional collisions; an unmeasured new property defaults conservatively to
-  the dearest listed cost and lands in a light shard until measured.
-- The 30 s buffer is not a guarantee: if GitHub's own job setup and post steps ever take
-  more than 30 s on a leg that finishes just below 1170 s measured, whole-job time can
-  still cross 1200 s.
-- `quint/property-costs.txt` can grow stale as the model changes, and single-property Mac
-  timings only approximate multi-property CI shard runtimes (which share transition-system
-  encoding and include `Canary`). Staleness never affects soundness (the partition guard
-  holds every property to run once); if drift ever pushes a leg to 1170 s, the ceiling
-  catches it before merge.
+- New properties can be placed in Allium section order in `quint/pachinko.qnt` and new
+  mutants added under `quint/mutants/` without triggering positional collisions; an
+  unmeasured new property defaults conservatively to the dearest listed property cost, and
+  an unmeasured new mutant defaults conservatively to the dearest listed mutant cost of its
+  instance, until measured.
+- The 30 s buffer is not a guarantee: if GitHub's own job setup and post steps outside the
+  job's steps ever take more than 30 s on a leg that finishes just below 1170 s measured,
+  whole-job time can still cross 1200 s. Setup time inside the job's steps (such as the
+  140 s seen on `#112` run `49948644133` `pass-17of22`) is measured by the ceiling step.
+- `quint/costs.txt` can grow stale as the model changes, and single-item Mac timings only
+  approximate multi-item CI shard runtimes (pass shards share transition-system encoding
+  and include `Canary`; mutant runtimes vary across CI runners). Staleness never affects
+  soundness (the partition guard holds every property and every mutant to run once); if
+  drift ever pushes a leg to 1170 s, the ceiling catches it before merge.
 - Receipts carry a fifth digest line under format version 2, refusing version-1 receipts,
-  and every scratch `<dir>` copy must carry `property-costs.txt`.
-- Codex Sol (`gpt-6.2-sol`) dissented on moving off the positional cut before repeated CI
-  runs proved a gain. T67 has two CI readings, 648 and 713 s, against a positional median
-  of 814 s: a gain, from few runs.
+  and every scratch `<dir>` copy must carry `costs.txt`.
+- Codex Sol (`gpt-6.2-sol`) dissented on moving off the positional pass cut before repeated
+  CI runs proved a gain. T67 has two CI readings for pass legs, 648 and 713 s, against a
+  positional median of 814 s: a gain, from few runs. For mutants, CI already showed the
+  positional cut crossing 1200 s (`mutants-3of4` at up to 1354 s, with
+  `qm23-release-frees-other-leases` alone taking 506 to 1046 s).
 
 ## What would reopen this
 
-- Later CI runs on a comparable model whose slowest `quint-part` leg is no faster than the
-  positional cut's (695 to 1018 s, median 814 s).
+- Later CI runs on a comparable model whose slowest `quint-part` pass leg is no faster than
+  the positional cut's (695 to 1018 s, median 814 s), or whose slowest mutant leg still
+  reaches 1170 s after isolating `qm23-release-frees-other-leases`.
 - GitHub's own setup and post steps routinely exceeding the 30 s buffer and letting jobs
   finish at 1200 s or more despite passing the 1170 s step.
-- A single property's CI leg approaching 1170 s on its own, where re-sharding cannot help
-  without a ruling under decision 0022.
-- A maintainer ruling to change `pass-shards` from 22 or to move mutant shards off their
-  positional cut.
+- A single property's or single mutant's CI leg approaching 1170 s on its own (note that
+  `qm23-release-frees-other-leases` already reached 1046 s on CI), where re-sharding cannot
+  help without a ruling under decision 0022.
+- A maintainer ruling to change `pass-shards` from 22 or `mutant-shards` from 4.
 
 ## Related pages
 

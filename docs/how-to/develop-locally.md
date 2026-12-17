@@ -195,7 +195,7 @@ shard, ending in the join over its own temporary receipt (`1 receipt`). One part
 run in its
 own process with `just verify-quint-part <part> <receipts>`, which writes a receipt and
 ends `a receipt, not a verdict`, and `just verify-quint-join <receipts>` checks every
-receipt against the model, bounds, property costs, scripts and mutant patches and prints
+receipt against the model, bounds, costs table, scripts and mutant patches and prints
 the verdict without running `verify` (needing `just install-quint` alone).
 `just verify-quint` and
 `just verify-quint-part` need `just install-quint`, `just install-apalache` and

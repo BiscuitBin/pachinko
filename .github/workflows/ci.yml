@@ -280,7 +280,7 @@ jobs:
   # 0031): each leg records its start time before checkout, runs
   # `just verify-quint-part` for its entry in the matrix (a pass shard cut by
   # measured cost with the whole canary before it, the witnesses, or a mutant
-  # shard cut by position), checks the tree is clean, uploads its receipt (with
+  # shard cut by measured cost), checks the tree is clean, uploads its receipt (with
   # `overwrite: true` so re-running a failed leg replaces its attempt-1 receipt),
   # and last runs `just check-quint-ceiling`, which fails the leg if elapsed
   # time reaches 1170 s (decision 0022's 1200 s ceiling less a 30 s buffer for
@@ -370,7 +370,7 @@ jobs:
   # `just check-quint-ceiling` (1170 s elapsed limit, decision 0022). Runs no
   # `verify` and needs only the Quint CLI (neither Apalache nor the evaluator):
   # it parses the model again, derives every expected part and run from the
-  # tree (including the cost-aware pass cut from quint/property-costs.txt) and
+  # tree (including the cost-aware pass and mutant cuts from quint/costs.txt) and
   # refuses unless every property, witness and mutant is proved once on this
   # tree, with each pass receipt carrying its canary. Keeps the implicit
   # `success()` over `needs`, so a failed, cancelled or skipped `changes` or

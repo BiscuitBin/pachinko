@@ -529,18 +529,18 @@ check-quint:
 # The model verified (decisions 0022 and 0031): for each instance in
 # <dir>/verify.txt, at its bound, the canary run, the pass over every property,
 # in as many runs as its pass-shards line says (one without a line), cut by
-# measured cost from <dir>/property-costs.txt and refused unless each property
+# measured cost from <dir>/costs.txt and refused unless each property
 # is in exactly one, and one run per witness, then each mutant under
 # <dir>/mutants/ caught by the property it names, shard by shard as its
 # mutant-shards line says (one without a line for an instance with patches, cut
-# by position); hashes the five fixed inputs before `quint parse` and before
-# reading `<dir>/verify.txt` or `<dir>/property-costs.txt` and every patch
-# before reading its header, re-checks the five fixed digests, patch digests and
-# (last) the `<dir>/mutants/` listing right before writing version-2
+# by measured cost from <dir>/costs.txt); hashes the five fixed inputs before
+# `quint parse` and before reading `<dir>/verify.txt` or `<dir>/costs.txt` and
+# every patch before reading its header, re-checks the five fixed digests, patch
+# digests and (last) the `<dir>/mutants/` listing right before writing version-2
 # whole.receipt in its temporary directory, and ends in the same join over it.
 # Each `verify` runs on a free port the OS assigns, never 8822. The `@` keeps
 # every printed line starting `verify-quint:`. A <dir> other than quint is a
-# scratch copy (which needs pachinko.qnt, verify.txt, property-costs.txt and
+# scratch copy (which needs pachinko.qnt, verify.txt, costs.txt and
 # mutants/), and only a run on quint is evidence. Offline; in the worktree it
 # writes only Apalache's ignored _apalache-out/, and its scratch copies go in a
 # temporary directory under $TMPDIR that it removes. Slow, so not a gate in
@@ -552,17 +552,17 @@ verify-quint dir="quint":
 
 # One part of `verify-quint` in its own process (decisions 0022 and 0031): a
 # pass shard `<instance>.pass-<k>of<N>` (whole canary first, then shard k cut
-# by measured cost from `<dir>/property-costs.txt`), `<instance>.witnesses`, or
+# by measured cost from `<dir>/costs.txt`), `<instance>.witnesses`, or
 # a mutant shard `<instance>.mutants-<k>of<M>` (shard k of M of the sorted
-# slugs naming that instance, cut by position; hashes every patch before reading
-# its header, reads every patch's header and runs the NUL check across
-# `<dir>/mutants/`, then applies, compares, typechecks and runs only its own
-# shard's patches). Hashes the five fixed inputs before `quint parse` and before
-# reading `<dir>/verify.txt` or `<dir>/property-costs.txt`, and re-checks them
-# (plus that shard's patch digests and, last, the `<dir>/mutants/` listing for a
-# mutants part) right before writing `<receipts>/<part>.receipt` (version 2,
-# carrying the `costs` digest beside `bounds`) atomically only if every run
-# passes, never overwriting an existing file, and ends
+# slugs naming that instance, cut by measured cost from `<dir>/costs.txt`;
+# hashes every patch before reading its header, reads every patch's header and
+# runs the NUL check across `<dir>/mutants/`, then applies, compares, typechecks
+# and runs only its own shard's patches). Hashes the five fixed inputs before
+# `quint parse` and before reading `<dir>/verify.txt` or `<dir>/costs.txt`, and
+# re-checks them (plus that shard's patch digests and, last, the `<dir>/mutants/`
+# listing for a mutants part) right before writing `<receipts>/<part>.receipt`
+# (version 2, carrying the `costs` digest beside `bounds`) atomically only if
+# every run passes, never overwriting an existing file, and ends
 # `a receipt, not a verdict`. Each `verify` runs on a free port the OS assigns,
 # never 8822. Offline; `<receipts>` is a directory outside the tracked tree.
 # CI's `quint-part` matrix job runs one leg per part and uploads each receipt.
@@ -572,14 +572,14 @@ verify-quint-part part receipts dir="quint":
 
 # The join over receipts written by `verify-quint-part` (decisions 0022 and
 # 0031): hashes the five fixed inputs before `quint parse` and before reading
-# `<dir>/verify.txt` or `<dir>/property-costs.txt` and every patch before
+# `<dir>/verify.txt` or `<dir>/costs.txt` and every patch before
 # reading its header, runs static checks of the model, `<dir>/verify.txt`,
-# `<dir>/property-costs.txt` and each patch's header and NUL check, derives
+# `<dir>/costs.txt` and each patch's header and NUL check, derives
 # every expected part and run from them (never from a receipt), re-checks the
 # five fixed digests, every patch's digest and (last) the `<dir>/mutants/`
 # listing, and prints `verified in` only if `<receipts>` proves every property,
 # witness and mutant ran once under its own shard and each pass receipt ran its
-# instance's whole canary first, on this model, bounds, property costs, scripts
+# instance's whole canary first, on this model, bounds, costs table, scripts
 # and patches. A
 # receipt does not record the Apalache or evaluator pin, so in CI it is the one
 # checkout all jobs share that ties them to it. Runs no `verify`.

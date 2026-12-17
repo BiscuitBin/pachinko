@@ -70,9 +70,9 @@ the later tree, run `just quint-needed tree <commit> 2>&1` itself and quote its 
 `tree <commit>`. A fresh worktree needs
 `just install-quint`, `just install-apalache` and `just install-quint-evaluator` first,
 each of which reaches the network; the recipe itself runs offline. On the current
-five-step bound with twenty-two pass shards (dealt by measured cost from
-`quint/property-costs.txt`, [decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md))
-and four mutant shards (cut by position) it takes forty
+five-step bound with twenty-two pass shards and four mutant shards (both dealt by
+measured cost from `quint/costs.txt`,
+[decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)) it takes forty
 minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
 <seconds> s: 1 instance, 47 properties, 11 witnesses, 33 mutants, 67 runs, 1 receipt`. In
 CI, whenever a pull request touches any path outside `scripts/quint-exempt-paths.txt`,
@@ -81,19 +81,22 @@ the witnesses and 4 mutant shards), `quint` joins their receipts (`88 runs, 27 r
 both jobs enforce the 20-minute ceiling at 1170 s as their last step via
 `just check-quint-ceiling` (leaving local runs untouched), and `check` needs both. Any
 scratch copy of `quint/` passed as `<dir>` to `just verify-quint`,
-`just verify-quint-part` or `just verify-quint-join` must hold `property-costs.txt` beside
+`just verify-quint-part` or `just verify-quint-join` must hold `costs.txt` beside
 `pachinko.qnt`, `verify.txt` and `mutants/`.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
 shows and does not, [decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md) how
-pass shards are cut and bounded in CI, and [Commands](../reference/commands.md) has the
-recipes.
+pass and mutant shards are cut and bounded in CI, and [Commands](../reference/commands.md)
+has the recipes.
 
-Keep `quint/property-costs.txt` in step with the model. When you rename or remove a
-checked property, rename or remove its row in the same change: a row that names no
-checked property fails `just check-quint` and every `verify-quint` recipe. A new
-property needs no row, and counts as the dearest listed cost until you add its measured
-seconds. Changing a row can move properties between pass shards and makes earlier
-receipts stale; it never changes what is checked.
+Keep `quint/costs.txt` in step with the model and its patches. When you rename or remove
+a checked property or a mutant patch, rename or remove its `property` or `mutant` row in
+the same change: a `property` row that names no checked property or a `mutant` row that
+names no patch under `quint/mutants/` fails `just check-quint` and `verify-quint` (pass
+and witnesses parts read no patch and check only `property` rows). A new property or new
+mutant needs no row: an unmeasured property counts as the dearest `property` row, and an
+unmeasured mutant counts as the dearest `mutant` row of that instance, until you add its
+measured seconds. Changing a row can move properties or mutants between shards and makes
+earlier receipts stale; it never changes what is checked.
 
 To run one part of the verification in its own process — one pass shard with the whole
 canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
@@ -121,10 +124,10 @@ without closing your shell:
 A receipt (format version 2 under
 [decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)) is the plain-text record
 a part writes atomically at `<receipts>/<part>.receipt` only after every run of that part
-passes, holding the SHA-256 digests of `pachinko.qnt`, `verify.txt`, `property-costs.txt`,
+passes, holding the SHA-256 digests of `pachinko.qnt`, `verify.txt`, `costs.txt`,
 `scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, the runs the part made
 (with each patch's SHA-256) and its elapsed seconds. The five fixed files are hashed before
-`quint parse` and before `verify.txt` or `property-costs.txt` is read, and every patch is
+`quint parse` and before `verify.txt` or `costs.txt` is read, and every patch is
 hashed before its header is read; right before writing a receipt (in a part or in the
 whole run) and before the join prints its verdict, the runner re-computes the five fixed
 digests and — in the whole run, in a mutants part and in the join — the digests of the
@@ -166,8 +169,10 @@ hyphens, with this header above its first `---` line and no other line there:
 The property is one the recipe checks on that instance, never `Canary`. The directory
 holds mutants alone: any other entry, a note or a patch under another extension
 included, fails the recipe. Nothing lists a mutant shard's members by hand:
-`mutant-shards` cuts each instance's sorted patch slugs by position, so adding a patch
-may move later slugs to other shards without changing what is checked. Edit module
+`mutant-shards` cuts each instance's sorted patch slugs by measured cost from
+`quint/costs.txt` ([decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)),
+dealing an unmeasured mutant as the dearest mutant row of that instance without changing
+what is checked. Edit module
 `pachinko`, or the values an instance gives its constants, and nothing else, and leave
 the named property's definition alone. Never edit a patch's hunks by hand: the editor
 and the fixer leave its whitespace alone, and the recipe applies it with exact context.
