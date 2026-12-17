@@ -187,7 +187,7 @@ repos:
         name: Shell fences in tickets
         entry: python3 scripts/shell_fences.py
         types: [markdown]
-        files: ^tickets/.*\.md$
+        files: ^\.scratch/tickets/.*\.md$
         require_serial: true
         verbose: true
 

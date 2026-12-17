@@ -24,7 +24,7 @@ SCRIPT = REPO_ROOT / "scripts" / "ci_quint_exempt.py"
 EXEMPT_LIST = REPO_ROOT / "scripts" / "quint-exempt-paths.txt"
 
 PINNED_EXEMPT_ENTRIES = (
-    # Exempt directories (12)
+    # Exempt directories (11)
     ".agents/**",
     ".claude/**",
     ".codex/**",
@@ -36,7 +36,6 @@ PINNED_EXEMPT_ENTRIES = (
     "fuzz/**",
     "loadgen/**",
     "tests/**",
-    "tickets/**",
     # Exempt root files (19)
     ".dockerignore",
     ".markdownlint-cli2.jsonc",
@@ -200,7 +199,7 @@ class ClassifierTests(unittest.TestCase):
         self.assert_verdict(proc, "false", "ci-changes: all 6 paths exempt")
 
     def test_single_exempt_path_returns_false(self) -> None:
-        head = write_and_commit(self.repo, {"tickets/T99.md": "note\n"}, "ticket")
+        head = write_and_commit(self.repo, {".scratch/tickets/T99.md": "note\n"}, "ticket")
         proc = run_classifier(self.repo, "pull_request", self.base, head)
         self.assert_verdict(proc, "false", "ci-changes: all 1 paths exempt")
 

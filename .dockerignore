@@ -75,6 +75,6 @@ fuzz/artifacts/
 fuzz/coverage/
 loadgen/target/
 
-# Git metadata and ticket evidence are not build inputs.
+# Git metadata and work orders under .scratch/ are not build inputs.
 **/.git
-tickets/
+.scratch/
