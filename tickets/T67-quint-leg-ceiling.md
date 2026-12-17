@@ -677,9 +677,31 @@ exit 0
 predates that recipe, so `git status --short`, which printed nothing before the run, and the
 runner's own recheck of its five inputs stand in for it.
 
-**The gate** at `64588fb`: `just check` exit 0, its last line `All checks passed and the
-worktree is unchanged.`, and `git status --short` printed nothing. It ran again on the commit
-that holds these notes, before the push.
+**The ticket's Verification block**, run as written at `d7821e6` on 2026-12-16. The lines that
+carry its result, in order:
+
+```text
+Validated 59 pages and 60 canonical topics.
+compared 13 SVGs under docs/ with scripts/diagrams.py
+exit 0
+All checks passed and the worktree is unchanged.
+exit 0
+quint-needed: all 32 paths skipped (26 ci-exempt, 6 deferred to CI)
+verify-quint: not owed
+exit 0
+exit 0 (must print nothing)
+```
+
+`git status --short` printed nothing above its exit line. The only later commit quotes this
+block in this ticket, and `just check` ran again on it before the push.
+
+**One part on the merged scripts.** `just verify-quint-part pachinko_walk.mutants-4of4`, also at
+`d7821e6`, caught its 8 mutants and wrote a version-2 receipt with five digests. The join over
+that one receipt refused, as it should: `no receipt for pachinko_walk.pass-1of22`.
+
+```text
+verify-quint: quint: part pachinko_walk.mutants-4of4 done in 172 s: 8 runs; a receipt, not a verdict
+```
 
 #### Departures from the ticket's text
 
@@ -687,6 +709,8 @@ that holds these notes, before the push.
 - A remote Gemini agent (`gemini-4-neon-high`) built steps 2 and 3 and the merge of QM23. The
   manager (Claude) measured step 1, ran the gates and CI, applied T67-2's fixes, merged the
   base's other changes and wrote steps 4 and 5.
+- The manager triaged T67-2 inline, where §14 asks for a separate subagent at size M. No finding
+  was rejected.
 - The tree for Apalache in this worktree was copied from a sibling worktree, since the download
   was slow. `just install-apalache` accepted it by its stamp and digest.
 
