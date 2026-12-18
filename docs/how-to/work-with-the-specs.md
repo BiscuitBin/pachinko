@@ -70,15 +70,34 @@ the later tree, run `just quint-needed tree <commit> 2>&1` itself and quote its 
 `tree <commit>`. A fresh worktree needs
 `just install-quint`, `just install-apalache` and `just install-quint-evaluator` first,
 each of which reaches the network; the recipe itself runs offline. On the current
-five-step bound with twenty-two pass shards and four mutant shards it takes forty
+five-step bound with twenty-two pass shards and four mutant shards (both dealt by
+measured cost from `quint/costs.txt`,
+[decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)) it takes forty
 minutes or more whole and ends with a line of the form `verify-quint: quint: verified in
 <seconds> s: 1 instance, 51 properties, 11 witnesses, 42 mutants, 76 runs, 1 receipt`. In
 CI, whenever a pull request touches any path outside `scripts/quint-exempt-paths.txt`,
 the `quint-part` matrix runs each of the 27 parts on its own runner (22 pass shards,
-the witnesses and 4 mutant shards) and `quint` joins their receipts (`97 runs, 27 receipts`),
-and `check` needs both.
+the witnesses and 4 mutant shards), `quint` joins their receipts (`97 runs, 27 receipts`),
+both jobs enforce the 20-minute ceiling at 1170 s as their last step via
+`just check-quint-ceiling` (leaving local runs untouched), and `check` needs both. Any
+scratch copy of `quint/` passed as `<dir>` to `just verify-quint`,
+`just verify-quint-part` or `just verify-quint-join` must hold `costs.txt` beside
+`pachinko.qnt`, `verify.txt` and `mutants/`.
 [Decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green run
-shows and does not, and [Commands](../reference/commands.md) has the recipes.
+shows and does not, [decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md) how
+pass and mutant shards are cut and bounded in CI, and [Commands](../reference/commands.md)
+has the recipes.
+
+Keep `quint/costs.txt` in step with the model and its patches. When you rename or remove
+a checked property or a mutant patch, rename or remove its `property` or `mutant` row in
+the same change: a `property` row that names no checked property or a `mutant` row that
+names no patch under `quint/mutants/` fails `just check-quint` and `verify-quint` (pass
+and witnesses parts read no patch, so they check the form of every row but not that a
+`mutant` row names a patch). A new property or new mutant needs no row: an unmeasured
+property counts as the dearest `property` row, and an unmeasured mutant counts as the
+dearest `mutant` row of that instance (or 1 if that instance has no measured `mutant`
+row), until you add its measured seconds. Changing a row can move properties or mutants between shards and makes
+earlier receipts stale; it never changes what is checked.
 
 To run one part of the verification in its own process — one pass shard with the whole
 canary first (`<instance>.pass-<k>of<N>`), the instance's witnesses
@@ -103,18 +122,19 @@ without closing your shell:
 )
 ```
 
-A receipt is the plain-text record a part writes atomically at
-`<receipts>/<part>.receipt` only after every run of that part passes, holding the SHA-256
-digests of `pachinko.qnt`, `verify.txt`, `scripts/verify-quint.sh` and
-`scripts/verify-quint-model.py`, the runs the part made (with each patch's SHA-256) and
-its elapsed seconds. The four fixed files are hashed before `quint parse` and before
-`verify.txt` is read, and every patch is hashed before its header is read; right before
-writing a receipt (in a part or in the whole run) and before the join prints its verdict,
-the runner re-computes the four fixed digests and — in the whole run, in a mutants part
-and in the join — the digests of the patches that process used and (last) the listing of
-`mutants/`, failing naming the file or directory and writing no receipt or verdict if any
-changed while the recipe ran. A failed or interrupted
-part writes no receipt, and a green part ends `a receipt, not a verdict`: only
+A receipt (format version 2 under
+[decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)) is the plain-text record
+a part writes atomically at `<receipts>/<part>.receipt` only after every run of that part
+passes, holding the SHA-256 digests of `pachinko.qnt`, `verify.txt`, `costs.txt`,
+`scripts/verify-quint.sh` and `scripts/verify-quint-model.py`, the runs the part made
+(with each patch's SHA-256) and its elapsed seconds. The five fixed files are hashed before
+`quint parse` and before `verify.txt` or `costs.txt` is read, and every patch is
+hashed before its header is read; right before writing a receipt (in a part or in the
+whole run) and before the join prints its verdict, the runner re-computes the five fixed
+digests and — in the whole run, in a mutants part and in the join — the digests of the
+patches that process used and (last) the listing of `mutants/`, failing naming the file or
+directory and writing no receipt or verdict if any changed between its first hash and that
+recheck; an edit made after the last recheck is not seen. A failed or interrupted part writes no receipt, and a green part ends `a receipt, not a verdict`: only
 `just verify-quint-join` — or `just verify-quint`, which writes `whole.receipt` in its
 temporary directory and ends in the same join — gives a verdict (`verified in`).
 `just verify-quint-join` runs no `verify`, so it needs `just install-quint` alone.
@@ -150,8 +170,10 @@ hyphens, with this header above its first `---` line and no other line there:
 The property is one the recipe checks on that instance, never `Canary`. The directory
 holds mutants alone: any other entry, a note or a patch under another extension
 included, fails the recipe. Nothing lists a mutant shard's members by hand:
-`mutant-shards` cuts each instance's sorted patch slugs by position, so adding a patch
-may move later slugs to other shards without changing what is checked. Edit module
+`mutant-shards` cuts each instance's sorted patch slugs by measured cost from
+`quint/costs.txt` ([decision 0031](../decisions/0031-quint-cost-cut-and-ceiling.md)),
+dealing an unmeasured mutant as the dearest mutant row of that instance (or 1 if that
+instance has no measured `mutant` row) without changing what is checked. Edit module
 `pachinko`, or the values an instance gives its constants, and nothing else, and leave
 the named property's definition alone. Never edit a patch's hunks by hand: the editor
 and the fixer leave its whitespace alone, and the recipe applies it with exact context.

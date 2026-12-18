@@ -1,0 +1,123 @@
+# Measured single-property and single-mutant Apalache verify costs in seconds for
+# `quint/pachinko.qnt`, read by `scripts/verify-quint-model.py cut --costs` (pass shards)
+# and `cut --slugs --costs` (mutant shards) to deal shards dearest-first into the lightest
+# shard (decision 0031). Format: `property <name> <seconds>` or `mutant <slug> <seconds>`,
+# exactly one space apart, positive whole numbers only; comments (`#`) and blank lines are
+# ignored. Every `property` row must name a checked property of `pachinko`, never `Canary`,
+# and every `mutant` row must name a patch in `quint/mutants/`, with no duplicates within a
+# kind. An unmeasured property counts as the dearest property row; an unmeasured mutant
+# counts as the dearest mutant row of that instance (or 1 if that instance has no measured
+# mutant row).
+#
+# Provenance: measured on one arm64 Mac:
+# - 44 properties at `328b143` (T48 STOP 3 ruling, `tickets/T48-bound-rank-to-signed-64-bit.md`,
+#   56 to 298 s, 5197 s in all; keeping T48's figures for `PublishRefusals_RankOutOfRange`
+#   and `HeldSetStableUntilLeaseEnds`, which T52 timed again).
+# - 3 properties appended by T52 at `1d46a5f` (`tickets/T52-refusals.md`):
+#   `PublishRefusals_EqualRank` (140 s), `LeaseActionRefusals_LeaseNotActive` (75 s) and
+#   `LeaseActionRefusals_LeaseNotYours` (69 s).
+# - 33 mutants measured locally in the whole run at `98acde5` (one Mac, one run; 11 to
+#   339 s, 781 s in all).
+# - T60's 4 properties and 9 mutants, each timed alone on 2026-12-17 on the merged model at
+#   `cf32c8a` (T67, `tickets/T67-quint-leg-ceiling.md`; one run, each property in its own
+#   part after the canary): properties 69 to 122 s, mutants 12 to 23 s. T60 widened the
+#   model's state, so the rows from earlier trees are rougher: in the same run
+#   `qm23-release-frees-other-leases` took 386 s against its row's 339 s, and its row
+#   stays.
+# At `pass-shards=22`, the 51 property costs sum to 5849 s; the slowest shard sums to
+# 298 s by cost (`HeldSetStableUntilLeaseEnds` alone) against 431 s by position.
+# At `mutant-shards=4`, the 42 mutant costs sum to 935 s; `qm23-release-frees-other-leases`
+# sits alone (339 s) and the other three shards sum to 203, 202 and 191 s.
+property LeasedHasOneActiveLease 86
+property UnleasedHasNoActiveLease 86
+property RecordRankInRange 174
+property HeldRankInRange 182
+property HeldVersionNotNewer 180
+property HeldCopiesAgree 219
+property SupersededRankInRange 131
+property PullBatchPositive 76
+property UniqueLeaseId 90
+property LeaseIdsBelowLast 76
+property OnePocketPerKey 102
+property OneRecordPerKeyPerPocket 78
+property OneActiveLeasePerPocket 103
+property OneActiveLeasePerConsumer 97
+property OutstandingOnlyWhileLeased 175
+property UniquePocketPosition 98
+property UniqueRecordPosition 126
+property PocketPositionsBelowNext 70
+property RecordPositionsBelowNext 108
+property effect_PublishIntoNewPocket 82
+property effect_PublishNewKey 83
+property effect_Supersede 79
+property effect_DropStalePublish 63
+property effect_PullWithinLease 132
+property effect_PullClaimsFrontPocket 188
+property effect_HoldRecord 107
+property effect_PullFindsNoPocket 66
+property effect_PullClaimsNothing 63
+property effect_ReleaseRequeuesPocket 90
+property effect_RequeueUnsettledRecord 117
+property FiredMatchesGuards 186
+property UnansweredStepChangesNothing 69
+property ActionsNameTheirLease_release 59
+property LeaseHolderPullsWithinLease 57
+property PublishRefusals_RankOutOfRange 56
+property PublishAnsweredByOneRule 190
+property QueuedRecordKeepsPosition 148
+property ShedVersionIsQueued 222
+property ConsumerIdAcceptedOnFirstUse 271
+property ExclusivePocket 63
+property LeaseIdsNeverReused 62
+property OldestFirst 124
+property OneVisitPerKeyPerLease 65
+property HeldSetStableUntilLeaseEnds 298
+property PublishRefusals_EqualRank 140
+property LeaseActionRefusals_LeaseNotActive 75
+property LeaseActionRefusals_LeaseNotYours 69
+property PublishRefusals_InvalidRecordName 69
+property PocketKeyValid 86
+property RecordNameValid 122
+property SupersededRecordNameValid 91
+mutant qm03-claim-ignores-held-lease 17
+mutant qm03-claim-leaves-pocket-queued 13
+mutant qm04-equal-rank-publish-replaces-payload 14
+mutant qm04-higher-rank-on-leased-pocket-shed-as-stale 17
+mutant qm04-identical-stale-publish-lost 12
+mutant qm04-new-key-reuses-position 12
+mutant qm04-new-pocket-counter-short 12
+mutant qm04-stale-publish-dropped-silently 13
+mutant qm04-supersede-moves-position 12
+mutant qm05-batch-exceeds-cap 21
+mutant qm05-batch-skips-oldest 14
+mutant qm05-empty-batch-not-answered 15
+mutant qm05-held-key-handed-again 13
+mutant qm05-lease-holder-told-no-pocket 13
+mutant qm05-release-leaves-record-held 14
+mutant qm05-second-consumer-handed-leased-pocket 15
+mutant qm05-stale-publish-requeues-held-record 14
+mutant qm05-zero-pull-batch 12
+mutant qm23-release-frees-other-leases 339
+mutant t46-pull-below-one-claims-pocket 14
+mutant t46-pull-claims-nothing-answers-no-pocket 12
+mutant t48-drop-stale-accepts-out-of-range-rank 12
+mutant t48-held-record-keeps-out-of-range-rank 12
+mutant t48-publish-accepts-out-of-range-rank 11
+mutant t48-supersede-accepts-out-of-range-rank 12
+mutant t48-valid-rank-refuses-lower-endpoint 12
+mutant t50-claim-gives-lower-lease-id 17
+mutant t50-claim-reuses-last-lease-id 18
+mutant t50-claim-skips-last-lease-id 12
+mutant t52-ended-foreign-lease-answers-not-yours 20
+mutant t52-equal-rank-answers-no-answer 12
+mutant t52-foreign-active-lease-answers-no-answer 13
+mutant t52-rank-out-of-range-answers-no-answer 12
+mutant t60-init-drops-valid-pocket-assumption 20
+mutant t60-invalid-name-checked-before-rank 16
+mutant t60-invalid-record-name-answers-no-answer 13
+mutant t60-publish-accepts-invalid-record-name 23
+mutant t60-publish-new-key-accepts-invalid-record-name 19
+mutant t60-supersede-stores-invalid-record-name 16
+mutant t60-valid-record-name-judges-keys-separately 12
+mutant t60-valid-record-name-refuses-a-valid-name 16
+mutant t60-valid-record-name-swaps-keys 19
