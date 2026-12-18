@@ -50,6 +50,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0027](0027-no-joining.md) | No joining: a consumer is the id it sends |
 | [0028](0028-ci-quint-exempt-paths.md) | Skip CI's Quint jobs only when every changed path is exempt |
 | [0030](0030-record-names-and-put-route.md) | Slash-delimited record names, InvalidRecordName and PUT /records/{*name} |
+| [0036](0036-work-orders-under-scratch.md) | Work orders live under .scratch/ |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -65,9 +66,11 @@ classification (`just quint-needed`) and quoted-run reuse so local `just verify-
 runs only when owed. Decision 0030 amends decision 0025 (adding `InvalidRecordName`
 between `RankOutOfRange` and `EqualRank`, carrying `pocket_key` on `ack` and `nack` under
 `RecordNotHeld`, and adding `pocket_key` to Rust's `PublishError::EqualRank`) and decision
-0027 (moving single publish to `PUT /records/{*name}`). Two recipes in the
-gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
-`just metrics`, and decision 0008 holds gate 8, `just effects`.
+0027 (moving single publish to `PUT /records/{*name}`). Decision 0036 amends decision
+0028's sentence on the `shell-fences` hook's scope so it keys on
+`^\.scratch/tickets/.*\.md$` while the other series under `.scratch/` stay outside it.
+Two recipes in the gate list decision 0009 records have records of their own: decision
+0012 holds gate 7, `just metrics`, and decision 0008 holds gate 8, `just effects`.
 
 ## The numbering
 
@@ -110,7 +113,10 @@ runs and the `scripts/shell_fences.py` guard.
 Decision 0030 records slash-delimited record names, `InvalidRecordName`, `pocket_key` on
 `ack` and `nack`, and `PUT /records/{*name}` (T53, ruled 2026-12-10; T60 Stop 1 Q1–Q8,
 ruled 2026-12-15).
-The next decision is 0036 (0031 is reserved by T67, 0033 by T69, 0034 by T52
+Decision 0036 records moving `tickets/` to `.scratch/tickets/` so every work order shares
+one home under `.scratch/`, keeping tool scope unchanged and amending decision 0028's
+sentence on the `shell-fences` hook's scope (T87, ruled 2026-12-17).
+The next decision is 0037 (0031 is reserved by T67, 0033 by T69, 0034 by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one

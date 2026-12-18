@@ -290,6 +290,11 @@ double-quoted text such as `log="$(just verify-quint)"` is refused) inside in-sc
 `^tickets/.*\.md$` scope; in-flight `T60` is temporarily exempted by filename until it
 updates or marks `status: done`). Note of 2026-12-16: T60 is `done`, and its hand-back removed
 that exemption (`tickets/T60-record-names-and-put-route.md`), so no open ticket is exempt.
+Note of 2026-12-17 (amended by [decision 0036](0036-work-orders-under-scratch.md)):
+`tickets/` moved to `.scratch/tickets/`, so the `shell-fences` hook now keys on
+`^\.scratch/tickets/.*\.md$`, and the other series under `.scratch/` stay outside it
+(and `tickets/**` was dropped from `scripts/quint-exempt-paths.txt`, since `.scratch/**`
+already covers `.scratch/tickets/`).
 
 **When a quoted green run stands.** A quoted green `just verify-quint` run at commit `C`
 stands for a later tree (on a descendant, a rebase or a sibling — no ancestry check) when
