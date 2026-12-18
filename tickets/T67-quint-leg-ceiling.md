@@ -1,7 +1,7 @@
 ---
 id: T67
 title: "Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check"
-status: todo
+status: done
 depends_on: [T56]
 parallel_with: []
 branch: ticket/t67-quint-leg-ceiling
@@ -170,7 +170,7 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
 set -o pipefail
 just check-docs; echo "exit $?"
 just check; echo "exit $?"
-if v=$(just quint-needed tree 98acde5) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
+if v=$(just quint-needed tree 96b7939) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"
 git status --short; echo "exit $? (must print nothing)"
 ```
 
@@ -736,7 +736,8 @@ That covers all 18 tests in `scripts/tests/test_verify_quint_ceiling.py`, all 22
 `scripts/tests/test_verify_quint_model.py`, all 61 tests in the gate 22 scripts suite, and
 POSIX shell syntax checks on both Quint scripts.
 
-**MANAGER TO RUN** (not available in the builder sandbox):
+**Run by the manager** (not available in the builder sandbox), each quoted under step 5
+below:
 
 - `just check-quint` (Quint CLI typecheck + gate 21 runner)
 - `just check-docs`, `just check-agents`, `just check`
@@ -817,29 +818,39 @@ still refuses a stale `mutant` row.
 
 ### Verification output (step 5)
 
-**The whole local verification**, at `98acde5` on 2026-12-15, from a clean worktree no one
-edited while it ran:
+**The whole local verification**, at `96b7939` on 2026-12-17 (15:55 to 17:22), from a
+clean worktree no one edited while it ran. It covers T60's model, the mutant cut and review
+T67-4's fixes:
 
 ```text
-verify-quint: pachinko_walk: 47 properties hold for 5 steps, in 22 pass runs
-verify-quint: quint: verified in 4577 s: 1 instance, 47 properties, 11 witnesses, 33 mutants, 67 runs, 1 receipt
+verify-quint: qm23-release-frees-other-leases: caught by HeldSetStableUntilLeaseEnds (368 s, port 52177)
+verify-quint: pachinko_walk: 51 properties hold for 5 steps, in 22 pass runs
+verify-quint: quint: verified in 5228 s: 1 instance, 51 properties, 11 witnesses, 42 mutants, 76 runs, 1 receipt
 exit 0
 ```
 
-Two earlier starts were stopped by the manager before they finished, when the base or a review
-changed the scripts; neither is evidence.
+It replaces the whole run at `98acde5` on 2026-12-15 (47 properties, 33 mutants, 4577 s),
+which the mutant cut and the merge of T60 made stale. Earlier starts the manager stopped,
+when the base or a review changed the scripts under them, are not evidence.
 
-**It stands for the merged tree.** At `64588fb`, `just quint-needed tree 98acde5` printed:
+`CONVENTIONS.md` §11's reuse rule: on the clean tree at `96b7939`, before the run,
+`just quint-needed tree HEAD` printed:
 
 ```text
-quint-needed: all 31 paths skipped (25 ci-exempt, 6 deferred to CI)
+quint-needed: no changed paths
 verify-quint=false
 exit 0
 ```
 
-`CONVENTIONS.md` §11 also wants `just quint-needed tree HEAD` quoted beside the run. `98acde5`
-predates that recipe, so `git status --short`, which printed nothing before the run, and the
-runner's own recheck of its five inputs stand in for it.
+The later commits change only this ticket and `tickets/README.md`, so the Verification
+block's `just quint-needed tree 96b7939` stands for them.
+
+**The pull request's CI at `96b7939`.** Run
+<https://github.com/BiscuitBin/pachinko/actions/runs/50187377968>: all 27 Quint legs, the
+`quint` join and `check` green. The slowest leg was `mutants-1of4`, the slow mutant alone,
+at 708 s (693 s in its verify step), 462 s under the 1170 s ceiling; before the mutant cut
+its shard took 720 to 1354 s. The next were `pass-5of22` (618 s), `pass-3of22` (616 s) and
+`pass-4of22` (604 s). The other mutant shards took 533, 413 and 402 s, and the join 19 s.
 
 **The ticket's Verification block**, run as written at `d7821e6` on 2026-12-16. The lines that
 carry its result, in order:
@@ -883,5 +894,10 @@ verify-quint: quint: part pachinko_walk.mutants-4of4 done in 172 s: 8 runs; a re
 T56 left `pass-shards=22` as it was and cut the mutants into three shards, which QM23
 made four (27 legs), so there is no `mutants-1of1` leg; Stop 1 ruled the cut (Q3).
 
-Step 4's CI runs tested `86e7c88`, before QM23 and T68 were merged in. The pull request's own
-run is the first over the merged scripts and the 27 legs: read it before merging.
+Step 4's CI runs tested `86e7c88`, before QM23 and T68 were merged in. The pull request's
+runs are the first over the merged scripts and the 27 legs; run `50187377968` at `96b7939`
+is quoted under step 5.
+
+`qm23-release-frees-other-leases` took 368 to 386 s locally on T60's model against its
+339 s row. Nothing in today's cut turns on it; a later re-timing of `quint/costs.txt` may
+raise the row.
