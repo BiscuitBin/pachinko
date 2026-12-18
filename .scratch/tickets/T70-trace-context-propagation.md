@@ -47,8 +47,10 @@ Every point below is settled by `docs/decisions/0033-distributed-tracing-context
    length), a missing or non-string `traceparent`, an explicit `"tracestate": null`, or an
    unknown or duplicate key answers `400 bad_request` at deserialisation and refuses the
    entire batch before any row applies. In a batch, a shape error names serde's
-   `records[n]` path (0-based), a bounds error names `row N:` (1-based), and the first
-   failing row in order is the one named, whichever field fails.
+   `records[n]` path (0-based) and a bounds error names `row N:` (1-based). Each check of
+   point 3 runs over the whole batch before the next one starts, so the answer is the
+   earliest failing check's, and it names the first row that fails that check, whichever
+   field fails.
 2. **Bounds and verbatim carry-through.** Bounds count decoded bytes, not JSON spelling
    (so 128 `\u0041` escapes count as 128 decoded bytes and are accepted). `traceparent`
    must be 1 to 128 decoded bytes of printable ASCII (`0x20` to `0x7E`, space included, no
@@ -105,7 +107,7 @@ that can observe it:
   each layer's inspection seam (HTTP cannot observe shed entries, dead letters or decay).
 - **HTTP (`crates/pachinko/tests/trace_context.rs` and existing HTTP suites)** pins wire
   round trips, omitted `tracestate` re-publishability, JSON shape and bounds errors
-  (including decoded-byte counting and first-failing-row batch reporting), HTTP check
+  (including decoded-byte counting and the row a batch refusal names), HTTP check
   order, ignored HTTP headers, uncapped lease reads, lost-pull recovery and observable
   pull/lease lifecycle behaviour (the library does not see HTTP headers, JSON shape or
   HTTP check order).
@@ -116,7 +118,8 @@ Scenarios to pin across the appropriate layers:
    `PullClaimsFrontPocket` and `PullWithinLease` each project the held version's
    `trace_context` identically, omitting absent `tracestate` (never `null`) so a returned
    `trace_context` can be published again unchanged; an acked version is consumed and kept
-   nowhere.
+   nowhere. The round-trip probe test publishes one record by `PUT /records/{*name}` and
+   another by `POST /records`, and compares both in the pull reply and in the lease read.
 2. **Queued supersede (library, double, HTTP for pull; library and double for shed):** a
    higher-ranked publish replaces a queued version's `trace_context`, and the losing
    version moves to `SupersededRecord` retaining both `traceparent` and `tracestate`
@@ -126,7 +129,8 @@ Scenarios to pin across the appropriate layers:
    `O_B`. Marking A acked, marking A nacked, or leaving A unsettled does not end the
    lease: a lease read still returns A with `O_A` and never `O_B`. Ending the lease by
    release, and separately by lapse, retires A with `O_A` and promotes B so the next pull
-   returns B with `O_B`, never `O_A`.
+   returns B with `O_B`, never `O_A`. Run both orders: B arrives and then A is marked, and
+   A is marked and then B arrives.
 4. **Superseding an already-deferred version while A stays held (`K14`; library, double,
    HTTP):** while version A stays held with `O_A` and B is deferred with `O_B`, version C
    arrives at a higher rank with `O_C` (and separately with no context). Version A keeps
@@ -154,7 +158,9 @@ Scenarios to pin across the appropriate layers:
    lapse both return it to queued with `O_A` immutable so the next pull receives `O_A`.
    Also cover the parking path: with `max_consecutive_expiries = 1`, a traced unsettled
    record lapses and its pocket parks, a publish of another key revives the pocket, and
-   pulling returns the first record with its own `O_A`.
+   pulling returns the first record with its own `O_A`. Separately, a higher-ranked publish
+   of the same key revives the pocket, and pulling returns the winner with its own context
+   or none.
 9. **Dead-lettering by release and by lapse (`K12`; library and double):** a nacked
    version moved to `DeadLetter` at lease end via `Queue::release` and via tick lapse
    (exercising `src/queue/renew.rs`'s `keep_ended`, both with and without a deferred
@@ -344,13 +350,15 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    `docs/reference/testing.md` (recording next free `SNNN` IDs), both crates, `double/`
    and `loadgen/src/client.rs`. Save `just plan-spec pachinko` output, trial the one-unit
    wording in `docs/specs/pachinko.allium` through `just check-specs`, `just analyse-specs`
-   and `just plan-spec pachinko`, then restore with `git restore docs/specs/pachinko.allium`.
+   and `just plan-spec pachinko`, save the trial as `ai_tmp/t70-spec-trial.diff` with
+   `git diff docs/specs/pachinko.allium`, then restore with
+   `git restore docs/specs/pachinko.allium`.
    **Stop for the maintainer** if the one-unit form fails or needs a new field. Draft the
    `TraceContext`, `Version` and `thiserror` bounds-error proposal for step 2.
 
    **Adversarial review** (`CONVENTIONS.md` §14, checkpoint `T70-1`, Codex Sol + Codex
    Astra, both lenses, before step 2's authorisation stop): review the trialled
-   specification wording and API proposal against Decision `0033` and the base tree.
+   wording (`ai_tmp/t70-spec-trial.diff`) and API proposal against Decision `0033` and the base tree.
 2. **Authorisation required (Stop 1):** put the three open implementation details
    (verified one-unit wording, `TraceContext` / `Version` API shape with recommended
    fallible `libpachinko` constructor, and `thiserror` wire messages plus optional
@@ -363,7 +371,8 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    `double/tests/test_coverage.py` here (because `test_coverage.py` rejects untagged
    scenarios). Write deterministic failing tests in each layer that can observe them:
    - Library and double: domain scenarios 1–10 (including
-     `shed_and_dead_letter_entries_retain_trace_context_until_decay`), extended
+     `shed_and_dead_letter_entries_retain_trace_context_until_decay` in
+     `crates/libpachinko/tests/queue/decay.rs`), extended
      `HeldCopiesAgree` (`fixture.rs:694`, `invariants.py:199`) with the context-only
      negative control (`test_invariants.py:182`), `PocketRecords` contract (`K15`) and
      `thiserror` bounds unit tests (`K17`).
@@ -372,11 +381,14 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
      `trace_context_held_a_deferred_b_replaced_by_c_promotes_c`,
      `trace_context_bounds_refusal_leaves_batch_unapplied`), `K05` verbatim and
      decoded-byte (`128` and `129` `\u0041`) controls, omitted `tracestate` re-publish,
-     raw JSON shape fixtures (`records[n]`), first-failing-row batch bounds (`row N:`),
+     raw JSON shape fixtures (`records[n]`), batch bounds naming the first failing row
+     (`row N:`), a batch whose row 1 fails its bounds and whose row 2 fails an earlier
+     check (the earlier check answers),
      HTTP header ignore, refusal precedence (paired conflicting rows in both orders,
      malformed shape plus oversized payload, separate batch atomicity), uncapped
      `--max-pull-batch 1` lease recovery, lost-pull caveat and `> 128` origins batch.
-   - Loadgen (`loadgen/src/client.rs`): one traced pull-reply unit fixture.
+   - Loadgen (`loadgen/src/client.rs`): one traced pull-reply unit fixture. It passes from
+     the start, because the parser ignores fields it does not read; it guards that.
 5. **Library, double, service and loadgen implementation (`rust-change` skill).** Never
    merge or cherry-pick `spike/t69-trace-propagation`. Implement `TraceContext`, `Version`,
    asserting doctests (`K16`), updated `RcRecords` `compile_fail` and zero
@@ -386,7 +398,7 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    `just clippy`, `just test`, `just test-doc-default`, `just test-loadgen`,
    `just coverage`, `just doc`, `just effects` and `just python-double`.
 6. **Handbook and changelog (`review-docs` skill).** Update `docs/reference/http-api.md`
-   (wire schema, omitted `tracestate`, check order, first-failing-row batch reporting,
+   (wire schema, omitted `tracestate`, check order, the row a batch refusal names,
    consumer contract and batch-link policy), `docs/explanation/security-model.md`,
    `docs/reference/configuration.md` (per step 2), `docs/reference/api.md`,
    `crates/libpachinko/README.md`, `docs/explanation/architecture.md`, `double/README.md`,
@@ -399,14 +411,14 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    `refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation`
    (network, authorised; fail closed), merge or rebase onto `"${T70_BASE:?}"`, and confirm
    `T60`, `T71` and Decision `0033` remain present. Write hand-back notes while `todo`,
-   run `prek run shell-fences --files .scratch/tickets/T70-trace-context-propagation.md`
+   run `.pixi/envs/default/bin/prek run shell-fences --files .scratch/tickets/T70-trace-context-propagation.md --verbose`
    and quote its nonzero fence count, and commit the closing candidate cleanly.
 
    **Adversarial review** (`CONVENTIONS.md` §14, checkpoint `T70-2`, Codex Sol + Codex
    Astra, both lenses) over the committed closing candidate before the final commit:
    verify non-empty diff against `"${T70_BASE:?}"`, no spike hunks copied, zero
    OpenTelemetry crates, no Quint edits, `K15`–`K17`, `HeldCopiesAgree` negative control,
-   omitted `tracestate` re-publish, decoded-byte bounds, first-failing-row batch errors,
+   omitted `tracestate` re-publish, decoded-byte bounds, the row a batch refusal names,
    scenarios 1–12 pinned in their observable layers, traced `loadgen` fixture passing, and
    Decision `0033` plus `docs/decisions/README.md` landed. Apply valid fixes (re-running
    `prek run shell-fences` while `todo` if any fence changed), record `T70-2`, set
@@ -462,7 +474,7 @@ spike_expected=(
 )
 
 mkdir -p ai_tmp || fail=1
-rm -f ai_tmp/t70-just-check.txt ai_tmp/t70-just-test.txt ai_tmp/t70-new-scenarios.txt ai_tmp/t70-spike-commits.txt ai_tmp/t70-0033-status.txt ai_tmp/t70-0033-joined.txt ai_tmp/t70-readme-0033.txt ai_tmp/t70-base-t60.txt ai_tmp/t70-base-t71.txt || fail=1
+rm -f ai_tmp/t70-just-check.txt ai_tmp/t70-just-test.txt ai_tmp/t70-base-scenarios.txt ai_tmp/t70-new-scenarios.txt ai_tmp/t70-spike-commits.txt ai_tmp/t70-0033-status.txt ai_tmp/t70-0033-joined.txt ai_tmp/t70-readme-0033.txt ai_tmp/t70-base-t60.txt ai_tmp/t70-base-t71.txt || fail=1
 
 just check-toolchain; rc=$?; echo "check-toolchain: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 just check-docs; rc=$?; echo "check-docs: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
@@ -476,12 +488,12 @@ just effects; rc=$?; echo "effects: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; 
 
 just test 2>&1 | tee ai_tmp/t70-just-test.txt; rc=$?; echo "test: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 for probe_test in \
-  trace_context_round_trips_byte_for_byte_through_pull_and_lease_read \
-  trace_context_held_a_deferred_b_replaced_by_c_promotes_c \
-  trace_context_bounds_refusal_leaves_batch_unapplied \
-  shed_and_dead_letter_entries_retain_trace_context_until_decay
+  'pachinko::trace_context trace_context_round_trips_byte_for_byte_through_pull_and_lease_read' \
+  'pachinko::trace_context trace_context_held_a_deferred_b_replaced_by_c_promotes_c' \
+  'pachinko::trace_context trace_context_bounds_refusal_leaves_batch_unapplied' \
+  'libpachinko::queue decay::shed_and_dead_letter_entries_retain_trace_context_until_decay'
 do
-  grep -E -n "PASS[[:space:]]+.*${probe_test}([[:space:]]|\$)" ai_tmp/t70-just-test.txt
+  grep -E -n "PASS \[[^]]*\] +(\([^)]*\) +)?${probe_test}\$" ai_tmp/t70-just-test.txt
   probe_rc=$?; echo "nextest PASS probe ${probe_test}: exit $probe_rc"
   if [ "$probe_rc" -ne 0 ]; then fail=1; fi
 done
@@ -490,8 +502,10 @@ just test-doc-default; rc=$?; echo "test-doc-default: exit $rc"; if [ "$rc" -ne 
 just test-loadgen; rc=$?; echo "test-loadgen: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 just python-double; rc=$?; echo "python-double: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 
-git diff -U0 "${T70_BASE:?}...HEAD" -- docs/reference/testing.md \
-  | awk '/^\+\| S[0-9]+ \|/{print $2}' >| ai_tmp/t70-new-scenarios.txt
+git show "${T70_BASE:?}:docs/reference/testing.md" | awk '/^\| S[0-9]+ \|/{print $2}' >| ai_tmp/t70-base-scenarios.txt
+base_ids_rc=$?; echo "read base catalog ids: exit $base_ids_rc"
+if [ "$base_ids_rc" -ne 0 ] || [ ! -s ai_tmp/t70-base-scenarios.txt ]; then echo "base catalog ids nonzero: exit 1"; fail=1; fi
+awk 'NR==FNR{base[$1]=1; next} /^\| S[0-9]+ \|/ && !($2 in base){print $2}' ai_tmp/t70-base-scenarios.txt docs/reference/testing.md >| ai_tmp/t70-new-scenarios.txt
 cat_diff_rc=$?; echo "extract new catalog ids: exit $cat_diff_rc"
 if [ "$cat_diff_rc" -ne 0 ] || [ ! -s ai_tmp/t70-new-scenarios.txt ]; then
   echo "new catalog ids nonzero: exit 1"; fail=1
@@ -569,14 +583,14 @@ if [ "$spike_list_rc" -eq 0 ] && [ -s ai_tmp/t70-spike-commits.txt ]; then
 fi
 
 awk '/^> \*\*Status:/{flag=1} flag{print} flag && /^$/{exit}' docs/decisions/0033-distributed-tracing-context-propagation.md \
-  | tr '\n' ' ' | tr -s ' ' >| ai_tmp/t70-0033-status.txt
+  | sed 's/^> *//' | tr '\n' ' ' | tr -s ' ' >| ai_tmp/t70-0033-status.txt
 rc=$?; printf '\n' >> ai_tmp/t70-0033-status.txt || fail=1
 if [ "$rc" -ne 0 ] || [ ! -s ai_tmp/t70-0033-status.txt ]; then echo "extract 0033 status: exit 1"; fail=1; fi
 grep -F -q 'Status: accepted' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 status positive control: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 grep -n -i 'not yet implemented' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 status no stale pending: exit $rc (want 1)"; if [ "$rc" -ne 1 ]; then fail=1; fi
-grep -E -n '^> \*\*Status: accepted, landed [0-9]{4}-[0-9]{2}-[0-9]{2} under' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 landed status line: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
+grep -E -n '^\*\*Status: accepted, landed [0-9]{4}-[0-9]{2}-[0-9]{2} under' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 landed status line: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 
-tr '\n' ' ' < docs/decisions/0033-distributed-tracing-context-propagation.md | tr -s ' ' >| ai_tmp/t70-0033-joined.txt
+sed 's/^> *//' docs/decisions/0033-distributed-tracing-context-propagation.md | tr '\n' ' ' | tr -s ' ' >| ai_tmp/t70-0033-joined.txt
 rc=$?; printf '\n' >> ai_tmp/t70-0033-joined.txt || fail=1
 if [ "$rc" -ne 0 ] || [ ! -s ai_tmp/t70-0033-joined.txt ]; then echo "join 0033 body: exit 1"; fail=1; fi
 grep -F -q 'Decision 0033' ai_tmp/t70-0033-joined.txt; rc=$?; echo "0033 body positive control: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi

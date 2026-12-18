@@ -177,9 +177,8 @@ exit "$fail"
 
 ## Open points
 
-- Stop 1 was ruled on 2026-12-18 and applied at step 6; step 7 close-out (`T71-2` review,
-  `prek run shell-fences`, `status: done` and Verification) remains pending for the
-  manager.
+- None. Stop 1 settled every question on 2026-12-18 (see "Stop 1" in the hand-back notes).
+  What `T70` still has to confirm with the maintainer is listed in that ticket.
 
 ## Hand-back notes
 
@@ -381,35 +380,73 @@ carry through the necessary correlation ID, i.e., the otel trace or span ID."*
 
 #### Adversarial review record (`T71-1`, `CONVENTIONS.md` §14)
 
-- **Round 1 (at `627a7d0`):** Codex Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`)
-  each ran both lenses (`conformance` and `breakage`), read-only, over the review brief
-  and visual report. Twenty-nine valid fixes (`F1`–`F29`) were applied at `f6435c7`.
-- **Round 2 (over `627a7d0..f6435c7`):** Codex Sol ran the `conformance` lens and Codex
-  Astra ran the `breakage` lens, read-only. Fourteen valid fixes (`G1`–`G14`) were
-  applied across `.scratch/tickets/T71-review-tracing-research.md` and the visual report
-  at `5610d89` (`git show 5610d89:.scratch/tickets/T71-report/index.html`). Review
-  changed the brief's ranking: strict `400` was first until round 2 showed that it does
-  not prevent `K06`, after which carry-untouched (`Lean C`) moved to first choice.
-- **Triage and verdict files:** triage ran inline by the manager at size `S`, with one
-  finding (`Sol C18`) sent to a separate subagent and found mostly invalid. Verdicts sit
-  at `ai_tmp/review/T71-1/verdicts.md` and `ai_tmp/review/T71-1-2/verdicts.md` on the
-  manager's machine.
-- **Gate runs (manager-run locally):** green at `627a7d0`, `f6435c7` and `5610d89`, each
-  with `just check-docs` exit `0`, `just check` exit `0`, and last line
-  `All checks passed and the worktree is unchanged.`
+Both rounds ran read-only with Codex Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`).
+The manager triaged inline (size `S`). One finding, Sol conformance `C18`, was sent to a
+separate triage subagent because the manager would have rejected part of it. The raw
+findings and `verdicts.md` stay in `ai_tmp/review/T71-1/` and `ai_tmp/review/T71-1-2/` on
+the manager's machine. Nothing was handed back.
+
+**Round 1**, at `627a7d0`, both models on both lenses, over the brief and the visual report.
+`SC` and `SB` are Sol's conformance and breakage findings, `AC` and `AB` are Astra's. Every
+fix was applied at `f6435c7`.
+
+| Findings | Severity | Verdict and reason | What was applied |
+| --- | --- | --- | --- |
+| SB-B01, SC-C01, AB-BR-02 | high | Valid: the SDK the spike used drops a valid context whose flags exceed `02`. | "Full interop" became "carries what a standard propagator needs". |
+| SB-B02, SC-C03, AC-C01, AB-BR-01 | high | Valid: `quint/pachinko.qnt` models no deferral, dead letter, lapse or decay. | The claim that the payload follows every version path in Quint was withdrawn. |
+| SC-C02, SB-B05, AC-C07 | high | Valid: the spike ran no lapse, untraced winner, `equal_rank` row or shed entry. | Each lifecycle case was marked as run by the spike or draft only. |
+| AB-BR-09, SB-B07 | medium | Valid: one malformed value refuses a whole batch. | The cost was stated and strict C argued again. |
+| AB-BR-03, SB-B09 | medium | Valid: a malformed value does not simply vanish, and the bounds were undefined. | Consumer rule and proposed bounds added. |
+| SB-B10, AB-BR-07 | medium | Valid: doing nothing was charged with Option A's costs. | "Nothing now" became its own row. |
+| SB-B03, SC-C04 | medium | Valid: a bare trace id does serve lookup. | Lookup and linking were judged apart. |
+| AC-C02, AB-BR-08, SB-B14, SC-C10 | medium | Valid: `AGENTS.md` invariant 2 allows effect traits the library defines. | D2's real costs replaced "breaks purity". |
+| AB-BR-06, SB-B11 | medium | Valid: the `traceparent`-only shed choice was missing. | All three shed choices were shown. |
+| SB-B04, SC-C05 | medium | Valid: rules and guarantees must bind the origin, not fields alone. | Rules listed, and the case of C replacing a deferred B added. |
+| AB-BR-04, AC-C05, SC-C06 | medium | Valid: `K15` is silent context loss, not argument count. | Corrected in both documents. |
+| SB-B06 | medium | Valid: a `200` lease read does not prove a lost pull took effect. | Caveat added. |
+| AC-C06, SC-C07, SC-C08 | medium | Valid: the refusal order was wrong, and 1,000 rows is a default. | Both corrected. |
+| AB-BR-05, SB-B08, SC-C09 | medium | Valid: links merge only when the row attributes match too. | Link policy restated as a draft client policy. |
+| AC-C03, AC-C04, SC-C11 to SC-C15, SB-B12, SB-B13, AC-C09 | medium, low | Valid: "not found" had become "absent", and several matrix cells and diagrams said more than the survey. | Cells, tallies and diagrams corrected. |
+| AC-C08, AC-C10, SC-C16, SC-C17, SC-C19 | low | Valid: standards and earlier answers were shortened into errors. | Wording corrected. |
+| SC-C18 | low | Mostly invalid, by the separate triage: the repository facts are true at `627a7d0` and step 3 orders that reading. Two wording and citation points were valid. | The two points. |
+| SB-B15, SB-B16 | low | Valid: image descriptions and question 3 were incomplete. | Both completed. |
+
+The manager added page defects seen in the rendered report (badges in capitals that read as
+Options A to E, text outside its boxes) and one more way to express the context in the
+specification, the one-unit form the maintainer later chose.
+
+**Round 2**, over `627a7d0..f6435c7`, Sol on conformance and Astra on breakage. Every fix was
+applied at `5610d89`.
+
+| Findings | Severity | Verdict and reason | What was applied |
+| --- | --- | --- | --- |
+| Sol `R2-C02`, Astra `R2-B01` | high, medium | Valid: strict C accepts flags `03`, so it does not prevent `K06`. | The consumer rule was stated for every variant, and strict `400` moved from first choice to third. |
+| Sol `R2-C01`, Astra `R2-B06` | high, low | Valid: only a trace id gives lookup, and the brief had no full ranking. | Both corrected. |
+| Sol `R2-C03`, Astra `R2-B02` | medium | Valid: an invalid `tracestate` must not drop a valid `traceparent`. | Drop-to-none defined. |
+| Sol `R2-C05`, `R2-C06`, Astra `R2-B04` | medium | Valid: Quint does model queued and stale shedding. | Corrected, and the one-unit form's full cost stated. |
+| Sol `R2-C08`, Astra `R2-B03`, `R2-B05` | medium | Valid: no shed reader exists. | Stated beside the shed choices. |
+| Sol `R2-C04`, `R2-C07`, `R2-C09`, `R2-C10`, `R2-C11`, `R2-C12`, Astra `R2-B07` | medium, low | Valid: refusal order, link limits, matrix and standards wording. | All corrected. |
+
+Asked which handling of a W3C-invalid value they would choose on merit, Astra chose to store
+it untouched and Sol chose to drop it to none. Neither chose strict `400`.
+
+**Gate:** `just check-docs` and `just check` each exited `0` at `627a7d0`, `f6435c7` and
+`5610d89`, the last line of `just check` being
+`All checks passed and the worktree is unchanged.` A script checked every quotation in the
+report against its cited line at each of those commits and found none wrong (167, 151 and 153).
 
 ### Stop 1 — Maintainer's ruling (2026-12-18)
 
-The maintainer ruled on 2026-12-18 in the question dialog after opening the visual report
-at `5610d89` (`git show 5610d89:.scratch/tickets/T71-report/index.html`). Every answer
+The maintainer ruled on 2026-12-18 in the question dialog, after the manager opened the
+visual report for them at `5610d89` (`git show 5610d89:.scratch/tickets/T71-report/index.html`). Every answer
 below is quoted verbatim; `"(Recommended)"` marks the option the manager suggested.
 
 | Question | Maintainer's answer (2026-12-18) | Description ruled on |
 | --- | --- | --- |
-| Q1: "Is carrying trace context through pachinko wanted now, later or not at all?" | `"Now, for the MVP (Recommended)"` | Carry trace context through pachinko for the minimum viable product. |
+| Q1: "Is carrying trace context through pachinko wanted now, later or not at all?" | `"Now, for the MVP (Recommended)"` | "T70 is revised to the design you pick next and becomes ready to run. Best while nobody uses the library yet, because it changes libpachinko's public types." |
 | Q2: "If wanted, which design?" | `"Carry untouched (Recommended)"` | "Option C as a pure transport, closest to your leaning. Only JSON shape, length and safe characters are checked; the rest is stored and returned as sent. Your earlier answers stand, except strict 400 for W3C-invalid values. Preferred by the builder, reviewer Astra and me." |
-| Q3: "What gets written down, and does the visual report stay in the merged change?" | `"Decision 0033 only (Recommended)"` | One short record in `docs/decisions/`, no explanation page, and the visual report is removed before the merge. |
-| Q4: "What happens to T70, the draft implementation ticket?" | `"Revise it in T71 (Recommended)"` | Revise `.scratch/tickets/T70-trace-context-propagation.md` in `T71` to match the ruling and base `6bde9f7`. |
+| Q3: "What gets written down, and does the visual report stay in the merged change?" | `"Decision 0033 only (Recommended)"` | "One short record in docs/decisions/. No explanation page. The report is removed before the merge; the private copy stays yours." |
+| Q4: "What happens to T70, the draft implementation ticket?" | `"Revise it in T71 (Recommended)"` | "Rewrite it to your chosen design and today's code, so it is ready to pick up, or marked deferred if you chose Later." |
 | Follow-up 1: "How should the specification express the carried context?" | `"One unit with the payload (Recommended)"` | "The specification says a version's opaque content is its payload bytes plus the optional context sent with them. The existing rules then move both together everywhere, superseded and dead-letter entries included, as you answered before. No Quint change. Catalog scenarios must pin the behaviour, as the checker plans no separate tests for it." |
 | Follow-up 2: "Which limits apply to the carried values?" | `"128 and 512 bytes (Recommended)"` | "traceparent: 1 to 128 bytes of printable ASCII. tracestate: up to 512 bytes of printable ASCII and tab. Nothing is parsed. 512 is the least that W3C says should be propagated." |
 
@@ -426,6 +463,49 @@ below is quoted verbatim; `"(Recommended)"` marks the option the manager suggest
   `0033` and base `6bde9f7`.
 - Removed `.scratch/tickets/T71-report/index.html` with `git rm` (last present at
   `5610d89`, readable with `git show 5610d89:.scratch/tickets/T71-report/index.html`).
-- `MANAGER TO RUN:` `just check-docs`, `just check`,
-  `prek run shell-fences --files .scratch/tickets/T71-review-tracing-research.md .scratch/tickets/T70-trace-context-propagation.md --verbose`,
-  and step 7 close-out (`T71-2` review and Verification) before setting `status: done`.
+
+### Step 7 — Closing review (`T71-2`, `CONVENTIONS.md` §14, 2026-12-18)
+
+Before the review, `git fetch origin quint-spec` found `origin/quint-spec` still at
+`6bde9f7`, an ancestor of the branch, so there was nothing to merge. Both rounds ran
+read-only with Codex Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`). The manager
+triaged inline (size `S`) and rejected nothing. The raw findings and `verdicts.md` stay in
+`ai_tmp/review/T71-2/` and `ai_tmp/review/T71-2-2/` on the manager's machine.
+
+**Round 1**, at `9ebf449`, both models on both lenses. Every fix was applied at `89c0592`,
+except the two to this hand-back, which the manager made.
+
+| Findings | Severity | Verdict and reason | What was applied |
+| --- | --- | --- | --- |
+| Sol breakage `B01` | high | Valid: `T70`'s Verification passed with the feature absent. | Named probe tests and new catalog ids are required. |
+| Sol `B02`, `C03`, Astra `B3` | medium | Valid: HTTP cannot show shed entries or dead letters. | Each scenario names the layers that pin it. |
+| Sol `C01`, `B04`, Astra `B1`, `CONF-1` | medium | Valid: ack and nack only mark a record (`pachinko.allium:902`). | Scenarios 3, 4 and 5 end the lease by release or lapse and assert promotion. |
+| Sol `B08`, `B09` | medium | Valid: two stored copies, and parking with revival, were not covered. | Scenarios 6, 7 and 8 widened. |
+| Sol `B03` | medium | Valid: the double rejects a tag with no catalog row. | Catalog rows land with the tests. |
+| Sol `B05`, `B06`, `C05` | medium | Valid: a null `tracestate` in a reply, and the row a refusal names, were open. | Both stated in `0033` and `T70`. |
+| Sol `B07` | medium | Valid: a library caller could pass the bounds by. | `T70` recommends that the value type own them, for the maintainer to confirm. |
+| Sol `B10`, `C06` | medium, low | Valid: a direct `cargo test` is not the repository's interface and said nothing of the base. | Removed. |
+| Sol `C02`, Astra `CONF-2` | medium | Valid: the earlier link policy stands under the ruling. | Added to `0033` and `T70`. |
+| Sol `C04`, Astra `CONF-4` | medium, low | Valid: the ruling says no Quint change. | The optional comment was removed. |
+| Astra `B2` | medium | Valid: both `HeldCopiesAgree` checkers compare payload bytes only. | Both are extended, with a negative control. |
+| Astra `CONF-3` | medium | Valid: §14 wants the findings here, not totals. | These records. |
+| Sol `B11`, `C07` | low | Valid: step 7 sets `done` before Verification runs. | The closing order below. |
+| Sol `B12`, `C08` | low | Valid: §14 puts a review before each authorisation stop. | `T70-1` moved before Stop 1. |
+| Sol `B13`, `B14`, `B15`, `C09`, `C10`, `C11`, Astra `B4` | low | Valid: escaped bytes, costs, the loadgen fixture, the consumer rule, early reclaim and a wrapped phrase. | All corrected. |
+
+**Round 2**, over `9ebf449..89c0592`, Sol on breakage and Astra on conformance. This was the
+last round, so the manager applied the fixes and checked each changed shell test with a
+sample that must pass and one that must fail. No reviewer has read these last fixes.
+
+| Findings | Severity | Verdict and reason | What was applied |
+| --- | --- | --- | --- |
+| Sol `B01` | high | Valid: "first failing row" contradicted checks that run over the whole batch in turn (`http-api.md:284`). | The earliest failing check answers and names its first failing row, in `0033` and `T70`. |
+| Sol `B04`, Astra `CONF-R2-01` | medium | Valid: an edited catalog row counted as a new one. | New ids are those the base lacks. |
+| Sol `B02`, `B03` | medium | Valid: the probe could miss the single `PUT`, or match another test. | The probe covers both routes, and its line names the binary and the whole test. |
+| Sol `B05`, `B06` | medium | Valid: publishing after the mark, and a revival by the same key, were missing. | Added to scenarios 3 and 8. |
+| Sol `B07` | medium | Valid: the trial wording was gone before its review. | The trial is saved as a diff. |
+| Sol `B08`, Astra `CONF-R2-02` | low | Valid: quote markers broke the joined text. | They are stripped first. |
+| Sol `B09`, `B10` | low | Valid: `prek` is not on `PATH`, and the loadgen fixture passes from the start. | Both stated. |
+
+**Gate:** `just check-docs` and `just check` each exited `0` at `9ebf449` and `89c0592`, the
+last line of `just check` being `All checks passed and the worktree is unchanged.`

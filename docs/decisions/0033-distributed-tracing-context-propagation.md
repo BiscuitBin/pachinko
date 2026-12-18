@@ -74,8 +74,10 @@ form and bounds below.
    `traceparent`, an explicit `"tracestate": null`, an unknown or duplicate key, or a
    value outside the bounds below answers `400 bad_request` and, in a batch, refuses the
    entire batch before any row applies. In a batch, a shape error names serde's
-   `records[n]` path (0-based), a bounds error names `row N:` (1-based), and the first
-   failing row in order is the one named, whichever field fails.
+   `records[n]` path (0-based) and a bounds error names `row N:` (1-based). Each check of
+   point 3 runs over the whole batch before the next one starts, so the answer is the
+   earliest failing check's, and it names the first row that fails that check, whichever
+   field fails.
 2. **Bounds and verbatim carry-through.** Bounds count decoded bytes, not JSON spelling.
    `traceparent` must be 1 to 128 decoded bytes of printable ASCII (`0x20` to `0x7E`,
    space included, no tab). `tracestate` must be 0 to 512 decoded bytes of printable ASCII
