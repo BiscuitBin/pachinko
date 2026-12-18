@@ -191,16 +191,10 @@ the maintainer ruled for option F, the gate 21 pin and T88.
   comment above `step` explaining why (default-mode transition order on the pinned
   Apalache helps a counterexample, not a pass; the choice reaches the same states with the
   same verdict in any order; gate 21 pins it).
-- `scripts/tests/test_verify_quint_ceiling.py` reads `quint/pachinko.qnt` via
-  `just quint parse` JSON (sharing `parse_model_json` with `read_model_lists`, never
-  matching source text), requires `step`'s body after its `let` chain to be an `actionAll`
-  holding one `actionAny` and `assign` conjuncts alone, reads only arm 0 of that
-  `actionAny`, and asserts its non-`assign` conjunct opcodes equal `["release"]`. Only
-  arm 0 is pinned so later arms may be reordered or appended, and any other AST shape
-  raises (`KeyError`, `ValueError` or `IndexError`). Controls on copies of the live parsed
-  JSON show the old order (arm 0 moved last), a wrapped `release` call, and a non-`assign`
-  action placed beside `any` in `step`'s outer `all` are refused, while swapping two later
-  arms and appending an arm pass.
+- `scripts/tests/test_verify_quint_ceiling.py` reads `quint/pachinko.qnt` through
+  `just quint parse` JSON, never by matching source text, and asserts that the first arm
+  of `step`'s `any` calls `release` and nothing else beside its assignments. It reads no
+  later arm, so those may change freely. It pins the order, not `release`'s arguments.
 
 **Receipt format version 2 and `costs` digest.**
 

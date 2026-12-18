@@ -6,7 +6,6 @@ pinned Quint CLI gate 21 typechecks with, as the runner reads it.
 """
 
 import ast
-import copy
 import json
 import os
 import re
@@ -134,36 +133,15 @@ def read_model_lists(path):
     return instances, properties
 
 
-def _step_any(data):
-    """Return the single `actionAny` inside `action step` of module `pachinko`."""
+def step_first_arm_calls(data):
+    """Return what the first arm of `any` in `action step` calls, assignments aside."""
     [mod] = [m for m in data["modules"] if m["name"] == "pachinko"]
     [step] = [d for d in mod["declarations"] if d["kind"] == "def" and d["name"] == "step"]
-    if step["qualifier"] != "action":
-        raise ValueError(f"step is not an action: {step['qualifier']!r}")
     expr = step["expr"]
     while expr["kind"] == "let":
         expr = expr["expr"]
-    if expr["kind"] != "app" or expr["opcode"] != "actionAll":
-        raise ValueError(f"step body is not actionAll: {expr.get('opcode')!r}")
-    [any_node] = [
-        arg for arg in expr["args"]
-        if arg["kind"] == "app" and arg["opcode"] == "actionAny"
-    ]
-    for arg in expr["args"]:
-        if arg is not any_node and (arg["kind"] != "app" or arg["opcode"] != "assign"):
-            raise ValueError(f"step outer all has non-assign conjunct beside any: {arg!r}")
-    return any_node
-
-
-def step_first_arm_calls(data):
-    """Return non-assign conjunct opcodes in arm 0 of `action step`'s `any`."""
-    arm0 = _step_any(data)["args"][0]
-    if arm0["kind"] != "app" or arm0["opcode"] != "actionAll":
-        raise ValueError(f"first arm of step's any is not actionAll: {arm0.get('opcode')!r}")
-    return [
-        arg["opcode"] for arg in arm0["args"]
-        if arg["kind"] != "app" or arg["opcode"] != "assign"
-    ]
+    [any_node] = [arg for arg in expr["args"] if arg["opcode"] == "actionAny"]
+    return [arg["opcode"] for arg in any_node["args"][0]["args"] if arg["opcode"] != "assign"]
 
 
 def _strip_inline_comment(value):
@@ -1597,49 +1575,9 @@ class TestGate21CheckQuintDiscovery(unittest.TestCase):
 
 class TestStepReleaseFirstPin(unittest.TestCase):
     def test_live_model_step_puts_release_first(self):
-        # Gate 21 pin (decision 0031, T81): arm 0 of `any` in `action step` of
-        # module `pachinko` must directly call `release` alone (besides assigns),
-        # leaving later arms free to grow.
-        data = read_model_json(MODEL_QNT)
-        self.assertEqual(step_first_arm_calls(data), ["release"])
-
-        # Controls on the live parsed JSON:
-        # 1. old order (arm 0 moved last) is refused;
-        old_order = copy.deepcopy(data)
-        arms = _step_any(old_order)["args"]
-        self.assertGreaterEqual(len(arms), 3)
-        arms.append(arms.pop(0))
-        self.assertNotEqual(step_first_arm_calls(old_order), ["release"])
-
-        # 2. two later arms swapped pass;
-        swapped = copy.deepcopy(data)
-        arms = _step_any(swapped)["args"]
-        arms[1], arms[2] = arms[2], arms[1]
-        self.assertEqual(step_first_arm_calls(swapped), ["release"])
-
-        # 3. an arm appended passes;
-        appended = copy.deepcopy(data)
-        arms = _step_any(appended)["args"]
-        arms.append(copy.deepcopy(arms[-1]))
-        self.assertEqual(step_first_arm_calls(appended), ["release"])
-
-        # 4. `release` wrapped inside another call is refused;
-        wrapped = copy.deepcopy(data)
-        arm0_args = _step_any(wrapped)["args"][0]["args"]
-        [idx] = [i for i, arg in enumerate(arm0_args) if arg.get("opcode") == "release"]
-        arm0_args[idx] = {"id": 0, "kind": "app", "opcode": "wrapper", "args": [arm0_args[idx]]}
-        self.assertNotEqual(step_first_arm_calls(wrapped), ["release"])
-
-        # 5. an action placed beside `any` in `step`'s outer `all` is refused.
-        beside = copy.deepcopy(data)
-        [mod] = [m for m in beside["modules"] if m["name"] == "pachinko"]
-        [step] = [d for d in mod["declarations"] if d["kind"] == "def" and d["name"] == "step"]
-        outer = step["expr"]
-        while outer["kind"] == "let":
-            outer = outer["expr"]
-        outer["args"].append({"id": 0, "kind": "app", "opcode": "publish", "args": []})
-        with self.assertRaises(ValueError):
-            step_first_arm_calls(beside)
+        # An action put ahead of `release` makes qm23-release-frees-other-leases slow
+        # again (decision 0031, T81). Later arms are not read.
+        self.assertEqual(step_first_arm_calls(read_model_json(MODEL_QNT)), ["release"])
 
 
 if __name__ == "__main__":

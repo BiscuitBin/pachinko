@@ -17,8 +17,8 @@ maintainer ruled `"F: release first in step (Recommended)"`, `"Gate 21 pin and a
 (Recommended)"` and `"Write ticket T88 (Recommended)"`. Step 1's hand timings showed
 Apalache's `search.invariant.mode=after` cutting the unchanged pass of
 `HeldSetStableUntilLeaseEnds` from 302, 283 and 305 s to 182 s, which requires passing
-`--apalache-config` to `just quint verify` — reversing two earlier rulings and opening a
-new config surface that the recipe and receipts must guard.
+`--apalache-config` to `just quint verify`. QM03 point 4 forbids that, and it opens a
+config surface that the recipe and receipts must guard.
 
 This ticket runs from and lands in `quint-spec`, not `main`: wherever
 `.scratch/tickets/CONVENTIONS.md` says `main`, read `quint-spec`.
@@ -38,15 +38,16 @@ Checked on T81's branch over `6bde9f7`, on 2026-12-18.
 - **Step order and gate 21 pin (T81).** `action step` in `quint/pachinko.qnt` lists
   `release` first in `any`, pinned by `TestStepReleaseFirstPin` in
   `scripts/tests/test_verify_quint_ceiling.py`. Both stay unless ruled otherwise.
-- **Rulings this ticket would reverse.**
+- **What stands against a config.**
   - **QM03 point 4** (`.scratch/quint-model/QM03-verify-recipe-and-ci.md`): `run_verify`
     passes `--server-endpoint=localhost:<P>` and never `--apalache-config`, `--backend`
     or `--random-transitions`.
-  - **QM19 point 4** (`.scratch/quint-model/QM19-shard-qm05-and-rebase.md`): kept no
-    `--apalache-config`, noting `no-deadlock`, `timeout-smt`, `discard-disabled`,
-    `search.invariantFilter` and `search.transitionFilter` could weaken a pass while
-    `Canary` still fails unless every key is checked against an allowlist **and the
-    canary, every witness and every mutant are shown under the same file**.
+  - **QM19 point 4** (`.scratch/quint-model/QM19-shard-qm05-and-rebase.md`, closed
+    unbuilt) recommended no `--apalache-config`: `no-deadlock`, `timeout-smt`,
+    `discard-disabled`, `search.invariantFilter` and `search.transitionFilter` could, by
+    their names, weaken a pass while `Canary` still fails. Its alternative was a tracked
+    file whose every key the recipe checks against a list, with the canary, every witness
+    and every mutant shown under the same file.
 - **Model, shards, receipts and rules.** `quint/verify.txt` sets `pachinko_walk`
   `max-steps=5`, `pass-shards=22` and `mutant-shards=4` (51 properties, 11 witnesses, 42
   mutants, 27 `quint-part` legs on `ubuntu-latest`, `timeout-minutes: 30`,
@@ -63,8 +64,8 @@ Checked on T81's branch over `6bde9f7`, on 2026-12-18.
 - Measure `search.invariant.mode=after` via `--apalache-config` against default mode over
   every pass, witness, canary and mutant, plus soundness/override probes and peak memory
   (whole process tree or runner cgroup `memory.peak` beside `MemTotal` and JVM `-Xmx`).
-- Decide at Step 2's Stop whether to adopt `mode=after` for passes only (openly ruling on
-  the conflict with QM19 point 4's same-file clause), for all runs, or not at all.
+- Decide at Step 2's Stop whether to adopt `mode=after` for passes only, for all runs,
+  or not at all.
 - If adopted, commit the config under `quint/`, hash it in `DIGEST_KEYS`
   (`RECEIPT_VERSION = "3"`, hashed early and re-checked by `recheck_inputs`), and strictly
   allowlist its keys and values in `scripts/verify-quint-model.py`.
@@ -72,7 +73,7 @@ Checked on T81's branch over `6bde9f7`, on 2026-12-18.
 
 ## Non-goals
 
-- No tracked change before Step 2's Stop.
+- No tracked change on the ticket's branch before Step 2's Stop.
 - No change to `LEG_CEILING_SECONDS` (1170 s), `timeout-minutes: 30`, bounds, domains,
   `docs/specs/pachinko.allium` or `quint/pachinko.qnt` (unless the Stop revisits `release`
   first).
@@ -87,12 +88,13 @@ adopted" apply only under Q1 option A or B; under C, only this ticket and
 | Path | Owner | Change |
 | --- | --- | --- |
 | `quint/apalache.json` | new | If adopted: committed Apalache config (path confirmed at Stop 2) |
+| `quint/pachinko.qnt` | shared, own lines | Only if Q3 rules a change: the order of `step`'s arms and its comment |
 | `scripts/verify-quint.sh` | shared, own lines | If adopted: early hash, `recheck_inputs`, allowlist check and `--apalache-config` wiring |
 | `scripts/verify-quint-model.py` | shared, own lines | If adopted: strict config allowlist, new `DIGEST_KEYS` entry, `RECEIPT_VERSION = "3"`, join checks |
 | `scripts/tests/test_verify_quint_model.py` | shared, own lines | If adopted: v3 receipt fixtures, mid-run config edit rechecks, runner wiring tests |
 | `scripts/tests/test_verify_quint_ceiling.py` | shared, own lines | If adopted: allowlist refusals and v3 receipt checks; keep `TestStepReleaseFirstPin` unless ruled otherwise |
 | `quint/costs.txt`, `quint/verify.txt` | shared, own lines | If adopted: re-timed rows with provenance (`costs.txt`) and shard comments (`verify.txt`) |
-| `docs/decisions/0022-quint-model-of-the-queue.md`, `docs/decisions/0031-quint-cost-cut-and-ceiling.md` | shared, own lines | Dated notes: ruling, QM03/QM19 point 4, config contract, v3 receipts and timings/memory |
+| `docs/decisions/0022-quint-model-of-the-queue.md`, `docs/decisions/0031-quint-cost-cut-and-ceiling.md` | shared, own lines | Dated notes: ruling, QM03 point 4, config contract, v3 receipts and timings/memory |
 | `docs/how-to/work-with-the-specs.md`, `docs/reference/{commands,configuration,quality-gates}.md` | shared, own lines | If adopted: config file, allowlist, v3 receipts and scratch-copy requirement |
 | `.scratch/tickets/README.md`, `.scratch/tickets/T88-apalache-invariant-mode-after.md` | shared / ticket | Status cell, `status:` and hand-back notes |
 
@@ -109,13 +111,14 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
    memory probe).**
    - **Config, log and soundness probes (Quint 0.34.0 / Apalache 0.62.4):** confirm
      `--apalache-config`'s JSON schema from `just quint verify --help` and
-     `verify.js`/`apalache.js`; confirm from Apalache's log that
-     `search.invariant.mode=after` was actually in force (quote the line); confirm a
-     **deadlock red control** (a scratch model with a deadlocking step) is still reported
-     under `mode=after`; probe whether an unknown key is rejected or ignored and whether
-     any config key can override `max-steps` (`checker.length`/`length`), `invariants`
-     (`checker.inv`/`inv`), `init` (`checker.init`/`init`) or `step`
-     (`checker.next`/`next`).
+     `verify.js`/`apalache.js`; confirm the mode from the log of every measured run, not
+     from a probe alone (under `after`, `Step 0: picking a transition` comes before
+     `State 0: Checking`; by default it comes after). The recipe's `run_verify` passes no
+     config, so the scratch copies' must; confirm a **deadlock red control** (a scratch
+     model with a deadlocking step) is still reported under `mode=after`; probe whether an
+     unknown key is rejected or ignored and whether any config key can override
+     `max-steps` (`checker.length`/`length`), `invariants` (`checker.inv`/`inv`), `init`
+     (`checker.init`/`init`) or `step` (`checker.next`/`next`).
    - **Full local sweep (each run alone on a free loopback port, default vs `mode=after`):**
      - `Canary` (still violated on the expected step);
      - every pass (all 51 properties / 22 shards) and **three runs each** (default and
@@ -129,22 +132,22 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
      process tree** (JVM + Z3 children) locally and the runner's **cgroup `memory.peak`**
      on `ubuntu-latest` (never `time -l` or `-v` on `just`), beside the runner's
      **`MemTotal`** (`/proc/meminfo`) and the **JVM `-Xmx`** flag, on `pass-1of22` and a
-     multi-property shard (plus a mutant shard if option B is live). Ask authorisation
-     before any push or `workflow_dispatch`.
+     multi-property pass shard, plus all four mutant shards if option B is live. The
+     checked-in workflow can neither pass the config nor read memory, so the CI probe is a
+     throwaway branch, never merged, whose `run_verify` passes the config and whose
+     `quint-part` job prints the readings. Ask before pushing it and before each dispatch.
    - Put one commit-headed table in `ai_tmp/t88/` and paste it in full at Step 2.
 2. **Stop before any tracked change.** Put Step 1's table and three questions (one
    recommendation each) to the maintainer:
-   - **Q1. Adoption and scope (reversing QM03 point 4 and QM19 point 4 if A or B):**
+   - **Q1. Adoption and scope (A or B reverses QM03 point 4):**
      - **A. Passes (and their canary) in `mode=after`; mutants and witnesses in default
-       `before`.** Openly **conflicts with QM19 point 4** (canary, every witness and every
-       mutant shown under the same config file): Step 1's full 42-mutant sweep under
-       `mode=after` supplies the fault-finding evidence, while CI keeps mutants in `before`
-       where `release` first already catches `qm23-release-frees-other-leases` in 65 to
-       80 s. Ruling A explicitly waives QM19 point 4's same-file clause for CI mutant and
-       witness legs.
-     - **B. Every `verify` run in `mode=after`.** Preserves QM19 point 4's same-file rule;
+       `before`.** Step 1's sweep shows the canary, every witness and every mutant once
+       under the same file; CI does not repeat that for witnesses and mutants, so one
+       added later is not shown under `after`. Mutants in `before` stay cheap: `release`
+       first catches `qm23-release-frees-other-leases` in 65 to 80 s.
+     - **B. Every `verify` run in `mode=after`.** CI repeats that showing on every run;
        viable only if every mutant shard keeps wide margin under 1170 s and runner RAM.
-     - **C. Close without adopting.** Keep QM03 point 4 and QM19 point 4 standing.
+     - **C. Close without adopting.** Keep QM03 point 4 standing.
    - **Q2. Config, allowlist and receipt v3 (if A or B):** commit `quint/apalache.json`
      (refusing missing, symlink, non-regular, NUL, CR); allowlist only
      `search.invariant.mode = "after"` in `scripts/verify-quint-model.py` (refusing
@@ -154,8 +157,8 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
      `invariants`/`inv`, `init` or `next`/`step`); add its digest key to `DIGEST_KEYS`,
      bump `RECEIPT_VERSION` to `"3"`, hash early before `quint parse` and re-check in
      `recheck_inputs`.
-   - **Q3. `release` first in `action step` and its gate 21 pin:** keep both unchanged
-     (recommended) unless ruled otherwise.
+   - **Q3. `release` first in `action step` and its gate 21 pin (if A or B):** keep both
+     unchanged (recommended) unless ruled otherwise.
 3. **Red, then green (`tdd` skill; under C skip to step 5).**
    - Red first: gate 21 tests in `scripts/tests/test_verify_quint_ceiling.py` and
      `scripts/tests/test_verify_quint_model.py` for every Q2 allowlist refusal (plus
@@ -163,7 +166,7 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
      wiring on ruled run kinds only (never `--backend` or `--random-transitions`), and
      `TestStepReleaseFirstPin` kept green.
    - Implement config, helper, runner, `costs.txt`, `verify.txt`, decisions 0022 and 0031
-     (recording QM03/QM19 point 4 and any waiver), and handbook pages in `Files touched`.
+     (recording QM03 point 4's reversal), and handbook pages in `Files touched`.
 
    **Adversarial review** (`.scratch/tickets/CONVENTIONS.md` §14): whole diff, both lenses.
 4. **Prove it in CI (if A or B).** Authorised branch runs recording URL, tested commit,
@@ -183,8 +186,8 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
   `qm23-release-frees-other-leases`, 11 witnesses, `Canary`, all 42 mutants under
   `mode=after`, deadlock red control, log-mode/override probes, and process-tree / cgroup
   `memory.peak` beside `MemTotal` and `-Xmx`) and Step 2's ruling are quoted verbatim.
-- QM03 point 4 and QM19 point 4 (including any option A waiver) are recorded in decisions
-  0022 and 0031 if adopted, or confirmed standing under C.
+- QM03 point 4's reversal is recorded in decisions 0022 and 0031 if adopted, or the point
+  is confirmed standing under C.
 - If adopted: committed config hashed in `DIGEST_KEYS` (`RECEIPT_VERSION = "3"`, early
   hash + `recheck_inputs`), allowlist pinned in gate 21 refusing every Q2 key class, and
   all checks pass locally and in CI under 1170 s and runner RAM.

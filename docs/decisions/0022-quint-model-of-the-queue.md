@@ -857,11 +857,7 @@ On the current model (`max-steps=5`, three record keys, `max_pull_batch = 2`):
   bound.
 - **What the recipe shows:** `quint/mutants/qm23-release-frees-other-leases.patch` (a
   release freeing every active lease's held records) is caught by
-  `HeldSetStableUntilLeaseEnds` on `pachinko_walk` at five steps. In `quint/pachinko.qnt`,
-  `action step` lists `release` first in its `any` block (pinned by gate 21,
-  [decision 0031](0031-quint-cost-cut-and-ceiling.md)) so its fault is reached before the
-  other actions are checked; the choice reaches the same states with the same verdict in
-  any order.
+  `HeldSetStableUntilLeaseEnds` on `pachinko_walk` at five steps.
 - **What runs by hand showed (on one arm64 Mac; the recipe itself repeats the five-step
   catch, and no gate repeats the others):** at `5d4b9fb`,
   `HeldSetStableUntilLeaseEnds` alone on that patched copy was reported at five steps
