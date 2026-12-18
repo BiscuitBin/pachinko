@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>T71: Distributed Tracing Prior Art Report (Skeleton)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #1b1f23;
+        --muted: #586069;
+        --border: #d0d7de;
+        --surface: #f6f8fa;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0d1117;
+          --fg: #e6edf3;
+          --muted: #8b949e;
+          --border: #30363d;
+          --surface: #161b22;
+        }
+      }
+      body {
+        margin: 0;
+        padding: 1.5rem;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: system-ui, -apple-system, sans-serif;
+        line-height: 1.5;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        max-width: 100%;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th, td {
+        border: 1px solid var(--border);
+        padding: 0.5rem 0.75rem;
+        text-align: left;
+      }
+      cite {
+        font-style: normal;
+        font-size: 0.85em;
+        color: var(--muted);
+      }
+      svg {
+        max-width: 100%;
+        height: auto;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>T71: Distributed Tracing Prior Art Report (Skeleton)</h1>
+      <p>
+        Skeleton file to verify hook acceptance of path, citations, hex trace context,
+        inline SVG, and tables.
+      </p>
+      <p>
+        Sample citation: vendors should propagate at least 512 chars
+        <cite data-src="docs/explanation/prior-art.md:728" data-quote="vendors SHOULD propagate at least 512 chars and MUST truncate whole entries">prior-art:728</cite>.
+      </p>
+      <p>
+        Sample W3C <code>traceparent</code>:
+        <code>00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01</code>.
+      </p>
+      <figure>
+        <svg viewBox="0 0 360 80" width="360" height="80" role="img" aria-label="Publisher to queue to consumer skeleton diagram">
+          <rect x="8" y="20" width="96" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="56" y="45" text-anchor="middle" fill="currentColor" font-size="12">Publisher</text>
+          <line x1="104" y1="40" x2="132" y2="40" stroke="currentColor" stroke-width="1.5"/>
+          <rect x="132" y="20" width="96" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="180" y="45" text-anchor="middle" fill="currentColor" font-size="12">Queue</text>
+          <line x1="228" y1="40" x2="256" y2="40" stroke="currentColor" stroke-width="1.5"/>
+          <rect x="256" y="20" width="96" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="304" y="45" text-anchor="middle" fill="currentColor" font-size="12">Consumer</text>
+        </svg>
+        <figcaption>Skeleton sequence diagram.</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>System</th>
+              <th>Where context travels</th>
+              <th>Citation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Apache Kafka</td>
+              <td>Per-record headers</td>
+              <td><cite data-src="docs/explanation/prior-art.md:757" data-quote="order preserved on produce and consume">prior-art:757</cite></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </body>
+</html>
