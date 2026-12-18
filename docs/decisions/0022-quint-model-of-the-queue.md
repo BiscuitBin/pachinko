@@ -247,6 +247,15 @@ requires: []
 > isolating `qm23-release-frees-other-leases` in its own shard), an unmeasured mutant
 > counts as the dearest mutant row of that instance, and `join --costs` checks both pass
 > and mutant shards against the cost cut.
+>
+> **Note of 2026-12-17 (T67, merge of T60).** The note of 2026-12-15 (T60) describes the
+> positional cut. Under decision 0031's cost cut, appending a property no longer keeps
+> earlier properties in their shards: each `cut` deals every property afresh by its row in
+> `quint/costs.txt`, and T67 added rows for T60's four properties and nine mutants. With
+> those rows, the 51 properties fill 22 pass shards (the dearest sums to 298 s by cost),
+> and the four mutant shards hold 1, 14, 14 and 13 patches, not 11, 11, 10 and 10:
+> `qm23-release-frees-other-leases` sits alone. The counts of 97 runs across 27 receipts
+> (76 runs and 1 receipt whole) stand.
 
 ## Context
 
@@ -511,8 +520,10 @@ with its seconds and a last line with the counts.
   its verdict, the runner re-computes the five fixed digests and — in the whole run, in a
   mutants part and in the join — the digests of the patches that process used and (last)
   the listing of `mutants/`, failing naming the file or directory and writing no receipt
-  or verdict if any changed while the recipe ran. An edit made and undone during a run
-  stays accepted, by ruling. `just verify-quint-join <receipts> [dir]` runs the static
+  or verdict if any changed between its first hash and that recheck; an edit made after
+  the last recheck is not seen, as the header of `scripts/verify-quint.sh` records
+  ([decision 0031](0031-quint-cost-cut-and-ceiling.md)). An edit made and undone during a
+  run stays accepted, by ruling. `just verify-quint-join <receipts> [dir]` runs the static
   checks of the model, the bounds, the costs table and each patch's header and NUL
   check itself — using
   the Quint CLI alone, with neither Apalache nor the evaluator — derives every expected

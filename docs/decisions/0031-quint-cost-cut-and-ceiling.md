@@ -169,9 +169,12 @@ by cost in #112 (Recommended)"`.
 - `scripts/tests/test_verify_quint_ceiling.py` holds the offline standard-library unit
   tests for the ceiling subcommand, `.github/workflows/ci.yml`'s wiring, the cost-aware
   pass and mutant cuts, cost-file refusals, the real tree's property and mutant tables
-  (each instance's patches cut and partitioned as the runner cuts them; the dearest mutant
-  is checked alone only where the table measures every slug and the cut guarantees it, and
-  a fixed fixture proves that a dominant mutant sits alone), version-2 receipts with the
+  (the properties read as the runner reads them, through `just quint parse` and the
+  helper's `lists`, and cut and partitioned for each instance's `pass-shards`, 1 when
+  `quint/verify.txt` gives none; each instance's patches cut and partitioned as the runner
+  cuts them; the dearest mutant is checked alone only where the table measures every slug
+  and the cut guarantees it, and a fixed fixture proves that a dominant mutant sits
+  alone), version-2 receipts with the
   `costs` digest, and gate 21's discovery, beside
   `scripts/tests/test_verify_quint_model.py` (added by QM23 for mutant shards, join
   checks, mid-run digest rechecks and gate 21's test runner guards).

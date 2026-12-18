@@ -1113,7 +1113,7 @@ class RunnerHarnessMixin:
         shells = [sh for sh in ("dash", "bash") if shutil.which(sh)]
         return shells or ["sh"]
 
-    def make_workspace(self, tmp, instances, bounds_map, verify_lines, patch_specs):
+    def make_workspace(self, tmp, instances, bounds_map, verify_lines, patch_specs, mutant_costs=None):
         # Put the workspace under a path with a space so the fake just shim is
         # always exercised with spaces in paths (no interpreter path in shebang).
         root = os.path.join(tmp, "work dir")
@@ -1146,7 +1146,11 @@ class RunnerHarnessMixin:
                 "property UnansweredStepChangesNothing 10",
                 "property Alpha 10",
             ]
-            + [f"mutant {slug} 10" for slug, _inst, _prop in patch_specs],
+            + (
+                [f"mutant {slug} 10" for slug, _inst, _prop in patch_specs]
+                if mutant_costs is None
+                else [f"mutant {slug} {cost}" for slug, cost in sorted(mutant_costs.items())]
+            ),
         )
         for idx, (slug, inst, prop) in enumerate(patch_specs):
             p = os.path.join(mutants_dir, f"{slug}.patch")
@@ -1394,6 +1398,58 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
             reset_hooks(root, env)
             nul1 = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
             self.assert_pre_run_refusal(nul1, verify_log, receipts_dir, "holds a NUL byte")
+
+    def test_runner_runs_the_mutant_cost_cut_not_positions(self):
+        # Skewed costs, so the cost cut (qm03-third alone, then qm01-first and
+        # qm02-second) differs from a cut by position (qm01-first and qm03-third,
+        # then qm02-second): each mutants part, the whole run and the join run the
+        # helper's cut, never the roster by position.
+        inst = "pachinko_walk"
+        patches = [
+            ("qm01-first", inst, "Alpha"),
+            ("qm02-second", inst, "Alpha"),
+            ("qm03-third", inst, "Alpha"),
+        ]
+        shell = self.available_shells()[0]
+
+        def mutant_call(slug):
+            return (f"m/{slug}/quint/pachinko.qnt", inst, 5, [f"mutated {slug}"], ["Alpha"], None)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, model_dir, receipts_dir, verify_log, env = self.make_workspace(
+                tmp,
+                [inst],
+                {inst: 5},
+                [f"{inst} max-steps=5", f"{inst} mutant-shards=2"],
+                patches,
+                mutant_costs={"qm01-first": 10, "qm02-second": 10, "qm03-third": 30},
+            )
+            for part, slugs in (
+                (f"{inst}.mutants-1of2", ["qm03-third"]),
+                (f"{inst}.mutants-2of2", ["qm01-first", "qm02-second"]),
+            ):
+                reset_hooks(root, env)
+                res = self.run_runner(shell, env, "--part", part, receipts_dir, model_dir)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"{len(slugs)} runs; a receipt, not a verdict", res.stdout)
+                self.assert_verify_log_matches(
+                    read_verify_calls(verify_log), [mutant_call(slug) for slug in slugs]
+                )
+            for part in (f"{inst}.pass-1of1", f"{inst}.witnesses"):
+                reset_hooks(root, env)
+                res = self.run_runner(shell, env, "--part", part, receipts_dir, model_dir)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            reset_hooks(root, env)
+            joined = self.run_runner(shell, env, "--join", receipts_dir, model_dir)
+            self.assertEqual(joined.returncode, 0, joined.stdout + joined.stderr)
+
+            reset_hooks(root, env)
+            whole = self.run_runner(shell, env, "--whole", model_dir)
+            self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
+            self.assert_verify_log_matches(
+                read_verify_calls(verify_log)[-3:],
+                [mutant_call("qm03-third"), mutant_call("qm01-first"), mutant_call("qm02-second")],
+            )
 
 
 class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):

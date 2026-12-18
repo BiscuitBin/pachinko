@@ -1,7 +1,8 @@
 """Offline unit tests for T67: Quint job ceiling, cost-aware pass and mutant cuts, and CI wiring.
 
 Run by scripts/check-quint.sh through `just check-quint` using pixi's Python.
-Standard library only.
+Standard library only; the live model is read through `just quint parse`, the
+pinned Quint CLI gate 21 typechecks with, as the runner reads it.
 """
 
 import ast
@@ -88,21 +89,33 @@ def read_lines(path):
         return handle.read().splitlines()
 
 
-def extract_model_properties(path):
-    """Return the model's checked properties in source order (excluding Canary)."""
-    with open(path, encoding="utf-8") as handle:
-        text = handle.read()
-    body = text.split("module pachinko_walk", 1)[0]
-    # Quint parses no definition inside a block comment, so neither does this.
-    body = re.sub(r"/\*.*?\*/", "", body, flags=re.DOTALL)
-    props = []
-    for match in re.finditer(
-        r"^\s*val\s+([A-Z][A-Za-z0-9_]*|effect_[A-Za-z0-9_]+)\s*=", body, re.MULTILINE
-    ):
-        name = match.group(1)
-        if name != "Canary":
-            props.append(name)
-    return props
+def read_model_lists(path):
+    """Return the model's (instances, properties) as the runner reads them.
+
+    `just quint parse`, then the helper's `lists`, so a type annotation, a local
+    `val` or a comment reads as the runner reads it. The pinned Quint CLI is the
+    one gate 21 typechecks with; parse is offline.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        parsed = os.path.join(tmp, "model.json")
+        lists = os.path.join(tmp, "lists")
+        res = subprocess.run(
+            ["just", "quint", "parse", path, f"--out={parsed}"],
+            cwd=REPO_ROOT,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise AssertionError(f"{path} does not parse:\n{res.stdout}{res.stderr}")
+        res = run_helper("lists", parsed, lists)
+        if res.returncode != 0:
+            raise AssertionError(res.stdout)
+        rows = read_lines(lists)
+    instances = [row[len("instance "):] for row in rows if row.startswith("instance ")]
+    properties = [row[len("property "):] for row in rows if row.startswith("property ")]
+    return instances, properties
 
 
 def _strip_inline_comment(value):
@@ -770,36 +783,22 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             self.assertEqual(read_lines(os.path.join(zero_out, "1")), ["m-a", "m-c"])
             self.assertEqual(read_lines(os.path.join(zero_out, "2")), ["m-b", "m-d"])
 
-            # Stale mutant row naming no patch in slugs / --all-slugs is refused
-            stale_costs = os.path.join(tmp, "stale-mutant-costs.txt")
-            write_text(stale_costs, "property Alpha 10\nmutant m-a 20\nmutant m-deleted 15\n")
-            stale_out1 = os.path.join(tmp, "stale-out1")
-            os.mkdir(stale_out1)
-            bad_stale = run_helper(
-                "cut", "--slugs", "--costs", stale_costs, inst_slugs, "2", stale_out1
-            )
-            self.assertEqual(bad_stale.returncode, 1)
-            self.assertNotIn("usage:", bad_stale.stdout)
-            self.assertIn("m-deleted", bad_stale.stdout)
-            self.assertIn("not a mutant patch", bad_stale.stdout)
-
-            stale_out2 = os.path.join(tmp, "stale-out2")
-            os.mkdir(stale_out2)
-            bad_stale_all = run_helper(
-                "cut",
-                "--slugs",
-                "--costs",
-                stale_costs,
-                "--all-slugs",
-                all_slugs,
-                inst_slugs,
-                "2",
-                stale_out2,
-            )
-            self.assertEqual(bad_stale_all.returncode, 1)
-            self.assertNotIn("usage:", bad_stale_all.stdout)
-            self.assertIn("m-deleted", bad_stale_all.stdout)
-            self.assertIn("not a mutant patch", bad_stale_all.stdout)
+            # Stale mutant row naming no patch in slugs / --all-slugs is refused, by
+            # whole slug: `m` (as if m.patch were renamed m-a.patch) is a prefix of
+            # every real slug, and is refused like the unrelated `m-deleted`.
+            for stale in ("m-deleted", "m"):
+                stale_costs = os.path.join(tmp, f"stale-mutant-costs-{stale}.txt")
+                write_text(stale_costs, f"property Alpha 10\nmutant m-a 20\nmutant {stale} 15\n")
+                for label, extra in (("slugs", ()), ("all-slugs", ("--all-slugs", all_slugs))):
+                    stale_out = os.path.join(tmp, f"stale-out-{stale}-{label}")
+                    os.mkdir(stale_out)
+                    bad_stale = run_helper(
+                        "cut", "--slugs", "--costs", stale_costs, *extra, inst_slugs, "2", stale_out
+                    )
+                    self.assertEqual(bad_stale.returncode, 1, f"{stale} with {label}")
+                    self.assertNotIn("usage:", bad_stale.stdout)
+                    self.assertIn(f"{stale} (in {stale_costs} line 3)", bad_stale.stdout)
+                    self.assertIn("not a mutant patch", bad_stale.stdout)
 
     def test_cost_file_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -885,34 +884,104 @@ class TestCostCutAndPropertyCosts(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout)
             self.assertEqual(read_lines(os.path.join(one_dir, "1")), ["Z", "A"])
 
-    def test_model_properties_leave_out_block_comments(self):
+    def test_cost_cut_counts_whole_weights_and_breaks_ties_by_shard_alone(self):
+        # Each case: (names, costs, shards, expected cut), run as property names and
+        # as mutant slugs. A 300 s item outweighs three of 100 s, so a weight capped
+        # at 100 would deal [A, C] and [B, D]. Dealing 5, 4, 3, 1, 1, 1 into two
+        # shards leaves both at 7 before the last item, which goes to the lowest
+        # shard (decision 0031) even though that shard holds more items.
+        cases = (
+            (["A", "B", "C", "D"], [300, 100, 100, 100], 2, [["A"], ["B", "C", "D"]]),
+            (
+                ["U", "V", "W", "X", "Y", "Z"],
+                [5, 4, 3, 1, 1, 1],
+                2,
+                [["U", "X", "Y", "Z"], ["V", "W"]],
+            ),
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            model = os.path.join(tmp, "pachinko.qnt")
-            write_text(model, "  val A = true\n/*\n  val B = true\n*/\n  val C = true\n")
-            self.assertEqual(extract_model_properties(model), ["A", "C"])
+            for idx, (names, costs, shards, expected) in enumerate(cases):
+                for kind in ("property", "mutant"):
+                    if kind == "mutant":
+                        items = ["m-" + name.lower() for name in names]
+                        want = [["m-" + name.lower() for name in shard] for shard in expected]
+                        flags = ("--slugs",)
+                    else:
+                        items, want, flags = names, expected, ()
+                    case_dir = os.path.join(tmp, f"{idx}-{kind}")
+                    out_dir = os.path.join(case_dir, "cut")
+                    os.makedirs(out_dir)
+                    items_file = os.path.join(case_dir, "items")
+                    costs_file = os.path.join(case_dir, "costs.txt")
+                    write_text(items_file, "\n".join(items) + "\n")
+                    write_text(
+                        costs_file,
+                        "".join(f"{kind} {item} {cost}\n" for item, cost in zip(items, costs)),
+                    )
+                    res = run_helper(
+                        "cut", *flags, "--costs", costs_file, items_file, str(shards), out_dir
+                    )
+                    self.assertEqual(res.returncode, 0, res.stdout)
+                    got = [read_lines(os.path.join(out_dir, str(k))) for k in range(1, shards + 1)]
+                    self.assertEqual(got, want, f"case {idx}, {kind}")
 
     def test_real_property_costs_table_cuts_the_real_model(self):
         # No count, cost or sum is pinned: decision 0031 lets a property stay
         # unmeasured, and a re-timed row is not a defect. `cut` itself refuses a
-        # row that names no property of the model.
-        props = extract_model_properties(MODEL_QNT)
+        # row that names no property of the model. The properties and each
+        # instance's pass-shards are read as the runner reads them: Quint's parse
+        # and the helper's `lists`, and at most one `pass-shards` line, else 1.
+        instances, props = read_model_lists(MODEL_QNT)
+        self.assertGreater(len(instances), 0)
         self.assertGreater(len(props), 0)
         with open(BOUNDS, encoding="utf-8") as handle:
-            shards = re.findall(r"(?m)^pachinko_walk pass-shards=([1-9][0-9]*)$", handle.read())
-        self.assertEqual(len(shards), 1)
+            bounds_text = handle.read()
 
         with tempfile.TemporaryDirectory() as tmp:
             props_file = os.path.join(tmp, "props")
-            out_dir = os.path.join(tmp, "cut")
-            os.mkdir(out_dir)
             write_text(props_file, "\n".join(props) + "\n")
+            for inst in instances:
+                found = re.findall(
+                    rf"(?m)^{re.escape(inst)} pass-shards=([1-9][0-9]*)$", bounds_text
+                )
+                self.assertLessEqual(len(found), 1, inst)
+                count = int(found[0]) if found else 1
+                out_dir = os.path.join(tmp, inst + ".cut")
+                os.mkdir(out_dir)
 
-            res = run_helper("cut", "--costs", COSTS_FILE, props_file, shards[0], out_dir)
-            self.assertEqual(res.returncode, 0, res.stdout)
+                res = run_helper("cut", "--costs", COSTS_FILE, props_file, str(count), out_dir)
+                self.assertEqual(res.returncode, 0, res.stdout)
 
-            shard_paths = [os.path.join(out_dir, str(k)) for k in range(1, int(shards[0]) + 1)]
-            part_res = run_helper("partition", props_file, *shard_paths)
-            self.assertEqual(part_res.returncode, 0, part_res.stdout)
+                shard_paths = [os.path.join(out_dir, str(k)) for k in range(1, count + 1)]
+                part_res = run_helper("partition", props_file, *shard_paths)
+                self.assertEqual(part_res.returncode, 0, part_res.stdout)
+
+    def test_model_lists_read_annotated_and_skip_local_vals(self):
+        # An annotated property is a property; a local `val` and a commented one
+        # are not, as Quint's parse and the helper's `lists` read them.
+        with tempfile.TemporaryDirectory() as tmp:
+            model = os.path.join(tmp, "pachinko.qnt")
+            with open(MODEL_QNT, encoding="utf-8") as handle:
+                text = handle.read()
+            # Insert before the line that closes `module pachinko {`: the first line
+            # after it that is exactly `}`.
+            lines = text.split("\n")
+            self.assertEqual(lines.count("module pachinko {"), 1)
+            closing = lines.index("}", lines.index("module pachinko {"))
+            lines[closing:closing] = [
+                "  val AnnotatedProperty: bool = true",
+                "  pure def localHelper(n: int): bool = {",
+                "    val LocalOnly = n > 0",
+                "    LocalOnly",
+                "  }",
+                "  /*",
+                "  val CommentedOut = true",
+                "  */",
+            ]
+            write_text(model, "\n".join(lines))
+            _instances, base_props = read_model_lists(MODEL_QNT)
+            _instances, props = read_model_lists(model)
+            self.assertEqual(props, base_props + ["AnnotatedProperty"])
 
     def test_mutant_cost_cut_puts_a_dominant_mutant_alone(self):
         # A fixed roster in the shape of the 98acde5 table: one mutant dearer than the
@@ -1289,38 +1358,44 @@ class TestReceiptCostsDigestAndJoin(unittest.TestCase):
             self.assertNotIn("usage:", bad_mcut.stdout)
             self.assertIn("cost cut", bad_mcut.stdout)
 
-            # Stale mutant row in costs.txt is refused by join --costs
-            stale_costs = os.path.join(tmp, "stale-join-costs.txt")
-            write_text(
-                stale_costs,
-                "property A 10\n"
-                "property B 100\n"
-                "property C 90\n"
-                "property D 20\n"
-                "mutant m-a 10\n"
-                "mutant m-ghost 50\n",
-            )
-            bad_stale = run_helper(
-                "join",
-                "--costs",
-                stale_costs,
-                fx["receipts_dir"],
-                "quint",
-                fx["digests"],
-                fx["bounds_file"],
-                fx["shards_file"],
-                fx["cut_dir"],
-                fx["m_shards_file"],
-                fx["m_cut_dir"],
-                fx["props_file"],
-                fx["witnesses_file"],
-                fx["mutants_file"],
-                os.path.join(tmp, "join-bad-stale.out"),
-            )
-            self.assertEqual(bad_stale.returncode, 1)
-            self.assertNotIn("usage:", bad_stale.stdout)
-            self.assertIn("m-ghost", bad_stale.stdout)
-            self.assertIn("not a mutant patch", bad_stale.stdout)
+            # Stale mutant row in costs.txt is refused by join --costs, by whole slug:
+            # `m` is a prefix of every real slug, and is refused like `m-ghost`. The
+            # real rows stay, so the stale row is the only fault.
+            for stale in ("m-ghost", "m"):
+                stale_costs = os.path.join(tmp, f"stale-join-costs-{stale}.txt")
+                write_text(
+                    stale_costs,
+                    "property A 10\n"
+                    "property B 100\n"
+                    "property C 90\n"
+                    "property D 20\n"
+                    "mutant m-a 10\n"
+                    "mutant m-b 100\n"
+                    "mutant m-c 90\n"
+                    "mutant m-d 20\n"
+                    f"mutant {stale} 50\n",
+                )
+                bad_stale = run_helper(
+                    "join",
+                    "--costs",
+                    stale_costs,
+                    fx["receipts_dir"],
+                    "quint",
+                    fx["digests"],
+                    fx["bounds_file"],
+                    fx["shards_file"],
+                    fx["cut_dir"],
+                    fx["m_shards_file"],
+                    fx["m_cut_dir"],
+                    fx["props_file"],
+                    fx["witnesses_file"],
+                    fx["mutants_file"],
+                    os.path.join(tmp, f"join-bad-stale-{stale}.out"),
+                )
+                self.assertEqual(bad_stale.returncode, 1, stale)
+                self.assertNotIn("usage:", bad_stale.stdout)
+                self.assertIn(f"{stale} (in {stale_costs} line 9)", bad_stale.stdout)
+                self.assertIn("not a mutant patch", bad_stale.stdout)
 
             # Version-1 receipt (no costs digest line) is refused
             v1_path = os.path.join(fx["receipts_dir"], "pachinko_walk.witnesses.receipt")

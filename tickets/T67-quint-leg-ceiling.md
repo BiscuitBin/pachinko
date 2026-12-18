@@ -736,14 +736,18 @@ That covers all 18 tests in `scripts/tests/test_verify_quint_ceiling.py`, all 22
 `scripts/tests/test_verify_quint_model.py`, all 61 tests in the gate 22 scripts suite, and
 POSIX shell syntax checks on both Quint scripts.
 
-**Run by the manager** (not available in the builder sandbox), each quoted under step 5
-below:
+**Run by the manager** (not available in the builder sandbox):
 
-- `just check-quint` (Quint CLI typecheck + gate 21 runner)
-- `just check-docs`, `just check-agents`, `just check`
+- `just check-quint` (Quint CLI typecheck + gate 21 runner), `just check-docs`,
+  `just check-agents` and `just check`. `just check` runs the other three among its
+  recipes; its run at `f154bee`, in the ticket's Verification block, is quoted under
+  step 5, and `just check-docs` is quoted there too. Neither `just check-quint` nor
+  `just check-agents` is quoted alone.
 - `just verify-quint` (owed because `quint/costs.txt`, `scripts/verify-quint-model.py`
-  and `scripts/verify-quint.sh` changed)
-- Adversarial review and CI check on pull request #112, then set `status: done` again.
+  and `scripts/verify-quint.sh` changed): the whole run at `96b7939`, quoted under step 5.
+- Adversarial review: T67-4 and T67-5, below.
+- CI on pull request #112: run `50187377968`, quoted under step 5. Then `status: done`
+  again.
 
 ### The merge of T60
 
@@ -752,8 +756,9 @@ files, all under `docs/`, took changes from both sides (`git show --cc`). T60 ta
 1 receipt whole, 97 runs and 27 receipts in the CI join.
 
 **The CI run before the merge.** Run
-<https://github.com/BiscuitBin/pachinko/actions/runs/50179084591>, at `f37f7be`: every leg
-green. `mutants-1of4`, the slow mutant alone, took 623 s; the slowest leg was
+<https://github.com/BiscuitBin/pachinko/actions/runs/50179084591>, at head `f37f7be`
+(the checkout logged merge `0f3e14d`, of `f37f7be` into `quint-spec` at `d20656a`): every
+leg green. `mutants-1of4`, the slow mutant alone, took 623 s; the slowest leg was
 `pass-7of22` at 649 s.
 
 **T60's rows.** At `cf32c8a` gate 21 failed, as review finding B01 below predicted: with
@@ -816,6 +821,40 @@ new join test failed on the first mutation, the whole-run test on the second, an
 fixture and live-tree tests on a `cost_cut` that deals cheapest first. The live-tree test
 still refuses a stale `mutant` row.
 
+### Closing review (T67-5)
+
+- **Reviewer.** Codex with `-m gpt-6.2-sol`, read-only, both lenses in one run, over
+  `f37f7be..44ac089`.
+- **Triage and fixes.** One separate subagent, neither the reviewer nor the builder, triaged
+  every finding and then applied the fixes as the only writer. It changed only
+  `scripts/tests/`, `docs/` and this ticket, none of them an input of the local
+  verification at `96b7939`. The findings are in `ai_tmp/review/T67-5/last-both.md`, the
+  verdicts in `ai_tmp/review/T67-5/verdicts.md`.
+- **Counts.** 8 findings, all valid, none high. 6 are fixed and C04 in part (its
+  commit-headed `just check` quote is the manager's); C03 waits on the maintainer.
+
+| Finding | Verdict | Reason | Outcome |
+| --- | --- | --- | --- |
+| B01 | valid, medium | The live property test read the model by regex: it missed `val PocketKeyValid: bool = …` and so failed a valid tree, counted a local `val` as a property and so passed a stale row the runner refuses, and required a `pass-shards` line the runner defaults to 1. | Fixed: the test reads the model as the runner does, through `just quint parse` and the helper's `lists`, and cuts each instance at its `pass-shards`, 1 when none is given. A test holds that an annotated property counts and a local or commented `val` does not. The regex reader and its block-comment test are gone. Decision 0031 says so |
+| B02 | valid, medium | Every runner fixture gave each mutant 10 s, where the cost cut and a cut by position agree, so a runner that ran each mutants shard by roster position passed every test. | Fixed: `make_workspace` takes mutant costs, and a runner test with skewed costs holds each mutants part, the join and the whole run to the helper's cut |
+| B03 | valid, medium | A cap on property weights at 100 s, and a tie on equal load broken toward the shard with fewer items, passed every test; decision 0031 sends the tie to the lowest shard. | Fixed: a test cuts a 300 s item against three of 100 s, and 5, 4, 3, 1, 1, 1 into two shards, as properties and as mutants |
+| B04 | valid, low | Both stale-row fixtures named slugs unrelated to any patch, so matching rows by prefix passed. | Fixed: both the `cut` and the `join` fixtures also refuse a row `m`, a prefix of every real slug |
+| C01 | valid, low | Decision 0022's dated T60 note gives the positional cut's shard positions and 11/11/10/10 mutants, where the cost cut gives 1/14/14/13. | Fixed: a dated note of 2026-12-17 says what holds now; the T60 note stays as written |
+| C02 | valid, low | Decision 0022's recipe section still promised to refuse any change made while the recipe ran, the wording T67-4 C03 fixed elsewhere. | Fixed: it names the window, as decision 0031 and the runner's header do |
+| C03 | valid, medium | Failure propagation to `check` was shown by the negative control at 26 legs (`8c2829e`); at 27 legs only positive runs have been seen. The checked-in aggregate's `run: exit 1` propagates a failure; the reviewer showed that `exit 0` there would pass the workflow test. | Open: a new negative-control run needs the maintainer's authorisation. Recorded under Open points |
+| C04 | valid, low | The pull request runs named heads, not the merges they tested; the open points gave `86e7c88` for both step-4 runs; step 5 claimed quotes it did not hold. | Fixed in part: both runs name their checkout merges, the open points name `8c2829e`, and the manager's list says where each item is quoted. The `just check` after these fixes is the manager's to quote |
+
+Each of B01 to B04's escapes was reproduced on a scratch copy of `44ac089` before the fix.
+The old live property test failed a model with `val PocketKeyValid: bool =` and a
+`quint/verify.txt` with no `pass-shards` line, both valid, and passed a stale
+`property Ghost` row hidden by a local `val Ghost`, which the runner's `cut` refuses. A runner
+that ran each mutants shard by roster position, a helper that capped property weights at
+100 s, one that broke equal loads toward the shard with fewer items, and prefix matching of
+`mutant` rows in `cut` and in `join` each passed all 43 tests (a cap inside `cost_cut` on
+both kinds was already caught by the live mutant test). After the fix the new property test
+passes the two valid trees and fails the stale row, and each mutation fails a new or
+tightened test. Gate 21 now runs 45 helper tests.
+
 ### Verification output (step 5)
 
 **The whole local verification**, at `96b7939` on 2026-12-17 (15:55 to 17:22), from a
@@ -846,7 +885,8 @@ The later commits change only this ticket and `tickets/README.md`, so the Verifi
 block's `just quint-needed tree 96b7939` stands for them.
 
 **The pull request's CI at `96b7939`.** Run
-<https://github.com/BiscuitBin/pachinko/actions/runs/50187377968>: all 27 Quint legs, the
+<https://github.com/BiscuitBin/pachinko/actions/runs/50187377968>, at head `96b7939` (the
+checkout logged merge `8a2303d`, of `96b7939` into `quint-spec` at `9b03cbe`): all 27 Quint legs, the
 `quint` join and `check` green. The slowest leg was `mutants-1of4`, the slow mutant alone,
 at 708 s (693 s in its verify step), 462 s under the 1170 s ceiling; before the mutant cut
 its shard took 720 to 1354 s. The next were `pass-5of22` (618 s), `pass-3of22` (616 s) and
@@ -867,12 +907,16 @@ exit 0
 exit 0 (must print nothing)
 ```
 
-`git status --short` printed nothing above its exit line. The only later commit quotes this
-block in this ticket, and `just check` ran again on it before the push. The same block ran at
+`git status --short` printed nothing above its exit line. The later commit, `44ac089`,
+changes only this ticket. Review T67-5's fixes change only `scripts/tests/`, `docs/` and
+this ticket (`scripts/tests/**` is `defer-to-ci` in `scripts/quint-local-paths.txt`, and
+`docs/**` and `tickets/**` are CI-exempt, so none is an input of the local verification);
+`just check` ran on each before its push. The same block ran at
 `d7821e6` on 2026-12-16, against the run at `98acde5`, and passed.
 
-**One part on the merged scripts.** `just verify-quint-part pachinko_walk.mutants-4of4`, also at
-`d7821e6`, caught its 8 mutants and wrote a version-2 receipt with five digests. The join over
+**One part on the merged scripts.** `just verify-quint-part pachinko_walk.mutants-4of4` ran at
+`d7821e6` on 2026-12-16, under the positional mutant cut, before mutants were cut by cost.
+It caught its 8 mutants and wrote a version-2 receipt with five digests. The join over
 that one receipt refused, as it should: `no receipt for pachinko_walk.pass-1of22`.
 
 ```text
@@ -895,9 +939,12 @@ verify-quint: quint: part pachinko_walk.mutants-4of4 done in 172 s: 8 runs; a re
 T56 left `pass-shards=22` as it was and cut the mutants into three shards, which QM23
 made four (27 legs), so there is no `mutants-1of1` leg; Stop 1 ruled the cut (Q3).
 
-Step 4's CI runs tested `86e7c88`, before QM23 and T68 were merged in. The pull request's
-runs are the first over the merged scripts and the 27 legs; run `50187377968` at `96b7939`
-is quoted under step 5.
+Step 4's CI runs, both dispatches, tested their heads: the positive run `86e7c88`, and the
+negative control `8c2829e` (`86e7c88` with the limit lowered to 500 s), before QM23 and T68
+were merged in. The pull request's runs are the first over the merged scripts and the 27
+legs; run `50187377968` at `96b7939` is quoted under step 5. A failing leg's effect on
+`check` has been shown at 26 legs only (the negative control); at 27 legs only the
+positive run has been seen (review T67-5, C03).
 
 `qm23-release-frees-other-leases` took 368 to 386 s locally on T60's model against its
 339 s row. Nothing in today's cut turns on it; a later re-timing of `quint/costs.txt` may
