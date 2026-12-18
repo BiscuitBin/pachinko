@@ -54,7 +54,7 @@ new research, no code and no specification change.
 | `.scratch/tickets/T71-review-tracing-research.md` | ticket | Brief, reviews, maintainer decision, hand-back and `status:` |
 | `.scratch/tickets/T70-trace-context-propagation.md`, `.scratch/tickets/README.md` | shared, own lines | `T71` `done`; `T70` revised to match an adopted design, or deferred/dropped |
 | `docs/decisions/0033-distributed-tracing-context-propagation.md`, `docs/explanation/distributed-tracing.md`, `docs/decisions/README.md`, `docs/manifest.yml`, `docs/README.md` | shared, own lines, conditional | Written and registered only if Stop 1 asks for a decision record or explanation page (`0033` if still free on a fresh fetch) |
-| `.scratch/tickets/T71-report/index.html` | new, review aid (plan delta 2026-12-17) | Self-contained HTML visual report of `T69`'s prior-art patterns, standards, options A–E and the maintainer's leaning for Stop 1 (removal vs retention decided inside Stop 1 question 3; recommended not to keep in the merged change) |
+| `.scratch/tickets/T71-report/index.html` | new, review aid (plan delta 2026-12-17) | Self-contained HTML visual report of `T69`'s prior-art patterns, standards, options A–E and the maintainer's leaning for Stop 1 (the manager adds "does the report stay?" to Stop 1 question 3; recommended not to keep it in the merged change) |
 
 ## Steps
 
@@ -194,157 +194,152 @@ exit "$fail"
   for `1bdc169`, `1bdc169:docs/explanation/distributed-tracing.md`,
   `1bdc169:docs/decisions/0033-distributed-tracing-context-propagation.md` and
   `46b28f1a0420888a6dcb4c06c725b4b7120fc622` (`origin/spike/t69-trace-propagation`, never
-  merged). Decision number `0033` is still free on `6bde9f7` (`docs/decisions/README.md`
-  reserves `0033` for `T69`; next free number is `0037`).
+  merged). Decision number `0033` is still free on `6bde9f7`
+  (`docs/decisions/README.md:127-128` reserves the number for `T69` and names `0037` as the
+  next decision).
 - **Plan delta (2026-12-17):** the maintainer asked for a self-contained HTML visual report
-  of the prior-art patterns and options at `.scratch/tickets/T71-report/index.html` ahead of
-  Stop 1. Added that path to `## Files touched` above; Stop 1 question 3 will decide whether
-  the report stays in the merged change (recommended: do not keep it in the merged change).
+  at `.scratch/tickets/T71-report/index.html` ahead of Stop 1. Added that path to
+  `## Files touched` above; because the ticket's question 3 does not mention the report,
+  the manager adds "does the report stay?" to Stop 1 question 3 (recommended: do not keep
+  it in the merged change).
 
-### Step 4 — Review brief
+### Step 4 — Review brief (revised after `T71-1`)
 
-Full visual breakdown with line-level citations, the 15-system and 6-standard matrices,
-sequence diagrams and option comparisons: `.scratch/tickets/T71-report/index.html`.
+Visual report with line-level citations, fixed 15-system and 6-standard matrices, sequence
+diagrams and lifecycle cards: `.scratch/tickets/T71-report/index.html`.
 
 #### What the research found (`docs/explanation/prior-art.md`, read 2026-12-11)
 
-- **Six standards:** `W3C Trace Context` (Level 1 Recommendation; Level 2 CR Draft) is the
-  sole stable wire format (`55`-byte version `00` `traceparent` plus optional `tracestate`;
-  Section 7.2 warns naive `sampled=1` trust on public APIs invites DoS). `W3C Baggage` (CR
-  Snapshot; up to `8,192` B / `64` members) is same-trust-boundary only and may carry PII.
-  `W3C Trace Context AMQP` and `MQTT` were abandoned on 2025-11-04 (`"DO NOT USE"`).
-  `OpenTelemetry messaging semantic conventions` (`Development`; `Trace SDK` `LinkCountLimit=128`
-  and `ParentBased(root=AlwaysOn)` are `Stable`) separate per-item creation context from
-  transport hops and default to span links; required/recommended attribute names were not
-  recorded. `CloudEvents` distributed-tracing extension (unversioned) reinforces separating
-  starting-trace `ce-traceparent` from per-hop HTTP `traceparent`.
-- **Fifteen split queues and brokers (`9` `Second reader`, `12` `One reader` across all 21
-  rows; nothing external installed or run):**
-  - `0 / 15` enable OpenTelemetry client spans by default.
-  - `1 / 15` found emitting server/broker OTel spans (`Temporal`, off by default; Google
-    Cloud Pub/Sub managed service `not verified`; Azure Service Bus managed service
-    `not found`). `NATS JetStream` (`ADR-41`, no longer mutating `traceparent` since
-    `v2.14.0`) and `AWS SNS` Active Tracing emit opt-in non-OTel server traces.
-  - `4 / 15` are carrier-only (`Apache Kafka`, `Celery`, `Sidekiq`, `Oban`); `8 / 15` have
-    opt-in official client OTel (`6 / 15` with messaging propagation shown; `NATS .NET`
-    propagation `not verified`, `go-redis` emits command/dial spans only); `9 / 15` have
-    separate contrib (`RabbitMQ AMQP 1.0` `not verified`); `7 / 15` have non-OTel tracing.
-  - Every system with end-to-end propagation stores trace context in a slot kept apart from
-    the application body (`Redis Streams` is the exception, with flat field-value entries
-    and no official entry propagation found). No paid/Pro edition read (`BullMQ Pro`,
-    `River Pro`, `Oban Pro`, `Sidekiq Pro/Enterprise`) added a separate proprietary tracing
-    backend.
-  - Batch and redelivery linking details were recorded only where cited sources stated them
-    (`River`, `Celery`, `Sidekiq`, `Oban`, `AWS SQS` `SendMessageBatch`), leaving most rows
-    `not recorded` on that axis.
+- **Six standards:** `W3C Trace Context` (Level 1 Recommendation; Level 2 CR) is the sole stable
+  format: version `00` `traceparent` is 55 ASCII chars (52 lowercase hex digits, 3 hyphens;
+  version `ff` and all-zero IDs forbidden) + optional `tracestate`; receivers MUST ignore
+  invalid `traceparent` and discard `tracestate`; Section 7.2 warns naive `sampled=1` trust
+  on public APIs invites DoS. `W3C Baggage` (CR Snapshot) sets a propagation minimum of
+  `64` list-members / `8,192` B (not a cap), stripped or kept free of sensitive data across
+  trust boundaries. `W3C AMQP` & `MQTT` drafts were abandoned 2025-11-04 (`"DO NOT USE"`).
+  `OpenTelemetry messaging semantic conventions` (`Development`; Trace SDK
+  `LinkCountLimit=128` & `ParentBased(root=AlwaysOn)` are `Stable`, logging at most once
+  per span on drops) separate creation context from hops, default to links (`settle` MAY
+  link), and left attribute names unrecorded. `CloudEvents` (unversioned) separates
+  `ce-traceparent` or the chosen event format's envelope (JSON being one) from HTTP hops.
+- **Fifteen split queues/brokers (`9` `Second reader`, `12` `One reader` across 21 rows;
+  nothing external run; absence means *not found*, not absent):** `0 / 15` default-on OTel
+  clients found (`Google Cloud Pub/Sub` Java default `not verified`); `1 / 15` OTel server
+  found (`Temporal`, off by default; Pub/Sub managed `not verified`, Azure Service Bus
+  `not found`); `NATS` (`ADR-41`, stopped mutating `traceparent` in `v2.14.0`) and `AWS SNS`
+  Active Tracing (with X-Ray permission) emit opt-in non-OTel server traces. `4 / 15`
+  carrier-only (`Kafka`, `Celery`, `Sidekiq`, `Oban`, excluding `(b)/(c)/(d)/(f)` only);
+  `8 / 15` opt-in official client OTel (`6 / 15` with messaging propagation shown; `NATS .NET`
+  not verified, `go-redis` command/dial only); `9 / 15` contrib (`RabbitMQ AMQP 1.0`
+  `not verified`); `7 / 15` non-OTel. Every end-to-end system separates carrier from body
+  (`Redis Streams` has flat entries, no official entry propagation found; no body-wrapping
+  precedent found). No separate proprietary backend was found on pages read for `BullMQ`,
+  `River`, `Oban` or `Sidekiq` Pro/Enterprise. Broker context reading is unestablished for
+  most rows (`SQS` documents an X-Ray format, invalid handling unrecorded; `NATS` can
+  trigger on sampled bit; `SNS` passes X-Ray through), and batch/redelivery linking is
+  mostly unrecorded.
 
 #### What the spike did and did not show (`spike/t69-trace-propagation`, `b750c55..46b28f1`)
 
-- **Showed:** Option C end-to-end propagation across `pachinko`'s HTTP router and owner task
-  with zero edits to `crates/pachinko/src/actor.rs`, zero new `libpachinko` dependencies or
-  effect traits, and zero new runtime dependencies (`opentelemetry 0.31.0` and
-  `opentelemetry_sdk 0.31.0` dev-only in `crates/pachinko`, pulling a duplicate
-  `getrandom 0.3.4` beside `0.4.3`). Separate publisher/consumer `InMemorySpanExporter` runs
-  asserted publish-pull-ack, queued supersede, `DeferBehindHeldVersion` isolation (`O_A`
-  held vs `O_B` deferred across pull and lease read), release redelivery (one unchanged
-  origin, two linked processing spans), mixed-context batch publish/pull, no-context
-  control, HTTP-header non-fallback, and W3C-invalid `400` after `413 payload_too_large`.
-- **Did not show:** production throughput or RSS overhead (Decision `0019` unmeasured); shed
-  and dead-letter retention (`K12`, never exercised); superseding an already-deferred
-  version while held or untraced winners across all three paths (`K14`); future-version
-  `traceparent` (`01`–`fe`), `> 128` batch origins, or array / `"tracestate": null`
-  rejection (`M01`); nor linked batch `send` (`CLIENT`) or transport-timing spans (`M12`).
-  Also exposed `PocketRecords` 5-argument clippy friction (`K15`) and
-  `opentelemetry_sdk 0.31.0`'s stricter extraction (`K05`: version-`00` flags `> 02` drop
-  the whole context; `tracestate` parse errors drop vendor state while preserving
-  `trace_id`/`span_id`).
+- **Showed:** Option C across HTTP and owner task with zero edits to `actor.rs`, zero new
+  `libpachinko` deps/traits, and zero new runtime deps (dev-only `opentelemetry` /
+  `opentelemetry_sdk 0.31.0` pulled duplicate `getrandom 0.3.4` beside `0.4.3`), asserting
+  publish-pull-ack, queued supersede, first deferral + lease read, release redelivery,
+  mixed `k1`/`k3` batch + separate HTTP hop, no-context control, and W3C-invalid `400`
+  after `413 payload_too_large`.
+- **Did not show:** throughput/RSS (any throughput claim is an inference from Decision
+  `0019`'s logging measurement, not spans), shed retention (`K12`), lapse, superseding an
+  already-deferred version while A is held (`K14`), untraced winner over traced loser
+  (`K14`), `equal_rank` batch row, future versions (`01`–`fe`), array / `"tracestate": null`
+  refusal (`M01`), or linked batch `send` / transport-timing spans (`M12`). Surfaced `K15`
+  (`PocketRecords` default `*_with_trace` methods silently discarding context), Lesson 3
+  (5-argument clippy limit), `K06` (ambient-context fallback on malformed reply), and `K05`
+  (`opentelemetry_sdk 0.31.0` drops whole context on v00 flags `> 02` and vendor state on
+  `tracestate` parse errors).
 
-#### Options A–E, the maintainer's leaning, and what each costs
+#### Options A–E, Nothing Now, and what each costs
+
+On an unauthenticated API, every origin is caller-asserted regardless of validation, and
+memory stays unbounded under `NeverRefusedForCapacity` across C, Lean C and B (~541 MiB raw
+at 1M live 567 B versions). Shed choices: both fields (`567`/`640` B max), `traceparent`
+only (`55`/`128` B, cuts shed bytes ~90%/~80%, keeps trace lookup), or drop (`0` B, loses
+dead-letter diagnosis).
 
 | Option | One-line summary | Cost |
 | --- | --- | --- |
-| **A — None** | Callers wrap trace context inside opaque base64 `payload`. | Zero repo changes; consumes `--max-payload-bytes`, forces a custom cross-language envelope codec, hides trace IDs from future shed inspection. |
-| **B — Bounded metadata map** | Optional per-version `metadata: map<string, string>`, no broker spans. | Full cross-layer change (spec, Quint, `libpachinko`, `double/`, HTTP, catalog, docs); zero new crates; opens general caller metadata on an unauthenticated API under `NeverRefusedForCapacity` (reserved keys, larger caps, baggage/PII risk). |
-| **C — Structured W3C `trace_context`** | Optional per-version JSON `{traceparent, tracestate}`, W3C-validated (`400`), retained on shed, no broker spans. | Same cross-layer footprint as B plus W3C validator (`thiserror`) and `Version` struct in `libpachinko`; zero new crates or effect traits; W3C-only; no pachinko-internal spans. |
-| **Lean / Opaque C** *(closest faithful match to leaning)* | Same two optional per-version strings (`traceparent`, `tracestate`) stored uninterpreted within byte/header-safe ASCII caps (optional drop on shed), no broker spans. | Same spec/Quint/library/double/HTTP field footprint as C, minus the W3C grammar parser (and minus shed fields if dropped); loses publish-time `400` feedback on malformed context (W3C consumers drop invalid values silently). |
-| **D — C + service spans now** | Option C plus opt-in pachinko HTTP/queue OTel spans (**D1** service-only from pure outcomes; **D2** new `libpachinko` effect trait). | Option C plus OTel/OTLP crates (`getrandom` duplication), CLI flags, hot-path/sampling DoS surface on an unauthenticated API, Decision `0019` benchmark; D2 also requires Decision `0003`/`0008` bans and fixture. |
-| **E — C + pluggable hook** *(found by research)* | Option C carrier first; opt-in D1 spans later behind Cargo feature + runtime flag (**E1**) or service observer trait (**E2**). | Option C cost now; future separate decision adds feature-matrix CI work, lockfile OTel crates and benchmark gate. |
-| **Literal single ID** *(literal reading of leaning)* | Carry only a bare trace ID or bare span ID per version, no broker spans. | Nearly Option C's cross-layer footprint, while breaking standard W3C / OpenTelemetry propagation (consumers cannot build a span link or parent from one ID alone). |
+| **Nothing now** *(baseline)* | Defer or decline tracing; asks nothing of clients. | Zero repo, wire, dependency or memory cost; no queue-level trace propagation today (optional `trace_context` can be added later). |
+| **A — Inside `payload`** | Opt-in callers wrap context inside base64 `payload` (CloudEvents JSON already exists). | Zero repo changes; opt-in callers pay `--max-payload-bytes` space and envelope handling; shed reads cannot see trace IDs. |
+| **B — Metadata map** | Bounded per-version `metadata: map<string, string>`, no broker spans. | Full cross-layer change, 0 new crates; opens general caller metadata on an unauthenticated API (reserved prefixes, larger caps, baggage/PII risk). |
+| **C — W3C `trace_context`** *(single #1 if MVP wants links)* | Per-version JSON `{traceparent, tracestate}`, shape checked before `413` and W3C syntax/caps after (`400`), no broker spans. | Full cross-layer change + W3C validator (`thiserror`), 0 new crates/traits; **one bad tracing field refuses a whole batch** (`1bdc169` also weighed **drop-to-none**, avoiding blocked work at the cost of silent bug hiding); carries what a standard propagator needs (consumer's SDK still decides). |
+| **Lean / Opaque C** *(#2; closest transport form of leaning)* | Same two per-version strings uninterpreted within proposed Stop 1 bounds (`traceparent` <= 128 B `0x20`–`0x7E` no tab; optional `tracestate` <= 512 B `0x20`–`0x7E` + `0x09`), no broker spans. | Same field footprint minus W3C grammar parser; shape/cap errors still answer `400`; malformed strings reach consumers, which must extract against an empty context or risk `K06` ambient-span corruption or panics. |
+| **D — C + service spans** | Option C + opt-in Pachinko OTel spans (**D1** service-only from pure outcomes; **D2** new `libpachinko` effect trait). | Option C + OTel crates (`getrandom` duplication), CLI flags, unauthenticated sampling DoS surface, Decision `0019` benchmark. D2 is allowed by `AGENTS.md` invariant 2, but adds a decision, fake, adapter, ban fixture, coupling and a call in the owner's serialized path. |
+| **E — C + pluggable hook** | Identical to C for MVP until a feature exists; later adds D1 behind Cargo feature + flag (**E1**) or observer trait (**E2**). | Option C cost now; once E1's feature exists, carries CI feature-matrix and lockfile OTel-crate cost even when disabled. |
+| **Bare single ID** *(literal reading of leaning)* | One bare trace ID or span ID per version, no broker spans. | Nearly C's footprint. Supports "find every span of this trace" lookup (beside A / below C), not span links (below A; `(trace_id, span_id)` is minimum and W3C `traceparent` is its standard encoding). |
 
 #### Verdict on the maintainer's leaning
 
-Maintainer leaning ahead of Stop 1 (non-binding input): *"For the MVP, I'm especially
-interested in mostly treating Pachinko as a transport, and therefore I suspect we may simply
-just transmit and carry through the necessary correlation ID, i.e., the otel trace or span
-ID."*
+Maintainer leaning (non-binding): *"For the MVP, I'm especially interested in mostly
+treating Pachinko as a transport, and therefore I suspect we may simply just transmit and
+carry through the necessary correlation ID, i.e., the otel trace or span ID."*
 
-- **Transport carry-through, no broker spans — strong match:** aligns with prior art
-  (`0 / 15` default-on OTel clients; `1 / 15` server OTel spans, off by default; every
-  end-to-end system separates context from payload) and protects `libpachinko` purity and
-  owner-task throughput.
-- **One bare ID ("trace or span ID" alone) — insufficient for OTel:** standard W3C Trace
-  Context / OpenTelemetry span linking requires all four fields of `traceparent`
-  (`version-trace_id-parent_id-trace_flags`, `55` B for v00; all-zero IDs forbidden) plus
-  optional `tracestate`. Neither a trace ID alone nor a span ID alone builds a valid remote
-  `SpanContext`.
-- **HTTP `traceparent` header alone — insufficient:** proxies rewrite per-hop headers,
-  `POST /records` batches up to `1,000` rows from mixed or absent origins, and pull/lease
-  replies return many records in one JSON response.
-- **Specification minimalism:** `payload` and `held_payload` already follow every version
-  path in `docs/specs/pachinko.allium` and `quint/pachinko.qnt`, so optional fields beside
-  them are mechanical. Option A is the only zero-change option across the whole repository;
-  packing a separate HTTP JSON field into opaque `Payload` inside `crates/pachinko` alone
-  skips spec/Quint/`libpachinko`/`double/` edits only by hiding wire behaviour from
-  `pachinko.allium` (invariant 1) and leaking binary framing into `libpachinko::Payload`.
-- **Merit ranking (effort stated as cost, never the reason):** **1. Option C** (with
-  **Lean/Opaque C** right beside it, and **Option E1** preserved as an additive future path)
-  -> **2. Option B** -> **3. Option A** -> **4. Option D** (D1 over D2); **bare single ID**
-  ranks below Option A on OTel interoperability.
+- **Transport carry-through, no broker spans:** matches prior art (`0 / 15` default-on OTel
+  clients found; `1 / 15` OTel server found, off by default; every end-to-end system
+  separates carrier from body; broker reads unestablished for most rows).
+- **Bare ID vs W3C `traceparent` + `tracestate`:** confirm at Stop 1 which MVP outcome is
+  wanted — trace-ID lookup only (bare trace ID works) vs standard OTel span links (needs
+  `traceparent` + optional `tracestate`; consumer's SDK still decides).
+- **Strict C vs Lean C vs Drop-to-None (one first choice):** **Option C (strict `400`)** is
+  the single first choice if MVP wants OTel links: it catches caller bugs early and keeps
+  malformed strings away from consumers (`K06`), weighed against its real cost (one bad
+  optional tracing field rejects a whole batch, against W3C's ignore-invalid rule). If
+  tracing must never block real work, **C with drop-to-none** protects consumers better
+  than **Lean C** (#2). **Nothing now** is the clean zero-change baseline if tracing waits.
+- **Wire, lifecycle and spec minimalism:** HTTP `traceparent` fails alone (proxies rewrite
+  hops; `POST /records` defaults to `1,000` rows, not a hard max; pull and uncapped lease
+  reads return many records; trace bytes sit outside `--max-payload-bytes` and inside
+  `--max-body-bytes`; a `200` lease read does not prove a lost pull took effect). Requeue
+  keeps `O_A` only when unsettled with no deferred successor; T69's draft client link
+  policy (not Pachinko behaviour today) merges only matching origin + per-row attributes,
+  caps in order and counts drops while per-record `process` still links. In
+  `pachinko.allium`, fields alone are not enough — publish, defer, supersede (including
+  A held / B deferred / C replaces B), lease-end, both pull paths, `Consuming`,
+  `HeldCopiesAgree`, `OldestSlotNewestPayload` and `HeldSetStableUntilLeaseEnds` must bind
+  origin to the version (alternative inference `(iii)` declares composite opaque version
+  content at `pachinko.allium:85` so existing rules carry both, trading away separate
+  `plan-spec` trace obligations and per-field shed rules). **`quint/pachinko.qnt:38-54`
+  lacks** `QM06`–`QM09` (ack/nack/dead letters, deferral/held supersede, lapse, decay), so
+  Quint proves nothing about held-A / deferred-B today.
 
 #### Earlier 2026-12-12 and 2026-12-15 answers (non-binding input)
 
-Withdrawn from settled status on 2026-12-15 and presented only as input to Stop 1:
-
-- **2026-12-12 (Stop 4 of `T69`):** Option C now (future spans = separate E1 decision);
-  per-version attachment retaining both `traceparent` and `tracestate` on shed; six worked
-  cases and batch link-truncation policy adopted as written; JSON-only origin, `400` on
-  malformed, ignore HTTP trace headers, no W3C Baggage; verbatim storage with local caps
-  (`55` B v00, `128` B future, `512` B / `32` members `tracestate`); route `400` after
-  `413 payload_too_large` with no new spec refusal and uncapped lease read; write Decision
-  `0033` and one vertical `T70` after `T60`.
-- **2026-12-15 (`T69-2` review):** refuse explicit `"tracestate": null` with
-  `400 bad_request` at deserialisation; accept only header-safe ASCII (`0x20`–`0x7E` and
-  `0x09`) after `-` in future-version `traceparent` suffixes.
+- **2026-12-12 (T69 Stop 4):** Option C now (future spans = E1); per-version + retain both
+  on shed; 6 worked cases + draft batch link policy; JSON-only, `400` malformed, ignore
+  HTTP headers, no Baggage; verbatim + caps (`55` B v00, `128` B future, `512` B / `32`
+  members `tracestate`); route `400` after `413`, no spec refusal, uncapped lease read;
+  write Decision `0033`; one vertical `T70` after `T60` (`T71` unused).
+- **2026-12-15 (`T69-2`):** refuse `"tracestate": null` (`400` at deserialisation);
+  header-safe ASCII (`0x20`–`0x7E`, `0x09`) only in future `traceparent` suffixes.
 
 #### What is stale since `T69` (`9fd59fc..6bde9f7`; listed only, `T70` not edited yet)
 
-- **`T60` (now `done`, Decision `0030`):** `PUT /records/{*name}`, `InvalidRecordName` and
-  `pocket_key` on `ack`/`nack` are landed; `docs/reference/http-api.md` settles both the
-  6-step `PUT` order and the 6-row `POST /records` precheck table. `T70` still treats `T60`
-  as pending, cites `docs/reference/testing.md` as up to `S115` (now up to `S117`, `115`
-  rows), and hardcodes `--test http` for `T60`'s multi-segment `PUT` test (which landed in
-  `crates/pachinko/tests/record_names.rs`). `1bdc169` texts also still treat `T60` (and
-  `T52` in `distributed-tracing.md`) as pending and say `T71` is unused.
-- **`T72` (now `done`):** `crates/pachinko/src/http.rs` (`JsonObject<T>`) and
-  `src/http/batch.rs` now refuse every non-object JSON body and batch row (including
-  positional arrays) with `400 bad_request`. `T70`'s Open detail 5 and its passages on
-  existing positional-array acceptance on `PublishBody` / `BatchRow` are stale and already
-  answered (`TraceContextWire` itself can reuse `JsonObject` plus explicit
-  `"tracestate": null` refusal).
-- **`T67` (now `done`, Decision `0031`) and `QM23` (now `done`, `T81` open):**
-  `quint/verify.txt` now sets `mutant-shards=4` (27 CI legs in `.github/workflows/ci.yml`,
-  not `mutant-shards=3` / 26 legs as `T70` says), shards are cut by measured cost from
-  `quint/costs.txt` with format-v2 receipts and a 1170 s CI leg ceiling, and `T81` tracks
-  `qm23-release-frees-other-leases`'s CI margin.
-- **`T68` (now `done`, Decision `0028` amended):** `just quint-needed` is landed (`T68`
-  updated `T70`'s shell fences, while `T70`'s prose still lists `T68` as `todo`).
-- **`T78` (now `done`):** landed whole-number config checks in `double/pachinko_double/`.
-- **`T87` (now `done`, Decision `0036`):** moved tickets to `.scratch/tickets/` (already
-  reflected in `T70`/`T71`; withdrawn `1bdc169` blobs still cite `tickets/`).
+- **`T60` (`done`, Decision `0030`) & `T72` (`done`):** `PUT /records/{*name}`,
+  `InvalidRecordName`, `pocket_key` on `ack`/`nack` (`docs/reference/http-api.md`),
+  `tests/record_names.rs` (not `--test http`), catalog `S117` (`115` rows), and
+  `JsonObject<T>` refusing positional arrays (answering `T70` Open detail 5) all landed.
+  `T70` and `1bdc169` still treat `T60` (and `T52` in `distributed-tracing.md`) as pending
+  and say `T71` is unused.
+- **`T67` (`done`, Decision `0031`), `QM23` (`done`, `T81` open), `T68` (`done`, Decision
+  `0028` amended), `T78` (`done`) & `T87` (`done`, Decision `0036`):** `quint/verify.txt`
+  sets `mutant-shards=4` (27 CI legs, not `3`/26), cut by `quint/costs.txt` under 1170 s
+  (`T81` tracks `qm23`'s margin); `just quint-needed` landed (`T70` prose still calls `T68`
+  `todo`); `T78` landed double config checks; `T87` moved tickets to `.scratch/tickets/`
+  (`1bdc169` still cites `tickets/`).
 
-#### Gate and review hand-off before Stop 1
+#### Gate and review hand-off (after `T71-1` fixes)
 
+- `T71-1` (Codex Sol `gpt-6.2-sol` and Codex Astra `gpt-6-astra`, both lenses, at
+  `627a7d0`): `just check` green; all citations passed; 29 findings (`F1`–`F29`) applied
+  across `.scratch/tickets/T71-review-tracing-research.md` and
+  `.scratch/tickets/T71-report/index.html`.
 - `MANAGER TO RUN:` `just check-docs`, `just check`, citation check over
-  `.scratch/tickets/T71-report/index.html`, and checkpoint `T71-1` adversarial review
-  (`CONVENTIONS.md` §14, Codex Sol `gpt-6.2-sol` and Codex Astra `gpt-6-astra`, both lenses,
-  read-only) before posting Stop 1.
+  `.scratch/tickets/T71-report/index.html`, and any `T71-1` round-2 check before Stop 1.

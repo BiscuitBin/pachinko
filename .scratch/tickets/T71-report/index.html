@@ -58,57 +58,57 @@
         color: var(--fg);
         font-family: var(--sans);
         font-size: 15px;
-        line-height: 1.55;
+        line-height: 1.5;
         overflow-x: hidden;
       }
       main {
         max-width: 1180px;
         margin: 0 auto;
-        padding: 1.25rem 1rem 3rem;
+        padding: 1.2rem 1rem 2.5rem;
       }
       header {
         border-bottom: 2px solid var(--border);
-        padding-bottom: 1rem;
-        margin-bottom: 1.5rem;
+        padding-bottom: 0.9rem;
+        margin-bottom: 1.25rem;
       }
       h1 {
-        font-size: 1.65rem;
+        font-size: 1.55rem;
         line-height: 1.25;
-        margin: 0 0 0.4rem;
+        margin: 0 0 0.35rem;
       }
       h2 {
-        font-size: 1.25rem;
+        font-size: 1.2rem;
         line-height: 1.3;
-        margin: 2rem 0 0.65rem;
-        padding-bottom: 0.3rem;
+        margin: 1.85rem 0 0.6rem;
+        padding-bottom: 0.25rem;
         border-bottom: 1px solid var(--border);
       }
       h3 {
-        font-size: 1.02rem;
+        font-size: 0.98rem;
         line-height: 1.35;
-        margin: 1.25rem 0 0.45rem;
+        margin: 1.1rem 0 0.4rem;
       }
       p {
-        margin: 0 0 0.75rem;
+        margin: 0 0 0.65rem;
       }
       ul, ol {
-        margin: 0 0 0.85rem;
-        padding-left: 1.35rem;
+        margin: 0 0 0.75rem;
+        padding-left: 1.3rem;
       }
       li {
-        margin-bottom: 0.35rem;
+        margin-bottom: 0.3rem;
       }
       code {
         font-family: var(--mono);
-        font-size: 0.86em;
+        font-size: 0.85em;
         background: var(--code-bg);
-        padding: 0.1em 0.32em;
+        padding: 0.08em 0.3em;
         border-radius: 4px;
         overflow-wrap: anywhere;
       }
       blockquote {
-        margin: 0.75rem 0;
-        padding: 0.75rem 1rem;
+        margin: 0.65rem 0;
+        padding: 0.65rem 0.95rem;
         border-left: 4px solid var(--accent);
         background: var(--surface);
         border-radius: 0 6px 6px 0;
@@ -116,44 +116,39 @@
       nav.toc {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.45rem;
-        margin-top: 0.75rem;
+        gap: 0.4rem;
+        margin-top: 0.65rem;
       }
       nav.toc a {
         display: inline-block;
-        padding: 0.25rem 0.6rem;
+        padding: 0.22rem 0.55rem;
         border: 1px solid var(--border);
         border-radius: 999px;
         background: var(--surface);
         color: var(--accent);
         text-decoration: none;
-        font-size: 0.85rem;
-      }
-      nav.toc a:hover {
-        border-color: var(--accent);
+        font-size: 0.84rem;
       }
       .meta {
         color: var(--muted);
-        font-size: 0.88rem;
+        font-size: 0.86rem;
       }
       cite {
         font-style: normal;
         font-family: var(--mono);
-        font-size: 0.78em;
+        font-size: 0.77em;
         color: var(--muted);
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 3px;
-        padding: 0.04em 0.3em;
+        padding: 0.03em 0.28em;
         white-space: nowrap;
       }
       .badge {
         display: inline-block;
-        font-size: 0.74rem;
+        font-size: 0.73rem;
         font-weight: 600;
-        letter-spacing: 0.02em;
-        text-transform: uppercase;
-        padding: 0.12rem 0.45rem;
+        padding: 0.1rem 0.42rem;
         border-radius: 4px;
         vertical-align: middle;
         border: 1px solid transparent;
@@ -183,18 +178,19 @@
         color: var(--bad);
         border-color: var(--bad);
       }
-      .badge-muted {
+      .badge-cat {
         background: var(--surface-alt);
-        color: var(--muted);
+        color: var(--fg);
         border-color: var(--border);
+        font-family: var(--mono);
       }
       .callout {
-        padding: 0.85rem 1rem;
+        padding: 0.8rem 0.95rem;
         border: 1px solid var(--border);
         border-left: 4px solid var(--accent);
         border-radius: 6px;
         background: var(--surface);
-        margin: 0.9rem 0;
+        margin: 0.8rem 0;
       }
       .callout-inference {
         border-left-color: var(--inf);
@@ -204,53 +200,54 @@
         border-left-color: var(--warn);
         background: var(--warn-soft);
       }
-      .callout-good {
-        border-left-color: var(--good);
-        background: var(--good-soft);
-      }
       .grid-2 {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 0.85rem;
-        margin: 0.9rem 0;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.8rem;
+        margin: 0.8rem 0;
+      }
+      @media (max-width: 720px) {
+        .grid-2 {
+          grid-template-columns: 1fr;
+        }
       }
       .card {
         border: 1px solid var(--border);
         border-radius: 6px;
-        padding: 0.85rem 0.95rem;
+        padding: 0.8rem 0.9rem;
         background: var(--surface);
       }
       .card h3 {
         margin-top: 0;
       }
-      .table-wrap {
+      .table-wrap, .svg-wrap {
         width: 100%;
         max-width: 100%;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
         border: 1px solid var(--border);
         border-radius: 6px;
-        margin: 0.85rem 0;
+        margin: 0.75rem 0;
         background: var(--bg);
       }
       table {
         border-collapse: collapse;
         width: 100%;
-        font-size: 0.87rem;
+        font-size: 0.86rem;
       }
       table.matrix {
-        min-width: 920px;
+        min-width: 960px;
       }
       table.standards {
         min-width: 680px;
       }
       table.options {
-        min-width: 820px;
+        min-width: 840px;
       }
       th, td {
         border-bottom: 1px solid var(--border);
         border-right: 1px solid var(--border);
-        padding: 0.5rem 0.6rem;
+        padding: 0.45rem 0.55rem;
         text-align: left;
         vertical-align: top;
       }
@@ -263,8 +260,6 @@
       thead th {
         background: var(--surface-alt);
         font-weight: 600;
-        position: sticky;
-        top: 0;
       }
       tbody tr:nth-child(even) {
         background: var(--surface);
@@ -275,24 +270,24 @@
       }
       .bar-list {
         display: grid;
-        gap: 0.55rem;
-        margin: 0.9rem 0;
+        gap: 0.45rem;
+        margin: 0.75rem 0;
       }
       .bar-row {
         display: grid;
-        grid-template-columns: minmax(170px, 240px) 1fr 78px;
-        gap: 0.6rem;
+        grid-template-columns: minmax(170px, 245px) 1fr 125px;
+        gap: 0.55rem;
         align-items: center;
-        font-size: 0.88rem;
+        font-size: 0.86rem;
       }
       @media (max-width: 560px) {
         .bar-row {
           grid-template-columns: 1fr;
-          gap: 0.2rem;
+          gap: 0.18rem;
         }
       }
       .bar-track {
-        height: 14px;
+        height: 13px;
         background: var(--surface-alt);
         border: 1px solid var(--border);
         border-radius: 4px;
@@ -309,57 +304,63 @@
         background: var(--warn);
       }
       figure {
-        margin: 1rem 0;
-        padding: 0.85rem;
+        margin: 0.9rem 0;
+        padding: 0.75rem;
         border: 1px solid var(--border);
         border-radius: 6px;
         background: var(--surface);
       }
+      figure .svg-wrap {
+        margin: 0;
+        border: none;
+        background: transparent;
+      }
       figcaption {
-        margin-top: 0.55rem;
-        font-size: 0.85rem;
+        margin-top: 0.5rem;
+        font-size: 0.84rem;
         color: var(--muted);
       }
-      svg {
-        max-width: 100%;
+      svg.seq {
+        width: 100%;
+        min-width: 720px;
         height: auto;
         display: block;
       }
       .tp-anatomy {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.4rem;
-        margin: 0.75rem 0;
+        gap: 0.35rem;
+        margin: 0.65rem 0;
         font-family: var(--mono);
-        font-size: 0.84rem;
+        font-size: 0.83rem;
       }
       .tp-part {
         border: 1px solid var(--border);
         border-radius: 5px;
-        padding: 0.45rem 0.6rem;
+        padding: 0.4rem 0.55rem;
         background: var(--surface);
       }
       .tp-part strong {
         display: block;
         font-family: var(--sans);
-        font-size: 0.75rem;
+        font-size: 0.74rem;
         color: var(--muted);
-        margin-bottom: 0.2rem;
+        margin-bottom: 0.15rem;
       }
       .legend {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.6rem;
+        gap: 0.5rem;
         align-items: center;
-        font-size: 0.84rem;
-        margin: 0.5rem 0 0;
+        font-size: 0.83rem;
+        margin-top: 0.45rem;
       }
       footer {
-        margin-top: 2.5rem;
-        padding-top: 1rem;
+        margin-top: 2rem;
+        padding-top: 0.85rem;
         border-top: 1px solid var(--border);
         color: var(--muted);
-        font-size: 0.84rem;
+        font-size: 0.83rem;
       }
     </style>
   </head>
@@ -368,214 +369,164 @@
       <header>
         <h1>T71: Distributed Tracing Across Queues &amp; Brokers</h1>
         <p class="meta">
-          Visual review brief prepared before Stop 1. Sources only:
-          <code>docs/explanation/prior-art.md</code>,
+          Review aid ahead of Stop 1. Evidence from <code>docs/explanation/prior-art.md</code>,
           <code>.scratch/tickets/T69-distributed-tracing-research.md</code>,
-          <code>spike/t69-trace-propagation</code> (<code>46b28f1</code>),
-          and withdrawn <code>1bdc169</code> texts, read against base <code>6bde9f7</code>.
-          No new research. No option is presumed; Stop 1 decides.
+          <code>spike/t69-trace-propagation</code> (<code>46b28f1</code>) and withdrawn
+          <code>1bdc169</code> texts (repo state at <code>6bde9f7</code>). No new research; no option is presumed.
         </p>
         <div class="legend">
-          <span>Reading key:</span>
+          <span>Key:</span>
           <span class="badge badge-evidence">Evidence</span>
           <span>direct from T69 sources (carries <code>&lt;cite&gt;</code>)</span>
           <span class="badge badge-inference">Inference</span>
-          <span>conclusion drawn from the evidence (no <code>&lt;cite&gt;</code>)</span>
+          <span>conclusion drawn from evidence (no <code>&lt;cite&gt;</code>)</span>
         </div>
         <nav class="toc" aria-label="Report sections">
-          <a href="#verdict">1. Verdict on Leaning</a>
+          <a href="#verdict">1. Verdict</a>
           <a href="#matrix">2. Prior-Art Matrix</a>
-          <a href="#patterns">3. Sequence Patterns</a>
-          <a href="#otel">4. OTel Conventions</a>
+          <a href="#patterns">3. Patterns &amp; Lifecycle</a>
+          <a href="#otel">4. OTel &amp; W3C</a>
           <a href="#options">5. Options A–E</a>
-          <a href="#limits">6. Limits &amp; Drift</a>
+          <a href="#limits">6. Limits &amp; Base</a>
         </nav>
       </header>
 
       <section id="verdict">
-        <h2>1. Answer First: Verdict on the Maintainer&rsquo;s Leaning</h2>
+        <h2>1. Plain Answer &amp; Verdict on the Maintainer&rsquo;s Leaning</h2>
+
+        <div class="callout callout-inference">
+          <span class="badge badge-inference">Inference</span>
+          <strong>Short answer:</strong>
+          The transport-only, no-broker-spans leaning matches prior art, where no default-on OTel client and only one opt-in OTel server were found across 15 systems.
+          Carry the full W3C <code>traceparent</code> (55 ASCII chars for version <code>00</code>) plus optional <code>tracestate</code> per record version in JSON — a bare trace ID supports trace lookup only, not standard OTel span links.
+          Adding it touches the specification, Quint, <code>libpachinko</code>, <code>double/</code> and HTTP bodies, adds zero crates or effect traits, and leaves aggregate memory unbounded under <code>NeverRefusedForCapacity</code>.
+          <strong>Recommendation if wanted for MVP:</strong> Option C (first-class W3C <code>trace_context</code>, strict <code>400</code> on malformed values — or drop-to-none if optional tracing must never reject a batch); otherwise <strong>Nothing now</strong> is a clean zero-change baseline.
+        </div>
+
         <blockquote>
           &ldquo;For the MVP, I&rsquo;m especially interested in mostly treating Pachinko as a
           transport, and therefore I suspect we may simply just transmit and carry through the
           necessary correlation ID, i.e., the otel trace or span ID.&rdquo;
-          <div class="meta">Maintainer input ahead of Stop 1 (non-binding; no option is presumed).</div>
+          <div class="meta">Maintainer input ahead of Stop 1 (non-binding; Stop 1 decides).</div>
         </blockquote>
-
-        <div class="callout callout-inference">
-          <span class="badge badge-inference">Inference</span>
-          <strong>Two-part verdict:</strong>
-          <ol>
-            <li>
-              <strong>The architectural instinct (&ldquo;transport carry-through, no broker spans&rdquo;) is strongly backed by prior art.</strong>
-              It matches the opaque carrier-only pattern (<code>Kafka</code>, <code>Celery</code>,
-              <code>Sidekiq</code>, <code>Oban</code>) and the non-broker-span majority across the 15 surveyed systems.
-            </li>
-            <li>
-              <strong>The literal detail (&ldquo;trace ID or span ID&rdquo; alone) does not work with standard OpenTelemetry.</strong>
-              To attach a standard OTel span link or parent, a consumer needs the full W3C
-              <code>traceparent</code> (all four fields: <code>version</code>, <code>trace-id</code>,
-              <code>parent-id</code>, and <code>trace-flags</code>; 55 ASCII bytes for version <code>00</code>)
-              plus optional <code>tracestate</code>, carried per record version in JSON — not one bare ID and not an HTTP header alone.
-            </li>
-          </ol>
-        </div>
 
         <p>
           <span class="badge badge-evidence">Evidence</span>
-          Across the 15 queues and brokers read on 2026-12-11, none was found to enable OpenTelemetry
-          client spans by default (<code>0 / 15</code>)
+          Across the 15 split queues and brokers read on 2026-12-11, none was found to enable OpenTelemetry
+          client spans by default in the clients read (<code>0 / 15</code>)
           <cite data-src="docs/explanation/prior-art.md:791-792" data-quote="None of the 15 rows was found to enable OpenTelemetry client spans by default in the clients read">prior-art:791-792</cite>,
-          only Temporal (<code>1 / 15</code>, off by default) was found emitting server-side OTel spans
+          Temporal (<code>1 / 15</code>, off by default) was the only server found emitting OpenTelemetry spans itself
           <cite data-src="docs/explanation/prior-art.md:793-794" data-quote="is the only server found emitting OpenTelemetry spans itself">prior-art:793-794</cite>,
-          and every system with end-to-end propagation keeps context in a slot apart from the application body
+          and every system with official or contrib end-to-end propagation carries context in a slot kept apart from the application body
           <cite data-src="docs/explanation/prior-art.md:818-819" data-quote="Every surveyed system with official or contrib end-to-end propagation carries context in a slot kept apart">prior-art:818-819</cite>.
         </p>
 
-        <h3>Four technical questions that decide whether the leaning works</h3>
+        <h3>Four technical checks on the leaning</h3>
         <div class="grid-2">
           <div class="card">
-            <h3>Q1. Trace ID or span ID alone vs full W3C <code>traceparent</code> + <code>tracestate</code>?</h3>
+            <h3>Bare trace/span ID vs full W3C <code>traceparent</code> + <code>tracestate</code></h3>
             <p>
               <span class="badge badge-evidence">Evidence</span>
-              W3C Trace Context defines a version <code>00</code> <code>traceparent</code> as four fields:
-              <code>version-trace_id-parent_id-trace_flags</code> (55 lowercase hex chars; all-zero
-              <code>trace-id</code> and all-zero <code>parent-id</code> are forbidden)
+              W3C Trace Context version <code>00</code> packs 55 ASCII characters (52 lowercase hex digits and 3 hyphens:
+              <code>version-trace_id-parent_id-trace_flags</code>; all-zero IDs and version <code>ff</code> forbidden)
               <cite data-src="docs/explanation/prior-art.md:728" data-quote="all-zero `trace-id` and `parent-id` forbidden">prior-art:728</cite>.
-              If <code>traceparent</code> is invalid or absent, vendors must ignore it and discard
-              <code>tracestate</code>
-              <cite data-src="docs/explanation/prior-art.md:728" data-quote="vendors MUST ignore `traceparent` and MUST NOT parse `tracestate`">prior-art:728</cite>,
-              and forwarding without mutating <code>traceparent</code> must leave <code>tracestate</code> unchanged
+              Invalid or absent <code>traceparent</code> forces ignoring it and discarding <code>tracestate</code>; forwarding without mutating <code>traceparent</code> MUST leave <code>tracestate</code> unchanged
               <cite data-src="docs/explanation/prior-art.md:728" data-quote="Forwarding without mutating `traceparent` MUST leave `tracestate` unchanged.">prior-art:728</cite>.
-              OTel messaging conventions link <code>receive</code> and <code>process</code> spans to each item&rsquo;s creation context
+              OTel messaging conventions link <code>receive</code> and <code>process</code> spans to the creation context
               <cite data-src="docs/explanation/prior-art.md:732" data-quote="links to it by default, and `settle` MAY link to it">prior-art:732</cite>.
+              <code>opentelemetry_sdk 0.31.0</code> rejects version-<code>00</code> flags above <code>02</code> (dropping the whole context) and drops vendor state on <code>tracestate</code> parse errors
+              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2321-2325" data-quote="rejects a version-`00` `traceparent` whose flags exceed `02`">T69:2321-2325</cite>.
             </p>
             <p>
               <span class="badge badge-inference">Inference</span>
-              <strong>No: a consumer cannot build a standard OTel span link or parent from a trace ID alone or a span ID alone.</strong>
-              An OTel <code>SpanContext</code> needs both the 16-byte <code>trace-id</code> and the 8-byte
-              <code>parent-id</code> (publisher span ID), plus <code>trace-flags</code> and any vendor
-              <code>tracestate</code>. Carrying the full <code>traceparent</code> (55 B) and optional
-              <code>tracestate</code> is the smallest W3C-interoperable unit.
+              <strong>Which MVP outcome is wanted?</strong>
+              A bare trace ID <strong>is</strong> enough for &ldquo;find every span of this trace&rdquo; backend lookup,
+              but <strong>is not</strong> enough for a span link (a <code>(trace_id, span_id)</code> pair is the minimum for a link; W3C <code>traceparent</code> is the standard encoding of that pair plus flags, not a law of links).
+              Carrying <code>traceparent</code> + optional <code>tracestate</code> carries what a standard propagator needs (the consumer&rsquo;s SDK still decides) and delivers both lookup and links for nearly the same footprint.
             </p>
           </div>
 
           <div class="card">
-            <h3>Q2. Pure-transport carry-through vs Option C as drafted in T70?</h3>
+            <h3>Strict Option C vs Lean/Opaque C vs Drop-to-None</h3>
             <p>
               <span class="badge badge-evidence">Evidence</span>
-              Draft T70&rsquo;s Option C validates full W3C syntax, refuses malformed JSON
-              <code>trace_context</code> with <code>400 bad_request</code> after <code>413 payload_too_large</code>,
-              and retains both fields on <code>SupersededRecord</code> and <code>DeadLetter</code>
-              <cite data-src=".scratch/tickets/T70-trace-context-propagation.md:154-156" data-quote="W3C syntax and local byte/member-cap checks run as a **route check after `413 payload_too_large`**">T70:154-156</cite>
-              <cite data-src=".scratch/tickets/T70-trace-context-propagation.md:78-79" data-quote="retain **both** `traceparent` and `tracestate` until decay">T70:78-79</cite>.
-              In the survey, broker-side pass-through without interpretation holds for Kafka, RabbitMQ,
-              Celery, Sidekiq, River, Oban and BullMQ (no broker OTel spans or <code>traceparent</code>
-              reads found
-              <cite data-src="docs/explanation/prior-art.md:757-771" data-quote="No distributed trace span emission by the broker or official Java client was found">prior-art:757-771</cite>),
-              whereas SQS validates <code>AWSTraceHeader</code> format
-              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1853" data-quote="value must be a correctly formatted AWS X-Ray trace header string">T69:1853</cite>,
-              NATS reads <code>traceparent</code>&rsquo;s sampled bit (without mutating it since <code>v2.14.0</code>)
-              <cite data-src="docs/explanation/prior-art.md:760" data-quote="server message tracing no longer mutates `traceparent`">prior-art:760</cite>,
-              and SNS / Temporal emit server-side traces
-              <cite data-src="docs/explanation/prior-art.md:762" data-quote="SNS service itself emits AWS X-Ray segments when opt-in Active Tracing">prior-art:762</cite>
-              <cite data-src="docs/explanation/prior-art.md:769" data-quote="Both Temporal Server (opt-in `otel` YAML stanza">prior-art:769</cite>.
+              Draft T70&rsquo;s Option C rejects bad JSON shape at deserialisation (before <code>413 payload_too_large</code>) and bad W3C syntax/caps in a route check after <code>413 payload_too_large</code>, refusing an entire batch before any row applies
+              <cite data-src=".scratch/tickets/T70-trace-context-propagation.md:153-157" data-quote="W3C syntax and local byte/member-cap checks run as a **route check after `413 payload_too_large`**">T70:153-157</cite>.
+              By contrast, W3C tells receivers to ignore an invalid <code>traceparent</code>
+              <cite data-src="docs/explanation/prior-art.md:728" data-quote="vendors MUST ignore `traceparent` and MUST NOT parse `tracestate`">prior-art:728</cite>.
+              The withdrawn analysis also weighed silently dropping invalid JSON values to none and did not take it
+              <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:703-704" data-quote="The alternative weighed — silent drop-to-none, which hides caller bugs — was not taken.">1bdc169:distributed-tracing:703-704</cite>.
+              Under T69&rsquo;s <code>K06</code>, a consumer extracting a malformed reply with an ambient context can pick up its own active span as the origin
+              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2555-2557" data-quote="consumer `extract` could fall back to an ambient context on a malformed reply">T69:2555-2557</cite>.
+              In prior art, no broker OTel spans were found on 14 of 15 rows, while whether those brokers read context was not established except for SQS (documents required X-Ray format; invalid handling not recorded), NATS (can trigger on sampled bit) and SNS (passes X-Ray through)
+              <cite data-src="docs/explanation/prior-art.md:760-762" data-quote="server message tracing no longer mutates `traceparent`">prior-art:760-762</cite>.
             </p>
             <p>
               <span class="badge badge-inference">Inference</span>
-              A <strong>pure-transport (&ldquo;lean/opaque C&rdquo;)</strong> variant keeps the same two optional
-              strings, bounded only by byte caps and header-safe ASCII, with no W3C parser (and optional
-              drop-on-shed). What is lost without validation: broken caller inputs return <code>200 OK</code>
-              and then vanish silently at the consumer (because W3C requires ignoring invalid
-              <code>traceparent</code>), and non-tracing strings can sit inside the capped fields.
+              <strong>Trade-off:</strong> Strict C catches publisher mistakes immediately and stops malformed values from reaching consumers, at the real cost that one bad optional tracing field blocks an entire 1,000-row batch.
+              <strong>Lean/Opaque C</strong> (proposed Stop 1 bounds: object-only shape and caps still answer <code>400</code>; <code>traceparent</code> &le; 128 bytes printable ASCII <code>0x20</code>–<code>0x7E</code>, no tab; optional <code>tracestate</code> &le; 512 bytes printable ASCII <code>0x20</code>–<code>0x7E</code> plus tab <code>0x09</code>) avoids blocking publishes on W3C grammar, but malformed strings reach consumers — where a consumer that fails to extract against an empty context can misattribute to its own span or panic.
+              If optional tracing must never block real work, <strong>C with drop-to-none</strong> protects consumers better than Lean C (at the cost of silent bug hiding); otherwise <strong>Strict Option C</strong> is the single clearest first choice.
             </p>
           </div>
 
           <div class="card">
-            <h3>Q3. How little would the specification, model and API need?</h3>
+            <h3>How little the specification, Quint model and library need</h3>
             <p>
               <span class="badge badge-evidence">Evidence</span>
-              In <code>docs/specs/pachinko.allium</code>, <code>Record</code> carries <code>payload</code> and
-              <code>held_payload when status = held</code>, tied by <code>HeldCopiesAgree</code>
-              <cite data-src="docs/specs/pachinko.allium:240-244" data-quote="held_payload: String when status = held">pachinko.allium:240-244</cite>
+              In <code>docs/specs/pachinko.allium</code>, <code>payload</code> and <code>held_payload</code> already follow every version path, tied by <code>HeldCopiesAgree</code>
               <cite data-src="docs/specs/pachinko.allium:292-294" data-quote="status = held and deferred_position = null implies held_payload = payload">pachinko.allium:292-294</cite>,
-              and <code>SupersededRecord</code> and <code>DeadLetter</code> each carry <code>payload</code>
-              <cite data-src="docs/specs/pachinko.allium:301-306" data-quote="rank: Integer payload: String reason: superseded | stale">pachinko.allium:301-306</cite>.
-              In <code>quint/pachinko.qnt</code>, <code>Payload</code> already travels on <code>Record</code>,
-              <code>Held</code>, <code>SupersededRecord</code> and <code>HandedRecord</code>
-              <cite data-src="quint/pachinko.qnt:156" data-quote="type HandedRecord = { key: str, held_rank: int, held_payload: Payload }">pachinko.qnt:156</cite>.
-              Option A is the only option listed with zero repository changes beyond documentation
-              <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:233-235" data-quote="zero changes to `pachinko.allium`, `libpachinko`, `crates/pachinko`, `double/` or the HTTP wire format">1bdc169:distributed-tracing:233-235</cite>.
+              <code>OldestSlotNewestPayload</code>
+              <cite data-src="docs/specs/pachinko.allium:1642-1645" data-quote="only its rank and payload change">pachinko.allium:1642-1645</cite>
+              and <code>HeldSetStableUntilLeaseEnds</code>
+              <cite data-src="docs/specs/pachinko.allium:1757" data-quote="handed out under a lease stays in it, at the rank and payload">pachinko.allium:1757</cite>.
+              <strong>That is NOT true of <code>quint/pachinko.qnt</code> today:</strong> ack, nack, dead letters (<code>QM06</code>), deferral and held supersede (<code>QM07</code>), lapse (<code>QM08</code>) and decay (<code>QM09</code>) are all unmodelled
+              <cite data-src="quint/pachinko.qnt:43-55" data-quote="DeferBehindHeldVersion: a publish in range with a valid record name above the stored rank">pachinko.qnt:43-55</cite>.
+              So a Quint trace tag plus green mutants proves <strong>nothing</strong> about held-A / deferred-B isolation today.
             </p>
             <p>
               <span class="badge badge-inference">Inference</span>
-              <strong>Option A is the only zero-change option across the whole repository.</strong>
-              Adding optional context fields beside <code>payload</code>/<code>held_payload</code> (approach i)
-              mechanically mirrors every existing version path across spec, Quint, <code>libpachinko</code>,
-              <code>double/</code> and HTTP bodies. Folding a separate HTTP JSON field into opaque
-              <code>Payload</code> inside <code>crates/pachinko</code> alone (approach ii-b) leaves the spec,
-              Quint, <code>libpachinko</code> and <code>double/</code> untouched, but <strong>hides</strong>
-              the contract from <code>pachinko.allium</code> (breaking spec-first invariant 1), leaks binary
-              framing into <code>libpachinko::Payload</code> and future shed reads, and requires framing even
-              for untraced records.
+              <strong>Option A (or Nothing now) is the only zero-change option across the whole repository.</strong>
+              In Allium, adding fields alone is not enough: publish, defer, supersede, lease-end, both pull paths, <code>Consuming</code> and those guarantees must bind origin to the version so a conforming double cannot return a wrong origin.
+              Section 5 compares four specification shapes, including declaring composite opaque version content in Allium so existing rules carry both without hiding behaviour.
             </p>
           </div>
 
           <div class="card">
-            <h3>Q4. Does an HTTP <code>traceparent</code> header on publish do the job?</h3>
+            <h3>Why an HTTP <code>traceparent</code> header on publish is not enough</h3>
             <p>
               <span class="badge badge-evidence">Evidence</span>
-              OpenTelemetry separates transport-layer tracing from the per-item <em>creation context</em>
+              OpenTelemetry separates transport-layer tracing from each item&rsquo;s <em>creation context</em>
               <cite data-src="docs/explanation/prior-art.md:732" data-quote="Separates transport-layer tracing from the message *creation context*">prior-art:732</cite>,
-              and CloudEvents forbids replacing protocol headers, stating the carried extension
-              &ldquo;MUST carry the trace information of the starting trace of the transmission&rdquo;
+              and CloudEvents forbids replacing protocol headers: its extension MUST carry the starting trace of the transmission
               <cite data-src="docs/explanation/prior-art.md:733" data-quote="MUST carry the trace information of the starting trace of the transmission">prior-art:733</cite>.
-              On <code>POST /records</code>, one request carries up to 1,000 rows (<code>--max-batch-rows</code>)
-              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1555-1556" data-quote="`--max-batch-rows` (`1000`), `--max-payload-bytes` (`1_048_576`), `--max-pull-batch` (`100`)">T69:1555-1556</cite>,
-              and pull / lease replies return multiple records in one JSON array
-              <cite data-src="docs/reference/http-api.md:79-92" data-quote="Its records are the ones this pull handed out, oldest first.">http-api:79-92</cite>.
+              <code>POST /records</code> defaults to <code>--max-batch-rows = 1,000</code> (not a hard maximum)
+              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1554-1556" data-quote="defaults match `--max-body-bytes` (`16_777_216`), `--max-batch-rows` (`1000`), `--max-payload-bytes`">T69:1554-1556</cite>,
+              and pull and uncapped lease-read replies return multiple records in one JSON array
+              <cite data-src="docs/reference/http-api.md:86-96" data-quote="Its records are every record the lease holds, smallest position first">http-api:86-96</cite>.
             </p>
             <p>
               <span class="badge badge-inference">Inference</span>
-              <strong>No.</strong> Reverse proxies legitimately rewrite HTTP <code>traceparent</code> per hop,
-              a single HTTP request header cannot carry distinct origins for up to 1,000 rows in
-              <code>POST /records</code> (or keep untraced rows untraced), and a single HTTP response header
-              cannot return distinct origins for multiple records in a pull batch or an uncapped lease read.
-              Origin context must travel per record in the JSON bodies.
+              Reverse proxies rewrite HTTP <code>traceparent</code> per hop, one HTTP request header cannot carry distinct origins (or keep untraced rows untraced) across a multi-row <code>POST /records</code> batch, and one HTTP response header cannot return distinct origins per record on pull or lease read.
+              Origin context must travel per record in the JSON bodies (inside <code>--max-body-bytes</code>, outside <code>--max-payload-bytes</code>).
             </p>
           </div>
-        </div>
-
-        <div class="callout callout-good">
-          <span class="badge badge-inference">Inference</span>
-          <strong>Merit &amp; best-practice ranking (effort noted as cost, never as the reason):</strong>
-          <strong>1. Option C</strong> (full W3C <code>trace_context</code> per version, no broker spans — with
-          <strong>Lean/Opaque C</strong> right beside it as the closest pure-transport match to the leaning;
-          preserves <strong>Option E1</strong> as an additive future path) &rarr;
-          <strong>2. Option B</strong> (bounded metadata map; weaker fit on an unauthenticated queue under
-          <code>NeverRefusedForCapacity</code>) &rarr;
-          <strong>3. Option A</strong> (caller envelope in <code>payload</code>; zero repo changes, but violates
-          carrier/body separation) &rarr;
-          <strong>4. Option D</strong> (service spans now; rare in prior art, sampling DoS &amp; hot-path cost; D1 over D2).
-          <strong>Literal single-ID carry-through</strong> (&ldquo;trace ID or span ID alone&rdquo;) ranks
-          <strong>below Option A</strong> because standard OTel propagators cannot build a link or parent from one ID.
         </div>
       </section>
 
       <section id="matrix">
-        <h2>2. Prior-Art Matrix (Fixed Cohort: 15 Queues &amp; Brokers + 6 Standards)</h2>
+        <h2>2. Prior-Art Matrix (15 Queues &amp; Brokers + 6 Standards)</h2>
         <p>
           <span class="badge badge-evidence">Evidence</span>
-          Cohort observed on 2026-12-11 from primary specs, official docs, changelogs and source repositories;
-          nothing from any outside system was installed or run
+          Read on 2026-12-11 from primary specs, official docs, changelogs and source repositories; nothing external was installed or run
           <cite data-src="docs/explanation/prior-art.md:716-719" data-quote="Every standard and system below was read on 2026-12-11 from primary specifications, official documentation, release notes or source repositories">prior-art:716-719</cite>.
-          Absence statements mean <em>not found</em> on the pages and repositories searched, not proven absent
+          Absence wording means <em>not found</em> on the pages and repositories searched, not proven absent
           <cite data-src="docs/explanation/prior-art.md:916-918" data-quote="code searches of the named repositories on 2026-12-11; they mean not found, not absent.">prior-art:916-918</cite>.
         </p>
 
-        <h3>Cohort tally across the 15 queues and brokers (non-exclusive except <code>(a)</code>)</h3>
-        <div class="bar-list" aria-label="Category counts out of 15 systems">
+        <h3>Cohort tally (15 rows; <code>(a)</code> excludes <code>(b)</code>, <code>(c)</code>, <code>(d)</code> and <code>(f)</code>, may pair with <code>(e)</code>)</h3>
+        <div class="bar-list" aria-label="Category counts across 15 surveyed systems">
           <div class="bar-row">
-            <span><strong>(a)</strong> Carrier only (no official spans)</span>
+            <span><strong>(a)</strong> Carrier only (no official spans found)</span>
             <div class="bar-track"><div class="bar-fill" style="width: 26.7%;"></div></div>
             <span>4 / 15 <cite data-src="docs/explanation/prior-art.md:781" data-quote="Carrier only (no official span emission of any kind) | 4 / 15">prior-art:781</cite></span>
           </div>
@@ -585,30 +536,30 @@
             <span>8 / 15* <cite data-src="docs/explanation/prior-art.md:782" data-quote="Official client OTel spans or OTel API, opt-in | 8 / 15">prior-art:782</cite></span>
           </div>
           <div class="bar-row">
-            <span><strong>(c)</strong> Official client OTel, on by default</span>
+            <span><strong>(c)</strong> Official client OTel, default-on</span>
             <div class="bar-track"><div class="bar-fill bar-fill-zero" style="width: 0%;"></div></div>
-            <span>0 / 15 <cite data-src="docs/explanation/prior-art.md:783" data-quote="Official client OTel spans or OTel API, on by default | 0 / 15">prior-art:783</cite></span>
+            <span>0 / 15 found <cite data-src="docs/explanation/prior-art.md:783" data-quote="None found in the clients read">prior-art:783</cite></span>
           </div>
           <div class="bar-row">
             <span><strong>(d)</strong> Broker/server emits OTel spans</span>
             <div class="bar-track"><div class="bar-fill bar-fill-rare" style="width: 6.7%;"></div></div>
-            <span>1 / 15&dagger; <cite data-src="docs/explanation/prior-art.md:784" data-quote="Broker or server itself emits OTel spans or uses OTel API | 1 / 15 found">prior-art:784</cite></span>
+            <span>1 / 15 found&dagger; <cite data-src="docs/explanation/prior-art.md:784" data-quote="Broker or server itself emits OTel spans or uses OTel API | 1 / 15 found">prior-art:784</cite></span>
           </div>
           <div class="bar-row">
-            <span><strong>(e)</strong> Separate contrib OTel integration</span>
+            <span><strong>(e)</strong> Separate contrib OTel</span>
             <div class="bar-track"><div class="bar-fill" style="width: 60.0%;"></div></div>
             <span>9 / 15&ddagger; <cite data-src="docs/explanation/prior-art.md:785" data-quote="Separate contrib or community OTel integration | 9 / 15">prior-art:785</cite></span>
           </div>
           <div class="bar-row">
-            <span><strong>(f)</strong> Non-OTel native or vendor tracing</span>
+            <span><strong>(f)</strong> Non-OTel native / vendor</span>
             <div class="bar-track"><div class="bar-fill" style="width: 46.7%;"></div></div>
             <span>7 / 15 <cite data-src="docs/explanation/prior-art.md:786" data-quote="Native or vendor tracing that is not OpenTelemetry | 7 / 15">prior-art:786</cite></span>
           </div>
         </div>
         <p class="meta">
-          * <code>6 / 15</code> with messaging context propagation shown in sources read (NATS <code>.NET</code> propagation not verified; <code>go-redis</code> emits command/dial spans only)
+          * <code>6 / 15</code> with messaging propagation shown in sources read (NATS <code>.NET</code> not verified; <code>go-redis</code> command/dial spans only; Pub/Sub Java default not verified)
           <cite data-src="docs/explanation/prior-art.md:782" data-quote="with messaging context propagation shown in the sources read; NATS .NET not verified">prior-art:782</cite>.
-          &dagger; <code>2</code> unresolved: Google Cloud Pub/Sub managed service (<code>not verified</code>) and Azure Service Bus managed service (<code>not found</code>)
+          &dagger; <code>2</code> unresolved: Pub/Sub managed service (<code>not verified</code>), Azure Service Bus managed service (<code>not found</code>)
           <cite data-src="docs/explanation/prior-art.md:784" data-quote="Unresolved: Google Cloud Pub/Sub's managed service (`not verified`) and Azure Service Bus's managed service (`not found` on the pages read)">prior-art:784</cite>.
           &ddagger; <code>1</code> unknown: RabbitMQ (AMQP 1.0) <code>(e)</code> is <code>not verified</code>
           <cite data-src="docs/explanation/prior-art.md:785" data-quote="RabbitMQ (AMQP 1.0) `(e)` is `not verified`">prior-art:785</cite>.
@@ -616,11 +567,7 @@
 
         <div class="callout callout-warn">
           <span class="badge badge-evidence">Evidence</span>
-          <strong>Survey gap finding on the &ldquo;Batches &amp; redeliveries&rdquo; column:</strong>
-          T69 recorded span-link vs parent behaviour where the cited client/contrib source stated it
-          (River, Celery, Sidekiq, Oban, SQS <code>SendMessageBatch</code>), and did not survey
-          batch-linking or redelivery-linking specifics for the remaining rows. Those cells are marked
-          <em>not recorded</em> rather than guessed.
+          <strong>Survey gap finding:</strong> T69 did not establish whether most brokers inspect trace headers (marked <em>Not established</em>) and recorded batch/redelivery linking only where cited client sources stated it (most cells are <em>Not recorded</em>).
         </div>
 
         <h3>Table 1 — The 15 surveyed queues and brokers</h3>
@@ -634,468 +581,158 @@
                 <th>Who injects / extracts</th>
                 <th>Broker emits spans?</th>
                 <th>Broker reads context?</th>
-                <th>Batches &amp; redeliveries (link vs parent)</th>
+                <th>Batches &amp; redeliveries</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>
-                  <strong>Apache Kafka</strong><br>
-                  <span class="badge badge-muted">(a) + (e)</span>
-                  <div class="meta">One reader</div>
-                </td>
-                <td>
-                  Per-record <code>Headers</code> (<code>key: String</code>, <code>value: byte[]</code>; order preserved)
-                  <cite data-src="docs/explanation/prior-art.md:757" data-quote="Per-record `Headers` (`key: String`, `value: byte[]`; order preserved on produce and consume).">prior-art:757</cite>
-                </td>
-                <td>
-                  Generic byte-valued headers; format chosen by contrib propagator (exact header names not recorded)
-                  <cite data-src="docs/explanation/prior-art.md:757" data-quote="Separate contrib instrumentation (for example `opentelemetry-kafka-clients-2.6`).">prior-art:757</cite>
-                </td>
-                <td>
-                  Separate contrib (e.g. <code>opentelemetry-kafka-clients-2.6</code>); none in official Java client found
-                  <cite data-src="docs/explanation/prior-art.md:757" data-quote="No distributed trace span emission by the broker or official Java client was found">prior-art:757</cite>
-                </td>
-                <td>
-                  Not found (<code>0</code> <code>traceparent</code> matches in <code>apache/kafka</code>)
-                  <cite data-src="docs/explanation/prior-art.md:757" data-quote="code search of `apache/kafka` on 2026-12-11 found `0` `traceparent` matches">prior-art:757</cite>
-                </td>
-                <td>
-                  Not found; header retention during compaction not found on page read
-                  <cite data-src="docs/explanation/prior-art.md:757" data-quote="Per-record header retention during log compaction was not found on the message-format page read.">prior-art:757</cite>
-                </td>
-                <td class="cell-gap">Not recorded in T69</td>
+                <td><strong>Apache Kafka</strong><br><span class="badge badge-cat">(a) + (e)</span><div class="meta">One reader</div></td>
+                <td>Per-record <code>Headers</code> (<code>key: String</code>, <code>value: byte[]</code>; order preserved) <cite data-src="docs/explanation/prior-art.md:757" data-quote="Per-record `Headers` (`key: String`, `value: byte[]`; order preserved on produce and consume).">prior-art:757</cite></td>
+                <td>Generic byte-valued headers; format set by contrib propagator</td>
+                <td>Separate contrib (e.g. <code>opentelemetry-kafka-clients-2.6</code>); none found in official Java client <cite data-src="docs/explanation/prior-art.md:757" data-quote="No distributed trace span emission by the broker or official Java client was found">prior-art:757</cite></td>
+                <td>Not found (<code>0</code> <code>traceparent</code> matches in <code>apache/kafka</code>) <cite data-src="docs/explanation/prior-art.md:757" data-quote="code search of `apache/kafka` on 2026-12-11 found `0` `traceparent` matches">prior-art:757</cite></td>
+                <td class="cell-gap">Not established (compaction retention not found)</td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>RabbitMQ (AMQP 0-9-1)</strong><br>
-                  <span class="badge badge-muted">(b) + (e) + (f)</span>
-                  <div class="meta">Second reader, source read</div>
-                </td>
-                <td>
-                  AMQP 0-9-1 <code>BasicProperties.headers</code> map
-                  <cite data-src="docs/explanation/prior-art.md:758" data-quote="AMQP 0-9-1 `BasicProperties.headers` map.">prior-art:758</cite>
-                </td>
-                <td>
-                  Client propagator headers via <code>.NET</code> <code>ActivitySource</code> or Java Micrometer Observation (bridging to OTel/Brave)
-                  <cite data-src="docs/explanation/prior-art.md:758" data-quote="opt-in Micrometer Observation API bridging to OTel/Brave">prior-art:758</cite>
-                </td>
-                <td>
-                  Official <code>.NET</code> (<code>v7.0.0</code>, opt-in) &amp; Java (<code>v5.19.0</code>, opt-in) clients; separate contrib <code>rabbitmq-2.7</code>
-                  <cite data-src="docs/explanation/prior-art.md:758" data-quote="Neither is on by default.">prior-art:758</cite>
-                </td>
-                <td>
-                  Not found (<code>0</code> matches in <code>rabbitmq-server</code>; Firehose is wire-tap debugging, not spans)
-                  <cite data-src="docs/explanation/prior-art.md:758" data-quote="Firehose and `rabbitmq_tracing` are opt-in wire-tap debugging copies, not spans">prior-art:758</cite>
-                </td>
-                <td>
-                  Not found (<code>0</code> <code>opentelemetry</code>/<code>traceparent</code> matches in broker)
-                  <cite data-src="docs/explanation/prior-art.md:758" data-quote="No broker OTel span emission was found (a code search of `rabbitmq/rabbitmq-server`">prior-art:758</cite>
-                </td>
-                <td class="cell-gap">Not recorded in T69</td>
+                <td><strong>RabbitMQ (AMQP 0-9-1)</strong><br><span class="badge badge-cat">(b) + (e) + (f)</span><div class="meta">Second reader, source read</div></td>
+                <td>AMQP 0-9-1 <code>BasicProperties.headers</code> map <cite data-src="docs/explanation/prior-art.md:758" data-quote="AMQP 0-9-1 `BasicProperties.headers` map.">prior-art:758</cite></td>
+                <td>Client propagator headers (<code>.NET</code> <code>ActivitySource</code> or Java Micrometer Observation) <cite data-src="docs/explanation/prior-art.md:758" data-quote="opt-in Micrometer Observation API bridging to OTel/Brave">prior-art:758</cite></td>
+                <td>Official <code>.NET</code> (<code>v7.0.0</code>, opt-in) &amp; Java (<code>v5.19.0</code>, opt-in) clients; contrib <code>rabbitmq-2.7</code> <cite data-src="docs/explanation/prior-art.md:758" data-quote="Neither is on by default.">prior-art:758</cite></td>
+                <td>Not found (Firehose is opt-in wire-tap debugging, not spans) <cite data-src="docs/explanation/prior-art.md:758" data-quote="Firehose and `rabbitmq_tracing` are opt-in wire-tap debugging copies, not spans">prior-art:758</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>RabbitMQ (AMQP 1.0)</strong><br>
-                  <span class="badge badge-muted">(f)</span>
-                  <div class="meta">Second reader, source read</div>
-                </td>
-                <td>
-                  AMQP 1.0 <code>message-annotations</code> prefixed <code>x-opt-</code>
-                  <cite data-src="docs/explanation/prior-art.md:759" data-quote="AMQP 1.0 `message-annotations` prefixed `x-opt-`">prior-art:759</cite>
-                </td>
-                <td>
-                  Micrometer Observation keys written under <code>x-opt-&lt;key&gt;</code>
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1831" data-quote="AMQP 1.0 message annotations prefixed `x-opt-`">T69:1831</cite>
-                </td>
-                <td>
-                  Official Java AMQP 1.0 client (opt-in; defaults to <code>NO_OP_OBSERVATION_COLLECTOR</code>); contrib <code>(e)</code> not verified
-                  <cite data-src="docs/explanation/prior-art.md:759" data-quote="opt-in; defaults to `NO_OP_OBSERVATION_COLLECTOR`">prior-art:759</cite>
-                </td>
-                <td>
-                  Not found in broker; no <code>ActivitySource</code> found in <code>.NET</code> AMQP 1.0 client
-                  <cite data-src="docs/explanation/prior-art.md:759" data-quote="no broker OTel span emission was found">prior-art:759</cite>
-                </td>
-                <td>
-                  Not found in broker (<code>rabbitmq-server</code>)
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1832" data-quote="emits no OTel spans">T69:1832</cite>
-                </td>
-                <td class="cell-gap">Not recorded in T69</td>
+                <td><strong>RabbitMQ (AMQP 1.0)</strong><br><span class="badge badge-cat">(f)</span><div class="meta">Second reader, source read</div></td>
+                <td>AMQP 1.0 <code>message-annotations</code> prefixed <code>x-opt-</code> <cite data-src="docs/explanation/prior-art.md:759" data-quote="AMQP 1.0 `message-annotations` prefixed `x-opt-`">prior-art:759</cite></td>
+                <td>Micrometer Observation keys under <code>x-opt-&lt;key&gt;</code> <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1831" data-quote="AMQP 1.0 message annotations prefixed `x-opt-`">T69:1831</cite></td>
+                <td>Official Java AMQP 1.0 client (opt-in; defaults to <code>NO_OP_OBSERVATION_COLLECTOR</code>); contrib <code>(e)</code> not verified <cite data-src="docs/explanation/prior-art.md:759" data-quote="opt-in; defaults to `NO_OP_OBSERVATION_COLLECTOR`">prior-art:759</cite></td>
+                <td>Not found in broker; no <code>ActivitySource</code> found in <code>.NET</code> AMQP 1.0 client <cite data-src="docs/explanation/prior-art.md:759" data-quote="no broker OTel span emission was found">prior-art:759</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>NATS JetStream</strong><br>
-                  <span class="badge badge-muted">(b) + (e) + (f)</span>
-                  <div class="meta">One reader</div>
-                </td>
-                <td>
-                  NATS message headers
-                  <cite data-src="docs/explanation/prior-art.md:760" data-quote="NATS message headers (`traceparent`, `Nats-Trace-Dest`).">prior-art:760</cite>
-                </td>
-                <td>
-                  W3C <code>traceparent</code> and native <code>Nats-Trace-Dest</code>
-                  <cite data-src="docs/explanation/prior-art.md:760" data-quote="NATS message headers (`traceparent`, `Nats-Trace-Dest`).">prior-art:760</cite>
-                </td>
-                <td>
-                  Official <code>.NET</code> client (opt-in; propagation not verified); contrib <code>opentelemetry-nats-2.17</code> for Java; none found in <code>nats.go</code>/<code>nats.java</code>
-                  <cite data-src="docs/explanation/prior-art.md:760" data-quote="client's context propagation was not verified on the pages read">prior-art:760</cite>
-                </td>
-                <td>
-                  Native JSON Trace Events only (<code>ADR-41</code>, opt-in, not OTel)
-                  <cite data-src="docs/explanation/prior-art.md:760" data-quote="Server emits native JSON Trace Events to a destination subject">prior-art:760</cite>
-                </td>
-                <td>
-                  <strong>Yes (reads sampled bit)</strong>; since <code>v2.14.0</code> no longer mutates <code>traceparent</code>
-                  <cite data-src="docs/explanation/prior-art.md:760" data-quote="server message tracing no longer mutates `traceparent`">prior-art:760</cite>
-                </td>
-                <td class="cell-gap">Not recorded in T69</td>
+                <td><strong>NATS JetStream</strong><br><span class="badge badge-cat">(b) + (e) + (f)</span><div class="meta">One reader</div></td>
+                <td>NATS message headers <cite data-src="docs/explanation/prior-art.md:760" data-quote="NATS message headers (`traceparent`, `Nats-Trace-Dest`).">prior-art:760</cite></td>
+                <td>W3C <code>traceparent</code> and native <code>Nats-Trace-Dest</code> <cite data-src="docs/explanation/prior-art.md:760" data-quote="NATS message headers (`traceparent`, `Nats-Trace-Dest`).">prior-art:760</cite></td>
+                <td>Official <code>.NET</code> client (opt-in; propagation not verified); contrib <code>opentelemetry-nats-2.17</code> for Java; none found in <code>nats.go</code>/<code>nats.java</code> <cite data-src="docs/explanation/prior-art.md:760" data-quote="client's context propagation was not verified on the pages read">prior-art:760</cite></td>
+                <td>Native JSON Trace Events (<code>ADR-41</code>, opt-in, not OTel) <cite data-src="docs/explanation/prior-art.md:760" data-quote="Server emits native JSON Trace Events to a destination subject">prior-art:760</cite></td>
+                <td><strong>Yes (opt-in):</strong> account <code>msg_trace</code> can trigger on <code>traceparent</code> sampled bit; <code>v2.14.0</code> stopped mutating it <cite data-src="docs/explanation/prior-art.md:760" data-quote="server message tracing no longer mutates `traceparent`">prior-art:760</cite></td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>AWS SQS</strong><br>
-                  <span class="badge badge-muted">(e) + (f)</span>
-                  <div class="meta">One reader</div>
-                </td>
-                <td>
-                  <code>MessageSystemAttributes</code> (excluded from size/10-attr quotas) &amp; user <code>MessageAttributes</code> (max 10)
-                  <cite data-src="docs/explanation/prior-art.md:761" data-quote="excluded from size and attribute quotas; overrides HTTP `X-Amzn-Trace-Id` when both are set">prior-art:761</cite>
-                </td>
-                <td>
-                  Vendor <code>AWSTraceHeader</code> (AWS X-Ray trace header; X-Ray added W3C trace IDs 2023-10-25)
-                  <cite data-src="docs/explanation/prior-art.md:761" data-quote="the sole supported system attribute, excluded from size and attribute quotas">prior-art:761</cite>
-                </td>
-                <td>
-                  SQS propagates <code>AWSTraceHeader</code> passively (non-Lambda consumers must request it); X-Ray SDKs / contrib ADOT <code>aws-sdk-2.2</code> inject &amp; extract
-                  <cite data-src="docs/explanation/prior-art.md:761" data-quote="SQS itself propagates `AWSTraceHeader` passively">prior-art:761</cite>
-                </td>
-                <td>
-                  No OTel broker spans found; vendor X-Ray linked traces (X-Ray SDKs/Daemon end-of-support 2027-02-25)
-                  <cite data-src="docs/explanation/prior-art.md:761" data-quote="end-of-support notice dated 2025-11-26 (support ends 2027-02-25)">prior-art:761</cite>
-                </td>
-                <td>
-                  <strong>Yes (validates format)</strong>: value must be a valid AWS X-Ray trace header string
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1853" data-quote="value must be a correctly formatted AWS X-Ray trace header string">T69:1853</cite>
-                </td>
-                <td>
-                  <strong>Batch:</strong> contrib <code>aws-sdk-2.2</code> writes per-entry <code>AWSTraceHeader</code> on <code>SendMessageBatch</code> (separate from HTTP header) when X-Ray propagation is enabled
-                  <cite data-src="docs/explanation/prior-art.md:761" data-quote="writes per-entry `AWSTraceHeader` on `SendMessageBatch` separately from the shared HTTP header">prior-art:761</cite>.
-                  <span class="cell-gap">Redelivery: not recorded.</span>
-                </td>
+                <td><strong>AWS SQS</strong><br><span class="badge badge-cat">(e) + (f)</span><div class="meta">One reader</div></td>
+                <td><code>MessageSystemAttributes</code> (excluded from quotas; overrides HTTP <code>X-Amzn-Trace-Id</code>) &amp; user <code>MessageAttributes</code> (max 10) <cite data-src="docs/explanation/prior-art.md:761" data-quote="excluded from size and attribute quotas; overrides HTTP `X-Amzn-Trace-Id` when both are set">prior-art:761</cite></td>
+                <td>Vendor <code>AWSTraceHeader</code> (AWS X-Ray trace header) <cite data-src="docs/explanation/prior-art.md:761" data-quote="the sole supported system attribute, excluded from size and attribute quotas">prior-art:761</cite></td>
+                <td>SQS propagates <code>AWSTraceHeader</code> passively (non-Lambda consumers must request it); X-Ray SDKs / contrib ADOT <code>aws-sdk-2.2</code> <cite data-src="docs/explanation/prior-art.md:761" data-quote="SQS itself propagates `AWSTraceHeader` passively">prior-art:761</cite></td>
+                <td>No OTel broker spans found; vendor X-Ray linked traces (X-Ray SDKs/Daemon end-of-support 2027-02-25) <cite data-src="docs/explanation/prior-art.md:761" data-quote="end-of-support notice dated 2025-11-26 (support ends 2027-02-25)">prior-art:761</cite></td>
+                <td><strong>Format documented:</strong> value must be a correctly formatted X-Ray string <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1853" data-quote="value must be a correctly formatted AWS X-Ray trace header string">T69:1853</cite>; invalid handling not recorded (not a <code>400</code> precedent).</td>
+                <td><strong>Batch:</strong> contrib writes per-entry <code>AWSTraceHeader</code> on <code>SendMessageBatch</code> when X-Ray propagation is on and the SDK version supports per-entry system attributes <cite data-src="docs/explanation/prior-art.md:761" data-quote="and the AWS SDK version supports per-entry message system attributes, writes per-entry `AWSTraceHeader`">prior-art:761</cite>. <span class="cell-gap">Redelivery: not recorded.</span></td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>AWS SNS</strong><br>
-                  <span class="badge badge-muted">(e) + (f)</span>
-                  <div class="meta">One reader</div>
-                </td>
-                <td>
-                  X-Ray pass-through to subscriptions; optional user <code>MessageAttributes</code> via contrib
-                  <cite data-src="docs/explanation/prior-art.md:762" data-quote="X-Ray trace context passed through to SQS, Lambda, Firehose and HTTP(S) subscriptions">prior-art:762</cite>
-                </td>
-                <td>
-                  AWS X-Ray trace context; optional propagator attributes on <code>SNS.Publish</code>
-                  <cite data-src="docs/explanation/prior-art.md:762" data-quote="supports optional message-attribute injection on `SNS.Publish`">prior-art:762</cite>
-                </td>
-                <td>
-                  SNS passes through X-Ray context; contrib <code>aws-sdk-2.2</code> injects on <code>SNS.Publish</code> (not <code>PublishBatch</code>)
-                  <cite data-src="docs/explanation/prior-art.md:762" data-quote="contrib supports `SNS.Publish`, not `SNS.PublishBatch`">prior-art:762</cite>
-                </td>
-                <td>
-                  Vendor X-Ray segments when opt-in Active Tracing enabled per topic (not OTel)
-                  <cite data-src="docs/explanation/prior-art.md:762" data-quote="SNS service itself emits AWS X-Ray segments when opt-in Active Tracing">prior-art:762</cite>
-                </td>
-                <td>
-                  <strong>Yes</strong> (reads/passes X-Ray context through and emits X-Ray segments when active)
-                  <cite data-src="docs/explanation/prior-art.md:762" data-quote="when the caller is already traced, even with active tracing off">prior-art:762</cite>
-                </td>
-                <td>
-                  <strong>Batch:</strong> contrib message-attribute injection does not support <code>SNS.PublishBatch</code>
-                  <cite data-src="docs/explanation/prior-art.md:762" data-quote="contrib supports `SNS.Publish`, not `SNS.PublishBatch`">prior-art:762</cite>.
-                  <span class="cell-gap">Link/redelivery: not recorded.</span>
-                </td>
+                <td><strong>AWS SNS</strong><br><span class="badge badge-cat">(e) + (f)</span><div class="meta">One reader</div></td>
+                <td>X-Ray pass-through to subscriptions; optional user <code>MessageAttributes</code> via contrib <cite data-src="docs/explanation/prior-art.md:762" data-quote="X-Ray trace context passed through to SQS, Lambda, Firehose and HTTP(S) subscriptions">prior-art:762</cite></td>
+                <td>AWS X-Ray trace context; optional propagator attributes on <code>SNS.Publish</code> <cite data-src="docs/explanation/prior-art.md:762" data-quote="supports optional message-attribute injection on `SNS.Publish`">prior-art:762</cite></td>
+                <td>SNS passes X-Ray context through; contrib <code>aws-sdk-2.2</code> injects on <code>SNS.Publish</code> (not <code>PublishBatch</code>) <cite data-src="docs/explanation/prior-art.md:762" data-quote="contrib supports `SNS.Publish`, not `SNS.PublishBatch`">prior-art:762</cite></td>
+                <td>Vendor X-Ray segments when opt-in Active Tracing is set per topic and topic is permitted to call X-Ray <cite data-src="docs/explanation/prior-art.md:762" data-quote="and the topic is permitted to call X-Ray">prior-art:762</cite></td>
+                <td><strong>Yes:</strong> passes X-Ray context through when caller is traced, even with active tracing off <cite data-src="docs/explanation/prior-art.md:762" data-quote="when the caller is already traced, even with active tracing off">prior-art:762</cite></td>
+                <td><strong>Batch:</strong> contrib does not support <code>SNS.PublishBatch</code>. <span class="cell-gap">Link/redelivery: not recorded.</span></td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>Google Cloud Pub/Sub</strong><br>
-                  <span class="badge badge-muted">(b)</span>
-                  <div class="meta">One reader, source read</div>
-                </td>
-                <td>
-                  <code>PubsubMessage.attributes</code> map (<code>googclient_</code> prefix in Go client; Java carrier not verified)
-                  <cite data-src="docs/explanation/prior-art.md:763" data-quote="map using `googclient_` prefix (`googclient_traceparent`, `googclient_tracestate`)">prior-art:763</cite>
-                </td>
-                <td>
-                  W3C <code>googclient_traceparent</code> &amp; <code>googclient_tracestate</code> (Go <code>trace.go</code>)
-                  <cite data-src="docs/explanation/prior-art.md:763" data-quote="injected via W3C `TraceContext` in the Go client">prior-art:763</cite>
-                </td>
-                <td>
-                  Official Go client (<code>v1.42.0</code>, opt-in, experimental) &amp; Java client (<code>v1.133.0</code>, default not verified)
-                  <cite data-src="docs/explanation/prior-art.md:763" data-quote="emits opt-in experimental OpenTelemetry publish and subscribe spans">prior-art:763</cite>
-                </td>
-                <td class="cell-gap">
-                  Not verified (<code>docs.cloud.google.com</code> blocked automated reads)
-                  <cite data-src="docs/explanation/prior-art.md:763" data-quote="Managed service-side OTel span emission was not verified">prior-art:763</cite>
-                </td>
-                <td class="cell-gap">
-                  Not verified (managed service docs blocked)
-                  <cite data-src="docs/explanation/prior-art.md:905-907" data-quote="managed Google Cloud Pub/Sub service-side OpenTelemetry span emission was not verified">prior-art:905-907</cite>
-                </td>
-                <td class="cell-gap">Not recorded in T69</td>
+                <td><strong>Google Cloud Pub/Sub</strong><br><span class="badge badge-cat">(b)</span><div class="meta">One reader, source read</div></td>
+                <td><code>PubsubMessage.attributes</code> map (<code>googclient_</code> prefix in Go client; Java carrier not verified) <cite data-src="docs/explanation/prior-art.md:763" data-quote="the Java client's carrier was not verified.">prior-art:763</cite></td>
+                <td>W3C <code>googclient_traceparent</code> &amp; <code>googclient_tracestate</code> (Go <code>trace.go</code>) <cite data-src="docs/explanation/prior-art.md:763" data-quote="injected via W3C `TraceContext` in the Go client">prior-art:763</cite></td>
+                <td>Official Go client (<code>v1.42.0</code>, opt-in, experimental); Java added tracing in <code>v1.133.0</code> (carrier &amp; default not verified) <cite data-src="docs/explanation/prior-art.md:763" data-quote="official Java client added Publisher and Subscriber tracing in `v1.133.0` (its default and status not verified).">prior-art:763</cite></td>
+                <td class="cell-gap">Not verified (<code>docs.cloud.google.com</code> blocked reads) <cite data-src="docs/explanation/prior-art.md:763" data-quote="Managed service-side OTel span emission was not verified">prior-art:763</cite></td>
+                <td class="cell-gap">Not verified</td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>Azure Service Bus</strong><br>
-                  <span class="badge badge-muted">(b) + (f)</span>
-                  <div class="meta">Second reader, source read</div>
-                </td>
-                <td>
-                  AMQP <code>ApplicationProperties</code>
-                  <cite data-src="docs/explanation/prior-art.md:764" data-quote="AMQP `ApplicationProperties`: legacy/default `Diagnostic-Id`, plus W3C `traceparent` and `tracestate`">prior-art:764</cite>
-                </td>
-                <td>
-                  W3C <code>traceparent</code> + <code>tracestate</code> (when <code>ActivitySource</code> enabled), fallback to legacy <code>Diagnostic-Id</code>
-                  <cite data-src="docs/explanation/prior-art.md:764" data-quote="prefers `traceparent`/`tracestate` then falls back to `Diagnostic-Id`">prior-art:764</cite>
-                </td>
-                <td>
-                  Official <code>.NET</code> SDK: default <code>DiagnosticListener</code> (App Insights) &amp; opt-in experimental OTel <code>ActivitySource</code>
-                  <cite data-src="docs/explanation/prior-art.md:764" data-quote="messaging OTel stays experimental and opt-in">prior-art:764</cite>
-                </td>
-                <td class="cell-gap">
-                  Not found on the Azure SDK pages read
-                  <cite data-src="docs/explanation/prior-art.md:764" data-quote="Managed service-side OTel span emission was not found on the pages read.">prior-art:764</cite>
-                </td>
-                <td class="cell-gap">Not found on pages read</td>
-                <td class="cell-gap">Not recorded in T69</td>
+                <td><strong>Azure Service Bus</strong><br><span class="badge badge-cat">(b) + (f)</span><div class="meta">Second reader, source read</div></td>
+                <td>AMQP <code>ApplicationProperties</code> <cite data-src="docs/explanation/prior-art.md:764" data-quote="AMQP `ApplicationProperties`: legacy/default `Diagnostic-Id`, plus W3C `traceparent` and `tracestate`">prior-art:764</cite></td>
+                <td>W3C <code>traceparent</code> + <code>tracestate</code> (opt-in <code>ActivitySource</code>), fallback <code>Diagnostic-Id</code> <cite data-src="docs/explanation/prior-art.md:764" data-quote="prefers `traceparent`/`tracestate` then falls back to `Diagnostic-Id`">prior-art:764</cite></td>
+                <td>Official <code>.NET</code> SDK: default <code>DiagnosticListener</code> (App Insights) &amp; opt-in experimental OTel <code>ActivitySource</code> <cite data-src="docs/explanation/prior-art.md:764" data-quote="messaging OTel stays experimental and opt-in">prior-art:764</cite></td>
+                <td class="cell-gap">Not found on the pages read <cite data-src="docs/explanation/prior-art.md:764" data-quote="Managed service-side OTel span emission was not found on the pages read.">prior-art:764</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>Redis Streams</strong><br>
-                  <span class="badge badge-muted">(b) + (e)</span>
-                  <div class="meta">One reader, source read</div>
-                </td>
-                <td>
-                  Flat stream entry field-value pairs (no separate header section)
-                  <cite data-src="docs/explanation/prior-art.md:765" data-quote="Flat stream entry field-value pairs (`XADD` / `XREAD` / `XREADGROUP`, with no separate header section).">prior-art:765</cite>
-                </td>
-                <td>
-                  No stream-entry trace propagation found in <code>go-redis/extra/redisotel</code> or contrib
-                  <cite data-src="docs/explanation/prior-art.md:765" data-quote="no stream-entry trace propagation found in `tracing.go`">prior-art:765</cite>
-                </td>
-                <td>
-                  Official <code>go-redis/extra/redisotel</code> (opt-in) &amp; contrib trace Redis commands/dials only, not entries
-                  <cite data-src="docs/explanation/prior-art.md:765" data-quote="traces commands without stream-entry propagation">prior-art:765</cite>
-                </td>
-                <td>
-                  Not found (<code>0</code> matches in <code>redis/redis</code>)
-                  <cite data-src="docs/explanation/prior-art.md:765" data-quote="No Redis server span emission was found">prior-art:765</cite>
-                </td>
-                <td>
-                  Not found (no server tracing or entry propagation found)
-                  <cite data-src="docs/explanation/prior-art.md:823-824" data-quote="an entry is flat field-value pairs with no header section, and no official entry propagation was found.">prior-art:823-824</cite>
-                </td>
-                <td class="cell-gap">None found (command spans only)</td>
+                <td><strong>Redis Streams</strong><br><span class="badge badge-cat">(b) + (e)</span><div class="meta">One reader, source read</div></td>
+                <td>Flat stream entry field-value pairs (no separate header section) <cite data-src="docs/explanation/prior-art.md:765" data-quote="Flat stream entry field-value pairs (`XADD` / `XREAD` / `XREADGROUP`, with no separate header section).">prior-art:765</cite></td>
+                <td>No stream-entry trace propagation found in <code>go-redis/extra/redisotel</code> or contrib <cite data-src="docs/explanation/prior-art.md:765" data-quote="no stream-entry trace propagation found in `tracing.go`">prior-art:765</cite></td>
+                <td>Official <code>go-redis/extra/redisotel</code> (opt-in) &amp; contrib emit command/dial spans only <cite data-src="docs/explanation/prior-art.md:765" data-quote="traces commands without stream-entry propagation">prior-art:765</cite></td>
+                <td>Not found (<code>0</code> matches in <code>redis/redis</code>) <cite data-src="docs/explanation/prior-art.md:765" data-quote="No Redis server span emission was found">prior-art:765</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>BullMQ</strong> <em>(including Pro)</em><br>
-                  <span class="badge badge-muted">(b)</span>
-                  <div class="meta">One reader, source read</div>
-                </td>
-                <td>
-                  Job options field <code>opts.telemetry.metadata</code> (serialized propagation metadata)
-                  <cite data-src="docs/explanation/prior-art.md:766" data-quote="Job options field `opts.telemetry.metadata` (serialized propagation metadata">prior-art:766</cite>
-                </td>
-                <td>
-                  Serialized propagator metadata, with per-job <code>omitContext</code> and custom <code>metadata</code> overrides
-                  <cite data-src="docs/explanation/prior-art.md:766" data-quote="with per-job `omitContext` and custom `metadata` overrides">prior-art:766</cite>
-                </td>
-                <td>
-                  Official client <code>Telemetry</code> interface (<code>v5.22.0</code>) + companion <code>bullmq-otel</code> (<code>v1.0.0</code>, opt-in; same in Pro)
-                  <cite data-src="docs/explanation/prior-art.md:766" data-quote="BullMQ Pro (`QueuePro`, `WorkerPro`) uses the identical `telemetry: new BullMQOtel(...)` interface">prior-art:766</cite>
-                </td>
-                <td>
-                  Not found (client-side <code>PRODUCER</code>/<code>CONSUMER</code>/<code>INTERNAL</code> spans; Redis-backed)
-                  <cite data-src="docs/explanation/prior-art.md:766" data-quote="Official client emits `PRODUCER` (`add`, `addBulk`, `addFlow`), `CONSUMER` (`process`) and `INTERNAL` spans">prior-art:766</cite>
-                </td>
-                <td>
-                  Pass-through in job options (client telemetry hook reads/writes it)
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1908" data-quote="trace context is captured and stored with the job data">T69:1908</cite>
-                </td>
-                <td>
-                  Client spans cover <code>addBulk</code>, <code>addFlow</code> and Pro batches/groups
-                  <cite data-src="docs/explanation/prior-art.md:766" data-quote="interface across Pro groups and batches">prior-art:766</cite>;
-                  <span class="cell-gap">link vs parent / redelivery not recorded.</span>
-                </td>
+                <td><strong>BullMQ</strong> <em>(including Pro)</em><br><span class="badge badge-cat">(b)</span><div class="meta">One reader, source read</div></td>
+                <td>Job options <code>opts.telemetry.metadata</code> <cite data-src="docs/explanation/prior-art.md:766" data-quote="Job options field `opts.telemetry.metadata` (serialized propagation metadata">prior-art:766</cite></td>
+                <td>Serialized propagation metadata, with per-job <code>omitContext</code> and custom <code>metadata</code> overrides <cite data-src="docs/explanation/prior-art.md:766" data-quote="with per-job `omitContext` and custom `metadata` overrides">prior-art:766</cite></td>
+                <td>Official client <code>Telemetry</code> interface (<code>v5.22.0</code>) + companion <code>bullmq-otel</code> (<code>v1.0.0</code>, opt-in; same in Pro) <cite data-src="docs/explanation/prior-art.md:766" data-quote="BullMQ Pro (`QueuePro`, `WorkerPro`) uses the identical `telemetry: new BullMQOtel(...)` interface">prior-art:766</cite></td>
+                <td>Not found (client emits <code>PRODUCER</code>/<code>CONSUMER</code>/<code>INTERNAL</code> spans; no separate Pro backend found) <cite data-src="docs/explanation/prior-art.md:766" data-quote="Official client emits `PRODUCER` (`add`, `addBulk`, `addFlow`), `CONSUMER` (`process`) and `INTERNAL` spans">prior-art:766</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td>Spans cover <code>addBulk</code>, <code>addFlow</code> and Pro batches/groups <cite data-src="docs/explanation/prior-art.md:766" data-quote="interface across Pro groups and batches">prior-art:766</cite>; <span class="cell-gap">link vs parent / redelivery not recorded.</span></td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>Celery</strong><br>
-                  <span class="badge badge-muted">(a) + (e)</span>
-                  <div class="meta">One reader, source read</div>
-                </td>
-                <td>
-                  Message Protocol v2 <code>headers</code> dict (workflow <code>root_id</code>/<code>parent_id</code>; <code>correlation_id</code> in properties)
-                  <cite data-src="docs/explanation/prior-art.md:767" data-quote="Celery Message Protocol v2 `headers` dictionary">prior-art:767</cite>
-                </td>
-                <td>
-                  OTel propagator keys injected into <code>headers</code> alongside Celery workflow IDs
-                  <cite data-src="docs/explanation/prior-art.md:767" data-quote="alongside workflow IDs `root_id` and `parent_id`; `correlation_id` travels in the message properties">prior-art:767</cite>
-                </td>
-                <td>
-                  Separate contrib <code>opentelemetry-instrumentation-celery</code> (<code>before_task_publish</code> / <code>task_prerun</code>)
-                  <cite data-src="docs/explanation/prior-art.md:767" data-quote="hooks `before_task_publish` (`PRODUCER`, injects into `headers`) and `task_prerun`">prior-art:767</cite>
-                </td>
-                <td>
-                  Not found in Celery core (<code>0</code> <code>opentelemetry</code>/<code>traceparent</code> matches)
-                  <cite data-src="docs/explanation/prior-art.md:767" data-quote="No span emission was found in Celery core">prior-art:767</cite>
-                </td>
-                <td>
-                  Not found in Celery core (opaque headers dict)
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1920" data-quote="core emits no distributed tracing spans">T69:1920</cite>
-                </td>
-                <td>
-                  <strong>Consumer:</strong> child span by default (backward compatibility), opt-in <code>use_span_links=True</code>
-                  <cite data-src="docs/explanation/prior-art.md:767" data-quote="child by default, opt-in `use_span_links=True`">prior-art:767</cite>.
-                  <span class="cell-gap">Batch/redelivery: not recorded.</span>
-                </td>
+                <td><strong>Celery</strong><br><span class="badge badge-cat">(a) + (e)</span><div class="meta">One reader, source read</div></td>
+                <td>Message Protocol v2 <code>headers</code> dict (workflow <code>root_id</code>/<code>parent_id</code>; <code>correlation_id</code> in properties) <cite data-src="docs/explanation/prior-art.md:767" data-quote="Celery Message Protocol v2 `headers` dictionary">prior-art:767</cite></td>
+                <td>OTel propagator keys in <code>headers</code> alongside Celery workflow IDs <cite data-src="docs/explanation/prior-art.md:767" data-quote="alongside workflow IDs `root_id` and `parent_id`; `correlation_id` travels in the message properties">prior-art:767</cite></td>
+                <td>Separate contrib <code>opentelemetry-instrumentation-celery</code> (<code>before_task_publish</code> / <code>task_prerun</code>) <cite data-src="docs/explanation/prior-art.md:767" data-quote="hooks `before_task_publish` (`PRODUCER`, injects into `headers`) and `task_prerun`">prior-art:767</cite></td>
+                <td>Not found in Celery core (<code>0</code> <code>opentelemetry</code>/<code>traceparent</code> matches) <cite data-src="docs/explanation/prior-art.md:767" data-quote="No span emission was found in Celery core">prior-art:767</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td><strong>Consumer:</strong> child span by default, opt-in <code>use_span_links=True</code> <cite data-src="docs/explanation/prior-art.md:767" data-quote="child by default, opt-in `use_span_links=True`">prior-art:767</cite>. <span class="cell-gap">Batch/redelivery: not recorded.</span></td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>Sidekiq</strong> <em>(including Pro and Enterprise)</em><br>
-                  <span class="badge badge-muted">(a) + (e)</span>
-                  <div class="meta">Second reader, source read</div>
-                </td>
-                <td>
-                  Redis JSON job hash (written by client middleware, read by server middleware)
-                  <cite data-src="docs/explanation/prior-art.md:768" data-quote="Redis JSON job hash, written by client middleware before enqueue and read by server middleware">prior-art:768</cite>
-                </td>
-                <td>
-                  Configured OTel propagator fields in the job hash (W3C only if so configured)
-                  <cite data-src="docs/explanation/prior-art.md:768" data-quote="through the configured OpenTelemetry propagator (W3C only if so configured)">prior-art:768</cite>
-                </td>
-                <td>
-                  Separate contrib <code>opentelemetry-instrumentation-sidekiq</code> middleware; Sidekiq 5+ ships no default middleware
-                  <cite data-src="docs/explanation/prior-art.md:768" data-quote="Sidekiq 5+ ships no middleware by default">prior-art:768</cite>
-                </td>
-                <td>
-                  Not found in OSS, Pro or Enterprise (Pro and Enterprise ship StatsD/DogStatsD metrics only)
-                  <cite data-src="docs/explanation/prior-art.md:768" data-quote="Sidekiq Pro and Enterprise ship StatsD/DogStatsD runtime and historical metrics only">prior-art:768</cite>
-                </td>
-                <td>
-                  Not found in Sidekiq core (opaque job hash fields)
-                  <cite data-src="docs/explanation/prior-art.md:768" data-quote="No span emission was found in Sidekiq core">prior-art:768</cite>
-                </td>
-                <td>
-                  <strong>Consumer:</strong> configurable <code>:link</code>, <code>:child</code> or <code>:none</code>
-                  <cite data-src="docs/explanation/prior-art.md:768" data-quote="configurable `:link`, `:child` or `:none`">prior-art:768</cite>.
-                  <span class="cell-gap">Batch/redelivery: not recorded.</span>
-                </td>
+                <td><strong>Sidekiq</strong> <em>(including Pro &amp; Enterprise)</em><br><span class="badge badge-cat">(a) + (e)</span><div class="meta">Second reader, source read</div></td>
+                <td>Redis JSON job hash (client &amp; server middleware) <cite data-src="docs/explanation/prior-art.md:768" data-quote="Redis JSON job hash, written by client middleware before enqueue and read by server middleware">prior-art:768</cite></td>
+                <td>Configured OTel propagator fields in job hash (W3C only if configured) <cite data-src="docs/explanation/prior-art.md:768" data-quote="through the configured OpenTelemetry propagator (W3C only if so configured)">prior-art:768</cite></td>
+                <td>Separate contrib <code>opentelemetry-instrumentation-sidekiq</code>; Sidekiq 5+ ships no default middleware <cite data-src="docs/explanation/prior-art.md:768" data-quote="Sidekiq 5+ ships no middleware by default">prior-art:768</cite></td>
+                <td>Not found in OSS, Pro or Enterprise (Pro/Enterprise ship StatsD/DogStatsD metrics only) <cite data-src="docs/explanation/prior-art.md:768" data-quote="Sidekiq Pro and Enterprise ship StatsD/DogStatsD runtime and historical metrics only">prior-art:768</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td><strong>Consumer:</strong> configurable <code>:link</code>, <code>:child</code> or <code>:none</code> <cite data-src="docs/explanation/prior-art.md:768" data-quote="configurable `:link`, `:child` or `:none`">prior-art:768</cite>. <span class="cell-gap">Batch/redelivery: not recorded.</span></td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>Temporal</strong><br>
-                  <span class="badge badge-muted">(b) + (d) + (f)</span>
-                  <div class="meta">One reader, source read</div>
-                </td>
-                <td>
-                  Temporal <code>Header</code> payloads under default key <code>_tracer-data</code> (Go SDK; Nexus not verified)
-                  <cite data-src="docs/explanation/prior-art.md:769" data-quote="under default key `_tracer-data` (Go SDK; Nexus header placement not verified)">prior-art:769</cite>
-                </td>
-                <td>
-                  W3C Trace Context and W3C Baggage (docs warn against secrets/PII in persisted Event History)
-                  <cite data-src="docs/explanation/prior-art.md:769" data-quote="docs warn against secrets/PII in baggage because headers persist in Event History">prior-art:769</cite>
-                </td>
-                <td>
-                  Official Go SDK (opt-in OTel interceptors / v2 plugin, plus Datadog &amp; OpenTracing; other SDKs not verified) &amp; Temporal Server
-                  <cite data-src="docs/explanation/prior-art.md:769" data-quote="official Go SDK (opt-in OTel tracing interceptors and a pre-release replay-safe OTel v2 plugin">prior-art:769</cite>
-                </td>
-                <td>
-                  <strong>Yes (OTel, opt-in, off by default)</strong> — sole <code>(d)</code> row found (<code>v1.18.0</code>, <code>otel</code> YAML stanza)
-                  <cite data-src="docs/explanation/prior-art.md:769" data-quote="Both Temporal Server (opt-in `otel` YAML stanza exporting OTLP/gRPC via `opentelemetry-go`, off by default)">prior-art:769</cite>
-                </td>
-                <td>
-                  <strong>Yes</strong> (server participates in OTel tracing when configured)
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1946" data-quote="No trace exporters are configured by default and thus trace data is neither collected nor emitted">T69:1946</cite>
-                </td>
-                <td class="cell-gap">Not recorded in T69</td>
+                <td><strong>Temporal</strong><br><span class="badge badge-cat">(b) + (d) + (f)</span><div class="meta">One reader, source read</div></td>
+                <td>Temporal <code>Header</code> under default key <code>_tracer-data</code> (Go SDK; Nexus &amp; other SDKs not verified) <cite data-src="docs/explanation/prior-art.md:769" data-quote="under default key `_tracer-data` (Go SDK; Nexus header placement not verified)">prior-art:769</cite></td>
+                <td>W3C Trace Context and W3C Baggage (Go SDK; docs warn against secrets/PII in Event History) <cite data-src="docs/explanation/prior-art.md:769" data-quote="docs warn against secrets/PII in baggage because headers persist in Event History">prior-art:769</cite></td>
+                <td>Official Go SDK (opt-in OTel interceptors / v2 plugin, Datadog &amp; OpenTracing); Temporal Server <cite data-src="docs/explanation/prior-art.md:769" data-quote="official Go SDK (opt-in OTel tracing interceptors and a pre-release replay-safe OTel v2 plugin">prior-art:769</cite></td>
+                <td><strong>Yes (OTel, opt-in, off by default)</strong> — sole <code>(d)</code> row found (<code>v1.18.0</code>, <code>otel</code> YAML stanza) <cite data-src="docs/explanation/prior-art.md:769" data-quote="Both Temporal Server (opt-in `otel` YAML stanza exporting OTLP/gRPC via `opentelemetry-go`, off by default)">prior-art:769</cite></td>
+                <td class="cell-gap">Not established (server extraction of <code>_tracer-data</code> not recorded)</td>
+                <td class="cell-gap">Not recorded</td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>River</strong> <em>(including Pro)</em><br>
-                  <span class="badge badge-muted">(b)</span>
-                  <div class="meta">Second reader, source read</div>
-                </td>
-                <td>
-                  <code>JobRow.Metadata</code> JSON (<code>[]byte</code>)
-                  <cite data-src="docs/explanation/prior-art.md:770" data-quote="`JobRow.Metadata` JSON (`[]byte`); `otelriver` injects">prior-art:770</cite>
-                </td>
-                <td>
-                  W3C <code>traceparent</code> / <code>tracestate</code> keys injected into job metadata by <code>otelriver</code>
-                  <cite data-src="docs/explanation/prior-art.md:770" data-quote="injects W3C `traceparent`/`tracestate` keys on insert and extracts them on work">prior-art:770</cite>
-                </td>
-                <td>
-                  Official Go companion plugin <code>otelriver</code> (opt-in; <code>EnableTracePropagation</code> defaults to <code>false</code>); River core has no OTel dependency
-                  <cite data-src="docs/explanation/prior-art.md:770" data-quote="River core has no OpenTelemetry dependency">prior-art:770</cite>
-                </td>
-                <td>
-                  No (client/worker plugin emits <code>river.insert_many</code> &amp; <code>river.work</code>; no separate Pro backend found)
-                  <cite data-src="docs/explanation/prior-art.md:770" data-quote="no separate River Pro tracing system was found on the Pro changelog read">prior-art:770</cite>
-                </td>
-                <td>
-                  Pass-through in arbitrary JSON metadata; core has no OTel dependency
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1958" data-quote="Metadata is a field for storing arbitrary metadata on a job">T69:1958</cite>
-                </td>
-                <td>
-                  <strong>Consumer:</strong> always attaches a <strong>span link</strong> (never parent, citing async delays); <code>insert_many</code> span for batches
-                  <cite data-src="docs/explanation/prior-art.md:770" data-quote="to attach a span link (never parent, citing async delays)">prior-art:770</cite>.
-                  <span class="cell-gap">Redelivery: not recorded.</span>
-                </td>
+                <td><strong>River</strong> <em>(including Pro)</em><br><span class="badge badge-cat">(b)</span><div class="meta">Second reader, source read</div></td>
+                <td><code>JobRow.Metadata</code> JSON (<code>[]byte</code>) <cite data-src="docs/explanation/prior-art.md:770" data-quote="`JobRow.Metadata` JSON (`[]byte`); `otelriver` injects">prior-art:770</cite></td>
+                <td>W3C <code>traceparent</code> / <code>tracestate</code> keys when <code>EnableTracePropagation</code> is on (defaults to <code>false</code>) <cite data-src="docs/explanation/prior-art.md:770" data-quote="opt-in `EnableTracePropagation` span-linking `v0.11.0` (2026-07-02, defaults to `false`).">prior-art:770</cite></td>
+                <td>Official Go plugin <code>otelriver</code> (opt-in); Metrics page TypeScript section states &ldquo;River core has no OpenTelemetry dependency&rdquo; <cite data-src="docs/explanation/prior-art.md:770" data-quote="in its TypeScript section, that &quot;River core has no OpenTelemetry dependency&quot;">prior-art:770</cite></td>
+                <td>Not found (client/worker plugin emits <code>river.insert_many</code> &amp; <code>river.work</code>; no separate Pro tracing found) <cite data-src="docs/explanation/prior-art.md:770" data-quote="no separate River Pro tracing system was found on the Pro changelog read">prior-art:770</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td><strong>Consumer:</strong> span link (never parent, citing async delays) when <code>EnableTracePropagation</code> is on; <code>insert_many</code> span for batches <cite data-src="docs/explanation/prior-art.md:770" data-quote="to attach a span link (never parent, citing async delays)">prior-art:770</cite>. <span class="cell-gap">Redelivery: not recorded.</span></td>
               </tr>
 
               <tr>
-                <td>
-                  <strong>Oban</strong> <em>(including Pro)</em><br>
-                  <span class="badge badge-muted">(a) + (e)</span>
-                  <div class="meta">Second reader, source read</div>
-                </td>
-                <td>
-                  <code>Oban.Job.meta</code> JSONB map
-                  <cite data-src="docs/explanation/prior-art.md:771" data-quote="`Oban.Job.meta` JSONB map (`field :meta, :map, default: %{}`).">prior-art:771</cite>
-                </td>
-                <td>
-                  OTel text-map propagator keys injected into <code>meta</code>
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1975" data-quote="extract from `job.meta` (`:otel_propagator_text_map.extract_to`)">T69:1975</cite>
-                </td>
-                <td>
-                  Separate contrib <code>opentelemetry_oban</code> wraps <code>insert</code> and handles <code>:telemetry</code> job events
-                  <cite data-src="docs/explanation/prior-art.md:771" data-quote="Separate contrib `opentelemetry_oban` wraps `insert` (`:producer`, injects into `meta`)">prior-art:771</cite>
-                </td>
-                <td>
-                  Not found in OSS or Oban Pro (core emits Erlang <code>:telemetry</code> lifecycle events, not spans)
-                  <cite data-src="docs/explanation/prior-art.md:771" data-quote="emits Erlang `:telemetry` lifecycle events (`Oban.Telemetry`, for metrics, logging and error reporting) rather than distributed trace spans">prior-art:771</cite>
-                </td>
-                <td>
-                  Not found in Oban core (opaque <code>meta</code> map)
-                  <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1974" data-quote="has `0` `opentelemetry` matches">T69:1974</cite>
-                </td>
-                <td>
-                  <strong>Consumer:</strong> configurable <code>:child</code>, <code>:link</code> or <code>:none</code>
-                  <cite data-src="docs/explanation/prior-art.md:771" data-quote="`:consumer`, `:child` / `:link` / `:none`">prior-art:771</cite>.
-                  <span class="cell-gap">Batch/redelivery: not recorded.</span>
-                </td>
+                <td><strong>Oban</strong> <em>(including Pro)</em><br><span class="badge badge-cat">(a) + (e)</span><div class="meta">Second reader, source read</div></td>
+                <td><code>Oban.Job.meta</code> JSONB map <cite data-src="docs/explanation/prior-art.md:771" data-quote="`Oban.Job.meta` JSONB map (`field :meta, :map, default: %{}`).">prior-art:771</cite></td>
+                <td>OTel text-map propagator keys in <code>meta</code> <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1975" data-quote="extract from `job.meta` (`:otel_propagator_text_map.extract_to`)">T69:1975</cite></td>
+                <td>Separate contrib <code>opentelemetry_oban</code> wraps <code>insert</code> and handles <code>:telemetry</code> job events <cite data-src="docs/explanation/prior-art.md:771" data-quote="Separate contrib `opentelemetry_oban` wraps `insert` (`:producer`, injects into `meta`)">prior-art:771</cite></td>
+                <td>Not found in OSS or Pro (core emits Erlang <code>:telemetry</code> lifecycle events, not spans) <cite data-src="docs/explanation/prior-art.md:771" data-quote="emits Erlang `:telemetry` lifecycle events (`Oban.Telemetry`, for metrics, logging and error reporting) rather than distributed trace spans">prior-art:771</cite></td>
+                <td class="cell-gap">Not established</td>
+                <td><strong>Consumer:</strong> configurable <code>:child</code>, <code>:link</code> or <code>:none</code> <cite data-src="docs/explanation/prior-art.md:771" data-quote="`:consumer`, `:child` / `:link` / `:none`">prior-art:771</cite>. <span class="cell-gap">Batch/redelivery: not recorded.</span></td>
               </tr>
             </tbody>
           </table>
@@ -1107,7 +744,7 @@
             <thead>
               <tr>
                 <th>Standard</th>
-                <th>Maturity (read 2026-12-11)</th>
+                <th>Maturity (2026-12-11)</th>
                 <th>Key rules bearing on Pachinko</th>
                 <th>Grade</th>
               </tr>
@@ -1115,80 +752,38 @@
             <tbody>
               <tr>
                 <td><strong>W3C Trace Context</strong></td>
-                <td>
-                  <span class="badge badge-good">Recommendation</span><br>
-                  Level 1 Recommendation (2021-11-23); Level 2 Candidate Recommendation Draft (2024-03-28)
-                  <cite data-src="docs/explanation/prior-art.md:728" data-quote="Level 1: W3C Recommendation (2021-11-23); Level 2: Candidate Recommendation Draft (2024-03-28)">prior-art:728</cite>
-                </td>
-                <td>
-                  Version <code>00</code> <code>traceparent</code> is 55 lowercase hex chars; version <code>ff</code> and all-zero IDs forbidden; later versions may append fields (Section 3.2.4). Invalid/absent <code>traceparent</code> forces ignoring it and discarding <code>tracestate</code>; invalid <code>tracestate</code> must not affect <code>traceparent</code>. <code>tracestate</code>: max 32 entries, SHOULD propagate &ge; 512 chars, whole-entry truncation. Unmutated forwarding MUST leave <code>tracestate</code> unchanged. Level 2 forbids non-tracing properties in <code>tracestate</code>. Section 7.2 warns naive <code>sampled=1</code> trust on public APIs invites DoS and billing amplification
-                  <cite data-src="docs/explanation/prior-art.md:728" data-quote="naively honouring `sampled=1` on a public API invites Denial of Service, trace-id collisions and billing amplification.">prior-art:728</cite>.
-                </td>
+                <td><span class="badge badge-good">Recommendation</span><br>Level 1 Recommendation (2021-11-23); Level 2 CR Draft (2024-03-28) <cite data-src="docs/explanation/prior-art.md:728" data-quote="Level 1: W3C Recommendation (2021-11-23); Level 2: Candidate Recommendation Draft (2024-03-28)">prior-art:728</cite></td>
+                <td>Version <code>00</code> <code>traceparent</code> is 55 ASCII chars (52 lowercase hex digits and 3 hyphens); version <code>ff</code> and all-zero IDs forbidden; later versions may append fields (Section 3.2.4). Invalid/absent <code>traceparent</code> MUST be ignored and <code>tracestate</code> discarded; invalid <code>tracestate</code> MUST NOT affect <code>traceparent</code>. <code>tracestate</code>: up to 32 entries, SHOULD propagate &ge; 512 chars, MUST truncate whole entries. Unmutated forwarding MUST leave <code>tracestate</code> unchanged. Level 2 forbids non-tracing properties in <code>tracestate</code>. Section 7.2 warns naive <code>sampled=1</code> trust on public APIs invites DoS <cite data-src="docs/explanation/prior-art.md:728" data-quote="naively honouring `sampled=1` on a public API invites Denial of Service, trace-id collisions and billing amplification.">prior-art:728</cite>.</td>
                 <td>Second reader</td>
               </tr>
               <tr>
                 <td><strong>W3C Baggage</strong></td>
-                <td>
-                  <span class="badge badge-warn">CR Snapshot</span><br>
-                  2024-05-30
-                  <cite data-src="docs/explanation/prior-art.md:729" data-quote="W3C Candidate Recommendation Snapshot (2024-05-30)">prior-art:729</cite>
-                </td>
-                <td>
-                  Independent of Trace Context; propagates application key-value pairs up to 64 list-members and 8,192 bytes combined, never partial members. Intended within the same trust boundary; may carry PII/confidential data and should be stripped across trust boundaries
-                  <cite data-src="docs/explanation/prior-art.md:729" data-quote="intended within the same trust boundary, may carry user-identifiable or confidential data">prior-art:729</cite>.
-                </td>
+                <td><span class="badge badge-warn">CR Snapshot</span><br>2024-05-30 <cite data-src="docs/explanation/prior-art.md:729" data-quote="W3C Candidate Recommendation Snapshot (2024-05-30)">prior-art:729</cite></td>
+                <td>Independent of Trace Context; platforms MUST propagate all members up to 64 list-members and 8,192 bytes combined (propagation minimum, not a cap), never partial members. Intended within the same trust boundary; may carry PII/confidential data and should be stripped or kept free of sensitive information across trust boundaries <cite data-src="docs/explanation/prior-art.md:729" data-quote="should be stripped or kept free of sensitive information across trust boundaries.">prior-art:729</cite>.</td>
                 <td>One reader</td>
               </tr>
               <tr>
                 <td><strong>W3C Trace Context AMQP</strong></td>
-                <td>
-                  <span class="badge badge-bad">Abandoned</span><br>
-                  2025-11-04 (&ldquo;DO NOT USE&rdquo;)
-                  <cite data-src="docs/explanation/prior-art.md:730" data-quote="This document was abandoned. DO NOT USE.">prior-art:730</cite>
-                </td>
-                <td>
-                  Zero normative standing. Historically separated immutable publisher origin (<code>application-properties</code>) from intermediary overrides (<code>message-annotations</code>) and noted stricter privacy risks for long-lived stored messages
-                  <cite data-src="docs/explanation/prior-art.md:730" data-quote="Noted long-lived stored messages raise stricter privacy requirements than in-flight exemptions">prior-art:730</cite>.
-                </td>
+                <td><span class="badge badge-bad">Abandoned</span><br>2025-11-04 (&ldquo;DO NOT USE&rdquo;) <cite data-src="docs/explanation/prior-art.md:730" data-quote="This document was abandoned. DO NOT USE.">prior-art:730</cite></td>
+                <td>Zero normative standing. Historically separated publisher origin (<code>application-properties</code>) from intermediary overrides (<code>message-annotations</code>) and noted stricter privacy requirements for long-lived stored messages <cite data-src="docs/explanation/prior-art.md:730" data-quote="Noted long-lived stored messages raise stricter privacy requirements than in-flight exemptions">prior-art:730</cite>.</td>
                 <td>One reader</td>
               </tr>
               <tr>
                 <td><strong>W3C Trace Context MQTT</strong></td>
-                <td>
-                  <span class="badge badge-bad">Abandoned</span><br>
-                  2025-11-04 (&ldquo;DO NOT USE&rdquo;)
-                  <cite data-src="docs/explanation/prior-art.md:731" data-quote="This document was abandoned. DO NOT USE.">prior-art:731</cite>
-                </td>
-                <td>
-                  Zero normative standing. Historically proposed lowercase <code>traceparent</code>/<code>tracestate</code> in MQTT v5.0 User Properties (non-normative MQTT v3 fallback on outermost JSON object)
-                  <cite data-src="docs/explanation/prior-art.md:731" data-quote="non-normative MQTT v3 recommendation placing both fields on the outermost JSON object.">prior-art:731</cite>.
-                </td>
+                <td><span class="badge badge-bad">Abandoned</span><br>2025-11-04 (&ldquo;DO NOT USE&rdquo;) <cite data-src="docs/explanation/prior-art.md:731" data-quote="This document was abandoned. DO NOT USE.">prior-art:731</cite></td>
+                <td>Zero normative standing. Historically placed lowercase <code>traceparent</code>/<code>tracestate</code> in MQTT v5.0 User Properties (non-normative MQTT v3 fallback on outermost JSON object) <cite data-src="docs/explanation/prior-art.md:731" data-quote="non-normative MQTT v3 recommendation placing both fields on the outermost JSON object.">prior-art:731</cite>.</td>
                 <td>One reader</td>
               </tr>
               <tr>
-                <td><strong>OpenTelemetry messaging semantic conventions &amp; Trace SDK</strong></td>
-                <td>
-                  <span class="badge badge-warn">Conventions: Development</span><br>
-                  <span class="badge badge-good">SDK: Stable</span>
-                  <cite data-src="docs/explanation/prior-art.md:732" data-quote="Semantic conventions: Development; Trace SDK limits and sampler defaults: Stable">prior-art:732</cite>
-                </td>
-                <td>
-                  Separates transport tracing from immutable per-item <em>creation context</em>. Five operations: <code>create</code> (<code>PRODUCER</code>), <code>send</code> (<code>PRODUCER</code>/<code>CLIENT</code>), <code>receive</code> (<code>CLIENT</code>), <code>process</code> (<code>CONSUMER</code>), <code>settle</code> (<code>CLIENT</code>). Links to creation context by default (parent NOT RECOMMENDED inside another span). Per-item batch attributes sit on links. SDK defaults: <code>LinkCountLimit=128</code>, <code>AttributePerLinkCountLimit=128</code>, sampler <code>ParentBased(root=AlwaysOn)</code>
-                  <cite data-src="docs/explanation/prior-art.md:732" data-quote="Trace SDK defines `LinkCountLimit (Default=128)` (`OTEL_SPAN_LINK_COUNT_LIMIT=128`)">prior-art:732</cite>.
-                </td>
+                <td><strong>OpenTelemetry messaging conventions &amp; Trace SDK</strong></td>
+                <td><span class="badge badge-warn">Conventions: Development</span><br><span class="badge badge-good">SDK: Stable</span> <cite data-src="docs/explanation/prior-art.md:732" data-quote="Semantic conventions: Development; Trace SDK limits and sampler defaults: Stable">prior-art:732</cite></td>
+                <td>Separates transport tracing from immutable per-item <em>creation context</em>. Five operations: <code>create</code> (<code>PRODUCER</code>), <code>send</code> (<code>PRODUCER</code>/<code>CLIENT</code>, SHOULD link), <code>receive</code> (<code>CLIENT</code>, SHOULD link), <code>process</code> (<code>CONSUMER</code>, links by default; parent NOT RECOMMENDED inside another span), <code>settle</code> (<code>CLIENT</code>, MAY link). Varying per-item batch attributes SHOULD sit on links. SDK defaults: <code>LinkCountLimit=128</code>, <code>AttributePerLinkCountLimit=128</code>, sampler <code>ParentBased(root=AlwaysOn)</code>, logging at most once per span when links are discarded <cite data-src="docs/explanation/prior-art.md:732" data-quote="logging at most once per span when links are discarded.">prior-art:732</cite>.</td>
                 <td>Second reader</td>
               </tr>
               <tr>
                 <td><strong>CloudEvents distributed-tracing extension</strong></td>
-                <td>
-                  <span class="badge badge-warn">Unversioned</span><br>
-                  No official standing
-                  <cite data-src="docs/explanation/prior-art.md:733" data-quote="no official standing and might be changed, or removed, at any time">prior-art:733</cite>
-                </td>
-                <td>
-                  Defines <code>traceparent</code> (required non-empty string when used) and optional <code>tracestate</code>. Explicitly does not replace protocol headers: carries starting trace in <code>ce-traceparent</code> (HTTP binary) or JSON envelope (structured/batched) alongside HTTP <code>traceparent</code>
-                  <cite data-src="docs/explanation/prior-art.md:733" data-quote="not intended to replace the protocol specific headers for tracing">prior-art:733</cite>.
-                </td>
+                <td><span class="badge badge-warn">Unversioned</span><br>No official standing <cite data-src="docs/explanation/prior-art.md:733" data-quote="no official standing and might be changed, or removed, at any time">prior-art:733</cite></td>
+                <td>Defines <code>traceparent</code> (required non-empty string when used) and optional <code>tracestate</code>. Does not replace protocol headers: carries starting trace in <code>ce-traceparent</code> (HTTP binary) or the chosen event format&rsquo;s envelope (structured/batched; JSON is one supported format) <cite data-src="docs/explanation/prior-art.md:733" data-quote="structured and batched content modes place them in the chosen event format's envelope">prior-art:733</cite>.</td>
                 <td>Second reader</td>
               </tr>
             </tbody>
@@ -1197,189 +792,184 @@
       </section>
 
       <section id="patterns">
-        <h2>3. Distinct Prior-Art Patterns (Publisher &rarr; Queue &rarr; Consumer)</h2>
-        <p>
-          <span class="badge badge-inference">Inference</span>
-          Distilling the 15 rows above yields three distinct transport patterns in prior art, plus the
-          Pachinko-specific per-version lifecycle pattern that separates per-version storage from record-slot
-          or HTTP-header storage.
-        </p>
+        <h2>3. Prior-Art Sequence Patterns &amp; Pachinko Lifecycle</h2>
 
         <figure>
-          <svg viewBox="0 0 820 215" width="820" height="215" role="img" aria-label="Pattern 1: Opaque carrier carry-through with client spans only">
-            <rect x="20" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="110" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Publisher (Client/Contrib)</text>
-            <rect x="320" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="410" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Queue / Broker (Transport)</text>
-            <rect x="620" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="710" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Consumer (Client/Contrib)</text>
+          <div class="svg-wrap">
+            <svg class="seq" viewBox="0 0 860 225" width="860" height="225" role="img" aria-label="Pattern 1 sequence diagram: separate carrier, client spans only">
+              <desc>Publisher injects origin context into a separate carrier (headers, attributes, or job field); queue stores and forwards it without broker OTel spans; consumer extracts it and either links a consumer span (OTel default, River) or parents a child span (Celery default; Sidekiq and Oban configurable).</desc>
+              <rect x="20" y="12" width="230" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="135" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Publisher (Client / Contrib)</text>
+              <rect x="315" y="12" width="230" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="430" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Queue / Broker (Carrier)</text>
+              <rect x="610" y="12" width="230" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="725" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Consumer (Client / Contrib)</text>
 
-            <line x1="110" y1="50" x2="110" y2="195" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
-            <line x1="410" y1="50" x2="410" y2="195" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
-            <line x1="710" y1="50" x2="710" y2="195" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
+              <line x1="135" y1="48" x2="135" y2="210" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
+              <line x1="430" y1="48" x2="430" y2="210" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
+              <line x1="725" y1="48" x2="725" y2="210" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
 
-            <rect x="24" y="68" width="172" height="28" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
-            <text x="110" y="86" text-anchor="middle" fill="var(--fg)" font-size="11">PRODUCER span &rarr; inject O_A</text>
+              <rect x="28" y="62" width="214" height="28" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+              <text x="135" y="80" text-anchor="middle" fill="var(--fg)" font-size="11.5">PRODUCER span &rarr; inject origin</text>
 
-            <line x1="110" y1="112" x2="404" y2="112" stroke="var(--accent)" stroke-width="1.8"/>
-            <polygon points="404,107 412,112 404,117" fill="var(--accent)"/>
-            <text x="260" y="106" text-anchor="middle" fill="currentColor" font-size="11">body + separate carrier (traceparent, tracestate)</text>
+              <line x1="135" y1="108" x2="422" y2="108" stroke="var(--accent)" stroke-width="1.8"/>
+              <polygon points="422,103 430,108 422,113" fill="var(--accent)"/>
+              <text x="282" y="101" text-anchor="middle" fill="currentColor" font-size="11">body + separate carrier (W3C or X-Ray)</text>
 
-            <rect x="328" y="122" width="164" height="30" rx="4" fill="var(--good-soft)" stroke="var(--good)" stroke-width="1.2"/>
-            <text x="410" y="141" text-anchor="middle" fill="var(--fg)" font-size="11">Stores carrier; emits NO spans</text>
+              <rect x="312" y="118" width="236" height="30" rx="4" fill="var(--good-soft)" stroke="var(--good)" stroke-width="1.2"/>
+              <text x="430" y="137" text-anchor="middle" fill="var(--fg)" font-size="11.5">Stores carrier; no broker OTel spans</text>
 
-            <line x1="410" y1="164" x2="704" y2="164" stroke="var(--accent)" stroke-width="1.8"/>
-            <polygon points="704,159 712,164 704,169" fill="var(--accent)"/>
-            <text x="560" y="158" text-anchor="middle" fill="currentColor" font-size="11">body + unchanged O_A</text>
+              <line x1="430" y1="162" x2="717" y2="162" stroke="var(--accent)" stroke-width="1.8"/>
+              <polygon points="717,157 725,162 717,167" fill="var(--accent)"/>
+              <text x="577" y="155" text-anchor="middle" fill="currentColor" font-size="11">body + carried context</text>
 
-            <rect x="614" y="172" width="192" height="28" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
-            <text x="710" y="190" text-anchor="middle" fill="var(--fg)" font-size="11">CONSUMER span links &rarr; O_A</text>
-          </svg>
+              <rect x="606" y="172" width="238" height="38" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+              <text x="725" y="188" text-anchor="middle" fill="var(--fg)" font-size="11">Link (OTel default, River) OR</text>
+              <text x="725" y="203" text-anchor="middle" fill="var(--fg)" font-size="11">Child (Celery default; Sidekiq/Oban choice)</text>
+            </svg>
+          </div>
           <figcaption>
-            <strong>Pattern 1 — Separate carrier, no broker spans:</strong>
-            Kafka, RabbitMQ, Celery, Sidekiq, River, Oban, BullMQ (and SQS passive carry-through)
+            <strong>Pattern 1 — Separate carrier, no broker OTel spans found:</strong>
+            Kafka, RabbitMQ, SQS (X-Ray <code>AWSTraceHeader</code>), Celery (child default, link opt-in), Sidekiq &amp; Oban (<code>:link</code>/<code>:child</code>/<code>:none</code>), River (link when enabled), BullMQ
             <cite data-src="docs/explanation/prior-art.md:818-824" data-quote="carries context in a slot kept apart from the application's body or arguments">prior-art:818-824</cite>.
             <span class="badge badge-inference">Inference</span>
-            Matches <strong>Option C</strong>, <strong>Lean/Opaque C</strong> (closest faithful match to the leaning), and <strong>Option B</strong>.
+            Matches Option C, Lean C and Option B.
           </figcaption>
         </figure>
 
         <figure>
-          <svg viewBox="0 0 820 230" width="820" height="230" role="img" aria-label="Pattern 2: Separate carrier plus opt-in broker or server spans">
-            <rect x="20" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="110" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Publisher</text>
-            <rect x="320" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="410" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Broker / Server (Opt-in)</text>
-            <rect x="620" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="710" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Consumer</text>
+          <div class="svg-wrap">
+            <svg class="seq" viewBox="0 0 860 215" width="860" height="215" role="img" aria-label="Pattern 2 sequence diagram: separate carrier plus opt-in broker tracing">
+              <desc>Publisher sends item with separate carrier; broker or server optionally emits its own OTel spans (Temporal Server, off by default) or non-OTel server traces (NATS ADR-41 native JSON events without mutating traceparent since v2.14.0; AWS SNS opt-in X-Ray segments); consumer receives item and extracts context.</desc>
+              <rect x="20" y="12" width="210" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="125" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Publisher</text>
+              <rect x="275" y="12" width="310" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="430" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Broker / Server (Opt-in Server Tracing)</text>
+              <rect x="630" y="12" width="210" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="735" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Consumer</text>
 
-            <line x1="110" y1="50" x2="110" y2="210" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
-            <line x1="410" y1="50" x2="410" y2="210" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
-            <line x1="710" y1="50" x2="710" y2="210" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
+              <line x1="125" y1="48" x2="125" y2="200" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
+              <line x1="430" y1="48" x2="430" y2="200" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
+              <line x1="735" y1="48" x2="735" y2="200" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
 
-            <line x1="110" y1="80" x2="404" y2="80" stroke="var(--accent)" stroke-width="1.8"/>
-            <polygon points="404,75 412,80 404,85" fill="var(--accent)"/>
-            <text x="260" y="74" text-anchor="middle" fill="currentColor" font-size="11">HTTP/RPC hop context + item origin O_A</text>
+              <line x1="125" y1="76" x2="422" y2="76" stroke="var(--accent)" stroke-width="1.8"/>
+              <polygon points="422,71 430,76 422,81" fill="var(--accent)"/>
+              <text x="278" y="69" text-anchor="middle" fill="currentColor" font-size="11">body + carrier (W3C / X-Ray / _tracer-data)</text>
 
-            <rect x="305" y="96" width="210" height="44" rx="4" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.2"/>
-            <text x="410" y="114" text-anchor="middle" fill="var(--fg)" font-size="11">SERVER span (parent: hop) +</text>
-            <text x="410" y="131" text-anchor="middle" fill="var(--fg)" font-size="11">queue span / native event (off by default)</text>
+              <rect x="258" y="88" width="344" height="52" rx="4" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.2"/>
+              <text x="430" y="106" text-anchor="middle" fill="var(--fg)" font-size="11">Temporal: opt-in OTel server spans (off by default)</text>
+              <text x="430" y="121" text-anchor="middle" fill="var(--fg)" font-size="11">NATS ADR-41: native JSON events (v2.14 keeps traceparent)</text>
+              <text x="430" y="135" text-anchor="middle" fill="var(--fg)" font-size="11">AWS SNS: opt-in X-Ray segments (not OTel)</text>
 
-            <line x1="410" y1="164" x2="704" y2="164" stroke="var(--accent)" stroke-width="1.8"/>
-            <polygon points="704,159 712,164 704,169" fill="var(--accent)"/>
-            <text x="560" y="158" text-anchor="middle" fill="currentColor" font-size="11">body + origin O_A preserved</text>
+              <line x1="430" y1="158" x2="727" y2="158" stroke="var(--accent)" stroke-width="1.8"/>
+              <polygon points="727,153 735,158 727,163" fill="var(--accent)"/>
+              <text x="582" y="151" text-anchor="middle" fill="currentColor" font-size="11">body + carried context</text>
 
-            <rect x="614" y="178" width="192" height="28" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
-            <text x="710" y="196" text-anchor="middle" fill="var(--fg)" font-size="11">CONSUMER span links &rarr; O_A</text>
-          </svg>
+              <rect x="626" y="168" width="218" height="28" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+              <text x="735" y="186" text-anchor="middle" fill="var(--fg)" font-size="11.5">Consumer extracts context</text>
+            </svg>
+          </div>
           <figcaption>
-            <strong>Pattern 2 — Carrier + opt-in broker/server spans:</strong>
-            Temporal Server (<code>1 / 15</code> OTel, off by default), plus non-OTel server tracing in NATS
-            <code>ADR-41</code> and AWS SNS Active Tracing (both opt-in)
+            <strong>Pattern 2 — Carrier + opt-in broker/server tracing (recorded systems only):</strong>
+            Temporal Server (sole OTel <code>(d)</code> found, off by default), plus non-OTel server tracing in NATS <code>ADR-41</code> and AWS SNS Active Tracing
             <cite data-src="docs/explanation/prior-art.md:793-795" data-quote="is the only server found emitting OpenTelemetry spans itself (AWS SNS Active Tracing and NATS JetStream `ADR-41` emit non-OTel">prior-art:793-795</cite>.
             <span class="badge badge-inference">Inference</span>
-            Matches <strong>Option D</strong> (now) or <strong>Option E</strong> (later behind feature + flag).
+            Matches Option D (or Option E1 once enabled). BullMQ, River and RabbitMQ Java are client-side hooks, not broker-side precedent.
           </figcaption>
         </figure>
 
         <figure>
-          <svg viewBox="0 0 820 185" width="820" height="185" role="img" aria-label="Pattern 3: Payload-only wrapping with no separate carrier">
-            <rect x="20" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="110" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Publisher (Custom Codec)</text>
-            <rect x="320" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="410" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Queue (Opaque Bytes)</text>
-            <rect x="620" y="14" width="180" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <text x="710" y="37" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Consumer (Custom Codec)</text>
+          <div class="svg-wrap">
+            <svg class="seq" viewBox="0 0 860 175" width="860" height="175" role="img" aria-label="Pattern 3 sequence diagram: no separate carrier slot">
+              <desc>System provides no separate header or metadata slot (Redis Streams has flat field-value pairs and no official entry propagation was found). No surveyed system was found carrying trace context inside an opaque application body; callers choosing Option A must supply their own envelope such as CloudEvents JSON.</desc>
+              <rect x="20" y="12" width="220" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="130" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Publisher (Own Envelope)</text>
+              <rect x="320" y="12" width="220" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="430" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Queue (No Header Slot)</text>
+              <rect x="620" y="12" width="220" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text x="730" y="35" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Consumer (Own Envelope)</text>
 
-            <line x1="110" y1="50" x2="110" y2="165" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
-            <line x1="410" y1="50" x2="410" y2="165" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
-            <line x1="710" y1="50" x2="710" y2="165" stroke="currentColor" stroke-dasharray="4 4" opacity="0.5"/>
+              <line x1="130" y1="48" x2="130" y2="160" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
+              <line x1="430" y1="48" x2="430" y2="160" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
+              <line x1="730" y1="48" x2="730" y2="160" stroke="currentColor" stroke-dasharray="4 4" opacity="0.45"/>
 
-            <line x1="110" y1="88" x2="404" y2="88" stroke="var(--muted)" stroke-width="1.8"/>
-            <polygon points="404,83 412,88 404,93" fill="var(--muted)"/>
-            <text x="260" y="82" text-anchor="middle" fill="currentColor" font-size="11">payload = base64({ O_A, app_bytes })</text>
+              <line x1="130" y1="84" x2="422" y2="84" stroke="var(--muted)" stroke-width="1.8"/>
+              <polygon points="422,79 430,84 422,89" fill="var(--muted)"/>
+              <text x="278" y="77" text-anchor="middle" fill="currentColor" font-size="11">opaque payload only (e.g. CloudEvents JSON)</text>
 
-            <rect x="324" y="102" width="172" height="28" rx="4" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.2"/>
-            <text x="410" y="120" text-anchor="middle" fill="var(--fg)" font-size="11">Counts toward payload cap</text>
+              <rect x="308" y="96" width="244" height="28" rx="4" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.2"/>
+              <text x="430" y="114" text-anchor="middle" fill="var(--fg)" font-size="11.5">No separate carrier slot</text>
 
-            <line x1="410" y1="146" x2="704" y2="146" stroke="var(--muted)" stroke-width="1.8"/>
-            <polygon points="704,141 712,146 704,151" fill="var(--muted)"/>
-            <text x="560" y="140" text-anchor="middle" fill="currentColor" font-size="11">opaque bytes &rarr; decode custom envelope</text>
-          </svg>
+              <line x1="430" y1="142" x2="722" y2="142" stroke="var(--muted)" stroke-width="1.8"/>
+              <polygon points="722,137 730,142 722,147" fill="var(--muted)"/>
+              <text x="578" y="135" text-anchor="middle" fill="currentColor" font-size="11">opaque payload &rarr; caller unpacks</text>
+            </svg>
+          </div>
           <figcaption>
-            <strong>Pattern 3 — No separate carrier (payload-only):</strong>
-            Redis Streams has flat field-value pairs with no header section and no official entry propagation found
+            <strong>Pattern 3 — No separate carrier slot (no surveyed precedent found for body-wrapping):</strong>
+            Redis Streams has flat field-value pairs with no header section and no official entry propagation was found
             <cite data-src="docs/explanation/prior-art.md:823-824" data-quote="an entry is flat field-value pairs with no header section, and no official entry propagation was found.">prior-art:823-824</cite>.
             <span class="badge badge-inference">Inference</span>
-            Matches <strong>Option A</strong> (callers wrap trace context inside Pachinko&rsquo;s base64 <code>payload</code>).
+            Option A asks only callers who want tracing today to wrap context inside <code>payload</code> (CloudEvents JSON already exists for that).
           </figcaption>
         </figure>
 
-        <figure>
-          <svg viewBox="0 0 820 265" width="820" height="265" role="img" aria-label="Pachinko per-version lifecycle: deferral, supersede, redelivery and batch pull">
-            <rect x="16" y="12" width="248" height="108" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4"/>
-            <text x="28" y="32" fill="currentColor" font-size="12" font-weight="600">DeferBehindHeldVersion (Case 1 &amp; 2)</text>
-            <text x="28" y="52" fill="currentColor" font-size="11">1. Consumer 1 holds A (rank 1, O_A)</text>
-            <text x="28" y="70" fill="currentColor" font-size="11">2. Publisher 2 sends B (rank 2, O_B)</text>
-            <text x="28" y="88" fill="var(--good)" font-size="11">Per-version: held=O_A, deferred=O_B</text>
-            <text x="28" y="106" fill="var(--bad)" font-size="11">Record-slot: overwrites O_A or drops O_B</text>
+        <h3>Pachinko per-version lifecycle cases (Spike vs Draft only)</h3>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Deferral behind held version <span class="badge badge-good">Spike + Draft</span></h3>
+            <p>
+              Consumer 1 holds A (<code>rank 1</code>, <code>O_A</code>); Publisher 2 sends B (<code>rank 2</code>, <code>O_B</code>).
+              Per-version storage isolates held <code>O_A</code> (returned on lease read) from deferred <code>O_B</code> (promoted at lease end); a record slot would overwrite <code>O_A</code> or drop <code>O_B</code>
+              <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:168" data-quote="Held version A keeps `O_A`; deferred version B stores `O_B` separately.">1bdc169:distributed-tracing:168</cite>.
+            </p>
+          </div>
 
-            <rect x="284" y="12" width="252" height="108" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4"/>
-            <text x="296" y="32" fill="currentColor" font-size="12" font-weight="600">RequeueUnsettledRecord (Case 5)</text>
-            <text x="296" y="52" fill="currentColor" font-size="11">1. Attempt 1 pulls A &rarr; process P_A1 links O_A</text>
-            <text x="296" y="70" fill="currentColor" font-size="11">2. Release or lapse requeues A (O_A immutable)</text>
-            <text x="296" y="88" fill="currentColor" font-size="11">3. Attempt 2 pulls A &rarr; process P_A2 links O_A</text>
-            <text x="296" y="106" fill="var(--good)" font-size="11">Both attempts link O_A (no parent chain)</text>
+          <div class="card">
+            <h3>Superseding an already-deferred version <span class="badge badge-warn">Draft only</span></h3>
+            <p>
+              While A stays held (<code>O_A</code>) with B deferred (<code>O_B</code>), Publisher 3 sends C (<code>rank 3</code>, <code>O_C</code> or none).
+              A keeps <code>O_A</code>, B is shed at once to <code>SupersededRecord</code> with <code>O_B</code>, and C becomes the deferred version with <code>O_C</code> or none
+              <cite data-src="docs/specs/pachinko.allium:627" data-quote="is held with a newer version already deferred behind the held one, and">pachinko.allium:627</cite>
+              <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:167" data-quote="Deferred B is shed at once to `SupersededRecord`, keeping `O_B`">1bdc169:distributed-tracing:167</cite>.
+            </p>
+          </div>
 
-            <rect x="556" y="12" width="248" height="108" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4"/>
-            <text x="568" y="32" fill="currentColor" font-size="12" font-weight="600">Untraced Winner &amp; Stale (Cases 3 &amp; 4)</text>
-            <text x="568" y="52" fill="currentColor" font-size="11">&bull; Higher rank with no context: clears context</text>
-            <text x="568" y="70" fill="var(--bad)" font-size="11">&nbsp;&nbsp;(never inherits replaced version&rsquo;s O_A)</text>
-            <text x="568" y="88" fill="currentColor" font-size="11">&bull; Stale rank: stored keeps O_B; shed entry</text>
-            <text x="568" y="106" fill="currentColor" font-size="11">&nbsp;&nbsp;gets O_stale; equal_rank discards O_eq</text>
+          <div class="card">
+            <h3>Redelivery &amp; lease-read caveat <span class="badge badge-good">Release: Spike</span> <span class="badge badge-warn">Lapse: Draft</span></h3>
+            <p>
+              Requeue happens only when A is unsettled with no deferred successor: <code>O_A</code> stays immutable so attempt 2 links a fresh <code>process</code> span to <code>O_A</code>
+              <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:478-482" data-quote="Pachinko never replaces `O_A` with Consumer 1's failed attempt context.">1bdc169:distributed-tracing:478-482</cite>.
+              <strong>Lease-read caveat:</strong> a <code>200</code> from <code>GET /consumers/{consumer_id}/lease</code> returns held records with their held context, but does not prove a lost pull took effect if the consumer already held an active lease
+              <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:505-508" data-quote="therefore does not show that the lost pull took effect">1bdc169:distributed-tracing:505-508</cite>.
+            </p>
+          </div>
 
-            <rect x="16" y="138" width="788" height="112" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4"/>
-            <text x="28" y="158" fill="currentColor" font-size="12" font-weight="600">Mixed-Context Batch Publish (POST /records) &rarr; Batch Pull (Case 5 / Question 5)</text>
-            <text x="28" y="178" fill="currentColor" font-size="11">HTTP hop header: traceparent = &lt;batch-hop&gt; (transport only; never stored on any row)</text>
-            <rect x="28" y="190" width="175" height="44" rx="4" fill="var(--surface-alt)" stroke="var(--border)"/>
-            <text x="36" y="208" fill="currentColor" font-size="11">Row 0: k1@1 (O_1) &rarr; shed</text>
-            <text x="36" y="224" fill="currentColor" font-size="11">Row 1: k1@2 (O_2) &rarr; wins</text>
-            <rect x="215" y="190" width="185" height="44" rx="4" fill="var(--surface-alt)" stroke="var(--border)"/>
-            <text x="223" y="208" fill="currentColor" font-size="11">Row 2: k1@2 (O_eq) &rarr; equal_rank</text>
-            <text x="223" y="224" fill="currentColor" font-size="11">Row 3: k2@1 (none) &rarr; untraced</text>
-            <line x1="406" y1="212" x2="454" y2="212" stroke="var(--accent)" stroke-width="1.8"/>
-            <polygon points="454,207 462,212 454,217" fill="var(--accent)"/>
-            <rect x="466" y="190" width="326" height="44" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
-            <text x="476" y="208" fill="var(--fg)" font-size="11">Pull reply: k1 carries O_2; k2 omits trace_context</text>
-            <text x="476" y="224" fill="var(--fg)" font-size="11">Consumer receive &amp; process(k1) link O_2; process(k2) unlinked</text>
-          </svg>
-          <figcaption>
-            <strong>Pachinko-specific rules verified in T69&rsquo;s analysis and spike:</strong>
-            per-version attachment isolates held version A (<code>O_A</code>) from deferred version B (<code>O_B</code>)
-            <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:168" data-quote="Held version A keeps `O_A`; deferred version B stores `O_B` separately.">1bdc169:distributed-tracing:168</cite>,
-            keeps <code>O_A</code> immutable on redelivery
-            <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:478-479" data-quote="Pachinko never replaces `O_A` with Consumer 1's failed attempt context.">1bdc169:distributed-tracing:478-479</cite>,
-            clears context on an untraced winner
-            <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:461-462" data-quote="**never inherits `O_A`** from the superseded version">1bdc169:distributed-tracing:461-462</cite>,
-            and separates per-row origins from the batch HTTP hop
-            <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:546-548" data-quote="carries `trace_context: O_2` (never `O_1`, never `O_eq`, and never `&lt;batch-hop&gt;`).">1bdc169:distributed-tracing:546-548</cite>.
-          </figcaption>
-        </figure>
+          <div class="card">
+            <h3>Untraced winner, stale &amp; mixed batch <span class="badge badge-warn">Untraced winner / equal_rank / shed: Draft</span></h3>
+            <p>
+              A higher-ranked publish with no context clears context and never inherits the replaced version&rsquo;s <code>O_A</code>
+              <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:461-462" data-quote="**never inherits `O_A`** from the superseded version">1bdc169:distributed-tracing:461-462</cite>.
+              <code>DropStalePublish</code> keeps the stored context and sheds the stale arrival with its own context; <code>equal_rank</code> discards the incoming context.
+              In <code>POST /records</code>, the HTTP hop header is never stored; each pulled record carries its winning row&rsquo;s origin (spike ran queued supersede and mixed <code>k1</code>/<code>k3</code> batch, not <code>equal_rank</code> or shed)
+              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2574-2577" data-quote="asserting receive links `[O_2, O_3]` (never the transport hop">T69:2574-2577</cite>.
+            </p>
+          </div>
+        </div>
       </section>
 
       <section id="otel">
         <h2>4. OpenTelemetry Messaging Conventions &amp; W3C Wire Anatomy</h2>
         <p>
           <span class="badge badge-evidence">Evidence</span>
-          W3C Trace Context version <code>00</code> packs four required fields into 55 lowercase ASCII bytes
-          (plus optional <code>tracestate</code> up to 32 entries, &ge; 512 chars SHOULD be propagated)
+          W3C Trace Context version <code>00</code> is 55 ASCII characters — 52 lowercase hex digits and 3 hyphens — plus optional <code>tracestate</code>
           <cite data-src="docs/explanation/prior-art.md:728" data-quote="version `00` `traceparent` is a 55-character lowercase hex string">prior-art:728</cite>:
         </p>
 
-        <div class="tp-anatomy" aria-label="W3C traceparent version 00 anatomy">
+        <div class="tp-anatomy" aria-label="W3C traceparent version 00 fields">
           <div class="tp-part"><strong>version (2 hex)</strong><code>00</code></div>
           <div class="tp-part"><strong>trace-id (32 hex, non-zero)</strong><code>4bf92f3577b34da6a3ce929d0e0e4736</code></div>
-          <div class="tp-part"><strong>parent-id / span-id (16 hex, non-zero)</strong><code>00f067aa0ba902b7</code></div>
+          <div class="tp-part"><strong>parent-id (16 hex, non-zero)</strong><code>00f067aa0ba902b7</code></div>
           <div class="tp-part"><strong>trace-flags (2 hex)</strong><code>01</code></div>
           <div class="tp-part"><strong>tracestate (optional)</strong><code>vendor=value</code></div>
         </div>
@@ -1388,376 +978,213 @@
           <div class="card">
             <h3>Five OTel messaging operations &amp; link rules</h3>
             <ul>
-              <li>
-                <code>create</code> (<code>PRODUCER</code>): single-item span giving a unique creation context in batch sends
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="`create` (`PRODUCER`, single message for batch origin)">prior-art:732</cite>.
-              </li>
-              <li>
-                <code>send</code> (<code>PRODUCER</code> if its context is the creation context, else <code>CLIENT</code>): SHOULD link to the injected creation context
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="`send` SHOULD link to the creation context it injected">prior-art:732</cite>.
-              </li>
-              <li>
-                <code>receive</code> (<code>CLIENT</code>): SHOULD link to each received item&rsquo;s creation context
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="`receive` SHOULD link to each message's creation context">prior-art:732</cite>.
-              </li>
-              <li>
-                <code>process</code> (<code>CONSUMER</code>): links to creation context by default; using creation context as parent is NOT RECOMMENDED inside another span
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="using creation context as the parent of `process` is NOT RECOMMENDED by default inside another span">prior-art:732</cite>.
-              </li>
-              <li>
-                <code>settle</code> (<code>CLIENT</code>): MAY link to the settled item&rsquo;s creation context
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="`settle` MAY link to it">prior-art:732</cite>.
-              </li>
-              <li>
-                Per-item attributes that vary across a batch SHOULD sit on the span links
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="Varying per-message batch attributes SHOULD sit on the span links.">prior-art:732</cite>.
-              </li>
+              <li><code>create</code> (<code>PRODUCER</code>): single-item span giving batch origin <cite data-src="docs/explanation/prior-art.md:732" data-quote="`create` (`PRODUCER`, single message for batch origin)">prior-art:732</cite>.</li>
+              <li><code>send</code> (<code>PRODUCER</code> if its context is the creation context, else <code>CLIENT</code>): SHOULD link to injected creation context <cite data-src="docs/explanation/prior-art.md:732" data-quote="`send` SHOULD link to the creation context it injected">prior-art:732</cite>.</li>
+              <li><code>receive</code> (<code>CLIENT</code>): SHOULD link to each item&rsquo;s creation context <cite data-src="docs/explanation/prior-art.md:732" data-quote="`receive` SHOULD link to each message's creation context">prior-art:732</cite>.</li>
+              <li><code>process</code> (<code>CONSUMER</code>): links by default; creation context as parent is NOT RECOMMENDED inside another span <cite data-src="docs/explanation/prior-art.md:732" data-quote="using creation context as the parent of `process` is NOT RECOMMENDED by default inside another span">prior-art:732</cite>.</li>
+              <li><code>settle</code> (<code>CLIENT</code>): MAY link to creation context; varying per-item batch attributes SHOULD sit on links <cite data-src="docs/explanation/prior-art.md:732" data-quote="Varying per-message batch attributes SHOULD sit on the span links.">prior-art:732</cite>.</li>
             </ul>
           </div>
 
           <div class="card">
-            <h3>Stable SDK limits vs Pachinko&rsquo;s batch caps</h3>
+            <h3>SDK defaults &amp; T69&rsquo;s draft client link policy</h3>
             <ul>
-              <li>
-                <strong><code>LinkCountLimit</code>:</strong> default <code>128</code> links per span (<code>OTEL_SPAN_LINK_COUNT_LIMIT=128</code>);
-                <code>AttributePerLinkCountLimit</code> default <code>128</code>; logs at most once per span when links are discarded
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="logging at most once per span when links are discarded.">prior-art:732</cite>.
-              </li>
-              <li>
-                <strong>Pachinko defaults:</strong> <code>--max-batch-rows = 1,000</code> (nearly 8&times; 128) and
-                <code>--max-pull-batch = 100</code> (operator-configurable above 128)
-                <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:561-563" data-quote="defaults to **1,000** (nearly eight times `128`), and `--max-pull-batch` defaults to **100**">1bdc169:distributed-tracing:561-563</cite>.
-                Queue storage never drops stored context for SDK link limits; client batch spans deduplicate identical pairs and cap deterministically
-                <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:568-580" data-quote="Never drop stored wire or queue context due to span limits.">1bdc169:distributed-tracing:568-580</cite>.
-              </li>
-              <li>
-                <strong>Default sampler:</strong> <code>ParentBased(root=AlwaysOn)</code>
-                <cite data-src="docs/explanation/prior-art.md:732" data-quote="and default sampler `ParentBased(root=AlwaysOn)`">prior-art:732</cite>.
-                Because a linked <code>process</code> span is not parented to the publisher, the consumer&rsquo;s sampler decides export
-                <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:790-792" data-quote="a consumer's `process` span is a root, or a child of the consumer's own context">1bdc169:distributed-tracing:790-792</cite>.
-              </li>
-              <li>
-                <strong>Maturity &amp; gap:</strong> messaging semantic conventions are in <code>Development</code>, and required/recommended attribute names were <strong>not recorded</strong> in T69
-                <cite data-src="docs/explanation/prior-art.md:918-919" data-quote="The required and recommended OpenTelemetry messaging attributes were not recorded.">prior-art:918-919</cite>.
-              </li>
+              <li><strong>SDK defaults (Stable):</strong> <code>LinkCountLimit=128</code>, <code>AttributePerLinkCountLimit=128</code>, sampler <code>ParentBased(root=AlwaysOn)</code>, logging at most once per span when links are discarded <cite data-src="docs/explanation/prior-art.md:732" data-quote="and default sampler `ParentBased(root=AlwaysOn)`">prior-art:732</cite>.</li>
+              <li><strong>Draft client policy from T69 (not something Pachinko does today):</strong> never drop stored wire context for SDK limits; on batch spans, merge two links only when both origin and per-row attributes match; cap at the SDK limit in order and count dropped links in client attributes; each record&rsquo;s <code>process</code> span still links <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:571-587" data-quote="merge links only when their origin `(trace_id, span_id)` and their per-row link attributes are identical.">1bdc169:distributed-tracing:571-587</cite>.</li>
+              <li><strong>Unrecorded gap:</strong> messaging conventions are <code>Development</code>, and required/recommended messaging attribute names were not recorded <cite data-src="docs/explanation/prior-art.md:918-919" data-quote="The required and recommended OpenTelemetry messaging attributes were not recorded.">prior-art:918-919</cite>.</li>
             </ul>
           </div>
         </div>
       </section>
 
       <section id="options">
-        <h2>5. Options A–E, the Maintainer&rsquo;s Leaning, and Spec Cost</h2>
+        <h2>5. Options A–E, Nothing Now, Shed &amp; Spec Shapes</h2>
         <p>
           <span class="badge badge-inference">Inference</span>
-          Ranked on merit and best practice for Pachinko&rsquo;s MVP (an unauthenticated HTTP queue with one
-          throughput-sensitive owner task and strict <code>libpachinko</code> effect purity). Effort is listed
-          as a cost column, never as the ranking reason.
+          Ranked on merit and best practice for an unauthenticated HTTP queue; effort is stated as cost, never as the ranking reason.
+          On an unauthenticated API, every stored origin is <strong>caller-asserted</strong> regardless of syntax validation.
+        </p>
+        <p>
+          <span class="badge badge-evidence">Evidence</span>
+          Aggregate memory stays unbounded under <code>NeverRefusedForCapacity</code> across Option C, Lean C and Option B (~541 MiB raw at 1,000,000 live 567 B versions)
+          <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:779-781" data-quote="At 1,000,000 live records carrying full 567-byte trace contexts, stored trace strings add about 541 MiB">1bdc169:distributed-tracing:779-781</cite>.
         </p>
 
         <div class="table-wrap">
           <table class="options">
             <thead>
               <tr>
-                <th>Merit Rank</th>
-                <th>Option / Variant</th>
-                <th>Pattern Match</th>
-                <th>Carrier &amp; Broker Spans</th>
+                <th>Rank</th>
+                <th>Option</th>
+                <th>Pattern &amp; Carrier</th>
                 <th>Merit &amp; Trade-offs</th>
-                <th>Cost (Repo &amp; Runtime)</th>
+                <th>Cost</th>
               </tr>
             </thead>
             <tbody>
               <tr>
+                <td><span class="badge badge-cat">Baseline</span></td>
+                <td><strong>Nothing now</strong><br><em>(Defer / decline)</em></td>
+                <td>No change to Pachinko; asks nothing of clients.</td>
+                <td><span class="badge badge-inference">Inference</span> Best argument: zero MVP scope, zero wire/API churn while core queue work lands, and optional <code>trace_context</code> can be added later without breaking clients. Gives no queue-level trace propagation today.</td>
+                <td><strong>Zero</strong> code, spec, Quint, dependency or memory cost.</td>
+              </tr>
+
+              <tr>
                 <td><span class="badge badge-good">#1</span></td>
-                <td><strong>Option C</strong><br><em>(T70 draft)</em></td>
-                <td>Pattern 1 (Carrier only, validated like SQS)</td>
-                <td>
-                  Optional per-version JSON <code>trace_context: {traceparent, tracestate}</code>; W3C-validated (<code>400</code> on bad syntax/caps); retained on shed; <strong>no broker spans</strong>
-                  <cite data-src="1bdc169:docs/decisions/0033-distributed-tracing-context-propagation.md:87" data-quote="Structured optional `{ &quot;traceparent&quot;, &quot;tracestate&quot; }` per version, returned on pull and lease reads; pachinko emits no spans">1bdc169:0033:87</cite>
-                </td>
-                <td>
-                  <span class="badge badge-inference">Inference</span>
-                  Full W3C/OTel interop; catches bad caller context at publish (<code>400</code>); keeps <code>payload</code> opaque and avoids arbitrary metadata/baggage sprawl. Tied to W3C format; no pachinko-internal spans.
-                </td>
-                <td>
-                  Spec, Quint, <code>libpachinko</code> (<code>Version</code> struct), <code>double/</code>, HTTP bodies + W3C validator, catalog, docs. <strong>0</strong> new crates; <strong>0</strong> new effect traits.
-                </td>
-              </tr>
-
-              <tr>
-                <td><span class="badge badge-good">#1b</span></td>
-                <td><strong>Lean / Opaque C</strong><br><em>(Closest faithful version of leaning)</em></td>
-                <td>Pattern 1 (Opaque pass-through: Kafka, River, Celery, Sidekiq)</td>
-                <td>
-                  Same two optional per-version strings (<code>traceparent</code>, <code>tracestate</code>), uninterpreted; bounded by byte cap &amp; header-safe ASCII only; optional drop-on-shed; <strong>no broker spans</strong>
-                </td>
-                <td>
-                  <span class="badge badge-inference">Inference</span>
-                  Preserves full W3C/OTel interop and avoids writing a W3C grammar parser. Loses publish-time <code>400</code> feedback on malformed context (consumers drop silently per W3C) and weakens non-tracing string guard.
-                </td>
-                <td>
-                  Same spec/Quint/<code>libpachinko</code>/<code>double/</code>/HTTP field footprint as Option C, minus the W3C grammar parser (and minus shed fields if dropped on shed). <strong>0</strong> new crates.
-                </td>
-              </tr>
-
-              <tr>
-                <td><span class="badge badge-good">#1 (future)</span></td>
-                <td><strong>Option E (E1 / E2)</strong><br><em>(Found by T69)</em></td>
-                <td>Pattern 1 now &rarr; Pattern 2 opt-in (BullMQ, River, RabbitMQ Java)</td>
-                <td>
-                  Option C carrier first; later adds D1 spans behind Cargo feature + runtime flag (<strong>E1</strong>) or service observer trait (<strong>E2</strong>)
-                  <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:332-336" data-quote="compiles D1's OpenTelemetry instrumentation behind the feature and the flag">1bdc169:distributed-tracing:332-336</cite>
-                </td>
-                <td>
-                  <span class="badge badge-inference">Inference</span>
-                  Cleanest staged evolution: MVP ships C with zero OTel cost while keeping service spans additive later. Once enabled, adds feature-matrix CI work and lockfile OTel crates.
-                </td>
-                <td>
-                  Option C cost now; later separate decision adds OTel crates &amp; benchmark gate against Decision 0019.
-                </td>
+                <td><strong>Option C</strong><br><em>(T70 draft; W3C validated)</em></td>
+                <td>Pattern 1. Per-version JSON <code>trace_context: {traceparent, tracestate}</code>; no broker spans <cite data-src="1bdc169:docs/decisions/0033-distributed-tracing-context-propagation.md:87" data-quote="Structured optional `{ &quot;traceparent&quot;, &quot;tracestate&quot; }` per version, returned on pull and lease reads; pachinko emits no spans">1bdc169:0033:87</cite>.</td>
+                <td><span class="badge badge-inference">Inference</span> Carries what a standard propagator needs (the consumer&rsquo;s SDK still decides); prevents malformed values reaching consumers (avoiding <code>K06</code> ambient-span bugs) and catches publisher bugs at publish. <strong>Cost:</strong> one bad tracing field rejects an entire batch (variant weighed in <code>1bdc169</code>: <em>drop invalid W3C to none</em> avoids blocking work while protecting consumers, at the cost of silent bug hiding).</td>
+                <td>Spec, Quint (unmodelled deferral/shed), <code>libpachinko</code> (<code>Version</code>), <code>double/</code>, HTTP bodies + W3C validator, catalog, docs. 0 new crates/traits; unbounded memory under <code>NeverRefusedForCapacity</code>.</td>
               </tr>
 
               <tr>
                 <td><span class="badge badge-warn">#2</span></td>
-                <td><strong>Option B</strong><br><em>(Opaque metadata map)</em></td>
-                <td>Pattern 1 (Kafka headers, SQS attributes, River <code>Metadata</code>, Oban <code>meta</code>)</td>
-                <td>
-                  Bounded per-version <code>metadata: map&lt;string, string&gt;</code>; <strong>no broker spans</strong>
-                  <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:249-250" data-quote="optional bounded `metadata: map&lt;string, string&gt;` per version">1bdc169:distributed-tracing:249-250</cite>
-                </td>
-                <td>
-                  Propagator-agnostic, but opens a general caller metadata surface on an unauthenticated queue under <code>NeverRefusedForCapacity</code> (inviting baggage, PII and reserved-key rules)
-                  <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:256-260" data-quote="opens a general-purpose user metadata map on an unauthenticated service">1bdc169:distributed-tracing:256-260</cite>.
-                </td>
-                <td>
-                  Same cross-layer footprint as Option C, plus larger memory caps (e.g. 1,024 B / 16 keys) and reserved-prefix rules. <strong>0</strong> new crates.
-                </td>
+                <td><strong>Lean / Opaque C</strong><br><em>(Closest transport form of leaning)</em></td>
+                <td>Pattern 1. Same two per-version strings, uninterpreted within byte &amp; header-safe ASCII caps; no broker spans.</td>
+                <td><span class="badge badge-inference">Inference</span> Carries what a standard propagator needs (consumer&rsquo;s SDK still decides) and never rejects a batch for W3C grammar. Shape/cap errors still answer <code>400</code>; malformed strings reach consumers, which must extract against an empty context or risk <code>K06</code> ambient-span corruption or panics.</td>
+                <td>Same spec/Quint/library/double/HTTP footprint minus W3C grammar parser (and minus shed fields if dropped); 0 new crates; same unbounded memory.</td>
               </tr>
 
               <tr>
                 <td><span class="badge badge-warn">#3</span></td>
-                <td><strong>Option A</strong><br><em>(None / inside payload)</em></td>
-                <td>Pattern 3 (Redis Streams; no separate carrier)</td>
-                <td>
-                  Callers wrap trace context inside base64 <code>payload</code>; <strong>no broker spans</strong>
-                  <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:230-231" data-quote="Callers wrap their application bytes in their own envelope">1bdc169:distributed-tracing:230-231</cite>
-                </td>
-                <td>
-                  Only true zero-change option if tracing is deferred. Counts toward <code>--max-payload-bytes</code>, forces a custom cross-language envelope codec, and hides trace IDs from shed inspection
-                  <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:237-242" data-quote="every publisher and consumer across languages must share a custom envelope codec">1bdc169:distributed-tracing:237-242</cite>.
-                </td>
-                <td>
-                  <strong>Zero</strong> spec, Quint, library, double, HTTP or dependency changes.
-                </td>
+                <td><strong>Option B</strong><br><em>(Bounded metadata map)</em></td>
+                <td>Pattern 1. Bounded per-version <code>metadata: map&lt;string, string&gt;</code>; no broker spans <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:249-250" data-quote="optional bounded `metadata: map&lt;string, string&gt;` per version">1bdc169:distributed-tracing:249-250</cite>.</td>
+                <td>Propagator-agnostic, but opens general caller metadata on an unauthenticated queue (baggage/PII/sprawl risk, reserved prefixes, larger caps) <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:256-260" data-quote="opens a general-purpose user metadata map on an unauthenticated service">1bdc169:distributed-tracing:256-260</cite>.</td>
+                <td>Same cross-layer footprint as C plus reserved-key rules and larger per-version cap (~1,024 B / 16 entries). 0 new crates.</td>
               </tr>
 
               <tr>
-                <td><span class="badge badge-bad">#4</span></td>
+                <td><span class="badge badge-warn">#4</span></td>
+                <td><strong>Option A</strong><br><em>(Callers wrap in payload)</em></td>
+                <td>Pattern 3. Callers who want tracing wrap context inside base64 <code>payload</code> (e.g. CloudEvents JSON already exists) <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:230-231" data-quote="Callers wrap their application bytes in their own envelope">1bdc169:distributed-tracing:230-231</cite>.</td>
+                <td>Costs fall only on callers who opt in: consumes <code>--max-payload-bytes</code>, requires shared envelope handling across languages, and hides trace IDs from future shed inspection.</td>
+                <td><strong>Zero</strong> repo changes beyond documentation.</td>
+              </tr>
+
+              <tr>
+                <td><span class="badge badge-bad">#5</span></td>
                 <td><strong>Option D (D1 / D2)</strong><br><em>(C + service spans now)</em></td>
-                <td>Pattern 2 (Temporal Server <code>1 / 15</code>, off by default)</td>
-                <td>
-                  Option C + opt-in Pachinko HTTP/queue OTel spans: <strong>D1</strong> service-only from pure outcomes, or <strong>D2</strong> new <code>libpachinko</code> effect trait
-                  <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:303-305" data-quote="compares its two sub-architectures: **D1** (service-only spans in `crates/pachinko` driven by pure `libpachinko` outcomes) and **D2**">1bdc169:distributed-tracing:303-305</cite>
-                </td>
-                <td>
-                  Full broker waterfall, but rare in prior art (<code>1 / 15</code>), adds OTel SDK/exporter deps, sampling DoS risk on an unauthenticated API, and owner-task hot-path overhead. D2 strictly worse (breaks <code>libpachinko</code> purity).
-                </td>
-                <td>
-                  Option C + OTel/OTLP crates (duplicate <code>getrandom</code> observed in spike), CLI flags, Decision 0019 benchmark; D2 also needs Decisions 0003 &amp; 0008 bans/fixture.
-                </td>
+                <td>Pattern 2. Option C + opt-in Pachinko OTel spans: <strong>D1</strong> service-only from pure outcomes; <strong>D2</strong> new <code>libpachinko</code> effect trait <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:303-305" data-quote="compares its two sub-architectures: **D1** (service-only spans in `crates/pachinko` driven by pure `libpachinko` outcomes) and **D2**">1bdc169:distributed-tracing:303-305</cite>.</td>
+                <td>Full broker waterfall, but rare in prior art (<code>1 / 15</code> found, off by default), adds OTel/OTLP deps and unauthenticated sampling DoS surface. D2 is allowed by <code>AGENTS.md</code> invariant 2, but adds a new decision, fake, adapter, ban fixture, coupling and an observer call in the owner&rsquo;s serialized path <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:600" data-quote="Requires a new decision record first">1bdc169:distributed-tracing:600</cite>.</td>
+                <td>Option C + OTel crates (duplicate <code>getrandom</code> seen in spike), CLI flags, Decision 0019 benchmark; D2 adds Decision 0003/0008 work.</td>
               </tr>
 
               <tr>
-                <td><span class="badge badge-bad">Below A</span></td>
-                <td><strong>Single bare ID</strong><br><em>(Literal &ldquo;trace or span ID&rdquo;)</em></td>
-                <td>None of the OTel/W3C patterns</td>
-                <td>
-                  One bare trace ID or span ID string; no broker spans
-                </td>
-                <td>
-                  <span class="badge badge-inference">Inference</span>
-                  <strong>Fails OTel interoperability:</strong> standard W3C propagators reject a missing <code>trace-id</code> or <code>parent-id</code>, so consumers cannot create span links or parents without bespoke attributes.
-                </td>
-                <td>
-                  Nearly the same cross-layer footprint as Option C, for a non-interoperable wire format.
-                </td>
+                <td><span class="badge badge-cat">Staged C</span></td>
+                <td><strong>Option E (E1 / E2)</strong><br><em>(C now, hook later)</em></td>
+                <td>Identical to Option C for MVP until a feature exists; later adds D1 behind Cargo feature + flag (<strong>E1</strong>) or observer trait (<strong>E2</strong>) <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:332-336" data-quote="compiles D1's OpenTelemetry instrumentation behind the feature and the flag">1bdc169:distributed-tracing:332-336</cite>.</td>
+                <td><span class="badge badge-inference">Inference</span> No MVP difference from C today; once E1&rsquo;s feature exists, it carries CI feature-matrix and lockfile OTel-crate cost even when disabled.</td>
+                <td>Option C now; later separate decision carries feature-matrix CI and lockfile costs.</td>
+              </tr>
+
+              <tr>
+                <td><span class="badge badge-bad">Split</span></td>
+                <td><strong>Bare single ID</strong><br><em>(Literal &ldquo;trace or span ID&rdquo;)</em></td>
+                <td>One bare trace ID or span ID per version; no broker spans.</td>
+                <td><span class="badge badge-inference">Inference</span> <strong>For OTel span links:</strong> ranks <strong>below Option A</strong> (cannot build a link; <code>(trace_id, span_id)</code> pair is minimum). <strong>For trace-ID lookup only:</strong> works (ranks beside A / below C), since 55-byte <code>traceparent</code> buys both lookup and links for nearly the same repo footprint.</td>
+                <td>Nearly Option C&rsquo;s cross-layer footprint.</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h3>How little does the specification need? (Manager Question 3)</h3>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Shed retention choices (<code>SupersededRecord</code> &amp; <code>DeadLetter</code>)</h3>
+            <ul>
+              <li><strong>Retain both fields</strong> (<code>567</code> B v00 / <code>640</code> B future max): full context kept for read-only operator diagnosis until decay; highest shed memory under churn <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:198" data-quote="lets the operator jump directly into the publishing trace">1bdc169:distributed-tracing:198</cite>.</li>
+              <li><strong>Retain <code>traceparent</code> only</strong> (<code>55</code> B v00 / <code>128</code> B future): cuts worst-case shed trace bytes ~90% (v00) / ~80% (future) while keeping direct trace lookup; drops vendor <code>tracestate</code> on shed <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:211-214" data-quote="cutting worst-case per-shed-entry trace bytes by roughly 90% for version `00`">1bdc169:distributed-tracing:211-214</cite>.</li>
+              <li><strong>Drop on shed</strong> (<code>0</code> B): zero shed memory overhead; loses operator trace lookup on dead letters and superseded records <cite data-src="1bdc169:docs/explanation/distributed-tracing.md:201-210" data-quote="keeping zero trace bytes in `SupersededRecord` and `DeadLetter`.">1bdc169:distributed-tracing:201-210</cite>.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>Earlier 2026-12-12 &amp; 2026-12-15 answers (non-binding input)</h3>
+            <ul>
+              <li>Option C now (no service spans, no OTel deps; future spans = separate E1 decision); per-version attachment retaining both fields on shed; adopt 6 worked cases &amp; batch link policy <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2651-2660" data-quote="One context per version. `SupersededRecord` and `DeadLetter` keep `traceparent` and `tracestate`">T69:2651-2660</cite>.</li>
+              <li>JSON-only origin, <code>400</code> on malformed, ignore HTTP headers, no Baggage; verbatim storage with local caps (55 B v00, 128 B future with header-safe ASCII <code>0x20</code>–<code>0x7E</code>/<code>0x09</code> [2026-12-15], 512 B / 32 members <code>tracestate</code>); refuse <code>&quot;tracestate&quot;: null</code> [2026-12-15] <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:3012-3017" data-quote="printable ASCII (`0x20` to `0x7E`, space included) and horizontal tab (`0x09`)">T69:3012-3017</cite>.</li>
+              <li>Route <code>400</code> after <code>413 payload_too_large</code>, no new spec refusal, uncapped lease read; write Decision <code>0033</code>; one vertical <code>T70</code> after <code>T60</code> (<code>T71</code> unused) <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2678-2681" data-quote="One vertical `T70`, depending on `T60`, landing Option C end to end. `T71` is unused.">T69:2678-2681</cite>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3>How little does the specification need? Four shapes compared</h3>
         <div class="table-wrap">
           <table class="standards">
             <thead>
               <tr>
                 <th>Layer</th>
-                <th>(i) Optional fields beside <code>payload</code> / <code>held_payload</code> (Option C / Lean C)</th>
+                <th>(i) Explicit optional fields beside <code>payload</code> / <code>held_payload</code></th>
+                <th>(iii) Composite opaque version content in spec <span class="badge badge-inference">Inference</span></th>
+                <th>(ii-b) Wire-separate JSON packed into <code>Payload</code> in service only</th>
                 <th>(ii-a) Caller envelope inside <code>payload</code> (Option A)</th>
-                <th>(ii-b) Wire-separate JSON field folded into opaque <code>Payload</code> in <code>crates/pachinko</code></th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><code>docs/specs/pachinko.allium</code></td>
-                <td>Add optional field(s) on <code>Record</code> (+ <code>held_*</code>, <code>HeldCopiesAgree</code>), <code>SupersededRecord</code>/<code>DeadLetter</code> (if retained), <code>Publish</code> &amp; <code>Consuming</code>. 0 new refusals.</td>
+                <td><code>pachinko.allium</code></td>
+                <td>Add <code>trace_context</code> / <code>held_trace_context</code> across entities, rules, both pull paths, <code>Consuming</code>, <code>HeldCopiesAgree</code>, <code>OldestSlotNewestPayload</code> &amp; <code>HeldSetStableUntilLeaseEnds</code>.</td>
+                <td>Glossary (line 85) &amp; surfaces state opaque content = payload bytes + optional trace context; existing rules carry both; invariant 1 holds. Loses separate <code>plan-spec</code> trace obligations &amp; per-field shed rules.</td>
+                <td>Unchanged — <span class="badge badge-inference">Inference</span> hides wire behaviour from the spec (breaks invariant 1).</td>
                 <td>Unchanged.</td>
-                <td>Unchanged — <span class="badge badge-inference">Inference</span> hides wire behaviour from the spec (conflicts with invariant 1).</td>
               </tr>
               <tr>
                 <td><code>quint/pachinko.qnt</code></td>
-                <td>Add finite trace tag (<code>NoTrace | TraceA | TraceB</code>) on <code>Record</code>, <code>Held</code>, <code>SupersededRecord</code>, <code>HandedRecord</code> + properties/mutants/<code>costs.txt</code>.</td>
+                <td>Add finite trace tag (proves queued/pull/release only; deferral &amp; shed unmodelled).</td>
+                <td>Unchanged (<code>Payload</code> already abstracts opaque version content).</td>
                 <td>Unchanged.</td>
-                <td>Unchanged — trace isolation &amp; untraced-winner clearing are not model-checked.</td>
+                <td>Unchanged.</td>
               </tr>
               <tr>
                 <td><code>crates/libpachinko</code></td>
-                <td>Add pure <code>TraceContext</code> &amp; <code>Version</code> structs (breaking public API; 0 new deps, 0 new effect traits).</td>
+                <td>Add <code>TraceContext</code> &amp; <code>Version</code> structs (breaking API; 0 new deps/traits).</td>
+                <td>Single opaque version-content value carrying payload bytes + optional trace context (still tells payload byte cap and context cap apart).</td>
+                <td>Unchanged — leaks binary framing into <code>Payload</code> for direct library callers &amp; shed reads.</td>
                 <td>Unchanged.</td>
-                <td>Unchanged — <span class="badge badge-inference">Inference</span> leaks binary framing bytes into <code>Payload</code> for direct library callers &amp; shed inspection.</td>
               </tr>
               <tr>
-                <td><code>double/</code></td>
-                <td>Add fields to frozen dataclasses &amp; rules, mirror new catalog rows.</td>
-                <td>Unchanged.</td>
-                <td>Unchanged — double does not check trace semantics.</td>
-              </tr>
-              <tr>
-                <td>HTTP bodies (<code>crates/pachinko</code>)</td>
-                <td>Separate optional <code>trace_context</code> JSON object on publish, pull &amp; lease read (outside <code>--max-payload-bytes</code>).</td>
-                <td>Unchanged (callers wrap inside base64 <code>payload</code>; counts against <code>--max-payload-bytes</code>).</td>
-                <td>Separate optional <code>trace_context</code> JSON field, packed/unpacked with a framing header on every stored <code>Payload</code>.</td>
+                <td><code>double/</code> &amp; HTTP</td>
+                <td>Double mirrors fields; HTTP exposes separate <code>trace_context</code> JSON field (outside <code>--max-payload-bytes</code>).</td>
+                <td>Double &amp; catalog scenarios explicitly pin trace context; HTTP exposes separate <code>trace_context</code> JSON field &amp; separate caps.</td>
+                <td>Double unchanged; HTTP packs/unpacks framing header on every stored <code>Payload</code>.</td>
+                <td>Unchanged (callers wrap inside base64 <code>payload</code>).</td>
               </tr>
             </tbody>
           </table>
         </div>
-
-        <div class="grid-2">
-          <div class="card">
-            <h3>What the spike (<code>46b28f1</code>) proved &amp; did not prove</h3>
-            <p>
-              <span class="badge badge-evidence">Evidence</span>
-              The unmerged Option C spike (15 files, <code>opentelemetry 0.31.0</code> /
-              <code>opentelemetry_sdk 0.31.0</code> as dev-only deps in <code>crates/pachinko</code>)
-              proved end-to-end propagation across HTTP and <code>actor.rs</code> (with zero edits to
-              <code>actor.rs</code> and zero new <code>libpachinko</code> traits/deps) across publish&rarr;pull&rarr;ack,
-              queued supersede, defer-behind-held, release redelivery, mixed-context batch, no-context control,
-              and refusal precedence after <code>413 payload_too_large</code>
-              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2286-2320" data-quote="needed **zero edits** — `Command::Publish`, `Command::PublishBatch`, `PullOutcome::Batch` and `LeaseView` carried">T69:2286-2320</cite>.
-            </p>
-            <p>
-              <span class="badge badge-evidence">Evidence</span>
-              <strong>Not proved by the spike:</strong> throughput or RSS overhead; shed/dead-letter retention
-              (<code>K12</code>); superseding an already-deferred version while held or untraced winners across all paths
-              (<code>K14</code>); future versions <code>01</code>–<code>fe</code>; array or <code>&quot;tracestate&quot;: null</code>
-              rejection; or a linked batch <code>send</code> span
-              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:3080-3086" data-quote="does not show the batch `send` (`CLIENT`) span with links that the analysis page describes">T69:3080-3086</cite>.
-              It also uncovered <code>getrandom 0.3.4</code> duplication in <code>Cargo.lock</code>,
-              <code>PocketRecords</code> 5-argument clippy friction (<code>K15</code>), and
-              <code>opentelemetry_sdk 0.31.0</code>&rsquo;s stricter parser (<code>K05</code>)
-              <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2321-2328" data-quote="rejects a version-`00` `traceparent` whose flags exceed `02`">T69:2321-2328</cite>.
-            </p>
-          </div>
-
-          <div class="card">
-            <h3>Earlier 2026-12-12 &amp; 2026-12-15 answers (non-binding input)</h3>
-            <p>
-              <span class="badge badge-evidence">Evidence</span>
-              Recorded in T69 and withdrawn from settled status on 2026-12-15
-              <cite data-src=".scratch/tickets/T71-review-tracing-research.md:36-37" data-quote="the 2026-12-12 and 2026-12-15 design answers are **input** to this review and are **not settled decisions**.">T71:36-37</cite>:
-            </p>
-            <ul>
-              <li>Option C now (no service spans, no OTel deps; future spans = separate E1 decision)</li>
-              <li>Per-version attachment; retain both <code>traceparent</code> &amp; <code>tracestate</code> on shed</li>
-              <li>Adopt six worked cases &amp; batch link-truncation policy as written</li>
-              <li>JSON-only origin, <code>400</code> on malformed, ignore HTTP trace headers, no W3C Baggage</li>
-              <li>Verbatim storage; local caps (55 B v00, 128 B future with header-safe ASCII <code>0x20</code>–<code>0x7E</code>/<code>0x09</code> suffix [2026-12-15], 512 B / 32 members <code>tracestate</code>); refuse explicit <code>&quot;tracestate&quot;: null</code> with <code>400</code> [2026-12-15]</li>
-              <li>Route <code>400</code> after <code>413 payload_too_large</code>, no new spec refusal, uncapped lease read
-                <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2651-2681" data-quote="No new refusal in the specification. The lease read returns the whole held set, uncapped.">T69:2651-2681</cite>
-              </li>
-            </ul>
-          </div>
-        </div>
+        <p class="meta">
+          <span class="badge badge-inference">Inference</span>
+          <strong>(iii) vs (i):</strong> (iii) cuts Allium rule and Quint churn cleanly while preserving invariant 1 if trace context is treated as opaque version content that always moves identically with payload (including on shed); (i) is cleaner if shed entries drop or trim <code>tracestate</code> independently or if dedicated <code>plan-spec</code> trace obligations are wanted.
+        </p>
       </section>
 
       <section id="limits">
-        <h2>6. Evidence Limits &amp; What Moved Since T69 (<code>9fd59fc..6bde9f7</code>)</h2>
+        <h2>6. Spike Scope, Evidence Limits &amp; Base State</h2>
         <div class="grid-2">
           <div class="card">
-            <h3>Where T69&rsquo;s evidence is thin</h3>
+            <h3>Spike (<code>46b28f1</code>) &amp; T69 evidence limits</h3>
             <ul>
-              <li>
-                <strong>Reader grades:</strong> 9 of 21 rows (3 standards, 6 systems) carry <code>Second reader</code>;
-                12 rows stay <code>One reader</code> (5 with source reads)
-                <cite data-src="docs/explanation/prior-art.md:846-853" data-quote="remaining twelve rows (three standards and nine queues and brokers">prior-art:846-853</cite>.
-              </li>
-              <li>
-                <strong>Unverified hosts &amp; details:</strong> <code>docs.cloud.google.com</code> blocked automated
-                reads (Pub/Sub managed spans <code>not verified</code>); RabbitMQ AMQP 1.0 contrib <code>(e)</code>
-                <code>not verified</code>; Kafka compaction header retention <code>not found</code>; Azure Service Bus
-                managed spans <code>not found</code>; NATS <code>.NET</code> propagation, Pub/Sub Java carrier/default,
-                and Temporal non-Go SDKs <code>not verified</code>
-                <cite data-src="docs/explanation/prior-art.md:905-924" data-quote="blocked automated browse requests on 2026-12-11, so managed Google Cloud Pub/Sub">prior-art:905-924</cite>.
-              </li>
-              <li>
-                <strong>Batch &amp; redelivery matrix gap:</strong> link-vs-parent and redelivery behaviour was
-                not recorded for most of the 15 surveyed systems.
-              </li>
-              <li>
-                <strong>No live external tests:</strong> nothing from any external queue/broker was installed or run
-                <cite data-src="docs/explanation/prior-art.md:866-867" data-quote="Nothing from another system was installed or run.">prior-art:866-867</cite>.
-              </li>
-              <li>
-                <strong>Unexplained local probe:</strong> a 450,000-byte <code>tracestate</code> HTTP header returned
-                <code>200 OK</code> despite <code>hyper</code>&rsquo;s 417,792-byte <code>DEFAULT_MAX_BUFFER_SIZE</code>
-                <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:1657-1664" data-quote="Observed and unexplained (`CASE 6c_oversized_tracestate_450k`)">T69:1657-1664</cite>.
-              </li>
+              <li><strong>Spike showed:</strong> Option C over HTTP &amp; <code>actor.rs</code> (0 edits to <code>actor.rs</code>, 0 new <code>libpachinko</code> traits/deps, 0 new runtime deps; dev-only <code>opentelemetry</code>/<code>opentelemetry_sdk 0.31.0</code> pulled duplicate <code>getrandom 0.3.4</code>) across publish&rarr;pull&rarr;ack, queued supersede, first deferral + lease read, release redelivery, mixed <code>k1</code>/<code>k3</code> batch, no-context control, and <code>400</code> after <code>413</code> <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2286-2291" data-quote="needed **zero edits** — `Command::Publish`, `Command::PublishBatch`, `PullOutcome::Batch` and `LeaseView` carried">T69:2286-2291</cite>.</li>
+              <li><strong>Spike did not show:</strong> throughput or RSS overhead, shed retention (<code>K12</code>), lapse, deferred supersede, untraced winner over traced loser (<code>K14</code>), <code>equal_rank</code> batch row, future versions, array/<code>null</code> refusal, or linked batch <code>send</code> spans <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:3080-3086" data-quote="does not show the batch `send` (`CLIENT`) span with links that the analysis page describes">T69:3080-3086</cite>. Also surfaced <code>K15</code> (default <code>PocketRecords</code> methods silently discarding context) and Lesson 3 (5-argument clippy limit) <cite data-src=".scratch/tickets/T69-distributed-tracing-research.md:2581-2583" data-quote="`PocketRecords` default `*_with_trace` methods silently discard context">T69:2581-2583</cite>.</li>
+              <li><span class="badge badge-inference">Inference</span> Any claim that Option C protects owner-task throughput rests on Decision 0019&rsquo;s logging measurement (a log line, not spans), not on spike benchmarks.</li>
+              <li><strong>Thin evidence in T69:</strong> 12 of 21 rows stay <code>One reader</code>; <code>docs.cloud.google.com</code> blocked reads; Pub/Sub Java carrier/default, RabbitMQ AMQP 1.0 <code>(e)</code>, NATS <code>.NET</code> propagation &amp; Temporal non-Go SDKs not verified; Kafka compaction header retention &amp; Azure Service Bus managed spans not found; broker-reads and batch/redelivery columns mostly unrecorded; unexplained 450 kB HTTP <code>tracestate</code> <code>200 OK</code> probe <cite data-src="docs/explanation/prior-art.md:905-924" data-quote="blocked automated browse requests on 2026-12-11, so managed Google Cloud Pub/Sub">prior-art:905-924</cite>.</li>
             </ul>
           </div>
 
           <div class="card">
-            <h3>What landed on <code>origin/quint-spec</code> since T69 (stale in T70 / <code>1bdc169</code>)</h3>
+            <h3>Repository state read at <code>6bde9f7</code>; not T69 evidence</h3>
             <ul>
-              <li>
-                <strong><code>T60</code> (done, Decision 0030):</strong> <code>PUT /records/{*name}</code>,
-                <code>InvalidRecordName</code>, and <code>pocket_key</code> on <code>ack</code>/<code>nack</code>
-                are now landed; check orders are settled in <code>docs/reference/http-api.md</code>
-                <cite data-src="docs/reference/http-api.md:246-253" data-quote="Single `PUT /records/{*name}` runs its checks in this order before reaching the owner:">http-api:246-253</cite>.
-                <code>T60</code> put its multi-segment <code>PUT</code> tests in <code>crates/pachinko/tests/record_names.rs</code>
-                (T70&rsquo;s Verification still assumes <code>--test http</code>), and <code>testing.md</code> now runs to <code>S117</code> (115 rows).
-              </li>
-              <li>
-                <strong><code>T72</code> (done):</strong> <code>JsonObject&lt;T&gt;</code> now refuses non-object JSON
-                bodies and batch rows (including positional arrays) with <code>400 bad_request</code>
-                <cite data-src="docs/reference/http-api.md:63-66" data-quote="Every request body, and each row of a `POST /records` batch, is a JSON object">http-api:63-66</cite>
-                — answering T70&rsquo;s Open detail 5.
-              </li>
-              <li>
-                <strong><code>T67</code> (done, Decision 0031) &amp; <code>QM23</code> (done):</strong>
-                <code>quint/verify.txt</code> now runs <code>mutant-shards=4</code> (27 CI legs, not 26) cut by
-                <code>quint/costs.txt</code> under a 1170 s CI ceiling
-                <cite data-src="quint/verify.txt:50-56" data-quote="Kept at 4 under T67 (2026-12-16, decision 0031)">verify.txt:50-56</cite>;
-                <code>T81</code> is open on <code>qm23</code>&rsquo;s margin.
-              </li>
-              <li>
-                <strong><code>T68</code> (done, Decision 0028 amended) &amp; <code>T78</code> (done):</strong>
-                <code>just quint-needed</code> is landed (T70 prose still calls <code>T68</code> <code>todo</code>);
-                <code>T78</code> landed double whole-number config checks.
-              </li>
-              <li>
-                <strong><code>T87</code> (done, Decision 0036):</strong> tickets moved to <code>.scratch/tickets/</code>
-                (withdrawn <code>1bdc169</code> texts still cite <code>tickets/</code>); Decision <code>0033</code> remains free on <code>6bde9f7</code>
-                <cite data-src="docs/decisions/README.md:127-128" data-quote="The next decision is 0037 (0033 is reserved by T69">decisions/README:127-128</cite>.
-              </li>
+              <li><strong><code>T60</code> (done, Decision 0030):</strong> <code>PUT /records/{*name}</code>, <code>InvalidRecordName</code> and <code>pocket_key</code> on <code>ack</code>/<code>nack</code> are landed, settling publish check orders in <code>docs/reference/http-api.md</code> <cite data-src="docs/reference/http-api.md:246-253" data-quote="Single `PUT /records/{*name}` runs its checks in this order before reaching the owner:">http-api:246-253</cite>.</li>
+              <li><strong><code>T72</code> (done):</strong> <code>JsonObject&lt;T&gt;</code> now refuses non-object JSON request bodies and batch rows (positional arrays included) with <code>400 bad_request</code> <cite data-src="docs/reference/http-api.md:63-66" data-quote="Every request body, and each row of a `POST /records` batch, is a JSON object">http-api:63-66</cite>, answering <code>T70</code>&rsquo;s positional-array question.</li>
+              <li><strong>Impact on <code>T70</code>:</strong> <code>T70</code> was drafted against <code>9fd59fc</code> and must be re-read and updated (including Quint/CI details in T71&rsquo;s brief) before it runs. Decision <code>0033</code> remains reserved for T69 and free on <code>6bde9f7</code> <cite data-src="docs/decisions/README.md:127-128" data-quote="The next decision is 0037 (0033 is reserved by T69">decisions/README:127-128</cite>.</li>
             </ul>
           </div>
         </div>
       </section>
 
       <footer>
-        Prepared for T71 Stop 1 review at base <code>6bde9f7</code>. Self-contained HTML; no external scripts,
-        fonts, stylesheets or network requests. Recommended in Stop 1 Q3: do not retain this report file in the
-        merged change.
+        Prepared for T71 Stop 1 review at base <code>6bde9f7</code>. Self-contained HTML; no external scripts, fonts, stylesheets or network fetches.
       </footer>
     </main>
   </body>
