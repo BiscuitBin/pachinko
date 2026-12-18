@@ -740,7 +740,7 @@ POSIX shell syntax checks on both Quint scripts.
 
 - `just check-quint` (Quint CLI typecheck + gate 21 runner), `just check-docs`,
   `just check-agents` and `just check`. `just check` runs the other three among its
-  recipes; its run at `f154bee`, in the ticket's Verification block, is quoted under
+  recipes; its run at `e566519`, in the ticket's Verification block, is quoted under
   step 5, and `just check-docs` is quoted there too. Neither `just check-quint` nor
   `just check-agents` is quoted alone.
 - `just verify-quint` (owed because `quint/costs.txt`, `scripts/verify-quint-model.py`
@@ -916,7 +916,7 @@ ceiling: its verify step took 1021 s, of which `qm23-release-frees-other-leases`
 `mutants-3of4` (571 s). The same mutant took 693 s one run earlier, so one run's runner sets
 this leg's margin. Ticket T81 takes it on (Open points).
 
-**The ticket's Verification block**, run as written at `f154bee` on 2026-12-17. The lines that
+**The ticket's Verification block**, run as written at `e566519` on 2026-12-17. The lines that
 carry its result, in order:
 
 ```text
@@ -925,17 +925,19 @@ compared 13 SVGs under docs/ with scripts/diagrams.py
 exit 0
 All checks passed and the worktree is unchanged.
 exit 0
-quint-needed: all 2 paths skipped (2 ci-exempt, 0 deferred to CI)
+quint-needed: all 7 paths skipped (5 ci-exempt, 2 deferred to CI)
 verify-quint: not owed
 exit 0
 exit 0 (must print nothing)
 ```
 
-`git status --short` printed nothing above its exit line. The later commit, `44ac089`,
-changes only this ticket. Review T67-5's fixes change only `scripts/tests/`, `docs/` and
-this ticket (`scripts/tests/**` is `defer-to-ci` in `scripts/quint-local-paths.txt`, and
-`docs/**` and `tickets/**` are CI-exempt, so none is an input of the local verification);
-`just check` ran on each before its push. The same block ran at
+`git status --short` printed nothing above its exit line; gate 21 reported
+`check-quint: 46 helper test(s) passed`. The commits after `96b7939` change only this
+ticket, T81 and `tickets/README.md`, `docs/`, and `scripts/tests/` (review T67-5's fixes and
+the C03 test). `scripts/tests/**` is `defer-to-ci` in `scripts/quint-local-paths.txt`, and
+`docs/**` and `tickets/**` are CI-exempt, so none is an input of the local verification.
+The only later commit quotes this block, and `just check` ran on it before the push. The
+same block ran at `f154bee` and at `e8e72cc` on 2026-12-17, and at
 `d7821e6` on 2026-12-16, against the run at `98acde5`, and passed.
 
 **One part on the merged scripts.** `just verify-quint-part pachinko_walk.mutants-4of4` ran at
