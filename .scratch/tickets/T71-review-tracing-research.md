@@ -513,3 +513,29 @@ last line of `just check` being `All checks passed and the worktree is unchanged
 **Shell-fence lint, while both tickets were `todo`, at `5ce33bd`:**
 `prek run shell-fences --files .scratch/tickets/T71-review-tracing-research.md .scratch/tickets/T70-trace-context-propagation.md --verbose`
 exited `0` with `shell-fences: checked 2 fences across 2 in-scope files (0 done skipped)`.
+
+**Verification block, at `e9af715`** (2026-12-18, `T71_BASE=origin/quint-spec` at `6bde9f7`;
+the block's own lines, with the output of the recipes it runs left out except for the last
+line of `just check`). The block exited `0`:
+
+```text
+check-toolchain: exit 0
+check-docs: exit 0
+shallow: 'false' (exit 0, want false)
+base is ancestor of HEAD: exit 0
+T69 done on base: show=0 status=0
+T69 README done: exit 0
+readable 1bdc169: exit 0
+readable 1bdc169:docs/explanation/distributed-tracing.md: exit 0
+readable 1bdc169:docs/decisions/0033-distributed-tracing-context-propagation.md: exit 0
+readable 46b28f1a0420888a6dcb4c06c725b4b7120fc622: exit 0
+spike adf467009fe18c58e84822478acb07619cb423c5 not ancestor (HEAD=1, base=1; want 1,1)
+spike 46b28f1a0420888a6dcb4c06c725b4b7120fc622 not ancestor (HEAD=1, base=1; want 1,1)
+protected net diff: exit 0
+protected commits empty: exit 0
+All checks passed and the worktree is unchanged.
+just check: exit 0
+just check final line: exit 0
+worktree clean: exit 0
+verification aggregate: exit 0
+```
