@@ -51,6 +51,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0028](0028-ci-quint-exempt-paths.md) | Skip CI's Quint jobs only when every changed path is exempt |
 | [0030](0030-record-names-and-put-route.md) | Slash-delimited record names, InvalidRecordName and PUT /records/{*name} |
 | [0031](0031-quint-cost-cut-and-ceiling.md) | Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI |
+| [0033](0033-distributed-tracing-context-propagation.md) | Distributed tracing: carry per-version trace context untouched, no service spans |
 | [0036](0036-work-orders-under-scratch.md) | Work orders live under .scratch/ |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
@@ -121,10 +122,15 @@ dealt by measured cost from `quint/costs.txt`, receipts bump to format version 2
 `costs` digest, and CI enforces the 20-minute per-job ceiling at 1170 s as the last step
 of both `quint-part` and `quint`, with helper unit tests under gate 21 (T67, ruled
 2026-12-15 and amended 2026-12-16).
+Decision 0033 records carrying optional per-version `trace_context` (`traceparent` 1 to
+128 bytes of printable ASCII, optional `tracestate` 0 to 512 bytes of printable ASCII
+and tab) untouched as one opaque unit with `payload`, with no W3C syntax check, no Quint
+model change, no service-side spans and no OpenTelemetry dependency; accepted, not yet
+implemented (T71, ruled 2026-12-18; landed by T70).
 Decision 0036 records moving `tickets/` to `.scratch/tickets/` so every work order shares
 one home under `.scratch/`, keeping tool scope unchanged and amending decision 0028's
 sentence on the `shell-fences` hook's scope (T87, ruled 2026-12-17).
-The next decision is 0037 (0033 is reserved by T69, 0034 by T52
+The next decision is 0037 (0034 is reserved by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one
