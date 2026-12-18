@@ -23,11 +23,17 @@
 #   part after the canary): properties 69 to 122 s, mutants 12 to 23 s. T60 widened the
 #   model's state, so the rows from earlier trees are rougher: in the same run
 #   `qm23-release-frees-other-leases` took 386 s against its row's 339 s, and its row
-#   stays.
+#   stayed until T81.
+# - `qm23-release-frees-other-leases` re-timed on 2026-12-18 under T81
+#   (`.scratch/tickets/T81-qm23-mutant-margin.md`, decision 0031 amendment) after
+#   putting `release` first in `action step`'s `any`: three runs through the recipe at
+#   `6bde9f7` took 65, 76 and 80 s (against 325 and 386 s before), dearest kept (80 s).
 # At `pass-shards=22`, the 51 property costs sum to 5849 s; the slowest shard sums to
 # 298 s by cost (`HeldSetStableUntilLeaseEnds` alone) against 431 s by position.
-# At `mutant-shards=4`, the 42 mutant costs sum to 935 s; `qm23-release-frees-other-leases`
-# sits alone (339 s) and the other three shards sum to 203, 202 and 191 s.
+# At `mutant-shards=4`, the 42 mutant costs sum to 676 s; the cost cut gives shards
+# summing to 169, 166, 176 and 165 s (8, 11, 12 and 11 patches), with
+# `qm23-release-frees-other-leases` (80 s) sharing `mutants-1of4` rather than sitting
+# alone.
 property LeasedHasOneActiveLease 86
 property UnleasedHasNoActiveLease 86
 property RecordRankInRange 174
@@ -97,7 +103,7 @@ mutant qm05-release-leaves-record-held 14
 mutant qm05-second-consumer-handed-leased-pocket 15
 mutant qm05-stale-publish-requeues-held-record 14
 mutant qm05-zero-pull-batch 12
-mutant qm23-release-frees-other-leases 339
+mutant qm23-release-frees-other-leases 80
 mutant t46-pull-below-one-claims-pocket 14
 mutant t46-pull-claims-nothing-answers-no-pocket 12
 mutant t48-drop-stale-accepts-out-of-range-rank 12

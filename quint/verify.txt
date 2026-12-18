@@ -48,9 +48,14 @@ pachinko_walk pass-shards=22
 # mutants after T52 and QM23): locally on the merged model, the shard holding
 # qm23-release-frees-other-leases took 545 s at 3 shards, 493 s at 4 and 557 s
 # at 5 (decision 0022). Kept at 4 under T67 (2026-12-16, decision 0031): the
-# cost-aware cut puts qm23-release-frees-other-leases alone (339 s locally;
-# 506 to 1046 s in CI) and splits the other 32 across three shards summing to
-# 151, 140 and 151 s; with T60's 9 mutants measured (2026-12-17), it splits the
-# other 41 into 203, 202 and 191 s. Moving this count moves the `quint-part` matrix in
-# `.github/workflows/ci.yml` with it.
+# cost-aware cut then put qm23-release-frees-other-leases alone (339 s locally;
+# 506 to 1046 s in CI) and split the other 32 across three shards summing to
+# 151, 140 and 151 s; with T60's 9 mutants measured (2026-12-17), it split the
+# other 41 into 203, 202 and 191 s. Kept at 4 under T81 (2026-12-18, decision
+# 0031 amendment): putting `release` first in `action step`'s `any` cut
+# `qm23-release-frees-other-leases` to 65, 76 and 80 s locally (80 s row,
+# dearest kept), so the 42 mutants sum to 676 s and the cost cut gives shards
+# summing to 169, 166, 176 and 165 s (8, 11, 12 and 11 patches), with
+# `qm23-release-frees-other-leases` no longer alone. Moving this count moves
+# the `quint-part` matrix in `.github/workflows/ci.yml` with it.
 pachinko_walk mutant-shards=4
