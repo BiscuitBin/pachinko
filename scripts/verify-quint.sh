@@ -1,44 +1,56 @@
 #!/bin/sh
 # just verify-quint [dir], just verify-quint-part <part> <receipts> [dir], and
 # just verify-quint-join <receipts> [dir]: verify the Quint model in <dir>
-# (default quint/), which holds pachinko.qnt, verify.txt and mutants/
-# (decision 0022). Not a gate in `just check`: in CI, each leg of
-# `quint-part` runs `just verify-quint-part` and `quint` runs
+# (default quint/), which holds pachinko.qnt, verify.txt, costs.txt
+# and mutants/ (decisions 0022 and 0031). Not a gate in `just check`: in CI,
+# each leg of `quint-part` runs `just verify-quint-part` and `quint` runs
 # `just verify-quint-join`. `verify-quint` and `verify-quint-part` need
 # `just install-quint`, `just install-apalache` and `just install-quint-evaluator`;
 # `verify-quint-join` runs no `verify` and needs `just install-quint` alone.
 # All three run offline.
 #
 # The runs (point 7 of QM03). Static checks first, so a broken list or patch
-# fails in seconds: scripts/verify-quint-model.py reads the parsed model and
-# lists its instances, rules, witnesses and properties; quint/verify.txt gives
-# each instance its bound, its count of pass shards and its count of mutant
-# shards; the properties and each instance's mutants are cut into their shards;
-# each mutant's header (with a NUL-byte check shared by the whole run, the join
-# and every mutants part), files, apply, cmp, typecheck and the property it
-# names are checked (every patch in the whole run before the first run, and
-# only the shard's own patches in a mutants part; a pass part and a witnesses
-# part read no patch; the join checks the model, the bounds, each patch's
-# header and NUL check, and hashes each patch without applying any). Then, for
-# each instance at its bound: the canary run (every property and Canary, which
-# must be the one violated), the pass (one run per shard, its properties, `[ok]`)
-# and one run per witness (`[observed]`). Then each instance's mutants on their
+# fails in seconds, in this order. The directory's own files are checked
+# (below) and the five fixed inputs hashed (Receipts, below).
+# scripts/verify-quint-model.py reads the parsed model and lists its instances,
+# rules, witnesses and properties; quint/verify.txt gives each instance its
+# bound, its count of pass shards and its count of mutant shards; the properties
+# are cut into each instance's pass shards by the measured costs in
+# quint/costs.txt (decision 0031); and mutants/ is listed. A pass part
+# and a witnesses part stop there and read no patch. The whole run, the join and
+# every mutants part hash every patch, check each for a NUL byte and then its
+# header, and cut each instance's mutants into their shards by the measured
+# costs in quint/costs.txt (decision 0031). Last, each mutant's
+# files, apply, cmp, typecheck and the property it names are checked: every
+# patch in the whole run before the first run, only the shard's own patches in a
+# mutants part, and none in the join, which applies no patch. Then, for each
+# instance at its bound: the canary run (every property and Canary, which must
+# be the one violated), the pass (one run per shard, its properties, `[ok]`) and
+# one run per witness (`[observed]`). Then each instance's mutants on their
 # patched copies, shard by shard. Every run is
 #   FORCE_COLOR=0 just quint verify <file> --main=<instance> --init=init
 #     --step=step --max-steps=<n> --verbosity=4
 #     --server-endpoint=localhost:<P> <property flags>
 # with the model first, since --invariants takes every word after it.
 #
-# The pass shards (QM15) and mutant shards (QM17, landed in T56).
+# The pass shards (QM15, decision 0031) and mutant shards (QM17, landed in T56;
+# cut by cost under decision 0031).
 # `<module> pass-shards=<n>` in verify.txt is the instance's pass count, 1
 # without a line; `<module> mutant-shards=<n>` is its mutant shard count,
 # defaulting to 1 only for an instance that has patches (an explicit
 # `mutant-shards` line for an instance with no patch fails as more shards than
 # patches, checked before cutting in the whole run, a mutants part and the join). Changing
 # either shard count changes time and never the full roster checked. The
-# helper's `cut` deals the property list (or, with `--slugs`, an instance's
-# sorted mutant slugs) into `<n>` files by position, so no shard is listed by
-# hand; adding a patch extends the roster and moves later ones to other shards.
+# helper's `cut --costs` deals the property list into `<n>` files by measured
+# cost from `<dir>/costs.txt` (dearest first then source order, each
+# to the lightest shard then lowest number, with any unmeasured property
+# counting as the dearest listed property row, and each shard written in source
+# order), so no shard is listed by hand (decision 0031); `cut --slugs --costs`
+# deals an instance's sorted mutant slugs into `<n>` files the same way from
+# `<dir>/costs.txt` (dearest first then sorted slug order, to the lightest shard
+# then lowest number, each shard written in sorted slug order, with any
+# unmeasured mutant counting as the dearest listed mutant row of that instance,
+# or 1 if that instance has none).
 # Its `partition` then refuses the files unless every item is in exactly one.
 # Both run in the static checks, once per instance. Each pass shard's line of
 # the roster and the arguments of its run are read from its file, the one
@@ -50,7 +62,7 @@
 # the instance's last shard: every property was named in exactly one run that
 # held. The canary run is never cut: it names every property.
 #
-# Parts, receipts and the join (QM16, points 1, 2, 3 and 7; QM17).
+# Parts, receipts and the join (QM16, points 1, 2, 3 and 7; QM17; T67).
 # - Parts: for each instance, `<instance>.pass-<k>of<N>` (whole canary first
 #   if this process has not yet run it for that instance, then pass shard k of
 #   N), `<instance>.witnesses` (every witness of the instance, no canary), and
@@ -69,46 +81,50 @@
 #   without overwriting an existing entry, only after every run of the process
 #   passed. A part writes `<receipts>/<part>.receipt`; the whole run writes
 #   `whole.receipt` in its temporary directory and runs the same join over it.
-#   Lines: `verify-quint-receipt 1`, `model <sha256>`, `bounds <sha256>`,
-#   `runner <sha256>`, `helper <sha256>`, then one or more `part <name>`
-#   sections (`canary`, `pass`, `witness`, `mutant` lines under the part that
-#   ran them; a `pass` line carries the exact names given to its run), and
-#   `seconds <n>` last. The four fixed digests (`model`, `bounds`, `runner`,
-#   `helper`) are taken before `quint parse` and before `verify.txt` is read,
-#   and every patch is hashed before `read_mutant_headers` reads it (pass and
-#   witnesses parts still read no patch). Just before every `write-receipt`
-#   (part and whole) and before the join prints its verdict, `recheck_inputs`
-#   computes the four fixed digests again, and in the whole run, in a mutants
-#   part and in the join it also re-computes the digests of the patches used
-#   and (last) lists `mutants/` again; if any file or directory listing changed,
+#   Lines: `verify-quint-receipt 2`, `model <sha256>`, `bounds <sha256>`,
+#   `costs <sha256>`, `runner <sha256>`, `helper <sha256>`, then one or more
+#   `part <name>` sections (`canary`, `pass`, `witness`, `mutant` lines under
+#   the part that ran them; a `pass` line carries the exact names given to its
+#   run), and `seconds <n>` last. The five fixed digests (`model`, `bounds`,
+#   `costs`, `runner`, `helper`) are taken before `quint parse` and before
+#   `verify.txt` or `costs.txt` is read, and every patch is hashed
+#   before `read_mutant_headers` reads it (pass and witnesses parts still read
+#   no patch). Just before every `write-receipt` (part and whole) and before
+#   the join prints its verdict, `recheck_inputs` computes the five fixed
+#   digests again, and in the whole run, in a mutants part and in the join it
+#   also re-computes the digests of the patches used and (last) lists
+#   `mutants/` again; if any file or directory listing has by then changed,
 #   disappeared or stopped being a regular file, the recipe fails naming that
 #   file or directory and writes no receipt or verdict. An edit made and undone
-#   during a run stays accepted, by ruling. A failed or interrupted process
-#   leaves no receipt: if a part fails or is signaled after publishing, it
-#   removes its own receipt and reports if removal fails, without touching a
-#   pre-existing receipt. A receipt is the recipe's own statement, not proof
-#   against hand-forging.
-# - Join (point 1): runs the static checks of the model, the bounds and each
-#   patch's header (and NUL check) itself, derives every expected part and run
-#   from them (never from a receipt), and checks in fixed order: (0) directory
-#   and receipt syntax, failing first on any unknown line kind; (1) model,
-#   bounds, runner and helper digests and each run's instance bound; (5) parts:
-#   no foreign part, none missing, none twice; (2) pass lines partition the
-#   properties per instance; (3) every receipt with a pass line for an instance
-#   holds its canary with p + 1 checked; (4) every witness of every instance
-#   once, and every patch of mutants/ once with matching instance, property and
-#   SHA-256; (7) each part holds only its own results (pass names in exact shard
-#   order; a receipt's canary for an instance under its first pass part and
-#   before its pass line; each mutants part holds only its own shard's slugs);
-#   (6) total run count equals one canary per receipt with a pass line per
-#   instance, plus pass shards, witnesses and mutants; and rechecks the four
-#   fixed digests, every patch digest and (last) the `mutants/` listing before
-#   printing the closing summary and `verified in`.
+#   during a run stays accepted, by ruling. An edit made after its file's last
+#   recheck is not seen: the receipt or verdict speaks for the bytes hashed at
+#   the start. A failed or interrupted process leaves no receipt: if a part
+#   fails or is signaled after publishing, it removes its own receipt and
+#   reports if removal fails, without touching a pre-existing receipt. A receipt
+#   is the recipe's own statement, not proof against hand-forging.
+# - Join (point 1): runs the static checks of the model, the bounds, the
+#   costs table and each patch's header (and NUL check) itself, derives
+#   every expected part and run from them (never from a receipt), and checks in
+#   fixed order: (0) directory and receipt syntax, failing first on any unknown
+#   line kind; (1) model, bounds, costs, runner and helper digests and each
+#   run's instance bound; (5) parts: no foreign part, none missing, none twice;
+#   (2) pass lines partition the properties per instance; (3) every receipt
+#   with a pass line for an instance holds its canary with p + 1 checked; (4)
+#   every witness of every instance once, and every patch of mutants/ once with
+#   matching instance, property and SHA-256; (7) each part holds only its own
+#   results (pass names in exact shard order; a receipt's canary for an
+#   instance under its first pass part and before its pass line; each mutants
+#   part holds only its own shard's slugs); (6) total run count equals one
+#   canary per receipt with a pass line per instance, plus pass shards,
+#   witnesses and mutants; and rechecks the five fixed digests, every patch
+#   digest and (last) the `mutants/` listing before printing the closing
+#   summary and `verified in`.
 #
-# The directory is refused if it is itself a symbolic link, and so is
-# verify.txt; a patch is refused if it holds a NUL byte (checked across all
-# patches in read_mutant_headers, shared by every mutants part, the whole run
-# and the join); mutants/ may hold no entry that is not a regular *.patch file.
+# The directory is refused if it is itself a symbolic link, and so are
+# verify.txt and costs.txt; a patch is refused if it holds a NUL byte
+# (checked across all patches in read_mutant_headers, shared by every mutants
+# part, the whole run and the join); mutants/ may hold no entry that is not a
+# regular *.patch file.
 #
 # A mutant is caught by its named property (point 2 of QM03) only if: its
 # header names one instance the model has and one property it checks, never
@@ -835,7 +851,8 @@ mutant_shard_count() {
 # prepare_mutant_shards: checks every explicit mutant-shards count against its
 # instance's patch count before cutting (including instances with 0 patches),
 # defaults to 1 only for instances with patches, cuts each instance's sorted
-# slugs into shards, and verifies each cut with `partition --slugs`.
+# slugs into shards by cost from costs.txt, and verifies each cut with
+# `partition --slugs`.
 prepare_mutant_shards() {
     : >"$tmp/mutant-shards"
     mkdir -p "$tmp/mutant-lists" "$tmp/mutant-cut" ||
@@ -870,7 +887,7 @@ prepare_mutant_shards() {
         printf '%s %s\n' "$pms_inst" "$m_shards" >>"$tmp/mutant-shards" ||
             fail "cannot write $tmp/mutant-shards"
         mkdir "$tmp/mutant-cut/$pms_inst" || fail "cannot make $tmp/mutant-cut/$pms_inst"
-        if python -I -B "$helper" cut --slugs "$tmp/mutant-lists/$pms_inst" "$m_shards" "$tmp/mutant-cut/$pms_inst"; then
+        if python -I -B "$helper" cut --slugs --costs "$costs" --all-slugs "$tmp/mutants.list" "$tmp/mutant-lists/$pms_inst" "$m_shards" "$tmp/mutant-cut/$pms_inst"; then
             :
         else
             cu_st=$?
@@ -940,11 +957,11 @@ check_mutants_list() {
     fail "$dir/mutants changed while the recipe ran"
 }
 
-# recheck_inputs [slugs-file]: re-computes the four fixed digests and, when
+# recheck_inputs [slugs-file]: re-computes the five fixed digests and, when
 # <slugs-file> is non-empty, the digests of those patches and (last) the
 # listing of $dir/mutants; fails naming the changed file or directory.
 recheck_inputs() {
-    helper check-digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
+    helper check-digests "$tmp/digests" model "$model" bounds "$bounds" costs "$costs" runner "$runner" helper "$helper"
     if [ -n "${1:-}" ]; then
         helper check-patch-digests "$dir/mutants" "$1" "$tmp/mutants.digests"
         check_mutants_list
@@ -1216,7 +1233,7 @@ run_mutants_shard() {
 # removes $tmp, and prints the final green line.
 finish_join() {
     fj_receipts=$1
-    helper join "$fj_receipts" "$dir" "$tmp/digests" "$tmp/bounds" "$tmp/shards" \
+    helper join --costs "$costs" "$fj_receipts" "$dir" "$tmp/digests" "$tmp/bounds" "$tmp/shards" \
         "$tmp/cut" "$tmp/mutant-shards" "$tmp/mutant-cut" "$tmp/properties" \
         "$tmp/witnesses" "$tmp/mutants.expected" "$tmp/join.out"
     join_runs=''
@@ -1286,10 +1303,13 @@ bounds=$dir/verify.txt
 # bounds of a file outside the directory.
 [ ! -L "$bounds" ] || fail "$bounds is a symbolic link: the bounds are a file of $dir itself"
 [ -f "$bounds" ] || fail "$bounds is missing"
-# Compute the four fixed digests before reading the model or bounds, so any
-# lasting edit after the first read fails the recheck before write-receipt or
-# the join verdict.
-helper digests "$tmp/digests" model "$model" bounds "$bounds" runner "$runner" helper "$helper"
+costs=$dir/costs.txt
+[ ! -L "$costs" ] || fail "$costs is a symbolic link: the costs table is a file of $dir itself"
+[ -f "$costs" ] || fail "$costs is missing"
+# Compute the five fixed digests before reading the model, bounds or costs
+# table, so a lasting edit made between the first read and the recheck before
+# write-receipt or the join verdict fails that recheck.
+helper digests "$tmp/digests" model "$model" bounds "$bounds" costs "$costs" runner "$runner" helper "$helper"
 
 quint_step "$tmp/parse.log" "$model does not parse" parse "$model" --out="$tmp/model.json"
 helper lists "$tmp/model.json" "$tmp/lists"
@@ -1375,14 +1395,15 @@ while IFS= read -r inst <&3; do
     fi
 done 3<"$tmp/instances"
 
-# The pass shards: the helper cuts the property list for each instance, and its
-# guard reads back the files the pass runs then read.
+# The pass shards: the helper cuts the property list for each instance by
+# measured cost (decision 0031), and its guard reads back the files the pass
+# runs then read.
 pass_runs=0
 mkdir "$tmp/cut" "$tmp/ran" || fail "cannot make $tmp/cut and $tmp/ran"
 while IFS= read -r inst <&3; do
     shard_count "$inst"
     mkdir "$tmp/cut/$inst" || fail "cannot make $tmp/cut/$inst"
-    if python -I -B "$helper" cut "$tmp/properties" "$shards" "$tmp/cut/$inst"; then
+    if python -I -B "$helper" cut --costs "$costs" "$tmp/properties" "$shards" "$tmp/cut/$inst"; then
         :
     else
         cu_st=$?

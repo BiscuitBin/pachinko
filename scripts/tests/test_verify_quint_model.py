@@ -23,6 +23,7 @@ CHECK_QUINT = os.path.join(REPO_ROOT, "scripts", "check-quint.sh")
 
 HEX_A = "a" * 64
 HEX_B = "b" * 64
+HEX_COSTS = "e" * 64
 HEX_C = "c" * 64
 HEX_D = "d" * 64
 HEX_ZERO = "0" * 64
@@ -120,9 +121,10 @@ def fake_sha(slug):
 
 def make_receipt(path, part_blocks, seconds=1):
     lines = [
-        "verify-quint-receipt 1",
+        "verify-quint-receipt 2",
         f"model {HEX_A}",
         f"bounds {HEX_B}",
+        f"costs {HEX_COSTS}",
         f"runner {HEX_C}",
         f"helper {HEX_D}",
     ]
@@ -255,10 +257,19 @@ class CutAndPartitionTests(unittest.TestCase):
 
 
 class JoinMutantShardsTests(unittest.TestCase):
-    def build_fixture(self, tmp, instances_spec, m_shards_by_inst, mutants_by_inst, whole=False):
+    def build_fixture(self, tmp, instances_spec, m_shards_by_inst, mutants_by_inst, whole=False, mutant_costs=None):
         """Builds inputs and matching green receipts for `join`."""
         digests = os.path.join(tmp, "digests")
-        write_lines(digests, [f"model {HEX_A}", f"bounds {HEX_B}", f"runner {HEX_C}", f"helper {HEX_D}"])
+        write_lines(
+            digests,
+            [
+                f"model {HEX_A}",
+                f"bounds {HEX_B}",
+                f"costs {HEX_COSTS}",
+                f"runner {HEX_C}",
+                f"helper {HEX_D}",
+            ],
+        )
 
         bounds = os.path.join(tmp, "bounds")
         write_lines(bounds, [f"{inst} {bound}" for inst, bound, _ps in instances_spec])
@@ -270,6 +281,27 @@ class JoinMutantShardsTests(unittest.TestCase):
         properties = os.path.join(tmp, "properties")
         write_lines(properties, props)
 
+        all_mutants = []
+        for inst, slugs in mutants_by_inst.items():
+            for slug in slugs:
+                all_mutants.append((slug, inst, "Alpha", fake_sha(slug)))
+        all_mutants.sort(key=lambda row: row[0])
+        mutants_file = os.path.join(tmp, "mutants.expected")
+        write_lines(mutants_file, [f"{s} {i} {p} {h}" for s, i, p, h in all_mutants])
+        all_slugs_file = os.path.join(tmp, "mutants.all")
+        write_lines(all_slugs_file, [s for s, _i, _p, _h in all_mutants])
+
+        costs_file = os.path.join(tmp, "costs.txt")
+        write_lines(
+            costs_file,
+            [f"property {prop} 10" for prop in props]
+            + (
+                [f"mutant {s} 10" for s, _i, _p, _h in all_mutants]
+                if mutant_costs is None
+                else [f"mutant {s} {c}" for s, c in sorted(mutant_costs.items())]
+            ),
+        )
+
         wits = ["witness_One", "witness_Two"]
         witnesses = os.path.join(tmp, "witnesses")
         write_lines(witnesses, wits)
@@ -280,18 +312,10 @@ class JoinMutantShardsTests(unittest.TestCase):
         for inst, _bound, ps in instances_spec:
             inst_cut = os.path.join(cut_dir, inst)
             os.mkdir(inst_cut)
-            res = run_helper("cut", properties, str(ps), inst_cut)
+            res = run_helper("cut", "--costs", costs_file, properties, str(ps), inst_cut)
             self.assertEqual(res.returncode, 0, res.stdout)
             for k in range(1, ps + 1):
                 pass_shards[(inst, k)] = read_lines(os.path.join(inst_cut, str(k)))
-
-        all_mutants = []
-        for inst, slugs in mutants_by_inst.items():
-            for slug in slugs:
-                all_mutants.append((slug, inst, "Alpha", fake_sha(slug)))
-        all_mutants.sort(key=lambda row: row[0])
-        mutants_file = os.path.join(tmp, "mutants.expected")
-        write_lines(mutants_file, [f"{s} {i} {p} {h}" for s, i, p, h in all_mutants])
 
         mshards_file = os.path.join(tmp, "mutant-shards")
         mshards_lines = []
@@ -310,7 +334,17 @@ class JoinMutantShardsTests(unittest.TestCase):
                 inst_mcut = os.path.join(mcut_dir, inst)
                 os.mkdir(inst_mcut)
                 ms = m_shards_by_inst[inst]
-                res = run_helper("cut", "--slugs", slugs_path, str(ms), inst_mcut)
+                res = run_helper(
+                    "cut",
+                    "--slugs",
+                    "--costs",
+                    costs_file,
+                    "--all-slugs",
+                    all_slugs_file,
+                    slugs_path,
+                    str(ms),
+                    inst_mcut,
+                )
                 self.assertEqual(res.returncode, 0, res.stdout)
                 for k in range(1, ms + 1):
                     mutant_shards[(inst, k)] = read_lines(os.path.join(inst_mcut, str(k)))
@@ -360,6 +394,8 @@ class JoinMutantShardsTests(unittest.TestCase):
         out = os.path.join(tmp, "join.out")
         args = [
             "join",
+            "--costs",
+            costs_file,
             receipts_dir,
             "quint",
             digests,
@@ -445,12 +481,12 @@ class JoinMutantShardsTests(unittest.TestCase):
                 {"pachinko_walk": slugs},
                 whole=False,
             )
-            mcut_dir = args[8]
+            mcut_dir = args[10]
             s1 = os.path.join(mcut_dir, "pachinko_walk", "1")
             s2 = os.path.join(mcut_dir, "pachinko_walk", "2")
 
             # Valid partition (every slug once) with matching receipts that violates
-            # positional dealing: only the positional-cut assertion rejects it.
+            # the cost cut: only the cost-cut assertion rejects it.
             write_lines(s1, [slugs[0], slugs[1]])
             write_lines(s2, [slugs[2], slugs[3]])
             r1 = os.path.join(_rdir, "pachinko_walk.mutants-1of2.receipt")
@@ -473,7 +509,7 @@ class JoinMutantShardsTests(unittest.TestCase):
             )
             bad_pos = run_helper(*args)
             self.assertEqual(bad_pos.returncode, 1)
-            self.assertIn("does not match the positional cut", bad_pos.stdout)
+            self.assertIn("does not match the cost cut", bad_pos.stdout)
 
             # Foreign slug in a mutant shard cut file disagrees with mutants.expected.
             write_lines(s1, [slugs[0], "qm99-not-in-manifest"])
@@ -532,14 +568,20 @@ class JoinMutantShardsTests(unittest.TestCase):
             dropped = mshards[("pachinko_walk", 2)][-1]
             kept = [l for l in read_lines(mfile) if not l.startswith(f"{dropped} ")]
             write_lines(mfile, kept)
-            mcut_dir = args[8]
+            costs_file = args[2]
+            kept_costs = [l for l in read_lines(costs_file) if l != f"mutant {dropped} 10"]
+            write_lines(costs_file, kept_costs)
+            mcut_dir = args[10]
             kept_slugs = [l.split(" ", 1)[0] for l in kept]
             slugs_path = os.path.join(tmp, "mutant-lists", "pachinko_walk")
             write_lines(slugs_path, kept_slugs)
             inst_mcut = os.path.join(mcut_dir, "pachinko_walk")
             for f in os.listdir(inst_mcut):
                 os.unlink(os.path.join(inst_mcut, f))
-            self.assertEqual(run_helper("cut", "--slugs", slugs_path, "2", inst_mcut).returncode, 0)
+            self.assertEqual(
+                run_helper("cut", "--slugs", "--costs", costs_file, slugs_path, "2", inst_mcut).returncode,
+                0,
+            )
 
             res = run_helper(*args)
             self.assertEqual(res.returncode, 1)
@@ -574,7 +616,7 @@ class JoinMutantShardsTests(unittest.TestCase):
                 )
                 res = run_helper(*args)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-                mshards_file = args[7]
+                mshards_file = args[9]
                 write_lines(mshards_file, read_lines(mshards_file) + [f"{empty_inst} 1"])
                 bad = run_helper(*args)
                 self.assertEqual(bad.returncode, 1)
@@ -590,6 +632,22 @@ class JoinMutantShardsTests(unittest.TestCase):
                 self.assertIn(f"{empty_inst}.mutants-1of1", bad_part.stdout)
                 self.assertIn("is not a part of", bad_part.stdout)
 
+    def test_join_scopes_unmeasured_mutant_cost_to_its_instance(self):
+        # pachinko_walk's unmeasured m-d counts as the dearest mutant row of its own
+        # instance (20), never pachinko_other's 500: `cut` and `join` must agree.
+        with tempfile.TemporaryDirectory() as tmp:
+            args, _rdir, _out, mshards, _mfile = self.build_fixture(
+                tmp,
+                [("pachinko_walk", 5, 1), ("pachinko_other", 5, 1)],
+                {"pachinko_walk": 2, "pachinko_other": 1},
+                {"pachinko_walk": ["m-a", "m-b", "m-c", "m-d"], "pachinko_other": ["m-other"]},
+                mutant_costs={"m-a": 20, "m-b": 10, "m-c": 10, "m-other": 500},
+            )
+            self.assertEqual(mshards[("pachinko_walk", 1)], ["m-a", "m-b"])
+            self.assertEqual(mshards[("pachinko_walk", 2)], ["m-c", "m-d"])
+            res = run_helper(*args)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
 
 class Gate21UnittestGuardTests(unittest.TestCase):
     """Verifies scripts/check-quint.sh step 4 guards against silent test skips and bad counts."""
@@ -598,7 +656,7 @@ class Gate21UnittestGuardTests(unittest.TestCase):
         with open(CHECK_QUINT, encoding="utf-8") as handle:
             text = handle.read()
         match = re.search(
-            r"helper_tests=\$\(python -I -B -c '\n(.*?)\n'\)",
+            r'helper_tests=\$\(TMPDIR="\$\{TMPDIR:-/tmp\}" python -I -B -c \'\n(.*?)\n\'\)',
             text,
             re.DOTALL,
         )
@@ -650,16 +708,57 @@ class Gate21UnittestGuardTests(unittest.TestCase):
         # Gate 21 runs only test_verify_quint*.py and skips unrelated files such as test_ci_quint_exempt.py.
         ok = self.run_gate_snippet(
             {
-                "test_verify_quint_sample.py": passing_body,
+                "test_verify_quint_ceiling.py": passing_body,
+                "test_verify_quint_model.py": passing_body,
                 "test_ci_quint_exempt.py": unrelated_failing_body,
             }
         )
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-        self.assertEqual(ok.stdout.strip(), "1")
+        self.assertEqual(ok.stdout.strip(), "2")
+
+        # Either required file yielding no test is refused by name.
+        empty_ceiling = self.run_gate_snippet(
+            {
+                "test_verify_quint_ceiling.py": "# empty\n",
+                "test_verify_quint_model.py": passing_body,
+            }
+        )
+        self.assertEqual(empty_ceiling.returncode, 1)
+        self.assertIn("scripts/tests/test_verify_quint_ceiling.py yielded no test", empty_ceiling.stderr)
+        self.assertEqual(empty_ceiling.stdout.strip(), "")
+
+        empty_model = self.run_gate_snippet(
+            {
+                "test_verify_quint_ceiling.py": passing_body,
+                "test_verify_quint_model.py": "# empty\n",
+            }
+        )
+        self.assertEqual(empty_model.returncode, 1)
+        self.assertIn("scripts/tests/test_verify_quint_model.py yielded no test", empty_model.stderr)
+        self.assertEqual(empty_model.stdout.strip(), "")
+
+        # A test that discovery finds and the run leaves out does not count.
+        unrun_ceiling = self.run_gate_snippet(
+            {
+                "test_verify_quint_ceiling.py": passing_body
+                + (
+                    "class Unrun(unittest.TestSuite):\n"
+                    "    def run(self, result, debug=False):\n"
+                    "        return result\n"
+                    "def load_tests(loader, tests, pattern):\n"
+                    "    return Unrun([T('test_ok')])\n"
+                ),
+                "test_verify_quint_model.py": passing_body,
+            }
+        )
+        self.assertEqual(unrun_ceiling.returncode, 1)
+        self.assertIn("scripts/tests/test_verify_quint_ceiling.py yielded no test", unrun_ceiling.stderr)
+        self.assertEqual(unrun_ceiling.stdout.strip(), "")
 
         skipped = self.run_gate_snippet(
             {
-                "test_verify_quint_sample.py": (
+                "test_verify_quint_ceiling.py": passing_body,
+                "test_verify_quint_model.py": (
                     "import unittest\n"
                     "class T(unittest.TestCase):\n"
                     "    def test_ok(self):\n"
@@ -667,7 +766,7 @@ class Gate21UnittestGuardTests(unittest.TestCase):
                     "    @unittest.skip('not now')\n"
                     "    def test_skip(self):\n"
                     "        pass\n"
-                )
+                ),
             }
         )
         self.assertEqual(skipped.returncode, 1)
@@ -675,13 +774,14 @@ class Gate21UnittestGuardTests(unittest.TestCase):
 
         xfail = self.run_gate_snippet(
             {
-                "test_verify_quint_sample.py": (
+                "test_verify_quint_ceiling.py": passing_body,
+                "test_verify_quint_model.py": (
                     "import unittest\n"
                     "class T(unittest.TestCase):\n"
                     "    @unittest.expectedFailure\n"
                     "    def test_xfail(self):\n"
                     "        self.fail('expected')\n"
-                )
+                ),
             }
         )
         self.assertEqual(xfail.returncode, 1)
@@ -689,13 +789,14 @@ class Gate21UnittestGuardTests(unittest.TestCase):
 
         xpass = self.run_gate_snippet(
             {
-                "test_verify_quint_sample.py": (
+                "test_verify_quint_ceiling.py": passing_body,
+                "test_verify_quint_model.py": (
                     "import unittest\n"
                     "class T(unittest.TestCase):\n"
                     "    @unittest.expectedFailure\n"
                     "    def test_xpass(self):\n"
                     "        pass\n"
-                )
+                ),
             }
         )
         self.assertEqual(xpass.returncode, 1)
@@ -703,7 +804,8 @@ class Gate21UnittestGuardTests(unittest.TestCase):
 
         bad_name = self.run_gate_snippet(
             {
-                "test_verify_quint_sample.py": passing_body,
+                "test_verify_quint_ceiling.py": passing_body,
+                "test_verify_quint_model.py": passing_body,
                 "test_verify_quint_bad-name.py": passing_body,
             }
         )
@@ -839,8 +941,9 @@ if sub == "parse":
         dst.write(data)
     target = fire_once("FAKE_MUTATE_ON_PARSE")
     if target:
+        note = "# mutated during parse\\n" if target.endswith(".txt") else "// mutated during parse\\n"
         with open(target, "a", encoding="utf-8", newline="\\n") as handle:
-            handle.write("// mutated during parse\\n")
+            handle.write(note)
     sys.exit(0)
 
 if sub == "verify":
@@ -1010,7 +1113,7 @@ class RunnerHarnessMixin:
         shells = [sh for sh in ("dash", "bash") if shutil.which(sh)]
         return shells or ["sh"]
 
-    def make_workspace(self, tmp, instances, bounds_map, verify_lines, patch_specs):
+    def make_workspace(self, tmp, instances, bounds_map, verify_lines, patch_specs, mutant_costs=None):
         # Put the workspace under a path with a space so the fake just shim is
         # always exercised with spaces in paths (no interpreter path in shebang).
         root = os.path.join(tmp, "work dir")
@@ -1035,6 +1138,20 @@ class RunnerHarnessMixin:
         os.makedirs(mutants_dir)
         write_lines(os.path.join(model_dir, "pachinko.qnt"), [f"line {i}" for i in range(1, 30)])
         write_lines(os.path.join(model_dir, "verify.txt"), verify_lines)
+        write_lines(
+            os.path.join(model_dir, "costs.txt"),
+            [
+                "property effect_StepOne 10",
+                "property FiredMatchesGuards 10",
+                "property UnansweredStepChangesNothing 10",
+                "property Alpha 10",
+            ]
+            + (
+                [f"mutant {slug} 10" for slug, _inst, _prop in patch_specs]
+                if mutant_costs is None
+                else [f"mutant {slug} {cost}" for slug, cost in sorted(mutant_costs.items())]
+            ),
+        )
         for idx, (slug, inst, prop) in enumerate(patch_specs):
             p = os.path.join(mutants_dir, f"{slug}.patch")
             with open(p, "w", encoding="utf-8", newline="\n") as handle:
@@ -1282,6 +1399,58 @@ class RunnerMutantShardTests(RunnerHarnessMixin, unittest.TestCase):
             nul1 = self.run_runner(shell, env, "--part", "pachinko_walk.mutants-1of2", receipts_dir, model_dir)
             self.assert_pre_run_refusal(nul1, verify_log, receipts_dir, "holds a NUL byte")
 
+    def test_runner_runs_the_mutant_cost_cut_not_positions(self):
+        # Skewed costs, so the cost cut (qm03-third alone, then qm01-first and
+        # qm02-second) differs from a cut by position (qm01-first and qm03-third,
+        # then qm02-second): each mutants part, the whole run and the join run the
+        # helper's cut, never the roster by position.
+        inst = "pachinko_walk"
+        patches = [
+            ("qm01-first", inst, "Alpha"),
+            ("qm02-second", inst, "Alpha"),
+            ("qm03-third", inst, "Alpha"),
+        ]
+        shell = self.available_shells()[0]
+
+        def mutant_call(slug):
+            return (f"m/{slug}/quint/pachinko.qnt", inst, 5, [f"mutated {slug}"], ["Alpha"], None)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, model_dir, receipts_dir, verify_log, env = self.make_workspace(
+                tmp,
+                [inst],
+                {inst: 5},
+                [f"{inst} max-steps=5", f"{inst} mutant-shards=2"],
+                patches,
+                mutant_costs={"qm01-first": 10, "qm02-second": 10, "qm03-third": 30},
+            )
+            for part, slugs in (
+                (f"{inst}.mutants-1of2", ["qm03-third"]),
+                (f"{inst}.mutants-2of2", ["qm01-first", "qm02-second"]),
+            ):
+                reset_hooks(root, env)
+                res = self.run_runner(shell, env, "--part", part, receipts_dir, model_dir)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"{len(slugs)} runs; a receipt, not a verdict", res.stdout)
+                self.assert_verify_log_matches(
+                    read_verify_calls(verify_log), [mutant_call(slug) for slug in slugs]
+                )
+            for part in (f"{inst}.pass-1of1", f"{inst}.witnesses"):
+                reset_hooks(root, env)
+                res = self.run_runner(shell, env, "--part", part, receipts_dir, model_dir)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            reset_hooks(root, env)
+            joined = self.run_runner(shell, env, "--join", receipts_dir, model_dir)
+            self.assertEqual(joined.returncode, 0, joined.stdout + joined.stderr)
+
+            reset_hooks(root, env)
+            whole = self.run_runner(shell, env, "--whole", model_dir)
+            self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
+            self.assert_verify_log_matches(
+                read_verify_calls(verify_log)[-3:],
+                [mutant_call("qm03-third"), mutant_call("qm01-first"), mutant_call("qm02-second")],
+            )
+
 
 class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
     def test_check_digests_passes_and_fails_on_changed_or_missing_fixed_file(self):
@@ -1289,6 +1458,7 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             paths = {
                 "model": os.path.join(tmp, "pachinko.qnt"),
                 "bounds": os.path.join(tmp, "verify.txt"),
+                "costs": os.path.join(tmp, "costs.txt"),
                 "runner": os.path.join(tmp, "verify-quint.sh"),
                 "helper": os.path.join(tmp, "verify-quint-model.py"),
             }
@@ -1298,6 +1468,7 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             pair_args = [
                 "model", paths["model"],
                 "bounds", paths["bounds"],
+                "costs", paths["costs"],
                 "runner", paths["runner"],
                 "helper", paths["helper"],
             ]
@@ -1503,6 +1674,115 @@ class DigestRecheckTests(RunnerHarnessMixin, unittest.TestCase):
             res = self.run_runner(shell, env, "--whole", model_dir)
             self.assertEqual(res.returncode, 1)
             self.assertIn(os.path.join(model_dir, "mutants"), res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertNotIn("verified in", res.stdout)
+
+    def test_runner_refuses_mid_run_property_costs_change(self):
+        shell = self.available_shells()[0]
+        patches = [("qm01-first", "pachinko_walk", "Alpha")]
+        good_costs = [
+            "property effect_StepOne 10",
+            "property FiredMatchesGuards 10",
+            "property UnansweredStepChangesNothing 10",
+            "property Alpha 10",
+            "mutant qm01-first 10",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, model_dir, receipts_dir, _verify_log, env = self.make_workspace(
+                tmp,
+                ["pachinko_walk"],
+                {"pachinko_walk": 5},
+                ["pachinko_walk max-steps=5"],
+                patches,
+            )
+            costs_path = os.path.join(model_dir, "costs.txt")
+
+            # 1. costs.txt edited during `quint parse` (after early digest, before cut --costs) in --part.
+            reset_hooks(root, env)
+            env["FAKE_MUTATE_ON_PARSE"] = costs_path
+            res = self.run_runner(shell, env, "--part", "pachinko_walk.pass-1of1", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("costs.txt", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+            write_lines(costs_path, good_costs)
+
+            # 2. costs.txt edited during `verify` in --part.
+            reset_hooks(root, env)
+            env["FAKE_MUTATE_ON_VERIFY"] = costs_path
+            res = self.run_runner(shell, env, "--part", "pachinko_walk.pass-1of1", receipts_dir, model_dir)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("costs.txt", res.stdout)
+            self.assertIn("changed while the recipe ran", res.stdout)
+            self.assertEqual(os.listdir(receipts_dir), [])
+            write_lines(costs_path, good_costs)
+
+            # 3. Standalone --join with costs.txt edited during `quint parse`: no `verified in`.
+            for part in (
+                "pachinko_walk.pass-1of1",
+                "pachinko_walk.witnesses",
+                "pachinko_walk.mutants-1of1",
+            ):
+                reset_hooks(root, env)
+                ok_part = self.run_runner(shell, env, "--part", part, receipts_dir, model_dir)
+                self.assertEqual(ok_part.returncode, 0, ok_part.stdout + ok_part.stderr)
+            reset_hooks(root, env)
+            env["FAKE_MUTATE_ON_PARSE"] = costs_path
+            bad_join = self.run_runner(shell, env, "--join", receipts_dir, model_dir)
+            self.assertEqual(bad_join.returncode, 1)
+            self.assertIn("costs.txt", bad_join.stdout)
+            self.assertIn("changed while the recipe ran", bad_join.stdout)
+            self.assertNotIn("verified in", bad_join.stdout)
+            write_lines(costs_path, good_costs)
+
+            # 4. --whole with costs.txt edited during `verify`: no `verified in`, and
+            # whole.receipt never written. That receipt goes with the runner's temporary
+            # directory, so a `python` that logs its arguments shows the helper calls made.
+            reset_hooks(root, env)
+            python_path = os.path.join(root, "bin", "python")
+            os.unlink(python_path)
+            with open(python_path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write('#!/bin/sh\nprintf "%s\\n" "$*" >>"$FAKE_PYTHON_LOG"\nexec "$FAKE_PYTHON" "$@"\n')
+            os.chmod(python_path, stat.S_IRWXU)
+            env["FAKE_PYTHON_LOG"] = os.path.join(root, "python.log")
+            env["FAKE_MUTATE_ON_VERIFY"] = costs_path
+            bad_whole = self.run_runner(shell, env, "--whole", model_dir)
+            self.assertEqual(bad_whole.returncode, 1)
+            self.assertIn("costs.txt", bad_whole.stdout)
+            self.assertIn("changed while the recipe ran", bad_whole.stdout)
+            self.assertNotIn("verified in", bad_whole.stdout)
+            with open(env["FAKE_PYTHON_LOG"], encoding="utf-8") as handle:
+                helper_calls = handle.read()
+            self.assertIn(" check-digests ", helper_calls)
+            self.assertNotIn(" write-receipt ", helper_calls)
+
+    def test_runner_whole_rechecks_inputs_after_its_receipt(self):
+        # A comment appended to costs.txt once whole.receipt is written leaves every
+        # cut unchanged, so only the recheck before the verdict can see it.
+        shell = self.available_shells()[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, model_dir, _receipts_dir, _verify_log, env = self.make_workspace(
+                tmp,
+                ["pachinko_walk"],
+                {"pachinko_walk": 5},
+                ["pachinko_walk max-steps=5"],
+                [("qm01-first", "pachinko_walk", "Alpha")],
+            )
+            python_path = os.path.join(root, "bin", "python")
+            os.unlink(python_path)
+            with open(python_path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(
+                    '#!/bin/sh\n'
+                    '"$FAKE_PYTHON" "$@"\n'
+                    'st=$?\n'
+                    'case " $* " in *" write-receipt "*) printf "# late\\n" >>"$FAKE_LATE_EDIT" ;; esac\n'
+                    'exit "$st"\n'
+                )
+            os.chmod(python_path, stat.S_IRWXU)
+            env["FAKE_LATE_EDIT"] = os.path.join(model_dir, "costs.txt")
+            res = self.run_runner(shell, env, "--whole", model_dir)
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("costs.txt", res.stdout)
             self.assertIn("changed while the recipe ran", res.stdout)
             self.assertNotIn("verified in", res.stdout)
 
