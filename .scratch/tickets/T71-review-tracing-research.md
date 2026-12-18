@@ -1,7 +1,7 @@
 ---
 id: T71
 title: "Review the distributed tracing research and decide what, if anything, to do with it"
-status: todo
+status: done
 depends_on: [T69]
 parallel_with: []
 branch: ticket/t71-review-tracing-research
@@ -509,3 +509,7 @@ sample that must pass and one that must fail. No reviewer has read these last fi
 
 **Gate:** `just check-docs` and `just check` each exited `0` at `9ebf449` and `89c0592`, the
 last line of `just check` being `All checks passed and the worktree is unchanged.`
+
+**Shell-fence lint, while both tickets were `todo`, at `5ce33bd`:**
+`prek run shell-fences --files .scratch/tickets/T71-review-tracing-research.md .scratch/tickets/T70-trace-context-propagation.md --verbose`
+exited `0` with `shell-fences: checked 2 fences across 2 in-scope files (0 done skipped)`.
