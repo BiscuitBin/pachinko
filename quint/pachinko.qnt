@@ -821,7 +821,11 @@ module pachinko {
   // not a member of `state.leases` by `LeaseIdsBelowLast`, so it stands for
   // every id never granted). `step` keeps the rigid validity relation
   // `validNames` unchanged and writes `last` from the arguments it chose, and
-  // `prev`; no action writes any of the three.
+  // `prev`; no action writes any of the three. `release` comes first in `any`:
+  // Apalache proves each property transition by transition in this order, and
+  // the dearest mutant's fault is a release reached only at the bound
+  // (`qm23-release-frees-other-leases`). The choice is the same choice in any
+  // order, and gate 21 pins `release` first (decision 0031).
   action step = {
     nondet tag = payloadTags.oneOf()
     nondet consumer = consumerIds.oneOf()
@@ -833,9 +837,9 @@ module pachinko {
     nondet lease_index = state.leases.indices().union(Set(state.leases.length())).oneOf()
     val lease = if (lease_index < state.leases.length()) state.leases[lease_index].id else state.last_lease_id + 1
     all { validNames' = validNames, any {
+      all { release(consumer, lease), last' = StepRelease({ consumer: consumer, lease: lease }), prev' = state },
       all { publish(tag, pocket, key, rank), last' = StepPublish({ tag: tag, pocket: pocket, key: key, rank: rank }), prev' = state },
       all { pull(consumer, limit), last' = StepPull({ consumer: consumer, limit: limit }), prev' = state },
-      all { release(consumer, lease), last' = StepRelease({ consumer: consumer, lease: lease }), prev' = state },
     } }
   }
 
