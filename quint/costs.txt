@@ -25,9 +25,10 @@
 #   `qm23-release-frees-other-leases` took 386 s against its row's 339 s, and its row
 #   stayed until T81.
 # - `qm23-release-frees-other-leases` re-timed on 2026-12-18 under T81
-#   (`.scratch/tickets/T81-qm23-mutant-margin.md`, decision 0031 amendment) after
-#   putting `release` first in `action step`'s `any`: three runs through the recipe at
-#   `6bde9f7` took 65, 76 and 80 s (against 325 and 386 s before), dearest kept (80 s).
+#   (`.scratch/tickets/T81-qm23-mutant-margin.md`, decision 0031 amendment) on a scratch
+#   copy of `6bde9f7` with `release` moved first in `action step`'s `any`: three runs
+#   through the recipe took 65, 76 and 80 s (against 325 and 386 s before), dearest kept
+#   (80 s). The other property and mutant rows were not re-timed.
 # At `pass-shards=22`, the 51 property costs sum to 5849 s; the slowest shard sums to
 # 298 s by cost (`HeldSetStableUntilLeaseEnds` alone) against 431 s by position.
 # At `mutant-shards=4`, the 42 mutant costs sum to 676 s; the cost cut gives shards

@@ -149,6 +149,9 @@ def _step_any(data):
         arg for arg in expr["args"]
         if arg["kind"] == "app" and arg["opcode"] == "actionAny"
     ]
+    for arg in expr["args"]:
+        if arg is not any_node and (arg["kind"] != "app" or arg["opcode"] != "assign"):
+            raise ValueError(f"step outer all has non-assign conjunct beside any: {arg!r}")
     return any_node
 
 
@@ -1620,12 +1623,23 @@ class TestStepReleaseFirstPin(unittest.TestCase):
         arms.append(copy.deepcopy(arms[-1]))
         self.assertEqual(step_first_arm_calls(appended), ["release"])
 
-        # 4. `release` wrapped inside another call is refused.
+        # 4. `release` wrapped inside another call is refused;
         wrapped = copy.deepcopy(data)
         arm0_args = _step_any(wrapped)["args"][0]["args"]
         [idx] = [i for i, arg in enumerate(arm0_args) if arg.get("opcode") == "release"]
         arm0_args[idx] = {"id": 0, "kind": "app", "opcode": "wrapper", "args": [arm0_args[idx]]}
         self.assertNotEqual(step_first_arm_calls(wrapped), ["release"])
+
+        # 5. an action placed beside `any` in `step`'s outer `all` is refused.
+        beside = copy.deepcopy(data)
+        [mod] = [m for m in beside["modules"] if m["name"] == "pachinko"]
+        [step] = [d for d in mod["declarations"] if d["kind"] == "def" and d["name"] == "step"]
+        outer = step["expr"]
+        while outer["kind"] == "let":
+            outer = outer["expr"]
+        outer["args"].append({"id": 0, "kind": "app", "opcode": "publish", "args": []})
+        with self.assertRaises(ValueError):
+            step_first_arm_calls(beside)
 
 
 if __name__ == "__main__":

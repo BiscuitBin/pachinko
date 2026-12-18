@@ -822,10 +822,10 @@ module pachinko {
   // every id never granted). `step` keeps the rigid validity relation
   // `validNames` unchanged and writes `last` from the arguments it chose, and
   // `prev`; no action writes any of the three. `release` comes first in `any`:
-  // Apalache proves each property transition by transition in this order, and
-  // the dearest mutant's fault is a release reached only at the bound
-  // (`qm23-release-frees-other-leases`). The choice is the same choice in any
-  // order, and gate 21 pins `release` first (decision 0031).
+  // in its default mode, the pinned Apalache checks each invariant after each
+  // transition in turn in this order, reaching `qm23-release-frees-other-leases`'s
+  // step-5 fault sooner (helping a counterexample, not a pass). The choice reaches
+  // the same states with the same verdict in any order; gate 21 pins it (decision 0031).
   action step = {
     nondet tag = payloadTags.oneOf()
     nondet consumer = consumerIds.oneOf()

@@ -19,12 +19,9 @@ requires: []
 > run `49948644133`. Ruling: `"Cut mutants by cost in #112 (Recommended)"`.
 >
 > **Amended 2026-12-18 (`.scratch/tickets/T81-qm23-mutant-margin.md`, Step 2 Stop):**
-> puts `release` first in `action step`'s `any` in `quint/pachinko.qnt` (the same
-> non-deterministic choice, reaching `qm23-release-frees-other-leases`'s step-5 fault
-> before Apalache proves ten healthy transitions), updates its `quint/costs.txt` row
-> from 339 to 80 s (measured locally at `6bde9f7` in 65, 76 and 80 s against 325 and
-> 386 s before, dearest kept; 42 mutants now sum to 676 s across shards of 169, 166, 176
-> and 165 s, no longer alone), pins `release` as arm 0 of `step`'s `any` in gate 21
+> moves `release` first in `action step`'s `any` in `quint/pachinko.qnt`, lowers
+> `qm23-release-frees-other-leases`'s row in `quint/costs.txt` from 339 to 80 s (so it
+> shares `mutants-1of4` rather than sitting alone), pins arm 0 of `step`'s `any` in gate 21
 > (`scripts/tests/test_verify_quint_ceiling.py`), and opens
 > `.scratch/tickets/T88-apalache-invariant-mode-after.md` to evaluate
 > `search.invariant.mode=after` through `--apalache-config`. Rulings:
@@ -92,20 +89,25 @@ Isolating `qm23-release-frees-other-leases` could not split one run: across six 
 alone, the mutant took 493, 536, 685, 736, 935 and 1011 s (while CI over local for the
 other 41 mutants had median 1.8 and worst 3.0), leaving little margin under 1170 s.
 Profiling under `.scratch/tickets/T81-qm23-mutant-margin.md` at `6bde9f7` found the
-cause: Apalache checks each invariant after each symbolic transition in the order of
-`action step`'s `any`. `release` was transition 11, the last of 12, so on the mutant the
-checker first proved `HeldSetStableUntilLeaseEnds` for the ten healthy transitions at
-step 5 and only then checked `release` and found the fault. Moving `release` first in
-`step`'s `any` (a non-deterministic choice, semantically identical in any order) cut the
-mutant locally through the recipe from 325 and 386 s to 65, 76 and 80 s while keeping
-`HeldSetStableUntilLeaseEnds` and the bound of 5 unchanged (against 135, 137 and 140 s
-naming `effect_ReleaseRequeuesPocket`, and 363 and 417 s for two re-encodings run by hand
-on the patched copy). Running `search.invariant.mode=after` by hand took 185 s on the
-mutant and cut the unchanged pass of `HeldSetStableUntilLeaseEnds` from 302, 283 and
-305 s to 182 s; that option requires `--apalache-config` and is evaluated separately
-under `.scratch/tickets/T88-apalache-invariant-mode-after.md`. On 2026-12-18 the
-maintainer ruled: `"F: release first in step (Recommended)"`, `"Gate 21 pin and a comment
-(Recommended)"` and `"Write ticket T88 (Recommended)"`.
+cause: in Apalache's default `search.invariant.mode=before`, as observed on the pinned
+Apalache `0.62.4` (transition order is not documented as guaranteed), the checker
+evaluates each invariant after each symbolic transition in the order of `action step`'s
+`any`; reordering arms helps finding a fault, not proving a pass, while reaching the same
+states with the same verdict. In the step-5 logs at `6bde9f7`, `step` expanded to 12
+transitions: one disabled, ten checked and healthy, and then the branch of `release` that
+requeues. Locally on a scratch copy of `6bde9f7` with that one line moved (`release`
+first in `step`'s `any`), the mutant fell through the recipe from 325 and 386 s (at
+`6bde9f7` before) to 65, 76 and 80 s while keeping `HeldSetStableUntilLeaseEnds` and the
+bound of 5 unchanged (with the unchanged pass of `HeldSetStableUntilLeaseEnds` taking
+354, 276 and 264 s against 302, 283 and 305 s before, QM23's narrower control still
+surviving in 458 s, and the patched copy still holding at 4 steps in 46 s; the other
+property and mutant rows were not re-timed). Alternatives measured at `6bde9f7` were
+naming `effect_ReleaseRequeuesPocket` (135, 137 and 140 s), two re-encodings run by hand
+on the patched copy (363 and 417 s), and `search.invariant.mode=after` run by hand (185 s
+on the mutant in the old step order, and 182 s on the unchanged pass of
+`HeldSetStableUntilLeaseEnds`; that option requires `--apalache-config` and is evaluated
+separately under `.scratch/tickets/T88-apalache-invariant-mode-after.md`). On 2026-12-18
+the maintainer ruled for option F, the gate 21 pin and T88.
 
 ## Decision
 
@@ -149,12 +151,11 @@ maintainer ruled: `"F: release first in step (Recommended)"`, `"Gate 21 pin and 
   run; `qm23-release-frees-other-leases` at 339 s and the remaining 32 from 11 to 21 s).
   On 2026-12-17, after T60's merge, T67 added rows for T60's four properties (69 to
   122 s) and nine mutants (12 to 23 s), each timed alone on the merged model at `cf32c8a`,
-  so the table measures all 51 properties and 42 mutants. On 2026-12-18, under T81, after
-  putting `release` first in `action step`'s `any`, `qm23-release-frees-other-leases` was
-  re-timed through the recipe at `6bde9f7` (65, 76 and 80 s; dearest kept) and its row
-  moved from 339 to 80 s, so the 42 mutants sum to 676 s and deal across `mutant-shards=4`
-  into shards summing to 169, 166, 176 and 165 s (8, 11, 12 and 11 patches, with
-  `qm23-release-frees-other-leases` sharing `mutants-1of4` rather than sitting alone).
+  so the table measures all 51 properties and 42 mutants. On 2026-12-18, under T81,
+  `qm23-release-frees-other-leases` moved from 339 to 80 s (dearest of the three runs in
+  Context kept; the other property and mutant rows were not re-timed), so the 42 mutants
+  sum to 676 s and deal across `mutant-shards=4` into shards summing to 169, 166, 176 and
+  165 s (8, 11, 12 and 11 patches, sharing `mutants-1of4`).
 - `scripts/verify-quint-model.py cut --costs <costs-file>` (for properties) and
   `cut --slugs --costs <costs-file> [--all-slugs <all-slugs-file>]` (for mutants) read and
   validate the file — refusing a missing file, a symlink or non-regular file, NUL bytes,
@@ -186,25 +187,20 @@ maintainer ruled: `"F: release first in step (Recommended)"`, `"Gate 21 pin and 
 
 **Release first in `action step`, pinned by gate 21 (2026-12-18).**
 
-- In `quint/pachinko.qnt`, `action step` places `release` as the first arm of its `any`,
-  with a comment above `step` explaining why: Apalache proves each property transition by
-  transition in `any` order, `qm23-release-frees-other-leases` is reached only at the
-  bound of 5 via a release, the non-deterministic choice is unchanged in any order, and
-  gate 21 pins the order. Locally at `6bde9f7` under this order, the unchanged pass of
-  `HeldSetStableUntilLeaseEnds` took 354, 276 and 264 s (against 302, 283 and 305 s
-  before), QM23's narrower control still survived (458 s), and the patched copy still
-  held at 4 steps (46 s).
+- In `quint/pachinko.qnt`, `action step` places `release` as arm 0 of its `any`, with a
+  comment above `step` explaining why (default-mode transition order on the pinned
+  Apalache helps a counterexample, not a pass; the choice reaches the same states with the
+  same verdict in any order; gate 21 pins it).
 - `scripts/tests/test_verify_quint_ceiling.py` reads `quint/pachinko.qnt` via
-  `just quint parse` JSON (sharing the parse helper with `read_model_lists`, never
-  matching source text) and pins that the first arm of the unique dispatch `any` in
-  `action step` of module `pachinko` directly calls `release`. Only arm 0 is pinned, so
-  later tickets can append or reorder later actions; missing `step`, missing `any`,
-  multiple `any` blocks at the dispatch level, a first arm naming `release` only inside
-  another call or nested `any`, or any unreadable AST shape fails closed.
-- Further margin on pass legs through Apalache's `search.invariant.mode=after` and an
-  allowlisted, receipt-hashed `--apalache-config` is deferred to
-  `.scratch/tickets/T88-apalache-invariant-mode-after.md`; `release` first and its gate 21
-  pin stay unless the maintainer rules otherwise there.
+  `just quint parse` JSON (sharing `parse_model_json` with `read_model_lists`, never
+  matching source text), requires `step`'s body after its `let` chain to be an `actionAll`
+  holding one `actionAny` and `assign` conjuncts alone, reads only arm 0 of that
+  `actionAny`, and asserts its non-`assign` conjunct opcodes equal `["release"]`. Only
+  arm 0 is pinned so later arms may be reordered or appended, and any other AST shape
+  raises (`KeyError`, `ValueError` or `IndexError`). Controls on copies of the live parsed
+  JSON show the old order (arm 0 moved last), a wrapped `release` call, and a non-`assign`
+  action placed beside `any` in `step`'s outer `all` are refused, while swapping two later
+  arms and appending an arm pass.
 
 **Receipt format version 2 and `costs` digest.**
 

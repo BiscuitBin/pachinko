@@ -259,22 +259,25 @@ requires: []
 >
 > **Note of 2026-12-18 (T81, [decision 0031](0031-quint-cost-cut-and-ceiling.md) amendment).**
 > `action step` in `quint/pachinko.qnt` now lists `release` first in its `any` block (the
-> choice is the same choice in any order). Apalache checks each invariant transition by
-> transition in the order of `step`'s `any`; with `release` last (transition 11, the last
-> of 12), `qm23-release-frees-other-leases` first proved `HeldSetStableUntilLeaseEnds` for
-> ten healthy transitions at step 5 before reaching the release fault. On 2026-12-18 the
-> maintainer ruled `"F: release first in step (Recommended)"`, `"Gate 21 pin and a comment
-> (Recommended)"` and `"Write ticket T88 (Recommended)"`. The mutant's patch, its named
-> property (`HeldSetStableUntilLeaseEnds`) and the bound of 5 are unchanged (with the
-> narrower QM23 control still surviving at 5 steps in 458 s, and the patched copy still
-> holding at 4 steps in 46 s). Locally at `6bde9f7` through the recipe, the mutant fell
-> from 325 and 386 s to 65, 76 and 80 s; its `quint/costs.txt` row moves from 339 to 80 s
-> (dearest kept), superseding the 2026-12-17 packing above: the 42 mutants now sum to
-> 676 s and deal across `mutant-shards=4` into 8, 11, 12 and 11 patches summing to 169,
-> 166, 176 and 165 s, with `qm23-release-frees-other-leases` no longer alone. Gate 21
-> (`scripts/tests/test_verify_quint_ceiling.py`) pins `release` as the first arm of
-> `step`'s `any`, leaving later arms free to grow. The counts of 97 runs across 27
-> receipts (76 runs and 1 receipt whole) stand. `.scratch/tickets/T88-apalache-invariant-mode-after.md`
+> same choice as far as the states reached and every verdict). In Apalache's default
+> `search.invariant.mode=before`, as observed on the pinned `0.62.4` (transition order is
+> not documented as guaranteed), Apalache checks each invariant after each symbolic
+> transition in turn; reordering arms helps finding a fault, not proving a pass. At
+> `6bde9f7`, step 5's logs showed 12 transitions: one disabled, ten checked and healthy,
+> and then the branch of `release` that requeues. On 2026-12-18 the maintainer ruled
+> `"F: release first in step (Recommended)"`, `"Gate 21 pin and a comment (Recommended)"`
+> and `"Write ticket T88 (Recommended)"`. The mutant's patch, its named property
+> (`HeldSetStableUntilLeaseEnds`) and the bound of 5 are unchanged. Locally on a scratch
+> copy of `6bde9f7` with that one line moved, three runs through the recipe took 65, 76
+> and 80 s (against 325 and 386 s at `6bde9f7` before), QM23's narrower control still
+> survived at 5 steps (458 s), and the patched copy still held at 4 steps (46 s). The
+> mutant's `quint/costs.txt` row moves from 339 to 80 s (dearest kept; the other property
+> and mutant rows were not re-timed), superseding the 2026-12-17 packing above: the 42
+> mutants now sum to 676 s and deal across `mutant-shards=4` into 8, 11, 12 and 11 patches
+> summing to 169, 166, 176 and 165 s, with `qm23-release-frees-other-leases` no longer
+> alone. Gate 21 (`scripts/tests/test_verify_quint_ceiling.py`) pins `release` as arm 0 of
+> `step`'s `any`, leaving later arms free to grow. The counts of 97 runs across 27 receipts
+> (76 runs and 1 receipt whole) stand. `.scratch/tickets/T88-apalache-invariant-mode-after.md`
 > evaluates `search.invariant.mode=after` separately.
 
 ## Context
@@ -856,9 +859,9 @@ On the current model (`max-steps=5`, three record keys, `max_pull_batch = 2`):
   release freeing every active lease's held records) is caught by
   `HeldSetStableUntilLeaseEnds` on `pachinko_walk` at five steps. In `quint/pachinko.qnt`,
   `action step` lists `release` first in its `any` block (pinned by gate 21,
-  [decision 0031](0031-quint-cost-cut-and-ceiling.md)): the choice is the same in any
-  order, and Apalache checks each property transition by transition in `any` order, so
-  putting `release` first reaches the step-5 fault before proving ten healthy transitions.
+  [decision 0031](0031-quint-cost-cut-and-ceiling.md)) so its fault is reached before the
+  other actions are checked; the choice reaches the same states with the same verdict in
+  any order.
 - **What runs by hand showed (on one arm64 Mac; the recipe itself repeats the five-step
   catch, and no gate repeats the others):** at `5d4b9fb`,
   `HeldSetStableUntilLeaseEnds` alone on that patched copy was reported at five steps
