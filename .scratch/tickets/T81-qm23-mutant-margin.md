@@ -457,15 +457,23 @@ The join's `not mutation-tested:` line names 19 properties, as before: the mutan
 ### Close (step 5)
 
 `origin/quint-spec` had moved to `0f88174` (T71); merged at `c26bdd2` with no conflict and no
-Quint input touched. The green `just verify-quint` at `2631786` stands for the later tree, where
-`just quint-needed tree 2631786` prints:
+Quint input touched. The Verification block at `b718775`, after checkpoint 2's fixes:
 
 ```text
-quint-needed: all 8 paths skipped (8 ci-exempt, 0 deferred to CI)
+check-quint exit 0
+check-docs exit 0
+check exit 0
+All checks passed and the worktree is unchanged.
+quint-needed: all 11 paths skipped (10 ci-exempt, 1 deferred to CI)
 verify-quint=false
+quint-needed exit 0
+exit 0 (must print nothing)
 ```
 
-@@CLOSE@@
+The `quint-needed` line is `just quint-needed tree 2631786`: the green `just verify-quint` at
+`2631786` stands for this tree (`CONVENTIONS.md` §11), so it was not run again. The branch
+conditional alone would owe it. The commit after `b718775` changes these notes only, and
+`just check` ran once more on it before the push.
 
 ## Open points
 
