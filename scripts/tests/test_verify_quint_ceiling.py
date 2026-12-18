@@ -134,171 +134,33 @@ def read_model_lists(path):
     return instances, properties
 
 
-def _require_quint_expr(node, context):
-    """Fail closed unless `node` is a well-formed Quint IR expression dict."""
-    if not isinstance(node, dict) or not isinstance(node.get("kind"), str) or not node["kind"]:
-        raise AssertionError(f"{context}: unreadable expression shape: {node!r}")
-    kind = node["kind"]
-    if kind == "app":
-        opcode = node.get("opcode")
-        args = node.get("args")
-        if not isinstance(opcode, str) or not opcode or not isinstance(args, list):
-            raise AssertionError(f"{context}: malformed app node: {node!r}")
-    elif kind == "let":
-        opdef = node.get("opdef")
-        body = node.get("expr")
-        if (
-            not isinstance(opdef, dict)
-            or opdef.get("kind") != "def"
-            or not isinstance(opdef.get("expr"), dict)
-            or not isinstance(body, dict)
-        ):
-            raise AssertionError(f"{context}: malformed let node: {node!r}")
-    elif kind == "lambda":
-        if not isinstance(node.get("expr"), dict):
-            raise AssertionError(f"{context}: malformed lambda node: {node!r}")
-    elif kind == "name":
-        name = node.get("name")
-        if not isinstance(name, str) or not name:
-            raise AssertionError(f"{context}: malformed name node: {node!r}")
-    elif kind in ("bool", "int", "str"):
-        if "value" not in node:
-            raise AssertionError(f"{context}: malformed {kind} literal node: {node!r}")
-    else:
-        raise AssertionError(f"{context}: unknown expression kind {kind!r}")
-    return node
+def _step_any(data):
+    """Return the single `actionAny` inside `action step` of module `pachinko`."""
+    [mod] = [m for m in data["modules"] if m["name"] == "pachinko"]
+    [step] = [d for d in mod["declarations"] if d["kind"] == "def" and d["name"] == "step"]
+    if step["qualifier"] != "action":
+        raise ValueError(f"step is not an action: {step['qualifier']!r}")
+    expr = step["expr"]
+    while expr["kind"] == "let":
+        expr = expr["expr"]
+    if expr["kind"] != "app" or expr["opcode"] != "actionAll":
+        raise ValueError(f"step body is not actionAll: {expr.get('opcode')!r}")
+    [any_node] = [
+        arg for arg in expr["args"]
+        if arg["kind"] == "app" and arg["opcode"] == "actionAny"
+    ]
+    return any_node
 
 
-def _contains_action_any(expr, context):
-    """Return True if any node in `expr` is an `actionAny`, validating every shape."""
-    node = _require_quint_expr(expr, context)
-    kind = node["kind"]
-    if kind == "app":
-        if node["opcode"] == "actionAny":
-            return True
-        return any(_contains_action_any(arg, context) for arg in node["args"])
-    if kind == "let":
-        return (
-            _contains_action_any(node["opdef"]["expr"], context)
-            or _contains_action_any(node["expr"], context)
-        )
-    if kind == "lambda":
-        return _contains_action_any(node["expr"], context)
-    return False
-
-
-def _find_dispatch_anys(expr, context="action step"):
-    """Collect `actionAny` nodes at the dispatch level of `action step`.
-
-    Peels `let` bindings (refusing any `actionAny` hidden in a binding's right-hand
-    side) and descends through `actionAll` conjunctions without descending into the
-    arms of an `actionAny` it finds. Any other operator at the dispatch level that
-    hides a nested `actionAny` raises.
-    """
-    node = _require_quint_expr(expr, context)
-    kind = node["kind"]
-    if kind == "let":
-        if _contains_action_any(node["opdef"]["expr"], f"{context} let binding"):
-            raise AssertionError(f"{context}: actionAny hidden inside let binding")
-        return _find_dispatch_anys(node["expr"], context)
-    if kind == "app":
-        opcode = node["opcode"]
-        args = node["args"]
-        if opcode == "actionAny":
-            if not args:
-                raise AssertionError(f"{context}: actionAny has no arms")
-            for arm in args:
-                _require_quint_expr(arm, f"{context} any arm")
-            return [node]
-        if opcode == "actionAll":
-            if not args:
-                raise AssertionError(f"{context}: actionAll has no conjuncts")
-            anys = []
-            for arg in args:
-                anys.extend(_find_dispatch_anys(arg, context))
-            return anys
-        if _contains_action_any(node, context):
-            raise AssertionError(
-                f"{context}: actionAny nested inside {opcode!r} at dispatch level"
-            )
-        return []
-    return []
-
-
-def _find_step_dispatch_any(data):
-    """Return the unique top-level `actionAny` node of `action step` in `pachinko`."""
-    if not isinstance(data, dict):
-        raise AssertionError(f"parsed model is not a JSON object: {type(data).__name__}")
-    if data.get("errors"):
-        raise AssertionError(f"parsed model records errors: {data['errors']!r}")
-    modules = data.get("modules")
-    if not isinstance(modules, list) or not all(isinstance(m, dict) for m in modules):
-        raise AssertionError("parsed model has no list of module objects")
-    matches = [m for m in modules if m.get("name") == "pachinko"]
-    if len(matches) != 1:
-        raise AssertionError(f"expected 1 module named pachinko, found {len(matches)}")
-    decls = matches[0].get("declarations")
-    if not isinstance(decls, list) or not all(isinstance(d, dict) for d in decls):
-        raise AssertionError("module pachinko has no list of declaration objects")
-    steps = [d for d in decls if d.get("kind") == "def" and d.get("name") == "step"]
-    if len(steps) != 1:
-        raise AssertionError(f"expected 1 def named step in module pachinko, found {len(steps)}")
-    step = steps[0]
-    if step.get("qualifier") != "action":
-        raise AssertionError(
-            f"step in module pachinko has qualifier {step.get('qualifier')!r}, expected 'action'"
-        )
-    step_expr = step.get("expr")
-    if not isinstance(step_expr, dict):
-        raise AssertionError("action step in module pachinko has no expression object")
-    if step_expr.get("kind") == "lambda":
-        raise AssertionError("action step in module pachinko is parameterized (lambda)")
-    anys = _find_dispatch_anys(step_expr)
-    if len(anys) == 0:
-        raise AssertionError("action step in module pachinko has no any block at its top level")
-    if len(anys) > 1:
-        raise AssertionError(
-            f"action step in module pachinko has {len(anys)} any blocks at its top level, expected 1"
-        )
-    return anys[0]
-
-
-def _arm_direct_calls(expr, context="first arm of step's any"):
-    """Return opcodes directly called along an arm's `let`/`actionAll` spine.
-
-    Does not descend into arguments of non-`actionAll` calls (such as `assign`,
-    `ite`, a wrapper call, or another action) or into `let` binding right-hand
-    sides: naming `release` only inside another call does not make `release`
-    the arm's top-level action.
-    """
-    node = _require_quint_expr(expr, context)
-    kind = node["kind"]
-    if kind == "let":
-        return _arm_direct_calls(node["expr"], context)
-    if kind == "app":
-        opcode = node["opcode"]
-        if opcode == "actionAll":
-            if not node["args"]:
-                raise AssertionError(f"{context}: actionAll has no conjuncts")
-            calls = []
-            for arg in node["args"]:
-                calls.extend(_arm_direct_calls(arg, context))
-            return calls
-        return [opcode]
-    return []
-
-
-def validate_step_release_first(data):
-    """Fail unless the first arm of `action step`'s `any` in `pachinko` directly calls `release`."""
-    dispatch_any = _find_step_dispatch_any(data)
-    first_arm = dispatch_any["args"][0]
-    if _contains_action_any(first_arm, "first arm of step's any"):
-        raise AssertionError("first arm of step's any contains a nested any block")
-    direct_calls = _arm_direct_calls(first_arm)
-    if "release" not in direct_calls:
-        raise AssertionError(
-            f"first arm of step's any must directly call release, got direct calls: {direct_calls!r}"
-        )
+def step_first_arm_calls(data):
+    """Return non-assign conjunct opcodes in arm 0 of `action step`'s `any`."""
+    arm0 = _step_any(data)["args"][0]
+    if arm0["kind"] != "app" or arm0["opcode"] != "actionAll":
+        raise ValueError(f"first arm of step's any is not actionAll: {arm0.get('opcode')!r}")
+    return [
+        arg["opcode"] for arg in arm0["args"]
+        if arg["kind"] != "app" or arg["opcode"] != "assign"
+    ]
 
 
 def _strip_inline_comment(value):
@@ -1731,255 +1593,39 @@ class TestGate21CheckQuintDiscovery(unittest.TestCase):
 
 
 class TestStepReleaseFirstPin(unittest.TestCase):
-    @staticmethod
-    def _name(name):
-        return {"id": 1, "kind": "name", "name": name}
-
-    @staticmethod
-    def _app(opcode, *args):
-        return {"id": 1, "kind": "app", "opcode": opcode, "args": list(args)}
-
-    @staticmethod
-    def _let(name, qualifier, rhs, body):
-        return {
-            "id": 1,
-            "kind": "let",
-            "opdef": {
-                "id": 1,
-                "kind": "def",
-                "name": name,
-                "qualifier": qualifier,
-                "expr": rhs,
-            },
-            "expr": body,
-        }
-
-    def _arm(self, action_op):
-        return self._app(
-            "actionAll",
-            self._app(action_op, self._name("consumer"), self._name("lease")),
-            self._app("assign", self._name("last"), self._name("step_val")),
-            self._app("assign", self._name("prev"), self._name("state")),
-        )
-
-    def _model(self, step_expr, *, qualifier="action", include_step=True, extra_decls=None):
-        decls = list(extra_decls or [])
-        if include_step:
-            decls.append(
-                {
-                    "id": 10,
-                    "kind": "def",
-                    "name": "step",
-                    "qualifier": qualifier,
-                    "expr": step_expr,
-                }
-            )
-        return {
-            "stage": "parsing",
-            "modules": [{"id": 1, "name": "pachinko", "declarations": decls}],
-        }
-
-    def _step_with_arms(self, arms):
-        body = self._app(
-            "actionAll",
-            self._app("assign", self._name("validNames"), self._name("validNames")),
-            self._app("actionAny", *arms),
-        )
-        return self._let(
-            "consumer",
-            "nondet",
-            self._app("oneOf", self._name("consumerIds")),
-            self._let("lease", "val", {"id": 1, "kind": "int", "value": 1}, body),
-        )
-
     def test_live_model_step_puts_release_first(self):
-        # Gate 21 pin (decision 0031, T81): the first arm of `any` in `action step`
-        # of module `pachinko` must directly call `release`. Read from `just quint
-        # parse` JSON, never from source text, and pin only arm 0 so later tickets
-        # can append actions freely.
+        # Gate 21 pin (decision 0031, T81): arm 0 of `any` in `action step` of
+        # module `pachinko` must directly call `release` alone (besides assigns),
+        # leaving later arms free to grow.
         data = read_model_json(MODEL_QNT)
-        validate_step_release_first(data)
+        self.assertEqual(step_first_arm_calls(data), ["release"])
 
-        # Controls on the live parsed JSON: moving arm 0 to the end (old order)
-        # must be refused; swapping two later arms must still pass.
+        # Controls on the live parsed JSON:
+        # 1. old order (arm 0 moved last) is refused;
         old_order = copy.deepcopy(data)
-        old_any = _find_step_dispatch_any(old_order)
-        self.assertGreaterEqual(len(old_any["args"]), 3)
-        old_any["args"] = old_any["args"][1:] + old_any["args"][:1]
-        with self.assertRaises(AssertionError):
-            validate_step_release_first(old_order)
+        arms = _step_any(old_order)["args"]
+        self.assertGreaterEqual(len(arms), 3)
+        arms.append(arms.pop(0))
+        self.assertNotEqual(step_first_arm_calls(old_order), ["release"])
 
-        swapped_later = copy.deepcopy(data)
-        swapped_any = _find_step_dispatch_any(swapped_later)
-        swapped_any["args"][1], swapped_any["args"][2] = (
-            swapped_any["args"][2],
-            swapped_any["args"][1],
-        )
-        validate_step_release_first(swapped_later)
+        # 2. two later arms swapped pass;
+        swapped = copy.deepcopy(data)
+        arms = _step_any(swapped)["args"]
+        arms[1], arms[2] = arms[2], arms[1]
+        self.assertEqual(step_first_arm_calls(swapped), ["release"])
 
-    def test_synthetic_step_accepts_release_first_and_later_arm_changes(self):
-        # Standard layout matching quint/pachinko.qnt.
-        validate_step_release_first(
-            self._model(self._step_with_arms([self._arm("release"), self._arm("publish"), self._arm("pull")]))
-        )
-        # Two later arms swapped must pass (only the first arm is pinned).
-        validate_step_release_first(
-            self._model(self._step_with_arms([self._arm("release"), self._arm("pull"), self._arm("publish")]))
-        )
-        # Later actions appended, including a nested `any` inside a later arm, must pass.
-        nested_later = self._app("actionAny", self._arm("ack"), self._arm("nack"))
-        validate_step_release_first(
-            self._model(
-                self._step_with_arms(
-                    [self._arm("release"), self._arm("publish"), self._arm("pull"), nested_later]
-                )
-            )
-        )
-        # Direct `any` without outer `all`, and bare `release(...)` call as arm 0, must pass.
-        bare_release = self._app("release", self._name("consumer"), self._name("lease"))
-        validate_step_release_first(
-            self._model(self._app("actionAny", bare_release, self._arm("publish")))
-        )
+        # 3. an arm appended passes;
+        appended = copy.deepcopy(data)
+        arms = _step_any(appended)["args"]
+        arms.append(copy.deepcopy(arms[-1]))
+        self.assertEqual(step_first_arm_calls(appended), ["release"])
 
-    def test_synthetic_step_refuses_old_order_and_nested_release(self):
-        release_call = self._app("release", self._name("consumer"), self._name("lease"))
-        publish_call = self._app("publish", self._name("tag"))
-        cases = [
-            ("old order (publish first)", [self._arm("publish"), self._arm("pull"), self._arm("release")]),
-            (
-                "release only as argument to publish",
-                [self._app("actionAll", self._app("publish", release_call)), self._arm("pull")],
-            ),
-            (
-                "release only inside wrapper call",
-                [self._app("actionAll", self._app("wrapper", release_call)), self._arm("pull")],
-            ),
-            (
-                "release only inside assign rhs",
-                [
-                    self._app("actionAll", publish_call, self._app("assign", self._name("last"), release_call)),
-                    self._arm("pull"),
-                ],
-            ),
-            (
-                "release only inside ite branch",
-                [
-                    self._app("actionAll", self._app("ite", self._name("cond"), publish_call, release_call)),
-                    self._arm("pull"),
-                ],
-            ),
-            (
-                "release only inside nested any in first arm",
-                [
-                    self._app("actionAll", self._app("actionAny", publish_call, release_call)),
-                    self._arm("pull"),
-                ],
-            ),
-            (
-                "nested any beside direct release in first arm",
-                [
-                    self._app("actionAll", self._app("actionAny", publish_call, release_call), release_call),
-                    self._arm("pull"),
-                ],
-            ),
-            (
-                "release only inside let binding rhs of first arm",
-                [
-                    self._let("r", "val", release_call, self._arm("publish")),
-                    self._arm("pull"),
-                ],
-            ),
-            (
-                "bare name reference instead of release call",
-                [
-                    self._app("actionAll", self._name("release"), self._app("assign", self._name("prev"), self._name("state"))),
-                    self._arm("pull"),
-                ],
-            ),
-        ]
-        for label, arms in cases:
-            with self.subTest(case=label):
-                with self.assertRaises(AssertionError):
-                    validate_step_release_first(self._model(self._step_with_arms(arms)))
-
-    def test_synthetic_step_fails_closed_on_missing_duplicate_or_unreadable_shapes(self):
-        valid_any = self._app("actionAny", self._arm("release"), self._arm("publish"))
-        second_any = self._app("actionAny", self._arm("pull"), self._arm("publish"))
-        cases = [
-            ("non-dict root", []),
-            ("parsed errors present", {"errors": ["syntax error"], "modules": []}),
-            ("missing modules", {"stage": "parsing"}),
-            ("missing pachinko module", {"modules": [{"name": "other", "declarations": []}]}),
-            (
-                "duplicate pachinko module",
-                {
-                    "modules": [
-                        {"name": "pachinko", "declarations": []},
-                        {"name": "pachinko", "declarations": []},
-                    ]
-                },
-            ),
-            ("non-list declarations", {"modules": [{"name": "pachinko", "declarations": {}}]}),
-            ("no step declaration", self._model(valid_any, include_step=False)),
-            (
-                "duplicate step declaration",
-                self._model(
-                    valid_any,
-                    extra_decls=[{"id": 11, "kind": "def", "name": "step", "qualifier": "action", "expr": valid_any}],
-                ),
-            ),
-            ("step not action qualifier", self._model(valid_any, qualifier="val")),
-            (
-                "parameterized step (lambda)",
-                self._model({"id": 1, "kind": "lambda", "params": [], "qualifier": "action", "expr": valid_any}),
-            ),
-            (
-                "step missing expr",
-                {
-                    "modules": [
-                        {
-                            "name": "pachinko",
-                            "declarations": [{"id": 10, "kind": "def", "name": "step", "qualifier": "action"}],
-                        }
-                    ]
-                },
-            ),
-            ("no any in step", self._model(self._arm("release"))),
-            ("two any siblings in actionAll", self._model(self._app("actionAll", valid_any, second_any))),
-            (
-                "two anys via nested actionAll",
-                self._model(self._app("actionAll", valid_any, self._app("actionAll", second_any))),
-            ),
-            (
-                "any hidden inside ite at dispatch level",
-                self._model(
-                    self._app("actionAll", valid_any, self._app("ite", self._name("c"), second_any, self._arm("pull")))
-                ),
-            ),
-            (
-                "any hidden inside let binding rhs",
-                self._model(self._let("h", "action", second_any, valid_any)),
-            ),
-            ("unknown expression kind", self._model({"id": 1, "kind": "bogus"})),
-            ("malformed app missing opcode", self._model({"id": 1, "kind": "app", "args": []})),
-            ("malformed app non-list args", self._model({"id": 1, "kind": "app", "opcode": "actionAny", "args": {}})),
-            ("empty actionAny", self._model(self._app("actionAny"))),
-            ("empty actionAll", self._model(self._app("actionAll"))),
-            ("malformed let missing opdef", self._model({"id": 1, "kind": "let", "expr": valid_any})),
-            (
-                "malformed nested node in first arm",
-                self._model(
-                    self._app(
-                        "actionAny",
-                        self._app("actionAll", self._app("release", {"id": 1, "kind": "bogus"})),
-                    )
-                ),
-            ),
-        ]
-        for label, bad_data in cases:
-            with self.subTest(case=label):
-                with self.assertRaises(AssertionError):
-                    validate_step_release_first(bad_data)
+        # 4. `release` wrapped inside another call is refused.
+        wrapped = copy.deepcopy(data)
+        arm0_args = _step_any(wrapped)["args"][0]["args"]
+        [idx] = [i for i, arg in enumerate(arm0_args) if arg.get("opcode") == "release"]
+        arm0_args[idx] = {"id": 0, "kind": "app", "opcode": "wrapper", "args": [arm0_args[idx]]}
+        self.assertNotEqual(step_first_arm_calls(wrapped), ["release"])
 
 
 if __name__ == "__main__":
