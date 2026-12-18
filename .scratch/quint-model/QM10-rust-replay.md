@@ -115,7 +115,7 @@ The three mismatches the mapping bridges:
    names it by a `LeaseId` the lease-id source chose. The walk's `Own` cannot name an
    ended lease, and a model step can.
 3. **Refusals.** A model step that no rule answers changes nothing and leaves `fired`
-   empty. The Rust answers the same step with a named error. `tickets/T43-caller-contract.md`
+   empty. The Rust answers the same step with a named error. `.scratch/tickets/T43-caller-contract.md`
    is to rule on those names and their order.
 
 QM08 and this ticket are a parallel pair (README, "Dependencies", "Parallel pairs"),
@@ -128,8 +128,8 @@ asks, and reruns its verification. QM09 also adds a second instance,
 `pachinko_zero_ttl`. The fixtures come from `pachinko_walk` only, whatever instances
 the model has.
 
-`tickets/T43-caller-contract.md` (answers, the lease's id, the named refusals) and
-`tickets/T45-drop-joining.md` (the start of every fixture) change this ticket's mapping
+`.scratch/tickets/T43-caller-contract.md` (answers, the lease's id, the named refusals) and
+`.scratch/tickets/T45-drop-joining.md` (the start of every fixture) change this ticket's mapping
 when they land. Each carries the obligation to update it (README, "The T tickets that
 touch the model").
 
@@ -149,7 +149,7 @@ Read these:
   `scripts/verify-quint.sh`.
 - The CLI source named above: `cli.js`, `cliCommands.js` (`runSimulator`, from line 280),
   `cliHelpers.js`, `cliReporting.js` (`prepareOnTrace`, from line 327) and `itf.js`.
-- `tickets/CONVENTIONS.md` §11 and §14.
+- `.scratch/tickets/CONVENTIONS.md` §11 and §14.
 
 This ticket changes Rust under `crates/`, so `AGENTS.md`'s block for that applies to the
 agent that runs it: use the `rust-change` skill, and `review-change` to review the
@@ -550,7 +550,7 @@ and bring it to the maintainer.
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -580,11 +580,11 @@ and bring it to the maintainer.
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -592,7 +592,7 @@ and bring it to the maintainer.
 
 ## Adversarial review
 
-This ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+This ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. These deltas
 apply, and every ticket of the series carries them word for word.
 
@@ -634,7 +634,7 @@ apply, and every ticket of the series carries them word for word.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At
@@ -689,7 +689,7 @@ apply, and every ticket of the series carries them word for word.
 | `.scratch/quint-model/QM10-rust-replay.md` | ticket | `status:` and the hand-back notes |
 | `.scratch/quint-model/README.md` | shared, own lines | QM10's Status cell; and, only if the maintainer's ruling on "Design proposed" differs from a recommended answer, the sentences it changes there |
 | `.scratch/quint-model/QM08-*.md`, `QM09-*.md`, `QM11-*.md`, `QM12-*.md`, `QM13-*.md` | shared, own lines | only if that ruling differs from a recommended answer: the sentences it changes, each listed in the hand-back |
-| `tickets/T39-decide-q2-q6.md`, `tickets/T40-pocket-order-model.md`, `tickets/T42-clock-model.md`, `tickets/T43-caller-contract.md`, `tickets/T45-drop-joining.md`, `tickets/T46-no-claim-without-records.md`, `tickets/T47-start-rule-and-config-bounds.md` | shared, own lines | only if that ruling differs from a recommended answer, and only in a ticket still `todo`: the paths and commands that its "The Quint model" paragraph and its `quint/pachinko.qnt` row take from this ticket, each listed in the hand-back |
+| `.scratch/tickets/T39-decide-q2-q6.md`, `.scratch/tickets/T40-pocket-order-model.md`, `.scratch/tickets/T42-clock-model.md`, `.scratch/tickets/T43-caller-contract.md`, `.scratch/tickets/T45-drop-joining.md`, `.scratch/tickets/T46-no-claim-without-records.md`, `.scratch/tickets/T47-start-rule-and-config-bounds.md` | shared, own lines | only if that ruling differs from a recommended answer, and only in a ticket still `todo`: the paths and commands that its "The Quint model" paragraph and its `quint/pachinko.qnt` row take from this ticket, each listed in the hand-back |
 
 QM08, QM09 and the T tickets list `quint/traces/`, the generator and `replay.rs`
 conditionally, for the case that the tree they land on holds `quint/traces/`, at their
@@ -701,7 +701,7 @@ The counts in this ticket are today's: 25 rules that a replay can reach, and a s
 that has taken three joins. A T ticket that lands first changes the model and not this
 text (README, "The T tickets that touch the model"), so step 2 counts the variants of
 `Rule` in the base's model and names the T ticket behind any difference. If
-`tickets/T45-drop-joining.md` landed first, the model has no join, and four things
+`.scratch/tickets/T45-drop-joining.md` landed first, the model has no join, and four things
 in this ticket read differently. `replayInit` is not added: the generator passes
 `--init=init`, and the manifest's `init` says so. `replayStep` offers six actions, not
 eight. The witness list is the 23 rules that are left, and every "25" here reads 23.
@@ -727,7 +727,7 @@ in, with the lines of the model that show it, and the **Stop** in step 3 confirm
    wrote `answer`. Count the variants of `Rule` in the model at `base`. This text
    assumes 25: QM02's three and QM04 to QM07's twenty-two. QM08 in the base adds five
    and QM09 two more, none of them replayed here. Trace any other difference to the T
-   ticket behind it and name it in the plan: `tickets/T45-drop-joining.md` removes two
+   ticket behind it and name it in the plan: `.scratch/tickets/T45-drop-joining.md` removes two
    rules and the joins that open every trace, and the paragraph after Files touched
    says what then reads differently. Copy the model to `ai_tmp/qm10/pachinko.qnt` and
    add `replayInit` and
@@ -761,7 +761,7 @@ in, with the lines of the model that show it, and the **Stop** in step 3 confirm
    key by key against the model's state at `base`; the change to `run`; each control of
    steps 4 to 7; and each
    page's edit. No tracked file has changed.
-3. **Adversarial review** (checkpoint 1, `tickets/CONVENTIONS.md` §14: conformance,
+3. **Adversarial review** (checkpoint 1, `.scratch/tickets/CONVENTIONS.md` §14: conformance,
    breakage and design, over `ai_tmp/qm10/plan.md` and `ai_tmp/qm10/sample/`, before any
    tracked file changes). Questions:
    - Can the replay pass while the Rust and the model disagree: through a field the
@@ -876,7 +876,7 @@ in, with the lines of the model that show it, and the **Stop** in step 3 confirm
    `just doc` and `just test-doc-default`, and fix each failure at its root with the
    `fix-quality` skill. Edit each page in Files touched. Run `just check-docs` and
    `just check-agents`.
-9. **Adversarial review** (checkpoint 2, `tickets/CONVENTIONS.md` §14: conformance and
+9. **Adversarial review** (checkpoint 2, `.scratch/tickets/CONVENTIONS.md` §14: conformance and
    breakage, over `git diff "$base"...HEAD` plus the uncommitted changes, before the
    final commit). Questions:
    - Could `just test` pass with the replay compiled out, skipped, or reading a fixture
@@ -907,7 +907,7 @@ in, with the lines of the model that show it, and the **Stop** in step 3 confirm
     quoted Verification ran on the commit before, and the hook gate has not yet read
     the notes. If it fails, fix the notes, commit and run it again; the work's commit
     is not amended. **Stop** before pushing or opening a pull request: both need
-    authorisation (`tickets/CONVENTIONS.md` §11, "Separately authorised actions").
+    authorisation (`.scratch/tickets/CONVENTIONS.md` §11, "Separately authorised actions").
     Claim D can be shown only after the push.
 
 ## Acceptance criteria

@@ -32,7 +32,7 @@ rule that forgets the bound, and the property over the constant catches it in st
 `quint/mutants/qm05-zero-pull-batch.patch` is the pattern. The three TTL mutants here
 take it, each with its own `init` conjunct (`lease_ttl >= 0` and its two siblings). The
 probe need not be run again: T47's hand-back quotes its four runs
-(`tickets/T47-start-rule-and-config-bounds.md`, step 7). With the constant broken and
+(`.scratch/tickets/T47-start-rule-and-config-bounds.md`, step 7). With the constant broken and
 the conjunct kept, Apalache ends in `error: reached a deadlock` at an empty `[State 0]`
 and exits 1, and the recipe refuses that as a catch, even beside a cross mark on the
 property's name.
@@ -54,10 +54,10 @@ Allium's time condition on lapses in place of QM08's untimed one.
 `now` without stating what `now` was or what one tick did. Both blocking `T` tickets
 (`T41` and `T42`) and the implementation ticket `T55` have now landed:
 
-- `tickets/T41-tick-order-investigation.md` investigated the order of work inside one
+- `.scratch/tickets/T41-tick-order-investigation.md` investigated the order of work inside one
   tick (`docs/explanation/tick-order.md`).
-- `tickets/T42-clock-model.md` (`docs/decisions/0026-clock-model.md`, ruled on
-  2026-12-07 and 2026-12-08) and `tickets/T55-land-clock-model.md` settled every point:
+- `.scratch/tickets/T42-clock-model.md` (`docs/decisions/0026-clock-model.md`, ruled on
+  2026-12-07 and 2026-12-08) and `.scratch/tickets/T55-land-clock-model.md` settled every point:
   `"Form (a), held"` (`Queue.latest` clamped with `at = max(now, queue.latest)` on
   `LeaseLapses`, `SupersededRecordDecays`, `DeadLetterDecays`, and the eleven action
   rules, plus `TickMovesTimeOn`, with the three expiry rules consuming
@@ -121,7 +121,7 @@ Read these:
 - `docs/specs/pachinko.allium` at the base, in full for every item above, and whatever
   T42's specification ticket added about `now` and a tick. The decision record T42
   wrote, under `docs/decisions/`, and `docs/explanation/tick-order.md` (created by T41).
-- `tickets/T41-tick-order-investigation.md` and `tickets/T42-clock-model.md`, Context
+- `.scratch/tickets/T41-tick-order-investigation.md` and `.scratch/tickets/T42-clock-model.md`, Context
   and Goal, and the hand-back of each.
 - `quint/pachinko.qnt`, `quint/verify.txt` and `scripts/verify-quint.sh` (created by
   QM03), every patch under `quint/mutants/`, and the record QM02 wrote as decision 0022.
@@ -140,7 +140,7 @@ Read these:
 - `crates/libpachinko/src/queue/expiry.rs`, `tick_counting` (lines 127 to 142), and
   `crates/libpachinko/src/queue.rs`, `fn now` (lines 276 to 279), only to say what QM11
   will need from the model. They decide nothing here (shared rule 1).
-- `tickets/CONVENTIONS.md` §11 and §14.
+- `.scratch/tickets/CONVENTIONS.md` §11 and §14.
 
 ## Goal
 
@@ -236,7 +236,7 @@ the one-value clock applies.
   recommends for `PullBatchPositive`. Each is a `val` of `pachinko`, not of an instance
   module, where QM03's helper refuses an upper-case `val`. Each has a committed mutant
   that makes the constant negative in `pachinko_walk`. If
-  `tickets/T47-start-rule-and-config-bounds.md` has landed and made the bounds the
+  `.scratch/tickets/T47-start-rule-and-config-bounds.md` has landed and made the bounds the
   start rule's requirements, such a patch is expected to leave the model no start
   state, so that nothing is violated and the property it names cannot catch it. That
   is expected and not shown: it is the README's claim 17, not read and not run, and
@@ -622,7 +622,7 @@ Notes on the table.
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -652,11 +652,11 @@ Notes on the table.
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -664,7 +664,7 @@ Notes on the table.
 
 ## Adversarial review
 
-This ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+This ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. These deltas
 apply, and every ticket of the series carries them word for word.
 
@@ -706,7 +706,7 @@ apply, and every ticket of the series carries them word for word.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At
@@ -814,7 +814,7 @@ apply, and every ticket of the series carries them word for word.
    - each "Not yet modelled" line removed;
    - the bound, with each witness's depth under the clock;
    - if the tree holds QM13's `StateInRange`, the clauses it gains.
-3. **Adversarial review** (checkpoint 1, `tickets/CONVENTIONS.md` §14: conformance,
+3. **Adversarial review** (checkpoint 1, `.scratch/tickets/CONVENTIONS.md` §14: conformance,
    breakage and design, over `ai_tmp/qm09/plan.md` with `ai_tmp/qm09/landed.md`, before
    any earlier rule is changed). Questions:
    - Does `ai_tmp/qm09/landed.md` or the plan state anything about the clock that the
@@ -924,7 +924,7 @@ apply, and every ticket of the series carries them word for word.
    names QM09. The header is part of the model's file, so this is an edit of the model:
    if the tree holds `quint/traces/`, run `just quint-traces` after it and before the
    next gate, and re-cut any patch it moved. Run `just check-docs`.
-10. **Adversarial review** (checkpoint 2, `tickets/CONVENTIONS.md` §14: conformance,
+10. **Adversarial review** (checkpoint 2, `.scratch/tickets/CONVENTIONS.md` §14: conformance,
     breakage and design, over `git diff "$base"...HEAD` plus the uncommitted changes,
     before the final commit). Questions:
     - Is there a rule in the Allium that stamps a time and has no stamp, or no clause
@@ -972,7 +972,7 @@ apply, and every ticket of the series carries them word for word.
     Verification runs after a commit and ends on an empty `git status --short`, which
     a tree holding those edits uncommitted fails. Then rerun
     `just check`
-    and Verification, and requote both (`tickets/CONVENTIONS.md` §11, "Green"; shared
+    and Verification, and requote both (`.scratch/tickets/CONVENTIONS.md` §11, "Green"; shared
     rule 13). If the base had moved, the quotes already committed are stale
     (§11, "Quoted evidence names its commit"): put the fresh ones in the hand-back,
     headed by the commit they ran at, which is the merged commit or the work committed
@@ -982,7 +982,7 @@ apply, and every ticket of the series carries them word for word.
     after it, checkpoint 2
     did not see that change: show its diff at the stop and ask whether it is reviewed
     before the push. **Stop** before pushing or opening a pull request: both need
-    authorisation (`tickets/CONVENTIONS.md` §11, "Separately authorised actions").
+    authorisation (`.scratch/tickets/CONVENTIONS.md` §11, "Separately authorised actions").
 
 ## Acceptance criteria
 

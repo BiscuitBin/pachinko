@@ -57,9 +57,9 @@ ticket" fixes each:
   `held_rank` and `held_payload`.
 
 Tickets outside the series that touch this slice (the README's "The T tickets that touch
-the model"): `tickets/T43-caller-contract.md` rules on what a publish answers, a deferral
+the model"): `.scratch/tickets/T43-caller-contract.md` rules on what a publish answers, a deferral
 told apart from a supersede among it. In the model a publish hands back nothing, so
-nothing here pre-empts that ruling. `tickets/T40-pocket-order-model.md` puts
+nothing here pre-empts that ruling. `.scratch/tickets/T40-pocket-order-model.md` puts
 `deferred_position` and the order of a pocket's records out of its scope.
 
 Read these:
@@ -88,7 +88,7 @@ Read these:
   guarantee is named and how two effects of one chain compose on the counter.
 - `scripts/verify-quint.sh` and `quint/verify.txt` (both created by QM03), and one patch
   under `quint/mutants/`: how a witness and a mutant are declared, and the bound.
-- `tickets/CONVENTIONS.md` §11 and §14.
+- `.scratch/tickets/CONVENTIONS.md` §11 and §14.
 
 ## Goal
 
@@ -377,7 +377,7 @@ model. A publish that no rule answers changes nothing, which the README's
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -407,11 +407,11 @@ model. A publish that no rule answers changes nothing, which the README's
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -419,7 +419,7 @@ model. A publish that no rule answers changes nothing, which the README's
 
 ## Adversarial review
 
-This ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+This ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. These deltas
 apply, and every ticket of the series carries them word for word.
 
@@ -461,7 +461,7 @@ apply, and every ticket of the series carries them word for word.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At
@@ -501,7 +501,7 @@ apply, and every ticket of the series carries them word for word.
 ## Steps
 
 1. **Worktree and baseline.** Create the worktree on `ticket/qm07-deferral` from the
-   series base the maintainer names, which must hold QM06 (`tickets/CONVENTIONS.md` §11,
+   series base the maintainer names, which must hold QM06 (`.scratch/tickets/CONVENTIONS.md` §11,
    "Worktrees and branches", reading "the series base" for `main`). Record the base's
    full commit id as `base`, in the hand-back and in `ai_tmp/qm07/base.txt`.
    `git ls-files .scratch/quint-model/` must list the README and this ticket. Run
@@ -540,7 +540,7 @@ apply, and every ticket of the series carries them word for word.
      definition an existing patch breaks;
    - the "Not yet modelled" line removed, and that none is added.
 3. **Adversarial review** (checkpoint 1: `conformance` and `breakage`, over
-   `ai_tmp/qm07/plan.md`, before any tracked file changes; `tickets/CONVENTIONS.md`
+   `ai_tmp/qm07/plan.md`, before any tracked file changes; `.scratch/tickets/CONVENTIONS.md`
    §14). Questions:
    - For each of the six rows of the Allium's table at lines 803 to 812, does the plan
      give the record the position that row says, and does any row advance the counter?
@@ -617,7 +617,7 @@ apply, and every ticket of the series carries them word for word.
    no longer lists deferral and lists nothing new. Run `just check-docs`.
 8. **Adversarial review** (checkpoint 2: `conformance`, `breakage` and `design`, over
    `git diff "$base"...HEAD` plus the uncommitted changes, with step 6's output, before
-   the final commit; `tickets/CONVENTIONS.md` §14). Questions:
+   the final commit; `.scratch/tickets/CONVENTIONS.md` §14). Questions:
    - Does the lease's end as written answer each held record by exactly one of the six
      rules, and does `FiredMatchesGuards` cover the three new ones?
    - Does any of the five publish guards read a count, a size or a length? Does `step`
@@ -644,7 +644,7 @@ apply, and every ticket of the series carries them word for word.
    Before asking to push, fetch (network, authorised), merge or rebase onto the series
    base, rerun `just check` and Verification, and requote both. If the base had
    moved, the quotes already committed are stale
-   (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"): put the fresh
+   (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"): put the fresh
    ones in the hand-back,
    headed by the merged commit, commit that record, and run `just check` on it once
    more, with an empty `git status --short`, as after the first record.
@@ -652,7 +652,7 @@ apply, and every ticket of the series carries them word for word.
    changed a file under Files touched, checkpoint 2 did not see that change: show its
    diff at the stop and ask whether it is reviewed before the push. **Stop** before
    pushing or opening a pull request: both need authorisation
-   (`tickets/CONVENTIONS.md` §11, "Separately authorised actions").
+   (`.scratch/tickets/CONVENTIONS.md` §11, "Separately authorised actions").
 
 ## Acceptance criteria
 
@@ -685,7 +685,7 @@ apply, and every ticket of the series carries them word for word.
 - Each claim, 12 and A to G, has its outcome recorded.
 - The five owned invariants no mutant aims at are listed as checked and not
   mutation-tested.
-- Both checkpoints are recorded as `tickets/CONVENTIONS.md` §14's Record asks, with the
+- Both checkpoints are recorded as `.scratch/tickets/CONVENTIONS.md` §14's Record asks, with the
   review deltas.
 - After the record's commit, `just check` was run once more and its last line and an
   empty `git status --short` are quoted.

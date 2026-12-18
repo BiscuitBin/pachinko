@@ -67,7 +67,7 @@ until someone entitled to decide answers it.
 The root carries two: who reads the superseded and dead-letter queues, and a pocket
 jumping the queue. Both mark decisions the maintainer declined to make in the
 elicitation and has since ruled on; each adds behaviour no implementation has, so its
-line stays until `tickets/T39-decide-q2-q6.md` lands it with its code and tests. Nine
+line stays until `.scratch/tickets/T39-decide-q2-q6.md` lands it with its code and tests. Nine
 numbers are closed, and the surviving questions keep theirs. The eighth, a consumer's action processed after its lease's time has passed
 but before the lapse, was closed by
 [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md): such an action

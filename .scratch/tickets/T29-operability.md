@@ -495,7 +495,7 @@ accessors each have an asserting doctest; libpachinko's tree is untouched and
 called. Handed back, outside Files touched: `docs/explanation/architecture.md:216-220`
 still describes the shutdown as T24 left it ("cuts connections still open after a
 5-second grace"). It is not false at the default, but it omits readiness, the flag and
-the second bound; [HTTP API](../docs/reference/http-api.md#shutdown) owns them now.
+the second bound; [HTTP API](../../docs/reference/http-api.md#shutdown) owns them now.
 
 ### T29-2: the whole diff (step 10)
 

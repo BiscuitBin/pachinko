@@ -45,7 +45,7 @@ condition applies. In order:
 - Seven `<important if="...">` blocks, one per task: changing Rust under `crates/`;
   adding or changing an effect; writing or changing a module under `docs/specs/`;
   changing a page under `docs/`; changing `AGENTS.md`, an adapter, a skill or a bridge;
-  a failing gate, or handing work back; picking up a ticket under `tickets/`. Each block
+  a failing gate, or handing work back; picking up a ticket under `.scratch/tickets/`. Each block
   names only the skill and the recipes its task uses.
 - `## Provenance`, last.
 

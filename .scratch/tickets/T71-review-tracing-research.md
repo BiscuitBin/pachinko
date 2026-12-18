@@ -24,14 +24,14 @@ What there is to review:
 
 - the survey in `docs/explanation/prior-art.md` ("Evidence for distributed tracing across
   queues and brokers");
-- `tickets/T69-distributed-tracing-research.md`'s hand-back (Stop 1–5 answers and spike
+- `.scratch/tickets/T69-distributed-tracing-research.md`'s hand-back (Stop 1–5 answers and spike
   record);
 - the spike branch `spike/t69-trace-propagation` at `46b28f1` (`46b28f1a0420888a6dcb4c06c725b4b7120fc622`,
   evidence only, never merged);
 - the withdrawn analysis page and decision text, readable with
   `git show 1bdc169:docs/explanation/distributed-tracing.md` and
   `git show 1bdc169:docs/decisions/0033-distributed-tracing-context-propagation.md`;
-- the draft implementation ticket `tickets/T70-trace-context-propagation.md`.
+- the draft implementation ticket `.scratch/tickets/T70-trace-context-propagation.md`.
 
 **Standing:** the 2026-12-12 and 2026-12-15 design answers are **input** to this review and
 are **not settled decisions**. No option is presumed, and doing nothing is a real outcome.
@@ -51,8 +51,8 @@ new research, no code and no specification change.
 
 | Path | Class | Content |
 | --- | --- | --- |
-| `tickets/T71-review-tracing-research.md` | ticket | Brief, reviews, maintainer decision, hand-back and `status:` |
-| `tickets/T70-trace-context-propagation.md`, `tickets/README.md` | shared, own lines | `T71` `done`; `T70` revised to match an adopted design, or deferred/dropped |
+| `.scratch/tickets/T71-review-tracing-research.md` | ticket | Brief, reviews, maintainer decision, hand-back and `status:` |
+| `.scratch/tickets/T70-trace-context-propagation.md`, `.scratch/tickets/README.md` | shared, own lines | `T71` `done`; `T70` revised to match an adopted design, or deferred/dropped |
 | `docs/decisions/0033-distributed-tracing-context-propagation.md`, `docs/explanation/distributed-tracing.md`, `docs/decisions/README.md`, `docs/manifest.yml`, `docs/README.md` | shared, own lines, conditional | Written and registered only if Stop 1 asks for a decision record or explanation page (`0033` if still free on a fresh fetch) |
 
 ## Steps
@@ -88,17 +88,17 @@ new research, no code and no specification change.
    one (`0033` if still free on a fresh fetch), and an explanation page only if it asks for
    one, each where the answer says and starting from the `1bdc169` text re-read against
    `"${T71_BASE:?}"`. Register what is written in `docs/manifest.yml`, `docs/README.md` and
-   `docs/decisions/README.md`. Revise `T70` and `tickets/README.md` to match the answer to
+   `docs/decisions/README.md`. Revise `T70` and `.scratch/tickets/README.md` to match the answer to
    question 4; if the design is adopted without one of the two documents, drop `T70`'s
    checks that require it. If tracing is deferred or declined, record that and set `T70`'s
    status and text to match.
 7. **Close.** Fetch `"${T71_BASE:?}"` by exact ref (network, authorised) and merge it.
    Commit the candidate and run the closing **Adversarial review** (`CONVENTIONS.md` §14,
    `T71-2`, Sol + Astra, both lenses) over it, and apply valid fixes. While still `todo`,
-   run `prek run shell-fences --files tickets/T71-review-tracing-research.md
-   tickets/T70-trace-context-propagation.md --verbose` and quote a nonzero count of fences
+   run `prek run shell-fences --files .scratch/tickets/T71-review-tracing-research.md
+   .scratch/tickets/T70-trace-context-propagation.md --verbose` and quote a nonzero count of fences
    checked, again after any later fence edit, because the lint skips a `done` ticket. Then
-   set `status: done` here and in `tickets/README.md`, commit, run Verification and quote
+   set `status: done` here and in `.scratch/tickets/README.md`, commit, run Verification and quote
    its output headed by that commit. **Authorisation required:** pushing and opening the
    pull request are each asked for separately.
 
@@ -128,11 +128,11 @@ echo "shallow: '${shallow}' (exit $shallow_rc, want false)"
 if [ "$shallow_rc" -ne 0 ] || [ "$shallow" != false ]; then fail=1; fi
 git merge-base --is-ancestor "${T71_BASE:?}^{commit}" HEAD; rc=$?; echo "base is ancestor of HEAD: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
-git show "${T71_BASE:?}:tickets/T69-distributed-tracing-research.md" >| ai_tmp/t71-base-t69.txt; t69_rc=$?
+git show "${T71_BASE:?}:.scratch/tickets/T69-distributed-tracing-research.md" >| ai_tmp/t71-base-t69.txt; t69_rc=$?
 awk 'NR==1{if($0!="---"){b=1;exit 1}next} $0=="---"{c=1;exit 0} /^status:/{if(s){b=1;exit 1}s=1;v=substr($0,8);if(v!~/^[ \t]+/){b=1;exit 1}sub(/^[ \t]+/,"",v);sub(/[ \t]+$/,"",v)} END{exit (b||!c||!s||v!="done")}' ai_tmp/t71-base-t69.txt
 t69_done_rc=$?; echo "T69 done on base: show=$t69_rc status=$t69_done_rc"
 if [ "$t69_rc" -ne 0 ] || [ "$t69_done_rc" -ne 0 ]; then fail=1; fi
-grep -E -q '^\| T69 \|.*\| done \|$' tickets/README.md; rc=$?; echo "T69 README done: exit $rc"
+grep -E -q '^\| T69 \|.*\| done \|$' .scratch/tickets/README.md; rc=$?; echo "T69 README done: exit $rc"
 if [ "$rc" -ne 0 ]; then fail=1; fi
 for obj in 1bdc169 1bdc169:docs/explanation/distributed-tracing.md 1bdc169:docs/decisions/0033-distributed-tracing-context-propagation.md 46b28f1a0420888a6dcb4c06c725b4b7120fc622; do
   git cat-file -e "$obj"; rc=$?; echo "readable ${obj}: exit $rc"

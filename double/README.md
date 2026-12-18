@@ -497,7 +497,7 @@ these shapes: an implementation may forget an ended lease, and a pocket's record
 set, read by key. On 2026-11-24 the maintainer ruled on a third order, which is not the
 snapshot's: the lease view lists held records smallest position first, and one lease end
 creates its entries in that order (the specification's `HeldRecordsOldestFirst`). On
-2026-12-08 (`decision 0026`, landed in `tickets/T55-land-clock-model.md`) the maintainer
+2026-12-08 (`decision 0026`, landed in `.scratch/tickets/T55-land-clock-model.md`) the maintainer
 also ruled the tick's order (`TickAppliesInOrder`), breaking equal-expiry lapse ties in
 grant order (the order the snapshot lists active leases in) and ordering decays by
 `(expires_at, creation order)`. The walkthrough below reads a pocket's records by key,

@@ -31,7 +31,6 @@ double/**
 fuzz/**
 loadgen/**
 tests/**
-tickets/**
 
 # Exempt root files
 .dockerignore

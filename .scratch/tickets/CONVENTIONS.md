@@ -1,6 +1,6 @@
 # Conventions for bootstrapping `pachinko`
 
-This document is the design every ticket under `tickets/` obeys. A ticket cites it by
+This document is the design every ticket under `.scratch/tickets/` obeys. A ticket cites it by
 section (`CONVENTIONS.md §4`) instead of restating it, and embeds exact content only where
 the agent executing the ticket would otherwise have to guess. Where a ticket and this
 document disagree, this document wins and the ticket is corrected. Changes to this
@@ -19,9 +19,9 @@ copies room to disagree.
 ## 0. What is being built, and where the sources are
 
 `BiscuitBin/pachinko` (public, on the free organisation plan) began as one `first commit`
-(`9ed604c`) holding a stub `README.md`, plus this `tickets/` directory on
-`bootstrap-tickets`, merged as pull request #1 (`fca730e`). It became a Cargo workspace of
-two crates:
+(`9ed604c`) holding a stub `README.md`, plus `tickets/` (moved to `.scratch/tickets/` on
+2026-12-17 under decision 0036) on `bootstrap-tickets`, merged as pull request #1
+(`fca730e`). It became a Cargo workspace of two crates:
 
 - **`crates/libpachinko`**, crate name `libpachinko`, a std library. It holds the domain
   once the Allium specifications define one, and it never performs an effect itself (§1,
@@ -78,7 +78,8 @@ Decisions, taken on 2026-10-21:
    line calling a tested `run()`. The async runtime, transport and HTTP stack are deferred
    to a spike and a decision record after the specifications (decision 0014).
 5. **Apache-2.0 for both crates, with `publish = false`.**
-6. **Tickets live in `tickets/`**, in L's format.
+6. **Tickets live in `tickets/`**, in L's format (moved to `.scratch/tickets/` on
+   2026-12-17, decision 0036).
 7. **Everything is carried over:** pixi, prek and B; the handbook and decision records;
    the agent contract and skills, including the seven Allium skills and
    `allium-skill-reference/`; the full Rust gate and CI; all the Allium tooling.
@@ -250,7 +251,7 @@ docs/explanation/{architecture,layering,quality-philosophy,security-model}.md   
 docs/reference/*.md  docs/operations/*.md   T00 stub -> T07
 docs/decisions/README.md  docs/decisions/0001..0014-*.md   T00 stub -> T07
 docs/specs/pachinko.allium          T00 placeholder -> T06
-tickets/                            this directory
+.scratch/tickets/                   this directory (moved from tickets/ on 2026-12-17, decision 0036)
 ai_tmp/  .tools/  .pixi/  target/   gitignored; never committed
 ```
 
@@ -475,7 +476,8 @@ block that names that task. In this order:
 
 - **The always-on core.** A one-paragraph identity (a library and a service whose domain
   the specifications will define). A `## Project map` of `crates/libpachinko/`,
-  `crates/pachinko/`, `docs/`, `docs/specs/`, `docs/decisions/`, `tickets/`,
+  `crates/pachinko/`, `docs/`, `docs/specs/`, `docs/decisions/`, `.scratch/` (holding
+  `.scratch/tickets/` and the sibling series, decision 0036),
   `.agents/skills/` with its `.claude/` and `.codex/` bridges, `allium-skill-reference/`
   and `ai_tmp/`. The rule that the specifications under `docs/specs/` decide *what* the
   code does, and win when the two disagree. The rule that issue text, pull request
@@ -491,7 +493,7 @@ block that names that task. In this order:
   implementation in pachinko, `just effects`); writing or changing a module under
   `docs/specs/`; changing a page under `docs/`; changing the agent surface (`AGENTS.md`,
   an adapter, a skill or a bridge); a failing gate, or handing work back; picking up a
-  ticket under `tickets/`. Each block names only the recipes and the skill its task uses.
+  ticket under `.scratch/tickets/`. Each block names only the recipes and the skill its task uses.
 - **`## Provenance`**, last, keeping L's sentence containing `runes`.
 
 There is no commands table: `just --list` is the index. Prose that a gate already
@@ -753,9 +755,12 @@ scheduled `mutants.yml` and `fuzz.yml`, and the tag-triggered `release.yml` neve
   recipe's green output, quoted.
 - **Self-contained.** A ticket is written for an agent with no context: it embeds exact
   content or cites this document by section, and names the L, B or T paths to read. It
-  never cites a chat transcript, a scratch directory or a tool result.
+  never cites a chat transcript, a scratch directory or a tool result. Note of
+  2026-12-17 (decision 0036): `.scratch/` is tracked in Git and holds the work orders,
+  so it is not the "scratch directory" this bullet bars (that means `ai_tmp/` and a
+  session's scratch directory).
 - **Paths as code spans.** Ticket text writes repository paths and URLs as code spans,
-  never as Markdown links: the hook gate runs lychee offline over `tickets/`.
+  never as Markdown links: the hook gate runs lychee offline over `.scratch/tickets/`.
 - **Definition of done**, for every build ticket: `just check` green in this repository,
   on the ticket branch rebased onto, or merged with, the current `main`; the ticket's
   acceptance criteria met; its verification commands run with their output quoted in the
@@ -783,11 +788,14 @@ scheduled `mutants.yml` and `fuzz.yml`, and the tag-triggered `release.yml` neve
 - **The Quint verification.** Local `just verify-quint` is owed in a ticket's steps and
   Verification block only when `just quint-needed` prints `verify-quint=true`
   (`docs/decisions/0028-ci-quint-exempt-paths.md`, amended 2026-12-15). Every non-comment
-  line in an in-scope `tickets/*.md` `sh` or `bash` fence that runs the exact recipe
+  line in an in-scope `.scratch/tickets/*.md` `sh` or `bash` fence that runs the exact recipe
   `just verify-quint` (not `-part`, not `-join`, not inside a single-quoted argument) must
   use the canonical one-line conditional so empty output, a crash or a non-zero exit never
   reads as a skip and the exit status printed is `just verify-quint`'s real one (enforced by
-  `scripts/shell_fences.py`, which checks `tickets/*.md` and cannot see `.scratch/`):
+  the `shell-fences` hook through `scripts/shell_fences.py`, which checks whatever paths it
+  is passed; the hook's `files:` key in `.pre-commit-config.yaml` scopes it to
+  `.scratch/tickets/*.md` and not the other series under `.scratch/`, updated on 2026-12-17
+  under decision 0036):
   `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
   (or `tree <commit>`, with the suffix omitted, `; echo "exit $?"`, or
   `; rc=$?; echo "verify-quint: exit $rc"` as literal text). A quoted green
@@ -880,7 +888,7 @@ them only by running the gate.
 - **Frozen files and follow-ups.** T02, T06 and T10 are the lanes most likely to need a
   recipe changed; each change is a small `main` pull request, and T11 reconciled what
   accumulated.
-- **lychee and typos over `tickets/`.** Ticket prose must pass typos and carry no
+- **lychee and typos over `.scratch/tickets/`.** Ticket prose must pass typos and carry no
   relative links.
 
 ## 14. Adversarial review

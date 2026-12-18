@@ -534,7 +534,7 @@ class QuintNeededClassifierTests(unittest.TestCase):
         skipped = (
             "crates/libpachinko/src/lib.rs",
             "docs/specs/pachinko.allium",
-            "tickets/T99.md",
+            ".scratch/tickets/T99.md",
             "Justfile",
             "pyproject.toml",
             "pixi.lock",

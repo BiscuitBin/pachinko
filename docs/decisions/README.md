@@ -51,6 +51,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0028](0028-ci-quint-exempt-paths.md) | Skip CI's Quint jobs only when every changed path is exempt |
 | [0030](0030-record-names-and-put-route.md) | Slash-delimited record names, InvalidRecordName and PUT /records/{*name} |
 | [0031](0031-quint-cost-cut-and-ceiling.md) | Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI |
+| [0036](0036-work-orders-under-scratch.md) | Work orders live under .scratch/ |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -68,9 +69,11 @@ between `RankOutOfRange` and `EqualRank`, carrying `pocket_key` on `ack` and `na
 `RecordNotHeld`, and adding `pocket_key` to Rust's `PublishError::EqualRank`) and decision
 0027 (moving single publish to `PUT /records/{*name}`). Decision 0031 supersedes decision 0022's positional cut for
 pass and mutant shards (amended 2026-12-16) and enforces decision 0022's 20-minute
-per-job ceiling in CI at 1170 s. Two recipes in the
-gate list decision 0009 records have records of their own: decision 0012 holds gate 7,
-`just metrics`, and decision 0008 holds gate 8, `just effects`.
+per-job ceiling in CI at 1170 s. Decision 0036 amends decision
+0028's sentence on the `shell-fences` hook's scope so it keys on
+`^\.scratch/tickets/.*\.md$` while the other series under `.scratch/` stay outside it.
+Two recipes in the gate list decision 0009 records have records of their own: decision
+0012 holds gate 7, `just metrics`, and decision 0008 holds gate 8, `just effects`.
 
 ## The numbering
 
@@ -100,7 +103,7 @@ Decision 0026 records the clock model put to the maintainer (T42). It is accepte
 on 2026-12-07 and 2026-12-08: the queue keeps its latest time and holds a clock reading
 behind it there, the tick that applies the lapses and the decays is stated on a surface
 with a rule of its own, and anchored monotonic is the service's clock source.
-`tickets/T55-land-clock-model.md` lands it (landed on 2026-12-09).
+`.scratch/tickets/T55-land-clock-model.md` lands it (landed on 2026-12-09).
 Decision 0027 records that joining is dropped (T45): a consumer is the id it sends,
 accepted on first use, and a publisher sends no id. The maintainer ruled on 2026-11-24 and
 answered its open points on 2026-12-07 and 2026-12-08.
@@ -118,7 +121,10 @@ dealt by measured cost from `quint/costs.txt`, receipts bump to format version 2
 `costs` digest, and CI enforces the 20-minute per-job ceiling at 1170 s as the last step
 of both `quint-part` and `quint`, with helper unit tests under gate 21 (T67, ruled
 2026-12-15 and amended 2026-12-16).
-The next decision is 0036 (0033 is reserved by T69, 0034 by T52
+Decision 0036 records moving `tickets/` to `.scratch/tickets/` so every work order shares
+one home under `.scratch/`, keeping tool scope unchanged and amending decision 0028's
+sentence on the `shell-fences` hook's scope (T87, ruled 2026-12-17).
+The next decision is 0037 (0033 is reserved by T69, 0034 by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one

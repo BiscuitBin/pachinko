@@ -86,7 +86,7 @@ assumed:
 2. Whether a listing covers the whole deployment or one pocket.
 3. How an Operator exists in the specification: an `actor`, or an entity. The module's
    `Publisher` and `Consumer` are entities that a join creates, and the maintainer ruled
-   on 2026-11-24 that joining is dropped (`tickets/T45-drop-joining.md`), so an Operator
+   on 2026-11-24 that joining is dropped (`.scratch/tickets/T45-drop-joining.md`), so an Operator
    that joins is not a model to copy. Read what T45 has merged before asking.
 4. The route's transport and authentication under decision 0019
    (`docs/decisions/0019-service-runtime-tokio-and-http.md`), which records that the
@@ -98,21 +98,21 @@ On 2026-11-24 the maintainer ruled on the findings of `double/SPEC-NOTES.md`, an
 tickets T40 to T47 carry the rulings that add behaviour. Four of them touch this one.
 Re-read what each has merged at step 3:
 
-- **T40** (`tickets/T40-pocket-order-model.md`) and **T49**
-  (`tickets/T49-pocket-position-when-active.md`): on 2026-12-05 and 2026-12-06 the
+- **T40** (`.scratch/tickets/T40-pocket-order-model.md`) and **T49**
+  (`.scratch/tickets/T49-pocket-position-when-active.md`): on 2026-12-05 and 2026-12-06 the
   maintainer ruled Model B1 (`Pocket.position: Integer when status = queued | leased`,
   recorded in `docs/decisions/0023-pocket-order.md`) and directed that T39 wait on T49 as
   well as T40 so it starts from the updated specification. Because `Pocket.position` stays
   on `Pocket` while queued or leased and `Queue.next_position` stays one rising counter
   shared with records, the suggested `new_pocket_first` Boolean-on-`Pocket` model above
   remains compatible with the winning pocket-order model once T49 lands.
-- **T42** (`tickets/T42-clock-model.md`) owns the Lease expiry comment and may change
+- **T42** (`.scratch/tickets/T42-clock-model.md`) owns the Lease expiry comment and may change
   what a lapse does. This ticket's rewording of that comment and of
   `ExpiryRecoversWithinTtl`, and its "a lapse keeps the pocket's standing", start from
   whatever T42 has merged.
-- **T45** (`tickets/T45-drop-joining.md`) drops joining, which changes undecided point
+- **T45** (`.scratch/tickets/T45-drop-joining.md`) drops joining, which changes undecided point
   3 above.
-- **T46** (`tickets/T46-no-claim-without-records.md`) changes scenarios S031 and S032.
+- **T46** (`.scratch/tickets/T46-no-claim-without-records.md`) changes scenarios S031 and S032.
   "Every existing scenario stays green unchanged" below means the scenarios as they
   stand on `main` when this ticket starts.
 
@@ -173,7 +173,7 @@ Re-read each at step 3; these were true when the ticket was written.
 - **An unauthenticated operator route.** Whatever step 1 decides for item 4 is stated in
   `docs/explanation/security-model.md` in the same commit as the route.
 - **The small denominator.** Each new branch has its test, or coverage falls below 90%.
-- **lychee and typos over `tickets/`.** The hand-back notes write paths and test names
+- **lychee and typos over `.scratch/tickets/`.** The hand-back notes write paths and test names
   as code spans, never as links.
 
 ## Goal
@@ -214,8 +214,8 @@ changes nothing.
 | `README.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | "who reads them is an open question"; the signatures; both Unreleased sections |
 | `double/**` | shared, own lines, if the base holds it | The double's config, rules, tests, guide and `double/SPEC-NOTES.md`, whose "Open questions left untouched" section then lists none |
 | `quint/pachinko.qnt`, `quint/verify.txt`, `quint/mutants/*.patch`, `quint/traces/*`, `scripts/quint-traces.py`, `crates/libpachinko/tests/queue/walk/replay.rs`, `crates/libpachinko/tests/queue/walk/model/trace.rs`, `double/tests/test_replay.py` | shared, own lines, if the tree this ticket lands on holds `quint/pachinko.qnt`, at the base or after the closing merge or rebase, and each path only where that tree holds it | `new_pocket_first` in the configuration, with an instance that sets it and its line in `quint/verify.txt`; the standing step 1 ruled for a new pocket, in `PublishIntoNewPocket`, in the claim's choice of pocket and in each rule that clears it; the properties that transcribe the reworded Lease expiry comment and `ExpiryRecoversWithinTtl`, where the model has them; each mutant patch the edit breaks, re-cut, and one new mutant on the claim of a new pocket; the trace fixtures, regenerated if they exist, with their generator and the two replays that read them |
-| `tickets/README.md` | shared, own lines | T39's Status cell |
-| `tickets/T39-decide-q2-q6.md` | ticket | `status:` and hand-back notes |
+| `.scratch/tickets/README.md` | shared, own lines | T39's Status cell |
+| `.scratch/tickets/T39-decide-q2-q6.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
 
@@ -309,14 +309,14 @@ changes nothing.
    `just verify-quint` only when `just quint-needed` prints `verify-quint=true`
    (`docs/decisions/0028-ci-quint-exempt-paths.md`), via the canonical one-line conditional
    `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
-   (or `tree <commit>` when reusing a standing quoted run under `tickets/CONVENTIONS.md` §11).
+   (or `tree <commit>` when reusing a standing quoted run under `.scratch/tickets/CONVENTIONS.md` §11).
    The fixtures come before the two gates
    because both fail on a model whose hash the fixtures do not record. Where the
    model's header lists the behaviour under "Not yet modelled", change nothing there
    and say so in the hand-back.
 8. **The handbook.** Use the `review-docs` skill for every page in Files touched. Run
    `just check-docs`.
-9. **Close.** Set `status: done` here and in `tickets/README.md`, and write the
+9. **Close.** Set `status: done` here and in `.scratch/tickets/README.md`, and write the
    hand-back notes.
 
    **Adversarial review** (`CONVENTIONS.md` §14): the whole diff, both lenses. Then run

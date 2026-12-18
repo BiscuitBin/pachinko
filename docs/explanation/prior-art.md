@@ -506,7 +506,7 @@ nothing from an object store installed or run (one reader; source reads are mark
 > **Historical snapshot (amended 2026-12-10 and 2026-12-15 by
 > [decision 0030](../decisions/0030-record-names-and-put-route.md)).** The table and
 > trade-offs in this section record the pre-T60 baseline probed on 2026-12-09 and
-> 2026-12-10 for `tickets/T53-pockets-as-object-storage.md`. Decision 0030 adopted
+> 2026-12-10 for `.scratch/tickets/T53-pockets-as-object-storage.md`. Decision 0030 adopted
 > slash-delimited record names (`valid_record_name`), `InvalidRecordName`, single publish
 > at `PUT /records/{*name}` (replacing `PUT /pockets/{pocket_key}/records/{record_key}`)
 > and `pocket_key` on `ack` and `nack`; see [HTTP API](../reference/http-api.md) for the

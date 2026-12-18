@@ -3,15 +3,15 @@
 Run as the `shell-fences` prek hook under the shellcheck-py repository, whose
 environment puts the pinned `shellcheck` binary on PATH. Standard library only.
 
-Scope (T37, decision B): `tickets/CONVENTIONS.md`, `tickets/README.md`, and
-every ticket whose frontmatter `status:` is not `done`. Every fence in an
-in-scope file must carry a recognised language as the first word of its info
-string: `sh` is linted with `-s sh`, `bash` with `-s bash`, both with
-`-o check-extra-masked-returns`. Untagged fences, unknown languages, fences
-behind unsupported or indented blockquote container prefixes, and unclosed
-top-level fences fail closed. Fences inside an unindented blockquote or list
-item close implicitly when the container ends (per CommonMark), and the
-terminating line is reprocessed.
+Scope (T37, decision B): `.scratch/tickets/CONVENTIONS.md`,
+`.scratch/tickets/README.md`, and every ticket whose frontmatter `status:` is
+not `done`. Every fence in an in-scope file must carry a recognised language as
+the first word of its info string: `sh` is linted with `-s sh`, `bash` with
+`-s bash`, both with `-o check-extra-masked-returns`. Untagged fences, unknown
+languages, fences behind unsupported or indented blockquote container prefixes,
+and unclosed top-level fences fail closed. Fences inside an unindented
+blockquote or list item close implicitly when the container ends (per
+CommonMark), and the terminating line is reprocessed.
 
 Decision 0028 (amended 2026-12-15): any non-comment line inside an in-scope `sh`
 or `bash` fence that runs the exact recipe `just verify-quint` (not `-part`, not

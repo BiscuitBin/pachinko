@@ -16,8 +16,8 @@ is not to be read as removing the second. QS04 also proposes a lock outside any
 worktree, which every worktree shares. Studio runs inside a smolvm microVM, an x86_64
 Linux guest under Rosetta on the maintainer's macOS arm64 machine, with the worktree
 mounted read-only, with a few writable subdirectories. QS06 is a follow-up after those
-five (ruling 10). Each ticket cites `tickets/CONVENTIONS.md` by section and follows the
-format of `tickets/`.
+five (ruling 10). Each ticket cites `.scratch/tickets/CONVENTIONS.md` by section and follows the
+format of `.scratch/tickets/`.
 
 ## The maintainer's rulings
 
@@ -106,7 +106,7 @@ branch local.
 - **These files are committed on `quint-studio-smolmachine`**, which is based on
   `quint-spec`. `.scratch/` is tracked, as `.scratch/apalache/` is, so a later ticket
   reads an earlier one's hand-back from the base it is built on. It is not scratch in
-  `tickets/CONVENTIONS.md` §11's sense, which is `ai_tmp/` and the session's scratch
+  `.scratch/tickets/CONVENTIONS.md` §11's sense, which is `ai_tmp/` and the session's scratch
   directory, never committed.
 - **QS01 decided whether the rest runs, and the outcome is go.** It is a spike, and it
   ran on 2026-11-25. Its hand-back says go on one condition, which the amendment of
@@ -128,7 +128,7 @@ branch local.
 ## Rules every ticket holds
 
 QS02 to QS06 each hold these four rules from step 1 on, and each points here from its
-final checkpoint. `tickets/CONVENTIONS.md` §11 states them in full, in the paragraphs
+final checkpoint. `.scratch/tickets/CONVENTIONS.md` §11 states them in full, in the paragraphs
 named; where §11 writes `main` or `origin/main`, read the base the maintainer names.
 
 - **A red baseline is a stop.** If the baseline `just check` on the untouched worktree
@@ -198,7 +198,7 @@ The five are QS01 to QS05. QS06 names its own non-goals.
 
 ## Adversarial review
 
-Each ticket runs `tickets/CONVENTIONS.md` §14 with Codex (Sol, `gpt-6.2-sol`) as the
+Each ticket runs `.scratch/tickets/CONVENTIONS.md` §14 with Codex (Sol, `gpt-6.2-sol`) as the
 reviewer, by the maintainer's choice of 2026-11-25, with the deltas
 `.scratch/apalache/AP01-java-and-verify.md` writes under "Adversarial review", since
 T37, which corrects §14's command, is still todo. AP01's command and §14 print

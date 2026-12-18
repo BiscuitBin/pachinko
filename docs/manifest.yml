@@ -67,6 +67,7 @@
     {"path": "decisions/0027-no-joining.md", "title": "Decision 0027: No joining: a consumer is the id it sends", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_no_joining"], "requires": []},
     {"path": "decisions/0028-ci-quint-exempt-paths.md", "title": "Decision 0028: Skip CI's Quint jobs only when every changed path is exempt", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_ci_quint_exempt"], "requires": []},
     {"path": "decisions/0030-record-names-and-put-route.md", "title": "Decision 0030: Slash-delimited record names, InvalidRecordName and PUT /records/{*name}", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_record_names"], "requires": []},
-    {"path": "decisions/0031-quint-cost-cut-and-ceiling.md", "title": "Decision 0031: Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_quint_cost_cut"], "requires": []}
+    {"path": "decisions/0031-quint-cost-cut-and-ceiling.md", "title": "Decision 0031: Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_quint_cost_cut"], "requires": []},
+    {"path": "decisions/0036-work-orders-under-scratch.md", "title": "Decision 0036: Work orders live under .scratch/", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_work_orders_under_scratch"], "requires": []}
   ]
 }

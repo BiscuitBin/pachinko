@@ -105,10 +105,10 @@ What the Allium says, read at `cf1f3f3`: `LeaseLapses` is
 `when: lease: Lease.expires_at <= now` (`docs/specs/pachinko.allium` lines 726 to 730), and
 the Lease expiry comment above it says the clock emits `LeaseLapsed` "once per active
 lease whose expires_at has passed". Neither ordered two leases due at the same `now` at
-that commit; `tickets/T41-tick-order-investigation.md` investigated,
+that commit; `.scratch/tickets/T41-tick-order-investigation.md` investigated,
 `docs/decisions/0026-clock-model.md` ruled on 2026-12-07 and 2026-12-08 (`Form (a), held`,
 `TickMovesTimeOn`, `TickDrains`, `TickAppliesInOrder`, `TickReportsLeasesAndCounts`), and
-`tickets/T55-land-clock-model.md` (`T55`) landed those rules across
+`.scratch/tickets/T55-land-clock-model.md` (`T55`) landed those rules across
 `docs/specs/pachinko.allium`, the Rust crates (`Leases` grant-order tie-break via `u128`
 grant sequence, refusal `latest` fixes), and the double. Step 2 reads the landed base.
 
@@ -140,8 +140,8 @@ Read these:
 - `.scratch/quint-model/README.md`, in full, and
   `.scratch/quint-model/QM09-clock-timestamps-decay.md` and
   `.scratch/quint-model/QM10-rust-replay.md` with their hand-back notes.
-- `tickets/T41-tick-order-investigation.md` and the page it writes,
-  `docs/explanation/tick-order.md` (created by T41); `tickets/T42-clock-model.md`, its
+- `.scratch/tickets/T41-tick-order-investigation.md` and the page it writes,
+  `docs/explanation/tick-order.md` (created by T41); `.scratch/tickets/T42-clock-model.md`, its
   hand-back, and the tickets it created.
 - `docs/specs/pachinko.allium`: the comments above "Lease expiry", "Lease end" and
   "Decay", and whatever T42's specification ticket added about `now` and a tick.
@@ -152,7 +152,7 @@ Read these:
 - `scripts/quint-traces.py`, the `quint-traces`, `check-quint` and `verify-quint`
   recipes in `Justfile`, and `scripts/check-quint.sh` and `scripts/verify-quint.sh`
   (created by QM02 and QM03).
-- `tickets/CONVENTIONS.md` §11 and §14.
+- `.scratch/tickets/CONVENTIONS.md` §11 and §14.
 
 This ticket changes Rust under `crates/`, so `AGENTS.md`'s block for that applies to the
 agent that runs it: use the `rust-change` skill, and `review-change` to review the
@@ -410,7 +410,7 @@ nobody has run.
 10. **The network is named, and the checker is the pinned one.** `just initialize`,
     `just install-quint`, `just install-apalache` and `just install-quint-evaluator`
     reach the network, and each is a named, authorised step in the ticket that runs it
-    (`tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
+    (`.scratch/tickets/CONVENTIONS.md` §11, "Network"). `just check` reaches none. No step lets
     Quint download anything itself. Before any `verify` run by hand, show that nothing
     is listening on `localhost:8822`; never pass a `--server-endpoint` other than
     `verify-quint`'s own `localhost:<free port>`; never run a `verify`, or any other
@@ -440,11 +440,11 @@ nobody has run.
     `just verify-quint` when `just quint-needed` prints `verify-quint=true` (decision 0028).
 12. **Files.** Edit only the files the ticket lists, plus its own `status:` line and
     hand-back notes. A shared file is listed as `shared, own lines`. A change needed
-    elsewhere is handed back, not made (`tickets/CONVENTIONS.md` §11). Scratch goes in
+    elsewhere is handed back, not made (`.scratch/tickets/CONVENTIONS.md` §11). Scratch goes in
     `ai_tmp/<ticket>/` and is never committed.
 13. **Evidence, and the series base.** Each quoted output is headed by the commit it ran
     at and shows its exit status. A check that passes by printing nothing follows its
-    positive control (`tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
+    positive control (`.scratch/tickets/CONVENTIONS.md` §11, "Quoted evidence names its commit"
     and "Checks fail closed"). Where §11 says `main`, read the series base the
     maintainer named: for the worktree's start, for the closing fetch and merge, and
     for the evidence quoted afterwards. Pushing and opening a pull request are
@@ -452,7 +452,7 @@ nobody has run.
 
 ## Adversarial review
 
-This ticket runs `tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
+This ticket runs `.scratch/tickets/CONVENTIONS.md` §14 at each checkpoint it marks: its phases,
 its two lenses, its two rounds at most, its scope guard and its record. These deltas
 apply, and every ticket of the series carries them word for word.
 
@@ -494,7 +494,7 @@ apply, and every ticket of the series carries them word for word.
   "with a design lens" adds a third reviewer, `design`: does the model say what the
   Allium says, is anything the Allium allows missing without being listed under "Not
   yet modelled", and could a property hold for a reason other than the one claimed.
-- **Brief.** It gives the ticket's path, `tickets/CONVENTIONS.md`,
+- **Brief.** It gives the ticket's path, `.scratch/tickets/CONVENTIONS.md`,
   `docs/specs/pachinko.allium`, the checkpoint's questions, and the artefact. At a plan
   checkpoint the artefact is the plan file. At a checkpoint on a model or a recipe it
   is the files the ticket names there, with the output of the controls run so far. At
@@ -572,7 +572,7 @@ apply, and every ticket of the series carries them word for word.
    tick's comparison field by field against `TickReport` and against the model's state;
    the list in `replay.rs` before and after; each control of steps 5 and 6; and each
    page's edit. No tracked file has changed.
-3. **Adversarial review** (checkpoint 1, `tickets/CONVENTIONS.md` §14: conformance and
+3. **Adversarial review** (checkpoint 1, `.scratch/tickets/CONVENTIONS.md` §14: conformance and
    breakage, over `ai_tmp/qm11/plan.md` and `ai_tmp/qm11/sample/`, before any tracked
    file changes). Questions:
    - Does any fixture step map to `WalkStep::Tick` without being `TickMovesTimeOn` plus
@@ -682,7 +682,7 @@ apply, and every ticket of the series carries them word for word.
    ticket will, and whether this one waits. A divergence of the double from the model
    on a mapped step is QM12's step 5 case: quote it and **stop**. Edit each page in
    Files touched. Run `just check-docs`.
-8. **Adversarial review** (checkpoint 2, `tickets/CONVENTIONS.md` §14: conformance and
+8. **Adversarial review** (checkpoint 2, `.scratch/tickets/CONVENTIONS.md` §14: conformance and
    breakage, over `git diff "$base"...HEAD` plus the uncommitted changes, before the
    final commit). Questions:
    - Does `replayStep` differ from the base by `advance` and `tick` only, and does
@@ -714,7 +714,7 @@ apply, and every ticket of the series carries them word for word.
    an empty `git status --short`: the quoted Verification ran on the commit before, and
    the hook gate has not yet read the notes. If it fails, fix the notes, commit and run
    it again; the work's commit is not amended. **Stop** before pushing or opening a
-   pull request: both need authorisation (`tickets/CONVENTIONS.md` §11, "Separately
+   pull request: both need authorisation (`.scratch/tickets/CONVENTIONS.md` §11, "Separately
    authorised actions").
 
 ## Acceptance criteria
@@ -932,8 +932,8 @@ hash check; their output is quoted there.
 - **The numbers.** Whether QM10's `witness_steps` and `witness_samples` reach the eight
   rules (`TickMovesTimeOn` included) and `tick_lapses_two`, and whether the set fits under
   768 KB with timestamps, is measured at step 2 and ruled at step 3.
-- **T43 and T45.** `tickets/T43-caller-contract.md` rules on what each action answers,
-  the lease's id and the named refusals, and `tickets/T45-drop-joining.md` drops
+- **T43 and T45.** `.scratch/tickets/T43-caller-contract.md` rules on what each action answers,
+  the lease's id and the named refusals, and `.scratch/tickets/T45-drop-joining.md` drops
   joining. The tickets they create change the mapping and the start of every fixture,
   and regenerate the fixtures in the same change. Settled by those tickets when they
   land.

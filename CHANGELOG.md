@@ -443,6 +443,13 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `LeaseIdError::Exhausted` from `next`.
 - `just check` runs a twentieth gate, `just test-doc-default`, every doctest with
   default features, and CI's `rust` job runs it too.
+- Tickets moved from `tickets/` to `.scratch/tickets/` so every work order lives under
+  `.scratch/` (decision 0036, `.scratch/tickets/T87-move-tickets-under-scratch.md`). The
+  `shell-fences` hook (`^\.scratch/tickets/.*\.md$`) and `just fix`'s trailing-whitespace
+  skip (`^(\.scratch/tickets/.*\.md|quint/mutants/.*\.patch)$`) cover the same files as
+  before, leaving the other series under `.scratch/` outside both; `.dockerignore`
+  excludes `.scratch/` in place of `tickets/`, and `scripts/quint-exempt-paths.txt` drops
+  the dead `tickets/**` entry (covered by `.scratch/**`).
 - `just lint` reads untracked files Git does not ignore as well as tracked ones, and
   `just fix` repairs them; the trailing-whitespace fixer leaves the Markdown under
   `tickets/` alone.

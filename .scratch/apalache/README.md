@@ -9,7 +9,7 @@ left Java out on purpose and left Apalache's download unchecked.
 These two tickets bring Apalache under the project the way every other tool is held:
 pinned, checked against a checksum this repository records, installed into the worktree
 by `just initialize`, and never written to the home directory or the global `PATH`. Each
-cites `tickets/CONVENTIONS.md` by section and follows the format of `tickets/`.
+cites `.scratch/tickets/CONVENTIONS.md` by section and follows the format of `.scratch/tickets/`.
 
 ## Before AP01 starts
 
@@ -62,7 +62,7 @@ gap and the guard that would close it.
 
 ## Adversarial review
 
-Each ticket runs `tickets/CONVENTIONS.md` §14 twice, with Codex (Astra, `gpt-6-astra`) as
+Each ticket runs `.scratch/tickets/CONVENTIONS.md` §14 twice, with Codex (Astra, `gpt-6-astra`) as
 the reviewer. The first checkpoint reviews the builder's plan before any file changes.
 The second reviews the diff before the final commit. T37, which corrects §14's command,
 is still todo, so AP01 embeds the corrected command and AP02 cites it.

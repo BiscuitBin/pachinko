@@ -13,7 +13,7 @@ estimated_size: L
 ## Context
 
 **DRAFT on hold (2026-12-15):** this ticket is a draft on hold. Its design comes from
-`T69`'s 2026-12-12 and 2026-12-15 answers, which `tickets/T71-review-tracing-research.md`
+`T69`'s 2026-12-12 and 2026-12-15 answers, which `.scratch/tickets/T71-review-tracing-research.md`
 reviews before any design is adopted.
 `docs/decisions/0033-distributed-tracing-context-propagation.md` and
 `docs/explanation/distributed-tracing.md` do **not** exist today (both were withdrawn from
@@ -23,7 +23,7 @@ revised to whatever `T71` decides. Below, "Decision `0033`" means the record `T7
 write. If `T71` adopts a design without one of the two documents, its revision of this
 ticket drops the checks that require it.
 
-`tickets/T69-distributed-tracing-research.md` researched distributed trace propagation
+`.scratch/tickets/T69-distributed-tracing-research.md` researched distributed trace propagation
 across six primary standards and fifteen split queues and brokers
 (`docs/explanation/prior-art.md`, "Evidence for distributed tracing across queues and
 brokers"), drafted an options analysis (withdrawn on 2026-12-15; readable at
@@ -60,9 +60,9 @@ starting, and step 7 verifies them on that same ref again at close.
 ### Draft contract from `T69` (unadopted, held for `T71`)
 
 Drafted from the maintainer's 2026-12-12 Stop 4 and 2026-12-15 answers in
-`tickets/T69-distributed-tracing-research.md` (`"(Recommended)"` marks the option
+`.scratch/tickets/T69-distributed-tracing-research.md` (`"(Recommended)"` marks the option
 suggested in the question dialog). These answers are **input** to
-`tickets/T71-review-tracing-research.md` and are **not settled decisions**; `T71` writes
+`.scratch/tickets/T71-review-tracing-research.md` and are **not settled decisions**; `T71` writes
 `docs/decisions/0033-distributed-tracing-context-propagation.md` and
 `docs/explanation/distributed-tracing.md` and revises this section if it adopts the design:
 
@@ -164,13 +164,13 @@ suggested in the question dialog). These answers are **input** to
    `0033`'s Status callout line and its status text in `docs/decisions/README.md` once
    landed.
 8. **Follow-ups (`"One T70 after T60 (Recommended)"` — updated 2026-12-15):** this draft
-   ticket is held on `T60` and `T71` (`tickets/T71-review-tracing-research.md`, which
+   ticket is held on `T60` and `T71` (`.scratch/tickets/T71-review-tracing-research.md`, which
    reviews `T69`'s research results before `T70` starts).
 
 ### Obligations carried from `T69-1b` ("Notes for Stop 4")
 
 Every engineering obligation surfaced by `T69`'s spike review (`T69-1b`, recorded in
-`tickets/T69-distributed-tracing-research.md`, "Notes for Stop 4") is mandatory here:
+`.scratch/tickets/T69-distributed-tracing-research.md`, "Notes for Stop 4") is mandatory here:
 
 - **`K12` (shed and dead-letter retention tests):** write explicit `libpachinko` and
   `double/` unit and integration tests proving that `SupersededRecord` (queued supersede,
@@ -330,20 +330,20 @@ implementation details (none of which reopens the decision adopted in `T71`):
 
 ### The other tickets
 
-- **`T60` (`tickets/T60-record-names-and-put-route.md`)** lands `PUT /records/{*name}`,
+- **`T60` (`.scratch/tickets/T60-record-names-and-put-route.md`)** lands `PUT /records/{*name}`,
   `InvalidRecordName`, decision `0030` and `pocket_key` on `ack`/`nack`, and transitively
   requires `T48`, `T50`, `T51`, `T52` and `T53` (all five are already merged on
   `origin/quint-spec` at `9fd59fc`; `T60` must merge before `T70` starts). `T70` builds
   directly on `T60`'s single-publish route and batch precheck table.
-- **`T71` (`tickets/T71-review-tracing-research.md`) and `T69`
-  (`tickets/T69-distributed-tracing-research.md`, `done`):** `T69` provides the research
+- **`T71` (`.scratch/tickets/T71-review-tracing-research.md`) and `T69`
+  (`.scratch/tickets/T69-distributed-tracing-research.md`, `done`):** `T69` provides the research
   in `docs/explanation/prior-art.md`, the hand-back record and the unmerged evidence
   branch `spike/t69-trace-propagation` (`b750c55..46b28f1`). `T71` reviews those results
   and decides whether to write
   `docs/decisions/0033-distributed-tracing-context-propagation.md` and
   `docs/explanation/distributed-tracing.md` and how to revise `T70`. `T71` must merge
   (with the decision record and explanation page if adopted) before `T70` starts.
-- **`T56` (`tickets/T56-ci-run-what-changed.md`, `done`, Decision `0028`)** landed
+- **`T56` (`.scratch/tickets/T56-ci-run-what-changed.md`, `done`, Decision `0028`)** landed
   `quint/verify.txt`'s `mutant-shards=3` (26-leg `quint-part` matrix), the CI exempt-path
   classifier (`scripts/ci_quint_exempt.py`, `scripts/quint-exempt-paths.txt`,
   `just ci-changes`) and gate 22 `just test-ci-changes`. Because `T70` edits `quint/`, CI
@@ -352,18 +352,18 @@ implementation details (none of which reopens the decision adopted in `T71`):
   an exempt path updates `scripts/quint-exempt-paths.txt` and
   `scripts/tests/test_ci_quint_exempt.py` together under Decision `0028`'s maintenance
   rule.
-- **`T67` (`tickets/T67-quint-leg-ceiling.md`) and `T68`
-  (`tickets/T68-quint-verify-only-for-quint-work.md`)**: both are unblocked (`todo` at
+- **`T67` (`.scratch/tickets/T67-quint-leg-ceiling.md`) and `T68`
+  (`.scratch/tickets/T68-quint-verify-only-for-quint-work.md`)**: both are unblocked (`todo` at
   `9fd59fc`, `depends_on: [T56]`); if either has landed on `T70`'s base before pickup,
   step 1 re-checks its CI-leg-ceiling or local-Quint-verify contract and obeys it.
-- **`T54` (`tickets/T54-reject-unknown-fields.md`, `done`)** sets
+- **`T54` (`.scratch/tickets/T54-reject-unknown-fields.md`, `done`)** sets
   `#[serde(deny_unknown_fields)]` on every JSON request body; `T70` keeps it on the
   derived fields struct behind `TraceContextWire` so unknown or duplicate keys fail at
   deserialisation with `400 bad_request` and serde's 0-based `records[n]` path.
-- **`T55` (`tickets/T55-land-clock-model.md`, `done`)** ensures a refused publish does
+- **`T55` (`.scratch/tickets/T55-land-clock-model.md`, `done`)** ensures a refused publish does
   not read or advance `queue.latest`; route-level `trace_context` refusal runs before the
   owner task, so `queue.latest` is untouched.
-- **`T39` (`tickets/T39-decide-q2-q6.md`, `deferred`)** will expose read-only shed queue
+- **`T39` (`.scratch/tickets/T39-decide-q2-q6.md`, `deferred`)** will expose read-only shed queue
   listing later; `T70` stores both `traceparent` and `tracestate` on `SupersededRecord`
   and `DeadLetter` without inventing `T39`'s wire route.
 
@@ -434,7 +434,7 @@ implementation details (none of which reopens the decision adopted in `T71`):
   Decision `0022`'s 20-minute ceiling. If any change makes a Quint job read a path listed
   in `scripts/quint-exempt-paths.txt`, remove it there and update
   `scripts/tests/test_ci_quint_exempt.py` together (Decision `0028`).
-- **`lychee` and `typos` over `tickets/`.** Paths and URLs in tickets are code spans,
+- **`lychee` and `typos` over `.scratch/tickets/`.** Paths and URLs in tickets are code spans,
   never links, and shell fences use POSIX `grep`/`awk` without `rg` or `\b`.
 
 ## Goal
@@ -474,7 +474,7 @@ dependencies.
 - No normalisation or silent truncation of W3C-valid values (values over local caps
   answer `400 bad_request`).
 - No cap on `GET /consumers/{consumer_id}/lease` replies.
-- No read-only shed HTTP route (`tickets/T39-decide-q2-q6.md` stays deferred).
+- No read-only shed HTTP route (`.scratch/tickets/T39-decide-q2-q6.md` stays deferred).
 - No merging or cherry-picking of `spike/t69-trace-propagation` (`b750c55..46b28f1`).
 
 ## Files touched
@@ -493,8 +493,8 @@ dependencies.
 | `double/pachinko_double/model.py`, `publish.py`, `pull.py`, `lease_end.py`, `consuming.py`, `queue.py`, `invariants.py`, `inspection.py`, `__init__.py` | shared, own lines | Frozen `TraceContext` dataclass; per-version `trace_context` / `held_trace_context` on `Record`, `SupersededRecord` and `DeadLetter`; updated rules (`PullClaimsFrontPocket` and `PullWithinLease` included) and `HeldCopiesAgree` invariant |
 | `double/tests/test_publish.py`, `test_pull.py`, `test_deferral.py`, `test_lease_end.py`, `test_endings.py`, `test_expiry.py`, `test_invariants.py`, `test_interface.py`, `test_coverage.py`, `double/README.md`, `double/SPEC-NOTES.md` | shared, own lines | Mirror every new catalog scenario (`K12`, `K14`, Question 4 cases, both pull rules), update `SCENARIO_COUNT`, `double/README.md` and `double/SPEC-NOTES.md` |
 | `docs/reference/http-api.md`, `docs/explanation/security-model.md`, `docs/reference/configuration.md`, `docs/reference/testing.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`, `docs/decisions/README.md`, `docs/explanation/distributed-tracing.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | Document Option C wire contract, batch precheck table row, local caps / unbounded memory / uncapped lease read / no baggage in `security-model.md`, no new CLI flag note in `configuration.md` (if settled at step 2), new `SNNN` catalog rows (each with both a Rust owner and a Python double mirror), `libpachinko` public API updates, updated landed status text in both `0033` and `docs/decisions/README.md`, implemented note on `distributed-tracing.md`, and both `Unreleased` changelog entries |
-| `tickets/README.md` | shared, own lines | `T70`'s Status cell |
-| `tickets/T70-trace-context-propagation.md` | ticket | `status:` and hand-back notes |
+| `.scratch/tickets/README.md` | shared, own lines | `T70`'s Status cell |
+| `.scratch/tickets/T70-trace-context-propagation.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
 
@@ -511,9 +511,9 @@ in the hand-back.
    `export T70_BASE="<confirmed-base-ref>"`, and record its value in the hand-back (every
    subsequent ref command writes `"${T70_BASE:?}"`). Fetch that exact base ref (network,
    authorised by this step; fail closed on error) and verify on `"${T70_BASE:?}"` that
-   `T60` (`tickets/T60-record-names-and-put-route.md` with YAML frontmatter closed by
+   `T60` (`.scratch/tickets/T60-record-names-and-put-route.md` with YAML frontmatter closed by
    `---` and `status:` equal to exact `done`), `T71`
-   (`tickets/T71-review-tracing-research.md` with YAML frontmatter closed by `---` and
+   (`.scratch/tickets/T71-review-tracing-research.md` with YAML frontmatter closed by `---` and
    `status:` equal to exact `done`),
    `docs/decisions/0033-distributed-tracing-context-propagation.md`, and
    `docs/explanation/distributed-tracing.md` are all present (**stop and ask** if any is
@@ -540,8 +540,8 @@ in the hand-back.
    `docs/explanation/distributed-tracing.md`, `docs/decisions/0025-caller-contract.md`,
    `docs/decisions/0028-ci-quint-exempt-paths.md`, `scripts/quint-exempt-paths.txt`,
    and the merged state of `docs/specs/pachinko.allium`, `quint/pachinko.qnt`,
-   `quint/verify.txt`, the `QM` tickets, `tickets/T67-quint-leg-ceiling.md`,
-   `tickets/T68-quint-verify-only-for-quint-work.md` (obeying either contract if landed),
+   `quint/verify.txt`, the `QM` tickets, `.scratch/tickets/T67-quint-leg-ceiling.md`,
+   `.scratch/tickets/T68-quint-verify-only-for-quint-work.md` (obeying either contract if landed),
    `crates/libpachinko/`, `crates/pachinko/`, `double/` and `docs/reference/testing.md`
    (recording the next free `SNNN` scenario IDs). Run `just plan-spec pachinko` and save
    the "before" obligation list. Trial the candidate Allium 3.6.1 representation of
@@ -596,7 +596,7 @@ in the hand-back.
    `0028`). Run `just check-quint` and run `just verify-quint` through the canonical
    one-line conditional `if v=$(just quint-needed branch "${T70_BASE:?}") && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
    (or `tree <commit>` when reusing a standing quoted run under Decision `0028` and
-   `tickets/CONVENTIONS.md` §11).
+   `.scratch/tickets/CONVENTIONS.md` §11).
 
    **Adversarial review** (`CONVENTIONS.md` §14, checkpoint `T70-2`, Codex Sol + Codex
    Astra, both lenses): over the specification diff and the Quint diff.
@@ -720,7 +720,7 @@ in the hand-back.
      `docs/explanation/architecture.md`, `double/README.md`, `double/SPEC-NOTES.md`;
    - `docs/decisions/0033-distributed-tracing-context-propagation.md` (update the Status
      callout from `accepted, not yet implemented` to
-     `accepted, landed <YYYY-MM-DD> under tickets/T70-trace-context-propagation.md`) AND
+     `accepted, landed <YYYY-MM-DD> under .scratch/tickets/T70-trace-context-propagation.md`) AND
      `docs/decisions/README.md` (update the `Decision 0033` sentence under
      `## The numbering`, removing `not yet implemented` and changing
      `(landed by T70 after T60)` to `(landed by T70 on <YYYY-MM-DD>)`). In the body of
@@ -753,7 +753,7 @@ in the hand-back.
      executed test.
    - Write the hand-back notes on the closing candidate while keeping `status: todo`, and
      lint shell fences while still `todo`: run
-     `prek run shell-fences --files tickets/T70-trace-context-propagation.md` and quote
+     `prek run shell-fences --files .scratch/tickets/T70-trace-context-propagation.md` and quote
      its passing output showing a nonzero count of fences checked for `T70`.
    - **Commit the closing candidate** (still `status: todo`) and confirm
      `git status --short --untracked-files=all` prints nothing, so that the review below
@@ -786,7 +786,7 @@ in the hand-back.
      (or flip back) `status: todo` and rerun `prek run shell-fences`, quoting the updated
      nonzero fence count.
    - Record `T70-3` verdicts and actions in the hand-back, set `status: done` here and in
-     `tickets/README.md`, and make the final commit.
+     `.scratch/tickets/README.md`, and make the final commit.
    - Run Verification (including `just check-toolchain` and `just check`) at that
      resulting final `HEAD`, and requote every Verification output headed by it
      (`CONVENTIONS.md` §11), leaving `git status --short --untracked-files=all` empty.
@@ -959,7 +959,7 @@ frontmatter_status() {
 git merge-base --is-ancestor "${T70_BASE:?}^{commit}" HEAD
 base_head_rc=$?; echo "base ancestor of HEAD (${T70_BASE:?}): exit $base_head_rc"
 if [ "$base_head_rc" -ne 0 ]; then fail=1; fi
-git show "${T70_BASE:?}:tickets/T60-record-names-and-put-route.md" >| ai_tmp/t70-base-t60.txt
+git show "${T70_BASE:?}:.scratch/tickets/T60-record-names-and-put-route.md" >| ai_tmp/t70-base-t60.txt
 t60_show_rc=$?; echo "read T60 on base: exit $t60_show_rc"
 if [ "$t60_show_rc" -ne 0 ]; then
   fail=1
@@ -989,7 +989,7 @@ else
   put_passed_rc=$?; echo "T60 multi-segment PUT test passed (1 passed): exit $put_passed_rc"
   if [ "$put_test_rc" -ne 0 ] || [ "$put_passed_rc" -ne 0 ]; then fail=1; fi
 fi
-git show "${T70_BASE:?}:tickets/T71-review-tracing-research.md" >| ai_tmp/t70-base-t71.txt
+git show "${T70_BASE:?}:.scratch/tickets/T71-review-tracing-research.md" >| ai_tmp/t70-base-t71.txt
 t71_show_rc=$?; echo "read T71 on base: exit $t71_show_rc"
 if [ "$t71_show_rc" -ne 0 ]; then
   fail=1

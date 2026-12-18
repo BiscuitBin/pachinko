@@ -107,8 +107,8 @@ marked with an option apply only if the Stop rules that option. QM23's item and 
 | `scripts/tests/test_verify_quint_ceiling.py` | shared, own lines | Option E: the gate 21 pin on the runner; any option: the comment that cites the mutant sitting alone, if it no longer does |
 | `docs/decisions/0022-quint-model-of-the-queue.md` | shared, own lines | A dated note: what the mutant names or how it runs, and why; under A, "What the recipe shows" (the property that catches the mutant) |
 | `docs/decisions/0031-quint-cost-cut-and-ceiling.md` | shared, own lines | A dated amendment: the mutant's new cost and CI times |
-| `tickets/README.md` | shared, own lines | T81's Status cell |
-| `tickets/T81-qm23-mutant-margin.md` | ticket | `status:` and hand-back notes |
+| `.scratch/tickets/README.md` | shared, own lines | T81's Status cell |
+| `.scratch/tickets/T81-qm23-mutant-margin.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
 
@@ -172,7 +172,7 @@ name before it starts. Read-only `gh` calls are authorised by the steps that nam
    beside the run's slowest other leg. A mutant at 390 s or more, or its leg at 780 s or
    more, in any run goes to the maintainer with the figures.
 5. **Close.** Fetch and merge `origin/quint-spec`, run `just check` and the Verification
-   block, set `status: done` here and in `tickets/README.md`, and write the notes.
+   block, set `status: done` here and in `.scratch/tickets/README.md`, and write the notes.
 
    **Adversarial review** (`CONVENTIONS.md` §14), the closing checkpoint: the whole diff
    against `origin/quint-spec`, both lenses, before the final commit.

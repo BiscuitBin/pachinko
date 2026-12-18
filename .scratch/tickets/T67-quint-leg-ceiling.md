@@ -151,7 +151,7 @@ before it starts. Read-only `gh` calls are authorised by the steps that name the
    notes. Before the closing review, fetch and merge `origin/quint-spec`, and run
    `just check`, plus `just verify-quint` unless `just quint-needed tree <C>` prints
    `verify-quint=false`, where `<C>` is the commit of the last quoted green local run
-   ([decision 0028](../docs/decisions/0028-ci-quint-exempt-paths.md)).
+   ([decision 0028](../../docs/decisions/0028-ci-quint-exempt-paths.md)).
 
 ## Acceptance criteria
 
