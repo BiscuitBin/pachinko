@@ -167,7 +167,8 @@ by cost in #112 (Recommended)"`.
 **Helper unit tests under gate 21 (`just check-quint`).**
 
 - `scripts/tests/test_verify_quint_ceiling.py` holds the offline standard-library unit
-  tests for the ceiling subcommand, `.github/workflows/ci.yml`'s wiring, the cost-aware
+  tests for the ceiling subcommand, `.github/workflows/ci.yml`'s wiring (the ceiling
+  steps, and the `check` job's failure path, which a failed Quint job turns red), the cost-aware
   pass and mutant cuts, cost-file refusals, the real tree's property and mutant tables
   (the properties read as the runner reads them, through `just quint parse` and the
   helper's `lists`, and cut and partitioned for each instance's `pass-shards`, 1 when

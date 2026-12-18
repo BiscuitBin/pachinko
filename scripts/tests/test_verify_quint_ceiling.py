@@ -296,6 +296,53 @@ def validate_ci_ceiling_wiring(text):
                 raise AssertionError("quint must run verify-quint-join, check-clean, then ceiling")
 
 
+CHECK_JOB_QUINT_CLAUSE = (
+    "          !((needs.quint-part.result == 'success' && needs.quint.result == 'success') ||\n"
+    "          (github.event_name == 'pull_request' && needs.changes.outputs.quint == 'false'"
+    " && needs.quint-part.result == 'skipped' && needs.quint.result == 'skipped'))\n"
+)
+
+
+def validate_check_aggregate(text):
+    """Refuse a `check` job that could stay green while a Quint leg or the join failed.
+
+    Review T67-5's C03: the negative control showed a failed leg turning `check` red at
+    26 legs only, so this pins the aggregate's failure path statically: `check` needs
+    both Quint jobs, runs `if: always()`, and has one step that runs `exit 1` unless both
+    succeeded (or both were skipped on a pull request whose changes owe no Quint run).
+    """
+    head = "\n  check:\n"
+    start = text.find(head)
+    if start < 0:
+        raise AssertionError("no check job")
+    job = text[start + 1 :]
+    later = re.search(r"(?m)^  [A-Za-z0-9_-]+:$", job[len(head) - 1 :])
+    if later is not None:
+        job = job[: len(head) - 1 + later.start()]
+    needs = re.search(r"(?m)^    needs: \[(.*)\]$", job)
+    named = {name.strip() for name in needs.group(1).split(",")} if needs else set()
+    if not {"changes", "quint-part", "quint"} <= named:
+        raise AssertionError(f"check must need changes, quint-part and quint, got {sorted(named)}")
+    if not re.search(r"(?m)^    if: always\(\)$", job):
+        raise AssertionError("check must run if: always()")
+    if "continue-on-error" in job:
+        raise AssertionError("check must not continue on error")
+    parts = job.split("\n    steps:\n", 1)
+    if len(parts) != 2:
+        raise AssertionError("check has no steps")
+    body = parts[1]
+    if len(re.findall(r"(?m)^      - ", body)) != 1:
+        raise AssertionError("check must have exactly one step")
+    if not body.startswith("      - if: >-\n          ${{\n"):
+        raise AssertionError("check's step must open with its if: expression")
+    clause = body.find(CHECK_JOB_QUINT_CLAUSE)
+    close = body.find("          }}\n")
+    if clause < 0 or close < clause:
+        raise AssertionError("check's if: must hold the Quint clause exactly")
+    if not body[close:] == "          }}\n        run: exit 1\n":
+        raise AssertionError("check's step must end with run: exit 1")
+
+
 class TestCeilingSubcommand(unittest.TestCase):
     def test_limit_constant_in_helper_is_1170(self):
         with open(HELPER, encoding="utf-8") as handle:
@@ -448,6 +495,33 @@ class TestCiWorkflowCeilingWiring(unittest.TestCase):
         for again in (line, f"          - '{parts[0]}'\n", f"          - {parts[0]} # again\n"):
             with self.subTest(again=again), self.assertRaises(AssertionError):
                 matrix_parts(text.replace(line, line + again, 1))
+
+    def test_check_job_fails_when_a_quint_job_fails(self):
+        with open(CI_WORKFLOW, encoding="utf-8") as handle:
+            good = handle.read()
+        validate_check_aggregate(good)
+        clause_first = "(needs.quint-part.result == 'success' && needs.quint.result == 'success')"
+        mutants = [
+            ("no always", good.replace("    if: always()\n", "", 1)),
+            ("exit 0", good.replace("        run: exit 1\n", "        run: exit 0\n", 1)),
+            ("needs no quint-part", good.replace("loadgen, quint-part, quint]", "loadgen, quint]", 1)),
+            ("needs no quint", good.replace("loadgen, quint-part, quint]", "loadgen, quint-part]", 1)),
+            ("negation dropped", good.replace("          !((needs.quint-part", "          ((needs.quint-part", 1)),
+            (
+                "skipped accepted",
+                good.replace(clause_first, clause_first.replace("quint.result == 'success'", "quint.result != 'failure'"), 1),
+            ),
+            (
+                "continue on error",
+                good.replace("    timeout-minutes: 5\n    steps:", "    timeout-minutes: 5\n    continue-on-error: true\n    steps:", 1),
+            ),
+            ("second step", good + "      - run: true\n"),
+        ]
+        for label, bad in mutants:
+            with self.subTest(mutant=label):
+                self.assertNotEqual(bad, good)
+                with self.assertRaises(AssertionError):
+                    validate_check_aggregate(bad)
 
     def test_ci_wiring_validator_catches_regressions(self):
         good = """jobs:

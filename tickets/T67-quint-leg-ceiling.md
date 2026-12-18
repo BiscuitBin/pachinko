@@ -746,7 +746,7 @@ POSIX shell syntax checks on both Quint scripts.
 - `just verify-quint` (owed because `quint/costs.txt`, `scripts/verify-quint-model.py`
   and `scripts/verify-quint.sh` changed): the whole run at `96b7939`, quoted under step 5.
 - Adversarial review: T67-4 and T67-5, below.
-- CI on pull request #112: run `50187377968`, quoted under step 5. Then `status: done`
+- CI on pull request #112: runs `50187377968` and `50201255625`, quoted under step 5. Then `status: done`
   again.
 
 ### The merge of T60
@@ -841,7 +841,7 @@ still refuses a stale `mutant` row.
 | B04 | valid, low | Both stale-row fixtures named slugs unrelated to any patch, so matching rows by prefix passed. | Fixed: both the `cut` and the `join` fixtures also refuse a row `m`, a prefix of every real slug |
 | C01 | valid, low | Decision 0022's dated T60 note gives the positional cut's shard positions and 11/11/10/10 mutants, where the cost cut gives 1/14/14/13. | Fixed: a dated note of 2026-12-17 says what holds now; the T60 note stays as written |
 | C02 | valid, low | Decision 0022's recipe section still promised to refuse any change made while the recipe ran, the wording T67-4 C03 fixed elsewhere. | Fixed: it names the window, as decision 0031 and the runner's header do |
-| C03 | valid, medium | Failure propagation to `check` was shown by the negative control at 26 legs (`8c2829e`); at 27 legs only positive runs have been seen. The checked-in aggregate's `run: exit 1` propagates a failure; the reviewer showed that `exit 0` there would pass the workflow test. | Open: a new negative-control run needs the maintainer's authorisation. Recorded under Open points |
+| C03 | valid, medium | Failure propagation to `check` was shown by the negative control at 26 legs (`8c2829e`); at 27 legs only positive runs have been seen. The checked-in aggregate's `run: exit 1` propagates a failure; the reviewer showed that `exit 0` there would pass the workflow test. | Fixed by ruling, with no new run: a static test pins the `check` job's failure path (below) |
 | C04 | valid, low | The pull request runs named heads, not the merges they tested; the open points gave `86e7c88` for both step-4 runs; step 5 claimed quotes it did not hold. | Fixed in part: both runs name their checkout merges, the open points name `8c2829e`, and the manager's list says where each item is quoted. The `just check` after these fixes is the manager's to quote |
 
 Each of B01 to B04's escapes was reproduced on a scratch copy of `44ac089` before the fix.
@@ -854,6 +854,21 @@ that ran each mutants shard by roster position, a helper that capped property we
 both kinds was already caught by the live mutant test). After the fix the new property test
 passes the two valid trees and fails the stale row, and each mutation fails a new or
 tightened test. Gate 21 now runs 45 helper tests.
+
+**Rulings (2026-12-17).** The manager put three points to the maintainer after T67-5:
+
+- C03: `"Static test, no new run (Recommended)"`. `validate_check_aggregate` in
+  `scripts/tests/test_verify_quint_ceiling.py` pins the `check` job's failure path. The job
+  needs `changes`, `quint-part` and `quint`, runs `if: always()`, sets no
+  `continue-on-error`, and has one step, which runs `exit 1` unless both Quint jobs
+  succeeded or, on a pull request that owes no Quint run, both were skipped. Its test
+  checks the real `ci.yml` and refuses eight mutations: no `always()`, `exit 0`, either
+  Quint job dropped from `needs`, the negation dropped, a skipped join accepted,
+  `continue-on-error`, and a second step. `check` reads the matrix's one result, so the
+  test holds for any leg count. Gate 21 now runs 46 helper tests.
+- The slow mutant's margin (below, and under Open points): `"Open point + write T81
+  (Recommended)"`.
+- The pull request's stale description: `"Yes, replace it (Recommended)"`.
 
 ### Verification output (step 5)
 
@@ -891,6 +906,15 @@ checkout logged merge `8a2303d`, of `96b7939` into `quint-spec` at `9b03cbe`): a
 at 708 s (693 s in its verify step), 462 s under the 1170 s ceiling; before the mutant cut
 its shard took 720 to 1354 s. The next were `pass-5of22` (618 s), `pass-3of22` (616 s) and
 `pass-4of22` (604 s). The other mutant shards took 533, 413 and 402 s, and the join 19 s.
+
+**The pull request's CI at `44ac089`.** Run
+<https://github.com/BiscuitBin/pachinko/actions/runs/50201255625>, at head `44ac089` (the
+checkout logged merge `4b8dc66`, of `44ac089` into `quint-spec` at `9b03cbe`): every job
+green, all 27 Quint legs, the join and `check`. `mutants-1of4` took 1044 s, 126 s under the
+ceiling: its verify step took 1021 s, of which `qm23-release-frees-other-leases` took
+1011 s. The next were `pass-1of22` (675 s), `pass-3of22` (645 s), `pass-5of22` (579 s) and
+`mutants-3of4` (571 s). The same mutant took 693 s one run earlier, so one run's runner sets
+this leg's margin. Ticket T81 takes it on (Open points).
 
 **The ticket's Verification block**, run as written at `f154bee` on 2026-12-17. The lines that
 carry its result, in order:
@@ -942,10 +966,21 @@ made four (27 legs), so there is no `mutants-1of1` leg; Stop 1 ruled the cut (Q3
 Step 4's CI runs, both dispatches, tested their heads: the positive run `86e7c88`, and the
 negative control `8c2829e` (`86e7c88` with the limit lowered to 500 s), before QM23 and T68
 were merged in. The pull request's runs are the first over the merged scripts and the 27
-legs; run `50187377968` at `96b7939` is quoted under step 5. A failing leg's effect on
-`check` has been shown at 26 legs only (the negative control); at 27 legs only the
-positive run has been seen (review T67-5, C03).
+legs; runs `50187377968` and `50201255625` are quoted under step 5. A failing leg's
+effect on `check` was run on CI at 26 legs only (the negative control). At 27 legs a static
+gate 21 test pins the `check` job's failure path in its place, by ruling (review T67-5,
+C03); no leg has been run red at 27.
 
 `qm23-release-frees-other-leases` took 368 to 386 s locally on T60's model against its
 339 s row. Nothing in today's cut turns on it; a later re-timing of `quint/costs.txt` may
 raise the row.
+
+**The slow mutant's margin.** The cost cut gives `qm23-release-frees-other-leases` a leg of
+its own, but it cannot split one run, so that mutant sets the leg's floor. On CI its leg
+took 623, 708 and 1044 s (runs `50179084591`, `50187377968` and `50201255625`), the mutant
+itself 601 s in the first and 1011 s in the last; before the mutant cut it took 506 to
+1046 s inside its shard. A slow runner can take `mutants-1of4` past 1170 s; the leg
+then fails at `Check job elapsed ceiling`, `check` goes red, and "Re-run failed jobs" runs
+that leg again. That would be a false red, not a fault in the model. By the maintainer's
+ruling of 2026-12-17 (`"Open point + write T81 (Recommended)"`), ticket T81 makes the
+mutant cheaper to catch without weakening what it proves.
