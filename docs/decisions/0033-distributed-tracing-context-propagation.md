@@ -73,20 +73,24 @@ form and bounds below.
    means no context. A non-object (including a JSON array), a missing or non-string
    `traceparent`, an explicit `"tracestate": null`, an unknown or duplicate key, or a
    value outside the bounds below answers `400 bad_request` and, in a batch, refuses the
-   entire batch before any row applies.
-2. **Bounds and verbatim carry-through.** `traceparent` must be 1 to 128 bytes of
-   printable ASCII (`0x20` to `0x7E`, space included, no tab). `tracestate` must be 0 to
-   512 bytes of printable ASCII (`0x20` to `0x7E`) and horizontal tab (`0x09`); the empty
-   string is accepted because the OpenTelemetry SDK's default injection sends it. W3C
-   syntax is not checked, no entry count applies, and values are stored and returned byte
-   for byte.
+   entire batch before any row applies. In a batch, a shape error names serde's
+   `records[n]` path (0-based), a bounds error names `row N:` (1-based), and the first
+   failing row in order is the one named, whichever field fails.
+2. **Bounds and verbatim carry-through.** Bounds count decoded bytes, not JSON spelling.
+   `traceparent` must be 1 to 128 decoded bytes of printable ASCII (`0x20` to `0x7E`,
+   space included, no tab). `tracestate` must be 0 to 512 decoded bytes of printable ASCII
+   (`0x20` to `0x7E`) and horizontal tab (`0x09`); the empty string is accepted because
+   the OpenTelemetry SDK's default injection sends it. W3C syntax is not checked, no entry
+   count applies, and values are stored and returned byte for byte.
 3. **Check order.** Relative to each endpoint's existing checks, validation runs in this
    order: `413 body_too_large`, JSON shape `400 bad_request`, `413 payload_too_large`, and
    then `trace_context` bounds `400 bad_request`.
 4. **Replies and HTTP headers.** Stored `trace_context` is returned with each record by
    `POST /consumers/{consumer_id}/pull` and by uncapped `GET /consumers/{consumer_id}/lease`,
-   and is omitted when absent. HTTP `traceparent`, `tracestate` and `baggage` headers are
-   never read or stored, and invalid or duplicate HTTP trace headers are ignored.
+   and is omitted when absent. Inside a returned `trace_context` object, an absent
+   `tracestate` is omitted, never `null`, so a returned `trace_context` can be published
+   again unchanged. HTTP `traceparent`, `tracestate` and `baggage` headers are never read
+   or stored, and invalid or duplicate HTTP trace headers are ignored.
 5. **Per-version lifecycle.** `trace_context` belongs to one version and moves with that
    version's payload through every rule: deferral behind a held version, queued and
    deferred supersede, stale arrival, requeue on release or lapse, and dead-lettering on
@@ -106,9 +110,13 @@ form and bounds below.
    [`pachinko.allium`](../specs/pachinko.allium) ([Decision 0025](0025-caller-contract.md)).
    Service-side spans would require a separate decision taking the E1 shape (opt-in spans
    in `crates/pachinko` behind a Cargo feature and runtime flag, driven by pure outcomes).
-8. **Consumer contract.** Consumers must extract `trace_context` against an empty context
-   and treat a failed extraction as no origin, and should attach the extracted origin as a
-   span link rather than a parent span.
+8. **Consumer contract and batch-link policy.** A failed extraction yields no origin and
+   must never fall back to the consumer's ambient span (with an OpenTelemetry propagator,
+   extract against an empty context). Consumers should attach the extracted origin as a
+   span link rather than a parent span. On a batch span, clients merge two links only when
+   origin and per-row attributes are both identical, cap links in order at the SDK limit
+   and record total and dropped counts; a record's own `process` span carries at most one
+   origin link.
 
 ## Consequences
 
@@ -121,16 +129,20 @@ form and bounds below.
   every lifecycle case, while the payload size limit (`--max-payload-bytes`) remains
   distinct from the trace-context bounds.
 - A value that is invalid under W3C Trace Context syntax but within the length and
-  character bounds is accepted at publish and surfaces only at the consumer, which must
-  extract against an empty context and treat failure as no origin.
+  character bounds is accepted at publish and surfaces only at the consumer, where a
+  failed extraction must yield no origin and never fall back to the ambient span.
+- Existing `PocketRecords` implementations must change their signatures to accept and
+  return the new version value carrying trace context. On HTTP, trace bytes count toward
+  `--max-body-bytes`, so a batch near that cap can now answer `413 body_too_large`.
 - Origins are caller-asserted on an unauthenticated API
   ([Security model](../explanation/security-model.md#request-shape-limits)), aggregate
   resident memory remains unbounded under `NeverRefusedForCapacity` (up to 640 raw trace
   bytes per live or shed version), and `GET /consumers/{consumer_id}/lease` replies remain
   uncapped.
 - No shed reader exists until deferred `.scratch/tickets/T39-decide-q2-q6.md` lands (open
-  question 2 in [`pachinko.allium`](../specs/pachinko.allium)), and early reclamation can
-  end shed entries before decay.
+  question 2 in [`pachinko.allium`](../specs/pachinko.allium)). Early shed reclamation is
+  specified but not yet built, so shed entries end only at expiry today and `T70` does not
+  build early reclamation.
 
 ## What would reopen this
 
@@ -140,9 +152,10 @@ form and bounds below.
   publish-time W3C syntax checks (reopening drop-to-none or strict `400`).
 - Demand for general caller metadata or W3C Baggage alongside authentication and trust
   boundaries.
-- Shed memory pressure once persistence or `.scratch/tickets/T39-decide-q2-q6.md` lands,
-  or a need to drop or trim `tracestate` independently on shed entries (which would reopen
-  separate trace fields in [`pachinko.allium`](../specs/pachinko.allium)).
+- Shed memory pressure once `T70` lands (and again if persistence or
+  `.scratch/tickets/T39-decide-q2-q6.md` lands), or a need to drop or trim `tracestate`
+  independently on shed entries (which would reopen separate trace fields in
+  [`pachinko.allium`](../specs/pachinko.allium)).
 
 ## Related pages
 
