@@ -83,7 +83,12 @@ historical records.
   `.scratch/` is a separate ruling (recorded under Open points in
   `.scratch/tickets/T87-move-tickets-under-scratch.md`).
 - Dropping `tickets/**` keeps `scripts/quint-exempt-paths.txt` free of dead entries while
-  `.scratch/**` keeps `.scratch/tickets/` exempt from CI's Quint jobs.
+  `.scratch/**` keeps `.scratch/tickets/` exempt from CI's Quint jobs. Because decision
+  0028 diffs with `--no-renames`, a comparison from a pre-move base sees the old
+  `tickets/` paths as unclassified and `just quint-needed` prints `verify-quint=true`, so
+  T87 owes one local `just verify-quint` (ruled 2026-12-17, T87 Stop 1, option B); bases
+  after the move are unaffected, and a recreated top-level `tickets/` is not exempt under
+  decision 0028's fail-closed rule.
 
 ## What would reopen this
 

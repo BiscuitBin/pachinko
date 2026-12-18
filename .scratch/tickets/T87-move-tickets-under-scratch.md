@@ -55,6 +55,12 @@ The maintainer ruled on 2026-12-17:
 4. Decision 0036 records the layout and amends 0028's sentence on the hook's scope.
 5. T67 merges first. This ticket then merges `origin/quint-spec` and carries T67's ticket
    to the new path with T67's content.
+6. Stop 1 (option B): keep `tickets/**` dropped from `scripts/quint-exempt-paths.txt`.
+   Because decision 0028 diffs with `--no-renames`, a comparison from a pre-move base sees
+   the old `tickets/` paths as unclassified and `just quint-needed` prints
+   `verify-quint=true`, so T87 owes one local `just verify-quint`; bases after the move
+   are unaffected, and a recreated top-level `tickets/` is not exempt under decision
+   0028's fail-closed rule.
 
 ## Goal
 

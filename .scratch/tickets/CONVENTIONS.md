@@ -792,8 +792,10 @@ scheduled `mutants.yml` and `fuzz.yml`, and the tag-triggered `release.yml` neve
   `just verify-quint` (not `-part`, not `-join`, not inside a single-quoted argument) must
   use the canonical one-line conditional so empty output, a crash or a non-zero exit never
   reads as a skip and the exit status printed is `just verify-quint`'s real one (enforced by
-  `scripts/shell_fences.py`, which checks `.scratch/tickets/*.md` and not the other series
-  under `.scratch/`, updated on 2026-12-17 under decision 0036):
+  the `shell-fences` hook through `scripts/shell_fences.py`, which checks whatever paths it
+  is passed; the hook's `files:` key in `.pre-commit-config.yaml` scopes it to
+  `.scratch/tickets/*.md` and not the other series under `.scratch/`, updated on 2026-12-17
+  under decision 0036):
   `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
   (or `tree <commit>`, with the suffix omitted, `; echo "exit $?"`, or
   `; rc=$?; echo "verify-quint: exit $rc"` as literal text). A quoted green
