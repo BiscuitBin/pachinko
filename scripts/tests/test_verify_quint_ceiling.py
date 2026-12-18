@@ -134,14 +134,15 @@ def read_model_lists(path):
 
 
 def step_first_arm_calls(data):
-    """Return what the first arm of `any` in `action step` calls, assignments aside."""
+    """Return what the first arm of `step`'s outermost `any` calls, assignments aside."""
     [mod] = [m for m in data["modules"] if m["name"] == "pachinko"]
     [step] = [d for d in mod["declarations"] if d["kind"] == "def" and d["name"] == "step"]
     expr = step["expr"]
     while expr["kind"] == "let":
         expr = expr["expr"]
-    [any_node] = [arg for arg in expr["args"] if arg["opcode"] == "actionAny"]
-    return [arg["opcode"] for arg in any_node["args"][0]["args"] if arg["opcode"] != "assign"]
+    if expr["opcode"] != "actionAny":
+        [expr] = [arg for arg in expr["args"] if arg["opcode"] == "actionAny"]
+    return [arg["opcode"] for arg in expr["args"][0]["args"] if arg["opcode"] != "assign"]
 
 
 def _strip_inline_comment(value):

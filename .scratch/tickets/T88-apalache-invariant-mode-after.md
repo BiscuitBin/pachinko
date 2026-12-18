@@ -157,8 +157,11 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
      `invariants`/`inv`, `init` or `next`/`step`); add its digest key to `DIGEST_KEYS`,
      bump `RECEIPT_VERSION` to `"3"`, hash early before `quint parse` and re-check in
      `recheck_inputs`.
-   - **Q3. `release` first in `action step` and its gate 21 pin (if A or B):** keep both
-     unchanged (recommended) unless ruled otherwise.
+   - **Q3. `release` first in `action step` and its gate 21 pin (if B):** keep both
+     unchanged (recommended) unless ruled otherwise. Under A and C the mutants run in
+     default mode, which needs the order. Under B, reverting it first needs
+     `qm23-release-frees-other-leases` timed in the old order under `after`: T81 has one
+     run, 185 s.
 3. **Red, then green (`tdd` skill; under C skip to step 5).**
    - Red first: gate 21 tests in `scripts/tests/test_verify_quint_ceiling.py` and
      `scripts/tests/test_verify_quint_model.py` for every Q2 allowlist refusal (plus
@@ -170,8 +173,8 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
 
    **Adversarial review** (`.scratch/tickets/CONVENTIONS.md` §14): whole diff, both lenses.
 4. **Prove it in CI (if A or B).** Authorised branch runs recording URL, tested commit,
-   slowest pass and mutant legs, runner cgroup `memory.peak` beside `MemTotal` and JVM
-   `-Xmx`, and the `quint` join line (`97 runs, 27 receipts`).
+   slowest pass and mutant legs, and the `quint` join line (`97 runs, 27 receipts`). The
+   memory readings are Step 1's probe's; the checked-in job prints none.
 5. **Close.** Merge `origin/quint-spec`, run `just check` and `## Verification`, set
    `status: done` here and in `.scratch/tickets/README.md`, and write hand-back notes
    quoting Step 1's table, Step 2's ruling verbatim, and commit-headed verification/CI
@@ -190,7 +193,8 @@ PR, `workflow_dispatch` or CI rerun; read-only `gh` calls are authorised where n
   is confirmed standing under C.
 - If adopted: committed config hashed in `DIGEST_KEYS` (`RECEIPT_VERSION = "3"`, early
   hash + `recheck_inputs`), allowlist pinned in gate 21 refusing every Q2 key class, and
-  all checks pass locally and in CI under 1170 s and runner RAM.
+  all checks pass locally and in CI under 1170 s, with Step 1's CI memory readings under
+  runner RAM.
 - `release` stays first in `action step` and pinned by gate 21 unless Step 2 ruled
   otherwise.
 - `just check` ends with `All checks passed and the worktree is unchanged.`, and
