@@ -107,7 +107,9 @@ on the patched copy (363 and 417 s), and `search.invariant.mode=after` run by ha
 on the mutant in the old step order, and 182 s on the unchanged pass of
 `HeldSetStableUntilLeaseEnds`; that option requires `--apalache-config` and is evaluated
 separately under `.scratch/tickets/T88-apalache-invariant-mode-after.md`). On 2026-12-18
-the maintainer ruled for option F, the gate 21 pin and T88.
+the maintainer ruled for option F, the gate 21 pin and T88. In three CI runs at `2631786`
+(`50380542240`, `50380537871` and `50382698285`) the mutant then took 141, 98 and 134 s,
+and `mutants-1of4`, which it shares with seven others, 377, 277 and 396 s whole-job.
 
 ## Decision
 

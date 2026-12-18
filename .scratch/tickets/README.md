@@ -90,7 +90,7 @@ snapshot.
 | T71 | Review the distributed tracing research and decide what, if anything, to do with it | `T71-review-tracing-research.md` | T69 | none | done |
 | T72 | Take a JSON object and nothing else: every request body, and every row of a batch, refuses a positional array with 400 bad_request | `T72-object-only-bodies.md` | none | none | done |
 | T78 | Refuse non-whole-number config values in the Python double | `T78-config-whole-numbers.md` | none | none | done |
-| T81 | Catch `qm23-release-frees-other-leases` cheaply enough that its CI leg keeps a margin under the 1170 s ceiling (T67, ruled) | `T81-qm23-mutant-margin.md` | T67 | none | todo |
+| T81 | Catch `qm23-release-frees-other-leases` cheaply enough that its CI leg keeps a margin under the 1170 s ceiling (T67, ruled) | `T81-qm23-mutant-margin.md` | T67 | none | done |
 | T87 | Move the tickets under `.scratch/`: one home for every work order (decision 0036) | `T87-move-tickets-under-scratch.md` | none | none | done |
 | T88 | Evaluate `search.invariant.mode=after` through an allowlisted, receipt-hashed `--apalache-config` (T81, ruled) | `T88-apalache-invariant-mode-after.md` | T81 | none | todo |
 
