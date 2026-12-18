@@ -852,23 +852,24 @@ at 708 s (693 s in its verify step), 462 s under the 1170 s ceiling; before the 
 its shard took 720 to 1354 s. The next were `pass-5of22` (618 s), `pass-3of22` (616 s) and
 `pass-4of22` (604 s). The other mutant shards took 533, 413 and 402 s, and the join 19 s.
 
-**The ticket's Verification block**, run as written at `d7821e6` on 2026-12-16. The lines that
+**The ticket's Verification block**, run as written at `f154bee` on 2026-12-17. The lines that
 carry its result, in order:
 
 ```text
-Validated 59 pages and 60 canonical topics.
+Validated 60 pages and 61 canonical topics.
 compared 13 SVGs under docs/ with scripts/diagrams.py
 exit 0
 All checks passed and the worktree is unchanged.
 exit 0
-quint-needed: all 32 paths skipped (26 ci-exempt, 6 deferred to CI)
+quint-needed: all 2 paths skipped (2 ci-exempt, 0 deferred to CI)
 verify-quint: not owed
 exit 0
 exit 0 (must print nothing)
 ```
 
 `git status --short` printed nothing above its exit line. The only later commit quotes this
-block in this ticket, and `just check` ran again on it before the push.
+block in this ticket, and `just check` ran again on it before the push. The same block ran at
+`d7821e6` on 2026-12-16, against the run at `98acde5`, and passed.
 
 **One part on the merged scripts.** `just verify-quint-part pachinko_walk.mutants-4of4`, also at
 `d7821e6`, caught its 8 mutants and wrote a version-2 receipt with five digests. The join over
