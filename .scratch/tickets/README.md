@@ -91,7 +91,7 @@ snapshot.
 | T72 | Take a JSON object and nothing else: every request body, and every row of a batch, refuses a positional array with 400 bad_request | `T72-object-only-bodies.md` | none | none | done |
 | T78 | Refuse non-whole-number config values in the Python double | `T78-config-whole-numbers.md` | none | none | done |
 | T81 | Catch `qm23-release-frees-other-leases` cheaply enough that its CI leg keeps a margin under the 1170 s ceiling (T67, ruled) | `T81-qm23-mutant-margin.md` | T67 | none | todo |
-| T87 | Move the tickets under `.scratch/`: one home for every work order (decision 0036) | `T87-move-tickets-under-scratch.md` | none | none | todo |
+| T87 | Move the tickets under `.scratch/`: one home for every work order (decision 0036) | `T87-move-tickets-under-scratch.md` | none | none | done |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that
