@@ -762,6 +762,26 @@ context: exit `101` each, one failing test each, the one written for it.
   .scratch/tickets/T70-trace-context-propagation.md --verbose` exit `0`:
   `shell-fences: checked 1 fence across 1 in-scope file (0 done skipped)`.
 
+### Verification (at `012969c`, 2026-12-18)
+
+The block above, run with `T70_BASE=origin/quint-spec` (`2ea0c5f`), exited `0`:
+
+- `check-toolchain`, `check-docs`, `check-specs`, `analyse-specs`, `plan-spec`,
+  `check-quint`, `effects`, `test`, `test-doc-default`, `test-loadgen` and
+  `python-double`: `exit 0` each.
+- `verify-quint: not owed`, then `verify-quint: exit 0`.
+- The four `nextest PASS probe` lines: `exit 0` each.
+- `S118` to `S127`: `testing.md=0 double/tests=0` each.
+- `T60 status on base: 'done'`, `T71 status on base: 'done'`, `decision 0033 on base: exit 0`.
+- `no-opentelemetry-crates: exit 0`; both spike commits
+  `not ancestor (HEAD=1, base=1; want 1,1)`.
+- `0033 landed status line: exit 0`, `README 0033 landed text: exit 0`, and the three
+  searches for stale pending text `exit 1 (want 1)`.
+- `just check: exit 0`, `just check final line: exit 0`, `worktree clean: exit 0`,
+  `verification aggregate: exit 0`.
+
+The commit that adds this quote changes only this file.
+
 ## Open points
 
 - The specification's vocabulary, and the matching rows of `docs/project/terminology.md`,
