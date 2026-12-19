@@ -229,7 +229,13 @@ authentication, no TLS and no rate limiting: anyone who can reach the address ca
 publish into any pocket, pull any record and use any consumer id. Nothing registers an
 id, and two clients that send the same one share its lease: either can read it, extend
 it, ack or nack under it and release it, and nothing detects that
-([decision 0027](../decisions/0027-no-joining.md)). `--listen 0.0.0.0:<port>`
+([decision 0027](../decisions/0027-no-joining.md)). Per-version `trace_context` origins
+are caller-asserted on that unauthenticated surface: pachinko checks only JSON shape,
+decoded byte length and safe ASCII characters, never W3C syntax or authenticity, ignores
+inbound HTTP trace headers and emits no spans of its own
+([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)), so
+consumers must treat carried origins as untrusted inputs and avoid falling back to their
+ambient span when extraction fails. `--listen 0.0.0.0:<port>`
 opens that to the network, and the service does not warn; put it behind a proxy or a
 firewall that decides who reaches it. [HTTP API](../reference/http-api.md) lists every
 route.
@@ -240,11 +246,21 @@ Three flags bound what one request can make the service read and hold:
 `--max-body-bytes` (16 MiB) bounds any request body a route reads, refused by its `Content-Length`
 before it is read or once a body without one is read past the limit;
 `--max-batch-rows` (1,000) bounds the rows of one batch publish; and
-`--max-payload-bytes` (1 MiB) bounds each decoded payload. Each is a refusal of the
-request's shape, 413 with its own code, decided before any row applies; none is a
-capacity refusal, and a service under load makes a request wait rather than refuse it,
+`--max-payload-bytes` (1 MiB) bounds each decoded payload. Two fixed library constants
+bound optional per-version `trace_context` outside `--max-payload-bytes`:
+`MAX_TRACEPARENT_BYTES` (128 decoded bytes of printable ASCII `0x20`–`0x7E`) and
+`MAX_TRACESTATE_BYTES` (512 decoded bytes of printable ASCII `0x20`–`0x7E` and tab
+`0x09`), adding up to 640 raw trace bytes per live or shed version; trace context still
+counts toward `--max-body-bytes`
+([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)). Each is a
+refusal of the request's shape — 413 with its own code for the three flags, or 400
+`bad_request` for trace-context shape or bounds — decided before any row applies; none is
+a capacity refusal, and a service under load makes a request wait rather than refuse it,
 by the specification's `NeverRefusedForCapacity`. Nothing bounds the memory the queue
-holds across requests: a publisher within every limit can still grow it without end.
+holds across requests: a publisher within every limit can still grow it without end,
+including up to 640 raw trace bytes on each live record and each shed entry for as long as
+the entry exists. Replies on `GET /consumers/{consumer_id}/lease` are also uncapped and
+return every record the active lease holds together with its payload and trace context.
 The specification does not bound it: the maintainer closed its third open question on
 2026-11-24, and `NeverRefusedForCapacity` now says that superseded records and then dead
 letters are removed early when space must be reclaimed, and that no record is removed
@@ -279,5 +295,6 @@ See `SECURITY.md` at the repository root.
 - [Decision 0007](../decisions/0007-dependency-policy.md)
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0024](../decisions/0024-quint-studio-machine.md)
+- [Decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)
 - [Run Quint Studio](../how-to/run-quint-studio.md)
 - [HTTP API](../reference/http-api.md)

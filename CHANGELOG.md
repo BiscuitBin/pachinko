@@ -13,6 +13,27 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Changed
 
+- BREAKING: per-version optional `trace_context` carry-through follows decision 0033 and
+  `.scratch/tickets/T70-trace-context-propagation.md`, with zero new crates, zero new
+  effect traits, no OpenTelemetry dependency, no W3C syntax parser and no Quint change.
+  `TraceContext` (with fallible `TraceContext::new` enforcing `MAX_TRACEPARENT_BYTES`
+  (`128`) printable ASCII `0x20`–`0x7E` and optional `tracestate` up to
+  `MAX_TRACESTATE_BYTES` (`512`) printable ASCII `0x20`–`0x7E` plus tab `0x09`),
+  `TraceContextError` (`EmptyTraceparent`, `TraceparentTooLong`,
+  `InvalidTraceparentChar`, `TracestateTooLong`, `InvalidTracestateChar`),
+  `MAX_TRACEPARENT_BYTES`, `MAX_TRACESTATE_BYTES` and `Version` (`rank`, `payload`,
+  `trace_context`) are exported at the crate root. `Publication`, `HeldRecord`,
+  `MarkedRecord`, `records::RecordView`, `records::RecordStatus::Held`,
+  `testing::SupersededRecord` and `testing::DeadLetter` replace flat `rank` and `payload`
+  fields with one nested `pub version: Version` field, and `records::PocketRecords`
+  (`insert_queued`, `supersede -> Option<Version>`, `defer_behind_held`) takes and
+  returns `Version` with no default bodies; `testing::check_contract` assigns distinct
+  contexts per `(key, rank)` and checks full versions across every transition.
+  `docs/specs/pachinko.allium` states payload bytes and optional trace context as one
+  opaque unit with no new fields or refusals, `double/` adds frozen `TraceContext` and
+  required keyword-only `trace_context`/`held_trace_context` fields, `HeldCopiesAgree`
+  compares both payload and trace context in Rust and Python, and scenarios `S118`–`S127`
+  raise the catalog to `125` scenarios (`29` `wire`).
 - BREAKING: record-name validation, `PublishError::InvalidRecordName`,
   `PublishError::EqualRank::pocket_key` and `pocket_key` on `Queue::ack` and
   `Queue::nack` follow decision 0030 and `tickets/T60-record-names-and-put-route.md`.
@@ -318,6 +339,22 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Added
 
+- Optional per-version JSON `trace_context` (`traceparent` 1–128 decoded bytes printable
+  ASCII `0x20`–`0x7E`, optional non-null `tracestate` 0–512 decoded bytes printable ASCII
+  `0x20`–`0x7E` and tab `0x09`) on `PUT /records/{*name}` and `POST /records` rows,
+  returned flat on `POST /consumers/{consumer_id}/pull` and uncapped
+  `GET /consumers/{consumer_id}/lease` (omitting absent `tracestate`, never `null`, so a
+  returned `trace_context` can be re-published unchanged), with zero new crates, no
+  OpenTelemetry dependency and no service spans (decision 0033 and
+  `.scratch/tickets/T70-trace-context-propagation.md`). Nested `trace_context` shape
+  errors (non-object/array, missing or non-string `traceparent`, explicit
+  `"tracestate": null`, unknown or duplicate keys) answer 400 `bad_request` at
+  deserialization (naming `records[n]` in a batch); decoded byte-length and ASCII bounds
+  run in a separate pass after 413 `payload_too_large`, answering 400 `bad_request`
+  (naming the first failing row `row N:` in a batch) and leaving the batch unapplied.
+  Inbound HTTP `traceparent`, `tracestate` and `baggage` headers are ignored;
+  `crates/pachinko/tests/trace_context.rs` pins wire scenarios `S118`–`S125` (`29` wire
+  scenarios) and `loadgen` carries a traced pull-reply unit fixture.
 - An Apache-2.0 service, `pachinko`, that writes its name and the library version.
 - `pachinko serve`: an HTTP/1.1 JSON API over one owner task holding the queue, with
   single-record publish, pull and the lease read, and `GET /healthz`; six flags for the listen address and the specification's five config

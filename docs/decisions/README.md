@@ -125,8 +125,8 @@ of both `quint-part` and `quint`, with helper unit tests under gate 21 (T67, rul
 Decision 0033 records carrying optional per-version `trace_context` (`traceparent` 1 to
 128 bytes of printable ASCII, optional `tracestate` 0 to 512 bytes of printable ASCII
 and tab) untouched as one opaque unit with `payload`, with no W3C syntax check, no Quint
-model change, no service-side spans and no OpenTelemetry dependency; accepted, not yet
-implemented (T71, ruled 2026-12-18; landed by T70).
+model change, no service-side spans and no OpenTelemetry dependency; accepted, landed by
+T70 on 2026-12-18 (ruled 2026-12-18 under T71).
 Decision 0036 records moving `tickets/` to `.scratch/tickets/` so every work order shares
 one home under `.scratch/`, keeping tool scope unchanged and amending decision 0028's
 sentence on the `shell-fences` hook's scope (T87, ruled 2026-12-17).

@@ -96,7 +96,18 @@ effect traits `clock::Clock` and `lease_ids::LeaseIds` beside their fakes
 [Architecture](../explanation/architecture.md#the-library) lists what each surface holds.
 `pachinko`'s public API is `run`.
 
-`publish` takes a `Publication` and names no publisher. Before checking ranks or reading
+`publish` takes a `Publication` carrying a `Version` (`rank`, `payload`, and optional
+`trace_context`) and names no publisher. `TraceContext::new` validates the fixed decoded
+byte bounds and ASCII character ranges (`MAX_TRACEPARENT_BYTES`, 128 bytes of printable
+ASCII `0x20`–`0x7E`; optional `tracestate` up to `MAX_TRACESTATE_BYTES`, 512 bytes of
+printable ASCII `0x20`–`0x7E` and tab `0x09`) without parsing W3C syntax, returning a
+`thiserror` `TraceContextError` on failure; `Version` travels as one nested `version`
+field on `Publication`, `HeldRecord`, `MarkedRecord`, `records::RecordView`,
+`records::RecordStatus::Held`, `testing::SupersededRecord` and `testing::DeadLetter`,
+and `records::PocketRecords` takes and returns `Version` (`supersede` returning the full
+losing `Version`) with no default method bodies that could drop a context, adding no new
+effect trait ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)).
+Before checking ranks or reading
 the clock, `publish` validates the pair `(pocket_key, record_key)` against the
 specification's record-name rules ([decision 0030](../decisions/0030-record-names-and-put-route.md))
 and refuses an invalid name with `PublishError::InvalidRecordName { pocket_key, record_key }`
@@ -117,7 +128,7 @@ the held record and return the lease's new `expires_at`, a `Timestamp`, for a fi
 mark and a repeat alike; the other mark is refused with
 `MarkConflict { pocket_key, record_key }`. The record stays
 held, and `lease_view` exposes the active lease's `lease_id` beside its pocket key,
-expiry and each held record's `Mark` in a `MarkedRecord`, until the lease ends. `renew`
+expiry and each held record's `Version` and `Mark` in a `MarkedRecord`, until the lease ends. `renew`
 also returns the lease's new `expires_at`, a `Timestamp`. `release` returns a pair of
 `PocketFate`, `Queued` or `Idle`, and the ended lease's `LeaseId`; the ended `Lease`
 itself is not returned there, though a lapse still puts ended `Lease`s in `TickReport`.
@@ -143,3 +154,4 @@ divan, the library's benchmark harness, is a development dependency only.
 - [Testing](testing.md)
 - [Purpose and scope](../project/purpose-and-scope.md)
 - [Decision 0013: The API reference on GitHub Pages](../decisions/0013-api-reference-on-github-pages.md)
+- [Decision 0033: Distributed tracing: carry per-version trace context untouched, no service spans](../decisions/0033-distributed-tracing-context-propagation.md)

@@ -21,7 +21,7 @@ just python-double
 
 The recipe checks that pixi's Python is 3.14 or newer, then runs the `unittest` suite
 under `tests/`. It runs `python -B`, so it writes no `__pycache__/`. It prints the number
-of tests run. The suite holds a tagged test for each of the 115 scenarios in the
+of tests run. The suite holds a tagged test for each of the 125 scenarios in the
 [catalog](../docs/reference/testing.md#scenario-catalog), a positive control for each of
 the 48 invariants, and the walkthrough at the end of this page, which
 `tests/test_guide.py` runs as doctests. `tests/test_coverage.py`, which runs last, fails
@@ -97,11 +97,11 @@ them. `tests/test_interface.py` pins each namespace's list of names.
 
 | Namespace | What it is for | Names |
 | --- | --- | --- |
-| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
+| `pachinko_double` | What a reader drives: the queue, its config and what it answers | `Queue`, `Config`, `TraceContext`, `PublishOutcome`, `PocketFate`, `Batch`, `NoPocketAvailable`, `NothingClaimed`, `TickReport`, `LeaseView`, `HeldRecordView`, `Snapshot` |
 | `pachinko_double.harness` | What a test builds a queue with and checks its state by | `Clock`, `LeaseIds`, `FakeClock`, `SequentialLeaseIds`, `check`, `Violation`, `ConfigValues` |
 | `pachinko_double.exceptions` | What the specification refuses, which a caller is meant to catch | `Refusal`, `ConfigRefused`, `RankOutOfRange`, `InvalidRecordName`, `EqualRank`, `PullRefused`, `LeaseNotActive`, `LeaseNotYours`, `RecordNotHeld`, `MarkConflict`, `ReleaseRefused` |
 | `pachinko_double.exceptions` | What means the double itself is wrong | `Defect`, `GuardOverlap`, `InvariantsBroken` |
-| `pachinko_double.model` | The entities, their enums and the durations | `Pocket`, `Record`, `Lease`, `Mark`, `MINUTE` and the rest of `model.py` |
+| `pachinko_double.model` | The entities, their enums and the durations | `Pocket`, `Record`, `Lease`, `TraceContext`, `Mark`, `MINUTE` and the rest of `model.py` |
 
 A namespace only re-exports: each name is defined in its own module, such as
 `refusals.py` or `effects.py`, and the tests import it from there. The rule modules are not listed at the top level;
@@ -134,15 +134,17 @@ classDiagram
         key: str
         rank: int
         payload: bytes
+        trace_context: TraceContext | None
         position: int
         status: RecordStatus
         held_rank: int
         held_payload: bytes
+        held_trace_context: TraceContext | None
         mark: Mark
         nacked_at: Timestamp
         deferred_position: int
     }
-    note for Record "held_rank, held_payload and mark: exactly while held.<br/>nacked_at and deferred_position: only while held."
+    note for Record "held_rank, held_payload and mark: exactly while held.<br/>held_trace_context, nacked_at and deferred_position: only while held."
     class Lease {
         id: int
         pocket: str
@@ -158,6 +160,7 @@ classDiagram
         key: str
         rank: int
         payload: bytes
+        trace_context: TraceContext | None
         reason: ShedReason
         shed_at: Timestamp
         expires_at: Timestamp
@@ -167,6 +170,7 @@ classDiagram
         key: str
         rank: int
         payload: bytes
+        trace_context: TraceContext | None
         nacked_by: str
         nacked_at: Timestamp
         expires_at: Timestamp
@@ -245,9 +249,10 @@ stateDiagram-v2
 A record. A thin edge is an action or a publish, a thick edge is the `Freed` that the
 lease's end sends, and a dotted edge is a version shed into one of the two queues, which
 `tick()` drains. Every thick edge back to `queued` clears `held_rank`, `held_payload`,
-`mark`, `nacked_at` and `deferred_position`. While held, `DeferBehindHeldVersion` sets
-`deferred_position`, `Supersede` replaces the deferred version and `DropStalePublish`
-leaves the record as it is; the held version and its mark never change. A record
+`held_trace_context`, `mark`, `nacked_at` and `deferred_position`. While held,
+`DeferBehindHeldVersion` sets `deferred_position`, `Supersede` replaces the deferred
+version (including its `trace_context`, `None` included) and `DropStalePublish` leaves
+the record as it is; the held version and its mark never change. A record
 outlasts its lease unless it is one of `pocket.ending_records`: held, marked acked or
 nacked, with nothing deferred.
 
