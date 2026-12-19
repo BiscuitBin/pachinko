@@ -615,13 +615,103 @@ exit "$fail"
 
 ## Hand-back notes
 
+A remote Gemini builder (`gemini-4-neon-xhigh`, Antigravity) wrote steps 4 to 6. The
+manager (Claude Code) ran every gate quoted here locally, committed step 3, ran the
+reviews and wrote these notes.
+
+### Step 0: baseline (at `0f88174`, 2026-12-18)
+
+- `T70_BASE=origin/quint-spec` at `0f88174`, holding `T60` (`done`), `T71` (`done`) and
+  Decision `0033`.
+- With `PATH="$HOME/.cargo/bin:$PATH"`: `just initialize`, `just install-allium` and
+  `just check-toolchain` exit `0`. `just check` on the untouched worktree exit `0`, last
+  line `All checks passed and the worktree is unchanged.`
+
+### Step 1: the specification trial (at `0f88174` with uncommitted changes, 2026-12-18)
+
+The one-unit form passed, so step 1's conditional Stop did not apply. With the final
+wording, `just check-specs`, `just analyse-specs`, `just check-quint`,
+`just python-double` and `just plan-spec pachinko` exit `0`. The plan differs from the
+base's only in source offsets: 285 obligations before and after.
+
+### Checkpoint T70-1 (2026-12-18)
+
+Codex Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses, on the trial and
+the API proposal. Triage by a separate Claude Code subagent:
+`ai_tmp/review/T70-1/verdicts.md`. 21 findings in 12 entries, 10 valid and 2 invalid.
+
+| Entry | Verdict | Outcome |
+| --- | --- | --- |
+| E1 constructor callers outside Files touched | valid, high | four files added by ruling 4 |
+| E2 "until it decays" contradicts `NeverRefusedForCapacity` | valid, medium | "for as long as the entry exists" |
+| E3 a contract with `None` everywhere hides a dropped context | valid, medium | distinct contexts in `records/contract.rs` |
+| E4 the vocabulary named a storage layout | valid, low | removed |
+| E5 doctests, and a stale `RcRecords` signature | valid, low | done in step 5 |
+| E6 which copy a winner replaces | valid, low | reworded |
+| E7 two more specification places | valid, low | ruling 1 |
+| E8 the wire helper's path | valid, low | ruling 4 |
+| E9 `held_payload` named on a batch | valid, low | reworded |
+| E10 keep the payload-only Python control | valid, low | both controls kept |
+| E11 "only its rank and payload change" | invalid | base text; the next sentence gives the position |
+| E12 shape errors and `Debug` echo values | invalid | as every existing field does, and nothing logs them |
+
+All four reviews and the triage preferred a nested `Version` to the builder's flat fields.
+A high finding was valid, so a second round ran over the fixes (Sol and Astra, both lenses
+in one brief): `ai_tmp/review/T70-1-2/verdicts.md`. Nothing high. Accepted inline: required
+Python fields must be keyword-only, `dataclasses.replace` keeps an old context silently,
+the sentence on a first publish, the doctest list, and the vocabulary point under Open
+points. Sol repeated E11; the triage verdict stands and Astra agreed with it.
+
+### Step 2: Stop 1 rulings (maintainer, 2026-12-18)
+
+Put by the manager through the question dialog, with a page of diagrams.
+
+- **Wording.** "Adopt, all five places (Recommended)": `Payload`, `Publishing` and
+  `Consuming`, and also the `Excludes` list and the `HeldCopiesAgree` comment.
+- **Rust API.** "Nested Version (Recommended)": one `version: Version` in all seven
+  carriers; the JSON replies stay flat.
+- **Messages.** "Both as drafted (Recommended)": the five `TraceContextError` messages and
+  the sentence in `configuration.md`.
+- **Extra files.** "Allow all of them (Recommended)": in `crates/libpachinko`,
+  `benches/workloads.rs`, `tests/queue/identity.rs`, `src/error.rs` and
+  `src/queue/settle.rs`; `docs/project/terminology.md`; in `double/tests`, `fixtures.py`,
+  `test_ack_nack.py`, `test_decay.py`, `test_inspection.py` and `test_queue.py`; and
+  `crates/pachinko/src/http/trace_context.rs` for the wire helper.
+
+### Step 4: red first (at `75ba24c`, 2026-12-18)
+
+- `just python-double`: exit `1`, `Ran 362 tests`, `FAILED (failures=5, errors=12)`, the
+  errors being the missing `TraceContext`.
+- `cargo test -p libpachinko --test queue`: does not compile, 53 errors (`TraceContext`,
+  `Version` and the `version` field do not exist).
+- `cargo test -p pachinko --test trace_context`: `0 passed; 14 failed`, the service
+  answering `400` with ``unknown field `trace_context` ``.
+- `just test-loadgen`: exit `0`, as the ticket expects of that fixture.
+- New catalog rows `S118` to `S127`; `SCENARIO_COUNT` is `125`.
+
+### Steps 5 and 6: green (at `11ada5b`, 2026-12-18)
+
+- `just check` exit `0`, last line `All checks passed and the worktree is unchanged.`
+- `just python-double`, `just test-loadgen`, `just check-specs` and `just analyse-specs`
+  exit `0`; the plan holds the same obligations as the base.
+- `just quint-needed branch origin/quint-spec`: `verify-quint=false`, so no local
+  `just verify-quint` is owed.
+- The `RcRecords` `compile_fail` example was checked by hand with `Arc` in place of `Rc`:
+  it then compiles (`Test compiled successfully, but it's marked compile_fail`), so
+  `Send + Sync` is the only reason it fails. The file was restored.
+- `Cargo.toml`, `Cargo.lock` and `quint/` are unchanged.
+
+### Step 7: closing candidate (2026-12-18)
+
+- `origin/quint-spec` fetched and still at `0f88174`, so there was nothing to merge;
+  `spike/t69-trace-propagation` fetched at `46b28f1` and never merged.
+- While `status: todo`, `.pixi/envs/default/bin/prek run shell-fences --files
+  .scratch/tickets/T70-trace-context-propagation.md --verbose` printed
+  `shell-fences: checked 1 fence across 1 in-scope file (0 done skipped)`.
+
 ## Open points
 
-- **One-unit specification wording:** trialled at step 1 against `just check-specs`,
-  `just analyse-specs` and `just plan-spec pachinko`, reviewed at `T70-1`, and confirmed
-  at step 2 (stopping at step 1 if the one-unit form fails or requires a new field).
-- **`libpachinko` `TraceContext` and `Version` public API shape (`K15`–`K17`):** fallible
-  `TraceContext` constructor enforcing the 128/512-byte ASCII bounds in `crates/libpachinko`
-  (recommended) plus `Version` struct shape, reviewed at `T70-1` and confirmed at step 2.
-- **`400 bad_request` wire messages and optional `docs/reference/configuration.md`
-  fixed-constants note:** confirmed at step 2.
+- The specification's vocabulary, and the matching rows of `docs/project/terminology.md`,
+  say a superseded record and a dead letter are kept visible "until it decays", while
+  `NeverRefusedForCapacity` allows earlier removal. That text predates this ticket and early
+  reclamation is not built, so it is left for whoever builds it (`T70-1`, round 2).
