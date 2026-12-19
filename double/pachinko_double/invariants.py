@@ -199,8 +199,12 @@ def _deferred_arrived_after_held(s: Snapshot) -> Iterator[str]:
 @invariant("HeldCopiesAgree")
 def _held_copies_agree(s: Snapshot) -> Iterator[str]:
     for r in s.records:
-        if r.status is RecordStatus.HELD and r.deferred_position is None and r.held_payload != r.payload:
-            yield f"record {r.pocket!r}/{r.key!r} defers nothing but its two payloads differ"
+        if (
+            r.status is RecordStatus.HELD
+            and r.deferred_position is None
+            and (r.held_payload != r.payload or r.held_trace_context != r.trace_context)
+        ):
+            yield f"record {r.pocket!r}/{r.key!r} defers nothing but its held and latest content differ"
 
 
 # SupersededRecord, DeadLetter and Lease ----------------------------------

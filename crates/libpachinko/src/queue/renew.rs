@@ -33,7 +33,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{PullOutcome, Timestamp};
     /// # use libpachinko::{lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
     /// # };
     /// let clock = FakeClock::new(Timestamp::from_millis(0));
     /// let mut config = Config::default();
@@ -41,7 +41,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// # let ids = CountingLeaseIds::default();
     /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None))).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
     /// clock.advance(Duration::from_millis(6));
     /// assert_eq!(queue.renew(&c, lease), Ok(Timestamp::from_millis(16)));
@@ -75,12 +75,12 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{LeaseActionError, PocketFate, PullOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
     /// # };
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None))).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
     /// assert_eq!(queue.release(&c, lease), Ok((PocketFate::Queued, lease)));
     /// assert_eq!(queue.release(&c, lease), Err(LeaseActionError::LeaseNotActive(lease)));
@@ -132,8 +132,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
                 EndedVersion::Superseded(held) => self.shed.keep(SupersededRecord {
                     pocket_key: lease.pocket_key.clone(),
                     key: held.key,
-                    rank: held.rank,
-                    payload: held.payload,
+                    version: held.version,
                     reason: ShedReason::Superseded,
                     shed_at: ended_at,
                     expires_at: ended_at + self.config.superseded_ttl,
@@ -142,8 +141,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
                     self.shed.keep_dead_letter(DeadLetter {
                         pocket_key: lease.pocket_key.clone(),
                         key: held.key,
-                        rank: held.rank,
-                        payload: held.payload,
+                        version: held.version,
                         nacked_by: lease.consumer_id.clone(),
                         nacked_at,
                         expires_at: ended_at + self.config.dead_letter_ttl,
@@ -182,11 +180,19 @@ mod tests {
 
     use crate::clock::FakeClock;
     use crate::config::Config;
-    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
+    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey, Version};
     use crate::lease_ids::CountingLeaseIds;
     use crate::queue::{LeaseStatus, PocketFate, Publication, PullOutcome, Queue};
     use crate::records::MemoryRecords;
     use crate::timestamp::Timestamp;
+
+    fn publication(pocket: &str, key: &str) -> Publication {
+        Publication::new(
+            PocketKey::new(pocket),
+            RecordKey::new(key),
+            Version::new(Rank::new(1), Payload::default(), None),
+        )
+    }
 
     #[test]
     fn the_expiry_index_holds_one_entry_per_lease_after_each_extension() {
@@ -198,13 +204,7 @@ mod tests {
         let mut queue: Queue<MemoryRecords, _, _> =
             Queue::new(config, clock.clone(), CountingLeaseIds::default()).unwrap();
         let c = ConsumerId::new("c");
-        let publication = Publication::new(
-            PocketKey::new("pk"),
-            RecordKey::new("k"),
-            Rank::new(1),
-            Payload::default(),
-        );
-        queue.publish(publication).unwrap();
+        queue.publish(publication("pk", "k")).unwrap();
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 10) else {
             panic!("expected a batch")
         };
@@ -235,13 +235,7 @@ mod tests {
         .unwrap();
         let (c1, c2) = (ConsumerId::new("c1"), ConsumerId::new("c2"));
         for pocket in ["a", "b"] {
-            let publication = Publication::new(
-                PocketKey::new(pocket),
-                RecordKey::new("k"),
-                Rank::new(1),
-                Payload::default(),
-            );
-            queue.publish(publication).unwrap();
+            queue.publish(publication(pocket, "k")).unwrap();
         }
         let mut claim = |consumer| match queue.pull(consumer, 10) {
             Ok(PullOutcome::Batch { lease, .. }) => lease,
@@ -271,14 +265,7 @@ mod tests {
         .unwrap();
         let c = ConsumerId::new("c");
         for key in ["a1", "a2"] {
-            queue
-                .publish(Publication::new(
-                    PocketKey::new("pk"),
-                    RecordKey::new(key),
-                    Rank::new(1),
-                    Payload::default(),
-                ))
-                .unwrap();
+            queue.publish(publication("pk", key)).unwrap();
         }
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else {
             panic!("expected a batch")
@@ -313,14 +300,7 @@ mod tests {
         )
         .unwrap();
         let c = ConsumerId::new("c");
-        queue
-            .publish(Publication::new(
-                PocketKey::new("pk"),
-                RecordKey::new("k"),
-                Rank::new(1),
-                Payload::default(),
-            ))
-            .unwrap();
+        queue.publish(publication("pk", "k")).unwrap();
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else {
             panic!("expected a batch")
         };

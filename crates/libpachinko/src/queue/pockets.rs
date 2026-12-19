@@ -9,7 +9,7 @@ use super::types::{
     PocketFate, PocketStatus, Publication, PublishOutcome, ShedReason, SupersededRecord,
 };
 use crate::error::PublishError;
-use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, PocketKey, Rank, RecordKey};
+use crate::ids::{HeldRecord, Mark, MarkedRecord, PocketKey, RecordKey, Version};
 use crate::records::{EndedVersion, PocketRecords, Position, RecordStatus};
 use crate::timestamp::Timestamp;
 
@@ -23,7 +23,7 @@ pub(super) struct Pocket<R> {
     pub(super) records: R,
 }
 
-/// When a payload is shed and when it decays.
+/// When a version is shed and when it decays.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Stamp {
     pub(super) shed_at: Timestamp,
@@ -101,14 +101,13 @@ impl<R: PocketRecords> Pockets<R> {
         let Publication {
             pocket_key,
             record_key,
-            rank,
-            payload,
+            version,
         } = publication;
         let Some(pocket) = self.by_key.get_mut(&pocket_key) else {
-            self.create(pocket_key, record_key, rank, payload);
+            self.create(pocket_key, record_key, version);
             return Ok((PublishOutcome::Created, None));
         };
-        let arrival = (record_key, rank, payload);
+        let arrival = (record_key, version);
         let (outcome, shed) = raise(pocket, &mut self.next_position, &pocket_key, arrival, stamp)?;
         // Exhaustive, so a new outcome must say whether it touches its pocket: only
         // a rule that adds or raises a record does (a stale publish does not).
@@ -129,17 +128,11 @@ impl<R: PocketRecords> Pockets<R> {
 
     /// `PublishIntoNewPocket`: the pocket takes `next_position` and its record the
     /// one after.
-    fn create(
-        &mut self,
-        pocket_key: PocketKey,
-        record_key: RecordKey,
-        rank: Rank,
-        payload: Payload,
-    ) {
+    fn create(&mut self, pocket_key: PocketKey, record_key: RecordKey, version: Version) {
         let pocket_position = take_position(&mut self.next_position);
         let record_position = take_position(&mut self.next_position);
         let mut records = R::default();
-        records.insert_queued(record_key, rank, payload, record_position);
+        records.insert_queued(record_key, version, record_position);
         self.order.insert((pocket_position, pocket_key.clone()));
         let pocket = Pocket {
             status: PocketStatus::Queued,
@@ -304,25 +297,23 @@ fn raise<R: PocketRecords>(
     pocket: &mut Pocket<R>,
     next_position: &mut Position,
     pocket_key: &PocketKey,
-    (record_key, rank, payload): (RecordKey, Rank, Payload),
+    (record_key, version): (RecordKey, Version),
     mut stamp: impl FnMut() -> Stamp,
 ) -> Result<(PublishOutcome, Option<SupersededRecord>), PublishError> {
     let Some(stored) = pocket.records.lookup(&record_key) else {
         let position = take_position(next_position);
-        pocket
-            .records
-            .insert_queued(record_key, rank, payload, position);
+        pocket.records.insert_queued(record_key, version, position);
         return Ok((PublishOutcome::NewKey, None));
     };
-    if rank == stored.rank {
+    if version.rank == stored.version.rank {
         return Err(PublishError::EqualRank {
             pocket_key: pocket_key.clone(),
             key: record_key,
-            rank,
+            rank: version.rank,
         });
     }
-    if rank < stored.rank {
-        let stale = (record_key, rank, payload);
+    if version.rank < stored.version.rank {
+        let stale = (record_key, version);
         let shed = shed(pocket_key, stale, ShedReason::Stale, stamp());
         return Ok((PublishOutcome::Stale, Some(shed)));
     }
@@ -334,15 +325,15 @@ fn raise<R: PocketRecords>(
         let position = take_position(next_position);
         pocket
             .records
-            .defer_behind_held(&record_key, rank, payload, position);
+            .defer_behind_held(&record_key, version, position);
         return Ok((PublishOutcome::Superseded, None));
     }
     let current = stamp();
-    let loser = pocket.records.supersede(&record_key, rank, payload);
-    let shed = loser.map(|(rank, payload)| {
+    let loser = pocket.records.supersede(&record_key, version);
+    let shed = loser.map(|loser_version| {
         shed(
             pocket_key,
-            (record_key, rank, payload),
+            (record_key, loser_version),
             ShedReason::Superseded,
             current,
         )
@@ -353,15 +344,14 @@ fn raise<R: PocketRecords>(
 /// The superseded record a `Supersede` or `DropStalePublish` sheds.
 fn shed(
     pocket_key: &PocketKey,
-    (key, rank, payload): (RecordKey, Rank, Payload),
+    (key, version): (RecordKey, Version),
     reason: ShedReason,
     stamp: Stamp,
 ) -> SupersededRecord {
     SupersededRecord {
         pocket_key: pocket_key.clone(),
         key,
-        rank,
-        payload,
+        version,
         reason,
         shed_at: stamp.shed_at,
         expires_at: stamp.expires_at,

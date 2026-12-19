@@ -25,7 +25,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use libpachinko::{
     ConsumerId, HeldRecord, LeaseActionError, LeaseId, Payload, PocketKey, Publication,
-    PublishError, PublishOutcome, PullError, PullOutcome, Rank, RecordKey,
+    PublishError, PublishOutcome, PullError, PullOutcome, Rank, RecordKey, Version,
 };
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{DeserializeOwned, Deserializer, MapAccess, Visitor};
@@ -39,6 +39,7 @@ mod batch;
 mod lease_read;
 mod leases;
 mod record_name;
+mod trace_context;
 
 /// What every handler shares: the handle to the queue's owner, the readiness
 /// `GET /readyz` reports and the request-shape limits.
@@ -450,6 +451,8 @@ struct PublishBody {
     rank: i64,
     /// The payload bytes, base64 with the standard alphabet and padding.
     payload: String,
+    #[serde(default)]
+    trace_context: Option<JsonObject<trace_context::WireTraceContext>>,
 }
 
 /// The body of `POST /consumers/{consumer_id}/pull`.
@@ -471,14 +474,20 @@ struct RecordReply {
     record_key: String,
     rank: i64,
     payload: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_context: Option<trace_context::TraceContextReply>,
 }
 
 impl From<HeldRecord> for RecordReply {
     fn from(record: HeldRecord) -> Self {
         Self {
             record_key: record.key.as_str().to_owned(),
-            rank: record.rank.get(),
-            payload: STANDARD.encode(record.payload.as_ref()),
+            rank: record.version.rank.get(),
+            payload: STANDARD.encode(record.version.payload.as_ref()),
+            trace_context: record
+                .version
+                .trace_context
+                .map(trace_context::TraceContextReply::from),
         }
     }
 }
@@ -565,20 +574,22 @@ async fn readyz(State(state): State<AppState>) -> Result<StatusCode, Refusal> {
 }
 
 /// `PUT /records/{*name}`: 200 with the outcome, after validating the body, raw
-/// URI record name and decoded payload (decision 0030). `PUT /records/` routes
-/// here so it runs the body checks first and then always answers 400
-/// `bad_request`, never 200.
+/// URI record name, decoded payload and optional `trace_context` (decisions 0030
+/// and 0033). `PUT /records/` routes here so it runs the body checks first and
+/// then always answers 400 `bad_request`, never 200.
 async fn publish(
     State(state): State<AppState>,
     uri: Uri,
     BoundedJson(body): BoundedJson<PublishBody>,
 ) -> Result<Json<PublishReply>, Refusal> {
     let (pocket_key, record_key) = record_name::parse_put_record_name(uri.path())?;
+    let payload = within(1, payload(&body.payload)?, state.limits.payload_bytes)?;
+    let trace = trace_context::parse(body.trace_context)
+        .map_err(|error| Refusal::BadRequest(error.to_string()))?;
     let publication = Publication::new(
         pocket_key,
         record_key,
-        Rank::new(body.rank),
-        within(1, payload(&body.payload)?, state.limits.payload_bytes)?,
+        Version::new(Rank::new(body.rank), payload, trace),
     );
     let outcome = state
         .queue

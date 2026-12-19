@@ -21,10 +21,10 @@ smallest position first, which is the order a pull handed them out in. S090
 pins it (spec note N23).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .inspection import Snapshot
-from .model import Mark, Timestamp
+from .model import Mark, Timestamp, TraceContext
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,7 @@ class HeldRecordView:
     held_rank: int
     held_payload: bytes
     mark: Mark
+    held_trace_context: TraceContext | None = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -61,5 +62,13 @@ def lease_view(state: Snapshot, consumer_id: str) -> LeaseView | None:
     records = []
     for record in held:
         assert record.held_rank is not None and record.held_payload is not None and record.mark is not None
-        records.append(HeldRecordView(record.key, record.held_rank, record.held_payload, record.mark))
+        records.append(
+            HeldRecordView(
+                record.key,
+                record.held_rank,
+                record.held_payload,
+                record.mark,
+                held_trace_context=record.held_trace_context,
+            )
+        )
     return LeaseView(lease.id, lease.pocket, lease.expires_at, tuple(records))

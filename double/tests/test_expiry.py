@@ -435,7 +435,7 @@ class ExpiryRulesTest(unittest.TestCase):
         self.assertEqual(
             (requeued.status, requeued.position), (RecordStatus.QUEUED, arrival), "queued at its arrival position"
         )
-        letter = DeadLetter("a", "a1", 1, b"a1", "c1", T0, at(TTL) + DEAD_LETTER_TTL)
+        letter = DeadLetter("a", "a1", 1, b"a1", "c1", T0, at(TTL) + DEAD_LETTER_TTL, trace_context=None)
         self.assertEqual(queue.snapshot().dead_letters, (letter,), "dead-lettered at the lapse")
         again = batch(queue, "c2", 10)
         self.assertEqual(again.pocket, "a")
@@ -578,7 +578,7 @@ class ParkedTest(unittest.TestCase):
         state = queue.snapshot()
         self.assertEqual(pocket_order(state), ["b"])
         self.assertEqual(state.next_position, before.next_position)
-        stale = SupersededRecord("a", "a1", 0, b"x", ShedReason.STALE, now, now + SUPERSEDED_TTL)
+        stale = SupersededRecord("a", "a1", 0, b"x", ShedReason.STALE, now, now + SUPERSEDED_TTL, trace_context=None)
         self.assertEqual(state.superseded, (stale,), "the arrival is recorded as stale")
         self.assertEqual(check(state), ())
 

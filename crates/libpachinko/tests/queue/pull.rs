@@ -10,7 +10,7 @@ use libpachinko::records::{MemoryRecords, RecordStatus};
 use libpachinko::testing::PocketStatus;
 use libpachinko::{
     LeaseId, LeaseIdError, LeaseStatus, Mark, Payload, PocketKey, Publication, PullError,
-    PullOutcome, Queue, Rank, RecordKey, Timestamp,
+    PullOutcome, Queue, Rank, RecordKey, Timestamp, Version,
 };
 
 use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys, marked_keys};
@@ -64,15 +64,17 @@ fn a_pull_claims_the_front_pocket_leases_it_and_holds_the_batch() {
     assert_eq!(batch.pocket_key.as_str(), "pk");
     assert_eq!(batch.expires_at, now + LEASE_TTL);
     assert_eq!(keys(&batch.records), ["r0", "r1"]);
-    assert_eq!(batch.records[0].payload, Payload::from(b"r0".as_slice()));
+    assert_eq!(
+        batch.records[0].version.payload,
+        Payload::from(b"r0".as_slice())
+    );
     assert_eq!(fixture.pocket("pk").status, PocketStatus::Leased);
     assert_eq!(fixture.order().len(), 0);
     let record = fixture.record("pk", "r0");
     assert_eq!(
         record.status,
         RecordStatus::Held {
-            rank: Rank::new(1),
-            payload: Payload::from(b"r0".as_slice()),
+            version: Version::new(Rank::new(1), Payload::from(b"r0".as_slice()), None),
             mark: Mark::Unsettled,
             nacked_at: None,
             deferred_position: None,
@@ -366,7 +368,7 @@ fn a_held_record_is_not_handed_out_again_under_the_same_lease() {
     assert_eq!(keys(&second.records), ["r1"]);
     assert_eq!(fixture.pull("c1", 10).records.len(), 0);
     let view = fixture.lease_view("c1").unwrap();
-    assert_eq!(view.records[0].rank, Rank::new(1));
+    assert_eq!(view.records[0].version.rank, Rank::new(1));
 }
 
 // scenario: S038
@@ -453,8 +455,11 @@ fn every_lease_is_granted_before_it_expires() {
 fn a_held_version_is_never_newer_than_the_record() {
     let fixture = leases_in_play();
     let record = fixture.record("x", "a");
-    assert_eq!(record.rank, Rank::new(5));
-    assert!(matches!(record.status, RecordStatus::Held { rank, .. } if rank == Rank::new(1)));
+    assert_eq!(record.version.rank, Rank::new(5));
+    assert!(matches!(
+        record.status,
+        RecordStatus::Held { ref version, .. } if version.rank == Rank::new(1)
+    ));
     invariants::held_version_not_newer(&fixture.snapshot());
 }
 
@@ -631,8 +636,7 @@ fn publish_into<C: Clock, L: LeaseIds>(
     let publication = Publication::new(
         PocketKey::new(pocket_key),
         RecordKey::new(key),
-        Rank::new(1),
-        Payload::default(),
+        Version::new(Rank::new(1), Payload::default(), None),
     );
     queue.publish(publication).unwrap();
 }
@@ -1112,47 +1116,40 @@ fn lease_ids_below_last_catches_an_id_above_last() {
 fn both_pull_rules_project_trace_context_identically_and_ack_consumes_it() {
     use crate::fixture::{trace_ctx, version};
 
-    let ctx_full = trace_ctx(
+    let full = trace_ctx(
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-        Some("vendor=1\tk=v"),
+        Some("v=1\tk=v"),
     );
-    let ctx_no_state = trace_ctx("not-a-w3c-traceparent", None);
+    let bare = trace_ctx("not-a-w3c-traceparent", None);
     let mut fixture = Fixture::new();
-    fixture
-        .publish_version("pk", "r0", version(1, "v0", Some(ctx_full.clone())))
-        .unwrap();
-    fixture
-        .publish_version("pk", "r1", version(2, "v1", Some(ctx_no_state.clone())))
-        .unwrap();
-    fixture
-        .publish_version("pk", "r2", version(3, "v2", None))
-        .unwrap();
+    for (k, r, p, c) in [
+        ("r0", 1, "v0", Some(full.clone())),
+        ("r1", 2, "v1", Some(bare.clone())),
+        ("r2", 3, "v2", None),
+    ] {
+        fixture.publish_version("pk", k, version(r, p, c)).unwrap();
+    }
 
     let first = fixture.pull("c1", 1);
-    assert_eq!(
-        first.records[0].version.trace_context,
-        Some(ctx_full.clone())
-    );
+    assert_eq!(first.records[0].version.trace_context, Some(full.clone()));
     let second = fixture.pull("c1", 10);
     assert_eq!(second.lease, first.lease);
-    assert_eq!(
-        second.records[0].version.trace_context,
-        Some(ctx_no_state.clone())
-    );
+    assert_eq!(second.records[0].version.trace_context, Some(bare.clone()));
     assert_eq!(second.records[1].version.trace_context, None);
 
-    let view = fixture.lease_view("c1").unwrap();
-    let seen: Vec<_> = view
+    let seen: Vec<_> = fixture
+        .lease_view("c1")
+        .unwrap()
         .records
-        .iter()
-        .map(|r| (r.key.as_str(), r.version.trace_context.clone()))
+        .into_iter()
+        .map(|r| (r.key.as_str().to_owned(), r.version.trace_context))
         .collect();
     assert_eq!(
         seen,
         [
-            ("r0", Some(ctx_full)),
-            ("r1", Some(ctx_no_state)),
-            ("r2", None)
+            ("r0".into(), Some(full)),
+            ("r1".into(), Some(bare)),
+            ("r2".into(), None)
         ]
     );
     for key in ["r0", "r1", "r2"] {
@@ -1160,7 +1157,7 @@ fn both_pull_rules_project_trace_context_identically_and_ack_consumes_it() {
     }
     fixture.release("c1", first.lease).unwrap();
     let snap = fixture.snapshot();
-    assert!(snap.pockets[0].records.is_empty());
+    assert_eq!(snap.pockets[0].records.len(), 0);
     assert!(snap.superseded.is_empty() && snap.dead_letters.is_empty());
     fixture.check();
 }

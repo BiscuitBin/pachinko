@@ -11,6 +11,7 @@ use base64::engine::general_purpose::STANDARD;
 use libpachinko::{ConsumerId, LeaseView, Mark, MarkedRecord};
 use serde::Serialize;
 
+use super::trace_context::TraceContextReply;
 use super::{AppState, Refusal, unmapped};
 
 /// One held record on the lease read: a batch's record with its mark.
@@ -19,6 +20,8 @@ struct LeaseRecordReply {
     record_key: String,
     rank: i64,
     payload: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_context: Option<TraceContextReply>,
     mark: &'static str,
 }
 
@@ -38,8 +41,9 @@ impl TryFrom<MarkedRecord> for LeaseRecordReply {
     fn try_from(record: MarkedRecord) -> Result<Self, Refusal> {
         Ok(Self {
             record_key: record.key.as_str().to_owned(),
-            rank: record.rank.get(),
-            payload: STANDARD.encode(record.payload.as_ref()),
+            rank: record.version.rank.get(),
+            payload: STANDARD.encode(record.version.payload.as_ref()),
+            trace_context: record.version.trace_context.map(TraceContextReply::from),
             mark: mark_name(record.mark)?,
         })
     }

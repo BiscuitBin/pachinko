@@ -7,6 +7,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::trace_context::TraceContext;
+
 /// Declares a newtype over `String` that names something in the specification.
 macro_rules! name {
     ($(#[$doc:meta])* $name:ident, $example:literal) => {
@@ -397,38 +399,123 @@ impl From<&[u8]> for Payload {
     }
 }
 
-/// A held record as a pull's batch carries it: the key, the held rank and the held
-/// payload. The lease read shows it with its mark, as a [`MarkedRecord`].
+/// One published version of a record: its [`Rank`], opaque [`Payload`] bytes,
+/// and optional [`TraceContext`] (decision 0033).
+///
+/// Grouping the three fields keeps every carrier and [`PocketRecords`](crate::records::PocketRecords)
+/// step moving a version's content as one unit with no context-dropping
+/// default.
 ///
 /// ```
-/// use libpachinko::{HeldRecord, Payload, Rank, RecordKey};
+/// use libpachinko::{Payload, Rank, TraceContext, Version};
 ///
-/// let held = HeldRecord::new(RecordKey::new("k"), Rank::new(2), Payload::default());
+/// let ctx = TraceContext::new("00-aaaa-bbbb-01", Some(String::from("k=v"))).unwrap();
+/// let version = Version::new(Rank::new(2), Payload::from(b"hi".as_slice()), Some(ctx.clone()));
+/// assert_eq!(version.rank, Rank::new(2));
+/// assert_eq!(version.payload.as_ref(), b"hi");
+/// assert_eq!(version.trace_context, Some(ctx));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Version {
+    /// The publisher-supplied order between versions of one key; higher wins.
+    ///
+    /// ```
+    /// use libpachinko::{Payload, Rank, Version};
+    ///
+    /// let version = Version::new(Rank::new(4), Payload::default(), None);
+    /// assert_eq!(version.rank, Rank::new(4));
+    /// ```
+    pub rank: Rank,
+    /// The opaque bytes carried with this version.
+    ///
+    /// ```
+    /// use libpachinko::{Payload, Rank, Version};
+    ///
+    /// let version = Version::new(Rank::new(1), Payload::from(b"ok".as_slice()), None);
+    /// assert_eq!(version.payload.as_ref(), b"ok");
+    /// ```
+    pub payload: Payload,
+    /// Optional caller-supplied trace context carried verbatim with this version.
+    ///
+    /// ```
+    /// use libpachinko::{Payload, Rank, TraceContext, Version};
+    ///
+    /// let ctx = TraceContext::new("tp", None).unwrap();
+    /// let version = Version::new(Rank::new(1), Payload::default(), Some(ctx.clone()));
+    /// assert_eq!(version.trace_context, Some(ctx));
+    /// ```
+    pub trace_context: Option<TraceContext>,
+}
+
+impl Version {
+    /// A version carrying `rank`, `payload` and optional `trace_context`.
+    ///
+    /// ```
+    /// use libpachinko::{Payload, Rank, TraceContext, Version};
+    ///
+    /// const EMPTY: Version = Version::new(Rank::new(7), Payload::new(Vec::new()), None);
+    /// assert_eq!(EMPTY.rank.get(), 7);
+    /// assert_eq!(EMPTY.payload.as_ref(), b"");
+    /// assert_eq!(EMPTY.trace_context, None);
+    ///
+    /// let ctx = TraceContext::new("tp", Some(String::from("a=1"))).unwrap();
+    /// let traced = Version::new(Rank::new(8), Payload::from(b"x".as_slice()), Some(ctx.clone()));
+    /// assert_eq!(traced.trace_context, Some(ctx));
+    /// ```
+    #[must_use]
+    pub const fn new(rank: Rank, payload: Payload, trace_context: Option<TraceContext>) -> Self {
+        Self {
+            rank,
+            payload,
+            trace_context,
+        }
+    }
+}
+
+/// A held record as a pull's batch carries it: the key and the held
+/// [`Version`]. The lease read shows it with its mark, as a [`MarkedRecord`].
+///
+/// ```
+/// use libpachinko::{HeldRecord, Payload, Rank, RecordKey, Version};
+///
+/// let version = Version::new(Rank::new(2), Payload::default(), None);
+/// let held = HeldRecord::new(RecordKey::new("k"), version.clone());
 /// assert_eq!(held.key.as_str(), "k");
-/// assert_eq!(held.rank, Rank::new(2));
+/// assert_eq!(held.version, version);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct HeldRecord {
     /// The record key.
     pub key: RecordKey,
-    /// The rank of the version handed out.
-    pub rank: Rank,
-    /// The payload of the version handed out.
-    pub payload: Payload,
+    /// The version handed out (`rank`, `payload` and optional `trace_context`).
+    ///
+    /// ```
+    /// use libpachinko::{HeldRecord, Payload, Rank, RecordKey, TraceContext, Version};
+    ///
+    /// let ctx = TraceContext::new("tp", None).unwrap();
+    /// let held = HeldRecord::new(
+    ///     RecordKey::new("k"),
+    ///     Version::new(Rank::new(2), Payload::default(), Some(ctx.clone())),
+    /// );
+    /// assert_eq!(held.version.trace_context, Some(ctx));
+    /// ```
+    pub version: Version,
 }
 
 impl HeldRecord {
     /// A held record with these parts.
     ///
     /// ```
-    /// use libpachinko::{HeldRecord, Payload, Rank, RecordKey};
+    /// use libpachinko::{HeldRecord, Payload, Rank, RecordKey, Version};
     ///
-    /// assert_eq!(HeldRecord::new(RecordKey::new("k"), Rank::new(7), Payload::default()).rank.get(), 7);
+    /// let version = Version::new(Rank::new(7), Payload::default(), None);
+    /// assert_eq!(HeldRecord::new(RecordKey::new("k"), version).version.rank.get(), 7);
     /// ```
     #[must_use]
-    pub const fn new(key: RecordKey, rank: Rank, payload: Payload) -> Self {
-        Self { key, rank, payload }
+    pub const fn new(key: RecordKey, version: Version) -> Self {
+        Self { key, version }
     }
 }
 
@@ -452,25 +539,36 @@ pub enum Mark {
     Nacked,
 }
 
-/// A held record as the lease read shows it: the key, the held rank, the held
-/// payload and the record's [`Mark`].
+/// A held record as the lease read shows it: the key, the held [`Version`] and
+/// the record's [`Mark`].
 ///
 /// ```
-/// use libpachinko::{Mark, MarkedRecord, Payload, Rank, RecordKey};
+/// use libpachinko::{Mark, MarkedRecord, Payload, Rank, RecordKey, Version};
 ///
-/// let marked = MarkedRecord::new(RecordKey::new("k"), Rank::new(2), Payload::default(), Mark::Acked);
+/// let version = Version::new(Rank::new(2), Payload::default(), None);
+/// let marked = MarkedRecord::new(RecordKey::new("k"), version.clone(), Mark::Acked);
 /// assert_eq!(marked.key.as_str(), "k");
-/// assert_eq!(marked.mark, Mark::Acked);
+/// assert_eq!((&marked.version, marked.mark), (&version, Mark::Acked));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct MarkedRecord {
     /// The record key.
     pub key: RecordKey,
-    /// The rank of the version handed out.
-    pub rank: Rank,
-    /// The payload of the version handed out.
-    pub payload: Payload,
+    /// The version handed out (`rank`, `payload` and optional `trace_context`).
+    ///
+    /// ```
+    /// use libpachinko::{Mark, MarkedRecord, Payload, Rank, RecordKey, TraceContext, Version};
+    ///
+    /// let ctx = TraceContext::new("tp", None).unwrap();
+    /// let marked = MarkedRecord::new(
+    ///     RecordKey::new("k"),
+    ///     Version::new(Rank::new(2), Payload::default(), Some(ctx.clone())),
+    ///     Mark::Acked,
+    /// );
+    /// assert_eq!(marked.version.trace_context, Some(ctx));
+    /// ```
+    pub version: Version,
     /// What the consumer has said of it.
     pub mark: Mark,
 }
@@ -479,19 +577,15 @@ impl MarkedRecord {
     /// A marked record with these parts.
     ///
     /// ```
-    /// use libpachinko::{Mark, MarkedRecord, Payload, Rank, RecordKey};
+    /// use libpachinko::{Mark, MarkedRecord, Payload, Rank, RecordKey, Version};
     ///
-    /// let marked = MarkedRecord::new(RecordKey::new("k"), Rank::new(7), Payload::default(), Mark::Unsettled);
-    /// assert_eq!((marked.rank.get(), marked.mark), (7, Mark::Unsettled));
+    /// let version = Version::new(Rank::new(7), Payload::default(), None);
+    /// let marked = MarkedRecord::new(RecordKey::new("k"), version, Mark::Unsettled);
+    /// assert_eq!((marked.version.rank.get(), marked.mark), (7, Mark::Unsettled));
     /// ```
     #[must_use]
-    pub const fn new(key: RecordKey, rank: Rank, payload: Payload, mark: Mark) -> Self {
-        Self {
-            key,
-            rank,
-            payload,
-            mark,
-        }
+    pub const fn new(key: RecordKey, version: Version, mark: Mark) -> Self {
+        Self { key, version, mark }
     }
 }
 
@@ -903,29 +997,34 @@ mod tests {
 
     #[test]
     fn a_held_record_keeps_its_parts() {
-        let held = HeldRecord::new(RecordKey::new("k"), Rank::new(2), Payload::from(vec![1]));
+        let ctx = crate::trace_context::TraceContext::new("tp", Some(String::from("k=v"))).unwrap();
+        let version = super::Version::new(Rank::new(2), Payload::from(vec![1]), Some(ctx.clone()));
+        let held = HeldRecord::new(RecordKey::new("k"), version);
         assert_eq!(
-            (held.key.as_str(), held.rank, held.payload.as_ref()),
-            ("k", Rank::new(2), [1].as_slice())
+            (
+                held.key.as_str(),
+                held.version.rank,
+                held.version.payload.as_ref(),
+                held.version.trace_context.as_ref(),
+            ),
+            ("k", Rank::new(2), [1].as_slice(), Some(&ctx))
         );
     }
 
     #[test]
     fn a_marked_record_keeps_its_parts() {
-        let marked = MarkedRecord::new(
-            RecordKey::new("k"),
-            Rank::new(2),
-            Payload::from(vec![1]),
-            Mark::Nacked,
-        );
+        let ctx = crate::trace_context::TraceContext::new("tp", None).unwrap();
+        let version = super::Version::new(Rank::new(2), Payload::from(vec![1]), Some(ctx.clone()));
+        let marked = MarkedRecord::new(RecordKey::new("k"), version, Mark::Nacked);
         assert_eq!(
             (
                 marked.key.as_str(),
-                marked.rank,
-                marked.payload.as_ref(),
+                marked.version.rank,
+                marked.version.payload.as_ref(),
+                marked.version.trace_context.as_ref(),
                 marked.mark
             ),
-            ("k", Rank::new(2), [1].as_slice(), Mark::Nacked)
+            ("k", Rank::new(2), [1].as_slice(), Some(&ctx), Mark::Nacked)
         );
     }
 

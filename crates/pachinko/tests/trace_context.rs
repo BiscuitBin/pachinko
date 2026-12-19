@@ -237,6 +237,45 @@ async fn serve_while(flags: &[&str], drive: fn(&Client)) {
     assert!(stop_sent.elapsed() < STOP_BOUND, "stopped in time");
 }
 
+fn ack_and_release(client: &Client, consumer: &str, lease: &str, pocket: &str, key: &str) {
+    assert_eq!(client.ack(consumer, lease, pocket, key).0, 200);
+    assert_eq!(client.release(consumer, lease).0, 200);
+}
+
+fn assert_round_trip_lease_view(client: &Client, ctx_full: &Value, ctx_min: &Value) {
+    let (sl, view) = client.lease("c1");
+    assert_eq!(sl, 200);
+    let held = view["records"].as_array().unwrap();
+    assert_eq!(held.len(), 4);
+    assert_eq!(trace_of(&held[0]), Some(ctx_full));
+    assert_eq!(trace_of(&held[1]), Some(ctx_min));
+    assert!(
+        !trace_of(&held[1])
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("tracestate")
+    );
+    assert_eq!(trace_of(&held[2]), None);
+    assert_eq!(trace_of(&held[3]), None);
+}
+
+fn finish_round_trip_pocket(client: &Client, lease: &str, k2_tc: &Value, ctx_min: &Value) {
+    // Re-publish the returned trace_context unchanged onto a fresh key.
+    assert_eq!(client.put("repub", "r", 1, Some(k2_tc.clone())).0, 200);
+    let (_, repub_pull) = client.pull("c2", 10);
+    assert_eq!(trace_of(&repub_pull["records"][0]), Some(ctx_min));
+
+    // Ack all records on pk and release: pocket idles.
+    for key in ["k1", "k2", "k3", "k4"] {
+        assert_eq!(client.ack("c1", lease, "pk", key).0, 200);
+    }
+    assert_eq!(
+        client.release("c1", lease),
+        (200, json!({"pocket": "idle", "lease_id": lease}))
+    );
+}
+
 // scenario: S118
 fn drive_round_trip(client: &Client) {
     let ctx_full = ctx_json(CTX_A_TP, Some("rojo=00f067aa0ba902b7\tk=v"));
@@ -271,35 +310,8 @@ fn drive_round_trip(client: &Client) {
     assert_eq!(trace_of(&p2["records"][2]), None);
 
     // Lease read agrees byte-for-byte on all four held records.
-    let (sl, view) = client.lease("c1");
-    assert_eq!(sl, 200);
-    let held = view["records"].as_array().unwrap();
-    assert_eq!(held.len(), 4);
-    assert_eq!(trace_of(&held[0]), Some(&ctx_full));
-    assert_eq!(trace_of(&held[1]), Some(&ctx_min));
-    assert!(
-        !trace_of(&held[1])
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .contains_key("tracestate")
-    );
-    assert_eq!(trace_of(&held[2]), None);
-    assert_eq!(trace_of(&held[3]), None);
-
-    // Re-publish the returned trace_context unchanged onto a fresh key.
-    assert_eq!(client.put("repub", "r", 1, Some(k2_tc.clone())).0, 200);
-    let (_, repub_pull) = client.pull("c2", 10);
-    assert_eq!(trace_of(&repub_pull["records"][0]), Some(&ctx_min));
-
-    // Ack all records on pk and release: pocket idles.
-    for key in ["k1", "k2", "k3", "k4"] {
-        assert_eq!(client.ack("c1", &lease, "pk", key).0, 200);
-    }
-    assert_eq!(
-        client.release("c1", &lease),
-        (200, json!({"pocket": "idle", "lease_id": lease}))
-    );
+    assert_round_trip_lease_view(client, &ctx_full, &ctx_min);
+    finish_round_trip_pocket(client, &lease, k2_tc, &ctx_min);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -326,35 +338,39 @@ async fn trace_context_queued_supersede_returns_winning_context() {
     serve_while(&[], drive_queued_supersede).await;
 }
 
-// scenario: S120
-fn drive_deferral_release_and_lapse(client: &Client) {
-    let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
-    let ctx_b = ctx_json(CTX_B_TP, Some("b=2"));
-
+fn drive_deferral_release(client: &Client, ctx_a: &Value, ctx_b: &Value) {
     // Release path: defer then ack; lease read stays A, next pull promotes B.
     assert_eq!(client.put("rel", "k", 1, Some(ctx_a.clone())).0, 200);
     let lease = lease_id_of(&client.pull("c1", 10).1);
     assert_eq!(client.put("rel", "k", 2, Some(ctx_b.clone())).0, 200);
     assert_eq!(client.ack("c1", &lease, "rel", "k").0, 200);
-    assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(&ctx_a));
+    assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(ctx_a));
     assert_eq!(client.release("c1", &lease).0, 200);
     let (_, promoted) = client.pull("c2", 10);
     assert_eq!(promoted["records"][0]["rank"], json!(2));
-    assert_eq!(trace_of(&promoted["records"][0]), Some(&ctx_b));
-    let l2 = lease_id_of(&promoted);
-    assert_eq!(client.ack("c2", &l2, "rel", "k").0, 200);
-    assert_eq!(client.release("c2", &l2).0, 200);
+    assert_eq!(trace_of(&promoted["records"][0]), Some(ctx_b));
+    ack_and_release(client, "c2", &lease_id_of(&promoted), "rel", "k");
+}
 
+fn drive_deferral_lapse(client: &Client, ctx_a: &Value, ctx_b: &Value) {
     // Lapse path: nack then defer; lease read stays A, lapse promotes B.
     assert_eq!(client.put("lap", "k", 1, Some(ctx_a.clone())).0, 200);
     let lease_lap = lease_id_of(&client.pull("c3", 10).1);
     assert_eq!(client.nack("c3", &lease_lap, "lap", "k").0, 200);
     assert_eq!(client.put("lap", "k", 2, Some(ctx_b.clone())).0, 200);
-    assert_eq!(trace_of(&client.lease("c3").1["records"][0]), Some(&ctx_a));
+    assert_eq!(trace_of(&client.lease("c3").1["records"][0]), Some(ctx_a));
     wait_for_lapse(client, "c3");
     let (_, after_lapse) = client.pull("c4", 10);
     assert_eq!(after_lapse["pocket_key"], json!("lap"));
-    assert_eq!(trace_of(&after_lapse["records"][0]), Some(&ctx_b));
+    assert_eq!(trace_of(&after_lapse["records"][0]), Some(ctx_b));
+}
+
+// scenario: S120
+fn drive_deferral_release_and_lapse(client: &Client) {
+    let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
+    let ctx_b = ctx_json(CTX_B_TP, Some("b=2"));
+    drive_deferral_release(client, &ctx_a, &ctx_b);
+    drive_deferral_lapse(client, &ctx_a, &ctx_b);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -378,14 +394,11 @@ fn drive_held_a_deferred_b_replaced_by_c(client: &Client) {
         assert_eq!(client.put(pocket, "k", 2, Some(ctx_b.clone())).0, 200);
         assert_eq!(client.put(pocket, "k", 3, c_ctx.clone()).0, 200);
         assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(&ctx_a));
-        assert_eq!(client.ack("c1", &lease, pocket, "k").0, 200);
-        assert_eq!(client.release("c1", &lease).0, 200);
+        ack_and_release(client, "c1", &lease, pocket, "k");
         let (_, pulled) = client.pull("c2", 10);
         assert_eq!(pulled["records"][0]["rank"], json!(3));
         assert_eq!(trace_of(&pulled["records"][0]), c_ctx.as_ref());
-        let l2 = lease_id_of(&pulled);
-        assert_eq!(client.ack("c2", &l2, pocket, "k").0, 200);
-        assert_eq!(client.release("c2", &l2).0, 200);
+        ack_and_release(client, "c2", &lease_id_of(&pulled), pocket, "k");
     }
 }
 
@@ -394,42 +407,41 @@ async fn trace_context_held_a_deferred_b_replaced_by_c_promotes_c() {
     serve_while(&[], drive_held_a_deferred_b_replaced_by_c).await;
 }
 
-// scenario: S122
-fn drive_untraced_winner(client: &Client) {
-    let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
+fn drive_untraced_deferred_winners(client: &Client, ctx_a: &Value) {
     let ctx_b = ctx_json(CTX_B_TP, Some("b=2"));
-
-    // (a) Queued replacement.
-    assert_eq!(client.put("q", "k", 1, Some(ctx_a.clone())).0, 200);
-    assert_eq!(client.put("q", "k", 2, None).0, 200);
-    let (_, p) = client.pull("c1", 10);
-    assert_eq!(trace_of(&p["records"][0]), None);
-    let l1 = lease_id_of(&p);
-    assert_eq!(client.ack("c1", &l1, "q", "k").0, 200);
-    assert_eq!(client.release("c1", &l1).0, 200);
 
     // (b) Deferred replacement through promotion.
     assert_eq!(client.put("d", "k", 1, Some(ctx_a.clone())).0, 200);
     let l2 = lease_id_of(&client.pull("c1", 10).1);
     assert_eq!(client.put("d", "k", 2, Some(ctx_b)).0, 200);
     assert_eq!(client.put("d", "k", 3, None).0, 200);
-    assert_eq!(client.ack("c1", &l2, "d", "k").0, 200);
-    assert_eq!(client.release("c1", &l2).0, 200);
+    ack_and_release(client, "c1", &l2, "d", "k");
     let (_, p2) = client.pull("c2", 10);
     assert_eq!(trace_of(&p2["records"][0]), None);
-    let l2b = lease_id_of(&p2);
-    assert_eq!(client.ack("c2", &l2b, "d", "k").0, 200);
-    assert_eq!(client.release("c2", &l2b).0, 200);
+    ack_and_release(client, "c2", &lease_id_of(&p2), "d", "k");
 
     // (c) First deferral behind traced held A.
     assert_eq!(client.put("f", "k", 1, Some(ctx_a.clone())).0, 200);
     let l3 = lease_id_of(&client.pull("c1", 10).1);
     assert_eq!(client.put("f", "k", 2, None).0, 200);
-    assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(&ctx_a));
-    assert_eq!(client.ack("c1", &l3, "f", "k").0, 200);
-    assert_eq!(client.release("c1", &l3).0, 200);
+    assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(ctx_a));
+    ack_and_release(client, "c1", &l3, "f", "k");
     let (_, p3) = client.pull("c2", 10);
     assert_eq!(trace_of(&p3["records"][0]), None);
+}
+
+// scenario: S122
+fn drive_untraced_winner(client: &Client) {
+    let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
+
+    // (a) Queued replacement.
+    assert_eq!(client.put("q", "k", 1, Some(ctx_a.clone())).0, 200);
+    assert_eq!(client.put("q", "k", 2, None).0, 200);
+    let (_, p) = client.pull("c1", 10);
+    assert_eq!(trace_of(&p["records"][0]), None);
+    ack_and_release(client, "c1", &lease_id_of(&p), "q", "k");
+
+    drive_untraced_deferred_winners(client, &ctx_a);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -455,8 +467,7 @@ fn drive_stale_arrival(client: &Client) {
         (200, json!({"outcome": "stale"}))
     );
     assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(&ctx_a));
-    assert_eq!(client.ack("c1", &lease, "pk", "k").0, 200);
-    assert_eq!(client.release("c1", &lease).0, 200);
+    ack_and_release(client, "c1", &lease, "pk", "k");
     assert_eq!(
         trace_of(&client.pull("c2", 10).1["records"][0]),
         Some(&ctx_b)
@@ -496,8 +507,7 @@ fn drive_equal_rank(client: &Client) {
         "rank",
     );
     assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(&ctx_a));
-    assert_eq!(client.ack("c1", &lease, "pk", "k").0, 200);
-    assert_eq!(client.release("c1", &lease).0, 200);
+    ack_and_release(client, "c1", &lease, "pk", "k");
     assert_eq!(
         trace_of(&client.pull("c2", 10).1["records"][0]),
         Some(&ctx_b)
@@ -509,11 +519,24 @@ async fn trace_context_equal_rank_discards_incoming_context() {
     serve_while(&[], drive_equal_rank).await;
 }
 
+fn drive_parked_same_key_revival(client: &Client, ctx_a: &Value) {
+    let ctx_win = ctx_json(CTX_C_TP, Some("w=1"));
+    // Parking then same-key higher-rank revival (traced and untraced).
+    for (pocket, win_ctx) in [("p2", Some(ctx_win)), ("p3", None)] {
+        assert_eq!(client.put(pocket, "k", 1, Some(ctx_a.clone())).0, 200);
+        let _ = client.pull("c1", 10);
+        wait_for_lapse(client, "c1");
+        assert_eq!(client.put(pocket, "k", 2, win_ctx.clone()).0, 200);
+        let (_, pulled) = client.pull("c2", 10);
+        assert_eq!(trace_of(&pulled["records"][0]), win_ctx.as_ref());
+        ack_and_release(client, "c2", &lease_id_of(&pulled), pocket, "k");
+    }
+}
+
 // scenario: S125
 fn drive_redelivery_and_parked_revival(client: &Client) {
     let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
     let ctx_other = ctx_json(CTX_B_TP, Some("o=1"));
-    let ctx_win = ctx_json(CTX_C_TP, Some("w=1"));
 
     // Release preserves O_A, then lapse parks (threshold 1), then another key revives.
     assert_eq!(client.put("p1", "k", 1, Some(ctx_a.clone())).0, 200);
@@ -532,21 +555,9 @@ fn drive_redelivery_and_parked_revival(client: &Client) {
     assert_eq!(trace_of(&revived["records"][1]), Some(&ctx_other));
     let l3 = lease_id_of(&revived);
     assert_eq!(client.ack("c3", &l3, "p1", "k").0, 200);
-    assert_eq!(client.ack("c3", &l3, "p1", "other").0, 200);
-    assert_eq!(client.release("c3", &l3).0, 200);
+    ack_and_release(client, "c3", &l3, "p1", "other");
 
-    // Parking then same-key higher-rank revival (traced and untraced).
-    for (pocket, win_ctx) in [("p2", Some(ctx_win)), ("p3", None)] {
-        assert_eq!(client.put(pocket, "k", 1, Some(ctx_a.clone())).0, 200);
-        let _ = client.pull("c1", 10);
-        wait_for_lapse(client, "c1");
-        assert_eq!(client.put(pocket, "k", 2, win_ctx.clone()).0, 200);
-        let (_, pulled) = client.pull("c2", 10);
-        assert_eq!(trace_of(&pulled["records"][0]), win_ctx.as_ref());
-        let l = lease_id_of(&pulled);
-        assert_eq!(client.ack("c2", &l, pocket, "k").0, 200);
-        assert_eq!(client.release("c2", &l).0, 200);
-    }
+    drive_parked_same_key_revival(client, &ctx_a);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -598,9 +609,9 @@ async fn trace_context_bounds_refusal_leaves_batch_unapplied() {
     serve_while(&[], drive_bounds_refusal_batch).await;
 }
 
-fn drive_k05_verbatim_and_decoded_bounds(client: &Client) {
-    let max_tp = "A".repeat(128);
-    let max_ts = format!("\t{}", "B".repeat(511));
+fn drive_k05_accepted(client: &Client) {
+    let full_parent = "A".repeat(128);
+    let full_state = format!("\t{}", "B".repeat(511));
     let accepted = [
         (
             "k0",
@@ -611,7 +622,10 @@ fn drive_k05_verbatim_and_decoded_bounds(client: &Client) {
             json!({"traceparent": "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-FF", "tracestate": "   "}),
         ),
         ("k2", json!({"traceparent": "x", "tracestate": "a=1\tb=2"})),
-        ("k3", json!({"traceparent": max_tp, "tracestate": max_ts})),
+        (
+            "k3",
+            json!({"traceparent": full_parent, "tracestate": full_state}),
+        ),
     ];
     for (key, tc) in &accepted {
         assert_eq!(client.put("ok", key, 1, Some(tc.clone())).0, 200, "{key}");
@@ -631,18 +645,20 @@ fn drive_k05_verbatim_and_decoded_bounds(client: &Client) {
         trace_of(&recs[4]),
         Some(&json!({"traceparent": "A".repeat(128)}))
     );
+}
 
+fn drive_k05_rejected(client: &Client) {
     // Failing controls: all five error texts on single PUT and decoded 129 `\u0041`.
     let esc_129 = "\\u0041".repeat(129);
     let body_129 =
         format!(r#"{{"rank":1,"payload":"AA==","trace_context":{{"traceparent":"{esc_129}"}}}}"#);
-    let tp_129 = "trace_context.traceparent is 129 bytes, exceeding the 128-byte limit";
-    let ts_513 = "trace_context.tracestate is 513 bytes, exceeding the 512-byte limit";
+    let parent_over_limit = "trace_context.traceparent is 129 bytes, exceeding the 128-byte limit";
+    let state_over_limit = "trace_context.tracestate is 513 bytes, exceeding the 512-byte limit";
     assert_refused(
         &client.put_raw("bad", "e", &body_129),
         400,
         "bad_request",
-        tp_129,
+        parent_over_limit,
     );
     assert_refused(
         &client.put("bad", "k", 1, Some(ctx_json("", None))),
@@ -654,13 +670,13 @@ fn drive_k05_verbatim_and_decoded_bounds(client: &Client) {
         &client.put("bad", "k", 1, Some(ctx_json(&"a".repeat(129), None))),
         400,
         "bad_request",
-        tp_129,
+        parent_over_limit,
     );
     assert_refused(
         &client.put("bad", "k", 1, Some(ctx_json("ok", Some(&"b".repeat(513))))),
         400,
         "bad_request",
-        ts_513,
+        state_over_limit,
     );
     for bad_tp in ["a\tb", "a\0b", "a\rb", "a\nb", "a\x7fb", "é"] {
         assert_refused(
@@ -678,6 +694,11 @@ fn drive_k05_verbatim_and_decoded_bounds(client: &Client) {
             ERR_INVALID_TS,
         );
     }
+}
+
+fn drive_k05_verbatim_and_decoded_bounds(client: &Client) {
+    drive_k05_accepted(client);
+    drive_k05_rejected(client);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -728,10 +749,7 @@ async fn trace_context_shape_refusals_and_batch_records_path() {
     serve_while(&[], drive_shape_refusals).await;
 }
 
-fn drive_check_order_and_precedence(client: &Client) {
-    let big_payload = b64(&[0u8; 17]);
-    let bad_tc = ctx_json("", None);
-
+fn drive_single_put_precedence(client: &Client, big_payload: &str, bad_tc: &Value) {
     // Single PUT: payload_too_large beats trace bounds; shape 400 beats payload_too_large.
     let put_big_bad_tc = json!({"rank": 1, "payload": big_payload, "trace_context": bad_tc});
     assert_refused(
@@ -749,7 +767,9 @@ fn drive_check_order_and_precedence(client: &Client) {
         "bad_request",
         "",
     );
+}
 
+fn drive_batch_precedence(client: &Client, big_payload: &str, bad_tc: &Value) {
     // Batch: too_many_rows (3 > 2) beats trace bounds on row 1.
     let too_many = client.batch(&[
         row_json("p", "k1", 1, b"a", Some(bad_tc.clone())),
@@ -805,6 +825,13 @@ fn drive_check_order_and_precedence(client: &Client) {
         "bad_request",
         "records[1]",
     );
+}
+
+fn drive_check_order_and_precedence(client: &Client) {
+    let big_payload = b64(&[0u8; 17]);
+    let bad_tc = ctx_json("", None);
+    drive_single_put_precedence(client, &big_payload, &bad_tc);
+    drive_batch_precedence(client, &big_payload, &bad_tc);
     assert_nothing_landed(client);
 }
 
@@ -824,7 +851,7 @@ async fn trace_context_check_order_and_batch_precedence() {
     .await;
 }
 
-fn drive_headers_and_large_mixed_batch(client: &Client) {
+fn drive_ignored_http_headers(client: &Client) {
     // Inbound HTTP traceparent/tracestate/baggage headers (valid, invalid, duplicated) are ignored.
     let headers = concat!(
         "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\n",
@@ -846,7 +873,9 @@ fn drive_headers_and_large_mixed_batch(client: &Client) {
         None,
         "HTTP headers must never populate trace_context"
     );
+}
 
+fn drive_large_mixed_batch(client: &Client) {
     // Mixed-context batch: supersede within batch, equal_rank, untraced row.
     let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
     let ctx_b = ctx_json(CTX_B_TP, None);
@@ -894,6 +923,11 @@ fn drive_headers_and_large_mixed_batch(client: &Client) {
     }
 }
 
+fn drive_headers_and_large_mixed_batch(client: &Client) {
+    drive_ignored_http_headers(client);
+    drive_large_mixed_batch(client);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trace_context_ignores_http_headers_and_handles_large_mixed_batches() {
     serve_while(
@@ -903,23 +937,34 @@ async fn trace_context_ignores_http_headers_and_handles_large_mixed_batches() {
     .await;
 }
 
+fn assert_uncapped_lease_records(client: &Client, expected: &[(&str, Option<&Value>)]) {
+    let (sl, view) = client.lease("c1");
+    assert_eq!(sl, 200);
+    let held = view["records"].as_array().unwrap();
+    assert_eq!(held.len(), expected.len());
+    for (rec, (mark, trace)) in held.iter().zip(expected) {
+        assert_eq!((&rec["mark"], trace_of(rec)), (&json!(mark), *trace));
+    }
+}
+
 fn drive_uncapped_lease_and_lost_pull(client: &Client) {
     let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
     let ctx_b = ctx_json(CTX_B_TP, None);
     let ctx_c = ctx_json(CTX_C_TP, Some("c=3"));
-    assert_eq!(client.put("pk", "k1", 1, Some(ctx_a.clone())).0, 200);
-    assert_eq!(client.put("pk", "k2", 1, Some(ctx_b.clone())).0, 200);
-    assert_eq!(client.put("pk", "k3", 1, None).0, 200);
-    assert_eq!(client.put("pk", "k4", 1, Some(ctx_c.clone())).0, 200);
+    for (key, ctx) in [
+        ("k1", Some(ctx_a.clone())),
+        ("k2", Some(ctx_b.clone())),
+        ("k3", None),
+        ("k4", Some(ctx_c.clone())),
+    ] {
+        assert_eq!(client.put("pk", key, 1, ctx).0, 200);
+    }
 
     // Pull k1 alone (limit capped at 1). Lost-pull caveat: lease read returns 200 with ONLY k1.
     let (_, p1) = client.pull("c1", 10);
     assert_eq!(p1["records"].as_array().unwrap().len(), 1);
     let lease = lease_id_of(&p1);
-    let (s_caveat, caveat_view) = client.lease("c1");
-    assert_eq!(s_caveat, 200);
-    assert_eq!(caveat_view["records"].as_array().unwrap().len(), 1);
-    assert_eq!(trace_of(&caveat_view["records"][0]), Some(&ctx_a));
+    assert_uncapped_lease_records(client, &[("unsettled", Some(&ctx_a))]);
 
     // Pull the remaining three records one by one, mark k1 acked and k2 nacked.
     for _ in 0..3 {
@@ -932,25 +977,14 @@ fn drive_uncapped_lease_and_lost_pull(client: &Client) {
     assert_eq!(client.nack("c1", &lease, "pk", "k2").0, 200);
 
     // Lease read is uncapped despite --max-pull-batch 1 and returns all four with exact contexts & marks.
-    let (sl, view) = client.lease("c1");
-    assert_eq!(sl, 200);
-    let held = view["records"].as_array().unwrap();
-    assert_eq!(held.len(), 4);
-    assert_eq!(
-        (&held[0]["mark"], trace_of(&held[0])),
-        (&json!("acked"), Some(&ctx_a))
-    );
-    assert_eq!(
-        (&held[1]["mark"], trace_of(&held[1])),
-        (&json!("nacked"), Some(&ctx_b))
-    );
-    assert_eq!(
-        (&held[2]["mark"], trace_of(&held[2])),
-        (&json!("unsettled"), None)
-    );
-    assert_eq!(
-        (&held[3]["mark"], trace_of(&held[3])),
-        (&json!("unsettled"), Some(&ctx_c))
+    assert_uncapped_lease_records(
+        client,
+        &[
+            ("acked", Some(&ctx_a)),
+            ("nacked", Some(&ctx_b)),
+            ("unsettled", None),
+            ("unsettled", Some(&ctx_c)),
+        ],
     );
 }
 

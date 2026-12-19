@@ -99,15 +99,30 @@ class EndLeaseTest(unittest.TestCase):
 class FreedTableTest(unittest.TestCase):
     def test_a_nacked_record_becomes_a_dead_letter_stamped_from_ended_at_not_now(self) -> None:
         outcome = freed("k3", UNSETTLED, ACKED, NACKED)
-        letter = DeadLetter("p", "k3", 1, b"three", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL)
+        letter = DeadLetter("p", "k3", 1, b"three", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL, trace_context=None)
         self.assertEqual(outcome.writes, [("create", letter), ("remove", NACKED)])
 
     def test_the_dead_letter_holds_the_held_version_not_the_records_newest(self) -> None:
         # held_rank and held_payload are what the consumer nacked; here they
         # differ from rank and payload only to show which the row reads.
-        nacked = Record("p", "k3", 1, b"v", 3, RecordStatus.HELD, 1, b"held", Mark.NACKED, T0 + 1)
+        nacked = Record(
+            "p",
+            "k3",
+            1,
+            b"v",
+            3,
+            RecordStatus.HELD,
+            1,
+            b"held",
+            Mark.NACKED,
+            T0 + 1,
+            trace_context=None,
+            held_trace_context=None,
+        )
         (create, _) = freed("k3", nacked).writes
-        self.assertEqual(create, ("create", DeadLetter("p", "k3", 1, b"held", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL)))
+        self.assertEqual(
+            create, ("create", DeadLetter("p", "k3", 1, b"held", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL, trace_context=None))
+        )
 
     def test_an_acked_record_is_consumed(self) -> None:
         self.assertEqual(freed("k2", UNSETTLED, ACKED, NACKED).writes, [("remove", ACKED)])
@@ -201,7 +216,9 @@ class FreedDeferredRowsTest(unittest.TestCase):
 
     def test_an_unsettled_held_version_is_shed_from_ended_at_and_the_newer_one_keeps_the_held_position(self) -> None:
         outcome = freed("d1", *DEFERRED)
-        shed = SupersededRecord("p", "d1", 1, b"old1", ShedReason.SUPERSEDED, ENDED_AT, ENDED_AT + SUPERSEDED_TTL)
+        shed = SupersededRecord(
+            "p", "d1", 1, b"old1", ShedReason.SUPERSEDED, ENDED_AT, ENDED_AT + SUPERSEDED_TTL, trace_context=None
+        )
         self.assertEqual(
             outcome.writes, [("create", shed), ("replace", queued("p", "d1", rank=3, payload=b"new1", position=4))]
         )
@@ -214,7 +231,7 @@ class FreedDeferredRowsTest(unittest.TestCase):
 
     def test_a_nacked_held_version_is_dead_lettered_from_ended_at_and_the_newer_one_queued_at_arrival(self) -> None:
         outcome = freed("d3", *DEFERRED)
-        letter = DeadLetter("p", "d3", 1, b"old3", "c", T0 + 2, ENDED_AT + DEAD_LETTER_TTL)
+        letter = DeadLetter("p", "d3", 1, b"old3", "c", T0 + 2, ENDED_AT + DEAD_LETTER_TTL, trace_context=None)
         self.assertEqual(
             outcome.writes, [("create", letter), ("replace", queued("p", "d3", rank=3, payload=b"new3", position=10))]
         )

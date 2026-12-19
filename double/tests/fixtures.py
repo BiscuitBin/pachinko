@@ -24,11 +24,13 @@ from pachinko_double.model import (
     ShedReason,
     SupersededRecord,
     Timestamp,
+    TraceContext,
 )
 from pachinko_double.pull import Batch
 from pachinko_double.queue import Queue
 
 DEFAULT_CONFIG = ConfigValues.of(Config())
+_UNSET = object()
 
 
 def v7(ts_ms: int = 0, counter: int = 0) -> int:
@@ -75,8 +77,25 @@ def pocket(
     return Pocket(key=key, status=status, position=position, consecutive_expiries=consecutive_expiries)
 
 
-def queued(pocket: str = "p", key: str = "k", rank: int = 1, payload: bytes = b"v", position: int = 1) -> Record:
-    return Record(pocket=pocket, key=key, rank=rank, payload=payload, position=position, status=RecordStatus.QUEUED)
+def queued(
+    pocket: str = "p",
+    key: str = "k",
+    rank: int = 1,
+    payload: bytes = b"v",
+    position: int = 1,
+    *,
+    trace_context: TraceContext | None = None,
+) -> Record:
+    return Record(
+        pocket=pocket,
+        key=key,
+        rank=rank,
+        payload=payload,
+        position=position,
+        status=RecordStatus.QUEUED,
+        trace_context=trace_context,
+        held_trace_context=None,
+    )
 
 
 def held(
@@ -89,10 +108,14 @@ def held(
     mark: Mark = Mark.UNSETTLED,
     held_rank: int | None = None,
     held_payload: bytes | None = None,
+    trace_context: TraceContext | None = None,
+    held_trace_context: TraceContext | None | object = _UNSET,
     nacked_at: Timestamp | None = None,
     deferred_position: int | None = None,
 ) -> Record:
     """A held record; with no held version named, it holds its own version."""
+    resolved_held_trace = trace_context if held_trace_context is _UNSET else held_trace_context
+    assert resolved_held_trace is None or isinstance(resolved_held_trace, TraceContext)
     return Record(
         pocket=pocket,
         key=key,
@@ -105,6 +128,8 @@ def held(
         mark=mark,
         nacked_at=nacked_at,
         deferred_position=deferred_position,
+        trace_context=trace_context,
+        held_trace_context=resolved_held_trace,
     )
 
 
@@ -136,9 +161,18 @@ def shed(
     reason: ShedReason = ShedReason.SUPERSEDED,
     shed_at: Timestamp = 0,
     expires_at: Timestamp = 12 * 60 * MINUTE,
+    *,
+    trace_context: TraceContext | None = None,
 ) -> SupersededRecord:
     return SupersededRecord(
-        pocket=pocket, key=key, rank=rank, payload=payload, reason=reason, shed_at=shed_at, expires_at=expires_at
+        pocket=pocket,
+        key=key,
+        rank=rank,
+        payload=payload,
+        reason=reason,
+        shed_at=shed_at,
+        expires_at=expires_at,
+        trace_context=trace_context,
     )
 
 
@@ -150,6 +184,8 @@ def letter(
     nacked_by: str = "c",
     nacked_at: Timestamp = 0,
     expires_at: Timestamp = 12 * 60 * MINUTE,
+    *,
+    trace_context: TraceContext | None = None,
 ) -> DeadLetter:
     return DeadLetter(
         pocket=pocket,
@@ -159,6 +195,7 @@ def letter(
         nacked_by=nacked_by,
         nacked_at=nacked_at,
         expires_at=expires_at,
+        trace_context=trace_context,
     )
 
 

@@ -4,10 +4,11 @@
 
 use axum::Json;
 use axum::extract::State;
-use libpachinko::{PocketKey, Publication, Rank, RecordKey, validate_record_name};
+use libpachinko::{PocketKey, Publication, Rank, RecordKey, Version, validate_record_name};
 use serde::{Deserialize, Serialize};
 
 use super::record_name::bounded_key;
+use super::trace_context::{self, WireTraceContext};
 use super::{
     AppState, BoundedJson, JsonObject, Limits, Refusal, payload, publish_outcome, unmapped, within,
 };
@@ -29,6 +30,8 @@ struct BatchRow {
     rank: i64,
     /// The payload bytes, base64 with the standard alphabet and padding.
     payload: String,
+    #[serde(default)]
+    trace_context: Option<JsonObject<WireTraceContext>>,
 }
 
 /// A batch publish's reply: one outcome per row, in row order.
@@ -48,7 +51,8 @@ fn row_outcome(outcome: RowOutcome) -> Result<&'static str, Refusal> {
 /// The rows of a batch publish, checked in the order `http-api.md` gives, every
 /// check over every row before any row reaches the owner: at least one row, at most
 /// `--max-batch-rows`, every record name valid (`valid_record_name`, decision 0030),
-/// every payload base64, then every payload within `--max-payload-bytes`.
+/// every payload base64, every payload within `--max-payload-bytes`, then every
+/// `trace_context` within its byte and ASCII bounds (decision 0033).
 fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>, Refusal> {
     if records.is_empty() {
         return Err(Refusal::BadRequest(String::from(
@@ -78,16 +82,22 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
                 .map_err(|refusal| Refusal::BadRequest(format!("row {row}: {refusal}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let payloads = payloads
+        .into_iter()
+        .zip(1..)
+        .map(|(decoded, row)| within(row, decoded, limits.payload_bytes))
+        .collect::<Result<Vec<_>, _>>()?;
     records
         .into_iter()
         .zip(payloads)
         .zip(1..)
         .map(|((record, payload), row)| {
+            let trace = trace_context::parse(record.trace_context)
+                .map_err(|error| Refusal::BadRequest(format!("row {row}: {error}")))?;
             Ok(Publication::new(
                 PocketKey::new(record.pocket_key),
                 RecordKey::new(record.record_key),
-                Rank::new(record.rank),
-                within(row, payload, limits.payload_bytes)?,
+                Version::new(Rank::new(record.rank), payload, trace),
             ))
         })
         .collect()

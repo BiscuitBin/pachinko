@@ -127,8 +127,8 @@ class DecayTest(unittest.TestCase):
         queue.release("c1", lease_id)
         expires_at = T0 + 10 + DEAD_LETTER_TTL
         letters = (
-            DeadLetter("a", "a1", 1, b"a1", "c1", T0 + 2, expires_at),
-            DeadLetter("a", "a2", 1, b"a2", "c1", T0 + 3, expires_at),
+            DeadLetter("a", "a1", 1, b"a1", "c1", T0 + 2, expires_at, trace_context=None),
+            DeadLetter("a", "a2", 1, b"a2", "c1", T0 + 3, expires_at, trace_context=None),
         )
         self.assertEqual(
             queue.snapshot().dead_letters, letters, "each keeps its nack's time and expires from the lease's end"

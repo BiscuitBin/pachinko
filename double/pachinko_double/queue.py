@@ -47,6 +47,7 @@ from .model import (
     Record,
     SupersededRecord,
     Timestamp,
+    TraceContext,
 )
 from .pull import Batch, NoPocketAvailable, NothingClaimed
 from .rules import Defect, Table, dispatch
@@ -282,9 +283,17 @@ class Queue:
 
     # Publish -------------------------------------------------------------
 
-    def publish(self, pocket_key: str, record_key: str, rank: int, payload: bytes) -> PublishOutcome:
+    def publish(
+        self,
+        pocket_key: str,
+        record_key: str,
+        rank: int,
+        payload: bytes,
+        *,
+        trace_context: TraceContext | None = None,
+    ) -> PublishOutcome:
         """`Publish(pocket_key, record_key, rank, payload)`: its `PublishOutcome` answer."""
-        return self._apply(publish.PUBLISH, publish.Publish(pocket_key, record_key, rank, payload))
+        return self._apply(publish.PUBLISH, publish.Publish(pocket_key, record_key, rank, payload, trace_context))
 
     # Pull ----------------------------------------------------------------
     #

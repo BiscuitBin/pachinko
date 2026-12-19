@@ -60,14 +60,15 @@ pub use types::{
 /// use libpachinko::records::MemoryRecords;
 /// use libpachinko::{
 ///     Config, ConsumerId, Payload, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
-///     Rank, RecordKey, Timestamp,
+///     Rank, RecordKey, Timestamp, Version,
 /// };
 ///
 /// let clock = FakeClock::new(Timestamp::from_millis(0));
 /// let mut queue: Queue<MemoryRecords, _, _> =
 ///     Queue::new(Config::default(), clock, CountingLeaseIds::default()).unwrap();
 /// let consumer = ConsumerId::new("c");
-/// let publication = Publication::new(PocketKey::new("orders"), RecordKey::new("o-1"), Rank::new(1), Payload::default());
+/// let version = Version::new(Rank::new(1), Payload::default(), None);
+/// let publication = Publication::new(PocketKey::new("orders"), RecordKey::new("o-1"), version);
 /// assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
 /// let forked = queue.clone();
 /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&consumer, 10) else { panic!() };
@@ -81,7 +82,7 @@ pub use types::{
 /// ```compile_fail,E0277
 /// use std::rc::Rc;
 /// use libpachinko::records::{EndedVersion, PocketRecords, Position, RecordView};
-/// use libpachinko::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey, Timestamp};
+/// use libpachinko::{HeldRecord, Mark, MarkedRecord, RecordKey, Timestamp, Version};
 ///
 /// #[derive(Clone, Debug, Default)]
 /// struct RcRecords(Rc<Vec<RecordView>>);
@@ -89,9 +90,9 @@ pub use types::{
 /// impl PocketRecords for RcRecords {
 ///     type Batch = Vec<HeldRecord>;
 ///     fn lookup(&self, _: &RecordKey) -> Option<RecordView> { None }
-///     fn insert_queued(&mut self, _: RecordKey, _: Rank, _: Payload, _: Position) {}
-///     fn supersede(&mut self, _: &RecordKey, _: Rank, _: Payload) -> Option<(Rank, Payload)> { None }
-///     fn defer_behind_held(&mut self, _: &RecordKey, _: Rank, _: Payload, _: Position) {}
+///     fn insert_queued(&mut self, _: RecordKey, _: Version, _: Position) {}
+///     fn supersede(&mut self, _: &RecordKey, _: Version) -> Option<Version> { None }
+///     fn defer_behind_held(&mut self, _: &RecordKey, _: Version, _: Position) {}
 ///     fn hold_oldest(&mut self, _: usize) -> Vec<HeldRecord> { Vec::new() }
 ///     fn mark(&mut self, _: &RecordKey, _: Mark, _: Timestamp) {}
 ///     fn end_lease(&mut self) -> Vec<EndedVersion> { Vec::new() }
@@ -189,10 +190,10 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// ```
     /// use libpachinko::{ConsumerId, Mark, PocketKey, PullOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, Payload, Publication, Queue, Rank, RecordKey};
+    /// # use libpachinko::{Config, Payload, Publication, Queue, Rank, RecordKey, Version};
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
+    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None));
     /// # queue.publish(publication).unwrap();
     /// let consumer = ConsumerId::new("c");
     /// assert_eq!(queue.lease_view(&consumer), None);
@@ -251,7 +252,7 @@ mod tests {
     use super::{Publication, PullOutcome, Queue};
     use crate::clock::{Clock, FakeClock};
     use crate::config::Config;
-    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
+    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey, Version};
     use crate::lease_ids::{CountingLeaseIds, LeaseIds};
     use crate::records::{MemoryRecords, PocketRecords};
     use crate::timestamp::Timestamp;
@@ -287,8 +288,7 @@ mod tests {
         let publication = Publication::new(
             pocket.clone(),
             key.clone(),
-            Rank::new(1),
-            Payload::default(),
+            Version::new(Rank::new(1), Payload::default(), None),
         );
         queue.publish(publication).unwrap();
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&holder, 10) else {

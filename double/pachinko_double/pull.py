@@ -238,6 +238,7 @@ def _hold_record(view: View, outcome: "Outcome", event: Handed) -> None:
             status=RecordStatus.HELD,
             held_rank=record.rank,
             held_payload=record.payload,
+            held_trace_context=record.trace_context,
             mark=Mark.UNSETTLED,
             nacked_at=None,
             deferred_position=None,

@@ -184,7 +184,7 @@ class EndingsTest(unittest.TestCase):
                 self.assertEqual(queue.snapshot().dead_letters, ())
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
-                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL)
+                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None)
                 self.assertEqual(state.dead_letters, (letter,))
                 self.assertEqual(state.superseded, ())
                 self.after_the_end(queue, ending, 3, arrival, ["early", "k"])
@@ -199,14 +199,16 @@ class EndingsTest(unittest.TestCase):
                 publish(queue, "pk", "between", 1, b"b")
                 clock.set(at(18))
                 publish(queue, "pk", "k", 5, b"v5")
-                v3 = SupersededRecord("pk", "k", 3, b"v3", ShedReason.SUPERSEDED, at(18), at(18) + SUPERSEDED_TTL)
+                v3 = SupersededRecord(
+                    "pk", "k", 3, b"v3", ShedReason.SUPERSEDED, at(18), at(18) + SUPERSEDED_TTL, trace_context=None
+                )
                 self.assertEqual(queue.snapshot().superseded, (v3,), "shed at once")
                 clock.set(at(20))
                 queue.nack("c1", lease_id, "pk", "k")
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
                 self.assertEqual(state.superseded, (v3,))
-                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL)
+                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None)
                 self.assertEqual(state.dead_letters, (letter,))
                 self.after_the_end(queue, ending, 5, arrival, ["early", "k", "between"])
         self.assert_both_endings_ran()
@@ -219,7 +221,9 @@ class EndingsTest(unittest.TestCase):
                 self.assertEqual(queue.snapshot().superseded, ())
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
-                v1 = SupersededRecord("pk", "k", 1, b"v1", ShedReason.SUPERSEDED, ended, ended + SUPERSEDED_TTL)
+                v1 = SupersededRecord(
+                    "pk", "k", 1, b"v1", ShedReason.SUPERSEDED, ended, ended + SUPERSEDED_TTL, trace_context=None
+                )
                 self.assertEqual(state.superseded, (v1,), "shed at the end")
                 self.assertEqual(state.dead_letters, ())
                 self.after_the_end(queue, ending, 3, position, ["k", "early"])
@@ -241,7 +245,7 @@ class EndingsTest(unittest.TestCase):
                 self.assertEqual(
                     (found.status, found.consecutive_expiries, len(records)), (PocketStatus.IDLE, ending.count, 0)
                 )
-                letter = DeadLetter("a", "a2", 1, b"a2", "c1", at(20), ended + DEAD_LETTER_TTL)
+                letter = DeadLetter("a", "a2", 1, b"a2", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None)
                 self.assertEqual(queue.snapshot().dead_letters, (letter,))
                 self.assertEqual(pocket_order(queue.snapshot()), ["b"])
         self.assert_both_endings_ran()
@@ -288,8 +292,8 @@ class EndingsTest(unittest.TestCase):
         self.assertEqual((found.status, found.consecutive_expiries, len(records)), (PocketStatus.PARKED, 1, 0))
         expires_at = ended + DEAD_LETTER_TTL
         letters = (
-            DeadLetter("a", "a1", 1, b"a1", "c1", at(20), expires_at),
-            DeadLetter("a", "a2", 1, b"a2", "c1", at(20), expires_at),
+            DeadLetter("a", "a1", 1, b"a1", "c1", at(20), expires_at, trace_context=None),
+            DeadLetter("a", "a2", 1, b"a2", "c1", at(20), expires_at, trace_context=None),
         )
         self.assertEqual(queue.snapshot().dead_letters, letters)
 
@@ -329,7 +333,7 @@ class EndingsTest(unittest.TestCase):
                 state = queue.snapshot()
                 self.assertEqual(state.superseded, ())
                 letters = (
-                    (DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL),)
+                    (DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None),)
                     if mark is Mark.NACKED
                     else ()
                 )

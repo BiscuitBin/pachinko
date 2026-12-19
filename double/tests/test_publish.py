@@ -99,7 +99,11 @@ class ExistingKeyTest(unittest.TestCase):
         now = T0 + 7
         self.assertEqual(
             state.superseded,
-            (SupersededRecord("pk", "a", 1, b"old", ShedReason.SUPERSEDED, now, now + SUPERSEDED_TTL),),
+            (
+                SupersededRecord(
+                    "pk", "a", 1, b"old", ShedReason.SUPERSEDED, now, now + SUPERSEDED_TTL, trace_context=None
+                ),
+            ),
         )
 
     # scenario: S016
@@ -117,7 +121,7 @@ class ExistingKeyTest(unittest.TestCase):
         now = T0 + 3
         self.assertEqual(
             state.superseded,
-            (SupersededRecord("pk", "a", 4, b"late", ShedReason.STALE, now, now + SUPERSEDED_TTL),),
+            (SupersededRecord("pk", "a", 4, b"late", ShedReason.STALE, now, now + SUPERSEDED_TTL, trace_context=None),),
         )
 
     # scenario: S017

@@ -14,7 +14,7 @@ use libpachinko::records::MemoryRecords;
 use libpachinko::testing::ShedReason;
 use libpachinko::{
     LeaseId, LeaseStatus, Payload, PocketFate, PocketKey, Publication, PullOutcome, Queue, Rank,
-    RecordKey, Timestamp,
+    RecordKey, Timestamp, Version,
 };
 
 use crate::fixture::{DEAD_LETTER_TTL, Fixture, SUPERSEDED_TTL, T0, config, consumer, letter_rows};
@@ -164,7 +164,7 @@ fn with_zero_ttls_a_lapses_entries_decay_in_the_tick_that_made_them() {
     );
     let snapshot = fixture.snapshot();
     assert!(snapshot.superseded.is_empty() && snapshot.dead_letters.is_empty());
-    assert_eq!(fixture.record("a", "a1").rank, Rank::new(2));
+    assert_eq!(fixture.record("a", "a1").version.rank, Rank::new(2));
     assert_eq!(fixture.tick().decayed_superseded, 0, "a decay fires once");
 }
 
@@ -198,8 +198,7 @@ fn stepping(lease_ttl: Duration) -> (SteppingQueue, SteppingClock, LeaseId) {
         Publication::new(
             PocketKey::new("a"),
             RecordKey::new(key),
-            Rank::new(rank),
-            Payload::from(key.as_bytes()),
+            Version::new(Rank::new(rank), Payload::from(key.as_bytes()), None),
         )
     };
     queue.publish(publish("a1", 1)).unwrap();
@@ -292,8 +291,7 @@ fn a_tick_with_a_stepping_clock_uses_one_held_time_for_all_decays() {
         Publication::new(
             PocketKey::new(pocket),
             RecordKey::new(key),
-            Rank::new(rank),
-            Payload::from(key.as_bytes()),
+            Version::new(Rank::new(rank), Payload::from(key.as_bytes()), None),
         )
     };
     let pull_and_nack = |queue: &mut SteppingQueue, who: &str, pocket: &str| {
@@ -339,75 +337,72 @@ fn a_tick_with_a_stepping_clock_uses_one_held_time_for_all_decays() {
     );
 }
 
-// scenario: S127
-#[test]
-fn shed_and_dead_letter_entries_retain_trace_context_until_decay() {
+fn setup_shed_and_dead_letter_trace_fixture() -> (Fixture, [libpachinko::TraceContext; 6]) {
     use crate::fixture::{LEASE_TTL, trace_ctx, version};
 
-    let ctx_queued = trace_ctx(
-        "00-11111111111111111111111111111111-0000000000000001-01",
-        Some("src=queued"),
-    );
-    let ctx_stale = trace_ctx(
-        "00-22222222222222222222222222222222-0000000000000002-01",
-        Some("src=stale"),
-    );
-    let ctx_def_b = trace_ctx(
-        "00-33333333333333333333333333333333-0000000000000003-01",
-        Some("src=deferred"),
-    );
-    let ctx_rel = trace_ctx(
-        "00-44444444444444444444444444444444-0000000000000004-01",
-        Some("src=unsettled-rel"),
-    );
-    let ctx_lap = trace_ctx(
-        "00-55555555555555555555555555555555-0000000000000005-01",
-        Some("src=unsettled-lap"),
-    );
-    let ctx_dl = trace_ctx(
-        "00-66666666666666666666666666666666-0000000000000006-01",
-        Some("src=dead-letter"),
-    );
-
+    let ctxs = [
+        trace_ctx(
+            "00-11111111111111111111111111111111-0000000000000001-01",
+            Some("src=queued"),
+        ),
+        trace_ctx(
+            "00-22222222222222222222222222222222-0000000000000002-01",
+            Some("src=stale"),
+        ),
+        trace_ctx(
+            "00-33333333333333333333333333333333-0000000000000003-01",
+            Some("src=deferred"),
+        ),
+        trace_ctx(
+            "00-44444444444444444444444444444444-0000000000000004-01",
+            Some("src=unsettled-rel"),
+        ),
+        trace_ctx(
+            "00-55555555555555555555555555555555-0000000000000005-01",
+            Some("src=unsettled-lap"),
+        ),
+        trace_ctx(
+            "00-66666666666666666666666666666666-0000000000000006-01",
+            Some("src=dead-letter"),
+        ),
+    ];
     let mut fixture = Fixture::new();
+    for (pk, key, rank, body, ctx) in [
+        ("s", "q", 1, "q1", Some(ctxs[0].clone())),
+        ("s", "q", 2, "q2", None),
+        ("s", "q", 1, "stale", Some(ctxs[1].clone())),
+        ("r", "rel", 1, "rel1", Some(ctxs[3].clone())),
+        ("r", "dl", 1, "dl1", Some(ctxs[5].clone())),
+        ("l", "lap", 1, "lap1", Some(ctxs[4].clone())),
+    ] {
+        fixture
+            .publish_version(pk, key, version(rank, body, ctx))
+            .unwrap();
+    }
+    fixture.pull("c1", 10);
+    let lease_r = fixture.pull("c2", 10).lease;
+    fixture.pull("c3", 10);
     fixture
-        .publish_version("s", "q", version(1, "q1", Some(ctx_queued.clone())))
-        .unwrap();
-    fixture
-        .publish_version("s", "q", version(2, "q2", None))
-        .unwrap();
-    fixture
-        .publish_version("s", "q", version(1, "stale", Some(ctx_stale.clone())))
-        .unwrap();
-
-    fixture
-        .publish_version("r", "rel", version(1, "rel1", Some(ctx_rel.clone())))
-        .unwrap();
-    fixture
-        .publish_version("r", "dl", version(1, "dl1", Some(ctx_dl.clone())))
-        .unwrap();
-    fixture
-        .publish_version("l", "lap", version(1, "lap1", Some(ctx_lap.clone())))
-        .unwrap();
-
-    fixture.pull("c1", 10); // claims s
-    let lease_r = fixture.pull("c2", 10).lease; // claims r
-    fixture.pull("c3", 10); // claims l
-
-    fixture
-        .publish_version("r", "rel", version(2, "rel2", Some(ctx_def_b.clone())))
+        .publish_version("r", "rel", version(2, "rel2", Some(ctxs[2].clone())))
         .unwrap();
     fixture
         .publish_version("r", "rel", version(3, "rel3", None))
         .unwrap();
     fixture.nack("c2", lease_r, "r", "dl").unwrap();
     fixture.release("c2", lease_r).unwrap();
-
     fixture
         .publish_version("l", "lap", version(2, "lap2", None))
         .unwrap();
     fixture.advance(millis(LEASE_TTL));
     fixture.tick();
+    (fixture, ctxs)
+}
+
+// scenario: S127
+#[test]
+fn shed_and_dead_letter_entries_retain_trace_context_until_decay() {
+    let (mut fixture, [queued, stale, def_b, rel, lap, dl]) =
+        setup_shed_and_dead_letter_trace_fixture();
 
     let snap = fixture.snapshot();
     let shed: Vec<_> = snap
@@ -418,15 +413,15 @@ fn shed_and_dead_letter_entries_retain_trace_context_until_decay() {
     assert_eq!(
         shed,
         [
-            ("q", ShedReason::Superseded, Some(ctx_queued)),
-            ("q", ShedReason::Stale, Some(ctx_stale)),
-            ("rel", ShedReason::Superseded, Some(ctx_def_b)),
-            ("rel", ShedReason::Superseded, Some(ctx_rel)),
-            ("lap", ShedReason::Superseded, Some(ctx_lap)),
+            ("q", ShedReason::Superseded, Some(queued)),
+            ("q", ShedReason::Stale, Some(stale)),
+            ("rel", ShedReason::Superseded, Some(def_b)),
+            ("rel", ShedReason::Superseded, Some(rel)),
+            ("lap", ShedReason::Superseded, Some(lap)),
         ]
     );
     assert_eq!(snap.dead_letters.len(), 1);
-    assert_eq!(snap.dead_letters[0].version.trace_context, Some(ctx_dl));
+    assert_eq!(snap.dead_letters[0].version.trace_context, Some(dl));
 
     fixture.advance(millis(SUPERSEDED_TTL.max(DEAD_LETTER_TTL)));
     let report = fixture.tick();

@@ -48,13 +48,13 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::PullOutcome;
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
     /// # };
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
     /// let c = ConsumerId::new("c");
     /// assert_eq!(queue.pull(&c, 10), Ok(PullOutcome::NoPocketAvailable));
-    /// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
+    /// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None));
     /// queue.publish(publication).unwrap();
     /// assert_eq!(queue.pull(&c, 0), Ok(PullOutcome::NothingClaimed));
     /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 10) else { panic!() };
@@ -160,7 +160,7 @@ mod tests {
     use crate::clock::FakeClock;
     use crate::config::Config;
     use crate::error::{LeaseIdError, PullError};
-    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
+    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey, Version};
     use crate::lease_ids::{LeaseIds, next_uuid_v7};
     use crate::queue::{Publication, PullOutcome, Queue};
     use crate::records::MemoryRecords;
@@ -209,8 +209,7 @@ mod tests {
             let publication = Publication::new(
                 PocketKey::new(pocket),
                 RecordKey::new("k"),
-                Rank::new(1),
-                Payload::default(),
+                Version::new(Rank::new(1), Payload::default(), None),
             );
             queue.publish(publication).unwrap();
         }
@@ -264,8 +263,7 @@ mod tests {
             let publication = Publication::new(
                 PocketKey::new(pocket),
                 RecordKey::new("k"),
-                Rank::new(1),
-                Payload::default(),
+                Version::new(Rank::new(1), Payload::default(), None),
             );
             queue.publish(publication).unwrap();
         }

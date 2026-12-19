@@ -70,7 +70,7 @@ def held_as(found: Record) -> tuple[object, ...]:
 
 def shed_at(at: Timestamp, rank: int, payload: bytes, reason: ShedReason, key: str = "k") -> SupersededRecord:
     """An entry of pk's `key` in the superseded queue, shed at `at`."""
-    return SupersededRecord("pk", key, rank, payload, reason, at, at + SUPERSEDED_TTL)
+    return SupersededRecord("pk", key, rank, payload, reason, at, at + SUPERSEDED_TTL, trace_context=None)
 
 
 def held_k() -> tuple[Queue, FakeClock, str]:
@@ -111,7 +111,7 @@ class DeferralTest(unittest.TestCase):
         self.assertEqual(held_as(record(queue, "pk", "k")), (RecordStatus.HELD, 1, b"v1", Mark.ACKED, None, arrival))
         view = queue.lease_view("c1")
         assert view is not None
-        lease_read = (HeldRecordView("k", 1, b"v1", Mark.ACKED),)
+        lease_read = (HeldRecordView("k", 1, b"v1", Mark.ACKED, held_trace_context=None),)
         self.assertEqual(view.records, lease_read, "the lease read shows the held version")
         self.assertEqual(check(queue.snapshot()), ())
 
@@ -342,7 +342,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         state = queue.snapshot()
         self.assertEqual(
             state.dead_letters,
-            (DeadLetter("pk", "k", 1, b"v1", "c1", T0, T0 + 5 + DEAD_LETTER_TTL),),
+            (DeadLetter("pk", "k", 1, b"v1", "c1", T0, T0 + 5 + DEAD_LETTER_TTL, trace_context=None),),
             "the dead letter appears at the release",
         )
         self.assertEqual(state.superseded, (), "one publish ends in at most one shed queue")
@@ -387,8 +387,8 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         self.assertEqual(
             state.dead_letters,
             (
-                DeadLetter("pk", "y", 1, b"y", "c1", T0 + 20, ended + DEAD_LETTER_TTL),
-                DeadLetter("pk", "a", 1, b"a", "c1", T0 + 20, ended + DEAD_LETTER_TTL),
+                DeadLetter("pk", "y", 1, b"y", "c1", T0 + 20, ended + DEAD_LETTER_TTL, trace_context=None),
+                DeadLetter("pk", "a", 1, b"a", "c1", T0 + 20, ended + DEAD_LETTER_TTL, trace_context=None),
             ),
         )
         # The Rust lists the pocket's records in its own order; the double's

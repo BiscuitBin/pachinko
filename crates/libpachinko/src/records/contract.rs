@@ -6,8 +6,9 @@
 use std::collections::BTreeSet;
 
 use super::{EndedVersion, PocketRecords, Position, RecordStatus, RecordView};
-use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey};
+use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey, Version};
 use crate::timestamp::Timestamp;
+use crate::trace_context::TraceContext;
 
 /// A store a test can read whole: every record it holds, as values.
 ///
@@ -19,11 +20,12 @@ use crate::timestamp::Timestamp;
 /// ```
 /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
 /// use libpachinko::testing::InspectRecords;
-/// use libpachinko::{Payload, Rank, RecordKey};
+/// use libpachinko::{Payload, Rank, RecordKey, Version};
 ///
 /// let mut records = MemoryRecords::default();
-/// records.insert_queued(RecordKey::new("b"), Rank::new(1), Payload::default(), Position::new(0));
-/// records.insert_queued(RecordKey::new("a"), Rank::new(1), Payload::default(), Position::new(1));
+/// let v = Version::new(Rank::new(1), Payload::default(), None);
+/// records.insert_queued(RecordKey::new("b"), v.clone(), Position::new(0));
+/// records.insert_queued(RecordKey::new("a"), v, Position::new(1));
 /// let keys: Vec<_> = records.snapshot().into_iter().map(|view| view.key).collect();
 /// assert_eq!(keys, [RecordKey::new("a"), RecordKey::new("b")]);
 /// ```
@@ -33,11 +35,11 @@ pub trait InspectRecords: PocketRecords {
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position, RecordStatus};
     /// use libpachinko::testing::InspectRecords;
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// assert!(records.snapshot().is_empty());
-    /// records.insert_queued(RecordKey::new("k"), Rank::new(1), Payload::default(), Position::new(0));
+    /// records.insert_queued(RecordKey::new("k"), Version::new(Rank::new(1), Payload::default(), None), Position::new(0));
     /// assert_eq!(records.snapshot()[0].status, RecordStatus::Queued);
     /// ```
     fn snapshot(&self) -> Vec<RecordView>;
@@ -49,7 +51,9 @@ pub trait InspectRecords: PocketRecords {
 ///
 /// It pins the order [`held`](PocketRecords::held) and
 /// [`end_lease`](PocketRecords::end_lease) go in, smallest held position first,
-/// with records whose key order disagrees with their position order.
+/// with records whose key order disagrees with their position order, and gives
+/// each `(key, rank)` a distinct [`TraceContext`] so a store that drops or
+/// confuses contexts fails the contract.
 ///
 /// The contract checks behaviour, not cost. The O(held × log records) bound on
 /// [`end_lease`](PocketRecords::end_lease), and the other documented costs, are
@@ -87,9 +91,19 @@ fn key(text: &str) -> RecordKey {
     RecordKey::new(text)
 }
 
-/// The payload of `text`'s version at `rank`, so every version is told apart.
-fn version(text: &str, rank: i64) -> Payload {
-    Payload::from(format!("{text}{rank}").as_bytes())
+/// Distinct version (rank, payload and trace context) for `(text, rank)` so
+/// every version and trace context is told apart.
+fn version(text: &str, rank: i64) -> Version {
+    let ctx = TraceContext::new(
+        format!("tp-{text}-{rank}"),
+        Some(format!("ts-{text}={rank}")),
+    )
+    .ok();
+    Version::new(
+        Rank::new(rank),
+        Payload::from(format!("{text}{rank}").as_bytes()),
+        ctx,
+    )
 }
 
 const fn at(millis: u64) -> Timestamp {
@@ -97,12 +111,12 @@ const fn at(millis: u64) -> Timestamp {
 }
 
 fn held(text: &str, rank: i64) -> HeldRecord {
-    HeldRecord::new(key(text), Rank::new(rank), version(text, rank))
+    HeldRecord::new(key(text), version(text, rank))
 }
 
 /// `text` held at its first version, rank 1, with `mark`.
 fn marked(text: &str, mark: Mark) -> MarkedRecord {
-    MarkedRecord::new(key(text), Rank::new(1), version(text, 1), mark)
+    MarkedRecord::new(key(text), version(text, 1), mark)
 }
 
 /// The status of `text` held at its version at `rank`.
@@ -114,8 +128,7 @@ fn holding(
     deferred: Option<u64>,
 ) -> RecordStatus {
     RecordStatus::Held {
-        rank: Rank::new(rank),
-        payload: version(text, rank),
+        version: version(text, rank),
         mark,
         nacked_at: nacked_at.map(at),
         deferred_position: deferred.map(Position::new),
@@ -125,7 +138,6 @@ fn holding(
 fn record(text: &str, rank: i64, position: u64, status: RecordStatus) -> RecordView {
     RecordView::new(
         key(text),
-        Rank::new(rank),
         version(text, rank),
         Position::new(position),
         status,
@@ -138,12 +150,7 @@ fn view<R: InspectRecords>(records: &R, text: &str) -> Option<RecordView> {
 
 /// Inserts `text` queued at its first version, rank 1.
 fn insert<R: InspectRecords>(records: &mut R, text: &str, position: u64) {
-    records.insert_queued(
-        key(text),
-        Rank::new(1),
-        version(text, 1),
-        Position::new(position),
-    );
+    records.insert_queued(key(text), version(text, 1), Position::new(position));
     agree(records, "insert_queued");
 }
 
@@ -153,19 +160,14 @@ fn hold<R: InspectRecords>(records: &mut R, limit: usize) -> Vec<HeldRecord> {
     batch
 }
 
-fn supersede<R: InspectRecords>(records: &mut R, text: &str, rank: i64) -> Option<(Rank, Payload)> {
-    let loser = records.supersede(&key(text), Rank::new(rank), version(text, rank));
+fn supersede<R: InspectRecords>(records: &mut R, text: &str, rank: i64) -> Option<Version> {
+    let loser = records.supersede(&key(text), version(text, rank));
     agree(records, "supersede");
     loser
 }
 
 fn defer<R: InspectRecords>(records: &mut R, text: &str, rank: i64, position: u64) {
-    records.defer_behind_held(
-        &key(text),
-        Rank::new(rank),
-        version(text, rank),
-        Position::new(position),
-    );
+    records.defer_behind_held(&key(text), version(text, rank), Position::new(position));
     agree(records, "defer_behind_held");
 }
 
@@ -194,19 +196,10 @@ fn agree<R: InspectRecords>(records: &R, step: &str) {
     let mut from_views: Vec<(Position, MarkedRecord)> = views
         .into_iter()
         .filter_map(|view| {
-            let RecordStatus::Held {
-                rank,
-                payload,
-                mark,
-                ..
-            } = view.status
-            else {
+            let RecordStatus::Held { version, mark, .. } = view.status else {
                 return None;
             };
-            Some((
-                view.position,
-                MarkedRecord::new(view.key, rank, payload, mark),
-            ))
+            Some((view.position, MarkedRecord::new(view.key, version, mark)))
         })
         .collect();
     from_views.sort_by_key(|(position, _)| *position);
@@ -252,7 +245,7 @@ fn insert_then_lookup<R: InspectRecords>() {
 
 fn a_second_insert_is_refused<R: InspectRecords>() {
     let again = |records: &mut R| {
-        records.insert_queued(key("a"), Rank::new(5), version("a", 5), Position::new(5));
+        records.insert_queued(key("a"), version("a", 5), Position::new(5));
     };
     let mut records = R::default();
     insert(&mut records, "a", 1);
@@ -306,24 +299,31 @@ fn hold_oldest_with_limit_zero_holds_nothing<R: InspectRecords>() {
 fn supersede_replaces_a_queued_version<R: InspectRecords>() {
     let mut records = R::default();
     let absent = unchanged(&mut records, "supersede of an absent key", |r| {
-        r.supersede(&key("a"), Rank::new(2), version("a", 2))
+        r.supersede(&key("a"), version("a", 2))
     });
     assert_eq!(absent, None, "supersede of an absent key returns nothing");
     insert(&mut records, "a", 4);
     assert_eq!(
         supersede(&mut records, "a", 2),
-        Some((Rank::new(1), version("a", 1))),
-        "supersede of a queued record returns the loser"
+        Some(version("a", 1)),
+        "supersede of a queued record returns the full losing version"
     );
     assert_eq!(
         view(&records, "a"),
         Some(record("a", 2, 4, RecordStatus::Queued)),
         "supersede keeps a queued record's position and status"
     );
+    let cleared = Version::new(Rank::new(3), Payload::from(b"a3-none".as_slice()), None);
+    assert_eq!(
+        records.supersede(&key("a"), cleared.clone()),
+        Some(version("a", 2)),
+        "replacing with an untraced version returns the previous traced version"
+    );
+    agree(&records, "supersede with None context");
     assert_eq!(
         hold(&mut records, 1),
-        vec![held("a", 2)],
-        "the latest version is held"
+        vec![HeldRecord::new(key("a"), cleared)],
+        "the untraced winner is held with no inherited context"
     );
 }
 
@@ -337,7 +337,7 @@ fn supersede_never_sheds_a_held_version<R: InspectRecords>() {
         let loser = unchanged(
             &mut records,
             "supersede of a held record with nothing deferred",
-            |r| r.supersede(&key(text), Rank::new(2), version(text, 2)),
+            |r| r.supersede(&key(text), version(text, 2)),
         );
         assert_eq!(loser, None, "supersede never returns a held version");
     }
@@ -345,7 +345,7 @@ fn supersede_never_sheds_a_held_version<R: InspectRecords>() {
 
 fn defer_behind_held_sets_the_deferred_version<R: InspectRecords>() {
     let deferral = |records: &mut R| {
-        records.defer_behind_held(&key("a"), Rank::new(2), version("a", 2), Position::new(9));
+        records.defer_behind_held(&key("a"), version("a", 2), Position::new(9));
     };
     let mut records = R::default();
     unchanged(&mut records, "defer_behind_held of an absent key", deferral);
@@ -364,7 +364,7 @@ fn defer_behind_held_sets_the_deferred_version<R: InspectRecords>() {
         "defer_behind_held sets the latest version and deferred_position and keeps the rest"
     );
     unchanged(&mut records, "a second defer_behind_held", |r| {
-        r.defer_behind_held(&key("a"), Rank::new(3), version("a", 3), Position::new(10));
+        r.defer_behind_held(&key("a"), version("a", 3), Position::new(10));
     });
     assert!(
         hold(&mut records, 10).is_empty(),
@@ -389,8 +389,8 @@ fn supersede_replaces_a_deferred_version<R: InspectRecords>() {
     );
     assert_eq!(
         supersede(&mut records, "a", 3),
-        Some((Rank::new(2), version("a", 2))),
-        "supersede of a held record with a deferred version returns the deferred version"
+        Some(version("a", 2)),
+        "supersede of a held record with a deferred version returns the full deferred version"
     );
     let nacked = holding("a", 1, Mark::Nacked, Some(3), Some(9));
     assert_eq!(
@@ -562,6 +562,11 @@ fn end_lease_takes_the_smallest_held_position_first<R: InspectRecords>() {
         end(&mut records),
         vec![letter("z", 3), letter("a", 4)],
         "end_lease goes smallest held position first, not by key or deferred position"
+    );
+    assert_eq!(
+        hold(&mut records, 10),
+        vec![held("a", 2), held("z", 2)],
+        "deferred versions behind nacked held records promote with their full versions"
     );
 }
 

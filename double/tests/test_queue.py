@@ -51,7 +51,18 @@ def open_pocket(view: View, outcome: Outcome, trigger: Open) -> None:
     # An idle pocket has no position, so Settle carries the one allotted.
     position = None if trigger.status is PocketStatus.IDLE else pocket_position
     outcome.create(Pocket(trigger.key, trigger.status, position, 0))
-    outcome.create(Record(trigger.key, "k", 1, b"v", record_position, RecordStatus.QUEUED))
+    outcome.create(
+        Record(
+            trigger.key,
+            "k",
+            1,
+            b"v",
+            record_position,
+            RecordStatus.QUEUED,
+            trace_context=None,
+            held_trace_context=None,
+        )
+    )
     outcome.emit(Settle(trigger.key, pocket_position))
 
 
@@ -91,7 +102,10 @@ class ApplyStepTest(unittest.TestCase):
         queue._apply(OPEN, Open("p", PocketStatus.IDLE), event_tables={Settle: SETTLE})
         state = queue.snapshot()
         self.assertEqual(state.pockets, (Pocket("p", PocketStatus.QUEUED, 0, 0),))
-        self.assertEqual(state.records, (Record("p", "k", 1, b"v", 1, RecordStatus.QUEUED),))
+        self.assertEqual(
+            state.records,
+            (Record("p", "k", 1, b"v", 1, RecordStatus.QUEUED, trace_context=None, held_trace_context=None),),
+        )
 
     def test_it_checks_after_the_whole_chain_not_part_way(self) -> None:
         # Open leaves an idle pocket with a record, which breaks
@@ -206,8 +220,8 @@ class ApplyStepTest(unittest.TestCase):
 
     def test_removing_a_shed_entry_the_state_lacks_is_a_defect(self) -> None:
         absent = (
-            SupersededRecord("p", "k", 1, b"v", ShedReason.SUPERSEDED, 0, 10),
-            DeadLetter("p", "k", 1, b"v", "c", 0, 10),
+            SupersededRecord("p", "k", 1, b"v", ShedReason.SUPERSEDED, 0, 10, trace_context=None),
+            DeadLetter("p", "k", 1, b"v", "c", 0, 10, trace_context=None),
         )
         for entry in absent:
 

@@ -190,11 +190,12 @@ class RecordControlsTest(CheckerTestCase):
         ctx_a = TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "a=1")
         ctx_b = TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b8-01", "a=1")
         traced = replace(UNSETTLED, trace_context=ctx_a, held_trace_context=ctx_a)
+        self.assert_names(self.records(UNSETTLED, traced), set())
         for label, bad_held in (("different context", ctx_b), ("missing held context", None)):
             with self.subTest(case=label):
                 bad = replace(traced, held_trace_context=bad_held)
                 self.assertEqual((bad.rank, bad.payload), (bad.held_rank, bad.held_payload))
-                self.assert_names(self.records(traced, bad), {"HeldCopiesAgree"})
+                self.assert_names(self.records(UNSETTLED, bad), {"HeldCopiesAgree"})
 
 
 class TimestampControlsTest(CheckerTestCase):

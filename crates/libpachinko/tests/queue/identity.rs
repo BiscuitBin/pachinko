@@ -13,7 +13,7 @@ use libpachinko::testing::PocketStatus;
 use libpachinko::{
     Config, ConfigBound, ConfigBuilder, ConfigError, HeldRecord, LeaseActionError, LeaseId,
     LeaseStatus, Payload, PocketFate, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
-    Rank, RecordKey, Timestamp,
+    Rank, RecordKey, Timestamp, Version,
 };
 
 use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys};
@@ -210,8 +210,7 @@ fn a_start_at_the_bounds_creates_the_queue_without_reading_the_clock() {
     let publication = Publication::new(
         PocketKey::new("pk"),
         RecordKey::new("k"),
-        Rank::new(1),
-        Payload::default(),
+        Version::new(Rank::new(1), Payload::default(), None),
     );
     assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
     assert_eq!(reads.load(Ordering::SeqCst), 0);
@@ -247,8 +246,7 @@ fn a_pull_by_an_id_never_seen_before_claims_a_pocket() {
     let got = fixture.try_pull("stranger", 10);
     let held = HeldRecord::new(
         RecordKey::new("a"),
-        Rank::new(1),
-        Payload::from(b"a".as_slice()),
+        Version::new(Rank::new(1), Payload::from(b"a".as_slice()), None),
     );
     let expected_lease = next_uuid_v7(T0, LeaseId::from_u128(0), 0).unwrap();
     let batch = PullOutcome::Batch {
@@ -360,27 +358,9 @@ fn each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusal
     );
 }
 
-#[test]
-fn trace_context_enforces_byte_and_ascii_bounds_with_stable_error_messages() {
-    use libpachinko::{
-        MAX_TRACEPARENT_BYTES, MAX_TRACESTATE_BYTES, TraceContext, TraceContextError,
-    };
+fn assert_trace_context_errors() {
+    use libpachinko::{TraceContext, TraceContextError};
 
-    assert_eq!(MAX_TRACEPARENT_BYTES, 128);
-    assert_eq!(MAX_TRACESTATE_BYTES, 512);
-
-    // Accepted boundary values (K05).
-    let min = TraceContext::new("a", Some(String::new())).unwrap();
-    assert_eq!((min.traceparent(), min.tracestate()), ("a", Some("")));
-    let max_tp = "A".repeat(MAX_TRACEPARENT_BYTES);
-    let max_ts = format!("\t{}", "B".repeat(MAX_TRACESTATE_BYTES - 1));
-    let max = TraceContext::new(max_tp.clone(), Some(max_ts.clone())).unwrap();
-    assert_eq!(max.into_parts(), (max_tp, Some(max_ts)));
-    let space_only =
-        TraceContext::new("not-a-w3c-traceparent ", Some("   \t ".to_owned())).unwrap();
-    assert_eq!(space_only.tracestate(), Some("   \t "));
-
-    // All five error variants and their exact Display text (K17).
     let empty = TraceContext::new("", None).unwrap_err();
     assert_eq!(empty, TraceContextError::EmptyTraceparent);
     assert_eq!(
@@ -388,47 +368,67 @@ fn trace_context_enforces_byte_and_ascii_bounds_with_stable_error_messages() {
         "trace_context.traceparent must not be empty"
     );
 
-    let tp_long = TraceContext::new("a".repeat(129), None).unwrap_err();
+    let parent_long = TraceContext::new("a".repeat(129), None).unwrap_err();
     assert_eq!(
-        tp_long,
+        parent_long,
         TraceContextError::TraceparentTooLong {
             bytes: 129,
             max: 128
         }
     );
     assert_eq!(
-        tp_long.to_string(),
+        parent_long.to_string(),
         "trace_context.traceparent is 129 bytes, exceeding the 128-byte limit"
     );
 
-    for bad_tp in ["a\tb", "a\0b", "a\rb", "a\nb", "a\x7fb", "é"] {
-        let err = TraceContext::new(bad_tp, None).unwrap_err();
-        assert_eq!(err, TraceContextError::InvalidTraceparentChar, "{bad_tp:?}");
+    for bad_parent in ["a\tb", "a\0b", "a\rb", "a\nb", "a\x7fb", "é"] {
+        let err = TraceContext::new(bad_parent, None).unwrap_err();
+        assert_eq!(err, TraceContextError::InvalidTraceparentChar);
         assert_eq!(
             err.to_string(),
             "trace_context.traceparent must contain only printable ASCII bytes (0x20-0x7E)"
         );
     }
 
-    let ts_long = TraceContext::new("ok", Some("b".repeat(513))).unwrap_err();
+    let state_long = TraceContext::new("ok", Some("b".repeat(513))).unwrap_err();
     assert_eq!(
-        ts_long,
+        state_long,
         TraceContextError::TracestateTooLong {
             bytes: 513,
             max: 512
         }
     );
     assert_eq!(
-        ts_long.to_string(),
+        state_long.to_string(),
         "trace_context.tracestate is 513 bytes, exceeding the 512-byte limit"
     );
 
-    for bad_ts in ["a\0b", "a\rb", "a\nb", "a\x7fb", "é"] {
-        let err = TraceContext::new("ok", Some(bad_ts.to_owned())).unwrap_err();
-        assert_eq!(err, TraceContextError::InvalidTracestateChar, "{bad_ts:?}");
+    for bad_state in ["a\0b", "a\rb", "a\nb", "a\x7fb", "é"] {
+        let err = TraceContext::new("ok", Some(bad_state.to_owned())).unwrap_err();
+        assert_eq!(err, TraceContextError::InvalidTracestateChar);
         assert_eq!(
             err.to_string(),
             "trace_context.tracestate must contain only printable ASCII bytes (0x20-0x7E) or horizontal tab (0x09)"
         );
     }
+}
+
+#[test]
+fn trace_context_enforces_byte_and_ascii_bounds_with_stable_error_messages() {
+    use libpachinko::{MAX_TRACEPARENT_BYTES, MAX_TRACESTATE_BYTES, TraceContext};
+
+    assert_eq!(MAX_TRACEPARENT_BYTES, 128);
+    assert_eq!(MAX_TRACESTATE_BYTES, 512);
+
+    let min = TraceContext::new("a", Some(String::new())).unwrap();
+    assert_eq!((min.traceparent(), min.tracestate()), ("a", Some("")));
+    let full_parent = "A".repeat(MAX_TRACEPARENT_BYTES);
+    let full_state = format!("\t{}", "B".repeat(MAX_TRACESTATE_BYTES - 1));
+    let max = TraceContext::new(full_parent.clone(), Some(full_state.clone())).unwrap();
+    assert_eq!(max.into_parts(), (full_parent, Some(full_state)));
+    let space_only =
+        TraceContext::new("not-a-w3c-traceparent ", Some("   \t ".to_owned())).unwrap();
+    assert_eq!(space_only.tracestate(), Some("   \t "));
+
+    assert_trace_context_errors();
 }

@@ -65,7 +65,7 @@ class AckTest(unittest.TestCase):
         view = queue.lease_view("c1")
         assert view is not None
         self.assertEqual(expires_at, view.expires_at)
-        self.assertEqual(view.records, (HeldRecordView("k", 1, b"v1", Mark.ACKED),))
+        self.assertEqual(view.records, (HeldRecordView("k", 1, b"v1", Mark.ACKED, held_trace_context=None),))
         self.assertEqual((state.superseded, state.dead_letters), ((), ()))
 
     # scenario: S041
@@ -167,7 +167,7 @@ class NackTest(unittest.TestCase):
         assert view is not None
         self.assertEqual(view.expires_at, T0 + 20 + LEASE_TTL, "the nack extended it")
         self.assertEqual(expires_at, view.expires_at)
-        self.assertEqual(view.records, (HeldRecordView("k", 1, b"v1", Mark.NACKED),))
+        self.assertEqual(view.records, (HeldRecordView("k", 1, b"v1", Mark.NACKED, held_trace_context=None),))
         record = queue.snapshot().record("pk", "k")
         assert record is not None
         self.assertEqual(
@@ -180,7 +180,7 @@ class NackTest(unittest.TestCase):
         clock.set(T0 + 30)
         queue.release("c1", lease_id)
         state = queue.snapshot()
-        letter = DeadLetter("pk", "k", 1, b"v1", "c1", T0 + 20, T0 + 30 + DEAD_LETTER_TTL)
+        letter = DeadLetter("pk", "k", 1, b"v1", "c1", T0 + 20, T0 + 30 + DEAD_LETTER_TTL, trace_context=None)
         self.assertEqual(state.dead_letters, (letter,))
         self.assertEqual(state.records_by_pocket["pk"], ())
         self.assertLessEqual(state.dead_letters[0].nacked_at, state.dead_letters[0].expires_at, "NackedBeforeExpiry")
@@ -197,7 +197,8 @@ class NackTest(unittest.TestCase):
         clock.set(T0 + 40)
         queue.release("c1", lease_id)
         self.assertEqual(
-            queue.snapshot().dead_letters, (DeadLetter("pk", "k", 1, b"v1", "c1", T0 + 10, T0 + 40 + DEAD_LETTER_TTL),)
+            queue.snapshot().dead_letters,
+            (DeadLetter("pk", "k", 1, b"v1", "c1", T0 + 10, T0 + 40 + DEAD_LETTER_TTL, trace_context=None),),
         )
 
 
@@ -272,7 +273,10 @@ class RepeatAndConflictTest(unittest.TestCase):
         assert view is not None
         self.assertEqual(
             view.records,
-            (HeldRecordView("k1", 1, b"k1", Mark.NACKED), HeldRecordView("k2", 1, b"k2", Mark.ACKED)),
+            (
+                HeldRecordView("k1", 1, b"k1", Mark.NACKED, held_trace_context=None),
+                HeldRecordView("k2", 1, b"k2", Mark.ACKED, held_trace_context=None),
+            ),
             "the first marks stand",
         )
         self.assertEqual(view.expires_at, T0 + 10 + LEASE_TTL, "not even the lease's expiry moved")
@@ -341,9 +345,9 @@ class LeaseViewTest(unittest.TestCase):
         self.assertEqual(
             view.records,
             (
-                HeldRecordView("z", 1, b"z", Mark.UNSETTLED),
-                HeldRecordView("a", 1, b"a", Mark.ACKED),
-                HeldRecordView("m", 1, b"m", Mark.NACKED),
+                HeldRecordView("z", 1, b"z", Mark.UNSETTLED, held_trace_context=None),
+                HeldRecordView("a", 1, b"a", Mark.ACKED, held_trace_context=None),
+                HeldRecordView("m", 1, b"m", Mark.NACKED, held_trace_context=None),
             ),
         )
         self.assertEqual((view.lease_id, view.pocket, view.expires_at), (lease_id, "pk", T0 + LEASE_TTL))

@@ -40,11 +40,11 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{PublishError, PublishOutcome, PullOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
     /// # };
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// let publish = |key: &str, rank| Publication::new(PocketKey::new("pk"), RecordKey::new(key), Rank::new(rank), Payload::default());
+    /// let publish = |key: &str, rank| Publication::new(PocketKey::new("pk"), RecordKey::new(key), Version::new(Rank::new(rank), Payload::default(), None));
     /// assert!(matches!(queue.publish(publish("a/b", 1)), Err(PublishError::InvalidRecordName { .. })));
     /// assert_eq!(queue.publish(publish("a", 2)), Ok(PublishOutcome::Created));
     /// assert_eq!(queue.publish(publish("b", 1)), Ok(PublishOutcome::NewKey));
@@ -53,10 +53,10 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// assert!(matches!(queue.publish(publish("a", 3)), Err(PublishError::EqualRank { .. })));
     /// # let c = ConsumerId::new("c");
     /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 1) else { panic!() };
-    /// assert_eq!((records[0].key.as_str(), records[0].rank), ("a", Rank::new(3)));
+    /// assert_eq!((records[0].key.as_str(), records[0].version.rank), ("a", Rank::new(3)));
     /// assert_eq!(queue.publish(publish("a", 4)), Ok(PublishOutcome::Superseded));
     /// let held = &queue.lease_view(&c).unwrap().records[0];
-    /// assert_eq!(held.rank, Rank::new(3), "the held version stays until the lease ends");
+    /// assert_eq!(held.version.rank, Rank::new(3), "the held version stays until the lease ends");
     /// ```
     pub fn publish(&mut self, publication: Publication) -> Result<PublishOutcome, PublishError> {
         if validate_record_name(

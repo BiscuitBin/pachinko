@@ -24,7 +24,7 @@ use crate::timestamp::Timestamp;
 /// use libpachinko::{LeaseStatus, TickReport, Timestamp};
 /// # use libpachinko::{lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
 /// # };
 /// let clock = FakeClock::new(Timestamp::from_millis(0));
 /// let mut config = Config::default();
@@ -32,7 +32,7 @@ use crate::timestamp::Timestamp;
 /// # let ids = CountingLeaseIds::default();
 /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
 /// # let c = ConsumerId::new("c");
-/// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+/// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None))).unwrap();
 /// queue.pull(&c, 1).unwrap();
 /// clock.advance(Duration::from_millis(10));
 /// let report: TickReport = queue.tick();
@@ -95,7 +95,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{LeaseActionError, PullOutcome, Timestamp};
     /// # use libpachinko::{lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
     /// # };
     /// let clock = FakeClock::new(Timestamp::from_millis(0));
     /// let mut config = Config::default();
@@ -103,7 +103,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// # let ids = CountingLeaseIds::default();
     /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
     /// # let c = ConsumerId::new("c");
-    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None))).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
     /// clock.advance(Duration::from_millis(9));
     /// assert!(queue.tick().lapsed.is_empty());
@@ -163,7 +163,7 @@ mod tests {
 
     use crate::clock::FakeClock;
     use crate::config::Config;
-    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey};
+    use crate::ids::{ConsumerId, LeaseId, Payload, PocketKey, Rank, RecordKey, Version};
     use crate::lease_ids::CountingLeaseIds;
     use crate::queue::types::PocketStatus;
     use crate::queue::{Publication, PullOutcome, Queue};
@@ -178,8 +178,7 @@ mod tests {
         let publication = Publication::new(
             PocketKey::new("pk"),
             RecordKey::new("rk"),
-            Rank::new(1),
-            Payload::default(),
+            Version::new(Rank::new(1), Payload::default(), None),
         );
         queue.publish(publication).unwrap();
         let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else {

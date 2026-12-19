@@ -37,7 +37,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{LeaseActionError, PullOutcome, Timestamp};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
     /// # };
     /// let clock = FakeClock::new(Timestamp::from_millis(0));
     /// let mut config = Config::default();
@@ -46,7 +46,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
     /// # let c = ConsumerId::new("c");
     /// let pk = PocketKey::new("pk");
-    /// let publish = |key| Publication::new(pk.clone(), RecordKey::new(key), Rank::new(1), Payload::default());
+    /// let publish = |key| Publication::new(pk.clone(), RecordKey::new(key), Version::new(Rank::new(1), Payload::default(), None));
     /// queue.publish(publish("a")).unwrap();
     /// queue.publish(publish("b")).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 2) else { panic!() };
@@ -96,7 +96,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// use libpachinko::{PullOutcome, Timestamp};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
     /// # use libpachinko::{
-    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
     /// # };
     /// let clock = FakeClock::new(Timestamp::from_millis(0));
     /// let mut config = Config::default();
@@ -105,7 +105,7 @@ impl<R: PocketRecords, C: Clock, L: LeaseIds> Queue<R, C, L> {
     /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock, ids).unwrap();
     /// # let c = ConsumerId::new("c");
     /// let pk = PocketKey::new("pk");
-    /// # queue.publish(Publication::new(pk.clone(), RecordKey::new("rk"), Rank::new(1), Payload::default())).unwrap();
+    /// # queue.publish(Publication::new(pk.clone(), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None))).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&c, 1) else { panic!() };
     /// assert_eq!(queue.nack(&c, lease, &pk, &RecordKey::new("rk")), Ok(Timestamp::from_millis(10)));
     /// let Ok(PullOutcome::Batch { records, .. }) = queue.pull(&c, 1) else { panic!() };

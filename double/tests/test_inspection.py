@@ -133,13 +133,24 @@ class EntityShapeTest(unittest.TestCase):
         for missing in ("held_rank", "held_payload", "mark"):
             fields = dict(held_rank=1, held_payload=b"v", mark=Mark.UNSETTLED) | {missing: None}
             with self.subTest(missing=missing), self.assertRaises(ValueError):
-                Record("p", "k", 1, b"v", 1, RecordStatus.HELD, **fields)
+                Record("p", "k", 1, b"v", 1, RecordStatus.HELD, **fields, trace_context=None, held_trace_context=None)
 
     def test_a_queued_record_has_no_held_field(self) -> None:
-        present = dict(held_rank=1, held_payload=b"v", mark=Mark.UNSETTLED, nacked_at=1, deferred_position=2)
+        from pachinko_double.model import TraceContext
+
+        ctx = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01")
+        present = dict(
+            held_rank=1,
+            held_payload=b"v",
+            held_trace_context=ctx,
+            mark=Mark.UNSETTLED,
+            nacked_at=1,
+            deferred_position=2,
+        )
         for name, value in present.items():
+            kwargs = {"trace_context": None, "held_trace_context": None, name: value}
             with self.subTest(field=name), self.assertRaises(ValueError):
-                Record("p", "k", 1, b"v", 1, RecordStatus.QUEUED, **{name: value})
+                Record("p", "k", 1, b"v", 1, RecordStatus.QUEUED, **kwargs)
 
     def test_a_lease_has_ended_at_exactly_once_it_has_ended(self) -> None:
         with self.assertRaises(ValueError):

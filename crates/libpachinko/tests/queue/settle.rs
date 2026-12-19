@@ -9,7 +9,7 @@ use libpachinko::records::{Position, RecordStatus};
 use libpachinko::testing::ShedReason;
 use libpachinko::{
     LeaseActionError, LeaseId, Mark, MarkedRecord, Payload, PocketKey, PublishError,
-    PublishOutcome, Rank, RecordKey, Timestamp,
+    PublishOutcome, Rank, RecordKey, Timestamp, Version,
 };
 
 use crate::fixture::{
@@ -36,8 +36,7 @@ fn held() -> (Fixture, LeaseId) {
 fn marked(key: &str, payload: &str, mark: Mark) -> MarkedRecord {
     MarkedRecord::new(
         RecordKey::new(key),
-        Rank::new(1),
-        Payload::from(payload.as_bytes()),
+        Version::new(Rank::new(1), Payload::from(payload.as_bytes()), None),
         mark,
     )
 }
@@ -173,7 +172,7 @@ fn a_supersede_while_the_key_is_held_is_deferred_behind_the_held_version() {
         "the newer version is deferred at the counter's value"
     );
     assert_eq!(
-        (record.rank, record.payload, record.position),
+        (record.version.rank, record.version.payload, record.position),
         (
             Rank::new(3),
             Payload::from(b"v3".as_slice()),
@@ -224,7 +223,7 @@ fn a_version_deferred_behind_an_acked_one_is_queued_at_its_arrival_position() {
     fixture.release("c1", lease).unwrap();
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.position, record.rank),
+        (record.status, record.position, record.version.rank),
         (RecordStatus::Queued, arrival, Rank::new(3))
     );
     let next = fixture.pull("c1", 10);
@@ -260,7 +259,7 @@ fn two_supersedes_while_held_shed_only_the_deferred_version_and_never_the_held_o
     assert_eq!(shed_rows(&fixture.snapshot()), [v3], "v3 is shed at once");
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank),
+        (record.status, record.version.rank),
         (
             held_as(1, "v1", Mark::Unsettled, None, Some(2)),
             Rank::new(5)
@@ -275,7 +274,7 @@ fn two_supersedes_while_held_shed_only_the_deferred_version_and_never_the_held_o
     assert_eq!(letter_rows(&snapshot), []);
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.position, record.rank),
+        (record.status, record.position, record.version.rank),
         (RecordStatus::Queued, Position::new(2), Rank::new(5))
     );
 }
@@ -300,7 +299,7 @@ fn a_stale_check_while_held_compares_with_the_latest_rank_not_the_held_one() {
         "an equal rank is rejected, against the latest rank"
     );
     let record = fixture.record("pk", "k");
-    assert_eq!(record.rank, Rank::new(3));
+    assert_eq!(record.version.rank, Rank::new(3));
     assert_eq!(
         record.status,
         held_as(1, "v1", Mark::Unsettled, None, Some(2))
@@ -566,7 +565,7 @@ fn a_key_acked_then_published_again_within_the_lease_waits_until_the_lease_ends(
     );
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank),
+        (record.status, record.version.rank),
         (held_as(1, "v1", Mark::Acked, None, Some(2)), Rank::new(2)),
         "the record stays held and acked, with v2 deferred"
     );
@@ -582,7 +581,7 @@ fn a_key_acked_then_published_again_within_the_lease_waits_until_the_lease_ends(
     let next = fixture.pull("c1", 10);
     assert_ne!(next.lease, lease);
     assert_eq!(keys(&next.records), ["k"]);
-    assert_eq!(next.records[0].rank, Rank::new(2));
+    assert_eq!(next.records[0].version.rank, Rank::new(2));
 }
 
 // scenario: S072
@@ -598,7 +597,7 @@ fn a_key_nacked_then_published_again_within_the_lease_waits_until_the_lease_ends
     );
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank),
+        (record.status, record.version.rank),
         (
             held_as(1, "v1", Mark::Nacked, Some(T0), Some(2)),
             Rank::new(2)
@@ -617,7 +616,7 @@ fn a_key_nacked_then_published_again_within_the_lease_waits_until_the_lease_ends
     );
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.position, record.rank),
+        (record.status, record.position, record.version.rank),
         (RecordStatus::Queued, Position::new(2), Rank::new(2)),
         "v2 is queued at its arrival position"
     );
@@ -691,10 +690,65 @@ fn ack_and_nack_check_pocket_key_after_lease_checks_without_changing_state() {
     assert_ne!(a.to_string(), b.to_string());
 }
 
+fn check_deferred_trace_case(
+    mark: Mark,
+    defer_first: bool,
+    by_release: bool,
+    ctx_a: &libpachinko::TraceContext,
+    ctx_b: &libpachinko::TraceContext,
+) {
+    use crate::fixture::version;
+
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    if defer_first {
+        fixture
+            .publish_version("pk", "k", version(2, "v2", Some(ctx_b.clone())))
+            .unwrap();
+    }
+    fixture.mark_as("c1", lease, ("pk", "k"), mark);
+    if !defer_first {
+        fixture
+            .publish_version("pk", "k", version(2, "v2", Some(ctx_b.clone())))
+            .unwrap();
+    }
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().records[0]
+            .version
+            .trace_context,
+        Some(ctx_a.clone())
+    );
+    if by_release {
+        fixture.release("c1", lease).unwrap();
+    } else {
+        fixture.advance(2_000);
+        fixture.tick();
+    }
+    let snap = fixture.snapshot();
+    match mark {
+        Mark::Unsettled => assert_eq!(
+            snap.superseded[0].version.trace_context,
+            Some(ctx_a.clone())
+        ),
+        Mark::Nacked => assert_eq!(
+            snap.dead_letters[0].version.trace_context,
+            Some(ctx_a.clone())
+        ),
+        _ => assert!(snap.superseded.is_empty() && snap.dead_letters.is_empty()),
+    }
+    let pulled = fixture.pull("c2", 10);
+    assert_eq!(pulled.records[0].version.rank, Rank::new(2));
+    assert_eq!(pulled.records[0].version.trace_context, Some(ctx_b.clone()));
+    fixture.check();
+}
+
 // scenario: S120
 #[test]
 fn deferral_keeps_held_trace_context_until_lease_end_then_promotes_deferred() {
-    use crate::fixture::{trace_ctx, version};
+    use crate::fixture::trace_ctx;
 
     let ctx_a = trace_ctx(
         "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
@@ -707,50 +761,7 @@ fn deferral_keeps_held_trace_context_until_lease_end_then_promotes_deferred() {
     for mark in [Mark::Unsettled, Mark::Acked, Mark::Nacked] {
         for defer_first in [true, false] {
             for by_release in [true, false] {
-                let mut fixture = Fixture::new();
-                fixture
-                    .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
-                    .unwrap();
-                let lease = fixture.pull("c1", 10).lease;
-                if defer_first {
-                    fixture
-                        .publish_version("pk", "k", version(2, "v2", Some(ctx_b.clone())))
-                        .unwrap();
-                }
-                fixture.mark_as("c1", lease, ("pk", "k"), mark);
-                if !defer_first {
-                    fixture
-                        .publish_version("pk", "k", version(2, "v2", Some(ctx_b.clone())))
-                        .unwrap();
-                }
-                assert_eq!(
-                    fixture.lease_view("c1").unwrap().records[0]
-                        .version
-                        .trace_context,
-                    Some(ctx_a.clone())
-                );
-                if by_release {
-                    fixture.release("c1", lease).unwrap();
-                } else {
-                    fixture.advance(2_000);
-                    fixture.tick();
-                }
-                let snap = fixture.snapshot();
-                match mark {
-                    Mark::Unsettled => assert_eq!(
-                        snap.superseded[0].version.trace_context,
-                        Some(ctx_a.clone())
-                    ),
-                    Mark::Nacked => assert_eq!(
-                        snap.dead_letters[0].version.trace_context,
-                        Some(ctx_a.clone())
-                    ),
-                    _ => assert!(snap.superseded.is_empty() && snap.dead_letters.is_empty()),
-                }
-                let pulled = fixture.pull("c2", 10);
-                assert_eq!(pulled.records[0].version.rank, Rank::new(2));
-                assert_eq!(pulled.records[0].version.trace_context, Some(ctx_b.clone()));
-                fixture.check();
+                check_deferred_trace_case(mark, defer_first, by_release, &ctx_a, &ctx_b);
             }
         }
     }

@@ -10,7 +10,7 @@ use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
     Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload,
     PocketFate, PocketKey, Publication, PublishError, PublishOutcome, PullOutcome, Rank, RecordKey,
-    Timestamp,
+    Timestamp, Version,
 };
 
 /// An active lease, as the rules see it.
@@ -36,8 +36,7 @@ struct ModelPocket {
 struct ModelShed {
     pocket_key: PocketKey,
     key: RecordKey,
-    rank: Rank,
-    payload: Payload,
+    version: Version,
     reason: ShedReason,
     shed_at: Timestamp,
     expires_at: Timestamp,
@@ -48,8 +47,7 @@ struct ModelShed {
 struct ModelLetter {
     pocket_key: PocketKey,
     key: RecordKey,
-    rank: Rank,
-    payload: Payload,
+    version: Version,
     nacked_by: ConsumerId,
     nacked_at: Timestamp,
     expires_at: Timestamp,
@@ -133,8 +131,7 @@ impl Model {
                 .map(|r| ModelShed {
                     pocket_key: r.pocket_key.clone(),
                     key: r.key.clone(),
-                    rank: r.rank,
-                    payload: r.payload.clone(),
+                    version: r.version.clone(),
                     reason: r.reason,
                     shed_at: r.shed_at,
                     expires_at: r.expires_at,
@@ -146,8 +143,7 @@ impl Model {
                 .map(|d| ModelLetter {
                     pocket_key: d.pocket_key.clone(),
                     key: d.key.clone(),
-                    rank: d.rank,
-                    payload: d.payload.clone(),
+                    version: d.version.clone(),
                     nacked_by: d.nacked_by.clone(),
                     nacked_at: d.nacked_at,
                     expires_at: d.expires_at,
@@ -216,11 +212,10 @@ impl Model {
             return (Ok(PublishOutcome::Created), None);
         };
         let stored = pocket.records.get(&publication.record_key).cloned();
-        let shed = |rank, payload, reason| ModelShed {
+        let shed = |version, reason| ModelShed {
             pocket_key: publication.pocket_key.clone(),
             key: publication.record_key.clone(),
-            rank,
-            payload,
+            version,
             reason,
             shed_at: now,
             expires_at: now + superseded_ttl,
@@ -228,31 +223,33 @@ impl Model {
         let outcome = match stored {
             None => self.publish_new_key(publication),
             Some(RecordView {
-                rank,
+                version,
                 status:
                     RecordStatus::Held {
                         deferred_position: None,
                         ..
                     },
                 ..
-            }) if publication.rank > rank => self.defer_behind_held_version(publication),
-            Some(record) if publication.rank > record.rank => {
+            }) if publication.version.rank > version.rank => {
+                self.defer_behind_held_version(publication)
+            }
+            Some(record) if publication.version.rank > record.version.rank => {
                 self.latest = now;
                 self.superseded
-                    .push(shed(record.rank, record.payload, ShedReason::Superseded));
+                    .push(shed(record.version, ShedReason::Superseded));
                 self.supersede(publication)
             }
-            Some(record) if publication.rank < record.rank => {
-                let (rank, payload) = (publication.rank, publication.payload.clone());
+            Some(record) if publication.version.rank < record.version.rank => {
                 self.latest = now;
-                self.superseded.push(shed(rank, payload, ShedReason::Stale));
+                self.superseded
+                    .push(shed(publication.version.clone(), ShedReason::Stale));
                 return (Ok(PublishOutcome::Stale), None);
             }
             Some(_) => {
                 let error = PublishError::EqualRank {
                     pocket_key: publication.pocket_key.clone(),
                     key: publication.record_key.clone(),
-                    rank: publication.rank,
+                    rank: publication.version.rank,
                 };
                 return (Err(error), None);
             }
@@ -266,8 +263,7 @@ impl Model {
         let record_position = self.take_position();
         let record = RecordView::new(
             publication.record_key.clone(),
-            publication.rank,
-            publication.payload.clone(),
+            publication.version.clone(),
             record_position,
             RecordStatus::Queued,
         );
@@ -286,8 +282,7 @@ impl Model {
         let position = self.take_position();
         let record = RecordView::new(
             publication.record_key.clone(),
-            publication.rank,
-            publication.payload.clone(),
+            publication.version.clone(),
             position,
             RecordStatus::Queued,
         );
@@ -298,7 +293,7 @@ impl Model {
     }
 
     /// `Supersede`, for a queued record or a held one with a version deferred
-    /// behind it: rank and payload in place; position, status, the held version,
+    /// behind it: version in place; position, status, the held version,
     /// its mark and the arrival position untouched. The caller sheds the loser.
     fn supersede(&mut self, publication: &Publication) -> PublishOutcome {
         let pocket = self.pocket(&publication.pocket_key);
@@ -306,13 +301,12 @@ impl Model {
             .records
             .get_mut(&publication.record_key)
             .expect("the record a supersede replaces exists");
-        record.rank = publication.rank;
-        record.payload = publication.payload.clone();
+        record.version = publication.version.clone();
         PublishOutcome::Superseded
     }
 
-    /// `DeferBehindHeldVersion`, for a held record with nothing deferred: rank and
-    /// payload move on, the held version stays, nothing is shed, and the newer
+    /// `DeferBehindHeldVersion`, for a held record with nothing deferred: version
+    /// moves on, the held version stays, nothing is shed, and the newer
     /// version takes the counter's value as its arrival position. The queue answers
     /// `Superseded`.
     fn defer_behind_held_version(&mut self, publication: &Publication) -> PublishOutcome {
@@ -322,8 +316,7 @@ impl Model {
             .records
             .get_mut(&publication.record_key)
             .expect("the record a version is deferred behind exists");
-        record.rank = publication.rank;
-        record.payload = publication.payload.clone();
+        record.version = publication.version.clone();
         if let RecordStatus::Held {
             deferred_position, ..
         } = &mut record.status
@@ -432,13 +425,12 @@ impl Model {
             .take(size)
             .map(|record| {
                 record.status = RecordStatus::Held {
-                    rank: record.rank,
-                    payload: record.payload.clone(),
+                    version: record.version.clone(),
                     mark: Mark::Unsettled,
                     nacked_at: None,
                     deferred_position: None,
                 };
-                HeldRecord::new(record.key.clone(), record.rank, record.payload.clone())
+                HeldRecord::new(record.key.clone(), record.version.clone())
             })
             .collect()
     }
@@ -702,8 +694,7 @@ impl Model {
             .get_mut(record_key)
             .expect("Freed names a held record");
         let RecordStatus::Held {
-            rank,
-            payload,
+            version,
             mark,
             nacked_at,
             deferred_position,
@@ -716,8 +707,7 @@ impl Model {
             self.superseded.push(ModelShed {
                 pocket_key: key.clone(),
                 key: record_key.clone(),
-                rank,
-                payload: payload.clone(),
+                version: version.clone(),
                 reason: ShedReason::Superseded,
                 shed_at: ended_at,
                 expires_at: ended_at + config.superseded_ttl,
@@ -727,8 +717,7 @@ impl Model {
             self.dead_letters.push(ModelLetter {
                 pocket_key: key.clone(),
                 key: record_key.clone(),
-                rank,
-                payload,
+                version,
                 nacked_by: consumer.clone(),
                 nacked_at: nacked_at.expect("NackedHasItsTime"),
                 expires_at: ended_at + config.dead_letter_ttl,
@@ -770,25 +759,28 @@ fn held_record(
     nacked_at: Option<u64>,
     deferred: Option<u64>,
 ) -> (RecordKey, RecordView) {
-    let held = Payload::from(format!("{key} held").into_bytes());
-    let (rank, payload) = match deferred {
-        Some(_) => (
+    let held = Version::new(
+        Rank::new(1),
+        Payload::from(format!("{key} held").into_bytes()),
+        None,
+    );
+    let current = match deferred {
+        Some(_) => Version::new(
             Rank::new(2),
             Payload::from(format!("{key} newer").into_bytes()),
+            None,
         ),
-        None => (Rank::new(1), held.clone()),
+        None => held.clone(),
     };
     let status = RecordStatus::Held {
-        rank: Rank::new(1),
-        payload: held,
+        version: held,
         mark,
         nacked_at: nacked_at.map(Timestamp::from_millis),
         deferred_position: deferred.map(Position::new),
     };
     let record = RecordView::new(
         RecordKey::new(key),
-        rank,
-        payload,
+        current,
         Position::new(position),
         status,
     );
@@ -801,8 +793,7 @@ fn held_record(
 fn six_rows() -> Model {
     let queued = RecordView::new(
         RecordKey::new("k0"),
-        Rank::new(1),
-        Payload::default(),
+        Version::new(Rank::new(1), Payload::default(), None),
         Position::new(7),
         RecordStatus::Queued,
     );
@@ -860,7 +851,7 @@ fn freed_applies_the_six_rows_smallest_held_position_first() {
             (
                 r.key.as_str(),
                 r.position.get(),
-                r.rank,
+                r.version.rank,
                 r.status == RecordStatus::Queued,
             )
         })
@@ -881,8 +872,7 @@ fn freed_applies_the_six_rows_smallest_held_position_first() {
     let shed = ModelShed {
         pocket_key: a.clone(),
         key: RecordKey::new("k5"),
-        rank: one,
-        payload: Payload::from(b"k5 held".as_slice()),
+        version: Version::new(one, Payload::from(b"k5 held".as_slice()), None),
         reason: ShedReason::Superseded,
         shed_at: ended_at,
         expires_at: ended_at + config.superseded_ttl,
@@ -891,8 +881,7 @@ fn freed_applies_the_six_rows_smallest_held_position_first() {
     let letter = |key: &str, nacked_at| ModelLetter {
         pocket_key: a.clone(),
         key: RecordKey::new(key),
-        rank: one,
-        payload: Payload::from(format!("{key} held").into_bytes()),
+        version: Version::new(one, Payload::from(format!("{key} held").into_bytes()), None),
         nacked_by: consumer.clone(),
         nacked_at: Timestamp::from_millis(nacked_at),
         expires_at: ended_at + config.dead_letter_ttl,
