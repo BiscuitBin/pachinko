@@ -619,7 +619,7 @@ fn drive_k05_accepted(client: &Client) {
         ),
         (
             "k1",
-            json!({"traceparent": "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-FF", "tracestate": "   "}),
+            json!({"traceparent": "00-4AF92F3577A34DA6A3CE929D0E0E4736-00F067AA0AA902A7-FF", "tracestate": "   "}),
         ),
         ("k2", json!({"traceparent": "x", "tracestate": "a=1\tb=2"})),
         (

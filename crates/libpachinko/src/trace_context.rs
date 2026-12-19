@@ -309,6 +309,9 @@ mod tests {
 
     #[test]
     fn accepts_exact_boundaries_and_verbatim_characters() {
+        assert_eq!(MAX_TRACEPARENT_BYTES, 128);
+        assert_eq!(MAX_TRACESTATE_BYTES, 512);
+
         let one = TraceContext::new(" ", Some(String::new())).unwrap();
         assert_eq!((one.traceparent(), one.tracestate()), (" ", Some("")));
 
@@ -318,8 +321,13 @@ mod tests {
         assert_eq!(ctx.traceparent(), printable);
         assert_eq!(ctx.tracestate(), Some(format!("\t{printable}").as_str()));
 
+        let non_w3c =
+            TraceContext::new("not-a-w3c-traceparent ", Some("   \t ".to_owned())).unwrap();
+        assert_eq!(non_w3c.traceparent(), "not-a-w3c-traceparent ");
+        assert_eq!(non_w3c.tracestate(), Some("   \t "));
+
         let full_parent = "a".repeat(MAX_TRACEPARENT_BYTES);
-        let full_state = "b".repeat(MAX_TRACESTATE_BYTES);
+        let full_state = format!("\t{}", "b".repeat(MAX_TRACESTATE_BYTES - 1));
         let full = TraceContext::new(full_parent.clone(), Some(full_state.clone())).unwrap();
         assert_eq!(hash_of(&full), hash_of(&full.clone()));
         assert_eq!(full.into_parts(), (full_parent, Some(full_state)));
@@ -373,6 +381,36 @@ mod tests {
                 bytes: MAX_TRACESTATE_BYTES + 1,
                 max: MAX_TRACESTATE_BYTES,
             })
+        );
+    }
+
+    #[test]
+    fn error_variants_format_stable_display_messages() {
+        assert_eq!(
+            TraceContext::new("", None).unwrap_err().to_string(),
+            "trace_context.traceparent must not be empty"
+        );
+        assert_eq!(
+            TraceContext::new("a".repeat(129), None)
+                .unwrap_err()
+                .to_string(),
+            "trace_context.traceparent is 129 bytes, exceeding the 128-byte limit"
+        );
+        assert_eq!(
+            TraceContext::new("a\tb", None).unwrap_err().to_string(),
+            "trace_context.traceparent must contain only printable ASCII bytes (0x20-0x7E)"
+        );
+        assert_eq!(
+            TraceContext::new("ok", Some("b".repeat(513)))
+                .unwrap_err()
+                .to_string(),
+            "trace_context.tracestate is 513 bytes, exceeding the 512-byte limit"
+        );
+        assert_eq!(
+            TraceContext::new("ok", Some("a\nb".to_owned()))
+                .unwrap_err()
+                .to_string(),
+            "trace_context.tracestate must contain only printable ASCII bytes (0x20-0x7E) or horizontal tab (0x09)"
         );
     }
 }
