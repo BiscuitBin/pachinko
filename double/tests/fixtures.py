@@ -9,18 +9,16 @@ from collections.abc import Callable
 from unittest import TestCase
 
 from pachinko_double.config import Config
-from pachinko_double.effects import FakeClock, SequentialLeaseIds
+from pachinko_double.effects import FakeClock, SequentialLeaseIds, compose_v7
 from pachinko_double.inspection import ConfigValues, Snapshot
 from pachinko_double.model import (
     MINUTE,
-    Consumer,
     DeadLetter,
     Lease,
     LeaseStatus,
     Mark,
     Pocket,
     PocketStatus,
-    Publisher,
     Record,
     RecordStatus,
     ShedReason,
@@ -33,6 +31,11 @@ from pachinko_double.queue import Queue
 DEFAULT_CONFIG = ConfigValues.of(Config())
 
 
+def v7(ts_ms: int = 0, counter: int = 0) -> int:
+    """A canonical version 7 UUID integer stamped `ts_ms` with 74-bit `counter`."""
+    return compose_v7(ts_ms, counter)
+
+
 def config(**fields: int) -> ConfigValues:
     values = {name: getattr(DEFAULT_CONFIG, name) for name in DEFAULT_CONFIG.__dataclass_fields__}
     return ConfigValues(**(values | fields))
@@ -42,8 +45,8 @@ def snapshot(
     *,
     config: ConfigValues = DEFAULT_CONFIG,
     next_position: int = 100,
-    publishers: tuple[Publisher, ...] = (),
-    consumers: tuple[Consumer, ...] = (),
+    last_lease_id: int | None = None,
+    latest: Timestamp | None = None,
     pockets: tuple[Pocket, ...] = (),
     records: tuple[Record, ...] = (),
     leases: tuple[Lease, ...] = (),
@@ -53,8 +56,8 @@ def snapshot(
     return Snapshot(
         config=config,
         next_position=next_position,
-        publishers=publishers,
-        consumers=consumers,
+        last_lease_id=max((item.id for item in leases), default=0) if last_lease_id is None else last_lease_id,
+        latest=latest,
         pockets=pockets,
         records=records,
         leases=leases,
@@ -66,7 +69,7 @@ def snapshot(
 def pocket(
     key: str = "p",
     status: PocketStatus = PocketStatus.QUEUED,
-    position: int = 0,
+    position: int | None = 0,
     consecutive_expiries: int = 0,
 ) -> Pocket:
     return Pocket(key=key, status=status, position=position, consecutive_expiries=consecutive_expiries)
@@ -106,7 +109,7 @@ def held(
 
 
 def lease(
-    id: str = "lease-1",
+    id: int = compose_v7(0, 1),
     pocket: str = "p",
     consumer: str = "c",
     status: LeaseStatus = LeaseStatus.ACTIVE,
@@ -165,14 +168,13 @@ def new_queue(config: Config | None = None, now: Timestamp = 0) -> tuple[Queue, 
 
 
 # The scenarios' setting, ported from the Rust tests' fixture: the clock starts
-# at T0, the TTLs are short and differ from one another so a mix-up shows, and
-# publisher "p" and consumers "c1" to "c3" have joined.
+# at T0, and the TTLs are short and differ from one another so a mix-up shows.
+# Nothing joins: a test's consumer ids, "c1" to "c3" in most, are the ids its
+# calls send.
 T0: Timestamp = 1_000_000
 LEASE_TTL = 1_000
 SUPERSEDED_TTL = 5_000
 DEAD_LETTER_TTL = 7_000
-PUBLISHER = "p"
-CONSUMERS = ("c1", "c2", "c3")
 
 
 def scenario_queue(**config_fields: int) -> tuple[Queue, FakeClock]:
@@ -183,11 +185,7 @@ def scenario_queue(**config_fields: int) -> tuple[Queue, FakeClock]:
 def scenario_setting(**config_fields: int) -> tuple[Queue, FakeClock, SequentialLeaseIds]:
     """The scenarios' setting, with the lease-id source a test counts draws from."""
     settings = dict(lease_ttl=LEASE_TTL, superseded_ttl=SUPERSEDED_TTL, dead_letter_ttl=DEAD_LETTER_TTL)
-    queue, clock, lease_ids = new_queue(Config(**(settings | config_fields)), now=T0)
-    queue.publisher_joins(PUBLISHER)
-    for consumer in CONSUMERS:
-        queue.consumer_joins(consumer)
-    return queue, clock, lease_ids
+    return new_queue(Config(**(settings | config_fields)), now=T0)
 
 
 def batch(queue: Queue, consumer: str, limit: int) -> Batch:
@@ -200,19 +198,6 @@ def batch(queue: Queue, consumer: str, limit: int) -> Batch:
 def keys(answer: Batch) -> list[str]:
     """The batch's record keys, in the batch's order."""
     return [record.key for record in answer.records]
-
-
-def publish_answers_nothing(
-    test: TestCase, queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes
-) -> None:
-    """A publish where the Rust test asserts a `PublishOutcome`.
-
-    No Publish rule answers the publisher, so the double's publish answers
-    None, and the test asserts it beside the state the publish leaves. The
-    Rust's outcomes are not ported (spec note N32).
-    """
-    answer = queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
-    test.assertIsNone(answer, "a publish answers nothing (N32)")
 
 
 def refused[R: Exception](test: TestCase, queue: Queue, refusal: type[R], action: Callable[[], object]) -> R:
@@ -233,7 +218,7 @@ def two_pockets() -> tuple[Queue, FakeClock]:
     a stands at 0, a1 at 1, a2 at 2, b at 3 and b1 at 4; the next position is 5.
     """
     queue, clock = scenario_queue()
-    queue.publish(PUBLISHER, "a", "a1", 1, b"a1")
-    queue.publish(PUBLISHER, "a", "a2", 1, b"a2")
-    queue.publish(PUBLISHER, "b", "b1", 1, b"b1")
+    queue.publish("a", "a1", 1, b"a1")
+    queue.publish("a", "a2", 1, b"a2")
+    queue.publish("b", "b1", 1, b"b1")
     return queue, clock

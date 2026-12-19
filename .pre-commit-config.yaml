@@ -48,6 +48,17 @@ repos:
         pass_filenames: false
         files: ^(README\.md|SECURITY\.md|docs/|pyproject\.toml$)
 
+      # `always_run` because a commit that only deletes an SVG passes a `files`
+      # filter nothing, so the hook would skip instead of catching the missing
+      # file; named by path rather than through `pixi run` so an `always_run`
+      # hook cannot start an environment install on a commit.
+      - id: diagrams
+        name: Handbook diagrams
+        entry: .pixi/envs/default/bin/python scripts/diagrams.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: validate-agents
         name: Agent instruction contract
         entry: pixi run --frozen bg-validate-agents
@@ -171,6 +182,14 @@ repos:
     rev: 745eface02aef23e168a8afb6b5737818efbea95 # v0.11.0.1
     hooks:
       - id: shellcheck
+      - id: shellcheck
+        alias: shell-fences
+        name: Shell fences in tickets
+        entry: python3 scripts/shell_fences.py
+        types: [markdown]
+        files: ^\.scratch/tickets/.*\.md$
+        require_serial: true
+        verbose: true
 
   - repo: https://github.com/rhysd/actionlint
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12

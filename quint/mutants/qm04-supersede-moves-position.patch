@@ -1,0 +1,15 @@
+# mutant: a supersede gives the record the counter's value as a new position and advances the counter
+# instance: pachinko_walk
+# property: QueuedRecordKeepsPosition
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -382,7 +382,9 @@
+             ...record,
+             rank: rank,
+             payload: payloadOf(tag, pocket, key, rank),
++            position: state.next_position,
+           }),
++          next_position: state.next_position + 1,
+         },
+         fired' = Set(Supersede),
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeSuperseded }),

@@ -1,0 +1,14 @@
+# mutant: the first publish into a pocket advances the counter by one, not two
+# instance: pachinko_walk
+# property: RecordPositionsBelowNext
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -348,7 +348,7 @@
+             position: entered.next_position,
+             status: RecordQueued,
+           }),
+-          next_position: entered.next_position + 1,
++          next_position: entered.next_position,
+         },
+         fired' = Set(PublishIntoNewPocket),
+         answer' = Published({ pocket_key: pocket, record_key: key, outcome: OutcomeCreated }),

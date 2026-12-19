@@ -9,10 +9,8 @@ version, `held_rank` and `held_payload`, does not change, whatever its mark.
 A still higher rank is `Supersede`'s held branch: the deferred version is
 shed at once and the newer one inherits the arrival position.
 
-Each test drives `Queue` and reads the outcome through the snapshot or the
-lease view. No Publish rule answers the publisher, so where the Rust asserts
-a `PublishOutcome` the test asserts that the publish answers nothing, and the
-state it leaves (spec note N32).
+Each test drives `Queue`, checks the `PublishOutcome` or expiry answered, and
+reads the resulting state through the snapshot or the lease view.
 Positions are asserted relative to the state before the step, never as the
 absolute values that rest on the double's first position (spec note N04).
 Every refusal compares the complete snapshot before and after.
@@ -29,6 +27,7 @@ from pachinko_double.model import (
     DeadLetter,
     Mark,
     PocketStatus,
+    PublishOutcome,
     Record,
     RecordStatus,
     ShedReason,
@@ -38,17 +37,15 @@ from pachinko_double.model import (
 from pachinko_double.publish import PUBLISH, PocketTouched, Publish
 from pachinko_double.pull import NoPocketAvailable
 from pachinko_double.queue import Queue
-from pachinko_double.refusals import EqualRankRefused
+from pachinko_double.refusals import EqualRank
 from pachinko_double.rules import Registry, dispatch
 
 from .fixtures import (
     DEAD_LETTER_TTL,
-    PUBLISHER,
     SUPERSEDED_TTL,
     T0,
     batch,
     keys,
-    publish_answers_nothing,
     refused,
     scenario_queue,
 )
@@ -56,7 +53,7 @@ from .test_pull import RecordingOutcome
 
 
 def publish(queue: Queue, pocket_key: str, record_key: str, rank: int, payload: bytes) -> None:
-    queue.publish(PUBLISHER, pocket_key, record_key, rank, payload)
+    queue.publish(pocket_key, record_key, rank, payload)
 
 
 def record(queue: Queue, pocket_key: str, record_key: str) -> Record:
@@ -89,9 +86,9 @@ def held_and_marked(mark: Mark) -> tuple[Queue, FakeClock, str, Timestamp | None
     queue, clock, lease_id = held_k()
     clock.set(T0 + 10)
     if mark is Mark.ACKED:
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
     elif mark is Mark.NACKED:
-        queue.nack("c1", lease_id, "k")
+        queue.nack("c1", lease_id, "pk", "k")
     return queue, clock, lease_id, (T0 + 10 if mark is Mark.NACKED else None)
 
 
@@ -100,7 +97,7 @@ class DeferralTest(unittest.TestCase):
     def test_a_supersede_while_the_key_is_held_is_deferred_behind_the_held_version(self) -> None:
         queue, _, lease_id = held_k()
         position, arrival = record(queue, "pk", "k").position, queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "pk", "k", 3, b"v3")
+        self.assertIs(queue.publish("pk", "k", 3, b"v3"), PublishOutcome.SUPERSEDED)
         deferred = record(queue, "pk", "k")
         self.assertEqual(
             held_as(deferred),
@@ -110,7 +107,7 @@ class DeferralTest(unittest.TestCase):
         self.assertEqual((deferred.rank, deferred.payload, deferred.position), (3, b"v3", position))
         self.assertEqual(queue.snapshot().next_position, arrival + 1)
         self.assertEqual(queue.snapshot().superseded, (), "nothing is shed")
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         self.assertEqual(held_as(record(queue, "pk", "k")), (RecordStatus.HELD, 1, b"v1", Mark.ACKED, None, arrival))
         view = queue.lease_view("c1")
         assert view is not None
@@ -125,9 +122,9 @@ class DeferralTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         (pocket_before,) = queue.snapshot().pockets_keyed("pk")
         leases_before = queue.snapshot().leases
-        publish_answers_nothing(self, queue, "pk", "b", 1, b"b")
-        publish_answers_nothing(self, queue, "pk", "a", 2, b"a2")
-        publish_answers_nothing(self, queue, "pk", "a", 0, b"a0")
+        self.assertIs(queue.publish("pk", "b", 1, b"b"), PublishOutcome.NEW_KEY)
+        self.assertIs(queue.publish("pk", "a", 2, b"a2"), PublishOutcome.SUPERSEDED)
+        self.assertIs(queue.publish("pk", "a", 0, b"a0"), PublishOutcome.STALE)
         state = queue.snapshot()
         self.assertEqual(
             state.superseded,
@@ -168,9 +165,9 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
         queue, _, _ = held_k()
         arrival = queue.snapshot().next_position
         publish(queue, "pk", "k", 3, b"v3")
-        publish_answers_nothing(self, queue, "pk", "k", 2, b"v2")
+        self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.STALE)
         self.assertEqual(queue.snapshot().superseded, (shed_at(T0, 2, b"v2", ShedReason.STALE),))
-        refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 3, b"again"))
+        refusal = refused(self, queue, EqualRank, lambda: publish(queue, "pk", "k", 3, b"again"))
         named = (refusal.pocket_key, refusal.record_key, refusal.rank)
         self.assertEqual(named, ("pk", "k", 3), "against the latest rank")
         kept = record(queue, "pk", "k")
@@ -180,13 +177,13 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
     # scenario: S083
     def test_publishing_again_at_the_held_rank_is_rejected_until_a_newer_version_is_deferred_then_stale(self) -> None:
         queue, _, _, _ = held_and_marked(Mark.UNSETTLED)
-        refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 1, b"again"))
+        refusal = refused(self, queue, EqualRank, lambda: publish(queue, "pk", "k", 1, b"again"))
         self.assertEqual(refusal.rank, 1, "nothing deferred: the held rank is the stored rank")
         arrival = queue.snapshot().next_position
         publish(queue, "pk", "k", 3, b"v3")
         deferred = (RecordStatus.HELD, 1, b"v1", Mark.UNSETTLED, None, arrival)
         self.assertEqual(held_as(record(queue, "pk", "k")), deferred)
-        publish_answers_nothing(self, queue, "pk", "k", 1, b"again")
+        self.assertIs(queue.publish("pk", "k", 1, b"again"), PublishOutcome.STALE)
         self.assertEqual(
             queue.snapshot().superseded,
             (shed_at(T0 + 10, 1, b"again", ShedReason.STALE),),
@@ -205,17 +202,17 @@ class JudgedAgainstTheStoredRankTest(unittest.TestCase):
         position, arrival = record(queue, "pk", "k").position, queue.snapshot().next_position
         deferred = (RecordStatus.HELD, 1, b"v1", mark, nacked_at, arrival)
         clock.set(T0 + 20)
-        publish_answers_nothing(self, queue, "pk", "k", 3, b"v3")
+        self.assertIs(queue.publish("pk", "k", 3, b"v3"), PublishOutcome.SUPERSEDED)
         self.assertEqual((held_as(record(queue, "pk", "k")), record(queue, "pk", "k").rank), (deferred, 3), "higher")
         self.assertEqual(queue.snapshot().superseded, (), "nothing is shed")
         self.assertEqual(queue.snapshot().next_position, arrival + 1)
         clock.set(T0 + 30)
-        publish_answers_nothing(self, queue, "pk", "k", 5, b"v5")
+        self.assertIs(queue.publish("pk", "k", 5, b"v5"), PublishOutcome.SUPERSEDED)
         v3 = shed_at(T0 + 30, 3, b"v3", ShedReason.SUPERSEDED)
         self.assertEqual(queue.snapshot().superseded, (v3,), "a second higher sheds v3 at once")
-        refusal = refused(self, queue, EqualRankRefused, lambda: publish(queue, "pk", "k", 5, b"again"))
+        refusal = refused(self, queue, EqualRank, lambda: publish(queue, "pk", "k", 5, b"again"))
         self.assertEqual(refusal.rank, 5, "equal")
-        publish_answers_nothing(self, queue, "pk", "k", 4, b"v4")
+        self.assertIs(queue.publish("pk", "k", 4, b"v4"), PublishOutcome.STALE)
         state = queue.snapshot()
         self.assertEqual(state.superseded, (v3, shed_at(T0 + 30, 4, b"v4", ShedReason.STALE)), "lower")
         self.assertEqual(state.dead_letters, (), "no dead letter while held")
@@ -242,7 +239,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         publish(queue, "pk", "k", 3, b"v3")
         self.assertEqual(queue.snapshot().superseded, (), "v1 is held")
         clock.set(T0 + 20)
-        publish_answers_nothing(self, queue, "pk", "k", 5, b"v5")
+        self.assertIs(queue.publish("pk", "k", 5, b"v5"), PublishOutcome.SUPERSEDED)
         v3 = shed_at(T0 + 20, 3, b"v3", ShedReason.SUPERSEDED)
         self.assertEqual(queue.snapshot().superseded, (v3,), "v3 is shed at once")
         kept = record(queue, "pk", "k")
@@ -251,7 +248,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
             ((RecordStatus.HELD, 1, b"v1", Mark.UNSETTLED, None, arrival), 5),
             "v5 keeps v3's arrival position",
         )
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         clock.set(T0 + 30)
         before_release = queue.snapshot().next_position
         queue.release("c1", lease_id)
@@ -272,7 +269,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         position, arrival = record(queue, "pk", "k").position, queue.snapshot().next_position
         publish(queue, "pk", "k", 3, b"v3")
         publish(queue, "pk", "between", 1, b"b")
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         kept = record(queue, "pk", "k").position
         self.assertEqual(kept, position, "a held record keeps its position until the lease ends")
         again = batch(queue, "c1", 10)
@@ -293,7 +290,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         lease_id = batch(queue, "c1", 10).lease
         arrival = queue.snapshot().next_position
         publish(queue, "pk", "k", 2, b"v2")
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         self.assertEqual(
             held_as(record(queue, "pk", "k")),
             (RecordStatus.HELD, 1, b"v", Mark.ACKED, None, arrival),
@@ -310,9 +307,9 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
     # scenario: S071
     def test_a_key_acked_then_published_again_within_the_lease_waits_until_the_lease_ends(self) -> None:
         queue, _, lease_id = held_k()
-        queue.ack("c1", lease_id, "k")
+        queue.ack("c1", lease_id, "pk", "k")
         arrival = queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "pk", "k", 2, b"v2")
+        self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.SUPERSEDED)
         kept = record(queue, "pk", "k")
         self.assertEqual(
             (held_as(kept), kept.rank),
@@ -333,9 +330,9 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
     # scenario: S072
     def test_a_key_nacked_then_published_again_within_the_lease_waits_until_the_lease_ends(self) -> None:
         queue, clock, lease_id = held_k()
-        queue.nack("c1", lease_id, "k")
+        queue.nack("c1", lease_id, "pk", "k")
         arrival = queue.snapshot().next_position
-        publish_answers_nothing(self, queue, "pk", "k", 2, b"v2")
+        self.assertIs(queue.publish("pk", "k", 2, b"v2"), PublishOutcome.SUPERSEDED)
         kept = record(queue, "pk", "k")
         self.assertEqual((held_as(kept), kept.rank), ((RecordStatus.HELD, 1, b"v1", Mark.NACKED, T0, arrival), 2))
         self.assertEqual(batch(queue, "c1", 10).records, (), "not pullable again in this lease")
@@ -375,7 +372,7 @@ class ReleaseWithADeferredVersionTest(unittest.TestCase):
         self.assertEqual(queue.snapshot().superseded, (), "nothing is shed while held")
         clock.set(T0 + 20)
         for key in ("a", "y"):
-            queue.nack("c1", lease_id, key)
+            queue.nack("c1", lease_id, "pk", key)
         clock.set(T0 + 50)
         queue.release("c1", lease_id)
         state = queue.snapshot()
@@ -411,7 +408,7 @@ class PublishGuardsOnAHeldRecordTest(unittest.TestCase):
 
     def holding(self, queue: Queue, rank: int) -> list[str]:
         view = View(queue.snapshot(), T0)
-        trigger = Publish(PUBLISHER, "pk", "k", rank, b"v")
+        trigger = Publish("pk", "k", rank, b"v")
         return [row.name for row in PUBLISH.rows if row.guard(view, trigger)]
 
     def test_at_most_one_guard_holds_and_it_is_the_expected_rule(self) -> None:
@@ -471,7 +468,7 @@ class DeferralTouchesItsPocketTest(unittest.TestCase):
         state = queue.snapshot()
         before = record(queue, "pk", "k")
         outcome = RecordingOutcome()
-        trigger = Publish(PUBLISHER, "pk", "k", 3, b"v3")
+        trigger = Publish("pk", "k", 3, b"v3")
         fired = dispatch(PUBLISH, View(state, T0), outcome, trigger, registry=Registry())
         self.assertEqual(fired, "DeferBehindHeldVersion")
         deferred = replace(before, rank=3, payload=b"v3", deferred_position=1_001)

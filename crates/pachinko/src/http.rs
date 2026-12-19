@@ -9,13 +9,14 @@
 //! Every route but `/healthz` and `/readyz` runs under [`bounded`], which answers
 //! 408 `request_timeout` once its handler has run for `--request-timeout-ms`.
 
+use std::marker::PhantomData;
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::{BytesRejection, FailedToBufferBody, JsonRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
-use axum::http::StatusCode;
 use axum::http::header::CONTENT_LENGTH;
+use axum::http::{StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -23,10 +24,11 @@ use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use libpachinko::{
-    ConsumerId, HeldRecord, JoinError, LeaseActionError, LeaseId, Payload, PocketKey, Publication,
-    PublishError, PublishOutcome, PublisherId, PullError, PullOutcome, Rank, RecordKey,
+    ConsumerId, HeldRecord, LeaseActionError, LeaseId, Payload, PocketKey, Publication,
+    PublishError, PublishOutcome, PullError, PullOutcome, Rank, RecordKey,
 };
-use serde::de::DeserializeOwned;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{DeserializeOwned, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
@@ -36,6 +38,7 @@ use crate::actor::{QueueHandle, Readiness, Stopped};
 mod batch;
 mod lease_read;
 mod leases;
+mod record_name;
 
 /// What every handler shares: the handle to the queue's owner, the readiness
 /// `GET /readyz` reports and the request-shape limits.
@@ -92,13 +95,9 @@ pub(crate) fn router(
 /// timeout; `router` adds the unbounded probes after the bound is applied.
 fn api() -> Router<AppState> {
     Router::new()
-        .route("/publishers/{publisher_id}", post(publisher_joins))
-        .route("/consumers/{consumer_id}", post(consumer_joins))
-        .route("/pockets/{pocket_key}/records/{record_key}", put(publish))
-        .route(
-            "/publishers/{publisher_id}/publish",
-            post(batch::publish_batch),
-        )
+        .route("/records/", put(publish))
+        .route("/records/{*name}", put(publish))
+        .route("/records", post(batch::publish_batch))
         .route("/consumers/{consumer_id}/pull", post(pull))
         .route("/consumers/{consumer_id}/lease", get(lease_read::lease))
         .route("/leases/{lease_id}/ack", post(leases::ack))
@@ -129,23 +128,13 @@ async fn run_bounded(bound: Duration, request: Request, next: Next) -> Response 
 /// Why a request was refused: one variant per code on the wire.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum Refusal {
-    /// `PublisherJoins` named a publisher that has already joined.
-    #[error("publisher {0} has already joined")]
-    PublisherExists(PublisherId),
-    /// `ConsumerJoins` named a consumer that has already joined.
-    #[error("consumer {0} has already joined")]
-    ConsumerExists(ConsumerId),
-    /// A publish named a publisher that has not joined.
-    #[error("publisher {0} has not joined")]
-    UnknownPublisher(PublisherId),
-    /// A pull or lease read named a consumer that has not joined.
-    #[error("consumer {0} has not joined")]
-    UnknownConsumer(ConsumerId),
     /// A publish carried the stored record's rank, which no publish rule covers:
     /// the specification rejects it, and it changes nothing.
     #[error(
-        "rank {rank} equals the stored rank of {record_key} in pocket {pocket_key}; a publish \
-        at the stored rank is rejected and changes nothing"
+        "rank {rank} equals the stored rank of record {} in pocket {}; a publish at the \
+        stored rank is rejected and changes nothing",
+        record_name::bounded_key(record_key.as_str()),
+        record_name::bounded_key(pocket_key.as_str())
     )]
     EqualRank {
         /// The pocket published into.
@@ -161,14 +150,32 @@ pub(crate) enum Refusal {
     /// A lease action named another consumer's active lease.
     #[error("lease {0} is not this consumer's")]
     LeaseNotYours(LeaseId),
-    /// An ack or nack named a record the lease's pocket does not hold.
-    #[error("record {0} is not held under this lease")]
-    RecordNotHeld(RecordKey),
+    /// An ack or nack named a `(pocket_key, record_key)` pair the lease does not hold.
+    #[error(
+        "record {} in pocket {} is not held under this lease",
+        record_name::bounded_key(record_key.as_str()),
+        record_name::bounded_key(pocket_key.as_str())
+    )]
+    RecordNotHeld {
+        /// The submitted pocket key.
+        pocket_key: PocketKey,
+        /// The submitted record key.
+        record_key: RecordKey,
+    },
     /// An ack named a record already nacked under the lease, or a nack one already
     /// acked.
-    #[error("record {0} is already marked the other way under this lease")]
-    MarkConflict(RecordKey),
-    /// The request could not be read: a malformed body, path or payload.
+    #[error(
+        "record {} in pocket {} is already marked the other way under this lease",
+        record_name::bounded_key(record_key.as_str()),
+        record_name::bounded_key(pocket_key.as_str())
+    )]
+    MarkConflict {
+        /// The pocket key holding the record.
+        pocket_key: PocketKey,
+        /// The record key already marked the other way.
+        record_key: RecordKey,
+    },
+    /// The request could not be read: a malformed body, path, record name or payload.
     #[error("{0}")]
     BadRequest(String),
     /// The service is starting or stopping, the queue's owner has stopped, or the
@@ -217,14 +224,10 @@ impl Refusal {
     /// The status the refusal is answered with.
     pub(crate) const fn status(&self) -> StatusCode {
         match self {
-            Self::PublisherExists(_)
-            | Self::ConsumerExists(_)
-            | Self::EqualRank { .. }
-            | Self::LeaseNotActive(_)
-            | Self::MarkConflict(_) => StatusCode::CONFLICT,
-            Self::UnknownPublisher(_) | Self::UnknownConsumer(_) | Self::RecordNotHeld(_) => {
-                StatusCode::NOT_FOUND
+            Self::EqualRank { .. } | Self::LeaseNotActive(_) | Self::MarkConflict { .. } => {
+                StatusCode::CONFLICT
             }
+            Self::RecordNotHeld { .. } => StatusCode::NOT_FOUND,
             Self::LeaseNotYours(_) => StatusCode::FORBIDDEN,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::NotReady(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -238,15 +241,11 @@ impl Refusal {
     /// The refusal's code on the wire.
     pub(crate) const fn code(&self) -> &'static str {
         match self {
-            Self::PublisherExists(_) => "publisher_exists",
-            Self::ConsumerExists(_) => "consumer_exists",
-            Self::UnknownPublisher(_) => "unknown_publisher",
-            Self::UnknownConsumer(_) => "unknown_consumer",
             Self::EqualRank { .. } => "equal_rank",
             Self::LeaseNotActive(_) => "lease_not_active",
             Self::LeaseNotYours(_) => "lease_not_yours",
-            Self::RecordNotHeld(_) => "record_not_held",
-            Self::MarkConflict(_) => "mark_conflict",
+            Self::RecordNotHeld { .. } => "record_not_held",
+            Self::MarkConflict { .. } => "mark_conflict",
             Self::BadRequest(_) => "bad_request",
             Self::NotReady(_) => "not_ready",
             Self::TooManyRows { .. } => "too_many_rows",
@@ -264,24 +263,23 @@ fn unmapped(error: &impl std::fmt::Debug) -> Refusal {
     Refusal::NotReady(format!("unmapped library refusal {error:?}"))
 }
 
-impl From<JoinError> for Refusal {
-    fn from(error: JoinError) -> Self {
-        match error {
-            JoinError::PublisherExists(id) => Self::PublisherExists(id),
-            JoinError::ConsumerExists(id) => Self::ConsumerExists(id),
-            other => unmapped(&other),
-        }
-    }
-}
-
 impl Refusal {
-    /// The refusal for a publish into `pocket_key`: the library's error does not
-    /// carry the pocket, so a publish error is converted only with it.
-    pub(crate) fn from_publish(error: PublishError, pocket_key: &PocketKey) -> Self {
+    /// The refusal for a publish error from the library.
+    pub(crate) fn from_publish(error: PublishError) -> Self {
         match error {
-            PublishError::UnknownPublisher(id) => Self::UnknownPublisher(id),
-            PublishError::EqualRank { key, rank } => Self::EqualRank {
-                pocket_key: pocket_key.clone(),
+            PublishError::InvalidRecordName {
+                pocket_key,
+                record_key,
+            } => Self::BadRequest(record_name::invalid_record_name_message(
+                pocket_key.as_str(),
+                record_key.as_str(),
+            )),
+            PublishError::EqualRank {
+                pocket_key,
+                key,
+                rank,
+            } => Self::EqualRank {
+                pocket_key,
                 record_key: key,
                 rank,
             },
@@ -290,23 +288,34 @@ impl Refusal {
     }
 }
 
+/// No pull refusal has a code on the wire. The library's one refusal,
+/// [`PullError::LeaseId`], never reaches a handler: the owner stops on it and
+/// leaves the pull unanswered. Any that does reach one is the forced arm's.
 impl From<PullError> for Refusal {
     fn from(error: PullError) -> Self {
-        match error {
-            PullError::UnknownConsumer(id) => Self::UnknownConsumer(id),
-            other => unmapped(&other),
-        }
+        unmapped(&error)
     }
 }
 
 impl From<LeaseActionError> for Refusal {
     fn from(error: LeaseActionError) -> Self {
         match error {
-            LeaseActionError::UnknownConsumer(id) => Self::UnknownConsumer(id),
             LeaseActionError::LeaseNotActive(id) => Self::LeaseNotActive(id),
             LeaseActionError::LeaseNotYours(id) => Self::LeaseNotYours(id),
-            LeaseActionError::RecordNotHeld(key) => Self::RecordNotHeld(key),
-            LeaseActionError::MarkConflict(key) => Self::MarkConflict(key),
+            LeaseActionError::RecordNotHeld {
+                pocket_key,
+                record_key,
+            } => Self::RecordNotHeld {
+                pocket_key,
+                record_key,
+            },
+            LeaseActionError::MarkConflict {
+                pocket_key,
+                record_key,
+            } => Self::MarkConflict {
+                pocket_key,
+                record_key,
+            },
             other => unmapped(&other),
         }
     }
@@ -338,8 +347,50 @@ impl From<PathRejection> for Refusal {
     }
 }
 
-/// A JSON body no longer than `--max-body-bytes`. A `Content-Length` over the limit
-/// is refused before the body is read; a body without one is read up to the limit.
+/// A JSON value that must deserialize from a JSON object (map), refusing
+/// positional arrays and every other non-object value. `BoundedJson` applies it
+/// to every body, and a struct nested inside a body needs it of its own. A
+/// newtype around a body needs `#[serde(transparent)]`, because a derived
+/// newtype refuses a map.
+#[derive(Debug)]
+struct JsonObject<T>(T);
+
+/// Visitor for [`JsonObject`]: accepts only a map and hands it to `T`.
+struct ObjectVisitor<T>(PhantomData<T>);
+
+impl<'de, T> Visitor<'de> for ObjectVisitor<T>
+where
+    T: Deserialize<'de>,
+{
+    type Value = JsonObject<T>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON object")
+    }
+
+    fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        T::deserialize(MapAccessDeserializer::new(map)).map(JsonObject)
+    }
+}
+
+impl<'de, T> Deserialize<'de> for JsonObject<T>
+where
+    T: Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    }
+}
+
+/// A JSON object body no longer than `--max-body-bytes`. A `Content-Length` over
+/// the limit is refused before the body is read; a body without one is read up to
+/// the limit.
 #[derive(Debug)]
 struct BoundedJson<T>(T);
 
@@ -367,9 +418,9 @@ where
         let bytes = Bytes::from_request(body_only, state)
             .await
             .map_err(|rejection| Refusal::from_json(JsonRejection::from(rejection), max))?;
-        Json::<T>::from_request(Request::from_parts(parts, Body::from(bytes)), state)
+        Json::<JsonObject<T>>::from_request(Request::from_parts(parts, Body::from(bytes)), state)
             .await
-            .map(|Json(body)| Self(body))
+            .map(|Json(JsonObject(body))| Self(body))
             .map_err(|rejection| Refusal::from_json(rejection, max))
     }
 }
@@ -391,10 +442,11 @@ impl IntoResponse for Refusal {
     }
 }
 
-/// The body of `PUT /pockets/{pocket_key}/records/{record_key}`.
+/// The body of `PUT /records/{*name}`. It names no publisher; any unknown field,
+/// including the `publisher_id` it once required, is refused with 400 `bad_request`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PublishBody {
-    publisher_id: String,
     rank: i64,
     /// The payload bytes, base64 with the standard alphabet and padding.
     payload: String,
@@ -402,6 +454,7 @@ struct PublishBody {
 
 /// The body of `POST /consumers/{consumer_id}/pull`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PullBody {
     limit: i64,
 }
@@ -430,7 +483,7 @@ impl From<HeldRecord> for RecordReply {
     }
 }
 
-/// A pull's reply: a batch under a lease, or no pocket.
+/// A pull's reply: a batch under a lease, no pocket, or nothing claimed.
 #[derive(Debug, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 enum PullReply {
@@ -443,6 +496,8 @@ enum PullReply {
     },
     /// No pocket was queued: data, not an error.
     NoPocket,
+    /// `limit < 1` with no active lease: no pocket claimed, data, not an error.
+    NothingClaimed,
 }
 
 /// The publish outcome's name on the wire.
@@ -471,6 +526,7 @@ fn pull_reply(outcome: PullOutcome) -> Result<PullReply, Refusal> {
             records: records.into_iter().map(RecordReply::from).collect(),
         }),
         PullOutcome::NoPocketAvailable => Ok(PullReply::NoPocket),
+        PullOutcome::NothingClaimed => Ok(PullReply::NothingClaimed),
         other => Err(unmapped(&other)),
     }
 }
@@ -508,51 +564,35 @@ async fn readyz(State(state): State<AppState>) -> Result<StatusCode, Refusal> {
     }
 }
 
-/// `POST /publishers/{publisher_id}`: 201 with no body.
-async fn publisher_joins(
-    State(state): State<AppState>,
-    path: Result<Path<String>, PathRejection>,
-) -> Result<StatusCode, Refusal> {
-    let Path(id) = path?;
-    state.queue.publisher_joins(PublisherId::new(id)).await??;
-    Ok(StatusCode::CREATED)
-}
-
-/// `POST /consumers/{consumer_id}`: 201 with no body.
-async fn consumer_joins(
-    State(state): State<AppState>,
-    path: Result<Path<String>, PathRejection>,
-) -> Result<StatusCode, Refusal> {
-    let Path(id) = path?;
-    state.queue.consumer_joins(ConsumerId::new(id)).await??;
-    Ok(StatusCode::CREATED)
-}
-
-/// `PUT /pockets/{pocket_key}/records/{record_key}`: 200 with the outcome.
+/// `PUT /records/{*name}`: 200 with the outcome, after validating the body, raw
+/// URI record name and decoded payload (decision 0030). `PUT /records/` routes
+/// here so it runs the body checks first and then always answers 400
+/// `bad_request`, never 200.
 async fn publish(
     State(state): State<AppState>,
-    path: Result<Path<(String, String)>, PathRejection>,
+    uri: Uri,
     BoundedJson(body): BoundedJson<PublishBody>,
 ) -> Result<Json<PublishReply>, Refusal> {
-    let Path((pocket, record)) = path?;
-    let pocket_key = PocketKey::new(pocket);
+    let (pocket_key, record_key) = record_name::parse_put_record_name(uri.path())?;
     let publication = Publication::new(
-        pocket_key.clone(),
-        RecordKey::new(record),
+        pocket_key,
+        record_key,
         Rank::new(body.rank),
         within(1, payload(&body.payload)?, state.limits.payload_bytes)?,
     );
     let outcome = state
         .queue
-        .publish(PublisherId::new(body.publisher_id), publication)
+        .publish(publication)
         .await?
-        .map_err(|error| Refusal::from_publish(error, &pocket_key))?;
+        .map_err(Refusal::from_publish)?;
     Ok(Json(PublishReply {
         outcome: publish_outcome(outcome)?,
     }))
 }
 
-/// `POST /consumers/{consumer_id}/pull`: 200 with a batch or `no_pocket`.
+/// `POST /consumers/{consumer_id}/pull`: 200 with a batch, `no_pocket`, or
+/// `nothing_claimed`. The consumer id is whatever the path carries: nothing
+/// registers one, so an id sent for the first time is accepted.
 async fn pull(
     State(state): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -591,8 +631,8 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::get;
     use libpachinko::{
-        Config, ConsumerId, JoinError, LeaseActionError, LeaseId, PocketKey, PublishError,
-        PublisherId, PullError, Queue, Rank, RecordKey,
+        Config, LeaseActionError, LeaseId, LeaseIdError, PocketKey, PublishError, PullError, Queue,
+        Rank, RecordKey,
     };
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
@@ -606,7 +646,7 @@ mod tests {
 
     use super::{Limits, Refusal, bounded, router};
     use crate::actor::{self, Readiness, Stopped};
-    use crate::{EpochSerialLeaseIds, ServeConfig, SystemClock};
+    use crate::{ServeConfig, SystemClock, UuidV7LeaseIds};
 
     /// How long one request may take before the test fails.
     const BOUND: Duration = Duration::from_secs(5);
@@ -674,7 +714,7 @@ mod tests {
         readiness: &watch::Sender<Readiness>,
         bound: Duration,
     ) -> (Router, impl Future + use<>) {
-        let lease_ids = EpochSerialLeaseIds::starting_at(1);
+        let lease_ids = UuidV7LeaseIds::seeded(1);
         let queue = Queue::new(Config::default(), SystemClock::new().unwrap(), lease_ids).unwrap();
         let (_stop, stopping) = watch::channel(false);
         let ticks = actor::tick_lane().1;
@@ -733,10 +773,10 @@ mod tests {
     /// One batch row, the bodies of the lease actions, and a lease action's path.
     const BATCH: &str =
         r#"{"records": [{"pocket_key": "a", "record_key": "k", "rank": 1, "payload": ""}]}"#;
-    const SETTLE: &str = r#"{"consumer_id": "c", "record_key": "k"}"#;
+    const SETTLE: &str = r#"{"consumer_id": "c", "pocket_key": "a", "record_key": "k"}"#;
     const CONSUMER: &str = r#"{"consumer_id": "c"}"#;
     fn lease(action: &str) -> String {
-        format!("/leases/00000000000000000000000000000001/{action}")
+        format!("/leases/00000000-0000-7000-8000-000000000001/{action}")
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -746,20 +786,14 @@ mod tests {
         let seen = serve_while(routes, |probe| {
             // One line per route in `api()`: a route added there gets a line here.
             [
-                probe.send("POST", "/publishers/p").0,
-                probe.send("POST", "/consumers/c").0,
                 probe
-                    .send_json(
-                        "PUT",
-                        "/pockets/a/records/k",
-                        r#"{"publisher_id": "p", "rank": 1, "payload": ""}"#,
-                    )
+                    .send_json("PUT", "/records/a/k", r#"{"rank": 1, "payload": ""}"#)
                     .0,
                 probe
                     .send_json("POST", "/consumers/c/pull", r#"{"limit": 1}"#)
                     .0,
                 probe.send("GET", "/consumers/c/lease").0,
-                probe.send_json("POST", "/publishers/p/publish", BATCH).0,
+                probe.send_json("POST", "/records", BATCH).0,
                 probe.send_json("POST", &lease("ack"), SETTLE).0,
                 probe.send_json("POST", &lease("nack"), SETTLE).0,
                 probe.send_json("POST", &lease("renew"), CONSUMER).0,
@@ -769,10 +803,44 @@ mod tests {
             ]
         })
         .await;
-        let mut bounded = [408; 12];
-        bounded[10] = 200;
-        bounded[11] = 204;
+        let mut bounded = [408; 10];
+        bounded[8] = 200;
+        bounded[9] = 204;
         assert_eq!(seen, bounded);
+    }
+
+    /// S112 at the owner: a rank outside signed 64-bit range, on either publish route,
+    /// is refused before any command reaches the queue's owner. The control, a valid
+    /// rank, does reach it, and its command is never answered.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_out_of_range_rank_never_reaches_the_owner() {
+        let (readiness, _) = watch::channel(Readiness::Serving);
+        let (handle, mut inbox) = actor::QueueHandle::unowned(1);
+        let limits = Limits::from(&ServeConfig::parse(Vec::<&str>::new()).unwrap());
+        // One second: a refusal needs far less, even on a loaded runner, and the
+        // control's never-answered command answers 408 well inside the client's 5 s.
+        let bound = Duration::from_secs(1);
+        let routes = router(handle, readiness.subscribe(), bound, limits);
+        // `BATCH` with its one row's rank 1 replaced by 2^63.
+        let batch_body = BATCH.replace(": 1,", ": 9223372036854775808,");
+        let seen = serve_while(routes, |probe| {
+            let put = probe
+                .send_json(
+                    "PUT",
+                    "/records/a/k",
+                    r#"{"rank": -9223372036854775809, "payload": ""}"#,
+                )
+                .0;
+            let batch = probe.send_json("POST", "/records", &batch_body).0;
+            let reached_by_refused = inbox.try_recv().is_ok();
+            let control = probe
+                .send_json("PUT", "/records/a/k", r#"{"rank": 1, "payload": ""}"#)
+                .0;
+            let reached_by_control = inbox.try_recv().is_ok();
+            (put, batch, reached_by_refused, control, reached_by_control)
+        })
+        .await;
+        assert_eq!(seen, (400, 400, false, 408, true));
     }
 
     /// The status and the parsed body `refusal` is answered with.
@@ -792,30 +860,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn publisher_exists_is_409() {
-        let refusal = Refusal::PublisherExists(PublisherId::new("p"));
-        assert_answered(refusal, StatusCode::CONFLICT, "publisher_exists").await;
-    }
-
-    #[tokio::test]
-    async fn consumer_exists_is_409() {
-        let refusal = Refusal::ConsumerExists(ConsumerId::new("c"));
-        assert_answered(refusal, StatusCode::CONFLICT, "consumer_exists").await;
-    }
-
-    #[tokio::test]
-    async fn unknown_publisher_is_404() {
-        let refusal = Refusal::UnknownPublisher(PublisherId::new("p"));
-        assert_answered(refusal, StatusCode::NOT_FOUND, "unknown_publisher").await;
-    }
-
-    #[tokio::test]
-    async fn unknown_consumer_is_404() {
-        let refusal = Refusal::UnknownConsumer(ConsumerId::new("c"));
-        assert_answered(refusal, StatusCode::NOT_FOUND, "unknown_consumer").await;
-    }
-
-    #[tokio::test]
     async fn equal_rank_is_409_and_says_it_is_rejected() {
         let refusal = Refusal::EqualRank {
             pocket_key: PocketKey::new("pocket"),
@@ -824,8 +868,8 @@ mod tests {
         };
         assert_eq!(
             refusal.to_string(),
-            "rank 3 equals the stored rank of k in pocket pocket; a publish at the stored rank \
-            is rejected and changes nothing"
+            "rank 3 equals the stored rank of record \"k\" in pocket \"pocket\"; a publish at the \
+            stored rank is rejected and changes nothing"
         );
         assert_answered(refusal, StatusCode::CONFLICT, "equal_rank").await;
     }
@@ -844,13 +888,35 @@ mod tests {
 
     #[tokio::test]
     async fn record_not_held_is_404() {
-        let refusal = Refusal::RecordNotHeld(RecordKey::new("k"));
+        let refusal = Refusal::RecordNotHeld {
+            pocket_key: PocketKey::new("a/b"),
+            record_key: RecordKey::new("c"),
+        };
+        assert_eq!(
+            refusal.to_string(),
+            "record \"c\" in pocket \"a/b\" is not held under this lease"
+        );
+        assert_ne!(
+            refusal.to_string(),
+            Refusal::RecordNotHeld {
+                pocket_key: PocketKey::new("a"),
+                record_key: RecordKey::new("b/c"),
+            }
+            .to_string()
+        );
         assert_answered(refusal, StatusCode::NOT_FOUND, "record_not_held").await;
     }
 
     #[tokio::test]
     async fn mark_conflict_is_409() {
-        let refusal = Refusal::MarkConflict(RecordKey::new("k"));
+        let refusal = Refusal::MarkConflict {
+            pocket_key: PocketKey::new("pk"),
+            record_key: RecordKey::new("k"),
+        };
+        assert_eq!(
+            refusal.to_string(),
+            "record \"k\" in pocket \"pk\" is already marked the other way under this lease"
+        );
         assert_answered(refusal, StatusCode::CONFLICT, "mark_conflict").await;
     }
 
@@ -952,52 +1018,70 @@ mod tests {
     }
 
     #[test]
-    fn every_join_publish_and_pull_refusal_has_its_own_mapping() {
-        let (p, c) = (PublisherId::new("p"), ConsumerId::new("c"));
+    fn every_publish_refusal_has_its_own_mapping() {
         let (pocket, key, rank) = (PocketKey::new("q"), RecordKey::new("k"), Rank::new(1));
+        let invalid = PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new(""),
+            record_key: RecordKey::new("k"),
+        };
+        let invalid_msg = invalid.to_string();
         assert_mapped([
             (
-                Refusal::from(JoinError::PublisherExists(p.clone())),
-                Refusal::PublisherExists(p.clone()),
+                Refusal::from_publish(invalid),
+                Refusal::BadRequest(invalid_msg),
             ),
             (
-                Refusal::from(JoinError::ConsumerExists(c.clone())),
-                Refusal::ConsumerExists(c.clone()),
-            ),
-            (
-                Refusal::from_publish(PublishError::UnknownPublisher(p.clone()), &pocket),
-                Refusal::UnknownPublisher(p),
-            ),
-            (
-                Refusal::from_publish(
-                    PublishError::EqualRank {
-                        key: key.clone(),
-                        rank,
-                    },
-                    &pocket,
-                ),
-                Refusal::EqualRank {
+                Refusal::from_publish(PublishError::EqualRank {
                     pocket_key: pocket.clone(),
+                    key: key.clone(),
+                    rank,
+                }),
+                Refusal::EqualRank {
+                    pocket_key: pocket,
                     record_key: key,
                     rank,
                 },
-            ),
-            (
-                Refusal::from(PullError::UnknownConsumer(c.clone())),
-                Refusal::UnknownConsumer(c),
             ),
         ]);
     }
 
     #[test]
+    fn from_publish_bounds_long_invalid_record_name_keys() {
+        let huge = "p".repeat(100_000);
+        let err = PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new(huge.clone()),
+            record_key: RecordKey::new("k"),
+        };
+        assert!(err.to_string().contains(&huge));
+        let refusal = Refusal::from_publish(err);
+        let message = refusal.to_string();
+        assert_eq!(refusal.code(), "bad_request");
+        assert!(message.len() <= 1_200, "got {} bytes", message.len());
+        assert!(message.contains("... (100000 bytes)"), "{message}");
+
+        let del = "\u{7f}".repeat(100_000);
+        let del_refusal = Refusal::from_publish(PublishError::InvalidRecordName {
+            pocket_key: PocketKey::new(del.clone()),
+            record_key: RecordKey::new(del),
+        });
+        let del_msg = del_refusal.to_string();
+        // Each key's 1,024-byte U+007F prefix expands 6x under Debug (`\u{7f}`),
+        // keeping a two-key message well under 13 KiB (vs 1.2 MB unbounded).
+        assert!(del_msg.len() <= 12_600, "got {} bytes", del_msg.len());
+        assert!(del_msg.contains("... (100000 bytes)"));
+    }
+
+    #[test]
+    fn a_pull_refusal_that_reaches_a_handler_is_the_forced_arm() {
+        let refusal = Refusal::from(PullError::LeaseId(LeaseIdError::Exhausted));
+        assert_eq!(refusal.code(), "not_ready");
+        assert!(refusal.to_string().contains("Exhausted"), "{refusal}");
+    }
+
+    #[test]
     fn every_lease_action_refusal_has_its_own_mapping() {
-        let c = ConsumerId::new("c");
         let lease = LeaseId::from_u128(7);
         assert_mapped([
-            (
-                Refusal::from(LeaseActionError::UnknownConsumer(c.clone())),
-                Refusal::UnknownConsumer(c),
-            ),
             (
                 Refusal::from(LeaseActionError::LeaseNotActive(lease)),
                 Refusal::LeaseNotActive(lease),
@@ -1007,12 +1091,24 @@ mod tests {
                 Refusal::LeaseNotYours(lease),
             ),
             (
-                Refusal::from(LeaseActionError::RecordNotHeld(RecordKey::new("h"))),
-                Refusal::RecordNotHeld(RecordKey::new("h")),
+                Refusal::from(LeaseActionError::RecordNotHeld {
+                    pocket_key: PocketKey::new("p"),
+                    record_key: RecordKey::new("h"),
+                }),
+                Refusal::RecordNotHeld {
+                    pocket_key: PocketKey::new("p"),
+                    record_key: RecordKey::new("h"),
+                },
             ),
             (
-                Refusal::from(LeaseActionError::MarkConflict(RecordKey::new("m"))),
-                Refusal::MarkConflict(RecordKey::new("m")),
+                Refusal::from(LeaseActionError::MarkConflict {
+                    pocket_key: PocketKey::new("p"),
+                    record_key: RecordKey::new("m"),
+                }),
+                Refusal::MarkConflict {
+                    pocket_key: PocketKey::new("p"),
+                    record_key: RecordKey::new("m"),
+                },
             ),
         ]);
     }

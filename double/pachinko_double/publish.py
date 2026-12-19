@@ -1,8 +1,12 @@
 """The specification's Publish section: the Publish and PocketTouched tables.
 
-The rules that share the `Publish` trigger have disjoint guards. No rule
-covers a rank equal to the stored rank, so that publish reaches the table's
-answer when no guard holds, and is refused with `EqualRankRefused` (spec note
+The rules that share the `Publish` trigger have disjoint guards. Each answers a
+`PublishOutcome` (`created`, `new_key`, `superseded` or `stale`). Every Publish
+rule requires `valid_rank(rank)` (`-2^63 <= rank <= 2^63 - 1`), then
+`valid_record_name(pocket_key, record_key)` (decision 0030), and no rule covers
+a rank equal to the stored rank, so any refused publish reaches the table's
+answer when no guard holds: `RankOutOfRange` is checked first (`PublishRefusals`,
+decisions 0025 and 0030), then `InvalidRecordName`, then `EqualRank` (spec note
 N11). The stored rank is `record.rank` whatever the record's state: on a held
 record it is the newest version's, not the held one's.
 
@@ -10,23 +14,35 @@ A higher rank onto a held record splits on what is deferred. With nothing
 deferred, `DeferBehindHeldVersion` defers it behind the held version, at the
 arrival position it allots then. With a version already deferred,
 `Supersede`'s held branch sheds that version at once, and the newer one
-inherits the arrival position. Neither sheds the held version.
+inherits the arrival position. Neither sheds the held version, and both answer
+`PublishOutcome.SUPERSEDED`.
 
 `ReviveIdlePocket` answers `PocketTouched` on an idle pocket, queueing it at
 a fresh position at the back, and `ReviveParkedPocket` answers it on a parked
-one the same way, with its count reset. A stale publish and a refused
-equal-rank publish emit no `PocketTouched`, so a parked pocket stays parked
-with its count (S025, S092). Nothing but a publish revives a parked pocket
-(spec note N36). A touched pocket that is queued or
-leased is left as it is, which is the table's answer when no guard holds.
+one the same way, with its count reset; neither answers the publisher, so the
+`PublishOutcome` stands. A stale publish and a refused publish emit no
+`PocketTouched`, so a parked pocket stays parked with its count (S025, S092).
+Nothing but a publish revives a parked pocket (spec note N36). A touched pocket
+that is queued or leased is left as it is, which is the table's answer when no
+guard holds.
 """
 
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .inspection import View
-from .model import Pocket, PocketStatus, Record, RecordStatus, ShedReason, SupersededRecord
-from .refusals import EqualRankRefused
+from .model import (
+    Pocket,
+    PocketStatus,
+    PublishOutcome,
+    Record,
+    RecordStatus,
+    ShedReason,
+    SupersededRecord,
+    valid_rank,
+    valid_record_name,
+)
+from .refusals import EqualRank, InvalidRecordName, RankOutOfRange, Refusal
 from .rules import SPECIFICATION, NoGuardHolds, Rule, Table
 
 if TYPE_CHECKING:
@@ -35,12 +51,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Publish:
-    """The trigger `Publish(publisher, pocket_key, record_key, rank, payload)`.
+    """The trigger `Publish(pocket_key, record_key, rank, payload)`."""
 
-    `publisher` is the id of a publisher that has joined (spec note N10).
-    """
-
-    publisher: str
     pocket_key: str
     record_key: str
     rank: int
@@ -64,8 +76,14 @@ def _pocket(view: View, pocket_key: str) -> Pocket | None:
 
 
 def _publish_into_new_pocket_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    # requires: valid_record_name(pocket_key, record_key)
     # requires: not exists Pocket{key: pocket_key}
-    return _pocket(view, trigger.pocket_key) is None
+    return (
+        valid_rank(trigger.rank)
+        and valid_record_name(trigger.pocket_key, trigger.record_key)
+        and _pocket(view, trigger.pocket_key) is None
+    )
 
 
 def _publish_into_new_pocket(view: View, outcome: "Outcome", trigger: Publish) -> None:
@@ -87,17 +105,23 @@ def _publish_into_new_pocket(view: View, outcome: "Outcome", trigger: Publish) -
             status=RecordStatus.QUEUED,
         )
     )
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.created)
+    outcome.answer(PublishOutcome.CREATED)
 
 
 # rule PublishNewKey -------------------------------------------------------
 
 
 def _publish_new_key_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    # requires: valid_record_name(pocket_key, record_key)
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     # requires: not exists Record{pocket: pocket, key: record_key}
     return (
-        _pocket(view, trigger.pocket_key) is not None
+        valid_rank(trigger.rank)
+        and valid_record_name(trigger.pocket_key, trigger.record_key)
+        and _pocket(view, trigger.pocket_key) is not None
         and view.state.record(trigger.pocket_key, trigger.record_key) is None
     )
 
@@ -119,12 +143,18 @@ def _publish_new_key(view: View, outcome: "Outcome", trigger: Publish) -> None:
     )
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.new_key)
+    outcome.answer(PublishOutcome.NEW_KEY)
 
 
 # rule Supersede -----------------------------------------------------------
 
 
 def _supersede_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    # requires: valid_record_name(pocket_key, record_key)
+    if not valid_rank(trigger.rank) or not valid_record_name(trigger.pocket_key, trigger.record_key):
+        return False
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     if _pocket(view, trigger.pocket_key) is None:
@@ -165,12 +195,18 @@ def _supersede(view: View, outcome: "Outcome", trigger: Publish) -> None:
     outcome.replace(replace(record, rank=trigger.rank, payload=trigger.payload))
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
+    outcome.answer(PublishOutcome.SUPERSEDED)
 
 
 # rule DeferBehindHeldVersion ----------------------------------------------
 
 
 def _defer_behind_held_version_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    # requires: valid_record_name(pocket_key, record_key)
+    if not valid_rank(trigger.rank) or not valid_record_name(trigger.pocket_key, trigger.record_key):
+        return False
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     if _pocket(view, trigger.pocket_key) is None:
@@ -202,12 +238,18 @@ def _defer_behind_held_version(view: View, outcome: "Outcome", trigger: Publish)
     outcome.replace(replace(record, rank=trigger.rank, payload=trigger.payload, deferred_position=position))
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
+    outcome.answer(PublishOutcome.SUPERSEDED)
 
 
 # rule DropStalePublish ----------------------------------------------------
 
 
 def _drop_stale_publish_guard(view: View, trigger: Publish) -> bool:
+    # requires: valid_rank(rank)
+    # requires: valid_record_name(pocket_key, record_key)
+    if not valid_rank(trigger.rank) or not valid_record_name(trigger.pocket_key, trigger.record_key):
+        return False
     # let pocket = Pocket{key: pocket_key}
     # requires: exists pocket
     if _pocket(view, trigger.pocket_key) is None:
@@ -234,6 +276,8 @@ def _drop_stale_publish(view: View, outcome: "Outcome", trigger: Publish) -> Non
             expires_at=view.now + view.config.superseded_ttl,
         )
     )
+    # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.stale)
+    outcome.answer(PublishOutcome.STALE)
 
 
 # rule ReviveIdlePocket ----------------------------------------------------
@@ -282,6 +326,15 @@ def _revive_parked_pocket(view: View, outcome: "Outcome", event: PocketTouched) 
     outcome.replace(replace(pocket, status=PocketStatus.QUEUED, position=position, consecutive_expiries=0))
 
 
+def _publish_refusal(view: View, trigger: Publish) -> Refusal:
+    """`RankOutOfRange`, then `InvalidRecordName`, then `EqualRank` (`PublishRefusals`, decisions 0025 and 0030; N11)."""
+    if not valid_rank(trigger.rank):
+        return RankOutOfRange(trigger.pocket_key, trigger.record_key, trigger.rank)
+    if not valid_record_name(trigger.pocket_key, trigger.record_key):
+        return InvalidRecordName(trigger.pocket_key, trigger.record_key)
+    return EqualRank(trigger.pocket_key, trigger.record_key, trigger.rank)
+
+
 PUBLISH = SPECIFICATION.register(
     Table(
         "Publish",
@@ -293,7 +346,7 @@ PUBLISH = SPECIFICATION.register(
             Rule("DropStalePublish", _drop_stale_publish_guard, _drop_stale_publish),
         ),
         NoGuardHolds.REFUSAL,
-        lambda view, trigger: EqualRankRefused(trigger.pocket_key, trigger.record_key, trigger.rank),
+        _publish_refusal,
     )
 )
 

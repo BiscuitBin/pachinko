@@ -1,6 +1,6 @@
 """The invariant checker: `check(snapshot) -> violations`.
 
-Each of the specification's 35 invariants is one function here, registered
+Each of the specification's 48 invariants is one function here, registered
 under its name in `REGISTRY`, in the specification's order. Each is a direct
 reading of the invariant, and yields one witness for each entity, or pair of
 entities, that breaks it:
@@ -27,7 +27,18 @@ from dataclasses import dataclass
 from itertools import permutations
 
 from .inspection import Snapshot
-from .model import LeaseStatus, Mark, PocketStatus, RecordStatus
+from .model import (
+    LeaseStatus,
+    Mark,
+    PocketStatus,
+    RecordStatus,
+    is_whole_int,
+    rank_text,
+    valid_pocket_key,
+    valid_rank,
+    valid_record_name,
+    value_text,
+)
 
 type Check = Callable[[Snapshot], Iterator[str]]
 
@@ -75,6 +86,13 @@ def _distinct_pairs[T](items: tuple[T, ...]) -> Iterable[tuple[T, T]]:
 # Pocket ------------------------------------------------------------------
 
 
+@invariant("PocketKeyValid")
+def _pocket_key_valid(s: Snapshot) -> Iterator[str]:
+    for p in s.pockets:
+        if not valid_pocket_key(p.key):
+            yield f"pocket {p.key!r} breaks valid_pocket_key"
+
+
 @invariant("LeasedHasOneActiveLease")
 def _leased_has_one_active_lease(s: Snapshot) -> Iterator[str]:
     for p in s.pockets:
@@ -98,6 +116,9 @@ def _idle_has_no_records(s: Snapshot) -> Iterator[str]:
 
 @invariant("ExpiriesWithinLimit")
 def _expiries_within_limit(s: Snapshot) -> Iterator[str]:
+    # A limit that is not a whole number is ExpiryLimitPositive's alone to report.
+    if not is_whole_int(s.config.max_consecutive_expiries):
+        return
     for p in s.pockets:
         if not p.consecutive_expiries <= s.config.max_consecutive_expiries:
             yield f"pocket {p.key!r} has {p.consecutive_expiries} consecutive expiries"
@@ -106,13 +127,36 @@ def _expiries_within_limit(s: Snapshot) -> Iterator[str]:
 # Record ------------------------------------------------------------------
 
 
+@invariant("RecordNameValid")
+def _record_name_valid(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if not valid_record_name(r.pocket, r.key):
+            yield f"record (pocket {r.pocket!r}, key {r.key!r}) breaks valid_record_name"
+
+
+@invariant("RecordRankInRange")
+def _record_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if not valid_rank(r.rank):
+            yield f"record {r.pocket!r}/{r.key!r} has out-of-range rank {rank_text(r.rank)}"
+
+
+@invariant("HeldRankInRange")
+def _held_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if r.status is RecordStatus.HELD:
+            assert r.held_rank is not None
+            if not valid_rank(r.held_rank):
+                yield f"record {r.pocket!r}/{r.key!r} has out-of-range held_rank {rank_text(r.held_rank)}"
+
+
 @invariant("HeldVersionNotNewer")
 def _held_version_not_newer(s: Snapshot) -> Iterator[str]:
     for r in s.records:
         if r.status is RecordStatus.HELD:
             assert r.held_rank is not None
             if not r.held_rank <= r.rank:
-                yield f"record {r.pocket!r}/{r.key!r} holds rank {r.held_rank} above its rank {r.rank}"
+                yield f"record {r.pocket!r}/{r.key!r} holds rank {rank_text(r.held_rank)} above its rank {rank_text(r.rank)}"
 
 
 @invariant("NackedHasItsTime")
@@ -135,7 +179,7 @@ def _deferred_has_arrival_position(s: Snapshot) -> Iterator[str]:
         if r.status is RecordStatus.HELD:
             assert r.held_rank is not None
             if r.held_rank < r.rank and r.deferred_position is None:
-                yield f"record {r.pocket!r}/{r.key!r} defers rank {r.rank} with no deferred_position"
+                yield f"record {r.pocket!r}/{r.key!r} defers rank {rank_text(r.rank)} with no deferred_position"
 
 
 @invariant("OnlyDeferredHasArrivalPosition")
@@ -162,11 +206,39 @@ def _held_copies_agree(s: Snapshot) -> Iterator[str]:
 # SupersededRecord, DeadLetter and Lease ----------------------------------
 
 
+@invariant("SupersededRecordNameValid")
+def _superseded_record_name_valid(s: Snapshot) -> Iterator[str]:
+    for x in s.superseded:
+        if not valid_record_name(x.pocket, x.key):
+            yield f"superseded (pocket {x.pocket!r}, key {x.key!r}) breaks valid_record_name"
+
+
+@invariant("SupersededRankInRange")
+def _superseded_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for x in s.superseded:
+        if not valid_rank(x.rank):
+            yield f"superseded {x.pocket!r}/{x.key!r} has out-of-range rank {rank_text(x.rank)}"
+
+
 @invariant("ShedBeforeExpiry")
 def _shed_before_expiry(s: Snapshot) -> Iterator[str]:
     for x in s.superseded:
         if not x.shed_at <= x.expires_at:
             yield f"superseded {x.pocket!r}/{x.key!r} shed at {x.shed_at}, after it expires at {x.expires_at}"
+
+
+@invariant("DeadLetterRecordNameValid")
+def _dead_letter_record_name_valid(s: Snapshot) -> Iterator[str]:
+    for x in s.dead_letters:
+        if not valid_record_name(x.pocket, x.key):
+            yield f"dead letter (pocket {x.pocket!r}, key {x.key!r}) breaks valid_record_name"
+
+
+@invariant("DeadLetterRankInRange")
+def _dead_letter_rank_in_range(s: Snapshot) -> Iterator[str]:
+    for x in s.dead_letters:
+        if not valid_rank(x.rank):
+            yield f"dead letter {x.pocket!r}/{x.key!r} has out-of-range rank {rank_text(x.rank)}"
 
 
 @invariant("NackedBeforeExpiry")
@@ -193,53 +265,56 @@ def _ended_after_grant(s: Snapshot) -> Iterator[str]:
 
 
 # Config ------------------------------------------------------------------
+#
+# Each bound holds only for a whole number, as `config.broken_bounds` reads it
+# too; any other value breaks its field's invariant (spec note N09).
 
 
 @invariant("ExpiryLimitPositive")
 def _expiry_limit_positive(s: Snapshot) -> Iterator[str]:
-    if not s.config.max_consecutive_expiries >= 1:
-        yield f"max_consecutive_expiries is {s.config.max_consecutive_expiries}"
+    if not (is_whole_int(s.config.max_consecutive_expiries) and s.config.max_consecutive_expiries >= 1):
+        yield f"max_consecutive_expiries is {value_text(s.config.max_consecutive_expiries)}"
 
 
 @invariant("PullBatchPositive")
 def _pull_batch_positive(s: Snapshot) -> Iterator[str]:
-    if not s.config.max_pull_batch >= 1:
-        yield f"max_pull_batch is {s.config.max_pull_batch}"
+    if not (is_whole_int(s.config.max_pull_batch) and s.config.max_pull_batch >= 1):
+        yield f"max_pull_batch is {value_text(s.config.max_pull_batch)}"
 
 
 @invariant("LeaseTtlNonNegative")
 def _lease_ttl_non_negative(s: Snapshot) -> Iterator[str]:
-    if not s.config.lease_ttl >= 0:
-        yield f"lease_ttl is {s.config.lease_ttl}"
+    if not (is_whole_int(s.config.lease_ttl) and s.config.lease_ttl >= 0):
+        yield f"lease_ttl is {value_text(s.config.lease_ttl)}"
 
 
 @invariant("SupersededTtlNonNegative")
 def _superseded_ttl_non_negative(s: Snapshot) -> Iterator[str]:
-    if not s.config.superseded_ttl >= 0:
-        yield f"superseded_ttl is {s.config.superseded_ttl}"
+    if not (is_whole_int(s.config.superseded_ttl) and s.config.superseded_ttl >= 0):
+        yield f"superseded_ttl is {value_text(s.config.superseded_ttl)}"
 
 
 @invariant("DeadLetterTtlNonNegative")
 def _dead_letter_ttl_non_negative(s: Snapshot) -> Iterator[str]:
-    if not s.config.dead_letter_ttl >= 0:
-        yield f"dead_letter_ttl is {s.config.dead_letter_ttl}"
+    if not (is_whole_int(s.config.dead_letter_ttl) and s.config.dead_letter_ttl >= 0):
+        yield f"dead_letter_ttl is {value_text(s.config.dead_letter_ttl)}"
 
 
-# Identity and uniqueness -------------------------------------------------
+# Lease ids and uniqueness ------------------------------------------------
 
 
-@invariant("UniquePublisherId")
-def _unique_publisher_id(s: Snapshot) -> Iterator[str]:
-    for a, b in _distinct_pairs(s.publishers):
+@invariant("UniqueLeaseId")
+def _unique_lease_id(s: Snapshot) -> Iterator[str]:
+    for a, b in _distinct_pairs(s.leases):
         if not a.id != b.id:
-            yield f"two publishers share id {a.id!r}"
+            yield f"two leases share id {a.id!r}"
 
 
-@invariant("UniqueConsumerId")
-def _unique_consumer_id(s: Snapshot) -> Iterator[str]:
-    for a, b in _distinct_pairs(s.consumers):
-        if not a.id != b.id:
-            yield f"two consumers share id {a.id!r}"
+@invariant("LeaseIdsBelowLast")
+def _lease_ids_below_last(s: Snapshot) -> Iterator[str]:
+    for lease in s.leases:
+        if not lease.id <= s.last_lease_id:
+            yield f"lease {lease.id!r} exceeds last_lease_id {s.last_lease_id!r}"
 
 
 @invariant("OnePocketPerKey")
@@ -265,9 +340,9 @@ def _one_active_lease_per_pocket(s: Snapshot) -> Iterator[str]:
 
 @invariant("OneActiveLeasePerConsumer")
 def _one_active_lease_per_consumer(s: Snapshot) -> Iterator[str]:
-    for c in s.consumers:
-        if not len(s.active_leases_by_consumer[c.id]) <= 1:
-            yield f"consumer {c.id!r} has {len(s.active_leases_by_consumer[c.id])} active leases"
+    for a, b in _distinct_pairs(s.leases):
+        if a.status is LeaseStatus.ACTIVE and b.status is LeaseStatus.ACTIVE and not a.consumer != b.consumer:
+            yield f"active leases {a.id!r} and {b.id!r} share consumer {a.consumer!r}"
 
 
 @invariant("OutstandingOnlyWhileLeased")
@@ -290,11 +365,14 @@ def _marked_pocket_has_no_expiries(s: Snapshot) -> Iterator[str]:
 
 # Positions ---------------------------------------------------------------
 
+# The states a pocket has a position in: `when status = queued | leased`.
+_POSITIONED = (PocketStatus.QUEUED, PocketStatus.LEASED)
+
 
 @invariant("UniquePocketPosition")
 def _unique_pocket_position(s: Snapshot) -> Iterator[str]:
     for a, b in _distinct_pairs(s.pockets):
-        if not a.position != b.position:
+        if a.status in _POSITIONED and b.status in _POSITIONED and not a.position != b.position:
             yield f"pockets {a.key!r} and {b.key!r} share position {a.position}"
 
 
@@ -308,7 +386,7 @@ def _unique_record_position(s: Snapshot) -> Iterator[str]:
 @invariant("PocketPositionsBelowNext")
 def _pocket_positions_below_next(s: Snapshot) -> Iterator[str]:
     for p in s.pockets:
-        if not p.position < s.next_position:
+        if p.status in _POSITIONED and not (p.position is not None and p.position < s.next_position):
             yield f"pocket {p.key!r} at {p.position} is not below next_position {s.next_position}"
 
 
@@ -344,3 +422,44 @@ def _arrival_positions_below_next(s: Snapshot) -> Iterator[str]:
     for r in s.records:
         if r.status is RecordStatus.HELD and r.deferred_position is not None and not r.deferred_position < s.next_position:
             yield f"record {r.pocket!r}/{r.key!r} defers to {r.deferred_position}, not below {s.next_position}"
+
+
+# Latest time -------------------------------------------------------------
+
+
+@invariant("GrantedNotAfterLatest")
+def _granted_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for x in s.leases:
+        if s.latest is None or not x.granted_at <= s.latest:
+            yield f"lease {x.id!r} granted at {x.granted_at}, after latest {s.latest}"
+
+
+@invariant("EndedNotAfterLatest")
+def _ended_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for x in s.leases:
+        if x.status in {LeaseStatus.RELEASED, LeaseStatus.EXPIRED}:
+            assert x.ended_at is not None
+            if s.latest is None or not x.ended_at <= s.latest:
+                yield f"lease {x.id!r} ended at {x.ended_at}, after latest {s.latest}"
+
+
+@invariant("ShedNotAfterLatest")
+def _shed_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for x in s.superseded:
+        if s.latest is None or not x.shed_at <= s.latest:
+            yield f"superseded {x.pocket!r}/{x.key!r} shed at {x.shed_at}, after latest {s.latest}"
+
+
+@invariant("HeldNackNotAfterLatest")
+def _held_nack_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for r in s.records:
+        if r.status is RecordStatus.HELD and r.mark is Mark.NACKED and r.nacked_at is not None:
+            if s.latest is None or not r.nacked_at <= s.latest:
+                yield f"record {r.pocket!r}/{r.key!r} nacked at {r.nacked_at}, after latest {s.latest}"
+
+
+@invariant("DeadLetterNackNotAfterLatest")
+def _dead_letter_nack_not_after_latest(s: Snapshot) -> Iterator[str]:
+    for d in s.dead_letters:
+        if s.latest is None or not d.nacked_at <= s.latest:
+            yield f"dead letter {d.pocket!r}/{d.key!r} nacked at {d.nacked_at}, after latest {s.latest}"

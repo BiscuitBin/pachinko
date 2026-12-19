@@ -1,20 +1,57 @@
-//! Identity and config: `PublisherJoins`, `ConsumerJoins`, the unknown-party
-//! refusals, the defaults and the config load checks.
+//! Identity and config: a consumer id is the caller's and nothing registers it
+//! (`ConsumerIdAcceptedOnFirstUse`), so what an id never seen before is answered;
+//! the defaults and the config load checks.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use libpachinko::clock::FakeClock;
-use libpachinko::lease_ids::CountingLeaseIds;
-use libpachinko::records::MemoryRecords;
+use libpachinko::clock::{Clock, FakeClock};
+use libpachinko::lease_ids::{CountingLeaseIds, next_uuid_v7};
+use libpachinko::records::{MemoryRecords, Position};
+use libpachinko::testing::PocketStatus;
 use libpachinko::{
-    Config, ConfigError, ConsumerId, JoinError, Payload, PocketKey, Publication, PublishError,
-    PublisherId, PullError, PullOutcome, Queue, Rank, RecordKey,
+    Config, ConfigBound, ConfigBuilder, ConfigError, HeldRecord, LeaseActionError, LeaseId,
+    LeaseStatus, Payload, PocketFate, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
+    Rank, RecordKey, Timestamp,
 };
 
-use crate::fixture::{Fixture, config, invariants, keys};
+use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys};
+
+#[derive(Clone, Debug)]
+struct CountingClock {
+    now: Timestamp,
+    reads: Arc<AtomicUsize>,
+}
+
+impl CountingClock {
+    fn new(now: Timestamp) -> (Self, Arc<AtomicUsize>) {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let clock = Self {
+            now,
+            reads: Arc::clone(&reads),
+        };
+        (clock, reads)
+    }
+}
+
+impl Clock for CountingClock {
+    fn now(&self) -> Timestamp {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.now
+    }
+}
 
 fn build(config: Config) -> Result<Queue<MemoryRecords, FakeClock, CountingLeaseIds>, ConfigError> {
     Queue::new(config, FakeClock::default(), CountingLeaseIds::default())
+}
+
+fn assert_refused(error: ConfigError, expected: &[ConfigBound], text: &str) {
+    let ConfigError::ConfigRefused(violations) = error else {
+        panic!("expected ConfigRefused, got {error:?}");
+    };
+    assert_eq!(violations.bounds(), expected);
+    assert_eq!(error.to_string(), text);
 }
 
 // scenario: S001
@@ -41,13 +78,16 @@ fn the_default_parking_threshold_and_decay_ttls_apply() {
 
 // scenario: S003
 // obligation: invariant.ExpiryLimitPositive
+// obligation: rule-failure.StartDeployment.2
+// obligation: guarantee.StartRefusals
 #[test]
 fn a_zero_expiry_limit_is_refused() {
     let mut config = Config::default();
     config.max_consecutive_expiries = 0;
-    assert_eq!(
-        build(config.clone()).err(),
-        Some(ConfigError::MaxConsecutiveExpiriesZero)
+    assert_refused(
+        build(config.clone()).unwrap_err(),
+        &[ConfigBound::ExpiryLimitPositive],
+        "the config breaks ExpiryLimitPositive",
     );
     config.max_consecutive_expiries = 1;
     assert!(build(config).is_ok());
@@ -55,16 +95,132 @@ fn a_zero_expiry_limit_is_refused() {
 
 // scenario: S004
 // obligation: invariant.PullBatchPositive
+// obligation: rule-failure.StartDeployment.3
+// obligation: guarantee.StartRefusals
 #[test]
 fn a_zero_pull_batch_is_refused() {
     let mut config = Config::default();
     config.max_pull_batch = 0;
-    assert_eq!(
-        build(config.clone()).err(),
-        Some(ConfigError::MaxPullBatchZero)
+    assert_refused(
+        build(config.clone()).unwrap_err(),
+        &[ConfigBound::PullBatchPositive],
+        "the config breaks PullBatchPositive",
     );
     config.max_pull_batch = 1;
     assert!(build(config).is_ok());
+}
+
+// scenario: S114
+// obligation: guarantee.StartRefusals
+// obligation: rule-failure.StartDeployment.2
+// obligation: rule-failure.StartDeployment.3
+// obligation: rule-failure.StartDeployment.4
+// obligation: rule-failure.StartDeployment.5
+// obligation: rule-failure.StartDeployment.6
+#[test]
+fn a_config_breaking_several_bounds_lists_every_broken_bound_in_order() {
+    let mut both_zero = Config::default();
+    both_zero.max_consecutive_expiries = 0;
+    both_zero.max_pull_batch = 0;
+    assert_refused(
+        build(both_zero).unwrap_err(),
+        &[
+            ConfigBound::ExpiryLimitPositive,
+            ConfigBound::PullBatchPositive,
+        ],
+        "the config breaks ExpiryLimitPositive, PullBatchPositive",
+    );
+
+    let mut three = ConfigBuilder::new();
+    three.max_pull_batch(0);
+    three.negative(ConfigBound::LeaseTtlNonNegative);
+    three.negative(ConfigBound::ExpiryLimitPositive);
+    assert_refused(
+        three.build().unwrap_err(),
+        &[
+            ConfigBound::ExpiryLimitPositive,
+            ConfigBound::PullBatchPositive,
+            ConfigBound::LeaseTtlNonNegative,
+        ],
+        "the config breaks ExpiryLimitPositive, PullBatchPositive, LeaseTtlNonNegative",
+    );
+
+    let mut all_five = ConfigBuilder::new();
+    all_five.negative(ConfigBound::DeadLetterTtlNonNegative);
+    all_five.negative(ConfigBound::SupersededTtlNonNegative);
+    all_five.negative(ConfigBound::LeaseTtlNonNegative);
+    all_five.negative(ConfigBound::PullBatchPositive);
+    all_five.negative(ConfigBound::ExpiryLimitPositive);
+    assert_refused(
+        all_five.build().unwrap_err(),
+        &[
+            ConfigBound::ExpiryLimitPositive,
+            ConfigBound::PullBatchPositive,
+            ConfigBound::LeaseTtlNonNegative,
+            ConfigBound::SupersededTtlNonNegative,
+            ConfigBound::DeadLetterTtlNonNegative,
+        ],
+        "the config breaks ExpiryLimitPositive, PullBatchPositive, \
+        LeaseTtlNonNegative, SupersededTtlNonNegative, DeadLetterTtlNonNegative",
+    );
+}
+
+// scenario: S113
+// obligation: rule-success.StartDeployment
+// obligation: rule-entity-creation.StartDeployment.1
+// obligation: surface-actor.Deployment
+// obligation: surface-provides.Deployment
+#[test]
+fn a_start_at_the_bounds_creates_the_queue_without_reading_the_clock() {
+    let (clock, reads) = CountingClock::new(T0);
+    let mut config = Config::default();
+    config.max_consecutive_expiries = 1;
+    config.max_pull_batch = 1;
+    config.lease_ttl = Duration::ZERO;
+    config.superseded_ttl = Duration::ZERO;
+    config.dead_letter_ttl = Duration::ZERO;
+
+    let mut queue: Queue<MemoryRecords, _, _> =
+        Queue::new(config.clone(), clock, CountingLeaseIds::default()).unwrap();
+    assert_eq!(reads.load(Ordering::SeqCst), 0, "start reads no clock");
+    assert_eq!(queue.config(), &config);
+
+    let snapshot = queue.snapshot();
+    assert_eq!(
+        (
+            snapshot.next_position,
+            snapshot.latest,
+            snapshot.last_lease_id,
+            snapshot.pockets.len(),
+            snapshot.leases.len(),
+            snapshot.superseded.len(),
+            snapshot.dead_letters.len(),
+        ),
+        (
+            Position::new(0),
+            Timestamp::from_millis(0),
+            LeaseId::from_u128(0),
+            0,
+            0,
+            0,
+            0,
+        )
+    );
+
+    let publication = Publication::new(
+        PocketKey::new("pk"),
+        RecordKey::new("k"),
+        Rank::new(1),
+        Payload::default(),
+    );
+    assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+    assert_eq!(queue.snapshot().latest, Timestamp::from_millis(0));
+    assert_eq!(queue.snapshot().next_position, Position::new(2));
+
+    assert!(queue.tick().is_empty());
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    assert_eq!(queue.snapshot().latest, T0);
 }
 
 // scenario: S008
@@ -82,87 +238,124 @@ fn a_pull_batch_of_one_caps_every_pull_at_one_record() {
     assert_eq!(keys(&fixture.pull("c1", 1).records), ["c"]);
 }
 
-// scenario: S009
-// obligation: rule-success.PublisherJoins
-// obligation: rule-failure.PublisherJoins.1
-// obligation: rule-entity-creation.PublisherJoins.1
-// obligation: entity-fields.Publisher
-// obligation: invariant.UniquePublisherId
+// scenario: S094
+// obligation: guarantee.ConsumerIdAcceptedOnFirstUse
 #[test]
-fn a_publisher_joins_once() {
-    let mut fixture = Fixture::new();
-    let id = PublisherId::new("q");
-    assert_eq!(fixture.queue.publisher_joins(id.clone()), Ok(()));
-    let before = fixture.snapshot();
-    assert_eq!(
-        fixture.queue.publisher_joins(id.clone()),
-        Err(JoinError::PublisherExists(id.clone()))
-    );
-    let after = fixture.snapshot();
-    assert_eq!(after, before);
-    assert_eq!(after.publishers, [PublisherId::new("p"), id]);
-    invariants::unique_publisher_id(&after);
-}
-
-// scenario: S010
-// obligation: rule-success.ConsumerJoins
-// obligation: rule-failure.ConsumerJoins.1
-// obligation: rule-entity-creation.ConsumerJoins.1
-// obligation: entity-fields.Consumer
-// obligation: invariant.UniqueConsumerId
-#[test]
-fn a_consumer_joins_once() {
-    let mut fixture = Fixture::new();
-    let id = ConsumerId::new("c4");
-    assert_eq!(fixture.queue.consumer_joins(id.clone()), Ok(()));
-    let before = fixture.snapshot();
-    assert_eq!(
-        fixture.queue.consumer_joins(id.clone()),
-        Err(JoinError::ConsumerExists(id.clone()))
-    );
-    let after = fixture.snapshot();
-    assert_eq!(after, before);
-    assert!(after.consumers.contains(&(id, None)));
-    invariants::unique_consumer_id(&after);
-}
-
-// obligation: surface-actor.Publishing
-#[test]
-fn a_publish_by_a_publisher_that_never_joined_is_refused_and_changes_nothing() {
-    let mut fixture = Fixture::new();
-    let before = fixture.snapshot();
-    let stranger = PublisherId::new("stranger");
-    let publication = Publication::new(
-        PocketKey::new("pk"),
-        RecordKey::new("a"),
-        Rank::new(1),
-        Payload::default(),
-    );
-    assert_eq!(
-        fixture.queue.publish(&stranger, publication),
-        Err(PublishError::UnknownPublisher(stranger))
-    );
-    assert_eq!(fixture.snapshot(), before);
-}
-
-// obligation: surface-actor.Consuming
-#[test]
-fn a_pull_or_lease_read_by_a_consumer_that_never_joined_is_refused_and_changes_nothing() {
+fn a_pull_by_an_id_never_seen_before_claims_a_pocket() {
     let mut fixture = Fixture::new();
     fixture.publish("pk", "a", 1, "a").unwrap();
+    let got = fixture.try_pull("stranger", 10);
+    let held = HeldRecord::new(
+        RecordKey::new("a"),
+        Rank::new(1),
+        Payload::from(b"a".as_slice()),
+    );
+    let expected_lease = next_uuid_v7(T0, LeaseId::from_u128(0), 0).unwrap();
+    let batch = PullOutcome::Batch {
+        lease: expected_lease,
+        pocket_key: PocketKey::new("pk"),
+        expires_at: T0 + LEASE_TTL,
+        records: vec![held],
+    };
+    assert_eq!(got, Ok(batch), "the first pull an id sends claims");
+    let snapshot = fixture.snapshot();
+    let [lease] = snapshot.leases.as_slice() else {
+        panic!("one lease")
+    };
+    assert_eq!(
+        (lease.id, lease.consumer_id.as_str(), lease.status),
+        (expected_lease, "stranger", LeaseStatus::Active)
+    );
+    assert_eq!(fixture.pocket("pk").status, PocketStatus::Leased);
+    fixture.check();
+}
+
+// The library cannot tell two callers apart, which is the point: the two are two
+// calls that send one id.
+// scenario: S095
+// obligation: guarantee.ConsumerIdAcceptedOnFirstUse
+// obligation: invariant.OneActiveLeasePerConsumer
+#[test]
+fn two_callers_with_one_id_share_one_lease() {
+    let mut fixture = Fixture::new();
+    for (pocket, key) in [("a", "a1"), ("a", "a2"), ("b", "b1")] {
+        fixture.publish(pocket, key, 1, key).unwrap();
+    }
+    let first = fixture.try_pull("shared", 1);
+    let Ok(PullOutcome::Batch {
+        lease, pocket_key, ..
+    }) = &first
+    else {
+        panic!("the first pull an id sends claims a pocket, got {first:?}")
+    };
+    let lease = *lease;
+    assert_eq!(pocket_key.as_str(), "a");
+    fixture.advance(400);
+    let second = fixture.pull("shared", 1);
+    let extended = T0.saturating_add_millis(400) + LEASE_TTL;
+    assert_eq!(
+        (second.lease, second.pocket_key.as_str(), second.expires_at),
+        (lease, "a", extended),
+        "the second caller is handed its batch under the first's lease and extends it"
+    );
+    assert_eq!(keys(&second.records), ["a2"]);
+    assert_eq!(fixture.order(), ["b"], "the second caller claimed nothing");
+    let snapshot = fixture.snapshot();
+    assert_eq!(snapshot.leases.len(), 1);
+    invariants::one_active_lease_per_consumer(&snapshot);
+    assert_eq!(
+        fixture.ack("shared", lease, "a", "a1"),
+        Ok(extended),
+        "either caller acks what the other was handed"
+    );
+    let (fate, ended_id) = fixture.release("shared", lease).unwrap();
+    assert_eq!((fate, ended_id), (PocketFate::Queued, lease));
+    assert_eq!(fixture.lease_view("shared"), None);
+    let ended = LeaseActionError::LeaseNotActive(lease);
+    fixture.refused(&ended, |f| f.renew("shared", lease));
+    fixture.check();
+}
+
+// scenario: S096
+// obligation: guarantee.ConsumerIdAcceptedOnFirstUse
+// obligation: surface-exposure.Consuming
+#[test]
+fn the_lease_read_by_an_id_never_seen_before_answers_no_lease() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "a", 1, "a").unwrap();
+    fixture.pull("c1", 10);
+    assert_eq!(fixture.queue.lease_view(&consumer("stranger")), None);
+}
+
+// scenario: S097
+// obligation: guarantee.ConsumerIdAcceptedOnFirstUse
+// obligation: guarantee.ActionsNameTheirLease
+#[test]
+fn each_lease_action_by_an_id_never_seen_before_is_answered_by_the_lease_refusals() {
+    let mut fixture = Fixture::new();
+    fixture.publish("pk", "k", 1, "v").unwrap();
+    let theirs = fixture.pull("c1", 10).lease;
+    let never = LeaseId::from_u128(42);
     let before = fixture.snapshot();
-    let stranger = ConsumerId::new("stranger");
+    let mut answers = Vec::new();
+    for lease in [never, theirs] {
+        answers.push(("ack", fixture.ack("stranger", lease, "pk", "k").err()));
+        answers.push(("nack", fixture.nack("stranger", lease, "pk", "k").err()));
+        answers.push(("renew", fixture.renew("stranger", lease).err()));
+        answers.push(("release", fixture.release("stranger", lease).err()));
+    }
+    let refused = |refusal: &LeaseActionError| {
+        ["ack", "nack", "renew", "release"].map(|action| (action, Some(refusal.clone())))
+    };
+    let expected = [
+        refused(&LeaseActionError::LeaseNotActive(never)),
+        refused(&LeaseActionError::LeaseNotYours(theirs)),
+    ]
+    .concat();
+    assert_eq!(answers, expected);
     assert_eq!(
-        fixture.queue.pull(&stranger, 10),
-        Err(PullError::UnknownConsumer(stranger.clone()))
+        fixture.snapshot(),
+        before,
+        "a refused action changed the queue"
     );
-    assert_eq!(
-        fixture.queue.lease_view(&stranger),
-        Err(PullError::UnknownConsumer(stranger))
-    );
-    assert_eq!(fixture.snapshot(), before);
-    assert!(matches!(
-        fixture.try_pull("c1", 10),
-        Ok(PullOutcome::Batch { .. })
-    ));
 }

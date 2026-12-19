@@ -1,0 +1,13 @@
+# mutant: PublishIntoNewPocket drops valid_rank(rank), accepting an out-of-range rank into a record
+# instance: pachinko_walk
+# property: RecordRankInRange
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -378,7 +378,6 @@
+   def guard_PublishIntoNewPocket(s: State, pocket_key: str, record_key: str, rank: int): bool = and {
+     // when: Publish(queue, pocket_key, record_key, rank, payload)
+     // requires: valid_rank(rank)
+-    valid_rank(rank),
+     // requires: valid_record_name(pocket_key, record_key)
+     valid_record_name(pocket_key, record_key),
+     // requires: not exists Pocket{key: pocket_key}

@@ -6,8 +6,8 @@ renew, release, the lease's end, expiry, parking and decay. The maintainer reads
 rather than Rust and will use the double to judge whether the specification is right.
 The HTTP service is out of scope, and so, for now, is using the double as a test oracle.
 
-The tickets follow the format and the conventions of `tickets/`. Each one cites
-`tickets/CONVENTIONS.md` by section and carries word for word the same shared rules and
+The tickets follow the format and the conventions of `.scratch/tickets/`. Each one cites
+`.scratch/tickets/CONVENTIONS.md` by section and carries word for word the same shared rules and
 adversarial-review deltas. The double is derived from the specification alone. It uses
 the standard library only, with `unittest` rather than pytest, and runs through its own
 recipe, `just python-double`, on pixi's Python 3.14, outside `just check`.
@@ -101,7 +101,7 @@ Four scenarios moved from the series plan's first assignment under shared rule 2
 
 ## Adversarial review
 
-Every ticket runs `tickets/CONVENTIONS.md` §14 before its final commit, with Codex
+Every ticket runs `.scratch/tickets/CONVENTIONS.md` §14 before its final commit, with Codex
 (Astra, `gpt-6-astra`) as the reviewer through subagents. Separate subagents triage the
 findings and apply the valid fixes. PD01 adds a checkpoint after its design and its
 invariant checker, before any scenario is ported. PD06's checkpoint reviews the whole

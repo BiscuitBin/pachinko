@@ -51,8 +51,8 @@ class Table:
 
     `refusal` builds the refusal from the view and the trigger, and a table
     takes one only when its answer is `NoGuardHolds.REFUSAL`. Like a guard, it
-    is pure: it reads the view to name which `requires` failed, as the Ack
-    table does to tell a fenced lease from a mark conflict.
+    is pure: it reads the view to name which refusal applies, as the Ack
+    table does to tell `LeaseNotActive` or `LeaseNotYours` from `MarkConflict`.
     """
 
     trigger: str

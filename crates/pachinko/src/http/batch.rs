@@ -1,24 +1,28 @@
-//! The batch publish route (T27): `POST /publishers/{publisher_id}/publish`, its
-//! bodies and its whole-request checks. Every check runs over every row before the
+//! The batch publish route (T27): `POST /records`, its bodies and its
+//! whole-request checks. Every check runs over every row before the
 //! rows reach the owner, which applies them in order as one command.
 
 use axum::Json;
-use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
-use libpachinko::{PocketKey, Publication, PublisherId, Rank, RecordKey};
+use axum::extract::State;
+use libpachinko::{PocketKey, Publication, Rank, RecordKey, validate_record_name};
 use serde::{Deserialize, Serialize};
 
-use super::{AppState, BoundedJson, Limits, Refusal, payload, publish_outcome, within};
+use super::record_name::bounded_key;
+use super::{
+    AppState, BoundedJson, JsonObject, Limits, Refusal, payload, publish_outcome, unmapped, within,
+};
 use crate::actor::RowOutcome;
 
-/// The body of `POST /publishers/{publisher_id}/publish`.
+/// The body of `POST /records`.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct BatchBody {
-    records: Vec<BatchRow>,
+    records: Vec<JsonObject<BatchRow>>,
 }
 
 /// One row of a batch publish.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BatchRow {
     pocket_key: String,
     record_key: String,
@@ -43,8 +47,8 @@ fn row_outcome(outcome: RowOutcome) -> Result<&'static str, Refusal> {
 
 /// The rows of a batch publish, checked in the order `http-api.md` gives, every
 /// check over every row before any row reaches the owner: at least one row, at most
-/// `--max-batch-rows`, every payload base64, then every payload within
-/// `--max-payload-bytes`.
+/// `--max-batch-rows`, every record name valid (`valid_record_name`, decision 0030),
+/// every payload base64, then every payload within `--max-payload-bytes`.
 fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>, Refusal> {
     if records.is_empty() {
         return Err(Refusal::BadRequest(String::from(
@@ -57,6 +61,15 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
             max: limits.batch_rows,
         });
     }
+    records.iter().zip(1..).try_for_each(|(record, row)| {
+        validate_record_name(&record.pocket_key, &record.record_key).map_err(|error| {
+            Refusal::BadRequest(format!(
+                "row {row}: invalid record name (pocket {}, record {}): {error}",
+                bounded_key(&record.pocket_key),
+                bounded_key(&record.record_key),
+            ))
+        })
+    })?;
     let payloads = records
         .iter()
         .zip(1..)
@@ -80,23 +93,26 @@ fn batch_rows(records: Vec<BatchRow>, limits: Limits) -> Result<Vec<Publication>
         .collect()
 }
 
-/// `POST /publishers/{publisher_id}/publish`: 200 with one outcome per row, in row
-/// order. Every whole-request refusal is decided before the rows reach the owner,
-/// which applies them as one command.
+/// `POST /records`: 200 with one outcome per row, in row order. Every
+/// whole-request refusal is decided before the rows reach the owner, which applies
+/// them as one command. Record names are checked over every row above and the owner
+/// keeps an equal rank to its row, so any other refusal from the library is the
+/// forced arm's.
 pub(super) async fn publish_batch(
     State(state): State<AppState>,
-    path: Result<Path<String>, PathRejection>,
     BoundedJson(body): BoundedJson<BatchBody>,
 ) -> Result<Json<BatchReply>, Refusal> {
-    let Path(id) = path?;
-    let rows = batch_rows(body.records, state.limits)?;
-    // `batch_rows` refuses an empty batch, so the first row exists.
-    let first_pocket = rows[0].pocket_key.clone();
+    let records = body
+        .records
+        .into_iter()
+        .map(|JsonObject(row)| row)
+        .collect();
+    let rows = batch_rows(records, state.limits)?;
     let outcomes = state
         .queue
-        .publish_batch(PublisherId::new(id), rows)
+        .publish_batch(rows)
         .await?
-        .map_err(|error| Refusal::from_publish(error, &first_pocket))?;
+        .map_err(|error| unmapped(&error))?;
     Ok(Json(BatchReply {
         outcomes: outcomes
             .into_iter()

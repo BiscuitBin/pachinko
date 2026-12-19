@@ -2,15 +2,15 @@
 //! `Snapshot`, and the rules applied to it, so the walk predicts each step's
 //! outcome and the whole state after it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use libpachinko::records::{Position, RecordStatus, RecordView};
 use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
-    Config, ConsumerId, HeldRecord, JoinError, Lease, LeaseActionError, LeaseId, LeaseStatus, Mark,
-    Payload, PocketFate, PocketKey, Publication, PublishError, PublishOutcome, PublisherId,
-    PullError, PullOutcome, Rank, RecordKey, SettleOutcome, Timestamp,
+    Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload,
+    PocketFate, PocketKey, Publication, PublishError, PublishOutcome, PullOutcome, Rank, RecordKey,
+    Timestamp,
 };
 
 /// An active lease, as the rules see it.
@@ -26,7 +26,7 @@ pub(super) struct ModelLease {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ModelPocket {
     status: PocketStatus,
-    position: Position,
+    position: Option<Position>,
     consecutive_expiries: u32,
     records: BTreeMap<RecordKey, RecordView>,
 }
@@ -70,14 +70,14 @@ pub(super) type Lapse = (Ended, PocketStatus, Rows);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Model {
     next_position: Position,
-    publishers: BTreeSet<PublisherId>,
-    consumers: BTreeMap<ConsumerId, Option<LeaseId>>,
+    last_lease_id: LeaseId,
+    latest: Timestamp,
     pockets: BTreeMap<PocketKey, ModelPocket>,
     pocket_order: Vec<(Position, PocketKey)>,
     pub(super) leases: BTreeMap<LeaseId, ModelLease>,
     /// The lease a claim creates, held apart from `leases` until the queue's answer
     /// names it: the id is the lease-id source's to choose, so the walk checks the
-    /// queue's is fresh and then adopts it. The walk reserves no lease id.
+    /// queue's is a rising `UUIDv7` above `last_lease_id` and then adopts it.
     pub(super) pending: Option<ModelLease>,
     superseded: Vec<ModelShed>,
     dead_letters: Vec<ModelLetter>,
@@ -113,8 +113,8 @@ impl Model {
     pub(crate) fn of(s: &Snapshot) -> Self {
         Self {
             next_position: s.next_position,
-            publishers: s.publishers.iter().cloned().collect(),
-            consumers: s.consumers.iter().cloned().collect(),
+            last_lease_id: s.last_lease_id,
+            latest: s.latest,
             pockets: s
                 .pockets
                 .iter()
@@ -173,22 +173,28 @@ impl Model {
         self.pocket_order.sort();
     }
 
+    /// `Leases where consumer = consumer and status = active`, as the `Consuming`
+    /// surface reads it: zero or one lease, by `OneActiveLeasePerConsumer`. Read
+    /// from the leases, so an id never sent before holds none.
     pub(super) fn active_lease(&self, consumer: &ConsumerId) -> Option<LeaseId> {
-        self.consumers.get(consumer).copied().flatten()
+        self.leases
+            .iter()
+            .find(|(_, lease)| &lease.consumer_id == consumer)
+            .map(|(id, _)| *id)
     }
 
-    pub(super) fn publisher_joins(&mut self, id: &PublisherId) -> Result<(), JoinError> {
-        if !self.publishers.insert(id.clone()) {
-            return Err(JoinError::PublisherExists(id.clone()));
+    /// Validates `(pocket_key, record_key)` from the specification's rules before
+    /// any publish rule applies.
+    fn check_record_name(publication: &Publication) -> Result<(), PublishError> {
+        if !crate::fixture::invariants::spec_valid_record_name(
+            publication.pocket_key.as_str(),
+            publication.record_key.as_str(),
+        ) {
+            return Err(PublishError::InvalidRecordName {
+                pocket_key: publication.pocket_key.clone(),
+                record_key: publication.record_key.clone(),
+            });
         }
-        Ok(())
-    }
-
-    pub(super) fn consumer_joins(&mut self, id: &ConsumerId) -> Result<(), JoinError> {
-        if self.consumers.contains_key(id) {
-            return Err(JoinError::ConsumerExists(id.clone()));
-        }
-        self.consumers.insert(id.clone(), None);
         Ok(())
     }
 
@@ -198,13 +204,12 @@ impl Model {
     /// is rejected and changes nothing.
     pub(super) fn publish(
         &mut self,
-        publisher: &PublisherId,
         publication: &Publication,
         now: Timestamp,
         superseded_ttl: Duration,
     ) -> (Result<PublishOutcome, PublishError>, Option<PocketStatus>) {
-        if !self.publishers.contains(publisher) {
-            return (Err(PublishError::UnknownPublisher(publisher.clone())), None);
+        if let Err(error) = Self::check_record_name(publication) {
+            return (Err(error), None);
         }
         let Some(pocket) = self.pockets.get(&publication.pocket_key) else {
             self.publish_into_new_pocket(publication);
@@ -232,19 +237,24 @@ impl Model {
                 ..
             }) if publication.rank > rank => self.defer_behind_held_version(publication),
             Some(record) if publication.rank > record.rank => {
+                self.latest = now;
                 self.superseded
                     .push(shed(record.rank, record.payload, ShedReason::Superseded));
                 self.supersede(publication)
             }
             Some(record) if publication.rank < record.rank => {
                 let (rank, payload) = (publication.rank, publication.payload.clone());
+                self.latest = now;
                 self.superseded.push(shed(rank, payload, ShedReason::Stale));
                 return (Ok(PublishOutcome::Stale), None);
             }
             Some(_) => {
-                let key = publication.record_key.clone();
-                let rank = publication.rank;
-                return (Err(PublishError::EqualRank { key, rank }), None);
+                let error = PublishError::EqualRank {
+                    pocket_key: publication.pocket_key.clone(),
+                    key: publication.record_key.clone(),
+                    rank: publication.rank,
+                };
+                return (Err(error), None);
             }
         };
         (Ok(outcome), self.touch(&publication.pocket_key))
@@ -263,7 +273,7 @@ impl Model {
         );
         let pocket = ModelPocket {
             status: PocketStatus::Queued,
-            position: pocket_position,
+            position: Some(pocket_position),
             consecutive_expiries: 0,
             records: BTreeMap::from([(publication.record_key.clone(), record)]),
         };
@@ -333,45 +343,48 @@ impl Model {
         let position = self.take_position();
         let pocket = self.pocket(key);
         pocket.status = PocketStatus::Queued;
-        pocket.position = position;
+        pocket.position = Some(position);
         pocket.consecutive_expiries = 0;
         self.enqueue(key, position);
         Some(status)
     }
 
-    /// `PullWithinLease`, `PullClaimsFrontPocket` or `PullFindsNoPocket`, with
-    /// `HoldRecord` for each record in the batch. A claimed lease is pending, and
-    /// the batch names a placeholder id, until the queue's answer names it.
+    /// `PullWithinLease`, `PullClaimsFrontPocket`, `PullFindsNoPocket` or
+    /// `PullClaimsNothing`, with `HoldRecord` for each record in the batch. A
+    /// claimed lease is pending, and the batch names a placeholder id, until the
+    /// queue's answer names it.
     pub(super) fn pull(
         &mut self,
         consumer: &ConsumerId,
         limit: i64,
         now: Timestamp,
         config: &Config,
-    ) -> Result<PullOutcome, PullError> {
-        let Some(active) = self.consumers.get(consumer).copied() else {
-            return Err(PullError::UnknownConsumer(consumer.clone()));
-        };
+    ) -> PullOutcome {
         let expires_at = now + config.lease_ttl;
-        let (lease, pocket_key) = if let Some(lease) = active {
+        let (lease, pocket_key) = if let Some(lease) = self.active_lease(consumer) {
+            self.latest = now;
             let held = self.leases.get_mut(&lease).expect("an active lease");
             held.expires_at = expires_at;
             (lease, held.pocket_key.clone())
         } else {
+            if limit < 1 {
+                return PullOutcome::NothingClaimed;
+            }
             let Some(pocket_key) = self.front() else {
-                return Ok(PullOutcome::NoPocketAvailable);
+                return PullOutcome::NoPocketAvailable;
             };
+            self.latest = now;
             self.claim(consumer, &pocket_key, now, expires_at);
             (LeaseId::from_u128(0), pocket_key)
         };
         let size = usize::try_from(limit.clamp(0, i64::from(config.max_pull_batch))).unwrap();
         let records = self.hold(&pocket_key, size);
-        Ok(PullOutcome::Batch {
+        PullOutcome::Batch {
             lease,
             pocket_key,
             expires_at,
             records,
-        })
+        }
     }
 
     /// `min_by(Pockets where status = queued, position)`, read from the pockets,
@@ -393,8 +406,9 @@ impl Model {
     ) {
         let pocket = self.pocket(key);
         pocket.status = PocketStatus::Leased;
-        let entry = (pocket.position, key.clone());
-        self.pocket_order.retain(|queued| queued != &entry);
+        let position = pocket.position;
+        self.pocket_order
+            .retain(|(at, queued)| (Some(*at), queued) != (position, key));
         let lease = ModelLease {
             pocket_key: key.clone(),
             consumer_id: consumer.clone(),
@@ -432,21 +446,18 @@ impl Model {
     /// Adopts the id the queue gave a claimed lease.
     pub(super) fn adopt(&mut self, id: LeaseId) {
         if let Some(lease) = self.pending.take() {
-            self.consumers.insert(lease.consumer_id.clone(), Some(id));
+            self.last_lease_id = id;
             self.leases.insert(id, lease);
         }
     }
 
-    /// The guards every lease action shares, in the rules' order: the lease is
-    /// active, then it is the consumer's.
+    /// The guards every lease action shares, in `LeaseActionRefusals` order: an
+    /// active lease has the id, then it is the consumer's.
     fn authorise(
         &self,
         consumer: &ConsumerId,
         lease: LeaseId,
     ) -> Result<PocketKey, LeaseActionError> {
-        if !self.consumers.contains_key(consumer) {
-            return Err(LeaseActionError::UnknownConsumer(consumer.clone()));
-        }
         match self.leases.get(&lease) {
             None => Err(LeaseActionError::LeaseNotActive(lease)),
             Some(active) if &active.consumer_id != consumer => {
@@ -464,31 +475,53 @@ impl Model {
     }
 
     /// `AckMarksRecord` and `AckRepeats`, or with `Mark::Nacked` the two nack
-    /// rules. The guards come first and read no clock: the lease is the consumer's
-    /// and active, the record is held, and it is not marked the other way. A first
-    /// mark extends the lease, sets the mark, stamps `nacked_at` for a nack and
-    /// resets the pocket's `consecutive_expiries`; a repeat only extends the lease.
-    /// Nothing is removed and no entry is made.
+    /// rules. The guards come first in `LeaseActionRefusals` order and read no
+    /// clock: an active lease has the id, it is the consumer's, the pocket matches
+    /// the lease's pocket, the record is held, and it is not marked the other way.
+    /// A first mark extends the lease, sets the mark, stamps `nacked_at` for a nack
+    /// and resets the pocket's `consecutive_expiries`; a repeat only extends the
+    /// lease. Nothing is removed and no entry is made.
     pub(super) fn mark(
         &mut self,
-        (mark, consumer, lease, key): (Mark, &ConsumerId, LeaseId, &RecordKey),
+        (mark, consumer, lease, (pocket_key, key)): (
+            Mark,
+            &ConsumerId,
+            LeaseId,
+            (&PocketKey, &RecordKey),
+        ),
         now: Timestamp,
         config: &Config,
-    ) -> Result<SettleOutcome, LeaseActionError> {
-        let pocket_key = self.authorise(consumer, lease)?;
-        let current = match self.pocket(&pocket_key).records.get(key) {
+    ) -> Result<Timestamp, LeaseActionError> {
+        let held_pocket = self.authorise(consumer, lease)?;
+        if &held_pocket != pocket_key {
+            return Err(LeaseActionError::RecordNotHeld {
+                pocket_key: pocket_key.clone(),
+                record_key: key.clone(),
+            });
+        }
+        let current = match self.pocket(&held_pocket).records.get(key) {
             Some(RecordView {
                 status: RecordStatus::Held { mark: held, .. },
                 ..
             }) => *held,
-            _ => return Err(LeaseActionError::RecordNotHeld(key.clone())),
+            _ => {
+                return Err(LeaseActionError::RecordNotHeld {
+                    pocket_key: pocket_key.clone(),
+                    record_key: key.clone(),
+                });
+            }
         };
         if current != Mark::Unsettled && current != mark {
-            return Err(LeaseActionError::MarkConflict(key.clone()));
+            return Err(LeaseActionError::MarkConflict {
+                pocket_key: pocket_key.clone(),
+                record_key: key.clone(),
+            });
         }
-        self.extend(lease, now + config.lease_ttl);
+        self.latest = now;
+        let expires_at = now + config.lease_ttl;
+        self.extend(lease, expires_at);
         if current == Mark::Unsettled {
-            let pocket = self.pocket(&pocket_key);
+            let pocket = self.pocket(&held_pocket);
             pocket.consecutive_expiries = 0;
             let record = pocket.records.get_mut(key).expect("held");
             if let RecordStatus::Held {
@@ -501,11 +534,7 @@ impl Model {
                 *nacked_at = (mark == Mark::Nacked).then_some(now);
             }
         }
-        Ok(if mark == Mark::Nacked {
-            SettleOutcome::Nacked
-        } else {
-            SettleOutcome::Acked
-        })
+        Ok(expires_at)
     }
 
     /// `Renew`.
@@ -517,14 +546,15 @@ impl Model {
         lease_ttl: Duration,
     ) -> Result<Timestamp, LeaseActionError> {
         self.authorise(consumer, lease)?;
+        self.latest = now;
         self.extend(lease, now + lease_ttl);
         Ok(now + lease_ttl)
     }
 
-    /// Ends `lease` with `status`: it leaves the registry and its consumer.
+    /// Ends `lease` with `status`: it leaves the registry, so its consumer id
+    /// holds no lease.
     fn end(&mut self, lease: LeaseId, status: LeaseStatus) -> Ended {
         let ended = self.leases.remove(&lease).expect("an active lease");
-        self.consumers.insert(ended.consumer_id.clone(), None);
         (lease, ended, status)
     }
 
@@ -537,42 +567,57 @@ impl Model {
         lease: LeaseId,
         now: Timestamp,
         config: &Config,
-    ) -> (Result<(PocketFate, Ended), LeaseActionError>, Rows) {
+    ) -> (Result<(PocketFate, LeaseId), LeaseActionError>, Rows) {
         let pocket_key = match self.authorise(consumer, lease) {
             Ok(key) => key,
             Err(refused) => return (Err(refused), Rows::new()),
         };
+        self.latest = now;
         let ended = self.end(lease, LeaseStatus::Released { ended_at: now });
         let rows = self.freed(&pocket_key, &ended.1.consumer_id, now, config);
         let pocket = self.pocket(&pocket_key);
         pocket.consecutive_expiries = 0;
         if pocket.records.is_empty() {
             pocket.status = PocketStatus::Idle;
-            return (Ok((PocketFate::Idle, ended)), rows);
+            pocket.position = None;
+            return (Ok((PocketFate::Idle, lease)), rows);
         }
         let position = self.take_position();
         let pocket = self.pocket(&pocket_key);
         pocket.status = PocketStatus::Queued;
-        pocket.position = position;
+        pocket.position = Some(position);
         self.enqueue(&pocket_key, position);
-        (Ok((PocketFate::Queued, ended)), rows)
+        (Ok((PocketFate::Queued, lease)), rows)
     }
 
     /// `LeaseLapses` for every active lease with `expires_at <= now`, in
-    /// `(expires_at, lease id)` order, then `SupersededRecordDecays` and
-    /// `DeadLetterDecays` at the same `now`, so an entry a lapse makes with a zero
-    /// TTL decays in that tick; the counts are the decayed entries.
-    pub(super) fn tick(&mut self, now: Timestamp, config: &Config) -> (Vec<Lapse>, usize, usize) {
-        let mut due: Vec<(Timestamp, LeaseId)> = self
+    /// `(expires_at, grant order)` order (using `issued`), then
+    /// `SupersededRecordDecays` and `DeadLetterDecays` at the same `now`, so an
+    /// entry a lapse makes with a zero TTL decays in that tick; the counts are
+    /// the decayed entries.
+    pub(super) fn tick(
+        &mut self,
+        now: Timestamp,
+        issued: &[LeaseId],
+        config: &Config,
+    ) -> (Vec<Lapse>, usize, usize) {
+        self.latest = now;
+        let mut due: Vec<(Timestamp, usize, LeaseId)> = self
             .leases
             .iter()
             .filter(|(_, lease)| lease.expires_at <= now)
-            .map(|(id, lease)| (lease.expires_at, *id))
+            .map(|(id, lease)| {
+                let order = issued
+                    .iter()
+                    .position(|issued_id| issued_id == id)
+                    .expect("every active lease was issued");
+                (lease.expires_at, order, *id)
+            })
             .collect();
-        due.sort();
+        due.sort_by_key(|(expires_at, order, _)| (*expires_at, *order));
         let lapsed = due
             .into_iter()
-            .map(|(_, id)| self.lapse(id, now, config))
+            .map(|(_, _, id)| self.lapse(id, now, config))
             .collect();
         let (shed, letters) = (self.superseded.len(), self.dead_letters.len());
         self.superseded.retain(|entry| entry.expires_at > now);
@@ -602,9 +647,12 @@ impl Model {
         } else {
             PocketStatus::Queued
         };
-        let (status, position) = (pocket.status, pocket.position);
+        let status = pocket.status;
         if status == PocketStatus::Queued {
+            let position = pocket.position.expect("a leased pocket has a position");
             self.enqueue(&key, position);
+        } else {
+            pocket.position = None;
         }
         (ended, status, rows)
     }
@@ -769,14 +817,14 @@ fn six_rows() -> Model {
     ]);
     let pocket = ModelPocket {
         status: PocketStatus::Leased,
-        position: Position::new(0),
+        position: Some(Position::new(0)),
         consecutive_expiries: 0,
         records,
     };
     Model {
         next_position: Position::new(13),
-        publishers: BTreeSet::new(),
-        consumers: BTreeMap::new(),
+        last_lease_id: LeaseId::from_u128(0),
+        latest: Timestamp::from_millis(400),
         pockets: BTreeMap::from([(PocketKey::new("a"), pocket)]),
         pocket_order: Vec::new(),
         leases: BTreeMap::new(),

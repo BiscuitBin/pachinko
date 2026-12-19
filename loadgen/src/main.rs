@@ -23,7 +23,7 @@ usage: pachinko-loadgen <workload> [--name value]...
 
 workloads, each with its own default --clients (C) and --rows (b):
     publish     single PUT of fresh keys, C=64; records per second
-    batch       POST /publishers/{id}/publish of b fresh rows, C=8, b=256; rows per second
+    batch       POST /records of b fresh rows, C=8, b=256; rows per second
     consume     untimed fill of --fill records, then pull b (100), ack each, release,
                 C=64; records acked per second
     mix         half the clients publish single records, half pull b (100), ack each,

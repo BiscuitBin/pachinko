@@ -1,0 +1,14 @@
+# mutant: a pull by a consumer that holds a lease is told no pocket is available when none is queued
+# instance: pachinko_walk
+# property: LeaseHolderPullsWithinLease
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -510,7 +510,7 @@
+           records: handedOut(state, pocket, batch),
+         }),
+       }
+-    } else if (guard_PullFindsNoPocket(state, consumer, limit)) all {
++    } else if (queued_pockets(state).size() == 0) all {
+       state' = state,
+       fired' = Set(PullFindsNoPocket),
+       answer' = NoPocketAvailable({ consumer: consumer }),

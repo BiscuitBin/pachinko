@@ -1,6 +1,6 @@
 //! Why the service stopped or could not start.
 
-use libpachinko::ConfigError;
+use libpachinko::{ConfigError, LeaseIdError};
 
 /// A failure of the service: a command line it does not read, a configuration the
 /// library refuses, an I/O failure, a task that failed, or an effect that cannot be
@@ -26,9 +26,14 @@ pub enum ServeError {
     /// The flags set a configuration the library's config check refuses.
     ///
     /// ```
-    /// use libpachinko::ConfigError;
-    /// let error = pachinko::ServeError::from(ConfigError::MaxPullBatchZero);
-    /// assert!(error.to_string().starts_with("invalid configuration: max_pull_batch"));
+    /// use libpachinko::Config;
+    /// let mut config = Config::default();
+    /// config.max_pull_batch = 0;
+    /// let error = pachinko::ServeError::from(config.check().unwrap_err());
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "invalid configuration: the config breaks PullBatchPositive"
+    /// );
     /// ```
     #[error("invalid configuration: {0}")]
     Config(#[from] ConfigError),
@@ -71,17 +76,17 @@ pub enum ServeError {
     #[error("the random source failed: {0}")]
     RandomSource(String),
     /// The queue's owner stopped at a pull that needed a lease id and got none the
-    /// queue could grant: the lease-id serial cannot advance, so the next id would
-    /// repeat one already issued, or a source broke its contract and returned an id
-    /// that is still active ([`libpachinko::LeaseIdError`]); the real source never
-    /// does.
+    /// queue could grant ([`libpachinko::LeaseIdError`]): no version 7 UUID
+    /// remained above the last, the claim timestamp did not fit 48 bits, or the
+    /// source broke its contract.
     ///
     /// ```
-    /// let error = pachinko::ServeError::LeaseIdsExhausted;
+    /// use libpachinko::LeaseIdError;
+    /// let error = pachinko::ServeError::from(LeaseIdError::Exhausted);
     /// assert!(error.to_string().contains("exhausted"));
     /// ```
-    #[error("the lease-id serial is exhausted; no new lease can be granted")]
-    LeaseIdsExhausted,
+    #[error("lease id defect; stopping owner: {0}")]
+    LeaseId(#[from] LeaseIdError),
 }
 
 impl ServeError {
@@ -97,7 +102,7 @@ impl ServeError {
 #[cfg(test)]
 mod tests {
     use super::ServeError;
-    use libpachinko::ConfigError;
+    use libpachinko::{Config, ConfigBound, ConfigBuilder, LeaseIdError};
 
     #[test]
     fn io_carries_what_was_being_done_and_the_errors_text() {
@@ -113,11 +118,32 @@ mod tests {
     }
 
     #[test]
-    fn a_config_refusal_names_the_invariant() {
-        let error = ServeError::from(ConfigError::MaxConsecutiveExpiriesZero);
+    fn a_config_refusal_names_every_broken_bound() {
+        let mut config = Config::default();
+        config.max_consecutive_expiries = 0;
+        let single = ServeError::from(config.check().unwrap_err());
+        assert_eq!(
+            single.to_string(),
+            "invalid configuration: the config breaks ExpiryLimitPositive"
+        );
+
+        let mut builder = ConfigBuilder::new();
+        builder.max_pull_batch(0);
+        builder.negative(ConfigBound::LeaseTtlNonNegative);
+        let multiple = ServeError::from(builder.build().unwrap_err());
+        assert_eq!(
+            multiple.to_string(),
+            "invalid configuration: the config breaks PullBatchPositive, LeaseTtlNonNegative"
+        );
+    }
+
+    #[test]
+    fn a_lease_id_defect_carries_its_inner_error() {
+        let error = ServeError::from(LeaseIdError::Exhausted);
         assert_eq!(
             error.to_string(),
-            "invalid configuration: max_consecutive_expiries must be at least 1 (ExpiryLimitPositive)"
+            "lease id defect; stopping owner: the lease-id source is exhausted: \
+            no version 7 UUID exists above the last lease id"
         );
     }
 }
