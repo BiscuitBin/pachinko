@@ -1106,3 +1106,61 @@ fn lease_ids_below_last_catches_an_id_above_last() {
     snapshot.last_lease_id = LeaseId::from_u128(0);
     invariants::lease_ids_below_last(&snapshot);
 }
+
+// scenario: S118
+#[test]
+fn both_pull_rules_project_trace_context_identically_and_ack_consumes_it() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_full = trace_ctx(
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        Some("vendor=1\tk=v"),
+    );
+    let ctx_no_state = trace_ctx("not-a-w3c-traceparent", None);
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "r0", version(1, "v0", Some(ctx_full.clone())))
+        .unwrap();
+    fixture
+        .publish_version("pk", "r1", version(2, "v1", Some(ctx_no_state.clone())))
+        .unwrap();
+    fixture
+        .publish_version("pk", "r2", version(3, "v2", None))
+        .unwrap();
+
+    let first = fixture.pull("c1", 1);
+    assert_eq!(
+        first.records[0].version.trace_context,
+        Some(ctx_full.clone())
+    );
+    let second = fixture.pull("c1", 10);
+    assert_eq!(second.lease, first.lease);
+    assert_eq!(
+        second.records[0].version.trace_context,
+        Some(ctx_no_state.clone())
+    );
+    assert_eq!(second.records[1].version.trace_context, None);
+
+    let view = fixture.lease_view("c1").unwrap();
+    let seen: Vec<_> = view
+        .records
+        .iter()
+        .map(|r| (r.key.as_str(), r.version.trace_context.clone()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("r0", Some(ctx_full)),
+            ("r1", Some(ctx_no_state)),
+            ("r2", None)
+        ]
+    );
+    for key in ["r0", "r1", "r2"] {
+        fixture.ack("c1", first.lease, "pk", key).unwrap();
+    }
+    fixture.release("c1", first.lease).unwrap();
+    let snap = fixture.snapshot();
+    assert!(snap.pockets[0].records.is_empty());
+    assert!(snap.superseded.is_empty() && snap.dead_letters.is_empty());
+    fixture.check();
+}

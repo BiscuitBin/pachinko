@@ -969,3 +969,185 @@ fn invalid_record_names_are_refused_without_changing_state_or_reading_the_clock(
     }
     invariants::all(&queue.snapshot());
 }
+
+// scenario: S119
+#[test]
+fn queued_supersede_replaces_trace_context_and_retains_losers_context() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_old = trace_ctx(
+        "00-11111111111111111111111111111111-1111111111111111-01",
+        Some("old=1"),
+    );
+    let ctx_new = trace_ctx(
+        "00-22222222222222222222222222222222-2222222222222222-01",
+        Some("new=2"),
+    );
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_old.clone())))
+        .unwrap();
+    fixture.advance(5);
+    assert_eq!(
+        fixture.publish_version("pk", "k", version(2, "v2", Some(ctx_new.clone()))),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(
+        fixture.record("pk", "k").version.trace_context,
+        Some(ctx_new.clone())
+    );
+    let snap = fixture.snapshot();
+    assert_eq!(snap.superseded.len(), 1);
+    assert_eq!(snap.superseded[0].version.trace_context, Some(ctx_old));
+    assert_eq!(snap.superseded[0].reason, ShedReason::Superseded);
+    let pulled = fixture.pull("c1", 10);
+    assert_eq!(pulled.records[0].version.trace_context, Some(ctx_new));
+    fixture.check();
+}
+
+// scenario: S122
+#[test]
+fn untraced_winner_clears_trace_context_without_inheriting() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1"),
+    );
+    let ctx_b = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("b=2"),
+    );
+
+    // (a) Queued replacement clears context.
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    assert_eq!(
+        fixture.publish_version("pk", "k", version(2, "v2", None)),
+        Ok(PublishOutcome::Superseded)
+    );
+    assert_eq!(fixture.record("pk", "k").version.trace_context, None);
+    assert_eq!(
+        fixture.snapshot().superseded[0].version.trace_context,
+        Some(ctx_a.clone())
+    );
+    assert_eq!(
+        fixture.pull("c1", 10).records[0].version.trace_context,
+        None
+    );
+
+    // (b) Deferred replacement with None promotes None.
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture
+        .publish_version("pk", "k", version(2, "v2", Some(ctx_b.clone())))
+        .unwrap();
+    fixture
+        .publish_version("pk", "k", version(3, "v3", None))
+        .unwrap();
+    assert_eq!(fixture.record("pk", "k").version.trace_context, None);
+    assert_eq!(
+        fixture.snapshot().superseded[0].version.trace_context,
+        Some(ctx_b)
+    );
+    fixture.ack("c1", lease, "pk", "k").unwrap();
+    fixture.release("c1", lease).unwrap();
+    assert_eq!(
+        fixture.pull("c2", 10).records[0].version.trace_context,
+        None
+    );
+
+    // (c) First deferral with None behind traced held A keeps A and promotes None.
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture
+        .publish_version("pk", "k", version(2, "v2", None))
+        .unwrap();
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().records[0]
+            .version
+            .trace_context,
+        Some(ctx_a)
+    );
+    assert_eq!(fixture.record("pk", "k").version.trace_context, None);
+    fixture.ack("c1", lease, "pk", "k").unwrap();
+    fixture.release("c1", lease).unwrap();
+    assert_eq!(
+        fixture.pull("c2", 10).records[0].version.trace_context,
+        None
+    );
+    fixture.check();
+}
+
+// scenario: S123
+#[test]
+fn stale_publish_leaves_stored_trace_context_unchanged_and_sheds_its_own() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1"),
+    );
+    let ctx_b = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("b=2"),
+    );
+    let ctx_s1 = trace_ctx(
+        "00-11111111111111111111111111111111-9999999999999991-01",
+        Some("s=1"),
+    );
+    let ctx_s2 = trace_ctx(
+        "00-22222222222222222222222222222222-9999999999999992-01",
+        Some("s=2"),
+    );
+
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "k", version(2, "v2", Some(ctx_a.clone())))
+        .unwrap();
+    assert_eq!(
+        fixture.publish_version("pk", "k", version(1, "stale1", Some(ctx_s1.clone()))),
+        Ok(PublishOutcome::Stale)
+    );
+    assert_eq!(
+        fixture.record("pk", "k").version.trace_context,
+        Some(ctx_a.clone())
+    );
+    fixture.pull("c1", 10);
+    fixture
+        .publish_version("pk", "k", version(4, "v4", Some(ctx_b.clone())))
+        .unwrap();
+    assert_eq!(
+        fixture.publish_version("pk", "k", version(2, "stale2", Some(ctx_s2.clone()))),
+        Ok(PublishOutcome::Stale)
+    );
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().records[0]
+            .version
+            .trace_context,
+        Some(ctx_a)
+    );
+    assert_eq!(fixture.record("pk", "k").version.trace_context, Some(ctx_b));
+    let shed: Vec<_> = fixture
+        .snapshot()
+        .superseded
+        .into_iter()
+        .map(|s| (s.version.rank.get(), s.version.trace_context, s.reason))
+        .collect();
+    assert_eq!(
+        shed,
+        [
+            (1, Some(ctx_s1), ShedReason::Stale),
+            (2, Some(ctx_s2), ShedReason::Stale)
+        ]
+    );
+    fixture.check();
+}

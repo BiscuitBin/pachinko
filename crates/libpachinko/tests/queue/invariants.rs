@@ -761,3 +761,34 @@ fn dead_letter_record_name_valid_rejects_an_invalid_dead_letter_name() {
     snapshot.dead_letters[0].pocket_key = PocketKey::new("");
     invariants::dead_letter_record_name_valid(&snapshot);
 }
+
+// obligation: invariant.Record.HeldCopiesAgree
+#[test]
+#[should_panic(expected = "HeldCopiesAgree")]
+fn held_copies_agree_rejects_mismatched_trace_context_with_equal_rank_and_payload() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1"),
+    );
+    let ctx_b = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("a=1"),
+    );
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("pk", "k", version(1, "same-bytes", Some(ctx_a)))
+        .unwrap();
+    fixture.pull("c1", 10);
+    let mut snapshot = fixture.snapshot();
+    let record = &mut snapshot.pockets[0].records[0];
+    if let libpachinko::records::RecordStatus::Held { version, .. } = &mut record.status {
+        version.trace_context = Some(ctx_b);
+        assert_eq!(version.rank, record.version.rank);
+        assert_eq!(version.payload, record.version.payload);
+    } else {
+        panic!("expected held record");
+    }
+    invariants::held_copies_agree(&snapshot);
+}

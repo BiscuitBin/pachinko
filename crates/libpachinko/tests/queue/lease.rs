@@ -1040,3 +1040,144 @@ fn a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes
 fn every_pocket_fate_is_distinct() {
     assert_ne!(PocketFate::Queued, PocketFate::Idle);
 }
+
+// scenario: S125
+#[test]
+fn unsettled_trace_context_survives_release_lapse_and_parked_revival() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1"),
+    );
+    let ctx_other = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("o=1"),
+    );
+    let ctx_win = trace_ctx(
+        "00-cccccccccccccccccccccccccccccccc-3333333333333333-01",
+        Some("w=1"),
+    );
+
+    // Release and lapse requeue unsettled with O_A intact.
+    let mut cfg = config();
+    cfg.lease_ttl = Duration::from_millis(10);
+    let mut fixture = Fixture::with_config(cfg);
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.release("c1", lease).unwrap();
+    assert_eq!(
+        fixture.pull("c2", 10).records[0].version.trace_context,
+        Some(ctx_a.clone())
+    );
+    fixture.advance(10);
+    assert_eq!(fixture.tick().lapsed.len(), 1);
+    assert_eq!(
+        fixture.pull("c3", 10).records[0].version.trace_context,
+        Some(ctx_a.clone())
+    );
+
+    // Parking at threshold 1 then revival by another key keeps k's O_A.
+    let mut park_cfg = config();
+    park_cfg.lease_ttl = Duration::from_millis(10);
+    park_cfg.max_consecutive_expiries = 1;
+    let mut fixture = Fixture::with_config(park_cfg.clone());
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    fixture.pull("c1", 10);
+    fixture.advance(10);
+    fixture.tick();
+    assert_eq!(fixture.pocket("pk").status, PocketStatus::Parked);
+    fixture
+        .publish_version("pk", "other", version(1, "o", Some(ctx_other.clone())))
+        .unwrap();
+    let revived = fixture.pull("c2", 10);
+    let pairs: Vec<_> = revived
+        .records
+        .iter()
+        .map(|r| (r.key.as_str(), r.version.trace_context.clone()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("k", Some(ctx_a.clone())), ("other", Some(ctx_other))]
+    );
+
+    // Parking at threshold 1 then revival by higher-ranked same-key publish (traced & untraced).
+    for winner_ctx in [Some(ctx_win), None] {
+        let mut fixture = Fixture::with_config(park_cfg.clone());
+        fixture
+            .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+            .unwrap();
+        fixture.pull("c1", 10);
+        fixture.advance(10);
+        fixture.tick();
+        assert_eq!(fixture.pocket("pk").status, PocketStatus::Parked);
+        assert_eq!(
+            fixture.publish_version("pk", "k", version(2, "v2", winner_ctx.clone())),
+            Ok(PublishOutcome::Superseded)
+        );
+        assert_eq!(
+            fixture.snapshot().superseded[0].version.trace_context,
+            Some(ctx_a.clone())
+        );
+        assert_eq!(
+            fixture.pull("c2", 10).records[0].version.trace_context,
+            winner_ctx
+        );
+        fixture.check();
+    }
+}
+
+// scenario: S126
+#[test]
+fn dead_letter_retains_trace_context_across_release_and_lapse() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1\tv=2"),
+    );
+    let ctx_b = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("b=2"),
+    );
+    for by_release in [true, false] {
+        for with_deferred in [false, true] {
+            let mut fixture = Fixture::new();
+            fixture
+                .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+                .unwrap();
+            let lease = fixture.pull("c1", 10).lease;
+            if with_deferred {
+                fixture
+                    .publish_version("pk", "k", version(2, "v2", Some(ctx_b.clone())))
+                    .unwrap();
+            }
+            fixture.nack("c1", lease, "pk", "k").unwrap();
+            if by_release {
+                fixture.release("c1", lease).unwrap();
+            } else {
+                fixture.advance(2_000);
+                fixture.tick();
+            }
+            let snap = fixture.snapshot();
+            assert_eq!(snap.dead_letters.len(), 1);
+            assert_eq!(
+                snap.dead_letters[0].version.trace_context,
+                Some(ctx_a.clone())
+            );
+            if with_deferred {
+                assert_eq!(
+                    fixture.pull("c2", 10).records[0].version.trace_context,
+                    Some(ctx_b.clone())
+                );
+            } else {
+                assert!(snap.pockets[0].records.is_empty());
+            }
+            fixture.check();
+        }
+    }
+}

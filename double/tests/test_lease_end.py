@@ -256,3 +256,34 @@ class ReleaseRefusedTest(unittest.TestCase):
             dispatch(RELEASE, view, outcome, trigger, registry=Registry())
         self.assertEqual((raised.exception.consumer_id, raised.exception.lease_id), ("c", v7(0, 1)))
         self.assertEqual(outcome.writes, [])
+
+
+class TraceContextDeadLetterTest(unittest.TestCase):
+    # scenario: S126
+    def test_dead_letter_retains_trace_context_across_release_and_lapse(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        from .fixtures import batch, scenario_queue
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1\tv=2")
+        ctx_b = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "b=2")
+        for by_release in (True, False):
+            for with_deferred in (False, True):
+                with self.subTest(by_release=by_release, with_deferred=with_deferred):
+                    queue, clock = scenario_queue()
+                    queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+                    lease_id = batch(queue, "c1", 10).lease
+                    if with_deferred:
+                        queue.publish("pk", "k", 2, b"v2", trace_context=ctx_b)
+                    queue.nack("c1", lease_id, "pk", "k")
+                    if by_release:
+                        queue.release("c1", lease_id)
+                    else:
+                        clock.advance(2_000)
+                        queue.tick()
+                    (dl,) = queue.snapshot().dead_letters
+                    self.assertEqual((dl.rank, dl.payload, dl.trace_context), (1, b"v1", ctx_a))
+                    if with_deferred:
+                        self.assertEqual(batch(queue, "c2", 10).records[0].trace_context, ctx_b)
+                    else:
+                        self.assertEqual(queue.snapshot().records, ())

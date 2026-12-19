@@ -338,3 +338,102 @@ fn a_tick_with_a_stepping_clock_uses_one_held_time_for_all_decays() {
         Timestamp::from_millis(101)
     );
 }
+
+// scenario: S127
+#[test]
+fn shed_and_dead_letter_entries_retain_trace_context_until_decay() {
+    use crate::fixture::{LEASE_TTL, trace_ctx, version};
+
+    let ctx_queued = trace_ctx(
+        "00-11111111111111111111111111111111-0000000000000001-01",
+        Some("src=queued"),
+    );
+    let ctx_stale = trace_ctx(
+        "00-22222222222222222222222222222222-0000000000000002-01",
+        Some("src=stale"),
+    );
+    let ctx_def_b = trace_ctx(
+        "00-33333333333333333333333333333333-0000000000000003-01",
+        Some("src=deferred"),
+    );
+    let ctx_rel = trace_ctx(
+        "00-44444444444444444444444444444444-0000000000000004-01",
+        Some("src=unsettled-rel"),
+    );
+    let ctx_lap = trace_ctx(
+        "00-55555555555555555555555555555555-0000000000000005-01",
+        Some("src=unsettled-lap"),
+    );
+    let ctx_dl = trace_ctx(
+        "00-66666666666666666666666666666666-0000000000000006-01",
+        Some("src=dead-letter"),
+    );
+
+    let mut fixture = Fixture::new();
+    fixture
+        .publish_version("s", "q", version(1, "q1", Some(ctx_queued.clone())))
+        .unwrap();
+    fixture
+        .publish_version("s", "q", version(2, "q2", None))
+        .unwrap();
+    fixture
+        .publish_version("s", "q", version(1, "stale", Some(ctx_stale.clone())))
+        .unwrap();
+
+    fixture
+        .publish_version("r", "rel", version(1, "rel1", Some(ctx_rel.clone())))
+        .unwrap();
+    fixture
+        .publish_version("r", "dl", version(1, "dl1", Some(ctx_dl.clone())))
+        .unwrap();
+    fixture
+        .publish_version("l", "lap", version(1, "lap1", Some(ctx_lap.clone())))
+        .unwrap();
+
+    fixture.pull("c1", 10); // claims s
+    let lease_r = fixture.pull("c2", 10).lease; // claims r
+    fixture.pull("c3", 10); // claims l
+
+    fixture
+        .publish_version("r", "rel", version(2, "rel2", Some(ctx_def_b.clone())))
+        .unwrap();
+    fixture
+        .publish_version("r", "rel", version(3, "rel3", None))
+        .unwrap();
+    fixture.nack("c2", lease_r, "r", "dl").unwrap();
+    fixture.release("c2", lease_r).unwrap();
+
+    fixture
+        .publish_version("l", "lap", version(2, "lap2", None))
+        .unwrap();
+    fixture.advance(millis(LEASE_TTL));
+    fixture.tick();
+
+    let snap = fixture.snapshot();
+    let shed: Vec<_> = snap
+        .superseded
+        .iter()
+        .map(|s| (s.key.as_str(), s.reason, s.version.trace_context.clone()))
+        .collect();
+    assert_eq!(
+        shed,
+        [
+            ("q", ShedReason::Superseded, Some(ctx_queued)),
+            ("q", ShedReason::Stale, Some(ctx_stale)),
+            ("rel", ShedReason::Superseded, Some(ctx_def_b)),
+            ("rel", ShedReason::Superseded, Some(ctx_rel)),
+            ("lap", ShedReason::Superseded, Some(ctx_lap)),
+        ]
+    );
+    assert_eq!(snap.dead_letters.len(), 1);
+    assert_eq!(snap.dead_letters[0].version.trace_context, Some(ctx_dl));
+
+    fixture.advance(millis(SUPERSEDED_TTL.max(DEAD_LETTER_TTL)));
+    let report = fixture.tick();
+    assert_eq!(
+        (report.decayed_superseded, report.decayed_dead_letters),
+        (5, 1)
+    );
+    let after = fixture.snapshot();
+    assert!(after.superseded.is_empty() && after.dead_letters.is_empty());
+}

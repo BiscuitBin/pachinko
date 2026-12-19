@@ -474,3 +474,70 @@ class DeferralTouchesItsPocketTest(unittest.TestCase):
         deferred = replace(before, rank=3, payload=b"v3", deferred_position=1_001)
         self.assertEqual(outcome.writes, [("replace", deferred), ("emit", PocketTouched("pk"))])
         self.assertEqual(outcome.allotted, 1)
+
+
+class TraceContextDeferralTest(unittest.TestCase):
+    # scenario: S120
+    def test_deferral_keeps_held_trace_context_until_lease_end_then_promotes_deferred(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1")
+        ctx_b = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "b=2")
+        for mark in Mark:
+            for defer_first in (True, False):
+                for by_release in (True, False):
+                    with self.subTest(mark=mark, defer_first=defer_first, by_release=by_release):
+                        queue, clock = scenario_queue()
+                        queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+                        lease_id = batch(queue, "c1", 10).lease
+                        if defer_first:
+                            queue.publish("pk", "k", 2, b"v2", trace_context=ctx_b)
+                        if mark is Mark.ACKED:
+                            queue.ack("c1", lease_id, "pk", "k")
+                        elif mark is Mark.NACKED:
+                            queue.nack("c1", lease_id, "pk", "k")
+                        if not defer_first:
+                            queue.publish("pk", "k", 2, b"v2", trace_context=ctx_b)
+                        view = queue.lease_view("c1")
+                        assert view is not None
+                        self.assertEqual(view.records[0].held_trace_context, ctx_a)
+                        if by_release:
+                            queue.release("c1", lease_id)
+                        else:
+                            clock.advance(2_000)
+                            queue.tick()
+                        state = queue.snapshot()
+                        promoted = record(queue, "pk", "k")
+                        self.assertEqual((promoted.status, promoted.trace_context, promoted.held_trace_context), (RecordStatus.QUEUED, ctx_b, None))
+                        if mark is Mark.UNSETTLED:
+                            self.assertEqual(state.superseded[0].trace_context, ctx_a)
+                        elif mark is Mark.NACKED:
+                            self.assertEqual(state.dead_letters[0].trace_context, ctx_a)
+                        else:
+                            self.assertEqual((state.superseded, state.dead_letters), ((), ()))
+                        pulled = batch(queue, "c2", 10)
+                        self.assertEqual((pulled.records[0].rank, pulled.records[0].trace_context), (2, ctx_b))
+
+    # scenario: S121
+    def test_superseding_deferred_version_while_held_sheds_b_and_promotes_c(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1")
+        ctx_b = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "b=2")
+        ctx_c = TraceContext("00-cccccccccccccccccccccccccccccccc-3333333333333333-01", "c=3")
+        for label, c_ctx in (("traced C", ctx_c), ("untraced C", None)):
+            with self.subTest(case=label):
+                queue, _ = scenario_queue()
+                queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+                lease_id = batch(queue, "c1", 10).lease
+                queue.publish("pk", "k", 2, b"v2", trace_context=ctx_b)
+                queue.publish("pk", "k", 3, b"v3", trace_context=c_ctx)
+                state = queue.snapshot()
+                held_rec = record(queue, "pk", "k")
+                self.assertEqual((held_rec.held_trace_context, held_rec.trace_context), (ctx_a, c_ctx))
+                (shed_b,) = state.superseded
+                self.assertEqual((shed_b.rank, shed_b.payload, shed_b.trace_context), (2, b"v2", ctx_b))
+                queue.ack("c1", lease_id, "pk", "k")
+                queue.release("c1", lease_id)
+                pulled = batch(queue, "c2", 10)
+                self.assertEqual((pulled.records[0].rank, pulled.records[0].trace_context), (3, c_ctx))

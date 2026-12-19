@@ -183,6 +183,19 @@ class RecordControlsTest(CheckerTestCase):
     def test_held_copies_that_differ_with_nothing_deferred(self) -> None:
         self.assert_names(self.records(UNSETTLED, replace(UNSETTLED, held_payload=b"other")), {"HeldCopiesAgree"})
 
+    # invariant-control: HeldCopiesAgree
+    def test_held_copies_that_differ_only_in_trace_context_with_nothing_deferred(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_a = TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "a=1")
+        ctx_b = TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b8-01", "a=1")
+        traced = replace(UNSETTLED, trace_context=ctx_a, held_trace_context=ctx_a)
+        for label, bad_held in (("different context", ctx_b), ("missing held context", None)):
+            with self.subTest(case=label):
+                bad = replace(traced, held_trace_context=bad_held)
+                self.assertEqual((bad.rank, bad.payload), (bad.held_rank, bad.held_payload))
+                self.assert_names(self.records(traced, bad), {"HeldCopiesAgree"})
+
 
 class TimestampControlsTest(CheckerTestCase):
     # invariant-control: SupersededRecordNameValid

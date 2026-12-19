@@ -635,3 +635,106 @@ class LatestTimeTest(unittest.TestCase):
         self.assertEqual(queue.snapshot().latest, 60, "Supersede advances latest")
         self.assertEqual(queue.snapshot().superseded[-1].shed_at, 60)
         queue.release("c1", lease_id)
+
+
+class TraceContextPublishTest(unittest.TestCase):
+    # scenario: S119
+    def test_queued_supersede_replaces_trace_context_and_retains_losers_context(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_old = TraceContext("00-11111111111111111111111111111111-1111111111111111-01", "old=1")
+        ctx_new = TraceContext("00-22222222222222222222222222222222-2222222222222222-01", "new=2")
+        queue, clock = scenario_queue()
+        queue.publish("pk", "k", 1, b"v1", trace_context=ctx_old)
+        clock.advance(5)
+        self.assertIs(queue.publish("pk", "k", 2, b"v2", trace_context=ctx_new), PublishOutcome.SUPERSEDED)
+        state = queue.snapshot()
+        self.assertEqual(record(state, "pk", "k").trace_context, ctx_new)
+        (shed,) = state.superseded
+        self.assertEqual((shed.rank, shed.payload, shed.trace_context, shed.reason), (1, b"v1", ctx_old, ShedReason.SUPERSEDED))
+        pulled = batch(queue, "c1", 10)
+        self.assertEqual(pulled.records[0].trace_context, ctx_new)
+
+    # scenario: S122
+    def test_untraced_winner_clears_trace_context_without_inheriting(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1")
+        ctx_b = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "b=2")
+
+        # (a) Queued replacement with None clears context.
+        queue, _ = scenario_queue()
+        queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+        self.assertIs(queue.publish("pk", "k", 2, b"v2", trace_context=None), PublishOutcome.SUPERSEDED)
+        self.assertIsNone(record(queue.snapshot(), "pk", "k").trace_context)
+        self.assertEqual(queue.snapshot().superseded[0].trace_context, ctx_a)
+        self.assertIsNone(batch(queue, "c1", 10).records[0].trace_context)
+
+        # (b) Deferred replacement with None behind traced held A promotes None.
+        queue, _ = scenario_queue()
+        queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+        lease_id = batch(queue, "c1", 10).lease
+        self.assertIs(queue.publish("pk", "k", 2, b"v2", trace_context=ctx_b), PublishOutcome.SUPERSEDED)
+        self.assertIs(queue.publish("pk", "k", 3, b"v3", trace_context=None), PublishOutcome.SUPERSEDED)
+        held_rec = record(queue.snapshot(), "pk", "k")
+        self.assertEqual((held_rec.held_trace_context, held_rec.trace_context), (ctx_a, None))
+        self.assertEqual(queue.snapshot().superseded[0].trace_context, ctx_b)
+        queue.ack("c1", lease_id, "pk", "k")
+        queue.release("c1", lease_id)
+        self.assertIsNone(record(queue.snapshot(), "pk", "k").trace_context)
+        self.assertIsNone(batch(queue, "c2", 10).records[0].trace_context)
+
+        # (c) First deferral with None behind traced held A keeps A and promotes None.
+        queue, _ = scenario_queue()
+        queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+        lease_id = batch(queue, "c1", 10).lease
+        self.assertIs(queue.publish("pk", "k", 2, b"v2", trace_context=None), PublishOutcome.SUPERSEDED)
+        held_rec = record(queue.snapshot(), "pk", "k")
+        self.assertEqual((held_rec.held_trace_context, held_rec.trace_context), (ctx_a, None))
+        queue.ack("c1", lease_id, "pk", "k")
+        queue.release("c1", lease_id)
+        self.assertIsNone(record(queue.snapshot(), "pk", "k").trace_context)
+        self.assertIsNone(batch(queue, "c2", 10).records[0].trace_context)
+
+    # scenario: S123
+    def test_stale_publish_leaves_stored_trace_context_unchanged_and_sheds_its_own(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1")
+        ctx_b = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "b=2")
+        ctx_s1 = TraceContext("00-11111111111111111111111111111111-9999999999999991-01", "s=1")
+        ctx_s2 = TraceContext("00-22222222222222222222222222222222-9999999999999992-01", "s=2")
+        queue, _ = scenario_queue()
+        queue.publish("pk", "k", 2, b"v2", trace_context=ctx_a)
+        self.assertIs(queue.publish("pk", "k", 1, b"stale1", trace_context=ctx_s1), PublishOutcome.STALE)
+        self.assertEqual(record(queue.snapshot(), "pk", "k").trace_context, ctx_a)
+        self.assertEqual(queue.snapshot().superseded[0].trace_context, ctx_s1)
+
+        batch(queue, "c1", 10)
+        self.assertIs(queue.publish("pk", "k", 4, b"v4", trace_context=ctx_b), PublishOutcome.SUPERSEDED)
+        self.assertIs(queue.publish("pk", "k", 2, b"stale2", trace_context=ctx_s2), PublishOutcome.STALE)
+        held_rec = record(queue.snapshot(), "pk", "k")
+        self.assertEqual((held_rec.held_trace_context, held_rec.trace_context), (ctx_a, ctx_b))
+        self.assertEqual(
+            [(s.rank, s.trace_context, s.reason) for s in queue.snapshot().superseded],
+            [(1, ctx_s1, ShedReason.STALE), (2, ctx_s2, ShedReason.STALE)],
+        )
+
+    # scenario: S124
+    def test_equal_rank_refusal_discards_incoming_trace_context_and_leaves_stored_unchanged(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1")
+        ctx_b = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "b=2")
+        ctx_tie = TraceContext("00-cccccccccccccccccccccccccccccccc-3333333333333333-01", "tie=1")
+        queue, _ = scenario_queue()
+        queue.publish("pk", "k", 2, b"v2", trace_context=ctx_a)
+        refused(self, queue, EqualRank, lambda: queue.publish("pk", "k", 2, b"other", trace_context=ctx_tie))
+        self.assertEqual(record(queue.snapshot(), "pk", "k").trace_context, ctx_a)
+
+        batch(queue, "c1", 10)
+        queue.publish("pk", "k", 5, b"v5", trace_context=ctx_b)
+        refused(self, queue, EqualRank, lambda: queue.publish("pk", "k", 5, b"other", trace_context=ctx_tie))
+        held_rec = record(queue.snapshot(), "pk", "k")
+        self.assertEqual((held_rec.held_trace_context, held_rec.trace_context), (ctx_a, ctx_b))
+        self.assertEqual(queue.snapshot().superseded, ())

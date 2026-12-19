@@ -69,6 +69,22 @@ pub(crate) fn consumer(id: &str) -> ConsumerId {
     ConsumerId::new(id)
 }
 
+pub(crate) fn trace_ctx(tp: &str, ts: Option<&str>) -> libpachinko::TraceContext {
+    libpachinko::TraceContext::new(tp, ts.map(str::to_owned)).unwrap()
+}
+
+pub(crate) fn version(
+    rank: i64,
+    payload: &str,
+    trace_context: Option<libpachinko::TraceContext>,
+) -> libpachinko::Version {
+    libpachinko::Version::new(
+        Rank::new(rank),
+        Payload::from(payload.as_bytes()),
+        trace_context,
+    )
+}
+
 /// The lease read agrees with the snapshot's leases, for each of `ids` and for
 /// every id a lease in the snapshot carries: an id with an active lease reads that
 /// lease's pocket and `expires_at`, and any other id reads `None`.
@@ -139,6 +155,20 @@ impl Fixture {
             RecordKey::new(record_key),
             Rank::new(rank),
             Payload::from(payload.as_bytes()),
+        );
+        self.queue.publish(publication)
+    }
+
+    pub(crate) fn publish_version(
+        &mut self,
+        pocket_key: &str,
+        record_key: &str,
+        version: libpachinko::Version,
+    ) -> Result<PublishOutcome, PublishError> {
+        let publication = Publication::new(
+            PocketKey::new(pocket_key),
+            RecordKey::new(record_key),
+            version,
         );
         self.queue.publish(publication)
     }
