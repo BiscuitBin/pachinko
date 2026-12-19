@@ -86,7 +86,7 @@ snapshot.
 | T67 | Keep every Quint CI leg under decision 0022's 20-minute ceiling without a hand check (drafted by T48 at its Stop 2) | `T67-quint-leg-ceiling.md` | T56 | none | done |
 | T68 | Run the Quint verification locally only for Quint work: one recipe decides, and the agent rules and tickets use it (decision 0028 amended) | `T68-quint-verify-only-for-quint-work.md` | T56 | none | done |
 | T69 | Research distributed tracing through pachinko, prototype trace propagation in a spike, and put the options to the maintainer | `T69-distributed-tracing-research.md` | none | none | done |
-| T70 | Land per-version trace_context carry-through across the specification, library, double, service, catalog and handbook (decision 0033) | `T70-trace-context-propagation.md` | T60, T71 | none | todo |
+| T70 | Land per-version trace_context carry-through across the specification, library, double, service, catalog and handbook (decision 0033) | `T70-trace-context-propagation.md` | T60, T71 | none | done |
 | T71 | Review the distributed tracing research and decide what, if anything, to do with it | `T71-review-tracing-research.md` | T69 | none | done |
 | T72 | Take a JSON object and nothing else: every request body, and every row of a batch, refuses a positional array with 400 bad_request | `T72-object-only-bodies.md` | none | none | done |
 | T78 | Refuse non-whole-number config values in the Python double | `T78-config-whole-numbers.md` | none | none | done |
