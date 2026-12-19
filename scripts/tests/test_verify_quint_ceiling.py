@@ -6,6 +6,7 @@ pinned Quint CLI gate 21 typechecks with, as the runner reads it.
 """
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -89,6 +90,29 @@ def read_lines(path):
         return handle.read().splitlines()
 
 
+def parse_model_json(path, out_path):
+    """Parse a Quint file to JSON via `just quint parse` (offline, pinned CLI)."""
+    res = subprocess.run(
+        ["just", "quint", "parse", path, f"--out={out_path}"],
+        cwd=REPO_ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"{path} does not parse:\n{res.stdout}{res.stderr}")
+
+
+def read_model_json(path):
+    """Return the parsed JSON object of a Quint file via `just quint parse`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        parsed = os.path.join(tmp, "model.json")
+        parse_model_json(path, parsed)
+        with open(parsed, encoding="utf-8") as handle:
+            return json.load(handle)
+
+
 def read_model_lists(path):
     """Return the model's (instances, properties) as the runner reads them.
 
@@ -99,16 +123,7 @@ def read_model_lists(path):
     with tempfile.TemporaryDirectory() as tmp:
         parsed = os.path.join(tmp, "model.json")
         lists = os.path.join(tmp, "lists")
-        res = subprocess.run(
-            ["just", "quint", "parse", path, f"--out={parsed}"],
-            cwd=REPO_ROOT,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode != 0:
-            raise AssertionError(f"{path} does not parse:\n{res.stdout}{res.stderr}")
+        parse_model_json(path, parsed)
         res = run_helper("lists", parsed, lists)
         if res.returncode != 0:
             raise AssertionError(res.stdout)
@@ -116,6 +131,18 @@ def read_model_lists(path):
     instances = [row[len("instance "):] for row in rows if row.startswith("instance ")]
     properties = [row[len("property "):] for row in rows if row.startswith("property ")]
     return instances, properties
+
+
+def step_first_arm_calls(data):
+    """Return what the first arm of `step`'s outermost `any` calls, assignments aside."""
+    [mod] = [m for m in data["modules"] if m["name"] == "pachinko"]
+    [step] = [d for d in mod["declarations"] if d["kind"] == "def" and d["name"] == "step"]
+    expr = step["expr"]
+    while expr["kind"] == "let":
+        expr = expr["expr"]
+    if expr["opcode"] != "actionAny":
+        [expr] = [arg for arg in expr["args"] if arg["opcode"] == "actionAny"]
+    return [arg["opcode"] for arg in expr["args"][0]["args"] if arg["opcode"] != "assign"]
 
 
 def _strip_inline_comment(value):
@@ -1545,6 +1572,13 @@ class TestGate21CheckQuintDiscovery(unittest.TestCase):
             'check-digests "$tmp/digests" model "$model" bounds "$bounds" costs "$costs" runner "$runner" helper "$helper"',
             text,
         )
+
+
+class TestStepReleaseFirstPin(unittest.TestCase):
+    def test_live_model_step_puts_release_first(self):
+        # An action put ahead of `release` makes qm23-release-frees-other-leases slow
+        # again (decision 0031, T81). Later arms are not read.
+        self.assertEqual(step_first_arm_calls(read_model_json(MODEL_QNT)), ["release"])
 
 
 if __name__ == "__main__":
