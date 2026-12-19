@@ -14,7 +14,7 @@ use libpachinko::testing::{PocketStatus, PocketView, ShedReason, Snapshot};
 use libpachinko::{
     Config, ConsumerId, HeldRecord, Lease, LeaseActionError, LeaseId, LeaseStatus, LeaseView, Mark,
     MarkedRecord, Payload, PocketFate, PocketKey, Publication, PublishError, PublishOutcome,
-    PullError, PullOutcome, Queue, Rank, RecordKey, TickReport, Timestamp,
+    PullError, PullOutcome, Queue, Rank, RecordKey, TickReport, Timestamp, TraceContext, Version,
 };
 
 /// The instant every fixture starts at.
@@ -67,6 +67,18 @@ pub(crate) fn short_lease(millis: u64) -> Config {
 
 pub(crate) fn consumer(id: &str) -> ConsumerId {
     ConsumerId::new(id)
+}
+
+pub(crate) fn trace_ctx(tp: &str, ts: Option<&str>) -> TraceContext {
+    TraceContext::new(tp, ts.map(str::to_owned)).unwrap()
+}
+
+pub(crate) fn version(rank: i64, payload: &str, trace_context: Option<TraceContext>) -> Version {
+    Version::new(
+        Rank::new(rank),
+        Payload::from(payload.as_bytes()),
+        trace_context,
+    )
 }
 
 /// The lease read agrees with the snapshot's leases, for each of `ids` and for
@@ -134,11 +146,19 @@ impl Fixture {
         rank: i64,
         payload: &str,
     ) -> Result<PublishOutcome, PublishError> {
+        self.publish_version(pocket_key, record_key, version(rank, payload, None))
+    }
+
+    pub(crate) fn publish_version(
+        &mut self,
+        pocket_key: &str,
+        record_key: &str,
+        version: Version,
+    ) -> Result<PublishOutcome, PublishError> {
         let publication = Publication::new(
             PocketKey::new(pocket_key),
             RecordKey::new(record_key),
-            Rank::new(rank),
-            Payload::from(payload.as_bytes()),
+            version,
         );
         self.queue.publish(publication)
     }
@@ -319,8 +339,9 @@ impl Fixture {
     }
 }
 
-/// The status of a record held at `rank` and `payload`, with its mark, the time of
-/// its nack and the arrival position of a version deferred behind it.
+/// The status of a record held at `rank` and `payload` (with no trace context),
+/// with its mark, the time of its nack and the arrival position of a version
+/// deferred behind it.
 pub(crate) fn held_as(
     rank: i64,
     payload: &str,
@@ -329,8 +350,7 @@ pub(crate) fn held_as(
     arrival: Option<u64>,
 ) -> RecordStatus {
     RecordStatus::Held {
-        rank: Rank::new(rank),
-        payload: Payload::from(payload.as_bytes()),
+        version: version(rank, payload, None),
         mark,
         nacked_at,
         deferred_position: arrival.map(Position::new),
@@ -373,8 +393,8 @@ pub(crate) fn shed_rows(s: &Snapshot) -> Vec<ShedRow<'_>> {
             (
                 shed.pocket_key.as_str(),
                 shed.key.as_str(),
-                shed.rank.get(),
-                text(&shed.payload),
+                shed.version.rank.get(),
+                text(&shed.version.payload),
                 shed.reason,
                 shed.shed_at,
                 shed.expires_at,
@@ -390,8 +410,8 @@ pub(crate) fn letter_rows(s: &Snapshot) -> Vec<LetterRow<'_>> {
             (
                 letter.pocket_key.as_str(),
                 letter.key.as_str(),
-                letter.rank.get(),
-                text(&letter.payload),
+                letter.version.rank.get(),
+                text(&letter.version.payload),
                 letter.nacked_by.as_str(),
                 letter.nacked_at,
                 letter.expires_at,
@@ -421,14 +441,13 @@ fn distinct<T: Ord>(items: impl IntoIterator<Item = T>) -> bool {
 /// Every state invariant this ticket owns, each by its specification name.
 pub(crate) mod invariants {
     use super::{
-        Lease, LeaseStatus, Mark, Payload, PocketStatus, PocketView, Position, Rank, RecordKey,
-        RecordStatus, RecordView, Snapshot, Timestamp, distinct,
+        Lease, LeaseStatus, Mark, PocketStatus, PocketView, Position, Rank, RecordKey,
+        RecordStatus, RecordView, Snapshot, Timestamp, Version, distinct,
     };
 
     /// A held record's held version and what sits beside it.
     struct HeldFields<'s> {
-        rank: Rank,
-        payload: &'s Payload,
+        version: &'s Version,
         mark: Mark,
         nacked_at: Option<Timestamp>,
         deferred_position: Option<Position>,
@@ -570,28 +589,36 @@ pub(crate) mod invariants {
 
     pub(crate) fn record_rank_in_range(s: &Snapshot) {
         for record in s.pockets.iter().flat_map(|p| &p.records) {
-            assert!(valid_rank(record.rank), "RecordRankInRange: {}", record.key);
+            assert!(
+                valid_rank(record.version.rank),
+                "RecordRankInRange: {}",
+                record.key
+            );
         }
     }
 
     pub(crate) fn held_rank_in_range(s: &Snapshot) {
         for record in s.pockets.iter().flat_map(|p| &p.records) {
-            if let RecordStatus::Held { rank, .. } = &record.status {
-                assert!(valid_rank(*rank), "HeldRankInRange: {}", record.key);
+            if let RecordStatus::Held { version, .. } = &record.status {
+                assert!(valid_rank(version.rank), "HeldRankInRange: {}", record.key);
             }
         }
     }
 
     pub(crate) fn superseded_rank_in_range(s: &Snapshot) {
         for shed in &s.superseded {
-            assert!(valid_rank(shed.rank), "SupersededRankInRange: {}", shed.key);
+            assert!(
+                valid_rank(shed.version.rank),
+                "SupersededRankInRange: {}",
+                shed.key
+            );
         }
     }
 
     pub(crate) fn dead_letter_rank_in_range(s: &Snapshot) {
         for letter in &s.dead_letters {
             assert!(
-                valid_rank(letter.rank),
+                valid_rank(letter.version.rank),
                 "DeadLetterRankInRange: {}",
                 letter.key
             );
@@ -600,8 +627,12 @@ pub(crate) mod invariants {
 
     pub(crate) fn held_version_not_newer(s: &Snapshot) {
         for record in s.pockets.iter().flat_map(|p| &p.records) {
-            if let RecordStatus::Held { rank, .. } = &record.status {
-                assert!(*rank <= record.rank, "HeldVersionNotNewer: {}", record.key);
+            if let RecordStatus::Held { version, .. } = &record.status {
+                assert!(
+                    version.rank <= record.version.rank,
+                    "HeldVersionNotNewer: {}",
+                    record.key
+                );
             }
         }
     }
@@ -617,8 +648,7 @@ pub(crate) mod invariants {
     /// The fields only a held record has; `None` for any other.
     fn held_fields(record: &RecordView) -> Option<HeldFields<'_>> {
         let RecordStatus::Held {
-            rank,
-            payload,
+            version,
             mark,
             nacked_at,
             deferred_position,
@@ -627,8 +657,7 @@ pub(crate) mod invariants {
             return None;
         };
         Some(HeldFields {
-            rank: *rank,
-            payload,
+            version,
             mark: *mark,
             nacked_at: *nacked_at,
             deferred_position: *deferred_position,
@@ -657,7 +686,7 @@ pub(crate) mod invariants {
 
     pub(crate) fn deferred_has_arrival_position(s: &Snapshot) {
         for (_, record, held) in held(s) {
-            if held.rank < record.rank {
+            if held.version.rank < record.version.rank {
                 assert!(
                     held.deferred_position.is_some(),
                     "DeferredHasArrivalPosition: {}",
@@ -669,7 +698,7 @@ pub(crate) mod invariants {
 
     pub(crate) fn only_deferred_has_arrival_position(s: &Snapshot) {
         for (_, record, held) in held(s) {
-            if held.rank == record.rank {
+            if held.version.rank == record.version.rank {
                 assert_eq!(
                     held.deferred_position, None,
                     "OnlyDeferredHasArrivalPosition: {}",
@@ -695,7 +724,8 @@ pub(crate) mod invariants {
         for (_, record, held) in held(s) {
             if held.deferred_position.is_none() {
                 assert_eq!(
-                    held.payload, &record.payload,
+                    (&held.version.payload, &held.version.trace_context),
+                    (&record.version.payload, &record.version.trace_context),
                     "HeldCopiesAgree: {}",
                     record.key
                 );

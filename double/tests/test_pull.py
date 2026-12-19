@@ -832,3 +832,40 @@ class DuplicateLeaseIdTest(unittest.TestCase):
         self.assertEqual(lease_ids.drawn, 2)
         self.assertEqual(queue.snapshot(), before)
         self.assertEqual(queue.snapshot().latest, 100)
+
+
+class TraceContextPullTest(unittest.TestCase):
+    # scenario: S118
+    def test_both_pull_rules_project_trace_context_identically_and_ack_consumes_it(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_full = TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "vendor=1\tk=v")
+        ctx_no_state = TraceContext("not-a-w3c-traceparent", None)
+        queue, _, _ = scenario_setting()
+        queue.publish("pk", "r0", 1, b"v0", trace_context=ctx_full)
+        queue.publish("pk", "r1", 2, b"v1", trace_context=ctx_no_state)
+        queue.publish("pk", "r2", 3, b"v2", trace_context=None)
+        queue.publish("pk", "r3", 4, b"v3", trace_context=ctx_full)
+
+        first = batch(queue, "c1", 1)
+        self.assertEqual([(r.key, r.trace_context) for r in first.records], [("r0", ctx_full)])
+        second = batch(queue, "c1", 10)
+        self.assertEqual(second.lease, first.lease)
+        self.assertEqual(
+            [(r.key, r.trace_context) for r in second.records],
+            [("r1", ctx_no_state), ("r2", None), ("r3", ctx_full)],
+        )
+        view = queue.lease_view("c1")
+        assert view is not None
+        self.assertEqual(
+            [(r.key, r.held_trace_context) for r in view.records],
+            [("r0", ctx_full), ("r1", ctx_no_state), ("r2", None), ("r3", ctx_full)],
+        )
+        for key in ("r0", "r1", "r2", "r3"):
+            queue.ack("c1", first.lease, "pk", key)
+        queue.release("c1", first.lease)
+        after = queue.snapshot()
+        self.assertEqual(after.records, ())
+        self.assertEqual(after.superseded, ())
+        self.assertEqual(after.dead_letters, ())
+        self.assertEqual(check(after), ())

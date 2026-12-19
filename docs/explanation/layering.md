@@ -27,7 +27,8 @@ specification module under `docs/specs/` names the modules it imports, and the R
 module that implements it may use what its specification imports and nothing above it.
 Today there is one specification module, `pachinko.allium`, which specifies the domain
 and imports nothing, so the library's Rust modules (`queue` and its submodules,
-`records`, `clock`, `lease_ids`, `ids`, `timestamp`, `config`, `error` and `testing`) all
+`records`, `clock`, `lease_ids`, `ids`, `trace_context`, `timestamp`, `config`, `error`
+and `testing`) all
 implement that one module and there is no specification order to follow. When a specification change splits the domain into modules, the
 code's modules follow it; [Work with the specifications](../how-to/work-with-the-specs.md#add-a-module)
 shows how a module states its imports.

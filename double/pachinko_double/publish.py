@@ -39,6 +39,7 @@ from .model import (
     RecordStatus,
     ShedReason,
     SupersededRecord,
+    TraceContext,
     valid_rank,
     valid_record_name,
 )
@@ -51,12 +52,13 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Publish:
-    """The trigger `Publish(pocket_key, record_key, rank, payload)`."""
+    """The trigger `Publish(pocket_key, record_key, rank, payload)` with optional trace context."""
 
     pocket_key: str
     record_key: str
     rank: int
     payload: bytes
+    trace_context: TraceContext | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,8 @@ def _publish_into_new_pocket(view: View, outcome: "Outcome", trigger: Publish) -
             payload=trigger.payload,
             position=record_position,
             status=RecordStatus.QUEUED,
+            trace_context=trigger.trace_context,
+            held_trace_context=None,
         )
     )
     # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.created)
@@ -139,6 +143,8 @@ def _publish_new_key(view: View, outcome: "Outcome", trigger: Publish) -> None:
             payload=trigger.payload,
             position=position,
             status=RecordStatus.QUEUED,
+            trace_context=trigger.trace_context,
+            held_trace_context=None,
         )
     )
     # ensures: PocketTouched(pocket_key: pocket_key)
@@ -188,11 +194,19 @@ def _supersede(view: View, outcome: "Outcome", trigger: Publish) -> None:
             reason=ShedReason.SUPERSEDED,
             shed_at=view.now,
             expires_at=view.now + view.config.superseded_ttl,
+            trace_context=record.trace_context,
         )
     )
     # ensures: record.rank = rank
     # ensures: record.payload = payload
-    outcome.replace(replace(record, rank=trigger.rank, payload=trigger.payload))
+    outcome.replace(
+        replace(
+            record,
+            rank=trigger.rank,
+            payload=trigger.payload,
+            trace_context=trigger.trace_context,
+        )
+    )
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
     # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
@@ -234,8 +248,16 @@ def _defer_behind_held_version(view: View, outcome: "Outcome", trigger: Publish)
     # ensures: record.rank = rank
     # ensures: record.payload = payload
     # ensures: record.deferred_position = position
-    # The held version, held_rank and held_payload, and its mark do not change.
-    outcome.replace(replace(record, rank=trigger.rank, payload=trigger.payload, deferred_position=position))
+    # The held version, held_rank, held_payload and held_trace_context, and its mark do not change.
+    outcome.replace(
+        replace(
+            record,
+            rank=trigger.rank,
+            payload=trigger.payload,
+            trace_context=trigger.trace_context,
+            deferred_position=position,
+        )
+    )
     # ensures: PocketTouched(pocket_key: pocket_key)
     outcome.emit(PocketTouched(trigger.pocket_key))
     # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.superseded)
@@ -274,6 +296,7 @@ def _drop_stale_publish(view: View, outcome: "Outcome", trigger: Publish) -> Non
             reason=ShedReason.STALE,
             shed_at=view.now,
             expires_at=view.now + view.config.superseded_ttl,
+            trace_context=trigger.trace_context,
         )
     )
     # ensures: Published(pocket_key: pocket_key, record_key: record_key, outcome: PublishOutcome.stale)

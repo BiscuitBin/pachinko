@@ -9,7 +9,7 @@ use std::cell::RefCell;
 
 use libpachinko::records::{EndedVersion, MemoryRecords, PocketRecords, Position, RecordView};
 use libpachinko::testing::{InspectRecords, check_contract};
-use libpachinko::{Mark, MarkedRecord, Payload, Rank, RecordKey, Timestamp};
+use libpachinko::{Mark, MarkedRecord, RecordKey, Timestamp, Version};
 
 /// One call: the step's name and the record keys the pocket held when it ran.
 pub(crate) type Call = (&'static str, Vec<String>);
@@ -59,30 +59,19 @@ impl PocketRecords for Counting {
         self.inner.lookup(key)
     }
 
-    fn insert_queued(&mut self, key: RecordKey, rank: Rank, payload: Payload, position: Position) {
+    fn insert_queued(&mut self, key: RecordKey, version: Version, position: Position) {
         self.log("insert_queued");
-        self.inner.insert_queued(key, rank, payload, position);
+        self.inner.insert_queued(key, version, position);
     }
 
-    fn supersede(
-        &mut self,
-        key: &RecordKey,
-        rank: Rank,
-        payload: Payload,
-    ) -> Option<(Rank, Payload)> {
+    fn supersede(&mut self, key: &RecordKey, version: Version) -> Option<Version> {
         self.log("supersede");
-        self.inner.supersede(key, rank, payload)
+        self.inner.supersede(key, version)
     }
 
-    fn defer_behind_held(
-        &mut self,
-        key: &RecordKey,
-        rank: Rank,
-        payload: Payload,
-        position: Position,
-    ) {
+    fn defer_behind_held(&mut self, key: &RecordKey, version: Version, position: Position) {
         self.log("defer_behind_held");
-        self.inner.defer_behind_held(key, rank, payload, position);
+        self.inner.defer_behind_held(key, version, position);
     }
 
     fn hold_oldest(&mut self, limit: usize) -> Self::Batch {

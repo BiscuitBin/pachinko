@@ -8,9 +8,9 @@ requires: []
 
 # Decision 0033: Distributed tracing: carry per-version trace context untouched, no service spans
 
-> **Status: accepted, not yet implemented (ruled 2026-12-18 under
-> `.scratch/tickets/T71-review-tracing-research.md`; landed by
-> `.scratch/tickets/T70-trace-context-propagation.md`).**
+> **Status: accepted, landed 2026-12-18 under
+> `.scratch/tickets/T70-trace-context-propagation.md` (ruled 2026-12-18 under
+> `.scratch/tickets/T71-review-tracing-research.md`).**
 
 ## Context
 
@@ -32,11 +32,11 @@ followed by an unmerged proof-of-concept spike (`spike/t69-trace-propagation` at
    OpenTelemetry defaults to span links rather than parent-child edges across queued or
    batched work.
 
-Before this decision, pachinko carries no trace context on any record or shed entry,
-serves single publish at `PUT /records/{*name}`
-([Decision 0030](0030-record-names-and-put-route.md)), requires every JSON request body
+Before this decision, pachinko carried no trace context on any record or shed entry,
+served single publish at `PUT /records/{*name}`
+([Decision 0030](0030-record-names-and-put-route.md)), required every JSON request body
 and batch row to be a JSON object refusing unknown fields
-([HTTP API](../reference/http-api.md)), and ignores inbound HTTP trace headers. On
+([HTTP API](../reference/http-api.md)), and ignored inbound HTTP trace headers. On
 2026-12-18 the maintainer reviewed the evidence under
 `.scratch/tickets/T71-review-tracing-research.md` and ruled on the design, specification
 form and bounds below.
@@ -154,7 +154,7 @@ form and bounds below.
   publish-time W3C syntax checks (reopening drop-to-none or strict `400`).
 - Demand for general caller metadata or W3C Baggage alongside authentication and trust
   boundaries.
-- Shed memory pressure once `T70` lands (and again if persistence or
+- Shed memory pressure in production (and again if persistence or
   `.scratch/tickets/T39-decide-q2-q6.md` lands), or a need to drop or trim `tracestate`
   independently on shed entries (which would reopen separate trace fields in
   [`pachinko.allium`](../specs/pachinko.allium)).

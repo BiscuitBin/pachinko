@@ -212,10 +212,10 @@ pub enum LeaseActionError {
     /// ```
     /// use libpachinko::{ConsumerId, LeaseActionError, PullOutcome};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, Payload, PocketKey, Publication, Queue, Rank, RecordKey};
+    /// # use libpachinko::{Config, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version};
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
+    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None));
     /// # queue.publish(publication).unwrap();
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&ConsumerId::new("holder"), 1) else { panic!() };
     /// let error = queue.renew(&ConsumerId::new("another"), lease).unwrap_err();
@@ -231,10 +231,10 @@ pub enum LeaseActionError {
     /// ```
     /// use libpachinko::{ConsumerId, LeaseActionError, PocketKey, PullOutcome, RecordKey};
     /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
-    /// # use libpachinko::{Config, Payload, Publication, Queue, Rank};
+    /// # use libpachinko::{Config, Payload, Publication, Queue, Rank, Version};
     /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
     /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
+    /// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), None));
     /// # queue.publish(publication).unwrap();
     /// let holder = ConsumerId::new("holder");
     /// let Ok(PullOutcome::Batch { lease, .. }) = queue.pull(&holder, 1) else { panic!() };

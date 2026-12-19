@@ -686,14 +686,25 @@ and N26 each also label one hand-built test `impl-choice`.
 
 ### N02: a payload is `bytes`
 
-- **Ticket:** PD01.
-- **Concerns:** `Record.payload`, `Record.held_payload`, `SupersededRecord.payload`,
-  `DeadLetter.payload` and the vocabulary entry for Payload.
+- **Ticket:** PD01 (updated by T70 under decision 0033).
+- **Concerns:** `Record.payload`, `Record.held_payload`, `Record.trace_context`,
+  `Record.held_trace_context`, `SupersededRecord.payload`,
+  `SupersededRecord.trace_context`, `DeadLetter.payload`, `DeadLetter.trace_context` and
+  the vocabulary entry for Payload.
 - **The specification says:** the fields are typed `String`, "because Allium 3 has no
-  byte type; the implementation stores bytes".
-- **The double does:** every payload field is `bytes`, as the vocabulary says the
-  implementation stores it. Nothing in the double reads a payload; it only compares two
-  for equality, in `HeldCopiesAgree`.
+  byte type; the `String` stands for the whole content", where a version's opaque content
+  is "the payload bytes plus the optional trace context sent with them", carried as one
+  unit across every rule, including on `Record`, `SupersededRecord` and `DeadLetter` (each
+  shed entry keeps its payload and trace context for as long as the entry exists).
+- **The double does:** every payload field is `bytes`, paired with required keyword-only
+  `trace_context: TraceContext | None` (and `held_trace_context: TraceContext | None` on
+  `Record`, required to be `None` while `QUEUED` and copied on hold / cleared on requeue
+  or promotion) with no defaults, so a constructor call cannot omit one.
+  `dataclasses.replace` keeps any field it is not given, so every rule that changes a
+  version sets `trace_context` explicitly, to `None` when the publish carries none.
+  Nothing in the double interprets payload bytes or W3C trace syntax; it only compares
+  both `payload` and `trace_context` against `held_payload` and `held_trace_context` for
+  equality in `HeldCopiesAgree`.
 - **Question:** none, unless the maintainer wants the double to follow the `String` typing
   instead.
 
@@ -751,7 +762,8 @@ and N26 each also label one hand-built test `impl-choice`.
 - **The double does:** constructing a record, a lease or a pocket that breaks those
   declarations raises `ValueError`, so the checker never meets a held record with no
   `held_rank` or `mark`, or a queued pocket with no `position`. The checker compares `nacked_at` and `deferred_position` with null exactly as
-  each invariant does.
+  each invariant does. `held_trace_context` is the double's own field, which the module
+  folds into `held_payload`: it is `None` while queued and may be `None` while held.
 
 | Field | Entity | When the field is declared | Otherwise |
 | --- | --- | --- | --- |

@@ -77,7 +77,7 @@ SPEC_WHEN_EVENT = re.compile(r"^\s*when: (\w+)\(([^()]*)\)$", re.MULTILINE)
 SPEC_EMITTED = re.compile(r"^\s*(?:ensures: )?(\w+)\((\w+: [^()]*)\)$", re.MULTILINE)
 SPEC_CREATED = re.compile(r"^    ensures: Queue\.created\(\n(.*?)\n    \)$", re.MULTILINE | re.DOTALL)
 
-SCENARIO_COUNT = 115
+SCENARIO_COUNT = 125
 RULE_COUNT = 33
 INVARIANT_COUNT = 48
 
@@ -161,7 +161,7 @@ def defined_tests() -> list[tuple[str, tuple[str, int]]]:
 class SourcesTest(unittest.TestCase):
     """The three lists parse to their known counts, each name once."""
 
-    def test_the_catalog_holds_115_scenarios(self) -> None:
+    def test_the_catalog_holds_125_scenarios(self) -> None:
         ids = parse(CATALOG_ROW, CATALOG)
         self.assertEqual(len(ids), SCENARIO_COUNT)
         self.assertEqual(len(set(ids)), SCENARIO_COUNT)

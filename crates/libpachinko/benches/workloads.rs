@@ -51,7 +51,7 @@ use libpachinko::lease_ids::CountingLeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
     Config, ConsumerId, Payload, PocketKey, Publication, PublishOutcome, PullOutcome, Queue, Rank,
-    RecordKey,
+    RecordKey, Version,
 };
 
 fn main() {
@@ -96,8 +96,7 @@ fn publication(pocket: usize, key: &str, rank: i64) -> Publication {
     Publication::new(
         PocketKey::new(format!("pocket-{pocket}")),
         RecordKey::new(key),
-        Rank::new(rank),
-        Payload::from(vec![0; PAYLOAD_BYTES]),
+        Version::new(Rank::new(rank), Payload::from(vec![0; PAYLOAD_BYTES]), None),
     )
 }
 

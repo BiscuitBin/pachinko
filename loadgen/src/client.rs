@@ -480,4 +480,49 @@ mod tests {
             "l1"
         ));
     }
+
+    #[test]
+    fn parse_pull_accepts_batch_records_carrying_trace_context() {
+        let reply = json!({
+            "outcome": "batch",
+            "lease_id": "00000000-0000-7000-8000-000000000001",
+            "pocket_key": "p",
+            "expires_at": 42,
+            "records": [
+                {
+                    "record_key": "k1",
+                    "rank": 1,
+                    "payload": "AA==",
+                    "trace_context": {
+                        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                        "tracestate": "rojo=00f067aa0ba902b7"
+                    }
+                },
+                {
+                    "record_key": "k2",
+                    "rank": 2,
+                    "payload": "AQ==",
+                    "trace_context": {
+                        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b8-01"
+                    }
+                },
+                {
+                    "record_key": "k3",
+                    "rank": 3,
+                    "payload": "Ag=="
+                }
+            ]
+        });
+        assert!(matches!(
+            parse_pull("/consumers/c/pull", &reply),
+            Ok(Pull::Batch {
+                ref lease_id,
+                ref pocket_key,
+                expires_at: 42,
+                ref record_keys,
+            }) if lease_id == "00000000-0000-7000-8000-000000000001"
+                && pocket_key == "p"
+                && record_keys == &["k1", "k2", "k3"]
+        ));
+    }
 }

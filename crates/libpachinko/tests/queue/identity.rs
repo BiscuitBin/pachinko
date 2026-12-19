@@ -13,7 +13,7 @@ use libpachinko::testing::PocketStatus;
 use libpachinko::{
     Config, ConfigBound, ConfigBuilder, ConfigError, HeldRecord, LeaseActionError, LeaseId,
     LeaseStatus, Payload, PocketFate, PocketKey, Publication, PublishOutcome, PullOutcome, Queue,
-    Rank, RecordKey, Timestamp,
+    Rank, RecordKey, Timestamp, Version,
 };
 
 use crate::fixture::{Fixture, LEASE_TTL, T0, config, consumer, invariants, keys};
@@ -210,8 +210,7 @@ fn a_start_at_the_bounds_creates_the_queue_without_reading_the_clock() {
     let publication = Publication::new(
         PocketKey::new("pk"),
         RecordKey::new("k"),
-        Rank::new(1),
-        Payload::default(),
+        Version::new(Rank::new(1), Payload::default(), None),
     );
     assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
     assert_eq!(reads.load(Ordering::SeqCst), 0);
@@ -247,8 +246,7 @@ fn a_pull_by_an_id_never_seen_before_claims_a_pocket() {
     let got = fixture.try_pull("stranger", 10);
     let held = HeldRecord::new(
         RecordKey::new("a"),
-        Rank::new(1),
-        Payload::from(b"a".as_slice()),
+        Version::new(Rank::new(1), Payload::from(b"a".as_slice()), None),
     );
     let expected_lease = next_uuid_v7(T0, LeaseId::from_u128(0), 0).unwrap();
     let batch = PullOutcome::Batch {

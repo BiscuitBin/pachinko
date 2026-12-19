@@ -99,15 +99,30 @@ class EndLeaseTest(unittest.TestCase):
 class FreedTableTest(unittest.TestCase):
     def test_a_nacked_record_becomes_a_dead_letter_stamped_from_ended_at_not_now(self) -> None:
         outcome = freed("k3", UNSETTLED, ACKED, NACKED)
-        letter = DeadLetter("p", "k3", 1, b"three", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL)
+        letter = DeadLetter("p", "k3", 1, b"three", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL, trace_context=None)
         self.assertEqual(outcome.writes, [("create", letter), ("remove", NACKED)])
 
     def test_the_dead_letter_holds_the_held_version_not_the_records_newest(self) -> None:
         # held_rank and held_payload are what the consumer nacked; here they
         # differ from rank and payload only to show which the row reads.
-        nacked = Record("p", "k3", 1, b"v", 3, RecordStatus.HELD, 1, b"held", Mark.NACKED, T0 + 1)
+        nacked = Record(
+            "p",
+            "k3",
+            1,
+            b"v",
+            3,
+            RecordStatus.HELD,
+            1,
+            b"held",
+            Mark.NACKED,
+            T0 + 1,
+            trace_context=None,
+            held_trace_context=None,
+        )
         (create, _) = freed("k3", nacked).writes
-        self.assertEqual(create, ("create", DeadLetter("p", "k3", 1, b"held", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL)))
+        self.assertEqual(
+            create, ("create", DeadLetter("p", "k3", 1, b"held", "c", T0 + 1, ENDED_AT + DEAD_LETTER_TTL, trace_context=None))
+        )
 
     def test_an_acked_record_is_consumed(self) -> None:
         self.assertEqual(freed("k2", UNSETTLED, ACKED, NACKED).writes, [("remove", ACKED)])
@@ -201,7 +216,9 @@ class FreedDeferredRowsTest(unittest.TestCase):
 
     def test_an_unsettled_held_version_is_shed_from_ended_at_and_the_newer_one_keeps_the_held_position(self) -> None:
         outcome = freed("d1", *DEFERRED)
-        shed = SupersededRecord("p", "d1", 1, b"old1", ShedReason.SUPERSEDED, ENDED_AT, ENDED_AT + SUPERSEDED_TTL)
+        shed = SupersededRecord(
+            "p", "d1", 1, b"old1", ShedReason.SUPERSEDED, ENDED_AT, ENDED_AT + SUPERSEDED_TTL, trace_context=None
+        )
         self.assertEqual(
             outcome.writes, [("create", shed), ("replace", queued("p", "d1", rank=3, payload=b"new1", position=4))]
         )
@@ -214,7 +231,7 @@ class FreedDeferredRowsTest(unittest.TestCase):
 
     def test_a_nacked_held_version_is_dead_lettered_from_ended_at_and_the_newer_one_queued_at_arrival(self) -> None:
         outcome = freed("d3", *DEFERRED)
-        letter = DeadLetter("p", "d3", 1, b"old3", "c", T0 + 2, ENDED_AT + DEAD_LETTER_TTL)
+        letter = DeadLetter("p", "d3", 1, b"old3", "c", T0 + 2, ENDED_AT + DEAD_LETTER_TTL, trace_context=None)
         self.assertEqual(
             outcome.writes, [("create", letter), ("replace", queued("p", "d3", rank=3, payload=b"new3", position=10))]
         )
@@ -256,3 +273,40 @@ class ReleaseRefusedTest(unittest.TestCase):
             dispatch(RELEASE, view, outcome, trigger, registry=Registry())
         self.assertEqual((raised.exception.consumer_id, raised.exception.lease_id), ("c", v7(0, 1)))
         self.assertEqual(outcome.writes, [])
+
+
+class TraceContextDeadLetterTest(unittest.TestCase):
+    # scenario: S126
+    def test_dead_letter_retains_trace_context_across_release_and_lapse(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        from .fixtures import batch, scenario_queue
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1\tv=2")
+        ctx_b = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "b=2")
+        for by_release in (True, False):
+            for with_deferred in (False, True):
+                with self.subTest(by_release=by_release, with_deferred=with_deferred):
+                    queue, clock = scenario_queue()
+                    queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+                    lease_id = batch(queue, "c1", 10).lease
+                    if with_deferred:
+                        queue.publish("pk", "k", 2, b"v2", trace_context=ctx_b)
+                    queue.nack("c1", lease_id, "pk", "k")
+                    if by_release:
+                        queue.release("c1", lease_id)
+                    else:
+                        clock.advance(2_000)
+                        queue.tick()
+                    (dl,) = queue.snapshot().dead_letters
+                    self.assertEqual((dl.rank, dl.payload, dl.trace_context), (1, b"v1", ctx_a))
+                    if with_deferred:
+                        self.assertEqual(batch(queue, "c2", 10).records[0].trace_context, ctx_b)
+                    else:
+                        self.assertEqual(queue.snapshot().records, ())
+                    clock.advance(DEAD_LETTER_TTL - 1)
+                    queue.tick()
+                    self.assertEqual(queue.snapshot().dead_letters, (dl,))
+                    clock.advance(1)
+                    queue.tick()
+                    self.assertEqual(queue.snapshot().dead_letters, ())

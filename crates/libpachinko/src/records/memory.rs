@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{EndedVersion, PocketRecords, Position, RecordStatus, RecordView};
-use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey};
+use crate::ids::{HeldRecord, Mark, MarkedRecord, RecordKey, Version};
 use crate::timestamp::Timestamp;
 
 /// One pocket's records in ordered collections: the records by key, an index of
@@ -13,11 +13,12 @@ use crate::timestamp::Timestamp;
 ///
 /// ```
 /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
-/// use libpachinko::{Payload, Rank, RecordKey};
+/// use libpachinko::{Payload, Rank, RecordKey, Version};
 ///
 /// let mut records = MemoryRecords::default();
-/// records.insert_queued(RecordKey::new("b"), Rank::new(1), Payload::default(), Position::new(2));
-/// records.insert_queued(RecordKey::new("a"), Rank::new(1), Payload::default(), Position::new(1));
+/// let v = Version::new(Rank::new(1), Payload::default(), None);
+/// records.insert_queued(RecordKey::new("b"), v.clone(), Position::new(2));
+/// records.insert_queued(RecordKey::new("a"), v, Position::new(1));
 /// assert_eq!(records.hold_oldest(1)[0].key.as_str(), "a");
 /// assert_eq!(records.record_count(), 2);
 /// ```
@@ -32,8 +33,7 @@ pub struct MemoryRecords {
 /// One record's slot.
 #[derive(Clone, Debug)]
 struct Entry {
-    rank: Rank,
-    payload: Payload,
+    version: Version,
     position: Position,
     status: RecordStatus,
 }
@@ -42,8 +42,7 @@ impl Entry {
     fn view(&self, key: &RecordKey) -> RecordView {
         RecordView::new(
             key.clone(),
-            self.rank,
-            self.payload.clone(),
+            self.version.clone(),
             self.position,
             self.status.clone(),
         )
@@ -54,8 +53,7 @@ impl Entry {
 /// where the record stands afterwards, or `None` when it is removed.
 fn freed(key: &RecordKey, entry: &Entry) -> (Option<EndedVersion>, Option<Position>) {
     let RecordStatus::Held {
-        rank,
-        payload,
+        version,
         mark,
         nacked_at,
         deferred_position,
@@ -63,7 +61,7 @@ fn freed(key: &RecordKey, entry: &Entry) -> (Option<EndedVersion>, Option<Positi
     else {
         return (None, Some(entry.position));
     };
-    let held = || HeldRecord::new(key.clone(), *rank, payload.clone());
+    let held = || HeldRecord::new(key.clone(), version.clone());
     let ended = match (mark, nacked_at, deferred_position) {
         (Mark::Unsettled, _, Some(_)) => Some(EndedVersion::Superseded(held())),
         (Mark::Nacked, Some(nacked_at), _) => Some(EndedVersion::DeadLettered {
@@ -87,26 +85,20 @@ impl PocketRecords for MemoryRecords {
         self.records.get(key).map(|entry| entry.view(key))
     }
 
-    fn insert_queued(&mut self, key: RecordKey, rank: Rank, payload: Payload, position: Position) {
+    fn insert_queued(&mut self, key: RecordKey, version: Version, position: Position) {
         if self.records.contains_key(&key) {
             return;
         }
         self.queued.insert((position, key.clone()));
         let entry = Entry {
-            rank,
-            payload,
+            version,
             position,
             status: RecordStatus::Queued,
         };
         self.records.insert(key, entry);
     }
 
-    fn supersede(
-        &mut self,
-        key: &RecordKey,
-        rank: Rank,
-        payload: Payload,
-    ) -> Option<(Rank, Payload)> {
+    fn supersede(&mut self, key: &RecordKey, version: Version) -> Option<Version> {
         let entry = self.records.get_mut(key)?;
         if let RecordStatus::Held {
             deferred_position: None,
@@ -115,18 +107,10 @@ impl PocketRecords for MemoryRecords {
         {
             return None;
         }
-        let loser_rank = std::mem::replace(&mut entry.rank, rank);
-        let loser_payload = std::mem::replace(&mut entry.payload, payload);
-        Some((loser_rank, loser_payload))
+        Some(std::mem::replace(&mut entry.version, version))
     }
 
-    fn defer_behind_held(
-        &mut self,
-        key: &RecordKey,
-        rank: Rank,
-        payload: Payload,
-        position: Position,
-    ) {
+    fn defer_behind_held(&mut self, key: &RecordKey, version: Version, position: Position) {
         let Some(entry) = self.records.get_mut(key) else {
             return;
         };
@@ -136,8 +120,7 @@ impl PocketRecords for MemoryRecords {
         } = &mut entry.status
         {
             *deferred = Some(position);
-            entry.rank = rank;
-            entry.payload = payload;
+            entry.version = version;
         }
     }
 
@@ -149,17 +132,12 @@ impl PocketRecords for MemoryRecords {
             };
             if let Some(entry) = self.records.get_mut(&key) {
                 entry.status = RecordStatus::Held {
-                    rank: entry.rank,
-                    payload: entry.payload.clone(),
+                    version: entry.version.clone(),
                     mark: Mark::Unsettled,
                     nacked_at: None,
                     deferred_position: None,
                 };
-                batch.push(HeldRecord::new(
-                    key.clone(),
-                    entry.rank,
-                    entry.payload.clone(),
-                ));
+                batch.push(HeldRecord::new(key.clone(), entry.version.clone()));
                 self.outstanding.insert((position, key));
             }
         }
@@ -216,17 +194,9 @@ impl PocketRecords for MemoryRecords {
         self.outstanding
             .iter()
             .filter_map(|(_, key)| match &self.records.get(key)?.status {
-                RecordStatus::Held {
-                    rank,
-                    payload,
-                    mark,
-                    ..
-                } => Some(MarkedRecord::new(
-                    key.clone(),
-                    *rank,
-                    payload.clone(),
-                    *mark,
-                )),
+                RecordStatus::Held { version, mark, .. } => {
+                    Some(MarkedRecord::new(key.clone(), version.clone(), *mark))
+                }
                 RecordStatus::Queued => None,
             })
             .collect()
@@ -248,14 +218,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{MemoryRecords, PocketRecords, Position};
-    use crate::ids::{Mark, Payload, Rank, RecordKey};
+    use crate::ids::{Mark, Payload, Rank, RecordKey, Version};
     use crate::timestamp::Timestamp;
 
     fn insert(records: &mut MemoryRecords, key: &str, position: u64) {
         records.insert_queued(
             RecordKey::new(key),
-            Rank::new(1),
-            Payload::default(),
+            Version::new(Rank::new(1), Payload::default(), None),
             Position::new(position),
         );
     }
@@ -292,8 +261,7 @@ mod tests {
         for (key, position) in [("c", 9), ("b", 8)] {
             records.defer_behind_held(
                 &RecordKey::new(key),
-                Rank::new(2),
-                Payload::default(),
+                Version::new(Rank::new(2), Payload::default(), None),
                 Position::new(position),
             );
         }

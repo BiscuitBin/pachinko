@@ -57,12 +57,14 @@
 //! ([`ConsumerId`]), which pocket and key a record has
 //! ([`PocketKey`], [`RecordKey`], checked by [`validate_record_name`] and
 //! [`validate_pocket_key`] against [`MAX_RECORD_NAME_BYTES`], reporting
-//! [`RecordNameError`]), its [`Rank`] and [`Payload`], a held record as
-//! a batch carries it ([`HeldRecord`]), and as the lease read shows it, with its
-//! [`Mark`] ([`MarkedRecord`]). [`Config`] is the specification's
-//! `config` block: five values a deployment sets, with the specification's
-//! defaults, checked once at start against `StartDeployment`'s five bounds
-//! (shared with [`ConfigBuilder`]).
+//! [`RecordNameError`]), its [`Rank`], [`Payload`] and optional
+//! [`TraceContext`] (validated against [`MAX_TRACEPARENT_BYTES`] and
+//! [`MAX_TRACESTATE_BYTES`], reporting [`TraceContextError`]) grouped as a
+//! [`Version`], a held record as a batch carries it ([`HeldRecord`]), and as
+//! the lease read shows it, with its [`Mark`] ([`MarkedRecord`]). [`Config`]
+//! is the specification's `config` block: five values a deployment sets, with
+//! the specification's defaults, checked once at start against
+//! `StartDeployment`'s five bounds (shared with [`ConfigBuilder`]).
 //!
 //! `Queue` is plain data with `&mut self` methods, and it has one owner. Whoever
 //! owns it applies one operation at a time, so a lapse, which [`Queue::tick`]
@@ -79,7 +81,7 @@
 //! use libpachinko::records::MemoryRecords;
 //! use libpachinko::{
 //!     Config, ConsumerId, Payload, PocketFate, PocketKey, Publication, PublishOutcome,
-//!     PullOutcome, Queue, Rank, RecordKey, Timestamp,
+//!     PullOutcome, Queue, Rank, RecordKey, Timestamp, Version,
 //! };
 //!
 //! let config = Config::default();
@@ -88,8 +90,8 @@
 //!     Queue::new(config, FakeClock::default(), CountingLeaseIds::default()).unwrap();
 //! let consumer = ConsumerId::new("c");
 //! let pocket = PocketKey::new("orders");
-//! let publication =
-//!     Publication::new(pocket.clone(), RecordKey::new("o-1"), Rank::new(1), Payload::default());
+//! let version = Version::new(Rank::new(1), Payload::default(), None);
+//! let publication = Publication::new(pocket.clone(), RecordKey::new("o-1"), version);
 //! assert_eq!(queue.publish(publication), Ok(PublishOutcome::Created));
 //! let Ok(PullOutcome::Batch { lease, pocket_key, records, .. }) = queue.pull(&consumer, 10) else { panic!() };
 //! assert_eq!(pocket_key, pocket);
@@ -138,6 +140,7 @@ mod error;
 mod ids;
 mod queue;
 mod timestamp;
+mod trace_context;
 
 pub mod clock;
 pub mod lease_ids;
@@ -155,7 +158,7 @@ pub use crate::error::{
 };
 pub use crate::ids::{
     ConsumerId, HeldRecord, LeaseId, MAX_RECORD_NAME_BYTES, Mark, MarkedRecord, ParseLeaseIdError,
-    Payload, PocketKey, Rank, RecordKey, RecordNameError, validate_pocket_key,
+    Payload, PocketKey, Rank, RecordKey, RecordNameError, Version, validate_pocket_key,
     validate_record_name,
 };
 pub use crate::queue::{
@@ -163,6 +166,9 @@ pub use crate::queue::{
     TickReport,
 };
 pub use crate::timestamp::Timestamp;
+pub use crate::trace_context::{
+    MAX_TRACEPARENT_BYTES, MAX_TRACESTATE_BYTES, TraceContext, TraceContextError,
+};
 
 /// The version of this crate, as its manifest states it.
 ///

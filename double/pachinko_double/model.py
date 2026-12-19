@@ -19,7 +19,7 @@ payloads are `bytes` (N02); ranks are signed 64-bit integers (`-2^63` to
 positions are unbounded `int` (N03).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 type Timestamp = int
@@ -32,6 +32,14 @@ HOUR: Duration = 60 * MINUTE
 
 MIN_RANK: int = -(2**63)
 MAX_RANK: int = 2**63 - 1
+
+
+@dataclass(frozen=True)
+class TraceContext:
+    """Optional per-version trace context carried verbatim beside payload bytes (decision 0033)."""
+
+    traceparent: str
+    tracestate: str | None = None
 
 
 def is_whole_int(value: object) -> bool:
@@ -146,7 +154,9 @@ class Record:
     """One record key's slot in a pocket.
 
     `held_rank`, `held_payload` and `mark` are present exactly while the record
-    is held; `nacked_at` and `deferred_position` may be present only then.
+    is held; `held_trace_context`, `nacked_at` and `deferred_position` may be
+    present only then. `trace_context` and `held_trace_context` are required
+    keyword-only fields so callers never drop context silently.
     """
 
     pocket: str
@@ -160,11 +170,14 @@ class Record:
     mark: Mark | None = None
     nacked_at: Timestamp | None = None
     deferred_position: int | None = None
+    trace_context: TraceContext | None = field(kw_only=True)
+    held_trace_context: TraceContext | None = field(kw_only=True)
 
     def __post_init__(self) -> None:
         held_only = {
             "held_rank": self.held_rank,
             "held_payload": self.held_payload,
+            "held_trace_context": self.held_trace_context,
             "mark": self.mark,
             "nacked_at": self.nacked_at,
             "deferred_position": self.deferred_position,
@@ -188,6 +201,7 @@ class SupersededRecord:
     reason: ShedReason
     shed_at: Timestamp
     expires_at: Timestamp
+    trace_context: TraceContext | None = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -199,6 +213,7 @@ class DeadLetter:
     nacked_by: str
     nacked_at: Timestamp
     expires_at: Timestamp
+    trace_context: TraceContext | None = field(kw_only=True)
 
 
 @dataclass(frozen=True)

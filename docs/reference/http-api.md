@@ -13,9 +13,12 @@ requires: []
 exposes so far. The behaviour behind each route is the specification's; the wire shape
 was chosen in [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) and
 amended by [decision 0025](../decisions/0025-caller-contract.md),
-[decision 0027](../decisions/0027-no-joining.md) and
-[decision 0030](../decisions/0030-record-names-and-put-route.md), and this page owns it.
-Bodies are JSON, payloads are base64 (the standard alphabet, with padding), and single
+[decision 0027](../decisions/0027-no-joining.md),
+[decision 0030](../decisions/0030-record-names-and-put-route.md) and
+[decision 0033](../decisions/0033-distributed-tracing-context-propagation.md), and this page owns it.
+Bodies are JSON, payloads are base64 (the standard alphabet, with padding), optional
+per-version trace origins travel in a JSON `trace_context` object
+([Trace context](#trace-context)), and single
 publishes address records in the path with literal `/` separators and per-segment
 percent-encoding. There is no authentication, TLS
 or rate limiting; [Security model](../explanation/security-model.md) says what that
@@ -25,8 +28,8 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 
 | Method and path | Body | Surface action | Replies |
 | --- | --- | --- | --- |
-| `PUT /records/{*name}` | `{"rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` ([Record names](#record-names)) |
-| `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
+| `PUT /records/{*name}` | `{"rank": 1, "payload": "aGVsbG8="}` (optional `trace_context`) | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` ([Record names](#record-names), [Trace context](#trace-context)) |
+| `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` (optional `trace_context` per row) | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
 | `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`, or 200 `{"outcome": "nothing_claimed"}`; 400 `bad_request` |
 | `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer id holds none |
 | `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "pocket_key": "tenant-a", "record_key": "k1"}` | `Ack` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
@@ -83,7 +86,10 @@ A batch is:
  "expires_at": 1762501066784, "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}
 ```
 
-Its records are the ones this pull handed out, oldest first. A lease is:
+Its records are the ones this pull handed out, oldest first. When a record version carries
+a `trace_context`, its record object includes `"trace_context": {"traceparent": "..."}`
+(with `"tracestate"` included only when present, never `null`); when absent,
+`"trace_context"` is omitted. A lease is:
 
 ```json
 {"lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800", "pocket_key": "tenant-a",
@@ -91,8 +97,9 @@ Its records are the ones this pull handed out, oldest first. A lease is:
  "records": [{"record_key": "k1", "rank": 1, "payload": "aGVsbG8=", "mark": "acked"}]}
 ```
 
-Its records are every record the lease holds, smallest position first, at the rank and
-payload each was handed out with, and each carries its `mark`: `unsettled`, `acked` or
+Its records are every record the lease holds (uncapped by `--max-pull-batch`), smallest
+position first, at the rank, payload and optional `trace_context` each was handed out
+with, and each carries its `mark`: `unsettled`, `acked` or
 `nacked`. Only the lease read shows the mark; a batch's records have none. `expires_at`
 is milliseconds since the Unix epoch. `lease_id` is a 36-character hyphenated lower-case
 RFC 9562 version 7 UUID (`8-4-4-4-12`), strictly rising across claims, carried on
@@ -246,11 +253,12 @@ each segment while keeping `/` separators literal.
 Single `PUT /records/{*name}` runs its checks in this order before reaching the owner:
 
 1. `--max-body-bytes` -> 413 `body_too_large`
-2. `Content-Type`, JSON object shape, unknown fields, and `rank` (`RankOutOfRange`) -> 400 `bad_request`
+2. `Content-Type`, JSON object shape (including nested `trace_context` object shape, missing or non-string `traceparent`, explicit `"tracestate": null`, unknown or duplicate fields), and `rank` (`RankOutOfRange`) -> 400 `bad_request`
 3. Raw URI path (`%2F`/`%2f`, percent-decoding, UTF-8, last-`/` split) and record-name rules (`InvalidRecordName`) -> 400 `bad_request`
 4. Base64 `payload` decoding -> 400 `bad_request`
 5. `--max-payload-bytes` -> 413 `payload_too_large` (naming `row 1`)
-6. Queue owner -> 200 `{"outcome": ...}` or 409 `equal_rank`
+6. `trace_context` decoded byte length and ASCII character bounds ([Trace context](#trace-context)) -> 400 `bad_request`
+7. Queue owner -> 200 `{"outcome": ...}` or 409 `equal_rank`
 
 `PUT /records/` (empty tail) is routed explicitly so it runs the body checks first (steps
 1–2) and then answers a structured JSON 400 `bad_request`. `PUT /records` (no trailing
@@ -288,29 +296,83 @@ owner finishes processing it after the handler times out):
 | Check | Refusal |
 | --- | --- |
 | The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
-| The content type is not JSON, the body is not the JSON object the route takes, a row is not a JSON object, a field is missing, unknown or wrongly typed, a row's `rank` is outside signed 64-bit range or not written as a plain integer, or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path), or saying that `records` is empty |
+| The content type is not JSON, the body is not the JSON object the route takes, a row is not a JSON object, a required field is missing, a field is unknown, duplicated or wrongly typed, `trace_context` is neither an object nor `null` or breaks these rules inside (an explicit `"tracestate": null` included), a row's `rank` is outside signed 64-bit range or not written as a plain integer, or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path), or saying that `records` is empty |
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
 | A row's `(pocket_key, record_key)` breaks the record-name rules (`InvalidRecordName`), the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row (`row N`) |
+| A row's `trace_context` breaks the decoded byte length or ASCII character bounds, the first such row | 400 `bad_request`, naming the row (`row N:`) |
 
-JSON deserialization errors met while decoding a row (such as a non-object row or an
-unknown, missing or wrongly typed field in a row) name the row using serde's 0-based path
-(`records[n]`), while a syntax error between rows (such as a trailing comma) names
-`records` alone, and the route's own checks (record names, base64 decoding and payload
-size) count rows from 1 (`row 1`, `row 2`). Every row is checked for valid record names
-before any row's base64 is decoded, and every row is checked for base64 before any row's
-size is checked. An empty `records` is refused because a batch carries at least one row:
-a request that publishes nothing is answered as malformed, not with 200 and no outcomes.
-No other check depends on a first row.
+JSON deserialization errors met while decoding a row (such as a non-object row, a
+malformed `trace_context` object, or an unknown, duplicate, missing or wrongly typed
+field in a row) name the row using serde's 0-based path (`records[n]`), while a syntax
+error between rows (such as a trailing comma) names `records` alone, and the route's own
+checks (record names, base64 decoding, payload size and `trace_context` bounds) count
+rows from 1 (`row 1`, `row 2`). Each check runs across every row before the next check
+starts: record names, then base64 decoding, then payload size, and finally `trace_context`
+bounds, so an earlier check on a later row always wins over a later check on an earlier
+row, and within one check the first failing row is named. An empty `records` is refused
+because a batch carries at least one row: a request that publishes nothing is answered as
+malformed, not with 200 and no outcomes. No other check depends on a first row.
 
 The three caps are not chosen to fit together, and the body cap is the outer bound. A
 1,000-row batch, the `--max-batch-rows` default, fits under the 16 MiB `--max-body-bytes`
 default only when its base64 payloads average under about 16 KiB; a full batch of 1 MiB
-payloads would be about 1.3 GiB and is refused as `body_too_large`. The load check
-guarantees only that one maximum payload with the shortest valid names (`"a"`, `"k"`)
-fits in a one-row batch or a single `PUT`
+payloads would be about 1.3 GiB and is refused as `body_too_large`. Optional
+`trace_context` fields sit outside `--max-payload-bytes` and count toward
+`--max-body-bytes`. The load check guarantees only that one maximum payload with the
+shortest valid names (`"a"`, `"k"`) and no `trace_context` fits in a one-row batch or a
+single `PUT`
 ([Configuration](configuration.md#service-flags)).
+
+## Trace context
+
+Both `PUT /records/{*name}` and each row of `POST /records` accept an optional JSON
+`trace_context` field carrying that version's distributed trace origin
+([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)):
+
+```json
+{"rank": 1, "payload": "aGVsbG8=",
+ "trace_context": {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                   "tracestate": "rojo=00f067aa0ba902b7"}}
+```
+
+- **Shape.** Omitting `trace_context` or sending `"trace_context": null` means no trace
+  context. When non-null, `trace_context` must be a JSON object with a required string
+  `traceparent` and an optional string `tracestate`. A non-object (including a JSON
+  array), a missing or non-string `traceparent`, an explicit `"tracestate": null`, or any
+  unknown or duplicate key is refused at deserialization with 400 `bad_request` (naming
+  `records[n]` in a batch) before any row applies.
+- **Bounds and verbatim carry-through.** Bounds count decoded string bytes, not JSON
+  escape spelling, and run after `413 payload_too_large` as fixed library constants with
+  no CLI flag:
+  - `traceparent`: 1 to 128 decoded bytes (`MAX_TRACEPARENT_BYTES`) of printable ASCII
+    (`0x20`–`0x7E`, space included, no horizontal tab).
+  - `tracestate`: when present, 0 to 512 decoded bytes (`MAX_TRACESTATE_BYTES`) of
+    printable ASCII (`0x20`–`0x7E`) and horizontal tab (`0x09`); the empty string `""` is
+    accepted.
+  - W3C Trace Context syntax is not parsed, no 32-member `tracestate` cap applies, and
+    values are stored and returned byte for byte without normalization or truncation.
+- **Replies and HTTP headers.** `POST /consumers/{consumer_id}/pull` and uncapped
+  `GET /consumers/{consumer_id}/lease` include `"trace_context"` on each record that
+  carries one and omit it when absent. Inside a returned `trace_context` object, an absent
+  `tracestate` is omitted, never `null`, so a returned `trace_context` object can be
+  re-published unchanged. Inbound HTTP `traceparent`, `tracestate` and `baggage` headers
+  (valid, invalid or duplicated) are ignored and never populate `trace_context`. Pachinko
+  emits no distributed trace spans of its own.
+- **Per-version lifecycle.** `trace_context` travels with its version's payload through
+  every rule: queued supersede, deferral behind a held version, stale arrival, requeue on
+  release or lapse, parked revival and dead-lettering. A winning publish without
+  `trace_context` carries none and never inherits a replaced or held version's context; an
+  `equal_rank` refusal leaves stored state unchanged and discards the incoming context.
+- **Consumer contract and batch-link policy.** Because pachinko checks only shape and
+  ASCII byte bounds, a carried value may fail W3C parsing in the consumer. A failed
+  extraction must yield no origin and must never fall back to the consumer's ambient span
+  (with an OpenTelemetry propagator, extract against an empty context). Consumers should
+  attach an extracted origin as a span link rather than a parent span. On a batch span,
+  clients merge two links only when the origin and per-row attributes are both identical,
+  cap links in order at the SDK's link limit and record total and dropped counts; a
+  record's own `process` span carries at most one origin link.
 
 ## `GET /readyz`
 
@@ -379,7 +441,7 @@ sevenfold once JSON-escaped, keeps a two-key reply within ~14.7 KiB):
 | `lease_not_yours` | 403 | A lease action names another consumer id's active lease (`LeaseActionRefusals`). |
 | `record_not_held` | 404 | An ack or nack, under the caller's own active lease, names a `(pocket_key, record_key)` pair the lease does not hold, including another pocket or malformed keys (`LeaseActionRefusals`). |
 | `mark_conflict` | 409 | An ack, under the caller's own active lease, names a held record (by its own pocket and record key) already nacked, or a nack one already acked (`LeaseActionRefusals`); the first mark stands. |
-| `bad_request` | 400 | The body or a batch row is not a JSON object, the body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer), a field is missing (such as `pocket_key` on `ack`/`nack`) or unknown, a record name breaks the [record-name rules](#record-names) (`InvalidRecordName`), a `PUT /records/{*name}` path carries raw `%2F`/`%2f`, a malformed percent escape, non-UTF-8 bytes or an empty tail (`PUT /records/`), a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
+| `bad_request` | 400 | The body or a batch row is not a JSON object, the body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer, or a malformed nested `trace_context` object), a field is missing (such as `pocket_key` on `ack`/`nack` or `traceparent` inside `trace_context`), unknown or duplicated, a record name breaks the [record-name rules](#record-names) (`InvalidRecordName`), a `PUT /records/{*name}` path carries raw `%2F`/`%2f`, a malformed percent escape, non-UTF-8 bytes or an empty tail (`PUT /records/`), a batch's `records` is empty, a payload is not base64, a `trace_context` breaks the [trace-context bounds](#trace-context), or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
 | `too_many_rows` | 413 | A batch carries more rows than `--max-batch-rows`. |
 | `payload_too_large` | 413 | A payload decodes to more bytes than `--max-payload-bytes`; the message names the row. |
 | `body_too_large` | 413 | The request body is longer than `--max-body-bytes`. |
@@ -388,7 +450,9 @@ sevenfold once JSON-escaped, keeps a two-key reply within ~14.7 KiB):
 
 ## Not exposed
 
-The superseded records and the dead letters are kept until they decay,
+Each superseded record and dead letter keeps its payload and optional `trace_context` for
+as long as the entry exists. Early reclamation under capacity pressure is specified
+(`NeverRefusedForCapacity`) but not yet built, so today entries end only when they decay:
 `--superseded-ttl-ms` after a record was shed and `--dead-letter-ttl-ms` after the lease
 that nacked it ended, on the first sweep after that. No route reads them: who reads them is the specification's second open question. A publish is never refused
 for want of room (the specification's `NeverRefusedForCapacity`): a service under load
@@ -400,6 +464,7 @@ A pull is never refused for want of a pocket.
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](../decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0025: The caller contract](../decisions/0025-caller-contract.md)
 - [Decision 0030: Slash-delimited record names, InvalidRecordName and PUT /records/{*name}](../decisions/0030-record-names-and-put-route.md)
+- [Decision 0033: Distributed tracing: carry per-version trace context untouched, no service spans](../decisions/0033-distributed-tracing-context-propagation.md)
 - [Configuration](configuration.md)
 - [Test and debug](../how-to/test-and-debug.md)
 - [Architecture](../explanation/architecture.md)

@@ -144,9 +144,9 @@ the queue from outside.
 | Surface | Holds |
 | --- | --- |
 | The crate root | `Queue`, its operations and the values they take and return: `Publication`, `PublishOutcome`, `PullOutcome`, `LeaseView`, `PocketFate`, `Lease`, `LeaseStatus`, `TickReport` |
-| The crate root | The names and values: `ConsumerId`, `PocketKey`, `RecordKey`, `MAX_RECORD_NAME_BYTES`, `validate_record_name`, `validate_pocket_key`, `Rank`, `Payload`, `HeldRecord`, `Mark`, `MarkedRecord`; `Timestamp`, milliseconds since the Unix epoch; `LeaseId`, a 128-bit UUIDv7 written as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`), and `ParseLeaseIdError` |
+| The crate root | The names and values: `ConsumerId`, `PocketKey`, `RecordKey`, `MAX_RECORD_NAME_BYTES`, `validate_record_name`, `validate_pocket_key`, `Rank`, `Payload`, `Version`, `TraceContext`, `MAX_TRACEPARENT_BYTES`, `MAX_TRACESTATE_BYTES`, `HeldRecord`, `Mark`, `MarkedRecord`; `Timestamp`, milliseconds since the Unix epoch; `LeaseId`, a 128-bit UUIDv7 written as a 36-character hyphenated lower-case UUID (`8-4-4-4-12`), and `ParseLeaseIdError` |
 | The crate root | `Config`, the specification's five values with its defaults, `Config::check`, and `ConfigBuilder` |
-| The crate root | One `thiserror` enum per operation: `PublishError`, `PullError`, `LeaseActionError`, `ConfigError` (`ConfigRefused(ConfigViolations)` reporting `ConfigBound`s in declared order); `RecordNameError`, which `validate_record_name` and `validate_pocket_key` return; and `LeaseIdError`, which `PullError::LeaseId` carries: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7` |
+| The crate root | One `thiserror` enum per operation: `PublishError`, `PullError`, `LeaseActionError`, `ConfigError` (`ConfigRefused(ConfigViolations)` reporting `ConfigBound`s in declared order); `RecordNameError`, which `validate_record_name` and `validate_pocket_key` return; `TraceContextError`, which `TraceContext::new` returns; and `LeaseIdError`, which `PullError::LeaseId` carries: `Exhausted`, `TimestampOutOfRange`, `NotAboveLast`, `NotUuidV7` |
 | The crate root | `version()` |
 | `clock` | The `Clock` trait; `FakeClock` |
 | `lease_ids` | The `LeaseIds` trait; `CountingLeaseIds`; `next_uuid_v7` |
@@ -156,9 +156,9 @@ the queue from outside.
 Each item has exactly one public path, and one `use libpachinko::{…}` names `Queue`,
 `Config` and every value an operation takes, returns or refuses with; the clock, the
 lease-id source and the store a queue is built over come from the seam modules. `lib.rs`
-re-exports the root's items from five private modules:
+re-exports the root's items from six private modules:
 `queue` holds `Queue` and the values of the first row; `ids` the names and values with
-`MAX_RECORD_NAME_BYTES`, `validate_record_name`, `validate_pocket_key`, `RecordNameError`, `HeldRecord`, `Mark`, `MarkedRecord`, `LeaseId` and `ParseLeaseIdError`; `timestamp` holds `Timestamp`; `config`
+`MAX_RECORD_NAME_BYTES`, `validate_record_name`, `validate_pocket_key`, `RecordNameError`, `Version`, `HeldRecord`, `Mark`, `MarkedRecord`, `LeaseId` and `ParseLeaseIdError`; `trace_context` holds `TraceContext`, `TraceContextError`, `MAX_TRACEPARENT_BYTES` and `MAX_TRACESTATE_BYTES` ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md), adding no effect trait and no service spans); `timestamp` holds `Timestamp`; `config`
 holds `Config` and `ConfigBuilder`; and `error` the error enums beside `ConfigBound` and `ConfigViolations`. `LeaseId` sits in `ids` rather than in a
 module of its own because gate 7 measures coupling for each top-level module: with a
 third value module `error` imported two modules, which made it less stable than `config`,
@@ -336,7 +336,10 @@ it builds a multi-thread tokio runtime and serves until SIGTERM or SIGINT.
   [HTTP API](../reference/http-api.md#shutdown) owns the shutdown's contract.
 - **The wire.** axum routes each request to one command and maps every refusal through
   one exhaustive table of codes; [HTTP API](../reference/http-api.md) owns the routes,
-  bodies and codes. `--request-timeout-ms` answers a request still running at
+  bodies and codes. Optional per-version `trace_context` travels in JSON bodies and
+  replies untouched without emitting service spans or reading HTTP trace headers
+  ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)).
+  `--request-timeout-ms` answers a request still running at
   the bound with 408 `request_timeout`, and `GET /readyz` reports whether the owner
   is serving. Each request is logged at `debug`, below the default `info`, which
   `--log-level` sets.
@@ -344,7 +347,8 @@ it builds a multi-thread tokio runtime and serves until SIGTERM or SIGINT.
 The tests sit in three places. Unit tests live in the modules: the flag parser, the
 clock, the lease ids, the owner's ordering, skipping, back-pressure and exhaustion, the
 tick lane under a command backlog and the ticker's ends, the error map with one test per code, and the task scope's panic, stop and cut paths.
-`tests/http.rs`, `tests/batch_publish.rs` and `tests/record_names.rs` start `serve`
+`tests/http.rs`, `tests/batch_publish.rs`, `tests/record_names.rs` and
+`tests/trace_context.rs` start `serve`
 in-process on port 0 and drive every route with a blocking client. `tests/binary.rs` runs
 the built binary: its version line, a usage error, and `serve` answering `/healthz` and
 exiting 0 on SIGTERM and on SIGINT.
@@ -370,3 +374,4 @@ and cuts a GitHub Release, with `publish = false` kept
 - [Test and debug](../how-to/test-and-debug.md)
 - [API reference](../reference/api.md)
 - [HTTP API](../reference/http-api.md)
+- [Decision 0033: Distributed tracing: carry per-version trace context untouched, no service spans](../decisions/0033-distributed-tracing-context-propagation.md)

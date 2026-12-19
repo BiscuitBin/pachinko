@@ -121,7 +121,11 @@ sequenceDiagram
 
 ## Usage
 
-The same scenario in code. It is illustrative; the tested examples live in rustdoc.
+The same scenario in code. Each published `Version` bundles a `Rank`, a `Payload`, and an
+optional `TraceContext` (`TraceContext::new` checks the fixed 128-byte `traceparent` and
+512-byte `tracestate` ASCII bounds without parsing W3C syntax) and travels untouched
+through pulls, lease views and shed entries. It is illustrative; the tested examples live
+in rustdoc.
 
 ```rust
 use libpachinko::clock::FakeClock;
@@ -129,7 +133,7 @@ use libpachinko::lease_ids::CountingLeaseIds;
 use libpachinko::records::MemoryRecords;
 use libpachinko::{
     Config, ConsumerId, Mark, Payload, PocketFate, PocketKey, Publication, PublishOutcome,
-    PullOutcome, Queue, Rank, RecordKey, Timestamp,
+    PullOutcome, Queue, Rank, RecordKey, Timestamp, Version,
 };
 
 let config = Config::default();
@@ -138,16 +142,22 @@ let clock = FakeClock::new(Timestamp::from_millis(0));
 let mut queue: Queue<MemoryRecords, _, _> =
     Queue::new(config, clock, CountingLeaseIds::default()).unwrap();
 let c = ConsumerId::new("c");
-let o1 = |rank| Publication::new(PocketKey::new("orders"), RecordKey::new("o-1"), Rank::new(rank), Payload::default());
+let o1 = |rank| {
+    Publication::new(
+        PocketKey::new("orders"),
+        RecordKey::new("o-1"),
+        Version::new(Rank::new(rank), Payload::default(), None),
+    )
+};
 assert_eq!(queue.publish(o1(1)), Ok(PublishOutcome::Created));
 assert_eq!(queue.publish(o1(2)), Ok(PublishOutcome::Superseded));
 let Ok(PullOutcome::Batch { lease, records, .. }) = queue.pull(&c, 10) else { panic!() };
-assert_eq!(records[0].rank, Rank::new(2));
+assert_eq!(records[0].version.rank, Rank::new(2));
 assert_eq!(queue.publish(o1(3)), Ok(PublishOutcome::Superseded));
 assert_eq!(queue.ack(&c, lease, &PocketKey::new("orders"), &RecordKey::new("o-1")), Ok(expected));
 let view = queue.lease_view(&c).unwrap();
 assert_eq!(view.lease_id, lease);
-assert_eq!((view.records[0].rank, view.records[0].mark), (Rank::new(2), Mark::Acked));
+assert_eq!((view.records[0].version.rank, view.records[0].mark), (Rank::new(2), Mark::Acked));
 assert_eq!(queue.release(&c, lease), Ok((PocketFate::Queued, lease)));
 ```
 

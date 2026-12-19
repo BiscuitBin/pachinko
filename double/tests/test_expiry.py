@@ -435,7 +435,7 @@ class ExpiryRulesTest(unittest.TestCase):
         self.assertEqual(
             (requeued.status, requeued.position), (RecordStatus.QUEUED, arrival), "queued at its arrival position"
         )
-        letter = DeadLetter("a", "a1", 1, b"a1", "c1", T0, at(TTL) + DEAD_LETTER_TTL)
+        letter = DeadLetter("a", "a1", 1, b"a1", "c1", T0, at(TTL) + DEAD_LETTER_TTL, trace_context=None)
         self.assertEqual(queue.snapshot().dead_letters, (letter,), "dead-lettered at the lapse")
         again = batch(queue, "c2", 10)
         self.assertEqual(again.pocket, "a")
@@ -578,7 +578,7 @@ class ParkedTest(unittest.TestCase):
         state = queue.snapshot()
         self.assertEqual(pocket_order(state), ["b"])
         self.assertEqual(state.next_position, before.next_position)
-        stale = SupersededRecord("a", "a1", 0, b"x", ShedReason.STALE, now, now + SUPERSEDED_TTL)
+        stale = SupersededRecord("a", "a1", 0, b"x", ShedReason.STALE, now, now + SUPERSEDED_TTL, trace_context=None)
         self.assertEqual(state.superseded, (stale,), "the arrival is recorded as stale")
         self.assertEqual(check(state), ())
 
@@ -1018,3 +1018,47 @@ class PartialTickTest(unittest.TestCase):
         self.assertEqual(after_reversed.pockets_keyed("a")[0].status, PocketStatus.LEASED)
         self.assertEqual(after_reversed.pockets_keyed("b")[0].status, PocketStatus.LEASED)
         self.assertEqual(len(after_reversed.superseded), 1)
+
+
+class TraceContextRedeliveryTest(unittest.TestCase):
+    # scenario: S125
+    def test_unsettled_trace_context_survives_release_lapse_and_parked_revival(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_a = TraceContext("00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01", "a=1")
+        ctx_other = TraceContext("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01", "other=1")
+        ctx_win = TraceContext("00-cccccccccccccccccccccccccccccccc-3333333333333333-01", "win=1")
+
+        # Release and lapse requeue unsettled with O_A intact.
+        queue, clock = short(max_consecutive_expiries=3)
+        queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+        lease_id = batch(queue, "c1", 10).lease
+        queue.release("c1", lease_id)
+        pulled = batch(queue, "c2", 10)
+        self.assertEqual(pulled.records[0].trace_context, ctx_a)
+        lapse(self, queue, clock)
+        requeued = record(queue, "pk", "k")
+        self.assertEqual((requeued.status, requeued.trace_context, requeued.held_trace_context), (RecordStatus.QUEUED, ctx_a, None))
+        self.assertEqual(batch(queue, "c3", 10).records[0].trace_context, ctx_a)
+
+        # Parking at threshold 1 then revival by another key keeps k's O_A.
+        queue, clock = short(max_consecutive_expiries=1)
+        queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+        batch(queue, "c1", 10)
+        lapse(self, queue, clock)
+        self.assertEqual(queue.snapshot().pockets_keyed("pk")[0].status, PocketStatus.PARKED)
+        queue.publish("pk", "other", 1, b"v-other", trace_context=ctx_other)
+        revived = batch(queue, "c2", 10)
+        self.assertEqual([(r.key, r.trace_context) for r in revived.records], [("k", ctx_a), ("other", ctx_other)])
+
+        # Parking at threshold 1 then revival by higher-ranked same-key publish (traced and untraced).
+        for label, winner_ctx in (("traced winner", ctx_win), ("untraced winner", None)):
+            with self.subTest(case=label):
+                queue, clock = short(max_consecutive_expiries=1)
+                queue.publish("pk", "k", 1, b"v1", trace_context=ctx_a)
+                batch(queue, "c1", 10)
+                lapse(self, queue, clock)
+                self.assertEqual(queue.snapshot().pockets_keyed("pk")[0].status, PocketStatus.PARKED)
+                self.assertIs(queue.publish("pk", "k", 2, b"v2", trace_context=winner_ctx), PublishOutcome.SUPERSEDED)
+                self.assertEqual(queue.snapshot().superseded[0].trace_context, ctx_a)
+                self.assertEqual(batch(queue, "c2", 10).records[0].trace_context, winner_ctx)

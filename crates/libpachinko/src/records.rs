@@ -17,7 +17,7 @@ mod memory;
 
 use std::fmt::Debug;
 
-use crate::ids::{HeldRecord, Mark, MarkedRecord, Payload, Rank, RecordKey};
+use crate::ids::{HeldRecord, Mark, MarkedRecord, RecordKey, Version};
 use crate::timestamp::Timestamp;
 
 pub use memory::MemoryRecords;
@@ -71,18 +71,18 @@ impl Position {
     }
 }
 
-/// A record's state. The held version, `held_rank` and `held_payload` in the
-/// specification, and the `mark`, `nacked_at` and `deferred_position` beside it,
-/// exist only while the record is held, so they live in the
-/// [`Held`](RecordStatus::Held) variant and nowhere else.
+/// A record's state. The held [`Version`] (`held_rank`, `held_payload` and
+/// optional trace context in the specification), and the `mark`, `nacked_at`
+/// and `deferred_position` beside it, exist only while the record is held, so
+/// they live in the [`Held`](RecordStatus::Held) variant and nowhere else.
 ///
 /// ```
 /// use libpachinko::records::RecordStatus;
-/// use libpachinko::{Mark, Payload, Rank};
+/// use libpachinko::{Mark, Payload, Rank, TraceContext, Version};
 ///
+/// let ctx = TraceContext::new("tp", None).unwrap();
 /// let held = RecordStatus::Held {
-///     rank: Rank::new(1),
-///     payload: Payload::default(),
+///     version: Version::new(Rank::new(1), Payload::default(), Some(ctx)),
 ///     mark: Mark::Unsettled,
 ///     nacked_at: None,
 ///     deferred_position: None,
@@ -96,10 +96,26 @@ pub enum RecordStatus {
     Queued,
     /// Handed out under the pocket's active lease.
     Held {
-        /// The `held_rank`: the rank of the version handed out.
-        rank: Rank,
-        /// The `held_payload`: the payload of the version handed out.
-        payload: Payload,
+        /// The held version (`held_rank`, `held_payload` and optional trace
+        /// context).
+        ///
+        /// ```
+        /// use libpachinko::records::RecordStatus;
+        /// use libpachinko::{Mark, Payload, Rank, TraceContext, Version};
+        ///
+        /// let ctx = TraceContext::new("tp", None).unwrap();
+        /// let status = RecordStatus::Held {
+        ///     version: Version::new(Rank::new(1), Payload::default(), Some(ctx.clone())),
+        ///     mark: Mark::Unsettled,
+        ///     nacked_at: None,
+        ///     deferred_position: None,
+        /// };
+        /// assert!(matches!(
+        ///     status,
+        ///     RecordStatus::Held { version, .. } if version.trace_context == Some(ctx)
+        /// ));
+        /// ```
+        version: Version,
         /// What the consumer has said of the held version under the lease.
         mark: Mark,
         /// When the nack that marked the record was processed; `Some` exactly when
@@ -118,9 +134,10 @@ pub enum RecordStatus {
 ///
 /// ```
 /// use libpachinko::records::EndedVersion;
-/// use libpachinko::{HeldRecord, Payload, Rank, RecordKey, Timestamp};
+/// use libpachinko::{HeldRecord, Payload, Rank, RecordKey, Timestamp, Version};
 ///
-/// let held = HeldRecord::new(RecordKey::new("k"), Rank::new(1), Payload::default());
+/// let version = Version::new(Rank::new(1), Payload::default(), None);
+/// let held = HeldRecord::new(RecordKey::new("k"), version);
 /// let letter = EndedVersion::DeadLettered { held: held.clone(), nacked_at: Timestamp::from_millis(3) };
 /// assert_ne!(letter, EndedVersion::Superseded(held));
 /// ```
@@ -138,31 +155,42 @@ pub enum EndedVersion {
     },
 }
 
-/// Every field of one record: its key, latest rank and payload, position and
-/// status.
+/// Every field of one record: its key, latest [`Version`], position and status.
 ///
 /// ```
 /// use libpachinko::records::{Position, RecordStatus, RecordView};
-/// use libpachinko::{Payload, Rank, RecordKey};
+/// use libpachinko::{Payload, Rank, RecordKey, Version};
 ///
+/// let version = Version::new(Rank::new(1), Payload::default(), None);
 /// let view = RecordView::new(
 ///     RecordKey::new("k"),
-///     Rank::new(1),
-///     Payload::default(),
+///     version.clone(),
 ///     Position::new(4),
 ///     RecordStatus::Queued,
 /// );
-/// assert_eq!(view.position, Position::new(4));
+/// assert_eq!((&view.version, view.position), (&version, Position::new(4)));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct RecordView {
     /// The record key.
     pub key: RecordKey,
-    /// The latest rank.
-    pub rank: Rank,
-    /// The latest payload.
-    pub payload: Payload,
+    /// The latest version (`rank`, `payload` and optional `trace_context`).
+    ///
+    /// ```
+    /// use libpachinko::records::{Position, RecordStatus, RecordView};
+    /// use libpachinko::{Payload, Rank, RecordKey, TraceContext, Version};
+    ///
+    /// let ctx = TraceContext::new("tp", None).unwrap();
+    /// let view = RecordView::new(
+    ///     RecordKey::new("k"),
+    ///     Version::new(Rank::new(1), Payload::default(), Some(ctx.clone())),
+    ///     Position::new(4),
+    ///     RecordStatus::Queued,
+    /// );
+    /// assert_eq!(view.version.trace_context, Some(ctx));
+    /// ```
+    pub version: Version,
     /// Where the record stands among its pocket's records.
     pub position: Position,
     /// Queued, or held with its held version and what goes with it.
@@ -174,29 +202,26 @@ impl RecordView {
     ///
     /// ```
     /// use libpachinko::records::{Position, RecordStatus, RecordView};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, Version};
     ///
     /// let view = RecordView::new(
     ///     RecordKey::new("k"),
-    ///     Rank::new(2),
-    ///     Payload::default(),
+    ///     Version::new(Rank::new(2), Payload::default(), None),
     ///     Position::new(0),
     ///     RecordStatus::Queued,
     /// );
-    /// assert_eq!(view.status, RecordStatus::Queued);
+    /// assert_eq!((view.version.rank.get(), view.status), (2, RecordStatus::Queued));
     /// ```
     #[must_use]
     pub const fn new(
         key: RecordKey,
-        rank: Rank,
-        payload: Payload,
+        version: Version,
         position: Position,
         status: RecordStatus,
     ) -> Self {
         Self {
             key,
-            rank,
-            payload,
+            version,
             position,
             status,
         }
@@ -217,10 +242,11 @@ impl RecordView {
 ///
 /// ```
 /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
-/// use libpachinko::{Payload, Rank, RecordKey};
+/// use libpachinko::{Payload, Rank, RecordKey, Version};
 ///
 /// let mut records = MemoryRecords::default();
-/// records.insert_queued(RecordKey::new("k"), Rank::new(1), Payload::default(), Position::new(0));
+/// let v = Version::new(Rank::new(1), Payload::default(), None);
+/// records.insert_queued(RecordKey::new("k"), v, Position::new(0));
 /// let batch: Vec<_> = records.hold_oldest(5).into_iter().collect();
 /// assert_eq!(batch.len(), 1);
 /// assert_eq!(records.held()[0].key, batch[0].key);
@@ -234,12 +260,12 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position, RecordStatus};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// let key = RecordKey::new("k");
     /// assert_eq!(records.lookup(&key), None);
-    /// records.insert_queued(key.clone(), Rank::new(3), Payload::default(), Position::new(0));
+    /// records.insert_queued(key.clone(), Version::new(Rank::new(3), Payload::default(), None), Position::new(0));
     /// assert_eq!(records.lookup(&key).map(|view| view.status), Some(RecordStatus::Queued));
     /// ```
     fn lookup(&self, key: &RecordKey) -> Option<RecordView>;
@@ -250,74 +276,70 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, TraceContext, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// let key = RecordKey::new("k");
-    /// records.insert_queued(key.clone(), Rank::new(1), Payload::default(), Position::new(0));
-    /// records.insert_queued(key.clone(), Rank::new(9), Payload::default(), Position::new(1));
+    /// let ctx = TraceContext::new("tp", None).unwrap();
+    /// records.insert_queued(key.clone(), Version::new(Rank::new(1), Payload::default(), Some(ctx.clone())), Position::new(0));
+    /// records.insert_queued(key.clone(), Version::new(Rank::new(9), Payload::default(), None), Position::new(1));
     /// assert_eq!(records.record_count(), 1);
-    /// assert_eq!(records.lookup(&key).map(|view| view.rank), Some(Rank::new(1)));
+    /// let view = records.lookup(&key).unwrap();
+    /// assert_eq!((view.version.rank, view.version.trace_context), (Rank::new(1), Some(ctx)));
     /// ```
-    fn insert_queued(&mut self, key: RecordKey, rank: Rank, payload: Payload, position: Position);
+    fn insert_queued(&mut self, key: RecordKey, version: Version, position: Position);
 
-    /// Replaces the key's latest rank and payload in place, leaving its position,
+    /// Replaces the key's latest [`Version`] in place, leaving its position,
     /// status and held version alone (`Supersede`), when no consumer holds that
     /// version: the record is queued, or held with a newer version deferred behind
-    /// the held one, which is then the loser. Returns the loser, or `None`, changing
-    /// nothing, when the key is absent or held with nothing deferred: a held version
-    /// is never shed here.
+    /// the held one, which is then the loser. Returns the full losing [`Version`],
+    /// or `None`, changing nothing, when the key is absent or held with nothing
+    /// deferred: a held version is never shed here.
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, TraceContext, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// let key = RecordKey::new("k");
-    /// records.insert_queued(key.clone(), Rank::new(1), Payload::from(b"a".as_slice()), Position::new(4));
-    /// let loser = records.supersede(&key, Rank::new(2), Payload::from(b"b".as_slice()));
-    /// assert_eq!(loser, Some((Rank::new(1), Payload::from(b"a".as_slice()))));
-    /// assert_eq!(records.lookup(&key).map(|view| view.position), Some(Position::new(4)));
+    /// let old = Version::new(Rank::new(1), Payload::from(b"a".as_slice()), Some(TraceContext::new("tp-a", None).unwrap()));
+    /// let new = Version::new(Rank::new(2), Payload::from(b"b".as_slice()), None);
+    /// records.insert_queued(key.clone(), old.clone(), Position::new(4));
+    /// let loser = records.supersede(&key, new.clone());
+    /// assert_eq!(loser, Some(old));
+    /// let view = records.lookup(&key).unwrap();
+    /// assert_eq!((view.position, view.version), (Position::new(4), new));
     /// ```
-    fn supersede(
-        &mut self,
-        key: &RecordKey,
-        rank: Rank,
-        payload: Payload,
-    ) -> Option<(Rank, Payload)>;
+    fn supersede(&mut self, key: &RecordKey, version: Version) -> Option<Version>;
 
-    /// Gives a held record with nothing deferred the latest rank and payload and
+    /// Gives a held record with nothing deferred the latest [`Version`] and
     /// stores `position` as its `deferred_position`, leaving its position, held
     /// version and mark alone (`DeferBehindHeldVersion`). In any other state it
     /// changes nothing.
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position, RecordStatus};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, TraceContext, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// let key = RecordKey::new("k");
-    /// records.insert_queued(key.clone(), Rank::new(1), Payload::default(), Position::new(0));
-    /// records.defer_behind_held(&key, Rank::new(2), Payload::default(), Position::new(1));
+    /// let v1 = Version::new(Rank::new(1), Payload::default(), Some(TraceContext::new("tp-1", None).unwrap()));
+    /// let v2 = Version::new(Rank::new(2), Payload::default(), Some(TraceContext::new("tp-2", None).unwrap()));
+    /// records.insert_queued(key.clone(), v1.clone(), Position::new(0));
+    /// records.defer_behind_held(&key, v2.clone(), Position::new(1));
     /// let view = records.lookup(&key).unwrap();
-    /// assert_eq!((view.rank, view.status), (Rank::new(1), RecordStatus::Queued));
+    /// assert_eq!((view.version, view.status), (v1.clone(), RecordStatus::Queued));
     /// records.hold_oldest(1);
-    /// records.defer_behind_held(&key, Rank::new(2), Payload::default(), Position::new(1));
+    /// records.defer_behind_held(&key, v2.clone(), Position::new(1));
     /// let view = records.lookup(&key).unwrap();
-    /// assert_eq!((view.rank, view.position), (Rank::new(2), Position::new(0)));
+    /// assert_eq!((view.version, view.position), (v2, Position::new(0)));
     /// assert!(matches!(
     ///     view.status,
-    ///     RecordStatus::Held { rank, deferred_position: Some(arrival), .. }
-    ///         if rank == Rank::new(1) && arrival == Position::new(1)
+    ///     RecordStatus::Held { version, deferred_position: Some(arrival), .. }
+    ///         if version == v1 && arrival == Position::new(1)
     /// ));
     /// ```
-    fn defer_behind_held(
-        &mut self,
-        key: &RecordKey,
-        rank: Rank,
-        payload: Payload,
-        position: Position,
-    );
+    fn defer_behind_held(&mut self, key: &RecordKey, version: Version, position: Position);
 
     /// Holds the `limit` queued records with the smallest positions, each at its
     /// latest version (`HoldRecord`), and returns them in that order: all of them
@@ -326,11 +348,12 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, Version};
     ///
     /// let mut records = MemoryRecords::default();
-    /// records.insert_queued(RecordKey::new("later"), Rank::new(1), Payload::default(), Position::new(7));
-    /// records.insert_queued(RecordKey::new("sooner"), Rank::new(1), Payload::default(), Position::new(3));
+    /// let v = Version::new(Rank::new(1), Payload::default(), None);
+    /// records.insert_queued(RecordKey::new("later"), v.clone(), Position::new(7));
+    /// records.insert_queued(RecordKey::new("sooner"), v, Position::new(3));
     /// assert!(records.hold_oldest(0).is_empty());
     /// assert_eq!(records.hold_oldest(1)[0].key.as_str(), "sooner");
     /// ```
@@ -344,11 +367,11 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position, RecordStatus};
-    /// use libpachinko::{Mark, Payload, Rank, RecordKey, Timestamp};
+    /// use libpachinko::{Mark, Payload, Rank, RecordKey, Timestamp, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// let key = RecordKey::new("k");
-    /// records.insert_queued(key.clone(), Rank::new(1), Payload::default(), Position::new(0));
+    /// records.insert_queued(key.clone(), Version::new(Rank::new(1), Payload::default(), None), Position::new(0));
     /// records.mark(&key, Mark::Nacked, Timestamp::from_millis(5));
     /// assert_eq!(records.lookup(&key).map(|view| view.status), Some(RecordStatus::Queued));
     /// records.hold_oldest(1);
@@ -372,16 +395,17 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     ///
     /// ```
     /// use libpachinko::records::{EndedVersion, MemoryRecords, PocketRecords, Position};
-    /// use libpachinko::{HeldRecord, Mark, Payload, Rank, RecordKey, Timestamp};
+    /// use libpachinko::{HeldRecord, Mark, Payload, Rank, RecordKey, Timestamp, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// assert!(records.end_lease().is_empty());
     /// let (kept, nacked) = (RecordKey::new("kept"), RecordKey::new("nacked"));
-    /// records.insert_queued(kept.clone(), Rank::new(1), Payload::default(), Position::new(0));
-    /// records.insert_queued(nacked.clone(), Rank::new(1), Payload::default(), Position::new(1));
+    /// let v = Version::new(Rank::new(1), Payload::default(), None);
+    /// records.insert_queued(kept.clone(), v.clone(), Position::new(0));
+    /// records.insert_queued(nacked.clone(), v.clone(), Position::new(1));
     /// records.hold_oldest(2);
     /// records.mark(&nacked, Mark::Nacked, Timestamp::from_millis(3));
-    /// let held = HeldRecord::new(nacked, Rank::new(1), Payload::default());
+    /// let held = HeldRecord::new(nacked, v);
     /// let letter = EndedVersion::DeadLettered { held, nacked_at: Timestamp::from_millis(3) };
     /// assert_eq!(records.end_lease(), vec![letter]);
     /// assert_eq!(records.record_count(), 1);
@@ -394,10 +418,10 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, Version};
     ///
     /// let mut records = MemoryRecords::default();
-    /// records.insert_queued(RecordKey::new("a"), Rank::new(1), Payload::default(), Position::new(0));
+    /// records.insert_queued(RecordKey::new("a"), Version::new(Rank::new(1), Payload::default(), None), Position::new(0));
     /// records.hold_oldest(1);
     /// assert_eq!(records.record_count(), 1);
     /// ```
@@ -408,14 +432,14 @@ pub trait PocketRecords: Clone + Debug + Default + Send + Sync + 'static {
     ///
     /// ```
     /// use libpachinko::records::{MemoryRecords, PocketRecords, Position};
-    /// use libpachinko::{Payload, Rank, RecordKey};
+    /// use libpachinko::{Payload, Rank, RecordKey, Version};
     ///
     /// let mut records = MemoryRecords::default();
     /// let key = RecordKey::new("a");
-    /// records.insert_queued(key.clone(), Rank::new(1), Payload::default(), Position::new(0));
+    /// records.insert_queued(key.clone(), Version::new(Rank::new(1), Payload::default(), None), Position::new(0));
     /// records.hold_oldest(1);
-    /// records.defer_behind_held(&key, Rank::new(2), Payload::default(), Position::new(1));
-    /// assert_eq!(records.held()[0].rank, Rank::new(1));
+    /// records.defer_behind_held(&key, Version::new(Rank::new(2), Payload::default(), None), Position::new(1));
+    /// assert_eq!(records.held()[0].version.rank, Rank::new(1));
     /// ```
     fn held(&self) -> Vec<MarkedRecord>;
 }

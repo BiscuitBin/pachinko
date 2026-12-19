@@ -13,7 +13,7 @@ use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
     ConsumerId, LeaseActionError, LeaseId, LeaseStatus, Mark, Payload, PocketFate, PocketKey,
     Publication, PublishError, PublishOutcome, PullOutcome, Queue, Rank, RecordKey, TickReport,
-    Timestamp,
+    Timestamp, Version,
 };
 
 use crate::counting::{Counting, recording};
@@ -481,8 +481,11 @@ fn a_version_deferred_behind_a_nacked_one_is_queued_at_its_arrival_position_by_t
     let batch = fixture.pull("c2", 10);
     assert_eq!(batch.pocket_key.as_str(), "a");
     assert_eq!(keys(&batch.records), ["a2", "a1"]);
-    assert_eq!(batch.records[1].rank, Rank::new(2));
-    assert_eq!(batch.records[1].payload, Payload::from(&b"newer"[..]));
+    assert_eq!(batch.records[1].version.rank, Rank::new(2));
+    assert_eq!(
+        batch.records[1].version.payload,
+        Payload::from(&b"newer"[..])
+    );
 }
 
 /// Pocket `a` with three records, lapsed once.
@@ -784,8 +787,7 @@ fn a_tick_examines_only_what_is_due() {
         let publication = Publication::new(
             PocketKey::new(format!("p{pocket:03}")),
             RecordKey::new(format!("r{pocket:03}")),
-            Rank::new(rank),
-            Payload::default(),
+            Version::new(Rank::new(rank), Payload::default(), None),
         );
         queue.publish(publication).unwrap();
     };

@@ -529,7 +529,7 @@ mod tests {
     use libpachinko::records::MemoryRecords;
     use libpachinko::{
         Config, ConsumerId, LeaseId, LeaseIdError, Payload, PocketKey, Publication, PublishError,
-        PublishOutcome, PullError, PullOutcome, Queue, Rank, RecordKey, Timestamp,
+        PublishOutcome, PullError, PullOutcome, Queue, Rank, RecordKey, Timestamp, Version,
     };
     use tokio::sync::mpsc::error::TrySendError;
     use tokio::sync::{mpsc, oneshot, watch};
@@ -556,8 +556,7 @@ mod tests {
         Publication::new(
             PocketKey::new(pocket),
             RecordKey::new("k"),
-            Rank::new(1),
-            Payload::from(&b"x"[..]),
+            Version::new(Rank::new(1), Payload::from(&b"x"[..]), None),
         )
     }
 
@@ -868,8 +867,7 @@ mod tests {
         Publication::new(
             PocketKey::new(pocket),
             RecordKey::new(key),
-            Rank::new(rank),
-            Payload::from(&b"x"[..]),
+            Version::new(Rank::new(rank), Payload::from(&b"x"[..]), None),
         )
     }
 

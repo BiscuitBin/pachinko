@@ -15,7 +15,7 @@ use libpachinko::records::{MemoryRecords, Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
     LeaseActionError, LeaseId, LeaseIdError, Mark, Payload, PocketFate, PocketKey, Publication,
-    PublishOutcome, PullError, PullOutcome, Queue, Rank, RecordKey, Timestamp,
+    PublishOutcome, PullError, PullOutcome, Queue, Rank, RecordKey, Timestamp, Version,
 };
 
 use crate::fixture::{
@@ -246,7 +246,7 @@ fn a_release_with_only_an_acked_record_and_its_deferred_version_requeues_the_poc
     assert_eq!(fixture.pocket("pk").status, PocketStatus::Queued);
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank, record.position),
+        (record.status, record.version.rank, record.position),
         (RecordStatus::Queued, Rank::new(2), Position::new(2))
     );
     invariants::all(&fixture.snapshot());
@@ -326,7 +326,7 @@ fn a_consumer_that_re_claims_the_same_pocket_cannot_use_its_old_lease() {
     let new = fixture.pull("c1", 10);
     assert_ne!(new.lease, old);
     assert_eq!(new.pocket_key.as_str(), "pk");
-    assert_eq!(new.records[0].rank, Rank::new(2));
+    assert_eq!(new.records[0].version.rank, Rank::new(2));
     fixture.advance(5);
     let ended = LeaseActionError::LeaseNotActive(old);
     fixture.refused(&ended, |f| f.renew("c1", old));
@@ -389,7 +389,10 @@ fn the_consumer_view_exposes_only_the_active_lease_and_its_held_versions() {
     assert_eq!(view.expires_at, T0 + LEASE_TTL);
     assert_eq!(marked_keys(&view.records), ["k"], "only the held records");
     assert_eq!(
-        (view.records[0].rank, &view.records[0].payload),
+        (
+            view.records[0].version.rank,
+            &view.records[0].version.payload
+        ),
         (Rank::new(1), &Payload::from(b"v1".as_slice())),
         "the held version, not the latest"
     );
@@ -457,7 +460,7 @@ fn v3_deferred_behind_v1() -> (Fixture, LeaseId) {
     );
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank),
+        (record.status, record.version.rank),
         (
             held_as(1, "v1", Mark::Unsettled, None, Some(3)),
             Rank::new(3)
@@ -483,7 +486,7 @@ fn after_the_end(
     );
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank, record.position),
+        (record.status, record.version.rank, record.position),
         (
             RecordStatus::Queued,
             Rank::new(rank),
@@ -671,7 +674,11 @@ fn a_pocket_whose_records_were_all_acked_with_one_deferred_version_is_queued() {
             panic!("{ending:?}: only a2's newer version is left")
         };
         assert_eq!(
-            (record.key.as_str(), record.status.clone(), record.rank),
+            (
+                record.key.as_str(),
+                record.status.clone(),
+                record.version.rank
+            ),
             ("a2", RecordStatus::Queued, Rank::new(2)),
             "{ending:?}"
         );
@@ -762,8 +769,8 @@ fn at_an_expiry_limit_of_one_a_marked_version_with_a_deferred_one_parks_with_it_
                 (
                     r.key.as_str(),
                     r.status.clone(),
-                    r.rank.get(),
-                    text(&r.payload),
+                    r.version.rank.get(),
+                    text(&r.version.payload),
                 )
             })
             .collect();
@@ -879,8 +886,7 @@ fn publish_two_pockets<L: LeaseIds>(queue: &mut Queue<MemoryRecords, FakeClock, 
             .publish(Publication::new(
                 PocketKey::new(pk),
                 RecordKey::new("k"),
-                Rank::new(1),
-                Payload::default(),
+                Version::new(Rank::new(1), Payload::default(), None),
             ))
             .unwrap();
     }
@@ -1039,4 +1045,152 @@ fn a_lease_action_naming_an_id_never_issued_is_refused_as_not_active_and_changes
 #[test]
 fn every_pocket_fate_is_distinct() {
     assert_ne!(PocketFate::Queued, PocketFate::Idle);
+}
+
+fn check_parked_revival_trace_context(ctx_a: &libpachinko::TraceContext) {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_other = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("o=1"),
+    );
+    let ctx_win = trace_ctx(
+        "00-cccccccccccccccccccccccccccccccc-3333333333333333-01",
+        Some("w=1"),
+    );
+    let mut park_cfg = config();
+    park_cfg.lease_ttl = Duration::from_millis(10);
+    park_cfg.max_consecutive_expiries = 1;
+    let mut fixture = Fixture::with_config(park_cfg.clone());
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    fixture.pull("c1", 10);
+    fixture.advance(10);
+    fixture.tick();
+    assert_eq!(fixture.pocket("pk").status, PocketStatus::Parked);
+    fixture
+        .publish_version("pk", "other", version(1, "o", Some(ctx_other.clone())))
+        .unwrap();
+    let revived = fixture.pull("c2", 10);
+    let pairs: Vec<_> = revived
+        .records
+        .iter()
+        .map(|r| (r.key.as_str(), r.version.trace_context.clone()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("k", Some(ctx_a.clone())), ("other", Some(ctx_other))]
+    );
+
+    for winner_ctx in [Some(ctx_win), None] {
+        let mut fixture = Fixture::with_config(park_cfg.clone());
+        fixture
+            .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+            .unwrap();
+        fixture.pull("c1", 10);
+        fixture.advance(10);
+        fixture.tick();
+        assert_eq!(fixture.pocket("pk").status, PocketStatus::Parked);
+        assert_eq!(
+            fixture.publish_version("pk", "k", version(2, "v2", winner_ctx.clone())),
+            Ok(PublishOutcome::Superseded)
+        );
+        assert_eq!(
+            fixture.snapshot().superseded[0].version.trace_context,
+            Some(ctx_a.clone())
+        );
+        assert_eq!(
+            fixture.pull("c2", 10).records[0].version.trace_context,
+            winner_ctx
+        );
+        fixture.check();
+    }
+}
+
+// scenario: S125
+#[test]
+fn unsettled_trace_context_survives_release_lapse_and_parked_revival() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1"),
+    );
+    let mut cfg = config();
+    cfg.lease_ttl = Duration::from_millis(10);
+    let mut fixture = Fixture::with_config(cfg);
+    fixture
+        .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+        .unwrap();
+    let lease = fixture.pull("c1", 10).lease;
+    fixture.release("c1", lease).unwrap();
+    assert_eq!(
+        fixture.pull("c2", 10).records[0].version.trace_context,
+        Some(ctx_a.clone())
+    );
+    fixture.advance(10);
+    assert_eq!(fixture.tick().lapsed.len(), 1);
+    assert_eq!(
+        fixture.pull("c3", 10).records[0].version.trace_context,
+        Some(ctx_a.clone())
+    );
+    check_parked_revival_trace_context(&ctx_a);
+}
+
+// scenario: S126
+#[test]
+fn dead_letter_retains_trace_context_across_release_and_lapse() {
+    use crate::fixture::{trace_ctx, version};
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1\tv=2"),
+    );
+    let ctx_b = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("b=2"),
+    );
+    for by_release in [true, false] {
+        for with_deferred in [false, true] {
+            let mut fixture = Fixture::new();
+            fixture
+                .publish_version("pk", "k", version(1, "v1", Some(ctx_a.clone())))
+                .unwrap();
+            let lease = fixture.pull("c1", 10).lease;
+            if with_deferred {
+                fixture
+                    .publish_version("pk", "k", version(2, "v2", Some(ctx_b.clone())))
+                    .unwrap();
+            }
+            fixture.nack("c1", lease, "pk", "k").unwrap();
+            if by_release {
+                fixture.release("c1", lease).unwrap();
+            } else {
+                fixture.advance(2_000);
+                fixture.tick();
+            }
+            let snap = fixture.snapshot();
+            assert_eq!(snap.dead_letters.len(), 1);
+            assert_eq!(
+                snap.dead_letters[0].version.trace_context,
+                Some(ctx_a.clone())
+            );
+            if with_deferred {
+                assert_eq!(
+                    fixture.pull("c2", 10).records[0].version.trace_context,
+                    Some(ctx_b.clone())
+                );
+            } else {
+                assert_eq!(snap.pockets[0].records.len(), 0);
+            }
+            fixture.advance(6_999);
+            fixture.tick();
+            assert_eq!(fixture.snapshot().dead_letters, snap.dead_letters);
+            fixture.advance(1);
+            assert_eq!(fixture.tick().decayed_dead_letters, 1);
+            assert_eq!(fixture.snapshot().dead_letters, []);
+            fixture.check();
+        }
+    }
 }

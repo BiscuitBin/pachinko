@@ -25,7 +25,8 @@ use libpachinko::records::{PocketRecords, RecordStatus};
 use libpachinko::testing::{InspectRecords, PocketStatus, PocketView, Snapshot};
 use libpachinko::{
     Config, ConsumerId, Lease, LeaseActionError, LeaseId, Mark, Payload, PocketKey, Publication,
-    PublishError, PublishOutcome, PullOutcome, Queue, Rank, RecordKey, Timestamp,
+    PublishError, PublishOutcome, PullOutcome, Queue, Rank, RecordKey, Timestamp, TraceContext,
+    Version,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{Config as RunnerConfig, RngAlgorithm, TestRng, TestRunner};
@@ -98,6 +99,7 @@ pub(crate) enum PocketChoice {
 pub(crate) enum WalkStep {
     Publish {
         tag: u8,
+        trace: u8,
         pocket: u8,
         key: u8,
         rank: i64,
@@ -155,9 +157,11 @@ fn pocket_choice() -> impl Strategy<Value = PocketChoice> {
 
 fn step() -> impl Strategy<Value = WalkStep> {
     prop_oneof![
-        10 => (0..2_u8, 0..3_u8, 0..3_u8, 0..4_i64).prop_map(|(tag, pocket, key, rank)| {
-            WalkStep::Publish { tag, pocket, key, rank }
-        }),
+        10 => (0..2_u8, 0..3_u8, 0..3_u8, 0..3_u8, 0..4_i64).prop_map(
+            |(tag, trace, pocket, key, rank)| {
+                WalkStep::Publish { tag, trace, pocket, key, rank }
+            },
+        ),
         1 => (0..3_u8, 0..3_u8, 0..4_i64).prop_map(|(pocket, key, rank)| {
             WalkStep::PublishInvalid { pocket, key, rank }
         }),
@@ -321,7 +325,11 @@ fn publish_invalid<R: PocketRecords, C: Clock, L: LeaseIds>(
             RecordKey::new(INVALID_KEYS[usize::from(key)]),
         )
     };
-    let publication = Publication::new(pocket_key, record_key, Rank::new(rank), Payload::default());
+    let publication = Publication::new(
+        pocket_key,
+        record_key,
+        Version::new(Rank::new(rank), Payload::default(), None),
+    );
     let (now, ttl) = (turn.now, turn.config.superseded_ttl);
     let (expected, revived) = turn.expected.publish(&publication, now, ttl);
     let got = queue.publish(publication);
@@ -331,17 +339,29 @@ fn publish_invalid<R: PocketRecords, C: Clock, L: LeaseIds>(
     turn.reach(format!("publish {}", publish_label(&got)));
 }
 
+fn walk_trace(trace: u8, tag: &str, pocket: u8, key: u8, rank: i64) -> Option<TraceContext> {
+    let tp = format!("tp-{tag}-{pocket}-{key}-{rank}");
+    match trace {
+        0 => None,
+        1 => Some(TraceContext::new(tp, None).unwrap()),
+        _ => Some(TraceContext::new(tp, Some(format!("s={tag}{rank}"))).unwrap()),
+    }
+}
+
 fn publish<R: PocketRecords, C: Clock, L: LeaseIds>(
     queue: &mut Queue<R, C, L>,
     turn: &mut Turn<'_>,
-    (tag, pocket, key, rank): (u8, u8, u8, i64),
+    (tag, trace, pocket, key, rank): (u8, u8, u8, u8, i64),
 ) {
     let tag = PAYLOAD_TAGS[usize::from(tag)];
     let publication = Publication::new(
         PocketKey::new(POCKETS[usize::from(pocket)]),
         RecordKey::new(KEYS[usize::from(key)]),
-        Rank::new(rank),
-        Payload::from(format!("{tag}{pocket}{key}{rank}").into_bytes()),
+        Version::new(
+            Rank::new(rank),
+            Payload::from(format!("{tag}{pocket}{key}{rank}").into_bytes()),
+            walk_trace(trace, tag, pocket, key, rank),
+        ),
     );
     let pocket = find_pocket(&turn.pre, &publication.pocket_key);
     let parked = pocket.is_some_and(|p| p.status == PocketStatus::Parked);
@@ -349,7 +369,7 @@ fn publish<R: PocketRecords, C: Clock, L: LeaseIds>(
     let deferred = held.map(|(_, deferred)| deferred);
     let other_bytes = pocket
         .and_then(|p| p.records.iter().find(|r| r.key == publication.record_key))
-        .is_some_and(|stored| stored.payload != publication.payload);
+        .is_some_and(|stored| stored.version.payload != publication.version.payload);
     let (now, ttl) = (turn.now, turn.config.superseded_ttl);
     let (expected, revived) = turn.expected.publish(&publication, now, ttl);
     let got = queue.publish(publication);
@@ -638,11 +658,12 @@ fn run<R: InspectRecords, C: Clock, L: LeaseIds>(
     match step {
         WalkStep::Publish {
             tag,
+            trace,
             pocket,
             key,
             rank,
         } => {
-            publish(queue, &mut turn, (tag, pocket, key, rank));
+            publish(queue, &mut turn, (tag, trace, pocket, key, rank));
         }
         WalkStep::PublishInvalid { pocket, key, rank } => {
             publish_invalid(queue, &mut turn, (pocket, key, rank));

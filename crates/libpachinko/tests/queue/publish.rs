@@ -6,7 +6,7 @@
 use libpachinko::records::{Position, RecordStatus};
 use libpachinko::testing::{PocketStatus, ShedReason};
 use libpachinko::{
-    Mark, Payload, PocketKey, PublishError, PublishOutcome, Rank, RecordKey, Timestamp,
+    Mark, Payload, PocketKey, PublishError, PublishOutcome, Rank, RecordKey, Timestamp, Version,
 };
 
 use crate::fixture::{
@@ -20,7 +20,10 @@ const fn at(millis: u64) -> Timestamp {
 
 fn rank_and_payload(fixture: &Fixture, pocket: &str, key: &str) -> (i64, Vec<u8>) {
     let record = fixture.record(pocket, key);
-    (record.rank.get(), record.payload.into_bytes())
+    (
+        record.version.rank.get(),
+        record.version.payload.into_bytes(),
+    )
 }
 
 // scenario: S011
@@ -133,7 +136,7 @@ fn a_supersede_replaces_rank_and_payload_in_place_and_sheds_the_loser() {
     assert_eq!(shed.pocket_key.as_str(), "pk");
     assert_eq!(shed.key, RecordKey::new("a"));
     assert_eq!(
-        (shed.rank, shed.payload.clone()),
+        (shed.version.rank, shed.version.payload.clone()),
         (Rank::new(1), Payload::from(b"old".as_slice()))
     );
     assert_eq!(shed.reason, ShedReason::Superseded);
@@ -162,7 +165,7 @@ fn repeated_supersede_keeps_the_first_slot_and_sheds_every_loser() {
         .snapshot()
         .superseded
         .into_iter()
-        .map(|s| (s.rank.get(), s.payload.into_bytes()))
+        .map(|s| (s.version.rank.get(), s.version.payload.into_bytes()))
         .collect();
     assert_eq!(
         shed,
@@ -174,7 +177,7 @@ fn repeated_supersede_keeps_the_first_slot_and_sheds_every_loser() {
     );
     let batch = fixture.pull("c1", 10);
     assert_eq!(keys(&batch.records), ["a", "b"]);
-    assert_eq!(batch.records[0].rank, Rank::new(4));
+    assert_eq!(batch.records[0].version.rank, Rank::new(4));
 }
 
 // scenario: S016
@@ -197,8 +200,11 @@ fn a_stale_publish_is_shed_not_applied_and_not_an_error() {
     let [shed] = snapshot.superseded.as_slice() else {
         panic!("one shed entry")
     };
-    assert_eq!((shed.rank, shed.reason), (Rank::new(4), ShedReason::Stale));
-    assert_eq!(shed.payload, Payload::from(b"late".as_slice()));
+    assert_eq!(
+        (shed.version.rank, shed.reason),
+        (Rank::new(4), ShedReason::Stale)
+    );
+    assert_eq!(shed.version.payload, Payload::from(b"late".as_slice()));
     let now = T0.saturating_add_millis(3);
     assert_eq!((shed.shed_at, shed.expires_at), (now, now + SUPERSEDED_TTL));
 }
@@ -275,10 +281,13 @@ fn large_ranks_keep_full_precision_across_supersede_and_stale() {
         .snapshot()
         .superseded
         .iter()
-        .map(|s| s.rank.get())
+        .map(|s| s.version.rank.get())
         .collect();
     assert_eq!(shed, [i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX - 1]);
-    assert_eq!(fixture.pull("c1", 1).records[0].rank, Rank::new(i64::MAX));
+    assert_eq!(
+        fixture.pull("c1", 1).records[0].version.rank,
+        Rank::new(i64::MAX)
+    );
 }
 
 // scenario: S020
@@ -293,14 +302,16 @@ fn payload_bytes_and_keys_round_trip_unchanged() {
     let publication = libpachinko::Publication::new(
         PocketKey::new(pocket),
         RecordKey::new(key),
-        Rank::new(1),
-        Payload::new(every_byte.clone()),
+        Version::new(Rank::new(1), Payload::new(every_byte.clone()), None),
     );
     fixture.queue.publish(publication).unwrap();
     let batch = fixture.pull("c1", 1);
     assert_eq!(batch.pocket_key.as_str(), pocket);
     assert_eq!(batch.records[0].key.as_str(), key);
-    assert_eq!(batch.records[0].payload.clone().into_bytes(), every_byte);
+    assert_eq!(
+        batch.records[0].version.payload.clone().into_bytes(),
+        every_byte
+    );
     // No normalisation: case, whitespace, backslash and Unicode forms stay distinct.
     assert_eq!(
         fixture.publish("A/b", "k", 1, "u"),
@@ -497,7 +508,7 @@ fn the_publish_table_against_a_held_record(mark: Mark) {
     );
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank),
+        (record.status, record.version.rank),
         (deferred.clone(), Rank::new(3)),
         "{mark:?}: deferred behind the held version"
     );
@@ -554,7 +565,7 @@ fn equal_then_lower(fixture: &mut Fixture, mark: Mark, deferred: RecordStatus) {
     );
     let record = fixture.record("pk", "k");
     assert_eq!(
-        (record.status, record.rank, record.position),
+        (record.status, record.version.rank, record.position),
         (deferred, Rank::new(5), Position::new(1)),
         "{mark:?}: v5 keeps v3's arrival position"
     );
@@ -934,8 +945,7 @@ fn invalid_record_names_are_refused_without_changing_state_or_reading_the_clock(
         libpachinko::Publication::new(
             PocketKey::new(pocket),
             RecordKey::new(key),
-            Rank::new(rank),
-            Payload::from(b"v".as_slice()),
+            Version::new(Rank::new(rank), Payload::from(b"v".as_slice()), None),
         )
     };
     let max_pocket = "p".repeat(1_022);
@@ -968,4 +978,189 @@ fn invalid_record_names_are_refused_without_changing_state_or_reading_the_clock(
         assert_eq!(clock.reads(), reads_before, "({pocket:?}, {key:?})");
     }
     invariants::all(&queue.snapshot());
+}
+
+fn publish_traced(
+    fixture: &mut Fixture,
+    rank: i64,
+    payload: &str,
+    ctx: Option<libpachinko::TraceContext>,
+) -> PublishOutcome {
+    fixture
+        .publish_version("pk", "k", crate::fixture::version(rank, payload, ctx))
+        .unwrap()
+}
+
+// scenario: S119
+#[test]
+fn queued_supersede_replaces_trace_context_and_retains_losers_context() {
+    use crate::fixture::trace_ctx;
+
+    let old = trace_ctx(
+        "00-11111111111111111111111111111111-1111111111111111-01",
+        Some("old=1"),
+    );
+    let new = trace_ctx(
+        "00-22222222222222222222222222222222-2222222222222222-01",
+        Some("new=2"),
+    );
+    let mut fixture = Fixture::new();
+    assert_eq!(
+        publish_traced(&mut fixture, 1, "v1", Some(old.clone())),
+        PublishOutcome::Created
+    );
+    fixture.advance(5);
+    assert_eq!(
+        publish_traced(&mut fixture, 2, "v2", Some(new.clone())),
+        PublishOutcome::Superseded
+    );
+    assert_eq!(
+        fixture.record("pk", "k").version.trace_context,
+        Some(new.clone())
+    );
+    let snap = fixture.snapshot();
+    assert_eq!(snap.superseded.len(), 1);
+    assert_eq!(snap.superseded[0].version.trace_context, Some(old));
+    assert_eq!(snap.superseded[0].reason, ShedReason::Superseded);
+    assert_eq!(
+        fixture.pull("c1", 10).records[0].version.trace_context,
+        Some(new)
+    );
+    fixture.check();
+}
+
+fn check_untraced_deferred_winners(
+    ctx_a: &libpachinko::TraceContext,
+    ctx_b: &libpachinko::TraceContext,
+) {
+    // (b) Deferred replacement with None promotes None.
+    let mut fixture = Fixture::new();
+    publish_traced(&mut fixture, 1, "v1", Some(ctx_a.clone()));
+    let lease = fixture.pull("c1", 10).lease;
+    publish_traced(&mut fixture, 2, "v2", Some(ctx_b.clone()));
+    publish_traced(&mut fixture, 3, "v3", None);
+    assert_eq!(fixture.record("pk", "k").version.trace_context, None);
+    assert_eq!(
+        fixture.snapshot().superseded[0].version.trace_context,
+        Some(ctx_b.clone())
+    );
+    fixture.ack("c1", lease, "pk", "k").unwrap();
+    fixture.release("c1", lease).unwrap();
+    assert_eq!(
+        fixture.pull("c2", 10).records[0].version.trace_context,
+        None
+    );
+
+    // (c) First deferral with None behind traced held A keeps A and promotes None.
+    let mut fixture = Fixture::new();
+    publish_traced(&mut fixture, 1, "v1", Some(ctx_a.clone()));
+    let lease = fixture.pull("c1", 10).lease;
+    publish_traced(&mut fixture, 2, "v2", None);
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().records[0]
+            .version
+            .trace_context,
+        Some(ctx_a.clone())
+    );
+    assert_eq!(fixture.record("pk", "k").version.trace_context, None);
+    fixture.ack("c1", lease, "pk", "k").unwrap();
+    fixture.release("c1", lease).unwrap();
+    assert_eq!(
+        fixture.pull("c2", 10).records[0].version.trace_context,
+        None
+    );
+    fixture.check();
+}
+
+// scenario: S122
+#[test]
+fn untraced_winner_clears_trace_context_without_inheriting() {
+    use crate::fixture::trace_ctx;
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1"),
+    );
+    let ctx_b = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("b=2"),
+    );
+    // (a) Queued replacement clears context.
+    let mut fixture = Fixture::new();
+    publish_traced(&mut fixture, 1, "v1", Some(ctx_a.clone()));
+    assert_eq!(
+        publish_traced(&mut fixture, 2, "v2", None),
+        PublishOutcome::Superseded
+    );
+    assert_eq!(fixture.record("pk", "k").version.trace_context, None);
+    assert_eq!(
+        fixture.snapshot().superseded[0].version.trace_context,
+        Some(ctx_a.clone())
+    );
+    assert_eq!(
+        fixture.pull("c1", 10).records[0].version.trace_context,
+        None
+    );
+    check_untraced_deferred_winners(&ctx_a, &ctx_b);
+}
+
+// scenario: S123
+#[test]
+fn stale_publish_leaves_stored_trace_context_unchanged_and_sheds_its_own() {
+    use crate::fixture::trace_ctx;
+
+    let ctx_a = trace_ctx(
+        "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+        Some("a=1"),
+    );
+    let ctx_b = trace_ctx(
+        "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+        Some("b=2"),
+    );
+    let ctx_s1 = trace_ctx(
+        "00-11111111111111111111111111111111-9999999999999991-01",
+        Some("s=1"),
+    );
+    let ctx_s2 = trace_ctx(
+        "00-22222222222222222222222222222222-9999999999999992-01",
+        Some("s=2"),
+    );
+
+    let mut fixture = Fixture::new();
+    publish_traced(&mut fixture, 2, "v2", Some(ctx_a.clone()));
+    assert_eq!(
+        publish_traced(&mut fixture, 1, "stale1", Some(ctx_s1.clone())),
+        PublishOutcome::Stale
+    );
+    assert_eq!(
+        fixture.record("pk", "k").version.trace_context,
+        Some(ctx_a.clone())
+    );
+    fixture.pull("c1", 10);
+    publish_traced(&mut fixture, 4, "v4", Some(ctx_b.clone()));
+    assert_eq!(
+        publish_traced(&mut fixture, 2, "stale2", Some(ctx_s2.clone())),
+        PublishOutcome::Stale
+    );
+    assert_eq!(
+        fixture.lease_view("c1").unwrap().records[0]
+            .version
+            .trace_context,
+        Some(ctx_a)
+    );
+    assert_eq!(fixture.record("pk", "k").version.trace_context, Some(ctx_b));
+    let shed: Vec<_> = fixture
+        .snapshot()
+        .superseded
+        .into_iter()
+        .map(|s| (s.version.rank.get(), s.version.trace_context, s.reason))
+        .collect();
+    assert_eq!(
+        shed,
+        [
+            (1, Some(ctx_s1), ShedReason::Stale),
+            (2, Some(ctx_s2), ShedReason::Stale)
+        ]
+    );
+    fixture.check();
 }

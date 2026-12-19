@@ -3,18 +3,17 @@
 //! [`DeadLetter`] are the second kind: the queue keeps them in every build, and the
 //! `testing` module alone exports them.
 
-use crate::ids::{
-    ConsumerId, HeldRecord, LeaseId, MarkedRecord, Payload, PocketKey, Rank, RecordKey,
-};
+use crate::ids::{ConsumerId, HeldRecord, LeaseId, MarkedRecord, PocketKey, RecordKey, Version};
 use crate::timestamp::Timestamp;
 
-/// One publish: the pocket, the record key, its rank and its payload.
+/// One publish: the pocket, the record key and its [`Version`].
 ///
 /// ```
-/// use libpachinko::{Payload, PocketKey, Publication, Rank, RecordKey};
+/// use libpachinko::{Payload, PocketKey, Publication, Rank, RecordKey, Version};
 ///
-/// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
-/// assert_eq!(publication.rank, Rank::new(1));
+/// let version = Version::new(Rank::new(1), Payload::default(), None);
+/// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), version.clone());
+/// assert_eq!(publication.version, version);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -23,33 +22,38 @@ pub struct Publication {
     pub pocket_key: PocketKey,
     /// The record key.
     pub record_key: RecordKey,
-    /// The publisher's rank; higher wins.
-    pub rank: Rank,
-    /// The opaque bytes.
-    pub payload: Payload,
+    /// The published version (`rank`, `payload` and optional `trace_context`).
+    ///
+    /// ```
+    /// use libpachinko::{Payload, PocketKey, Publication, Rank, RecordKey, TraceContext, Version};
+    ///
+    /// let ctx = TraceContext::new("tp", None).unwrap();
+    /// let publication = Publication::new(
+    ///     PocketKey::new("pk"),
+    ///     RecordKey::new("rk"),
+    ///     Version::new(Rank::new(1), Payload::default(), Some(ctx.clone())),
+    /// );
+    /// assert_eq!(publication.version.trace_context, Some(ctx));
+    /// ```
+    pub version: Version,
 }
 
 impl Publication {
     /// A publication with these parts.
     ///
     /// ```
-    /// use libpachinko::{Payload, PocketKey, Publication, Rank, RecordKey};
+    /// use libpachinko::{Payload, PocketKey, Publication, Rank, RecordKey, Version};
     ///
-    /// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
-    /// assert_eq!(publication.pocket_key.as_str(), "pk");
+    /// let version = Version::new(Rank::new(1), Payload::default(), None);
+    /// let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), version);
+    /// assert_eq!((publication.pocket_key.as_str(), publication.version.rank.get()), ("pk", 1));
     /// ```
     #[must_use]
-    pub const fn new(
-        pocket_key: PocketKey,
-        record_key: RecordKey,
-        rank: Rank,
-        payload: Payload,
-    ) -> Self {
+    pub const fn new(pocket_key: PocketKey, record_key: RecordKey, version: Version) -> Self {
         Self {
             pocket_key,
             record_key,
-            rank,
-            payload,
+            version,
         }
     }
 }
@@ -109,8 +113,8 @@ pub enum PullOutcome {
 }
 
 /// The `Consuming` surface's `exposes` for one consumer's active lease: the lease
-/// id, pocket key, `expires_at` and the held records at their held rank and
-/// payload, each with its mark.
+/// id, pocket key, `expires_at` and the held records at their held [`Version`],
+/// each with its mark.
 ///
 /// ```
 /// use libpachinko::{LeaseId, LeaseView, PocketKey, Timestamp};
@@ -223,7 +227,7 @@ pub enum LeaseStatus {
 /// use libpachinko::{LeaseStatus, PullOutcome, Timestamp};
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, Version,
 /// # };
 /// let clock = FakeClock::new(Timestamp::from_millis(0));
 /// let mut config = Config::default();
@@ -231,7 +235,7 @@ pub enum LeaseStatus {
 /// # let ids = CountingLeaseIds::default();
 /// let mut queue: Queue<MemoryRecords, _, _> = Queue::new(config, clock.clone(), ids).unwrap();
 /// # let consumer = ConsumerId::new("c");
-/// # let publication = |rank| Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(rank), Payload::default());
+/// # let publication = |rank| Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(rank), Payload::default(), None));
 /// queue.publish(publication(1)).unwrap();
 /// let Ok(PullOutcome::Batch { lease: id, .. }) = queue.pull(&consumer, 1) else { panic!() };
 /// clock.advance(Duration::from_millis(10));
@@ -257,7 +261,7 @@ pub struct Lease {
     pub expires_at: Timestamp,
 }
 
-/// Why a payload became a superseded record.
+/// Why a version became a superseded record.
 ///
 /// ```
 /// # #[cfg(feature = "testing")] {
@@ -283,24 +287,25 @@ pub enum ShedReason {
     Stale,
 }
 
-/// A payload kept visible until it decays: the loser of a supersede, at the publish
-/// or at the lease's end, or a stale arrival (`EveryDropIsVisible`).
+/// A shed version kept visible for as long as the entry exists: the loser of a
+/// supersede, at the publish or at the lease's end, or a stale arrival
+/// (`EveryDropIsVisible`).
 ///
 /// ```
 /// # #[cfg(feature = "testing")] {
 /// use libpachinko::testing::ShedReason;
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+/// #     Config, Payload, PocketKey, Publication, Queue, Rank, RecordKey, TraceContext, Version,
 /// # };
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
 /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
-/// # let consumer = ConsumerId::new("c");
-/// # let publication = |rank| Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(rank), Payload::default());
-/// queue.publish(publication(2)).unwrap();
-/// queue.publish(publication(1)).unwrap();
+/// # let ctx = TraceContext::new("tp", None).unwrap();
+/// # let publication = |rank, tc| Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(rank), Payload::default(), tc));
+/// queue.publish(publication(2, None)).unwrap();
+/// queue.publish(publication(1, Some(ctx.clone()))).unwrap();
 /// let shed = &queue.snapshot().superseded[0];
-/// assert_eq!(shed.reason, ShedReason::Stale);
+/// assert_eq!((shed.reason, &shed.version.trace_context), (ShedReason::Stale, &Some(ctx)));
 /// assert!(shed.shed_at <= shed.expires_at);
 /// # }
 /// ```
@@ -318,10 +323,23 @@ pub struct SupersededRecord {
     pub pocket_key: PocketKey,
     /// The record key.
     pub key: RecordKey,
-    /// Its rank.
-    pub rank: Rank,
-    /// Its payload.
-    pub payload: Payload,
+    /// The shed version (`rank`, `payload` and optional `trace_context`).
+    ///
+    /// ```
+    /// # #[cfg(feature = "testing")] {
+    /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
+    /// # use libpachinko::{
+    /// #     Config, Payload, PocketKey, Publication, Queue, Rank, RecordKey, TraceContext, Version,
+    /// # };
+    /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
+    /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
+    /// let ctx = TraceContext::new("tp-old", Some(String::from("k=v"))).unwrap();
+    /// queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), Some(ctx.clone())))).unwrap();
+    /// queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(2), Payload::default(), None))).unwrap();
+    /// assert_eq!(queue.snapshot().superseded[0].version.trace_context, Some(ctx));
+    /// # }
+    /// ```
+    pub version: Version,
     /// Superseded or stale.
     pub reason: ShedReason,
     /// When it was shed: the publish, or the lease's end for a held version.
@@ -349,20 +367,21 @@ pub enum PocketFate {
     Idle,
 }
 
-/// A nacked payload, created when the lease it was nacked under ends, by release or
-/// lapse, and kept visible until it decays.
+/// A nacked version, created when the lease it was nacked under ends, by release
+/// or lapse, and kept visible for as long as the entry exists.
 ///
 /// ```
 /// # #[cfg(feature = "testing")] {
 /// use libpachinko::{PocketFate, PullOutcome, Timestamp};
 /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
 /// # use libpachinko::{
-/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey,
+/// #     Config, ConsumerId, Payload, PocketKey, Publication, Queue, Rank, RecordKey, TraceContext, Version,
 /// # };
 /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
 /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
 /// # let consumer = ConsumerId::new("c");
-/// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Rank::new(1), Payload::default());
+/// # let ctx = TraceContext::new("tp-dl", None).unwrap();
+/// # let publication = Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), Some(ctx.clone())));
 /// queue.publish(publication).unwrap();
 /// let Ok(PullOutcome::Batch { lease, pocket_key, .. }) = queue.pull(&consumer, 1) else { panic!() };
 /// let expected = Timestamp::from_millis(0) + queue.config().lease_ttl;
@@ -370,7 +389,7 @@ pub enum PocketFate {
 /// assert!(queue.snapshot().dead_letters.is_empty());
 /// assert_eq!(queue.release(&consumer, lease), Ok((PocketFate::Idle, lease)));
 /// let letter = &queue.snapshot().dead_letters[0];
-/// assert_eq!(letter.nacked_by, consumer);
+/// assert_eq!((&letter.nacked_by, &letter.version.trace_context), (&consumer, &Some(ctx)));
 /// assert!(letter.nacked_at <= letter.expires_at);
 /// assert_eq!(letter.expires_at, Timestamp::from_millis(0) + queue.config().dead_letter_ttl);
 /// # }
@@ -389,10 +408,27 @@ pub struct DeadLetter {
     pub pocket_key: PocketKey,
     /// The record key.
     pub key: RecordKey,
-    /// The held rank that was nacked.
-    pub rank: Rank,
-    /// The held payload that was nacked.
-    pub payload: Payload,
+    /// The held version that was nacked (`rank`, `payload` and optional
+    /// `trace_context`).
+    ///
+    /// ```
+    /// # #[cfg(feature = "testing")] {
+    /// # use libpachinko::{clock::FakeClock, lease_ids::CountingLeaseIds, records::MemoryRecords};
+    /// # use libpachinko::{
+    /// #     Config, ConsumerId, Payload, PocketKey, Publication, PullOutcome, Queue, Rank, RecordKey, TraceContext, Version,
+    /// # };
+    /// # let (clock, ids) = (FakeClock::default(), CountingLeaseIds::default());
+    /// # let mut queue: Queue<MemoryRecords, _, _> = Queue::new(Config::default(), clock, ids).unwrap();
+    /// # let consumer = ConsumerId::new("c");
+    /// let ctx = TraceContext::new("tp-nack", None).unwrap();
+    /// queue.publish(Publication::new(PocketKey::new("pk"), RecordKey::new("rk"), Version::new(Rank::new(1), Payload::default(), Some(ctx.clone())))).unwrap();
+    /// let Ok(PullOutcome::Batch { lease, pocket_key, .. }) = queue.pull(&consumer, 1) else { panic!() };
+    /// queue.nack(&consumer, lease, &pocket_key, &RecordKey::new("rk")).unwrap();
+    /// queue.release(&consumer, lease).unwrap();
+    /// assert_eq!(queue.snapshot().dead_letters[0].version.trace_context, Some(ctx));
+    /// # }
+    /// ```
+    pub version: Version,
     /// The consumer that nacked it.
     pub nacked_by: ConsumerId,
     /// When the nack that marked it was processed; a repeat nack keeps the first.

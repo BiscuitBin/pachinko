@@ -155,6 +155,7 @@ def _queued_again(record: Record) -> Record:
         status=RecordStatus.QUEUED,
         held_rank=None,
         held_payload=None,
+        held_trace_context=None,
         mark=None,
         nacked_at=None,
         deferred_position=None,
@@ -200,6 +201,7 @@ def _supersede_unsettled_held_version(view: "View", outcome: "Outcome", event: F
             reason=ShedReason.SUPERSEDED,
             shed_at=event.ended_at,
             expires_at=event.ended_at + view.config.superseded_ttl,
+            trace_context=record.held_trace_context,
         )
     )
     # The newer version is queued at the held version's position: a key
@@ -262,6 +264,7 @@ def _dead_letter_nacked_record(view: "View", outcome: "Outcome", event: Freed) -
             nacked_by=lease.consumer,
             nacked_at=record.nacked_at,
             expires_at=event.ended_at + view.config.dead_letter_ttl,
+            trace_context=record.held_trace_context,
         )
     )
     # ensures: not exists record
@@ -294,6 +297,7 @@ def _dead_letter_nacked_version_queue_deferred(view: "View", outcome: "Outcome",
             nacked_by=lease.consumer,
             nacked_at=record.nacked_at,
             expires_at=event.ended_at + view.config.dead_letter_ttl,
+            trace_context=record.held_trace_context,
         )
     )
     # The newer version is a new arrival and stands where it arrived.

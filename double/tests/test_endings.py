@@ -184,7 +184,7 @@ class EndingsTest(unittest.TestCase):
                 self.assertEqual(queue.snapshot().dead_letters, ())
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
-                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL)
+                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None)
                 self.assertEqual(state.dead_letters, (letter,))
                 self.assertEqual(state.superseded, ())
                 self.after_the_end(queue, ending, 3, arrival, ["early", "k"])
@@ -199,14 +199,16 @@ class EndingsTest(unittest.TestCase):
                 publish(queue, "pk", "between", 1, b"b")
                 clock.set(at(18))
                 publish(queue, "pk", "k", 5, b"v5")
-                v3 = SupersededRecord("pk", "k", 3, b"v3", ShedReason.SUPERSEDED, at(18), at(18) + SUPERSEDED_TTL)
+                v3 = SupersededRecord(
+                    "pk", "k", 3, b"v3", ShedReason.SUPERSEDED, at(18), at(18) + SUPERSEDED_TTL, trace_context=None
+                )
                 self.assertEqual(queue.snapshot().superseded, (v3,), "shed at once")
                 clock.set(at(20))
                 queue.nack("c1", lease_id, "pk", "k")
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
                 self.assertEqual(state.superseded, (v3,))
-                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL)
+                letter = DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None)
                 self.assertEqual(state.dead_letters, (letter,))
                 self.after_the_end(queue, ending, 5, arrival, ["early", "k", "between"])
         self.assert_both_endings_ran()
@@ -219,7 +221,9 @@ class EndingsTest(unittest.TestCase):
                 self.assertEqual(queue.snapshot().superseded, ())
                 ended = self.end(ending, queue, clock, lease_id, PocketFate.QUEUED)
                 state = queue.snapshot()
-                v1 = SupersededRecord("pk", "k", 1, b"v1", ShedReason.SUPERSEDED, ended, ended + SUPERSEDED_TTL)
+                v1 = SupersededRecord(
+                    "pk", "k", 1, b"v1", ShedReason.SUPERSEDED, ended, ended + SUPERSEDED_TTL, trace_context=None
+                )
                 self.assertEqual(state.superseded, (v1,), "shed at the end")
                 self.assertEqual(state.dead_letters, ())
                 self.after_the_end(queue, ending, 3, position, ["k", "early"])
@@ -241,7 +245,7 @@ class EndingsTest(unittest.TestCase):
                 self.assertEqual(
                     (found.status, found.consecutive_expiries, len(records)), (PocketStatus.IDLE, ending.count, 0)
                 )
-                letter = DeadLetter("a", "a2", 1, b"a2", "c1", at(20), ended + DEAD_LETTER_TTL)
+                letter = DeadLetter("a", "a2", 1, b"a2", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None)
                 self.assertEqual(queue.snapshot().dead_letters, (letter,))
                 self.assertEqual(pocket_order(queue.snapshot()), ["b"])
         self.assert_both_endings_ran()
@@ -288,8 +292,8 @@ class EndingsTest(unittest.TestCase):
         self.assertEqual((found.status, found.consecutive_expiries, len(records)), (PocketStatus.PARKED, 1, 0))
         expires_at = ended + DEAD_LETTER_TTL
         letters = (
-            DeadLetter("a", "a1", 1, b"a1", "c1", at(20), expires_at),
-            DeadLetter("a", "a2", 1, b"a2", "c1", at(20), expires_at),
+            DeadLetter("a", "a1", 1, b"a1", "c1", at(20), expires_at, trace_context=None),
+            DeadLetter("a", "a2", 1, b"a2", "c1", at(20), expires_at, trace_context=None),
         )
         self.assertEqual(queue.snapshot().dead_letters, letters)
 
@@ -329,7 +333,7 @@ class EndingsTest(unittest.TestCase):
                 state = queue.snapshot()
                 self.assertEqual(state.superseded, ())
                 letters = (
-                    (DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL),)
+                    (DeadLetter("pk", "k", 1, b"v1", "c1", at(20), ended + DEAD_LETTER_TTL, trace_context=None),)
                     if mark is Mark.NACKED
                     else ()
                 )
@@ -359,3 +363,65 @@ class ConsumerViewTest(unittest.TestCase):
         assert other is not None
         self.assertEqual(other.lease_id, other_lease_id)
         self.assertEqual([held.key for held in other.records], ["x"])
+
+
+class TraceContextRetentionTest(unittest.TestCase):
+    # scenario: S127
+    def test_shed_and_dead_letter_entries_retain_trace_context_until_decay(self) -> None:
+        from pachinko_double.model import TraceContext
+
+        ctx_queued = TraceContext("00-11111111111111111111111111111111-0000000000000001-01", "src=queued")
+        ctx_stale = TraceContext("00-22222222222222222222222222222222-0000000000000002-01", "src=stale")
+        ctx_def_b = TraceContext("00-33333333333333333333333333333333-0000000000000003-01", "src=deferred")
+        ctx_rel = TraceContext("00-44444444444444444444444444444444-0000000000000004-01", "src=unsettled-rel")
+        ctx_lap = TraceContext("00-55555555555555555555555555555555-0000000000000005-01", "src=unsettled-lap")
+        ctx_dl = TraceContext("00-66666666666666666666666666666666-0000000000000006-01", "src=dead-letter")
+
+        queue, clock = scenario_queue()
+        # Queued supersede & stale arrival.
+        queue.publish("s", "q", 1, b"q1", trace_context=ctx_queued)
+        queue.publish("s", "q", 2, b"q2", trace_context=None)
+        queue.publish("s", "q", 1, b"stale", trace_context=ctx_stale)
+
+        # Deferred supersede, unsettled-held supersede (release) and dead letter.
+        queue.publish("r", "rel", 1, b"rel1", trace_context=ctx_rel)
+        queue.publish("r", "dl", 1, b"dl1", trace_context=ctx_dl)
+        queue.publish("l", "lap", 1, b"lap1", trace_context=ctx_lap)
+        batch(queue, "c1", 10)  # claims s
+        lease_r = batch(queue, "c2", 10).lease  # claims r
+        batch(queue, "c3", 10)  # claims l
+        queue.publish("r", "rel", 2, b"rel2", trace_context=ctx_def_b)
+        queue.publish("r", "rel", 3, b"rel3", trace_context=None)
+        queue.nack("c2", lease_r, "r", "dl")
+        queue.release("c2", lease_r)
+
+        # Unsettled-held supersede by lapse.
+        queue.publish("l", "lap", 2, b"lap2", trace_context=None)
+        clock.advance(LEASE_TTL)
+        queue.tick()
+
+        state = queue.snapshot()
+        self.assertEqual(
+            [(s.key, s.reason, s.trace_context) for s in state.superseded],
+            [
+                ("q", ShedReason.SUPERSEDED, ctx_queued),
+                ("q", ShedReason.STALE, ctx_stale),
+                ("rel", ShedReason.SUPERSEDED, ctx_def_b),
+                ("rel", ShedReason.SUPERSEDED, ctx_rel),
+                ("lap", ShedReason.SUPERSEDED, ctx_lap),
+            ],
+        )
+        self.assertEqual([(d.key, d.trace_context) for d in state.dead_letters], [("dl", ctx_dl)])
+        for at_ms, shed_left, letters_left in (
+            (4_999, 5, 1),
+            (5_000, 1, 1),
+            (5_999, 1, 1),
+            (6_000, 0, 1),
+            (6_999, 0, 1),
+            (7_000, 0, 0),
+        ):
+            clock.set(T0 + at_ms)
+            queue.tick()
+            after = queue.snapshot()
+            self.assertEqual(after.superseded, state.superseded[5 - shed_left :])
+            self.assertEqual(after.dead_letters, state.dead_letters[1 - letters_left :])

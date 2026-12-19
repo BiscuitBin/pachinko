@@ -62,7 +62,12 @@ rank literal), which also covers the single `PUT`'s shorter envelope.
 The five specification values' defaults are the specification's, which decision 0019
 confirms; the request-shape limits' defaults are the comparables decision 0019's
 evidence lists. The log level comes from `--log-level`
-alone: `RUST_LOG` is ignored. The routes, the timeout and the shutdown window are in
+alone: `RUST_LOG` is ignored. The `trace_context` limits (`128` decoded bytes for
+`traceparent` and `512` decoded bytes for `tracestate`,
+[decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)) are fixed
+library constants (`MAX_TRACEPARENT_BYTES` and `MAX_TRACESTATE_BYTES`) with no CLI flag;
+trace context sits outside `--max-payload-bytes` and counts toward `--max-body-bytes`
+([HTTP API](http-api.md)). The routes, the timeout and the shutdown window are in
 [HTTP API](http-api.md).
 
 ## Environment
