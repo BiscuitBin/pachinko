@@ -72,8 +72,28 @@ pub enum TraceContextError {
     #[error("trace_context.traceparent is {bytes} bytes, exceeding the {max}-byte limit")]
     TraceparentTooLong {
         /// The supplied `traceparent` length in decoded UTF-8 bytes.
+        ///
+        /// ```
+        /// use libpachinko::{TraceContext, TraceContextError};
+        ///
+        /// let error = TraceContext::new("a".repeat(129), None).unwrap_err();
+        /// assert!(matches!(
+        ///     error,
+        ///     TraceContextError::TraceparentTooLong { bytes: 129, .. }
+        /// ));
+        /// ```
         bytes: usize,
         /// The maximum allowed length ([`MAX_TRACEPARENT_BYTES`]).
+        ///
+        /// ```
+        /// use libpachinko::{TraceContext, TraceContextError};
+        ///
+        /// let error = TraceContext::new("a".repeat(129), None).unwrap_err();
+        /// assert!(matches!(
+        ///     error,
+        ///     TraceContextError::TraceparentTooLong { max: 128, .. }
+        /// ));
+        /// ```
         max: usize,
     },
     /// `traceparent` contains a byte outside printable ASCII (`0x20..=0x7E`).
@@ -111,8 +131,28 @@ pub enum TraceContextError {
     #[error("trace_context.tracestate is {bytes} bytes, exceeding the {max}-byte limit")]
     TracestateTooLong {
         /// The supplied `tracestate` length in decoded UTF-8 bytes.
+        ///
+        /// ```
+        /// use libpachinko::{TraceContext, TraceContextError};
+        ///
+        /// let error = TraceContext::new("ok", Some("b".repeat(513))).unwrap_err();
+        /// assert!(matches!(
+        ///     error,
+        ///     TraceContextError::TracestateTooLong { bytes: 513, .. }
+        /// ));
+        /// ```
         bytes: usize,
         /// The maximum allowed length ([`MAX_TRACESTATE_BYTES`]).
+        ///
+        /// ```
+        /// use libpachinko::{TraceContext, TraceContextError};
+        ///
+        /// let error = TraceContext::new("ok", Some("b".repeat(513))).unwrap_err();
+        /// assert!(matches!(
+        ///     error,
+        ///     TraceContextError::TracestateTooLong { max: 512, .. }
+        /// ));
+        /// ```
         max: usize,
     },
     /// `tracestate` contains a byte outside printable ASCII (`0x20..=0x7E`) and

@@ -412,7 +412,16 @@ class TraceContextRetentionTest(unittest.TestCase):
             ],
         )
         self.assertEqual([(d.key, d.trace_context) for d in state.dead_letters], [("dl", ctx_dl)])
-        clock.advance(max(SUPERSEDED_TTL, DEAD_LETTER_TTL))
-        report = queue.tick()
-        self.assertEqual((report.decayed_superseded, report.decayed_dead_letters), (5, 1))
-        self.assertEqual((queue.snapshot().superseded, queue.snapshot().dead_letters), ((), ()))
+        for at_ms, shed_left, letters_left in (
+            (4_999, 5, 1),
+            (5_000, 1, 1),
+            (5_999, 1, 1),
+            (6_000, 0, 1),
+            (6_999, 0, 1),
+            (7_000, 0, 0),
+        ):
+            clock.set(T0 + at_ms)
+            queue.tick()
+            after = queue.snapshot()
+            self.assertEqual(after.superseded, state.superseded[5 - shed_left :])
+            self.assertEqual(after.dead_letters, state.dead_letters[1 - letters_left :])

@@ -1184,6 +1184,12 @@ fn dead_letter_retains_trace_context_across_release_and_lapse() {
             } else {
                 assert_eq!(snap.pockets[0].records.len(), 0);
             }
+            fixture.advance(6_999);
+            fixture.tick();
+            assert_eq!(fixture.snapshot().dead_letters, snap.dead_letters);
+            fixture.advance(1);
+            assert_eq!(fixture.tick().decayed_dead_letters, 1);
+            assert_eq!(fixture.snapshot().dead_letters, []);
             fixture.check();
         }
     }

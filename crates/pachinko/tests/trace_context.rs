@@ -62,6 +62,7 @@ impl Client {
     fn new(address: SocketAddr) -> Self {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .proxy(None)
             .timeout_global(Some(REQUEST_BOUND))
             .build()
             .into();
@@ -246,7 +247,7 @@ fn assert_round_trip_lease_view(client: &Client, ctx_full: &Value, ctx_min: &Val
     let (sl, view) = client.lease("c1");
     assert_eq!(sl, 200);
     let held = view["records"].as_array().unwrap();
-    assert_eq!(held.len(), 4);
+    assert_eq!(held.len(), 5);
     assert_eq!(trace_of(&held[0]), Some(ctx_full));
     assert_eq!(trace_of(&held[1]), Some(ctx_min));
     assert!(
@@ -258,6 +259,7 @@ fn assert_round_trip_lease_view(client: &Client, ctx_full: &Value, ctx_min: &Val
     );
     assert_eq!(trace_of(&held[2]), None);
     assert_eq!(trace_of(&held[3]), None);
+    assert_eq!(trace_of(&held[4]), Some(ctx_full));
 }
 
 fn finish_round_trip_pocket(client: &Client, lease: &str, k2_tc: &Value, ctx_min: &Value) {
@@ -267,7 +269,7 @@ fn finish_round_trip_pocket(client: &Client, lease: &str, k2_tc: &Value, ctx_min
     assert_eq!(trace_of(&repub_pull["records"][0]), Some(ctx_min));
 
     // Ack all records on pk and release: pocket idles.
-    for key in ["k1", "k2", "k3", "k4"] {
+    for key in ["k1", "k2", "k3", "k4", "k5"] {
         assert_eq!(client.ack("c1", lease, "pk", key).0, 200);
     }
     assert_eq!(
@@ -287,12 +289,13 @@ fn drive_round_trip(client: &Client) {
                 row_json("pk", "k2", 2, b"k2", Some(ctx_min.clone())),
                 row_json("pk", "k3", 3, b"k3", Some(Value::Null)),
                 row_json("pk", "k4", 4, b"k4", None),
+                row_json("pk", "k5", 5, b"k5", Some(ctx_full.clone())),
             ])
             .0,
         200
     );
 
-    // PullClaimsFrontPocket (k1), then PullWithinLease (k2..k4).
+    // PullClaimsFrontPocket (k1), then PullWithinLease (k2..k5).
     let (s1, p1) = client.pull("c1", 1);
     assert_eq!(s1, 200);
     let lease = lease_id_of(&p1);
@@ -308,8 +311,9 @@ fn drive_round_trip(client: &Client) {
     );
     assert_eq!(trace_of(&p2["records"][1]), None);
     assert_eq!(trace_of(&p2["records"][2]), None);
+    assert_eq!(trace_of(&p2["records"][3]), Some(&ctx_full));
 
-    // Lease read agrees byte-for-byte on all four held records.
+    // Lease read agrees byte-for-byte on all five held records.
     assert_round_trip_lease_view(client, &ctx_full, &ctx_min);
     finish_round_trip_pocket(client, &lease, k2_tc, &ctx_min);
 }
@@ -338,46 +342,102 @@ async fn trace_context_queued_supersede_returns_winning_context() {
     serve_while(&[], drive_queued_supersede).await;
 }
 
-fn drive_deferral_release(client: &Client, ctx_a: &Value, ctx_b: &Value) {
-    // Release path: defer then ack; lease read stays A, next pull promotes B.
-    assert_eq!(client.put("rel", "k", 1, Some(ctx_a.clone())).0, 200);
-    let lease = lease_id_of(&client.pull("c1", 10).1);
-    assert_eq!(client.put("rel", "k", 2, Some(ctx_b.clone())).0, 200);
-    assert_eq!(client.ack("c1", &lease, "rel", "k").0, 200);
-    assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(ctx_a));
-    assert_eq!(client.release("c1", &lease).0, 200);
-    let (_, promoted) = client.pull("c2", 10);
-    assert_eq!(promoted["records"][0]["rank"], json!(2));
-    assert_eq!(trace_of(&promoted["records"][0]), Some(ctx_b));
-    ack_and_release(client, "c2", &lease_id_of(&promoted), "rel", "k");
+const S120_CASES: [(&str, bool); 6] = [
+    ("unsettled", true),
+    ("unsettled", false),
+    ("acked", true),
+    ("acked", false),
+    ("nacked", true),
+    ("nacked", false),
+];
+
+fn apply_mark(client: &Client, consumer: &str, lease: &str, pocket: &str, mark: &str) {
+    match mark {
+        "acked" => assert_eq!(client.ack(consumer, lease, pocket, "k").0, 200),
+        "nacked" => assert_eq!(client.nack(consumer, lease, pocket, "k").0, 200),
+        "unsettled" => {}
+        other => panic!("unexpected mark {other}"),
+    }
 }
 
-fn drive_deferral_lapse(client: &Client, ctx_a: &Value, ctx_b: &Value) {
-    // Lapse path: nack then defer; lease read stays A, lapse promotes B.
-    assert_eq!(client.put("lap", "k", 1, Some(ctx_a.clone())).0, 200);
-    let lease_lap = lease_id_of(&client.pull("c3", 10).1);
-    assert_eq!(client.nack("c3", &lease_lap, "lap", "k").0, 200);
-    assert_eq!(client.put("lap", "k", 2, Some(ctx_b.clone())).0, 200);
-    assert_eq!(trace_of(&client.lease("c3").1["records"][0]), Some(ctx_a));
-    wait_for_lapse(client, "c3");
-    let (_, after_lapse) = client.pull("c4", 10);
-    assert_eq!(after_lapse["pocket_key"], json!("lap"));
-    assert_eq!(trace_of(&after_lapse["records"][0]), Some(ctx_b));
+fn setup_s120_case(client: &Client, pocket: &str, consumer: &str, case: (&str, bool)) -> String {
+    let (mark, defer_before) = case;
+    let (ctx_a, ctx_b) = (
+        ctx_json(CTX_A_TP, Some("a=1")),
+        ctx_json(CTX_B_TP, Some("b=2")),
+    );
+    assert_eq!(client.put(pocket, "k", 1, Some(ctx_a.clone())).0, 200);
+    let lease = lease_id_of(&client.pull(consumer, 10).1);
+    if defer_before {
+        assert_eq!(client.put(pocket, "k", 2, Some(ctx_b)).0, 200);
+        apply_mark(client, consumer, &lease, pocket, mark);
+    } else {
+        apply_mark(client, consumer, &lease, pocket, mark);
+        assert_eq!(client.put(pocket, "k", 2, Some(ctx_b)).0, 200);
+    }
+    let (sl, view) = client.lease(consumer);
+    assert_eq!(sl, 200);
+    let held = view["records"].as_array().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        (&held[0]["rank"], &held[0]["mark"], trace_of(&held[0])),
+        (&json!(1), &json!(mark), Some(&ctx_a))
+    );
+    lease
+}
+
+fn assert_s120_promoted(pulled: &Value) {
+    let ctx_b = ctx_json(CTX_B_TP, Some("b=2"));
+    let recs = pulled["records"].as_array().unwrap();
+    assert_eq!(recs.len(), 1);
+    assert_eq!(
+        (&recs[0]["rank"], trace_of(&recs[0])),
+        (&json!(2), Some(&ctx_b))
+    );
 }
 
 // scenario: S120
-fn drive_deferral_release_and_lapse(client: &Client) {
-    let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
-    let ctx_b = ctx_json(CTX_B_TP, Some("b=2"));
-    drive_deferral_release(client, &ctx_a, &ctx_b);
-    drive_deferral_lapse(client, &ctx_a, &ctx_b);
+fn drive_deferral_release_matrix(client: &Client) {
+    for (idx, &case) in S120_CASES.iter().enumerate() {
+        let (pocket, consumer, next) = (
+            format!("rel{idx}"),
+            format!("c_rel_{idx}"),
+            format!("n_rel_{idx}"),
+        );
+        let lease = setup_s120_case(client, &pocket, &consumer, case);
+        assert_eq!(client.release(&consumer, &lease).0, 200);
+        let (sp, promoted) = client.pull(&next, 10);
+        assert_eq!((sp, &promoted["pocket_key"]), (200, &json!(pocket)));
+        assert_s120_promoted(&promoted);
+        ack_and_release(client, &next, &lease_id_of(&promoted), &pocket, "k");
+    }
+}
+
+fn drive_deferral_lapse_matrix(client: &Client) {
+    for (idx, &case) in S120_CASES.iter().enumerate() {
+        let _ = setup_s120_case(client, &format!("lap{idx}"), &format!("c_lap_{idx}"), case);
+    }
+    for idx in 0..S120_CASES.len() {
+        wait_for_lapse(client, &format!("c_lap_{idx}"));
+    }
+    let mut pockets: Vec<String> = (0..S120_CASES.len())
+        .map(|idx| {
+            let (sp, promoted) = client.pull(&format!("n_lap_{idx}"), 10);
+            assert_eq!(sp, 200);
+            assert_s120_promoted(&promoted);
+            promoted["pocket_key"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    pockets.sort();
+    assert_eq!(pockets, ["lap0", "lap1", "lap2", "lap3", "lap4", "lap5"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trace_context_deferral_preserves_held_context_and_promotes_deferred() {
+    serve_while(&[], drive_deferral_release_matrix).await;
     serve_while(
-        &["--lease-ttl-ms", "300", "--sweep-ms", "10"],
-        drive_deferral_release_and_lapse,
+        &["--lease-ttl-ms", "1000", "--sweep-ms", "10"],
+        drive_deferral_lapse_matrix,
     )
     .await;
 }
@@ -501,10 +561,14 @@ fn drive_equal_rank(client: &Client) {
 
     assert_eq!(client.put("pk", "k", 5, Some(ctx_b.clone())).0, 200);
     assert_refused(
-        &client.put("pk", "k", 5, Some(ctx_tie)),
+        &client.put("pk", "k", 5, Some(ctx_tie.clone())),
         409,
         "equal_rank",
         "rank",
+    );
+    assert_eq!(
+        client.batch(&[row_json("pk", "k", 5, b"tie", Some(ctx_tie))]),
+        (200, json!({"outcomes": ["equal_rank"]}))
     );
     assert_eq!(trace_of(&client.lease("c1").1["records"][0]), Some(&ctx_a));
     ack_and_release(client, "c1", &lease, "pk", "k");
@@ -519,15 +583,31 @@ async fn trace_context_equal_rank_discards_incoming_context() {
     serve_while(&[], drive_equal_rank).await;
 }
 
+fn drive_ordinary_lapse_redelivery(client: &Client) {
+    let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
+    assert_eq!(client.put("ord", "k", 1, Some(ctx_a.clone())).0, 200);
+    let (s1, p1) = client.pull("c1", 10);
+    assert_eq!((s1, trace_of(&p1["records"][0])), (200, Some(&ctx_a)));
+    let l1 = lease_id_of(&p1);
+    wait_for_lapse(client, "c1");
+    let (s2, p2) = client.pull("c2", 10);
+    assert_eq!(s2, 200);
+    assert_ne!(lease_id_of(&p2), l1);
+    assert_eq!(p2["records"], p1["records"]);
+}
+
 fn drive_parked_same_key_revival(client: &Client, ctx_a: &Value) {
     let ctx_win = ctx_json(CTX_C_TP, Some("w=1"));
     // Parking then same-key higher-rank revival (traced and untraced).
     for (pocket, win_ctx) in [("p2", Some(ctx_win)), ("p3", None)] {
         assert_eq!(client.put(pocket, "k", 1, Some(ctx_a.clone())).0, 200);
-        let _ = client.pull("c1", 10);
+        let (_, first) = client.pull("c1", 10);
+        assert_eq!(trace_of(&first["records"][0]), Some(ctx_a));
         wait_for_lapse(client, "c1");
+        assert_nothing_landed(client);
         assert_eq!(client.put(pocket, "k", 2, win_ctx.clone()).0, 200);
         let (_, pulled) = client.pull("c2", 10);
+        assert_eq!(pulled["records"][0]["rank"], json!(2));
         assert_eq!(trace_of(&pulled["records"][0]), win_ctx.as_ref());
         ack_and_release(client, "c2", &lease_id_of(&pulled), pocket, "k");
     }
@@ -563,6 +643,11 @@ fn drive_redelivery_and_parked_revival(client: &Client) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trace_context_survives_release_lapse_and_parked_revival() {
     serve_while(
+        &["--lease-ttl-ms", "200", "--sweep-ms", "10"],
+        drive_ordinary_lapse_redelivery,
+    )
+    .await;
+    serve_while(
         &[
             "--max-consecutive-expiries",
             "1",
@@ -577,31 +662,33 @@ async fn trace_context_survives_release_lapse_and_parked_revival() {
 }
 
 fn drive_bounds_refusal_batch(client: &Client) {
-    // Row 1 valid, row 2 fails traceparent empty -> whole batch unapplied, names row 2.
-    let bad_row2 = client.batch(&[
-        row_json("a", "k1", 1, b"ok", Some(ctx_json(CTX_A_TP, None))),
-        row_json("b", "k2", 1, b"bad", Some(ctx_json("", None))),
-    ]);
-    assert_refused(
-        &bad_row2,
-        400,
-        "bad_request",
-        &format!("row 2: {ERR_EMPTY_TP}"),
-    );
-    assert_nothing_landed(client);
-
-    // Both row 1 and row 2 fail bounds -> names row 1 (first failing row).
-    let both_bad = client.batch(&[
-        row_json("a", "k1", 1, b"x", Some(ctx_json("a\tb", None))),
-        row_json("b", "k2", 1, b"y", Some(ctx_json("", None))),
-    ]);
-    assert_refused(
-        &both_bad,
-        400,
-        "bad_request",
-        &format!("row 1: {ERR_INVALID_TP}"),
-    );
-    assert_nothing_landed(client);
+    let bad_state = row_json("a", "k1", 1, b"x", Some(ctx_json("ok", Some("a\nb"))));
+    let bad_empty = row_json("b", "k2", 1, b"y", Some(ctx_json("", None)));
+    let cases = [
+        (
+            [
+                row_json("a", "k1", 1, b"ok", Some(ctx_json(CTX_A_TP, None))),
+                row_json("b", "k2", 1, b"bad", Some(ctx_json("", None))),
+            ],
+            format!("row 2: {ERR_EMPTY_TP}"),
+        ),
+        (
+            [
+                row_json("a", "k1", 1, b"x", Some(ctx_json("a\tb", None))),
+                row_json("b", "k2", 1, b"y", Some(ctx_json("", None))),
+            ],
+            format!("row 1: {ERR_INVALID_TP}"),
+        ),
+        (
+            [bad_state.clone(), bad_empty.clone()],
+            format!("row 1: {ERR_INVALID_TS}"),
+        ),
+        ([bad_empty, bad_state], format!("row 1: {ERR_EMPTY_TP}")),
+    ];
+    for (rows, expected) in cases {
+        assert_refused(&client.batch(&rows), 400, "bad_request", &expected);
+        assert_nothing_landed(client);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -612,6 +699,10 @@ async fn trace_context_bounds_refusal_leaves_batch_unapplied() {
 fn drive_k05_accepted(client: &Client) {
     let full_parent = "A".repeat(128);
     let full_state = format!("\t{}", "B".repeat(511));
+    let many_members = (0..33)
+        .map(|i| format!("k{i}=v"))
+        .collect::<Vec<_>>()
+        .join(",");
     let accepted = [
         (
             "k0",
@@ -626,6 +717,10 @@ fn drive_k05_accepted(client: &Client) {
             "k3",
             json!({"traceparent": full_parent, "tracestate": full_state}),
         ),
+        (
+            "k4",
+            json!({"traceparent": "t", "tracestate": many_members}),
+        ),
     ];
     for (key, tc) in &accepted {
         assert_eq!(client.put("ok", key, 1, Some(tc.clone())).0, 200, "{key}");
@@ -634,7 +729,7 @@ fn drive_k05_accepted(client: &Client) {
     let esc_128 = "\\u0041".repeat(128);
     let body_128 =
         format!(r#"{{"rank":1,"payload":"AA==","trace_context":{{"traceparent":"{esc_128}"}}}}"#);
-    assert_eq!(client.put_raw("ok", "k4", &body_128).0, 200);
+    assert_eq!(client.put_raw("ok", "k5", &body_128).0, 200);
 
     let (_, pulled) = client.pull("c1", 10);
     let recs = pulled["records"].as_array().unwrap();
@@ -642,7 +737,7 @@ fn drive_k05_accepted(client: &Client) {
         assert_eq!(trace_of(&recs[idx]), Some(expected_tc));
     }
     assert_eq!(
-        trace_of(&recs[4]),
+        trace_of(&recs[accepted.len()]),
         Some(&json!({"traceparent": "A".repeat(128)}))
     );
 }
@@ -852,27 +947,52 @@ async fn trace_context_check_order_and_batch_precedence() {
 }
 
 fn drive_ignored_http_headers(client: &Client) {
-    // Inbound HTTP traceparent/tracestate/baggage headers (valid, invalid, duplicated) are ignored.
-    let headers = concat!(
+    let valid = concat!(
         "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\n",
-        "traceparent: garbage-not-valid\r\n",
         "tracestate: vendor=1\r\n",
-        "tracestate: vendor=2\r\n",
-        "baggage: k=v,bad\r\n",
+        "baggage: k=v\r\n",
     );
-    let put_body = json!({"rank": 1, "payload": b64(b"hdr")}).to_string();
-    assert_eq!(
-        client
-            .raw_request("PUT", "/records/hdr/k", headers, &put_body)
-            .0,
-        200
-    );
-    let (_, pulled) = client.pull("c_hdr", 10);
-    assert_eq!(
-        trace_of(&pulled["records"][0]),
-        None,
-        "HTTP headers must never populate trace_context"
-    );
+    let duplicated = format!("{valid}{valid}");
+    let invalid = "traceparent: bad\r\ntracestate: bad\r\nbaggage: bad\r\n";
+    for (idx, headers) in [valid, duplicated.as_str(), invalid].iter().enumerate() {
+        let pocket = format!("hdr{idx}");
+        let json_ctx = ctx_json(CTX_C_TP, Some(&format!("json={idx}")));
+        let put_none = json!({"rank": 1, "payload": b64(b"k1")}).to_string();
+        let put_some =
+            json!({"rank": 1, "payload": b64(b"k2"), "trace_context": json_ctx}).to_string();
+        let batch_body = json!({"records": [
+            row_json(&pocket, "k3", 1, b"k3", None),
+            row_json(&pocket, "k4", 1, b"k4", Some(json_ctx.clone())),
+        ]})
+        .to_string();
+        assert_eq!(
+            client
+                .raw_request("PUT", &format!("/records/{pocket}/k1"), headers, &put_none)
+                .0,
+            200
+        );
+        assert_eq!(
+            client
+                .raw_request("PUT", &format!("/records/{pocket}/k2"), headers, &put_some)
+                .0,
+            200
+        );
+        assert_eq!(
+            client
+                .raw_request("POST", "/records", headers, &batch_body)
+                .0,
+            200
+        );
+        let (sp, pulled) = client.pull(&format!("ch{idx}"), 10);
+        assert_eq!(sp, 200);
+        let got: Vec<_> = pulled["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(trace_of)
+            .collect();
+        assert_eq!(got, [None, Some(&json_ctx), None, Some(&json_ctx)]);
+    }
 }
 
 fn drive_large_mixed_batch(client: &Client) {
@@ -947,7 +1067,7 @@ fn assert_uncapped_lease_records(client: &Client, expected: &[(&str, Option<&Val
     }
 }
 
-fn drive_uncapped_lease_and_lost_pull(client: &Client) {
+fn drive_uncapped_lease_returns_every_held_context(client: &Client) {
     let ctx_a = ctx_json(CTX_A_TP, Some("a=1"));
     let ctx_b = ctx_json(CTX_B_TP, None);
     let ctx_c = ctx_json(CTX_C_TP, Some("c=3"));
@@ -960,7 +1080,7 @@ fn drive_uncapped_lease_and_lost_pull(client: &Client) {
         assert_eq!(client.put("pk", key, 1, ctx).0, 200);
     }
 
-    // Pull k1 alone (limit capped at 1). Lost-pull caveat: lease read returns 200 with ONLY k1.
+    // Pull k1 alone (limit capped at 1); lease read returns 200 with ONLY k1.
     let (_, p1) = client.pull("c1", 10);
     assert_eq!(p1["records"].as_array().unwrap().len(), 1);
     let lease = lease_id_of(&p1);
@@ -989,10 +1109,10 @@ fn drive_uncapped_lease_and_lost_pull(client: &Client) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn trace_context_uncapped_lease_read_and_lost_pull_caveat() {
+async fn trace_context_uncapped_lease_read_returns_every_held_context() {
     serve_while(
         &["--max-pull-batch", "1"],
-        drive_uncapped_lease_and_lost_pull,
+        drive_uncapped_lease_returns_every_held_context,
     )
     .await;
 }

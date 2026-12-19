@@ -99,6 +99,7 @@ fn version(text: &str, rank: i64) -> Version {
         Some(format!("ts-{text}={rank}")),
     )
     .ok();
+    assert!(ctx.is_some(), "the contract's own trace context is valid");
     Version::new(
         Rank::new(rank),
         Payload::from(format!("{text}{rank}").as_bytes()),

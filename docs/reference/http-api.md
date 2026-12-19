@@ -296,7 +296,7 @@ owner finishes processing it after the handler times out):
 | Check | Refusal |
 | --- | --- |
 | The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
-| The content type is not JSON, the body is not the JSON object the route takes, a row is not a JSON object, a field (including nested `trace_context`) is missing, unknown, duplicated or wrongly typed (including non-object `trace_context` or explicit `"tracestate": null`), a row's `rank` is outside signed 64-bit range or not written as a plain integer, or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path), or saying that `records` is empty |
+| The content type is not JSON, the body is not the JSON object the route takes, a row is not a JSON object, a required field is missing, a field is unknown, duplicated or wrongly typed, `trace_context` is neither an object nor `null` or breaks these rules inside (an explicit `"tracestate": null` included), a row's `rank` is outside signed 64-bit range or not written as a plain integer, or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path), or saying that `records` is empty |
 | More rows than `--max-batch-rows` | 413 `too_many_rows` |
 | A row's `(pocket_key, record_key)` breaks the record-name rules (`InvalidRecordName`), the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
@@ -321,7 +321,8 @@ default only when its base64 payloads average under about 16 KiB; a full batch o
 payloads would be about 1.3 GiB and is refused as `body_too_large`. Optional
 `trace_context` fields sit outside `--max-payload-bytes` and count toward
 `--max-body-bytes`. The load check guarantees only that one maximum payload with the
-shortest valid names (`"a"`, `"k"`) fits in a one-row batch or a single `PUT`
+shortest valid names (`"a"`, `"k"`) and no `trace_context` fits in a one-row batch or a
+single `PUT`
 ([Configuration](configuration.md#service-flags)).
 
 ## Trace context

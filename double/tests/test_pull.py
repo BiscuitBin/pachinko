@@ -845,6 +845,7 @@ class TraceContextPullTest(unittest.TestCase):
         queue.publish("pk", "r0", 1, b"v0", trace_context=ctx_full)
         queue.publish("pk", "r1", 2, b"v1", trace_context=ctx_no_state)
         queue.publish("pk", "r2", 3, b"v2", trace_context=None)
+        queue.publish("pk", "r3", 4, b"v3", trace_context=ctx_full)
 
         first = batch(queue, "c1", 1)
         self.assertEqual([(r.key, r.trace_context) for r in first.records], [("r0", ctx_full)])
@@ -852,15 +853,15 @@ class TraceContextPullTest(unittest.TestCase):
         self.assertEqual(second.lease, first.lease)
         self.assertEqual(
             [(r.key, r.trace_context) for r in second.records],
-            [("r1", ctx_no_state), ("r2", None)],
+            [("r1", ctx_no_state), ("r2", None), ("r3", ctx_full)],
         )
         view = queue.lease_view("c1")
         assert view is not None
         self.assertEqual(
             [(r.key, r.held_trace_context) for r in view.records],
-            [("r0", ctx_full), ("r1", ctx_no_state), ("r2", None)],
+            [("r0", ctx_full), ("r1", ctx_no_state), ("r2", None), ("r3", ctx_full)],
         )
-        for key in ("r0", "r1", "r2"):
+        for key in ("r0", "r1", "r2", "r3"):
             queue.ack("c1", first.lease, "pk", key)
         queue.release("c1", first.lease)
         after = queue.snapshot()

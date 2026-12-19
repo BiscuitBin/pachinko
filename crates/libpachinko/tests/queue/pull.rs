@@ -1126,6 +1126,7 @@ fn both_pull_rules_project_trace_context_identically_and_ack_consumes_it() {
         ("r0", 1, "v0", Some(full.clone())),
         ("r1", 2, "v1", Some(bare.clone())),
         ("r2", 3, "v2", None),
+        ("r3", 4, "v3", Some(full.clone())),
     ] {
         fixture.publish_version("pk", k, version(r, p, c)).unwrap();
     }
@@ -1136,6 +1137,7 @@ fn both_pull_rules_project_trace_context_identically_and_ack_consumes_it() {
     assert_eq!(second.lease, first.lease);
     assert_eq!(second.records[0].version.trace_context, Some(bare.clone()));
     assert_eq!(second.records[1].version.trace_context, None);
+    assert_eq!(second.records[2].version.trace_context, Some(full.clone()));
 
     let seen: Vec<_> = fixture
         .lease_view("c1")
@@ -1147,12 +1149,13 @@ fn both_pull_rules_project_trace_context_identically_and_ack_consumes_it() {
     assert_eq!(
         seen,
         [
-            ("r0".into(), Some(full)),
+            ("r0".into(), Some(full.clone())),
             ("r1".into(), Some(bare)),
-            ("r2".into(), None)
+            ("r2".into(), None),
+            ("r3".into(), Some(full)),
         ]
     );
-    for key in ["r0", "r1", "r2"] {
+    for key in ["r0", "r1", "r2", "r3"] {
         fixture.ack("c1", first.lease, "pk", key).unwrap();
     }
     fixture.release("c1", first.lease).unwrap();

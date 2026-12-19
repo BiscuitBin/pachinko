@@ -699,7 +699,9 @@ and N26 each also label one hand-built test `impl-choice`.
 - **The double does:** every payload field is `bytes`, paired with required keyword-only
   `trace_context: TraceContext | None` (and `held_trace_context: TraceContext | None` on
   `Record`, required to be `None` while `QUEUED` and copied on hold / cleared on requeue
-  or promotion) with no defaults, so no transition can drop or silently inherit a context.
+  or promotion) with no defaults, so a constructor call cannot omit one.
+  `dataclasses.replace` keeps any field it is not given, so every rule that changes a
+  version sets `trace_context` explicitly, to `None` when the publish carries none.
   Nothing in the double interprets payload bytes or W3C trace syntax; it only compares
   both `payload` and `trace_context` against `held_payload` and `held_trace_context` for
   equality in `HeldCopiesAgree`.
@@ -760,12 +762,13 @@ and N26 each also label one hand-built test `impl-choice`.
 - **The double does:** constructing a record, a lease or a pocket that breaks those
   declarations raises `ValueError`, so the checker never meets a held record with no
   `held_rank` or `mark`, or a queued pocket with no `position`. The checker compares `nacked_at` and `deferred_position` with null exactly as
-  each invariant does.
+  each invariant does. `held_trace_context` is the double's own field, which the module
+  folds into `held_payload`: it is `None` while queued and may be `None` while held.
 
 | Field | Entity | When the field is declared | Otherwise |
 | --- | --- | --- | --- |
 | `held_rank`, `held_payload`, `mark` | `Record` | required while `held` | absent; queuing sets it to null |
-| `held_trace_context`, `nacked_at`, `deferred_position` | `Record` | optional (`?`) while `held` | absent; queuing sets it to null |
+| `nacked_at`, `deferred_position` | `Record` | optional (`?`) while `held` | absent; queuing sets it to null |
 | `ended_at` | `Lease` | required once `released` or `expired` | absent while `active` |
 | `position` | `Pocket` | required while `queued` or `leased` | absent; idling or parking sets it to null |
 

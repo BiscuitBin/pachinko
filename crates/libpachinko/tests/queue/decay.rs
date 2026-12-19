@@ -423,12 +423,18 @@ fn shed_and_dead_letter_entries_retain_trace_context_until_decay() {
     assert_eq!(snap.dead_letters.len(), 1);
     assert_eq!(snap.dead_letters[0].version.trace_context, Some(dl));
 
-    fixture.advance(millis(SUPERSEDED_TTL.max(DEAD_LETTER_TTL)));
-    let report = fixture.tick();
-    assert_eq!(
-        (report.decayed_superseded, report.decayed_dead_letters),
-        (5, 1)
-    );
-    let after = fixture.snapshot();
-    assert!(after.superseded.is_empty() && after.dead_letters.is_empty());
+    for (at, shed_left, letters_left) in [
+        (4_999, 5, 1),
+        (5_000, 1, 1),
+        (5_999, 1, 1),
+        (6_000, 0, 1),
+        (6_999, 0, 1),
+        (7_000, 0, 0),
+    ] {
+        fixture.at(at);
+        fixture.tick();
+        let after = fixture.snapshot();
+        assert_eq!(after.superseded, snap.superseded[5 - shed_left..]);
+        assert_eq!(after.dead_letters, snap.dead_letters[1 - letters_left..]);
+    }
 }

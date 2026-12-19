@@ -642,8 +642,8 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::get;
     use libpachinko::{
-        Config, LeaseActionError, LeaseId, LeaseIdError, PocketKey, PublishError, PullError, Queue,
-        Rank, RecordKey,
+        Config, ConsumerId, LeaseActionError, LeaseId, LeaseIdError, Payload, PocketKey,
+        Publication, PublishError, PullError, Queue, Rank, RecordKey, TraceContext, Version,
     };
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
@@ -670,6 +670,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, routes).await });
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .proxy(None)
             .timeout_global(Some(BOUND))
             .build()
             .into();
@@ -852,6 +853,91 @@ mod tests {
         })
         .await;
         assert_eq!(seen, (400, 400, false, 408, true));
+    }
+
+    /// Builds a queue with `k1` and `k2` in pocket `a`, with `k1` already held
+    /// by consumer `c`, returning the queue and that lease's initial view.
+    fn queue_with_one_held_record() -> (actor::ServiceQueue, libpachinko::LeaseView) {
+        let mut queue = Queue::new(
+            Config::default(),
+            SystemClock::new().unwrap(),
+            UuidV7LeaseIds::seeded(1),
+        )
+        .unwrap();
+        for key in ["k1", "k2"] {
+            let trace = TraceContext::new(key, None).unwrap();
+            let version = Version::new(Rank::new(1), Payload::default(), Some(trace));
+            let publication = Publication::new(PocketKey::new("a"), RecordKey::new(key), version);
+            queue.publish(publication).unwrap();
+        }
+        let consumer = ConsumerId::new("c");
+        queue.pull(&consumer, 1).unwrap();
+        let initial = queue.lease_view(&consumer).unwrap();
+        (queue, initial)
+    }
+
+    /// Scenario 11 (decision 0033): a pull timed out while waiting in the inbox
+    /// is skipped once the owner starts, so the lease read shows only the
+    /// record already held and the next pull receives the remaining one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_lease_read_after_a_lost_pull_shows_only_the_records_already_held() {
+        let (queue, initial) = queue_with_one_held_record();
+        let (readiness, _) = watch::channel(Readiness::Serving);
+        let (_stop, stopping) = watch::channel(false);
+        let ticks = actor::tick_lane().1;
+        let (handle, owner) = actor::start(queue, readiness.clone(), stopping, ticks);
+        let limits = Limits::from(&ServeConfig::parse(Vec::<&str>::new()).unwrap());
+        let routes = router(
+            handle,
+            readiness.subscribe(),
+            Duration::from_secs(1),
+            limits,
+        );
+        let runtime = tokio::runtime::Handle::current();
+
+        let (lost, lease_reply, pull_reply) = serve_while(routes, move |probe| {
+            let lost = probe
+                .send_json("POST", "/consumers/c/pull", r#"{"limit": 1}"#)
+                .0;
+            let _owner = runtime.spawn(owner);
+            let lease_reply = probe.send("GET", "/consumers/c/lease");
+            let pull_reply = probe.send_json("POST", "/consumers/c/pull", r#"{"limit": 1}"#);
+            (lost, lease_reply, pull_reply)
+        })
+        .await;
+
+        assert_eq!(lost, 408);
+        assert_eq!(lease_reply.0, 200);
+        let lease_json: Value = serde_json::from_str(&lease_reply.1).unwrap();
+        assert_eq!(
+            lease_json,
+            json!({
+                "lease_id": initial.lease_id.to_string(),
+                "pocket_key": "a",
+                "expires_at": initial.expires_at.as_millis(),
+                "records": [{
+                    "record_key": "k1",
+                    "rank": 1,
+                    "payload": "",
+                    "trace_context": {"traceparent": "k1"},
+                    "mark": "unsettled"
+                }]
+            })
+        );
+        assert_eq!(pull_reply.0, 200);
+        let pull_json: Value = serde_json::from_str(&pull_reply.1).unwrap();
+        assert_eq!(pull_json["outcome"], json!("batch"));
+        assert_eq!(pull_json["lease_id"], json!(initial.lease_id.to_string()));
+        assert_eq!(pull_json["pocket_key"], json!("a"));
+        assert_eq!(
+            pull_json["records"],
+            json!([{
+                "record_key": "k2",
+                "rank": 1,
+                "payload": "",
+                "trace_context": {"traceparent": "k2"}
+            }])
+        );
     }
 
     /// The status and the parsed body `refusal` is answered with.

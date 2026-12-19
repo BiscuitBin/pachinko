@@ -304,3 +304,9 @@ class TraceContextDeadLetterTest(unittest.TestCase):
                         self.assertEqual(batch(queue, "c2", 10).records[0].trace_context, ctx_b)
                     else:
                         self.assertEqual(queue.snapshot().records, ())
+                    clock.advance(DEAD_LETTER_TTL - 1)
+                    queue.tick()
+                    self.assertEqual(queue.snapshot().dead_letters, (dl,))
+                    clock.advance(1)
+                    queue.tick()
+                    self.assertEqual(queue.snapshot().dead_letters, ())

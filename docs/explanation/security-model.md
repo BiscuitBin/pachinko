@@ -258,8 +258,9 @@ refusal of the request's shape — 413 with its own code for the three flags, or
 a capacity refusal, and a service under load makes a request wait rather than refuse it,
 by the specification's `NeverRefusedForCapacity`. Nothing bounds the memory the queue
 holds across requests: a publisher within every limit can still grow it without end,
-including up to 640 raw trace bytes on each live record and each shed entry for as long as
-the entry exists. Replies on `GET /consumers/{consumer_id}/lease` are also uncapped and
+including up to 640 raw trace bytes on each live version and each shed entry for as long
+as the entry exists; a held record with a version deferred behind it keeps two live
+versions. Replies on `GET /consumers/{consumer_id}/lease` are also uncapped and
 return every record the active lease holds together with its payload and trace context.
 The specification does not bound it: the maintainer closed its third open question on
 2026-11-24, and `NeverRefusedForCapacity` now says that superseded records and then dead
